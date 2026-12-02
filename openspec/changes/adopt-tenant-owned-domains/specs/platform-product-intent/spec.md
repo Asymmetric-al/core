@@ -4,7 +4,7 @@
 
 ### Requirement: Public Websites Use Tenant-Owned Names While Sign-In Stays On Core Names
 
-A Tenant's public website SHALL be served on names the Tenant owns and Core has verified; sign-in, callbacks, session cookies, and signed-in surfaces SHALL be served only on names Core controls, with a validated hand-off to Core's name and public-page return to an active name of the same Tenant, and every sign-in, callback, cookie-setting, cookie-refresh, and signed-in route refused on Tenant-owned names.
+A Tenant's public website SHALL be served on names the Tenant owns and Core has verified; sign-in, callbacks, session cookies, and signed-in surfaces SHALL be served only on names Core controls, with a validated hand-off to Core's name and public-page return to an active name of the same Tenant, and every sign-in, callback, session-cookie-setting, session-cookie-refresh, and signed-in route refused on Tenant-owned names.
 
 #### Scenario: A Tenant's website uses its own domain while sign-in and dashboards stay on Core names
 
@@ -12,7 +12,7 @@ A Tenant's public website SHALL be served on names the Tenant owns and Core has 
 - WHEN a visitor uses the public website and chooses to sign in, or a donor, a
   missionary, or a staff member uses their signed-in surface
 - THEN the public website is served on `ministry.org` with no sign-in form,
-  callback, session cookie, or cookie refresh on `ministry.org`
+  callback, session cookie, or session-cookie refresh on `ministry.org`
 - AND the sign-in link hands the visitor off to a name Core controls, where
   sign-in, callbacks, session cookies, the donor account, signed-in or
   repeat-gift checkout, the missionary workspace, and Mission Control are served
@@ -20,7 +20,7 @@ A Tenant's public website SHALL be served on names the Tenant owns and Core has 
   of the organization's own active names so the hand-off cannot be used as an
   open redirect
 - AND every login page, callback, session-cookie-setting route, signed-in page,
-  and public-page cookie refresh requested on `ministry.org` is refused
+  and public-page session-cookie refresh requested on `ministry.org` is refused
 
 #### Scenario: A Tenant has no verified name yet
 

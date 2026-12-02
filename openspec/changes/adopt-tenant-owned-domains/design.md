@@ -285,8 +285,9 @@ off to Core's own name, and any return link goes only to a public page on one of
 the organization's own active names (checked against them so the hand-off cannot
 be used as an open redirect). Signed-in donor surfaces and signed-in or
 repeat-gift checkout stay on Core's own name; guest giving on the public website
-is unchanged. No sign-in form, no callback and no session cookie of any kind is
-ever served on a name Core does not control. The second option of item 61 (a
+is unchanged. No sign-in form, no callback, no session cookie of any kind, no
+session-cookie-setting route and no session-cookie-refresh is ever served on a
+name Core does not control. The second option of item 61 (a
 session of Core's own bound to the organization's name) is not built. Gate 17
 becomes a standing rule rather than a gate awaiting an answer.
 
@@ -373,11 +374,18 @@ classifies a Core host as a website (`isHome: false`) and skips
 Core's donor `/checkout` route carrying the listed checkout query parameters
 (designation `fund_id` or `missionary_id`, `amount`, `frequency`, `coverFees`,
 `sourceSiteId` for entry-Site attribution, and any validated public return URL).
-On Core's donor host, checkout recognizes the Core donor-account host directly,
-reads the signed-in donor session, binds the organization from the signed-in
-donor's authorized membership, and validates that `sourceSiteId` and the
-designation belong to that organization. Guest giving on the organization's
-public website is unchanged.
+On Core's donor host, checkout recognizes the Core donor-account host directly
+and reads the signed-in donor session. The organization of the gift is the
+designation's (a fund or a worker belongs to exactly one organization; read on
+the server), and the request acts only under a live donor membership of the
+signed-in person in that organization, selected on the server (the carried
+selection of `ADR-0227`). `sourceSiteId` is validated against that organization
+and is attribution only; neither it nor a referrer ever selects the organization
+or the person (`ADR-0214`). Two cases are defined and tested before this path is
+built: a person with donor memberships in several organizations (not refused:
+the designation decides), and a signed-in person with no donor membership in the
+designation's organization (ruled in the brief of N5 part 2; refused until it
+is). Guest giving on the organization's public website is unchanged.
 
 **What this supersedes in this file, by section.** Earlier sections remain in
 this file as dated 21/24 November 2026 provenance; wherever they conflict with
@@ -483,8 +491,15 @@ DOCS row):
   enterprise-identity specification, and environment, release and architecture
   guides touched by N0 — superseded on 2 December 2026 in this same point.
 
-**Built machinery behind `CORE_SERVE_UNDER_PATHS`.** No signed-in surface is
-served on an organization's own name, so serving under paths has no signed-in
-use. Disposition of built code behind `CORE_SERVE_UNDER_PATHS` (including
-serving-under-paths routing and the N4 doorway) is not decided by this amendment
-and schedules no work.
+**Built machinery behind `CORE_SERVE_UNDER_PATHS` and open points.** No
+signed-in surface is served on an organization's own name, so serving under
+paths has no signed-in use. Decided by item 61: a mailed link that ends in a
+session (registration, recovery, invitation or change of email) is sign-in, so
+its place is a name Core controls, issued and redeemed there before any
+organization-owned name is activated (`tasks.md` task 7.3 (d)). Left open, and
+the owner's: (1) whether the serving-under-paths routing built for signed-in
+pages on an organization's name is removed (asked 3 December 2026); (2) where
+token-authenticated Platform API and Remote MCP endpoints answer (`ADR-0240`,
+asked when that package is groomed); and (3) how a person with donor memberships
+in several organizations reaches each organization's donor account on Core's
+names (refused today; asked when N5 part 2 is groomed).

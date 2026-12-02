@@ -6,7 +6,7 @@
 
 The donor/supporter portal (`apps/donor`) SHALL be the unified self-service home for all non-staff, non-appointed-missionary people (`ADR-0242`, `ADR-0243`, `ADR-0245`).
 
-Every clause in `openspec/contracts/platform-surfaces.md#contract-8eb68b4a0070260de3aa` MUST apply without exception.
+Every clause in `openspec/contracts/platform-surfaces.md#contract-bcac29727b93aed47a3c` MUST apply without exception.
 
 #### Scenario: A donor wants to complete a common giving task
 
@@ -29,7 +29,7 @@ Every clause in `openspec/contracts/platform-surfaces.md#contract-8eb68b4a007026
   one of the Tenant's own active names so the hand-off cannot be used as an open
   redirect
 - AND every login page, callback, session-cookie-setting route, signed-in page,
-  and public-page cookie refresh requested on `ministry.org` is refused
+  and public-page session-cookie refresh requested on `ministry.org` is refused
 
 ### Requirement: Public Tenant Website As The Public Ministry Surface
 
@@ -64,4 +64,5 @@ Every clause in `openspec/contracts/platform-surfaces.md#contract-31f7d1c749c316
   donor's authorized history across both Sites, with any return link targeting a
   public page checked against that Tenant's own active names
 - AND neither entry Site serves a sign-in form, callback, session cookie, or
-  cookie refresh, nor creates a separate account or reskins the account shell
+  session-cookie refresh, nor creates a separate account or reskins the account
+  shell

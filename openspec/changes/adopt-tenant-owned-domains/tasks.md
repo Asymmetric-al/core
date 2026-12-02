@@ -96,26 +96,46 @@ package and returns to the owner.
       administrator's operator-issued link on Core's own name.
 - [ ] 7.2 The no-holding-page move proved before any live website is onboarded
       (ruling 12).
-- [ ] 7.3 Sign-in hand-off, signed-in checkout binding and host refusals (N5
-      part 2, item 61 / Gate 17; required **before any organization-owned name
-      is activated**): (a) a sign-in link on an organization-owned public
-      website hands off to Core's own name, with return links targeting only
-      public pages on the organization's own active names (checked against them
-      against open redirect); (b) signed-in and repeat-gift checkout uses Core's
-      donor `/checkout` route with the listed checkout query parameters and
-      `sourceSiteId`, recognizes Core's donor host directly instead of falling
-      back to a website when no `site_domains` row exists, reads the signed-in
-      donor session, binds the organization from the donor's authorized
-      membership, and validates `sourceSiteId` and designation against that
-      organization (guest giving on the organization's public website is
-      unchanged); (c) five separate tested refusals on every organization-owned
+- [ ] 7.3 Sign-in hand-off, signed-in checkout binding, host refusals and
+      Core-hosted mailed links (N5 part 2, item 61 / Gate 17; required **before
+      any organization-owned name is activated**): (a) a sign-in link on an
+      organization-owned public website hands off to Core's own name, with
+      return links targeting only public pages on the organization's own active
+      names (checked against them against open redirect); (b) signed-in and
+      repeat-gift checkout uses Core's donor `/checkout` route with the listed
+      checkout query parameters and `sourceSiteId`, recognizes Core's donor host
+      directly instead of falling back to a website when no `site_domains` row
+      exists, and reads the signed-in donor session; the organization of the
+      gift is the designation's (a fund or a worker belongs to exactly one
+      organization, read on the server), the request acts only under a live
+      donor membership of the signed-in person in that organization selected on
+      the server (the carried selection of `ADR-0227`), and `sourceSiteId` is
+      validated against that organization as attribution only — neither
+      `sourceSiteId` nor a referrer ever selects the organization or the person
+      (`ADR-0214`); two cases are defined and tested before this path is built:
+      a person with donor memberships in several organizations (not refused: the
+      designation decides) and a signed-in person with no donor membership in
+      the designation's organization (ruled in the brief of N5 part 2; refused
+      until it is); guest giving on the organization's public website is
+      unchanged; (c) five separate tested refusals on every organization-owned
       host (active or inactive): (1) the login page (and registration/recovery
       sign-in screens), (2) the auth callback (`/auth/callback`), (3) every
-      route that sets a session cookie (such as `/api/auth/sign-in` and other
-      cookie-writing auth routes), (4) every signed-in page (`/donor-dashboard`,
-      Mission Control, missionary workspace, Web Studio), and (5) any
-      session-cookie refresh on a public page (public-page middleware must
-      never refresh or emit `Set-Cookie` on an organization-owned host).
+      session-cookie-setting route (such as `/api/auth/sign-in` and other
+      session-cookie-writing auth routes), (4) every signed-in page
+      (`/donor-dashboard`, Mission Control, missionary workspace, Web Studio),
+      and (5) any session-cookie refresh on a public page (public-page
+      middleware must never refresh a session or emit a session `Set-Cookie` on
+      an organization-owned host); (d) every protected mailed link
+      (registration, recovery, invitation, change of email) is issued on, and
+      redeemed on, a name Core controls, for every organization whatever its
+      home name; the function that resolves the link's host
+      (`private.protected_link_host`) and the three issuers
+      (`packages/api/src/auth/link-request.ts`,
+      `packages/api/src/auth/invitation-link.ts`,
+      `packages/api/src/auth/email-change-request.ts`) never produce an
+      organization-owned name, tested with an organization whose home name is
+      its own (no outstanding link has to be moved because no organization-owned
+      name has been active).
 - [ ] 7.4 Website activation readiness proof changed atomically (N5 part 2, item
       61): define what proves an organization-owned public website ready once it
       carries no sign-in (DNS control, provider attachment, routing, HTTPS via
@@ -166,6 +186,6 @@ package and returns to the owner.
 
 - [ ] 10.1 Prerequisite: N5 part 2. A release check through a test
       organization-owned domain confirming public website serving and refusal of
-      the login page, auth callback, session-setting / cookie-refresh routes and
+      the login page, auth callback, session-cookie-setting and session-cookie-refresh routes and
       signed-in pages (item 61), plus a successful sign-in check on Core's own
       name, beside the three project health checks on Core's own names.

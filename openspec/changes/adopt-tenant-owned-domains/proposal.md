@@ -52,7 +52,7 @@ tenant-owned names.
   workspace and Web Studio) live only on names Core controls. A public website
   hands visitors off to Core's own name to sign in and returns only to public
   pages on the organization's active names; every sign-in, callback,
-  session-setting, cookie-refresh and signed-in route is refused on
+  session-cookie-setting, session-cookie-refresh and signed-in route is refused on
   organization-owned names.
 - **Historical 24 November 2026 home-domain model (superseded 2 December 2026
   for signed-in surfaces).** The earlier model placed the donor account
@@ -95,6 +95,14 @@ tenant-owned names.
 - Every item `design.md` lists as not verified stays a question until the
   package named for it proves it. A failed proof with no named fallback stops
   its package and returns to the owner.
+- **Left open (the owner's):** (1) whether the serving-under-paths routing built
+  for signed-in pages on an organization's name is removed (asked 3 December
+  2026; mailed links that end in a session are already decided for Core's names
+  under item 61); (2) where token-authenticated Platform API and Remote MCP
+  endpoints answer (`ADR-0240`, asked when that package is groomed); and (3) how
+  a person with donor memberships in several organizations reaches each
+  organization's donor account on Core's names (refused today; asked when N5
+  part 2 is groomed).
 
 ## Non-Goals
 
