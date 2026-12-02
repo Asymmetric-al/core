@@ -4,6 +4,8 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { expect, test } from "@playwright/test";
+
+import { waitForOverlayOpen } from "./helpers/overlay";
 import AxeBuilder from "@axe-core/playwright";
 import { makeDetailPayload } from "./fixtures/react-cleanup-detail-data";
 
@@ -187,6 +189,7 @@ for (const surface of ["Hub", "CRM"])
         await opener.focus();
         await page.keyboard.press("Enter");
         const sheet = page.getByRole("dialog").first();
+        await waitForOverlayOpen(sheet);
         await expect(
           sheet.getByText("Synthetic Donor", { exact: true }).first(),
         ).toBeVisible();
@@ -208,6 +211,7 @@ for (const surface of ["Hub", "CRM"])
           .fill("Synthetic verification refund");
         await dialog.getByRole("checkbox").check();
         if (mode.scenario === "success") {
+          await waitForOverlayOpen(dialog);
           const axe = await new AxeBuilder({ page })
             .include('[role="dialog"]')
             .analyze();

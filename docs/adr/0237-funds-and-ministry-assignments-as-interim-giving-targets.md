@@ -42,6 +42,23 @@ Phase 20 require one Legal Entity for each giving target.
 - A cart is limited to one Legal Entity in the first release and says so
   (`donation-lifecycle` amendment proposed in this program's OpenSpec change).
 
+## Amendments
+
+### 2026-12-01: Organization-level funds are ordinary `public.funds` rows pinned to one Legal Entity (AL-2681, WP8d PR 1)
+
+- **Ordinary fund model.** Organization-level funds are stored in `public.funds`
+  with `fund_kind = 'organization'`, `missionary_id IS NULL`, and
+  `system_purpose IS NULL` (distinct from the reserved
+  `system_purpose = 'fee_cover'` fund). Each belongs to exactly one Legal Entity
+  and locks its `legal_entity_id` via `giving_target_entity_locks` on its first
+  money reference; its `restriction_class` (`unrestricted` or
+  `purpose_restricted`) likewise locks after its first gift.
+- **Single Legal Entity creation path.** Creating a Legal Entity through
+  `private.create_legal_entity_with_starter_funds` (called by
+  `platform.provision_tenant`) atomically creates the entity's reserved
+  `'Fee cover'` fund and one active, `hidden`, `unrestricted` starter
+  organization-level fund in the same transaction.
+
 ## Source
 
 - [Plan, section 5.4](../audits/core-crm-cms-database-target-architecture.md#54-policies-and-commands),

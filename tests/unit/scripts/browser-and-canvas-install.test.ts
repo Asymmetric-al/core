@@ -2,6 +2,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import {
   mkdtempSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
@@ -11,6 +12,13 @@ import { join, resolve } from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
+import {
+  loadWorkflowDocument,
+  parseWorkflowSource,
+  resolveRunSettings,
+  workflowJobs,
+  type WorkflowStep,
+} from "../helpers/workflow-yaml";
 import { aptFixture, runnerImageAptFiles } from "./support/github-apt-fixture";
 
 const scratch: string[] = [];
@@ -50,6 +58,128 @@ afterEach(() => {
   for (const path of scratch.splice(0))
     rmSync(path, { recursive: true, force: true });
 });
+
+const installerJobs = [
+  ["ci-integration", "migrate", false],
+  ["ci-integration", "smoke", false],
+  ["ci-integration", "test-e2e-smoke", true],
+  ["ci-integration", "test-e2e", true],
+  ["ci-integration", "instant-nav", true],
+  ["local-supabase", "local-supabase", true],
+] as const;
+
+function directInstallerJobs(directory: string) {
+  const found: string[] = [];
+  const legacyInstaller =
+    /\binstall-canvas-deps\.sh\b|\bbunx\s+(?:--no-install\s+)?playwright\s+install\b/;
+  for (const file of readdirSync(directory).filter((name) =>
+    /\.ya?ml$/.test(name),
+  )) {
+    const { jobs } = loadWorkflowDocument(join(directory, file));
+    for (const [name, job] of Object.entries(jobs ?? {})) {
+      if (job.steps?.some((step) => legacyInstaller.test(step.run ?? ""))) {
+        found.push(file + ": " + name);
+      }
+    }
+  }
+  return found;
+}
+
+it("has no direct legacy installer calls in workflow steps", () => {
+  expect(directInstallerJobs(".github/workflows")).toEqual([]);
+});
+
+it.each([
+  ["ci-integration.yml", "bash scripts/github/install-canvas-deps.sh"],
+  ["local-supabase.yml", "bunx playwright install --with-deps chromium"],
+  ["new-workflow.yaml", "bunx playwright install chromium"],
+  ["new-workflow.yml", "bash scripts/github/install-canvas-deps.sh"],
+])("rejects a direct installer in an additional job in %s", (file, command) => {
+  const directory = mkdtempSync(join(tmpdir(), "ci-installer-workflows-"));
+  scratch.push(directory);
+  writeFileSync(
+    join(directory, file),
+    `jobs:\n  seventh:\n    runs-on: ubuntu-latest\n    steps:\n      - run: |\n          echo setup\n          ${command}\n`,
+  );
+  expect(directInstallerJobs(directory)).toEqual([file + ": seventh"]);
+});
+
+const verifyCommand = "bash scripts/github/canvas-prebuild.sh verify";
+
+function expectInstallCommands(installSteps: WorkflowStep[]) {
+  expect(installSteps.flatMap((step) => step.run?.trim().split("\n"))).toEqual([
+    "bun ci --no-cache --backend=copyfile",
+    verifyCommand,
+  ]);
+  if (installSteps.length === 1)
+    expect(
+      [undefined, "bash", "sh"],
+      "combined install shell must stop on failure",
+    ).toContain(resolveRunSettings(installSteps[0]!).shell.value);
+}
+
+it.each([
+  ["workflow", "jobs:", "defaults:\n  run:\n    shell: bash {0}\njobs:"],
+  [
+    "job",
+    "  migrate:",
+    "  migrate:\n    defaults:\n      run:\n        shell: bash {0}",
+  ],
+  [
+    "step",
+    "      - name: Install dependencies",
+    "      - name: Install dependencies\n        shell: bash {0}",
+  ],
+])(
+  "rejects a combined dependency step inheriting a non-fail-fast %s shell",
+  (_, anchor, replacement) => {
+    const original = readFileSync(
+      ".github/workflows/ci-integration.yml",
+      "utf8",
+    );
+    const changed = original.replace(anchor, replacement);
+    expect(changed).not.toBe(original);
+    const steps = workflowJobs(parseWorkflowSource(changed)).migrate!.steps!;
+    const install = steps.find((step) => step.name === "Install dependencies")!;
+    expect(() => expectInstallCommands([install])).toThrow(
+      "combined install shell",
+    );
+  },
+);
+
+it.each(installerJobs)(
+  "uses verified installers in %s / %s",
+  (workflow, name, browser) => {
+    const steps = workflowJobs(
+      loadWorkflowDocument(`.github/workflows/${workflow}.yml`),
+    )[name]!.steps!;
+    const index = steps.findIndex(
+      (step) => step.name === "Install dependencies",
+    );
+    const install = steps[index]!;
+    const stage = steps.find(
+      (step) => step.run === "bash scripts/github/canvas-prebuild.sh stage",
+    );
+    const installSteps = [install];
+    if (steps[index + 1]?.run === verifyCommand)
+      installSteps.push(steps[index + 1]!);
+    expect(index).toBeGreaterThan(0);
+    expect(stage).toBeDefined();
+    expect(steps.indexOf(stage!)).toBeLessThan(index);
+    expectInstallCommands(installSteps);
+    for (const step of [stage!, ...installSteps]) {
+      expect(step.if).toBe(install.if);
+      expect(step["continue-on-error"]).toBeUndefined();
+    }
+    const chromium = steps.find(
+      (step) => step.name === "Install Playwright Chromium",
+    );
+    if (browser) {
+      expect(chromium?.run).toBe("bash scripts/github/install-chromium.sh");
+      expect(chromium?.["continue-on-error"]).toBeUndefined();
+    }
+  },
+);
 
 describe.skipIf(process.platform !== "linux")("CI dependency installs", () => {
   it.each([

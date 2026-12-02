@@ -281,6 +281,7 @@ on:
       - packages/api/src/shared/line-based-gifts.ts
       - tests/unit/acceptance/issue-2681/wp8a-rest1-harness.ts
       - tests/unit/acceptance/issue-2681/wp8a-rest1-reads.postgrest.acceptance.test.ts
+      - tests/unit/acceptance/issue-2681/wp8b-readers.postgrest.acceptance.test.ts
       - tests/unit/acceptance/issue-2675/no-super-admin-fixture.ts
       - tests/unit/acceptance/issue-2675/no-super-admin.postgrest.acceptance.test.ts
 
@@ -356,10 +357,12 @@ jobs:
           bun-version: ${{ env.BUN_VERSION }}
       - name: Require the repository's Bun and Node.js
         run: node scripts/verify/bun-version.mjs --runtime
-      - name: Install system dependencies (canvas)
-        run: bash scripts/github/install-canvas-deps.sh
+      - name: Stage verified canvas prebuild
+        run: bash scripts/github/canvas-prebuild.sh stage
       - name: Install dependencies
         run: bun ci --no-cache --backend=copyfile
+      - name: Verify installed canvas prebuild
+        run: bash scripts/github/canvas-prebuild.sh verify
       # Applies every migration and the seed to a real Supabase stack (roles,
       # Auth, PostgREST, Mailpit), which CI's plain Postgres does not have.
       # Transient image-pull limits from public.ecr.aws can fail a single start
@@ -672,6 +675,18 @@ jobs:
           WP8A_REST_IT_ANON_KEY="$(jq -er '.ANON_KEY | select(length > 0)' <<< "$status")"
           export WP8A_REST_IT_SERVICE_KEY WP8A_REST_IT_ANON_KEY
           bunx vitest run --maxWorkers=1 tests/unit/acceptance/issue-2681/wp8a-rest1-reads.postgrest.acceptance.test.ts
+      - name: Verify all six posted-gift surface readers through PostgREST (AL-2681, WP8b PR 2b R8)
+        if: ${{ !cancelled() && steps.stack.outcome == 'success' && steps.psql.outcome == 'success' }}
+        shell: bash
+        env:
+          WP8A_REST_IT_URL: http://127.0.0.1:54321
+          WP8A_REST_IT_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+        run: |
+          status="$(bun run supabase -- status -o json)"
+          WP8A_REST_IT_SERVICE_KEY="$(jq -er '.SERVICE_ROLE_KEY | select(length > 0)' <<< "$status")"
+          WP8A_REST_IT_ANON_KEY="$(jq -er '.ANON_KEY | select(length > 0)' <<< "$status")"
+          export WP8A_REST_IT_SERVICE_KEY WP8A_REST_IT_ANON_KEY
+          bunx vitest run --maxWorkers=1 tests/unit/acceptance/issue-2681/wp8b-readers.postgrest.acceptance.test.ts
       - name: Verify that no super-admin branch admits a read, and no read is gained or lost, through PostgREST (AL-2675, WP2c rest B)
         if: ${{ !cancelled() && steps.stack.outcome == 'success' && steps.psql.outcome == 'success' }}
         shell: bash
@@ -687,7 +702,7 @@ jobs:
       - name: Install Playwright Chromium
         id: chromium
         if: ${{ !cancelled() && steps.stack.outcome == 'success' && steps.psql.outcome == 'success' }}
-        run: bunx playwright install --with-deps chromium
+        run: bash scripts/github/install-chromium.sh
       - name: Run the auth email round trips
         if: ${{ !cancelled() && steps.stack.outcome == 'success' && steps.psql.outcome == 'success' && steps.chromium.outcome == 'success' }}
         timeout-minutes: 40

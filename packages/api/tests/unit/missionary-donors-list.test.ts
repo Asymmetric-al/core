@@ -632,6 +632,14 @@ function createFakeSupabaseAdmin(results: Record<string, FakeQueryResult>) {
             }),
           };
         }
+        if (name === "posted_gift_effective_lines_for_tenant") {
+          return {
+            range: async () => ({
+              data: [],
+              error: null,
+            }),
+          };
+        }
         expect(name).toBe("missionary_workspace_activities");
         activityPage = args.p_donor_ids;
         expect(args).toEqual({

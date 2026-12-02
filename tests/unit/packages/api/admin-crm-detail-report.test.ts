@@ -28,6 +28,11 @@ class QueryBuilder implements PromiseLike<{ data: Row[]; error: null }> {
     return this;
   }
 
+  neq(column: string, value: unknown) {
+    this.filters.push((row) => row[column] !== value);
+    return this;
+  }
+
   in(column: string, values: unknown[]) {
     this.filters.push((row) => values.includes(row[column]));
     return this;
@@ -122,23 +127,35 @@ class QueryBuilder implements PromiseLike<{ data: Row[]; error: null }> {
 function createSupabaseFixture(tables: Record<string, Row[]>) {
   return {
     rpc: vi.fn(
-      async (
+      (
         name: string,
         args: {
           p_ids?: string[];
+          p_posted_gift_ids?: string[];
           p_profile_ids?: string[];
-          p_tenant_id: string;
+          p_tenant_id?: string;
         },
       ) => {
+        if (name === "posted_gift_effective_lines_for_staff") {
+          return new QueryBuilder(tables.posted_gift_effective_lines ?? []);
+        }
+        if (name === "posted_gift_anonymity_for_staff") {
+          return Promise.resolve({
+            data: (tables.posted_gift_anonymity ?? []).filter((row) =>
+              args.p_posted_gift_ids?.includes(String(row.posted_gift_id)),
+            ),
+            error: null,
+          });
+        }
         if (name === "tenant_member_directory")
-          return {
+          return Promise.resolve({
             data: (tables.profiles ?? [])
               .filter((row) => args.p_profile_ids?.includes(String(row.id)))
               .map((row) => ({ ...row, profile_id: row.id })),
             error: null,
-          };
+          });
         if (name === "crm_missionary_labels")
-          return {
+          return Promise.resolve({
             data: (tables.missionaries ?? [])
               .filter(
                 (row) =>
@@ -152,7 +169,7 @@ function createSupabaseFixture(tables: Record<string, Row[]>) {
                 ...(row.profile as Row),
               })),
             error: null,
-          };
+          });
         throw new Error("Unexpected RPC " + name);
       },
     ),
@@ -473,9 +490,13 @@ describe("Phase 5 CRM donor detail and reports", () => {
     expect(detail.donor.missionaryName).toBe("Priya Nair");
     expect(detail.donor.ownerAssignmentId).toBe("worker-owner");
     expect(client.rpc.mock.calls.map(([name]) => name)).toEqual([
+      "posted_gift_effective_lines_for_staff",
       "crm_missionary_labels",
     ]);
-    expect(client.rpc.mock.calls[0]![1].p_ids).toContain("worker-owner");
+    const labelCall = client.rpc.mock.calls.find(
+      ([name]) => name === "crm_missionary_labels",
+    );
+    expect(labelCall?.[1].p_ids).toContain("worker-owner");
   });
 
   it.each([
@@ -897,5 +918,280 @@ describe("Phase 5 CRM donor detail and reports", () => {
       "donation_crm_links",
     ]);
     expect(report.rows[0]?.label).toMatch(/leftover|reconciliation/i);
+  });
+
+  it("A11: identity-restricted export treats a donor with named defaults whose posted gift in period was anonymous as anonymous and omits their group id from audit", async () => {
+    const tables: Record<string, Row[]> = {
+      ...baseTables,
+      donations: [],
+      donors: [
+        {
+          id: "donor-anon-gift",
+          tenant_id: "tenant-1",
+          name: "Secret Supporter",
+          organization: null,
+          status: "active",
+          giving_preferences: {
+            defaultAnonymousToRecipient: false,
+            defaultAnonymousToPublic: false,
+          },
+        },
+        {
+          id: "donor-named-gift",
+          tenant_id: "tenant-1",
+          name: "Open Supporter",
+          organization: null,
+          status: "active",
+          giving_preferences: {
+            defaultAnonymousToRecipient: false,
+            defaultAnonymousToPublic: false,
+          },
+        },
+      ],
+      posted_gift_effective_lines: [
+        {
+          tenant_id: "tenant-1",
+          posted_gift_id: "pg-anon-1",
+          fund_id: "fund-1",
+          missionary_id: null,
+          legal_entity_id: "le-1",
+          donor_id: "donor-anon-gift",
+          gift_date: "2026-11-15",
+          currency: "usd",
+          effective_amount_cents: 5000,
+          recorded_outside_asym: false,
+        },
+        {
+          tenant_id: "tenant-1",
+          posted_gift_id: "pg-named-1",
+          fund_id: "fund-1",
+          missionary_id: null,
+          legal_entity_id: "le-1",
+          donor_id: "donor-named-gift",
+          gift_date: "2026-11-16",
+          currency: "usd",
+          effective_amount_cents: 7500,
+          recorded_outside_asym: false,
+        },
+      ],
+      posted_gift_anonymity: [
+        { posted_gift_id: "pg-anon-1", is_anonymous: true },
+        { posted_gift_id: "pg-named-1", is_anonymous: false },
+      ],
+    };
+
+    const groups = await buildAdminCrmExportGroups({
+      tenantId: "tenant-1",
+      sessionClient: createSupabaseFixture(tables) as never,
+      params: {
+        slice: "donors",
+        filters: { dateFrom: null, dateTo: null, search: null },
+      },
+    });
+
+    const anonGroup = groups.rows.find((r) => r.row.id === "donor-anon-gift");
+    const namedGroup = groups.rows.find((r) => r.row.id === "donor-named-gift");
+    expect(anonGroup?.anonymous).toBe(true);
+    expect(namedGroup?.anonymous).toBe(false);
+
+    const fieldPolicies = policies("mission_control", "crm_report_groups", [
+      { fieldKey: "label" },
+      { fieldKey: "net_amount_cents" },
+      { fieldKey: "gift_count" },
+    ]);
+
+    const restricted = serializeAdminCrmReportCsv(
+      groups,
+      {
+        assignmentId: "membership-dev",
+        userId: "user-dev",
+        tenantId: "tenant-1",
+        revision: "v1",
+        membershipRole: "staff",
+        staffRole: "development",
+        isTenantAdmin: false,
+      },
+      fieldPolicies,
+    );
+    expect(restricted.csv).not.toContain("Secret Supporter");
+    expect(restricted.csv).not.toContain("donor-anon-gift");
+    expect(restricted.csv).toContain("Open Supporter");
+    expect(restricted.groupIds).toEqual(["donors:donor-named-gift"]);
+    expect(restricted.anonymousGroups).toBe(1);
+
+    const finance = serializeAdminCrmReportCsv(
+      groups,
+      {
+        assignmentId: "membership-fin",
+        userId: "user-fin",
+        tenantId: "tenant-1",
+        revision: "v1",
+        membershipRole: "staff",
+        staffRole: "finance",
+        isTenantAdmin: false,
+      },
+      fieldPolicies,
+    );
+    expect(finance.csv).toContain("Secret Supporter");
+    expect(finance.groupIds).toEqual(["donors:donor-named-gift"]);
+    expect(finance.anonymousGroups).toBe(1);
+  });
+
+  it("K5(b): ordinary donor-group report hides anonymous and missing-flag posted gifts from identity-restricted viewers and keeps them visible to finance", async () => {
+    const tables: Record<string, Row[]> = {
+      ...baseTables,
+      donations: [],
+      donors: [
+        {
+          id: "donor-anon-import",
+          tenant_id: "tenant-1",
+          name: "Hidden Imported Donor",
+          organization: null,
+          status: "active",
+          giving_preferences: {
+            defaultAnonymousToRecipient: false,
+            defaultAnonymousToPublic: false,
+          },
+        },
+        {
+          id: "donor-missing-flag",
+          tenant_id: "tenant-1",
+          name: "Missing Flag Donor",
+          organization: null,
+          status: "active",
+          giving_preferences: {
+            defaultAnonymousToRecipient: false,
+            defaultAnonymousToPublic: false,
+          },
+        },
+        {
+          id: "donor-named-import",
+          tenant_id: "tenant-1",
+          name: "Open Imported Donor",
+          organization: null,
+          status: "active",
+          giving_preferences: {
+            defaultAnonymousToRecipient: false,
+            defaultAnonymousToPublic: false,
+          },
+        },
+      ],
+      posted_gift_effective_lines: [
+        {
+          tenant_id: "tenant-1",
+          posted_gift_id: "pg-anon-import",
+          fund_id: "fund-1",
+          missionary_id: null,
+          legal_entity_id: "le-1",
+          donor_id: "donor-anon-import",
+          gift_date: "2026-11-15",
+          currency: "usd",
+          effective_amount_cents: 5000,
+          recorded_outside_asym: true,
+        },
+        {
+          tenant_id: "tenant-1",
+          posted_gift_id: "pg-missing-flag",
+          fund_id: "fund-1",
+          missionary_id: null,
+          legal_entity_id: "le-1",
+          donor_id: "donor-missing-flag",
+          gift_date: "2026-11-16",
+          currency: "usd",
+          effective_amount_cents: 4000,
+          recorded_outside_asym: true,
+        },
+        {
+          tenant_id: "tenant-1",
+          posted_gift_id: "pg-named-import",
+          fund_id: "fund-1",
+          missionary_id: null,
+          legal_entity_id: "le-1",
+          donor_id: "donor-named-import",
+          gift_date: "2026-11-17",
+          currency: "usd",
+          effective_amount_cents: 7500,
+          recorded_outside_asym: true,
+        },
+      ],
+      posted_gift_anonymity: [
+        { posted_gift_id: "pg-anon-import", is_anonymous: true },
+        { posted_gift_id: "pg-named-import", is_anonymous: false },
+      ],
+    };
+
+    const restricted = await buildAdminCrmReport({
+      tenantId: "tenant-1",
+      sessionClient: createSupabaseFixture(tables) as never,
+      params: {
+        slice: "donors",
+        filters: { dateFrom: null, dateTo: null, search: null },
+      },
+      viewerAudience: "identity_restricted",
+    });
+
+    expect(JSON.stringify(restricted.rows)).not.toContain(
+      "Hidden Imported Donor",
+    );
+    expect(JSON.stringify(restricted.rows)).not.toContain("donor-anon-import");
+    expect(JSON.stringify(restricted.rows)).not.toContain("Missing Flag Donor");
+    expect(JSON.stringify(restricted.rows)).not.toContain("donor-missing-flag");
+    expect(restricted.rows).toEqual([
+      expect.objectContaining({
+        id: "unassigned",
+        label: "Anonymous donor",
+        amountCents: 9000,
+        giftCount: 2,
+        donorCount: 0,
+      }),
+      expect.objectContaining({
+        id: "donor-named-import",
+        label: "Open Imported Donor",
+        amountCents: 7500,
+        giftCount: 1,
+        donorCount: 1,
+      }),
+    ]);
+
+    const defaultAudience = await buildAdminCrmReport({
+      tenantId: "tenant-1",
+      sessionClient: createSupabaseFixture(tables) as never,
+      params: {
+        slice: "donors",
+        filters: { dateFrom: null, dateTo: null, search: null },
+      },
+    });
+    expect(JSON.stringify(defaultAudience.rows)).not.toContain(
+      "Hidden Imported Donor",
+    );
+    expect(JSON.stringify(defaultAudience.rows)).not.toContain(
+      "Missing Flag Donor",
+    );
+
+    const hiddenSearch = await buildAdminCrmReport({
+      tenantId: "tenant-1",
+      sessionClient: createSupabaseFixture(tables) as never,
+      params: {
+        slice: "donors",
+        filters: { dateFrom: null, dateTo: null, search: "Hidden Imported" },
+      },
+      viewerAudience: "identity_restricted",
+    });
+    expect(hiddenSearch.rows).toEqual([]);
+
+    const finance = await buildAdminCrmReport({
+      tenantId: "tenant-1",
+      sessionClient: createSupabaseFixture(tables) as never,
+      params: {
+        slice: "donors",
+        filters: { dateFrom: null, dateTo: null, search: null },
+      },
+      viewerAudience: "finance",
+    });
+    expect(finance.rows.map((row) => row.label)).toEqual([
+      "Open Imported Donor",
+      "Hidden Imported Donor",
+      "Missing Flag Donor",
+    ]);
   });
 });

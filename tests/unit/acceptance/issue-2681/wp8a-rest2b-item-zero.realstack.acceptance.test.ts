@@ -372,11 +372,23 @@ describe.skipIf(!ADMIN_URL)(
         }));
     });
 
-    describe("item 36: a login's lifetime counts its donorless gifts without the 251-row list", () => {
-      it("252 settled donorless gifts of one login are all counted", () =>
+    describe("item 36: a login's lifetime counts posted gifts without the 251-row list and never counts unposted line-based intakes", () => {
+      it("252 unposted line-based intakes return 0/0 while 252 posted gifts for the donor are all counted", () =>
         inTx(db, async () => {
           const fx = await seedTwoTenants(db);
           const user = randomUUID();
+          const partyId = randomUUID();
+          await role(db, null);
+          await db.query(
+            "INSERT INTO public.parties (id, tenant_id, display_name) VALUES ($1, $2, 'Many Gifts Donor')",
+            [partyId, fx.A.tenant],
+          );
+          const donorId = (
+            await db.query(
+              "INSERT INTO public.donors (tenant_id, party_id, name) VALUES ($1, $2, 'Many Gifts Donor') RETURNING id",
+              [fx.A.tenant, partyId],
+            )
+          ).rows[0]!.id as string;
           for (let i = 0; i < 252; i += 1)
             await giftIntake(db, fx.A, {
               actor: { user, email: null, confirmed: true },
@@ -388,10 +400,51 @@ describe.skipIf(!ADMIN_URL)(
             [fx.A.tenant],
           );
           await role(db, "service_role");
+          const unpostedLifetime = (
+            await db.query(
+              "SELECT * FROM public.donor_portal_login_lifetime($1, $2, $3)",
+              [fx.A.tenant, donorId, user],
+            )
+          ).rows;
+          await role(db, null);
+          expect(unpostedLifetime).toEqual([
+            { given_cents: "0", gift_count: "0" },
+          ]);
+
+          const batchId = randomUUID();
+          await db.query("SET CONSTRAINTS ALL DEFERRED");
+          for (let i = 0; i < 252; i += 1) {
+            const postedGiftId = randomUUID();
+            await db.query(
+              `INSERT INTO public.posted_gifts
+                 (id, tenant_id, source_occurrence_key, posting_kind, donor_id, legal_entity_id,
+                  amount, fee_cover_amount_cents, currency, gift_date, recorded_outside_asym,
+                  import_batch_id, receipt_eligibility, receipt_ineligibility_reason, posted_by_mode)
+               VALUES ($1, $2, $3, 'import', $4, $5, 100, 0, 'usd', '2026-11-28', true, $6,
+                       'recorded_outside_asym', 'recorded_outside_asym', 'import')`,
+              [
+                postedGiftId,
+                fx.A.tenant,
+                `imp:${postedGiftId}`,
+                donorId,
+                fx.A.entity,
+                batchId,
+              ],
+            );
+            await db.query(
+              `INSERT INTO public.posted_gift_lines
+                 (tenant_id, posted_gift_id, legal_entity_id, currency, line_number, fund_id, is_fee_cover, amount)
+               VALUES ($1, $2, $3, 'usd', 1, $4, false, 100)`,
+              [fx.A.tenant, postedGiftId, fx.A.entity, fx.A.fund],
+            );
+          }
+          await db.query("SET CONSTRAINTS ALL IMMEDIATE");
+
+          await role(db, "service_role");
           const lifetime = (
             await db.query(
               "SELECT * FROM public.donor_portal_login_lifetime($1, $2, $3)",
-              [fx.A.tenant, randomUUID(), user],
+              [fx.A.tenant, donorId, user],
             )
           ).rows;
           await role(db, null);

@@ -5,6 +5,10 @@ import {
 import { reportGroupRevision } from "./report-revision";
 import { ApiHttpError } from "../../../shared/http-errors";
 import {
+  loadPostedEffectiveLinesForStaff,
+  loadPostedGiftAnonymityForStaff,
+} from "../../../shared/line-based-gifts";
+import {
   deriveEffectiveContribution,
   mapContributionAdjustmentRow,
   type ContributionAdjustmentRecord,
@@ -12,6 +16,7 @@ import {
 import { normalizeSharedPaymentStatus } from "../../contribution-shared/row-contract";
 import { toContributionCents } from "../../contribution-shared/row-inputs";
 
+import type { CrmReportAudience } from "./export-projection";
 import type { AdminCrmReportParams } from "./query";
 import type { RequestSessionClient } from "../../../shared/request-session-client";
 import type {
@@ -42,6 +47,7 @@ interface DonationRow {
   amount: number | string | null;
   refund_amount: number | string | null;
   status: string | null;
+  is_anonymous?: boolean | null;
   gift_date?: string | null;
   created_at: string | null;
 }
@@ -72,6 +78,7 @@ interface ReportGift {
   donorId: string | null;
   createdAt: string | null;
   netAmountCents: number;
+  isAnonymous?: boolean;
   lines: ReportGiftLine[];
 }
 
@@ -148,12 +155,10 @@ async function fetchDonations(
     let query = sessionClient
       .from("donations")
       .select(
-        "id, donor_id, missionary_id, fund_id, amount, refund_amount, status, gift_date, created_at",
+        "id, donor_id, missionary_id, fund_id, amount, refund_amount, status, is_anonymous, gift_date, created_at",
       )
-      // No status filter: an applied payment-state correction can settle a
-      // pending or failed gift, or unsettle a completed one, so every gift in
-      // the period is read and toReportGifts decides on the effective status.
-      .eq("tenant_id", tenantId);
+      .eq("tenant_id", tenantId)
+      .neq("intake_format", "line_based");
 
     const period = giftDatePeriodFilter(
       params.filters.dateFrom,
@@ -355,6 +360,7 @@ function toReportGifts(
       createdAt: donation.created_at,
       donorId: donation.donor_id,
       id: donation.id,
+      isAnonymous: donation.is_anonymous === true,
       lines: designations.map((line, index) => ({
         amountCents: shares[index] ?? 0,
         fundId: line.fundId,
@@ -490,6 +496,7 @@ interface ReportInput {
   params: AdminCrmReportParams;
   /** Read bound; defaults to {@link CRM_REPORT_DONATION_LIMIT}. */
   maxDonations?: number;
+  viewerAudience?: CrmReportAudience;
 }
 
 export function buildAdminCrmReport(input: ReportInput) {
@@ -524,6 +531,84 @@ export async function buildAdminCrmExportGroups(input: ReportInput) {
   };
 }
 
+function donorHasAnonymousPreference(donor: DonorRow | undefined): boolean {
+  const prefs = donor?.giving_preferences;
+  return Boolean(
+    prefs &&
+    typeof prefs === "object" &&
+    (("defaultAnonymousToPublic" in prefs &&
+      prefs.defaultAnonymousToPublic === true) ||
+      ("defaultAnonymousToRecipient" in prefs &&
+        prefs.defaultAnonymousToRecipient === true)),
+  );
+}
+
+async function fetchPostedGiftAnonymity(
+  sessionClient: RequestSessionClient,
+  postedGiftIds: string[],
+  strict: boolean,
+): Promise<Map<string, boolean>> {
+  let result: Map<string, boolean>;
+  try {
+    result = await loadPostedGiftAnonymityForStaff(
+      sessionClient,
+      postedGiftIds,
+    );
+  } catch (error) {
+    throw new ApiHttpError(
+      500,
+      error instanceof Error && error.message
+        ? error.message
+        : "Failed to load posted gift anonymity flags.",
+    );
+  }
+  if (strict && postedGiftIds.some((id) => !result.has(id))) {
+    throw new ApiHttpError(
+      500,
+      "A posted gift anonymity record could not be resolved for export.",
+    );
+  }
+  return result;
+}
+
+async function fetchPostedReportGifts(
+  sessionClient: RequestSessionClient,
+  params: AdminCrmReportParams,
+): Promise<ReportGift[]> {
+  const lines = await loadPostedEffectiveLinesForStaff(sessionClient, {
+    dateFrom: params.filters.dateFrom?.slice(0, 10) ?? null,
+    dateTo: params.filters.dateTo?.slice(0, 10) ?? null,
+  });
+  const byGift = new Map<string, ReportGift>();
+  for (const line of lines) {
+    const cents = Math.max(0, line.effective_amount_cents);
+    const existing = byGift.get(line.posted_gift_id);
+    if (existing) {
+      existing.netAmountCents += cents;
+      existing.lines.push({
+        amountCents: cents,
+        fundId: line.fund_id,
+        missionaryId: line.missionary_id,
+      });
+    } else {
+      byGift.set(line.posted_gift_id, {
+        id: line.posted_gift_id,
+        donorId: line.donor_id,
+        createdAt: `${line.gift_date}T00:00:00.000Z`,
+        netAmountCents: cents,
+        lines: [
+          {
+            amountCents: cents,
+            fundId: line.fund_id,
+            missionaryId: line.missionary_id,
+          },
+        ],
+      });
+    }
+  }
+  return [...byGift.values()].filter((gift) => gift.netAmountCents > 0);
+}
+
 async function buildReport(
   input: ReportInput,
   anonymousDonors?: Set<string>,
@@ -538,22 +623,29 @@ async function buildReport(
   }
 
   const donationLimit = input.maxDonations ?? CRM_REPORT_DONATION_LIMIT;
-  const { complete, donations } = await fetchDonations(
-    input.sessionClient,
-    input.tenantId,
-    input.params,
-    donationLimit,
-  );
+  const [{ complete: legacyComplete, donations }, allPostedGifts] =
+    await Promise.all([
+      fetchDonations(
+        input.sessionClient,
+        input.tenantId,
+        input.params,
+        donationLimit,
+      ),
+      fetchPostedReportGifts(input.sessionClient, input.params),
+    ]);
   const adjustments = await fetchAppliedAdjustments(
     input.sessionClient,
     input.tenantId,
     donations.map((donation) => donation.id),
   );
-  const gifts = toReportGifts(donations, adjustments);
+  const remainingLimit = Math.max(0, donationLimit - donations.length);
+  const postedGifts = allPostedGifts.slice(0, remainingLimit);
+  const complete = legacyComplete && allPostedGifts.length <= remainingLimit;
+  const gifts = [...toReportGifts(donations, adjustments), ...postedGifts];
   const completeness: AdminCrmReportCompleteness = {
     complete,
     donationLimit,
-    includedGiftCount: donations.length,
+    includedGiftCount: donations.length + postedGifts.length,
   };
   const respond = (aggregate: ReportAggregate) =>
     buildReportResponse(input.params, aggregate.rows, {
@@ -613,27 +705,47 @@ async function buildReport(
 
   const ids = uniq(gifts.map((gift) => gift.donorId));
   const donors = await loadReportLabels(ids, (chunk) =>
-    fetchDonors(
-      input.sessionClient,
-      input.tenantId,
-      chunk,
-      anonymousDonors !== undefined,
-    ),
+    fetchDonors(input.sessionClient, input.tenantId, chunk, true),
   );
   recordLookupCompleteness(ids, donors);
+  const postedGiftIds = uniq(postedGifts.map((gift) => gift.id));
+  const postedGiftIdSet = new Set(postedGiftIds);
+  let visibleGifts = gifts;
   if (anonymousDonors) {
-    for (const donor of donors.values()) {
-      const prefs = donor.giving_preferences;
-      if (
-        prefs &&
-        typeof prefs === "object" &&
-        (("defaultAnonymousToPublic" in prefs &&
-          prefs.defaultAnonymousToPublic === true) ||
-          ("defaultAnonymousToRecipient" in prefs &&
-            prefs.defaultAnonymousToRecipient === true))
-      )
-        anonymousDonors.add(donor.id);
+    const postedAnonymity = await fetchPostedGiftAnonymity(
+      input.sessionClient,
+      postedGiftIds,
+      true,
+    );
+    for (const gift of gifts) {
+      const isPosted = postedGiftIdSet.has(gift.id);
+      const isGiftAnonymous = isPosted
+        ? postedAnonymity.get(gift.id) !== false
+        : gift.isAnonymous === true;
+      if (gift.donorId && isGiftAnonymous) {
+        anonymousDonors.add(gift.donorId);
+      }
     }
+    for (const donor of donors.values()) {
+      if (donorHasAnonymousPreference(donor)) {
+        anonymousDonors.add(donor.id);
+      }
+    }
+  } else if ((input.viewerAudience ?? "identity_restricted") !== "finance") {
+    const postedAnonymity = await fetchPostedGiftAnonymity(
+      input.sessionClient,
+      postedGiftIds,
+      false,
+    );
+    visibleGifts = gifts.map((gift) => {
+      if (!gift.donorId) return gift;
+      const isPosted = postedGiftIdSet.has(gift.id);
+      const isHidden = isPosted
+        ? postedAnonymity.get(gift.id) !== false
+        : gift.isAnonymous === true ||
+          donorHasAnonymousPreference(donors.get(gift.donorId));
+      return isHidden ? { ...gift, donorId: null } : gift;
+    });
   }
   return respond(
     aggregateGifts({
@@ -646,7 +758,7 @@ async function buildReport(
         return donor?.name ?? donor?.organization ?? "Unnamed donor";
       },
       getStatus: (id) => (id ? (donors.get(id)?.status ?? null) : null),
-      gifts,
+      gifts: visibleGifts,
       search: anonymousDonors ? null : input.params.filters.search,
     }),
   );

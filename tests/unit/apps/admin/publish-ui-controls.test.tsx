@@ -8,6 +8,8 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import { useState } from "react";
+import { createPortal } from "react-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import SitesPage from "../../../../apps/admin/app/(app)/settings/sites/page-client";
@@ -1151,5 +1153,163 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
     expect(screen.getByTestId("n9-confirmed-link").textContent).toBe(
       "/live-page-reconfirmed",
     );
+  });
+
+  it("item 13: submitting Publish or Withdraw dialogs never bubbles submit to an ancestor editor form", async () => {
+    const editorSubmit = vi.fn();
+    const onChanged = vi.fn();
+    const liveHead = {
+      canPublish: true,
+      orgDefaultReach: "listed" as const,
+      latestVersionId: VER_ID,
+      head: {
+        id: "66666666-6666-4666-8666-666666666666",
+        status: "live" as const,
+        path: "/about",
+        releaseId: "77777777-7777-4777-8777-777777777777",
+        headRevision: 1,
+        reach: "listed" as const,
+        sourceVersionId: VER_ID,
+        sourceUpdatedAt: null,
+        withdrawalCause: null,
+        publishedAt: "2026-12-01T07:00:00.000Z",
+        updatedAt: "2026-12-01T07:00:00.000Z",
+      },
+      siteNavigations: [],
+    };
+
+    function EditorWithPortaledControls({ modified }: { modified: boolean }) {
+      const [publishTarget, setPublishTarget] =
+        useState<HTMLSpanElement | null>(null);
+      return (
+        <div>
+          <span ref={setPublishTarget} />
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              editorSubmit();
+            }}
+          >
+            {publishTarget
+              ? createPortal(
+                  <DocumentPublishControls
+                    apiRoute="/web-studio/api"
+                    docKind="page"
+                    docId={DOC_ID}
+                    siteId={SITE_ID}
+                    locale="en"
+                    latestVersionId={VER_ID}
+                    navigationUpdatedAt={null}
+                    modified={modified}
+                    headState={liveHead}
+                    onChanged={onChanged}
+                  />,
+                  publishTarget,
+                )
+              : null}
+          </form>
+        </div>
+      );
+    }
+
+    const { rerender } = render(
+      <EditorWithPortaledControls modified={false} />,
+    );
+
+    fireEvent.click(await screen.findByRole("button", { name: "Publish" }));
+    const publishDialog = await screen.findByRole("dialog", {
+      name: /Publish page/i,
+    });
+    expect(editorSubmit).not.toHaveBeenCalled();
+
+    fetchMock.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          intentId: "88888888-8888-4888-8888-888888888888",
+          pageReleaseId: "99999999-9999-4999-8999-999999999999",
+          reach: "listed",
+          path: "/about",
+        }),
+        { status: 200 },
+      ),
+    );
+    fireEvent.click(
+      within(publishDialog).getByRole("button", { name: "Publish now" }),
+    );
+    await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1));
+    expect(editorSubmit).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Publish" }));
+    const publishDialogAgain = await screen.findByRole("dialog", {
+      name: /Publish page/i,
+    });
+    fetchMock.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          intentId: "88888888-8888-4888-8888-888888888888",
+          pageReleaseId: "99999999-9999-4999-8999-999999999999",
+          reach: "listed",
+          path: "/about",
+        }),
+        { status: 200 },
+      ),
+    );
+    fireEvent.submit(publishDialogAgain.querySelector("form")!);
+    await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(2));
+    expect(editorSubmit).not.toHaveBeenCalled();
+
+    rerender(<EditorWithPortaledControls modified={true} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Publish" }));
+    const modifiedPublishDialog = await screen.findByRole("dialog", {
+      name: /Publish page/i,
+    });
+    fireEvent.submit(modifiedPublishDialog.querySelector("form")!);
+    expect(editorSubmit).not.toHaveBeenCalled();
+    fireEvent.click(
+      within(modifiedPublishDialog).getByRole("button", { name: "Cancel" }),
+    );
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("dialog", { name: /Publish page/i }),
+      ).toBeNull(),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Withdraw" }));
+    const withdrawDialog = await screen.findByRole("dialog", {
+      name: /Withdraw from site/i,
+    });
+    expect(editorSubmit).not.toHaveBeenCalled();
+
+    fireEvent.click(
+      within(withdrawDialog).getByRole("button", { name: "Withdraw now" }),
+    );
+    expect(editorSubmit).not.toHaveBeenCalled();
+
+    fireEvent.change(within(withdrawDialog).getByLabelText("Reason"), {
+      target: { value: "Seasonal campaign ended" },
+    });
+    fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify({ status: "withdrawn" }), { status: 200 }),
+    );
+    fireEvent.click(
+      within(withdrawDialog).getByRole("button", { name: "Withdraw now" }),
+    );
+    await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(3));
+    expect(editorSubmit).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Withdraw" }));
+    const withdrawDialogAgain = await screen.findByRole("dialog", {
+      name: /Withdraw from site/i,
+    });
+    fireEvent.change(within(withdrawDialogAgain).getByLabelText("Reason"), {
+      target: { value: "Submitted by Enter" },
+    });
+    fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify({ status: "withdrawn" }), { status: 200 }),
+    );
+    fireEvent.submit(withdrawDialogAgain.querySelector("form")!);
+    await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(4));
+    expect(editorSubmit).not.toHaveBeenCalled();
   });
 });

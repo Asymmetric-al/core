@@ -200,12 +200,19 @@ describe("admin/contribution-operations/provider-dashboard", () => {
       ).resolves.toBeNull();
     });
 
-    it("surfaces tenant read failures instead of guessing a mode", async () => {
+    it("AL-2681 #2857 item 77: wraps tenant read failures in a 500 ApiHttpError without carrying the lookup message", async () => {
       const stub = createTenantReadStub({
         error: { message: "tenants unavailable" },
       });
 
-      await expect(resolve(stub.client, [PROVIDER_CAPABILITY])).rejects.toThrow(
+      const caught = await resolve(stub.client, [PROVIDER_CAPABILITY]).catch(
+        (error: unknown) => error,
+      );
+      expect(caught).toMatchObject({
+        name: "ApiHttpError",
+        status: 500,
+      });
+      expect(caught instanceof Error ? caught.message : "").not.toContain(
         "tenants unavailable",
       );
     });

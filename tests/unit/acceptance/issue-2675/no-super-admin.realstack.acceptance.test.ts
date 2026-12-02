@@ -213,6 +213,7 @@ describe.skipIf(!ADMIN_URL)(
             id: q(k),
             tenant_id: q(tenant),
             system_purpose: purpose ? `'${purpose}'` : "null",
+            fund_kind: purpose ? "'system'" : "'other'",
           });
         for (const [k, user] of [
           ["agAdm", "UADM"],

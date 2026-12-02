@@ -1,7 +1,34 @@
 import { expect, test } from "@playwright/test";
+import pg from "pg";
 
-const adminBaseURL =
-  process.env.PLAYWRIGHT_ADMIN_BASE_URL || "http://localhost:3030";
+import { adminBaseURL } from "./base-urls";
+import {
+  attachPayloadDbConsoleListener,
+  waitForWebStudioShellOrSkip,
+} from "./cms-skip-if-no-payload";
+import {
+  fixturePerson,
+  signInAs,
+  signsInThroughStub,
+  siteOf,
+  switchOrganization,
+  writeHeaders,
+} from "./helpers/web-studio";
+
+async function deleteNavigationDirectly(id: string | number) {
+  const connectionString =
+    process.env.PAYLOAD_DATABASE_URI || process.env.DATABASE_URL;
+  if (!connectionString) return;
+  const client = new pg.Client({ connectionString });
+  await client.connect();
+  try {
+    await client.query("delete from cms.navigation where id = $1", [
+      String(id),
+    ]);
+  } finally {
+    await client.end();
+  }
+}
 
 test.describe("@cms CMS publish flow guards", () => {
   test("staff-only admin route redirects unauthenticated users", async ({
@@ -22,5 +49,239 @@ test.describe("@cms CMS publish flow guards", () => {
     await expect(page).toHaveURL(
       /next=%2Fweb-studio%2Fpreview%2Fpages%2Fdraft_123/,
     );
+  });
+
+  test("publishing and withdrawing through the Web Studio dialogs never save the document or clear unsaved edits", async ({
+    page,
+  }) => {
+    test.setTimeout(150_000);
+    const sawPayloadDbFailure = attachPayloadDbConsoleListener(page);
+    let documentId: string | undefined;
+
+    try {
+      await signInAs(page, "admin", "demoAdmin", adminBaseURL);
+      await switchOrganization(
+        page,
+        adminBaseURL,
+        fixturePerson("demoAdmin").memberships[0]!.tenantId,
+        "/web-studio/collections/navigation",
+      );
+      await waitForWebStudioShellOrSkip(page, sawPayloadDbFailure);
+
+      const stamp = Date.now();
+      const originalLabel = `Publish dialog guard ${stamp}`;
+      const unsavedLabel = `Unsaved dialog edit ${stamp}`;
+      const siteId = await siteOf(page, adminBaseURL);
+      const created = await page.request.post(
+        `${adminBaseURL}/web-studio/api/navigation`,
+        {
+          headers: await writeHeaders(page, adminBaseURL),
+          data: {
+            label: originalLabel,
+            site: siteId,
+            items: [{ label: "Home", href: "https://example.org/" }],
+          },
+        },
+      );
+      expect(created.status(), await created.text()).toBe(201);
+      const createdBody = (await created.json()) as {
+        doc: { id: string; updatedAt: string };
+      };
+      documentId = String(createdBody.doc.id);
+      const originalUpdatedAt = createdBody.doc.updatedAt;
+
+      let headStatus: "none" | "live" | "withdrawn" = "none";
+      let publishCalls = 0;
+      let withdrawCalls = 0;
+
+      await page.route("**/web-studio/api/web-studio/heads*", async (route) => {
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({
+            canPublish: true,
+            orgDefaultReach: "listed",
+            latestVersionId: null,
+            head:
+              headStatus === "none"
+                ? null
+                : {
+                    id: "66666666-6666-4666-8666-666666666666",
+                    status: headStatus,
+                    path: null,
+                    releaseId: "77777777-7777-4777-8777-777777777777",
+                    headRevision: headStatus === "live" ? 1 : 2,
+                    reach: headStatus === "live" ? "listed" : null,
+                    sourceVersionId: null,
+                    sourceUpdatedAt: originalUpdatedAt,
+                    withdrawalCause:
+                      headStatus === "withdrawn" ? "manual" : null,
+                    publishedAt: "2026-12-01T07:00:00.000Z",
+                    updatedAt: "2026-12-01T07:00:00.000Z",
+                  },
+            siteNavigations: [],
+          }),
+        });
+      });
+
+      await page.route(
+        "**/web-studio/api/web-studio/publish",
+        async (route) => {
+          publishCalls += 1;
+          headStatus = "live";
+          await route.fulfill({
+            status: 200,
+            contentType: "application/json",
+            body: JSON.stringify({
+              intentId: "88888888-8888-4888-8888-888888888888",
+              navigationReleaseId: "99999999-9999-4999-8999-999999999999",
+              reach: "listed",
+              path: null,
+            }),
+          });
+        },
+      );
+
+      await page.route(
+        "**/web-studio/api/web-studio/withdraw",
+        async (route) => {
+          withdrawCalls += 1;
+          headStatus = "withdrawn";
+          await route.fulfill({
+            status: 200,
+            contentType: "application/json",
+            body: JSON.stringify({
+              headId: "66666666-6666-4666-8666-666666666666",
+              withdrawnReleaseId: "99999999-9999-4999-8999-999999999999",
+              headRevision: 2,
+              status: "withdrawn",
+            }),
+          });
+        },
+      );
+
+      const saveRequests: string[] = [];
+      page.on("request", (request) => {
+        const url = new URL(request.url());
+        if (url.pathname !== `/web-studio/api/navigation/${documentId}`) {
+          return;
+        }
+        const method = request.method();
+        const override = request.headers()["x-payload-http-method-override"];
+        if (method === "PATCH" || (method === "POST" && override !== "GET")) {
+          saveRequests.push(`${method} ${url.pathname}`);
+        }
+      });
+
+      await page.goto(
+        `${adminBaseURL}/web-studio/collections/navigation/${documentId}`,
+      );
+      const labelInput = page.getByRole("textbox", { name: /^Label/ }).first();
+      await expect(labelInput).toHaveValue(originalLabel);
+
+      const publishButton = page.getByRole("button", { name: /^Publish$/ });
+      await expect(publishButton).toBeVisible();
+      await publishButton.click();
+
+      const publishDialog = page.getByRole("dialog", {
+        name: /Publish navigation/i,
+      });
+      await expect(publishDialog).toBeVisible();
+      await publishDialog.getByRole("button", { name: "Publish now" }).click();
+      await expect(publishDialog).toHaveCount(0);
+
+      const withdrawButton = page.getByRole("button", { name: /^Withdraw$/ });
+      await expect(withdrawButton).toBeVisible();
+      expect(publishCalls).toBe(1);
+      expect(saveRequests).toEqual([]);
+
+      const afterPublishRes = await page.request.get(
+        `${adminBaseURL}/web-studio/api/navigation/${documentId}?depth=0`,
+      );
+      expect(afterPublishRes.ok()).toBe(true);
+      const afterPublishDoc = (await afterPublishRes.json()) as {
+        label: string;
+        updatedAt: string;
+      };
+      expect(afterPublishDoc.label).toBe(originalLabel);
+      expect(afterPublishDoc.updatedAt).toBe(originalUpdatedAt);
+
+      await labelInput.fill(unsavedLabel);
+      await expect(
+        page.getByText("Unsaved changes", { exact: true }).first(),
+      ).toBeVisible();
+
+      await publishButton.click();
+      const modifiedPublishDialog = page.getByRole("dialog", {
+        name: /Publish navigation/i,
+      });
+      await expect(modifiedPublishDialog).toBeVisible();
+      await expect(
+        modifiedPublishDialog.getByRole("button", { name: "Publish now" }),
+      ).toBeDisabled();
+      await modifiedPublishDialog
+        .locator("form")
+        .evaluate((form) =>
+          form.dispatchEvent(
+            new Event("submit", { bubbles: true, cancelable: true }),
+          ),
+        );
+      await modifiedPublishDialog
+        .getByRole("button", { name: "Cancel" })
+        .click();
+      await expect(modifiedPublishDialog).toHaveCount(0);
+      expect(saveRequests).toEqual([]);
+      await expect(
+        page.getByText("Unsaved changes", { exact: true }).first(),
+      ).toBeVisible();
+
+      await withdrawButton.click();
+      const withdrawDialog = page.getByRole("dialog", {
+        name: /Withdraw from site/i,
+      });
+      await expect(withdrawDialog).toBeVisible();
+      await withdrawDialog
+        .getByLabel("Reason")
+        .fill("Withdrawing while edits stay unsaved");
+      await withdrawDialog
+        .getByRole("button", { name: "Withdraw now" })
+        .click();
+      await expect(withdrawDialog).toHaveCount(0);
+      await expect(withdrawButton).toHaveCount(0);
+
+      expect(withdrawCalls).toBe(1);
+      expect(saveRequests).toEqual([]);
+      await expect(
+        page.getByText("Unsaved changes", { exact: true }).first(),
+      ).toBeVisible();
+      await expect(labelInput).toHaveValue(unsavedLabel);
+
+      const afterWithdrawRes = await page.request.get(
+        `${adminBaseURL}/web-studio/api/navigation/${documentId}?depth=0`,
+      );
+      expect(afterWithdrawRes.ok()).toBe(true);
+      const afterWithdrawDoc = (await afterWithdrawRes.json()) as {
+        label: string;
+        updatedAt: string;
+      };
+      expect(afterWithdrawDoc.label).toBe(originalLabel);
+      expect(afterWithdrawDoc.updatedAt).toBe(originalUpdatedAt);
+    } finally {
+      if (documentId !== undefined) {
+        if (signsInThroughStub) {
+          await page.request.delete(
+            `${adminBaseURL}/web-studio/api/navigation/${documentId}`,
+            { headers: await writeHeaders(page, adminBaseURL) },
+          );
+        } else {
+          await deleteNavigationDirectly(documentId);
+        }
+      }
+      await page.request
+        .post(`${adminBaseURL}/api/auth/signout`, {
+          headers: { Origin: new URL(adminBaseURL).origin },
+        })
+        .catch(() => undefined);
+    }
   });
 });

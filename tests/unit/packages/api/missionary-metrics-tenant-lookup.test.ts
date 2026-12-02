@@ -45,6 +45,10 @@ function read(table: string) {
       rows = rows.filter((row) => row[column] === value);
       return query;
     },
+    neq: (column: string, value: unknown) => {
+      rows = rows.filter((row) => row[column] !== value);
+      return query;
+    },
     in: () => query,
     gte: () => query,
     order: () => query,
@@ -72,7 +76,10 @@ vi.mock("@asym/auth/context", async (importOriginal) => ({
   ...(await importOriginal<typeof AuthModule>()),
   getAuthContext: h.auth,
 }));
-function resolve(_name: string, args: { p_tenant_id: string }) {
+function resolve(name: string, args: { p_tenant_id: string }) {
+  if (name === "posted_gift_effective_lines_for_tenant") {
+    return read("posted_gift_effective_lines");
+  }
   const row =
     TABLES.missionaries!.find((r) => r.tenant_id === args.p_tenant_id) ?? null;
   return {

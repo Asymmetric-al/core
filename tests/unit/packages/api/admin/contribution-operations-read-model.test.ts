@@ -273,10 +273,8 @@ describe("contribution operations detail read model", () => {
       expect.objectContaining({
         actionType: "approve_staged_gift",
         available: false,
-        blockedReason: expect.stringMatching(
-          /no longer an active product workflow/i,
-        ),
-        nextStep: expect.stringMatching(/historical evidence.*Asym/i),
+        blockedReason: expect.stringMatching(/not awaiting finance review/i),
+        nextStep: expect.stringMatching(/received or needs review/i),
       }),
       expect.objectContaining({
         actionType: "retry_staged_gift",
@@ -374,17 +372,18 @@ describe("contribution operations detail read model", () => {
     // Donor context renders for read-only gifts.
     expect(detail.donor.name).toBe("Legacy Donor");
 
-    const postingEntries = detail.actionAvailability.filter((entry) =>
-      ["approve_staged_gift", "retry_staged_gift"].includes(entry.actionType),
-    );
-    expect(postingEntries).toHaveLength(2);
-    for (const entry of postingEntries) {
-      expect(entry.available).toBe(false);
-      expect(entry.blockedReason).toMatch(
+    expect(availabilityFor(detail, "approve_staged_gift")).toMatchObject({
+      available: false,
+      blockedReason: expect.stringMatching(/no staged gift/i),
+      nextStep: expect.stringMatching(/valid/i),
+    });
+    expect(availabilityFor(detail, "retry_staged_gift")).toMatchObject({
+      available: false,
+      blockedReason: expect.stringMatching(
         /no longer an active product workflow/i,
-      );
-      expect(entry.nextStep).toMatch(/historical evidence.*Asym/i);
-    }
+      ),
+      nextStep: expect.stringMatching(/historical evidence.*Asym/i),
+    });
 
     expect(availabilityFor(detail, "resend_receipt")).toMatchObject({
       available: false,

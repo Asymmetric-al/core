@@ -78,6 +78,7 @@ export interface ContributionGridRow {
   stagedGiftId: string | null;
   stagedGiftStatus: StagedGiftGridStatus | null;
   stagedGiftReviewReason: string | null;
+  isLineBasedGift?: boolean;
   crmPostStatus: StagedGiftCrmPostStatus | null;
   annualStatementEligible: boolean;
   entryMethod: "api" | "manual" | "import";
@@ -116,6 +117,7 @@ type RawDonation = {
   refunded_at: string | null;
   refund_amount: number;
   source: string | null;
+  intake_format?: string | null;
   created_at: string;
   updated_at: string;
 };
@@ -358,6 +360,9 @@ export function buildContributionGridRow({
     stagedGiftId: stagedGift?.id ?? null,
     stagedGiftStatus: normalizeStagedGiftStatus(stagedGift?.status),
     stagedGiftReviewReason: stagedGift?.review_reason ?? null,
+    ...(donation.intake_format === "line_based"
+      ? { isLineBasedGift: true }
+      : {}),
     crmPostStatus: shared.crmPostStatus,
     annualStatementEligible: true,
     entryMethod: normalizeEntryMethod(donation.source),

@@ -31,6 +31,39 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: ${{ env.NODE_VERSION }}
+      - name: Report review class on the pull request
+        id: review-class
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+          MERGE_SHA: ${{ github.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          level=HIGH
+          reason=''
+          if [[ "${BASE_REF:-}" != develop ]]; then
+            reason='the base is not develop'
+          elif ! timeout --kill-after=2s 30s git -c credential.helper='!gh auth git-credential' fetch --quiet --no-tags --depth=2 origin "$MERGE_SHA"; then
+            reason='the test merge was not fetched'
+          elif ! parents=$(git show -s --format=%P "$MERGE_SHA") ||
+               ! read -r first second extra <<< "$parents" ||
+               [[ -z "$first" || -z "$second" || -n "$extra" || "$second" != "$HEAD_SHA" ]]; then
+            reason='the test merge is not of this head'
+          elif ! git show "$first:scripts/ci/review-class.mjs" > "$RUNNER_TEMP/base-review-class.mjs"; then
+            reason='the first parent has no readable classifier'
+          elif ! result=$(timeout --kill-after=2s 20s node "$RUNNER_TEMP/base-review-class.mjs" --base "$first" --head "$MERGE_SHA" --class-only); then
+            reason='the classifier did not complete'
+          else
+            case "$result" in
+              HIGH|STANDARD|LIGHT) level=$result ;;
+              *) reason='the classifier returned an unexpected class' ;;
+            esac
+          fi
+          printf '::notice title=PR review class::%s%s\n' "$level" "${reason:+ — $reason}"
+          if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
+            printf '### Review class: %s\n%s\n' "$level" "$reason" >> "$GITHUB_STEP_SUMMARY" || echo '::warning::Could not write the review class to the summary.'
+          fi
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: ${{ env.BUN_VERSION }}

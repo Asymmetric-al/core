@@ -339,6 +339,8 @@ interface ContributionDetailSheetProps {
    * can decide render an inline approval panel.
    */
   correctionRequests?: ContributionCorrectionRequestView[];
+  detailRevision?: string | null;
+  stagedGiftUpdatedAt?: string | null;
   /** Updated receipt delivery context for receipt-affecting corrections. */
   receiptDelivery?: ContributionReceiptDeliveryContext | null;
   /** Called after a correction request decision succeeds. */
@@ -539,6 +541,8 @@ export function ContributionDetailSheet({
   onRetryCrmPost,
   recurring,
   correctionRequests,
+  detailRevision,
+  stagedGiftUpdatedAt,
   receiptDelivery,
   onDecided,
 }: ContributionDetailSheetProps) {
@@ -673,6 +677,8 @@ export function ContributionDetailSheet({
         {/* ---- Correction approvals (AL-263) ---- */}
         <ContributionCorrectionSection
           correctionRequests={correctionRequests}
+          detailRevision={detailRevision}
+          stagedGiftUpdatedAt={stagedGiftUpdatedAt}
           receiptDelivery={receiptDelivery}
           onDecided={onDecided}
         />
@@ -1623,10 +1629,14 @@ function ReceiptAction({
 
 function ContributionCorrectionSection({
   correctionRequests,
+  detailRevision,
+  stagedGiftUpdatedAt,
   receiptDelivery,
   onDecided,
 }: {
   correctionRequests: ContributionDetailSheetProps["correctionRequests"];
+  detailRevision: ContributionDetailSheetProps["detailRevision"];
+  stagedGiftUpdatedAt: ContributionDetailSheetProps["stagedGiftUpdatedAt"];
   receiptDelivery: ContributionDetailSheetProps["receiptDelivery"];
   onDecided: ContributionDetailSheetProps["onDecided"];
 }) {
@@ -1635,6 +1645,8 @@ function ContributionCorrectionSection({
     correctionRequests.length > 0 && (
       <CorrectionApprovalPanel
         correctionRequests={correctionRequests}
+        detailRevision={detailRevision}
+        stagedGiftUpdatedAt={stagedGiftUpdatedAt}
         receiptDelivery={receiptDelivery}
         onDecided={onDecided}
       />
@@ -1845,18 +1857,8 @@ function getContributionDetailWorkflow(
     ? new Map(actionAvailability.map((entry) => [entry.actionType, entry]))
     : null;
   const crmPostingSupported = isContributionCrmPostingSupported();
-  const rawApproveEntry =
-    availabilityByAction?.get("approve_staged_gift") ?? null;
+  const approveEntry = availabilityByAction?.get("approve_staged_gift") ?? null;
   const rawRetryEntry = availabilityByAction?.get("retry_staged_gift") ?? null;
-  const approveEntry =
-    rawApproveEntry && !crmPostingSupported
-      ? {
-          ...rawApproveEntry,
-          available: false,
-          blockedReason: CRM_POSTING_UNAVAILABLE_REASON,
-          nextStep: CRM_POSTING_UNAVAILABLE_NEXT_STEP,
-        }
-      : rawApproveEntry;
   const retryEntry =
     rawRetryEntry && !crmPostingSupported
       ? {
@@ -1907,11 +1909,12 @@ function getContributionDetailWorkflow(
   ];
 
   const canApproveGift = availabilityByAction
-    ? Boolean(crmPostingSupported && stagedGiftId && approveEntry?.available)
-    : stagedGiftId &&
-      crmPostingSupported &&
-      (contribution.stagedGiftStatus === "received" ||
-        contribution.stagedGiftStatus === "needs_review");
+    ? Boolean(stagedGiftId && approveEntry?.available)
+    : Boolean(
+        stagedGiftId &&
+        (contribution.stagedGiftStatus === "received" ||
+          contribution.stagedGiftStatus === "needs_review"),
+      );
   const parentRetryScope =
     crmPostState?.failedScopes.find((scope) => scope.scope === "parent") ??
     null;
@@ -2022,8 +2025,7 @@ function getContributionDetailWorkflow(
 
 function isRetiredCrmEntry(entry: ContributionActionAvailability): boolean {
   return (
-    (entry.actionType === "approve_staged_gift" ||
-      entry.actionType === "retry_staged_gift") &&
+    entry.actionType === "retry_staged_gift" &&
     entry.blockedReason === CRM_POSTING_UNAVAILABLE_REASON
   );
 }

@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 
 import { resolveDonorPortalContext } from "./service";
 import { listDonorWallet } from "./wallet";
+import { ApiHttpError } from "../shared/http-errors";
 import { withPlatformOperation } from "../shared/with-operation";
 import { resolveTenantStripe } from "../stripe/tenant-client";
 
@@ -36,7 +37,10 @@ const donorBilling = withPlatformOperation(
         return NextResponse.json(BILLING_UNAVAILABLE, { status: 503 });
       }
       if (tenantStripe.reason === "lookup_failed") {
-        throw new Error(tenantStripe.message);
+        throw new ApiHttpError(
+          500,
+          "Failed to load organization billing settings",
+        );
       }
       return NextResponse.json({ error: "Tenant not found" }, { status: 404 });
     }

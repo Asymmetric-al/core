@@ -251,7 +251,7 @@ describe("AL-2681 WP8b pull request 1: the contract's migration and what leaves 
     }
     return calls;
   }
-  const namesStatus = (call: string) => {
+  const topLevelArguments = (call: string) => {
     let top = call
       .replace(/\/\*[\s\S]*?\*\//g, "")
       .replace(/\/\/[^\n]*/g, "")
@@ -261,8 +261,10 @@ describe("AL-2681 WP8b pull request 1: the contract's migration and what leaves 
       before = top;
       top = top.replace(/\{[^{}]*\}|\[[^[\]]*\]|\([^()]*\)/g, "");
     }
-    return /(^|,)\s*p_expected_status\s*(:|,|$)/.test(top);
+    return top;
   };
+  const namesStatus = (call: string) =>
+    /(^|,)\s*p_expected_status\s*(:|,|$)/.test(topLevelArguments(call));
 
   it("addendum C6 d: the scan reads each call's own top-level keys: a status named only in a comment, in a neighbouring call or inside a nested argument (addendum 2 F4) does not count, and a call that names it does", () => {
     const name = "replace_staged_gift_allocations";
@@ -288,7 +290,7 @@ describe("AL-2681 WP8b pull request 1: the contract's migration and what leaves 
     expect(callObjects(good, name).map(namesStatus)).toEqual([true]);
   });
 
-  it("fix round R9 T8: every product call of replace_staged_gift_allocations names the checked status in its own argument object, so the retired three-argument shape is never called", () => {
+  it("WP8b review now uses the caller’s revision-checked command; any direct allocation replacement must still supply the checked status", () => {
     let files = "";
     try {
       files = execFileSync(
@@ -310,7 +312,25 @@ describe("AL-2681 WP8b pull request 1: the contract's migration and what leaves 
       if ((e as { status?: number }).status !== 1) throw e;
     }
     const found = files.split("\n").filter(Boolean);
-    expect(found.length).toBeGreaterThan(0);
+    const postingCommands = readFileSync(
+      "packages/api/src/admin/contributions/posting-commands.ts",
+      "utf8",
+    );
+    const reviewCalls = [
+      ...postingCommands.matchAll(
+        /\bsession\.rpc\(\s*["']review_staged_gift_allocations["']/g,
+      ),
+    ];
+    expect(reviewCalls.length).toBeGreaterThan(0);
+    for (const match of reviewCalls) {
+      const [args] = callObjects(
+        postingCommands.slice(match.index),
+        "review_staged_gift_allocations",
+      );
+      expect(topLevelArguments(args ?? "")).toMatch(
+        /(?:^|,)\s*p_expected_updated_at\s*:\s*parsed\.data\.expectedUpdatedAt\s*(?:,|$)/,
+      );
+    }
     for (const file of found) {
       const calls = callObjects(
         readFileSync(file, "utf8"),
