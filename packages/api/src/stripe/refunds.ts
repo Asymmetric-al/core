@@ -535,13 +535,35 @@ export async function reconcileAgedClaimedContributionRefundAttempt(params: {
       stripe.refunds.create &&
       Date.now() - Date.parse(attempt.claimedAt) < REFUND_REPLAY_WINDOW_MS
     ) {
-      matchedRefund = (
-        await submitRefundParameters(
-          { create: stripe.refunds.create.bind(stripe.refunds) },
-          parameters,
+      try {
+        matchedRefund = (
+          await submitRefundParameters(
+            { create: stripe.refunds.create.bind(stripe.refunds) },
+            parameters,
+            attempt,
+          )
+        ).refund;
+      } catch (error) {
+        const rejection = describeStripeRefundError(error);
+        if (!rejection?.replayed || rejection.ambiguous) throw error;
+        const result = await finalizeContributionRefundAttempt({
+          supabaseAdmin,
           attempt,
-        )
-      ).refund;
+          providerOutcome: {
+            provider: "stripe",
+            status: "failed",
+            errorCode: rejection.errorCode,
+            errorMessage: rejection.errorMessage,
+          },
+        });
+        return {
+          action: result.applied
+            ? "refund_failed"
+            : "refund_claim_already_resolved",
+          handled: true,
+          donationId: attempt.donationId,
+        };
+      }
     }
     if (!matchedRefund)
       return waiting(
@@ -731,6 +753,7 @@ export interface DescribedStripeRefundError {
    * terminal failures.
    */
   ambiguous: boolean;
+  replayed: boolean;
 }
 
 /**
@@ -749,6 +772,7 @@ export function describeStripeRefundError(
     type?: unknown;
     rawType?: unknown;
     statusCode?: unknown;
+    headers?: Record<string, unknown>;
     code?: unknown;
     message?: unknown;
   };
@@ -775,7 +799,12 @@ export function describeStripeRefundError(
   return {
     errorCode,
     errorMessage,
+    replayed: Object.entries(candidate.headers ?? {}).some(
+      ([name, value]) =>
+        name.toLowerCase() === "idempotent-replayed" && value === "true",
+    ),
     ambiguous:
+      candidate.statusCode === 408 ||
       candidate.statusCode === 429 ||
       (typeof candidate.statusCode === "number" &&
         candidate.statusCode >= 500) ||
@@ -783,6 +812,9 @@ export function describeStripeRefundError(
       errorCode === "rate_limit" ||
       errorCode === "idempotency_key_in_use" ||
       (errorType !== "StripeCardError" &&
-        errorType !== "StripeInvalidRequestError"),
+        !(
+          errorType === "StripeInvalidRequestError" &&
+          ["charge_already_refunded", "amount_too_large"].includes(errorCode)
+        )),
   };
 }
