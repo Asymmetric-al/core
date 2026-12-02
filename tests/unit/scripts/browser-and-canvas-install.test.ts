@@ -17,6 +17,10 @@ const scratch: string[] = [];
 function fixture() {
   const root = mkdtempSync(join(tmpdir(), "ci-install-"));
   scratch.push(root);
+  writeFileSync(
+    join(root, "package.json"),
+    JSON.stringify({ devDependencies: { canvas: "3.2.3" } }),
+  );
   const bin = join(root, "bin");
   mkdirSync(bin);
   const command = (name: string, body: string) =>
@@ -81,6 +85,7 @@ exit "$2"`,
 
   it("refreshes the qualified runner mirror on an install retry", () => {
     const result = aptFixture(runnerImageAptFiles).run({
+      unreachableHosts: [],
       env: { APT_USE_IMAGE_MIRROR: "1" },
     });
     expect(result.status).toBe(0);

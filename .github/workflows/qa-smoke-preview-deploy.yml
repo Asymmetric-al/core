@@ -415,9 +415,10 @@ jobs:
         run: |
           set -euo pipefail
 
-          bash scripts/github/install-canvas-deps.sh
+          bash scripts/github/canvas-prebuild.sh stage
           bun ci --no-cache --backend=copyfile
-          bunx playwright install --with-deps chromium
+          bash scripts/github/canvas-prebuild.sh verify
+          bash scripts/github/install-chromium.sh
 
       - name: Run headless preview smoke QA
         if: steps.gate.outputs.should_run == 'true' && steps.scope.outputs.carries_migration != 'true'
@@ -820,12 +821,14 @@ jobs:
       - name: Require the repository's Bun and Node.js
         id: require_runtime
         run: node scripts/verify/bun-version.mjs --runtime
-      - name: Install system dependencies (canvas)
+      - name: Stage verified canvas prebuild
         id: install_canvas_deps
-        run: bash scripts/github/install-canvas-deps.sh
+        run: bash scripts/github/canvas-prebuild.sh stage
       - name: Install dependencies
         id: install_dependencies
-        run: bun ci --no-cache --backend=copyfile
+        run: |
+          bun ci --no-cache --backend=copyfile
+          bash scripts/github/canvas-prebuild.sh verify
       - name: Install PostgreSQL client
         id: install_postgresql_client
         run: bash scripts/github/install-postgresql-client.sh
@@ -928,7 +931,7 @@ jobs:
 
       - name: Install Playwright smoke dependencies
         if: success() && !(github.event_name == 'workflow_dispatch' && inputs.commit_sha != '') && vars.PREVIEW_DATABASE_VERCEL_ENVIRONMENT_READY == 'true'
-        run: bunx playwright install --with-deps chromium
+        run: bash scripts/github/install-chromium.sh
 
       - name: Run headless preview smoke QA on the preview database
         id: smoke_database

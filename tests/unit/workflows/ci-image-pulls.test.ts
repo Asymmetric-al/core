@@ -287,7 +287,7 @@ describe("API contract: the registry token is gone before any code of the pull r
       editStep((steps) => {
         const [login] = steps.splice(1, 1);
         const canvas = steps.findIndex((step) =>
-          /install-canvas-deps/.test(step.run ?? ""),
+          /canvas-prebuild/.test(step.run ?? ""),
         );
         steps.splice(canvas + 1, 0, login!);
       }),

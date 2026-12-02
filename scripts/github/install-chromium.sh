@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+install_browser() {
+  timeout --kill-after=10s 180s bunx --no-install playwright install --with-deps chromium
+}
+
+if install_browser; then
+  exit 0
+fi
+echo 'Chromium installation failed. Refreshing the runner image mirror before the final attempt.' >&2
+APT_USE_IMAGE_MIRROR=1 timeout --kill-after=10s 100s bash scripts/github/prepare-apt.sh
+install_browser
