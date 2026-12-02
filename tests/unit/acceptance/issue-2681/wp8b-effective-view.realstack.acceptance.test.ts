@@ -1,9 +1,15 @@
+import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+
+import {
+  checkMigrationOrder,
+  listSourceMigrations,
+} from "../../../../scripts/release/migration-heads.mjs";
 
 import {
   ADMIN_URL,
@@ -3510,8 +3516,30 @@ describe.skipIf(!ADMIN_URL)(
 );
 
 describe.skipIf(!ADMIN_URL)(
-  "AL-2681 WP8b PR 2b Addendum 1 (A9): Guarded Down SQL runs verbatim and restores prior functions and privileges (real stack, rolled back)",
+  "AL-2681 WP8b PR 2b Addendum 2 (K6): rollback file guards newest version, locks without waiting, syncs ledger, and fails plain psql on refusal (real stack)",
   () => {
+    const MIGRATION_VERSION = "20261201000300";
+    const MIGRATION_FILE =
+      "supabase/migrations/20261201000300_wp8b_2b_effective_view_and_readers.sql";
+    const DOWN_FILE =
+      "supabase/migrations/rollback_20261201000300_wp8b_2b_effective_view_and_readers.sql";
+    const migrationPath = () => resolve(process.cwd(), MIGRATION_FILE);
+    const downPath = () => resolve(process.cwd(), DOWN_FILE);
+    const upBody = () => {
+      const s = readFileSync(migrationPath(), "utf8");
+      return s.slice(
+        s.indexOf("\nBEGIN;\n") + "\nBEGIN;\n".length,
+        s.lastIndexOf("\nCOMMIT;"),
+      );
+    };
+    const downBody = () => {
+      const s = readFileSync(downPath(), "utf8");
+      return s.slice(
+        s.indexOf("\nBEGIN;\n") + "\nBEGIN;\n".length,
+        s.lastIndexOf("\nCOMMIT;"),
+      );
+    };
+
     const db = new pg.Client({ connectionString: ADMIN_URL });
 
     beforeAll(async () => {
@@ -3522,53 +3550,105 @@ describe.skipIf(!ADMIN_URL)(
       await db.end();
     });
 
-    it("A9: Guarded Down SQL executes verbatim against the migrated schema and restores all seven replaced functions with exact owners and privileges", () =>
-      inTx(db, async () => {
-        const migrationPath = resolve(
-          process.cwd(),
-          "supabase/migrations/20261201000300_wp8b_2b_effective_view_and_readers.sql",
+    it("K6: standalone rollback file carries ON_ERROR_STOP, release-window header, NOWAIT lock loop, newest-version refusal, and ledger delete while runner ignores it", () => {
+      expect(existsSync(downPath())).toBe(true);
+      const sourceVersions = listSourceMigrations({
+        root: process.cwd(),
+      }).supabase;
+      expect(sourceVersions).toContain(MIGRATION_VERSION);
+      expect(
+        sourceVersions.some((version) => version.includes("rollback")),
+      ).toBe(false);
+
+      const migrationHeader = readFileSync(migrationPath(), "utf8").slice(
+        0,
+        readFileSync(migrationPath(), "utf8").indexOf("\nBEGIN;\n"),
+      );
+      expect(migrationHeader).toMatch(/-- Down, an operator's last resort/);
+      expect(migrationHeader).toContain(DOWN_FILE);
+      expect(migrationHeader).toContain(
+        `psql "$DB" -X -v ON_ERROR_STOP=1 -f ${DOWN_FILE}`,
+      );
+
+      const downSql = readFileSync(downPath(), "utf8");
+      expect(downSql.startsWith("\\set ON_ERROR_STOP on\n")).toBe(true);
+      expect(downSql).toMatch(/no release job/i);
+      expect(downSql).toContain(
+        `psql "$DB" -X -v ON_ERROR_STOP=1 -f ${DOWN_FILE}`,
+      );
+      for (const part of [
+        "\nBEGIN;\n",
+        "SET LOCAL lock_timeout = '5s';",
+        "IN ACCESS EXCLUSIVE MODE NOWAIT",
+        "IN EXCLUSIVE MODE NOWAIT",
+        "RAISE EXCEPTION 'wp8b_2b_readers_down_busy'",
+        "RAISE EXCEPTION 'wp8b_2b_readers_down_refused'",
+        `WHERE version = ''${MIGRATION_VERSION}''`,
+        "\nCOMMIT;\n",
+        "SELECT pg_notify('pgrst', 'reload schema');",
+      ]) {
+        expect(downSql, part).toContain(part);
+      }
+      expect(downSql).not.toMatch(/\bFOREACH\b/i);
+    });
+
+    it("K6: plain psql exits non-zero when a lock is held and changes nothing after the refusal", async () => {
+      const holder = new pg.Client({ connectionString: ADMIN_URL });
+      await holder.connect();
+      try {
+        await holder.query("BEGIN");
+        await holder.query(
+          "LOCK TABLE public.posted_gift_effective_lines IN ACCESS SHARE MODE",
         );
-        const src = readFileSync(migrationPath, "utf8");
-        const startMarker = "-- Guarded Down (";
-        const endMarker =
-          "\nBEGIN;\nSET LOCAL lock_timeout = '5s';\n\nCREATE VIEW public.posted_gift_effective_lines";
-        const startIdx = src.indexOf(startMarker);
-        const endIdx = src.indexOf(endMarker);
-        expect(startIdx).toBeGreaterThan(-1);
-        expect(endIdx).toBeGreaterThan(startIdx);
-
-        const rawLines = src.slice(startIdx, endIdx).split(/\r?\n/).slice(1);
-        const downSql = rawLines
-          .map((line) =>
-            line.startsWith("-- ")
-              ? line.slice(3)
-              : line === "--"
-                ? ""
-                : line.replace(/^--/, ""),
-          )
-          .join("\n")
-          .trim();
-
-        expect(downSql).not.toMatch(/supabase\/migrations\//);
-        expect(downSql).not.toMatch(/\bFOREACH\b/i);
-        expect(downSql.startsWith("BEGIN;")).toBe(true);
-        expect(downSql.endsWith("COMMIT;")).toBe(true);
-
-        const innerSql = downSql
-          .replace(/^BEGIN;\s*/, "")
-          .replace(/\s*COMMIT;$/, "");
-
-        await role(db, null);
-        await db.query(innerSql);
-
-        const droppedView = (
+        const run = spawnSync(
+          process.env.PSQL_BIN?.trim() || "psql",
+          [ADMIN_URL, "-X", "-f", downPath()],
+          { encoding: "utf8", timeout: 120_000 },
+        );
+        expect(run.error).toBeUndefined();
+        expect(run.status).not.toBe(0);
+        expect(run.stderr).toMatch(/wp8b_2b_readers_down_busy/);
+        expect(run.stdout).not.toMatch(/pg_notify|COMMIT|ROLLBACK/);
+      } finally {
+        await holder.query("ROLLBACK").catch(() => undefined);
+        await holder.end();
+      }
+      await role(db, null);
+      expect(
+        (
           await db.query(
-            "SELECT to_regclass('public.posted_gift_effective_lines') AS r",
+            "SELECT to_regclass('public.posted_gift_effective_lines') IS NOT NULL AS present",
           )
-        ).rows[0]!.r;
-        expect(droppedView).toBeNull();
+        ).rows[0]!.present,
+      ).toBe(true);
+    }, 180_000);
 
-        const droppedFns = [
+    it("K6/A9: rollback refuses when a later version is recorded, removes schema and ledger entry, restores all seven functions with exact owners and ACL sets, and Up re-applies cleanly", () =>
+      inTx(db, async () => {
+        await role(db, null);
+
+        const fnState = async (sig: string) =>
+          (
+            await db.query(
+              `SELECT pg_catalog.pg_get_functiondef(p.oid) AS definition,
+                      pg_catalog.pg_get_userbyid(p.proowner) AS owner,
+                      ARRAY(
+                        SELECT CASE WHEN x.grantee = 0 THEN 'PUBLIC' ELSE x.grantee::regrole::text END
+                               || ':' || x.privilege_type
+                               || ':' || x.is_grantable
+                               || ':' || x.grantor::regrole::text
+                          FROM pg_catalog.aclexplode(
+                            COALESCE(p.proacl, pg_catalog.acldefault('f', p.proowner))
+                          ) AS x
+                         ORDER BY 1
+                      ) AS acl
+                 FROM pg_catalog.pg_proc AS p
+                WHERE p.oid = pg_catalog.to_regprocedure($1)`,
+              [sig],
+            )
+          ).rows[0] ?? null;
+
+        const addedFns = [
           "public.posted_gift_effective_lines_for_staff(uuid,uuid,uuid,date,date)",
           "public.posted_gift_anonymity_for_staff(uuid[])",
           "public.posted_gift_effective_lines_for_tenant(uuid,uuid,uuid,uuid,date,date)",
@@ -3583,98 +3663,173 @@ describe.skipIf(!ADMIN_URL)(
           "public.converge_contribution_refund_attempt_locked(uuid,uuid,jsonb,uuid)",
           "public.apply_contribution_adjustment_locked(uuid,uuid,text,jsonb,text,uuid,text,text,text,uuid,uuid,text)",
         ];
-        for (const sig of droppedFns) {
-          const found = (
-            await db.query("SELECT to_regprocedure($1) AS r", [sig])
-          ).rows[0]!.r;
-          expect(found, `${sig} should be dropped`).toBeNull();
-        }
 
         const restored: Array<{
           sig: string;
           owner: string;
-          authenticated: boolean;
-          serviceRole: boolean;
+          acl: string[];
         }> = [
           {
             sig: "public.search_crm_donors(uuid,text)",
             owner: "postgres",
-            authenticated: true,
-            serviceRole: false,
+            acl: [
+              "authenticated:EXECUTE:false:postgres",
+              "postgres:EXECUTE:false:postgres",
+            ],
           },
           {
             sig: "public.crm_donor_text_page(uuid,text,boolean,integer)",
             owner: "postgres",
-            authenticated: true,
-            serviceRole: false,
+            acl: [
+              "authenticated:EXECUTE:false:postgres",
+              "postgres:EXECUTE:false:postgres",
+            ],
           },
           {
             sig: "public.missionary_workspace_follower_requests(uuid,uuid)",
             owner: "postgres",
-            authenticated: false,
-            serviceRole: true,
+            acl: [
+              "postgres:EXECUTE:false:postgres",
+              "service_role:EXECUTE:false:postgres",
+            ],
           },
           {
             sig: "public.line_based_gift_lines(uuid,uuid[])",
             owner: "postgres",
-            authenticated: false,
-            serviceRole: true,
+            acl: [
+              "postgres:EXECUTE:false:postgres",
+              "service_role:EXECUTE:false:postgres",
+            ],
           },
           {
             sig: "public.admin_contributions_summary(uuid)",
             owner: "postgres",
-            authenticated: false,
-            serviceRole: true,
+            acl: [
+              "postgres:EXECUTE:false:postgres",
+              "service_role:EXECUTE:false:postgres",
+            ],
           },
           {
             sig: "public.donor_portal_login_lifetime(uuid,uuid,uuid)",
             owner: "postgres",
-            authenticated: false,
-            serviceRole: true,
+            acl: [
+              "postgres:EXECUTE:false:postgres",
+              "service_role:EXECUTE:false:postgres",
+            ],
           },
           {
             sig: "tenant_guard.approve_and_post_staged_gift(uuid,uuid,timestamptz,uuid,text)",
             owner: "tenant_guard",
-            authenticated: true,
-            serviceRole: false,
+            acl: [
+              "authenticated:EXECUTE:false:tenant_guard",
+              "tenant_guard:EXECUTE:false:tenant_guard",
+            ],
           },
         ];
 
-        for (const item of restored) {
-          const row = (
-            await db.query(
-              `SELECT pg_get_userbyid(p.proowner) AS owner,
-                      pg_get_functiondef(p.oid) AS def,
-                      has_function_privilege('public', p.oid, 'EXECUTE') AS pub,
-                      has_function_privilege('anon', p.oid, 'EXECUTE') AS anon,
-                      has_function_privilege('authenticated', p.oid, 'EXECUTE') AS auth,
-                      has_function_privilege('service_role', p.oid, 'EXECUTE') AS svc
-                 FROM pg_proc p
-                WHERE p.oid = to_regprocedure($1)`,
-              [item.sig],
-            )
-          ).rows[0] as
-            | {
-                owner: string;
-                def: string;
-                pub: boolean;
-                anon: boolean;
-                auth: boolean;
-                svc: boolean;
-              }
-            | undefined;
-          expect(row, `${item.sig} must exist after Down`).toBeDefined();
-          expect(row!.owner, `${item.sig} owner`).toBe(item.owner);
-          expect(row!.pub, `${item.sig} PUBLIC`).toBe(false);
-          expect(row!.anon, `${item.sig} anon`).toBe(false);
-          expect(row!.auth, `${item.sig} authenticated`).toBe(
-            item.authenticated,
+        const snapshot = async () => ({
+          viewPresent: Boolean(
+            (
+              await db.query(
+                "SELECT to_regclass('public.posted_gift_effective_lines') IS NOT NULL AS present",
+              )
+            ).rows[0]!.present,
+          ),
+          added: await Promise.all(addedFns.map((sig) => fnState(sig))),
+          replaced: await Promise.all(
+            restored.map((item) => fnState(item.sig)),
+          ),
+        });
+
+        const before = await snapshot();
+
+        const sourceUpToThis = listSourceMigrations({
+          root: process.cwd(),
+        }).supabase.filter((version) => version <= MIGRATION_VERSION);
+        expect(sourceUpToThis).toContain(MIGRATION_VERSION);
+
+        await db.query("CREATE SCHEMA IF NOT EXISTS supabase_migrations");
+        await db.query(
+          "CREATE TABLE IF NOT EXISTS supabase_migrations.schema_migrations (version text PRIMARY KEY)",
+        );
+        await db.query("DELETE FROM supabase_migrations.schema_migrations");
+        for (const version of sourceUpToThis) {
+          await db.query(
+            "INSERT INTO supabase_migrations.schema_migrations (version) VALUES ($1)",
+            [version],
           );
-          expect(row!.svc, `${item.sig} service_role`).toBe(item.serviceRole);
-          expect(row!.def).not.toContain("posted_gift_effective_lines");
-          expect(row!.def).not.toContain("crm_donors_list");
-          expect(row!.def).not.toContain("crm_donor_posted_summaries");
         }
+
+        const downRefusal = async () => {
+          await db.query("SAVEPOINT wp8b_2b_down");
+          try {
+            await db.query(downBody());
+            return "ran";
+          } catch (error) {
+            const err = error as { code?: string; message?: string };
+            return `${err.code} ${err.message}`;
+          } finally {
+            await db.query("ROLLBACK TO SAVEPOINT wp8b_2b_down");
+          }
+        };
+
+        await db.query("SAVEPOINT wp8b_2b_later");
+        await db.query(
+          "INSERT INTO supabase_migrations.schema_migrations (version) VALUES ('20991231000000')",
+        );
+        expect(await downRefusal()).toBe("55000 wp8b_2b_readers_down_refused");
+        expect(
+          (
+            await db.query(
+              "SELECT to_regclass('public.posted_gift_effective_lines') IS NOT NULL AS present",
+            )
+          ).rows[0]!.present,
+        ).toBe(true);
+        await db.query("ROLLBACK TO SAVEPOINT wp8b_2b_later");
+
+        await db.query(downBody());
+
+        expect(
+          (
+            await db.query(
+              "SELECT to_regclass('public.posted_gift_effective_lines') AS r",
+            )
+          ).rows[0]!.r,
+        ).toBeNull();
+        expect(await downRefusal()).toBe("55000 wp8b_2b_readers_down_refused");
+
+        for (const sig of addedFns) {
+          expect(await fnState(sig), `${sig} should be dropped`).toBeNull();
+        }
+
+        for (const item of restored) {
+          const state = await fnState(item.sig);
+          expect(state, `${item.sig} must exist after Down`).not.toBeNull();
+          expect(state!.owner, `${item.sig} owner`).toBe(item.owner);
+          expect(state!.acl, `${item.sig} acl`).toEqual(item.acl);
+          expect(state!.definition).not.toContain(
+            "posted_gift_effective_lines",
+          );
+          expect(state!.definition).not.toContain("crm_donors_list");
+          expect(state!.definition).not.toContain("crm_donor_posted_summaries");
+        }
+
+        const applied = (
+          await db.query(
+            "SELECT version FROM supabase_migrations.schema_migrations",
+          )
+        ).rows.map((row) => row.version as string);
+        expect(applied).not.toContain(MIGRATION_VERSION);
+        const order = checkMigrationOrder({
+          ledger: "supabase",
+          source: sourceUpToThis,
+          applied,
+        });
+        expect(order.ok, order.reason).toBe(true);
+        expect(order.pending).toEqual([MIGRATION_VERSION]);
+
+        await db.query(upBody());
+        expect(await snapshot()).toEqual(before);
       }));
   },
 );
