@@ -112,8 +112,8 @@ async function seed(replay: Replay): Promise<Seeded> {
   await db.query(CMS_SOURCES_SQL);
   await db.query(
     `insert into public.tenants (id, name, slug, status) values
-       ($1, 'Screen A', 'screen-a-' || $1, 'active'),
-       ($2, 'Screen B', 'screen-b-' || $2, 'active')`,
+       ($1::uuid, 'Screen A', 'screen-a-' || $1::uuid::text, 'active'),
+       ($2::uuid, 'Screen B', 'screen-b-' || $2::uuid::text, 'active')`,
     [tenantA, tenantB],
   );
   await db.query(
