@@ -43,7 +43,7 @@ BEGIN
   END IF;
 
   SELECT s.created_at, s.not_after INTO v_started, v_provider_end
-  FROM auth.sessions s WHERE s.id = p_session AND s.user_id = p_user;
+  FROM auth.sessions s WHERE s.id = p_session AND s.user_id = p_user FOR KEY SHARE OF s;
   IF v_started IS NULL THEN RETURN '{"state":"expired"}'; END IF;
 
   SELECT last_seen_at, ended_at INTO v_seen, v_ended
