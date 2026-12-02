@@ -1,5 +1,11 @@
 /** @vitest-environment jsdom */
-import { cleanup, render, screen, within } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
@@ -80,7 +86,46 @@ function bodyRows(table: HTMLElement) {
     .map((row) => [...row.children].map((cell) => cell.textContent));
 }
 
+function showMonthlyAmounts() {
+  const toggle = screen.getByRole("button", { name: "Monthly amounts" });
+  expect(toggle.getAttribute("aria-expanded")).toBe("false");
+  fireEvent.click(toggle);
+  expect(toggle.getAttribute("aria-expanded")).toBe("true");
+  return toggle;
+}
+
 describe("missionary analytics", () => {
+  it("describes a single gift and a single returning partner", () => {
+    mocks.metrics.mockReturnValue({
+      gifts: [gift(1, 74_123, "a"), gift(13, 12_000, "a")],
+      isLoading: false,
+      error: null,
+    });
+    render(<AnalyticsPage />);
+    expect(
+      within(screen.getByRole("region", { name: "Typical gift" })).getByText(
+        "One completed gift in the last 12 months",
+      ),
+    ).toBeTruthy();
+    expect(
+      within(
+        screen.getByRole("region", { name: "Partners who gave again" }),
+      ).getByText("1 of 1 partner from the year before gave again"),
+    ).toBeTruthy();
+  });
+
+  it("identifies the missing completed gifts when a payment is still processing", () => {
+    mocks.metrics.mockReturnValue({
+      gifts: [{ ...gift(1, 74_123, "a"), status: "processing" }],
+      isLoading: false,
+      error: null,
+    });
+    render(<AnalyticsPage />);
+    expect(
+      screen.getByText("No completed gifts in the last 12 months."),
+    ).toBeTruthy();
+  });
+
   it("asks for two years of gifts for the signed-in missionary", () => {
     render(<AnalyticsPage />);
     expect(mocks.metrics).toHaveBeenCalledWith("m-1");
@@ -195,13 +240,11 @@ describe("missionary analytics", () => {
     ).toBeTruthy();
     // No image wrapper repeats what the table says.
     expect(within(chart).queryByRole("img")).toBeNull();
+    const toggle = showMonthlyAmounts();
     const table = within(chart).getByRole("table", {
       name: "The last 12 months beside the year before, December 2025 to November 2026",
     });
-    // A table grows to fit its content whatever its width, so sr-only on the
-    // table itself can widen the page on phones. A hidden wrapper clips it.
-    expect(table.classList.contains("sr-only")).toBe(false);
-    expect(table.parentElement?.classList.contains("sr-only")).toBe(true);
+    expect(table.closest(".sr-only")).toBeNull();
     expect(
       within(table)
         .getAllByRole("columnheader")
@@ -232,6 +275,9 @@ describe("missionary analytics", () => {
       ["October 2026", "$100.00", "$0.00"],
       ["November 2026", "$0.00", "$0.00"],
     ]);
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(within(chart).queryByRole("table")).toBeNull();
   });
 
   it("names months without the year when the 12 months share one", () => {
@@ -244,6 +290,7 @@ describe("missionary analytics", () => {
       error: null,
     });
     render(<AnalyticsPage />);
+    showMonthlyAmounts();
     const table = screen.getByRole("table", {
       name: "The last 12 months beside the year before, January 2026 to December 2026",
     });
@@ -258,8 +305,24 @@ describe("missionary analytics", () => {
     mocks.metrics.mockReturnValue({ gifts: [], isLoading: false, error: null });
     render(<AnalyticsPage />);
     expect(
-      screen.getByText("No gifts in the last 12 months yet."),
+      screen.getByText("No completed gifts in the last 12 months."),
     ).toBeTruthy();
+  });
+
+  it("keeps the previous year available when there are no recent gifts", () => {
+    mocks.metrics.mockReturnValue({
+      gifts: [gift(13, 15_000, "a")],
+      isLoading: false,
+      error: null,
+    });
+    render(<AnalyticsPage />);
+    const mix = screen.getByRole("region", { name: "How people gave" });
+    expect(
+      within(mix).getByText("No completed gifts in the last 12 months."),
+    ).toBeTruthy();
+    expect(within(mix).queryByRole("img")).toBeNull();
+    showMonthlyAmounts();
+    expect(screen.getByRole("table").textContent).toContain("$150.00");
   });
 
   it("keeps the unauthenticated loading identity boundary", () => {
@@ -325,6 +388,7 @@ describe("Analytics currency containment", () => {
         error: null,
       });
       render(<AnalyticsPage />);
+      showMonthlyAmounts();
       expect(screen.getByRole("table").textContent).toContain(expected);
     },
   );

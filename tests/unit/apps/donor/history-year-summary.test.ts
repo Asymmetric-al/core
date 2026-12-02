@@ -13,6 +13,15 @@ const gift = (recipient: string, amount: number, status = "Paid") =>
 // The total sits right above this sentence, so the sentence says what the
 // number doesn't: how many gifts, and to whom.
 describe("yearSummary", () => {
+  it.each(["Processing", "Failed", "Refunded"])(
+    "acknowledges a %s record even when no gift counts toward the paid total",
+    (status) => {
+      expect(
+        yearSummary([gift("Community Water", 15, status)], "2026", "2026"),
+      ).toBe("No paid gifts in 2026.");
+    },
+  );
+
   it("counts the gifts and names who they went to, without repeating the total", () => {
     const summary = yearSummary(
       [

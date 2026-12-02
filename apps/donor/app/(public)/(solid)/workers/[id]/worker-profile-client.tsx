@@ -26,7 +26,6 @@ import {
   Share2,
   Heart,
   MessageCircle,
-  ShieldCheck,
   Rss,
 } from "lucide-react";
 import Image from "next/image";
@@ -169,14 +168,9 @@ function WorkerProfileHeaderSection({ worker }: { worker: FieldWorker }) {
             <h1 className="text-3xl sm:text-4xl font-semibold text-zinc-900 tracking-tight">
               {worker.title}
             </h1>
-            <div className="flex items-center gap-1.5 px-2.5 py-2 rounded-full bg-blue-50 text-blue-700 border border-blue-100 text-xs font-semibold uppercase tracking-wider">
-              <ShieldCheck className="size-3.5" /> Verified
-            </div>
           </div>
           <div className="flex items-center gap-2 text-zinc-500 font-medium text-sm">
             <span>{worker.category}</span>
-            <span className="size-1 rounded-full bg-zinc-300" />
-            <span>Partner since 2019</span>
           </div>
         </div>
       </div>
@@ -419,10 +413,9 @@ export function WorkerProfileClient({ worker }: WorkerProfileClientProps) {
                     Give {formatCurrency(amount)}
                   </Link>
 
-                  <div className="flex items-center justify-center gap-2 text-xs text-zinc-400 font-medium">
-                    <ShieldCheck className="size-3.5 text-emerald-500" /> Secure
-                    Payment &bull; 100% Tax Deductible
-                  </div>
+                  <p className="text-center text-xs text-muted-foreground">
+                    Review your gift at checkout.
+                  </p>
                 </div>
               </Card>
 

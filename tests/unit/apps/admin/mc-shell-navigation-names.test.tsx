@@ -70,6 +70,24 @@ function FullscreenEditor({ active }: { active: boolean }) {
 }
 
 describe("Mission Control composed navigation names", () => {
+  it("lets staff skip repeated navigation and reach the main route content", () => {
+    const view = render(
+      <MCShell>
+        <h1>CRM records</h1>
+      </MCShell>,
+    );
+    const main = view.getByRole("main", { name: "Mission Control workspace" });
+    const skip = view.getByRole("link", { name: "Skip to main content" });
+    expect(skip.getAttribute("href")).toBe(`#${main.id}`);
+    expect(main.tabIndex).toBe(-1);
+    expect(
+      within(main).getByRole("heading", { name: "CRM records" }),
+    ).toBeTruthy();
+    expect(
+      within(main).queryByRole("button", { name: "Toggle Sidebar" }),
+    ).toBeNull();
+  });
+
   it("renders header controls and a stable shortcut before hydration", () => {
     const html = renderToString(
       <MCShell>

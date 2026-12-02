@@ -1,0 +1,2124 @@
+{
+  "environment": "Tenant-addressed local Next app, development auth fixture, Chromium, reduced motion; two widths per route. Typed browser fixtures replace the CRM, contributions and operational reads where named. Local PostgREST supplied the routes marked local-postgrest. Headings and excerpts describe observed states; an HTTP success or a settled error boundary does not prove the intended journey.",
+  "routes": [
+    {
+      "route": "/",
+      "source": "typed-browser-fixtures",
+      "http": 200,
+      "address": "/00000000-0000-0000-0000-000000000001",
+      "settled": true,
+      "expectedFixtureVisible": null,
+      "headings": [
+        "Mission Control",
+        "Needs attention",
+        "Quick actions",
+        "Common tasks",
+        "Your modules"
+      ],
+      "visibleExcerpt": "Mission Control\n\nYour workspace for giving, people, and ministry operations.\n\nNeeds attention\n\n10 items in Contributions. The 3 most urgent of 7 kinds are listed.\n\nBased on up to 100 most recently seen open items; totals may be incomplete.\n\nReceipt\nCritical\n\n2 items\n\nCorrection review\nHigh\n\n2 items\n\nProvider\nHigh\n\n1 item\n\nReview in Contributions\n\nOpen the follow-up queue.\n\nCouldn't check workers' security levels.\nRetry\nQuick actions\n\nStart a common task.\n\nBrowse CRM\nView contributions\nView reports\nOpen administration\nDashboard figures couldn't load\n\nNet giving, gift counts, the CRM total and net giving by month are unavailable right now. You can still use your workspace tools.\n\nTry again\nCommon tasks\n\nWhere each kind of work starts for your role.\n\nRe",
+      "views": [
+        {
+          "width": 1440,
+          "mainLandmarks": 1,
+          "horizontalOverflow": 0
+        },
+        {
+          "width": 390,
+          "mainLandmarks": 1,
+          "horizontalOverflow": 0
+        }
+      ],
+      "errors": [],
+      "unanswered": [
+        "/api/admin/workers/unreviewed-count"
+      ],
+      "failure": null
+    },
+    {
+      "route": "/account",
+      "source": "typed-browser-fixtures",
+      "http": 200,
+      "address": "/00000000-0000-0000-0000-000000000001/account",
+      "settled": true,
+      "expectedFixtureVisible": null,
+      "headings": [
+        "Your account",
+        "Password"
+      ],
+      "visibleExcerpt": "Your account\n\nYour own sign-in to Mission Control.\n\nPassword\nEnter your current password to choose a new one.\nCurrent password\nNew password\nAt least 8 characters. A short phrase works well.\nConfirm new password\n\nChanging it signs you out on your other devices.\n\nChange password",
+      "views": [
+        {
+          "width": 1440,
+          "mainLandmarks": 1,
+          "horizontalOverflow": 0
+        },
+        {
+          "width": 390,
+          "mainLandmarks": 1,
+          "horizontalOverflow": 0
+        }
+      ],
+      "errors": [],
+      "unanswered": [],
+      "failure": null
+    },
+    {
+      "route": "/automations",
+      "source": "typed-browser-fixtures",
+      "http": 200,
+      "address": "/00000000-0000-0000-0000-000000000001/automations",
+      "settled": true,
+      "expectedFixtureVisible": null,
+      "headings": [
+        "Automations",
+        "Automation rules"
+      ],
+      "visibleExcerpt": "Automations\n\nSee the rules that run automatically and how they performed.\n\nWorkflow runs\nActive rules\n3\n\nOf 6 rules\n\nRule runs\n148\n\nLast 24 hours, from the automation activity log\n\nFailed rule runs\n2\nNeeds attention\n\nLast 24 hours. Show the failing rule\n\nRules needing repair\n0\n\nNone\n\nRules are managed by the platform and can’t be edited here. Run and failure counts cover up to 1,000 most recent logged runs in the last 24 hours. Busy periods may be incomplete.\n\nAutomation rules\n\nWhat starts each rule, how it runs, whether it is on and how its runs went in the last 24 hours.\n\n6 rules\nRule\n\tTrigger\t\nRuns\n\tSteps\t\nStatus\n\t\nLast 24 hours\n\n\nGiving: failed card follow up\ngiving.failed-card-follow-up\n\tRecurring Payment Failed\tAfter staff review\tNo condition",
+      "views": [
+        {
+          "width": 1440,
+          "mainLandmarks": 1,
+          "horizontalOverflow": 0
+        },
+        {
+          "width": 390,
+          "mainLandmarks": 1,
+          "horizontalOverflow": 0
+        }
+      ],
+      "errors": [],
+      "unanswered": [],
+      "failure": null
+    },
+    {
+      "route": "/care",
+      "source": "typed-browser-fixtures",
+      "http": 200,
+      "address": "/00000000-0000-0000-0000-000000000001/care",
+      "settled": true,
+      "expectedFixtureVisible": null,
+      "headings": [
+        "Member Care"
+      ],
+      "visibleExcerpt": "Member Care\n\nSee how field staff are doing and follow up on care needs.\n\nNo access to Member Care\n\nYour active assignment does not have access to Member Care. Switch to a Member Care assignment, or go to home.\n\nGo to home",
+      "views": [
+        {
+          "width": 1440,
+          "mainLandmarks": 1,
+          "horizontalOverflow": 0
+        },
+        {
+          "width": 390,
+          "mainLandmarks": 1,
+          "horizontalOverflow": 0
+        }
+      ],
+      "errors": [],
+      "unanswered": [],
+      "failure": null
+    },
+    {
+      "route": "/care/directory",
+      "source": "typed-browser-fixtures",
+      "http": 200,
+      "address": "/00000000-0000-0000-0000-000000000001/care/directory",
+      "settled": true,
+      "expectedFixtureVisible": null,
+      "headings": [
+        "Care directory"
+      ],
+      "visibleExcerpt": "Care directory\n\nMembers in care, with their status and last contact.\n\nNo access to Member Care\n\nYour active assignment does not have access to Member Care. Switch to a Member Care assignment, or go to home.\n\nGo to home",
+      "views": [
+        {
+          "width": 1440,
+          "mainLandmarks": 1,
+          "horizontalOverflow": 0
+        },
+        {
+          "width": 390,
+          "mainLandmarks": 1,
+          "horizontalOverflow": 0
+        }
+      ],
+      "errors": [],
+      "unanswered": [],
+      "failure": null
+    },
+    {
+      "route": "/care/directory/9a0c1e00-0000-4000-8000-000000000001",
+      "source": "typed-browser-fixtures",
+      "http": 200,
+      "address": "/00000000-0000-0000-0000-000000000001/care/directory/9a0c1e00-0000-4000-8000-000000000001",
+      "settled": true,
+      "expectedFixtureVisible": null,
+      "headings": [
+        "Care profile"
+      ],
+      "visibleExcerpt": "Care profile\nNo access to Member Care\n\nYour active assignment does not have access to Member Care. Switch to a Member Care assignment, or go to home.\n\nGo to home",
+      "views": [
+        {
+          "width": 1440,
+          "mainLandmarks": 1,
+          "horizontalOverflow": 0
+        },
+        {
+          "width": 390,
+          "mainLandmarks": 1,
+          "horizontalOverflow": 0
+        }
+      ],
+      "errors": [],
+      "unanswered": [],
+      "failure": null
+    },
+    {
+      "route": "/care/settings",
+      "source": "typed-browser-fixtures",
+      "http": 200,
+      "address": "/00000000-0000-0000-0000-000000000001/care/settings",
+      "settled": true,
+      "expectedFixtureVisible": null,
+      "headings": [
+        "Care rules"
+      ],
+      "visibleExcerpt": "Care rules\n\nHow contact schedules and care status decide who needs follow-up.\n\nNo access to Member Care\n\nYour active assignment does not have access to Member Care. Switch to a Member Care assignment, or go to home.\n\nGo to home",
+      "views": [
+        {
+          "width": 1440,
+          "mainLandmarks": 1,
+          "horizontalOverflow": 0
+        },
+        {
+          "width": 390,
+          "mainLandmarks": 1,
+          "horizontalOverflow": 0
+        }
+      ],
+      "errors": [],
+      "unanswered": [],
+      "failure": null
+    },
+    {
+      "route": "/contributions",
+      "source": "typed-browser-fixtures",
+      "http": 200,
+      "address": "/00000000-0000-0000-0000-000000000001/contributions",
+      "settled": true,
+      "expectedFixtureVisible": true,
+      "headings": [
+        "Contributions",
+        "Needs attention10 items",
+        "Summary",
+        "Gifts"
+      ],
+      "visibleExcerpt": "Contributions\n\nFind a gift, check its payment and receipt, and refund, correct or resend it.\n\nSkip to gifts\nNeeds attention\n10 items\nThe 3 most urgent of 7 issue groups.\nShow all in grid\nCritical\n\nReceipt\n\n2 items\n\nReceipt email bounced for Priscilla Adeyemi ($75.00, Okafor Family Support).\n\nOpen contribution\nShow in grid\nHigh\n\nCorrection review\n\n2 items\n\nAmount correction $1,000.00 → $1,500.00 awaiting approval (requested by Joel Ramirez).\n\nOpen contribution\nShow in grid\nHigh\n\nProvider\n\n1 item\n\nCard declined for Luis Herrera ($200.00, Disaster Relief Fund).\n\nOpen contribution\nShow in grid\n\nAlso, not shown above: Receipt, high (1) · Pending refund, normal (1) · Recurring gift, normal (1) · Staged gift review, normal (2)\n\nSummary\n\nAll 60 gifts\n\nR",
+      "views": [
+        {
+          "width": 1440,
+          "mainLandmarks": 1,
+          "horizontalOverflow": 0
+        },
+        {
+          "width": 390,
+          "mainLandmarks": 1,
+          "horizontalOverflow": 0
+        }
+      ],
+      "errors": [],
+      "unanswered": [],
+      "failure": null
+    },
+    {
+      "route": "/crm",
+      "source": "typed-browser-fixtures",
+      "http": 200,
+      "address": "/00000000-0000-0000-0000-000000000001/crm",
+      "settled": true,
+      "expectedFixtureVisible": true,
+      "headings": [
+        "CRM"
+      ],
+      "visibleExcerpt": "CRM\n\nPeople, churches and organizations who give to and partner with you.\n\nRelationships\nNotes\nSkip to records\nType\nStatus\nPortal\nTags\n50 loaded\nRefresh\nExport donor report\nDownloads every donor's giving as CSV. Search and filters don't apply.\nView\nName\n\t\nType\n\tOwner\t\nStatus\n\t\nLast gift\n\t\nLifetime giving\n\t\nUpdated\n\t\nActions\n\n\nTL\nTheodore Lindqvist\nHigh school chemistry teacher\n\t\nIndividual\n\t\nPriya Nair\n\tActive\tOct 31, 2026\t\n$2,410.00\n\tOct 31, 2026\t\n\n\nOC\nOlivia Chen\n\t\nIndividual\n\t—\nNot set\n\tActive\t—\nNot set\n\t\n$0.00\n\tOct 30, 2026\t\n\n\nNB\nNorthfield Community Bank\nCommunity relations: Dana Holt\n\t\nOrganization\n\t—\nNot set\n\tActive\tOct 5, 2026\t\n$9,000.00\n\tOct 29, 2026\t\n\n\nCM\nChloe Martin\nNursing student\n\t\nIndividual\n\t—\nNot set\n\tActive\tOct 30, 2026\t\n$63",
+      "views": [
+        {
+          "width": 1440,
+          "mainLandmarks": 1,
+          "horizontalOverflow": 0
+        },
+        {
+          "width": 390,
+          "mainLandmarks": 1,
+          "horizontalOverflow": 0
+        }
+      ],
+      "errors": [],
+      "unanswered": [],
+      "failure": null
+    },
+    {
+      "route": "/crm/notes",
+      "source": "typed-browser-fixtures",
+      "http": 200,
+      "address": "/00000000-0000-0000-0000-000000000001/crm/notes",
+      "settled": true,
+      "expectedFixtureVisible": true,
+      "headings": [
+        "CRM notes",
+        "New note"
+      ],
+      "visibleExcerpt": "CRM notes\n\nNotes staff keep about the people and organizations they work with.\n\nCRM\nRelationships\nSkip to notes\nRefresh\nView\nNote\n\tAuthor\tLinked record\t\nUpdated\n\n\nWeekly finance sync\n\nOpen items: 2 failed receipts, 2 CRM posting failures, 1 refund request awaiting approval, 1 amount correction awaiting approval.\n\n\t\nMission Control\n\t—\nNot set\n\tOct 31, 2026\n\nYear-end call plan\n\nMargaret asked for a call the week of Dec 8 to finalize her $5,000 pledge from the vision dinner. She wants an update on the Kibera borehole before deciding...\n\n\t\nJoel Ramirez\n\t\nMargaret Okonkwo-Hale\n\tOct 31, 2026\n\nThank-you call completed\n\nCalled Chloe to thank her for her first gift. She heard about us through the campus ministry fair.\n\n\t\nJoel Ramirez\n\t\nChloe Martin\n\tOct 30,",
+      "views": [
+        {
+          "width": 1440,
+          "mainLandmarks": 1,
+          "horizontalOverflow": 0
+        },
+        {
+          "width": 390,
+          "mainLandmarks": 1,
+          "horizontalOverflow": 0
+        }
+      ],
+      "errors": [],
+      "unanswered": [],
+      "failure": null
+    },
+    {
+      "route": "/crm/relationships",
+      "source": "typed-browser-fixtures",
+      "http": 200,
+      "address": "/00000000-0000-0000-0000-000000000001/crm/relationships",
+      "settled": true,
+      "expectedFixtureVisible": true,
+      "headings": [
+        "CRM relationships"
+      ],
+      "visibleExcerpt": "CRM relationships\n\nSearch CRM records and review households, pledges and activity.\n\nCRM\nNotes\nSkip to relationships\nRelationships\n90\n\n50 people, 14 churches and organizations\n\nMonthly commitments\n$2,906.67\n\n6 active pledges\n\nHouseholds\n6\n\nDonors with a spouse on record\n\nActivity\n12\n\nLeaves out 3 private care entries\n\nAll\nPeople\nOrganizations\nChurches\nHouseholds\nPledges\nActivity\nRefresh\nView\nRelationship\n\tLocation\t\nStatus\n\t\nLast activity\n\n\nTheodore Lindqvist\nPerson\n\t\nMinneapolis, MN\n\tActive\tOct 31, 2026\n\nOlivia Chen\nPerson\n\t\nSan Jose, CA\n\tActive\tOct 30, 2026\n\nNorthfield Community Bank\nOrganization\n\t\nNorthfield, MN\n\tActive\tOct 29, 2026\n\nChloe Martin\nPerson\n\t\nOmaha, NE\n\tActive\tOct 29, 2026\n\nKenji Nakamura\nPerson\n\t\nSeattle, WA\n\tActive\tOct 28, 2026\n\nAaliy",
+      "views": [
+        {
+          "width": 1440,
+          "mainLandmarks": 1,
+          "horizontalOverflow": 0
+        },
+        {
+          "width": 390,
+          "mainLandmarks": 1,
+          "horizontalOverflow": 0
+        }
+      ],
+      "errors": [],
+      "unanswered": [],
+      "failure": null
+    },
+    {
+      "route": "/email",
+      "source": "typed-browser-fixtures",
+      "http": 200,
+      "address": "/00000000-0000-0000-0000-000000000001/email",
+      "settled": true,
+      "expectedFixtureVisible": null,
+      "headings": [
+        "Email Studio"
+      ],
+      "visibleExcerpt": "Email Studio\nTemplate name\nOpen template\nPreview\nMerge tag\nSave\nSend test email\nLoading email editor…\nx",
+      "views": [
+        {
+          "width": 1440,
+          "mainLandmarks": 1,
+          "horizontalOverflow": 0
+        },
+        {
+          "width": 390,
+          "mainLandmarks": 1,
+          "horizontalOverflow": 0
+        }
+      ],
+      "errors": [],
+      "unanswered": [],
+      "failure": null
+    },
+    {
+      "route": "/events",
+      "source": "typed-browser-fixtures",
+      "http": 200,
+      "address": "/00000000-0000-0000-0000-000000000001/events",
+      "settled": true,
+      "expectedFixtureVisible": null,
+      "headings": [
+        "Events"
+      ],
+      "visibleExcerpt": "Events\n\nEvent registration, venues, speakers and attendees will appear here when connected.\n\nEvents is not connected yet\nContinue managing registrations with your event organizer. Donors who give appear in CRM; event attendance and registration totals are not available here yet.\nOpen CRM",
+      "views": [
+        {
+          "width": 1440,
+          "mainLandmarks": 1,
+          "horizontalOverflow": 0
+        },
+        {
+          "width": 390,
+          "mainLandmarks": 1,
+          "horizontalOverflow": 0
+        }
+      ],
+      "errors": [],
+      "unanswered": [],
+      "failure": null
+    },
+    {
+      "route": "/feed",
+      "source": "local-postgrest",
+      "http": 200,
+      "address": "/00000000-0000-0000-0000-000000000001/feed",
+      "settled": true,
+      "expectedFixtureVisible": null,
+      "headings": [
+        "Moderation"
+      ],
+      "visibleExcerpt": "Moderation\n\nReview real ministry updates and recent comments from your organization.\n\nUpdates wait for review\nA missionary’s update reaches partners once someone other than its author approves it, unless their publication policy publishes it without review. Hiding, pinning and deleting are not connected here yet. Website ministry updates are managed separately in Web Studio.\nQueue\nAll posts\nProfiles\nCouldn’t load review queue\n\npermission denied for table posts\n\nRetry review queue\nCouldn’t load post counts\n\npermission denied for table posts\n\nRetry post counts\nRecent comments\n\nShowing the latest 20 of 20 comments.\n\nJordan Hale\n\nReply 6 with additional context.\n\nJordan Hale\n\nTop-level comment 14 with encouragement.\n\nJordan Hale\n\nReply 5 with addit",
+      "views": [
+        {
+          "width": 1440,
+          "mainLandmarks": 1,
+          "horizontalOverflow": 0
+        },
+        {
+          "width": 390,
+          "mainLandmarks": 1,
+          "horizontalOverflow": 0
+        }
+      ],
+      "errors": [],
+      "unanswered": null,
+      "failure": null
+    },
+    {
+      "route": "/feed/org-updates",
+      "source": "local-postgrest",
+      "http": 200,
+      "address": "/00000000-0000-0000-0000-000000000001/feed/org-updates",
+      "settled": true,
+      "expectedFixtureVisible": null,
+      "headings": [
+        "Organization updates"
+      ],
+      "visibleExcerpt": "Organization updates\n\nOrganization news for your partners.\n\nPublishing is not connected yet\nOrganization updates cannot be published or saved here yet. Missionaries publish ministry updates from their app feed; review those in Moderation.\nOpen Moderation",
+      "views": [
+        {
+          "width": 1440,
+          "mainLandmarks": 1,
+          "horizontalOverflow": 0
+        },
+        {
+          "width": 390,
+          "mainLandmarks": 1,
+          "horizontalOverflow": 0
+        }
+      ],
+      "errors": [],
+      "unanswered": null,
+      "failure": null
+    },
+    {
+      "route": "/help/about",
+      "source": "typed-browser-fixtures",
+      "http": 200,
+      "address": "/00000000-0000-0000-0000-000000000001/help/about",
+      "settled": true,
+      "expectedFixtureVisible": null,
+      "headings": [
+        "About",
+        "Deployment"
+      ],
+      "visibleExcerpt": "About\n\nVersion, source code and license for this deployment.\n\nDeployment\nProduct\nMission Control, by asymmetric.al\nVersion\ndevelop\nBuild date\nNot recorded\nSource for this deployment\nView the source for this deployment\n(opens in a new tab)\n\nhttps://github.com/Asymmetric-al/core/tree/develop\n\nThis build has no recorded commit, so the link opens the develop branch.\n\nLicense\n\nThis software is licensed under the GNU Affero General Public License v3.0 only (AGPL-3.0-only).\n\nRead the license\n(opens in a new tab)\nWarranty\n\nThis program comes with no warranty. We provide it as is, without warranties or conditions of any kind, to the extent permitted by law.",
+      "views": [
+        {
+          "width": 1440,
+          "mainLandmarks": 1,
+          "horizontalOverflow": 0
+        },
+        {
+          "width": 390,
+          "mainLandmarks": 1,
+          "horizontalOverflow": 0
+        }
+      ],
+      "errors": [],
+      "unanswered": [],
+      "failure": null
+    },
+    {
+      "route": "/mobilize",
+      "source": "typed-browser-fixtures",
+      "http": 200,
+      "address": "/00000000-0000-0000-0000-000000000001/mobilize",
+      "settled": true,
+      "expectedFixtureVisible": null,
+      "headings": [
+        "Mobilize"
+      ],
+      "visibleExcerpt": "Mobilize\n\nApplicant tracking and serving locations.\n\nPipeline not connected yet\nThe pipeline will track application, vetting, training and deployment. For now, continue managing applicants in your existing process. Locations is connected and manages the real public map.\nManage locations",
+      "views": [
+        {
+          "width": 1440,
+          "mainLandmarks": 1,
+          "horizontalOverflow": 0
+        },
+        {
+          "width": 390,
+          "mainLandmarks": 1,
+          "horizontalOverflow": 0
+        }
+      ],
+      "errors": [],
+      "unanswered": [],
+      "failure": null
+    },
+    {
+      "route": "/mobilize/locations",
+      "source": "typed-browser-fixtures",
+      "http": 200,
+      "address": "/00000000-0000-0000-0000-000000000001/mobilize/locations",
+      "settled": true,
+      "expectedFixtureVisible": null,
+      "headings": [
+        "Locations"
+      ],
+      "visibleExcerpt": "Locations\n\nWhere missionaries serve and projects run, on the public map.\n\nPlace on map\nAdd location\nMap\nList\nMissionary\nProject\nCustom",
+      "views": [
+        {
+          "width": 1440,
+          "mainLandmarks": 1,
+          "horizontalOverflow": 0
+        },
+        {
+          "width": 390,
+          "mainLandmarks": 1,
+          "horizontalOverflow": 0
+        }
+      ],
+      "errors": [],
+      "unanswered": [],
+      "failure": null
+    },
+    {
+      "route": "/pdf",
+      "source": "typed-browser-fixtures",
+      "http": 200,
+      "address": "/00000000-0000-0000-0000-000000000001/pdf",
+      "settled": true,
+      "expectedFixtureVisible": null,
+      "headings": [
+        "PDF Studio"
+      ],
+      "visibleExcerpt": "PDF Studio\nFree mode\nUntitled document\nDesktop\nMobile\nClassic editor\nOpen template\nExport\nSave\nPreparing document editor…\nx\nFree mode - Limited features",
+      "views": [
+        {
+          "width": 1440,
+          "mainLandmarks": 1,
+          "horizontalOverflow": 0
+        },
+        {
+          "width": 390,
+          "mainLandmarks": 1,
+          "horizontalOverflow": 0
+        }
+      ],
+      "errors": [],
+      "unanswered": [],
+      "failure": null
+    },
+    {
+      "route": "/reports",
+      "source": "typed-browser-fixtures",
+      "http": 200,
+      "address": "/00000000-0000-0000-0000-000000000001/reports",
+      "settled": true,
+      "expectedFixtureVisible": null,
+      "headings": [
+        "Reports",
+        "Funds"
+      ],
+      "visibleExcerpt": "Reports\n\nNet giving by fund, after refunds and corrections. Period: All time.\n\nFund\nMissionary\nDonor\nAll time\nSummary\nExport CSV\nNet giving\n$105,628.00\n\nSettled gifts, after refunds and corrections\n\nGifts\n537\n\nSettled gifts\n\nAverage gift\n$196.70\n\nPer settled gift\n\nDonors\n312\n\nDifferent people who gave\n\nGiving by fund\nNet giving, largest first. Period: All time.\n$0\n$15K\n$30K\n$45K\n$60K\nGeneral Fund\nClean WaterInitiative\nKenya School Build\nMedical Missions\nDisaster Relief\nBible Translation\nNet giving after refunds and corrections. Period: All time. General Fund: $48,250.00; Clean Water Initiative: $19,600.00; Kenya School Build: $14,125.00; Medical Missions: $11,080.00; Disaster Relief: $7,423.00; Bible Translation: $5,150.00.\n\nAll 6 funds.\n\nDonors by f",
+      "views": [
+        {
+          "width": 1440,
+          "mainLandmarks": 1,
+          "horizontalOverflow": 0
+        },
+        {
+          "width": 390,
+          "mainLandmarks": 1,
+          "horizontalOverflow": 0
+        }
+      ],
+      "errors": [],
+      "unanswered": [],
+      "failure": null
+    },
+    {
+      "route": "/settings",
+      "source": "typed-browser-fixtures",
+      "http": 200,
+      "address": "/00000000-0000-0000-0000-000000000001/settings",
+      "settled": true,
+      "expectedFixtureVisible": null,
+      "headings": [
+        "Administration",
+        "People and access",
+        "Services",
+        "Public identity"
+      ],
+      "visibleExcerpt": "Administration\n\nManage who can use Mission Control and how its services are set up.\n\nPeople and access\nMembers\n\nStaff and missionaries in this organization, their roles and invitations.\n\nServices\nEmail delivery\n\nConnect Resend, set the sender and check domain authentication.\n\nPayment accounts\n\nConnect Stripe accounts per legal entity and inspect binding status.\n\nEve\n\nThe assistant's release gate and emergency switches.\n\nPublic identity\nSites\n\nYour organization's Sites and the name donors see on their account.",
+      "views": [
+        {
+          "width": 1440,
+          "mainLandmarks": 1,
+          "horizontalOverflow": 0
+        },
+        {
+          "width": 390,
+          "mainLandmarks": 1,
+          "horizontalOverflow": 0
+        }
+      ],
+      "errors": [],
+      "unanswered": [],
+      "failure": null
+    },
+    {
+      "route": "/settings/eve",
+      "source": "local-postgrest",
+      "http": 200,
+      "address": "/00000000-0000-0000-0000-000000000001/settings/eve",
+      "settled": true,
+      "expectedFixtureVisible": null,
+      "headings": [
+        "Eve operations"
+      ],
+      "visibleExcerpt": "Eve operations\n\nGovernance state, approvals, policy and emergency controls for the Eve assistant.\n\nUpdated 05:13 PM\n\nOperations workspace\nEvery Eve setting and record, without using chat. Each panel opens in the tab named above it.\n\nOverview\n\nLaunch readiness\nChecks to pass before Eve goes live\nActive runs\nWork Eve is doing now or did recently\nFailures\nRuns that failed, with their errors\nAudit\nEve's decisions, private details removed\nEmergency controls\nStop Eve at once; every use is recorded\n\nApprovals and budgets\n\nApprovals\nActions waiting for a person to approve\nRecent actions\nWhat Eve did and what policy allowed\nBudgets\nSpending so far and hard limits\n\nPolicy and memory\n\nEval health\nTest results for the model policy\nMemory\nWhat Eve remembers, and ",
+      "views": [
+        {
+          "width": 1440,
+          "mainLandmarks": 1,
+          "horizontalOverflow": 0
+        },
+        {
+          "width": 390,
+          "mainLandmarks": 1,
+          "horizontalOverflow": 25
+        }
+      ],
+      "errors": [],
+      "unanswered": null,
+      "failure": null
+    },
+    {
+      "route": "/settings/integrations/resend",
+      "source": "typed-browser-fixtures",
+      "http": 200,
+      "address": "/00000000-0000-0000-0000-000000000001/settings/integrations/resend",
+      "settled": true,
+      "expectedFixtureVisible": null,
+      "headings": [
+        "Email delivery"
+      ],
+      "visibleExcerpt": "Email delivery\n\nSend receipts and email through your own verified domain with Resend.\n\nConnection active\nAPI key: ********a1b2\n\nLast verified 2026-11-28 09:52 UTC\n\nDisconnect\nSuggested senders\n1\nVerified domains\n1\nDeliverability score\n92%\nSend test email\nOpen Resend dashboard\n(opens in a new tab)\nRecommendations\nDMARC policy is set to none\nConsider quarantine once mail is aligned.\nDomain authentication\nexample.org\nVerified",
+      "views": [
+        {
+          "width": 1440,
+          "mainLandmarks": 1,
+          "horizontalOverflow": 0
+        },
+        {
+          "width": 390,
+          "mainLandmarks": 1,
+          "horizontalOverflow": 0
+        }
+      ],
+      "errors": [],
+      "unanswered": [],
+      "failure": null
+    },
+    {
+      "route": "/settings/payments",
+      "source": "local-postgrest",
+      "http": 200,
+      "address": "/00000000-0000-0000-0000-000000000001/settings/payments",
+      "settled": true,
+      "expectedFixtureVisible": null,
+      "headings": [
+        "Payment accounts"
+      ],
+      "visibleExcerpt": "Payment accounts\n\nConnect a Stripe account for each legal entity and review its binding version and status.\n\nUnable to load payment accounts\nA Supabase session is required.",
+      "views": [
+        {
+          "width": 1440,
+          "mainLandmarks": 1,
+          "horizontalOverflow": 0
+        },
+        {
+          "width": 390,
+          "mainLandmarks": 1,
+          "horizontalOverflow": 0
+        }
+      ],
+      "errors": [],
+      "unanswered": null,
+      "failure": null
+    },
+    {
+      "route": "/settings/sites",
+      "source": "local-postgrest",
+      "http": 200,
+      "address": "/00000000-0000-0000-0000-000000000001/settings/sites",
+      "settled": true,
+      "expectedFixtureVisible": null,
+      "headings": [
+        "Sites"
+      ],
+      "visibleExcerpt": "Sites\n\nCreate Sites, turn them off and on, and set the name donors see on their account.\n\nSites can't be loaded right now.\nTry again",
+      "views": [
+        {
+          "width": 1440,
+          "mainLandmarks": 1,
+          "horizontalOverflow": 0
+        },
+        {
+          "width": 390,
+          "mainLandmarks": 1,
+          "horizontalOverflow": 0
+        }
+      ],
+      "errors": [],
+      "unanswered": null,
+      "failure": null
+    },
+    {
+      "route": "/settings/teams",
+      "source": "local-postgrest",
+      "http": 200,
+      "address": "/00000000-0000-0000-0000-000000000001/settings/teams",
+      "settled": true,
+      "expectedFixtureVisible": null,
+      "headings": [
+        "Members",
+        "People",
+        "Pending invitations"
+      ],
+      "visibleExcerpt": "Members\n\nStaff and missionaries in this organization, their roles and invitations.\n\nInvite member\nPeople\n\nActive staff and missionary memberships in this organization.\n\nName\n\t\nEmail\n\t\nRole\n\t\nActions\n\n\t\t\t\n\t\t\t\n\t\t\t\n\t\t\t\n\t\t\t\n\t\t\t\n\t\t\t\n\t\t\t\n\t\t\t\n\t\t\t\nPending invitations\n\nNo pending invitations.",
+      "views": [
+        {
+          "width": 1440,
+          "mainLandmarks": 1,
+          "horizontalOverflow": 0
+        },
+        {
+          "width": 390,
+          "mainLandmarks": 1,
+          "horizontalOverflow": 0
+        }
+      ],
+      "errors": [],
+      "unanswered": null,
+      "failure": null
+    },
+    {
+      "route": "/sign",
+      "source": "typed-browser-fixtures",
+      "http": 200,
+      "address": "/00000000-0000-0000-0000-000000000001/sign",
+      "settled": true,
+      "expectedFixtureVisible": null,
+      "headings": [
+        "Sign Studio"
+      ],
+      "visibleExcerpt": "Sign Studio\n\nSend documents for signature and keep the signed copies.\n\nSign Studio is not set up yet\nSignature requests, templates and signed documents will appear here once a signing service is connected. Until then, keep agreements with the person's record in the CRM.\nOpen CRM",
+      "views": [
+        {
+          "width": 1440,
+          "mainLandmarks": 1,
+          "horizontalOverflow": 0
+        },
+        {
+          "width": 390,
+          "mainLandmarks": 1,
+          "horizontalOverflow": 0
+        }
+      ],
+      "errors": [],
+      "unanswered": [],
+      "failure": null
+    },
+    {
+      "route": "/support",
+      "source": "typed-browser-fixtures",
+      "http": 200,
+      "address": "/00000000-0000-0000-0000-000000000001/support",
+      "settled": true,
+      "expectedFixtureVisible": null,
+      "headings": [
+        "Support Hub"
+      ],
+      "visibleExcerpt": "Support Hub\n\nAnswer donor, applicant and missionary email together in shared inboxes.\n\nInbox\nTickets\nReports\nSettings\nSupport agent setup\n\nYou’re not set up as a support agent yet. Ask a support admin to set you up as an agent.\n\nOpen\n8\n\nAwaiting first reply\n\nUnassigned\n2\nNeeds attention\n\nActive, no agent yet\n\nPast due\n2\nNeeds attention\n\nPast the reply target\n\nFirst reply\n7 h\n\nInbox average\n\nAll\n14\n, 14 conversations\nMine\n0\n, 0 conversations\nUnassigned\n2\n, 2 conversations\nPast due\n2\n, 2 conversations\nEscalated\n1\n, 1 conversation\nSaved views\nOpen receipts\nTrip questions\nSave filter\nAll statuses\nLabels\nAny assignee\nBoard\nTable\nOpen\n8\n\nDonor messages waiting on a first reply.\n\nMaria Chen\n2h\n\nReceipt for my March gift\n\nHigh\nReceipts\nD\nThomas Becker\n5h\n\n",
+      "views": [
+        {
+          "width": 1440,
+          "mainLandmarks": 1,
+          "horizontalOverflow": 0
+        },
+        {
+          "width": 390,
+          "mainLandmarks": 1,
+          "horizontalOverflow": 0
+        }
+      ],
+      "errors": [],
+      "unanswered": [],
+      "failure": null
+    },
+    {
+      "route": "/support/contacts",
+      "source": "local-postgrest",
+      "http": 200,
+      "address": "/00000000-0000-0000-0000-000000000001/support/contacts",
+      "settled": true,
+      "expectedFixtureVisible": null,
+      "headings": [
+        "Support contacts"
+      ],
+      "visibleExcerpt": "Support contacts\n\nSaved contacts in your organization.\n\nSearch contacts\nSearch\n\nShowing 0 of 0 contacts\n\nNo saved contacts yet\nSaved support contacts will appear here.",
+      "views": [
+        {
+          "width": 1440,
+          "mainLandmarks": 1,
+          "horizontalOverflow": 0
+        },
+        {
+          "width": 390,
+          "mainLandmarks": 1,
+          "horizontalOverflow": 0
+        }
+      ],
+      "errors": [],
+      "unanswered": null,
+      "failure": null
+    },
+    {
+      "route": "/support?id=conv-1001",
+      "source": "typed-browser-fixtures",
+      "http": 200,
+      "address": "/00000000-0000-0000-0000-000000000001/support",
+      "settled": true,
+      "expectedFixtureVisible": null,
+      "headings": [
+        "Support Hub",
+        "Receipt for my March gift"
+      ],
+      "visibleExcerpt": "Support Hub\n\nAnswer donor, applicant and missionary email together in shared inboxes.\n\nInbox\nTickets\nReports\nSettings\nSupport agent setup\n\nYou’re not set up as a support agent yet. Ask a support admin to set you up as an agent.\n\nOpen\n8\n\nAwaiting first reply\n\nUnassigned\n2\nNeeds attention\n\nActive, no agent yet\n\nPast due\n2\nNeeds attention\n\nPast the reply target\n\nFirst reply\n7 h\n\nInbox average\n\nAll\n14\n, 14 conversations\nMine\n0\n, 0 conversations\nUnassigned\n2\n, 2 conversations\nPast due\n2\n, 2 conversations\nEscalated\n1\n, 1 conversation\nSaved views\nOpen receipts\nTrip questions\nSave filter\nAll statuses\nLabels\nAny assignee\nBoard\nTable\nOpen\n8\nPending\n3\nSnoozed\n1\nResolved\n2\nOpen\n8\n\nDonor messages waiting on a first reply.\n\nMaria Chen\n2h\n\nReceipt for my March gi",
+      "views": [
+        {
+          "width": 1440,
+          "mainLandmarks": 1,
+          "horizontalOverflow": 0
+        },
+        {
+          "width": 390,
+          "mainLandmarks": 0,
+          "horizontalOverflow": 0
+        }
+      ],
+      "errors": [],
+      "unanswered": [],
+      "failure": null
+    },
+    {
+      "route": "/support/knowledge",
+      "source": "typed-browser-fixtures",
+      "http": 200,
+      "address": "/00000000-0000-0000-0000-000000000001/support/knowledge",
+      "settled": true,
+      "expectedFixtureVisible": null,
+      "headings": [
+        "Support knowledge"
+      ],
+      "visibleExcerpt": "Support knowledge\n\nInternal knowledge for support replies.\n\nKnowledge library isn’t available yet\nUse a saved canned response for reusable reply text.\nManage canned responses",
+      "views": [
+        {
+          "width": 1440,
+          "mainLandmarks": 1,
+          "horizontalOverflow": 0
+        },
+        {
+          "width": 390,
+          "mainLandmarks": 1,
+          "horizontalOverflow": 0
+        }
+      ],
+      "errors": [],
+      "unanswered": [],
+      "failure": null
+    },
+    {
+      "route": "/support/macros",
+      "source": "typed-browser-fixtures",
+      "http": 200,
+      "address": "/00000000-0000-0000-0000-000000000001/support/macros",
+      "settled": true,
+      "expectedFixtureVisible": null,
+      "headings": [
+        "Macros",
+        "Macros"
+      ],
+      "visibleExcerpt": "Macros\n\nManage inbox routing, replies and team preferences.\n\nInbox\nTickets\nReports\nSettings\n\nRouting\n\nInbox identity\nCollaborators\nAssignment rules\nBusiness hours\nSLA policies\n\nReplies\n\nSignatures\nCanned responses\nMacros\nLabels\n\nWorkflow\n\nSaved views\nInbox rules\nNotifications\nMacros\nSteps an agent runs on a conversation at once, from the reply composer or the command palette.\nNew macro\nReceipt resent\n\nSend the receipt template and resolve.\n\nAdd label: Receipts\nSet status: Resolved\nHand to mobilization\n\nRoute trip questions to the mobilization team.\n\nAdd label: Trips\nSet priority: Normal",
+      "views": [
+        {
+          "width": 1440,
+          "mainLandmarks": 1,
+          "horizontalOverflow": 0
+        },
+        {
+          "width": 390,
+          "mainLandmarks": 1,
+          "horizontalOverflow": 0
+        }
+      ],
+      "errors": [],
+      "unanswered": [],
+      "failure": null
+    },
+    {
+      "route": "/support/reports",
+      "source": "typed-browser-fixtures",
+      "http": 200,
+      "address": "/00000000-0000-0000-0000-000000000001/support/reports",
+      "settled": true,
+      "expectedFixtureVisible": null,
+      "headings": [
+        "Reports overview",
+        "In this range",
+        "Right now"
+      ],
+      "visibleExcerpt": "Reports overview\n\nVolume, response time and resolution in the selected range, alongside conversations waiting now.\n\nInbox\nTickets\nReports\nSettings\nOverview\nAgents\nTeams\nLabels\nMessages\nFrom\nTo\nGroup by\nDay\nBusiness hours only\nOff\nScope\nAll\nReset\nExport\nIn this range\nCreated\n14\n\nConversations started in range\n\nFirst reply\n7 h\n\nAverage of 5 conversations started in this range\n\nResolution\n6 h\n\nAverage of 2 conversations started in this range\n\nRight now\nOpen or pending\n11\n\n8 open · 3 pending\n\nConversations created\nNew donor conversations by period.\n2026-11-05\n2026-11-11\n2026-11-17\n2026-11-23\n2026-12-01\n0\n2\n4\n6\n8\n2026-11-01: 0 conversations created. 2026-11-02: 0 conversations created. 2026-11-03: 0 conversations created. 2026-11-04: 0 conversations crea",
+      "views": [
+        {
+          "width": 1440,
+          "mainLandmarks": 1,
+          "horizontalOverflow": 0
+        },
+        {
+          "width": 390,
+          "mainLandmarks": 1,
+          "horizontalOverflow": 0
+        }
+      ],
+      "errors": [],
+      "unanswered": [],
+      "failure": null
+    },
+    {
+      "route": "/support/reports/agents",
+      "source": "typed-browser-fixtures",
+      "http": 200,
+      "address": "/00000000-0000-0000-0000-000000000001/support/reports/agents",
+      "settled": true,
+      "expectedFixtureVisible": null,
+      "headings": [
+        "Agents"
+      ],
+      "visibleExcerpt": "Agents\n\nHow many conversations created in the selected range are assigned to each agent.\n\nInbox\nTickets\nReports\nSettings\nOverview\nAgents\nTeams\nLabels\nMessages\nFrom\nTo\nReset\nExport\n2 conversations have no agent yet\n\nCounted apart from the agents below. Assign them from the inbox.\n\nConversations per agent\nHow the selected range's conversations are spread across agents.\nDana Reyes\nMarcus Hill\nAiko Tanaka\nRuth Adeyemi\n0\n1\n2\n3\n4\nDana Reyes: 4 conversations per agent. Marcus Hill: 3 conversations per agent. Aiko Tanaka: 3 conversations per agent. Ruth Adeyemi: 2 conversations per agent.\n\nAgent conversation totals\n\nAgent\n\t\nConversations\n\nDana Reyes\t\n4\n\nMarcus Hill\t\n3\n\nAiko Tanaka\t\n3\n\nRuth Adeyemi\t\n2",
+      "views": [
+        {
+          "width": 1440,
+          "mainLandmarks": 1,
+          "horizontalOverflow": 0
+        },
+        {
+          "width": 390,
+          "mainLandmarks": 1,
+          "horizontalOverflow": 0
+        }
+      ],
+      "errors": [],
+      "unanswered": [],
+      "failure": null
+    },
+    {
+      "route": "/support/reports/inbox",
+      "source": "typed-browser-fixtures",
+      "http": 200,
+      "address": "/00000000-0000-0000-0000-000000000001/support/reports/inbox",
+      "settled": true,
+      "expectedFixtureVisible": null,
+      "headings": [
+        "Messages",
+        "In this range",
+        "Right now"
+      ],
+      "visibleExcerpt": "Messages\n\nDonor emails received, replies sent and conversations resolved in the selected range.\n\nInbox\nTickets\nReports\nSettings\nOverview\nAgents\nTeams\nLabels\nMessages\nFrom\nTo\nGroup by\nDay\nBusiness hours only\nOff\nInbox\nDonor Care\nReset\nExport\nIn this range\nMessages received\n23\n\nInbound emails in range\n\nMessages sent\n5\n\nOutbound replies in range\n\nResolved\n2\n\nConversations resolved in range\n\nRight now\nSnoozed\n1\n\nSnoozed now, including ready to wake\n\nMessages received\nInbound donor emails by period.\n2026-11-05\n2026-11-11\n2026-11-17\n2026-11-23\n2026-12-01\n0\n4\n8\n12\n16\n2026-11-01: 0 messages received. 2026-11-02: 0 messages received. 2026-11-03: 0 messages received. 2026-11-04: 0 messages received. 2026-11-05: 0 messages received. 2026-11-06: 0 messages recei",
+      "views": [
+        {
+          "width": 1440,
+          "mainLandmarks": 1,
+          "horizontalOverflow": 0
+        },
+        {
+          "width": 390,
+          "mainLandmarks": 1,
+          "horizontalOverflow": 0
+        }
+      ],
+      "errors": [],
+      "unanswered": [],
+      "failure": null
+    },
+    {
+      "route": "/support/reports/labels",
+      "source": "typed-browser-fixtures",
+      "http": 200,
+      "address": "/00000000-0000-0000-0000-000000000001/support/reports/labels",
+      "settled": true,
+      "expectedFixtureVisible": null,
+      "headings": [
+        "Labels"
+      ],
+      "visibleExcerpt": "Labels\n\nHow many conversations created in the selected range carry each label.\n\nInbox\nTickets\nReports\nSettings\nOverview\nAgents\nTeams\nLabels\nMessages\nFrom\nTo\nScope\nAll\nReset\nExport\nConversations per label\nDonor-care label mix in the selected window.\nReceipts\nRecurring\nTrips\nAddress change\nUrgent\nPrayer\n0\n2\n4\n6\n8\nReceipts: 5 conversations per label. Recurring: 2 conversations per label. Trips: 2 conversations per label. Address change: 1 conversations per label. Urgent: 1 conversations per label. Prayer: 1 conversations per label.\n\nConversations per label\n\nLabel\n\t\nConversations\n\nReceipts\t\n5\n\nRecurring\t\n2\n\nTrips\t\n2\n\nAddress change\t\n1\n\nUrgent\t\n1\n\nPrayer\t\n1",
+      "views": [
+        {
+          "width": 1440,
+          "mainLandmarks": 1,
+          "horizontalOverflow": 0
+        },
+        {
+          "width": 390,
+          "mainLandmarks": 1,
+          "horizontalOverflow": 0
+        }
+      ],
+      "errors": [],
+      "unanswered": [],
+      "failure": null
+    },
+    {
+      "route": "/support/reports/overview",
+      "source": "typed-browser-fixtures",
+      "http": 200,
+      "address": "/00000000-0000-0000-0000-000000000001/support/reports/overview",
+      "settled": true,
+      "expectedFixtureVisible": null,
+      "headings": [
+        "Reports overview",
+        "In this range",
+        "Right now"
+      ],
+      "visibleExcerpt": "Reports overview\n\nVolume, response time and resolution in the selected range, alongside conversations waiting now.\n\nInbox\nTickets\nReports\nSettings\nOverview\nAgents\nTeams\nLabels\nMessages\nFrom\nTo\nGroup by\nDay\nBusiness hours only\nOff\nScope\nAll\nReset\nExport\nIn this range\nCreated\n14\n\nConversations started in range\n\nFirst reply\n7 h\n\nAverage of 5 conversations started in this range\n\nResolution\n6 h\n\nAverage of 2 conversations started in this range\n\nRight now\nOpen or pending\n11\n\n8 open · 3 pending\n\nConversations created\nNew donor conversations by period.\n2026-11-05\n2026-11-11\n2026-11-17\n2026-11-23\n2026-12-01\n0\n2\n4\n6\n8\n2026-11-01: 0 conversations created. 2026-11-02: 0 conversations created. 2026-11-03: 0 conversations created. 2026-11-04: 0 conversations crea",
+      "views": [
+        {
+          "width": 1440,
+          "mainLandmarks": 1,
+          "horizontalOverflow": 0
+        },
+        {
+          "width": 390,
+          "mainLandmarks": 1,
+          "horizontalOverflow": 0
+        }
+      ],
+      "errors": [],
+      "unanswered": [],
+      "failure": null
+    },
+    {
+      "route": "/support/reports/teams",
+      "source": "typed-browser-fixtures",
+      "http": 200,
+      "address": "/00000000-0000-0000-0000-000000000001/support/reports/teams",
+      "settled": true,
+      "expectedFixtureVisible": null,
+      "headings": [
+        "Teams"
+      ],
+      "visibleExcerpt": "Teams\n\nHow many conversations created in the selected range are assigned to each team.\n\nInbox\nTickets\nReports\nSettings\nOverview\nAgents\nTeams\nLabels\nMessages\nFrom\nTo\nScope\nAll\nReset\nExport\nConversations per team\n3 teams, grouped by conversations in range.\nDonor Care\nMobilization\nMissionary Support\n0\n2\n4\n6\n8\nDonor Care: 8 conversations per team. Mobilization: 3 conversations per team. Missionary Support: 3 conversations per team.\n\nConversations per team\n\nTeam\n\t\nConversations\n\nDonor Care\t\n8\n\nMobilization\t\n3\n\nMissionary Support\t\n3",
+      "views": [
+        {
+          "width": 1440,
+          "mainLandmarks": 1,
+          "horizontalOverflow": 0
+        },
+        {
+          "width": 390,
+          "mainLandmarks": 1,
+          "horizontalOverflow": 0
+        }
+      ],
+      "errors": [],
+      "unanswered": [],
+      "failure": null
+    },
+    {
+      "route": "/support/settings",
+      "source": "typed-browser-fixtures",
+      "http": 200,
+      "address": "/00000000-0000-0000-0000-000000000001/support/settings",
+      "settled": true,
+      "expectedFixtureVisible": null,
+      "headings": [
+        "Inbox identity",
+        "Donor Care inbox"
+      ],
+      "visibleExcerpt": "Inbox identity\n\nManage inbox routing, replies and team preferences.\n\nInbox\nTickets\nReports\nSettings\n\nRouting\n\nInbox identity\nCollaborators\nAssignment rules\nBusiness hours\nSLA policies\n\nReplies\n\nSignatures\nCanned responses\nMacros\nLabels\n\nWorkflow\n\nSaved views\nInbox rules\nNotifications\nSaved, not applied yet\nThe default signature, SLA policy and business hours are saved for this inbox, but replies, SLA timers and reports don’t use them yet.\nDonor Care inbox\nDefault signature\n\nThe signature this inbox’s replies would use.\n\nDonor Care team\nDefault SLA policy\n\nThe response targets new conversations in this inbox would get.\n\nStandard\nBusiness hours\n\nThe working hours this inbox would follow.\n\nStandard week\nDonor panel\n\nShow the donor's CRM record besid",
+      "views": [
+        {
+          "width": 1440,
+          "mainLandmarks": 1,
+          "horizontalOverflow": 0
+        },
+        {
+          "width": 390,
+          "mainLandmarks": 1,
+          "horizontalOverflow": 0
+        }
+      ],
+      "errors": [],
+      "unanswered": [],
+      "failure": null
+    },
+    {
+      "route": "/support/settings/assignment",
+      "source": "typed-browser-fixtures",
+      "http": 200,
+      "address": "/00000000-0000-0000-0000-000000000001/support/settings/assignment",
+      "settled": true,
+      "expectedFixtureVisible": null,
+      "headings": [
+        "Assignment rules",
+        "How conversations are assigned"
+      ],
+      "visibleExcerpt": "Assignment rules\n\nManage inbox routing, replies and team preferences.\n\nInbox\nTickets\nReports\nSettings\n\nRouting\n\nInbox identity\nCollaborators\nAssignment rules\nBusiness hours\nSLA policies\n\nReplies\n\nSignatures\nCanned responses\nMacros\nLabels\n\nWorkflow\n\nSaved views\nInbox rules\nNotifications\nHow conversations are assigned\nNothing assigns conversations automatically yet, so agents assign them by hand.\nNew conversations wait in the Unassigned view of the inbox.\nAn agent opens one and chooses Assign to me, or assigns it to a teammate from the conversation's assignee menu.\nThe same menu reassigns or unassigns a conversation at any time.",
+      "views": [
+        {
+          "width": 1440,
+          "mainLandmarks": 1,
+          "horizontalOverflow": 0
+        },
+        {
+          "width": 390,
+          "mainLandmarks": 1,
+          "horizontalOverflow": 0
+        }
+      ],
+      "errors": [],
+      "unanswered": [],
+      "failure": null
+    },
+    {
+      "route": "/support/settings/automations",
+      "source": "typed-browser-fixtures",
+      "http": 200,
+      "address": "/00000000-0000-0000-0000-000000000001/support/settings/automations",
+      "settled": true,
+      "expectedFixtureVisible": null,
+      "headings": [
+        "Inbox rules",
+        "Inbox rules"
+      ],
+      "visibleExcerpt": "Inbox rules\n\nManage inbox routing, replies and team preferences.\n\nInbox\nTickets\nReports\nSettings\n\nRouting\n\nInbox identity\nCollaborators\nAssignment rules\nBusiness hours\nSLA policies\n\nReplies\n\nSignatures\nCanned responses\nMacros\nLabels\n\nWorkflow\n\nSaved views\nInbox rules\nNotifications\nSaved, not applied yet\nRules don’t run on their own yet, so saving a rule changes no conversations. Open a rule to see what its dry run would change.\nInbox rules\nEach rule names a trigger, the conditions to check and the actions to take.\nNew rule\nTag receipt requests\nConversation created\n\nLabel new conversations that mention a receipt.\n\n1 condition · 1 action",
+      "views": [
+        {
+          "width": 1440,
+          "mainLandmarks": 1,
+          "horizontalOverflow": 0
+        },
+        {
+          "width": 390,
+          "mainLandmarks": 1,
+          "horizontalOverflow": 0
+        }
+      ],
+      "errors": [],
+      "unanswered": [],
+      "failure": null
+    },
+    {
+      "route": "/support/settings/business-hours",
+      "source": "typed-browser-fixtures",
+      "http": 200,
+      "address": "/00000000-0000-0000-0000-000000000001/support/settings/business-hours",
+      "settled": true,
+      "expectedFixtureVisible": null,
+      "headings": [
+        "Business hours",
+        "Business hours"
+      ],
+      "visibleExcerpt": "Business hours\n\nManage inbox routing, replies and team preferences.\n\nInbox\nTickets\nReports\nSettings\n\nRouting\n\nInbox identity\nCollaborators\nAssignment rules\nBusiness hours\nSLA policies\n\nReplies\n\nSignatures\nCanned responses\nMacros\nLabels\n\nWorkflow\n\nSaved views\nInbox rules\nNotifications\nSaved, not applied yet\nOnly the reports business-hours filter uses the default schedule today, and it reads the times as UTC. SLA timers and off-hours automation don’t run yet.\nBusiness hours\nWhen donor care staff are on the clock.\nNew schedule\nStandard week\nDefault\n\nAmerica/Chicago · 5 working days · 1 holiday",
+      "views": [
+        {
+          "width": 1440,
+          "mainLandmarks": 1,
+          "horizontalOverflow": 0
+        },
+        {
+          "width": 390,
+          "mainLandmarks": 1,
+          "horizontalOverflow": 0
+        }
+      ],
+      "errors": [],
+      "unanswered": [],
+      "failure": null
+    },
+    {
+      "route": "/support/settings/canned-responses",
+      "source": "typed-browser-fixtures",
+      "http": 200,
+      "address": "/00000000-0000-0000-0000-000000000001/support/settings/canned-responses",
+      "settled": true,
+      "expectedFixtureVisible": null,
+      "headings": [
+        "Canned responses",
+        "Canned responses"
+      ],
+      "visibleExcerpt": "Canned responses\n\nManage inbox routing, replies and team preferences.\n\nInbox\nTickets\nReports\nSettings\n\nRouting\n\nInbox identity\nCollaborators\nAssignment rules\nBusiness hours\nSLA policies\n\nReplies\n\nSignatures\nCanned responses\nMacros\nLabels\n\nWorkflow\n\nSaved views\nInbox rules\nNotifications\nCanned responses\nReplies you send often. In the reply composer, type / and the shortcode to insert one.\nNew response\nReceipt resend\n/receipt\n\nThank you for your gift! I've attached your receipt to this email.\n\nUpdate card details\n/card\n\nYou can update your card from your giving account at any time.",
+      "views": [
+        {
+          "width": 1440,
+          "mainLandmarks": 1,
+          "horizontalOverflow": 0
+        },
+        {
+          "width": 390,
+          "mainLandmarks": 1,
+          "horizontalOverflow": 0
+        }
+      ],
+      "errors": [],
+      "unanswered": [],
+      "failure": null
+    },
+    {
+      "route": "/support/settings/collaborators",
+      "source": "typed-browser-fixtures",
+      "http": 200,
+      "address": "/00000000-0000-0000-0000-000000000001/support/settings/collaborators",
+      "settled": true,
+      "expectedFixtureVisible": null,
+      "headings": [
+        "Collaborators",
+        "Collaborators",
+        "Teams"
+      ],
+      "visibleExcerpt": "Collaborators\n\nManage inbox routing, replies and team preferences.\n\nInbox\nTickets\nReports\nSettings\n\nRouting\n\nInbox identity\nCollaborators\nAssignment rules\nBusiness hours\nSLA policies\n\nReplies\n\nSignatures\nCanned responses\nMacros\nLabels\n\nWorkflow\n\nSaved views\nInbox rules\nNotifications\nCollaborators\nPeople who can work on donor care conversations.\nDR\nDana Reyes\n\nDonor care lead · dana.reyes@example.org\n\nMH\nMarcus Hill\n\nDonor care · marcus.hill@example.org\n\nAT\nAiko Tanaka\n\nMobilization · aiko.tanaka@example.org\n\nRA\nRuth Adeyemi\n\nMissionary support · ruth.adeyemi@example.org\n\nSaved, not applied yet\nTeams are saved, but conversations can’t be assigned to a team yet, so a macro’s Assign team step is skipped.\nTeams\nGroups of collaborators, such as re",
+      "views": [
+        {
+          "width": 1440,
+          "mainLandmarks": 1,
+          "horizontalOverflow": 0
+        },
+        {
+          "width": 390,
+          "mainLandmarks": 1,
+          "horizontalOverflow": 0
+        }
+      ],
+      "errors": [],
+      "unanswered": [],
+      "failure": null
+    },
+    {
+      "route": "/support/settings/inbox",
+      "source": "typed-browser-fixtures",
+      "http": 200,
+      "address": "/00000000-0000-0000-0000-000000000001/support/settings/inbox",
+      "settled": true,
+      "expectedFixtureVisible": null,
+      "headings": [
+        "Inbox identity",
+        "Donor Care inbox"
+      ],
+      "visibleExcerpt": "Inbox identity\n\nManage inbox routing, replies and team preferences.\n\nInbox\nTickets\nReports\nSettings\n\nRouting\n\nInbox identity\nCollaborators\nAssignment rules\nBusiness hours\nSLA policies\n\nReplies\n\nSignatures\nCanned responses\nMacros\nLabels\n\nWorkflow\n\nSaved views\nInbox rules\nNotifications\nSaved, not applied yet\nThe default signature, SLA policy and business hours are saved for this inbox, but replies, SLA timers and reports don’t use them yet.\nDonor Care inbox\nDefault signature\n\nThe signature this inbox’s replies would use.\n\nDonor Care team\nDefault SLA policy\n\nThe response targets new conversations in this inbox would get.\n\nStandard\nBusiness hours\n\nThe working hours this inbox would follow.\n\nStandard week\nDonor panel\n\nShow the donor's CRM record besid",
+      "views": [
+        {
+          "width": 1440,
+          "mainLandmarks": 1,
+          "horizontalOverflow": 0
+        },
+        {
+          "width": 390,
+          "mainLandmarks": 1,
+          "horizontalOverflow": 0
+        }
+      ],
+      "errors": [],
+      "unanswered": [],
+      "failure": null
+    },
+    {
+      "route": "/support/settings/labels",
+      "source": "typed-browser-fixtures",
+      "http": 200,
+      "address": "/00000000-0000-0000-0000-000000000001/support/settings/labels",
+      "settled": true,
+      "expectedFixtureVisible": null,
+      "headings": [
+        "Labels",
+        "Labels"
+      ],
+      "visibleExcerpt": "Labels\n\nManage inbox routing, replies and team preferences.\n\nInbox\nTickets\nReports\nSettings\n\nRouting\n\nInbox identity\nCollaborators\nAssignment rules\nBusiness hours\nSLA policies\n\nReplies\n\nSignatures\nCanned responses\nMacros\nLabels\n\nWorkflow\n\nSaved views\nInbox rules\nNotifications\nLabels\nTag donor conversations across the inbox, board, and reports.\nNew label\nReceipts\n\nReceipt requests and corrections.\n\nRecurring\n\nRecurring gift changes.\n\nUrgent\n\nNeeds a same-day answer.\n\nTrips\n\nShort-term trip questions.\n\nAddress change\n\nDonor contact updates.\n\nPrayer\n\nPrayer requests to pass on.",
+      "views": [
+        {
+          "width": 1440,
+          "mainLandmarks": 1,
+          "horizontalOverflow": 0
+        },
+        {
+          "width": 390,
+          "mainLandmarks": 1,
+          "horizontalOverflow": 0
+        }
+      ],
+      "errors": [],
+      "unanswered": [],
+      "failure": null
+    },
+    {
+      "route": "/support/settings/macros",
+      "source": "typed-browser-fixtures",
+      "http": 200,
+      "address": "/00000000-0000-0000-0000-000000000001/support/settings/macros",
+      "settled": true,
+      "expectedFixtureVisible": null,
+      "headings": [
+        "Macros",
+        "Macros"
+      ],
+      "visibleExcerpt": "Macros\n\nManage inbox routing, replies and team preferences.\n\nInbox\nTickets\nReports\nSettings\n\nRouting\n\nInbox identity\nCollaborators\nAssignment rules\nBusiness hours\nSLA policies\n\nReplies\n\nSignatures\nCanned responses\nMacros\nLabels\n\nWorkflow\n\nSaved views\nInbox rules\nNotifications\nMacros\nSteps an agent runs on a conversation at once, from the reply composer or the command palette.\nNew macro\nReceipt resent\n\nSend the receipt template and resolve.\n\nAdd label: Receipts\nSet status: Resolved\nHand to mobilization\n\nRoute trip questions to the mobilization team.\n\nAdd label: Trips\nSet priority: Normal",
+      "views": [
+        {
+          "width": 1440,
+          "mainLandmarks": 1,
+          "horizontalOverflow": 0
+        },
+        {
+          "width": 390,
+          "mainLandmarks": 1,
+          "horizontalOverflow": 0
+        }
+      ],
+      "errors": [],
+      "unanswered": [],
+      "failure": null
+    },
+    {
+      "route": "/support/settings/notifications",
+      "source": "typed-browser-fixtures",
+      "http": 200,
+      "address": "/00000000-0000-0000-0000-000000000001/support/settings/notifications",
+      "settled": true,
+      "expectedFixtureVisible": null,
+      "headings": [
+        "Notifications",
+        "Notification preferences",
+        "Not available yet"
+      ],
+      "visibleExcerpt": "Notifications\n\nManage inbox routing, replies and team preferences.\n\nInbox\nTickets\nReports\nSettings\n\nRouting\n\nInbox identity\nCollaborators\nAssignment rules\nBusiness hours\nSLA policies\n\nReplies\n\nSignatures\nCanned responses\nMacros\nLabels\n\nWorkflow\n\nSaved views\nInbox rules\nNotifications\nNotification preferences\nChoose what the For you note above the inbox’s conversations counts. Each agent has their own choices.\n\nYou’re not set up as a support agent yet. Ask a support admin to set you up as an agent.\n\nNot available yet\nSupport Hub does not send these alerts, so there is nothing to turn on or off.\nEmail when a teammate mentions you in a private note\nEmail when a conversation is assigned to you\nA daily digest email of donor conversations\nIn-app alerts ",
+      "views": [
+        {
+          "width": 1440,
+          "mainLandmarks": 1,
+          "horizontalOverflow": 0
+        },
+        {
+          "width": 390,
+          "mainLandmarks": 1,
+          "horizontalOverflow": 0
+        }
+      ],
+      "errors": [],
+      "unanswered": [],
+      "failure": null
+    },
+    {
+      "route": "/support/settings/saved-views",
+      "source": "typed-browser-fixtures",
+      "http": 200,
+      "address": "/00000000-0000-0000-0000-000000000001/support/settings/saved-views",
+      "settled": true,
+      "expectedFixtureVisible": null,
+      "headings": [
+        "Saved views",
+        "Saved views"
+      ],
+      "visibleExcerpt": "Saved views\n\nManage inbox routing, replies and team preferences.\n\nInbox\nTickets\nReports\nSettings\n\nRouting\n\nInbox identity\nCollaborators\nAssignment rules\nBusiness hours\nSLA policies\n\nReplies\n\nSignatures\nCanned responses\nMacros\nLabels\n\nWorkflow\n\nSaved views\nInbox rules\nNotifications\nSaved views\nNamed inbox filters. Workspace views are for everyone; personal views belong to one agent. Create new views from the inbox toolbar.\nOpen receipts\nWorkspace\n\nAll conversations · Open · 1 label · Table layout\n\nTrip questions\nWorkspace\n\nAll conversations · · 1 label · Board layout",
+      "views": [
+        {
+          "width": 1440,
+          "mainLandmarks": 1,
+          "horizontalOverflow": 0
+        },
+        {
+          "width": 390,
+          "mainLandmarks": 1,
+          "horizontalOverflow": 0
+        }
+      ],
+      "errors": [],
+      "unanswered": [],
+      "failure": null
+    },
+    {
+      "route": "/support/settings/signatures",
+      "source": "typed-browser-fixtures",
+      "http": 200,
+      "address": "/00000000-0000-0000-0000-000000000001/support/settings/signatures",
+      "settled": true,
+      "expectedFixtureVisible": null,
+      "headings": [
+        "Signatures",
+        "Signatures"
+      ],
+      "visibleExcerpt": "Signatures\n\nManage inbox routing, replies and team preferences.\n\nInbox\nTickets\nReports\nSettings\n\nRouting\n\nInbox identity\nCollaborators\nAssignment rules\nBusiness hours\nSLA policies\n\nReplies\n\nSignatures\nCanned responses\nMacros\nLabels\n\nWorkflow\n\nSaved views\nInbox rules\nNotifications\nSaved, not applied yet\nReplies currently sign with the agent’s name, title and email. Saved signatures aren’t added to replies yet.\nSignatures\nSignatures for replies. An agent’s own default takes priority over the workspace default.\nNew signature\nDonor Care team\nDefault\n\nWorkspace · Grace and peace, The Give Hope Donor Care team\n\nDana\n\nDana Reyes · Dana Reyes Donor care lead, Give Hope",
+      "views": [
+        {
+          "width": 1440,
+          "mainLandmarks": 1,
+          "horizontalOverflow": 0
+        },
+        {
+          "width": 390,
+          "mainLandmarks": 1,
+          "horizontalOverflow": 0
+        }
+      ],
+      "errors": [],
+      "unanswered": [],
+      "failure": null
+    },
+    {
+      "route": "/support/settings/sla",
+      "source": "typed-browser-fixtures",
+      "http": 200,
+      "address": "/00000000-0000-0000-0000-000000000001/support/settings/sla",
+      "settled": true,
+      "expectedFixtureVisible": null,
+      "headings": [
+        "SLA policies",
+        "SLA policies"
+      ],
+      "visibleExcerpt": "SLA policies\n\nManage inbox routing, replies and team preferences.\n\nInbox\nTickets\nReports\nSettings\n\nRouting\n\nInbox identity\nCollaborators\nAssignment rules\nBusiness hours\nSLA policies\n\nReplies\n\nSignatures\nCanned responses\nMacros\nLabels\n\nWorkflow\n\nSaved views\nInbox rules\nNotifications\nSaved, not applied yet\nSLA policies are stored but not attached to conversations yet, so no timers run.\nSLA policies\nFirst reply, next reply, and resolution targets for donor conversations.\nNew policy\nStandard\nWorkspace default\n\nFirst reply in 8 h · Next reply in 12 h · Resolve in 3 d\n\nUrgent giving issues\n\nFirst reply in 2 h · Next reply in 4 h · Resolve in 1 d",
+      "views": [
+        {
+          "width": 1440,
+          "mainLandmarks": 1,
+          "horizontalOverflow": 0
+        },
+        {
+          "width": 390,
+          "mainLandmarks": 1,
+          "horizontalOverflow": 0
+        }
+      ],
+      "errors": [],
+      "unanswered": [],
+      "failure": null
+    },
+    {
+      "route": "/support/tickets",
+      "source": "local-postgrest",
+      "http": 200,
+      "address": "/00000000-0000-0000-0000-000000000001/support/tickets",
+      "settled": true,
+      "expectedFixtureVisible": null,
+      "headings": [
+        "Support tickets"
+      ],
+      "visibleExcerpt": "Support tickets\n\nRequests from donors, candidates and missionaries, by support track.\n\nInbox\nTickets\nReports\nSettings\n\nTickets track requests and follow-ups. The Inbox holds email conversations.\n\nBack to Support Hub\nNew ticket\nSearch tickets\nSupport track\nAll tracks\nStatus\nAll statuses\nFilter\nDonor Care\n0\n\nGiving, receipts, account, and donor technical support\n\nMobilization / Interested in Joining\n0\n\nCandidate, church partner, and opportunity exploration\n\nExisting Missionary Support\n0\n\nAdmin, technical, and support requests from current missionaries\n\nTicket\n\tEmail\tTrack\tStatus\tPriority\tFollow-up\t\nUpdated\n\n\nNo support tickets yet\nCreate a ticket to capture a support request.",
+      "views": [
+        {
+          "width": 1440,
+          "mainLandmarks": 1,
+          "horizontalOverflow": 0
+        },
+        {
+          "width": 390,
+          "mainLandmarks": 1,
+          "horizontalOverflow": 0
+        }
+      ],
+      "errors": [],
+      "unanswered": null,
+      "failure": null
+    },
+    {
+      "route": "/support/tickets/new",
+      "source": "local-postgrest",
+      "http": 200,
+      "address": "/00000000-0000-0000-0000-000000000001/support/tickets/new",
+      "settled": true,
+      "expectedFixtureVisible": null,
+      "headings": [
+        "New support ticket"
+      ],
+      "visibleExcerpt": "New support ticket\n\nCapture a request and route it to the right support track.\n\nInbox\nTickets\nReports\nSettings\nTicket intake\nCapture the required details and route the ticket to the right support track.\nContact name\nContact email\nSubject\nSupport track\nSelect support track\nPriority\nNormal\nSummary\nCreate ticket\nCancel\nTrack hints\nUse these to route the first touch.\n\nDonor Care\n\nGiving, receipts, account, and donor technical support\n\nMobilization / Interested in Joining\n\nCandidate, church partner, and opportunity exploration\n\nExisting Missionary Support\n\nAdmin, technical, and support requests from current missionaries",
+      "views": [
+        {
+          "width": 1440,
+          "mainLandmarks": 1,
+          "horizontalOverflow": 0
+        },
+        {
+          "width": 390,
+          "mainLandmarks": 1,
+          "horizontalOverflow": 0
+        }
+      ],
+      "errors": [],
+      "unanswered": null,
+      "failure": null
+    },
+    {
+      "route": "/tasks",
+      "source": "typed-browser-fixtures",
+      "http": 200,
+      "address": "/00000000-0000-0000-0000-000000000001/tasks",
+      "settled": true,
+      "expectedFixtureVisible": null,
+      "headings": [
+        "Tasks",
+        "Needs attention"
+      ],
+      "visibleExcerpt": "Tasks\n\nFollow-ups raised by Mission Control. Open the linked record to resolve the underlying issue. Team to-dos are no longer available here.\n\nNeeds attention\n\nShowing up to 100 most recently seen open follow-ups. Counts below cover this list; older items may not be shown. Retired issues are excluded.\n\nListed follow-ups\n10\n\nOpen items in this list\n\nCritical\n2\n\nHandle these first\n\nHigh\n4\n\nHandle soon\n\n10 of 10 listed\nFollow-up\n\t\nUrgency\n\t\nFirst flagged\n\tNext step\n\nReceipt email failed for Fatima Rahman ($180.00, Disaster Relief Fund).\nReceipt\n\tCritical\tOct 16, 2026\tOpen contribution\n\nReceipt email bounced for Priscilla Adeyemi ($75.00, Okafor Family Support).\nReceipt\n\tCritical\tOct 21, 2026\tOpen contribution\n\nMonthly receipt soft-bounced for Aaliyah B",
+      "views": [
+        {
+          "width": 1440,
+          "mainLandmarks": 1,
+          "horizontalOverflow": 0
+        },
+        {
+          "width": 390,
+          "mainLandmarks": 1,
+          "horizontalOverflow": 0
+        }
+      ],
+      "errors": [],
+      "unanswered": [],
+      "failure": null
+    },
+    {
+      "route": "/workflows",
+      "source": "typed-browser-fixtures",
+      "http": 200,
+      "address": "/00000000-0000-0000-0000-000000000001/workflows",
+      "settled": true,
+      "expectedFixtureVisible": null,
+      "headings": [
+        "Workflow runs"
+      ],
+      "visibleExcerpt": "Workflow runs\n\nBackground work for gifts, receipts and email. Urgent runs need staff attention.\n\nShowing the latest 7 runs, up to 50. Figures cover these runs before list filters, not all workflow history.\n\n2 urgent runs\n\nFailed payment workflows and runs that need staff review. They are listed first, each with its reason.\n\nShow urgent runs\nIn progress\n3\n\nQueued, running or retrying\n\nHeld for routing review\n1\nNeeds attention\n\nInbound emails waiting to be routed\n\nCompleted\n2\n\nFinished without errors\n\nFailed or stopped\n1\nNeeds attention\n\nDid not finish\n\nAll runs\nWorkflow\n\t\nRecord\n\t\nStatus\n\t\nAttempts\n\t\nRequested\n\t\nAttention\n\n\nDonation receipt\nGiving\n\t\nDonation\ndonation_4200\n\t\nRetrying\nsmtp_timeout\n\t\n2\n\t1 hour ago\t\nUrgent\nRetrying after a delivery timeou",
+      "views": [
+        {
+          "width": 1440,
+          "mainLandmarks": 1,
+          "horizontalOverflow": 0
+        },
+        {
+          "width": 390,
+          "mainLandmarks": 1,
+          "horizontalOverflow": 0
+        }
+      ],
+      "errors": [],
+      "unanswered": [],
+      "failure": null
+    }
+  ],
+  "entryPoints": [
+    {
+      "page": "apps/admin/app/(app)/account/page.tsx",
+      "entry": "/account",
+      "userTask": "Inspect or change the credentials for one's own staff account.",
+      "intentReference": "openspec/specs/platform-surfaces/spec.md",
+      "observedIn": "route-checks.json",
+      "observedRoute": "/account"
+    },
+    {
+      "page": "apps/admin/app/(app)/automations/page.tsx",
+      "entry": "/automations",
+      "userTask": "Inspect configured automation rules and what each can execute.",
+      "intentReference": "openspec/specs/workflow-orchestration/spec.md",
+      "observedIn": "route-checks.json",
+      "observedRoute": "/automations"
+    },
+    {
+      "page": "apps/admin/app/(app)/care/directory/[id]/page.tsx",
+      "entry": "/care/directory/[id]",
+      "userTask": "Read care needs and recent contacts for the selected person under the active assignment.",
+      "intentReference": "tests/e2e/auth-member-care.spec.ts",
+      "observedIn": "route-checks.json",
+      "observedRoute": "/care/directory/9a0c1e00-0000-4000-8000-000000000001"
+    },
+    {
+      "page": "apps/admin/app/(app)/care/directory/page.tsx",
+      "entry": "/care/directory",
+      "userTask": "Find one person by name, region or status and open their care record.",
+      "intentReference": "tests/e2e/auth-member-care.spec.ts",
+      "observedIn": "route-checks.json",
+      "observedRoute": "/care/directory"
+    },
+    {
+      "page": "apps/admin/app/(app)/care/page.tsx",
+      "entry": "/care",
+      "userTask": "Identify people due for follow-up under the active Member Care assignment.",
+      "intentReference": "tests/e2e/auth-member-care.spec.ts",
+      "observedIn": "route-checks.json",
+      "observedRoute": "/care"
+    },
+    {
+      "page": "apps/admin/app/(app)/care/settings/page.tsx",
+      "entry": "/care/settings",
+      "userTask": "Understand how care status and contact schedules determine follow-up.",
+      "intentReference": "tests/e2e/auth-member-care.spec.ts",
+      "observedIn": "route-checks.json",
+      "observedRoute": "/care/settings"
+    },
+    {
+      "page": "apps/admin/app/(app)/contributions/[contributionId]/page.tsx",
+      "entry": "/contributions/[contributionId]",
+      "userTask": "Open a shareable tenant-specific gift link in the same detail overlay as the contributions list.",
+      "intentReference": "openspec/specs/contribution-operations/spec.md",
+      "observedIn": "crm-gift-journey.json"
+    },
+    {
+      "page": "apps/admin/app/(app)/contributions/page.tsx",
+      "entry": "/contributions",
+      "userTask": "Identify a gift requiring attention and inspect its payment, receipt or correction.",
+      "intentReference": "openspec/specs/contribution-operations/spec.md",
+      "observedIn": "route-checks.json",
+      "observedRoute": "/contributions"
+    },
+    {
+      "page": "apps/admin/app/(app)/crm/notes/page.tsx",
+      "entry": "/crm/notes",
+      "userTask": "Find staff notes about a person or organization and open the relevant context.",
+      "intentReference": "openspec/specs/crm-core/spec.md",
+      "observedIn": "route-checks.json",
+      "observedRoute": "/crm/notes"
+    },
+    {
+      "page": "apps/admin/app/(app)/crm/page.tsx",
+      "entry": "/crm",
+      "userTask": "Locate a person, church or organization; examine their record, gift history and properties.",
+      "intentReference": "openspec/specs/crm-core/spec.md",
+      "observedIn": "route-checks.json",
+      "observedRoute": "/crm"
+    },
+    {
+      "page": "apps/admin/app/(app)/crm/relationships/page.tsx",
+      "entry": "/crm/relationships",
+      "userTask": "Find the relationship connecting records and inspect its details.",
+      "intentReference": "openspec/specs/crm-core/spec.md",
+      "observedIn": "route-checks.json",
+      "observedRoute": "/crm/relationships"
+    },
+    {
+      "page": "apps/admin/app/(app)/email/page.tsx",
+      "entry": "/email",
+      "userTask": "Edit, preview, export or reopen a saved email template and queue a test in the intended inbox.",
+      "intentReference": "openspec/specs/platform-surfaces/spec.md",
+      "observedIn": "route-checks.json",
+      "observedRoute": "/email"
+    },
+    {
+      "page": "apps/admin/app/(app)/events/page.tsx",
+      "entry": "/events",
+      "userTask": "Identify whether registration and event work can be performed here.",
+      "intentReference": "openspec/specs/platform-surfaces/spec.md",
+      "observedIn": "route-checks.json",
+      "observedRoute": "/events"
+    },
+    {
+      "page": "apps/admin/app/(app)/feed/org-updates/page.tsx",
+      "entry": "/feed/org-updates",
+      "userTask": "Identify where staff can publish organization-wide news.",
+      "intentReference": "openspec/specs/platform-surfaces/spec.md",
+      "observedIn": "route-checks.json",
+      "observedRoute": "/feed/org-updates"
+    },
+    {
+      "page": "apps/admin/app/(app)/feed/page.tsx",
+      "entry": "/feed",
+      "userTask": "Review published and submitted ministry updates within the staff member's permissions.",
+      "intentReference": "openspec/specs/platform-surfaces/spec.md",
+      "observedIn": "route-checks.json",
+      "observedRoute": "/feed"
+    },
+    {
+      "page": "apps/admin/app/(app)/help/about/page.tsx",
+      "entry": "/help/about",
+      "userTask": "Verify the running product, source, license and warranty.",
+      "intentReference": "openspec/specs/platform-surfaces/spec.md",
+      "observedIn": "route-checks.json",
+      "observedRoute": "/help/about"
+    },
+    {
+      "page": "apps/admin/app/(app)/mobilize/locations/page.tsx",
+      "entry": "/mobilize/locations",
+      "userTask": "Inspect linked service locations in map or list context.",
+      "intentReference": "openspec/specs/platform-surfaces/spec.md",
+      "observedIn": "route-checks.json",
+      "observedRoute": "/mobilize/locations"
+    },
+    {
+      "page": "apps/admin/app/(app)/mobilize/page.tsx",
+      "entry": "/mobilize",
+      "userTask": "Find the available applicant pipeline and next operational step.",
+      "intentReference": "openspec/specs/platform-surfaces/spec.md",
+      "observedIn": "route-checks.json",
+      "observedRoute": "/mobilize"
+    },
+    {
+      "page": "apps/admin/app/(app)/page.tsx",
+      "entry": "/",
+      "userTask": "Find a role-appropriate queue or module and continue the next staff task.",
+      "intentReference": "openspec/specs/platform-surfaces/spec.md",
+      "observedIn": "route-checks.json",
+      "observedRoute": "/"
+    },
+    {
+      "page": "apps/admin/app/(app)/pdf/page.tsx",
+      "entry": "/pdf",
+      "userTask": "Edit or export the selected document through the configured document editor.",
+      "intentReference": "openspec/specs/platform-surfaces/spec.md",
+      "observedIn": "route-checks.json",
+      "observedRoute": "/pdf"
+    },
+    {
+      "page": "apps/admin/app/(app)/reports/page.tsx",
+      "entry": "/reports",
+      "userTask": "Compare net giving by fund over the selected period.",
+      "intentReference": "openspec/specs/platform-surfaces/spec.md",
+      "observedIn": "route-checks.json",
+      "observedRoute": "/reports"
+    },
+    {
+      "page": "apps/admin/app/(app)/settings/eve/page.tsx",
+      "entry": "/settings/eve",
+      "userTask": "Locate governance, readiness, failure, budget or emergency controls with the appropriate privileges.",
+      "intentReference": "openspec/specs/platform-surfaces/spec.md",
+      "observedIn": "route-checks.json",
+      "observedRoute": "/settings/eve"
+    },
+    {
+      "page": "apps/admin/app/(app)/settings/integrations/resend/page.tsx",
+      "entry": "/settings/integrations/resend",
+      "userTask": "Review mail delivery connectivity and the organization's sending domain.",
+      "intentReference": "openspec/specs/platform-surfaces/spec.md",
+      "observedIn": "route-checks.json",
+      "observedRoute": "/settings/integrations/resend"
+    },
+    {
+      "page": "apps/admin/app/(app)/settings/page.tsx",
+      "entry": "/settings",
+      "userTask": "Find the correct administrative area for people, site identity and integrations.",
+      "intentReference": "openspec/specs/platform-surfaces/spec.md",
+      "observedIn": "route-checks.json",
+      "observedRoute": "/settings"
+    },
+    {
+      "page": "apps/admin/app/(app)/settings/payments/page.tsx",
+      "entry": "/settings/payments",
+      "userTask": "Review provider account binding for each authorized legal entity.",
+      "intentReference": "openspec/specs/platform-surfaces/spec.md",
+      "observedIn": "route-checks.json",
+      "observedRoute": "/settings/payments"
+    },
+    {
+      "page": "apps/admin/app/(app)/settings/sites/page.tsx",
+      "entry": "/settings/sites",
+      "userTask": "Review tenant sites, availability and their public names.",
+      "intentReference": "openspec/specs/platform-surfaces/spec.md",
+      "observedIn": "route-checks.json",
+      "observedRoute": "/settings/sites"
+    },
+    {
+      "page": "apps/admin/app/(app)/settings/teams/page.tsx",
+      "entry": "/settings/teams",
+      "userTask": "Review current members and pending organization invitations.",
+      "intentReference": "openspec/specs/platform-surfaces/spec.md",
+      "observedIn": "route-checks.json",
+      "observedRoute": "/settings/teams"
+    },
+    {
+      "page": "apps/admin/app/(app)/sign/page.tsx",
+      "entry": "/sign",
+      "userTask": "Determine whether signature requests, templates and signed documents are connected.",
+      "intentReference": "openspec/specs/platform-surfaces/spec.md",
+      "observedIn": "route-checks.json",
+      "observedRoute": "/sign"
+    },
+    {
+      "page": "apps/admin/app/(app)/support/contacts/page.tsx",
+      "entry": "/support/contacts",
+      "userTask": "Find the saved contact or distinguish an empty directory from a search with no matches.",
+      "intentReference": "docs/features/support-hub/phase-04-detail-and-composer.md",
+      "observedIn": "route-checks.json",
+      "observedRoute": "/support/contacts"
+    },
+    {
+      "page": "apps/admin/app/(app)/support/knowledge/page.tsx",
+      "entry": "/support/knowledge",
+      "userTask": "Find available staff references and follow the working canned-response route.",
+      "intentReference": "docs/features/support-hub/phase-04-detail-and-composer.md",
+      "observedIn": "route-checks.json",
+      "observedRoute": "/support/knowledge"
+    },
+    {
+      "page": "apps/admin/app/(app)/support/macros/page.tsx",
+      "entry": "/support/macros",
+      "userTask": "Follow the compatibility redirect to the active macro editor.",
+      "intentReference": "docs/features/support-hub/phase-06-reports-settings-automation.md",
+      "observedIn": "route-checks.json",
+      "observedRoute": "/support/macros"
+    },
+    {
+      "page": "apps/admin/app/(app)/support/page.tsx",
+      "entry": "/support",
+      "userTask": "Find a conversation, inspect donor context, and distinguish a reply to the donor from an internal note.",
+      "intentReference": "docs/features/support-hub/phase-04-detail-and-composer.md",
+      "observedIn": "route-checks.json",
+      "observedRoute": "/support"
+    },
+    {
+      "page": "apps/admin/app/(app)/support/reports/agents/page.tsx",
+      "entry": "/support/reports/agents",
+      "userTask": "See how conversations created in the selected period were assigned to agents.",
+      "intentReference": "docs/features/support-hub/phase-06-reports-settings-automation.md",
+      "observedIn": "route-checks.json",
+      "observedRoute": "/support/reports/agents"
+    },
+    {
+      "page": "apps/admin/app/(app)/support/reports/inbox/page.tsx",
+      "entry": "/support/reports/inbox",
+      "userTask": "Compare received and outgoing messages over the selected period.",
+      "intentReference": "docs/features/support-hub/phase-06-reports-settings-automation.md",
+      "observedIn": "route-checks.json",
+      "observedRoute": "/support/reports/inbox"
+    },
+    {
+      "page": "apps/admin/app/(app)/support/reports/labels/page.tsx",
+      "entry": "/support/reports/labels",
+      "userTask": "Inspect conversations grouped by support label.",
+      "intentReference": "docs/features/support-hub/phase-06-reports-settings-automation.md",
+      "observedIn": "route-checks.json",
+      "observedRoute": "/support/reports/labels"
+    },
+    {
+      "page": "apps/admin/app/(app)/support/reports/overview/page.tsx",
+      "entry": "/support/reports/overview",
+      "userTask": "Compare conversation volume, response times and resolution for the selected period.",
+      "intentReference": "docs/features/support-hub/phase-06-reports-settings-automation.md",
+      "observedIn": "route-checks.json",
+      "observedRoute": "/support/reports/overview"
+    },
+    {
+      "page": "apps/admin/app/(app)/support/reports/page.tsx",
+      "entry": "/support/reports",
+      "userTask": "Open the overview of operational support performance.",
+      "intentReference": "docs/features/support-hub/phase-06-reports-settings-automation.md",
+      "observedIn": "route-checks.json",
+      "observedRoute": "/support/reports"
+    },
+    {
+      "page": "apps/admin/app/(app)/support/reports/teams/page.tsx",
+      "entry": "/support/reports/teams",
+      "userTask": "Inspect conversations grouped by support team.",
+      "intentReference": "docs/features/support-hub/phase-06-reports-settings-automation.md",
+      "observedIn": "route-checks.json",
+      "observedRoute": "/support/reports/teams"
+    },
+    {
+      "page": "apps/admin/app/(app)/support/settings/assignment/page.tsx",
+      "entry": "/support/settings/assignment",
+      "userTask": "See whether assignment is automated or requires a person to take a conversation.",
+      "intentReference": "docs/features/support-hub/phase-06-reports-settings-automation.md",
+      "observedIn": "route-checks.json",
+      "observedRoute": "/support/settings/assignment"
+    },
+    {
+      "page": "apps/admin/app/(app)/support/settings/automations/page.tsx",
+      "entry": "/support/settings/automations",
+      "userTask": "Review rules, their conditions and actions for the inbox.",
+      "intentReference": "docs/features/support-hub/phase-06-reports-settings-automation.md",
+      "observedIn": "route-checks.json",
+      "observedRoute": "/support/settings/automations"
+    },
+    {
+      "page": "apps/admin/app/(app)/support/settings/business-hours/page.tsx",
+      "entry": "/support/settings/business-hours",
+      "userTask": "Review a working-hours schedule, days and its timezone.",
+      "intentReference": "docs/features/support-hub/phase-06-reports-settings-automation.md",
+      "observedIn": "route-checks.json",
+      "observedRoute": "/support/settings/business-hours"
+    },
+    {
+      "page": "apps/admin/app/(app)/support/settings/canned-responses/page.tsx",
+      "entry": "/support/settings/canned-responses",
+      "userTask": "Find a reusable reply by shortcut and review the text that goes into a conversation.",
+      "intentReference": "docs/features/support-hub/phase-06-reports-settings-automation.md",
+      "observedIn": "route-checks.json",
+      "observedRoute": "/support/settings/canned-responses"
+    },
+    {
+      "page": "apps/admin/app/(app)/support/settings/collaborators/page.tsx",
+      "entry": "/support/settings/collaborators",
+      "userTask": "Review available agents and teams and distinguish saved teams from operational assignment.",
+      "intentReference": "docs/features/support-hub/phase-06-reports-settings-automation.md",
+      "observedIn": "route-checks.json",
+      "observedRoute": "/support/settings/collaborators"
+    },
+    {
+      "page": "apps/admin/app/(app)/support/settings/inbox/page.tsx",
+      "entry": "/support/settings/inbox",
+      "userTask": "Review the destination inbox identity, working hours and linked donor context.",
+      "intentReference": "docs/features/support-hub/phase-06-reports-settings-automation.md",
+      "observedIn": "route-checks.json",
+      "observedRoute": "/support/settings/inbox"
+    },
+    {
+      "page": "apps/admin/app/(app)/support/settings/labels/page.tsx",
+      "entry": "/support/settings/labels",
+      "userTask": "Manage labels used to categorize conversations.",
+      "intentReference": "docs/features/support-hub/phase-06-reports-settings-automation.md",
+      "observedIn": "route-checks.json",
+      "observedRoute": "/support/settings/labels"
+    },
+    {
+      "page": "apps/admin/app/(app)/support/settings/macros/page.tsx",
+      "entry": "/support/settings/macros",
+      "userTask": "Review a macro's steps before applying it to a conversation.",
+      "intentReference": "docs/features/support-hub/phase-06-reports-settings-automation.md",
+      "observedIn": "route-checks.json",
+      "observedRoute": "/support/settings/macros"
+    },
+    {
+      "page": "apps/admin/app/(app)/support/settings/notifications/page.tsx",
+      "entry": "/support/settings/notifications",
+      "userTask": "Inspect the events and channels configured for updates.",
+      "intentReference": "docs/features/support-hub/phase-06-reports-settings-automation.md",
+      "observedIn": "route-checks.json",
+      "observedRoute": "/support/settings/notifications"
+    },
+    {
+      "page": "apps/admin/app/(app)/support/settings/page.tsx",
+      "entry": "/support/settings",
+      "userTask": "Open the default inbox identity settings for the current organization.",
+      "intentReference": "docs/features/support-hub/phase-06-reports-settings-automation.md",
+      "observedIn": "route-checks.json",
+      "observedRoute": "/support/settings"
+    },
+    {
+      "page": "apps/admin/app/(app)/support/settings/saved-views/page.tsx",
+      "entry": "/support/settings/saved-views",
+      "userTask": "Find queue filters and their saved scope and presentation.",
+      "intentReference": "docs/features/support-hub/phase-06-reports-settings-automation.md",
+      "observedIn": "route-checks.json",
+      "observedRoute": "/support/settings/saved-views"
+    },
+    {
+      "page": "apps/admin/app/(app)/support/settings/signatures/page.tsx",
+      "entry": "/support/settings/signatures",
+      "userTask": "Review personal and workspace signatures that can accompany a reply.",
+      "intentReference": "docs/features/support-hub/phase-06-reports-settings-automation.md",
+      "observedIn": "route-checks.json",
+      "observedRoute": "/support/settings/signatures"
+    },
+    {
+      "page": "apps/admin/app/(app)/support/settings/sla/page.tsx",
+      "entry": "/support/settings/sla",
+      "userTask": "Inspect response and resolution targets and their scope.",
+      "intentReference": "docs/features/support-hub/phase-06-reports-settings-automation.md",
+      "observedIn": "route-checks.json",
+      "observedRoute": "/support/settings/sla"
+    },
+    {
+      "page": "apps/admin/app/(app)/support/tickets/[id]/page.tsx",
+      "entry": "/support/tickets/[id]",
+      "userTask": "Read the selected ticket's summary, contact, priority and owner, then return.",
+      "intentReference": "docs/features/support-hub/phase-04-detail-and-composer.md",
+      "observedIn": "ticket-journey.json"
+    },
+    {
+      "page": "apps/admin/app/(app)/support/tickets/new/page.tsx",
+      "entry": "/support/tickets/new",
+      "userTask": "Capture the requester and subject, choose a support track, then open the persisted ticket.",
+      "intentReference": "docs/features/support-hub/phase-04-detail-and-composer.md",
+      "observedIn": "route-checks.json",
+      "observedRoute": "/support/tickets/new"
+    },
+    {
+      "page": "apps/admin/app/(app)/support/tickets/page.tsx",
+      "entry": "/support/tickets",
+      "userTask": "Find a ticket through queue or search and open it, or start a new ticket.",
+      "intentReference": "docs/features/support-hub/phase-04-detail-and-composer.md",
+      "observedIn": "route-checks.json",
+      "observedRoute": "/support/tickets"
+    },
+    {
+      "page": "apps/admin/app/(app)/tasks/page.tsx",
+      "entry": "/tasks",
+      "userTask": "Find staff follow-up work and open its originating contribution.",
+      "intentReference": "openspec/specs/platform-surfaces/spec.md",
+      "observedIn": "route-checks.json",
+      "observedRoute": "/tasks"
+    },
+    {
+      "page": "apps/admin/app/(app)/workers/[assignmentId]/page.tsx",
+      "entry": "/workers/[assignmentId]",
+      "userTask": "Inspect a single assignment's publishability and security review, then return to its queue.",
+      "intentReference": "docs/audits/core-crm-cms-database-target-architecture.md",
+      "observedIn": "worker-journey.json"
+    },
+    {
+      "page": "apps/admin/app/(app)/workers/page.tsx",
+      "entry": "/workers",
+      "userTask": "Find an assignment by name or outstanding security review.",
+      "intentReference": "docs/audits/core-crm-cms-database-target-architecture.md",
+      "observedIn": "worker-journey.json"
+    },
+    {
+      "page": "apps/admin/app/(app)/workflows/page.tsx",
+      "entry": "/workflows",
+      "userTask": "Inspect background executions, identify failures and open their detail.",
+      "intentReference": "openspec/specs/workflow-orchestration/spec.md",
+      "observedIn": "route-checks.json",
+      "observedRoute": "/workflows"
+    },
+    {
+      "page": "apps/admin/app/(auth)/boneyard/contributions/page.tsx",
+      "entry": "/boneyard/contributions",
+      "userTask": "Capture stable contribution skeletons from labelled example data for engineering use.",
+      "intentReference": "openspec/specs/identity-and-access/spec.md",
+      "observedIn": "access-routes.json"
+    },
+    {
+      "page": "apps/admin/app/(auth)/choose-organization/page.tsx",
+      "entry": "/choose-organization",
+      "userTask": "Choose among the current account's eligible staff assignments.",
+      "intentReference": "openspec/specs/identity-and-access/spec.md",
+      "observedIn": "access-routes.json"
+    },
+    {
+      "page": "apps/admin/app/(auth)/forgot-password/page.tsx",
+      "entry": "/forgot-password",
+      "userTask": "Request account recovery for the entered identity.",
+      "intentReference": "openspec/specs/identity-and-access/spec.md",
+      "observedIn": "access-routes.json"
+    },
+    {
+      "page": "apps/admin/app/(auth)/forgot-password/reset/page.tsx",
+      "entry": "/forgot-password/reset",
+      "userTask": "Set the new password with a recovery link or recover from expiry.",
+      "intentReference": "openspec/specs/identity-and-access/spec.md",
+      "observedIn": "access-routes.json"
+    },
+    {
+      "page": "apps/admin/app/(auth)/invite/[selector]/page.tsx",
+      "entry": "/invite/[selector]",
+      "userTask": "Accept a current organization invitation or identify an unusable link.",
+      "intentReference": "openspec/specs/identity-and-access/spec.md",
+      "observedIn": "access-routes.json"
+    },
+    {
+      "page": "apps/admin/app/(auth)/login/page.tsx",
+      "entry": "/login",
+      "userTask": "Sign in to reach the correct organization and destination.",
+      "intentReference": "openspec/specs/identity-and-access/spec.md",
+      "observedIn": "access-routes.json"
+    },
+    {
+      "page": "apps/admin/app/(auth)/no-access/page.tsx",
+      "entry": "/no-access",
+      "userTask": "Understand an access denial and switch to the right account.",
+      "intentReference": "openspec/specs/identity-and-access/spec.md",
+      "observedIn": "access-routes.json"
+    },
+    {
+      "page": "apps/admin/app/(auth)/register/page.tsx",
+      "entry": "/register",
+      "userTask": "Understand whether this organization supports staff self-registration.",
+      "intentReference": "openspec/specs/identity-and-access/spec.md",
+      "observedIn": "access-routes.json"
+    },
+    {
+      "page": "apps/admin/app/(auth)/web-studio/organization/page.tsx",
+      "entry": "/web-studio/organization",
+      "userTask": "Choose the organization before querying or editing scoped CMS content.",
+      "intentReference": "docs/prds/sitestacker-parity/phase-23-web-studio-cms.md",
+      "observedIn": "studio-journey.json"
+    },
+    {
+      "page": "apps/admin/app/(operator)/operator/page.tsx",
+      "entry": "/operator",
+      "userTask": "Determine whether the caller is an admitted platform operator.",
+      "intentReference": "openspec/specs/identity-and-access/spec.md",
+      "observedIn": "access-routes.json"
+    },
+    {
+      "page": "apps/admin/app/(payload)/web-studio/[[...segments]]/page.tsx",
+      "entry": "/web-studio/[[...segments]]",
+      "userTask": "Browse the active tenant's content, open the matching editor, and inspect account preferences.",
+      "intentReference": "docs/prds/sitestacker-parity/phase-23-web-studio-cms.md",
+      "observedIn": "studio-journey.json"
+    },
+    {
+      "page": "apps/admin/app/(payload)/web-studio/preview/[collection]/[id]/page.tsx",
+      "entry": "/web-studio/preview/[collection]/[id]",
+      "userTask": "Preview the selected saved draft through a scoped private link before returning to edit.",
+      "intentReference": "docs/prds/sitestacker-parity/phase-23-web-studio-cms.md",
+      "observedIn": "studio-journey.json"
+    }
+  ],
+  "entryPointNote": "Tasks are an interpretation of the cited product and route sources. The family ledger records the observed permissions, fixtures, provider limitations and completed interactions.",
+  "focusedFollowUps": {
+    "carelist": {
+      "name": "carelist",
+      "checks": {
+        "profile": {
+          "route": "/00000000-0000-0000-0000-000000000001/care/directory/9a0c1e00-0000-4000-8000-000000000001",
+          "overflow": 0
+        }
+      },
+      "errors": [],
+      "pass": true,
+      "lastPath": "/00000000-0000-0000-0000-000000000001/care/directory/9a0c1e00-0000-4000-8000-000000000001"
+    },
+    "everesize": {
+      "name": "everesize",
+      "checks": {
+        "layout": {
+          "route": "/00000000-0000-0000-0000-000000000001/settings/eve",
+          "overflow": 0
+        },
+        "owners": []
+      },
+      "errors": [],
+      "pass": true,
+      "lastPath": "/00000000-0000-0000-0000-000000000001/settings/eve"
+    },
+    "pdfstudio": {
+      "name": "pdfstudio",
+      "checks": {
+        "vendorFrame": false,
+        "blockedHosts": [
+          "editor.unlayer.com"
+        ],
+        "body": "PDF Studio\nFree mode\nUntitled document\nDesktop\nMobile\nClassic editor\nOpen template\nExport\nSave\nPreparing document editor…\nx\nFree mode - Limited features",
+        "screen": {
+          "route": "/00000000-0000-0000-0000-000000000001/pdf",
+          "overflow": 0
+        }
+      },
+      "errors": [],
+      "lastPath": "/00000000-0000-0000-0000-000000000001/pdf",
+      "verifiedState": "Baseline vendor script failure left the editor loading. The revised contract and actual route recovery are recorded in pdf-verification.json and the staff ledger."
+    }
+  }
+}

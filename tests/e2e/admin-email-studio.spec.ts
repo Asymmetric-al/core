@@ -3,6 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { adminBaseURL } from "./base-urls";
 import { getDemoRoleMap } from "./helpers/demo-auth";
 import { installDemoSessionInBrowser } from "./helpers/install-demo-session";
+import { demoTenantPath } from "./helpers/tenant-address";
 
 type SavedTemplate = {
   id: string;
@@ -145,33 +146,44 @@ test.describe("Admin Email Studio", () => {
     );
 
     await ensureAdminDemo(page);
-    await page.goto(adminPath("/email"));
+    await page.goto(adminPath(demoTenantPath("/email")));
     await page.waitForLoadState("domcontentloaded");
 
     await expect(page.locator("#__next_error__")).toHaveCount(0);
     await expect(
-      page.getByRole("link", { name: /Mission Control/i }),
+      page.getByRole("main", { name: "Mission Control workspace" }),
     ).toBeVisible({ timeout: 120_000 });
-    await expect(page.getByText("Email Studio").first()).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: "Email Studio" }),
+    ).toBeVisible();
 
     const saveButton = page.getByRole("button", { name: /^Save$/ });
     await expect(saveButton).toBeEnabled({ timeout: 120_000 });
 
-    await page.getByRole("button", { name: /Export/i }).click();
+    await page
+      .getByRole("button", { name: "More email template actions" })
+      .click();
     await page.getByRole("menuitem", { name: /Export as HTML/i }).click();
     await expect(
-      page.getByRole("heading", { name: "Export HTML" }),
+      page.getByRole("heading", { name: "Exported HTML" }),
     ).toBeVisible();
     await page.keyboard.press("Escape");
 
     await saveButton.click();
-    await expect(
-      page.getByRole("heading", { name: "Save Email Template" }),
-    ).toBeVisible();
-    await page.getByLabel(/Template Name/i).fill("Migration smoke template");
-    await page.getByLabel(/Email Subject/i).fill("Migration smoke subject");
-    await page.getByLabel(/Preheader Text/i).fill("Migration smoke preheader");
-    await page.getByRole("button", { name: /Save Template/i }).click();
+    const saveDialog = page.getByRole("dialog", {
+      name: "Save email template",
+    });
+    await expect(saveDialog).toBeVisible();
+    await saveDialog
+      .getByLabel(/Template name/i)
+      .fill("Migration smoke template");
+    await saveDialog
+      .getByLabel("Email subject")
+      .fill("Migration smoke subject");
+    await saveDialog
+      .getByLabel("Inbox preview text")
+      .fill("Migration smoke preheader");
+    await saveDialog.getByRole("button", { name: "Save template" }).click();
 
     await expect(page.getByText("Template saved")).toBeVisible({
       timeout: 60_000,
@@ -181,24 +193,32 @@ test.describe("Admin Email Studio", () => {
     await page
       .getByRole("button", { name: "More email template actions" })
       .click();
-    await page.getByRole("menuitem", { name: /Load Template/i }).click();
+    await page.getByRole("menuitem", { name: /New template/i }).click();
+    await page
+      .getByRole("button", { name: "Open template", exact: true })
+      .click();
     await expect(
       page.getByRole("heading", { name: "Open template" }),
     ).toBeVisible();
     await page
       .getByRole("button", { name: /Migration smoke template/i })
       .click();
-    await expect(page.getByText("Template opened")).toBeVisible();
+    await expect(
+      page.getByRole("textbox", { name: "Template name" }),
+    ).toHaveValue("Migration smoke template");
 
-    await page.getByRole("button", { name: /Export/i }).click();
-    await page.getByRole("menuitem", { name: /Send Test Email/i }).click();
+    await page
+      .getByRole("button", { name: "Send test email", exact: true })
+      .click();
     await expect(
       page.getByRole("heading", { name: "Send test email" }),
     ).toBeVisible();
-    await page.getByLabel(/Recipient email/i).fill("qa@example.com");
+    await page.getByLabel("Recipient", { exact: true }).fill("qa@example.com");
     await page.getByRole("button", { name: /^Send$/ }).click();
 
-    await expect(page.getByText("Test email sent")).toBeVisible({
+    await expect(
+      page.getByText("Test email queued", { exact: true }),
+    ).toBeVisible({
       timeout: 60_000,
     });
     expect(testSendRequests).toHaveLength(1);

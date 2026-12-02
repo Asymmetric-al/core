@@ -1,7 +1,7 @@
 "use client";
 
+import { minorUnitExponent } from "@asym/api/money";
 import { useMediaQuery } from "@asym/lib/hooks/use-mobile";
-import { formatCurrency } from "@asym/lib/utils";
 import {
   ChartContainer,
   ChartTooltip,
@@ -9,6 +9,8 @@ import {
   type ChartConfig,
 } from "@asym/ui/components/shadcn/chart";
 import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from "recharts";
+
+import { formatGiftMoney } from "@/lib/gift-status";
 
 export type MonthlyGivingPoint = { month: string; amount: number };
 
@@ -39,13 +41,6 @@ export function phoneMonthTicks(
     .map((point) => point.month);
 }
 
-/** "$80", "$1.2k": short enough for a narrow axis. */
-function axisDollars(value: number) {
-  if (value < 1000) return `$${value}`;
-  const thousands = value / 1000;
-  return `$${Number.isInteger(thousands) ? thousands : thousands.toFixed(1)}k`;
-}
-
 const chartConfig = {
   amount: { label: "Paid", color: "var(--chart-1)" },
 } satisfies ChartConfig;
@@ -54,13 +49,21 @@ const chartConfig = {
 export default function MonthlyGivingChart({
   data,
   currentMonth,
+  currency = "USD",
 }: {
   data: MonthlyGivingPoint[];
   /** Index of the month in progress (11 for a past year). */
   currentMonth: number;
+  currency?: string;
 }) {
   const isPhone = useMediaQuery("(max-width: 639px)");
   const ticks = roundTicks(Math.max(0, ...data.map((point) => point.amount)));
+  const axisMoney = new Intl.NumberFormat("en-US", {
+    style: "currency",
+    currency,
+    notation: "compact",
+    maximumFractionDigits: 1,
+  });
   return (
     <ChartContainer config={chartConfig} layout="fill" className="w-full">
       {/* The page hides this picture from assistive tech and gives screen
@@ -90,7 +93,7 @@ export default function MonthlyGivingChart({
           domain={[0, ticks[ticks.length - 1]!]}
           fontSize={12}
           stroke="var(--muted-foreground)"
-          tickFormatter={axisDollars}
+          tickFormatter={(value) => axisMoney.format(value)}
         />
         <ChartTooltip
           cursor={{ fill: "var(--muted)", opacity: 0.4 }}
@@ -101,7 +104,12 @@ export default function MonthlyGivingChart({
                 <span className="flex items-center gap-2">
                   <span>Paid</span>
                   <span className="font-semibold tabular-nums">
-                    {formatCurrency(Number(value))}
+                    {formatGiftMoney(
+                      Math.round(
+                        Number(value) * 10 ** minorUnitExponent(currency),
+                      ),
+                      currency,
+                    )}
                   </span>
                 </span>
               )}

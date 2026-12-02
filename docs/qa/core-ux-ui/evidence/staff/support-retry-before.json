@@ -1,0 +1,26 @@
+[
+  {
+    "width": 390,
+    "requestCount": 2,
+    "replayedOriginal": true,
+    "retained": false,
+    "notices": [
+      "Reply sent.",
+      "Mail service unavailable."
+    ],
+    "errors": [],
+    "overflow": 0
+  },
+  {
+    "width": 1280,
+    "requestCount": 2,
+    "replayedOriginal": true,
+    "retained": false,
+    "notices": [
+      "Reply sent.",
+      "Mail service unavailable."
+    ],
+    "errors": [],
+    "overflow": 0
+  }
+]

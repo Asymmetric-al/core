@@ -43,8 +43,7 @@ export default function GlobalError({
                   </h1>
                 </CardTitle>
                 <CardDescription>
-                  We could not render this page. Try again, or return to your
-                  dashboard if the problem continues.
+                  We couldn’t load this page. Try again.
                 </CardDescription>
               </CardHeader>
               {error.digest ? (

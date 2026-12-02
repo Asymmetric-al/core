@@ -1,6 +1,5 @@
 "use client";
 
-import { formatCurrency } from "@asym/lib/utils";
 import {
   Avatar,
   AvatarFallback,
@@ -20,6 +19,11 @@ import Link from "next/link";
 import { GIFT_TYPE_LABELS, STATUS_VARIANTS, type Transaction } from "./types";
 
 import { makeDisplayDate } from "@/lib/dates";
+import {
+  formatGiftMoney,
+  originalGiftUnits,
+  refundedGiftUnits,
+} from "@/lib/gift-status";
 
 function initials(name: string) {
   return (
@@ -66,7 +70,7 @@ function SortableHeader({
 
 function receiptLabel(tx: Transaction) {
   const date = format(makeDisplayDate(tx.date), "MMM d, yyyy");
-  return `Download receipt for ${tx.recipient}, ${date}, ${formatCurrency(tx.amount)}`;
+  return `Download receipt for ${tx.recipient}, ${date}, ${formatGiftMoney(originalGiftUnits(tx), tx.currency)}`;
 }
 
 /**
@@ -158,11 +162,22 @@ export const columns: ColumnDef<Transaction>[] = [
         <SortableHeader column={column} title="Amount" align="end" />
       </div>
     ),
-    cell: ({ row }) => (
-      <p className="text-right text-sm font-medium tabular-nums text-foreground">
-        {formatCurrency(row.getValue("amount"))}
-      </p>
-    ),
+    cell: ({ row }) => {
+      const { currency } = row.original;
+      const refund = refundedGiftUnits(row.original);
+      return (
+        <div className="text-right text-sm tabular-nums">
+          <p className="font-medium text-foreground">
+            {formatGiftMoney(originalGiftUnits(row.original), currency)}
+          </p>
+          {refund > 0 && (
+            <p className="text-muted-foreground">
+              {formatGiftMoney(refund, currency)} refunded
+            </p>
+          )}
+        </div>
+      );
+    },
     meta: { label: "Amount" },
   },
   {

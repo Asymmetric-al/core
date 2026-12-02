@@ -63,6 +63,36 @@ test.afterAll(async () => {
   }
 });
 
+for (const currency of ["USD", "CAD"]) {
+  test(`monthly comparison shows the full ${currency} axis labels on a phone`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 320, height: 800 });
+    await page.setContent(
+      `<body data-comparison-currency="${currency}"><div id="root"></div></body>`,
+    );
+    await page.addStyleTag({ content: css });
+    await page.addScriptTag({ content: javascript });
+    const ticks = page.locator(
+      ".recharts-yAxis-tick-labels .recharts-cartesian-axis-tick-value",
+    );
+    await expect(ticks.first()).toBeVisible();
+    await expect
+      .poll(() =>
+        ticks.evaluateAll((nodes) =>
+          nodes.every((node) => {
+            const svg = node.closest("svg")!;
+            return (
+              node.getBoundingClientRect().left >=
+              svg.getBoundingClientRect().left - 1
+            );
+          }),
+        ),
+      )
+      .toBe(true);
+  });
+}
+
 for (const width of [320, 768, 1280]) {
   for (const theme of ["light", "dark"] as const) {
     for (const reducedMotion of ["reduce", "no-preference"] as const) {

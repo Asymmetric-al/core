@@ -8,7 +8,6 @@ import {
   useDonorWallet,
   type DonorPortalSnapshot,
 } from "@asym/database/hooks";
-import { formatCurrency } from "@asym/lib/utils";
 import { useWithinViewTransitionRouteLayer } from "@asym/lib/view-transitions";
 import { PageHeader } from "@asym/ui/components/page-header";
 import {
@@ -47,6 +46,8 @@ import {
   supportedMissionaries,
 } from "./overview/overview-model";
 import { UpdateRailThumbnail } from "./update-rail-thumbnail";
+
+import { formatGiftMoney } from "@/lib/gift-status";
 
 const LONG_DAY = new Intl.DateTimeFormat("en-US", {
   month: "long",
@@ -341,7 +342,7 @@ export function DonorDashboardMainBody() {
             }
           >
             <Download data-icon="inline-start" aria-hidden />
-            {`${statementYear} giving statement`}
+            Download {statementYear} giving activity
           </Button>
         ) : null}
         <Link
@@ -414,9 +415,17 @@ export function DonorDashboardMainBody() {
           <StatCard
             title={`Given in ${new Date().getFullYear()}`}
             value={
-              year.complete
-                ? formatCurrency(year.paid)
-                : `At least ${formatCurrency(year.paid)}`
+              year.totals.length === 0
+                ? formatGiftMoney(0)
+                : year.totals.map(({ currency, paidUnits }) => (
+                    <span key={currency} className="block">
+                      {year.complete ? "" : "At least "}
+                      {formatGiftMoney(paidUnits, currency)}
+                      {year.totals.length > 1 && (
+                        <span className="ml-1 text-sm">{currency}</span>
+                      )}
+                    </span>
+                  ))
             }
             detail={
               <>
@@ -425,9 +434,14 @@ export function DonorDashboardMainBody() {
                     ? "1 gift"
                     : `${year.paidCount} gifts`
                   : `Your latest ${year.paidCount} gifts; see Giving history`}
-                {year.processing > 0
-                  ? ` · ${formatCurrency(year.processing)} still processing`
-                  : ""}
+                {year.totals
+                  .filter((total) => total.processingUnits > 0)
+                  .map(({ currency, processingUnits }) => (
+                    <span className="block" key={currency}>
+                      {formatGiftMoney(processingUnits, currency)} still
+                      processing
+                    </span>
+                  ))}
               </>
             }
             href="/donor-dashboard/history"
@@ -435,7 +449,7 @@ export function DonorDashboardMainBody() {
           />
           <StatCard
             title="Next gift"
-            value={next ? formatCurrency(next.amount) : "None scheduled"}
+            value={next ? next.amount : "None scheduled"}
             detail={
               next
                 ? `To ${next.name} ${whenFrom(next.date)}`
