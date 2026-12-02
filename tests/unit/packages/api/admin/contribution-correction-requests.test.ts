@@ -909,8 +909,9 @@ describe("decideContributionCorrectionRequest", () => {
     const state: StubState = { request: pendingRequest(), auditInserts: [] };
     state.request.status = "approved";
     state.request.applied_adjustment_id = "adj-k7";
+    state.request.payload.confirmedReceiptDelivery = { choice: "email" };
     state.request.decided_by_profile_id = "approver-1";
-    state.request.receipt_delivery_proposal = { choice: "email" };
+    state.request.receipt_delivery_proposal = { choice: "defer" };
     let receiptSent = false;
 
     const base = createStub(state);

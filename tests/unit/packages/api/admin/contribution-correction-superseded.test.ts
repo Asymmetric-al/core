@@ -602,7 +602,7 @@ describe("AL-2681 #2857 item 23: superseded correction sends no stale receipt", 
     expect(JSON.stringify(sendEmailMock.mock.calls[0])).not.toContain("200.00");
   });
 
-  it("K7: when send-time receipt recheck throws before mail dispatch, the unstarted claim is released so an immediate replay sends once", async () => {
+  it("K7: when send-time receipt recheck throws before mail dispatch, replay keeps the original receipt snapshot and provider key", async () => {
     const state = freshState(true);
     const baseClient = makeSessionClient(state);
     let checkCalls = 0;
@@ -656,8 +656,10 @@ describe("AL-2681 #2857 item 23: superseded correction sends no stale receipt", 
     ).rejects.toThrow("transient db error");
 
     expect(sendEmailMock).toHaveBeenCalledTimes(0);
-    expect(releasedSnapshotIds).toHaveLength(1);
-    expect(state.snapshots).toHaveLength(0);
+    expect(releasedSnapshotIds).toEqual([]);
+    expect(state.snapshots).toHaveLength(1);
+    const snapshot = state.snapshots[0]!;
+    snapshot.created_at = new Date(Date.now() - 360_000).toISOString();
 
     const replay = await applyContributionCorrection({
       supabaseAdmin: client,
@@ -678,5 +680,6 @@ describe("AL-2681 #2857 item 23: superseded correction sends no stale receipt", 
     expect(replay.idempotentReplay).toBe(true);
     expect(replay.receiptOutcome).toMatchObject({ status: "emailed" });
     expect(sendEmailMock).toHaveBeenCalledTimes(1);
+    expect(replay.receiptOutcome?.snapshotId).toBe(snapshot.id);
   });
 });

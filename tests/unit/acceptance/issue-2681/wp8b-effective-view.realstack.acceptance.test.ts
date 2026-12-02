@@ -4,6 +4,11 @@ import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 import pg from "pg";
+import { sendUpdatedReceiptSnapshotEmail } from "../../../../packages/api/src/giving/receipts";
+import {
+  freshState,
+  stub as receiptClient,
+} from "../../packages/api/admin/contribution-receipt-stub";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import {
@@ -37,6 +42,20 @@ import { createContributionActionDependencies } from "../../../../packages/api/s
 
 import type { RequestSessionClient } from "../../../../packages/api/src/shared/request-session-client";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
+
+const mail = vi.hoisted(() => vi.fn());
+vi.mock("@asym/email", () => ({ sendEmail: mail }));
+vi.mock("../../../../packages/api/src/email/settings-store", () => ({
+  readTenantEmailSettings: async () => ({
+    is_connected: true,
+    resend_api_key_encrypted: "fixture",
+    default_from_email: "receipts@example.test",
+    default_from_name: "Receipt fixture",
+  }),
+}));
+vi.mock("../../../../packages/api/src/email/crypto", () => ({
+  decryptResendApiKey: () => "fixture",
+}));
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -3414,7 +3433,7 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     for (const order of ["s1_first", "s2_first"] as const) {
-      it(`K7 (${order}): releasing an unstarted receipt claim lets concurrent replays send exactly once and never deletes a sent snapshot`, () =>
+      it(`K7 (${order}): concurrent replays reuse the accepted receipt's provider key`, () =>
         withTwoSessionsLineGift(async ({ s1, s2, fx }) => {
           await role(db, null);
           const legacyDonationId = randomUUID();
@@ -3438,7 +3457,7 @@ describe.skipIf(!ADMIN_URL)(
             `SELECT adjustment_id FROM public.apply_contribution_adjustment_locked(
                $1::uuid, $2::uuid, 'amount_correction', '{"amountCents":20000}'::jsonb,
                'K7 race', NULL, 'contribution_hub', 'rev-k7', 'key-k7-adj',
-               $3::uuid, NULL, 'Approved K7'
+               $3::uuid, NULL, 'Approved K7', '{"choice":"email"}'::jsonb
              )`,
             [fx.A.tenant, legacyDonationId, requestId],
           );
@@ -3459,14 +3478,59 @@ describe.skipIf(!ADMIN_URL)(
             ? String(initialClaim.rows[0]!.snapshot_id)
             : "";
 
-          await beginServiceTx(s1);
-          const released = await runQueryCatching(
-            s1,
-            "SELECT public.release_unstarted_receipt_snapshot_claim($1::uuid, $2::uuid, $3::uuid) AS released",
-            [fx.A.tenant, legacyDonationId, failedSnapId],
+          const decided = await db.query(
+            "SELECT payload->'confirmedReceiptDelivery' AS choice FROM public.contribution_correction_requests WHERE id = $1",
+            [requestId],
           );
-          await s1.query("COMMIT");
-          expect(released.ok && released.rows[0]!.released).toBe(true);
+          expect(decided.rows[0]?.choice).toEqual({ choice: "email" });
+          const state = freshState(false);
+          state.stagedGift.tenant_id = fx.A.tenant;
+          state.stagedGift.donation_id = legacyDonationId;
+          const dispatch = (snapshotId: string) =>
+            sendUpdatedReceiptSnapshotEmail({
+              supabaseAdmin: receiptClient(state),
+              tenantId: fx.A.tenant,
+              stagedGiftId: String(state.stagedGift.id),
+              snapshotId,
+              content: {
+                version: 1,
+                donationId: legacyDonationId,
+                donorName: "Receipt fixture",
+                giftDate: "2026-11-10",
+                currencyCode: "USD",
+                effective: {
+                  amountCents: 20000,
+                  fundId: fx.A.fund,
+                  missionaryId: null,
+                  paymentStatus: "completed",
+                },
+                designationLines: [],
+                affectedFields: ["amount"],
+                adjustmentId: adjId,
+                generatedAt: new Date().toISOString(),
+              },
+            });
+          const accepted = new Set<string>();
+          mail.mockImplementation(async (_credential, message) => {
+            accepted.add(message.idempotencyKey);
+            if (mail.mock.calls.length === 1)
+              throw new Error("connection lost after acceptance");
+            return {
+              success: true,
+              correlationId: randomUUID(),
+              messageId: "receipt-fixture",
+              recipientCount: 1,
+              errors: [],
+              retryCount: 0,
+            };
+          });
+          await expect(dispatch(failedSnapId)).rejects.toThrow(
+            "connection lost after acceptance",
+          );
+          await db.query(
+            "UPDATE public.contribution_receipt_snapshots SET created_at = now() - interval '6 minutes' WHERE id = $1",
+            [failedSnapId],
+          );
 
           const [first, second] = order === "s1_first" ? [s1, s2] : [s2, s1];
           const secondPid = await pidOf(second);
@@ -3505,30 +3569,14 @@ describe.skipIf(!ADMIN_URL)(
             "existing_in_flight",
           );
 
+          expect(sentSnapId).toBe(failedSnapId);
+          await expect(dispatch(sentSnapId)).resolves.toMatchObject({
+            status: "sent",
+          });
+          expect(mail).toHaveBeenCalledTimes(2);
+          expect(accepted.size).toBe(1);
+          expect(state.emailSendLogs).toHaveLength(1);
           await role(db, null);
-          await db.query(
-            `INSERT INTO public.email_send_logs
-               (tenant_id, idempotency_key, correlation_id, status, recipient_count, message_type, requested_at, sent_at, retry_count, metadata)
-             VALUES ($1, $2, $3, 'sent', 1, 'transactional', now(), now(), 0, jsonb_build_object('receiptSnapshotId', $4::text))`,
-            [fx.A.tenant, `k7-sent-${randomUUID()}`, randomUUID(), sentSnapId],
-          );
-
-          await beginServiceTx(s1);
-          const releaseAfterSent = await runQueryCatching(
-            s1,
-            "SELECT public.release_unstarted_receipt_snapshot_claim($1::uuid, $2::uuid, $3::uuid) AS released",
-            [fx.A.tenant, legacyDonationId, sentSnapId],
-          );
-          await s1.query("COMMIT");
-          expect(
-            releaseAfterSent.ok && releaseAfterSent.rows[0]!.released,
-          ).toBe(false);
-
-          await role(db, null);
-          await db.query(
-            "DELETE FROM public.email_send_logs WHERE tenant_id = $1",
-            [fx.A.tenant],
-          );
           await db.query(
             "DELETE FROM public.contribution_receipt_snapshots WHERE tenant_id = $1",
             [fx.A.tenant],
