@@ -13,10 +13,10 @@
 --    Only the gift's own organization's setting counts; with none, or off,
 --    it answers auto_posting_off and writes nothing.
 --    A gift that has ever had a hold, open or resolved, is a person's: the
---    worker answers held and writes nothing. A gift whose worker is no
---    longer standard or sensitive, or whose amount reaches the threshold,
---    gets the hold intake would have recorded, is marked held and is not
---    posted. A gift that only waits (a payment not final, an open refund
+--    worker answers held and writes nothing. A gift whose worker (named on a
+--    line, or owning a line's fund) is no longer standard or sensitive, or
+--    whose amount reaches the threshold, gets the hold intake would have
+--    recorded, is marked held and is not posted. A gift that only waits (a payment not final, an open refund
 --    reservation, an open dispute or a deferred event) gets no hold.
 -- 2. public.auto_post_staged_gift(staged gift), the worker wrapper: one
 --    read of the gift's organization, unknown_anchor when there is none.
@@ -80,6 +80,7 @@ DECLARE
   v_entity RECORD;
   v_donor RECORD;
   v_alloc RECORD;
+  v_workers UUID[];
   v_restricted UUID[];
   v_large TEXT;
   v_holds JSONB;
@@ -334,34 +335,39 @@ BEGIN
     );
   END IF;
 
+  SELECT COALESCE(pg_catalog.array_agg(DISTINCT w.missionary_id), ARRAY[]::UUID[])
+    INTO v_workers
+    FROM public.staged_gift_allocations AS a
+    LEFT JOIN public.funds AS f
+      ON f.tenant_id = a.tenant_id
+     AND f.id = a.fund_id
+   CROSS JOIN LATERAL (SELECT COALESCE(a.missionary_id, f.missionary_id) AS missionary_id) AS w
+   WHERE a.tenant_id = p_tenant_id
+     AND a.staged_gift_id = p_staged_gift_id
+     AND w.missionary_id IS NOT NULL;
+
   PERFORM 1
      FROM public.parties AS p
     WHERE p.tenant_id = p_tenant_id
       AND p.id IN (
         SELECT m.party_id
-          FROM public.staged_gift_allocations AS a
-          JOIN public.missionaries AS m
-            ON m.tenant_id = a.tenant_id
-           AND m.id = a.missionary_id
-         WHERE a.tenant_id = p_tenant_id
-           AND a.staged_gift_id = p_staged_gift_id
+          FROM public.missionaries AS m
+         WHERE m.tenant_id = p_tenant_id
+           AND m.id = ANY (v_workers)
       )
     ORDER BY p.id
       FOR SHARE OF p;
 
-  SELECT COALESCE(pg_catalog.array_agg(DISTINCT a.missionary_id), ARRAY[]::UUID[])
+  SELECT COALESCE(pg_catalog.array_agg(w.missionary_id ORDER BY w.missionary_id), ARRAY[]::UUID[])
     INTO v_restricted
-    FROM public.staged_gift_allocations AS a
+    FROM pg_catalog.unnest(v_workers) AS w(missionary_id)
     LEFT JOIN public.missionaries AS m
-      ON m.tenant_id = a.tenant_id
-     AND m.id = a.missionary_id
+      ON m.tenant_id = p_tenant_id
+     AND m.id = w.missionary_id
     LEFT JOIN public.parties AS p
       ON p.tenant_id = m.tenant_id
      AND p.id = m.party_id
-   WHERE a.tenant_id = p_tenant_id
-     AND a.staged_gift_id = p_staged_gift_id
-     AND a.missionary_id IS NOT NULL
-     AND (p.security_level IN ('standard', 'sensitive')) IS NOT TRUE;
+   WHERE (p.security_level IN ('standard', 'sensitive')) IS NOT TRUE;
 
   v_holds := '[]'::JSONB;
   IF pg_catalog.cardinality(v_restricted) > 0 THEN
