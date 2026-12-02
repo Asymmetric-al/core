@@ -3954,5 +3954,234 @@ describe.skipIf(!ADMIN_URL)(
       expect(fulTwoWord.message).toMatch(/page title/i);
       expect(fulTwoWord.message).not.toMatch(/samuel|mercer/i);
     });
+
+    it("N2: matches withheld names across bold, link, and soft line breaks inside one block while preserving block boundaries at publish and on restriction", async () => {
+      const siteN2 = randomUUID();
+      await db.query(
+        "insert into public.sites (id, tenant_id, name, is_default, status) values ($1, $2, 'N2 Site', false, 'active')",
+        [siteN2, id.TA],
+      );
+
+      const janeParty = randomUUID();
+      const janeWorker = randomUUID();
+      await db.query(
+        `insert into public.parties (id, tenant_id, display_name, public_alias, security_level, security_level_source, do_not_publish)
+         values ($1, $2, 'Jane Lee', 'Pine Brook', 'standard', 'manual', false)`,
+        [janeParty, id.TA],
+      );
+      await db.query(
+        `insert into public.missionaries (id, tenant_id, party_id, profile_id, legal_entity_id)
+         values ($1, $2, $3, null, $2)`,
+        [janeWorker, id.TA, janeParty],
+      );
+
+      const makeRichBody = (
+        slug: string,
+        children: Array<Record<string, unknown>>,
+      ) => ({
+        schemaVersion: 1,
+        family: "standard",
+        title: "Regional Update",
+        slug,
+        path: `/${slug}`,
+        blocks: [
+          {
+            blockType: "rich-text",
+            heading: "Stories",
+            body: {
+              root: {
+                type: "root",
+                version: 1,
+                children,
+              },
+            },
+          },
+        ],
+      });
+
+      const boldChildren = [
+        {
+          type: "paragraph",
+          version: 1,
+          children: [
+            { type: "text", text: "Pray for ", format: 0, version: 1 },
+            { type: "text", text: "Jane ", format: 1, version: 1 },
+            { type: "text", text: "Lee", format: 0, version: 1 },
+            { type: "text", text: " this week.", format: 0, version: 1 },
+          ],
+        },
+      ];
+      const linkChildren = [
+        {
+          type: "paragraph",
+          version: 1,
+          children: [
+            { type: "text", text: "Meet ", format: 0, version: 1 },
+            {
+              type: "link",
+              version: 1,
+              fields: { linkType: "custom", url: "/updates", newTab: false },
+              children: [{ type: "text", text: "Jane", format: 0, version: 1 }],
+            },
+            { type: "text", text: " Lee today.", format: 0, version: 1 },
+          ],
+        },
+      ];
+      const breakChildren = [
+        {
+          type: "paragraph",
+          version: 1,
+          children: [
+            { type: "text", text: "Jane", format: 0, version: 1 },
+            { type: "linebreak", version: 1 },
+            { type: "text", text: "Lee", format: 0, version: 1 },
+          ],
+        },
+      ];
+      const siblingParaChildren = [
+        {
+          type: "paragraph",
+          version: 1,
+          children: [
+            { type: "text", text: "Pray for Jane", format: 0, version: 1 },
+          ],
+        },
+        {
+          type: "paragraph",
+          version: 1,
+          children: [
+            {
+              type: "text",
+              text: "Lee is a valley town.",
+              format: 0,
+              version: 1,
+            },
+          ],
+        },
+      ];
+      const nestedListChildren = [
+        {
+          type: "list",
+          listType: "bullet",
+          version: 1,
+          children: [
+            {
+              type: "listitem",
+              version: 1,
+              children: [
+                {
+                  type: "text",
+                  text: "Coordinator Jane",
+                  format: 0,
+                  version: 1,
+                },
+                {
+                  type: "list",
+                  listType: "bullet",
+                  version: 1,
+                  children: [
+                    {
+                      type: "listitem",
+                      version: 1,
+                      children: [
+                        {
+                          type: "text",
+                          text: "Lee region updates",
+                          format: 0,
+                          version: 1,
+                        },
+                      ],
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      ];
+
+      const publishPage = async (
+        slugPrefix: string,
+        children: Array<Record<string, unknown>>,
+      ) => {
+        const docId = randomUUID();
+        const verId = randomUUID();
+        const slug = `${slugPrefix}-${docId.slice(0, 8)}`;
+        const body = makeRichBody(slug, children);
+        const req = await runAs(
+          dev,
+          requestPublishSql({
+            tenant: id.TA,
+            site: siteN2,
+            pageDoc: docId,
+            pageVersion: verId,
+            pageSlug: slug,
+            subjectKind: "standard",
+            reach: "listed",
+          }),
+        );
+        expect(req.ok, req.message).toBe(true);
+        const ful = await runService(
+          fulfilPublishSql({
+            intentId: (req.row!.res as { intent_id: string }).intent_id,
+            pageDoc: docId,
+            pageVersion: verId,
+            pageSlug: slug,
+            pageBody: body,
+            digest: sha256(`n2-${docId}`),
+          }),
+        );
+        return { docId, ful };
+      };
+
+      const preBold = await publishPage("n2-pre-bold", boldChildren);
+      expect(preBold.ful.ok, preBold.ful.message).toBe(true);
+      const preLink = await publishPage("n2-pre-link", linkChildren);
+      expect(preLink.ful.ok, preLink.ful.message).toBe(true);
+      const preBreak = await publishPage("n2-pre-break", breakChildren);
+      expect(preBreak.ful.ok, preBreak.ful.message).toBe(true);
+      const preSibling = await publishPage("n2-pre-sib", siblingParaChildren);
+      expect(preSibling.ful.ok, preSibling.ful.message).toBe(true);
+      const preList = await publishPage("n2-pre-list", nestedListChildren);
+      expect(preList.ful.ok, preList.ful.message).toBe(true);
+
+      await db.query(
+        "update public.parties set security_level = 'restricted' where tenant_id = $1 and id = $2",
+        [id.TA, janeParty],
+      );
+
+      const statusOf = async (docId: string) =>
+        (
+          await scalar<string>(
+            "select status from public.site_release_heads where tenant_id = $1 and doc_id = $2",
+            [id.TA, docId],
+          )
+        )?.status;
+
+      expect(await statusOf(preBold.docId)).toBe("withdrawn");
+      expect(await statusOf(preLink.docId)).toBe("withdrawn");
+      expect(await statusOf(preBreak.docId)).toBe("withdrawn");
+      expect(await statusOf(preSibling.docId)).toBe("live");
+      expect(await statusOf(preList.docId)).toBe("live");
+
+      for (const [label, children] of [
+        ["bold", boldChildren],
+        ["link", linkChildren],
+        ["break", breakChildren],
+      ] as const) {
+        const res = await publishPage(`n2-post-${label}`, children);
+        expect(res.ful.ok, `expected ${label} publish to be refused`).toBe(
+          false,
+        );
+        expect(res.ful.code).toBe("42501");
+        expect(res.ful.message).toMatch(/page content/i);
+        expect(res.ful.message).not.toMatch(/jane|lee/i);
+      }
+
+      const postSibling = await publishPage("n2-post-sib", siblingParaChildren);
+      expect(postSibling.ful.ok, postSibling.ful.message).toBe(true);
+      const postList = await publishPage("n2-post-list", nestedListChildren);
+      expect(postList.ful.ok, postList.ful.message).toBe(true);
+    });
   },
 );
