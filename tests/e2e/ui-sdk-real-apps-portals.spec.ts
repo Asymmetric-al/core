@@ -13,6 +13,7 @@ import { donorBaseURL } from "./base-urls";
 import { getDemoRoleMap } from "./helpers/demo-auth";
 import { installDemoSessionInBrowser } from "./helpers/install-demo-session";
 import { hideNextDevOverlay } from "./helpers/next-dev-overlay";
+import { MISSIONARY_SURFACE, resolveSurfaceBaseUrl } from "./playwright-shared";
 import { skipUnlessRequired } from "./ui-sdk-real-apps-required";
 import { DEMO_PROFILE_ID, DEMO_TENANT_ID } from "../../packages/auth/constants";
 
@@ -27,8 +28,7 @@ import { DEMO_PROFILE_ID, DEMO_TENANT_ID } from "../../packages/auth/constants";
 // a session cookie plus answers for `auth/v1/user` and the profile row. The
 // retained-draft provider needs that profile to accept writing at all.
 
-const missionaryBaseURL =
-  process.env.PLAYWRIGHT_MISSIONARY_BASE_URL ?? "http://localhost:4000";
+const missionaryBaseURL = resolveSurfaceBaseUrl(MISSIONARY_SURFACE);
 const SUPABASE_URL = "https://example.supabase.co";
 
 const VIEWPORTS = [
