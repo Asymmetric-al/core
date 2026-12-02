@@ -1,0 +1,46 @@
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+
+import { expect, it } from "vitest";
+
+const script = path.resolve("scripts/ci/plan-measures.py");
+const python = process.platform === "win32" ? "python" : "python3";
+it("keeps missing local evidence distinct from a measured zero and counts waits across midnight", () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "plan-measures-"));
+  try {
+    const code =
+      'import runpy, sys; from datetime import date; from pathlib import Path; m=runpy.run_path(sys.argv[1]); m["local_measures"](date(2020,1,1),Path(sys.argv[2]))';
+    const run = () =>
+      spawnSync(python, ["-c", code, script, dir], { encoding: "utf8" });
+    expect(run().stdout).toContain("unavailable");
+    mkdirSync(path.join(dir, "handoffs"));
+    mkdirSync(path.join(dir, "tmp/push-logs"), { recursive: true });
+    writeFileSync(path.join(dir, "handoffs/first.md"), "A test passed alone.");
+    writeFileSync(
+      path.join(dir, "handoffs/second.md"),
+      "All local tests passed.",
+    );
+    writeFileSync(
+      path.join(dir, "tmp/push-logs/a.log"),
+      "=== push branch (23:55:00)\nattempt 1: head abc123 load 7 at 00:08",
+    );
+    const result = run();
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain("1 of 2");
+    expect(result.stdout).toContain("1 of 1");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+it("rejects invalid sample sizes before contacting GitHub", () => {
+  const result = spawnSync(
+    python,
+    [script, "--since", "2026-12-02", "--runs", "0"],
+    { encoding: "utf8" },
+  );
+  expect(result.status).toBe(2);
+  expect(result.stderr).toContain("positive");
+});
