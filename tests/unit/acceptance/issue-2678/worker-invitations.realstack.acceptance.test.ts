@@ -552,7 +552,7 @@ describe.skipIf(!ADMIN_URL)(
       expect(await written(user)).toEqual(nothing);
     });
 
-    it("the acceptance takes the donor writer's lock: a gift of the accepting login sent while the acceptance holds waits for it, then gives to the worker's Party, and no other Party is made (red: the gift does not wait and makes a Party of its own)", async () => {
+    it("the acceptance takes the donor writer's lock: a donor insert for the accepting login through the Party writer, sent while the acceptance holds, waits for it, then names the worker's Party, and no other Party is made (red: the gift does not wait and makes a Party of its own) (D-18, AL-2681 WP8b: begin_donation_saga, the gift this case sent at the base, is dropped; the insert is the Party writer's that it made)", async () => {
       const { user, mail } = await login();
       const w = await worker();
       const link = await issued(mail, w.party);
@@ -566,8 +566,10 @@ describe.skipIf(!ADMIN_URL)(
         await giver.query("begin");
         await giver.query("set local lock_timeout = '20s'");
         const gift = giver.query(
-          "select public.begin_donation_saga(p_tenant_id => $1, p_profile_id => $2, p_actor_user_id => $2, p_amount => 500, p_idempotency_key => $3) r",
-          [tenant, user, randomUUID()],
+          `insert into public.donors (tenant_id, party_id, profile_id, giving_preferences, total_given)
+           values ($1, public.donor_party_for_insert($1, $2, null, null), $2, '{}'::jsonb, 0)
+           returning id as donor_id`,
+          [tenant, user],
         );
         const waited = await blockedOrSettled(
           admin,
@@ -592,7 +594,7 @@ describe.skipIf(!ADMIN_URL)(
         );
         expect(locks.rows).toHaveLength(1);
         await accepting.query("commit");
-        const made = (await gift).rows[0].r as { donor_id: string };
+        const made = (await gift).rows[0] as { donor_id: string };
         await giver.query("commit");
         expect(
           await q("select party_id from public.donors where id = $1", [

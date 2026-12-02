@@ -15,6 +15,7 @@ import {
   grant,
   guardIntake,
   inTx,
+  legacySagaGift,
   paymentIntent,
   refusal,
   role,
@@ -125,7 +126,7 @@ describe.skipIf(!ADMIN_URL)(
       ).rows[0]?.kind;
     };
 
-    it("A1: service_role and postgres inserts are stamped legacy, the guard's line-based and provider_request; a differing value is 42501; a changed marker is 23514 for every role (D-18, AL-2681 R2a: the guard's outbox INSERT is now its enqueue's thirteen columns, so this rolled-back test grants the table INSERT to reach the kind rule)", () =>
+    it("A1: postgres inserts are stamped legacy and a service_role legacy insert is refused (D-18, AL-2681 WP8b: 23514 donation_legacy_intake_retired and donation_saga_outbox_legacy_retired), the guard's line-based and provider_request; a differing value is 42501; a changed marker is 23514 for every role (D-18, AL-2681 R2a: the guard's outbox INSERT is now its enqueue's thirteen columns, so this rolled-back test grants the table INSERT to reach the kind rule)", () =>
       inTx(db, async () => {
         const fx: Fixture = await seedTwoTenants(db);
         await grant(db, [
@@ -135,26 +136,24 @@ describe.skipIf(!ADMIN_URL)(
         ]);
         const donor = await newDonor(fx.A);
 
-        const stamped: string[] = [];
-        for (const as of ["service_role", "postgres"]) {
-          const d = await legacyDonation(fx.A, as);
-          expect(d.ok, refusal(d)).toBe(true);
-          stamped.push(`${as}:${await formatOf(d.rows[0]!.id as string)}`);
-          const o = await legacyOutbox(
-            fx.A,
-            as,
-            d.rows[0]!.id as string,
-            donor,
-          );
-          expect(o.ok, refusal(o)).toBe(true);
-          stamped.push(`${as}:${await kindOf(o.rows[0]!.id as string)}`);
-        }
+        const owned = await legacyDonation(fx.A, "postgres");
+        expect(owned.ok, refusal(owned)).toBe(true);
+        const ownedId = owned.rows[0]!.id as string;
+        expect([
+          refusal(await legacyDonation(fx.A, "service_role")),
+          refusal(await legacyOutbox(fx.A, "service_role", ownedId, donor)),
+        ]).toEqual([
+          "23514 donation_legacy_intake_retired",
+          "23514 donation_saga_outbox_legacy_retired",
+        ]);
+        const stamped: string[] = [`postgres:${await formatOf(ownedId)}`];
+        const o = await legacyOutbox(fx.A, "postgres", ownedId, donor);
+        expect(o.ok, refusal(o)).toBe(true);
+        stamped.push(`postgres:${await kindOf(o.rows[0]!.id as string)}`);
         const intake = await guardIntake(db, fx.A);
         stamped.push(`tenant_guard:${await formatOf(intake.donationId)}`);
         stamped.push(`tenant_guard:${await kindOf(intake.operationId)}`);
         expect(stamped).toEqual([
-          "service_role:legacy_header",
-          "service_role:legacy_saga",
           "postgres:legacy_header",
           "postgres:legacy_saga",
           "tenant_guard:line_based",
@@ -164,16 +163,9 @@ describe.skipIf(!ADMIN_URL)(
         const differing: string[] = [];
         for (const as of ["service_role", "postgres"]) {
           differing.push(refusal(await legacyDonation(fx.A, as, "line_based")));
-          const d = await legacyDonation(fx.A, as);
           differing.push(
             refusal(
-              await legacyOutbox(
-                fx.A,
-                as,
-                d.rows[0]!.id as string,
-                donor,
-                "provider_request",
-              ),
+              await legacyOutbox(fx.A, as, ownedId, donor, "provider_request"),
             ),
           );
         }
@@ -308,42 +300,25 @@ describe.skipIf(!ADMIN_URL)(
       ).toBe(0);
     });
 
-    it("A3 (guard): every live statement of index section 2.7, run unchanged on legacy rows, returns what it returns on the base", () =>
+    it("A3 (guard): every live statement of index section 2.7 that reads or updates a stored legacy row, run unchanged, returns what it returns on the base; each statement that called a dropped legacy function is 42883 (D-18, AL-2681 WP8b: begin_donation_saga, atomic_create_donation_with_audit and the saga's claims, completion and failure are dropped, so the legacy rows are stored as their owner; addendum C3: a legacy outbox row is history, so the stored row's fee_extras update by service_role is now 23514 donation_saga_outbox_legacy_frozen, and the reads return what they returned)", () =>
       inTx(db, async () => {
         const fx = await seedTwoTenants(db);
         await grant(db, HOSTED_SERVICE_GRANTS);
-        const user = randomUUID();
-        await db.query("INSERT INTO auth.users (id) VALUES ($1)", [user]);
-        const begin = async (key: string, quote: object = {}) => {
-          await role(db, "service_role");
-          const r = (
-            await db.query(
-              `SELECT public.begin_donation_saga($1, $2, $2, 5000, ' USD ', NULL, NULL, $3, '127.0.0.1', 'r1a', $4::jsonb) AS r`,
-              [fx.A.tenant, user, key, JSON.stringify(quote)],
-            )
-          ).rows[0].r;
-          await role(db, null);
-          return r;
-        };
-        const first = await begin(`r1a-${randomUUID()}`);
-        expect(first).toMatchObject({ replayed: false });
-        const again = await begin(`r1a-${randomUUID()}`);
-        const third = await begin(`r1a-${randomUUID()}`, {
-          payment_method: "card",
-          gift_amount_cents: "5000",
-        });
+        const first = await legacySagaGift(db, fx.A.tenant, 5000);
+        const again = await legacySagaGift(db, fx.A.tenant, 5000);
+        const third = await legacySagaGift(db, fx.A.tenant, 5000);
         const stored = (
           await db.query(
-            `SELECT d.currency, d.status, d.amount, o.status AS outbox_status, o.donor_id IS NOT NULL AS has_donor
+            `SELECT d.intake_format, d.status, o.kind, o.status AS outbox_status, o.donor_id IS NOT NULL AS has_donor
                FROM public.donations AS d JOIN public.donation_saga_outbox AS o ON o.donation_id = d.id
               WHERE d.id = $1`,
             [first.donation_id],
           )
         ).rows[0];
         expect(stored).toEqual({
-          currency: "usd",
+          intake_format: "legacy_header",
           status: "processing",
-          amount: "5000",
+          kind: "legacy_saga",
           outbox_status: "pending",
           has_donor: true,
         });
@@ -360,67 +335,60 @@ describe.skipIf(!ADMIN_URL)(
         expect(scanner.sort()).toEqual(
           [first.outbox_id, again.outbox_id, third.outbox_id].sort(),
         );
-        await db.query(
-          "UPDATE public.donation_saga_outbox SET fee_extras = $2::jsonb WHERE id = $1",
+        expect(
+          refusal(
+            await attempt(
+              db,
+              "UPDATE public.donation_saga_outbox SET fee_extras = $2::jsonb WHERE id = $1",
+              [
+                first.outbox_id,
+                JSON.stringify({
+                  payment_method: "ach",
+                  gift_amount_cents: "5000",
+                }),
+              ],
+            ),
+          ),
+        ).toBe("23514 donation_saga_outbox_legacy_frozen");
+        const dropped: string[] = [];
+        for (const [sql, params] of [
           [
-            first.outbox_id,
-            JSON.stringify({
-              payment_method: "ach",
-              gift_amount_cents: "5000",
-            }),
+            "SELECT public.begin_donation_saga($1, NULL, NULL, 5000, 'usd', NULL, NULL, 'k', NULL, NULL, '{}'::jsonb)",
+            [fx.A.tenant],
           ],
+          [
+            "SELECT public.atomic_create_donation_with_audit($1, NULL, NULL, NULL, 700, 'USD')",
+            [fx.A.tenant],
+          ],
+          [
+            "SELECT public.claim_donation_saga_event($1, gen_random_uuid())",
+            [first.outbox_id],
+          ],
+          [
+            "SELECT public.complete_donation_saga_event($1, gen_random_uuid(), 'pi_r1a_live', NULL, '{}'::jsonb)",
+            [first.outbox_id],
+          ],
+          [
+            "SELECT outbox_id FROM public.claim_due_donation_saga_events($1, 5, gen_random_uuid())",
+            [fx.A.tenant],
+          ],
+          [
+            "SELECT public.record_donation_saga_failure($1, gen_random_uuid(), 'card_declined', 'declined', 60, 1, NULL)",
+            [again.outbox_id],
+          ],
+          [
+            "SELECT public.claim_donation_saga_event_with_fee_quote($1, gen_random_uuid(), '{}'::jsonb)",
+            [third.outbox_id],
+          ],
+        ] as Array<[string, unknown[]]>)
+          dropped.push((await attempt(db, sql, params)).code ?? "ok");
+        expect(dropped).toEqual(Array.from({ length: 7 }, () => "42883"));
+        await role(db, null);
+        await db.query(
+          "UPDATE public.donation_saga_outbox SET status = 'completed' WHERE id = $1",
+          [first.outbox_id],
         );
-        const lock = randomUUID();
-        const claimed = (
-          await db.query(
-            "SELECT public.claim_donation_saga_event($1, $2) AS r",
-            [first.outbox_id, lock],
-          )
-        ).rows[0].r;
-        expect(claimed).toMatchObject({
-          claimed: true,
-          attempt_count: 1,
-          donation_id: first.donation_id,
-        });
-        const completed = (
-          await db.query(
-            "SELECT public.complete_donation_saga_event($1, $2, 'pi_r1a_live', NULL, '{}'::jsonb) AS r",
-            [first.outbox_id, lock],
-          )
-        ).rows[0].r;
-        expect(completed).toMatchObject({ completed: true });
-        const lock2 = randomUUID();
-        const due = (
-          await db.query(
-            "SELECT outbox_id FROM public.claim_due_donation_saga_events($1, 5, $2)",
-            [fx.A.tenant, lock2],
-          )
-        ).rows.map((r) => r.outbox_id);
-        expect(due.sort()).toEqual([again.outbox_id, third.outbox_id].sort());
-        const failed = (
-          await db.query(
-            "SELECT public.record_donation_saga_failure($1, $2, 'card_declined', 'declined', 60, 1, NULL) AS r",
-            [again.outbox_id, lock2],
-          )
-        ).rows[0].r;
-        expect(failed).toMatchObject({
-          status: "dead_letter",
-          dead_letter: true,
-        });
-        const quoteConflict = (
-          await db.query(
-            "SELECT public.claim_donation_saga_event_with_fee_quote($1, $2, $3::jsonb) AS r",
-            [
-              third.outbox_id,
-              randomUUID(),
-              JSON.stringify({ payment_method: "ach" }),
-            ],
-          )
-        ).rows[0].r;
-        expect(quoteConflict).toEqual({
-          claimed: false,
-          fee_quote_conflict: true,
-        });
+        await role(db, "service_role");
         await db.query(
           "UPDATE public.donations SET status = 'completed', stripe_charge_id = 'ch_r1a', completed_at = now() WHERE id = $1",
           [first.donation_id],
@@ -441,7 +409,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(summaries).toEqual(
           [
             { id: first.outbox_id, status: "completed" },
-            { id: again.outbox_id, status: "dead_letter" },
+            { id: again.outbox_id, status: "pending" },
           ].sort((x, y) => x.id.localeCompare(y.id)),
         );
         const replayRead = (
@@ -451,25 +419,6 @@ describe.skipIf(!ADMIN_URL)(
           )
         ).rows;
         expect(replayRead).toEqual([{ id: third.outbox_id }]);
-        const replayed = (
-          await db.query(
-            `SELECT public.begin_donation_saga($1, $2, $2, 5000, 'usd', NULL, NULL,
-               (SELECT idempotency_key FROM public.donation_saga_outbox WHERE id = $3), NULL, NULL, '{}'::jsonb) AS r`,
-            [fx.A.tenant, user, first.outbox_id],
-          )
-        ).rows[0].r;
-        expect(replayed).toEqual({
-          replayed: true,
-          outbox_id: first.outbox_id,
-          donation_id: first.donation_id,
-        });
-        const atomic = (
-          await db.query(
-            "SELECT public.atomic_create_donation_with_audit($1, $2, $2, NULL, 700, 'USD') AS r",
-            [fx.A.tenant, user],
-          )
-        ).rows[0].r;
-        expect(Object.keys(atomic).sort()).toEqual(["donation_id", "donor_id"]);
         await role(db, null);
         const seedId = (
           await db.query(

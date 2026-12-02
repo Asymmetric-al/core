@@ -15,9 +15,6 @@ const validEnv = {
   VERCEL_TOKEN: "vercel-token",
   STRIPE_SECRET_KEY: "sk_test_123",
   NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: "pk_test_123",
-  ADMIN_STRIPE_WEBHOOK_SECRET: "whsec_admin",
-  DONOR_STRIPE_WEBHOOK_SECRET: "whsec_donor",
-  MISSIONARY_STRIPE_WEBHOOK_SECRET: "whsec_missionary",
   SENTRY_DSN: "https://public@example.ingest.sentry.io/1",
   NEXT_PUBLIC_SENTRY_DSN: "https://public@example.ingest.sentry.io/1",
   RESEND_API_KEY: "re_123",
@@ -34,11 +31,8 @@ describe("sync Vercel production env helpers", () => {
     expect(parseInputKeySelection("")).toBeNull();
   });
 
-  it("deduplicates default input requirements while preserving app-specific webhook secrets", () => {
+  it("deduplicates default input requirements; no project syncs a Stripe webhook secret", () => {
     expect(allInputRequirements().map((entry) => entry.inputKey)).toEqual([
-      "ADMIN_STRIPE_WEBHOOK_SECRET",
-      "DONOR_STRIPE_WEBHOOK_SECRET",
-      "MISSIONARY_STRIPE_WEBHOOK_SECRET",
       "NEXT_PUBLIC_SENTRY_DSN",
       "NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY",
       "RESEND_API_KEY",
@@ -54,9 +48,6 @@ describe("sync Vercel production env helpers", () => {
         (entry) => entry.inputKey,
       ),
     ).toEqual([
-      "ADMIN_STRIPE_WEBHOOK_SECRET",
-      "DONOR_STRIPE_WEBHOOK_SECRET",
-      "MISSIONARY_STRIPE_WEBHOOK_SECRET",
       "NEXT_PUBLIC_SENTRY_DSN",
       "NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY",
       "RESEND_API_KEY",
@@ -68,22 +59,14 @@ describe("sync Vercel production env helpers", () => {
     ]);
   });
 
-  it("uses app-specific Stripe webhook input names for the shared Vercel env key", () => {
-    expect(
-      providerRequirementsForProject("admin").find(
-        (entry) => entry.vercelKey === "STRIPE_WEBHOOK_SECRET",
-      )?.inputKey,
-    ).toBe("ADMIN_STRIPE_WEBHOOK_SECRET");
-    expect(
-      providerRequirementsForProject("donor").find(
-        (entry) => entry.vercelKey === "STRIPE_WEBHOOK_SECRET",
-      )?.inputKey,
-    ).toBe("DONOR_STRIPE_WEBHOOK_SECRET");
-    expect(
-      providerRequirementsForProject("missionary").find(
-        (entry) => entry.vercelKey === "STRIPE_WEBHOOK_SECRET",
-      )?.inputKey,
-    ).toBe("MISSIONARY_STRIPE_WEBHOOK_SECRET");
+  it("syncs STRIPE_WEBHOOK_SECRET to no project (AL-2681 WP8b: it left the environment schema)", () => {
+    for (const project of ["admin", "donor", "missionary"])
+      expect(
+        providerRequirementsForProject(project).filter((entry) =>
+          entry.vercelKey.includes("STRIPE_WEBHOOK_SECRET"),
+        ),
+        project,
+      ).toEqual([]);
   });
 
   it("validates required env names and value shapes before syncing", () => {
@@ -110,11 +93,11 @@ describe("sync Vercel production env helpers", () => {
     const { missing } = validateInputEnv({
       ...validEnv,
       VERCEL_TOKEN: "",
-      ADMIN_STRIPE_WEBHOOK_SECRET: "",
+      RESEND_API_KEY: "",
       RESEND_WEBHOOK_SECRET: undefined,
     });
 
-    expect(missing).toEqual(["ADMIN_STRIPE_WEBHOOK_SECRET", "VERCEL_TOKEN"]);
+    expect(missing).toEqual(["RESEND_API_KEY", "VERCEL_TOKEN"]);
   });
 
   it("can validate and map a targeted subset without requiring unrelated provider secrets", () => {
@@ -222,12 +205,6 @@ describe("sync Vercel production env helpers", () => {
         vercelKey: "RESEND_ENCRYPTION_KEY",
         inputKey: "RESEND_ENCRYPTION_KEY",
         value: "x".repeat(32),
-        sensitive: true,
-      },
-      {
-        vercelKey: "STRIPE_WEBHOOK_SECRET",
-        inputKey: "DONOR_STRIPE_WEBHOOK_SECRET",
-        value: "whsec_donor",
         sensitive: true,
       },
     ]);

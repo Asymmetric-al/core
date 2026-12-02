@@ -23,6 +23,7 @@ import {
   seedTwoTenants,
   storeEvent,
 } from "./wp8a-p2r2a-harness";
+import { attempt, refusal } from "./wp8a-p2r1a-harness";
 
 import type * as AuthContext from "@asym/auth/context";
 
@@ -75,7 +76,7 @@ describe.skipIf(!ADMIN_URL)(
     const one = async (sql: string, params: unknown[] = []) =>
       (await db.query(sql, params)).rows[0] as Record<string, unknown>;
 
-    it("E1 (guard): each live statement of index section 2 that meets a new object runs once, unchanged, is not refused and changes the row it names: fund writers and readers, the legacy staging writers, part 1's event store; service_role, anon and authenticated hold nothing on the two new tables, on the table or on any column", () =>
+    it("E1 (guard): each live statement of index section 2 that meets a new object runs once, unchanged, is not refused and changes the row it names: fund writers and readers, the legacy staging writers on a legacy gift stored as its owner (D-18, AL-2681 WP8b: service_role's legacy intake and staging inserts are refused, 23514, and the three-argument replace is dropped, 42883), part 1's event store; service_role, anon and authenticated hold nothing on the two new tables, on the table or on any column", () =>
       inTx(db, async () => {
         const fx = await seedTwoTenants(db);
         await grant(db, [
@@ -113,6 +114,14 @@ describe.skipIf(!ADMIN_URL)(
         ).rows.map((r) => r.name);
         expect(listed).toEqual(["R1a fund", "Water Project"]);
 
+        const retired: string[] = [];
+        for (const sql of [
+          "INSERT INTO public.donations (tenant_id, amount, currency, status, fund_id) VALUES ($1, 2500, 'usd', 'completed', $2)",
+        ])
+          retired.push(
+            refusal(await attempt(db, sql, [fx.A.tenant, project.id])),
+          );
+        await role(db, null);
         const donation = await one(
           "INSERT INTO public.donations (tenant_id, amount, currency, status, fund_id) VALUES ($1, 2500, 'usd', 'completed', $2) RETURNING id",
           [fx.A.tenant, project.id],
@@ -127,6 +136,25 @@ describe.skipIf(!ADMIN_URL)(
         expect([header.intake_format, header.legal_entity_id]).toEqual([
           "legacy_header",
           null,
+        ]);
+        const unstaged = await one(
+          "INSERT INTO public.donations (tenant_id, amount, currency, status) VALUES ($1, 2500, 'usd', 'completed') RETURNING id",
+          [fx.A.tenant],
+        );
+        await role(db, "service_role");
+        retired.push(
+          refusal(
+            await attempt(
+              db,
+              "INSERT INTO public.staged_gifts (tenant_id, donation_id, amount, currency) VALUES ($1, $2, 2500, 'usd')",
+              [fx.A.tenant, unstaged.id],
+            ),
+          ),
+        );
+        await role(db, null);
+        expect(retired).toEqual([
+          "23514 donation_legacy_intake_retired",
+          "23514 staged_gift_legacy_retired",
         ]);
         const duplicate = await db
           .query("SAVEPOINT dup")
@@ -143,6 +171,7 @@ describe.skipIf(!ADMIN_URL)(
           );
         await db.query("ROLLBACK TO SAVEPOINT dup");
         expect(duplicate).toBe("23505 staged_gifts_donation_unique");
+        await role(db, "service_role");
         expect(
           (
             await one(
@@ -201,20 +230,21 @@ describe.skipIf(!ADMIN_URL)(
             "SELECT intake_format, amount FROM public.staged_gift_allocations WHERE staged_gift_id = $1 ORDER BY amount",
             [header.id],
           );
-        await db.query(
-          "SELECT public.replace_staged_gift_allocations($1, $2, $3::jsonb)",
-          [
-            fx.A.tenant,
-            header.id,
-            JSON.stringify([
-              { fund_id: project.id, amount: 1500 },
-              { fund_id: project.id, amount: 1000 },
-            ]),
-          ],
-        );
+        expect(
+          (
+            await attempt(
+              db,
+              "SELECT public.replace_staged_gift_allocations($1, $2, $3::jsonb)",
+              [
+                fx.A.tenant,
+                header.id,
+                JSON.stringify([{ fund_id: project.id, amount: 2500 }]),
+              ],
+            )
+          ).code,
+        ).toBe("42883");
         expect(await allocationsOf()).toEqual([
-          { intake_format: "legacy_header", amount: "1000" },
-          { intake_format: "legacy_header", amount: "1500" },
+          { intake_format: "legacy_header", amount: "2500" },
         ]);
         await db.query(
           "SELECT public.replace_staged_gift_allocations($1, $2, $3::jsonb, 'ready_to_post')",
