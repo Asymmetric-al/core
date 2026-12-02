@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
+import { proveStaffPassword } from "./helpers/staff-proof";
 import { readAuthMailEnv, warmUpRoutes } from "./helpers/auth-mail";
 import {
   DEMO,
@@ -181,6 +182,25 @@ test.describe("Mission Control's Sites settings on real sessions (AL-2676 WP3b p
       const create = page.getByRole("dialog", { name: "Create a Site" });
       await expect(create.getByLabel("Site name")).toBeFocused();
       await create.getByLabel("Site name").fill(name);
+      await create.getByRole("button", { name: "Create Site" }).click();
+      const proof = page.getByRole("dialog", { name: "Confirm your identity" });
+      await expect(proof).toBeVisible();
+      expect((await sitesOf(DEMO)).some((site) => site.name === name)).toBe(
+        false,
+      );
+      await proof.getByLabel("Current password").fill(SEEDED_PASSWORD);
+      await proof.getByRole("button", { name: "Confirm identity" }).click();
+      await page
+        .getByRole("dialog", { name: "Identity confirmed" })
+        .getByRole("button", { name: "Done" })
+        .click();
+      if (!(await create.isVisible())) {
+        await page
+          .getByRole("region", { name: "Sites" })
+          .getByRole("button", { name: "Create Site" })
+          .click();
+      }
+      await create.getByLabel("Site name").fill(name);
       await create.getByRole("button", { name: "Create Site" }).dblclick();
       await expect(create).toBeHidden();
       await expect(
@@ -351,6 +371,7 @@ test.describe("Mission Control's Sites settings on real sessions (AL-2676 WP3b p
     const target = demoSites.find((site) => site.is_default)!;
     await signIn(page, SEEDED.morgan.email, SEEDED_PASSWORD);
     await openSites(page, SECOND);
+    await proveStaffPassword(page, SEEDED_PASSWORD);
     const table = page.getByRole("table", {
       name: "Sites in this organization",
     });
