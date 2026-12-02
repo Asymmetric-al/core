@@ -6,7 +6,7 @@ import {
   operatorMfaFailure,
   readFactorState,
   removeFactor,
-  startEnrolment,
+  enrolFactor,
   verifyCode,
   type OperatorMfaClient,
 } from "../../../packages/auth/operator-mfa";
@@ -228,7 +228,7 @@ describe("AL-2675 WP2c part 2a, T4: the factor state, in strict order", () => {
 });
 
 describe("AL-2675 WP2c part 2a, T4: enrolment", () => {
-  it("removes the caller's own unverified TOTP factors first, then enrols with a dated name and the operations issuer", async () => {
+  it("enrols with a dated name and the operations issuer, and removes nothing itself (D-18, addendum 1, A1: removing pending factors moved into the routes' serialized section, pinned in operator-mfa-section and operator-mfa-guards)", async () => {
     const { client, calls } = fakeClient({
       factors: [
         [
@@ -239,7 +239,7 @@ describe("AL-2675 WP2c part 2a, T4: enrolment", () => {
         ],
       ],
     });
-    const result = await startEnrolment(
+    const result = await enrolFactor(
       client,
       new Date("2026-11-26T13:05:09.987Z"),
     );
@@ -250,9 +250,6 @@ describe("AL-2675 WP2c part 2a, T4: enrolment", () => {
       secret: "TESTSECRETNOTREAL",
     });
     expect(calls).toEqual([
-      "listFactors",
-      "unenroll:u1",
-      "unenroll:u2",
       `enroll:${JSON.stringify({ factorType: "totp", friendlyName: "Authenticator 2026-11-26 13:05:09 UTC", issuer: "Asym operations" })}`,
     ]);
   });
@@ -266,10 +263,7 @@ describe("AL-2675 WP2c part 2a, T4: enrolment", () => {
         },
       ],
     });
-    const result = await startEnrolment(
-      client,
-      new Date("2026-11-26T13:05:09Z"),
-    );
+    const result = await enrolFactor(client, new Date("2026-11-26T13:05:09Z"));
     expect(result.ok).toBe(true);
     expect(calls.filter((call) => call.startsWith("enroll:"))).toEqual([
       `enroll:${JSON.stringify({ factorType: "totp", friendlyName: "Authenticator 2026-11-26 13:05:09 UTC", issuer: "Asym operations" })}`,
@@ -283,7 +277,7 @@ describe("AL-2675 WP2c part 2a, T4: enrolment", () => {
       error: { code: "mfa_factor_name_conflict", status: 422 },
     };
     const { client } = fakeClient({ enroll: [conflict, conflict] });
-    expect(await startEnrolment(client)).toEqual({
+    expect(await enrolFactor(client)).toEqual({
       ok: false,
       message: "Try again in a minute.",
       reread: false,
@@ -301,7 +295,7 @@ describe("AL-2675 WP2c part 2a, T4: enrolment", () => {
       const { client } = fakeClient({
         enroll: [{ data: null, error: { code, status: 422 } }],
       });
-      expect(await startEnrolment(client)).toEqual({
+      expect(await enrolFactor(client)).toEqual({
         ok: false,
         message,
         reread: false,
@@ -484,7 +478,7 @@ describe("AL-2675 WP2c part 2a, T4: verification, removal and the database's con
       factors: [[factor("v1")]],
       levels: ["aal2"],
     });
-    await startEnrolment(client);
+    await enrolFactor(client);
     await verifyCode("new-factor", "123456", client);
     await readFactorState(client);
     for (const spy of spies) expect(spy).not.toHaveBeenCalled();

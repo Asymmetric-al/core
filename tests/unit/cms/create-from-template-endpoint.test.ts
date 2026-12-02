@@ -7,7 +7,9 @@ const TENANT = "00000000-0000-0000-0000-000000000001";
 const SEED_SITE = "ffbeafc8-f85f-a2c9-5493-d62f5003e3b8";
 const OTHER_SITE = "5b53f899-8988-6455-fb3d-bb9fe896184c";
 const MISSIONARY = "20000000-0000-0000-0000-000000000001";
+const RESTRICTED_MISSIONARY = "20000000-0000-0000-0000-000000000002";
 const FUND = "21000000-0000-0000-0000-000000000001";
+const RESTRICTED_FUND = "21000000-0000-0000-0000-000000000002";
 
 const supabase = vi.hoisted(() => ({
   session: true,
@@ -31,48 +33,87 @@ vi.mock("@supabase/ssr", () => ({
         },
         rpc: async (
           fn: string,
-          args: { p_tenant_id: string; p_ids: string[] },
+          args: {
+            p_tenant_id: string;
+            p_missionary_id?: string;
+            p_fund_id?: string;
+          },
         ) => {
           supabase.rpc.push({ fn, args });
-          return {
-            data:
-              args.p_tenant_id === TENANT && args.p_ids.includes(MISSIONARY)
-                ? [
-                    {
-                      id: MISSIONARY,
-                      profile_id: "p1",
-                      member_profile_id: "p1",
-                      display_name: "Ana Field",
-                      email: null,
-                    },
-                  ]
-                : [],
-            error: null,
-          };
-        },
-        from: () => {
-          const filters: Record<string, unknown> = {};
-          const chain = {
-            select: () => chain,
-            is: (column: string, value: unknown) => {
-              filters[`is:${column}`] = value;
-              return chain;
-            },
-            eq: (column: string, value: unknown) => {
-              filters[column] = value;
-              return chain;
-            },
-            maybeSingle: async () => ({
-              data:
-                filters.id === FUND &&
-                filters.tenant_id === TENANT &&
-                filters["is:system_purpose"] === null
-                  ? { id: FUND, name: "Clean Water", description: "Wells" }
-                  : null,
-              error: null,
-            }),
-          };
-          return chain;
+          if (fn === "web_studio_missionary_subject") {
+            if (
+              args.p_tenant_id === TENANT &&
+              args.p_missionary_id === MISSIONARY
+            ) {
+              return {
+                data: [
+                  {
+                    id: MISSIONARY,
+                    public_name: "Ana Field",
+                    security_level: "standard",
+                    security_level_source: "confirmed",
+                  },
+                ],
+                error: null,
+              };
+            }
+            if (
+              args.p_tenant_id === TENANT &&
+              args.p_missionary_id === RESTRICTED_MISSIONARY
+            ) {
+              return {
+                data: [
+                  {
+                    id: RESTRICTED_MISSIONARY,
+                    public_name: "A. North",
+                    security_level: "restricted",
+                    security_level_source: "manual",
+                  },
+                ],
+                error: null,
+              };
+            }
+            return { data: [], error: null };
+          }
+          if (fn === "web_studio_fund_subject") {
+            if (args.p_tenant_id === TENANT && args.p_fund_id === FUND) {
+              return {
+                data: [
+                  {
+                    id: FUND,
+                    public_name: "Clean Water",
+                    public_description: "Wells",
+                    is_active: true,
+                    missionary_id: null,
+                    worker_security_level: null,
+                    worker_security_level_source: null,
+                  },
+                ],
+                error: null,
+              };
+            }
+            if (
+              args.p_tenant_id === TENANT &&
+              args.p_fund_id === RESTRICTED_FUND
+            ) {
+              return {
+                data: [
+                  {
+                    id: RESTRICTED_FUND,
+                    public_name: "A. North",
+                    public_description: null,
+                    is_active: true,
+                    missionary_id: RESTRICTED_MISSIONARY,
+                    worker_security_level: "restricted",
+                    worker_security_level_source: "manual",
+                  },
+                ],
+                error: null,
+              };
+            }
+            return { data: [], error: null };
+          }
+          throw new Error(fn);
         },
       };
     },
@@ -203,19 +244,22 @@ describe("test 10: starters in code and the create-from-template endpoint", () =
     expect(create.mock.calls[0]?.[0]).not.toHaveProperty("data.tenant");
   });
 
-  it("names a missionary page from crm_missionary_labels on the caller's own session", async () => {
+  it("names a missionary page from web_studio_missionary_subject public_name on the caller's own session", async () => {
     const { status, create } = await respond({
       body: {
         starterKey: "missionary-giving",
         site: SEED_SITE,
-        missionaryId: MISSIONARY,
+        missionaryId: RESTRICTED_MISSIONARY,
       },
     });
     expect(status).toBe(200);
     expect(supabase.rpc).toEqual([
       {
-        fn: "crm_missionary_labels",
-        args: { p_tenant_id: TENANT, p_ids: [MISSIONARY] },
+        fn: "web_studio_missionary_subject",
+        args: {
+          p_tenant_id: TENANT,
+          p_missionary_id: RESTRICTED_MISSIONARY,
+        },
       },
     ]);
     expect(supabase.headers).toEqual({
@@ -225,13 +269,14 @@ describe("test 10: starters in code and the create-from-template endpoint", () =
     expect(create.mock.calls[0]?.[0]).toMatchObject({
       data: {
         family: "missionary",
-        missionaryId: MISSIONARY,
-        title: "Ana Field — Give",
+        missionaryId: RESTRICTED_MISSIONARY,
+        title: "A. North — Give",
+        slug: `a-north-${RESTRICTED_MISSIONARY.slice(0, 8)}`,
       },
     });
   });
 
-  it("names a project page from the fund, read without system funds", async () => {
+  it("names a project page from web_studio_fund_subject and masks restricted worker funds", async () => {
     const { status, create } = await respond({
       body: { starterKey: "project", site: SEED_SITE, fundId: FUND },
     });
@@ -242,6 +287,19 @@ describe("test 10: starters in code and the create-from-template endpoint", () =
         fundId: FUND,
         title: "Clean Water",
         summary: "Wells",
+      },
+    });
+
+    const restricted = await respond({
+      body: { starterKey: "project", site: SEED_SITE, fundId: RESTRICTED_FUND },
+    });
+    expect(restricted.status).toBe(200);
+    expect(restricted.create.mock.calls[0]?.[0]).toMatchObject({
+      data: {
+        family: "project",
+        fundId: RESTRICTED_FUND,
+        title: "A. North",
+        summary: null,
       },
     });
   });

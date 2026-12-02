@@ -36,6 +36,7 @@ export const MEDIA_STATUSES = [
   "uploading",
   "ready",
   "failed",
+  "contained",
   "deleted",
 ] as const;
 

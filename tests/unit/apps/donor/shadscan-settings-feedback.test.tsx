@@ -13,7 +13,7 @@ import { renderWithDrafts as render } from "../../fixtures/retained-drafts";
 
 import DonorSettingsPage from "../../../../apps/donor/app/(dashboard)/donor-dashboard/settings/page-client";
 
-it("hides cached profile fields after successful logout even if browser cleanup fails", async () => {
+it("hides cached profile fields after successful logout (D-18, AL-2671 N6 PR 1: the server clears the HttpOnly cookie, so no browser clean-up follows)", async () => {
   render(<DonorSettingsPage />);
   fireEvent.change(screen.getByRole("textbox", { name: "First name" }), {
     target: { value: "Private edit" },
@@ -21,14 +21,6 @@ it("hides cached profile fields after successful logout even if browser cleanup 
   await act(async () => {
     await signOutClientSession({
       signOutOnServer: async () => ({ ok: true }),
-      createClient: () =>
-        ({
-          auth: {
-            signOut: async () => {
-              throw new Error("Browser cleanup failed");
-            },
-          },
-        }) as never,
       logger: { warn: vi.fn() },
       redirect: vi.fn(),
     });

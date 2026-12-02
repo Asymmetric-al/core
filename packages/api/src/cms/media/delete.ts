@@ -55,6 +55,12 @@ export const POST = withOperation(
       if (error.code === "42501") {
         throw new ApiHttpError(403, "Forbidden");
       }
+      if (error.code === "55006") {
+        throw new ApiHttpError(
+          409,
+          "This media asset is used by a live published page or profile and cannot be deleted.",
+        );
+      }
       throw new ApiHttpError(500, "Failed to delete media asset");
     }
 

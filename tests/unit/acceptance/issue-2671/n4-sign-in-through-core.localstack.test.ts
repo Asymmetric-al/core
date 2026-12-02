@@ -21,6 +21,7 @@ it.runIf(REQUIRED && !READY)(
 const jar = vi.hoisted(() => ({ current: new Map<string, string>() }));
 
 vi.mock("next/headers", () => ({
+  headers: async () => new Headers({ host: "localhost:3000" }),
   cookies: async () => ({
     getAll: () => Array.from(jar.current, ([name, value]) => ({ name, value })),
     set: (name: string, value: string, options?: { maxAge?: number }) => {

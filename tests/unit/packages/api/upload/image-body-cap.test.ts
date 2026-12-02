@@ -13,8 +13,14 @@ const h = vi.hoisted(() => ({
 vi.mock("@asym/auth/context", async (importOriginal) => ({
   ...(await importOriginal<typeof AuthModule>()),
   getAuthContext: h.auth,
-  createBearerSupabaseClient: h.client,
 }));
+vi.mock(
+  "../../../../../packages/api/src/shared/request-session-client",
+  async (importOriginal) => ({
+    ...(await importOriginal<Record<string, unknown>>()),
+    createRequestSessionClient: h.client,
+  }),
+);
 
 import {
   MAX_PROFILE_IMAGE_BYTES,
@@ -94,7 +100,7 @@ beforeEach(() => {
     isAuthenticated: true,
   });
   h.upload.mockResolvedValue({ data: {}, error: null });
-  h.client.mockReturnValue({
+  h.client.mockResolvedValue({
     storage: {
       from: () => ({
         upload: h.upload,

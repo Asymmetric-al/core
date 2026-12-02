@@ -71,4 +71,22 @@ describe("tenant-context: the actor Web Studio acts for (D-18: WP6 part 2b repla
       tenantContext.readEditingActor({ user: user(null, true) } as never),
     ).toBeNull();
   });
+
+  it("admits web_studio.publish only for development staff or tenant admins", () => {
+    expect(
+      tenantContext.readPublishingActor({ user: user("development") } as never)
+        ?.tenantId,
+    ).toBe(TENANT);
+    expect(
+      tenantContext.readPublishingActor({
+        user: user("finance", true),
+      } as never)?.tenantId,
+    ).toBe(TENANT);
+    for (const role of ["finance", "hr", "member_care", "mobilizer", null]) {
+      expect(
+        tenantContext.readPublishingActor({ user: user(role) } as never),
+        String(role),
+      ).toBeNull();
+    }
+  });
 });

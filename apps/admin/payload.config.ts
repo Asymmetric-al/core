@@ -24,6 +24,11 @@ import {
 import { resolvePayloadEmailAdapter } from "./src/cms/payload-runtime-integrations";
 import { resolvePayloadSchemaPush } from "./src/cms/payload-schema-push";
 import { resolvePayloadSecret } from "./src/cms/payload-secret";
+import {
+  webStudioHeadsEndpoint,
+  webStudioPublishEndpoint,
+  webStudioWithdrawEndpoint,
+} from "./src/cms/publish-endpoints";
 import { addTenantConstraints } from "./src/cms/tenancy/constraints";
 
 const filename = fileURLToPath(import.meta.url);
@@ -117,6 +122,9 @@ export default buildConfig({
     webStudioCreateFromTemplateEndpoint,
     webStudioMediaRegisterEndpoint,
     webStudioMediaRemoveEndpoint,
+    webStudioPublishEndpoint,
+    webStudioWithdrawEndpoint,
+    webStudioHeadsEndpoint,
   ],
   hooks: {
     // A Web Studio REST call the strategy signed nobody in for is answered

@@ -283,3 +283,25 @@ export async function deleteMediaFile(id: string): Promise<MediaDeleteOutcome> {
   }
   return { ok: true };
 }
+
+export async function containMediaFile(
+  id: string,
+  reason: string,
+): Promise<MediaDeleteOutcome> {
+  const response = await attempt(() =>
+    ownApiFetch("/api/cms/media/contain", jsonPost({ assetId: id, reason })),
+  );
+  if (!response) {
+    return {
+      ok: false,
+      message: `The image could not be contained. ${NO_CONNECTION}`,
+    };
+  }
+  if (!response.ok) {
+    return {
+      ok: false,
+      message: await messageOf(response, "The image could not be contained."),
+    };
+  }
+  return { ok: true };
+}

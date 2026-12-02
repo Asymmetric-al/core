@@ -2,6 +2,8 @@
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+const signalOf = (person: string) => `session-of-${person}`;
+
 /**
  * Plan 5.2: "a refused assignment or a change of signed-in user reloads
  * too" (council on the joined release, JB1), through the one bounded reload
@@ -36,24 +38,18 @@ const SCOPE = {
   tenantId: TENANT,
   assignmentId: "00000000-0000-4000-8000-000000000101",
   addressPrefix: `/${TENANT}`,
+  sessionSignal: signalOf("00000000-0000-4000-8000-0000000000a1"),
 };
 const PERSON_A = SCOPE.userId;
 const PERSON_B = "00000000-0000-4000-8000-0000000000b2";
 
-/**
- * The configured project's session cookie, named as supabase-js names it
- * (`sb-<first label of the project's host>-auth-token`); only this one says
- * who is signed in (last read of the first release, L2).
- */
 const SESSION_COOKIE = `sb-${new URL(process.env.NEXT_PUBLIC_SUPABASE_URL!).hostname.split(".")[0]}-auth-token`;
+const SIGNAL = "asym-session";
 
-/** The browser client's session cookie for `userId`, as @supabase/ssr writes it. */
 function signInBrowserAs(userId: string | null) {
-  document.cookie = `${SESSION_COOKIE}=; max-age=0; path=/`;
+  document.cookie = `${SIGNAL}=; max-age=0; path=/`;
   if (userId === null) return;
-  const json = JSON.stringify({ access_token: "t", user: { id: userId } });
-  const value = `base64-${Buffer.from(json).toString("base64url")}`;
-  document.cookie = `${SESSION_COOKIE}=${value}; path=/`;
+  document.cookie = `${SIGNAL}=${signalOf(userId)}; path=/`;
 }
 
 async function load() {
@@ -97,14 +93,24 @@ function sent(call: number): Headers {
     .headers as Headers;
 }
 
-async function renderCarePage(
+const NO_SESSION_SCOPE = { ...SCOPE, sessionSignal: null };
+
+function renderCareScope(
   mod: Awaited<ReturnType<typeof load>>,
-): Promise<void> {
+  scope: typeof SCOPE | typeof NO_SESSION_SCOPE = SCOPE,
+): void {
   render(
-    <mod.DocumentScopeProvider scope={SCOPE}>
+    <mod.DocumentScopeProvider scope={scope}>
       <p>care rows of the first organization</p>
     </mod.DocumentScopeProvider>,
   );
+}
+
+async function renderCarePage(
+  mod: Awaited<ReturnType<typeof load>>,
+  scope: typeof SCOPE | typeof NO_SESSION_SCOPE = SCOPE,
+): Promise<void> {
+  renderCareScope(mod, scope);
   expect(screen.getByText("care rows of the first organization")).toBeTruthy();
 }
 
@@ -152,12 +158,9 @@ afterEach(() => {
 });
 
 describe("a change of signed-in person", () => {
-  // Last read of the first release, L2: only this project's cookie names the
-  // person. Another project's on the same host must not retire the scope.
-  it("reads only this project's cookie: another project's beside it retires nothing", async () => {
+  it("reads only the tab signal: a script-visible session cookie of another person beside it retires nothing (D-18, AL-2671 N6 PR 1: the session cookie is HttpOnly and the opaque tab signal says who is signed in)", async () => {
     const json = JSON.stringify({ access_token: "t", user: { id: PERSON_B } });
-    // Set first, so a reader taking the first sb-…-auth-token finds it.
-    document.cookie = `sb-otherproject-auth-token=base64-${Buffer.from(json).toString("base64url")}; path=/`;
+    document.cookie = `${SESSION_COOKIE}=base64-${Buffer.from(json).toString("base64url")}; path=/`;
     signInBrowserAs(PERSON_A);
     try {
       const mod = await load();
@@ -172,28 +175,22 @@ describe("a change of signed-in person", () => {
       expect(reloadDocument).not.toHaveBeenCalled();
       expect(sent(0).get("x-asym-assignment")).toBe(SCOPE.assignmentId);
     } finally {
-      document.cookie = "sb-otherproject-auth-token=; max-age=0; path=/";
+      document.cookie = `${SESSION_COOKIE}=; max-age=0; path=/`;
     }
   });
 
-  // L2: a cookie that cannot be read at hydration leaves no baseline; the
-  // next check tries again, so the check is not blind for the page's life.
-  it.each([
-    [PERSON_B, true],
-    [PERSON_A, false],
-  ] as const)(
-    "takes the baseline at the next check when the cookie was unreadable at hydration (later %s)",
-    async (later, retires) => {
-      document.cookie = `${SESSION_COOKIE}=base64-%%%not-base64%%%; path=/`;
+  it.each([PERSON_A, PERSON_B])(
+    "a page rendered with no session signal (an identity with no session cookie) has none as its baseline, so a later sign-in in another tab retires the scope (D-18, AL-2671 N6 PR 1: the signal has no unreadable form; addendum 1, A4: the baseline is the server's signal; later %s)",
+    async (later) => {
       const mod = await load();
-      await renderCarePage(mod);
+      await renderCarePage(mod, NO_SESSION_SCOPE);
 
       signInBrowserAs(later);
       act(() => {
         window.dispatchEvent(new Event("focus"));
       });
 
-      expect(reloadDocument).toHaveBeenCalledTimes(retires ? 1 : 0);
+      expect(reloadDocument).toHaveBeenCalledTimes(1);
     },
   );
 
@@ -265,12 +262,12 @@ describe("a change of signed-in person", () => {
     expect(reloadDocument).toHaveBeenCalledTimes(1);
   });
 
-  it("a person who changed before the page hydrated: the first request is never sent", async () => {
+  it("a person who changed before the page hydrated: the first request is never sent (D-18, fix round 1, R3: the scope carries the server's signal for the session it rendered for; addendum 1, A4: the page gives way at once)", async () => {
     // The page was rendered on the server for person A; by the time it
     // hydrates, the browser's session is person B's.
     signInBrowserAs(PERSON_B);
     const mod = await load();
-    await renderCarePage(mod);
+    renderCareScope(mod);
 
     let response: Response | undefined;
     await act(async () => {
@@ -297,10 +294,10 @@ describe("a change of signed-in person", () => {
     expect(sent(0).has("x-asym-assignment")).toBe(false);
   });
 
-  it("keeps the scope of an identity the browser cannot see (no session cookie when it loaded)", async () => {
+  it("keeps the scope of an identity the browser cannot see (no session cookie when it loaded; D-18, addendum 1, A4: the server rendered no signal for it)", async () => {
     signInBrowserAs(null);
     const mod = await load();
-    await renderCarePage(mod);
+    await renderCarePage(mod, NO_SESSION_SCOPE);
 
     await mod.ownApiFetch("/api/admin/member-care/dashboard");
     act(() => {

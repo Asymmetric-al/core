@@ -19,7 +19,7 @@ const mfa = vi.hoisted(() => ({
   readPlatformHistory: vi.fn(),
 }));
 
-vi.mock("@asym/auth/operator-mfa", () => ({
+vi.mock("@asym/auth/operator-mfa-client", () => ({
   readFactorState: mfa.readFactorState,
   startEnrolment: mfa.startEnrolment,
   verifyCode: mfa.verifyCode,

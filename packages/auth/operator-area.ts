@@ -1,4 +1,9 @@
 import { isServeUnderPathsEnabled } from "@asym/database/app-base-path";
+import {
+  SESSION_CACHE_CONTROL,
+  sessionCookieClient,
+  sessionCookiePolicyForRequest,
+} from "@asym/database/session-cookie";
 import { getSupabasePublicConfig } from "@asym/database/supabase/config";
 import {
   normalizeHostText,
@@ -8,6 +13,7 @@ import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
 import {
+  FRONT_HEADER_PREFIX,
   FRONT_ORIGIN_HEADER,
   FRONT_STAMP_HEADER,
   FRONT_VISITOR_HEADER,
@@ -61,18 +67,12 @@ function logOnce(problem: string, message: string): void {
   console.error(message);
 }
 
-function isAreaForm(pathname: string): boolean {
-  return (
-    pathname === OPERATOR_AREA_ROOT ||
-    pathname.startsWith(`${OPERATOR_AREA_ROOT}/`)
-  );
+function underRoot(pathname: string, root: string): boolean {
+  return pathname === root || pathname.startsWith(`${root}/`);
 }
 
-function isApiForm(pathname: string): boolean {
-  return (
-    pathname === OPERATOR_API_ROOT ||
-    pathname.startsWith(`${OPERATOR_API_ROOT}/`)
-  );
+function isAreaForm(pathname: string): boolean {
+  return underRoot(pathname, OPERATOR_AREA_ROOT);
 }
 
 function decodeAsciiEscapes(pathname: string): string {
@@ -81,26 +81,27 @@ function decodeAsciiEscapes(pathname: string): string {
   );
 }
 
-export function isOperatorAreaPath(pathname: string): boolean {
-  if (isAreaForm(pathname)) return true;
-  let decoded: string;
+function decodedPath(pathname: string): string {
   try {
-    decoded = decodeURIComponent(pathname);
+    return decodeURIComponent(pathname);
   } catch {
-    decoded = decodeAsciiEscapes(pathname);
+    return decodeAsciiEscapes(pathname);
   }
-  return isAreaForm(decoded);
+}
+
+export function isOperatorAreaPath(pathname: string): boolean {
+  return isAreaForm(pathname) || isAreaForm(decodedPath(pathname));
 }
 
 export function isOperatorApiPath(pathname: string): boolean {
-  if (isApiForm(pathname)) return true;
-  let decoded: string;
-  try {
-    decoded = decodeURIComponent(pathname);
-  } catch {
-    decoded = decodeAsciiEscapes(pathname);
-  }
-  return isApiForm(decoded);
+  return (
+    underRoot(pathname, OPERATOR_API_ROOT) ||
+    underRoot(decodedPath(pathname), OPERATOR_API_ROOT)
+  );
+}
+
+function isOperatorPath(pathname: string): boolean {
+  return isOperatorAreaPath(pathname) || isOperatorApiPath(pathname);
 }
 
 export function operationsNamesFromEnv(
@@ -129,6 +130,16 @@ export function isOperationsAddress(
   if (!names.includes(normalized)) return false;
   const forwarded = headers.get("x-forwarded-host");
   return forwarded === null || normalizeHostText(forwarded) === normalized;
+}
+
+export function carriesScopeOrFrontHeader(
+  headers: Pick<Headers, "has" | "keys">,
+): boolean {
+  if (PAGE_SCOPE_HEADERS.some((name) => headers.has(name))) return true;
+  for (const name of headers.keys()) {
+    if (name.toLowerCase().startsWith(FRONT_HEADER_PREFIX)) return true;
+  }
+  return false;
 }
 
 export function isOperationsSignIn(
@@ -166,7 +177,7 @@ function signInRedirect(request: NextRequest, refresh: Refresh): NextResponse {
   );
   target.searchParams.set("next", OPERATOR_AREA_ROOT);
   const response = withRefresh(NextResponse.redirect(target, 307), refresh);
-  response.headers.set("Cache-Control", AREA_CACHE_CONTROL);
+  response.headers.set("Cache-Control", SESSION_CACHE_CONTROL);
   return response;
 }
 
@@ -185,7 +196,7 @@ function emptyRefresh(): Refresh {
   return { cookies: [], headers: new Headers() };
 }
 
-function sessionClient(request: NextRequest, refresh: Refresh) {
+function sessionFor(request: NextRequest, refresh: Refresh) {
   const { url, key } = getSupabasePublicConfig();
   if (!url || !key) {
     logOnce(
@@ -194,25 +205,54 @@ function sessionClient(request: NextRequest, refresh: Refresh) {
     );
     return null;
   }
-  return createServerClient(url, key, {
-    cookies: {
-      getAll() {
-        return request.cookies.getAll();
-      },
-      setAll(
-        cookiesToSet: RefreshedCookie[],
-        cacheHeaders: Record<string, string> = {},
-      ) {
-        for (const cookie of cookiesToSet) {
-          request.cookies.set(cookie.name, cookie.value);
-          refresh.cookies.push(cookie);
-        }
-        for (const [name, value] of Object.entries(cacheHeaders)) {
-          refresh.headers.set(name, value);
-        }
-      },
+  const policy = sessionCookiePolicyForRequest(request, { url });
+  if (!policy) return null;
+  const session = sessionCookieClient(policy, {
+    getAll() {
+      return request.cookies.getAll();
+    },
+    setAll(cookiesToSet, cacheHeaders) {
+      for (const cookie of cookiesToSet) {
+        request.cookies.set(cookie.name, cookie.value);
+        refresh.cookies.push(cookie);
+      }
+      for (const [name, value] of Object.entries(cacheHeaders)) {
+        refresh.headers.set(name, value);
+      }
     },
   });
+  return {
+    supabase: createServerClient(url, key, session.options),
+    settle: session.settle,
+  };
+}
+
+function withoutSharedCaching<T extends NextResponse>(response: T): T {
+  response.headers.set("CDN-Cache-Control", "no-store");
+  response.headers.set("Vercel-CDN-Cache-Control", "no-store");
+  response.headers.set("Referrer-Policy", "no-referrer");
+  return response;
+}
+
+function apiUnauthorized(pathname: string, refresh: Refresh): NextResponse {
+  const cacheControl = underRoot(
+    decodedPath(pathname),
+    `${OPERATOR_API_ROOT}/domains`,
+  )
+    ? AREA_CACHE_CONTROL
+    : SESSION_CACHE_CONTROL;
+  return withoutSharedCaching(
+    withRefresh(
+      NextResponse.json(
+        {
+          error: "Operator authentication is required.",
+          code: "UNAUTHENTICATED",
+        },
+        { status: 401, headers: { "Cache-Control": cacheControl } },
+      ),
+      refresh,
+    ),
+  );
 }
 
 function admitted(request: NextRequest, refresh: Refresh): NextResponse {
@@ -221,28 +261,7 @@ function admitted(request: NextRequest, refresh: Refresh): NextResponse {
     refresh,
   );
   response.headers.set("Cache-Control", AREA_CACHE_CONTROL);
-  response.headers.set("CDN-Cache-Control", "no-store");
-  response.headers.set("Vercel-CDN-Cache-Control", "no-store");
-  response.headers.set("Referrer-Policy", "no-referrer");
-  return response;
-}
-
-function unauthenticatedApi(refresh: Refresh): NextResponse {
-  const response = withRefresh(
-    NextResponse.json(
-      {
-        error: "Operator authentication is required.",
-        code: "UNAUTHENTICATED",
-      },
-      { status: 401 },
-    ),
-    refresh,
-  );
-  response.headers.set("Cache-Control", AREA_CACHE_CONTROL);
-  response.headers.set("CDN-Cache-Control", "no-store");
-  response.headers.set("Vercel-CDN-Cache-Control", "no-store");
-  response.headers.set("Referrer-Policy", "no-referrer");
-  return response;
+  return withoutSharedCaching(response);
 }
 
 export async function admitOperatorArea(
@@ -252,10 +271,7 @@ export async function admitOperatorArea(
   const pathname = request.nextUrl.pathname;
   const address = parseTenantAddress(pathname);
   if (address) {
-    return isOperatorAreaPath(address.innerPathname) ||
-      isOperatorApiPath(address.innerPathname)
-      ? frontNotFound()
-      : null;
+    return isOperatorPath(address.innerPathname) ? frontNotFound() : null;
   }
   if (isServeUnderPathsEnabled() && subRoleStartsAnotherAuthority(pathname)) {
     return frontNotFound();
@@ -263,16 +279,9 @@ export async function admitOperatorArea(
   const named = isServeUnderPathsEnabled()
     ? parseSubRoleAddress(pathname)
     : null;
-  if (
-    named &&
-    (isOperatorAreaPath(named.innerPathname) ||
-      isOperatorApiPath(named.innerPathname))
-  ) {
-    return frontNotFound();
-  }
-  const isArea = isOperatorAreaPath(pathname);
-  const isApi = !isArea && isOperatorApiPath(pathname);
-  if (!isArea && !isApi) return null;
+  if (named && isOperatorPath(named.innerPathname)) return frontNotFound();
+  const api = isOperatorApiPath(pathname);
+  if (!api && !isOperatorAreaPath(pathname)) return null;
   if (
     request.headers.has(FRONT_STAMP_HEADER) ||
     request.headers.has(FRONT_ORIGIN_HEADER) ||
@@ -283,34 +292,27 @@ export async function admitOperatorArea(
   if (!isOperationsAddress(request.headers, operationsNamesFromEnv(env))) {
     return isServeUnderPathsEnabled() ? frontRefusal() : frontNotFound();
   }
-  if (isArea) {
-    if (request.method !== "GET" && request.method !== "HEAD") {
-      return frontNotFound();
-    }
-  } else {
-    if (
-      request.method !== "GET" &&
-      request.method !== "HEAD" &&
-      request.method !== "POST"
-    ) {
-      return frontNotFound();
-    }
-    if (request.method === "POST") {
-      const refusal = await admitApiMutation(request, pathname);
-      if (refusal) return refusal;
-    }
+  const reads = request.method === "GET" || request.method === "HEAD";
+  if (!reads && !(api && request.method === "POST")) {
+    return frontNotFound();
+  }
+  if (!reads) {
+    const refusal = await admitApiMutation(request, pathname);
+    if (refusal) return refusal;
   }
 
   const refresh = emptyRefresh();
   try {
-    const supabase = sessionClient(request, refresh);
-    if (!supabase) return unavailable();
+    const session = sessionFor(request, refresh);
+    if (!session) return unavailable();
+    const { supabase } = session;
     const {
       data: { user },
     } = await supabase.auth.getUser();
     if (!user) {
-      return isApi
-        ? unauthenticatedApi(refresh)
+      await session.settle();
+      return api
+        ? apiUnauthorized(pathname, refresh)
         : signInRedirect(request, refresh);
     }
     const { data, error } = await supabase.rpc("caller_is_platform_operator");
@@ -331,11 +333,12 @@ export async function admitOperatorArea(
 async function signInPage(request: NextRequest): Promise<NextResponse> {
   const refresh = emptyRefresh();
   try {
-    const supabase = sessionClient(request, refresh);
-    if (!supabase) return unavailable();
+    const session = sessionFor(request, refresh);
+    if (!session) return unavailable();
     const {
       data: { user },
-    } = await supabase.auth.getUser();
+    } = await session.supabase.auth.getUser();
+    await session.settle();
     if (user) {
       const target = new URL(
         `${request.nextUrl.basePath}${OPERATOR_AREA_ROOT}`,

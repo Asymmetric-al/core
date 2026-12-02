@@ -4,6 +4,7 @@ import { expect, it, vi } from "vitest";
 import { createAppHealthHandler } from "../../../../packages/api/src/health/app";
 
 vi.mock("next/headers", () => ({
+  headers: async () => new Headers({ host: "localhost:3000" }),
   cookies: async () => ({ getAll: () => [] }),
 }));
 

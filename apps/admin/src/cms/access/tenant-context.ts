@@ -83,3 +83,24 @@ export function readEditingActor(req: PayloadRequest): CmsActor | null {
   const actor = readCmsActor(req);
   return canEditWebStudio(actor) ? actor : null;
 }
+
+export function canPublishWebStudio(actor: CmsActor | null): actor is CmsActor {
+  return (
+    actor !== null &&
+    membershipHasCapability(
+      {
+        tenantId: actor.tenantId,
+        role: "staff",
+        staffRole: actor.staffRole,
+        isActive: true,
+        isTenantAdmin: actor.isTenantAdmin,
+      },
+      "web_studio.publish",
+    )
+  );
+}
+
+export function readPublishingActor(req: PayloadRequest): CmsActor | null {
+  const actor = readCmsActor(req);
+  return canPublishWebStudio(actor) ? actor : null;
+}

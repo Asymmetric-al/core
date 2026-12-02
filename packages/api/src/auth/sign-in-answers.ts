@@ -7,6 +7,7 @@ import {
   appBasePath,
   isServeUnderPathsEnabled,
 } from "@asym/database/app-base-path";
+import { SESSION_CACHE_CONTROL } from "@asym/database/session-cookie";
 import { NextResponse } from "next/server";
 
 export const SIGN_IN_PASSWORD_MAX_LENGTH = 1024;
@@ -117,7 +118,7 @@ export function visitorAddress(request: Request): string | null {
 export function noStoreJson(body: unknown, status = 200): NextResponse {
   return NextResponse.json(body, {
     status,
-    headers: { "Cache-Control": "private, no-store, max-age=0" },
+    headers: { "Cache-Control": SESSION_CACHE_CONTROL },
   });
 }
 

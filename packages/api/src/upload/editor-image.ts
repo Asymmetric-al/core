@@ -1,34 +1,32 @@
 import {
-  createBearerSupabaseClient,
   getAuthContext,
   hasContextRoleClass,
+  requestScopeOf,
   requireAuth,
 } from "@asym/auth/context";
 import { NextResponse } from "next/server";
 
 import {
-  getBearerToken,
+  assertUploadSession,
   readForm,
   uploadOnce,
   validateImageFile,
 } from "./image";
 import { editorImagePath, isEditorImagePurpose } from "../editor-images/key";
 import { ApiHttpError, toErrorResponse } from "../shared/http-errors";
+import { createRequestSessionClient } from "../shared/request-session-client";
 
 const EDITOR_IMAGES_BUCKET = "document-uploads";
 
 export async function adminPOST(request: Request) {
   try {
-    const token = getBearerToken(request);
-    if (!token) throw new ApiHttpError(401, "Unauthorized");
-
-    const client = createBearerSupabaseClient(token);
-    if (!client) {
-      throw new ApiHttpError(503, "Image upload is not configured.");
-    }
-
+    assertUploadSession(request);
     const ctx = await getAuthContext(request);
     requireAuth(ctx);
+    const client = await createRequestSessionClient(
+      request,
+      requestScopeOf(ctx),
+    );
 
     const form = await readForm(request);
     const purpose = form.get("purpose");

@@ -150,7 +150,7 @@ describe("createAuthMiddleware", () => {
     process.env.E2E_AUTH_ALLOWED_SUPABASE_REFS = originalE2EAllowlist;
   });
 
-  it("forwards refreshed request cookies to server rendering with the pathname header", async () => {
+  it("forwards refreshed request cookies to server rendering with the pathname header (D-18, AL-2671 N6 PR 1: every session write sends the cookie module's one cache policy)", async () => {
     mockConfigWithUser();
     supabaseCookiesToSetRef.cookies = [
       { name: "sb-session.0", value: "fresh" },
@@ -168,7 +168,9 @@ describe("createAuthMiddleware", () => {
     expect(response.headers.get("x-middleware-request-x-asym-pathname")).toBe(
       "/donor-dashboard",
     );
-    expect(response.headers.get("cache-control")).toBe("private, no-store");
+    expect(response.headers.get("cache-control")).toBe(
+      "private, no-cache, no-store, must-revalidate, max-age=0",
+    );
     expect(response.cookies.get("sb-session.0")?.value).toBe("fresh");
   });
 
@@ -479,7 +481,7 @@ describe("createAuthMiddleware", () => {
     ["/login", "user_123", 307],
     ["/donor-dashboard", null, 307],
   ] as const)(
-    "preserves refresh cookies and prevents caching for %s with user %s",
+    "preserves refresh cookies and prevents caching for %s with user %s (D-18, AL-2671 N6 PR 1: every session write sends the cookie module's one cache policy)",
     async (pathname, userId, status) => {
       mockConfigWithUser(userId);
       supabaseCookiesToSetRef.cookies = [
@@ -502,7 +504,9 @@ describe("createAuthMiddleware", () => {
       expect(response.cookies.get("sb-session.0")?.value).toBe(
         userId ? "refreshed-token" : "",
       );
-      expect(response.headers.get("Cache-Control")).toBe("private, no-store");
+      expect(response.headers.get("Cache-Control")).toBe(
+        "private, no-cache, no-store, must-revalidate, max-age=0",
+      );
       expect(response.headers.get("Expires")).toBe("0");
       expect(response.headers.get("Pragma")).toBe("no-cache");
     },
