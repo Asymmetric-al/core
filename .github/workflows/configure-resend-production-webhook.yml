@@ -23,6 +23,7 @@ permissions:
 
 jobs:
   configure:
+    timeout-minutes: 15
     if: inputs.confirm == 'configure-resend-production-webhook'
     runs-on: ubuntu-latest
     environment: production

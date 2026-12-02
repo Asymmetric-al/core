@@ -170,9 +170,7 @@ Root `package.json` scripts (the four separate claims kept distinct):
   - `ci-gate` + `integration-gate` + `e2e-gate` on `production`
     (`docs/ci.md` §Branch protection). Whether GitHub actually enforces these is a
     platform setting → **Unknown** (§8).
-- **Contributors instructed to run it:** `README.md` + `docs/ci.md` instruct
-  `bun run ci:preflight`; `.husky/pre-push` runs its fast profile
-  (`-- --fast`), and `-- --full` for a push to `production`.
+- **Contributor instructions:** `docs/ci.md` defines local checks and the fast preflight. The production push hook runs the full profile.
 
 Classification: **Confirmed** for script existence and documented gate order;
 branch-protection enforcement **Unknown**.

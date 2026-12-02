@@ -13,7 +13,7 @@
       reply rule to `docs/ai/rules/review-bots.md`.
 - [x] 1.5 Cut a release from a branch that stays at the commit in
       `docs/ops/production-release.md`.
-- [ ] 1.6 Bring the remaining skills, agent commands and guides that still
+- [x] 1.6 Bring the remaining skills, agent commands and guides that still
       name a whole suite or the full profile as a step before a pull request
       into line (canonical sources, then `bun run skills:sync`; never a
       mirror): `docs/ai/skills/{implement,pr,p3-mode,samson-factory}/SKILL.md`,

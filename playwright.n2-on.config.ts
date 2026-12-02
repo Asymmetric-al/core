@@ -1,3 +1,4 @@
+import { failureSummaryReporters } from "./scripts/verify/failure-summary-reporter.cjs";
 import { defineConfig, devices } from "@playwright/test";
 
 export default defineConfig({
@@ -10,7 +11,10 @@ export default defineConfig({
   forbidOnly: true,
   timeout: 240_000,
   expect: { timeout: 30_000 },
-  reporter: [["list"]],
+  reporter: [
+    ["list"],
+    ...failureSummaryReporters(__dirname).map((file): [string] => [file]),
+  ],
   use: {
     baseURL: process.env.N2_ON_BASE_URL,
     trace: "retain-on-failure",
