@@ -28,9 +28,5 @@ export function appendTestFailures(entries) {
     }
     lines.push(section);
   }
-  try {
-    appendFileSync(file, lines.join("\n") + "\n");
-  } catch {
-    console.warn("Could not append test failures to the GitHub job summary.");
-  }
+  appendFileSync(file, lines.join("\n") + "\n");
 }
