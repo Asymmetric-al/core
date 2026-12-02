@@ -187,6 +187,72 @@ it("fails high for invalid refs, missing policy and unrecognized material in a p
   expect(classify(fixture({}, { [file]: "#!/bin/sh\ntrue" }))[0]).toBe("HIGH");
 });
 
+function runReportStep(
+  repo: { cwd: string; base: string; head: string },
+  baseRef: string,
+  destination: string,
+) {
+  const step = loadWorkflowDocument(
+    ".github/workflows/shadscan.yml",
+  ).jobs!.report!.steps!.find((item) => item.id === "review-class")!;
+  return spawnSync("bash", ["-e", "-o", "pipefail", "-c", String(step.run)], {
+    cwd: repo.cwd,
+    encoding: "utf8",
+    env: {
+      ...process.env,
+      BASE_REF: baseRef,
+      BASE_SHA: repo.base,
+      HEAD_SHA: repo.head,
+      RUNNER_TEMP: repo.cwd,
+      GITHUB_STEP_SUMMARY: destination,
+    },
+  });
+}
+
+it.each(["stack", "production", ""])(
+  "prints HIGH before loading the classifier from an untrusted base %j",
+  (baseRef) => {
+    const repo = fixture(
+      {
+        [classifier]:
+          'import {writeFileSync} from "node:fs"; writeFileSync("loaded","yes"); console.log("LIGHT");',
+      },
+      { "docs/guide.md": "Plain prose." },
+    );
+    const summary = path.join(repo.cwd, "summary");
+    const result = runReportStep(repo, baseRef, summary);
+    expect(result.status).toBe(0);
+    for (const output of [result.stdout, readFileSync(summary, "utf8")]) {
+      expect(output).toContain("HIGH");
+      expect(output).toContain("the base is not develop");
+    }
+    expect(existsSync(path.join(repo.cwd, "loaded"))).toBe(false);
+  },
+);
+
+it("explains HIGH when the merge base remains outside the fetched history", () => {
+  const repo = fixture(
+    { [classifier]: "console.log('LIGHT')" },
+    { "docs/guide.md": "A guide." },
+  );
+  for (let i = 0; i < 34; i++)
+    repo.git("commit", "--allow-empty", "-qm", "advance");
+  const shallow = mkdtempSync(path.join(tmpdir(), "review-class-shallow-"));
+  roots.push(shallow);
+  repo.git("clone", "--quiet", "--no-local", "--depth=1", repo.cwd, shallow);
+  const summary = path.join(shallow, "summary");
+  const result = runReportStep(
+    { cwd: shallow, base: repo.base, head: repo.git("rev-parse", "HEAD") },
+    "develop",
+    summary,
+  );
+  expect(result.status).toBe(0);
+  for (const output of [result.stdout, readFileSync(summary, "utf8")]) {
+    expect(output).toContain("HIGH");
+    expect(output).toContain("the merge base was not fetched");
+  }
+});
+
 it.each([
   ["console.log('LIGHT')", "LIGHT"],
   ["console.log('invalid')", "HIGH"],
@@ -208,21 +274,7 @@ it.each([
     );
     const summary = path.join(repo.cwd, "summary");
     for (const destination of [summary, "", repo.cwd]) {
-      const run = spawnSync(
-        "bash",
-        ["-e", "-o", "pipefail", "-c", String(step!.run)],
-        {
-          cwd: repo.cwd,
-          encoding: "utf8",
-          env: {
-            ...process.env,
-            BASE_SHA: repo.base,
-            HEAD_SHA: repo.head,
-            RUNNER_TEMP: repo.cwd,
-            GITHUB_STEP_SUMMARY: destination,
-          },
-        },
-      );
+      const run = runReportStep(repo, "develop", destination);
       expect(run.status).toBe(0);
       expect(run.stdout).toContain(
         "::notice title=PR review class::" + expected,

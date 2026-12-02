@@ -44,6 +44,7 @@ function context(
   outcomes: Record<string, string>,
   pullRequest = true,
   scan = "success",
+  baseRef = "develop",
 ) {
   return {
     contexts: {
@@ -54,7 +55,10 @@ function context(
         event_name: pullRequest ? "pull_request" : "push",
         event: {
           pull_request: pullRequest
-            ? { head: { sha: HEAD, repo: { full_name: "example/core" } } }
+            ? {
+                base: { ref: baseRef },
+                head: { sha: HEAD, repo: { full_name: "example/core" } },
+              }
             : null,
         },
       },
@@ -144,6 +148,23 @@ const publishUnavailable = (step: WorkflowStep) =>
   /node scripts\/shadscan-publish\.mjs --unavailable/.test(run(step));
 
 describe("Shadscan reporting workflow", () => {
+  it.each(["develop", "stack"])(
+    "reports the class using the event's target branch %s",
+    (baseRef) => {
+      const step = stepWith((candidate) => candidate.id === "review-class");
+      const event = context({}, true, "success", baseRef);
+      expect(
+        truthy(evaluateExpression(parseExpression(String(step.if)), event)),
+      ).toBe(true);
+      expect(
+        evaluateExpression(
+          parseExpression(unwrapExpression(text(step.env?.BASE_REF))),
+          event,
+        ),
+      ).toBe(baseRef);
+    },
+  );
+
   it("isolates dependency installation and the audit from write permissions", () => {
     const { jobs = {} } = loadWorkflowDocument(
       ".github/workflows/shadscan.yml",
