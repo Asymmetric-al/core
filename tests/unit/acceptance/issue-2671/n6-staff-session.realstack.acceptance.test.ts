@@ -1,10 +1,23 @@
 import { randomUUID } from "node:crypto";
 import pg from "pg";
-import { describe, expect, it } from "vitest";
+import { NextRequest } from "next/server";
+import { describe, expect, it, vi } from "vitest";
 
-import { requireFreshProof } from "../../../../packages/api/src/identity/require-fresh-proof";
-import type { RequestSessionClient } from "../../../../packages/api/src/shared/request-session-client";
-import type { AuthenticatedContext } from "@asym/auth/context";
+import { POST as changeRole } from "../../../../packages/api/src/admin/members/role";
+import { membershipsForRole } from "../../../fixtures/auth-memberships";
+
+const transport = vi.hoisted(() => ({ auth: vi.fn(), client: vi.fn() }));
+vi.mock("@asym/auth/context", async (original) => ({
+  ...(await original<object>()),
+  getAuthContext: transport.auth,
+}));
+vi.mock(
+  "../../../../packages/api/src/shared/request-session-client",
+  async (original) => ({
+    ...(await original<object>()),
+    createRequestSessionClient: transport.client,
+  }),
+);
 import {
   isLoopbackDatabaseUrl,
   spawnPsql,
@@ -20,7 +33,7 @@ async function signOutDuringCheck(
   actor: pg.Client,
   other: pg.Client,
   session: string,
-  check: () => ReturnType<typeof requireFreshProof>,
+  check: () => ReturnType<typeof changeRole>,
 ) {
   const { rows } = await actor.query<{ pid: number }>(
     "select pg_backend_pid() as pid",
@@ -74,7 +87,10 @@ describe.skipIf(!ADMIN_URL)(
           other = new pg.Client({ connectionString: ADMIN_URL });
         const user = randomUUID(),
           tenant = randomUUID(),
-          session = randomUUID();
+          session = randomUUID(),
+          membership = randomUUID(),
+          targetUser = randomUUID(),
+          target = randomUUID();
         await actor.connect();
         try {
           await other.connect();
@@ -83,10 +99,13 @@ describe.skipIf(!ADMIN_URL)(
             "insert into public.tenants(id,name,slug) values ($1,'Session fixture',$2)",
             [tenant, "n6-" + tenant],
           );
-          await other.query("insert into auth.users(id) values ($1)", [user]);
+          await other.query("insert into auth.users(id) values ($1),($2)", [
+            user,
+            targetUser,
+          ]);
           await other.query(
-            "insert into authz.memberships(user_id,tenant_id,role,staff_role,is_active) values($1,$2,'staff','finance',true)",
-            [user, tenant],
+            "insert into authz.memberships(id,user_id,tenant_id,role,staff_role,is_active,is_tenant_admin) values($3,$1,$2,'staff','finance',true,true),($4,$5,$2,'staff','development',true,false)",
+            [user, tenant, membership, target, targetUser],
           );
           await other.query(
             "insert into auth.sessions(id,user_id,created_at) values($1,$2,now())",
@@ -102,29 +121,85 @@ describe.skipIf(!ADMIN_URL)(
             "select set_config('request.jwt.claims',$1,false)",
             [JSON.stringify({ sub: user, session_id: session })],
           );
-          const client = {
-            rpc: async (fn: string, args: { p_tenant_id: string }) => {
-              expect(fn).toBe("check_staff_session");
-              const result = await actor.query(
-                "select public.check_staff_session($1) as data",
-                [args.p_tenant_id],
-              );
-              return { data: result.rows[0].data, error: null };
-            },
-          } as unknown as RequestSessionClient;
-          const auth = {
+          await actor.query("select set_config('request.headers',$1,false)", [
+            JSON.stringify({
+              "x-asym-tenant": tenant,
+              "x-asym-assignment": membership,
+            }),
+          ]);
+          const row = await other.query(
+            "select updated_at::text as revision from authz.memberships where id=$1",
+            [target],
+          );
+          transport.auth.mockResolvedValue({
             userId: user,
             tenantId: tenant,
-          } as AuthenticatedContext;
-          const request = new Request(
-            "http://admin.localhost/api/admin/action",
-          );
-          expect(await requireFreshProof(request, auth, client)).toBeNull();
-          const written = await other.query(
-            "select count(*)::int as n from public.audit_logs where tenant_id=$1",
-            [tenant],
-          );
-          expect(written.rows[0].n).toBeGreaterThan(0);
+            role: "admin",
+            isAuthenticated: true,
+            assignment: { tenantId: tenant, assignmentId: membership },
+            memberships: membershipsForRole("admin", tenant),
+          });
+          transport.client.mockResolvedValue({
+            async rpc(name: string, args: Record<string, unknown>) {
+              const query =
+                name === "check_staff_session"
+                  ? await actor.query(
+                      "select public.check_staff_session($1) as data",
+                      [args.p_tenant_id],
+                    )
+                  : name === "change_membership_role"
+                    ? await actor.query(
+                        "select public.change_membership_role($1,$2,$3,$4,$5,$6,$7) as data",
+                        [
+                          args.p_tenant_id,
+                          args.p_membership_id,
+                          args.p_role,
+                          args.p_staff_role,
+                          args.p_is_tenant_admin,
+                          args.p_reason,
+                          args.p_expected_updated_at,
+                        ],
+                      )
+                    : null;
+              if (!query) throw Error("Unexpected role command");
+              return { data: query.rows[0].data, error: null };
+            },
+          });
+          const check = () =>
+            changeRole(
+              new NextRequest("http://admin.localhost/api/admin/members/role", {
+                method: "POST",
+                headers: {
+                  "content-type": "application/json",
+                  authorization: "Bearer fixture",
+                },
+                body: JSON.stringify({
+                  membershipId: target,
+                  role: "staff",
+                  staffRole: "hr",
+                  isTenantAdmin: false,
+                  reason: "Fixture",
+                  expectedUpdatedAt: row.rows[0].revision,
+                }),
+              }),
+            );
+          await actor.query("begin");
+          try {
+            expect((await check()).status).toBe(200);
+            await actor.query("reset role");
+            const written = await actor.query(
+              "select count(*)::int as n from public.audit_logs where tenant_id=$1",
+              [tenant],
+            );
+            expect(written.rows[0].n).toBeGreaterThan(0);
+            const changed = await actor.query(
+              "select staff_role from authz.memberships where user_id=$1 and tenant_id=$2 and is_active and revoked_at is null",
+              [targetUser, tenant],
+            );
+            expect(changed.rows[0].staff_role).toBe("hr");
+          } finally {
+            await actor.query("rollback");
+          }
           if (change === "revoke membership")
             await other.query(
               "update authz.memberships set is_active=false where tenant_id=$1 and user_id=$2",
@@ -135,7 +210,6 @@ describe.skipIf(!ADMIN_URL)(
               "update private.staff_sessions set ended_at=clock_timestamp() where session_id=$1",
               [session],
             );
-          const check = () => requireFreshProof(request, auth, client);
           const refusal =
             change === "concurrent provider sign-out"
               ? await signOutDuringCheck(actor, other, session, check)
@@ -149,6 +223,11 @@ describe.skipIf(!ADMIN_URL)(
             [tenant],
           );
           expect(count.rows[0].n).toBe(0);
+          const unchanged = await other.query(
+            "select staff_role from authz.memberships where user_id=$1 and tenant_id=$2 and is_active and revoked_at is null",
+            [targetUser, tenant],
+          );
+          expect(unchanged.rows[0].staff_role).toBe("development");
         } finally {
           await actor.end();
           try {
@@ -160,7 +239,10 @@ describe.skipIf(!ADMIN_URL)(
             await other.query("delete from auth.sessions where id=$1", [
               session,
             ]);
-            await other.query("delete from auth.users where id=$1", [user]);
+            await other.query("delete from auth.users where id in ($1,$2)", [
+              user,
+              targetUser,
+            ]);
             await other.query("delete from public.tenants where id=$1", [
               tenant,
             ]);
