@@ -1,10 +1,12 @@
 import { spawnSync } from "node:child_process";
 import {
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -108,3 +110,141 @@ it("reports an unexpected browser case with its project, config and line", () =>
   );
   expect(text).not.toContain("expected pass");
 }, 30_000);
+
+function reporterFixture() {
+  const root = mkdtempSync(path.join(tmpdir(), "optional-summary-"));
+  roots.push(root);
+  mkdirSync(path.join(root, "scripts"), { recursive: true });
+  cpSync("scripts/verify", path.join(root, "scripts/verify"), {
+    recursive: true,
+  });
+  symlinkSync(
+    path.resolve("node_modules"),
+    path.join(root, "node_modules"),
+    "junction",
+  );
+  const env = {
+    ...process.env,
+    GITHUB_ACTIONS: "true",
+    GITHUB_WORKSPACE: root,
+  };
+  for (const key of Object.keys(env)) {
+    if (key.startsWith("VITEST") || key === "GITHUB_STEP_SUMMARY")
+      delete (env as NodeJS.ProcessEnv)[key];
+  }
+  return { root, env };
+}
+
+const brokenEvent =
+  'export default class { onInit() { throw Error("summary event broke") } onTestRunEnd() { return Promise.reject(Error("summary finish broke")) } onEnd() { throw Error("summary finish broke") } }';
+
+it.each(["missing", "load", "event"])(
+  "preserves acceptance's outcome, default output and annotations when the summary reporter fails at %s",
+  (fault) => {
+    const { root, env } = reporterFixture();
+    const dir = path.join(root, "tests/unit/acceptance");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(
+      path.join(root, "vitest.config.mts"),
+      "export default {test: {globals: true}}",
+    );
+    if (fault !== "missing") {
+      cpSync("scripts/ci", path.join(root, "scripts/ci"), { recursive: true });
+      writeFileSync(
+        path.join(root, "scripts/ci/vitest-failure-summary.mjs"),
+        fault === "load" ? 'throw Error("summary load broke");' : brokenEvent,
+      );
+    }
+    function run(summary: boolean) {
+      const child = spawnSync(
+        process.execPath,
+        ["scripts/verify/acceptance-tests.mjs"],
+        {
+          cwd: root,
+          encoding: "utf8",
+          env: {
+            ...env,
+            ...(summary
+              ? { GITHUB_STEP_SUMMARY: path.join(root, "summary.md") }
+              : {}),
+          },
+        },
+      );
+      const output = (child.stdout + child.stderr).replace(
+        /\x1b\[[\d;]*m/g,
+        "",
+      );
+      return {
+        status: child.status,
+        acceptance: output
+          .split("\n")
+          .filter((line) => line.startsWith("acceptance-tests:")),
+        files: output.match(/Test Files\s+[^\n]+/)?.[0],
+        tests: output.match(/Tests\s+\d+ (?:passed|failed)[^\n]*/)?.[0],
+        output,
+      };
+    }
+    for (const expected of [0, 1]) {
+      writeFileSync(
+        path.join(dir, "proof.test.ts"),
+        'test("fixture outcome", () => expect(0).toBe(' + expected + "));",
+      );
+      const reference = run(false);
+      const result = run(true);
+      expect(result.status, result.output).toBe(expected);
+      expect(result.acceptance).toEqual(reference.acceptance);
+      expect(result.acceptance[0]).toContain("1 files");
+      expect(result.files).toBeTruthy();
+      expect(result.files).toBe(reference.files);
+      expect(result.tests).toBe(reference.tests);
+      expect(result.output).not.toMatch(
+        /summary (?:load|event|finish) broke|Failed to load custom Reporter/,
+      );
+      if (expected) expect(result.output).toContain("::error");
+    }
+  },
+  60_000,
+);
+
+it.each(["missing", "load", "event"])(
+  "keeps Playwright's normal result and output with a %s optional reporter",
+  (fault) => {
+    const { root, env } = reporterFixture();
+    cpSync(
+      "playwright.n2-on.config.ts",
+      path.join(root, "playwright.n2-on.config.ts"),
+    );
+    if (fault !== "missing") {
+      cpSync("scripts/ci", path.join(root, "scripts/ci"), { recursive: true });
+      writeFileSync(
+        path.join(root, "scripts/ci/playwright-failure-summary.mjs"),
+        fault === "load" ? 'throw Error("summary load broke");' : brokenEvent,
+      );
+    }
+    mkdirSync(path.join(root, "tests/e2e"), { recursive: true });
+    writeFileSync(
+      path.join(root, "tests/e2e/n2-on-fixture.spec.ts"),
+      'import {test} from "@playwright/test"; test("plain case", () => {});',
+    );
+    const run = spawnSync(
+      process.execPath,
+      [
+        path.resolve("node_modules/@playwright/test/cli.js"),
+        "test",
+        "--config",
+        "playwright.n2-on.config.ts",
+      ],
+      {
+        cwd: root,
+        env: { ...env, GITHUB_STEP_SUMMARY: path.join(root, "summary.md") },
+        encoding: "utf8",
+      },
+    );
+    expect(run.status, run.stderr).toBe(0);
+    expect(run.stdout).toContain("1 passed");
+    expect(run.stdout + run.stderr).not.toMatch(
+      /summary (?:load|event|finish) broke/,
+    );
+  },
+  30_000,
+);
