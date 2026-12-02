@@ -326,13 +326,11 @@ export function isLegacyPlatformHost(
   rawHost: string,
   env: Record<string, string | undefined> = process.env,
 ): boolean {
-  const bare = stripPortKeepingDot(rawHost);
-  if (!bare) return false;
-  if (isLoopbackOrUnspecifiedAddress(bare)) {
+  const host = stripHostPort(rawHost);
+  if (!host) return false;
+  if (isLoopbackOrUnspecifiedAddress(host)) {
     return true;
   }
-  const host = bare.endsWith(".") ? bare.slice(0, -1) : bare;
-  if (!host) return false;
   for (const suffix of LEGACY_PLATFORM_SUFFIXES) {
     if (host === suffix || host.endsWith(`.${suffix}`)) {
       return true;
