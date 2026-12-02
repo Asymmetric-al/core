@@ -567,14 +567,22 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
               publishSettled = true;
             });
           const deadline = Date.now() + 5_000;
+          let sawPending = false;
           while (!publishSettled && Date.now() < deadline) {
             const pending = await s.admin.query(
               "select id from public.publish_intents where tenant_id = $1 and page_doc_id = $2 and status = 'pending'",
               [A, pageOrder2.id],
             );
-            if (pending.rows.length > 0) break;
+            if (pending.rows.length > 0) {
+              sawPending = true;
+              break;
+            }
             await new Promise((resolve) => setTimeout(resolve, 25));
           }
+          expect(
+            sawPending,
+            `${mode} order 2: the publish opened its intent before the deletion committed`,
+          ).toBe(true);
           await new Promise((resolve) => setTimeout(resolve, 100));
           await deleter.query("commit");
 

@@ -35,6 +35,11 @@ const uuidArray = (values: string[]) =>
     ? "'{}'::uuid[]"
     : `array[${values.map((v) => `'${v}'::uuid`).join(",")}]`;
 
+const textArray = (values: string[]) =>
+  values.length === 0
+    ? "'{}'::text[]"
+    : `array[${values.map((v) => lit(v)).join(",")}]::text[]`;
+
 function requestPublishSql(params: {
   tenant: string;
   site: string;
@@ -52,6 +57,10 @@ function requestPublishSql(params: {
   navRefFunds?: string[];
   reach?: string | null;
   locale?: string | null;
+  pageRefPaths?: string[];
+  navRefPaths?: string[];
+  pageBody?: Record<string, unknown> | null;
+  navBody?: Record<string, unknown> | null;
 }) {
   const navRefSuffix =
     (params.navRefWorkers && params.navRefWorkers.length > 0) ||
@@ -60,6 +69,23 @@ function requestPublishSql(params: {
     ${uuidArray(params.navRefWorkers ?? [])},
     ${uuidArray(params.navRefFunds ?? [])}`
       : "";
+  const namedSuffix = [
+    params.pageRefPaths
+      ? `p_page_referenced_page_paths => ${textArray(params.pageRefPaths)}`
+      : null,
+    params.navRefPaths
+      ? `p_navigation_referenced_page_paths => ${textArray(params.navRefPaths)}`
+      : null,
+    params.pageBody
+      ? `p_page_body => ${lit(JSON.stringify(params.pageBody))}::jsonb`
+      : null,
+    params.navBody
+      ? `p_navigation_body => ${lit(JSON.stringify(params.navBody))}::jsonb`
+      : null,
+  ]
+    .filter(Boolean)
+    .map((arg) => `,\n    ${arg}`)
+    .join("");
   return `select public.request_site_publish(
     ${lit(params.tenant)}::uuid,
     ${lit(params.site)}::uuid,
@@ -74,7 +100,7 @@ function requestPublishSql(params: {
     ${params.navDoc ? `${lit(params.navDoc)}::uuid` : "null::uuid"},
     ${params.navUpdatedAt ? `${lit(params.navUpdatedAt)}::timestamptz` : "null::timestamptz"},
     ${lit(params.reach ?? null)},
-    ${lit(params.locale ?? "en")}${navRefSuffix}
+    ${lit(params.locale ?? "en")}${navRefSuffix}${namedSuffix}
   ) as res`;
 }
 
@@ -92,6 +118,8 @@ function fulfilPublishSql(params: {
   navBody?: Record<string, unknown> | null;
   navRefWorkers?: string[];
   navRefFunds?: string[];
+  pageRefPaths?: string[];
+  navRefPaths?: string[];
   digest: string;
 }) {
   const navRefSuffix =
@@ -101,6 +129,17 @@ function fulfilPublishSql(params: {
     ${uuidArray(params.navRefWorkers ?? [])},
     ${uuidArray(params.navRefFunds ?? [])}`
       : "";
+  const namedSuffix = [
+    params.pageRefPaths
+      ? `p_page_referenced_page_paths => ${textArray(params.pageRefPaths)}`
+      : null,
+    params.navRefPaths
+      ? `p_navigation_referenced_page_paths => ${textArray(params.navRefPaths)}`
+      : null,
+  ]
+    .filter(Boolean)
+    .map((arg) => `,\n    ${arg}`)
+    .join("");
   return `select public.fulfil_site_publish(
     ${lit(params.intentId)}::uuid,
     ${params.pageDoc ? `${lit(params.pageDoc)}::uuid` : "null::uuid"},
@@ -113,7 +152,7 @@ function fulfilPublishSql(params: {
     ${params.navDoc ? `${lit(params.navDoc)}::uuid` : "null::uuid"},
     ${params.navUpdatedAt ? `${lit(params.navUpdatedAt)}::timestamptz` : "null::timestamptz"},
     ${params.navBody ? `${lit(JSON.stringify(params.navBody))}::jsonb` : "null::jsonb"},
-    ${lit(params.digest)}${navRefSuffix}
+    ${lit(params.digest)}${navRefSuffix}${namedSuffix}
   ) as res`;
 }
 
@@ -3817,6 +3856,96 @@ describe.skipIf(!ADMIN_URL)(
         await tx.query("rollback").catch(() => undefined);
         await tx.end().catch(() => undefined);
       }
+    });
+
+    it("3b item 18: an explicit page-path list reaches request and fulfil, so a listed page that names a restricted worker's live page only in that list is refused at either step", async () => {
+      const site18 = randomUUID();
+      await db.query(
+        "insert into public.sites (id, tenant_id, name, is_default, status) values ($1, $2, '3b item 18 Site', false, 'active')",
+        [site18, id.TA],
+      );
+      const cedarSlug = `cedar-18-${site18.slice(0, 8)}`;
+      const cedarDoc = randomUUID();
+      const cedarVer = randomUUID();
+      const cedarReq = await runAs(
+        dev,
+        requestPublishSql({
+          tenant: id.TA,
+          site: site18,
+          pageDoc: cedarDoc,
+          pageVersion: cedarVer,
+          pageSlug: cedarSlug,
+          subjectKind: "missionary",
+          missionary: workerRestricted,
+          reach: "link_only",
+        }),
+      );
+      expect(cedarReq.ok, cedarReq.message).toBe(true);
+      const cedarFul = await runService(
+        fulfilPublishSql({
+          intentId: (cedarReq.row!.res as { intent_id: string }).intent_id,
+          pageDoc: cedarDoc,
+          pageVersion: cedarVer,
+          pageSlug: cedarSlug,
+          pageBody: { title: "Cedar Hope", blocks: [] },
+          digest: sha256(`3b-18-${cedarDoc}`),
+        }),
+      );
+      expect(cedarFul.ok, cedarFul.message).toBe(true);
+
+      const refused = await runAs(
+        dev,
+        requestPublishSql({
+          tenant: id.TA,
+          site: site18,
+          pageDoc: randomUUID(),
+          pageVersion: randomUUID(),
+          pageSlug: `list-18-${site18.slice(0, 8)}`,
+          subjectKind: "standard",
+          reach: "listed",
+          pageRefPaths: [`/${cedarSlug}`],
+        }),
+      );
+      expect(refused.ok, "the explicit list must reach request").toBe(false);
+      expect(refused.message).toMatch(/cannot be published as listed/);
+
+      const laterDoc = randomUUID();
+      const laterVer = randomUUID();
+      const laterSlug = `later-18-${site18.slice(0, 8)}`;
+      const laterReq = await runAs(
+        dev,
+        requestPublishSql({
+          tenant: id.TA,
+          site: site18,
+          pageDoc: laterDoc,
+          pageVersion: laterVer,
+          pageSlug: laterSlug,
+          subjectKind: "standard",
+          reach: "listed",
+        }),
+      );
+      expect(laterReq.ok, laterReq.message).toBe(true);
+      const laterFul = await runService(
+        fulfilPublishSql({
+          intentId: (laterReq.row!.res as { intent_id: string }).intent_id,
+          pageDoc: laterDoc,
+          pageVersion: laterVer,
+          pageSlug: laterSlug,
+          pageBody: { title: "Updates", blocks: [] },
+          pageRefPaths: [`/${cedarSlug}`],
+          digest: sha256(`3b-18-${laterDoc}`),
+        }),
+      );
+      expect(laterFul.ok, "the explicit list must reach fulfil").toBe(false);
+      expect(laterFul.message).toMatch(/cannot be published as listed/);
+      expect(
+        (
+          await rows<{ doc_id: string }>(
+            "select doc_id from public.site_release_heads where tenant_id = $1 and site_id = $2 and status = 'live'",
+            [id.TA, site18],
+          )
+        ).map((r) => r.doc_id),
+      ).toEqual([cedarDoc]);
     });
 
     it("N1: a one-word name from any source is never matched alone at publish or on restriction", async () => {

@@ -641,6 +641,8 @@ describe("AL-2680 publish serializer", () => {
     expect(page.referencedFundIds).toEqual([waterFund]);
     expect(page.referencedPagePaths).toEqual([
       "/clean-water-9b8c7d6e",
+      "/en-us/jane-lee-3a1b2c3d",
+      "/en/clean-water-9b8c7d6e",
       "/jane-lee-3a1b2c3d",
     ]);
 
@@ -667,6 +669,78 @@ describe("AL-2680 publish serializer", () => {
 
     expect(nav.referencedWorkerIds).toEqual([janeWorker]);
     expect(nav.referencedPagePaths).toEqual(["/jane-lee-3a1b2c3d"]);
+  });
+
+  it("3b items 12 and 17: a link whose first segment looks like a language code reads as written and without it, and https:/x opens on the same site", () => {
+    const jlWorker = "6bbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+    const teamWorker = "6ccccccc-cccc-4ccc-8ccc-cccccccccccc";
+    const asiaWorker = "6ddddddd-dddd-4ddd-8ddd-dddddddddddd";
+    const pageJl = "54444444-4444-4444-8444-444444444444";
+    const pageTeam = "56666666-6666-4666-8666-666666666666";
+    const pageAsia = "57777777-7777-4777-8777-777777777777";
+    const sitePagePaths = new Map<string, string>([
+      [pageJl, "/jl"],
+      [pageTeam, "/team"],
+      [pageAsia, "/in-asia/jl"],
+    ]);
+    const sitePageSubjects = new Map<
+      string,
+      { missionaryId: string | null; fundId: string | null }
+    >([
+      [pageJl, { missionaryId: jlWorker, fundId: null }],
+      [pageTeam, { missionaryId: teamWorker, fundId: null }],
+      [pageAsia, { missionaryId: asiaWorker, fundId: null }],
+    ]);
+    const ownHosts = new Set(["org-a.example"]);
+
+    const nav = (page: string) =>
+      serializeNavigationForPublish(
+        {
+          label: "Main",
+          items: [{ label: "Visit", page, openInNewTab: false }],
+        },
+        sitePagePaths,
+        sitePageSubjects,
+        ownHosts,
+      );
+
+    expect(nav(pageJl).referencedPagePaths).toEqual(["/", "/jl"]);
+    expect(nav(pageJl).referencedWorkerIds).toEqual([jlWorker]);
+    expect(nav(pageAsia).referencedPagePaths).toEqual(["/in-asia/jl", "/jl"]);
+    expect(nav(pageAsia).referencedWorkerIds).toEqual(
+      [asiaWorker, jlWorker].sort(),
+    );
+
+    const linking = (buttonHref: string) =>
+      serializePageForPublish(
+        {
+          title: "Visit",
+          slug: "visit",
+          family: "standard",
+          layout: [
+            {
+              blockType: "call-to-action",
+              headline: "Visit",
+              buttonLabel: "Visit",
+              buttonHref,
+            },
+          ],
+        },
+        { mediaAltById: new Map(), sitePagePaths, sitePageSubjects, ownHosts },
+      );
+    expect(linking("https:/team").referencedPagePaths).toEqual(["/team"]);
+    expect(linking("https:/team").referencedWorkerIds).toEqual([teamWorker]);
+    expect(linking("https:team").referencedWorkerIds).toEqual([teamWorker]);
+    expect(linking("http:/partner.example/team").referencedWorkerIds).toEqual(
+      [],
+    );
+    expect(linking("https:/in-asia/jl").referencedPagePaths).toEqual([
+      "/in-asia/jl",
+      "/jl",
+    ]);
+    expect(linking("https:/in-asia/jl").referencedWorkerIds).toEqual(
+      [asiaWorker, jlWorker].sort(),
+    );
   });
 
   it("B1 and B10(T10): refuses rich-text and navigation links to non-live pages naming the link, and keeps dropped unsafe custom link text inline without nesting paragraphs", () => {

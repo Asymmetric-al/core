@@ -216,9 +216,129 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
           docId: DOC_ID,
           locale: "en",
           reason: "Campaign ended",
+          expectedReleaseId: "77777777-7777-4777-8777-777777777777",
         }),
       }),
     );
+  });
+
+  it("3b item 11: Withdraw names the live release it was opened on, says so when a newer release goes live meanwhile, never switches to it, and shows the server's refusal", async () => {
+    const onChanged = vi.fn();
+    const RELEASE_N = "77777777-7777-4777-8777-777777777777";
+    const RELEASE_N1 = "78888888-8888-4888-8888-888888888888";
+    const headAt = (releaseId: string, headRevision: number) => ({
+      canPublish: true,
+      orgDefaultReach: "listed" as const,
+      latestVersionId: VER_ID,
+      head: {
+        id: "66666666-6666-4666-8666-666666666666",
+        status: "live" as const,
+        path: "/about",
+        releaseId,
+        headRevision,
+        reach: "listed" as const,
+        sourceVersionId: VER_ID,
+        publishedAt: "2026-12-01T07:00:00.000Z",
+        updatedAt: "2026-12-01T07:00:00.000Z",
+      },
+      siteNavigations: [],
+    });
+    const controls = (releaseId: string, headRevision: number) => (
+      <DocumentPublishControls
+        apiRoute="/web-studio/api"
+        docKind="page"
+        docId={DOC_ID}
+        siteId={SITE_ID}
+        locale="en"
+        latestVersionId={VER_ID}
+        navigationUpdatedAt={null}
+        modified={false}
+        headState={headAt(releaseId, headRevision)}
+        onChanged={onChanged}
+      />
+    );
+    const { rerender } = render(controls(RELEASE_N, 1));
+
+    fireEvent.click(screen.getByRole("button", { name: "Withdraw" }));
+    const dialog = await screen.findByRole("dialog", {
+      name: /Withdraw from site/i,
+    });
+    expect(within(dialog).queryByText(/newer version/i)).toBeNull();
+
+    rerender(controls(RELEASE_N1, 2));
+    expect(
+      await within(dialog).findByText(/newer version went live/i),
+    ).toBeTruthy();
+
+    fireEvent.change(within(dialog).getByLabelText("Reason"), {
+      target: { value: "Campaign ended" },
+    });
+    const refusal =
+      "This document was published again since you looked. Review the newer version before withdrawing it.";
+    fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify({ error: refusal }), { status: 409 }),
+    );
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Withdraw now" }),
+    );
+    expect(await within(dialog).findByText(refusal)).toBeTruthy();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [, init] = fetchMock.mock.calls[0]!;
+    expect(JSON.parse(String(init?.body))).toMatchObject({
+      expectedReleaseId: RELEASE_N,
+    });
+    await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1));
+    expect(screen.getByRole("dialog", { name: /Withdraw from site/i })).toBe(
+      dialog,
+    );
+  });
+
+  it("3b publish help: before a publish is confirmed, the dialog states what the name check refuses and what it does not catch, and the confirm button is described by it", async () => {
+    render(
+      <DocumentPublishControls
+        apiRoute="/web-studio/api"
+        docKind="page"
+        docId={DOC_ID}
+        siteId={SITE_ID}
+        locale="en"
+        latestVersionId={VER_ID}
+        navigationUpdatedAt={null}
+        modified={false}
+        headState={{
+          canPublish: true,
+          orgDefaultReach: "listed",
+          latestVersionId: VER_ID,
+          head: null,
+          siteNavigations: [],
+        }}
+        onChanged={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Publish" }));
+    const dialog = await screen.findByRole("dialog", { name: /Publish page/i });
+    const confirm = within(dialog).getByRole("button", { name: "Publish now" });
+    const describedBy = (confirm.getAttribute("aria-describedby") ?? "")
+      .split(/\s+/)
+      .filter(Boolean);
+    const help = describedBy
+      .map((id) => document.getElementById(id)?.textContent ?? "")
+      .join(" ");
+    expect(help).toMatch(/name check/i);
+    for (const kind of [
+      /two words or more/i,
+      /one-word name/i,
+      /nicknames/i,
+      /initials/i,
+      /misspellings/i,
+      /photos/i,
+      /video/i,
+      /two links away/i,
+      /other websites/i,
+      /search engines/i,
+    ]) {
+      expect(help).toMatch(kind);
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it("B7: DocumentPublishControls omits visibility reach choice for navigation and publishes as listed even without an org default", async () => {

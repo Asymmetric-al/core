@@ -141,8 +141,14 @@ function fakeDatabase(state: {
   presentationsTable?: boolean;
   presentations?: Array<{ id: string; tenant: string }>;
   sites?: Array<{ id: string; tenantId: string }>;
+  /** Live releases the 3b name re-screen withdrew, as its audit rows count them. */
+  rescreenWithdrawn?: unknown;
+  /** The re-screen tally's read fails with this message. */
+  rescreenFails?: string;
 }) {
   const db = {
+    rescreenWithdrawn: 0 as unknown,
+    rescreenFails: undefined as string | undefined,
     presentationsTable: true,
     presentations: [] as Array<{ id: string; tenant: string }>,
     sites: [] as Array<{ id: string; tenantId: string }>,
@@ -226,6 +232,11 @@ function fakeDatabase(state: {
         return db.presentations.map((row) => ({ ...row }));
       if (sql.includes("FROM public.sites"))
         return db.sites.map((row) => ({ ...row }));
+      if (sql.includes("'site_release.withdrawn_on_rescreen'")) {
+        events.push("re-screen tally");
+        if (db.rescreenFails) throw new Error(db.rescreenFails);
+        return { withdrawn: db.rescreenWithdrawn };
+      }
       throw new Error(`unexpected query: ${sql.slice(0, 80)}`);
     },
   );
@@ -1409,6 +1420,77 @@ describe("release database steps", () => {
       expect(call.sql ?? "").not.toMatch(/default privileges/i);
     for (const [, args] of runCommand.mock.calls)
       expect(args.join(" ")).not.toContain(HOSTED_DEFAULT_PRIVILEGES);
+  });
+
+  // AL-2680 WP7 3b, gate 18: `supabase db push` hides RAISE NOTICE, so the
+  // migrate step reads the re-screen's committed tally back with one select
+  // and logs one line, zero too; a failed read stops the step.
+  describe("3b: the migrate step prints how many live releases the name re-screen withdrew", () => {
+    const migrateWith = (state: Parameters<typeof fakeDatabase>[0]) => {
+      const fake = fakeDatabase({
+        cmsLogins: ["cms_owner", "cms_runtime"],
+        ...state,
+      });
+      const lines: string[] = [];
+      const runCommand = vi.fn((_command: string, _args: string[]) => ({
+        status: 0,
+      }));
+      let stopped: Error | null = null;
+      try {
+        migrate({
+          settings: settings(),
+          env: passwords,
+          query: fake.query,
+          run: fake.run,
+          runCommand,
+          log: (line: string) => lines.push(line),
+        });
+      } catch (error) {
+        stopped = error as Error;
+      }
+      const tallies = fake.query.mock.calls.filter(([call]) =>
+        call.sql.includes("'site_release.withdrawn_on_rescreen'"),
+      );
+      return {
+        lines: lines.filter((line) => /re-screen/i.test(line)),
+        stopped,
+        tallies,
+      };
+    };
+
+    it("logs the committed count, 2, once, after both ledgers hold every migration", () => {
+      const { lines, stopped, tallies } = migrateWith({ rescreenWithdrawn: 2 });
+      expect(stopped).toBeNull();
+      expect(tallies).toHaveLength(1);
+      expect(lines).toHaveLength(1);
+      expect(lines[0]).toMatch(/\b2 live release\(s\) withdrawn\b/);
+      expect(lines[0]).toMatch(/docs\/ops\/release-job\.md/);
+    });
+
+    it("logs zero too", () => {
+      const { lines, stopped } = migrateWith({ rescreenWithdrawn: 0 });
+      expect(stopped).toBeNull();
+      expect(lines).toHaveLength(1);
+      expect(lines[0]).toMatch(/\b0 live release\(s\) withdrawn\b/);
+    });
+
+    it("a failed or unreadable read stops the step with its reason and prints no count", () => {
+      const failed = migrateWith({
+        rescreenFails:
+          "read the name re-screen tally: psql exited 2. ERROR: permission denied",
+      });
+      expect(failed.stopped).toBeInstanceOf(ReleaseStop);
+      expect(failed.stopped?.message).toMatch(/permission denied/);
+      expect(failed.lines).toEqual([]);
+
+      for (const rescreenWithdrawn of [null, -1, 1.5, "3"]) {
+        const odd = migrateWith({ rescreenWithdrawn });
+        expect(odd.stopped, String(rescreenWithdrawn)).toBeInstanceOf(
+          ReleaseStop,
+        );
+        expect(odd.lines).toEqual([]);
+      }
+    });
   });
 
   // Council round 2, A6a and A6b.
