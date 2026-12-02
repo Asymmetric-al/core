@@ -190,6 +190,16 @@ on:
       - tests/unit/acceptance/issue-2671/n4-2b-registration.localstack.test.ts
       - tests/unit/acceptance/issue-2671/n4-2c-change-of-email.localstack.test.ts
       - tests/unit/acceptance/issue-2671/protected-links-fixtures.ts
+      # The session cookie, the tab signal and the operator's routes (AL-2671
+      # N6 pull request 1).
+      - packages/database/session-cookie.ts
+      - packages/database/document-session.ts
+      - packages/database/supabase/server.ts
+      - packages/database/supabase/client.ts
+      - packages/api/src/operator/**
+      - apps/admin/app/api/operator/**
+      - apps/*/app/api/auth/**
+      - tests/e2e/auth-session-cookie.spec.ts
       # The first release's reads against the second release's policies
       # (AL-2675): the journeys, and the request scope they prove.
       - tests/e2e/auth-crm-reads.spec.ts

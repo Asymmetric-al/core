@@ -10,14 +10,14 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
-  fetchWithSupabaseAuth: vi.fn(),
+  ownApiFetch: vi.fn(),
   loadDocument: vi.fn(),
   toastError: vi.fn(),
   toastSuccess: vi.fn(),
 }));
 
-vi.mock("../../../../../../../apps/admin/lib/authenticated-fetch", () => ({
-  fetchWithSupabaseAuth: mocks.fetchWithSupabaseAuth,
+vi.mock("@asym/database/own-api", () => ({
+  ownApiFetch: mocks.ownApiFetch,
 }));
 
 vi.mock("@asym/database/document-reload", () => ({
@@ -71,7 +71,7 @@ afterEach(() => {
 
 describe("Mission Control payment accounts screen", () => {
   it("loads legal entities, validates reason, starts onboarding, and redirects via loadDocument", async () => {
-    mocks.fetchWithSupabaseAuth
+    mocks.ownApiFetch
       .mockResolvedValueOnce(
         new Response(
           JSON.stringify({
@@ -110,7 +110,7 @@ describe("Mission Control payment accounts screen", () => {
       "Reason required",
       expect.anything(),
     );
-    expect(mocks.fetchWithSupabaseAuth).toHaveBeenCalledTimes(1);
+    expect(mocks.ownApiFetch).toHaveBeenCalledTimes(1);
 
     const input = screen.getByLabelText("Audit reason");
     fireEvent.change(input, {
@@ -125,7 +125,7 @@ describe("Mission Control payment accounts screen", () => {
         "https://connect.stripe.com/setup/test-link",
       );
     });
-    expect(mocks.fetchWithSupabaseAuth).toHaveBeenLastCalledWith(
+    expect(mocks.ownApiFetch).toHaveBeenLastCalledWith(
       "/api/admin/payment-accounts",
       expect.objectContaining({
         method: "POST",
@@ -139,7 +139,7 @@ describe("Mission Control payment accounts screen", () => {
 
   it("displays onboarding return notice and active binding summary without an onboarding button", async () => {
     window.history.replaceState({}, "", "/settings/payments?onboarding=return");
-    mocks.fetchWithSupabaseAuth.mockResolvedValueOnce(
+    mocks.ownApiFetch.mockResolvedValueOnce(
       new Response(
         JSON.stringify({
           livemode: false,
@@ -175,7 +175,7 @@ describe("Mission Control payment accounts screen", () => {
   });
 
   it("shows unconfigured warning when STRIPE_SECRET_KEY is not set", async () => {
-    mocks.fetchWithSupabaseAuth.mockResolvedValueOnce(
+    mocks.ownApiFetch.mockResolvedValueOnce(
       new Response(
         JSON.stringify({
           livemode: false,
@@ -195,7 +195,7 @@ describe("Mission Control payment accounts screen", () => {
   });
 
   it("AL-2681 WP8c pull request 1, issue 2857 item 22 part 5: tells the ministry that its connected account's Radar governs direct charges", async () => {
-    mocks.fetchWithSupabaseAuth.mockResolvedValueOnce(
+    mocks.ownApiFetch.mockResolvedValueOnce(
       new Response(
         JSON.stringify({
           livemode: false,

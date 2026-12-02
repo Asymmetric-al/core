@@ -2,6 +2,7 @@ import {
   isServeUnderPathsEnabled,
   withAppBasePath,
 } from "@asym/database/document-reload";
+import { readSessionSignal } from "@asym/database/supabase/server";
 import { headers } from "next/headers";
 import { permanentRedirect, redirect, unstable_rethrow } from "next/navigation";
 
@@ -70,6 +71,17 @@ function nameDocumentScope(
   };
 }
 
+export async function readServerSessionSignal(): Promise<
+  string | null | undefined
+> {
+  try {
+    return await readSessionSignal();
+  } catch (error) {
+    unstable_rethrow(error);
+    return undefined;
+  }
+}
+
 export async function readServerNameTenantState(): Promise<NameTenantState> {
   if (!isServeUnderPathsEnabled()) return { kind: "off" };
   try {
@@ -105,12 +117,15 @@ export async function readDocumentScope(
   }
   const addressPrefix = await readAddressPrefix();
   if (isServeUnderPathsEnabled() && addressPrefix !== null) {
-    return nameDocumentScope(
-      auth,
-      addressPrefix,
-      nameTenantIdOf(name),
-      generation,
-    );
+    return {
+      ...nameDocumentScope(
+        auth,
+        addressPrefix,
+        nameTenantIdOf(name),
+        generation,
+      ),
+      sessionSignal: await readServerSessionSignal(),
+    };
   }
   if (!addressPrefix) return null;
   const { tenantId, subRole } = parseTenantAddress(addressPrefix)!;
@@ -137,6 +152,7 @@ export async function readDocumentScope(
     ...(generation.kind === "valid"
       ? { generation: generation.generation }
       : {}),
+    sessionSignal: await readServerSessionSignal(),
   };
 }
 
@@ -164,6 +180,7 @@ export async function readPortalDocumentScope(
     tenantId: assignment.tenantId,
     assignmentId: assignment.assignmentId,
     addressPrefix: "",
+    sessionSignal: await readServerSessionSignal(),
   };
 }
 

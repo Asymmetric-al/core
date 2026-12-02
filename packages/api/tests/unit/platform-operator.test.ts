@@ -69,7 +69,7 @@ describe("confirmPlatformOperator", () => {
     ["a Supabase session cookie", "sb-127-auth-token=base64-session"],
     [
       "a chunked Supabase session cookie",
-      "theme=dark; sb-abcdefghijklmnop-auth-token.0=part; sb-abcdefghijklmnop-auth-token.1=part",
+      "theme=dark; sb-127-auth-token.0=part; sb-127-auth-token.1=part",
     ],
   ])("asks the database for a request with %s", async (_what, cookie) => {
     await expect(

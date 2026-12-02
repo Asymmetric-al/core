@@ -1,6 +1,10 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
+import {
+  sessionCookieClient,
+  sessionCookiePolicyForRequest,
+} from "../session-cookie";
 import { getSupabasePublicConfig } from "./config";
 
 /**
@@ -15,53 +19,43 @@ import { getSupabasePublicConfig } from "./config";
  */
 export async function updateSession(request: NextRequest) {
   const { url, key } = getSupabasePublicConfig();
-  if (!url || !key) {
+  const policy = sessionCookiePolicyForRequest(request, { url });
+  if (!url || !key || !policy) {
     return NextResponse.next({ request });
   }
 
   let supabaseResponse = NextResponse.next({ request });
   const refreshHeaders = new Headers();
 
-  const supabase = createServerClient(url, key, {
-    cookies: {
-      getAll() {
-        return request.cookies.getAll();
-      },
-      setAll(
-        cookiesToSet: {
-          name: string;
-          value: string;
-          options?: Record<string, unknown>;
-        }[],
-        cacheHeaders: Record<string, string> = {},
-      ) {
-        try {
-          cookiesToSet.forEach(({ name, value }) => {
-            request.cookies.set(name, value);
-          });
-          Object.entries(cacheHeaders).forEach(([name, value]) => {
-            refreshHeaders.set(name, value);
-          });
-          const previousCookies = supabaseResponse.cookies.getAll();
-          supabaseResponse = NextResponse.next({ request });
-          previousCookies.forEach((cookie) => {
-            supabaseResponse.cookies.set(cookie);
-          });
-          cookiesToSet.forEach(({ name, value, options }) => {
-            supabaseResponse.cookies.set(
-              name,
-              value,
-              options as Record<string, unknown>,
-            );
-          });
-          refreshHeaders.forEach((value, name) => {
-            supabaseResponse.headers.set(name, value);
-          });
-        } catch {}
-      },
+  const session = sessionCookieClient(policy, {
+    getAll() {
+      return request.cookies.getAll();
+    },
+    setAll(cookiesToSet, cacheHeaders) {
+      try {
+        cookiesToSet.forEach(({ name, value }) => {
+          request.cookies.set(name, value);
+        });
+        Object.entries(cacheHeaders).forEach(([name, value]) => {
+          refreshHeaders.set(name, value);
+        });
+        const previousCookies = supabaseResponse.cookies.getAll();
+        supabaseResponse = NextResponse.next({ request });
+        previousCookies.forEach((cookie) => {
+          supabaseResponse.cookies.set(cookie);
+        });
+        cookiesToSet.forEach(({ name, value, options }) => {
+          supabaseResponse.cookies.set(name, value, options);
+        });
+        refreshHeaders.forEach((value, name) => {
+          supabaseResponse.headers.set(name, value);
+        });
+      } catch {}
     },
   });
+  const supabase = createServerClient(url, key, session.options);
 
   await supabase.auth.getSession();
+  await session.settle();
   return supabaseResponse;
 }

@@ -729,7 +729,7 @@ describe.skipIf(!ready)(
             method: "POST",
             headers: {
               "content-type": "application/json",
-              cookie: "sb-local-auth-token=session",
+              cookie: "sb-127-auth-token=session",
               "x-asym-tenant": fx.A.tenant,
             },
             body: JSON.stringify({

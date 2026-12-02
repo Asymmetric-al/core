@@ -32,7 +32,7 @@ beforeEach(() => {
 });
 
 describe("legacy Supabase session refresh", () => {
-  it("preserves cache headers and earlier cookie chunks across repeated writes", async () => {
+  it("preserves cache headers and earlier cookie chunks across repeated writes (D-18, AL-2671 N6 PR 1: every session write sends the cookie module's one cache policy)", async () => {
     refresh.mockImplementation(async (setAll) => {
       setAll([{ name: "sb-session.0", value: "first" }], {
         "Cache-Control": "private, no-store",
@@ -49,7 +49,9 @@ describe("legacy Supabase session refresh", () => {
     expect(request.cookies.get("sb-session.1")?.value).toBe("second");
     expect(response.cookies.get("sb-session.0")?.value).toBe("first");
     expect(response.cookies.get("sb-session.1")?.value).toBe("second");
-    expect(response.headers.get("cache-control")).toBe("private, no-store");
+    expect(response.headers.get("cache-control")).toBe(
+      "private, no-cache, no-store, must-revalidate, max-age=0",
+    );
     expect(response.headers.get("expires")).toBe("0");
     expect(response.headers.get("pragma")).toBe("no-cache");
   });

@@ -31,8 +31,6 @@ function signOut(signOutOnServer = async () => ({ ok: true })) {
     redirect,
     result: signOutClientSession({
       signOutOnServer,
-      createClient: () =>
-        ({ auth: { signOut: async () => ({ error: null }) } }) as never,
       logger: { warn: vi.fn() },
       notify: vi.fn(),
       redirect,

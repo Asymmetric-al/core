@@ -85,7 +85,7 @@ function makeAuth(isTenantAdmin: boolean): AuthContext {
 function request() {
   return new NextRequest(
     "https://admin.example.test/api/admin/eve/launch-readiness/operators",
-    { headers: { cookie: "sb-127-auth-token=session" } },
+    { headers: { cookie: "__Host-sb-127-auth-token=session" } },
   );
 }
 

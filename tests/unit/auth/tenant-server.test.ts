@@ -17,6 +17,7 @@ vi.mock("next/headers", () => ({
   headers: async () => ({
     get: (name: string) => requestHeaders.get(name) ?? null,
   }),
+  cookies: async () => ({ getAll: () => [] }),
 }));
 const permanentRedirect = vi.hoisted(() =>
   vi.fn((target: string) => {
@@ -58,7 +59,7 @@ beforeEach(() => {
 });
 
 describe("readDocumentScope", () => {
-  it("builds the scope from the proxy's prefix and the resolved assignment", async () => {
+  it("builds the scope from the proxy's prefix and the resolved assignment, with the server's signal for the request's session, none here (D-18, fix round 1, R3)", async () => {
     requestHeaders.set("x-asym-address-prefix", `/${TA}~finance`);
 
     await expect(readDocumentScope(auth)).resolves.toEqual({
@@ -66,6 +67,7 @@ describe("readDocumentScope", () => {
       tenantId: TA,
       assignmentId: assignment.assignmentId,
       addressPrefix: `/${TA}~finance`,
+      sessionSignal: null,
     });
   });
 

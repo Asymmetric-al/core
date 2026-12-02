@@ -99,6 +99,7 @@ describe("AL-2675 WP2c part 2a, T7: the operator area journey", () => {
     ["**/auth-members-invitations.spec.ts", "an earlier journey"],
     ["**/auth-sites-settings.spec.ts", "an earlier journey"],
     ["**/auth-operator-area.spec.ts", "AL-2675 WP2c part 2a, this journey"],
+    ["**/auth-session-cookie.spec.ts", "AL-2671 N6 pull request 1"],
   ])("runs %s beside the operator area journey (%s)", (pattern) => {
     expect(config.testMatch).toContain(pattern);
   });
