@@ -93,6 +93,10 @@ The local preflight has two profiles in one script
 | `bun run ci:preflight -- --full`            | full, every app compiled        | The release command and any authorized push to `production`                                   |
 | `bun run ci:preflight -- [--fast] --only X` | one stage of the chosen profile | You, to repeat one stage alone (a failed stage prints its own re-run command)                 |
 
+### Review class on a pull request
+
+Run `node scripts/ci/review-class.mjs --base origin/develop --head HEAD` from the repository root. It prints the class and deciding paths from the branch diff, including deleted paths. Record the class and reason in the pull request body. Same-repository PRs display the recommendation in the compilation-plan check annotation and job summary using the classifier from the base commit. Reviewers raise the class when the behavior warrants it under `docs/ai/rules/general.md`.
+
 ### Local checks before a handback
 
 Required CI runs the whole unit suite, the whole acceptance suite, the
