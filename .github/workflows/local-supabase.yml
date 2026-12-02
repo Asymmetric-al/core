@@ -1,13 +1,8 @@
 name: Local Supabase Stack
 
-# These checks share a local Supabase stack (docs/ci.md, "Local Supabase stack workflow").
-#
-# - The migration chain and the seed on the real Supabase image. This is the
-#   only job that applies them there, with Supabase's roles and grants and a
-#   `postgres` that is not a superuser; every other job uses plain Postgres as
-#   a superuser, which hid two stage 1 migrations that the real image refuses
-#   (council round 2). So every pull request that changes the chain, the seed,
-#   the stack's configuration or the CLI pin starts the stack.
+# The proof job and the two mail jobs each start a fresh Supabase stack.
+# The migration chain and seed run with the real image's roles and grants.
+# A change to the chain, seed, stack configuration or CLI pin starts all three.
 # - Missionary handler authority through PostgREST, with release policies in force.
 # - Identity keys through PostgREST (AL-2678): the running build's task embed
 #   and own-row reads on the new keys, the worker safety room and the claim.
@@ -37,6 +32,13 @@ on:
   pull_request:
     paths:
       - .github/workflows/local-supabase.yml
+      - scripts/github/run-local-stack-suites.mjs
+      - scripts/github/local-stack-suite-profiles.mjs
+      - tests/fixtures/local-stack-suite-environment.mjs
+      - tests/fixtures/load-local-stack-suite.mjs
+      - tests/unit/acceptance/**/local-stack.json
+      - tests/unit/acceptance/**/*.postgrest.acceptance.test.ts
+      - tests/unit/acceptance/**/*.localstack.test.ts
       # The chain, the seed, the stack's configuration and the CLI pin.
       - supabase/migrations/**
       - supabase/seed.sql
@@ -323,28 +325,33 @@ jobs:
           --health-timeout 5s
           --health-retries 5
     steps:
-      - name: Reject fork pull requests
+      - &reject-forks
+        name: Reject fork pull requests
         if: >-
           github.event_name == 'pull_request' &&
           github.event.pull_request.head.repo.full_name != github.repository
         run: |
           echo "fork PRs need a maintainer to run CI"
           exit 1
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - &node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: ${{ env.NODE_VERSION }}
       # One pin for the repository: the version scripts/supabase-cli.mjs pins.
       # With it installed, the wrapper runs it rather than its npx fallback.
-      - name: Read the pinned Supabase CLI version
+      - &cli-pin
+        name: Read the pinned Supabase CLI version
         id: supabase-pin
         run: |
           version="$(sed -n 's/^const PINNED_SUPABASE_CLI_VERSION = "\([0-9.]*\)";$/\1/p' scripts/supabase-cli.mjs)"
           test -n "$version"
           echo "version=$version" >> "$GITHUB_OUTPUT"
-      - uses: supabase/setup-cli@45a513f8c64c0bc8e0e3dfe572b5c95be85f6359 # v3.0.1
+      - &supabase-cli
+        uses: supabase/setup-cli@45a513f8c64c0bc8e0e3dfe572b5c95be85f6359 # v3.0.1
         with:
           version: ${{ steps.supabase-pin.outputs.version }}
       # supabase/setup-cli sets up its own Bun in ~/.bun/bin over the one set
@@ -352,23 +359,29 @@ jobs:
       # 1.3.10 and stopped (AL-2671). So the repository's Bun comes after it,
       # and the guard checks Bun and Node.js before any repository code
       # runs.
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      - &bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: ${{ env.BUN_VERSION }}
-      - name: Require the repository's Bun and Node.js
+      - &runtime
+        name: Require the repository's Bun and Node.js
         run: node scripts/verify/bun-version.mjs --runtime
-      - name: Stage verified canvas prebuild
+      - &stage-canvas
+        name: Stage verified canvas prebuild
         run: bash scripts/github/canvas-prebuild.sh stage
-      - name: Install dependencies
+      - &dependencies
+        name: Install dependencies
         run: bun ci --no-cache --backend=copyfile
-      - name: Verify installed canvas prebuild
+      - &verify-canvas
+        name: Verify installed canvas prebuild
         run: bash scripts/github/canvas-prebuild.sh verify
       # Applies every migration and the seed to a real Supabase stack (roles,
       # Auth, PostgREST, Mailpit), which CI's plain Postgres does not have.
       # Transient image-pull limits from public.ecr.aws can fail a single start
       # (#2851); clean up and retry a bounded number of times, exiting non-zero
       # if every attempt fails.
-      - name: Start the local Supabase stack
+      - &start-stack
+        name: Start the local Supabase stack
         id: stack
         shell: bash
         run: |
@@ -396,8 +409,9 @@ jobs:
             sleep "${delay}"
           done
       # The release job's replay, made as it makes it, must fingerprint exactly
-      # as the stack does, before the round trips write to the stack.
-      - name: Install PostgreSQL client
+      # as the stack does, before any suite writes to this database.
+      - &psql
+        name: Install PostgreSQL client
         id: psql
         run: bash scripts/github/install-postgresql-client.sh
       - name: Replay every migration on plain Postgres, as the release job does
@@ -420,331 +434,19 @@ jobs:
       # line, whatever it runs, unless the pin lists it by name
       # (tests/unit/helpers/local-supabase-steps.ts,
       # tests/unit/workflows/local-supabase-every-failure.test.ts).
-      - name: Verify missionary handler authority through PostgREST
+      - name: Verify the local stack suites
         if: ${{ !cancelled() && steps.stack.outcome == 'success' && steps.psql.outcome == 'success' }}
-        shell: bash
-        env:
-          MISSIONARY_IT_SUPABASE_URL: http://127.0.0.1:54321
-          MISSIONARY_IT_ADMIN_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
-        run: |
-          export MISSIONARY_IT_SERVICE_ROLE_KEY
-          MISSIONARY_IT_SERVICE_ROLE_KEY="$(bun run supabase -- status -o json | node -e 'const status = JSON.parse(require("node:fs").readFileSync(0)); if (!status.SERVICE_ROLE_KEY) process.exit(1); process.stdout.write(status.SERVICE_ROLE_KEY)')"
-          bunx vitest run --maxWorkers=1 tests/unit/acceptance/issue-2675/missionary-handler-authority.postgrest.acceptance.test.ts
-      - name: Verify tenant records through PostgREST
-        if: ${{ !cancelled() && steps.stack.outcome == 'success' && steps.psql.outcome == 'success' }}
-        shell: bash
-        env:
-          WP3_TENANT_IT_URL: http://127.0.0.1:54321
-          WP3_TENANT_IT_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
-        run: |
-          status="$(bun run supabase -- status -o json)"
-          WP3_TENANT_IT_ANON_KEY="$(jq -er '.ANON_KEY | select(length > 0)' <<< "$status")"
-          WP3_TENANT_IT_SERVICE_KEY="$(jq -er '.SERVICE_ROLE_KEY | select(length > 0)' <<< "$status")"
-          export WP3_TENANT_IT_ANON_KEY WP3_TENANT_IT_SERVICE_KEY
-          bunx vitest run --maxWorkers=1 tests/unit/acceptance/issue-2676/tenant-records.postgrest.acceptance.test.ts
-      - name: Verify Sites, claimed names and the home record through PostgREST
-        if: ${{ !cancelled() && steps.stack.outcome == 'success' && steps.psql.outcome == 'success' }}
-        shell: bash
-        env:
-          WP3_TENANT_IT_URL: http://127.0.0.1:54321
-          WP3_TENANT_IT_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
-        run: |
-          status="$(bun run supabase -- status -o json)"
-          WP3_TENANT_IT_ANON_KEY="$(jq -er '.ANON_KEY | select(length > 0)' <<< "$status")"
-          WP3_TENANT_IT_SERVICE_KEY="$(jq -er '.SERVICE_ROLE_KEY | select(length > 0)' <<< "$status")"
-          export WP3_TENANT_IT_ANON_KEY WP3_TENANT_IT_SERVICE_KEY
-          bunx vitest run --maxWorkers=1 tests/unit/acceptance/issue-2676/sites.postgrest.acceptance.test.ts
-      - name: Verify identity keys through PostgREST
-        if: ${{ !cancelled() && steps.stack.outcome == 'success' && steps.psql.outcome == 'success' }}
-        shell: bash
-        env:
-          WP5_IDENTITY_IT_URL: http://127.0.0.1:54321
-          WP5_IDENTITY_IT_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
-        run: |
-          status="$(bun run supabase -- status -o json)"
-          WP5_IDENTITY_IT_ANON_KEY="$(jq -er '.ANON_KEY | select(length > 0)' <<< "$status")"
-          WP5_IDENTITY_IT_SERVICE_KEY="$(jq -er '.SERVICE_ROLE_KEY | select(length > 0)' <<< "$status")"
-          export WP5_IDENTITY_IT_ANON_KEY WP5_IDENTITY_IT_SERVICE_KEY
-          bunx vitest run --maxWorkers=1 tests/unit/acceptance/issue-2678/identity-keys.postgrest.acceptance.test.ts
-      - name: Verify worker names through PostgREST
-        if: ${{ !cancelled() && steps.stack.outcome == 'success' && steps.psql.outcome == 'success' }}
-        shell: bash
-        env:
-          WP5_IDENTITY_IT_URL: http://127.0.0.1:54321
-          WP5_IDENTITY_IT_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
-        run: |
-          status="$(bun run supabase -- status -o json)"
-          WP5_IDENTITY_IT_ANON_KEY="$(jq -er '.ANON_KEY | select(length > 0)' <<< "$status")"
-          WP5_IDENTITY_IT_SERVICE_KEY="$(jq -er '.SERVICE_ROLE_KEY | select(length > 0)' <<< "$status")"
-          export WP5_IDENTITY_IT_ANON_KEY WP5_IDENTITY_IT_SERVICE_KEY
-          bunx vitest run --maxWorkers=1 tests/unit/acceptance/issue-2678/worker-names.postgrest.acceptance.test.ts
-      - name: Verify supporter names through PostgREST
-        if: ${{ !cancelled() && steps.stack.outcome == 'success' && steps.psql.outcome == 'success' }}
-        shell: bash
-        env:
-          WP5_IDENTITY_IT_URL: http://127.0.0.1:54321
-          WP5_IDENTITY_IT_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
-        run: |
-          status="$(bun run supabase -- status -o json)"
-          WP5_IDENTITY_IT_ANON_KEY="$(jq -er '.ANON_KEY | select(length > 0)' <<< "$status")"
-          WP5_IDENTITY_IT_SERVICE_KEY="$(jq -er '.SERVICE_ROLE_KEY | select(length > 0)' <<< "$status")"
-          export WP5_IDENTITY_IT_ANON_KEY WP5_IDENTITY_IT_SERVICE_KEY
-          bunx vitest run --maxWorkers=1 tests/unit/acceptance/issue-2678/supporter-names.postgrest.acceptance.test.ts
-      - name: Verify assignment keys and the CRM's record owner through PostgREST
-        if: ${{ !cancelled() && steps.stack.outcome == 'success' && steps.psql.outcome == 'success' }}
-        shell: bash
-        env:
-          WP5_IDENTITY_IT_URL: http://127.0.0.1:54321
-          WP5_IDENTITY_IT_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
-        run: |
-          status="$(bun run supabase -- status -o json)"
-          WP5_IDENTITY_IT_ANON_KEY="$(jq -er '.ANON_KEY | select(length > 0)' <<< "$status")"
-          WP5_IDENTITY_IT_SERVICE_KEY="$(jq -er '.SERVICE_ROLE_KEY | select(length > 0)' <<< "$status")"
-          export WP5_IDENTITY_IT_ANON_KEY WP5_IDENTITY_IT_SERVICE_KEY
-          bunx vitest run --maxWorkers=1 tests/unit/acceptance/issue-2678/assignment-keys.postgrest.acceptance.test.ts
-      - name: Verify the worker record through PostgREST
-        if: ${{ !cancelled() && steps.stack.outcome == 'success' && steps.psql.outcome == 'success' }}
-        shell: bash
-        env:
-          WP5_IDENTITY_IT_URL: http://127.0.0.1:54321
-          WP5_IDENTITY_IT_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
-        run: |
-          status="$(bun run supabase -- status -o json)"
-          WP5_IDENTITY_IT_ANON_KEY="$(jq -er '.ANON_KEY | select(length > 0)' <<< "$status")"
-          WP5_IDENTITY_IT_SERVICE_KEY="$(jq -er '.SERVICE_ROLE_KEY | select(length > 0)' <<< "$status")"
-          export WP5_IDENTITY_IT_ANON_KEY WP5_IDENTITY_IT_SERVICE_KEY
-          bunx vitest run --maxWorkers=1 tests/unit/acceptance/issue-2678/worker-record.postgrest.acceptance.test.ts
-      - name: Verify an update under review through the routes on real tokens (AL-2680)
-        if: ${{ !cancelled() && steps.stack.outcome == 'success' && steps.psql.outcome == 'success' }}
-        shell: bash
-        env:
-          WP5_IDENTITY_IT_URL: http://127.0.0.1:54321
-          WP5_IDENTITY_IT_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
-        run: |
-          status="$(bun run supabase -- status -o json)"
-          WP5_IDENTITY_IT_ANON_KEY="$(jq -er '.ANON_KEY | select(length > 0)' <<< "$status")"
-          WP5_IDENTITY_IT_SERVICE_KEY="$(jq -er '.SERVICE_ROLE_KEY | select(length > 0)' <<< "$status")"
-          export WP5_IDENTITY_IT_ANON_KEY WP5_IDENTITY_IT_SERVICE_KEY
-          bunx vitest run --maxWorkers=1 tests/unit/acceptance/issue-2680/review-routes.postgrest.acceptance.test.ts
-      - name: Verify the missionary workspace by assignment through PostgREST (AL-2678)
-        if: ${{ !cancelled() && steps.stack.outcome == 'success' && steps.psql.outcome == 'success' }}
-        shell: bash
-        env:
-          WP5_IDENTITY_IT_URL: http://127.0.0.1:54321
-          WP5_IDENTITY_IT_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
-        run: |
-          status="$(bun run supabase -- status -o json)"
-          WP5_IDENTITY_IT_ANON_KEY="$(jq -er '.ANON_KEY | select(length > 0)' <<< "$status")"
-          WP5_IDENTITY_IT_SERVICE_KEY="$(jq -er '.SERVICE_ROLE_KEY | select(length > 0)' <<< "$status")"
-          export WP5_IDENTITY_IT_ANON_KEY WP5_IDENTITY_IT_SERVICE_KEY
-          bunx vitest run --maxWorkers=1 tests/unit/acceptance/issue-2678/workspace.postgrest.acceptance.test.ts
-      - name: Verify a signed-in person's own donor through account link and Party
-        if: ${{ !cancelled() && steps.stack.outcome == 'success' && steps.psql.outcome == 'success' }}
-        shell: bash
-        env:
-          WP5_IDENTITY_IT_URL: http://127.0.0.1:54321
-          WP5_IDENTITY_IT_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
-        run: |
-          status="$(bun run supabase -- status -o json)"
-          WP5_IDENTITY_IT_ANON_KEY="$(jq -er '.ANON_KEY | select(length > 0)' <<< "$status")"
-          WP5_IDENTITY_IT_SERVICE_KEY="$(jq -er '.SERVICE_ROLE_KEY | select(length > 0)' <<< "$status")"
-          export WP5_IDENTITY_IT_ANON_KEY WP5_IDENTITY_IT_SERVICE_KEY
-          bunx vitest run --maxWorkers=1 tests/unit/acceptance/issue-2678/own-donor-reads.postgrest.acceptance.test.ts
-      - name: Verify the CRM's notes and relationships page exactly through PostgREST
-        if: ${{ !cancelled() && steps.stack.outcome == 'success' && steps.psql.outcome == 'success' }}
-        shell: bash
-        env:
-          WP5_IDENTITY_IT_URL: http://127.0.0.1:54321
-          WP5_IDENTITY_IT_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
-        run: |
-          status="$(bun run supabase -- status -o json)"
-          WP5_IDENTITY_IT_ANON_KEY="$(jq -er '.ANON_KEY | select(length > 0)' <<< "$status")"
-          WP5_IDENTITY_IT_SERVICE_KEY="$(jq -er '.SERVICE_ROLE_KEY | select(length > 0)' <<< "$status")"
-          export WP5_IDENTITY_IT_ANON_KEY WP5_IDENTITY_IT_SERVICE_KEY
-          bunx vitest run --maxWorkers=1 tests/unit/acceptance/issue-2678/crm-pages.postgrest.acceptance.test.ts
-      - name: Verify that a partner added by hand is named to its missionary alone through PostgREST
-        if: ${{ !cancelled() && steps.stack.outcome == 'success' && steps.psql.outcome == 'success' }}
-        shell: bash
-        env:
-          WP5_IDENTITY_IT_URL: http://127.0.0.1:54321
-          WP5_IDENTITY_IT_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
-        run: |
-          status="$(bun run supabase -- status -o json)"
-          WP5_IDENTITY_IT_ANON_KEY="$(jq -er '.ANON_KEY | select(length > 0)' <<< "$status")"
-          WP5_IDENTITY_IT_SERVICE_KEY="$(jq -er '.SERVICE_ROLE_KEY | select(length > 0)' <<< "$status")"
-          export WP5_IDENTITY_IT_ANON_KEY WP5_IDENTITY_IT_SERVICE_KEY
-          bunx vitest run --maxWorkers=1 tests/unit/acceptance/issue-2678/added-partner-visibility.postgrest.acceptance.test.ts
-      - name: Verify that a gift stored for a worker's login is answered as stored through PostgREST
-        if: ${{ !cancelled() && steps.stack.outcome == 'success' && steps.psql.outcome == 'success' }}
-        shell: bash
-        env:
-          WP5_IDENTITY_IT_URL: http://127.0.0.1:54321
-          WP5_IDENTITY_IT_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
-        run: |
-          status="$(bun run supabase -- status -o json)"
-          WP5_IDENTITY_IT_SERVICE_KEY="$(jq -er '.SERVICE_ROLE_KEY | select(length > 0)' <<< "$status")"
-          export WP5_IDENTITY_IT_SERVICE_KEY
-          bunx vitest run --maxWorkers=1 tests/unit/acceptance/issue-2678/worker-gift.postgrest.acceptance.test.ts
-      - name: Verify invitations, directory and role concurrency through PostgREST
-        if: ${{ !cancelled() && steps.stack.outcome == 'success' && steps.psql.outcome == 'success' }}
-        shell: bash
-        env:
-          WP3_TENANT_IT_URL: http://127.0.0.1:54321
-          WP3_TENANT_IT_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
-        run: |
-          status="$(bun run supabase -- status -o json)"
-          WP3_TENANT_IT_ANON_KEY="$(jq -er '.ANON_KEY | select(length > 0)' <<< "$status")"
-          WP3_TENANT_IT_SERVICE_KEY="$(jq -er '.SERVICE_ROLE_KEY | select(length > 0)' <<< "$status")"
-          export WP3_TENANT_IT_ANON_KEY WP3_TENANT_IT_SERVICE_KEY
-          bunx vitest run --maxWorkers=1 tests/unit/acceptance/issue-2676/membership-invitations.postgrest.acceptance.test.ts
-      - name: Verify caller-token field policy reads and anonymous app health through PostgREST
-        if: ${{ !cancelled() && steps.stack.outcome == 'success' && steps.psql.outcome == 'success' }}
-        env:
-          FIELD_POLICY_IT_REQUIRED: "1"
-          FIELD_POLICY_IT_SUPABASE_URL: http://127.0.0.1:54321
-        run: |
-          export FIELD_POLICY_IT_ANON_KEY
-          FIELD_POLICY_IT_ANON_KEY="$(bun run supabase -- status -o json | jq -er '.ANON_KEY')"
-          export APP_HEALTH_IT_SUPABASE_URL="$FIELD_POLICY_IT_SUPABASE_URL"
-          export APP_HEALTH_IT_ANON_KEY="$FIELD_POLICY_IT_ANON_KEY"
-          bunx vitest run --maxWorkers=1 tests/unit/acceptance/issue-2677/field-policy-reader.postgrest.acceptance.test.ts tests/unit/acceptance/issue-2674/app-health.postgrest.acceptance.test.ts
-      - name: Verify CRM reads through scoped PostgREST sessions
-        if: ${{ !cancelled() && steps.stack.outcome == 'success' && steps.psql.outcome == 'success' }}
-        env:
-          CRM_READ_IT_REQUIRED: "1"
-          CRM_READ_IT_SUPABASE_URL: http://127.0.0.1:54321
-          CRM_READ_IT_ADMIN_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
-        run: |
-          export CRM_READ_IT_ANON_KEY
-          export CRM_READ_IT_AUDIT_KEY
-          CRM_READ_IT_AUDIT_KEY="$(bun run supabase -- status -o json | jq -er '.SERVICE_ROLE_KEY')"
-          CRM_READ_IT_ANON_KEY="$(bun run supabase -- status -o json | jq -er '.ANON_KEY')"
-          bunx vitest run --maxWorkers=1 tests/unit/acceptance/issue-2677/crm-reads.postgrest.acceptance.test.ts tests/unit/acceptance/issue-2677/crm-directory.realstack.acceptance.test.ts
-      - name: Verify Member Care handlers and R11 projections through PostgREST
-        if: ${{ !cancelled() && steps.stack.outcome == 'success' && steps.psql.outcome == 'success' }}
-        shell: bash
-        env:
-          MEMBER_CARE_IT_REQUIRED: "1"
-          MEMBER_CARE_IT_SUPABASE_URL: http://127.0.0.1:54321
-          MEMBER_CARE_IT_ADMIN_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
-        run: |
-          status="$(bun run supabase -- status -o json)"
-          MEMBER_CARE_IT_ANON_KEY="$(jq -er '.ANON_KEY | select(length > 0)' <<< "$status")"
-          MEMBER_CARE_IT_SERVICE_ROLE_KEY="$(jq -er '.SERVICE_ROLE_KEY | select(length > 0)' <<< "$status")"
-          export MEMBER_CARE_IT_ANON_KEY MEMBER_CARE_IT_SERVICE_ROLE_KEY
-          bunx vitest run --maxWorkers=1 tests/unit/acceptance/issue-2677/member-care.postgrest.acceptance.test.ts
-      - name: Verify the demonstration Member Care person through PostgREST
-        if: ${{ !cancelled() && steps.stack.outcome == 'success' && steps.psql.outcome == 'success' }}
-        shell: bash
-        env:
-          DEMO_CARE_IT_REQUIRED: "1"
-          DEMO_CARE_IT_SUPABASE_URL: http://127.0.0.1:54321
-          DEMO_CARE_IT_ADMIN_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
-        run: |
-          status="$(bun run supabase -- status -o json)"
-          DEMO_CARE_IT_ANON_KEY="$(jq -er '.ANON_KEY | select(length > 0)' <<< "$status")"
-          DEMO_CARE_IT_SERVICE_ROLE_KEY="$(jq -er '.SERVICE_ROLE_KEY | select(length > 0)' <<< "$status")"
-          export DEMO_CARE_IT_ANON_KEY DEMO_CARE_IT_SERVICE_ROLE_KEY
-          bunx vitest run --maxWorkers=1 tests/unit/acceptance/issue-2677/demo-care-person.postgrest.acceptance.test.ts
-      - name: Verify WP8a part 1 payment accounts and connected-account events (real stack)
-        if: ${{ !cancelled() && steps.stack.outcome == 'success' && steps.psql.outcome == 'success' }}
-        env:
-          TENANT_GUARD_IT_ADMIN_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
-        run: bunx vitest run --maxWorkers=1 tests/unit/acceptance/issue-2681/wp8a-part1.realstack.acceptance.test.ts
-      - name: Verify media custody, Storage refusal and signed-in delivery through PostgREST and Storage (AL-2679)
-        if: ${{ !cancelled() && steps.stack.outcome == 'success' && steps.psql.outcome == 'success' }}
-        shell: bash
-        env:
-          WP6_MEDIA_IT_URL: http://127.0.0.1:54321
-          WP6_MEDIA_IT_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
-        run: |
-          status="$(bun run supabase -- status -o json)"
-          WP6_MEDIA_IT_ANON_KEY="$(jq -er '.ANON_KEY | select(length > 0)' <<< "$status")"
-          WP6_MEDIA_IT_SERVICE_KEY="$(jq -er '.SERVICE_ROLE_KEY | select(length > 0)' <<< "$status")"
-          export WP6_MEDIA_IT_ANON_KEY WP6_MEDIA_IT_SERVICE_KEY
-          bunx vitest run --maxWorkers=1 tests/unit/acceptance/issue-2679/media-storage.postgrest.acceptance.test.ts
-      - name: Verify what a person reads of a line-based gift through the routes and PostgREST (AL-2681, WP8a part 2 rest)
-        if: ${{ !cancelled() && steps.stack.outcome == 'success' && steps.psql.outcome == 'success' }}
-        shell: bash
-        env:
-          WP8A_REST_IT_URL: http://127.0.0.1:54321
-          WP8A_REST_IT_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
-        run: |
-          status="$(bun run supabase -- status -o json)"
-          WP8A_REST_IT_SERVICE_KEY="$(jq -er '.SERVICE_ROLE_KEY | select(length > 0)' <<< "$status")"
-          WP8A_REST_IT_ANON_KEY="$(jq -er '.ANON_KEY | select(length > 0)' <<< "$status")"
-          export WP8A_REST_IT_SERVICE_KEY WP8A_REST_IT_ANON_KEY
-          bunx vitest run --maxWorkers=1 tests/unit/acceptance/issue-2681/wp8a-rest1-reads.postgrest.acceptance.test.ts
-      - name: Verify all six posted-gift surface readers through PostgREST (AL-2681, WP8b PR 2b R8)
-        if: ${{ !cancelled() && steps.stack.outcome == 'success' && steps.psql.outcome == 'success' }}
-        shell: bash
-        env:
-          WP8A_REST_IT_URL: http://127.0.0.1:54321
-          WP8A_REST_IT_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
-        run: |
-          status="$(bun run supabase -- status -o json)"
-          WP8A_REST_IT_SERVICE_KEY="$(jq -er '.SERVICE_ROLE_KEY | select(length > 0)' <<< "$status")"
-          WP8A_REST_IT_ANON_KEY="$(jq -er '.ANON_KEY | select(length > 0)' <<< "$status")"
-          export WP8A_REST_IT_SERVICE_KEY WP8A_REST_IT_ANON_KEY
-          bunx vitest run --maxWorkers=1 tests/unit/acceptance/issue-2681/wp8b-readers.postgrest.acceptance.test.ts
-      - name: Verify that no super-admin branch admits a read, and no read is gained or lost, through PostgREST (AL-2675, WP2c rest B)
-        if: ${{ !cancelled() && steps.stack.outcome == 'success' && steps.psql.outcome == 'success' }}
-        shell: bash
-        env:
-          WP2C_REST_IT_URL: http://127.0.0.1:54321
-          WP2C_REST_IT_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
-        run: |
-          status="$(bun run supabase -- status -o json)"
-          WP2C_REST_IT_SERVICE_KEY="$(jq -er '.SERVICE_ROLE_KEY | select(length > 0)' <<< "$status")"
-          WP2C_REST_IT_ANON_KEY="$(jq -er '.ANON_KEY | select(length > 0)' <<< "$status")"
-          export WP2C_REST_IT_SERVICE_KEY WP2C_REST_IT_ANON_KEY
-          bunx vitest run --maxWorkers=1 tests/unit/acceptance/issue-2675/no-super-admin.postgrest.acceptance.test.ts
-      - name: Install Playwright Chromium
+        run: node scripts/github/run-local-stack-suites.mjs
+      - &chromium
+        name: Install Playwright Chromium
         id: chromium
         if: ${{ !cancelled() && steps.stack.outcome == 'success' && steps.psql.outcome == 'success' }}
         run: bash scripts/github/install-chromium.sh
-      - name: Run the auth email round trips
-        if: ${{ !cancelled() && steps.stack.outcome == 'success' && steps.psql.outcome == 'success' && steps.chromium.outcome == 'success' }}
-        timeout-minutes: 40
-        env:
-          CI: "1"
-          PLAYWRIGHT_REUSE_EXISTING_SERVER: "0"
-        run: bun run test:e2e:auth-mail
       # Fails, never skips, when the stack's values are missing.
       - name: Prove the platform operators' second factor (WP2c)
         if: ${{ !cancelled() && steps.stack.outcome == 'success' && steps.psql.outcome == 'success' }}
         timeout-minutes: 10
         run: node scripts/e2e/run-operator-mfa.mjs
-      - name: Prove operator admin invitation second factor (WP3c)
-        if: ${{ !cancelled() && steps.stack.outcome == 'success' && steps.psql.outcome == 'success' }}
-        timeout-minutes: 10
-        shell: bash
-        env:
-          OPERATOR_MFA_REQUIRED: "1"
-          OPERATOR_MFA_API_URL: http://127.0.0.1:54321
-          OPERATOR_MFA_DB_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
-          OPERATOR_MFA_MAIL_URL: http://127.0.0.1:54324
-        run: |
-          status="$(bun run supabase -- status -o json)"
-          OPERATOR_MFA_ANON_KEY="$(jq -er '.ANON_KEY | select(length > 0)' <<< "$status")"
-          OPERATOR_MFA_SERVICE_KEY="$(jq -er '.SERVICE_ROLE_KEY | select(length > 0)' <<< "$status")"
-          export OPERATOR_MFA_ANON_KEY OPERATOR_MFA_SERVICE_KEY
-          bunx vitest run --maxWorkers=1 tests/unit/acceptance/issue-2676/operator-admin-invite.localstack.test.ts
-      - name: Prove provisioning's second factor (WP3a part 2a)
-        if: ${{ !cancelled() && steps.stack.outcome == 'success' && steps.psql.outcome == 'success' }}
-        timeout-minutes: 10
-        shell: bash
-        env:
-          OPERATOR_MFA_REQUIRED: "1"
-          OPERATOR_MFA_API_URL: http://127.0.0.1:54321
-          OPERATOR_MFA_DB_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
-          OPERATOR_MFA_MAIL_URL: http://127.0.0.1:54324
-        run: |
-          status="$(bun run supabase -- status -o json)"
-          OPERATOR_MFA_ANON_KEY="$(jq -er '.ANON_KEY | select(length > 0)' <<< "$status")"
-          OPERATOR_MFA_SERVICE_KEY="$(jq -er '.SERVICE_ROLE_KEY | select(length > 0)' <<< "$status")"
-          export OPERATOR_MFA_ANON_KEY OPERATOR_MFA_SERVICE_KEY
-          bunx vitest run --maxWorkers=1 tests/unit/acceptance/issue-2676/tenant-provisioning.localstack.test.ts
       - name: Give as a guest with the switch on and Stripe.js stubbed at the network (AL-2681)
         if: ${{ !cancelled() && steps.stack.outcome == 'success' && steps.psql.outcome == 'success' && steps.chromium.outcome == 'success' }}
         timeout-minutes: 30
@@ -752,22 +454,8 @@ jobs:
           CI: "1"
           PLAYWRIGHT_REUSE_EXISTING_SERVER: "0"
         run: bun run test:e2e:guest-giving
-      - name: Prove sign-in and registration through Core against the installed provider (AL-2671 N4)
-        if: ${{ !cancelled() && steps.stack.outcome == 'success' && steps.psql.outcome == 'success' }}
-        timeout-minutes: 10
-        shell: bash
-        env:
-          N4_SIGN_IN_IT_REQUIRED: "1"
-          N4_SIGN_IN_IT_URL: http://127.0.0.1:54321
-          N4_SIGN_IN_IT_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
-          N4_SIGN_IN_IT_MAIL_URL: http://127.0.0.1:54324
-        run: |
-          status="$(bun run supabase -- status -o json)"
-          N4_SIGN_IN_IT_ANON_KEY="$(jq -er '.ANON_KEY | select(length > 0)' <<< "$status")"
-          N4_SIGN_IN_IT_SERVICE_KEY="$(jq -er '.SERVICE_ROLE_KEY | select(length > 0)' <<< "$status")"
-          export N4_SIGN_IN_IT_ANON_KEY N4_SIGN_IN_IT_SERVICE_KEY
-          bunx vitest run --maxWorkers=1 tests/unit/acceptance/issue-2671/n4-sign-in-through-core.localstack.test.ts tests/unit/acceptance/issue-2671/n4-2b-registration.localstack.test.ts tests/unit/acceptance/issue-2671/n4-2c-change-of-email.localstack.test.ts
-      - name: Show Auth logs on failure
+      - &auth-logs
+        name: Show Auth logs on failure
         if: failure()
         run: docker logs --tail 200 "$(docker ps --filter name=supabase_auth_ --format '{{.Names}}' | head -n 1)" || true
       - name: Upload artifact on failure
@@ -775,7 +463,87 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: local-supabase-results
-          path: |
-            test-results/auth-mail/
-            test-results/guest-giving/
+          path: test-results/guest-giving/
+          retention-days: 7
+
+  local-supabase-auth-mail-a:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - *reject-forks
+      - *checkout
+      - *node
+      - *cli-pin
+      - *supabase-cli
+      - *bun
+      - *runtime
+      - *stage-canvas
+      - *dependencies
+      - *verify-canvas
+      - *start-stack
+      - *psql
+      - *chromium
+      - name: Run the auth email round trips
+        if: ${{ !cancelled() && steps.stack.outcome == 'success' && steps.psql.outcome == 'success' && steps.chromium.outcome == 'success' }}
+        timeout-minutes: 40
+        env:
+          CI: "1"
+          PLAYWRIGHT_REUSE_EXISTING_SERVER: "0"
+        run: >-
+          bun run test:e2e:auth-mail
+          tests/e2e/auth-add-partner.spec.ts
+          tests/e2e/auth-operator-area.spec.ts
+          tests/e2e/auth-request-scope-reads.spec.ts
+          tests/e2e/auth-sign-in-through-core.spec.ts
+          tests/e2e/auth-signup-confirmation.spec.ts
+          tests/e2e/auth-worker-not-set-up.spec.ts
+          tests/e2e/auth-worker-record.spec.ts
+      - *auth-logs
+      - name: Upload artifact on failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: local-supabase-auth-mail-a-results
+          path: test-results/auth-mail/
+          retention-days: 7
+
+  local-supabase-auth-mail-b:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - *reject-forks
+      - *checkout
+      - *node
+      - *cli-pin
+      - *supabase-cli
+      - *bun
+      - *runtime
+      - *stage-canvas
+      - *dependencies
+      - *verify-canvas
+      - *start-stack
+      - *psql
+      - *chromium
+      - name: Run the auth email round trips
+        if: ${{ !cancelled() && steps.stack.outcome == 'success' && steps.psql.outcome == 'success' && steps.chromium.outcome == 'success' }}
+        timeout-minutes: 40
+        env:
+          CI: "1"
+          PLAYWRIGHT_REUSE_EXISTING_SERVER: "0"
+        run: >-
+          bun run test:e2e:auth-mail
+          tests/e2e/auth-crm-reads.spec.ts
+          tests/e2e/auth-member-care.spec.ts
+          tests/e2e/auth-members-invitations.spec.ts
+          tests/e2e/auth-password-recovery.spec.ts
+          tests/e2e/auth-session-cookie.spec.ts
+          tests/e2e/auth-sites-settings.spec.ts
+          tests/e2e/auth-two-organizations.spec.ts
+      - *auth-logs
+      - name: Upload artifact on failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: local-supabase-auth-mail-b-results
+          path: test-results/auth-mail/
           retention-days: 7

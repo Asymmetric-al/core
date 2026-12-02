@@ -83,6 +83,7 @@ import {
   workflowTriggerEvents,
   type WorkflowJob,
   type WorkflowJobs,
+  loadDatabaseAction,
   type WorkflowStep,
 } from "../helpers/workflow-yaml";
 
@@ -2441,32 +2442,40 @@ describe("repair 7: per-job and per-step key allowlists (no union per role)", ()
         ),
       "Step 0 (reject) key 'with' is not modelled",
     ],
-    [
-      "uses on a run step (only action steps have it)",
-      () =>
-        withJob(CI_INTEGRATION, "migrate", (b) =>
-          mutate(
-            b,
-            "      - name: Install dependencies\n",
-            "      - name: Install dependencies\n        uses: actions/cache@v4\n",
-            1,
-          ),
-        ),
-      "Step 5 (reject) key 'uses' is not modelled",
-    ],
-    [
-      "if on a non-reject step (only step 0 has it)",
-      () =>
-        withJob(CI_INTEGRATION, "migrate", (b) =>
-          mutate(
-            b,
-            "      - name: Install dependencies\n",
-            "      - name: Install dependencies\n        if: always()\n",
-            1,
-          ),
-        ),
-      "Step 5 (reject) key 'if' is not modelled",
-    ],
+    ...(
+      [
+        [
+          "uses on a run step",
+          { uses: "actions/cache@v4" },
+          "Step 5 (reject) key 'uses' is not modelled",
+        ],
+        [
+          "if on a setup step",
+          { if: "always()" },
+          "Step 5 (reject) key 'if' is not modelled",
+        ],
+      ] as const
+    ).map(
+      ([label, change, message]) =>
+        [
+          label,
+          () => {
+            const action = loadDatabaseAction();
+            Object.assign(
+              action.runs.steps.find(
+                (step) => step.name === "Install dependencies",
+              )!,
+              change,
+            );
+            return workflowJobs(
+              parseWorkflowSource(source(CI_INTEGRATION)),
+              CI_INTEGRATION,
+              action,
+            ).migrate!;
+          },
+          message,
+        ] as const,
+    ),
   ])(
     "reject %s fails closed with the exact message",
     (_label, build, message) => {
@@ -3016,14 +3025,26 @@ describe("repair 9: the migrate 'Verify document-cutover reader role (real stack
     for (const index of siblings) {
       const name = job.steps![index]!.name!;
       const line = `      - name: ${name}\n`;
-      const edited = editMigrate((block) =>
-        mutate(
-          block,
-          index < 12 ? line : `${line}        if: ${SEED_READY}\n`,
-          `${line}        if: always()\n`,
-          1,
-        ),
-      );
+      const setup = loadDatabaseAction();
+      const inner = setup.runs.steps.find((step) => step.name === name);
+      let edited: WorkflowJob;
+      if (inner) {
+        inner.if = "always()";
+        edited = workflowJobs(
+          parseWorkflowSource(source(CI_INTEGRATION)),
+          CI_INTEGRATION,
+          setup,
+        ).migrate!;
+      } else {
+        edited = editMigrate((block) =>
+          mutate(
+            block,
+            index < 12 ? line : `${line}        if: ${SEED_READY}\n`,
+            `${line}        if: always()\n`,
+            1,
+          ),
+        );
+      }
       expect(pinnedIfProblems(edited), name).toEqual([
         `Job 'migrate' step ${index} if "always()" is not allowed: pinned to ${JSON.stringify(index < 12 ? "absent" : SEED_READY)}`,
       ]);
