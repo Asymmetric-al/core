@@ -57,13 +57,13 @@ describe.skipIf(process.platform !== "linux")("CI dependency installs", () => {
     ["1 0", 2, 0],
     ["1 7", 2, 7],
   ] as const)(
-    "bounds Chromium attempts with exit sequence %s",
+    "bounds Chromium attempts with exit sequence %s and gives each apt preparation a deadline 90 seconds after its call (read as the absolute deadline, so a slow runner cannot fail it)",
     (statuses, attempts, status) => {
       const { root, command, run } = fixture();
       mkdirSync(join(root, "scripts/github"), { recursive: true });
       writeFileSync(
         join(root, "scripts/github/prepare-apt.sh"),
-        'echo "prepare:${APT_USE_IMAGE_MIRROR:-0}" >> apt.calls; echo "$(( ${APT_STEP_DEADLINE_SECONDS:-0} - $(cut -d. -f1 /proc/uptime) ))" >> apt.budgets; apt-get update',
+        'echo "prepare:${APT_USE_IMAGE_MIRROR:-0}" >> apt.calls; echo "${APT_STEP_DEADLINE_SECONDS:-0}" >> apt.deadlines; apt-get update',
       );
       command("sudo", 'exec "$@"');
       command("dpkg", 'echo "dpkg $*" >> apt.calls');
@@ -76,18 +76,22 @@ set -- ${statuses}
 [ "$(wc -l < attempts)" -eq 1 ] && exit "$1"
 exit "$2"`,
       );
+      const uptime = () =>
+        Math.floor(Number(readFileSync("/proc/uptime", "utf8").split(" ")[0]));
+      const before = uptime();
       expect(run("install-chromium.sh").status).toBe(status);
+      const after = uptime();
       expect(
         readFileSync(join(root, "attempts"), "utf8").trim().split("\n"),
       ).toHaveLength(attempts);
-      const budgets = readFileSync(join(root, "apt.budgets"), "utf8")
+      const deadlines = readFileSync(join(root, "apt.deadlines"), "utf8")
         .trim()
         .split("\n")
         .map(Number);
-      expect(budgets).toHaveLength(attempts);
-      for (const seconds of budgets) {
-        expect(seconds).toBeGreaterThanOrEqual(88);
-        expect(seconds).toBeLessThanOrEqual(90);
+      expect(deadlines).toHaveLength(attempts);
+      for (const deadline of deadlines) {
+        expect(deadline).toBeGreaterThanOrEqual(before + 90);
+        expect(deadline).toBeLessThanOrEqual(after + 90);
       }
       const calls = readFileSync(join(root, "apt.calls"), "utf8")
         .trim()
