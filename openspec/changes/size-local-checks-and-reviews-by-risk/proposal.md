@@ -29,9 +29,10 @@ review of it:
 1. Agents stop running the whole suites locally, on two conditions: what an
    agent runs includes every test that names a file it changed, and the CI
    jobs that stopped at their first failure report all failures in one run.
-2. A release is cut from a commit that does not move, and the release command
-   runs the full local profile once. The command's change gets the full
-   review chain.
+2. A release is cut from a commit that does not move. One local run of the
+   full profile instead of two comes only after the full review chain: three
+   confirmations did not pass the one-run design of pull request 2938, so the
+   two runs stay until a new design passes.
 3. No merge queue on `develop`.
 4. Reviews are sized by risk, with two adjustments: on high-risk work the
    confirmation attacks the fix round's new code, and a change to tests that
@@ -58,8 +59,9 @@ review of it:
 - In pull requests of their own: the full browser job starts after the
   browser smoke; the Local Supabase Stack job, the full browser job and the
   guest-giving journeys report every failure in one run; the release command
-  runs the full profile once, and its push no longer runs that profile a
-  second time.
+  pushes the commit its gates ran on, by its name, and its read of the release
+  blockers refuses what it cannot read. The pre-push hook's own full run at
+  the push stays.
 
 ## Capabilities
 
@@ -95,5 +97,5 @@ rule or the name of a required check.
 - The CI changes (every failure in one run, the full browser job after the
   browser smoke): revert the workflow commit. A job then stops at its first
   failure again; the required checks keep their names.
-- The release command: revert its pull request. The push then repeats the
-  command's full local profile, as before.
+- The release command: revert its pull request. The command then pushes
+  `HEAD` again, as before.

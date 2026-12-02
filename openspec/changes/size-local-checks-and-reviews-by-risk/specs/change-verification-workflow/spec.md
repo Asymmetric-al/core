@@ -136,8 +136,8 @@ independent review.
 A production release SHALL be cut from a chosen commit of `develop` through a
 pull request whose head branch stays at that commit. GitHub's protection of
 `production` SHALL be what requires its checks on that exact commit at the
-push, and the full local preflight profile SHALL run once per release, in the
-release command, before the push.
+push, and the release command SHALL push the commit its full local preflight
+profile ran on, by its name.
 
 #### Scenario: Merges continue during a release
 
@@ -152,25 +152,24 @@ release command, before the push.
 - **THEN** GitHub's protection of `production` refuses the push
 - **AND** the release command itself reads none of those checks
 
-#### Scenario: No pre-push hook runs for the release's push
+#### Scenario: The command pushes the commit it read at its start
 
-- **WHEN** the release checkout has no pre-push hook, or its hooks are off
-- **THEN** the release command has still run the full profile once before
-  the push
+- **WHEN** the release command's gates have passed
+- **THEN** it pushes the commit it read at its start by its name, never
+  `HEAD`
+- **AND** the deployment impact it prints is that commit's
 
 #### Scenario: The hook meets the command's own push
 
 - **WHEN** the release command pushes the commit its full profile passed on
-- **THEN** the pre-push hook does not run the profile a second time for that
-  push to that remote
-- **AND** every other push, a push of the same commit to another remote
-  among them, runs what it ran before
+- **THEN** the pre-push hook runs the full profile again for that push, as
+  for every authorized push to `production`
 
-#### Scenario: The release checkout moves while the gate runs
+#### Scenario: The release checkout is elsewhere when the gates have ended
 
-- **WHEN** `HEAD` of the release checkout moves at any moment while the
-  command's gate runs, even if it comes back, or a tracked file differs from
-  the commit when the gate ends
+- **WHEN** `HEAD` of the release checkout is another commit, or a tracked
+  file or index entry differs from the commit, when the command's gates have
+  ended
 - **THEN** the release command refuses and pushes nothing
 
 #### Scenario: A release blocker is labelled while the profile runs

@@ -60,11 +60,15 @@
 
 ## 4. Release
 
-- [ ] 4.1 The release command runs the full profile once itself and pushes
-      the commit its gate ran on; for that push to that remote the hook skips
-      its second run on the command's proof and reads the release blockers
-      again. Every other push is unchanged, and GitHub's protection of
-      `production` is what requires the six checks.
+- [ ] 4.1 The release command pushes the commit its gates ran on, by its
+      name, computes the deployment impact for that commit, and refuses
+      before the push when the checkout is no longer that commit. Its read of
+      the release blockers refuses what it cannot read. The pre-push hook's
+      own full run at the push stays, and GitHub's protection of `production`
+      is what requires the six checks.
+- [ ] 4.2 One local run of the full profile per release instead of two: a
+      new design, with evidence that does not come from a file on the
+      releasing machine, through the full review chain. Not started.
 
 ## 5. Verification
 
