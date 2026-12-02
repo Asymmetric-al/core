@@ -695,6 +695,10 @@ describe.skipIf(!ready)(
               status: 409,
               message: expect.stringMatching(/staff review.*refunded amount/i),
             });
+            await expect(refund(randomUUID())).rejects.toMatchObject({
+              status: 409,
+              message: expect.stringMatching(/staff review.*refunded amount/i),
+            });
             expect(create).toHaveBeenCalledTimes(1);
           } else {
             expect(outcome.action).toBe("refund_failed");
