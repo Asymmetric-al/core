@@ -255,18 +255,15 @@ export default function PaymentAccountsPage() {
     });
     setSavingTaxIdFor(entity.id);
     try {
-      const response = await fetchWithSupabaseAuth(
-        "/api/admin/payment-accounts/tax-id",
-        {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            legalEntityId: entity.id,
-            taxId,
-            reason,
-          }),
-        },
-      );
+      const response = await ownApiFetch("/api/admin/payment-accounts/tax-id", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          legalEntityId: entity.id,
+          taxId,
+          reason,
+        }),
+      });
       const data = (await response.json().catch(() => ({}))) as {
         error?: string;
       };
