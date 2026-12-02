@@ -3,6 +3,9 @@ import { describe, expect, it } from "vitest";
 import { runJobSteps } from "../helpers/step-outcomes";
 import {
   gateEnforcementProblems,
+  loadWorkflowDocument,
+  workflowJobs,
+  type WorkflowStep,
   loadWorkflowJobs,
   needsList,
 } from "../helpers/workflow-yaml";
@@ -65,3 +68,38 @@ describe.each(ids)("%s", (id) => {
     );
   });
 });
+
+const action = "./.github/actions/setup-migration-database";
+const workflow = ".github/workflows/ci-integration.yml";
+it.each(ids)(
+  "%s keeps fork rejection, checkout and seed around the shared setup",
+  (id) => {
+    const raw = loadWorkflowDocument(workflow).jobs![id]!.steps!;
+    expect(raw.slice(0, 4).map((s) => s.uses ?? s.name)).toEqual([
+      "Reject fork pull requests",
+      expect.stringMatching(/^actions\/checkout@/),
+      action,
+      "Apply demo seed",
+    ]);
+    expect(raw[3]!.id).toBe("seed");
+  },
+);
+it.each(["removed", "reordered"])(
+  "rejects a %s setup step inside the composite",
+  (change) => {
+    const setup = jobs
+      .migrate!.steps!.slice(
+        2,
+        jobs.migrate!.steps!.findIndex((s) => s.id === "seed"),
+      )
+      .map((step) => (step.run ? { ...step, shell: "bash" } : step));
+    if (change === "removed") setup.splice(0, 1);
+    else [setup[0], setup[1]] = [setup[1]!, setup[0]!];
+    const mutated = {
+      runs: { using: "composite", steps: setup as WorkflowStep[] },
+    };
+    expect(() =>
+      workflowJobs(loadWorkflowDocument(workflow), workflow, mutated),
+    ).toThrow(/setup.*order|setup.*steps/i);
+  },
+);

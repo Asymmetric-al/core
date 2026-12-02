@@ -234,15 +234,66 @@ export function jobIdOf(job: WorkflowJob): string | undefined {
   return jobIdByJob.get(job);
 }
 
+export const DATABASE_SETUP_ACTION =
+  "./.github/actions/setup-migration-database";
+type DatabaseAction = { runs: { using: string; steps: WorkflowStep[] } };
+let defaultDatabaseAction: DatabaseAction | undefined;
+export function loadDatabaseAction(): DatabaseAction {
+  defaultDatabaseAction ??= parseWorkflowSource(
+    readFileSync(`${DATABASE_SETUP_ACTION}/action.yml`, "utf8"),
+  ) as unknown as DatabaseAction;
+  return structuredClone(defaultDatabaseAction);
+}
+
+function expandDatabaseAction(
+  call: WorkflowStep,
+  action: DatabaseAction,
+): WorkflowStep[] {
+  if (
+    Object.keys(call).length !== 1 ||
+    action.runs?.using !== "composite" ||
+    Object.keys(action.runs).some((key) => !["using", "steps"].includes(key)) ||
+    Object.keys(action).some(
+      (key) => !["name", "description", "runs"].includes(key),
+    )
+  ) {
+    throw new Error("Unexpected database setup action or caller options");
+  }
+  const inner = action.runs.steps;
+  const expected = Object.keys(MIGRATION_SETUP_KEYS).slice(2, -1);
+  if (
+    !Array.isArray(inner) ||
+    inner.length !== expected.length ||
+    inner.some((s, i) => stepIdentity(s) !== expected[i])
+  ) {
+    throw new Error("Database setup steps are missing or out of order");
+  }
+  return inner.map((step) => {
+    if (step.run === undefined) return structuredClone(step);
+    const { shell, ...expanded } = step;
+    if (shell !== "bash")
+      throw new Error("Database setup run steps must use bash");
+    return structuredClone(expanded);
+  });
+}
+
 export function workflowJobs(
   doc: WorkflowDocument,
   label = "workflow",
+  databaseAction?: DatabaseAction,
 ): WorkflowJobs {
   if (!doc?.jobs || typeof doc.jobs !== "object") {
     throw new Error(`Missing jobs map in ${label}`);
   }
   for (const [jobId, job] of Object.entries(doc.jobs)) {
     if (!job || typeof job !== "object") continue;
+    if (job.steps?.some((s) => s.uses === DATABASE_SETUP_ACTION)) {
+      job.steps = job.steps.flatMap((s) =>
+        s.uses === DATABASE_SETUP_ACTION
+          ? expandDatabaseAction(s, databaseAction ?? loadDatabaseAction())
+          : [s],
+      );
+    }
     workflowDocByJob.set(job, doc);
     jobIdByJob.set(job, jobId);
     for (const step of job.steps ?? []) {
