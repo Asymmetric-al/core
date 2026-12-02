@@ -181,6 +181,7 @@ let fixedSessionUser: string | null | undefined;
  */
 let retired = false;
 const retiredListeners = new Set<() => void>();
+const fixedScopeListeners = new Set<() => void>();
 
 /**
  * Whether the browser's signed-in person differs from the scope's baseline.
@@ -211,6 +212,15 @@ function sessionBaseline(
   return scope.sessionSignal === undefined ? seen : scope.sessionSignal;
 }
 
+function notifyScopeRetired(): void {
+  fixedScopeListeners.forEach((listener) => listener());
+  if (retiredListeners.size === 0) {
+    requestDocumentReload("refused");
+    return;
+  }
+  retiredListeners.forEach((listener) => listener());
+}
+
 /**
  * Retires the document's scope (JB1): no request carries it again, and the
  * document reloads once, through the bounded reload every guard shares,
@@ -222,11 +232,7 @@ function sessionBaseline(
 export function retireDocumentScope(): void {
   if (typeof window === "undefined" || fixedScope === null || retired) return;
   retired = true;
-  if (retiredListeners.size === 0) {
-    requestDocumentReload("refused");
-    return;
-  }
-  retiredListeners.forEach((listener) => listener());
+  notifyScopeRetired();
 }
 
 /** Retires the scope if the browser's signed-in person changed (JB1). */
@@ -244,17 +250,6 @@ function sessionChangedSinceFixed(): boolean {
       ? sessionBaseline(fixedScope, now)
       : fixedSessionUser;
   return now !== baseline;
-}
-
-let retirementQueued = false;
-
-function retireAfterRender(): void {
-  if (retirementQueued) return;
-  retirementQueued = true;
-  queueMicrotask(() => {
-    retirementQueued = false;
-    checkSessionPerson();
-  });
 }
 
 let sessionWatchInstalled = false;
@@ -438,15 +433,16 @@ export function DocumentScopeProvider({
   );
 }
 
-/** The document's scope, or `null` on a page outside its segment. */
+/** The live scope inside its provider, or `null` outside it or after retirement. */
 export function useDocumentScope(): DocumentScope | null {
-  return useContext(DocumentScopeContext);
+  const scope = useContext(DocumentScopeContext);
+  return retired ? null : scope;
 }
 
 /**
- * The document's scope, read without changing anything, so a render may call
- * it (a query's key hash, a storage key): a session that changed answers
- * `null` and the retirement runs once the render is over. Browser only:
+ * A render (a query key hash or storage key) can read the document's scope.
+ * An observed session change permanently withholds it. Listeners are notified
+ * in a microtask so the read cannot update a component during render. Browser only:
  * always `null` on the server, `null` until a signed-in page has rendered its
  * provider, and `null` while the address is outside that scope's segment, so
  * a page outside it never acts in the document's tenant, even before the
@@ -458,7 +454,8 @@ export function getDocumentScope(): DocumentScope | null {
     return null;
   }
   if (sessionChangedSinceFixed()) {
-    retireAfterRender();
+    retired = true;
+    queueMicrotask(notifyScopeRetired);
     return null;
   }
   return fixedSegment?.contains(appPathname(window.location.pathname))
@@ -503,8 +500,6 @@ export function isDocumentScopeFixed(): boolean {
   return typeof window !== "undefined" && fixedScope !== null;
 }
 
-const fixedScopeListeners = new Set<() => void>();
-
 function subscribeFixedScope(listener: () => void) {
   fixedScopeListeners.add(listener);
   return () => {
@@ -513,13 +508,13 @@ function subscribeFixedScope(listener: () => void) {
 }
 
 const readFixedScope = () =>
-  typeof window === "undefined" ? null : fixedScope;
+  typeof window === "undefined" || retired ? null : fixedScope;
 const readNoScope = () => null;
 
 /**
  * The scope this document fixed, for React code above the provider that
  * fixed it, such as retained drafts in the root layout (council round 1,
- * A13); `null` on the server and until a signed-in page has rendered.
+ * A13); `null` on the server, before the scope is fixed, or after retirement.
  */
 export function useFixedDocumentScope(): DocumentScope | null {
   return useSyncExternalStore(subscribeFixedScope, readFixedScope, readNoScope);
