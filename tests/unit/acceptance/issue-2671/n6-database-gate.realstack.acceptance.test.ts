@@ -51,6 +51,7 @@ describe.skipIf(!ADMIN_URL)("staff authority in the migrated database", () => {
       expect(res.rows.map((row) => row.proname)).toEqual([
         "activate_domain",
         "begin_payment_account_onboarding",
+        "cancel_domain_verification",
         "change_membership_role",
         "create_site",
         "designate_home",

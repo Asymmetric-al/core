@@ -126,8 +126,23 @@ INSERT INTO auth.sessions(id,user_id,created_at) VALUES
 SET LOCAL ROLE authenticated;
 SELECT pg_temp.identify(:'donor',:'donor',:'ta');
 SELECT pg_temp.assert_true(public.resolve_command_assignment(:'ta')->>'role'='donor','donor-only control');
+SELECT pg_temp.assert_true(EXISTS(SELECT 1 FROM public.field_policies),'donor-only row security after 13 hours');
 SELECT pg_temp.identify(:'missionary',:'missionary',:'ta');
 SELECT pg_temp.assert_true(public.resolve_command_assignment(:'ta')->>'role'='missionary','missionary-only control');
+SELECT pg_temp.assert_true(EXISTS(SELECT 1 FROM public.field_policies),'missionary-only row security after 13 hours');
+RESET ROLE;
+-- The caller selects the donor assignment in A while holding staff authority in B.
+INSERT INTO authz.memberships(user_id,tenant_id,role,staff_role,is_active)
+VALUES (:'donor',:'tb','staff','finance',true);
+SELECT pg_temp.identify(:'donor',:'donor',:'ta');
+SET LOCAL ROLE authenticated;
+SELECT pg_temp.expect_denied(:'ta','SESSION_EXPIRED');
+RESET ROLE;
+-- After the staff membership ends, its recorded session is still subject to the cap.
+DELETE FROM authz.memberships WHERE user_id=:'donor' AND tenant_id=:'tb';
+INSERT INTO private.staff_sessions(session_id,last_seen_at) VALUES (:'donor',now());
+SET LOCAL ROLE authenticated;
+SELECT pg_temp.expect_denied(:'ta','SESSION_EXPIRED');
 RESET ROLE;
 SELECT pg_temp.assert_true(NOT EXISTS (
   SELECT FROM public.donor_account_brands WHERE tenant_id IN (:'ta',:'tb') AND display_name='Refused fixture'
