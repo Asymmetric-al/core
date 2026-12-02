@@ -185,7 +185,6 @@ describe("AL-2681 WP8d PR 2: Mod+K organization funds", () => {
     const mercy = names.findIndex((name) => name.includes("Mercy Fund"));
     expect(building).toBe(0);
     expect(mercy).toBe(1);
-    // The figures are the same as Reports: net giving and the class.
     expect(names[0]).toContain("Purpose-restricted");
     expect(names[0]).toContain("$10,000.00");
 

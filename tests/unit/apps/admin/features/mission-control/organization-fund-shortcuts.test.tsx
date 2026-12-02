@@ -124,7 +124,6 @@ describe("AL-2681 WP8d PR 2: organization fund shortcuts", () => {
     expect(card.getByText(/Awaiting review: \$7\.00 in 1 gift/)).toBeTruthy();
     const link = card.getByRole("link", { name: "View gifts: General Fund" });
     expect(link.getAttribute("href")).toBe("/contributions?fundId=general-id");
-    // One control per card: the card itself is not a link or button.
     expect(card.getAllByRole("link")).toHaveLength(1);
     expect(card.queryAllByRole("button")).toHaveLength(0);
   });

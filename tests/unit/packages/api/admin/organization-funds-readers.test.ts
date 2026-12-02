@@ -43,9 +43,6 @@ vi.mock("@asym/auth/context", async (importOriginal) => {
   return {
     ...original,
     getAuthContext: mocks.getAuthContext,
-    // A staff role without one capability: every staff bundle holds
-    // admin.reports.view today, so the test withholds it to prove the
-    // server check alone refuses.
     requireCapability: (context: AuthContext, capability: Capability) => {
       if (mocks.withheld.has(capability)) {
         throw new Error(`Forbidden: requires ${capability}`);
@@ -183,22 +180,17 @@ describe("AL-2681 WP8d PR 2: the Reports organization-funds filter", () => {
     const report = await orgReport(createCallerClient(givingTables()));
     const ids = report.rows.map((row) => row.id).sort();
 
-    // A closed fund keeps its history; system, missionary and project funds
-    // and the other organization never appear.
     expect(ids).toEqual(
       [ORG_GENERAL, ORG_BUILDING, ORG_MERCY, ORG_CLOSED].sort(),
     );
     expect(ids).not.toContain(FEE_COVER);
     expect(ids).not.toContain(OTHER_ORG_FUND);
 
-    // 60 of the legacy 100 after its correction, plus 25 posted.
     expect(rowFor(report.rows, ORG_GENERAL)).toMatchObject({
       amountCents: 8500,
       giftCount: 2,
       donorCount: 2,
     });
-    // The whole legacy gift moved into B; the posted line zeroed by a delta
-    // adds no money and no gift.
     expect(rowFor(report.rows, ORG_BUILDING)).toMatchObject({
       amountCents: 10000,
       giftCount: 1,
@@ -208,8 +200,6 @@ describe("AL-2681 WP8d PR 2: the Reports organization-funds filter", () => {
       amountCents: 2000,
       giftCount: 1,
     });
-    // Six gifts reach an organization fund: the two corrected legacy gifts,
-    // the closed fund's gift and three posted gifts.
     expect(report.totals.giftCount).toBe(6);
     expect(report.filters.fundKind).toBe("organization");
   });
@@ -229,15 +219,12 @@ describe("AL-2681 WP8d PR 2: the Reports organization-funds filter", () => {
     expect(rowFor(all.rows, ORG_GENERAL)?.metadata).toMatchObject({
       restrictionClass: "unrestricted",
     });
-    // A missionary fund and a project fund carry no class, even where the
-    // column holds one.
     expect(rowFor(all.rows, MISSIONARY_FUND)?.metadata).not.toHaveProperty(
       "restrictionClass",
     );
     expect(rowFor(all.rows, PROJECT_FUND)?.metadata).not.toHaveProperty(
       "restrictionClass",
     );
-    // Mixed currencies are named, so no screen adds euros to dollars.
     expect(rowFor(all.rows, ORG_MERCY)?.metadata).toMatchObject({
       currencies: ["eur", "usd"],
     });
@@ -268,9 +255,6 @@ describe("AL-2681 WP8d PR 2: the organization-funds summary (Home strip and Mod+
     expect(mocks.getAdminClient).not.toHaveBeenCalled();
     expect(client.fromCalls).not.toContain("dashboard_stats");
 
-    // Active organization funds only: pinned first in rank order, then by
-    // name. The closed fund, fee cover, missionary and project funds and the
-    // other organization's fund are not offered.
     expect(body.funds.map((fund) => fund.id)).toEqual([
       ORG_GENERAL,
       ORG_BUILDING,
@@ -298,8 +282,6 @@ describe("AL-2681 WP8d PR 2: the organization-funds summary (Home strip and Mod+
       restrictionClass: "unrestricted",
       netGivingCents: 8500,
       currencies: ["usd"],
-      // 7 to General in review; the fee-cover line and the posted gift are
-      // not awaiting anything.
       awaitingReview: { giftCount: 1, amountCents: 700, currencies: ["usd"] },
     });
     expect(building).toMatchObject({
@@ -307,7 +289,6 @@ describe("AL-2681 WP8d PR 2: the organization-funds summary (Home strip and Mod+
       netGivingCents: 10000,
       awaitingReview: { giftCount: 0, amountCents: 0 },
     });
-    // Euros and dollars are never added together.
     expect(mercy).toMatchObject({
       netGivingCents: null,
       currencies: ["eur", "usd"],
@@ -373,7 +354,6 @@ describe("AL-2681 WP8d PR 2: the organization-funds summary (Home strip and Mod+
       funds: SummaryFund[];
     };
     expect(body.filters.dateFrom).toBe("2026-05-02");
-    // The legacy gifts are dated 1 May; only the posted lines remain.
     expect(body.funds[0]).toMatchObject({
       id: ORG_GENERAL,
       netGivingCents: 2500,
@@ -438,7 +418,6 @@ describe("AL-2681 WP8d PR 2: the gift set behind /contributions?fundId= and the 
       restrictionClass: "unrestricted",
       isActive: true,
     });
-    // The legacy 60/40 gift, and the posted gift as its donation row.
     expect(body.donationIds).toEqual(
       [LEGACY_SPLIT.id as string, donationOf(POSTED_ORG_GIFT)].sort(),
     );

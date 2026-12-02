@@ -266,7 +266,6 @@ describe("AL-2681 WP8d PR 2: Reports, organization funds", () => {
     const grid = view.getByRole("region", { name: "Funds" });
     const classes = within(grid).getAllByText(/restricted/i);
     expect(classes.length).toBeGreaterThan(0);
-    // Only the Building Fund row carries one; the missionary fund has none.
     for (const label of classes) {
       expect(label.textContent).toBe("Purpose-restricted");
     }
@@ -285,7 +284,6 @@ describe("AL-2681 WP8d PR 2: Reports, organization funds", () => {
     const grid = view.getByRole("region", { name: "Funds" });
     expect(within(grid).getAllByText("EUR and USD").length).toBeGreaterThan(0);
     expect(within(grid).queryByText("$100.00")).toBeNull();
-    // The page total would add them too, so it is not shown as one figure.
     expect(
       view.getByText(
         "Gifts in this period are in more than one currency (EUR and USD), so net giving can't be added together.",

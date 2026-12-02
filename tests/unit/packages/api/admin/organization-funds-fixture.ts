@@ -159,11 +159,6 @@ export class QueryBuilder implements PromiseLike<{ data: Row[]; error: null }> {
   }
 }
 
-/**
- * A caller-token client over in-memory tables: reads see only the caller's
- * tenant, as RLS does, and the staff effective-lines function answers the
- * caller's tenant's posted lines.
- */
 export function createCallerClient(
   tables: Record<string, Row[]>,
   callerTenant: string = TENANT,
@@ -272,25 +267,20 @@ function donation(row: Row): Row {
   };
 }
 
-/** Legacy 60/40: one gift of 100 split 60 to General, 40 to a project. */
 export const LEGACY_SPLIT = donation({
   fund_id: ORG_GENERAL,
   donor_id: "donor-1",
 });
-/** Legacy 100 -> B: a missionary gift moved whole into the Building Fund. */
 export const LEGACY_MOVED = donation({
   fund_id: MISSIONARY_FUND,
   donor_id: "donor-2",
 });
-/** A legacy gift to the fee-cover fund never counts for an organization fund. */
 export const LEGACY_FEE = donation({ fund_id: FEE_COVER, amount: 500 });
-/** A closed fund keeps its history in Reports. */
 export const LEGACY_CLOSED = donation({
   fund_id: ORG_CLOSED,
   amount: 2000,
   donor_id: "donor-3",
 });
-/** Another organization's gift never reaches this tenant's figures. */
 export const OTHER_TENANT_GIFT = donation({
   tenant_id: OTHER_TENANT,
   fund_id: OTHER_ORG_FUND,
@@ -348,18 +338,11 @@ function line(row: Row): Row {
   };
 }
 
-/** Posted gift ids, as the effective view names them. */
 export const POSTED_ORG_GIFT = "eeeeeeee-0000-4000-8000-000000000001";
 export const POSTED_ZEROED = "eeeeeeee-0000-4000-8000-000000000002";
 export const POSTED_USD_MERCY = "eeeeeeee-0000-4000-8000-000000000003";
 
-/**
- * The staff effective view, as the database answers it: fee-cover lines are
- * never in it, a posted line delta is already applied, and a zeroed line
- * answers zero.
- */
 export const POSTED_LINES: Row[] = [
-  // A posted organization-fund gift whose intake names no header fund.
   line({
     posted_gift_id: POSTED_ORG_GIFT,
     fund_id: ORG_GENERAL,
@@ -371,7 +354,6 @@ export const POSTED_LINES: Row[] = [
     missionary_id: "missionary-1",
     effective_amount_cents: 1500,
   }),
-  // A line zeroed by a posted delta stays in the view at zero.
   line({
     posted_gift_id: POSTED_ZEROED,
     fund_id: ORG_BUILDING,
@@ -396,7 +378,6 @@ export const POSTED_LINES: Row[] = [
   }),
 ];
 
-/** A line-based gift still in review: 7 to General, 1 to fee cover. */
 export const STAGED_GIFTS: Row[] = [
   {
     id: "ffffffff-0000-4000-8000-000000000001",
@@ -438,7 +419,6 @@ export const STAGED_ALLOCATIONS: Row[] = [
   },
 ];
 
-/** Each posted gift's donation row, as posted_gifts links them. */
 export const POSTED_DONATION_IDS: Record<string, string> = {
   [POSTED_ORG_GIFT]: "dddddddd-0000-4000-8000-0000000000a1",
   [POSTED_ZEROED]: "dddddddd-0000-4000-8000-0000000000a2",
