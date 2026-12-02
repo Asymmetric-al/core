@@ -299,6 +299,9 @@ export default defineConfig({
       { outputFile: runStatusFile },
     ],
     ["list"],
+    ...(process.env.GITHUB_STEP_SUMMARY && !process.env.VITEST_WORKER_ID
+      ? [["./scripts/ci/playwright-failure-summary.mjs"] as [string]]
+      : []),
     ["html", { outputFolder: reportDirectory }],
     ["json", { outputFile: path.join(reportDirectory, "results.json") }],
   ],
