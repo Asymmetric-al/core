@@ -14,6 +14,7 @@ import {
 } from "../helpers/required-ci-checks";
 import {
   loadWorkflowDocument,
+  loadWorkflowJobs,
   parseWorkflowSource,
   type WorkflowJob,
   type WorkflowStep,
@@ -460,7 +461,7 @@ describe("the real workflows", () => {
   it("every required check on develop stays blocking", () => {
     const workflows: Workflows = {
       [CI]: loadWorkflowDocument(CI),
-      [CII]: loadWorkflowDocument(CII),
+      [CII]: { ...loadWorkflowDocument(CII), jobs: loadWorkflowJobs(CII) },
     };
     expect(requiredCheckProblems(workflows)).toEqual([]);
   });

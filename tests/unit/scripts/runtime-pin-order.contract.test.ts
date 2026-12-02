@@ -118,6 +118,8 @@ describe("the repository's Bun after supabase/setup-cli (AL-2671, release 7)", (
     expect(jobsWithSupabaseCli.map(({ where }) => where)).toEqual(
       expect.arrayContaining([
         "local-supabase.yml local-supabase",
+        "local-supabase.yml local-supabase-auth-mail-a",
+        "local-supabase.yml local-supabase-auth-mail-b",
         "qa-smoke-preview-deploy.yml preview-database",
         "release.yml database",
       ]),

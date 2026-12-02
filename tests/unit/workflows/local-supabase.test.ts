@@ -21,6 +21,8 @@ import path from "node:path";
 
 import { describe, expect, it } from "vitest";
 
+import { discoverSuites } from "../../../scripts/github/run-local-stack-suites.mjs";
+
 import {
   SETUP_AND_BROWSER_READY,
   SETUP_READY,
@@ -31,18 +33,10 @@ import {
   workflowJobs,
 } from "../helpers/workflow-yaml";
 
+const suites = discoverSuites();
 const workflow = readFileSync(".github/workflows/local-supabase.yml", "utf8");
 const steps = workflow.split("\n      - ");
 const step = (marker: string) => steps.find((s) => s.includes(marker));
-const expectRunsAfterAnEarlierFailure = (run: string | undefined) => {
-  expect(run).not.toMatch(/continue-on-error/);
-  expect(
-    (run ?? "")
-      .split("\n")
-      .map((line) => line.trim())
-      .filter((line) => line.startsWith("if:")),
-  ).toEqual([`if: ${SETUP_READY}`]);
-};
 const at = (marker: string) => {
   const offset = workflow.indexOf(marker);
   expect(offset, `the workflow names ${marker}`).toBeGreaterThanOrEqual(0);
@@ -58,13 +52,17 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
       "bun run test:e2e:auth-mail",
     );
   });
-  it("runs the guest giving journeys with the switch on after the auth round trips, and gives them no Stripe key (AL-2681)", () => {
+  it("runs the guest giving journeys with the switch on in the core stack job, and gives them no Stripe key (AL-2681)", () => {
     const command = "bun run test:e2e:guest-giving";
     const run = step(command);
     expect(run).toBeDefined();
     expect(run).toContain("steps.chromium.outcome == 'success'");
     expect(run).not.toMatch(/STRIPE_SECRET_KEY|GIVING_STRIPE_TEST_PROOF/);
-    expect(at(command)).toBeGreaterThan(at("bun run test:e2e:auth-mail"));
+    expect(
+      workflowJobs(
+        loadWorkflowDocument(".github/workflows/local-supabase.yml"),
+      )["local-supabase"]!.steps!.some((s) => s.run === command),
+    ).toBe(true);
     for (const path of [
       "playwright.guest-giving.config.ts",
       "tests/e2e/guest-giving.spec.ts",
@@ -81,32 +79,23 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
     );
   });
   it("requires the CRM caller-token suite on the seeded stack", () => {
-    const run = step("Verify CRM reads through scoped PostgREST sessions");
-    expect(run).toContain('CRM_READ_IT_REQUIRED: "1"');
-    expect(run).toContain("CRM_READ_IT_SUPABASE_URL: http://127.0.0.1:54321");
-    expect(run).toContain(
-      "CRM_READ_IT_ADMIN_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres",
-    );
-    expect(run).toContain("jq -er '.ANON_KEY'");
-    expect(run).toContain(
-      "bunx vitest run --maxWorkers=1 tests/unit/acceptance/issue-2677/crm-reads.postgrest.acceptance.test.ts",
-    );
-    expect(run).toContain(
-      "tests/unit/acceptance/issue-2677/crm-directory.realstack.acceptance.test.ts",
-    );
-    expectRunsAfterAnEarlierFailure(run);
+    expect(
+      suites.get(
+        "tests/unit/acceptance/issue-2677/crm-reads.postgrest.acceptance.test.ts",
+      ),
+    ).toBe("crm");
+    expect(
+      suites.get(
+        "tests/unit/acceptance/issue-2677/crm-directory.realstack.acceptance.test.ts",
+      ),
+    ).toBe("crm");
   });
-  it("requires the governed projection round trip after fingerprinting", () => {
-    const command =
-      "bunx vitest run --maxWorkers=1 tests/unit/acceptance/issue-2677/field-policy-reader.postgrest.acceptance.test.ts";
-    const run = step(command);
-    expect(run).toContain('FIELD_POLICY_IT_REQUIRED: "1"');
-    expect(run).toContain(
-      "FIELD_POLICY_IT_SUPABASE_URL: http://127.0.0.1:54321",
-    );
-    expect(run).toContain("export FIELD_POLICY_IT_ANON_KEY");
-    expectRunsAfterAnEarlierFailure(run);
-    expect(at(command)).toBeGreaterThan(at("schema-fingerprint.mjs compare"));
+  it("requires the governed projection round trip on the fingerprinted stack", () => {
+    expect(
+      suites.get(
+        "tests/unit/acceptance/issue-2677/field-policy-reader.postgrest.acceptance.test.ts",
+      ),
+    ).toBe("field");
   });
   it("replays the chain on plain Postgres with the hosted defaults, as the release job does", () => {
     expect(workflow).toMatch(
@@ -142,20 +131,23 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
     expect(job).not.toMatch(/continue-on-error/);
   });
 
-  it("compares after the stack has applied the chain and before the round trips write to it", () => {
+  it("compares the replay before proofs write to the core stack", () => {
     const start = at("name: Start the local Supabase stack");
     const replay = at("supabase-migrations.mjs --hosted-defaults");
     const compare = at("schema-fingerprint.mjs compare");
-    const roundTrips = at("name: Run the auth email round trips");
+    const suiteProof = at(
+      "run: node scripts/github/run-local-stack-suites.mjs",
+    );
     expect(start).toBeGreaterThan(0);
     const client = at("run: bash scripts/github/install-postgresql-client.sh");
     expect(start).toBeLessThan(client);
     expect(client).toBeLessThan(replay);
     expect(replay).toBeLessThan(compare);
-    expect(compare).toBeLessThan(roundTrips);
-    expect(roundTrips).toBeLessThan(
+    expect(compare).toBeLessThan(suiteProof);
+    expect(compare).toBeLessThan(
       at("run: node scripts/e2e/run-operator-mfa.mjs"),
     );
+    expect(compare).toBeLessThan(at("run: bun run test:e2e:guest-giving"));
   });
 
   it("runs both proofs independently once their own prerequisites pass", () => {
@@ -178,60 +170,36 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
     }
   });
 
-  it("requires the signed-in tenant-record proof on the local stack after fingerprinting", () => {
+  it("requires the signed-in tenant-record proof on the local stack on the fingerprinted stack", () => {
+    expect(
+      suites.get(
+        "tests/unit/acceptance/issue-2676/tenant-records.postgrest.acceptance.test.ts",
+      ),
+    ).toBe("tenant");
     const suite =
       "tests/unit/acceptance/issue-2676/tenant-records.postgrest.acceptance.test.ts";
-    const marker = "bunx vitest run --maxWorkers=1 " + suite;
-    const run = step(marker);
-    expect(run).toBeDefined();
-    expectRunsAfterAnEarlierFailure(run);
-    for (const variable of [
-      "WP3_TENANT_IT_URL",
-      "WP3_TENANT_IT_DATABASE_URL",
-      "WP3_TENANT_IT_SERVICE_KEY",
-      "WP3_TENANT_IT_ANON_KEY",
-    ])
-      expect(run).toContain(variable);
-    expect(run).toContain("supabase -- status -o json");
-    expect(at(marker)).toBeGreaterThan(at("schema-fingerprint.mjs compare"));
     expect(workflow).toContain(`      - ${suite}\n`);
   });
 
-  it("requires the Sites and claimed-name PostgREST proof after fingerprinting", () => {
+  it("requires the Sites and claimed-name PostgREST proof on the fingerprinted stack", () => {
+    expect(
+      suites.get(
+        "tests/unit/acceptance/issue-2676/sites.postgrest.acceptance.test.ts",
+      ),
+    ).toBe("tenant");
     const suite =
       "tests/unit/acceptance/issue-2676/sites.postgrest.acceptance.test.ts";
-    const marker = "bunx vitest run --maxWorkers=1 " + suite;
-    const run = step(marker);
-    expect(run).toBeDefined();
-    expectRunsAfterAnEarlierFailure(run);
-    for (const variable of [
-      "WP3_TENANT_IT_URL",
-      "WP3_TENANT_IT_DATABASE_URL",
-      "WP3_TENANT_IT_SERVICE_KEY",
-      "WP3_TENANT_IT_ANON_KEY",
-    ])
-      expect(run).toContain(variable);
-    expect(run).toContain("supabase -- status -o json");
-    expect(at(marker)).toBeGreaterThan(at("schema-fingerprint.mjs compare"));
     expect(workflow).toContain(`      - ${suite}\n`);
   });
 
-  it("requires the identity-key proof through PostgREST after fingerprinting (AL-2678)", () => {
+  it("requires the identity-key proof through PostgREST on the fingerprinted stack (AL-2678)", () => {
+    expect(
+      suites.get(
+        "tests/unit/acceptance/issue-2678/identity-keys.postgrest.acceptance.test.ts",
+      ),
+    ).toBe("identity");
     const suite =
       "tests/unit/acceptance/issue-2678/identity-keys.postgrest.acceptance.test.ts";
-    const marker = "bunx vitest run --maxWorkers=1 " + suite;
-    const run = step(marker);
-    expect(run).toBeDefined();
-    expectRunsAfterAnEarlierFailure(run);
-    for (const variable of [
-      "WP5_IDENTITY_IT_URL",
-      "WP5_IDENTITY_IT_DATABASE_URL",
-      "WP5_IDENTITY_IT_SERVICE_KEY",
-      "WP5_IDENTITY_IT_ANON_KEY",
-    ])
-      expect(run).toContain(variable);
-    expect(run).toContain("supabase -- status -o json");
-    expect(at(marker)).toBeGreaterThan(at("schema-fingerprint.mjs compare"));
     expect(workflow).toContain(`      - ${suite}\n`);
     for (const reader of [
       "packages/api/src/donor-portal/**",
@@ -244,27 +212,14 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
       expect(workflow).toContain(`      - ${reader}\n`);
   });
 
-  it("requires the worker-name proof through PostgREST after fingerprinting, with the identity-key suite's fixture (AL-2678 r2a)", () => {
+  it("requires the worker-name proof through PostgREST on the fingerprinted stack, with the identity-key suite's fixture (AL-2678 r2a)", () => {
+    expect(
+      suites.get(
+        "tests/unit/acceptance/issue-2678/worker-names.postgrest.acceptance.test.ts",
+      ),
+    ).toBe("identity");
     const suite =
       "tests/unit/acceptance/issue-2678/worker-names.postgrest.acceptance.test.ts";
-    const marker = "bunx vitest run --maxWorkers=1 " + suite;
-    const run = step(marker);
-    expect(run).toBeDefined();
-    expectRunsAfterAnEarlierFailure(run);
-    for (const variable of [
-      "WP5_IDENTITY_IT_URL",
-      "WP5_IDENTITY_IT_DATABASE_URL",
-      "WP5_IDENTITY_IT_SERVICE_KEY",
-      "WP5_IDENTITY_IT_ANON_KEY",
-    ])
-      expect(run).toContain(variable);
-    expect(run).toContain("supabase -- status -o json");
-    expect(
-      run!.split("\n").map((line) => line.trim()),
-      "the Vitest run is a command of its own, so its exit status fails the step",
-    ).toContain(marker);
-    expect(run).not.toMatch(/\|\||;\s*true\b|\bset \+e\b|continue-on-error/);
-    expect(at(marker)).toBeGreaterThan(at("schema-fingerprint.mjs compare"));
     for (const file of [
       suite,
       "tests/unit/acceptance/issue-2678/identity-keys.postgrest-fixture.ts",
@@ -272,27 +227,14 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
       expect(workflow).toContain(`      - ${file}\n`);
   });
 
-  it("requires the supporter-name proof through PostgREST after fingerprinting, started by every reader it drives (AL-2678 r2s)", () => {
+  it("requires the supporter-name proof through PostgREST on the fingerprinted stack, started by every reader it drives (AL-2678 r2s)", () => {
+    expect(
+      suites.get(
+        "tests/unit/acceptance/issue-2678/supporter-names.postgrest.acceptance.test.ts",
+      ),
+    ).toBe("identity");
     const suite =
       "tests/unit/acceptance/issue-2678/supporter-names.postgrest.acceptance.test.ts";
-    const marker = "bunx vitest run --maxWorkers=1 " + suite;
-    const run = step(marker);
-    expect(run).toBeDefined();
-    expectRunsAfterAnEarlierFailure(run);
-    for (const variable of [
-      "WP5_IDENTITY_IT_URL",
-      "WP5_IDENTITY_IT_DATABASE_URL",
-      "WP5_IDENTITY_IT_SERVICE_KEY",
-      "WP5_IDENTITY_IT_ANON_KEY",
-    ])
-      expect(run).toContain(variable);
-    expect(run).toContain("supabase -- status -o json");
-    expect(
-      run!.split("\n").map((line) => line.trim()),
-      "the Vitest run is a command of its own, so its exit status fails the step",
-    ).toContain(marker);
-    expect(run).not.toMatch(/\|\||;\s*true\b|\bset \+e\b|continue-on-error/);
-    expect(at(marker)).toBeGreaterThan(at("schema-fingerprint.mjs compare"));
     for (const file of [
       suite,
       "packages/api/src/missionary-portal/**",
@@ -304,27 +246,14 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
       expect(workflow).toContain(`      - ${file}\n`);
   });
 
-  it("requires the assignment-key proof through PostgREST after fingerprinting, started by the CRM readers and response types it drives (AL-2678 r3)", () => {
+  it("requires the assignment-key proof through PostgREST on the fingerprinted stack, started by the CRM readers and response types it drives (AL-2678 r3)", () => {
+    expect(
+      suites.get(
+        "tests/unit/acceptance/issue-2678/assignment-keys.postgrest.acceptance.test.ts",
+      ),
+    ).toBe("identity");
     const suite =
       "tests/unit/acceptance/issue-2678/assignment-keys.postgrest.acceptance.test.ts";
-    const marker = "bunx vitest run --maxWorkers=1 " + suite;
-    const run = step(marker);
-    expect(run).toBeDefined();
-    expectRunsAfterAnEarlierFailure(run);
-    for (const variable of [
-      "WP5_IDENTITY_IT_URL",
-      "WP5_IDENTITY_IT_DATABASE_URL",
-      "WP5_IDENTITY_IT_SERVICE_KEY",
-      "WP5_IDENTITY_IT_ANON_KEY",
-    ])
-      expect(run).toContain(variable);
-    expect(run).toContain("supabase -- status -o json");
-    expect(
-      run!.split("\n").map((line) => line.trim()),
-      "the Vitest run is a command of its own, so its exit status fails the step",
-    ).toContain(marker);
-    expect(run).not.toMatch(/\|\||;\s*true\b|\bset \+e\b|continue-on-error/);
-    expect(at(marker)).toBeGreaterThan(at("schema-fingerprint.mjs compare"));
     for (const file of [
       suite,
       "tests/unit/acceptance/issue-2678/assignment-keys.realstack.acceptance.test.ts",
@@ -338,32 +267,19 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
       expect(workflow).toContain(`      - ${file}\n`);
   });
 
-  it("requires the missionary workspace's proof through PostgREST after the review routes' proof, started by its suite and fixture (AL-2678, WP5 rest part C)", () => {
+  it("requires the missionary workspace's proof through PostgREST (AL-2678, WP5 rest part C)", () => {
+    expect(
+      suites.get(
+        "tests/unit/acceptance/issue-2680/review-routes.postgrest.acceptance.test.ts",
+      ),
+    ).toBe("identity");
+    expect(
+      suites.get(
+        "tests/unit/acceptance/issue-2678/workspace.postgrest.acceptance.test.ts",
+      ),
+    ).toBe("identity");
     const suite =
       "tests/unit/acceptance/issue-2678/workspace.postgrest.acceptance.test.ts";
-    const marker = "bunx vitest run --maxWorkers=1 " + suite;
-    const run = step(
-      "Verify the missionary workspace by assignment through PostgREST (AL-2678)",
-    );
-    expect(run).toBeDefined();
-    expectRunsAfterAnEarlierFailure(run);
-    for (const variable of [
-      "WP5_IDENTITY_IT_URL",
-      "WP5_IDENTITY_IT_DATABASE_URL",
-      "WP5_IDENTITY_IT_ANON_KEY",
-      "WP5_IDENTITY_IT_SERVICE_KEY",
-    ])
-      expect(run).toContain(variable);
-    expect(
-      run!.split("\n").map((line) => line.trim()),
-      "the Vitest run is a command of its own, so its exit status fails the step",
-    ).toContain(marker);
-    expect(run).not.toMatch(/\|\||;\s*true\b|\bset \+e\b|continue-on-error/);
-    expect(at(marker)).toBeGreaterThan(
-      at(
-        "bunx vitest run --maxWorkers=1 tests/unit/acceptance/issue-2680/review-routes.postgrest.acceptance.test.ts",
-      ),
-    );
     for (const file of [
       suite,
       "tests/unit/acceptance/issue-2678/workspace.postgrest-fixture.ts",
@@ -371,31 +287,19 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
       expect(workflow).toContain(`      - ${file}\n`);
   });
 
-  it("requires the worker-record proof through PostgREST after the supporter-name proof, started by its suite, the module and routes it drives and the screens and journey over them (AL-2678 r2b1)", () => {
+  it("requires the worker-record proof through PostgREST (AL-2678 r2b1)", () => {
+    expect(
+      suites.get(
+        "tests/unit/acceptance/issue-2678/supporter-names.postgrest.acceptance.test.ts",
+      ),
+    ).toBe("identity");
+    expect(
+      suites.get(
+        "tests/unit/acceptance/issue-2678/worker-record.postgrest.acceptance.test.ts",
+      ),
+    ).toBe("identity");
     const suite =
       "tests/unit/acceptance/issue-2678/worker-record.postgrest.acceptance.test.ts";
-    const marker = "bunx vitest run --maxWorkers=1 " + suite;
-    const run = step("Verify the worker record through PostgREST");
-    expect(run).toBeDefined();
-    expectRunsAfterAnEarlierFailure(run);
-    for (const variable of [
-      "WP5_IDENTITY_IT_URL",
-      "WP5_IDENTITY_IT_DATABASE_URL",
-      "WP5_IDENTITY_IT_SERVICE_KEY",
-      "WP5_IDENTITY_IT_ANON_KEY",
-    ])
-      expect(run).toContain(variable);
-    expect(run).toContain("supabase -- status -o json");
-    expect(
-      run!.split("\n").map((line) => line.trim()),
-      "the Vitest run is a command of its own, so its exit status fails the step",
-    ).toContain(marker);
-    expect(run).not.toMatch(/\|\||;\s*true\b|\bset \+e\b|continue-on-error/);
-    expect(at(marker)).toBeGreaterThan(
-      at(
-        "bunx vitest run --maxWorkers=1 tests/unit/acceptance/issue-2678/supporter-names.postgrest.acceptance.test.ts",
-      ),
-    );
     for (const file of [
       suite,
       "packages/api/src/admin/workers/**",
@@ -405,8 +309,6 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
       "tests/e2e/auth-worker-record.spec.ts",
     ])
       expect(workflow).toContain(`      - ${file}\n`);
-    const config = readFileSync("playwright.auth-mail.config.ts", "utf8");
-    expect(config).toContain('"**/auth-worker-record.spec.ts"');
   });
 
   it("runs the workspace's not-set-up journey on every workspace page, started by the journey, the shared state and its code (AL-2678, WP5 rest part C)", () => {
@@ -433,33 +335,19 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
       expect(workflow).toContain(`      - ${file}\n`);
   });
 
-  it("requires the own-donor proof through PostgREST after the worker-record proof, started by its suite and the readers it drives (AL-2678 WP5 rest)", () => {
+  it("requires the own-donor proof through PostgREST (AL-2678 WP5 rest)", () => {
+    expect(
+      suites.get(
+        "tests/unit/acceptance/issue-2678/worker-record.postgrest.acceptance.test.ts",
+      ),
+    ).toBe("identity");
+    expect(
+      suites.get(
+        "tests/unit/acceptance/issue-2678/own-donor-reads.postgrest.acceptance.test.ts",
+      ),
+    ).toBe("identity");
     const suite =
       "tests/unit/acceptance/issue-2678/own-donor-reads.postgrest.acceptance.test.ts";
-    const marker = "bunx vitest run --maxWorkers=1 " + suite;
-    const run = step(
-      "Verify a signed-in person's own donor through account link and Party",
-    );
-    expect(run).toBeDefined();
-    expectRunsAfterAnEarlierFailure(run);
-    for (const variable of [
-      "WP5_IDENTITY_IT_URL",
-      "WP5_IDENTITY_IT_DATABASE_URL",
-      "WP5_IDENTITY_IT_SERVICE_KEY",
-      "WP5_IDENTITY_IT_ANON_KEY",
-    ])
-      expect(run).toContain(variable);
-    expect(run).toContain("supabase -- status -o json");
-    expect(
-      run!.split("\n").map((line) => line.trim()),
-      "the Vitest run is a command of its own, so its exit status fails the step",
-    ).toContain(marker);
-    expect(run).not.toMatch(/\|\||;\s*true\b|\bset \+e\b|continue-on-error/);
-    expect(at(marker)).toBeGreaterThan(
-      at(
-        "bunx vitest run --maxWorkers=1 tests/unit/acceptance/issue-2678/worker-record.postgrest.acceptance.test.ts",
-      ),
-    );
     for (const file of [
       suite,
       "packages/api/src/donor-portal/**",
@@ -473,91 +361,53 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
       expect(workflow).toContain(`      - ${file}\n`);
   });
 
-  it("requires the paged-CRM proof through PostgREST after the own-donor proof, started by its suite and the CRM module it drives (AL-2678 WP5 rest r6)", () => {
+  it("requires the paged-CRM proof through PostgREST (AL-2678 WP5 rest r6)", () => {
+    expect(
+      suites.get(
+        "tests/unit/acceptance/issue-2678/own-donor-reads.postgrest.acceptance.test.ts",
+      ),
+    ).toBe("identity");
+    expect(
+      suites.get(
+        "tests/unit/acceptance/issue-2678/crm-pages.postgrest.acceptance.test.ts",
+      ),
+    ).toBe("identity");
     const suite =
       "tests/unit/acceptance/issue-2678/crm-pages.postgrest.acceptance.test.ts";
-    const marker = "bunx vitest run --maxWorkers=1 " + suite;
-    const run = step(
-      "Verify the CRM's notes and relationships page exactly through PostgREST",
-    );
-    expect(run).toBeDefined();
-    expectRunsAfterAnEarlierFailure(run);
-    for (const variable of [
-      "WP5_IDENTITY_IT_URL",
-      "WP5_IDENTITY_IT_DATABASE_URL",
-      "WP5_IDENTITY_IT_SERVICE_KEY",
-      "WP5_IDENTITY_IT_ANON_KEY",
-    ])
-      expect(run).toContain(variable);
-    expect(
-      run!.split("\n").map((line) => line.trim()),
-      "the Vitest run is a command of its own, so its exit status fails the step",
-    ).toContain(marker);
-    expect(run).not.toMatch(/\|\||;\s*true\b|\bset \+e\b|continue-on-error/);
-    expect(at(marker)).toBeGreaterThan(
-      at(
-        "bunx vitest run --maxWorkers=1 tests/unit/acceptance/issue-2678/own-donor-reads.postgrest.acceptance.test.ts",
-      ),
-    );
     for (const file of [suite, "packages/api/src/admin/crm/**"])
       expect(workflow).toContain(`      - ${file}\n`);
   });
 
-  it("requires the added partner's visibility through PostgREST after the paged-CRM proof, started by its suite and the module it drives (AL-2678 WP5 rest, fix round F7)", () => {
+  it("requires the added partner's visibility through PostgREST (AL-2678 WP5 rest, fix round F7)", () => {
+    expect(
+      suites.get(
+        "tests/unit/acceptance/issue-2678/crm-pages.postgrest.acceptance.test.ts",
+      ),
+    ).toBe("identity");
+    expect(
+      suites.get(
+        "tests/unit/acceptance/issue-2678/added-partner-visibility.postgrest.acceptance.test.ts",
+      ),
+    ).toBe("identity");
     const suite =
       "tests/unit/acceptance/issue-2678/added-partner-visibility.postgrest.acceptance.test.ts";
-    const marker = "bunx vitest run --maxWorkers=1 " + suite;
-    const run = step(
-      "Verify that a partner added by hand is named to its missionary alone through PostgREST",
-    );
-    expect(run).toBeDefined();
-    expectRunsAfterAnEarlierFailure(run);
-    for (const variable of [
-      "WP5_IDENTITY_IT_URL",
-      "WP5_IDENTITY_IT_DATABASE_URL",
-      "WP5_IDENTITY_IT_SERVICE_KEY",
-      "WP5_IDENTITY_IT_ANON_KEY",
-    ])
-      expect(run).toContain(variable);
-    expect(
-      run!.split("\n").map((line) => line.trim()),
-      "the Vitest run is a command of its own, so its exit status fails the step",
-    ).toContain(marker);
-    expect(run).not.toMatch(/\|\||;\s*true\b|\bset \+e\b|continue-on-error/);
-    expect(at(marker)).toBeGreaterThan(
-      at(
-        "bunx vitest run --maxWorkers=1 tests/unit/acceptance/issue-2678/crm-pages.postgrest.acceptance.test.ts",
-      ),
-    );
     for (const file of [suite, "packages/api/src/missionary-portal/**"])
       expect(workflow).toContain(`      - ${file}\n`);
   });
 
-  it("requires the worker's stored gift through PostgREST after the added partner's visibility, started by its suite and the entry points it drives (AL-2678 WP5 rest 2a, fix round F1)", () => {
+  it("requires the worker's stored gift through PostgREST on the core stack, started by its suite and the entry points it drives (AL-2678 WP5 rest 2a, fix round F1)", () => {
+    expect(
+      suites.get(
+        "tests/unit/acceptance/issue-2678/added-partner-visibility.postgrest.acceptance.test.ts",
+      ),
+    ).toBe("identity");
+    expect(
+      suites.get(
+        "tests/unit/acceptance/issue-2678/worker-gift.postgrest.acceptance.test.ts",
+      ),
+    ).toBe("workerGift");
     const suite =
       "tests/unit/acceptance/issue-2678/worker-gift.postgrest.acceptance.test.ts";
-    const marker = "bunx vitest run --maxWorkers=1 " + suite;
-    const run = step(
-      "Verify that a gift stored for a worker's login is answered as stored through PostgREST",
-    );
-    expect(run).toBeDefined();
-    expectRunsAfterAnEarlierFailure(run);
-    for (const variable of [
-      "WP5_IDENTITY_IT_URL",
-      "WP5_IDENTITY_IT_DATABASE_URL",
-      "WP5_IDENTITY_IT_SERVICE_KEY",
-    ])
-      expect(run).toContain(variable);
-    expect(
-      run!.split("\n").map((line) => line.trim()),
-      "the Vitest run is a command of its own, so its exit status fails the step",
-    ).toContain(marker);
-    expect(run).not.toMatch(/\|\||;\s*true\b|\bset \+e\b|continue-on-error/);
-    expect(at(marker)).toBeGreaterThan(
-      at(
-        "bunx vitest run --maxWorkers=1 tests/unit/acceptance/issue-2678/added-partner-visibility.postgrest.acceptance.test.ts",
-      ),
-    );
     for (const file of [
       suite,
       "packages/api/src/donate/**",
@@ -567,21 +417,12 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
       expect(workflow).toContain(`      - ${file}\n`);
   });
 
-  it("exercises the missionary handlers against the stack after fingerprinting", () => {
-    const suite =
-      "tests/unit/acceptance/issue-2675/missionary-handler-authority.postgrest.acceptance.test.ts";
-    const run = step("bunx vitest run --maxWorkers=1 " + suite);
-    expect(run).toBeDefined();
-    expectRunsAfterAnEarlierFailure(run);
-    expect(run).toContain("MISSIONARY_IT_SUPABASE_URL: http://127.0.0.1:54321");
-    expect(run).toContain(
-      "MISSIONARY_IT_ADMIN_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres",
-    );
-    expect(run).toContain("export MISSIONARY_IT_SERVICE_ROLE_KEY");
-    expect(run).toContain("supabase -- status -o json");
-    expect(at("schema-fingerprint.mjs compare")).toBeLessThan(
-      at("bunx vitest run --maxWorkers=1 " + suite),
-    );
+  it("exercises the missionary handlers against the stack on the fingerprinted stack", () => {
+    expect(
+      suites.get(
+        "tests/unit/acceptance/issue-2675/missionary-handler-authority.postgrest.acceptance.test.ts",
+      ),
+    ).toBe("missionary");
     for (const path of [
       "packages/api/src/missionary-portal/**",
       "packages/api/src/follower-requests/**",
@@ -618,26 +459,14 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
     );
   });
 
-  it("requires the Member Care caller-token suite on the seeded stack after fingerprinting (D-18: WP4b part 1)", () => {
+  it("requires the Member Care caller-token suite on the seeded stack on the fingerprinted stack (D-18: WP4b part 1)", () => {
+    expect(
+      suites.get(
+        "tests/unit/acceptance/issue-2677/member-care.postgrest.acceptance.test.ts",
+      ),
+    ).toBe("care");
     const suite =
       "tests/unit/acceptance/issue-2677/member-care.postgrest.acceptance.test.ts";
-    const command = "bunx vitest run --maxWorkers=1 " + suite;
-    const run = step(
-      "Verify Member Care handlers and R11 projections through PostgREST",
-    );
-    expect(run).toBeDefined();
-    expect(run).toContain('MEMBER_CARE_IT_REQUIRED: "1"');
-    expect(run).toContain(
-      "MEMBER_CARE_IT_SUPABASE_URL: http://127.0.0.1:54321",
-    );
-    expect(run).toContain(
-      "MEMBER_CARE_IT_ADMIN_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres",
-    );
-    expect(run).toContain("jq -er '.ANON_KEY | select(length > 0)'");
-    expect(run).toContain("jq -er '.SERVICE_ROLE_KEY | select(length > 0)'");
-    expect(run).toContain(command);
-    expectRunsAfterAnEarlierFailure(run);
-    expect(at(command)).toBeGreaterThan(at("schema-fingerprint.mjs compare"));
     for (const path of [
       "packages/api/src/reads/member-care.ts",
       "packages/api/src/admin/member-care/**",
@@ -651,76 +480,54 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
     }
   });
 
-  it("requires the demonstration care person suite on the seeded stack after fingerprinting (D-18: WP4b part 1b)", () => {
+  it("requires the demonstration care person suite on the seeded stack on the fingerprinted stack (D-18: WP4b part 1b)", () => {
+    expect(
+      suites.get(
+        "tests/unit/acceptance/issue-2677/demo-care-person.postgrest.acceptance.test.ts",
+      ),
+    ).toBe("demoCare");
     const suite =
       "tests/unit/acceptance/issue-2677/demo-care-person.postgrest.acceptance.test.ts";
-    const command = "bunx vitest run --maxWorkers=1 " + suite;
-    const run = step(
-      "Verify the demonstration Member Care person through PostgREST",
-    );
-    expect(run).toBeDefined();
-    expect(run).toContain('DEMO_CARE_IT_REQUIRED: "1"');
-    expect(run).toContain("DEMO_CARE_IT_SUPABASE_URL: http://127.0.0.1:54321");
-    expect(run).toContain(
-      "DEMO_CARE_IT_ADMIN_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres",
-    );
-    expect(run).toContain("jq -er '.ANON_KEY | select(length > 0)'");
-    expect(run).toContain("jq -er '.SERVICE_ROLE_KEY | select(length > 0)'");
-    expect(run).toContain(command);
-    expectRunsAfterAnEarlierFailure(run);
-    expect(at(command)).toBeGreaterThan(at("schema-fingerprint.mjs compare"));
-    expect(at(command)).toBeLessThan(at("bun run test:e2e:auth-mail"));
     for (const path of [suite, "supabase/seed.sql", "supabase/migrations/**"]) {
       expect(workflow).toContain(`      - ${path}\n`);
     }
   });
 
-  it("requires the WP3c invitations PostgREST proof after fingerprinting", () => {
+  it("requires the WP3c invitations PostgREST proof on the fingerprinted stack", () => {
+    expect(
+      suites.get(
+        "tests/unit/acceptance/issue-2676/membership-invitations.postgrest.acceptance.test.ts",
+      ),
+    ).toBe("tenant");
     const suite =
       "tests/unit/acceptance/issue-2676/membership-invitations.postgrest.acceptance.test.ts";
-    const marker = "bunx vitest run --maxWorkers=1 " + suite;
-    const run = step(marker);
-    expect(run).toBeDefined();
-    expectRunsAfterAnEarlierFailure(run);
-    for (const variable of [
-      "WP3_TENANT_IT_URL",
-      "WP3_TENANT_IT_DATABASE_URL",
-      "WP3_TENANT_IT_SERVICE_KEY",
-      "WP3_TENANT_IT_ANON_KEY",
-    ])
-      expect(run).toContain(variable);
-    expect(at(marker)).toBeGreaterThan(at("schema-fingerprint.mjs compare"));
     expect(workflow).toContain(`      - ${suite}\n`);
   });
 
   it("proves operator admin invitation second factor after the stack starts", () => {
+    expect(
+      suites.get(
+        "tests/unit/acceptance/issue-2676/operator-admin-invite.localstack.test.ts",
+      ),
+    ).toBe("operator");
     const suite =
       "tests/unit/acceptance/issue-2676/operator-admin-invite.localstack.test.ts";
-    const marker = "bunx vitest run --maxWorkers=1 " + suite;
-    const run = step(marker);
-    expect(run).toBeDefined();
-    expect(run).toContain('OPERATOR_MFA_REQUIRED: "1"');
-    expect(run).toContain("!cancelled() && steps.stack.outcome == 'success'");
-    expect(at(marker)).toBeGreaterThan(
-      at("run: node scripts/e2e/run-operator-mfa.mjs"),
-    );
     expect(workflow).toContain(`      - ${suite}\n`);
   });
 
-  it("D-18 (AL-2676 WP3a part 2a adds provisioning's own second-factor proof): proves provisioning's second factor after the operator admin invitation proof", () => {
+  it("D-18 (AL-2676 WP3a part 2a adds provisioning's own second-factor proof): proves provisioning's second factor", () => {
+    expect(
+      suites.get(
+        "tests/unit/acceptance/issue-2676/operator-admin-invite.localstack.test.ts",
+      ),
+    ).toBe("operator");
+    expect(
+      suites.get(
+        "tests/unit/acceptance/issue-2676/tenant-provisioning.localstack.test.ts",
+      ),
+    ).toBe("operator");
     const suite =
       "tests/unit/acceptance/issue-2676/tenant-provisioning.localstack.test.ts";
-    const marker = "bunx vitest run --maxWorkers=1 " + suite;
-    const run = step(marker);
-    expect(run).toBeDefined();
-    expect(run).toContain('OPERATOR_MFA_REQUIRED: "1"');
-    expect(run).toContain("!cancelled() && steps.stack.outcome == 'success'");
-    expect(run).not.toMatch(/continue-on-error/);
-    expect(at(marker)).toBeGreaterThan(
-      at(
-        "bunx vitest run --maxWorkers=1 tests/unit/acceptance/issue-2676/operator-admin-invite.localstack.test.ts",
-      ),
-    );
     expect(workflow).toContain(`      - ${suite}\n`);
   });
 
@@ -736,39 +543,26 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
     }
   });
 
-  it("runs the WP8a part 1 real-stack suite on the seeded stack after fingerprinting (finding 17)", () => {
+  it("runs the WP8a part 1 real-stack suite on the seeded stack on the fingerprinted stack (finding 17)", () => {
+    expect(
+      suites.get(
+        "tests/unit/acceptance/issue-2681/wp8a-part1.realstack.acceptance.test.ts",
+      ),
+    ).toBe("database");
     const suite =
       "tests/unit/acceptance/issue-2681/wp8a-part1.realstack.acceptance.test.ts";
-    const marker = "bunx vitest run --maxWorkers=1 " + suite;
-    const run = step(marker);
-    expect(run).toBeDefined();
-    expectRunsAfterAnEarlierFailure(run);
-    expect(run).toContain(
-      "TENANT_GUARD_IT_ADMIN_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres",
-    );
-    expect(at(marker)).toBeGreaterThan(at("schema-fingerprint.mjs compare"));
-    expect(at(marker)).toBeLessThan(at("name: Install Playwright Chromium"));
     expect(workflow).toContain(`      - ${suite}\n`);
     expect(workflow).not.toContain("supabase/seed-expectations.json");
   });
 
-  it("verifies media custody, Storage refusal and signed-in delivery on the local stack after fingerprinting (AL-2679, D-18)", () => {
+  it("verifies media custody, Storage refusal and signed-in delivery on the local stack on the fingerprinted stack (AL-2679, D-18)", () => {
+    expect(
+      suites.get(
+        "tests/unit/acceptance/issue-2679/media-storage.postgrest.acceptance.test.ts",
+      ),
+    ).toBe("media");
     const suite =
       "tests/unit/acceptance/issue-2679/media-storage.postgrest.acceptance.test.ts";
-    const marker = "bunx vitest run --maxWorkers=1 " + suite;
-    const run = step(marker);
-    expect(run).toBeDefined();
-    expectRunsAfterAnEarlierFailure(run);
-    for (const variable of [
-      "WP6_MEDIA_IT_URL",
-      "WP6_MEDIA_IT_DATABASE_URL",
-      "WP6_MEDIA_IT_ANON_KEY",
-      "WP6_MEDIA_IT_SERVICE_KEY",
-    ]) {
-      expect(run).toContain(variable);
-    }
-    expect(run).toContain("supabase -- status -o json");
-    expect(at(marker)).toBeGreaterThan(at("schema-fingerprint.mjs compare"));
     for (const path of [
       "packages/api/src/storage/**",
       "packages/api/src/media/**",
