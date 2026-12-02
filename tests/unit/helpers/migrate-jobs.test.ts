@@ -1,8 +1,8 @@
 import { spawnSync } from "node:child_process";
-import { globSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 
 import { afterAll, expect, it } from "vitest";
 
@@ -57,12 +57,14 @@ it.each([...MIGRATION_JOBS, "test-unit"])(
 it("test files use the shared migration job guard", () => {
   const literal =
     /\bGITHUB_JOB\b(?:["']\])?\s*[!=]==?\s*["']migrate["']|["']migrate["']\s*[!=]==?\s*(?:process\.env(?:\.|\[["']))?GITHUB_JOB\b/;
-  const files = globSync("tests/**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}");
+  const shared = resolve("tests/unit/helpers/migrate-jobs.ts");
+  const files = readdirSync("tests", { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .map((entry) => join(entry.parentPath, entry.name));
   expect(
     files.filter(
-      (f) =>
-        !f.replaceAll("\\", "/").endsWith("/helpers/migrate-jobs.ts") &&
-        literal.test(readFileSync(f, "utf8")),
+      (file) =>
+        resolve(file) !== shared && literal.test(readFileSync(file, "utf8")),
     ),
   ).toEqual([]);
 });
