@@ -539,32 +539,49 @@ describe("AL-2681 part C-2b: refund reconciliation lives with the refund helpers
       applied: true,
       reason: "finalized",
     });
+    create.mockRejectedValueOnce({
+      type: "StripeCardError",
+      code: "expired_or_canceled_card",
+      statusCode: 402,
+      headers: { "idempotent-replayed": "true" },
+    });
+    await expect(
+      reconcileAgedClaimedContributionRefundAttempt({
+        supabaseAdmin: db.client,
+        attempt: submitted,
+        stripe,
+      }),
+    ).resolves.toMatchObject({ action: "refund_failed" });
+    expect(h.finalizeAttempt).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        providerOutcome: expect.objectContaining({
+          status: "failed",
+          errorCode: "expired_or_canceled_card",
+        }),
+      }),
+    );
     const legacyStripe = {
       refunds: {
-        list: vi
-          .fn()
-          .mockResolvedValue({
-            data: [{ id: "re_legacy", metadata: {} }],
-            has_more: false,
-          }),
+        list: vi.fn().mockResolvedValue({
+          data: [{ id: "re_legacy", metadata: {} }],
+          has_more: false,
+        }),
         retrieve: vi
           .fn()
           .mockResolvedValue({ id: "re_legacy", status: "pending" }),
       },
       charges: { retrieve: vi.fn() },
       events: {
-        list: vi
-          .fn()
-          .mockResolvedValue({
-            has_more: false,
-            data: [
-              {
-                type: "refund.created",
-                request: { idempotency_key: "key-aged-1:refund" },
-                data: { object: { id: "re_legacy" } },
-              },
-            ],
-          }),
+        list: vi.fn().mockResolvedValue({
+          has_more: false,
+          data: [
+            {
+              type: "refund.created",
+              request: { idempotency_key: "key-aged-1:refund" },
+              data: { object: { id: "re_legacy" } },
+            },
+          ],
+        }),
       },
     };
     await expect(
