@@ -108,6 +108,28 @@ const B = randomUUID();
 const SITE_A = randomUUID();
 const SITE_B = randomUUID();
 
+type AdminQuery = {
+  query: (
+    sql: string,
+    params: unknown[],
+  ) => Promise<{ rows: Array<Record<string, unknown>> }>;
+};
+
+async function liveReleaseId(
+  admin: AdminQuery,
+  tenantId: string,
+  siteId: string,
+  docKind: "page" | "navigation",
+  docId: string,
+): Promise<string | null> {
+  const res = await admin.query(
+    `select release_id::text as release_id from public.site_release_heads
+      where tenant_id = $1 and site_id = $2 and doc_kind = $3 and doc_id = $4 and locale = 'en' and status = 'live'`,
+    [tenantId, siteId, docKind, docId],
+  );
+  return (res.rows[0]?.release_id as string | undefined) ?? null;
+}
+
 describe("AL-2680 WP7 PR 3: restore-as-draft (#2839 #2) and real-session RLS live-head delete refusal (real stack)", () => {
   it.skipIf(!IN_MIGRATE_JOB)("migrate supplies its database", () => {
     expect(ADMIN_URL).not.toBe("");
@@ -568,6 +590,13 @@ describe("AL-2680 WP7 PR 3: restore-as-draft (#2839 #2) and real-session RLS liv
         p_doc_id: livePageA.id,
         p_locale: "en",
         p_reason: "Retire page",
+        p_expected_release_id: await liveReleaseId(
+          s.admin,
+          A,
+          SITE_A,
+          "page",
+          livePageA.id,
+        ),
       });
       expect(wPage.error).toBeNull();
       const wNav = await callerA.rpc("withdraw_site_release", {
@@ -577,6 +606,13 @@ describe("AL-2680 WP7 PR 3: restore-as-draft (#2839 #2) and real-session RLS liv
         p_doc_id: liveNavA.id,
         p_locale: "en",
         p_reason: "Retire nav",
+        p_expected_release_id: await liveReleaseId(
+          s.admin,
+          A,
+          SITE_A,
+          "navigation",
+          liveNavA.id,
+        ),
       });
       expect(wNav.error).toBeNull();
 
@@ -613,6 +649,13 @@ describe("AL-2680 WP7 PR 3: restore-as-draft (#2839 #2) and real-session RLS liv
         p_doc_id: livePageB.id,
         p_locale: "en",
         p_reason: "Retire B page",
+        p_expected_release_id: await liveReleaseId(
+          s.admin,
+          B,
+          SITE_B,
+          "page",
+          livePageB.id,
+        ),
       });
       expect(wPageB.error).toBeNull();
       const afterWithdrawPageB = await s.settle(
@@ -876,6 +919,13 @@ describe("AL-2680 WP7 PR 3: restore-as-draft (#2839 #2) and real-session RLS liv
         p_doc_id: pageOrderA.id,
         p_locale: "en",
         p_reason: "Prepare withdrawn-head republish bulk delete race",
+        p_expected_release_id: await liveReleaseId(
+          s.admin,
+          A,
+          SITE_A,
+          "page",
+          pageOrderA.id,
+        ),
       });
       expect(wOrderA.error).toBeNull();
       expect(await readHeadState(pageOrderA.id)).toBe("withdrawn");
@@ -1024,6 +1074,13 @@ describe("AL-2680 WP7 PR 3: restore-as-draft (#2839 #2) and real-session RLS liv
           p_doc_id: pageId,
           p_locale: "en",
           p_reason: "Cleanup N6 test page",
+          p_expected_release_id: await liveReleaseId(
+            s.admin,
+            A,
+            SITE_A,
+            "page",
+            pageId,
+          ),
         });
         await s.service.serviceDelete(s.payload as never, {
           collection: "pages",

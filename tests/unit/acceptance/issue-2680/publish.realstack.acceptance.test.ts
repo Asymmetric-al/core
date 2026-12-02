@@ -1208,21 +1208,25 @@ describe.skipIf(!ADMIN_URL)(
 
       const noCapWithdraw = await runAs(
         finance,
-        `select public.withdraw_site_release(${lit(id.TA)}, ${lit(siteA)}, 'page', ${lit(restrictedPageDoc)}, 'en', 'No cap')`,
+        `select public.withdraw_site_release(${lit(id.TA)}, ${lit(siteA)}, 'page', ${lit(restrictedPageDoc)}, 'en', 'No cap', gen_random_uuid())`,
       );
       expect(noCapWithdraw.ok).toBe(false);
       expect(noCapWithdraw.code).toBe("42501");
 
       const blankWithdraw = await runAs(
         dev,
-        `select public.withdraw_site_release(${lit(id.TA)}, ${lit(siteA)}, 'page', ${lit(restrictedPageDoc)}, 'en', '   ')`,
+        `select public.withdraw_site_release(${lit(id.TA)}, ${lit(siteA)}, 'page', ${lit(restrictedPageDoc)}, 'en', '   ', gen_random_uuid())`,
       );
       expect(blankWithdraw.ok).toBe(false);
       expect(blankWithdraw.code).toBe("22023");
 
+      const confirmedRelease = (await scalar<{ release_id: string }>(
+        "select release_id::text from public.site_release_heads where tenant_id = $1 and doc_kind = 'page' and doc_id = $2",
+        [id.TA, restrictedPageDoc],
+      ))!.release_id;
       const okWithdraw = await runAs(
         dev,
-        `select public.withdraw_site_release(${lit(id.TA)}, ${lit(siteA)}, 'page', ${lit(restrictedPageDoc)}, 'en', 'Taking down temporarily')`,
+        `select public.withdraw_site_release(${lit(id.TA)}, ${lit(siteA)}, 'page', ${lit(restrictedPageDoc)}, 'en', 'Taking down temporarily', ${lit(confirmedRelease)})`,
       );
       expect(okWithdraw.ok, okWithdraw.message).toBe(true);
       const afterWithdraw = await scalar<string>(
@@ -3299,9 +3303,13 @@ describe.skipIf(!ADMIN_URL)(
         }),
       );
       expect(fulManual.ok, fulManual.message).toBe(true);
+      const manualRelease = (await scalar<{ release_id: string }>(
+        "select release_id::text from public.site_release_heads where tenant_id = $1 and doc_kind = 'page' and doc_id = $2",
+        [id.TA, manualDoc],
+      ))!.release_id;
       const manualWithdraw = await runAs(
         dev,
-        `select public.withdraw_site_release(${lit(id.TA)}::uuid, ${lit(siteA4)}::uuid, 'page', ${lit(manualDoc)}::uuid, 'en', 'Paused before restriction') as res`,
+        `select public.withdraw_site_release(${lit(id.TA)}::uuid, ${lit(siteA4)}::uuid, 'page', ${lit(manualDoc)}::uuid, 'en', 'Paused before restriction', ${lit(manualRelease)}::uuid) as res`,
       );
       expect(manualWithdraw.ok, manualWithdraw.message).toBe(true);
 
@@ -3612,6 +3620,10 @@ describe.skipIf(!ADMIN_URL)(
       );
       const fnDef = fnDefRow!.def;
       expect(fnDef).not.toMatch(/with\s+recursive/i);
+      const refDefRow = await scalar<string>(
+        "select pg_get_functiondef('private.site_release_reference_workers(uuid,uuid)'::regprocedure) as def",
+      );
+      const refDef = refDefRow!.def;
 
       const trigDefRow = await scalar<string>(
         `select pg_get_triggerdef(oid) as def
@@ -3656,6 +3668,7 @@ describe.skipIf(!ADMIN_URL)(
           missionary?: string | null;
           workers?: string[];
           refPaths?: string[];
+          reach?: "listed" | "link_only";
           body: Record<string, unknown>;
         },
       ) => {
@@ -3672,7 +3685,7 @@ describe.skipIf(!ADMIN_URL)(
             missionary: opts.missionary ?? null,
             refWorkers: opts.workers ?? [],
             pageRefPaths: opts.refPaths ?? [],
-            reach: "listed",
+            reach: opts.reach ?? "listed",
             pageBody: opts.body,
           }),
         );
@@ -3708,6 +3721,7 @@ describe.skipIf(!ADMIN_URL)(
       await pubOne(refDoc, refSlug, {
         subjectKind: "missionary",
         missionary: workerId,
+        reach: "link_only",
         body: { title: "Team Member Profile", blocks: [] },
       });
       await pubOne(textDoc, textSlug, {
@@ -3810,8 +3824,8 @@ describe.skipIf(!ADMIN_URL)(
 
         await tx.query("savepoint m_body_workers");
         const fnNoWorkers = fnDef.replace(
-          "r.referenced_worker_ids && v_workers",
-          "false",
+          "OR (p_include_structural AND rw.refs && v_workers)",
+          "",
         );
         expect(fnNoWorkers).not.toBe(fnDef);
         await tx.query(fnNoWorkers);
@@ -3824,8 +3838,8 @@ describe.skipIf(!ADMIN_URL)(
 
         await tx.query("savepoint m_body_screened");
         const fnNoScreened = fnDef.replace(
-          "pg_catalog.strpos(r.screened_text, wn.pat) > 0",
-          "false",
+          "private.screen_publish_withheld_names(p_tenant_id, l.page_path, l.body, NULL)",
+          "'{}'::TEXT[]",
         );
         expect(fnNoScreened).not.toBe(fnDef);
         await tx.query(fnNoScreened);
@@ -3837,11 +3851,11 @@ describe.skipIf(!ADMIN_URL)(
         await tx.query("rollback to savepoint m_body_screened");
 
         await tx.query("savepoint m_body_recursive");
-        const fnNoRecursive = fnDef.replace(
-          "ltp.path = ANY (r2.referenced_page_paths)",
-          "false",
+        const fnNoRecursive = refDef.replace(
+          "SELECT u.w FROM targets CROSS JOIN LATERAL pg_catalog.unnest(targets.worker_ids) AS u(w)",
+          "SELECT NULL::UUID",
         );
-        expect(fnNoRecursive).not.toBe(fnDef);
+        expect(fnNoRecursive).not.toBe(refDef);
         await tx.query(fnNoRecursive);
         await tx.query(
           "update public.parties set security_level = 'restricted' where tenant_id = $1 and id = $2",

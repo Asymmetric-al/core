@@ -503,9 +503,13 @@ describe.skipIf(!ADMIN_URL)(
         const fulfillerPid = await backendPid(fulfiller);
 
         await beginAsUser(withdrawer, f.publisher, f.tenant, f.devAssignment);
-        await withdrawer.query(
-          "select public.withdraw_site_release($1, $2, 'page', $3, 'en', 'Urgent takedown')",
+        const confirmed = await admin.query(
+          "select release_id::text as release_id from public.site_release_heads where tenant_id = $1 and site_id = $2 and doc_kind = 'page' and doc_id = $3 and locale = 'en' and status = 'live'",
           [f.tenant, f.site, pageDoc],
+        );
+        await withdrawer.query(
+          "select public.withdraw_site_release($1, $2, 'page', $3, 'en', 'Urgent takedown', $4)",
+          [f.tenant, f.site, pageDoc, confirmed.rows[0]?.release_id ?? null],
         );
 
         await beginAsService(fulfiller);
