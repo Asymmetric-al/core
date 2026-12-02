@@ -592,18 +592,6 @@ export async function reconcileAgedClaimedContributionRefundAttempt(params: {
         "The provider has no refund that can be matched to this attempt. Finance must reconcile the original payment. Posting remains blocked.",
       );
   } catch {
-    const replayWindowEnded =
-      Date.now() >= Date.parse(attempt.claimedAt) + REFUND_REPLAY_WINDOW_MS;
-    if (
-      replayWindowEnded &&
-      (attempt.recoveryContext?.parameters ||
-        !attempt.recoveryContext ||
-        attempt.recoveryContext.legacy)
-    ) {
-      return waiting(
-        "The provider outcome could not be read before the replay window ended. Staff must reconcile this gift.",
-      );
-    }
     return waiting(
       "The provider outcome could not be confirmed. Recovery will check again. Posting remains blocked.",
       false,
