@@ -26,10 +26,26 @@ export default class VitestFailureSummary {
       const names = [...module.children.allTests("failed")].map(
         (test) => test.fullName,
       );
+      if (!names.length)
+        names.push("Module failed during collection or setup.");
+      if (
+        /\.(?:realstack|localstack|postgrest)\./.test(module.relativeModuleId)
+      ) {
+        const keys = Object.keys(process.env)
+          .filter((key) =>
+            /^(?:DATABASE_URL|[A-Z0-9_]+_DATABASE_URL)$/.test(key),
+          )
+          .sort();
+        names.push(
+          "Rerun against the migrated and seeded local database from the owning CI step. Set its database environment" +
+            (keys.length
+              ? ": " + keys.join(", ")
+              : " before running this command") +
+            ".",
+        );
+      }
       entries.push({
-        names: names.length
-          ? names
-          : ["Module failed during collection or setup."],
+        names,
         command:
           "bunx vitest run" +
           this.configArgument +

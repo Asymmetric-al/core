@@ -3,7 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import react from "@vitejs/plugin-react";
-import { defineConfig } from "vitest/config";
+import { configDefaults, defineConfig } from "vitest/config";
 
 import { perImporterAtAlias } from "./vitest.per-importer-alias.mts";
 import { pinWorkspacePackages } from "./vitest.pin-workspace-packages.mts";
@@ -77,7 +77,7 @@ export default defineConfig({
     ...(process.env.GITHUB_STEP_SUMMARY && !process.env.VITEST_WORKER_ID
       ? {
           reporters: [
-            "default",
+            ...configDefaults.reporters,
             path.join(rootDir, "scripts/ci/vitest-failure-summary.mjs"),
           ],
         }

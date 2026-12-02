@@ -70,6 +70,10 @@ it("reports each failed test and collection failure, with its file rerun, and pr
   rmSync(broken);
   rmSync(summary);
   expect(run().status).toBe(0);
+  expect(readFileSync(summary, "utf8")).not.toContain("### Failed tests");
+  delete env.GITHUB_ACTIONS;
+  rmSync(summary);
+  expect(run().status).toBe(0);
   expect(existsSync(summary)).toBe(false);
 }, 30_000);
 
