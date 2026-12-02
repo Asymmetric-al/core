@@ -16,6 +16,7 @@ import {
   QueryClientProvider,
 } from "../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
 import { DocumentPublishControls } from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/document-workspace/publish-controls";
+import { buildNativeDocumentStateItems } from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/document-workspace/editor-state";
 import { useDocumentReleaseHead } from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/document-workspace/use-document-release-head";
 import { MediaContainButton } from "../../../../apps/admin/src/cms-ui/web-studio/media/media-library-controls";
 
@@ -834,5 +835,201 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
     await within(failedSection).findByRole("button", { name: "Retry" });
     expect(within(failedSection).getByRole("alert")).toBeTruthy();
     expect(within(failedSection).queryByRole("status")).toBeNull();
+  });
+
+  it("N9: after a successful read, a 503 on refresh reports unconfirmed state with Retry, withholds current public link, keeps open publish dialog usable, and recovers when Retry succeeds", async () => {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    payloadUiMocks.docInfo = {
+      id: DOC_ID,
+      collectionSlug: "pages",
+      data: {
+        id: DOC_ID,
+        site: SITE_ID,
+        tenant: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        updatedAt: "2026-12-01T07:00:00.000Z",
+      },
+      docPermissions: { read: true },
+      isInitializing: false,
+      isTrashed: false,
+      lastUpdateTime: 10,
+      versionCount: 1,
+    };
+
+    function N9Harness({ tick }: { tick: number }) {
+      const releaseHead = useDocumentReleaseHead({
+        slug: "pages",
+      } as never);
+      const stateItems = buildNativeDocumentStateItems({
+        backgroundProcessing: false,
+        coreHead: releaseHead.data?.head ?? null,
+        coreHeadStatus: releaseHead.status,
+        currentUpdatedAt: "2026-12-01T07:00:00.000Z",
+        currentVersionId: releaseHead.data?.latestVersionId ?? null,
+        documentId: DOC_ID,
+        documentIsLocked: false,
+        hasDrafts: true,
+        hasPublishedDoc: false,
+        isTrashed: false,
+        isValid: true,
+        modified: false,
+        mostRecentVersionIsAutosaved: false,
+        previewSupported: true,
+        previewURL: null,
+        processing: false,
+        status: "draft",
+        submitted: false,
+        unpublishedVersionCount: 0,
+        uploadStatus: undefined,
+      });
+      const publication = stateItems.find((item) => item.id === "publication");
+      return (
+        <div data-tick={tick}>
+          <span data-testid="n9-status">{releaseHead.status}</span>
+          <span data-testid="n9-pub-label">{publication?.label ?? ""}</span>
+          <span data-testid="n9-pub-desc">
+            {publication?.description ?? ""}
+          </span>
+          <span data-testid="n9-confirmed-link">
+            {releaseHead.confirmedHead?.path ?? "no-current-link"}
+          </span>
+          {releaseHead.status === "unavailable" ? (
+            <button
+              type="button"
+              onClick={() => {
+                void releaseHead.refetch();
+              }}
+            >
+              Retry
+            </button>
+          ) : null}
+          {releaseHead.data?.canPublish ? (
+            <DocumentPublishControls
+              apiRoute={releaseHead.apiRoute}
+              docKind="page"
+              docId={releaseHead.documentId!}
+              siteId={releaseHead.siteId!}
+              locale={releaseHead.locale}
+              latestVersionId={releaseHead.data.latestVersionId}
+              navigationUpdatedAt={null}
+              modified={false}
+              headState={releaseHead.data}
+              onChanged={() => {
+                void releaseHead.refetch();
+              }}
+            />
+          ) : null}
+        </div>
+      );
+    }
+
+    const liveHeadPayload = (path: string) =>
+      new Response(
+        JSON.stringify({
+          canPublish: true,
+          orgDefaultReach: "listed",
+          latestVersionId: VER_ID,
+          head: {
+            id: "66666666-6666-4666-8666-666666666666",
+            status: "live",
+            path,
+            releaseId: "77777777-7777-4777-8777-777777777777",
+            headRevision: 1,
+            reach: "listed",
+            sourceVersionId: VER_ID,
+            sourceUpdatedAt: null,
+            withdrawalCause: null,
+            publishedAt: "2026-12-01T07:00:00.000Z",
+            updatedAt: "2026-12-01T07:00:00.000Z",
+          },
+          siteNavigations: [],
+        }),
+        { status: 200 },
+      );
+
+    let callCount = 0;
+    fetchMock.mockImplementation(() => {
+      callCount += 1;
+      if (callCount === 1) {
+        return Promise.resolve(liveHeadPayload("/live-page"));
+      }
+      if (callCount === 2) {
+        return Promise.resolve(
+          new Response(JSON.stringify({ error: "Unavailable" }), {
+            status: 503,
+          }),
+        );
+      }
+      return Promise.resolve(liveHeadPayload("/live-page-reconfirmed"));
+    });
+
+    const { rerender } = render(
+      <QueryClientProvider client={queryClient}>
+        <N9Harness tick={1} />
+      </QueryClientProvider>,
+    );
+
+    const publishBtn = await screen.findByRole("button", { name: "Publish" });
+    expect(screen.getByTestId("n9-status").textContent).toBe("ready");
+    expect(screen.getByTestId("n9-pub-label").textContent).toBe("Public");
+    expect(screen.getByTestId("n9-confirmed-link").textContent).toBe(
+      "/live-page",
+    );
+
+    fireEvent.click(publishBtn);
+    await screen.findByRole("dialog", { name: /Publish page/i });
+
+    payloadUiMocks.docInfo = {
+      ...payloadUiMocks.docInfo,
+      lastUpdateTime: 11,
+      versionCount: 2,
+    };
+    rerender(
+      <QueryClientProvider client={queryClient}>
+        <N9Harness tick={2} />
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() => expect(callCount).toBe(2));
+    await waitFor(() =>
+      expect(screen.getByTestId("n9-status").textContent).toBe("unavailable"),
+    );
+    expect(screen.getByTestId("n9-pub-label").textContent).toBe(
+      "Publication state unconfirmed",
+    );
+    expect(screen.getByTestId("n9-pub-desc").textContent).toMatch(
+      /could not confirm.*last confirmed:\s*public/i,
+    );
+    expect(screen.getByTestId("n9-confirmed-link").textContent).toBe(
+      "no-current-link",
+    );
+    const openDialog = screen.getByRole("dialog", { name: /Publish page/i });
+    expect(openDialog).toBeTruthy();
+    expect(
+      (
+        within(openDialog).getByRole("button", {
+          name: "Publish now",
+        }) as HTMLButtonElement
+      ).disabled,
+    ).toBe(false);
+
+    fireEvent.click(within(openDialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("dialog", { name: /Publish page/i }),
+      ).toBeNull(),
+    );
+
+    const retryBtn = await screen.findByRole("button", { name: "Retry" });
+    fireEvent.click(retryBtn);
+    await waitFor(() =>
+      expect(screen.getByTestId("n9-status").textContent).toBe("ready"),
+    );
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+    expect(screen.getByTestId("n9-pub-label").textContent).toBe("Public");
+    expect(screen.getByTestId("n9-confirmed-link").textContent).toBe(
+      "/live-page-reconfirmed",
+    );
   });
 });
