@@ -1,0 +1,7 @@
+{
+  "pullRequest": 2880,
+  "reasons": [
+    "D-18, AL-2671 N4 1b: the acceptance answers a retry by the login that accepted through private.accepted_invitation_answer, a postgres-owned definer only the guard may execute"
+  ],
+  "entries": ["private.accepted_invitation_answer(text,text,uuid) EXECUTE"]
+}

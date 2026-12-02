@@ -89,12 +89,28 @@ jobs:
     continue-on-error: \${{ github.event_name == 'pull_request' }}
     steps:
       - run: bun run test:e2e || true
+  migrate-release:
+    steps:
+      - run: bun run test
+  migrate-program-2670-2674:
+    steps:
+      - run: bun run test
+  migrate-program-2675-2679:
+    steps:
+      - run: bun run test
+  migrate-program-2680-2689:
+    steps:
+      - run: bun run test
   e2e-smoke-gate:
     if: always()
-    needs: [migrate, smoke, test-e2e-smoke]
+    needs: [migrate, migrate-release, migrate-program-2670-2674, migrate-program-2675-2679, migrate-program-2680-2689, smoke, test-e2e-smoke]
     steps:
       - run: |
           [ "\${{ needs.migrate.result }}" = success ] || exit 1
+          [ "\${{ needs['migrate-release'].result }}" = success ] || exit 1
+          [ "\${{ needs['migrate-program-2670-2674'].result }}" = success ] || exit 1
+          [ "\${{ needs['migrate-program-2675-2679'].result }}" = success ] || exit 1
+          [ "\${{ needs['migrate-program-2680-2689'].result }}" = success ] || exit 1
           [ "\${{ needs.smoke.result }}" = success ] || exit 1
           [ "\${{ needs['test-e2e-smoke'].result }}" = success ] || exit 1
 `;
@@ -365,7 +381,11 @@ describe("requiredCheckProblems (fixtures)", () => {
       ],
     ])("e2e-smoke-gate %s", (_label, run) => {
       const problems = problemsAfter((w) => {
-        jobOf(w, CII, "e2e-smoke-gate").steps![0]!.run = run;
+        const step = jobOf(w, CII, "e2e-smoke-gate").steps![0]!;
+        const shardChecks = step
+          .run!.split("\n")
+          .filter((line) => line.includes("needs['migrate-"));
+        step.run = [...shardChecks, run].join("\n");
       });
       expect(problems).toContainEqual(
         expect.stringMatching(

@@ -1,0 +1,7 @@
+{
+  "pullRequest": 2848,
+  "reasons": [
+    "D-18, AL-2678 WP5 rest: every donor writer names the donor's Party through public.donor_party_for_insert, a postgres-owned definer the guard may execute"
+  ],
+  "entries": ["public.donor_party_for_insert(uuid,uuid,text,text) EXECUTE"]
+}

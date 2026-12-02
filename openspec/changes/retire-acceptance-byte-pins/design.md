@@ -30,17 +30,17 @@ changes; other hashed ledgers; exact job inventories (semantic, kept).
    whether an assertion protects anything, it stays and is listed in the
    workstream report.
 2. **Semantic replacement for CI steps.** A real-stack verification step is
-   asserted to exist once in `migrate`, to set no `continue-on-error` and no
-   `if:`, to run after `Apply migrations`, and to run `bun x vitest run`
+   asserted to exist once across the five database jobs, to set no `continue-on-error`,
+   to run after migration with either no `if` or the condition that the seed succeeded and the job was not cancelled, and to run `bun x vitest run`
    with the issue's own files. The run is one line, and every word after the
    command must be a plain test path that exists, so no operator, comment,
    flag or variable can make the step pass while its tests fail, and a
    mistyped path cannot be skipped silently. The step carries no key but
-   `name`, `env` and `run` (a `shell` or `working-directory` would change how
+   `name`, `env`, `run` and the optional seed condition (a `shell` or `working-directory` would change how
    the line runs), and it does not override the job's `DATABASE_URL` unless
    the caller expects that value. Its position and which other files share
-   the `run:` line are not asserted. A shared test names all real-database
-   acceptance files, checks the list against the files on disk, and asserts
+   the `run:` line are not asserted. A shared test discovers real-database
+   acceptance files by name on disk, checks a minimum count, and asserts
    that one such step runs each file with the database URL variable the file
    reads.
 3. **Structural guard lives outside issue folders.**
@@ -60,7 +60,7 @@ changes; other hashed ledgers; exact job inventories (semantic, kept).
    failed).
    `ci-gate` must need and read the result of every other `ci.yml` job except
    jobs downstream of it and the explicit advisory `shadscan-report`;
-   `e2e-smoke-gate` must need and read `migrate`, `smoke` and
+   `e2e-smoke-gate` must need and read all five database jobs, `smoke` and
    `test-e2e-smoke`; both gates must run `if: always()`. Because a result
    read only in a log line gates nothing, the guard also runs
    `e2e-smoke-gate`'s script under bash, through the existing

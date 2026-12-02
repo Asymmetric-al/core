@@ -1,0 +1,11 @@
+{
+  "pullRequest": 2832,
+  "reasons": [
+    "D-18, AL-2681 WP8a part 2 R2a: the payment entry applies through tenant_guard.money_apply_payment_event and 2b's intake will enqueue through tenant_guard.money_enqueue_payment_request, two postgres-owned invokers only the guard may execute, and the guard executes public.normalize_currency_code(text), which the currency triggers on donations and staged_gifts call as the inserting role"
+  ],
+  "entries": [
+    "public.normalize_currency_code(text) EXECUTE",
+    "tenant_guard.money_apply_payment_event(uuid) EXECUTE",
+    "tenant_guard.money_enqueue_payment_request(uuid) EXECUTE"
+  ]
+}

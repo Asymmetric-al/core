@@ -17,6 +17,12 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 import {
+  MIGRATION_JOBS,
+  PROGRAM_SHARDS,
+  SEED_READY,
+  SMOKE_GATE_NEEDS,
+} from "../helpers/migrate-jobs";
+import {
   EVENT_SCENARIOS,
   FORK_FAIL_MESSAGE,
   FORK_ONLY_STEP_GUARD,
@@ -80,6 +86,8 @@ import {
   type WorkflowStep,
 } from "../helpers/workflow-yaml";
 
+const REJECT_JOBS = [...MIGRATION_JOBS, "smoke"];
+
 const CI = ".github/workflows/ci.yml";
 const CI_INTEGRATION = ".github/workflows/ci-integration.yml";
 const WORKFLOWS = [CI, CI_INTEGRATION] as const;
@@ -117,9 +125,9 @@ function mutate(
   return text.split(from).join(to);
 }
 
-/** Reintroduce a routing expression in the two explicitly fork-rejecting jobs. */
+/** Reintroduce a routing expression in the fork-rejecting jobs. */
 function mutateRejectRunsOn(text: string, expression: string): string {
-  for (const id of ["migrate", "smoke"]) {
+  for (const id of REJECT_JOBS) {
     const pattern = new RegExp(
       `(^  ${id}:\\n[\\s\\S]*?    runs-on:) ubuntu-latest\\n`,
       "m",
@@ -176,7 +184,7 @@ const ENFORCING_STEPS: readonly EnforcingStep[] = [
     file: CI_INTEGRATION,
     job: "e2e-smoke-gate",
     step: "Fail if E2E smoke failed",
-    heavyNeeds: ["migrate", "smoke", "test-e2e-smoke"],
+    heavyNeeds: SMOKE_GATE_NEEDS,
   },
   {
     file: CI_INTEGRATION,
@@ -227,7 +235,7 @@ const ciGateRun = (jobs: WorkflowJobs, overrides: Record<string, string>) =>
 const HOSTED_CI_JOBS = {
   [CI]: ["build", "test-unit"],
   [CI_INTEGRATION]: [
-    "migrate",
+    ...MIGRATION_JOBS,
     "smoke",
     "test-e2e-smoke",
     "test-e2e",
@@ -236,7 +244,7 @@ const HOSTED_CI_JOBS = {
 } as const;
 
 describe("hosted-only CI routing", () => {
-  it("places all seven existing heavy jobs on full hosted Ubuntu VMs", () => {
+  it("places all eleven heavy jobs on full hosted Ubuntu VMs", () => {
     let count = 0;
     for (const file of WORKFLOWS) {
       const jobs = jobsOf(source(file), file);
@@ -246,7 +254,7 @@ describe("hosted-only CI routing", () => {
         count += 1;
       }
     }
-    expect(count).toBe(7);
+    expect(count).toBe(11);
   });
 
   const stacked = EVENT_SCENARIOS.filter(
@@ -275,7 +283,7 @@ describe("hosted-only CI routing", () => {
   const expectedNeeds: Record<string, string[]> = {
     build: ["compilation-plan"],
     "test-unit": [],
-    migrate: [],
+    ...Object.fromEntries(MIGRATION_JOBS.map((id) => [id, []])),
     smoke: ["migrate"],
     "test-e2e-smoke": [],
     "test-e2e": ["test-e2e-smoke"],
@@ -305,7 +313,7 @@ describe("hosted-only CI routing", () => {
             (github.event_name === "push" &&
               github.ref === "refs/heads/develop");
           const expectedRuns =
-            id === "migrate" || id === "smoke"
+            MIGRATION_JOBS.includes(id) || id === "smoke"
               ? true
               : !scenario.fork &&
                 (id === "test-e2e"
@@ -407,7 +415,7 @@ describe("MAJOR-1: fork-aware runs-on is evaluated with GitHub string comparison
       `\${{ ${FORK_ONLY_STEP_GUARD} && ('a' < 'z' && ${PROXMOX_FROM_JSON} || 'ubuntu-latest') || ${PROXMOX_FROM_JSON} }}`,
     );
 
-  for (const jobId of ["migrate", "smoke"] as const) {
+  for (const jobId of REJECT_JOBS) {
     it(`${jobId}: literal hosted runs-on retains fail-closed fork rejection`, () => {
       const job = jobsOf(source(CI_INTEGRATION), CI_INTEGRATION)[jobId]!;
       expect(isHostedUbuntuLatest(job["runs-on"])).toBe(true);
@@ -580,10 +588,10 @@ describe("MAJOR-3: fork-reject steps are matched by executing them", () => {
       source(CI_INTEGRATION),
       `echo "${FORK_FAIL_MESSAGE}"\n          exit 1\n`,
       `echo "${FORK_FAIL_MESSAGE}"\n          exit 0\n          exit 1\n`,
-      2,
+      REJECT_JOBS.length,
     );
 
-  for (const jobId of ["migrate", "smoke"] as const) {
+  for (const jobId of REJECT_JOBS) {
     it(`${jobId}: real reject step is step 0`, () => {
       const job = jobsOf(source(CI_INTEGRATION), CI_INTEGRATION)[jobId]!;
       expect(forkRejectStepIndex(job)).toBe(0);
@@ -651,7 +659,7 @@ describe("MAJOR-5: fork-reject steps run with the runner's workflow -> job -> st
       source(CI_INTEGRATION),
       `          echo "${FORK_FAIL_MESSAGE}"\n`,
       `          ${REVIEW_GUARD}\n          echo "${FORK_FAIL_MESSAGE}"\n`,
-      2,
+      REJECT_JOBS.length,
     );
 
   it("control: the guard with workflow env REVIEW_ALLOW=no fails closed on the env key name", () => {
@@ -662,7 +670,7 @@ describe("MAJOR-5: fork-reject steps run with the runner's workflow -> job -> st
       addWorkflowEnv(guarded(), 'REVIEW_ALLOW: "no"'),
       "guard, allow=no",
     );
-    for (const jobId of ["migrate", "smoke"] as const) {
+    for (const jobId of REJECT_JOBS) {
       expect(forkRejectStepIndex(jobs[jobId]!), jobId).toBe(-1);
       expect(forkRejectProblems(jobs[jobId]!).join("\n"), jobId).toContain(
         "env key not allowed: REVIEW_ALLOW at workflow env (not in the pinned set)",
@@ -672,7 +680,7 @@ describe("MAJOR-5: fork-reject steps run with the runner's workflow -> job -> st
 
   it("the guard with REVIEW_ALLOW defined nowhere is not modelled, so it fails closed", () => {
     const jobs = jobsOf(guarded(), "guard only");
-    for (const jobId of ["migrate", "smoke"] as const) {
+    for (const jobId of REJECT_JOBS) {
       expect(forkRejectStepIndex(jobs[jobId]!), jobId).toBe(-1);
     }
   });
@@ -682,21 +690,26 @@ describe("MAJOR-5: fork-reject steps run with the runner's workflow -> job -> st
     [
       "job env",
       () =>
-        mutateJob(
-          mutateJob(guarded(), "migrate", addToJobEnv(REVIEW_ALLOW)),
-          "smoke",
-          addToJobEnv(REVIEW_ALLOW),
+        REJECT_JOBS.reduce(
+          (text, id) => mutateJob(text, id, addToJobEnv(REVIEW_ALLOW)),
+          guarded(),
         ),
     ],
     [
       "step env",
-      () => addStepEnv(guarded(), "Reject fork pull requests", REVIEW_ALLOW, 2),
+      () =>
+        addStepEnv(
+          guarded(),
+          "Reject fork pull requests",
+          REVIEW_ALLOW,
+          REJECT_JOBS.length,
+        ),
     ],
   ])(
     "%s REVIEW_ALLOW=yes lets the reject body exit 0, so it is no longer a reject step",
     (_level, mutated) => {
       const jobs = jobsOf(mutated(), "env mutation");
-      for (const jobId of ["migrate", "smoke"] as const) {
+      for (const jobId of REJECT_JOBS) {
         const job = jobs[jobId]!;
         expect(forkRejectStepIndex(job), jobId).toBe(-1);
         expect(requiredJobFailsClosedOnFork(job), jobId).toBe(false);
@@ -921,7 +934,7 @@ describe("MINOR-7: non-ASCII literals cannot fake a fork-aware runs-on", () => {
         `${condition.replace("${{ ", `\${{ ${literal} && `)} || ${PROXMOX_FROM_JSON} }}`,
       );
       const jobs = jobsOf(mutated, "MINOR-7");
-      for (const jobId of ["migrate", "smoke"] as const) {
+      for (const jobId of REJECT_JOBS) {
         expect(
           isForkAwareRunsOnExpression(jobs[jobId]!["runs-on"]),
           jobId,
@@ -957,7 +970,7 @@ describe("runner variables do not leak: scrubbed script env, fail-closed referen
       source(CI_INTEGRATION),
       `          echo "${FORK_FAIL_MESSAGE}"\n`,
       `          ${N1}\n          echo "${FORK_FAIL_MESSAGE}"\n`,
-      2,
+      REJECT_JOBS.length,
     );
   const gateEcho =
     "          echo \"test-e2e-smoke: ${{ needs['test-e2e-smoke'].result }}\"\n";
@@ -976,7 +989,7 @@ describe("runner variables do not leak: scrubbed script env, fail-closed referen
     for (const env of [{}, runnerEnv]) {
       withProcessEnv(env, () => {
         const jobs = jobsOf(n1(), "N1");
-        for (const jobId of ["migrate", "smoke"] as const) {
+        for (const jobId of REJECT_JOBS) {
           const job = jobs[jobId]!;
           expect(forkRejectStepIndex(job), jobId).toBe(-1);
           expect(requiredJobFailsClosedOnFork(job), jobId).toBe(false);
@@ -1012,6 +1025,9 @@ describe("runner variables do not leak: scrubbed script env, fail-closed referen
             job,
             {
               results: {
+                ...Object.fromEntries(
+                  MIGRATION_JOBS.map((id) => [id, "success"]),
+                ),
                 migrate: "success",
                 smoke: "success",
                 "test-e2e-smoke": "skipped",
@@ -1092,6 +1108,7 @@ describe("runner variables do not leak: scrubbed script env, fail-closed referen
     ]!;
     const script = renderStepText(job.steps![0]!.run!, {
       results: {
+        ...Object.fromEntries(MIGRATION_JOBS.map((id) => [id, "success"])),
         migrate: "success",
         smoke: "success",
         "e2e-smoke-gate": "success",
@@ -1107,6 +1124,7 @@ describe("runner variables do not leak: scrubbed script env, fail-closed referen
   it("the real reject and gate scripts reference no environment variables", () => {
     const integration = jobsOf(source(CI_INTEGRATION), CI_INTEGRATION);
     const results = {
+      ...Object.fromEntries(MIGRATION_JOBS.map((id) => [id, "success"])),
       migrate: "success",
       smoke: "success",
       "test-e2e-smoke": "success",
@@ -1203,10 +1221,10 @@ describe("reject/gate run bodies are limited to an exact command allowlist", () 
         source(CI_INTEGRATION),
         rejectEcho,
         `          ${line}\n${rejectEcho}`,
-        2,
+        REJECT_JOBS.length,
       );
       const jobs = jobsOf(text, label);
-      for (const jobId of ["migrate", "smoke"] as const) {
+      for (const jobId of REJECT_JOBS) {
         const job = jobs[jobId]!;
         expect(forkRejectStepIndex(job), jobId).toBe(-1);
         expect(requiredJobFailsClosedOnFork(job), jobId).toBe(false);
@@ -1311,6 +1329,7 @@ describe("reject/gate run bodies are limited to an exact command allowlist", () 
   it("every real reject and gate body passes the allowlist", () => {
     const integration = jobsOf(source(CI_INTEGRATION), CI_INTEGRATION);
     const results = {
+      ...Object.fromEntries(MIGRATION_JOBS.map((id) => [id, "success"])),
       migrate: "success",
       smoke: "success",
       "e2e-smoke-gate": "success",
@@ -1405,7 +1424,7 @@ describe("MAJOR-9: pinned fork-reject if; unmodelled context members fail closed
   it("both real reject steps use exactly the pinned FORK_REJECT_IF (= FORK_ONLY_STEP_GUARD)", () => {
     expect(FORK_REJECT_IF).toBe(FORK_ONLY_STEP_GUARD);
     const jobs = jobsOf(source(CI_INTEGRATION), CI_INTEGRATION);
-    for (const jobId of ["migrate", "smoke"] as const) {
+    for (const jobId of REJECT_JOBS) {
       const step = jobs[jobId]!.steps![0]!;
       expect(step.if, jobId).toBe(FORK_REJECT_IF);
       expect(() => assertPinnedForkRejectIf(step)).not.toThrow();
@@ -1421,7 +1440,7 @@ describe("MAJOR-9: pinned fork-reject if; unmodelled context members fail closed
       "github.event.pull_request.head.repo.fork",
     ],
   ] as const) {
-    for (const jobId of ["migrate", "smoke"] as const) {
+    for (const jobId of REJECT_JOBS) {
       describe(`${label} on the ${jobId} reject step if: ${clause}`, () => {
         const job = () =>
           jobsOf(appendToRejectIf(jobId, clause), label)[jobId]!;
@@ -1570,7 +1589,7 @@ describe("MAJOR-9: pinned fork-reject if; unmodelled context members fail closed
       `\${{ (${FORK_ONLY_STEP_GUARD} && github.job != 'x') && 'ubuntu-latest' || ${PROXMOX_FROM_JSON} }}`,
     );
     const jobs = jobsOf(text, "runs-on");
-    for (const jobId of ["migrate", "smoke"] as const) {
+    for (const jobId of REJECT_JOBS) {
       expect(isForkAwareRunsOnExpression(jobs[jobId]!["runs-on"]), jobId).toBe(
         false,
       );
@@ -1588,7 +1607,6 @@ describe("MAJOR-10: defaults.run shell resolution and the workflow key allowlist
   ] as const;
   const defaultsBlock = (indent: string, shell: string) =>
     `${indent}defaults:\n${indent}  run:\n${indent}    shell: ${JSON.stringify(shell)}\n`;
-  const REJECT_JOBS = ["migrate", "smoke"] as const;
   const GATE_JOBS: [string, string][] = [
     [CI_INTEGRATION, "e2e-smoke-gate"],
     [CI_INTEGRATION, "integration-gate"],
@@ -1771,7 +1789,7 @@ describe("MAJOR-10: defaults.run shell resolution and the workflow key allowlist
     // stack)", "Verify RLS catalog gate (real stack)" and the three AL-2674
     // steps, pinned per step) are deliberately not in the fallback.
     expect([...MODELLED_STEP_KEYS.reject].sort()).toEqual(
-      reject.step.filter((key) => key !== "env"),
+      reject.step.filter((key) => key !== "env" && key !== "id"),
     );
     expect(
       REJECT_JOBS.flatMap((jobId) =>
@@ -1787,9 +1805,12 @@ describe("MAJOR-10: defaults.run shell resolution and the workflow key allowlist
       "migrate name:Verify claim tables (real stack)",
       "migrate name:Verify donor spine composite FKs (real stack)",
       "migrate name:Verify RLS catalog gate (real stack)",
-      "migrate name:Verify AL-2671 program suites, issues 2670-2689 (real stack)",
-      "migrate name:Verify release job database steps, schema fingerprint and CMS roles (real stack)",
-      "migrate name:Qualify the pinned Payload release (cms:qualify)",
+      "migrate-release name:Verify release job database steps, schema fingerprint and CMS roles (real stack)",
+      "migrate-release name:Qualify the pinned Payload release (cms:qualify)",
+      ...PROGRAM_SHARDS.map(
+        ({ range }) =>
+          `migrate-program-${range} name:Verify AL-2671 program suites, issues ${range} (real stack)`,
+      ),
     ]);
     expect([...MODELLED_JOB_KEYS.gate].sort()).toEqual(gate.job);
     expect([...MODELLED_STEP_KEYS.gate].sort()).toEqual(gate.step);
@@ -2234,7 +2255,7 @@ describe("repair 6: pinned reject/gate if, whole-object functions, second value 
     for (const set of ["A", "B"] as const) {
       const prs = EVENT_SCENARIOS.filter((s) => s.valueSet === set);
       expect(prs.length, set).toBe(4);
-      for (const jobId of ["migrate", "smoke"] as const) {
+      for (const jobId of REJECT_JOBS) {
         const job = integration[jobId]!;
         for (const scenario of prs) {
           const ctx = scenarioContext(
@@ -2313,9 +2334,12 @@ describe("repair 7: per-job and per-step key allowlists (no union per role)", ()
       "migrate name:Verify claim tables (real stack)",
       "migrate name:Verify donor spine composite FKs (real stack)",
       "migrate name:Verify RLS catalog gate (real stack)",
-      "migrate name:Verify AL-2671 program suites, issues 2670-2689 (real stack)",
-      "migrate name:Verify release job database steps, schema fingerprint and CMS roles (real stack)",
-      "migrate name:Qualify the pinned Payload release (cms:qualify)",
+      "migrate-release name:Verify release job database steps, schema fingerprint and CMS roles (real stack)",
+      "migrate-release name:Qualify the pinned Payload release (cms:qualify)",
+      ...PROGRAM_SHARDS.map(
+        ({ range }) =>
+          `migrate-program-${range} name:Verify AL-2671 program suites, issues ${range} (real stack)`,
+      ),
       "ci-gate name:Validate correctness checks and requested compilation",
     ]);
   });
@@ -2500,7 +2524,7 @@ describe("repair 8 (MAJOR-11): env key names and runner-faithful execution", () 
           source(CI_INTEGRATION),
           envLine("BASH_ENV", BASH_ENV_VALUE),
         ),
-      ["migrate", "smoke"],
+      REJECT_JOBS,
     ],
     [
       "Y2",
@@ -2751,7 +2775,7 @@ describe("repair 9: the migrate 'Verify document-cutover reader role (real stack
   const KEY = "DOCUMENT_CUTOVER_IT_ADMIN_DATABASE_URL";
   const RUN =
     "bun x vitest run tests/unit/acceptance/issue-2067/reader-role.integration.acceptance.test.ts";
-  const STEP_TEXT = `      - name: ${NAME}\n        env:\n          ${KEY}: \${{ env.DATABASE_URL }}\n        run: ${RUN}\n`;
+  const STEP_TEXT = `      - name: ${NAME}\n        if: ${SEED_READY}\n        env:\n          ${KEY}: \${{ env.DATABASE_URL }}\n        run: ${RUN}\n`;
   const migrateOf = (text: string) => jobsOf(text, "repair 9").migrate!;
   const editMigrate = (fn: (block: string) => string) =>
     migrateOf(mutateJob(source(CI_INTEGRATION), "migrate", fn));
@@ -2759,7 +2783,7 @@ describe("repair 9: the migrate 'Verify document-cutover reader role (real stack
     editMigrate((block) => mutate(block, STEP_TEXT, replacement, 1));
   const level = (index: number) => `step ${index} env of job 'migrate'`;
 
-  it("the real step is pinned exactly: name, position 14, run, env, no if", () => {
+  it("the real step is pinned exactly: name, position 14, run, env, seed condition", () => {
     const job = migrateOf(source(CI_INTEGRATION));
     const index = job.steps!.findIndex((step) => step.name === NAME);
     expect(index).toBe(14);
@@ -2770,7 +2794,7 @@ describe("repair 9: the migrate 'Verify document-cutover reader role (real stack
       env: step.env,
     });
     expect(step.env).toEqual({ [KEY]: "${{ env.DATABASE_URL }}" });
-    expect(step.if).toBeUndefined();
+    expect(step.if).toBe(SEED_READY);
     expect(MODELLED_ENV_KEYS_BY_JOB.migrate!.steps[ID]).toEqual([KEY]);
   });
 
@@ -2880,16 +2904,11 @@ describe("repair 9: the migrate 'Verify document-cutover reader role (real stack
     ["failure()", "failure()"],
     ["!cancelled()", "${{ !cancelled() }}"],
   ])(
-    "weakening the step's fork guard with if: %s fails closed (pinned absent)",
+    "weakening the step's fork guard with if: %s fails closed (pinned to the seed condition)",
     (_label, condition) => {
-      const job = editStep(
-        STEP_TEXT.replace(
-          "        env:",
-          `        if: ${condition}\n        env:`,
-        ),
-      );
+      const job = editStep(STEP_TEXT.replace(SEED_READY, condition));
       expect(pinnedIfProblems(job)).toEqual([
-        `Job 'migrate' step 14 if ${JSON.stringify(condition)} is not allowed: pinned to "absent"`,
+        `Job 'migrate' step 14 if ${JSON.stringify(condition)} is not allowed: pinned to ${JSON.stringify(SEED_READY)}`,
       ]);
       expect(requiredJobFailsClosedOnFork(job)).toBe(false);
     },
@@ -2909,33 +2928,23 @@ describe("repair 9: the migrate 'Verify document-cutover reader role (real stack
     // Bare (no ${{ }}); YAML requires quoting a value that starts with "!".
     ['"!cancelled()" (bare)', '"!cancelled()"', "!cancelled()"],
   ])(
-    "weakening the step's fork guard with if: %s fails closed (pinned absent)",
+    "weakening the step's fork guard with if: %s fails closed (pinned to the seed condition)",
     (_label, yaml, parsed) => {
-      const job = editStep(
-        STEP_TEXT.replace("        env:", `        if: ${yaml}\n        env:`),
-      );
+      const job = editStep(STEP_TEXT.replace(SEED_READY, yaml));
       expect(job.steps![14]!.if).toBe(parsed);
       expect(pinnedIfProblems(job)).toEqual([
-        `Job 'migrate' step 14 if ${JSON.stringify(parsed)} is not allowed: pinned to "absent"`,
+        `Job 'migrate' step 14 if ${JSON.stringify(parsed)} is not allowed: pinned to ${JSON.stringify(SEED_READY)}`,
       ]);
       expect(requiredJobFailsClosedOnFork(job)).toBe(false);
     },
   );
 
-  it("an unquoted if: !cancelled() (a YAML tag, parsed as null) fails the if-pin itself, and the key allowlist", () => {
-    const job = editStep(
-      STEP_TEXT.replace(
-        "        env:",
-        "        if: !cancelled()\n        env:",
-      ),
-    );
+  it("an unquoted if: !cancelled() (a YAML tag, parsed as null) fails the if-pin itself, by its pinned value", () => {
+    const job = editStep(STEP_TEXT.replace(SEED_READY, "!cancelled()"));
     expect(job.steps![14]!.if).toBeNull();
     expect(pinnedIfProblems(job)).toEqual([
-      `Job 'migrate' step 14 if key is present with a null value (not absent) and is not allowed: pinned to "absent"`,
+      `Job 'migrate' step 14 if key is present with a null value (not absent) and is not allowed: pinned to ${JSON.stringify(SEED_READY)}`,
     ]);
-    expect(modelledKeyProblems(job, "reject").join("\n")).toContain(
-      "Step 14 (reject) key 'if' is not modelled",
-    );
     expect(requiredJobFailsClosedOnFork(job)).toBe(false);
   });
 
@@ -2949,23 +2958,21 @@ describe("repair 9: the migrate 'Verify document-cutover reader role (real stack
     (_label, line) => {
       const nullMessage = (where: string, pinned: string) =>
         `${where} if key is present with a null value (not absent) and is not allowed: pinned to ${JSON.stringify(pinned)}`;
-      // Key absent: the real migrate job (no job if, no step if after step 0) passes.
+      // Key absent: the real migrate job has the seed condition on proofs.
       expect(pinnedIfProblems(migrateOf(source(CI_INTEGRATION)))).toEqual([]);
-      // Present on step 14 (pinned absent).
-      const onStep = editStep(
-        STEP_TEXT.replace("        env:", `        ${line}\n        env:`),
-      );
+      // Present on step 14 (pinned to the seed condition).
+      const onStep = editStep(STEP_TEXT.replace(`if: ${SEED_READY}`, line));
       expect(Object.hasOwn(onStep.steps![14]!, "if")).toBe(true);
       expect(onStep.steps![14]!.if ?? null).toBeNull();
       expect(pinnedIfProblems(onStep)).toEqual([
-        nullMessage("Job 'migrate' step 14", "absent"),
+        nullMessage("Job 'migrate' step 14", SEED_READY),
       ]);
-      // Present on the migrate job (pinned absent).
+      // Present on the migrate job (pinned to the seed condition).
       const onJob = editMigrate((block) => `    ${line}\n${block}`);
       expect(pinnedIfProblems(onJob)).toEqual([
         nullMessage("Job 'migrate'", "absent"),
       ]);
-      // General, not only step 14: a gate step (pinned absent).
+      // General, not only step 14: a gate step (pinned to the seed condition).
       const gateLine = "      - name: Fail if E2E smoke failed\n";
       const gate = jobsOf(
         mutateJob(source(CI_INTEGRATION), "e2e-smoke-gate", (block) =>
@@ -2999,21 +3006,26 @@ describe("repair 9: the migrate 'Verify document-cutover reader role (real stack
           ) || step.run?.trim() === SEED_COUNTS,
       )
       .map(({ index }) => index);
-    expect(siblings).toEqual([
-      8, 11, 12, 13, 14, 16, 17, 18, 19, 20, 21, 22, 23, 24,
-    ]);
+    expect(siblings).toEqual([8, 11, 12, 13, 14, 16, 17, 18, 19, 20, 21]);
     expect(job.if).toBeUndefined();
     for (const index of siblings) {
-      expect(job.steps![index]!.if, `step ${index}`).toBeUndefined();
+      expect(job.steps![index]!.if, `step ${index}`).toBe(
+        index < 12 ? undefined : SEED_READY,
+      );
     }
     for (const index of siblings) {
       const name = job.steps![index]!.name!;
       const line = `      - name: ${name}\n`;
       const edited = editMigrate((block) =>
-        mutate(block, line, `${line}        if: always()\n`, 1),
+        mutate(
+          block,
+          index < 12 ? line : `${line}        if: ${SEED_READY}\n`,
+          `${line}        if: always()\n`,
+          1,
+        ),
       );
       expect(pinnedIfProblems(edited), name).toEqual([
-        `Job 'migrate' step ${index} if "always()" is not allowed: pinned to "absent"`,
+        `Job 'migrate' step ${index} if "always()" is not allowed: pinned to ${JSON.stringify(index < 12 ? "absent" : SEED_READY)}`,
       ]);
     }
   });
@@ -3025,7 +3037,7 @@ describe("#2251: the migrate 'Verify tenant table RLS posture (real stack)' step
   const KEY = "TENANT_GUARD_IT_ADMIN_DATABASE_URL";
   const RUN =
     "bun x vitest run tests/unit/acceptance/issue-2251/rls-posture.realstack.acceptance.test.ts";
-  const STEP_TEXT = `      - name: ${NAME}\n        env:\n          ${KEY}: \${{ env.DATABASE_URL }}\n        run: ${RUN}\n`;
+  const STEP_TEXT = `      - name: ${NAME}\n        if: ${SEED_READY}\n        env:\n          ${KEY}: \${{ env.DATABASE_URL }}\n        run: ${RUN}\n`;
   const migrateOf = (text: string) => jobsOf(text, "#2251").migrate!;
   const editStep = (replacement: string) =>
     migrateOf(
@@ -3034,7 +3046,7 @@ describe("#2251: the migrate 'Verify tenant table RLS posture (real stack)' step
       ),
     );
 
-  it("the real step is pinned exactly: name, position 18, run, env, no if", () => {
+  it("the real step is pinned exactly: name, position 18, run, env, seed condition", () => {
     const job = migrateOf(source(CI_INTEGRATION));
     const index = job.steps!.findIndex((step) => step.name === NAME);
     expect(index).toBe(18);
@@ -3045,7 +3057,7 @@ describe("#2251: the migrate 'Verify tenant table RLS posture (real stack)' step
       env: step.env,
     });
     expect(step.env).toEqual({ [KEY]: "${{ env.DATABASE_URL }}" });
-    expect(step.if).toBeUndefined();
+    expect(step.if).toBe(SEED_READY);
     expect(MODELLED_ENV_KEYS_BY_JOB.migrate!.steps[ID]).toEqual([KEY]);
     expect(modelledKeyProblems(job, "reject")).toEqual([]);
     expect(envKeyProblems(job)).toEqual([]);
@@ -3074,12 +3086,10 @@ describe("#2251: the migrate 'Verify tenant table RLS posture (real stack)' step
     expect(requiredJobFailsClosedOnFork(job)).toBe(false);
   });
 
-  it("if: always() on the step fails closed (pinned absent)", () => {
-    const job = editStep(
-      STEP_TEXT.replace("        env:", "        if: always()\n        env:"),
-    );
+  it("if: always() on the step fails closed (pinned to the seed condition)", () => {
+    const job = editStep(STEP_TEXT.replace(SEED_READY, "always()"));
     expect(pinnedIfProblems(job)).toEqual([
-      `Job 'migrate' step 18 if "always()" is not allowed: pinned to "absent"`,
+      `Job 'migrate' step 18 if "always()" is not allowed: pinned to ${JSON.stringify(SEED_READY)}`,
     ]);
     expect(requiredJobFailsClosedOnFork(job)).toBe(false);
   });
@@ -3093,9 +3103,7 @@ describe("#2251: the migrate 'Verify tenant table RLS posture (real stack)' step
       `Step 18 (reject) "name:Verify claim tables (real stack)" of job 'migrate' is not modelled (pinned to position 19)`,
       `Step 19 (reject) "name:Verify donor spine composite FKs (real stack)" of job 'migrate' is not modelled (pinned to position 20)`,
       `Step 20 (reject) "name:Verify RLS catalog gate (real stack)" of job 'migrate' is not modelled (pinned to position 21)`,
-      `Step 21 (reject) "name:Verify AL-2671 program suites, issues 2670-2689 (real stack)" of job 'migrate' is not modelled (pinned to position 22)`,
-      `Step 22 (reject) "name:Verify release job database steps, schema fingerprint and CMS roles (real stack)" of job 'migrate' is not modelled (pinned to position 23)`,
-      `Step 23 (reject) "name:Qualify the pinned Payload release (cms:qualify)" of job 'migrate' is not modelled (pinned to position 24)`,
+
       `Pinned step "${ID}" of job 'migrate' is missing (pinned to position 18)`,
     ]);
   });
@@ -3107,7 +3115,7 @@ describe("#2255: the migrate 'Verify claim tables (real stack)' step", () => {
   const KEY = "TENANT_GUARD_IT_ADMIN_DATABASE_URL";
   const RUN =
     "bun x vitest run tests/unit/acceptance/issue-2255/claim-tables.realstack.acceptance.test.ts";
-  const STEP_TEXT = `      - name: ${NAME}\n        env:\n          ${KEY}: \${{ env.DATABASE_URL }}\n        run: ${RUN}\n`;
+  const STEP_TEXT = `      - name: ${NAME}\n        if: ${SEED_READY}\n        env:\n          ${KEY}: \${{ env.DATABASE_URL }}\n        run: ${RUN}\n`;
   const migrateOf = (text: string) => jobsOf(text, "#2255").migrate!;
   const editStep = (replacement: string) =>
     migrateOf(
@@ -3116,7 +3124,7 @@ describe("#2255: the migrate 'Verify claim tables (real stack)' step", () => {
       ),
     );
 
-  it("the real step is pinned exactly: name, position 19, run, env, no if", () => {
+  it("the real step is pinned exactly: name, position 19, run, env, seed condition", () => {
     const job = migrateOf(source(CI_INTEGRATION));
     const index = job.steps!.findIndex((step) => step.name === NAME);
     expect(index).toBe(19);
@@ -3127,7 +3135,7 @@ describe("#2255: the migrate 'Verify claim tables (real stack)' step", () => {
       env: step.env,
     });
     expect(step.env).toEqual({ [KEY]: "${{ env.DATABASE_URL }}" });
-    expect(step.if).toBeUndefined();
+    expect(step.if).toBe(SEED_READY);
     expect(MODELLED_ENV_KEYS_BY_JOB.migrate!.steps[ID]).toEqual([KEY]);
     expect(modelledKeyProblems(job, "reject")).toEqual([]);
     expect(envKeyProblems(job)).toEqual([]);
@@ -3156,12 +3164,10 @@ describe("#2255: the migrate 'Verify claim tables (real stack)' step", () => {
     expect(requiredJobFailsClosedOnFork(job)).toBe(false);
   });
 
-  it("if: always() on the step fails closed (pinned absent)", () => {
-    const job = editStep(
-      STEP_TEXT.replace("        env:", "        if: always()\n        env:"),
-    );
+  it("if: always() on the step fails closed (pinned to the seed condition)", () => {
+    const job = editStep(STEP_TEXT.replace(SEED_READY, "always()"));
     expect(pinnedIfProblems(job)).toEqual([
-      `Job 'migrate' step 19 if "always()" is not allowed: pinned to "absent"`,
+      `Job 'migrate' step 19 if "always()" is not allowed: pinned to ${JSON.stringify(SEED_READY)}`,
     ]);
     expect(requiredJobFailsClosedOnFork(job)).toBe(false);
   });
@@ -3174,9 +3180,7 @@ describe("#2255: the migrate 'Verify claim tables (real stack)' step", () => {
       // positions.
       `Step 19 (reject) "name:Verify donor spine composite FKs (real stack)" of job 'migrate' is not modelled (pinned to position 20)`,
       `Step 20 (reject) "name:Verify RLS catalog gate (real stack)" of job 'migrate' is not modelled (pinned to position 21)`,
-      `Step 21 (reject) "name:Verify AL-2671 program suites, issues 2670-2689 (real stack)" of job 'migrate' is not modelled (pinned to position 22)`,
-      `Step 22 (reject) "name:Verify release job database steps, schema fingerprint and CMS roles (real stack)" of job 'migrate' is not modelled (pinned to position 23)`,
-      `Step 23 (reject) "name:Qualify the pinned Payload release (cms:qualify)" of job 'migrate' is not modelled (pinned to position 24)`,
+
       `Pinned step "${ID}" of job 'migrate' is missing (pinned to position 19)`,
     ]);
   });
@@ -3188,7 +3192,7 @@ describe("#2252: the migrate 'Verify donor spine composite FKs (real stack)' ste
   const KEY = "TENANT_GUARD_IT_ADMIN_DATABASE_URL";
   const RUN =
     "bun x vitest run tests/unit/acceptance/issue-2252/donor-spine-fk.realstack.acceptance.test.ts";
-  const STEP_TEXT = `      - name: ${NAME}\n        env:\n          ${KEY}: \${{ env.DATABASE_URL }}\n        run: ${RUN}\n`;
+  const STEP_TEXT = `      - name: ${NAME}\n        if: ${SEED_READY}\n        env:\n          ${KEY}: \${{ env.DATABASE_URL }}\n        run: ${RUN}\n`;
   const migrateOf = (text: string) => jobsOf(text, "#2252").migrate!;
   const editStep = (replacement: string) =>
     migrateOf(
@@ -3197,7 +3201,7 @@ describe("#2252: the migrate 'Verify donor spine composite FKs (real stack)' ste
       ),
     );
 
-  it("the real step is pinned exactly: name, position 20, run, env, no if", () => {
+  it("the real step is pinned exactly: name, position 20, run, env, seed condition", () => {
     const job = migrateOf(source(CI_INTEGRATION));
     const index = job.steps!.findIndex((step) => step.name === NAME);
     expect(index).toBe(20);
@@ -3208,7 +3212,7 @@ describe("#2252: the migrate 'Verify donor spine composite FKs (real stack)' ste
       env: step.env,
     });
     expect(step.env).toEqual({ [KEY]: "${{ env.DATABASE_URL }}" });
-    expect(step.if).toBeUndefined();
+    expect(step.if).toBe(SEED_READY);
     expect(MODELLED_ENV_KEYS_BY_JOB.migrate!.steps[ID]).toEqual([KEY]);
     expect(modelledKeyProblems(job, "reject")).toEqual([]);
     expect(envKeyProblems(job)).toEqual([]);
@@ -3237,12 +3241,10 @@ describe("#2252: the migrate 'Verify donor spine composite FKs (real stack)' ste
     expect(requiredJobFailsClosedOnFork(job)).toBe(false);
   });
 
-  it("if: always() on the step fails closed (pinned absent)", () => {
-    const job = editStep(
-      STEP_TEXT.replace("        env:", "        if: always()\n        env:"),
-    );
+  it("if: always() on the step fails closed (pinned to the seed condition)", () => {
+    const job = editStep(STEP_TEXT.replace(SEED_READY, "always()"));
     expect(pinnedIfProblems(job)).toEqual([
-      `Job 'migrate' step 20 if "always()" is not allowed: pinned to "absent"`,
+      `Job 'migrate' step 20 if "always()" is not allowed: pinned to ${JSON.stringify(SEED_READY)}`,
     ]);
     expect(requiredJobFailsClosedOnFork(job)).toBe(false);
   });
@@ -3253,9 +3255,7 @@ describe("#2252: the migrate 'Verify donor spine composite FKs (real stack)' ste
     expect(modelledKeyProblems(job, "reject")).toEqual([
       // #2253's step moves up into the gap, off its own pinned position.
       `Step 20 (reject) "name:Verify RLS catalog gate (real stack)" of job 'migrate' is not modelled (pinned to position 21)`,
-      `Step 21 (reject) "name:Verify AL-2671 program suites, issues 2670-2689 (real stack)" of job 'migrate' is not modelled (pinned to position 22)`,
-      `Step 22 (reject) "name:Verify release job database steps, schema fingerprint and CMS roles (real stack)" of job 'migrate' is not modelled (pinned to position 23)`,
-      `Step 23 (reject) "name:Qualify the pinned Payload release (cms:qualify)" of job 'migrate' is not modelled (pinned to position 24)`,
+
       `Pinned step "${ID}" of job 'migrate' is missing (pinned to position 20)`,
     ]);
   });
@@ -3267,7 +3267,7 @@ describe("#2253: the migrate 'Verify RLS catalog gate (real stack)' step", () =>
   const KEY = "TENANT_GUARD_IT_ADMIN_DATABASE_URL";
   const RUN =
     "bun x vitest run tests/unit/acceptance/issue-2253/rls-catalog-gate.realstack.acceptance.test.ts";
-  const STEP_TEXT = `      - name: ${NAME}\n        env:\n          ${KEY}: \${{ env.DATABASE_URL }}\n        run: ${RUN}\n`;
+  const STEP_TEXT = `      - name: ${NAME}\n        if: ${SEED_READY}\n        env:\n          ${KEY}: \${{ env.DATABASE_URL }}\n        run: ${RUN}\n`;
   const migrateOf = (text: string) => jobsOf(text, "#2253").migrate!;
   const editStep = (replacement: string) =>
     migrateOf(
@@ -3276,26 +3276,11 @@ describe("#2253: the migrate 'Verify RLS catalog gate (real stack)' step", () =>
       ),
     );
 
-  // Amended by AL-2674 (WP1 slices 1.1a and 1.3, plan 7.1 and 7.4): two
-  // real-stack steps now follow this one, so it is no longer the last migrate
-  // step. Its own pin is unchanged (position 21, run, env, no if), and the
-  // "last" check becomes the stricter one below: exactly those two steps, in
-  // that order, come after it, and nothing else. Their own pins live in the
-  // "AL-2674" describe block after this one.
-  // Amended again by AL-2674 (WP1.2 joined): the first of those steps now
-  // runs the whole AL-2671 program's real-stack suites, the second also runs
-  // Payload's database-role suite, and a third, the Payload qualification
-  // run, follows them. The check stays exact: these three steps, in this
-  // order, and nothing else.
-  it("the real step is pinned exactly: name, position 21, run, env, no if; only the three AL-2674 steps follow it", () => {
+  it("keeps the RLS catalog proof last in migrate", () => {
     const job = migrateOf(source(CI_INTEGRATION));
     const index = job.steps!.findIndex((step) => step.name === NAME);
     expect(index).toBe(21);
-    expect(job.steps!.slice(index + 1).map((step) => step.name)).toEqual([
-      "Verify AL-2671 program suites, issues 2670-2689 (real stack)",
-      "Verify release job database steps, schema fingerprint and CMS roles (real stack)",
-      "Qualify the pinned Payload release (cms:qualify)",
-    ]);
+    expect(job.steps!.slice(index + 1)).toEqual([]);
     const step = job.steps![index]!;
     expect(PINNED_STEP_BODIES.migrate![ID]).toEqual({
       index,
@@ -3303,7 +3288,7 @@ describe("#2253: the migrate 'Verify RLS catalog gate (real stack)' step", () =>
       env: step.env,
     });
     expect(step.env).toEqual({ [KEY]: "${{ env.DATABASE_URL }}" });
-    expect(step.if).toBeUndefined();
+    expect(step.if).toBe(SEED_READY);
     expect(MODELLED_ENV_KEYS_BY_JOB.migrate!.steps[ID]).toEqual([KEY]);
     expect(modelledKeyProblems(job, "reject")).toEqual([]);
     expect(envKeyProblems(job)).toEqual([]);
@@ -3332,12 +3317,10 @@ describe("#2253: the migrate 'Verify RLS catalog gate (real stack)' step", () =>
     expect(requiredJobFailsClosedOnFork(job)).toBe(false);
   });
 
-  it("if: always() on the step fails closed (pinned absent)", () => {
-    const job = editStep(
-      STEP_TEXT.replace("        env:", "        if: always()\n        env:"),
-    );
+  it("if: always() on the step fails closed (pinned to the seed condition)", () => {
+    const job = editStep(STEP_TEXT.replace(SEED_READY, "always()"));
     expect(pinnedIfProblems(job)).toEqual([
-      `Job 'migrate' step 21 if "always()" is not allowed: pinned to "absent"`,
+      `Job 'migrate' step 21 if "always()" is not allowed: pinned to ${JSON.stringify(SEED_READY)}`,
     ]);
     expect(requiredJobFailsClosedOnFork(job)).toBe(false);
   });
@@ -3347,73 +3330,64 @@ describe("#2253: the migrate 'Verify RLS catalog gate (real stack)' step", () =>
     expect(job.steps!.some((step) => step.name === NAME)).toBe(false);
     expect(modelledKeyProblems(job, "reject")).toEqual([
       // The AL-2674 steps move up into the gap, off their pinned positions.
-      `Step 21 (reject) "name:Verify AL-2671 program suites, issues 2670-2689 (real stack)" of job 'migrate' is not modelled (pinned to position 22)`,
-      `Step 22 (reject) "name:Verify release job database steps, schema fingerprint and CMS roles (real stack)" of job 'migrate' is not modelled (pinned to position 23)`,
-      `Step 23 (reject) "name:Qualify the pinned Payload release (cms:qualify)" of job 'migrate' is not modelled (pinned to position 24)`,
+
       `Pinned step "${ID}" of job 'migrate' is missing (pinned to position 21)`,
     ]);
   });
 });
 
-// AL-2674 (WP1): the three steps after #2253's, pinned as exactly as the
-// steps before them. Amended for WP1.2's join: step 22 runs the real-stack
-// suites of every package of the AL-2671 program through one glob over
-// tests/unit/acceptance/issue-2670 to issue-2689 (the program's issues are
-// 2671 to 2688; 2670 is a Dependabot pull request and 2689 a closed,
-// unrelated issue, and neither has suites). Its pin is the glob's text, so it
-// holds whatever number of suites the glob finds, and a package adds a suite
-// without touching the workflow. Step 23 also runs Payload's database-role
-// suite, which needs TENANT_GUARD_IT_ADMIN_DATABASE_URL; step 24 is the
-// Payload qualification run (plan 6.7).
 const AL2674_DATABASE_URL = "${{ env.DATABASE_URL }}";
 describe.each([
-  {
-    name: "Verify AL-2671 program suites, issues 2670-2689 (real stack)",
-    position: 22,
+  ...PROGRAM_SHARDS.map(({ range, pattern }) => ({
+    jobId: `migrate-program-${range}`,
+    name: `Verify AL-2671 program suites, issues ${range} (real stack)`,
+    position: 12,
     keys: ["TENANT_GUARD_IT_ADMIN_DATABASE_URL"],
-    run: "bun x vitest run --no-file-parallelism tests/unit/acceptance/issue-26[78][0-9]/*.realstack.acceptance.test.ts",
+    run: `bun x vitest run --no-file-parallelism tests/unit/acceptance/issue-${pattern}/*.realstack.acceptance.test.ts`,
     narrower:
       "bun x vitest run --no-file-parallelism tests/unit/acceptance/issue-2674/*.realstack.acceptance.test.ts",
-  },
+  })),
   {
     name: "Verify release job database steps, schema fingerprint and CMS roles (real stack)",
-    position: 23,
+    jobId: "migrate-release",
+    position: 12,
     keys: [
       "RELEASE_IT_ADMIN_DATABASE_URL",
       "TENANT_GUARD_IT_ADMIN_DATABASE_URL",
     ],
-    run: "bun x vitest run tests/unit/scripts/release/release-database.realstack.test.ts tests/unit/scripts/release/schema-fingerprint.realstack.test.ts tests/unit/cms/cms-database-roles.realstack.test.ts",
+    run: "bun x vitest run --no-file-parallelism tests/unit/scripts/release/release-database.realstack.test.ts tests/unit/scripts/release/schema-fingerprint.realstack.test.ts tests/unit/cms/cms-database-roles.realstack.test.ts",
     narrower:
       "bun x vitest run tests/unit/scripts/release/release-database.realstack.test.ts tests/unit/scripts/release/schema-fingerprint.realstack.test.ts",
   },
   {
     name: "Qualify the pinned Payload release (cms:qualify)",
-    position: 24,
+    jobId: "migrate-release",
+    position: 13,
     keys: ["PAYLOAD_QUALIFICATION_ADMIN_URL"],
     run: "bun run cms:qualify -- --database=payload_qualification",
     narrower: "bun run cms:qualify -- --database=payload_qualification --keep",
   },
 ])(
   "AL-2674: the migrate '$name' step",
-  ({ name, position, keys, run, narrower }) => {
+  ({ jobId, name, position, keys, run, narrower }) => {
     const ID = `name:${name}`;
     const envLine = (key: string, value = AL2674_DATABASE_URL) =>
       `          ${key}: ${value}\n`;
-    const STEP_TEXT = `      - name: ${name}\n        env:\n${keys.map((key) => envLine(key)).join("")}        run: ${run}\n`;
-    const migrateOf = (text: string) => jobsOf(text, "AL-2674").migrate!;
+    const STEP_TEXT = `      - name: ${name}\n        if: ${SEED_READY}\n        env:\n${keys.map((key) => envLine(key)).join("")}        run: ${run}\n`;
+    const migrateOf = (text: string) => jobsOf(text, "AL-2674")[jobId]!;
     const editStep = (replacement: string) =>
       migrateOf(
-        mutateJob(source(CI_INTEGRATION), "migrate", (block) =>
+        mutateJob(source(CI_INTEGRATION), jobId, (block) =>
           mutate(block, STEP_TEXT, replacement, 1),
         ),
       );
 
-    it("the real step is pinned exactly: name, position, run, env, no if", () => {
+    it("the real step is pinned exactly: name, position, run, env, seed condition", () => {
       const job = migrateOf(source(CI_INTEGRATION));
       const index = job.steps!.findIndex((step) => step.name === name);
       expect(index).toBe(position);
       const step = job.steps![index]!;
-      expect(PINNED_STEP_BODIES.migrate![ID]).toEqual({
+      expect(PINNED_STEP_BODIES[jobId]![ID]).toEqual({
         index,
         run: step.run!.trim(),
         env: step.env,
@@ -3422,8 +3396,8 @@ describe.each([
       expect(step.env).toEqual(
         Object.fromEntries(keys.map((key) => [key, AL2674_DATABASE_URL])),
       );
-      expect(step.if).toBeUndefined();
-      expect(MODELLED_ENV_KEYS_BY_JOB.migrate!.steps[ID]).toEqual(keys);
+      expect(step.if).toBe(SEED_READY);
+      expect(MODELLED_ENV_KEYS_BY_JOB[jobId]!.steps[ID]).toEqual(keys);
       expect(modelledKeyProblems(job, "reject")).toEqual([]);
       expect(envKeyProblems(job)).toEqual([]);
       expect(pinnedIfProblems(job)).toEqual([]);
@@ -3436,7 +3410,7 @@ describe.each([
     ])("%s instead of the pinned run is not modelled", (_label, other) => {
       const job = editStep(STEP_TEXT.replace(run, other));
       expect(modelledKeyProblems(job, "reject").join("\n")).toContain(
-        `Step ${position} (reject) "${ID}" of job 'migrate' is not modelled (run differs from the pinned body`,
+        `Step ${position} (reject) "${ID}" of job '${jobId}' is not modelled (run differs from the pinned body`,
       );
     });
 
@@ -3450,17 +3424,15 @@ describe.each([
         STEP_TEXT.replace(envLine(key), envLine(key, value)),
       );
       expect(envKeyProblems(job)).toEqual([
-        `env value not allowed: ${key} at step ${position} env of job 'migrate' (pinned to "\${{ env.DATABASE_URL }}")`,
+        `env value not allowed: ${key} at step ${position} env of job '${jobId}' (pinned to "\${{ env.DATABASE_URL }}")`,
       ]);
       expect(requiredJobFailsClosedOnFork(job)).toBe(false);
     });
 
-    it("if: always() on the step fails closed (pinned absent)", () => {
-      const job = editStep(
-        STEP_TEXT.replace("        env:", "        if: always()\n        env:"),
-      );
+    it("if: always() on the step fails closed (pinned to the seed condition)", () => {
+      const job = editStep(STEP_TEXT.replace(SEED_READY, "always()"));
       expect(pinnedIfProblems(job)).toEqual([
-        `Job 'migrate' step ${position} if "always()" is not allowed: pinned to "absent"`,
+        `Job '${jobId}' step ${position} if "always()" is not allowed: pinned to ${JSON.stringify(SEED_READY)}`,
       ]);
       expect(requiredJobFailsClosedOnFork(job)).toBe(false);
     });
@@ -3470,66 +3442,72 @@ describe.each([
       expect(job.steps!.some((step) => step.name === name)).toBe(false);
       const problems = modelledKeyProblems(job, "reject");
       expect(problems).toContain(
-        `Pinned step "${ID}" of job 'migrate' is missing (pinned to position ${position})`,
+        `Pinned step "${ID}" of job '${jobId}' is missing (pinned to position ${position})`,
       );
     });
   },
 );
 
-describe("AL-2674: step 22 fails, and never passes empty, when its glob matches nothing", () => {
-  const RUN =
-    PINNED_STEP_BODIES.migrate![
-      "name:Verify AL-2671 program suites, issues 2670-2689 (real stack)"
-    ]!.run;
+describe.each(PROGRAM_SHARDS)(
+  "program $range fails when its glob matches nothing",
+  ({ range, pattern }) => {
+    const jobId = `migrate-program-${range}`;
+    const RUN =
+      PINNED_STEP_BODIES[jobId]![
+        `name:Verify AL-2671 program suites, issues ${range} (real stack)`
+      ]!.run;
 
-  it("the same glob run in parallel is not modelled", () => {
-    const parallel = RUN.replace(" --no-file-parallelism ", " ");
-    expect(parallel).not.toBe(RUN);
-    const job = jobsOf(
-      mutateJob(source(CI_INTEGRATION), "migrate", (block) =>
-        mutate(block, `run: ${RUN}\n`, `run: ${parallel}\n`, 1),
-      ),
-      "AL-2674",
-    ).migrate!;
-    expect(modelledKeyProblems(job, "reject").join("\n")).toContain(
-      `Step 22 (reject) "name:Verify AL-2671 program suites, issues 2670-2689 (real stack)" of job 'migrate' is not modelled (run differs from the pinned body`,
-    );
-  });
-
-  it("neither the step nor the Vitest config lets an empty run pass", () => {
-    expect(RUN + readFileSync("vitest.config.mts", "utf8")).not.toMatch(
-      /passWithNoTests/i,
-    );
-    expect(RUN).not.toMatch(/shopt|set -o|nullglob|\|\||;/);
-  });
-
-  // The same command shape run as GitHub runs a step (bash --noprofile
-  // --norc -eo pipefail), with the issue range swapped for one that has no
-  // directories: bash passes the unmatched glob through as text, and Vitest
-  // finds no file and exits non-zero.
-  it.runIf(process.platform !== "win32")(
-    "the same command over an empty range exits non-zero with no test files found",
-    () => {
-      const empty = "tests/unit/acceptance/issue-99[78][0-9]/";
-      const command = RUN.replace(
-        "bun x vitest run",
-        `${JSON.stringify(process.execPath)} node_modules/vitest/vitest.mjs run`,
-      ).replace("tests/unit/acceptance/issue-26[78][0-9]/", empty);
-      expect(command).toContain(empty);
-      expect(command).not.toContain("bun x vitest");
-      const env: NodeJS.ProcessEnv = { ...process.env, VITEST: "" };
-      delete env.TENANT_GUARD_IT_ADMIN_DATABASE_URL;
-      const result = spawnSync(
-        "bash",
-        ["--noprofile", "--norc", "-eo", "pipefail", "-c", command],
-        { env, encoding: "utf8", timeout: 120_000 },
+    it("the same glob run in parallel is not modelled", () => {
+      const parallel = RUN.replace(" --no-file-parallelism ", " ");
+      expect(parallel).not.toBe(RUN);
+      const job = jobsOf(
+        mutateJob(source(CI_INTEGRATION), jobId, (block) =>
+          mutate(block, `run: ${RUN}\n`, `run: ${parallel}\n`, 1),
+        ),
+        "AL-2674",
+      )[jobId]!;
+      expect(modelledKeyProblems(job, "reject").join("\n")).toContain(
+        "run differs from the pinned body",
       );
-      expect(result.status, `${result.stdout}\n${result.stderr}`).not.toBe(0);
-      expect(`${result.stdout}${result.stderr}`).toMatch(/No test files found/);
-    },
-    150_000,
-  );
-});
+    });
+
+    it("neither the step nor the Vitest config lets an empty run pass", () => {
+      expect(RUN + readFileSync("vitest.config.mts", "utf8")).not.toMatch(
+        /passWithNoTests/i,
+      );
+      expect(RUN).not.toMatch(/shopt|set -o|nullglob|\|\||;/);
+    });
+
+    // The same command shape run as GitHub runs a step (bash --noprofile
+    // --norc -eo pipefail), with the issue range swapped for one that has no
+    // directories: bash passes the unmatched glob through as text, and Vitest
+    // finds no file and exits non-zero.
+    it.runIf(process.platform !== "win32")(
+      "the same command over an empty range exits non-zero with no test files found",
+      () => {
+        const empty = "tests/unit/acceptance/issue-99[78][0-9]/";
+        const command = RUN.replace(
+          "bun x vitest run",
+          `${JSON.stringify(process.execPath)} node_modules/vitest/vitest.mjs run`,
+        ).replace(`tests/unit/acceptance/issue-${pattern}/`, empty);
+        expect(command).toContain(empty);
+        expect(command).not.toContain("bun x vitest");
+        const env: NodeJS.ProcessEnv = { ...process.env, VITEST: "" };
+        delete env.TENANT_GUARD_IT_ADMIN_DATABASE_URL;
+        const result = spawnSync(
+          "bash",
+          ["--noprofile", "--norc", "-eo", "pipefail", "-c", command],
+          { env, encoding: "utf8", timeout: 120_000 },
+        );
+        expect(result.status, `${result.stdout}\n${result.stderr}`).not.toBe(0);
+        expect(`${result.stdout}${result.stderr}`).toMatch(
+          /No test files found/,
+        );
+      },
+      150_000,
+    );
+  },
+);
 
 describe("AL-2671: a fork-reachable job holds the workflow token only as the pinned service pull credentials", () => {
   const PASSWORD = "          password: ${{ github.token }}\n";
@@ -3538,11 +3516,13 @@ describe("AL-2671: a fork-reachable job holds the workflow token only as the pin
     "job-level keys reference secrets in a fork-reachable job";
   const problemsAfter = (text: string) => {
     const jobs = jobsOf(text, "mutated ci-integration.yml");
-    return ["migrate", "smoke"].map((id) => forkRejectProblems(jobs[id]!));
+    return REJECT_JOBS.map((id) => forkRejectProblems(jobs[id]!));
   };
 
-  it("accepts the real migrate and smoke jobs with the pinned credentials", () => {
-    expect(problemsAfter(source(CI_INTEGRATION))).toEqual([[], []]);
+  it("accepts the pinned credentials in every fork-rejecting job", () => {
+    expect(problemsAfter(source(CI_INTEGRATION))).toEqual(
+      REJECT_JOBS.map(() => []),
+    );
   });
 
   it.each([
@@ -3553,7 +3533,7 @@ describe("AL-2671: a fork-reachable job holds the workflow token only as the pin
           text,
           PASSWORD,
           "          password: ${{ secrets.GHCR_TOKEN }}\n",
-          4,
+          MIGRATION_JOBS.length + 3,
         ),
     ],
     [
@@ -3563,7 +3543,7 @@ describe("AL-2671: a fork-reachable job holds the workflow token only as the pin
           text,
           USERNAME,
           "          username: ${{ secrets.GHCR_USER }}\n",
-          4,
+          MIGRATION_JOBS.length + 3,
         ),
     ],
     [
@@ -3573,7 +3553,7 @@ describe("AL-2671: a fork-reachable job holds the workflow token only as the pin
           text,
           PASSWORD,
           `${PASSWORD}          registry: \${{ github.token }}\n`,
-          4,
+          MIGRATION_JOBS.length + 3,
         ),
     ],
     [
@@ -3583,7 +3563,7 @@ describe("AL-2671: a fork-reachable job holds the workflow token only as the pin
           text,
           "          POSTGRES_DB: asymmetrical_test\n",
           "          POSTGRES_DB: asymmetrical_test\n          GHCR_TOKEN: ${{ github.token }}\n",
-          4,
+          MIGRATION_JOBS.length + 3,
         ),
     ],
   ])("rejects %s", (_, edit) => {

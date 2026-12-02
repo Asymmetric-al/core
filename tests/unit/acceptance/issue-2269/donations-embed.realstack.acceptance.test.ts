@@ -20,10 +20,9 @@ import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { checkDonorsEmbed } from "../issue-2370/donors-embed-scan";
+import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
 
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
-const IN_MIGRATE_JOB =
-  process.env.GITHUB_ACTIONS === "true" && process.env.GITHUB_JOB === "migrate";
 const REST = "packages/api/src/donations/index.ts";
 const GQL = "packages/graphql/handler.ts";
 const SELECT_TS = "packages/api/src/donations/select.ts";

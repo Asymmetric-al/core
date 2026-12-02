@@ -24,10 +24,9 @@ import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { CRM_TABLES, GRANTS, MIGRATION, POLICIES, read } from "./harness";
+import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
 
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
-const IN_MIGRATE_JOB =
-  process.env.GITHUB_ACTIONS === "true" && process.env.GITHUB_JOB === "migrate";
 const FN = Object.keys(GRANTS);
 /** §1.2 grantees plus tenant_guard on the two membership helpers (AL-2674). */
 const EXPECTED: Record<string, string[]> = Object.fromEntries(

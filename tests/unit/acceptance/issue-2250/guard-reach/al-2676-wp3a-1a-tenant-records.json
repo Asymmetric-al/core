@@ -1,0 +1,7 @@
+{
+  "pullRequest": 2753,
+  "reasons": [
+    "PR #2753: feat(AL-2676): require active tenants for live membership and commands."
+  ],
+  "entries": ["authz.caller_tenant_ids() EXECUTE"]
+}

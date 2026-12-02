@@ -1,0 +1,7 @@
+{
+  "pullRequest": 2767,
+  "reasons": [
+    "PR #2767: fix(AL-2677): find the note's author through a private profile helper."
+  ],
+  "entries": ["private.caller_profile_id() EXECUTE"]
+}

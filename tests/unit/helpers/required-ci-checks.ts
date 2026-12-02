@@ -10,6 +10,7 @@
  * `workflow-yaml.ts` (`PINNED_STEP_BODIES`, `PINNED_JOB_IFS`) remain the
  * backstop for the `migrate` job.
  */
+import { SMOKE_GATE_NEEDS } from "./migrate-jobs";
 import {
   EVENT_SCENARIOS,
   evaluateIfCondition,
@@ -68,7 +69,7 @@ export const GATES: Readonly<Record<string, Gate>> = {
   },
   "e2e-smoke-gate": {
     workflow: CII,
-    gates: ["migrate", "smoke", "test-e2e-smoke"],
+    gates: SMOKE_GATE_NEEDS,
     failsUnlessAllSucceed: true,
   },
 };
