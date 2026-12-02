@@ -1,3 +1,4 @@
+import { failureSummaryReporters } from "./scripts/verify/failure-summary-reporter.cjs";
 import { defineConfig, devices } from "@playwright/test";
 
 export default defineConfig({
@@ -12,9 +13,7 @@ export default defineConfig({
   expect: { timeout: 30_000 },
   reporter: [
     ["list"],
-    ...(process.env.GITHUB_STEP_SUMMARY && !process.env.VITEST_WORKER_ID
-      ? [["./scripts/ci/playwright-failure-summary.mjs"] as [string]]
-      : []),
+    ...failureSummaryReporters(__dirname).map((file): [string] => [file]),
   ],
   use: {
     baseURL: process.env.N2_ON_BASE_URL,

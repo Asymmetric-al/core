@@ -87,7 +87,7 @@ it("reports an unexpected browser case with its project, config and line", () =>
   const config = path.join(root, "playwright.config.cjs");
   writeFileSync(
     config,
-    `module.exports = { reporter: [["list"], [${JSON.stringify(path.resolve("scripts/ci/playwright-failure-summary.mjs"))}]], projects: [{name: "sample project"}] }`,
+    `module.exports = { reporter: [["list"], [${JSON.stringify(path.resolve("scripts/ci/guarded-failure-summary.cjs"))}]], projects: [{name: "sample project"}] }`,
   );
   writeFileSync(
     path.join(root, "sample.spec.cjs"),

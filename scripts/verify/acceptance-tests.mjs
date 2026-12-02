@@ -10,6 +10,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
+import { failureSummaryReporters } from "./failure-summary-reporter.cjs";
+
 export const ACCEPTANCE_DIR = "tests/unit/acceptance";
 
 const repoRoot = fileURLToPath(new URL("../../", import.meta.url));
@@ -24,11 +26,10 @@ export function buildVitestInvocation(reportFile, cli = vitestCli) {
       `${ACCEPTANCE_DIR}/`,
       "--reporter=default",
       "--reporter=json",
-      ...(process.env.GITHUB_STEP_SUMMARY && !process.env.VITEST_WORKER_ID
-        ? [
-            `--reporter=${path.join(repoRoot, "scripts/ci/vitest-failure-summary.mjs")}`,
-          ]
+      ...(process.env.GITHUB_ACTIONS === "true"
+        ? ["--reporter=github-actions"]
         : []),
+      ...failureSummaryReporters(repoRoot).map((file) => "--reporter=" + file),
       `--outputFile.json=${reportFile}`,
       // The module cache lives in node_modules and is wiped when the lockfile
       // hash differs. A run from a fixture root that shares node_modules would
