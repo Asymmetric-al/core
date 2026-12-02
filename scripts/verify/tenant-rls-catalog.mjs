@@ -25,6 +25,7 @@
 // policy (the end state of 20261117034926, widened to views and columns);
 // service_role holds CREATE on no schema of the chain (issue 2841). Run by
 // supabase-migrations.mjs after the census; #516 reuses it. See tenant-guard.md.
+import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -53,6 +54,9 @@ const repoRoot = path.resolve(
 );
 export const TENANT_RLS_EXCEPTIONS_PATH =
   "docs/security/rls-deny-by-default-exceptions.json";
+const SESSION_CLAIM_REVIEW_PATH =
+  "docs/security/staff-session-claim-review.json";
+const SESSION_READER = "private.staff_request_session_id()";
 const CATALOG_GATE_PATH = "scripts/verify/tenant-rls-catalog.mjs";
 /**
  * Reviewed signed-in policies of tenant tables that carry no request-tenant
@@ -1050,6 +1054,59 @@ function readsClaimBeyondSubject(text) {
   );
 }
 
+function reviewedSessionReader(review, helpers, failFn) {
+  if (review === undefined) return null;
+  const entry =
+    Array.isArray(review?.entries) && review.entries.length === 1
+      ? review.entries[0]
+      : null;
+  if (
+    entry?.signature !== SESSION_READER ||
+    typeof entry.bodySha256 !== "string" ||
+    !/^[a-f0-9]{64}$/.test(entry.bodySha256) ||
+    typeof entry.reason !== "string" ||
+    !entry.reason.trim() ||
+    typeof entry.review !== "string" ||
+    !entry.review.trim() ||
+    !(
+      (entry.pullRequest === null &&
+        entry.review === "AL-2671 session claim ruling, 2026-12-03") ||
+      (Number.isSafeInteger(entry.pullRequest) && entry.pullRequest > 0)
+    )
+  ) {
+    failFn(
+      "SESSION_CLAIM_REVIEW_MALFORMED",
+      SESSION_READER,
+      "expected one named reader, its body digest and its review record",
+    );
+    return null;
+  }
+  const reader = helpers.find(
+    (h) => h.root === false && h.function === SESSION_READER,
+  );
+  if (!reader) {
+    failFn(
+      "SESSION_CLAIM_READER_STALE",
+      SESSION_READER,
+      "the reviewed reader is no longer reached",
+    );
+    return null;
+  }
+  if (
+    createHash("sha256").update(reader.body).digest("hex") !== entry.bodySha256
+  ) {
+    failFn(
+      "SESSION_CLAIM_READER_CHANGED",
+      SESSION_READER,
+      "the catalog body differs from its reviewed digest",
+    );
+  }
+  return reader;
+}
+
+const SESSION_ID_FROM_CLAIMS =
+  /\bNULLIF\s*\(\s*pg_catalog\.current_setting\s*\(\s*'request\.jwt\.claims'\s*,\s*true\s*\)\s*,\s*''\s*\)\s*::\s*jsonb\s*->>\s*'session_id'/g;
+
 /**
  * What a policy effectively admits for its command, as Postgres reads it
  * (council R2): a missing USING is true for every row, a missing WITH CHECK
@@ -1228,6 +1285,7 @@ export function evaluateTenantRlsCatalog(
   serviceRoleExceptions = SERVICE_ROLE_EXCEPTIONS,
   keptReadList = KEPT_READS,
   ownMinistryList = undefined,
+  sessionClaimReview = undefined,
 ) {
   const { listed, failures, usable } = readExceptions(exceptions);
   const fail = (code, table, detail) => failures.push({ code, table, detail });
@@ -1880,10 +1938,19 @@ export function evaluateTenantRlsCatalog(
           `authz.${name}`,
           "the request-tenant helper is missing",
         );
+    const sessionReader = reviewedSessionReader(
+      sessionClaimReview,
+      snapshot.tenant_helpers,
+      failFn,
+    );
     for (const h of snapshot.tenant_helpers) {
       const body = stripComments(h.body);
       if (
-        h.root !== false ? readsTokenClaim(body) : readsClaimBeyondSubject(body)
+        h === sessionReader
+          ? readsTokenClaim(body.replace(SESSION_ID_FROM_CLAIMS, " "))
+          : h.root !== false
+            ? readsTokenClaim(body)
+            : readsClaimBeyondSubject(body)
       )
         failFn(
           "TENANT_HELPER_READS_CLAIM",
@@ -2746,6 +2813,11 @@ export function runTenantRlsCatalogGate({
     exceptions,
     anonAllowlist,
     policyExceptions,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    readJson(root, SESSION_CLAIM_REVIEW_PATH),
   );
   const migrationsDir = path.join(root, "supabase", "migrations");
   if (existsSync(migrationsDir)) {
