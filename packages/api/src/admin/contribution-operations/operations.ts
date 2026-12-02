@@ -987,6 +987,7 @@ async function assertCorrectionReferencesExist(input: {
   tenantId: string;
   effectiveValues: ContributionAdjustmentEffectiveValues;
   keptFundIds: ReadonlySet<string>;
+  fundWhenNoLines: string | null;
 }): Promise<void> {
   const { fundIds, missionaryIds } = collectCorrectionReferenceIds(
     input.effectiveValues,
@@ -1005,17 +1006,20 @@ async function assertCorrectionReferencesExist(input: {
         `Unknown fund for this organization: ${missing.join(", ")}.`,
       );
     }
-    const unavailable = await findUnavailableNewFundIds({
-      supabaseAdmin: input.supabaseAdmin,
-      tenantId: input.tenantId,
-      ids: fundIds.filter((id) => !input.keptFundIds.has(id)),
-    });
-    if (unavailable.length > 0) {
-      throw new ApiHttpError(
-        400,
-        `A closed or hidden fund can't be chosen as a new destination: ${unavailable.join(", ")}. Keep the gift's own fund or choose an open one.`,
-      );
-    }
+  }
+
+  const unavailable = await findUnavailableNewFundIds({
+    supabaseAdmin: input.supabaseAdmin,
+    tenantId: input.tenantId,
+    ids: uniqueReferenceIds([...fundIds, input.fundWhenNoLines]).filter(
+      (id) => !input.keptFundIds.has(id),
+    ),
+  });
+  if (unavailable.length > 0) {
+    throw new ApiHttpError(
+      400,
+      `A closed or hidden fund can't be chosen as a new destination: ${unavailable.join(", ")}. Keep the gift's own fund or choose an open one.`,
+    );
   }
 
   if (missionaryIds.length > 0) {
@@ -1780,6 +1784,10 @@ export async function applyContributionCorrection(input: {
           : [before.effective.fundId],
       ),
     ),
+    fundWhenNoLines:
+      effectiveValues.designationLines?.length === 0
+        ? before.effective.fundId
+        : null,
   });
 
   const affectedFields = computeReceiptAffectedFields(effectiveValues);
