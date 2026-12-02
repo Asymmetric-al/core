@@ -124,6 +124,28 @@ test("a person in both organizations chooses one, works there, and is refused a 
     expect(new URL(foreign.headers()["location"]!, baseURL).pathname).toBe(
       "/no-access",
     );
+
+    await page.goto("/choose-organization");
+    await expect(second).toBeVisible();
+    const peer = await page.context().newPage();
+    try {
+      await peer.goto("/choose-organization");
+      const signedOut = await peer.evaluate(
+        async () =>
+          (
+            await fetch("/api/auth/signout", {
+              method: "POST",
+              credentials: "same-origin",
+            })
+          ).status,
+      );
+      expect(signedOut).toBe(200);
+      await page.bringToFront();
+      await expect(page).toHaveURL(/\/login(?:\?|$)/);
+      await expect(second).toHaveCount(0);
+    } finally {
+      await peer.close();
+    }
   } finally {
     await deleteUser(env, userId);
   }

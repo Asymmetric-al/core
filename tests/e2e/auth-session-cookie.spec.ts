@@ -10,6 +10,7 @@ import {
   warmUpRoutes,
   type AuthMailMembership,
 } from "./helpers/auth-mail";
+import { withOwner } from "./helpers/request-scope-reads";
 import { buildTenantPrefix } from "../../packages/auth/tenant-address";
 
 const TENANT_HOME = buildTenantPrefix(AUTH_MAIL_TENANT_ID, null);
@@ -279,5 +280,49 @@ test("Sign out other devices ends the other sessions through Core's route and ke
   } finally {
     await elsewhere.close();
     await deleteUser(env, userId);
+  }
+});
+
+test("a thirteen-hour session ends for staff and remains usable for a donor-only login", async ({
+  page,
+  baseURL,
+}, testInfo) => {
+  const surface = surfaceOf(testInfo.project.name);
+  test.skip(
+    surface?.membership.role === "missionary",
+    "The control in this case is donor-only.",
+  );
+  if (!surface || !env || !baseURL) return;
+  const email = uniqueTestEmail("n6-age-" + surface.membership.role);
+  const user = await createConfirmedUser(env, {
+    email,
+    password: PASSWORD,
+    membership: surface.membership,
+  });
+  try {
+    await signIn(page, email);
+    await expect(page).toHaveURL(new URL(surface.homePath, baseURL).href);
+    await withOwner(env, async (db) => {
+      const result = await db.query(
+        "update auth.sessions set created_at = clock_timestamp() - interval '13 hours' where user_id=$1",
+        [user],
+      );
+      expect(result.rowCount).toBe(1);
+    });
+    const res = await page.request.get(surface.homePath, { maxRedirects: 0 });
+    if (surface.membership.role === "staff") {
+      expect(res.status()).toBe(307);
+      expect(res.headers()["cache-control"]).toContain("no-store");
+      expect(new URL(res.headers().location!, baseURL).origin).toBe(
+        new URL(baseURL).origin,
+      );
+      expect(new URL(res.headers().location!, baseURL).pathname).toBe("/login");
+      const cookies = await page.context().cookies();
+      expect(
+        cookies.some((c) => SESSION.test(c.name) || c.name === "asym-session"),
+      ).toBe(false);
+    } else expect(res.status()).toBe(200);
+  } finally {
+    await deleteUser(env, user);
   }
 });
