@@ -73,6 +73,66 @@ describe("local checks before a pull request", () => {
     expect(failures).toEqual([]);
   });
 
+  it("keeps full runs in the hands of CI, release or cutover operators in active builder guides", () => {
+    const files = [
+      "docs/ai/rules/typescript-future-proofing.md",
+      "docs/guides/typescript-6-readiness.md",
+      "docs/ops/document-cutover/reset-rebuild.md",
+      "docs/ai/rules/testing.md",
+      "CONTRIBUTING.md",
+      "tests/e2e/README.md",
+    ];
+    const failures = files.flatMap((file) => {
+      const lines = readFileSync(file, "utf8").split("\n");
+      return lines.flatMap((line, index) => {
+        const directive =
+          /^(?:\s*(?:bun run (?:test:e2e|test:unit|test:acceptance|check)|bunx vitest run)\s*$)|(?:\brun (?:full typecheck|.bun run check.|.bun run ci:preflight -- --full.)|\buse .bun run (?:test:unit. for the full gate|ci:preflight -- --full. for full QA))/i.test(
+            line,
+          );
+        const context = lines
+          .slice(Math.max(0, index - 2), index + 1)
+          .join(" ");
+        const operator =
+          /(?:required CI|CI (?:runs|job)|(?:cutover|release|QA) operator|dedicated (?:release|QA) machine)/i.test(
+            context,
+          );
+        return directive && !operator ? [file + ":" + (index + 1)] : [];
+      });
+    });
+    expect(failures).toEqual([]);
+  });
+
+  it("keeps the shipping command consistent from local validation through publication", () => {
+    const ship = readFileSync(
+      ".cursor/commands/5-ship-working-tree.md",
+      "utf8",
+    );
+    expect(ship).not.toMatch(
+      /the selected preflight|Proceed anyway|Draft by default|git rebase origin/i,
+    );
+    expect(ship).toContain("git merge origin/<base>");
+    expect(ship).toContain("bun run ci:preflight -- --fast");
+  });
+
+  it("routes both factory builder roles and the browser example to their owning checks", () => {
+    expect(readFileSync(".codex/agents/bezalel.toml", "utf8")).toContain(
+      "docs/ci.md",
+    );
+    for (const file of [
+      "docs/ci.md",
+      "docs/guides/development/contributing.md",
+    ]) {
+      expect(readFileSync(file, "utf8")).toContain(
+        "tests/e2e/support-hub.smoke.spec.ts --project=chromium --workers=1",
+      );
+    }
+    const spec = readFileSync(
+      "openspec/changes/size-local-checks-and-reviews-by-risk/specs/change-verification-workflow/spec.md",
+      "utf8",
+    );
+    expect(spec).not.toContain("the only file changed is");
+  });
+
   it("collects actual local checks and review class in every PR", () => {
     const template = readFileSync(".github/pull_request_template.md", "utf8");
     expect(template).toContain("Local checks run");
