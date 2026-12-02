@@ -12,68 +12,30 @@ import {
 const linux = process.platform !== "win32";
 const DISCIPLINE = ["run", "verify:deployment-discipline"];
 const PROFILE = ["run", "ci:preflight", "--", "--full"];
-const SKIPPED =
-  /\[pre-push\] the release command ran the full profile on [0-9a-f]{40} at .*: this push does not run it again/g;
 const pushes = (calls: string[][]) =>
   calls.filter((args) => args.includes("push"));
+const impactOf = (commit: string) => [
+  "diff",
+  "--name-only",
+  "-z",
+  `origin/production...${commit}`,
+  "--",
+];
 
 afterEach(removeReleaseSandboxes);
 
-describe("production release: develop's gates, one full profile, and a proof for the hook (AL-2671, fix round 3)", () => {
+describe("production release: the push is the commit the gates ran on (AL-2671, the last cut)", () => {
   it.skipIf(!linux)(
-    "runs develop's two gates in develop's order, pushes the commit by its name, and the hook does not run the profile again but reads the blockers once more",
+    "runs develop's gates in develop's order, computes the impact for the commit, pushes it by its name, and the hook runs the full profile again at the push",
     () => {
       const box = createReleaseSandbox();
       const result = box.release();
       expect(result.status, result.output).toBe(0);
-      expect(box.bunCalls()).toEqual([DISCIPLINE, PROFILE]);
-      expect(result.output.match(SKIPPED)).toHaveLength(1);
-      expect(result.output).toMatch(
-        /release blockers \(at the push\): none open/,
-      );
+      expect(box.bunCalls()).toEqual([DISCIPLINE, PROFILE, PROFILE]);
+      expect(box.gitCalls()).toContainEqual(impactOf(box.head));
       expect(pushes(box.gitCalls())).toEqual([
         ["push", "origin", `${box.head}:refs/heads/production`],
       ]);
-      expect(box.production()).toBe(box.head);
-    },
-  );
-
-  it.skipIf(!linux).each([
-    ["no pre-push hook is installed", {}],
-    ["HUSKY=0 is in the environment", { HUSKY: "0" }],
-  ])("still runs the profile once and releases when %s", (_label, more) => {
-    const box = createReleaseSandbox({ hook: "none" });
-    const result = box.release([], more);
-    expect(result.status, result.output).toBe(0);
-    expect(box.bunCalls()).toEqual([DISCIPLINE, PROFILE]);
-    expect(box.production()).toBe(box.head);
-  });
-
-  it.skipIf(!linux)(
-    "a hook that does not find the proof behaves as on develop: it runs the profile itself and reads nothing more",
-    () => {
-      const box = createReleaseSandbox({ hook: "proof-removed" });
-      const result = box.release();
-      expect(result.status, result.output).toBe(0);
-      expect(box.bunCalls()).toEqual([DISCIPLINE, PROFILE, PROFILE]);
-      expect(result.output).not.toMatch(/release blockers \(at the push\)/);
-      expect(box.production()).toBe(box.head);
-    },
-  );
-
-  it.skipIf(!linux)(
-    "R3: the proof is for one remote: a mirror push that runs the same hook with the same environment and commit runs its own profile, and only the command's own push skips",
-    () => {
-      const box = createReleaseSandbox({ hook: "mirror-first" });
-      expect(box.mirrored()).toBe(box.productionBefore);
-      const result = box.release();
-      expect(result.status, result.output).toBe(0);
-      expect(box.bunCalls()).toEqual([DISCIPLINE, PROFILE, PROFILE]);
-      expect(result.output.match(SKIPPED)).toHaveLength(1);
-      expect(
-        result.output.match(/release blockers \(at the push\): none open/g),
-      ).toHaveLength(1);
-      expect(box.mirrored()).toBe(box.head);
       expect(box.production()).toBe(box.head);
     },
   );
@@ -93,50 +55,45 @@ describe("production release: develop's gates, one full profile, and a proof for
 
   it.skipIf(!linux).each<[string, DuringTheGate, RegExp]>([
     [
-      "HEAD went to another commit and came back while the gate ran",
-      "away-and-back",
-      /HEAD moved while it ran, even if it is back \(checkout: moving from develop to \S+; checkout: moving from [0-9a-f]{40} to develop\)/,
-    ],
-    [
-      "HEAD is at another commit when the gate ends",
+      "HEAD is at another commit when the gates have ended",
       "commit",
-      /HEAD moved while it ran, even if it is back \(commit: moved\)/,
+      /\(HEAD is [0-9a-f]{40}, not [0-9a-f]{40}\)/,
     ],
     [
-      "a tracked file differs from the commit when the gate ends",
+      "a tracked file differs from the commit when the gates have ended",
       "edit-tracked",
-      /at its end the index or tracked files differ from the commit/,
+      /\(the index or a tracked file differs from it\)/,
     ],
   ])(
-    "R4: refuses, writes no proof and pushes nothing when %s",
+    "refuses at its end check and pushes nothing when %s",
     (_label, duringTheGate, message) => {
       const box = createReleaseSandbox({ duringTheGate });
       const result = box.release();
       expect(result.status, result.output).not.toBe(0);
       expect(result.output).toMatch(
-        /the gate did not run on the commit to release throughout/,
+        /the checkout is no longer the commit the gates ran on/,
       );
       expect(result.output).toMatch(message);
       expect(result.output).toMatch(/Nothing was pushed\./);
-      expect(result.output).not.toContain("# Production Release Summary");
+      expect(box.bunCalls()).toEqual([DISCIPLINE, PROFILE]);
+      expect(box.gitCalls()).toContainEqual(impactOf(box.head));
       expect(pushes(box.gitCalls())).toEqual([]);
       expect(box.production()).toBe(box.productionBefore);
     },
   );
 
   it.skipIf(!linux)(
-    "R4: releases when the gate only left an untracked file behind",
+    "releases when the gates only left an untracked file behind",
     () => {
       const box = createReleaseSandbox({ duringTheGate: "leave-untracked" });
       const result = box.release();
       expect(result.status, result.output).toBe(0);
-      expect(result.output.match(SKIPPED)).toHaveLength(1);
       expect(box.production()).toBe(box.head);
     },
   );
 
   it.skipIf(!linux)(
-    "a dry run runs develop's gates, names the commit it would push, and makes no push of any kind",
+    "a dry run runs the command's gates, names the commit it would push, and makes no push of any kind",
     () => {
       const box = createReleaseSandbox();
       const result = box.release(["--dry-run"]);

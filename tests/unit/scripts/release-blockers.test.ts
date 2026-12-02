@@ -194,3 +194,44 @@ describe("the blocker lookup refuses what it cannot read (AL-2671, fix round 2, 
     });
   });
 });
+
+describe("the blocker lookup refuses an answer of the wrong shape (AL-2671, the last cut, L3)", () => {
+  it.each<[string, string]>([
+    ["a list that holds the label's name", '{"name":["release-blocker"]}'],
+    ["a list inside a list", '{"name":[["Release-Blocker"]]}'],
+    ["a number", '{"name":7}'],
+    ["an object", '{"name":{"name":"release-blocker"}}'],
+    ["null", '{"name":null}'],
+  ])(
+    "refuses a label whose name is %s and not a text, and does not list",
+    (_label, stdout) => {
+      const { run, calls } = fakeRun(
+        { status: 0, stdout },
+        { status: 0, stdout: "" },
+      );
+      const result = queryReleaseBlockers({ run });
+      expect(result).toEqual({ ok: false, reason: "unexpected gh output" });
+      expect(calls).toHaveLength(1);
+      expect(evaluateReleaseBlockers(result).message).toContain(
+        "could not verify release blockers",
+      );
+    },
+  );
+
+  it.each<[string, string]>([
+    ["an empty object", "{}"],
+    ["a list", "[]"],
+    ["null", "null"],
+    ["a text", '"release-blocker"'],
+    ["a number", "0"],
+    ["a row in a list", `[${issue({ number: 4 })}]`],
+  ])(
+    "refuses a list answer whose line is %s and not an issue row",
+    (_label, stdout) => {
+      const { run } = fakeRun(LABEL_OK, { status: 0, stdout: `${stdout}\n` });
+      const result = queryReleaseBlockers({ run });
+      expect(result).toEqual({ ok: false, reason: "unexpected gh output" });
+      expect(evaluateReleaseBlockers(result).allowed).toBe(false);
+    },
+  );
+});
