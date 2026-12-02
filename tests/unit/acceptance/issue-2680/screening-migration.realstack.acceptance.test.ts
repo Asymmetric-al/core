@@ -316,6 +316,48 @@ async function seed(replay: Replay): Promise<Seeded> {
       body: standardBody("news", "News from Mara Quill"),
       source: true,
     }),
+    encodedA: await head({
+      tenant: tenantA,
+      site: siteA,
+      kind: "page",
+      path: "/find",
+      reach: "listed",
+      body: {
+        ...standardBody("find", "Ways to look"),
+        blocks: [
+          {
+            blockType: "call-to-action",
+            headline: "Find",
+            copy: null,
+            buttonLabel: "Search",
+            buttonHref: "/search?q=Mara%20Quill",
+            openInNewTab: false,
+          },
+        ],
+      },
+      source: true,
+    }),
+    unreadableB: await head({
+      tenant: tenantB,
+      site: siteB,
+      kind: "page",
+      path: "/partners",
+      reach: "listed",
+      body: {
+        ...standardBody("partners", "Our partners"),
+        blocks: [
+          {
+            blockType: "call-to-action",
+            headline: "Partners",
+            copy: null,
+            buttonLabel: "Visit",
+            buttonHref: `https://asymmetric.al:/workers/${randomUUID()}`,
+            openInNewTab: false,
+          },
+        ],
+      },
+      source: true,
+    }),
   };
   return { tenantA, tenantB, heads };
 }
@@ -354,7 +396,7 @@ describe.skipIf(!ADMIN_URL)(
       await base?.close();
     });
 
-    it("withdraws the three seeded 2929 heads once each, keeps every clean control live, writes no name, address or content, and the release job prints 3", async () => {
+    it("withdraws the five seeded heads once each (three 2929 matches, a name written with percent escapes in a link address, and a link whose host cannot be read), keeps every clean control live, writes no name, address or content, and the release job prints 5", async () => {
       const seeded = await base.clone();
       try {
         const state = await seed(seeded);
@@ -365,6 +407,8 @@ describe.skipIf(!ADMIN_URL)(
           menu12: "live:-:1",
           cleanA: "live:-:1",
           sameTextB: "live:-:1",
+          encodedA: "live:-:1",
+          unreadableB: "live:-:1",
         });
         const files = screeningFiles();
         const sql = readFileSync(files.forward, "utf8");
@@ -381,19 +425,27 @@ describe.skipIf(!ADMIN_URL)(
           menu12: "withdrawn:worker_restriction:2",
           cleanA: "live:-:1",
           sameTextB: "live:-:1",
+          encodedA: "withdrawn:worker_restriction:2",
+          unreadableB: "withdrawn:manual:2",
         });
 
         const audits = await seeded.rows(
           "select resource_type, resource_id, user_id, details::text as details from public.audit_logs where action = 'site_release.withdrawn_on_rescreen' order by resource_id",
         );
         expect(audits.map((a) => a.resource_id).sort()).toEqual(
-          [state.heads.state2, state.heads.state7, state.heads.menu12].sort(),
+          [
+            state.heads.state2,
+            state.heads.state7,
+            state.heads.menu12,
+            state.heads.encodedA,
+            state.heads.unreadableB,
+          ].sort(),
         );
         for (const audit of audits) {
           expect(audit.resource_type).toBe("site_release_head");
           expect(audit.user_id).toBeNull();
           expect(String(audit.details)).not.toMatch(
-            /mara|quill|harbor|\/jl|\/news|\/gone|field notes/i,
+            /mara|quill|harbor|\/jl|\/news|\/gone|\/find|\/partners|asymmetric|field notes/i,
           );
         }
 
@@ -405,9 +457,9 @@ describe.skipIf(!ADMIN_URL)(
             console.log(line);
           },
         });
-        expect(withdrawn).toBe(3);
+        expect(withdrawn).toBe(5);
         expect(lines).toHaveLength(1);
-        expect(lines[0]).toMatch(/\b3 live release\(s\) withdrawn\b/);
+        expect(lines[0]).toMatch(/\b5 live release\(s\) withdrawn\b/);
         expect(lines[0]).not.toMatch(/mara|quill|harbor|\/jl|\/news|\/gone/i);
 
         await (
@@ -433,6 +485,8 @@ describe.skipIf(!ADMIN_URL)(
           menu12: "withdrawn:worker_restriction:2",
           cleanA: "live:-:1",
           sameTextB: "live:-:1",
+          encodedA: "withdrawn:worker_restriction:2",
+          unreadableB: "withdrawn:manual:2",
         });
         expect(
           await seeded.rows(
@@ -445,7 +499,7 @@ describe.skipIf(!ADMIN_URL)(
             databaseUrl: seeded.url,
             log: () => undefined,
           }),
-        ).toBe(3);
+        ).toBe(5);
       } finally {
         await seeded.close();
       }

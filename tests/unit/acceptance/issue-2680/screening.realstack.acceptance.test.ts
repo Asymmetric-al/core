@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -440,6 +440,101 @@ describe.skipIf(!ADMIN_URL)(
       return { promise: wrapped, isDone: () => state.done };
     };
 
+    const race = async (sessions: pg.Client[], run: () => Promise<void>) => {
+      try {
+        await run();
+      } finally {
+        for (const client of sessions) {
+          await client.query("rollback").catch(() => undefined);
+        }
+      }
+    };
+
+    const word = () =>
+      Array.from({ length: 7 }, (_, index) => {
+        const letter = String.fromCharCode(97 + Math.floor(Math.random() * 26));
+        return index === 0 ? letter.toUpperCase() : letter;
+      }).join("");
+
+    const cta = (href: string) => ({
+      blockType: "call-to-action",
+      headline: "Visit",
+      buttonLabel: "Visit",
+      buttonHref: href,
+    });
+
+    const linkTo = (url: string) => ({
+      type: "paragraph",
+      version: 1,
+      children: [
+        {
+          type: "link",
+          version: 1,
+          fields: { linkType: "custom", url, newTab: false },
+          children: [text("the file")],
+        },
+      ],
+    });
+
+    const CREATE_WORKER_SQL =
+      "select public.create_worker($1, $2, $3, null, null, $4, $5, $6, $7) as res";
+    const INVITE_SQL =
+      "select public.invite_worker(p_tenant_id => $1, p_email => $2, p_party_id => $3, p_display_name => null, p_legal_name => null, p_real_country => null, p_precise_location => null, p_legal_entity_id => null, p_reason => 'Sign in to your record') as res";
+    const ACCEPT_SQL =
+      "select public.accept_membership_invitation($1, $2) as res";
+    const REDEEM_SQL = "select public.redeem_account_claim($1, $2) as res";
+    const RENAME_SQL =
+      "update public.profiles set first_name = $2, last_name = $3, full_name = $4, display_name = $4 where id = $1";
+    const GIFT_SQL =
+      "select public.begin_line_gift($1, $2, $3, $4::jsonb, $5, $6, $7, $8, $9::jsonb, $10::jsonb, $11::uuid) as res";
+    const WITHDRAW_SQL =
+      "select public.withdraw_site_release(p_tenant_id => $1, p_site_id => $2, p_doc_kind => 'page', p_doc_id => $3, p_locale => 'en', p_reason => $4, p_expected_release_id => $5) as res";
+
+    const newLogin = async () => {
+      const user = randomUUID();
+      const email = `acc2680-3b-login-${user.slice(0, 8)}@example.test`;
+      const first = word();
+      const last = word();
+      extraUsers.push(user);
+      await db.query(
+        "insert into auth.users (id, email, email_confirmed_at) values ($1, $2, now())",
+        [user, email],
+      );
+      await db.query("delete from authz.memberships where user_id = $1", [
+        user,
+      ]);
+      await db.query(
+        `insert into public.profiles (id, user_id, email, first_name, last_name, full_name, display_name)
+         values ($1, $1, $2, $3, $4, $5, $5)
+         on conflict (id) do update
+           set first_name = excluded.first_name,
+               last_name = excluded.last_name,
+               full_name = excluded.full_name,
+               display_name = excluded.display_name`,
+        [user, email, first, last, `${first} ${last}`],
+      );
+      return { user, email };
+    };
+
+    const beginAsLogin = async (client: pg.Client, user: string) => {
+      await client.query("begin; set local role authenticated;");
+      await client.query(
+        `select set_config('request.jwt.claims', $1, true),
+                set_config('request.jwt.claim.sub', '', true),
+                set_config('request.headers', $2, true)`,
+        [
+          JSON.stringify({ sub: user, role: "authenticated" }),
+          JSON.stringify({ "x-asym-tenant": id.TA }),
+        ],
+      );
+    };
+
+    const invite = async (party: string, email: string) => {
+      const out = await runAs(admin, INVITE_SQL, [id.TA, email, party]);
+      expect(out.ok, out.message).toBe(true);
+      return resOf(out) as { selector: string; verifier: string };
+    };
+
     beforeAll(async () => {
       await db.connect();
       for (const client of [sessA, sessB, sessC]) {
@@ -480,6 +575,8 @@ describe.skipIf(!ADMIN_URL)(
         ];
         for (const sql of [
           "delete from public.audit_logs where tenant_id = any($1::uuid[])",
+          "delete from public.membership_invitations where tenant_id = any($1::uuid[])",
+          "delete from public.account_claim_requests where tenant_id = any($1::uuid[])",
           "delete from public.media_uses where tenant_id = any($1::uuid[])",
           "delete from public.site_release_heads where tenant_id = any($1::uuid[])",
           "delete from public.site_releases where tenant_id = any($1::uuid[])",
@@ -683,23 +780,25 @@ describe.skipIf(!ADMIN_URL)(
         });
         expect(req.outcome.ok, req.outcome.message).toBe(true);
 
-        await sessB.query("begin");
-        await sessB.query(
-          "update public.profiles set first_name = 'Tamsin', last_name = 'Rook' where id = $1",
-          [corin.profileId],
-        );
-        await begin(sessA, "service");
-        const pidA = await pidOf(sessA);
-        const fulfil = tracked(attempt(sessA, FULFIL_SQL, fulfilParams(req)));
-        const seen = await blockedOrDone(pidA, fulfil.isDone);
-        expect(["blocked", "done"]).toContain(seen);
-        await sessB.query("commit");
-        const outcome = await finish(sessA, await fulfil.promise);
+        await race([sessB, sessA], async () => {
+          await sessB.query("begin");
+          await sessB.query(
+            "update public.profiles set first_name = 'Tamsin', last_name = 'Rook' where id = $1",
+            [corin.profileId],
+          );
+          await begin(sessA, "service");
+          const pidA = await pidOf(sessA);
+          const fulfil = tracked(attempt(sessA, FULFIL_SQL, fulfilParams(req)));
+          const seen = await blockedOrDone(pidA, fulfil.isDone);
+          expect(["blocked", "done"]).toContain(seen);
+          await sessB.query("commit");
+          const outcome = await finish(sessA, await fulfil.promise);
 
-        expect(outcome.ok, "the publish must be refused").toBe(false);
-        expect(outcome.code).toBe("42501");
-        expect(outcome.message).toMatch(/page summary/);
-        expect(outcome.message).not.toMatch(/tamsin|rook|corin|hale/i);
+          expect(outcome.ok, "the publish must be refused").toBe(false);
+          expect(outcome.code).toBe("42501");
+          expect(outcome.message).toMatch(/page summary/);
+          expect(outcome.message).not.toMatch(/tamsin|rook|corin|hale/i);
+        });
         expect(await statusOf(req.pageDoc!)).toBeUndefined();
       });
 
@@ -720,23 +819,25 @@ describe.skipIf(!ADMIN_URL)(
         });
         expect(req.outcome.ok, req.outcome.message).toBe(true);
 
-        await begin(sessA, "service");
-        const fulfilled = await attempt(sessA, FULFIL_SQL, fulfilParams(req));
-        expect(fulfilled.ok, fulfilled.message).toBe(true);
+        await race([sessA, sessB], async () => {
+          await begin(sessA, "service");
+          const fulfilled = await attempt(sessA, FULFIL_SQL, fulfilParams(req));
+          expect(fulfilled.ok, fulfilled.message).toBe(true);
 
-        await sessB.query("begin");
-        const pidB = await pidOf(sessB);
-        const rename = tracked(
-          sessB.query(
-            "update public.profiles set display_name = 'Bram Tollis' where id = $1",
-            [corin.profileId],
-          ),
-        );
-        const seen = await blockedOrDone(pidB, rename.isDone);
-        expect(["blocked", "done"]).toContain(seen);
-        await sessA.query("commit");
-        await rename.promise;
-        await sessB.query("commit");
+          await sessB.query("begin");
+          const pidB = await pidOf(sessB);
+          const rename = tracked(
+            sessB.query(
+              "update public.profiles set display_name = 'Bram Tollis' where id = $1",
+              [corin.profileId],
+            ),
+          );
+          const seen = await blockedOrDone(pidB, rename.isDone);
+          expect(["blocked", "done"]).toContain(seen);
+          await sessA.query("commit");
+          await rename.promise;
+          await sessB.query("commit");
+        });
 
         const head = await headOf(req.pageDoc!);
         expect(head?.status).toBe("withdrawn");
@@ -922,37 +1023,47 @@ describe.skipIf(!ADMIN_URL)(
       const slug = `i7-${randomUUID().slice(0, 8)}`;
       const req = await request({ site, page: { slug } });
       expect(req.outcome.ok, req.outcome.message).toBe(true);
-      await db.query(
-        "update public.publish_intents set expires_at = pg_catalog.clock_timestamp() + interval '1 second' where id = $1",
-        [req.intentId],
-      );
+      const holdOf = async () => {
+        const out = await runAs(
+          dev,
+          "select public.web_studio_publish_hold($1, 'page', $2) as hold",
+          [id.TA, req.pageDoc],
+        );
+        expect(out.ok, out.message).toBe(true);
+        return out.row?.hold;
+      };
 
-      await sessC.query("begin");
-      await sessC.query(
-        `select p.id from public.parties as p
-          where p.tenant_id = $1
-            and p.id in (select m.party_id from public.missionaries as m where m.tenant_id = $1 and m.party_id is not null)
-          order by p.id limit 1 for update`,
-        [id.TA],
-      );
-      await begin(sessA, "service");
-      const pidA = await pidOf(sessA);
-      const fulfil = tracked(attempt(sessA, FULFIL_SQL, fulfilParams(req)));
-      expect(await blockedOrDone(pidA, fulfil.isDone)).toBe("blocked");
+      await race([sessC, sessA], async () => {
+        await sessC.query("begin");
+        await sessC.query(
+          `select p.id from public.parties as p
+            where p.tenant_id = $1
+              and p.id in (select m.party_id from public.missionaries as m where m.tenant_id = $1 and m.party_id is not null)
+            order by p.id limit 1 for update`,
+          [id.TA],
+        );
+        await begin(sessA, "service");
+        const pidA = await pidOf(sessA);
+        await db.query(
+          "update public.publish_intents set expires_at = pg_catalog.clock_timestamp() + interval '3 seconds' where id = $1",
+          [req.intentId],
+        );
+        const fulfil = tracked(attempt(sessA, FULFIL_SQL, fulfilParams(req)));
+        expect(await blockedOrDone(pidA, fulfil.isDone)).toBe("blocked");
 
-      await sleep(32_000);
-      const hold = await runAs(
-        dev,
-        "select public.web_studio_publish_hold($1, 'page', $2) as hold",
-        [id.TA, req.pageDoc],
-      );
-      expect(hold.ok, hold.message).toBe(true);
-      expect(hold.row?.hold).toBe("clear");
+        const deadline = Date.now() + 60_000;
+        let hold = await holdOf();
+        while (hold !== "clear" && Date.now() < deadline) {
+          await sleep(250);
+          hold = await holdOf();
+        }
+        expect(hold).toBe("clear");
 
-      await sessC.query("commit");
-      const outcome = await finish(sessA, await fulfil.promise);
-      expect(outcome.ok, "the resumed publish must be refused").toBe(false);
-      expect(outcome.hint).toBe("intent_expired");
+        await sessC.query("commit");
+        const outcome = await finish(sessA, await fulfil.promise);
+        expect(outcome.ok, "the resumed publish must be refused").toBe(false);
+        expect(outcome.hint).toBe("intent_expired");
+      });
       expect(await statusOf(req.pageDoc!)).toBeUndefined();
     }, 90_000);
 
@@ -1129,8 +1240,9 @@ describe.skipIf(!ADMIN_URL)(
             worker_ids: string[];
             fund_ids: string[];
             page_paths: string[];
+            unreadable_links: string[];
           }>(
-            "select worker_ids::text[] as worker_ids, fund_ids::text[] as fund_ids, page_paths from private.extract_core_links_from_body($1, jsonb_build_object('href', $2::text))",
+            "select worker_ids::text[] as worker_ids, fund_ids::text[] as fund_ids, page_paths, unreadable_links from private.extract_core_links_from_body($1, jsonb_build_object('href', $2::text))",
             [id.TA, c.href],
           );
           const row = res.rows[0]!;
@@ -1140,6 +1252,7 @@ describe.skipIf(!ADMIN_URL)(
               pagePaths: row.page_paths,
               workerIds: row.worker_ids,
               fundIds: row.fund_ids,
+              unreadableLinks: row.unreadable_links,
             },
             c.href,
           ).toEqual({
@@ -1147,6 +1260,7 @@ describe.skipIf(!ADMIN_URL)(
             pagePaths: c.pagePaths,
             workerIds: c.workerIds,
             fundIds: c.fundIds,
+            unreadableLinks: c.unreadable ? [c.href] : [],
           });
         }
       });
@@ -1186,28 +1300,30 @@ describe.skipIf(!ADMIN_URL)(
           const [first, second] =
             order === "menu first" ? [menuReq, pageReq] : [pageReq, menuReq];
 
-          await begin(sessA, "service");
-          const firstOutcome = await attempt(
-            sessA,
-            FULFIL_SQL,
-            fulfilParams(first),
-          );
-          expect(firstOutcome.ok, firstOutcome.message).toBe(true);
-          await begin(sessB, "service");
-          const pidB = await pidOf(sessB);
-          const secondRun = tracked(
-            attempt(sessB, FULFIL_SQL, fulfilParams(second)),
-          );
-          expect(["blocked", "done"]).toContain(
-            await blockedOrDone(pidB, secondRun.isDone),
-          );
-          await sessA.query("commit");
-          const secondOutcome = await finish(sessB, await secondRun.promise);
+          await race([sessA, sessB], async () => {
+            await begin(sessA, "service");
+            const firstOutcome = await attempt(
+              sessA,
+              FULFIL_SQL,
+              fulfilParams(first),
+            );
+            expect(firstOutcome.ok, firstOutcome.message).toBe(true);
+            await begin(sessB, "service");
+            const pidB = await pidOf(sessB);
+            const secondRun = tracked(
+              attempt(sessB, FULFIL_SQL, fulfilParams(second)),
+            );
+            expect(["blocked", "done"]).toContain(
+              await blockedOrDone(pidB, secondRun.isDone),
+            );
+            await sessA.query("commit");
+            const secondOutcome = await finish(sessB, await secondRun.promise);
 
-          expect(secondOutcome.ok, "the later publish must be refused").toBe(
-            false,
-          );
-          expect(secondOutcome.hint).toBe("worker_listed_restricted");
+            expect(secondOutcome.ok, "the later publish must be refused").toBe(
+              false,
+            );
+            expect(secondOutcome.hint).toBe("worker_listed_restricted");
+          });
           const firstDoc = first.pageDoc ?? first.navDoc!;
           const secondDoc = second.pageDoc ?? second.navDoc!;
           expect(await statusOf(firstDoc)).toBe("live");
@@ -1225,7 +1341,7 @@ describe.skipIf(!ADMIN_URL)(
       });
       const slug = `stone-${randomUUID().slice(0, 8)}`;
       const menuDoc = randomUUID();
-      await published({
+      const oldMenu = await published({
         site,
         nav: {
           doc: menuDoc,
@@ -1257,7 +1373,19 @@ describe.skipIf(!ADMIN_URL)(
         true,
       );
       expect(await statusOf(pair.pageDoc!)).toBe("live");
-      expect(await statusOf(menuDoc)).toBe("live");
+      const newMenuRelease = resOf(pair.result).navigation_release_id;
+      expect(newMenuRelease).toBeTruthy();
+      expect(newMenuRelease).not.toBe(oldMenu.navReleaseId);
+      const menuHead = await headOf(menuDoc);
+      expect(menuHead?.status).toBe("live");
+      expect(menuHead?.release_id).toBe(newMenuRelease);
+      const liveMenu = (
+        await db.query<{ body: { items: Array<{ href: string }> } }>(
+          "select body from public.site_releases where tenant_id = $1 and id = $2",
+          [id.TA, menuHead?.release_id],
+        )
+      ).rows[0];
+      expect(liveMenu?.body.items.map((item) => item.href)).toEqual(["/about"]);
 
       const keepsLink = await publish({
         site,
@@ -1280,6 +1408,550 @@ describe.skipIf(!ADMIN_URL)(
       });
       expect(keepsLink.result.ok).toBe(false);
       expect(keepsLink.result.hint).toBe("worker_listed_restricted");
+    });
+
+    describe("fix round items 1 and 8: a link to the organization's own site reads alike in both readers, or is refused", () => {
+      const unreadableLinks = (worker: string) => [
+        `https://asymmetric.al:/workers/${worker}`,
+        `https://asymmetric%2eal/workers/${worker}`,
+        `https://asymmetric。al/workers/${worker}`,
+        `https://user@asymmetric.al/workers/${worker}`,
+        `https://asymmetric.al:65536/workers/${worker}`,
+      ];
+      const readableLinks = (worker: string) => [
+        `https://ASYMMETRIC.AL/workers/${worker}`,
+        `https:\\\\asymmetric.al\\workers\\${worker}`,
+        `ht\ttps://asymmetric.al/workers/${worker}`,
+        `https://asym\nmetric.al/workers/${worker}`,
+        `https://asymmetric.al:443/workers/${worker}`,
+        `/workers//../${worker}`,
+        `https://asymmetric.al/workers//../${worker}`,
+        `/workers/%20/../${worker}`,
+        `/workers/${worker}%09`,
+      ];
+
+      it("refuses a page or a menu that carries a link the database cannot read, at the request and at the fulfil, naming the link", async () => {
+        const site = await newSite("fix 1 unreadable");
+        const worker = await newWorker({ name: `${word()} ${word()}` });
+        for (const href of unreadableLinks(worker.worker)) {
+          const slug = `f1u-${randomUUID().slice(0, 8)}`;
+          const carrying = pageBody(slug, { blocks: [cta(href)] });
+          const pageReq = await request({
+            site,
+            page: { slug, body: carrying },
+          });
+          expect(pageReq.outcome.ok, href).toBe(false);
+          expect(pageReq.outcome.code, href).toBe("22023");
+          expect(pageReq.outcome.hint, href).toBe("link_unreadable");
+          expect(pageReq.outcome.message, href).toContain(href);
+
+          const menuReq = await request({
+            site,
+            nav: { body: navBody([{ label: "Visit", href }]) },
+          });
+          expect(menuReq.outcome.ok, href).toBe(false);
+          expect(menuReq.outcome.hint, href).toBe("link_unreadable");
+          expect(menuReq.outcome.message, href).toContain(href);
+
+          const clean = await request({ site, page: { slug } });
+          expect(clean.outcome.ok, clean.outcome.message).toBe(true);
+          const fulfilled = await runAs(
+            "service",
+            FULFIL_SQL,
+            fulfilParams({
+              ...clean,
+              input: { ...clean.input, page: { slug, body: carrying } },
+            }),
+          );
+          expect(fulfilled.ok, href).toBe(false);
+          expect(fulfilled.hint, href).toBe("link_unreadable");
+          expect(fulfilled.message, href).toContain(href);
+          expect(await statusOf(clean.pageDoc!)).toBeUndefined();
+        }
+      });
+
+      it("withdraws a listed page and a menu that link to a worker in any form a browser reads, empty segments before .. included, once the worker is restricted", async () => {
+        const site = await newSite("fix 1 readable");
+        const worker = await newWorker({ name: `${word()} ${word()}` });
+        const docs: Array<[string, string]> = [];
+        for (const href of readableLinks(worker.worker)) {
+          const slug = `f1r-${randomUUID().slice(0, 8)}`;
+          const page = await published({
+            site,
+            reach: "listed",
+            page: { slug, body: pageBody(slug, { blocks: [cta(href)] }) },
+          });
+          const menu = await published({
+            site: await newSite("fix 1 readable menu"),
+            nav: { body: navBody([{ label: "Visit", href }]) },
+          });
+          docs.push(
+            [`page ${href}`, page.pageDoc],
+            [`menu ${href}`, menu.navDoc],
+          );
+        }
+        await restrict(worker.party);
+        for (const [label, doc] of docs) {
+          expect(await statusOf(doc), JSON.stringify(label)).toBe("withdrawn");
+        }
+      });
+
+      it("withdraws, as a head that cannot be judged, a live head whose released body carries a link the database cannot read, at the next list change", async () => {
+        const site = await newSite("fix 1 legacy");
+        const worker = await newWorker({ name: `${word()} ${word()}` });
+        const slug = `f1l-${randomUUID().slice(0, 8)}`;
+        const page = await published({
+          site,
+          page: { slug, body: pageBody(slug, { blocks: [cta("/about")] }) },
+        });
+        await db.query("begin");
+        try {
+          await db.query("set local session_replication_role = replica");
+          await db.query(
+            "update public.site_releases set body = jsonb_set(body, '{blocks,0,buttonHref}', to_jsonb($3::text)) where tenant_id = $1 and id = $2",
+            [
+              id.TA,
+              page.pageReleaseId,
+              `https://asymmetric.al:/workers/${worker.worker}`,
+            ],
+          );
+          await db.query("commit");
+        } catch (error) {
+          await db.query("rollback");
+          throw error;
+        }
+        expect(await statusOf(page.pageDoc)).toBe("live");
+        await restrict(worker.party);
+        const head = await headOf(page.pageDoc);
+        expect(head?.status).toBe("withdrawn");
+        expect(head?.withdrawal_cause).toBe("manual");
+      });
+    });
+
+    describe("fix round item 2: a worker created restricted while a publish is in flight", () => {
+      const creating = (name: string, level: "restricted" | "high_risk") => [
+        id.TA,
+        name,
+        name,
+        level,
+        FIELD_ALIAS,
+        id.TA,
+        "New field worker",
+      ];
+
+      it.each([
+        ["restricted", "link_only"],
+        ["high_risk", "listed"],
+      ] as const)(
+        "the publish commits first: the creation of a %s worker waits for it and withdraws the %s page that names the worker",
+        async (level, reach) => {
+          const site = await newSite(`fix 2 publish first ${level}`);
+          const name = `${word()} ${word()}`;
+          const slug = `f2a-${randomUUID().slice(0, 8)}`;
+          const req = await request({
+            site,
+            reach,
+            page: {
+              slug,
+              body: pageBody(slug, { summary: `Letters from ${name}` }),
+            },
+          });
+          expect(req.outcome.ok, req.outcome.message).toBe(true);
+
+          await race([sessA, sessB], async () => {
+            await begin(sessA, "service");
+            const fulfilled = await attempt(
+              sessA,
+              FULFIL_SQL,
+              fulfilParams(req),
+            );
+            expect(fulfilled.ok, fulfilled.message).toBe(true);
+            await begin(sessB, admin);
+            const pidB = await pidOf(sessB);
+            const created = tracked(
+              attempt(sessB, CREATE_WORKER_SQL, creating(name, level)),
+            );
+            expect(["blocked", "done"]).toContain(
+              await blockedOrDone(pidB, created.isDone),
+            );
+            await sessA.query("commit");
+            const outcome = await finish(sessB, await created.promise);
+            expect(outcome.ok, outcome.message).toBe(true);
+          });
+
+          const head = await headOf(req.pageDoc!);
+          expect(head?.status).toBe("withdrawn");
+          expect(head?.withdrawal_cause).toBe("worker_restriction");
+        },
+      );
+
+      it("the creation commits first: the publish waits for it and is refused, naming the field only", async () => {
+        const site = await newSite("fix 2 create first");
+        const first = word();
+        const name = `${first} ${word()}`;
+        const slug = `f2b-${randomUUID().slice(0, 8)}`;
+        const req = await request({
+          site,
+          page: {
+            slug,
+            body: pageBody(slug, { summary: `Letters from ${name}` }),
+          },
+        });
+        expect(req.outcome.ok, req.outcome.message).toBe(true);
+
+        await race([sessB, sessA], async () => {
+          await begin(sessB, admin);
+          const created = await attempt(
+            sessB,
+            CREATE_WORKER_SQL,
+            creating(name, "restricted"),
+          );
+          expect(created.ok, created.message).toBe(true);
+          await begin(sessA, "service");
+          const pidA = await pidOf(sessA);
+          const fulfil = tracked(attempt(sessA, FULFIL_SQL, fulfilParams(req)));
+          expect(["blocked", "done"]).toContain(
+            await blockedOrDone(pidA, fulfil.isDone),
+          );
+          await sessB.query("commit");
+          const outcome = await finish(sessA, await fulfil.promise);
+          expect(outcome.ok, "the publish must be refused").toBe(false);
+          expect(outcome.code).toBe("42501");
+          expect(outcome.message).toMatch(/page summary/);
+          expect(outcome.message.toLowerCase()).not.toContain(
+            first.toLowerCase(),
+          );
+        });
+        expect(await statusOf(req.pageDoc!)).toBeUndefined();
+      });
+    });
+
+    describe("fix round item 3: a login linked to a restricted worker while its profile name changes", () => {
+      const setUp = async (label: string) => {
+        const site = await newSite(label);
+        const worker = await newWorker({
+          name: `${word()} ${word()}`,
+          level: "restricted",
+        });
+        const login = await newLogin();
+        const first = word();
+        const last = word();
+        const slug = `f3-${randomUUID().slice(0, 8)}`;
+        const page = await published({
+          site,
+          page: {
+            slug,
+            body: pageBody(slug, { summary: `Letters from ${first} ${last}` }),
+          },
+        });
+        const rename = [login.user, first, last, `${first} ${last}`];
+        return { worker, login, page, rename };
+      };
+
+      const expectWithdrawn = async (doc: string) => {
+        const head = await headOf(doc);
+        expect(head?.status).toBe("withdrawn");
+        expect(head?.withdrawal_cause).toBe("worker_restriction");
+      };
+
+      it("the rename commits first: the invitation's acceptance waits for it, reads the new name and withdraws the page", async () => {
+        const { worker, login, page, rename } = await setUp("fix 3 rename");
+        const link = await invite(worker.party, login.email);
+        await race([sessB, sessA], async () => {
+          await sessB.query("begin");
+          await sessB.query(RENAME_SQL, rename);
+          await beginAsLogin(sessA, login.user);
+          const pidA = await pidOf(sessA);
+          const accept = tracked(
+            attempt(sessA, ACCEPT_SQL, [link.selector, link.verifier]),
+          );
+          expect(["blocked", "done"]).toContain(
+            await blockedOrDone(pidA, accept.isDone),
+          );
+          await sessB.query("commit");
+          const accepted = await finish(sessA, await accept.promise);
+          expect(accepted.ok, accepted.message).toBe(true);
+        });
+        await expectWithdrawn(page.pageDoc);
+      });
+
+      it("the acceptance commits first: the rename waits for it, finds the new link and withdraws the page", async () => {
+        const { worker, login, page, rename } = await setUp("fix 3 link");
+        const link = await invite(worker.party, login.email);
+        await race([sessA, sessB], async () => {
+          await beginAsLogin(sessA, login.user);
+          const accepted = await attempt(sessA, ACCEPT_SQL, [
+            link.selector,
+            link.verifier,
+          ]);
+          expect(accepted.ok, accepted.message).toBe(true);
+          await sessB.query("begin");
+          const pidB = await pidOf(sessB);
+          const renaming = tracked(sessB.query(RENAME_SQL, rename));
+          expect(["blocked", "done"]).toContain(
+            await blockedOrDone(pidB, renaming.isDone),
+          );
+          await sessA.query("commit");
+          await renaming.promise;
+          await sessB.query("commit");
+        });
+        await expectWithdrawn(page.pageDoc);
+      });
+
+      it("the rename commits first: a claim of the worker's Party waits for it, reads the new name and withdraws the page", async () => {
+        const { worker, login, page, rename } = await setUp("fix 3 claim");
+        const donor = randomUUID();
+        await db.query(
+          "insert into public.donors (id, tenant_id, party_id, name, email) values ($1, $2, $3, 'Claimable', $4)",
+          [donor, id.TA, worker.party, login.email],
+        );
+        const token = randomBytes(32).toString("base64url");
+        await db.query(
+          `insert into public.account_claim_requests (tenant_id, donor_id, email, requested_by, token_sha256, token_expires_at, donor_email_at_issue)
+           values ($1, $2, $3, $4, $5, now() + interval '1 hour', $3)`,
+          [
+            id.TA,
+            donor,
+            login.email,
+            login.user,
+            createHash("sha256").update(token, "utf8").digest(),
+          ],
+        );
+        await race([sessB, sessA], async () => {
+          await sessB.query("begin");
+          await sessB.query(RENAME_SQL, rename);
+          await beginAsLogin(sessA, login.user);
+          const pidA = await pidOf(sessA);
+          const redeem = tracked(attempt(sessA, REDEEM_SQL, [id.TA, token]));
+          expect(["blocked", "done"]).toContain(
+            await blockedOrDone(pidA, redeem.isDone),
+          );
+          await sessB.query("commit");
+          const redeemed = await finish(sessA, await redeem.promise);
+          expect(redeemed.ok, redeemed.message).toBe(true);
+          expect(resOf(redeemed).status).not.toBe("refused");
+        });
+        await expectWithdrawn(page.pageDoc);
+      });
+    });
+
+    describe("fix round item 4: a name written with percent escapes in a link address", () => {
+      const escaped = (a: string, b: string, c: string, d: string) => {
+        const lower = (value: string) => value.toLowerCase();
+        return [
+          {
+            label: "a button to a search",
+            field: /link address/,
+            page: [cta(`/search?q=${a}%20${b}`)],
+          },
+          {
+            label: "a rich-text link to a file",
+            field: /link address/,
+            page: [richText([linkTo(`https://files.example/${a}%20${b}.pdf`)])],
+          },
+          {
+            label: "a menu item with a lower-case escape",
+            field: /navigation links/,
+            menu: `/${lower(a)}%2d${lower(b)}`,
+          },
+          {
+            label: "a menu item with an upper-case escape",
+            field: /navigation links/,
+            menu: `/${lower(a)}%2D${lower(b)}`,
+          },
+          {
+            label: "a button to a name written in UTF-8 escapes",
+            field: /link address/,
+            page: [cta(`/people/${encodeURIComponent(`${c} ${d}`)}`)],
+          },
+        ];
+      };
+      const publishCase = async (
+        site: string,
+        item: ReturnType<typeof escaped>[number],
+      ) => {
+        if (item.menu !== undefined) {
+          return publish({
+            site: await newSite("fix 4 menu"),
+            nav: { body: navBody([{ label: "Visit", href: item.menu }]) },
+          });
+        }
+        const slug = `f4-${randomUUID().slice(0, 8)}`;
+        return publish({
+          site,
+          page: { slug, body: pageBody(slug, { blocks: item.page }) },
+        });
+      };
+
+      it("refuses each at publish naming the field only, decodes once, and raises nothing for an invalid escape", async () => {
+        const site = await newSite("fix 4 refused");
+        const [a, b] = [word(), word()];
+        const [c, d] = [`${word()}é`, `${word()}ía`];
+        await newWorker({ name: `${a} ${b}`, level: "restricted" });
+        await newWorker({ name: `${c} ${d}`, level: "restricted" });
+        for (const item of escaped(a, b, c, d)) {
+          const res = await publishCase(site, item);
+          expect(res.result.ok, item.label).toBe(false);
+          expect(res.result.code, item.label).toBe("42501");
+          expect(res.result.message, item.label).toMatch(item.field);
+          expect(res.result.message.toLowerCase(), item.label).not.toContain(
+            a.toLowerCase(),
+          );
+        }
+
+        for (const item of [
+          {
+            label: "an escape written twice",
+            page: [cta(`/search?q=${a}%2520${b}`)],
+          },
+          { label: "a lone lead byte", page: [cta(`/search?q=${a}%C3`)] },
+          { label: "an escape of no hex", menu: `/${a.toLowerCase()}%zz` },
+          {
+            label: "a lead byte with no continuation",
+            page: [cta(`/people/${a}%C3%28${b}`)],
+          },
+        ]) {
+          const res = await publishCase(site, { field: /./, ...item });
+          expect(res.result.ok, `${item.label}: ${res.result.message}`).toBe(
+            true,
+          );
+        }
+      });
+
+      it("withdraws each, published while the workers are standard, once they are restricted", async () => {
+        const site = await newSite("fix 4 withdrawn");
+        const [a, b] = [word(), word()];
+        const [c, d] = [`${word()}é`, `${word()}ía`];
+        const first = await newWorker({ name: `${a} ${b}` });
+        const second = await newWorker({ name: `${c} ${d}` });
+        const docs: Array<[string, string]> = [];
+        for (const item of escaped(a, b, c, d)) {
+          const res = await publishCase(site, item);
+          expect(res.result.ok, `${item.label}: ${res.result.message}`).toBe(
+            true,
+          );
+          docs.push([item.label, (res.pageDoc ?? res.navDoc)!]);
+        }
+        await restrict(first.party);
+        await restrict(second.party);
+        for (const [label, doc] of docs) {
+          expect(await statusOf(doc), label).toBe("withdrawn");
+        }
+      });
+    });
+
+    it("fix round item 7: a gift on a Site does not wait for a publish held open on it, while a second publish on that Site still waits for the first", async () => {
+      const site = await newSite("fix 7");
+      const host = `gift-${randomUUID().slice(0, 8)}.give.example.test`;
+      await db.query(
+        `insert into public.site_domains (host, tenant_id, site_id, surfaces, expected_project, control_proved_at, attached_at, routing_proved_at, https_proved_at, sign_in_ready_at, activation_proved_at)
+         values ($1, $2, $3, array['website'], 'donor', now(), now(), now(), now(), now(), now())`,
+        [host, id.TA, site],
+      );
+      const firstSlug = `f7a-${randomUUID().slice(0, 8)}`;
+      const secondSlug = `f7b-${randomUUID().slice(0, 8)}`;
+      const firstReq = await request({ site, page: { slug: firstSlug } });
+      const secondReq = await request({ site, page: { slug: secondSlug } });
+      expect(firstReq.outcome.ok, firstReq.outcome.message).toBe(true);
+      expect(secondReq.outcome.ok, secondReq.outcome.message).toBe(true);
+
+      await race([sessA, sessC, sessB], async () => {
+        await begin(sessA, "service");
+        const held = await attempt(sessA, FULFIL_SQL, fulfilParams(firstReq));
+        expect(held.ok, held.message).toBe(true);
+
+        await sessC.query("begin; set local role service_role;");
+        await sessC.query(
+          "select pg_catalog.set_config('app.current_tenant_id', '', true)",
+        );
+        const pidC = await pidOf(sessC);
+        const gift = tracked(
+          attempt(sessC, GIFT_SQL, [
+            host,
+            "website",
+            null,
+            "[]",
+            0,
+            "card",
+            false,
+            null,
+            null,
+            null,
+            null,
+          ]),
+        );
+        expect(await blockedOrDone(pidC, gift.isDone)).toBe("done");
+        const gifted = await gift.promise;
+        await sessC.query("rollback");
+        expect(gifted.message).toMatch(/client_key_invalid/);
+
+        await begin(sessB, "service");
+        const pidB = await pidOf(sessB);
+        const second = tracked(
+          attempt(sessB, FULFIL_SQL, fulfilParams(secondReq)),
+        );
+        expect(await blockedOrDone(pidB, second.isDone)).toBe("blocked");
+        await sessA.query("commit");
+        const secondOutcome = await finish(sessB, await second.promise);
+        expect(secondOutcome.ok, secondOutcome.message).toBe(true);
+      });
+      expect(await statusOf(firstReq.pageDoc!)).toBe("live");
+      expect(await statusOf(secondReq.pageDoc!)).toBe("live");
+    });
+
+    it("fix round item 10: a list change that judged a head before a manual withdrawal of it committed leaves that withdrawal as it is", async () => {
+      const site = await newSite("fix 10");
+      const name = `${word()} ${word()}`;
+      const worker = await newWorker({ name });
+      const doc = randomUUID();
+      const slug = `f10-${randomUUID().slice(0, 8)}`;
+      const page = await published({
+        site,
+        page: {
+          doc,
+          slug,
+          body: pageBody(slug, { summary: `Letters from ${name}` }),
+        },
+      });
+      let manualRevision = 0;
+
+      await race([sessA, sessB], async () => {
+        await begin(sessA, dev);
+        const withdrawn = await attempt(sessA, WITHDRAW_SQL, [
+          id.TA,
+          site,
+          doc,
+          "Taking it down",
+          page.pageReleaseId,
+        ]);
+        expect(withdrawn.ok, withdrawn.message).toBe(true);
+        manualRevision = Number(
+          (
+            await sessA.query(
+              "select head_revision from public.site_release_heads where tenant_id = $1 and doc_id = $2",
+              [id.TA, doc],
+            )
+          ).rows[0].head_revision,
+        );
+
+        await sessB.query("begin");
+        const pidB = await pidOf(sessB);
+        const restriction = tracked(
+          sessB.query(
+            "update public.parties set security_level = 'restricted', public_alias = coalesce(public_alias, $3) where tenant_id = $1 and id = $2",
+            [id.TA, worker.party, FIELD_ALIAS],
+          ),
+        );
+        expect(await blockedOrDone(pidB, restriction.isDone)).toBe("blocked");
+        await sessA.query("commit");
+        await restriction.promise;
+        await sessB.query("commit");
+      });
+
+      const head = await headOf(doc);
+      expect(head?.status).toBe("withdrawn");
+      expect(head?.withdrawal_cause).toBe("manual");
+      expect(Number(head?.head_revision)).toBe(manualRevision);
     });
   },
 );

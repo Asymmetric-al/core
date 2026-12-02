@@ -1,8 +1,13 @@
 import { readFileSync } from "node:fs";
 
-import { extractCoreAddressReferences } from "@asym/lib/payments/checkout-designations";
+import { sanitizePublicCmsHref } from "@asym/lib/cms/public-page";
+import {
+  CORE_SHARED_HOSTS,
+  extractCoreAddressReferences,
+} from "@asym/lib/payments/checkout-designations";
 import { describe, expect, it } from "vitest";
 
+import { CORE_LINK_CASES } from "../acceptance/issue-2680/core-link-cases";
 import { readCheckoutLink } from "../../../apps/donor/app/(public)/(solid)/checkout/checkout-targets";
 import {
   computePublishDigest,
@@ -742,6 +747,106 @@ describe("AL-2680 publish serializer", () => {
       [asiaWorker, jlWorker].sort(),
     );
   });
+
+  it("3b fix round item 1: a link whose host is not in the one plain form is refused naming the link, and an upper-case or backslashed own-site link reads as the worker it names", () => {
+    const ownHosts = new Set(["org-a.example"]);
+    const sitePagePaths = new Map<string, string>([[PAGE_ABOUT, "/about"]]);
+    const page = (buttonHref: string) =>
+      serializePageForPublish(
+        {
+          title: "Visit",
+          slug: "visit",
+          family: "standard",
+          layout: [
+            {
+              blockType: "call-to-action",
+              headline: "Visit",
+              buttonLabel: "Visit",
+              buttonHref,
+            },
+          ],
+        },
+        { mediaAltById: new Map(), sitePagePaths, ownHosts },
+      );
+    const menu = (href: string) =>
+      serializeNavigationForPublish(
+        {
+          label: "Main",
+          items: [{ label: "Visit", href, openInNewTab: false }],
+        },
+        sitePagePaths,
+        undefined,
+        ownHosts,
+      );
+
+    for (const href of [
+      `https://asymmetric.al:/workers/${WORKER_REF}`,
+      "https://org-a.example.:/about",
+      `https://asymmetric%2eal/workers/${WORKER_REF}`,
+      `https://user@asymmetric.al/workers/${WORKER_REF}`,
+      "https://partner.example:/team",
+    ]) {
+      expect(() => page(href), href).toThrow(
+        new RegExp(
+          `Call-to-action block "Visit" links to ${href.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}, an address Web Studio cannot read`,
+        ),
+      );
+      expect(() => menu(href), href).toThrow(
+        /Navigation item "Visit" links to .*, an address Web Studio cannot read/,
+      );
+    }
+
+    expect(
+      page(`https://ORG-A.EXAMPLE/workers/${WORKER_REF}`).referencedWorkerIds,
+    ).toEqual([WORKER_REF]);
+    expect(
+      page(`https:\\\\org-a.example\\workers\\${WORKER_REF}`)
+        .referencedWorkerIds,
+    ).toEqual([WORKER_REF]);
+    expect(
+      menu(`https://org-a.example:443/workers/${WORKER_REF}`)
+        .referencedWorkerIds,
+    ).toEqual([WORKER_REF]);
+  });
+
+  it.each(CORE_LINK_CASES)(
+    "3b fix round item 9: a call-to-action to $href publishes the targets of the shared link table, or is refused when the table says the link cannot be read",
+    ({ href, pagePaths, workerIds, fundIds, unreadable }) => {
+      const buttonHref = sanitizePublicCmsHref(href);
+      if (buttonHref === null) return;
+      const publish = () =>
+        serializePageForPublish(
+          {
+            title: "Visit",
+            slug: "visit",
+            family: "standard",
+            layout: [
+              {
+                blockType: "call-to-action",
+                headline: "Visit",
+                buttonLabel: "Visit",
+                buttonHref,
+              },
+            ],
+          },
+          {
+            mediaAltById: new Map(),
+            sitePagePaths: new Map(),
+            ownHosts: new Set(CORE_SHARED_HOSTS),
+          },
+        );
+      if (unreadable) {
+        expect(publish).toThrow(/an address Web Studio cannot read/);
+        return;
+      }
+      const serialized = publish();
+      expect({
+        pagePaths: serialized.referencedPagePaths,
+        workerIds: serialized.referencedWorkerIds,
+        fundIds: serialized.referencedFundIds,
+      }).toEqual({ pagePaths, workerIds, fundIds });
+    },
+  );
 
   it("B1 and B10(T10): refuses rich-text and navigation links to non-live pages naming the link, and keeps dropped unsafe custom link text inline without nesting paragraphs", () => {
     const unpublishedPageId = "54444444-4444-4444-8444-444444444444";

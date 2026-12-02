@@ -105,6 +105,7 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
     const onChanged = vi.fn();
     const { rerender } = render(
       <DocumentPublishControls
+        headAvailable
         apiRoute="/web-studio/api"
         docKind="page"
         docId={DOC_ID}
@@ -127,6 +128,7 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
 
     rerender(
       <DocumentPublishControls
+        headAvailable
         apiRoute="/web-studio/api"
         docKind="page"
         docId={DOC_ID}
@@ -247,6 +249,7 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
     });
     const controls = (releaseId: string, headRevision: number) => (
       <DocumentPublishControls
+        headAvailable
         apiRoute="/web-studio/api"
         docKind="page"
         docId={DOC_ID}
@@ -298,6 +301,7 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
   it("3b publish help: before a publish is confirmed, the dialog states what the name check refuses and what it does not catch, and the confirm button is described by it", async () => {
     render(
       <DocumentPublishControls
+        headAvailable
         apiRoute="/web-studio/api"
         docKind="page"
         docId={DOC_ID}
@@ -347,6 +351,7 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
     const onChanged = vi.fn();
     render(
       <DocumentPublishControls
+        headAvailable
         apiRoute="/web-studio/api"
         docKind="navigation"
         docId={NAV_ID}
@@ -711,6 +716,7 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
           ) : null}
           {releaseHead.data?.canPublish ? (
             <DocumentPublishControls
+              headAvailable={releaseHead.status === "ready"}
               apiRoute={releaseHead.apiRoute}
               docKind="page"
               docId={releaseHead.documentId!}
@@ -1028,6 +1034,7 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
           ) : null}
           {releaseHead.data?.canPublish ? (
             <DocumentPublishControls
+              headAvailable={releaseHead.status === "ready"}
               apiRoute={releaseHead.apiRoute}
               docKind="page"
               docId={releaseHead.documentId!}
@@ -1155,6 +1162,165 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
     );
   });
 
+  it("3b fix round item 5: Withdraw is not offered while the head's status is unavailable after a failed refresh; Retry and the last confirmed state are shown, and Withdraw returns once Retry confirms the head", async () => {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    payloadUiMocks.docInfo = {
+      id: DOC_ID,
+      collectionSlug: "pages",
+      data: {
+        id: DOC_ID,
+        site: SITE_ID,
+        tenant: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        updatedAt: "2026-12-01T07:00:00.000Z",
+      },
+      docPermissions: { read: true },
+      isInitializing: false,
+      isTrashed: false,
+      lastUpdateTime: 20,
+      versionCount: 1,
+    };
+
+    function UnconfirmedHarness({ tick }: { tick: number }) {
+      const releaseHead = useDocumentReleaseHead({
+        slug: "pages",
+      } as never);
+      const publication = buildNativeDocumentStateItems({
+        backgroundProcessing: false,
+        coreHead: releaseHead.data?.head ?? null,
+        coreHeadStatus: releaseHead.status,
+        currentUpdatedAt: "2026-12-01T07:00:00.000Z",
+        currentVersionId: releaseHead.data?.latestVersionId ?? null,
+        documentId: DOC_ID,
+        documentIsLocked: false,
+        hasDrafts: true,
+        hasPublishedDoc: false,
+        isTrashed: false,
+        isValid: true,
+        modified: false,
+        mostRecentVersionIsAutosaved: false,
+        previewSupported: true,
+        previewURL: null,
+        processing: false,
+        status: "draft",
+        submitted: false,
+        unpublishedVersionCount: 0,
+        uploadStatus: undefined,
+      }).find((item) => item.id === "publication");
+      return (
+        <div data-tick={tick}>
+          <span data-testid="i5-status">{releaseHead.status}</span>
+          <span data-testid="i5-pub-desc">
+            {publication?.description ?? ""}
+          </span>
+          {releaseHead.status === "unavailable" ? (
+            <button
+              type="button"
+              onClick={() => {
+                void releaseHead.refetch();
+              }}
+            >
+              Retry
+            </button>
+          ) : null}
+          {releaseHead.data?.canPublish ? (
+            <DocumentPublishControls
+              apiRoute={releaseHead.apiRoute}
+              docKind="page"
+              docId={releaseHead.documentId!}
+              siteId={releaseHead.siteId!}
+              locale={releaseHead.locale}
+              latestVersionId={releaseHead.data.latestVersionId}
+              navigationUpdatedAt={null}
+              modified={false}
+              headState={releaseHead.data}
+              headAvailable={releaseHead.status === "ready"}
+              onChanged={() => {
+                void releaseHead.refetch();
+              }}
+            />
+          ) : null}
+        </div>
+      );
+    }
+
+    const liveHead = () =>
+      new Response(
+        JSON.stringify({
+          canPublish: true,
+          orgDefaultReach: "listed",
+          latestVersionId: VER_ID,
+          head: {
+            id: "66666666-6666-4666-8666-666666666666",
+            status: "live",
+            path: "/live-page",
+            releaseId: "77777777-7777-4777-8777-777777777777",
+            headRevision: 1,
+            reach: "listed",
+            sourceVersionId: VER_ID,
+            sourceUpdatedAt: null,
+            withdrawalCause: null,
+            publishedAt: "2026-12-01T07:00:00.000Z",
+            updatedAt: "2026-12-01T07:00:00.000Z",
+          },
+          siteNavigations: [],
+        }),
+        { status: 200 },
+      );
+
+    let calls = 0;
+    fetchMock.mockImplementation(() => {
+      calls += 1;
+      if (calls === 2) {
+        return Promise.resolve(
+          new Response(JSON.stringify({ error: "Unavailable" }), {
+            status: 503,
+          }),
+        );
+      }
+      return Promise.resolve(liveHead());
+    });
+
+    const { rerender } = render(
+      <QueryClientProvider client={queryClient}>
+        <UnconfirmedHarness tick={1} />
+      </QueryClientProvider>,
+    );
+
+    expect(
+      await screen.findByRole("button", { name: "Withdraw" }),
+    ).toBeTruthy();
+
+    payloadUiMocks.docInfo = {
+      ...payloadUiMocks.docInfo,
+      lastUpdateTime: 21,
+      versionCount: 2,
+    };
+    rerender(
+      <QueryClientProvider client={queryClient}>
+        <UnconfirmedHarness tick={2} />
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() =>
+      expect(screen.getByTestId("i5-status").textContent).toBe("unavailable"),
+    );
+    expect(screen.queryByRole("button", { name: "Withdraw" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Publish" })).toBeTruthy();
+    expect(screen.getByTestId("i5-pub-desc").textContent).toMatch(
+      /could not confirm.*last confirmed:\s*public/i,
+    );
+
+    fireEvent.click(await screen.findByRole("button", { name: "Retry" }));
+    await waitFor(() =>
+      expect(screen.getByTestId("i5-status").textContent).toBe("ready"),
+    );
+    expect(
+      await screen.findByRole("button", { name: "Withdraw" }),
+    ).toBeTruthy();
+  });
+
   it("item 13: submitting Publish or Withdraw dialogs never bubbles submit to an ancestor editor form", async () => {
     const editorSubmit = vi.fn();
     const onChanged = vi.fn();
@@ -1193,6 +1359,7 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
             {publishTarget
               ? createPortal(
                   <DocumentPublishControls
+                    headAvailable
                     apiRoute="/web-studio/api"
                     docKind="page"
                     docId={DOC_ID}

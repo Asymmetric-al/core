@@ -568,6 +568,10 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
         await deleter.connect();
         try {
           await deleter.query("begin");
+          const deleterPid = Number(
+            (await deleter.query("select pg_catalog.pg_backend_pid() as pid"))
+              .rows[0].pid,
+          );
           await deleter.query("delete from cms.pages where id = $1", [
             pageOrder2.id,
           ]);
@@ -595,7 +599,23 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
             sawPending,
             `${mode} order 2: the publish opened its intent before the deletion committed`,
           ).toBe(true);
-          await new Promise((resolve) => setTimeout(resolve, 100));
+          let sawWait = false;
+          const waitDeadline = Date.now() + 10_000;
+          while (!publishSettled && Date.now() < waitDeadline) {
+            const waiting = await s.admin.query(
+              "select 1 from pg_catalog.pg_stat_activity where $1::int = any(pg_catalog.pg_blocking_pids(pid))",
+              [deleterPid],
+            );
+            if (waiting.rows.length > 0) {
+              sawWait = true;
+              break;
+            }
+            await new Promise((resolve) => setTimeout(resolve, 25));
+          }
+          expect(
+            sawWait,
+            `${mode} order 2: the publish waited for the deletion`,
+          ).toBe(true);
           await deleter.query("commit");
 
           const pubRes2 = await publishPromise;

@@ -6,9 +6,12 @@ export type CoreLinkCase = {
   pagePaths: string[];
   workerIds: string[];
   fundIds: string[];
+  unreadable?: boolean;
 };
 
 const none = { pagePaths: [], workerIds: [], fundIds: [] };
+const unreadable = { ...none, unreadable: true };
+const toWorker = { pagePaths: [], workerIds: [LINK_WORKER], fundIds: [] };
 
 export const CORE_LINK_CASES: CoreLinkCase[] = [
   { href: "/jl", pagePaths: ["/", "/jl"], workerIds: [], fundIds: [] },
@@ -96,4 +99,49 @@ export const CORE_LINK_CASES: CoreLinkCase[] = [
   { href: "mailto:someone@example.com", ...none },
   { href: "#section", ...none },
   { href: "/a/b/c/d/e/f/g/h/i/j/k", ...none },
+  { href: "https://asymmetric.al:/workers/" + LINK_WORKER, ...unreadable },
+  { href: "https://asymmetric.al.:/jl", ...unreadable },
+  { href: "https://asymmetric%2eal/workers/" + LINK_WORKER, ...unreadable },
+  { href: "https://ASYMMETRIC.AL/workers/" + LINK_WORKER, ...toWorker },
+  { href: "https://asymmetric。al/workers/" + LINK_WORKER, ...unreadable },
+  { href: "https:\\\\asymmetric.al\\workers\\" + LINK_WORKER, ...toWorker },
+  { href: "ht\ttps://asymmetric.al/workers/" + LINK_WORKER, ...toWorker },
+  { href: "https://asym\nmetric.al/workers/" + LINK_WORKER, ...toWorker },
+  {
+    href: "https://asymmetric.al\r\n/jl",
+    pagePaths: ["/", "/jl"],
+    workerIds: [],
+    fundIds: [],
+  },
+  { href: "https://user@asymmetric.al/workers/" + LINK_WORKER, ...unreadable },
+  { href: "https://asymmetric.al@partner.example/team", ...unreadable },
+  { href: "//asymmetric.al:/workers/" + LINK_WORKER, ...unreadable },
+  { href: "https://partner.example:/team", ...unreadable },
+  { href: "https://asymmetric.al:443/workers/" + LINK_WORKER, ...toWorker },
+  { href: "https://asymmetric.al:65536/workers/" + LINK_WORKER, ...unreadable },
+  { href: "https://[::1]/team", ...unreadable },
+  {
+    href: "/team//../story",
+    pagePaths: ["/team/story"],
+    workerIds: [],
+    fundIds: [],
+  },
+  { href: "/workers//../" + LINK_WORKER, ...toWorker },
+  { href: "https://asymmetric.al/workers//../" + LINK_WORKER, ...toWorker },
+  { href: "/workers/%20/../" + LINK_WORKER, ...toWorker },
+  {
+    href: "/team?workerId%20=" + LINK_WORKER,
+    pagePaths: ["/team"],
+    workerIds: [],
+    fundIds: [],
+  },
+  { href: "https://core-relative.invalid/team", ...none },
+  { href: "/workers/" + LINK_WORKER + "%09", ...toWorker },
+  { href: "/workers/%20/" + LINK_WORKER, ...toWorker },
+  {
+    href: "/team?workerId=%C2%A0" + LINK_WORKER,
+    pagePaths: ["/team"],
+    workerIds: [LINK_WORKER],
+    fundIds: [],
+  },
 ];

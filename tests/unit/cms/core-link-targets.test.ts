@@ -8,11 +8,12 @@ const ownHosts = new Set(designations.CORE_SHARED_HOSTS);
 describe("AL-2680 WP7 3b items 12 and 17: one reading of a link on the organization's own site", () => {
   it.each(CORE_LINK_CASES)(
     "reads $href as the SQL reader does",
-    ({ href, pagePaths, workerIds, fundIds }) => {
+    ({ href, pagePaths, workerIds, fundIds, unreadable }) => {
       expect(designations.readCoreLinkTargets(href, ownHosts)).toEqual({
         pagePaths,
         workerIds,
         fundIds,
+        unreadable: unreadable ?? false,
       });
     },
   );
