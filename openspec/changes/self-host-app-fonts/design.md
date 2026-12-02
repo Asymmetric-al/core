@@ -12,10 +12,11 @@ variable are used across each family's modules, so Unicode selection remains a
 single family. Geist Mono receives Next's internal identifier `GeistMono`; its
 original bytes and the public `--font-geist-mono` variable remain unchanged.
 
-Keep the three existing Arial metric fallback faces explicitly. The local
-loader's automatic metric algorithm differs from Google's cached metrics;
-allowing it to recalculate would change fallback layout. These fallback faces
-are not replacements for missing web-font assets.
+Keep the existing metric-adjusted Arial fallbacks for Inter and Syne. Geist
+Mono uses local Courier New or Liberation Mono with overrides derived from the
+bundled font's character advance, ascent, descent and line gap. A delayed font
+response can then change the glyph shapes while keeping text bounds stable.
+The compiler still requires every reviewed web-font asset.
 
 The manifest records captured CSS/asset URLs and hashes, embedded version and
 copyright metadata, OFL source files, descriptors and representative glyphs.

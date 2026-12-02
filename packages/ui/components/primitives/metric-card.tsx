@@ -114,14 +114,7 @@ export function MetricCard({
           >
             {state === "loading" ? (
               <>
-                <Skeleton
-                  className={cn(
-                    "w-16",
-                    !compact && "h-6 sm:h-7",
-                    compact === "sm" && "h-5 sm:h-7",
-                    compact === "xl" && "h-5 xl:h-7",
-                  )}
-                />
+                <Skeleton className="h-lh w-16" />
                 <span className="sr-only">Loading</span>
               </>
             ) : state === "unavailable" ? (

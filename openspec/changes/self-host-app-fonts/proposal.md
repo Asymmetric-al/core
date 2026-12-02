@@ -11,8 +11,10 @@ This affects the shared root layout before application routes can render.
 
 - Check in the existing Inter, Syne and Geist Mono assets with OFL notices and
   hash provenance; load them through the supported local-font API in shared UI.
-- Preserve all weights, Unicode subsets, fallback metrics, public font
-  variables and preload choices across the three apps.
+- Preserve all weights, Unicode subsets, public font variables and preload
+  choices across the three apps. Retain the Inter and Syne fallback metrics
+  and match the Geist Mono fallback to the bundled font so labels and numbers
+  hold their position during loading.
 - Prove the real shared export compiles and loads fonts without network access;
   missing font files remain hard failures.
 

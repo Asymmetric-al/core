@@ -306,16 +306,21 @@ function WorkerDirectoryFilters({
               onChange={setRegionFilter}
             />
 
-            {hasActiveFilters && (
+            <span
+              className={cn(
+                "inline-flex shrink-0",
+                !hasActiveFilters && "invisible",
+              )}
+            >
               <Button
                 variant="ghost"
                 onClick={clearFilters}
-                className="shrink-0"
+                disabled={!hasActiveFilters}
                 aria-label="Clear all filters"
               >
                 <X className="size-5" aria-hidden="true" />
               </Button>
-            )}
+            </span>
           </div>
         </div>
       </div>
@@ -338,7 +343,7 @@ function DirectoryFilter({
 }) {
   return (
     <DropdownMenu>
-      <div className="min-w-0 max-w-full flex-auto sm:max-w-56">
+      <div className="min-w-0 grow basis-0 sm:w-48 sm:flex-none">
         <DropdownMenuTrigger
           render={
             <Button
@@ -347,7 +352,7 @@ function DirectoryFilter({
               aria-label={`${label}: ${value}`}
             >
               <Icon data-icon="inline-start" aria-hidden />
-              <span className="truncate">
+              <span className="min-w-0 flex-1 truncate text-left">
                 {value === "All" ? label : value}
               </span>
               <ChevronDown data-icon="inline-end" aria-hidden />

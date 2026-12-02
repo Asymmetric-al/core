@@ -54,7 +54,13 @@ import type { Snapshot } from "../lib/factory";
 /** A snapshot plus the browser's own receive time, which freshness uses. */
 type Observed = Snapshot & { receivedAt: number };
 
-export function Console({ scope }: { scope: string }) {
+type ConsoleProps = {
+  scope: string;
+  identity: Snapshot["identity"];
+  fixtureLabel: string | null;
+};
+
+export function Console(props: ConsoleProps) {
   const [client] = useState(
     () =>
       new QueryClient({
@@ -71,7 +77,7 @@ export function Console({ scope }: { scope: string }) {
   );
   return (
     <QueryClientProvider client={client}>
-      <Workspace scope={scope} />
+      <Workspace {...props} />
     </QueryClientProvider>
   );
 }
@@ -88,6 +94,16 @@ const TABS = [
   ["performance", "Performance"],
 ] as const;
 type Tab = (typeof TABS)[number][0];
+
+const connectionDescriptions = {
+  Connecting: "Reading the factory…",
+  Live: "Reading the factory every 10 seconds",
+  Paused: "Display updates paused in this browser; the factory keeps working",
+  Stale: "No fresh observation; controls are disabled until a refresh succeeds",
+  Disconnected:
+    "Read failed. Refresh before acting. Any visible details are historical.",
+  Unavailable: "Factory state is unavailable. Controls cannot be confirmed.",
+};
 
 function useClock() {
   const [now, setNow] = useState(0);
@@ -127,7 +143,7 @@ function subscribeHash(update: () => void) {
   return () => window.removeEventListener("hashchange", update);
 }
 
-function Workspace({ scope }: { scope: string }) {
+function Workspace({ scope, identity, fixtureLabel }: ConsoleProps) {
   const hash = useSyncExternalStore(
     subscribeHash,
     () => window.location.hash.slice(1),
@@ -198,6 +214,11 @@ function Workspace({ scope }: { scope: string }) {
         : snapshot.factory.state === "unavailable"
           ? "Factory state is unavailable, so no control can be confirmed."
           : null;
+  const connectionDescription =
+    snapshot?.factory.state === "unavailable" &&
+    (connection === "Live" || connection === "Paused")
+      ? "Unavailable"
+      : connection;
 
   const context = useMemo<ConsoleContextValue>(
     () => ({
@@ -236,9 +257,8 @@ function Workspace({ scope }: { scope: string }) {
                 </p>
                 <h1 className="text-xl font-semibold">Factory Console</h1>
                 <p className="break-all text-xs text-muted-foreground">
-                  {snapshot
-                    ? `${snapshot.identity.operator} · ${snapshot.identity.codebase} · instance ${snapshot.identity.instance}`
-                    : "Private owner lane"}
+                  {identity.operator} · {identity.codebase} · instance{" "}
+                  {identity.instance}
                 </p>
               </div>
             </div>
@@ -255,105 +275,118 @@ function Workspace({ scope }: { scope: string }) {
           tabIndex={-1}
           className="mx-auto flex max-w-screen-2xl flex-col gap-6 p-4 outline-none sm:p-8"
         >
-          {snapshot?.settings.fixture ? (
+          {fixtureLabel ? (
             <section
               aria-label="Synthetic data"
               className="rounded-xl border border-warning bg-warning/10 p-4 text-sm"
             >
               <p className="font-medium">Synthetic test fixture</p>
               <p className="break-words">
-                {snapshot.settings.fixture}. Nothing on this page is live
-                factory data.
+                {fixtureLabel}. Nothing on this page is live factory data.
               </p>
             </section>
           ) : null}
           <section
             aria-label="Connection"
-            className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card p-4"
+            className="flex flex-col gap-3 rounded-xl border bg-card p-4"
           >
-            <div className="flex min-w-0 flex-col gap-1 text-sm">
-              {/* Only connection changes are announced; the ticking relative
+            <div className="flex flex-col gap-3 md:flex-row md:items-start">
+              <div className="flex min-w-0 flex-1 flex-col gap-1 text-sm">
+                {/* Only connection changes are announced; the ticking relative
                   time below stays outside the live region. */}
-              <div
-                role="status"
-                aria-live="polite"
-                className="flex min-w-0 flex-col gap-1"
-              >
-                <p className="flex flex-wrap items-center gap-2 font-medium">
-                  <Badge
-                    variant={
-                      connection === "Live"
-                        ? "success"
-                        : connection === "Disconnected"
-                          ? "destructive-subtle"
-                          : "warning"
-                    }
-                  >
-                    {connection}
-                  </Badge>
-                  {connection === "Live"
-                    ? "Reading the factory every 10 seconds"
-                    : connection === "Paused"
-                      ? "Display updates paused in this browser; the factory keeps working"
-                      : connection === "Stale"
-                        ? "No fresh observation; controls are disabled until a refresh succeeds"
-                        : connection === "Disconnected"
-                          ? "The latest read failed; showing the last observation as history"
-                          : "Reading the factory…"}
-                </p>
-                {snapshot && authorityReason ? (
-                  <p className="font-medium">
-                    Controls are disabled: {authorityReason}
+                <div
+                  role="status"
+                  aria-live="polite"
+                  className="flex min-w-0 flex-col gap-1"
+                >
+                  <p className="flex items-start gap-2 font-medium">
+                    <span className="w-24 shrink-0">
+                      <Badge
+                        variant={
+                          connection === "Live"
+                            ? "success"
+                            : connection === "Disconnected"
+                              ? "destructive-subtle"
+                              : "warning"
+                        }
+                      >
+                        {connection}
+                      </Badge>
+                    </span>
+                    <span className="grid min-w-0 flex-1">
+                      {Object.entries(connectionDescriptions).map(
+                        ([state, description]) => (
+                          <span
+                            key={state}
+                            aria-hidden={
+                              state !== connectionDescription || undefined
+                            }
+                            className={
+                              state === connectionDescription
+                                ? "col-start-1 row-start-1"
+                                : "invisible col-start-1 row-start-1"
+                            }
+                          >
+                            {description}
+                          </span>
+                        ),
+                      )}
+                    </span>
                   </p>
-                ) : null}
+                </div>
+                <p className="min-h-10 text-muted-foreground tabular-nums md:min-h-5">
+                  Last observation:{" "}
+                  {snapshot ? (
+                    <>
+                      <When value={snapshot.observedAt} /> (
+                      <Ago value={snapshot.observedAt} />)
+                    </>
+                  ) : (
+                    "none yet"
+                  )}
+                </p>
               </div>
-              <p className="text-muted-foreground">
-                Last observation:{" "}
-                {snapshot ? (
-                  <>
-                    <When value={snapshot.observedAt} /> (
-                    <Ago value={snapshot.observedAt} />)
-                  </>
-                ) : (
-                  "none yet"
-                )}
-              </p>
+              <div className="flex shrink-0 flex-wrap gap-2">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setPaused(!paused)}
+                >
+                  {paused ? (
+                    <CirclePlay aria-hidden="true" />
+                  ) : (
+                    <CirclePause aria-hidden="true" />
+                  )}
+                  <span className="grid text-left">
+                    <span
+                      aria-hidden="true"
+                      className="invisible col-start-1 row-start-1"
+                    >
+                      Resume live updates
+                    </span>
+                    <span className="col-start-1 row-start-1">
+                      {paused ? "Resume live updates" : "Pause live updates"}
+                    </span>
+                  </span>
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={query.isFetching}
+                  onClick={() => void query.refetch()}
+                >
+                  <RefreshCw aria-hidden="true" />
+                  Refresh now
+                </Button>
+              </div>
             </div>
-            <div className="flex flex-wrap gap-2">
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => setPaused(!paused)}
-              >
-                {paused ? (
-                  <CirclePlay aria-hidden="true" />
-                ) : (
-                  <CirclePause aria-hidden="true" />
-                )}
-                {paused ? "Resume live updates" : "Pause live updates"}
-              </Button>
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={query.isFetching}
-                onClick={() => void query.refetch()}
-              >
-                <RefreshCw aria-hidden="true" />
-                Refresh now
-              </Button>
-            </div>
+            <p className="text-xs text-muted-foreground">
+              Archon executes and persists everything. The Console reads Archon
+              state documents and runs, and every control goes through the
+              factory&apos;s control seam. It keeps no factory state of its own.
+              Last observation is not last progress.
+            </p>
           </section>
-          {query.isError ? (
-            <ErrorNote>
-              <p className="font-medium">No current authority to act</p>
-              <p>{failureText(query.error)}</p>
-              <p className="text-xs">
-                Anything still shown is the last successful observation.
-                Controls are disabled. Nothing is retried automatically except
-                the read itself.
-              </p>
-            </ErrorNote>
-          ) : null}
           <Tabs
             value={tab}
             onValueChange={(value) => selectTab(String(value))}
@@ -401,12 +434,17 @@ function Workspace({ scope }: { scope: string }) {
               <Performance active={tab === "performance"} />
             </TabsContent>
           </Tabs>
-          <footer className="border-t pt-4 text-xs text-muted-foreground">
-            Archon executes and persists everything. The Console reads Archon
-            state documents and runs, and every control goes through the
-            factory&apos;s control seam; it keeps no factory state of its own.
-            Last observation is not last progress.
-          </footer>
+          {query.isError ? (
+            <ErrorNote>
+              <p className="font-medium">No current authority to act</p>
+              <p>{failureText(query.error)}</p>
+              <p className="text-xs">
+                Anything still shown is the last successful observation.
+                Controls are disabled. Nothing is retried automatically except
+                the read itself.
+              </p>
+            </ErrorNote>
+          ) : null}
         </main>
         <IssueSheet issue={issue} close={() => setIssue(null)} />
         <RunDialog run={run} close={() => setRun(null)} />

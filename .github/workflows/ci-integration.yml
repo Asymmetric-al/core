@@ -455,6 +455,15 @@ jobs:
           PLAYWRIGHT_BONEYARD_TARGET: "missionary"
           PLAYWRIGHT_MISSIONARY_BASE_URL: "http://127.0.0.1:4000"
         run: bun run test:e2e:boneyard:missionary
+      - name: Donor and missionary layout stability
+        if: ${{ !cancelled() && steps.donor-ready.outcome == 'success' && steps.missionary-ready.outcome == 'success' }}
+        timeout-minutes: 6
+        env:
+          CI: "1"
+          PLAYWRIGHT_BASE_URL: "http://127.0.0.1:3005"
+          PLAYWRIGHT_MISSIONARY_BASE_URL: "http://127.0.0.1:4000"
+          PLAYWRIGHT_REPORT_DIR: "playwright-report/layout-stability"
+        run: bun run test:e2e:ui-sdk-real-apps --grep "@layout-stability"
       - name: Tenant address (missionary app)
         if: ${{ !cancelled() && steps.missionary-ready.outcome == 'success' }}
         timeout-minutes: 5

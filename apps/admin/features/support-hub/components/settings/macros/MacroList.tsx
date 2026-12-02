@@ -20,11 +20,7 @@ import { MacroPreviewLine } from "../../macros/MacroPreviewLine";
 import { useConfirm } from "../../workspace/confirm-provider";
 import { SupportEmptySection } from "../../workspace/SupportEmptySection";
 import { SettingsEditorSheet } from "../SettingsEditorSheet";
-import {
-  SettingsListState,
-  isSettingsListPending,
-  settingsHeaderAction,
-} from "../SettingsListState";
+import { SettingsListState, isSettingsListPending } from "../SettingsListState";
 import { SettingsNotAppliedNote } from "../SettingsNotAppliedNote";
 import { SettingsPanel } from "../SettingsPanel";
 import { SettingsIconButton } from "../SettingsRowActions";
@@ -93,7 +89,7 @@ export function MacroList() {
       <SettingsPanel
         title="Macros"
         description="Steps an agent runs on a conversation at once, from the reply composer or the command palette."
-        actions={settingsHeaderAction(listState, createButton)}
+        actions={createButton}
       >
         <SettingsListState noun="macros" {...listState} onRetry={query.refetch}>
           {macros.length === 0 ? (
@@ -101,7 +97,6 @@ export function MacroList() {
               icon={<Wand2 className="size-4" />}
               title="No macros yet"
               description="Create a macro for steps you repeat, such as adding a label and resolving."
-              action={createButton}
             />
           ) : (
             <ItemGroup className="gap-2">
