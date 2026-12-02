@@ -1,5 +1,6 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import {
+  existsSync,
   mkdtempSync,
   mkdirSync,
   readFileSync,
@@ -52,14 +53,54 @@ afterEach(() => {
     rmSync(path, { recursive: true, force: true });
 });
 
-it.each([
+const installerJobs = [
   ["ci-integration", "migrate", false],
   ["ci-integration", "smoke", false],
   ["ci-integration", "test-e2e-smoke", true],
   ["ci-integration", "test-e2e", true],
   ["ci-integration", "instant-nav", true],
   ["local-supabase", "local-supabase", true],
-] as const)(
+] as const;
+
+function directInstallerJobs(directory: string) {
+  const found: string[] = [];
+  for (const [workflow, name] of installerJobs) {
+    const file = workflow + ".yml";
+    if (!existsSync(join(directory, file))) continue;
+    const steps =
+      loadWorkflowDocument(join(directory, file)).jobs?.[name]?.steps ?? [];
+    if (
+      steps.some((step) =>
+        /install-canvas-deps\.sh|bunx\s+playwright\s+install/.test(
+          step.run ?? "",
+        ),
+      )
+    )
+      found.push(file + ": " + name);
+  }
+  return found;
+}
+
+it("has no direct legacy installer calls in workflow steps", () => {
+  expect(directInstallerJobs(".github/workflows")).toEqual([]);
+});
+
+it.each([
+  ["ci-integration.yml", "bash scripts/github/install-canvas-deps.sh"],
+  ["local-supabase.yml", "bunx playwright install --with-deps chromium"],
+  ["new-workflow.yaml", "bunx playwright install chromium"],
+  ["new-workflow.yml", "bash scripts/github/install-canvas-deps.sh"],
+])("rejects a direct installer in an additional job in %s", (file, command) => {
+  const directory = mkdtempSync(join(tmpdir(), "ci-installer-workflows-"));
+  scratch.push(directory);
+  writeFileSync(
+    join(directory, file),
+    `jobs:\n  seventh:\n    runs-on: ubuntu-latest\n    steps:\n      - run: |\n          echo setup\n          ${command}\n`,
+  );
+  expect(directInstallerJobs(directory)).toEqual([file + ": seventh"]);
+});
+
+it.each(installerJobs)(
   "uses verified installers in %s / %s",
   (workflow, name, browser) => {
     const steps = loadWorkflowDocument(`.github/workflows/${workflow}.yml`)
@@ -92,9 +133,6 @@ it.each([
       expect(chromium?.run).toBe("bash scripts/github/install-chromium.sh");
       expect(chromium?.["continue-on-error"]).toBeUndefined();
     }
-    expect(steps.map((step) => step.run).join("\n")).not.toMatch(
-      /install-canvas-deps\.sh|bunx\s+playwright\s+install/,
-    );
   },
 );
 
