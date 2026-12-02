@@ -587,4 +587,26 @@ describe("G1: isLegacyPlatformHost exempts loopback addresses and exact/whole-la
     expect(res?.status).toBe(404);
     expect(res?.headers.get("cache-control")).toBe("no-store");
   });
+
+  it("P1: strips trailing dot and port before testing any exemption including loopback addresses", async () => {
+    const cases = [
+      ["127.0.0.1.", true],
+      ["127.0.0.1.:3000", true],
+      ["0.0.0.0.", true],
+      ["localhost.", true],
+      ["LOCALHOST.:3000", true],
+      ["127.0.0.1.example.org", false],
+      ["127.example.org.", false],
+    ] as const;
+    for (const [host, expected] of cases) {
+      expect(isLegacyPlatformHost(host, customEnv), host).toBe(expected);
+    }
+
+    const { NextRequest } = await import("next/server");
+    const req = new NextRequest("http://127.0.0.1/about", {
+      headers: { host: "127.0.0.1." },
+    });
+    const res = await refuseInactiveCustomHost(req, customEnv, answering([]));
+    expect(res).toBeNull();
+  });
 });
