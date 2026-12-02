@@ -61,3 +61,35 @@ it("reports each failed test and collection failure, with its file rerun, and pr
   expect(run().status).toBe(0);
   expect(existsSync(summary)).toBe(false);
 }, 30_000);
+
+it("reports an unexpected browser case with its project, config and line", () => {
+  const root = mkdtempSync(path.join(tmpdir(), "core-browser-summary-"));
+  roots.push(root);
+  const summary = path.join(root, "summary.md");
+  const runner = path.resolve("node_modules/@playwright/test");
+  const config = path.join(root, "playwright.config.cjs");
+  writeFileSync(
+    config,
+    `module.exports = { reporter: [["list"], [${JSON.stringify(path.resolve("scripts/ci/playwright-failure-summary.mjs"))}]], projects: [{name: "sample project"}] }`,
+  );
+  writeFileSync(
+    path.join(root, "sample.spec.cjs"),
+    `const { test, expect } = require(${JSON.stringify(runner)});\ntest("browser <failure>", () => expect(1).toBe(2));\ntest("expected pass", () => {});`,
+  );
+  const result = spawnSync(
+    process.execPath,
+    [path.join(runner, "cli.js"), "test", "-c", config],
+    {
+      cwd: root,
+      env: { ...process.env, GITHUB_STEP_SUMMARY: summary },
+      encoding: "utf8",
+    },
+  );
+  expect(result.status).toBe(1);
+  const text = readFileSync(summary, "utf8");
+  expect(text).toContain("browser &lt;failure&gt;");
+  expect(text).toContain(
+    "bunx playwright test --config 'playwright.config.cjs' --project 'sample project' --retries=0 'sample.spec.cjs:2'",
+  );
+  expect(text).not.toContain("expected pass");
+}, 30_000);
