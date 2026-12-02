@@ -2,6 +2,7 @@ import { resolveTenantStripe } from "./tenant-client";
 import {
   advanceContributionRefundAttempt,
   noteContributionRefundRecovery,
+  isContributionRefundReplayCurrent,
   releaseContributionRefundClaim,
   convergePendingContributionRefundWorkflow,
   finalizeContributionRefundAttempt,
@@ -535,6 +536,26 @@ export async function reconcileAgedClaimedContributionRefundAttempt(params: {
       stripe.refunds.create &&
       Date.now() - Date.parse(attempt.claimedAt) < REFUND_REPLAY_WINDOW_MS
     ) {
+      if (!(await isContributionRefundReplayCurrent(supabaseAdmin, attempt))) {
+        return waiting(
+          "The original refund decision is no longer current. Posting remains blocked.",
+        );
+      }
+      const frozen = attempt.recoveryContext?.charge;
+      if (!frozen?.id || !Number.isSafeInteger(frozen.amountRefunded)) {
+        return waiting(
+          "The original charge balance was not recorded. Posting remains blocked.",
+        );
+      }
+      const charge = await stripe.charges.retrieve(frozen.id);
+      if (
+        charge.id !== frozen.id ||
+        charge.amount_refunded !== frozen.amountRefunded
+      ) {
+        return waiting(
+          "The charge or its refunded amount has changed. Posting remains blocked.",
+        );
+      }
       try {
         matchedRefund = (
           await submitRefundParameters(

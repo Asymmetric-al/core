@@ -34,6 +34,7 @@ const PLATFORM_GENERATED_ERROR_CODES: ReadonlySet<string> = new Set([
 
 type RefundRecoveryContext = {
   legacy?: boolean;
+  charge?: { id: string; amountRefunded: number } | null;
   needsPerson?: boolean;
   reason?: string;
   approvalId: string | null;
@@ -271,6 +272,11 @@ export async function claimContributionRefundAttempt(input: {
     if (raw === "posted_gift_mutation_refused") {
       throw new ApiHttpError(409, POSTED_GIFT_MUTATION_UNAVAILABLE_REASON);
     }
+    if (raw === "gift_refund_still_unresolved")
+      throw new ApiHttpError(
+        409,
+        "A refund of this gift is still being confirmed.",
+      );
     if (raw === "refund_attempt_conflict") {
       throw new ApiHttpError(409, REFUND_ATTEMPT_CONFLICT_MESSAGE);
     }
@@ -393,6 +399,7 @@ type FinalizeRefundAttemptLockedRow = ContributionRefundAttemptRow & {
 type RefundAttemptMutationRpcClient = {
   rpc(
     fn:
+      | "contribution_refund_replay_current"
       | "note_contribution_refund_recovery"
       | "advance_contribution_refund_attempt"
       | "finalize_contribution_refund_attempt_locked"
@@ -423,10 +430,27 @@ export async function noteContributionRefundRecovery(input: {
   if (error)
     throw new Error(error.message ?? "Could not record refund recovery.");
 }
+export async function isContributionRefundReplayCurrent(
+  supabaseAdmin: SupabaseAdmin,
+  attempt: ContributionRefundAttempt,
+) {
+  const { data, error } = await (
+    supabaseAdmin as unknown as RefundAttemptMutationRpcClient
+  ).rpc("contribution_refund_replay_current", {
+    p_tenant_id: attempt.tenantId,
+    p_attempt_id: attempt.id,
+    p_expected_updated_at: attempt.updatedAt,
+  });
+  if (error)
+    throw new Error(error.message ?? "Could not confirm the refund decision.");
+  return data === true;
+}
+
 export async function advanceContributionRefundAttempt(input: {
   supabaseAdmin: SupabaseAdmin;
   attempt: ContributionRefundAttempt;
   parameters?: Stripe.RefundCreateParams;
+  charge?: RefundRecoveryContext["charge"];
 }): Promise<ContributionRefundAttempt | null> {
   const { data, error } = await (
     input.supabaseAdmin as unknown as RefundAttemptMutationRpcClient
@@ -435,6 +459,7 @@ export async function advanceContributionRefundAttempt(input: {
     p_attempt_id: input.attempt.id,
     p_expected_updated_at: input.attempt.updatedAt,
     p_parameters: input.parameters ?? null,
+    p_charge_snapshot: input.charge ?? null,
   });
   if (error) throw new Error(error.message ?? "Refund ownership check failed.");
   const row = (Array.isArray(data) ? data[0] : data) as

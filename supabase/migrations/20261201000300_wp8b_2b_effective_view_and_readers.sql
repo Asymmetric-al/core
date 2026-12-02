@@ -32,7 +32,8 @@
 --     AND to_regprocedure('public.claim_correction_receipt_snapshot(uuid,uuid,uuid,text,jsonb,boolean,integer)') IS NOT NULL
 --     AND to_regprocedure('public.check_correction_receipt_claim_current(uuid,uuid,uuid,uuid)') IS NOT NULL
 --     AND to_regprocedure('public.note_contribution_refund_recovery(uuid,uuid,timestamptz,text,boolean)') IS NOT NULL
---     AND to_regprocedure('public.advance_contribution_refund_attempt(uuid,uuid,timestamptz,jsonb)') IS NOT NULL
+--     AND to_regprocedure('public.contribution_refund_replay_current(uuid,uuid,timestamptz)') IS NOT NULL
+--     AND to_regprocedure('public.advance_contribution_refund_attempt(uuid,uuid,timestamptz,jsonb,jsonb)') IS NOT NULL
 --     AND to_regprocedure('public.claim_contribution_refund_attempt_locked(uuid,uuid,bigint,text,uuid,uuid,text)') IS NOT NULL
 --     AND to_regprocedure('public.finalize_contribution_refund_attempt_locked(uuid,text,timestamptz,jsonb,text)') IS NOT NULL
 --     AND to_regprocedure('public.release_contribution_refund_claim_locked(uuid,text,timestamptz,uuid)') IS NOT NULL
@@ -1871,9 +1872,41 @@ ALTER FUNCTION public.note_contribution_refund_recovery(UUID, UUID, TIMESTAMPTZ,
 REVOKE ALL ON FUNCTION public.note_contribution_refund_recovery(UUID, UUID, TIMESTAMPTZ, TEXT, BOOLEAN) FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.note_contribution_refund_recovery(UUID, UUID, TIMESTAMPTZ, TEXT, BOOLEAN) TO service_role;
 
+CREATE FUNCTION public.contribution_refund_replay_current(
+  p_tenant_id UUID, p_attempt_id UUID, p_expected_updated_at TIMESTAMPTZ
+)
+RETURNS BOOLEAN LANGUAGE sql STABLE SECURITY DEFINER SET search_path = ''
+AS $fn$
+  SELECT EXISTS (
+    SELECT 1 FROM public.contribution_refund_attempts a
+    JOIN public.donations d ON d.tenant_id = a.tenant_id AND d.id = a.donation_id
+    WHERE a.tenant_id = p_tenant_id AND a.id = p_attempt_id AND a.updated_at = p_expected_updated_at
+      AND a.state = 'claimed' AND a.recovery_context ? 'parameters'
+      AND a.recovery_context->>'needsPerson' IS NULL
+      AND (d.intake_format IS DISTINCT FROM 'line_based' OR NOT EXISTS (
+        SELECT FROM public.posted_gifts g WHERE g.tenant_id = a.tenant_id AND g.donation_id = a.donation_id))
+      AND (a.recovery_context->>'approvalId' IS NULL OR EXISTS (
+        SELECT FROM public.contribution_correction_requests r
+        WHERE r.tenant_id = a.tenant_id AND r.donation_id = a.donation_id AND r.id::text = a.recovery_context->>'approvalId'
+          AND r.status = 'approved' AND r.action_type = 'refund' AND r.payload->>'amount' = a.requested_amount::text))
+      AND NOT EXISTS (
+        SELECT FROM public.contribution_correction_requests r
+        WHERE r.tenant_id = a.tenant_id AND r.donation_id = a.donation_id AND r.status = 'approved'
+          AND r.action_type = 'refund' AND r.id::text IS DISTINCT FROM a.recovery_context->>'approvalId'
+          AND r.decided_at >= a.created_at)
+      AND NOT EXISTS (
+        SELECT FROM public.contribution_refund_attempts other
+        WHERE other.tenant_id = a.tenant_id AND other.donation_id = a.donation_id AND other.id <> a.id
+          AND (other.created_at >= a.created_at OR other.state = 'claimed'
+               OR other.provider_outcome->>'status' IN ('pending','requires_action','local_update_failed'))))
+$fn$;
+ALTER FUNCTION public.contribution_refund_replay_current(UUID, UUID, TIMESTAMPTZ) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.contribution_refund_replay_current(UUID, UUID, TIMESTAMPTZ) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.contribution_refund_replay_current(UUID, UUID, TIMESTAMPTZ) TO service_role;
+
 CREATE FUNCTION public.advance_contribution_refund_attempt(
   p_tenant_id UUID, p_attempt_id UUID, p_expected_updated_at TIMESTAMPTZ,
-  p_parameters JSONB DEFAULT NULL
+  p_parameters JSONB DEFAULT NULL, p_charge_snapshot JSONB DEFAULT NULL
 )
 RETURNS SETOF public.contribution_refund_attempts
 LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = ''
@@ -1881,7 +1914,7 @@ AS $fn$
   UPDATE public.contribution_refund_attempts AS a
      SET updated_at = GREATEST(pg_catalog.clock_timestamp(), a.updated_at + interval '1 microsecond'),
          recovery_context = CASE WHEN p_parameters IS NULL THEN a.recovery_context
-           ELSE a.recovery_context || pg_catalog.jsonb_build_object('parameters', p_parameters) END
+           ELSE a.recovery_context || pg_catalog.jsonb_build_object('parameters', p_parameters, 'charge', p_charge_snapshot) END
    WHERE a.tenant_id = p_tenant_id AND a.id = p_attempt_id
      AND a.updated_at = p_expected_updated_at
      AND a.recovery_context->>'needsPerson' IS NULL
@@ -1894,9 +1927,9 @@ AS $fn$
               AND a.updated_at <= pg_catalog.clock_timestamp() - interval '5 minutes'))))
   RETURNING a.*;
 $fn$;
-ALTER FUNCTION public.advance_contribution_refund_attempt(UUID, UUID, TIMESTAMPTZ, JSONB) OWNER TO postgres;
-REVOKE ALL ON FUNCTION public.advance_contribution_refund_attempt(UUID, UUID, TIMESTAMPTZ, JSONB) FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.advance_contribution_refund_attempt(UUID, UUID, TIMESTAMPTZ, JSONB) TO service_role;
+ALTER FUNCTION public.advance_contribution_refund_attempt(UUID, UUID, TIMESTAMPTZ, JSONB, JSONB) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.advance_contribution_refund_attempt(UUID, UUID, TIMESTAMPTZ, JSONB, JSONB) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.advance_contribution_refund_attempt(UUID, UUID, TIMESTAMPTZ, JSONB, JSONB) TO service_role;
 
 CREATE FUNCTION public.claim_contribution_refund_attempt_locked(
   p_tenant_id UUID,
@@ -2028,6 +2061,14 @@ BEGIN
        )
      ) THEN
     RAISE EXCEPTION 'posted_gift_mutation_refused' USING ERRCODE = '23514';
+  END IF;
+
+  IF EXISTS (
+    SELECT FROM public.contribution_refund_attempts a
+     WHERE a.tenant_id = p_tenant_id AND a.donation_id = p_donation_id
+       AND (a.state = 'claimed' OR a.provider_outcome->>'status' IN ('pending','requires_action','local_update_failed'))
+  ) THEN
+    RAISE EXCEPTION 'gift_refund_still_unresolved' USING ERRCODE = '40001';
   END IF;
 
   INSERT INTO public.contribution_refund_attempts (

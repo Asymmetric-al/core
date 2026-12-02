@@ -88,7 +88,8 @@ END;
 $refuse$;
 
 DROP FUNCTION IF EXISTS public.note_contribution_refund_recovery(UUID, UUID, TIMESTAMPTZ, TEXT, BOOLEAN);
-DROP FUNCTION IF EXISTS public.advance_contribution_refund_attempt(UUID, UUID, TIMESTAMPTZ, JSONB);
+DROP FUNCTION IF EXISTS public.contribution_refund_replay_current(UUID, UUID, TIMESTAMPTZ);
+DROP FUNCTION IF EXISTS public.advance_contribution_refund_attempt(UUID, UUID, TIMESTAMPTZ, JSONB, JSONB);
 ALTER TABLE public.contribution_refund_attempts DROP COLUMN recovery_context;
 DROP FUNCTION IF EXISTS public.apply_contribution_adjustment_locked(UUID, UUID, TEXT, JSONB, TEXT, UUID, TEXT, TEXT, TEXT, UUID, UUID, TEXT, JSONB);
 DROP FUNCTION IF EXISTS public.converge_contribution_refund_attempt_locked(UUID, UUID, JSONB, UUID);

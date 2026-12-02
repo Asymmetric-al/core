@@ -284,6 +284,9 @@ export async function refundContributionThroughStripe(
     supabaseAdmin: input.supabaseAdmin,
     attempt: refundAttempt,
     parameters,
+    charge: liveCharge
+      ? { id: liveCharge.id, amountRefunded: liveCharge.amount_refunded }
+      : null,
   });
   if (!dispatch) throw refundInProgress();
   activeRefundAttempt = dispatch;

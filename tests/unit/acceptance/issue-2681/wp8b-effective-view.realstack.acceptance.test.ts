@@ -3138,7 +3138,13 @@ describe.skipIf(!ADMIN_URL)(
         });
         expect(first.ok).toBe(true);
         if (!first.ok) throw new Error("Fixture claim failed.");
-        const { id, token } = first.rows[0]!;
+        const { id, token: reserved } = first.rows[0]!;
+        const { token } = (
+          await db.query(
+            "SELECT updated_at::text AS token FROM public.advance_contribution_refund_attempt($1,$2,$3,'{}')",
+            [fx.A.tenant, id, reserved],
+          )
+        ).rows[0]!;
         const standing = () =>
           db.query(
             "SELECT public.contribution_refund_replay_current($1,$2,$3) AS current",
@@ -3877,7 +3883,8 @@ describe.skipIf(!ADMIN_URL)(
           "public.check_correction_receipt_claim_current(uuid,uuid,uuid,uuid)",
           "public.claim_contribution_refund_attempt_locked(uuid,uuid,bigint,text,uuid,uuid,text)",
           "public.note_contribution_refund_recovery(uuid,uuid,timestamptz,text,boolean)",
-          "public.advance_contribution_refund_attempt(uuid,uuid,timestamptz,jsonb)",
+          "public.contribution_refund_replay_current(uuid,uuid,timestamptz)",
+          "public.advance_contribution_refund_attempt(uuid,uuid,timestamptz,jsonb,jsonb)",
           "public.finalize_contribution_refund_attempt_locked(uuid,text,timestamptz,jsonb,text)",
           "public.release_contribution_refund_claim_locked(uuid,text,timestamptz,uuid)",
           "public.converge_contribution_refund_attempt_locked(uuid,uuid,jsonb,uuid)",
