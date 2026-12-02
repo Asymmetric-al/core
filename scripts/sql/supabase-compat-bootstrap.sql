@@ -100,6 +100,13 @@ CREATE TABLE IF NOT EXISTS auth.users (
   is_anonymous BOOLEAN DEFAULT false
 );
 
+CREATE TABLE IF NOT EXISTS auth.sessions (
+  id UUID PRIMARY KEY,
+  user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+  created_at TIMESTAMPTZ,
+  not_after TIMESTAMPTZ
+);
+
 CREATE TABLE IF NOT EXISTS auth.identities (
   id UUID PRIMARY KEY DEFAULT extensions.gen_random_uuid(),
   provider_id TEXT NOT NULL,

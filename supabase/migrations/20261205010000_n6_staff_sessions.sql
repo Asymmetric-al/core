@@ -1,13 +1,13 @@
 BEGIN;
 
 CREATE TABLE private.staff_sessions (
-  session_id uuid PRIMARY KEY,
+  session_id uuid PRIMARY KEY REFERENCES auth.sessions(id) ON DELETE CASCADE,
   last_seen_at timestamptz NOT NULL,
   ended_at timestamptz
 );
 CREATE TABLE private.staff_session_proofs (
   session_id uuid NOT NULL REFERENCES private.staff_sessions ON DELETE CASCADE,
-  tenant_id uuid NOT NULL REFERENCES public.tenants ON DELETE CASCADE,
+  tenant_id uuid NOT NULL REFERENCES public.tenants ON DELETE RESTRICT,
   proved_at timestamptz NOT NULL,
   method text NOT NULL CHECK (method IN ('password')),
   PRIMARY KEY (session_id, tenant_id)
@@ -35,7 +35,7 @@ BEGIN
 
   SELECT EXISTS (
     SELECT 1 FROM authz.memberships m JOIN public.tenants t ON t.id = m.tenant_id
-    WHERE m.user_id = p_user AND m.is_active AND m.role = 'staff' AND t.status = 'active'
+    WHERE m.user_id = p_user AND m.is_active AND m.revoked_at IS NULL AND m.role = 'staff' AND t.status = 'active'
   ) INTO v_staff;
 
   IF NOT v_staff AND NOT EXISTS (SELECT 1 FROM private.staff_sessions WHERE session_id = p_session) THEN
@@ -65,7 +65,7 @@ BEGIN
 
   IF p_tenant IS NOT NULL THEN
     PERFORM 1 FROM authz.memberships m JOIN public.tenants t ON t.id = m.tenant_id
-    WHERE m.user_id = p_user AND m.tenant_id = p_tenant AND m.is_active AND m.role = 'staff'
+    WHERE m.user_id = p_user AND m.tenant_id = p_tenant AND m.is_active AND m.revoked_at IS NULL AND m.role = 'staff'
       AND t.status = 'active' FOR SHARE OF m, t;
     IF NOT FOUND THEN RETURN '{"state":"forbidden"}'; END IF;
     SELECT method INTO v_proof FROM private.staff_session_proofs
@@ -77,6 +77,38 @@ BEGIN
   END IF;
   RETURN jsonb_build_object('state', 'active', 'user_id', p_user, 'session_id', p_session, 'proof', v_proof);
 END $$;
+
+CREATE FUNCTION private.staff_session_is_current(p_user_id uuid, p_session_id uuid)
+RETURNS boolean LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = '' AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM auth.sessions s
+    LEFT JOIN private.staff_sessions l ON l.session_id = s.id
+    WHERE s.user_id = p_user_id AND s.id = p_session_id
+      AND l.ended_at IS NULL
+      AND clock_timestamp() < s.created_at + interval '12 hours'
+      AND clock_timestamp() < coalesce(l.last_seen_at, s.created_at) + interval '60 minutes'
+      AND (s.not_after IS NULL OR clock_timestamp() < s.not_after)
+  );
+$$;
+
+CREATE FUNCTION private.staff_proof_is_fresh(p_tenant_id uuid, p_user_id uuid, p_session_id uuid)
+RETURNS boolean LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = '' AS $$
+  SELECT private.staff_session_is_current(p_user_id, p_session_id) AND EXISTS (
+    SELECT 1 FROM private.staff_session_proofs p
+    JOIN authz.memberships m ON m.tenant_id = p.tenant_id AND m.user_id = p_user_id
+    JOIN public.tenants t ON t.id = m.tenant_id
+    WHERE p.session_id = p_session_id AND p.tenant_id = p_tenant_id
+      AND p.proved_at > clock_timestamp() - interval '10 minutes'
+      AND m.is_active AND m.revoked_at IS NULL AND m.role = 'staff' AND t.status = 'active'
+  );
+$$;
+
+ALTER FUNCTION private.staff_session_is_current(uuid,uuid) OWNER TO postgres;
+ALTER FUNCTION private.staff_proof_is_fresh(uuid,uuid,uuid) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.staff_session_is_current(uuid,uuid), private.staff_proof_is_fresh(uuid,uuid,uuid)
+  FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
+GRANT EXECUTE ON FUNCTION private.staff_session_is_current(uuid,uuid), private.staff_proof_is_fresh(uuid,uuid,uuid)
+  TO tenant_guard;
 
 CREATE FUNCTION public.check_staff_session(p_tenant_id uuid)
 RETURNS jsonb LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = '' AS $$
