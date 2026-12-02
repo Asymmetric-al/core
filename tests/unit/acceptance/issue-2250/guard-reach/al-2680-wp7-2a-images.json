@@ -1,0 +1,13 @@
+{
+  "pullRequest": 2893,
+  "reasons": [
+    "PR #2893: fix(media): enforce update audience and image custody throughout reads and writes.",
+    "PR #2893: feat(updates): upload and display custody images across feed readers."
+  ],
+  "entries": [
+    "authz.ministry_update_asset_ids(text,jsonb) EXECUTE",
+    "private.record_media_uses(uuid,uuid,uuid) EXECUTE",
+    "private.require_own_update_media(uuid,uuid,uuid,text,jsonb) EXECUTE",
+    "private.retained_update_media(uuid,uuid,uuid,uuid) EXECUTE"
+  ]
+}

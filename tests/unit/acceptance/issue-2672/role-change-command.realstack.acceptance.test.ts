@@ -53,10 +53,9 @@ import { randomUUID } from "node:crypto";
 
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
 
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
-const IN_MIGRATE_JOB =
-  process.env.GITHUB_ACTIONS === "true" && process.env.GITHUB_JOB === "migrate";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "the migrate job sets TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",

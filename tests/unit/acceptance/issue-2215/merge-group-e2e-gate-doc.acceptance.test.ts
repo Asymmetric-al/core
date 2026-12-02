@@ -69,7 +69,7 @@ describe("#2215 docs/ci.md test-e2e bullet", () => {
       missing(bullet(), [
         /still runs on the `develop` push that follows the merge/,
         /`ci-gate`, `migrate`, `smoke`, and `e2e-smoke-gate` still run and report on merge-group commits/,
-        /`e2e-smoke-gate` still needs `migrate`, `smoke`, and `test-e2e-smoke` to succeed \(fails closed\)/,
+        /`e2e-smoke-gate` still needs all five database jobs, `smoke`, and `test-e2e-smoke` to succeed \(fails closed\)/,
       ]),
     ).toEqual([]);
   });

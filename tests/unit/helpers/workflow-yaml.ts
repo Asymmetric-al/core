@@ -15,6 +15,7 @@ import {
   type ExprNode,
   type ExprValue,
 } from "./github-expression";
+import { MIGRATION_JOBS, PROGRAM_SHARDS, SEED_READY } from "./migrate-jobs";
 import { validateCiGate } from "../../../scripts/verify/ci-build-policy.mjs";
 
 /** Parsed GitHub Actions workflow (jobs map only). */
@@ -86,14 +87,16 @@ export function isPinnedForkRejectIf(condition: unknown): boolean {
  * Exact `if:` pins for the reject and gate jobs, as the real workflows write
  * them today (compared after {@link normalizeWorkflowExpression}); `null`
  * means "absent". Steps: in a reject job, step 0 is pinned to
- * {@link FORK_REJECT_IF} and every other step to absent; in a gate job every
- * step is absent (gate steps also have no `if` key in the key allowlist).
+ * {@link FORK_REJECT_IF} and database proofs to SEED_READY. Other reject and gate
+ * steps run with the default success condition.
  */
 export const PINNED_JOB_IFS: Record<
   string,
   { role: ModelledRole; jobIf: string | null }
 > = {
-  migrate: { role: "reject", jobIf: null },
+  ...Object.fromEntries(
+    MIGRATION_JOBS.map((id) => [id, { role: "reject" as const, jobIf: null }]),
+  ),
   smoke: {
     role: "reject",
     jobIf:
@@ -153,23 +156,17 @@ export function pinnedIfProblems(job: WorkflowJob): string[] {
     }
   };
   check(`Job '${jobId}'`, job, pin.jobIf);
-  // Reject jobs: every step after the reject step — including the migrate
-  // DATABASE_URL steps (8, 11, 12, 13), "Verify document-cutover reader role
-  // (real stack)" (14), the #2254 identity step (15), "Verify tenant
-  // isolation (real stack)" (16), "Verify authz EXECUTE grants (real stack)"
-  // (17), "Verify tenant table RLS posture (real stack)" (18), "Verify claim
-  // tables (real stack)" (19), "Verify donor spine composite FKs (real
-  // stack)" (20), "Verify RLS catalog gate (real stack)" (21) and the three
-  // AL-2674 steps (22 to 24) — is pinned
-  // to no `if:`, so none can run after the fork reject at step 0 has failed
-  // the job.
-  allSteps(job).forEach((step, index) =>
-    check(
-      `Job '${jobId}' step ${index}`,
-      step,
-      pin.role === "reject" && index === 0 ? FORK_REJECT_IF : null,
-    ),
-  );
+  for (const [index, step] of allSteps(job).entries()) {
+    let expected: string | null = null;
+    if (pin.role === "reject" && index === 0) expected = FORK_REJECT_IF;
+    else if (
+      jobId &&
+      MIGRATION_JOBS.includes(jobId) &&
+      !Object.hasOwn(MIGRATION_SETUP_KEYS, stepIdentity(step))
+    )
+      expected = SEED_READY;
+    check(`Job '${jobId}' step ${index}`, step, expected);
+  }
   return problems;
 }
 
@@ -306,6 +303,28 @@ export const MODELLED_STEP_KEYS: Record<ModelledRole, readonly string[]> = {
   gate: ["env", "name", "run", "uses", "with"],
 };
 
+const MIGRATION_JOB_KEYS = [
+  "runs-on",
+  "timeout-minutes",
+  "env",
+  "services",
+  "steps",
+];
+const MIGRATION_SETUP_KEYS = {
+  "name:Reject fork pull requests": ["name", "if", "run"],
+  "uses:actions/checkout": ["uses", "with"],
+  "name:Stage verified canvas prebuild": ["name", "run"],
+  "uses:actions/setup-node": ["uses", "with"],
+  "uses:oven-sh/setup-bun": ["uses", "with"],
+  "name:Install dependencies": ["name", "run"],
+  "name:Install PostgreSQL client": ["name", "run"],
+  "name:Apply migrations": ["name", "run"],
+  "name:Verify disposable Supabase Auth compatibility": ["name", "run"],
+  "name:Apply Payload migrations": ["name", "run"],
+  "name:Verify Payload migration status": ["name", "run"],
+  "name:Apply demo seed": ["name", "id", "run"],
+};
+
 /**
  * Exact keys per real reject/gate job and per step, as ci.yml and
  * ci-integration.yml have them today (no union per role). Steps are identified
@@ -321,63 +340,72 @@ export const MODELLED_KEYS_BY_JOB: Record<
   { job: readonly string[]; steps: Record<string, readonly string[]> }
 > = {
   migrate: {
-    job: ["runs-on", "timeout-minutes", "env", "services", "steps"],
+    job: MIGRATION_JOB_KEYS,
     steps: {
-      "name:Reject fork pull requests": ["name", "if", "run"],
-      "uses:actions/checkout": ["uses", "with"],
-      "name:Stage verified canvas prebuild": ["name", "run"],
-      "uses:actions/setup-node": ["uses", "with"],
-      "uses:oven-sh/setup-bun": ["uses", "with"],
-      "name:Install dependencies": ["name", "run"],
-      "name:Install PostgreSQL client": ["name", "run"],
-      "name:Apply migrations": ["name", "run"],
-      "name:Verify disposable Supabase Auth compatibility": ["name", "run"],
-      "name:Apply Payload migrations": ["name", "run"],
-      "name:Verify Payload migration status": ["name", "run"],
-      "name:Apply demo seed": ["name", "run"],
-      "name:Verify donation fee replay": ["name", "run"],
-      "name:Verify seed counts": ["name", "run"],
+      ...MIGRATION_SETUP_KEYS,
+      "name:Verify donation fee replay": ["name", "if", "run"],
+      "name:Verify seed counts": ["name", "if", "run"],
       "name:Verify document-cutover reader role (real stack)": [
         "name",
+        "if",
         "env",
         "run",
       ],
       "name:Verify identity email normalizer and donor keys (real stack)": [
         "name",
+        "if",
         "run",
       ],
-      "name:Verify tenant isolation (real stack)": ["name", "env", "run"],
-      "name:Verify authz EXECUTE grants (real stack)": ["name", "env", "run"],
+      "name:Verify tenant isolation (real stack)": ["name", "if", "env", "run"],
+      "name:Verify authz EXECUTE grants (real stack)": [
+        "name",
+        "if",
+        "env",
+        "run",
+      ],
       "name:Verify tenant table RLS posture (real stack)": [
         "name",
+        "if",
         "env",
         "run",
       ],
-      "name:Verify claim tables (real stack)": ["name", "env", "run"],
+      "name:Verify claim tables (real stack)": ["name", "if", "env", "run"],
       "name:Verify donor spine composite FKs (real stack)": [
         "name",
+        "if",
         "env",
         "run",
       ],
-      "name:Verify RLS catalog gate (real stack)": ["name", "env", "run"],
-      // AL-2674 (WP1): the real-stack suites of every package of the AL-2671
-      // program (one glob over issues 2670-2689), the release job's database
-      // steps and schema fingerprint with Payload's database roles, and the
-      // Payload qualification run (plan 6.7).
-      "name:Verify AL-2671 program suites, issues 2670-2689 (real stack)": [
-        "name",
-        "env",
-        "run",
-      ],
+      "name:Verify RLS catalog gate (real stack)": ["name", "if", "env", "run"],
+    },
+  },
+  "migrate-release": {
+    job: MIGRATION_JOB_KEYS,
+    steps: {
+      ...MIGRATION_SETUP_KEYS,
       "name:Verify release job database steps, schema fingerprint and CMS roles (real stack)":
-        ["name", "env", "run"],
+        ["name", "env", "if", "run"],
       "name:Qualify the pinned Payload release (cms:qualify)": [
         "name",
         "env",
+        "if",
         "run",
       ],
     },
   },
+  ...Object.fromEntries(
+    PROGRAM_SHARDS.map(({ range }) => [
+      `migrate-program-${range}`,
+      {
+        job: MIGRATION_JOB_KEYS,
+        steps: {
+          ...MIGRATION_SETUP_KEYS,
+          [`name:Verify AL-2671 program suites, issues ${range} (real stack)`]:
+            ["name", "if", "env", "run"],
+        },
+      },
+    ]),
+  ),
   smoke: {
     job: [
       "needs",
@@ -432,28 +460,7 @@ export const MODELLED_KEYS_BY_JOB: Record<
   },
 };
 
-/**
- * Steps pinned beyond their keys: exact position in the job, exact `run:` body
- * (trimmed) and exact step `env` values. Eight migrate steps: "Verify
- * document-cutover reader role (real stack)" (from develop #2169) pins
- * DOCUMENT_CUTOVER_IT_ADMIN_DATABASE_URL to exactly `${{ env.DATABASE_URL }}`;
- * the #2254 identity step after it has no step `env` (it uses the job's);
- * "Verify tenant isolation (real stack)" (#2250), "Verify authz EXECUTE
- * grants (real stack)" (#2270, one explicit test path), "Verify tenant table
- * RLS posture (real stack)" (#2251, one explicit test path), "Verify claim
- * tables (real stack)" (#2255, one explicit test path), "Verify donor spine
- * composite FKs (real stack)" (#2252, one explicit test path) and the last
- * step, "Verify RLS catalog gate (real stack)" (#2253, one explicit test
- * path), each pin TENANT_GUARD_IT_ADMIN_DATABASE_URL to exactly
- * `${{ env.DATABASE_URL }}`. AL-2674 pins "Verify seed counts" (13) to
- * `node scripts/verify/seed-counts.mjs`, which reads the expected counts from
- * supabase/seed-expectations.json, and adds three after #2253's: the AL-2671
- * program's real-stack suites (22, one glob, pinned as text, so it holds
- * however many suites the glob finds), the release job's suites with
- * Payload's database roles (23, two keys) and the Payload qualification run
- * (24, PAYLOAD_QUALIFICATION_ADMIN_URL); each key is pinned to exactly
- * `${{ env.DATABASE_URL }}`.
- */
+/** Exact positions, commands and database inputs of proofs in the fork-rejecting database jobs. */
 export const PINNED_STEP_BODIES: Record<
   string,
   Record<
@@ -484,7 +491,7 @@ export const PINNED_STEP_BODIES: Record<
     },
     "name:Verify tenant isolation (real stack)": {
       index: 16,
-      run: "bun x vitest run tests/unit/acceptance/issue-2250/tenant-guard.realstack.acceptance.test.ts tests/unit/acceptance/issue-2269/donations-embed.realstack.acceptance.test.ts tests/unit/acceptance/issue-2256/person-anchor.realstack.acceptance.test.ts tests/unit/acceptance/issue-2260/donor-feed-preferences.realstack.acceptance.test.ts tests/unit/acceptance/issue-2258/current-user-assignments.realstack.acceptance.test.ts tests/unit/acceptance/issue-2312/public-reads.realstack.acceptance.test.ts tests/unit/acceptance/issue-2402/crm-table-preferences.realstack.acceptance.test.ts tests/unit/acceptance/issue-2364/missionaries-reads.realstack.acceptance.test.ts tests/unit/acceptance/issue-2406/profiles-storage.realstack.acceptance.test.ts tests/unit/acceptance/issue-2407/editor-images.realstack.acceptance.test.ts",
+      run: "bun x vitest run --no-file-parallelism tests/unit/acceptance/issue-2250/tenant-guard.realstack.acceptance.test.ts tests/unit/acceptance/issue-2269/donations-embed.realstack.acceptance.test.ts tests/unit/acceptance/issue-2256/person-anchor.realstack.acceptance.test.ts tests/unit/acceptance/issue-2260/donor-feed-preferences.realstack.acceptance.test.ts tests/unit/acceptance/issue-2258/current-user-assignments.realstack.acceptance.test.ts tests/unit/acceptance/issue-2312/public-reads.realstack.acceptance.test.ts tests/unit/acceptance/issue-2402/crm-table-preferences.realstack.acceptance.test.ts tests/unit/acceptance/issue-2364/missionaries-reads.realstack.acceptance.test.ts tests/unit/acceptance/issue-2406/profiles-storage.realstack.acceptance.test.ts tests/unit/acceptance/issue-2407/editor-images.realstack.acceptance.test.ts",
       env: { TENANT_GUARD_IT_ADMIN_DATABASE_URL: "${{ env.DATABASE_URL }}" },
     },
     "name:Verify authz EXECUTE grants (real stack)": {
@@ -512,22 +519,33 @@ export const PINNED_STEP_BODIES: Record<
       run: "bun x vitest run tests/unit/acceptance/issue-2253/rls-catalog-gate.realstack.acceptance.test.ts",
       env: { TENANT_GUARD_IT_ADMIN_DATABASE_URL: "${{ env.DATABASE_URL }}" },
     },
-    "name:Verify AL-2671 program suites, issues 2670-2689 (real stack)": {
-      index: 22,
-      run: "bun x vitest run --no-file-parallelism tests/unit/acceptance/issue-26[78][0-9]/*.realstack.acceptance.test.ts",
-      env: { TENANT_GUARD_IT_ADMIN_DATABASE_URL: "${{ env.DATABASE_URL }}" },
-    },
+  },
+  ...Object.fromEntries(
+    PROGRAM_SHARDS.map(({ range, pattern }) => [
+      `migrate-program-${range}`,
+      {
+        [`name:Verify AL-2671 program suites, issues ${range} (real stack)`]: {
+          index: 12,
+          run: `bun x vitest run --no-file-parallelism tests/unit/acceptance/issue-${pattern}/*.realstack.acceptance.test.ts`,
+          env: {
+            TENANT_GUARD_IT_ADMIN_DATABASE_URL: "${{ env.DATABASE_URL }}",
+          },
+        },
+      },
+    ]),
+  ),
+  "migrate-release": {
     "name:Verify release job database steps, schema fingerprint and CMS roles (real stack)":
       {
-        index: 23,
-        run: "bun x vitest run tests/unit/scripts/release/release-database.realstack.test.ts tests/unit/scripts/release/schema-fingerprint.realstack.test.ts tests/unit/cms/cms-database-roles.realstack.test.ts",
+        index: 12,
+        run: "bun x vitest run --no-file-parallelism tests/unit/scripts/release/release-database.realstack.test.ts tests/unit/scripts/release/schema-fingerprint.realstack.test.ts tests/unit/cms/cms-database-roles.realstack.test.ts",
         env: {
           RELEASE_IT_ADMIN_DATABASE_URL: "${{ env.DATABASE_URL }}",
           TENANT_GUARD_IT_ADMIN_DATABASE_URL: "${{ env.DATABASE_URL }}",
         },
       },
     "name:Qualify the pinned Payload release (cms:qualify)": {
-      index: 24,
+      index: 13,
       run: "bun run cms:qualify -- --database=payload_qualification",
       env: { PAYLOAD_QUALIFICATION_ADMIN_URL: "${{ env.DATABASE_URL }}" },
     },
@@ -771,6 +789,15 @@ export function assertEnvKeysNotDenied(env: unknown, level: string): void {
   }
 }
 
+const MIGRATION_ENV_KEYS = [
+  "DATABASE_URL",
+  "PAYLOAD_DATABASE_URI",
+  "PAYLOAD_SECRET",
+  "SKIP_ENV_VALIDATION",
+  "NEXT_PUBLIC_SUPABASE_URL",
+  "NEXT_PUBLIC_SUPABASE_ANON_KEY",
+];
+
 /**
  * Exact env key names the real workflows set today, per level (both files use
  * the same workflow env). Gate jobs have no job env; the only step env is
@@ -786,14 +813,7 @@ export const MODELLED_ENV_KEYS_BY_JOB: Record<
   { job: readonly string[]; steps: Record<string, readonly string[]> }
 > = {
   migrate: {
-    job: [
-      "DATABASE_URL",
-      "PAYLOAD_DATABASE_URI",
-      "PAYLOAD_SECRET",
-      "SKIP_ENV_VALIDATION",
-      "NEXT_PUBLIC_SUPABASE_URL",
-      "NEXT_PUBLIC_SUPABASE_ANON_KEY",
-    ],
+    job: MIGRATION_ENV_KEYS,
     steps: {
       "name:Verify document-cutover reader role (real stack)": [
         "DOCUMENT_CUTOVER_IT_ADMIN_DATABASE_URL",
@@ -816,9 +836,23 @@ export const MODELLED_ENV_KEYS_BY_JOB: Record<
       "name:Verify RLS catalog gate (real stack)": [
         "TENANT_GUARD_IT_ADMIN_DATABASE_URL",
       ],
-      "name:Verify AL-2671 program suites, issues 2670-2689 (real stack)": [
-        "TENANT_GUARD_IT_ADMIN_DATABASE_URL",
-      ],
+    },
+  },
+  ...Object.fromEntries(
+    PROGRAM_SHARDS.map(({ range }) => [
+      `migrate-program-${range}`,
+      {
+        job: MIGRATION_ENV_KEYS,
+        steps: {
+          [`name:Verify AL-2671 program suites, issues ${range} (real stack)`]:
+            ["TENANT_GUARD_IT_ADMIN_DATABASE_URL"],
+        },
+      },
+    ]),
+  ),
+  "migrate-release": {
+    job: MIGRATION_ENV_KEYS,
+    steps: {
       "name:Verify release job database steps, schema fingerprint and CMS roles (real stack)":
         ["RELEASE_IT_ADMIN_DATABASE_URL", "TENANT_GUARD_IT_ADMIN_DATABASE_URL"],
       "name:Qualify the pinned Payload release (cms:qualify)": [
