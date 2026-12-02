@@ -247,6 +247,31 @@ describe.skipIf(!ADMIN_URL)(
       ).id as string;
     }
 
+    async function workerFund(side: Side, missionaryId: string) {
+      await role(db, null);
+      return (
+        await db.query(
+          `INSERT INTO public.funds (tenant_id, legal_entity_id, name, missionary_id, public_visibility)
+           VALUES ($1, $2, 'Field partner fund', $3, 'direct_link_only') RETURNING id`,
+          [side.tenant, side.entity, missionaryId],
+        )
+      ).rows[0].id as string;
+    }
+
+    async function postedLinesOf(giftId: string) {
+      await role(db, null);
+      return (
+        await db.query(
+          `SELECT l.fund_id, l.missionary_id, l.amount::int AS amount
+             FROM public.posted_gift_lines AS l
+             JOIN public.posted_gifts AS p ON p.id = l.posted_gift_id
+            WHERE p.staged_gift_id = $1
+            ORDER BY l.line_number`,
+          [giftId],
+        )
+      ).rows as Row[];
+    }
+
     async function age(giftId: string, minutes: number) {
       await replica(
         db,
@@ -517,6 +542,93 @@ describe.skipIf(!ADMIN_URL)(
           expect(await holdsOf(db, id)).toHaveLength(1);
           expect(await postedOf(id)).toEqual([]);
           expect(await due(500)).not.toContain(id);
+        }
+      }));
+
+    it("a gift to a worker's own fund goes to a person once that worker is restricted after staging: the worker finds the fund's worker, records restricted_worker naming them once, and posts nothing", () =>
+      inTx(db, async () => {
+        const { fx, adminA } = await world();
+        await setting(adminA, true);
+        const w = await worker(db, fx.A, "standard");
+        const fund = await workerFund(fx.A, w);
+        const throughFund = await paidGift(fx.A, {
+          lines: [{ amount: 1000 }, { fund, amount: 2600 }],
+        });
+        const bothForms = await paidGift(fx.A, {
+          lines: [
+            { fund, amount: 1500 },
+            { missionary: w, amount: 900 },
+          ],
+        });
+        for (const { id } of [throughFund, bothForms]) {
+          expect(await holdsOf(db, id)).toEqual([]);
+          expect(await due(500)).toContain(id);
+        }
+
+        await setLevel(adminA, w, "high_risk");
+
+        for (const { id } of [throughFund, bothForms]) {
+          expect(await outcome(id)).toMatchObject({
+            outcome: "held",
+            recorded: ["restricted_worker"],
+          });
+          const [hold, ...others] = await holdsOf(db, id);
+          expect(others).toEqual([]);
+          expect(hold).toMatchObject({
+            reason: "restricted_worker",
+            details: { missionary_ids: [w] },
+            resolved_at: null,
+          });
+          expect(await stateOf(id)).toMatchObject({
+            status: "needs_review",
+            review_reason: "held",
+          });
+          expect(await postedOf(id)).toEqual([]);
+          expect(await due(500)).not.toContain(id);
+        }
+      }));
+
+    it("a fund line still posts when nobody is restricted: a standard worker's own fund, an organization fund with no worker, and an organization fund closed or hidden after staging, each keeping its allocation as approval does", () =>
+      inTx(db, async () => {
+        const { fx, adminA } = await world();
+        await setting(adminA, true);
+        const w = await worker(db, fx.A, "standard");
+        const own = await workerFund(fx.A, w);
+        const general = await orgFund(adminA, fx.A, "General Fund");
+        const closing = await orgFund(adminA, fx.A, "Closing Fund");
+        const hiding = await orgFund(adminA, fx.A, "Hiding Fund");
+        const gifts = [
+          { fund: own, amount: 2600 },
+          { fund: general, amount: 2700 },
+          { fund: closing, amount: 2800 },
+          { fund: hiding, amount: 2900 },
+        ];
+        const staged = [];
+        for (const line of gifts)
+          staged.push({ line, gift: await paidGift(fx.A, { lines: [line] }) });
+        outcomeOf(
+          await asCaller(
+            db,
+            adminA,
+            "SELECT public.close_organization_fund($1, $2, 'Closed after the gift began') AS r",
+            [fx.A.tenant, closing],
+          ),
+        );
+        outcomeOf(
+          await asCaller(
+            db,
+            adminA,
+            "SELECT public.set_organization_fund_visibility($1, $2, 'hidden', 'Hidden after the gift began') AS r",
+            [fx.A.tenant, hiding],
+          ),
+        );
+
+        for (const { line, gift } of staged) {
+          expect(await outcome(gift.id)).toMatchObject({ outcome: "posted" });
+          expect(await holdsOf(db, gift.id)).toEqual([]);
+          expect(await postedLinesOf(gift.id)).toEqual([
+            { fund_id: line.fund, missionary_id: null, amount: line.amount },
+          ]);
         }
       }));
 

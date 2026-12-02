@@ -409,8 +409,24 @@ describe.skipIf(!ADMIN_URL)(
         }));
     }
 
-    for (const order of ["worker_first", "restriction_first"] as const) {
-      it(`worker vs. restrict_worker_publication (${order}): a restriction committed first keeps the gift with a person (hold recorded, no post); a post committed first stands and the restriction then commits`, () =>
+    async function workerFund(side: Side, missionaryId: string) {
+      await role(db, null);
+      return (
+        await db.query(
+          `INSERT INTO public.funds (tenant_id, legal_entity_id, name, missionary_id, public_visibility)
+           VALUES ($1, $2, 'Field partner fund', $3, 'direct_link_only') RETURNING id`,
+          [side.tenant, side.entity, missionaryId],
+        )
+      ).rows[0].id as string;
+    }
+
+    for (const [form, order] of [
+      ["worker_line", "worker_first"],
+      ["worker_line", "restriction_first"],
+      ["fund_line", "worker_first"],
+      ["fund_line", "restriction_first"],
+    ] as const) {
+      it(`worker vs. restrict_worker_publication, a gift to the worker ${form === "fund_line" ? "through their own fund" : "by name"} (${order}): a restriction committed first keeps the gift with a person (hold recorded, no post); a post committed first stands and the restriction then commits`, () =>
         withTwoSessions(async (s1, s2, fx) => {
           const adminA = await staff(db, fx.A, "admin");
           await settingOn(adminA);
@@ -422,7 +438,11 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows[0]!.party_id as string;
           const gift = await committedPaidGift(fx.A, {
-            lines: [{ missionary: workerA, amount: 3600 }],
+            lines: [
+              form === "fund_line"
+                ? { fund: await workerFund(fx.A, workerA), amount: 3600 }
+                : { missionary: workerA, amount: 3600 },
+            ],
           });
           const restrict = (client: pg.Client) =>
             launch(
