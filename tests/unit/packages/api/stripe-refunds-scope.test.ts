@@ -2,12 +2,20 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   applyRefundedChargeToDonation,
+  describeStripeRefundError,
+  submitRefundParameters,
+  reconcileAgedClaimedContributionRefundAttempt,
   reconcileStripeRefundLifecycle,
 } from "../../../../packages/api/src/stripe/refunds";
 
 const h = vi.hoisted(() => ({
   markStagedGiftRefunded: vi.fn(),
   converge: vi.fn(),
+  finalizeAttempt: vi.fn(),
+  release: vi.fn(),
+  audit: vi.fn(),
+  note: vi.fn(),
+  standing: vi.fn(),
   loadAttempt: vi.fn(),
   resolveTenantStripe: vi.fn(),
 }));
@@ -20,6 +28,16 @@ vi.mock(
   "../../../../packages/api/src/admin/contribution-operations/store",
   () => ({
     convergePendingContributionRefundWorkflow: h.converge,
+    finalizeContributionRefundAttempt: h.finalizeAttempt,
+    advanceContributionRefundAttempt: async ({
+      attempt,
+    }: {
+      attempt: unknown;
+    }) => attempt,
+    releaseContributionRefundClaim: h.release,
+    appendContributionOperationAuditEvent: h.audit,
+    noteContributionRefundRecovery: h.note,
+    isContributionRefundReplayCurrent: h.standing,
     loadContributionRefundAttemptByProviderReference: h.loadAttempt,
   }),
 );
@@ -274,6 +292,12 @@ describe("AL-2681 part C-2b: refund reconciliation lives with the refund helpers
 
   it("converges a succeeded provider refund onto the owning organization's gift only", async () => {
     h.loadAttempt.mockResolvedValue(pending);
+    h.resolveTenantStripe.mockResolvedValueOnce({
+      ok: true,
+      stripe: {
+        charges: { retrieve: vi.fn().mockResolvedValue(charge("pi_shared")) },
+      },
+    });
     const db = donationsDb();
     const outcome = await reconcileStripeRefundLifecycle({
       supabaseAdmin: db.client,
@@ -282,7 +306,7 @@ describe("AL-2681 part C-2b: refund reconciliation lives with the refund helpers
         id: "re_1",
         object: "refund",
         status: "succeeded",
-        charge: charge("pi_shared"),
+        charge: "ch_1",
       } as never,
     });
     expect(outcome).toMatchObject({
@@ -329,8 +353,12 @@ describe("AL-2681 part C-2b: refund reconciliation lives with the refund helpers
     expect(db.updates[0]?.values.stripe_refund_ids).toEqual(["re_9"]);
   });
 
-  it("refuses to converge a succeeded refund whose payment names no gift of the organization", async () => {
-    h.loadAttempt.mockResolvedValue({ ...pending, tenantId: TENANT_A });
+  it("converges a known provider success as a local failure when no gift matches in the owning organization", async () => {
+    h.loadAttempt.mockResolvedValue({
+      ...pending,
+      tenantId: TENANT_A,
+      donationId: "don_a",
+    });
     const db = donationsDb();
     await expect(
       reconcileStripeRefundLifecycle({
@@ -343,8 +371,30 @@ describe("AL-2681 part C-2b: refund reconciliation lives with the refund helpers
           charge: charge("pi_b_only"),
         } as never,
       }),
-    ).rejects.toThrow("Stripe refund did not converge to a local donation.");
+    ).resolves.toMatchObject({
+      action: "refund_local_update_failed",
+      donationId: "don_a",
+    });
     expect(db.updates).toEqual([]);
+    expect(h.converge).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        providerOutcome: expect.objectContaining({
+          status: "local_update_failed",
+          referenceId: "re_1",
+        }),
+      }),
+    );
+  });
+
+  it("keeps the pending attempt when the provider returns no settlement status", async () => {
+    h.loadAttempt.mockResolvedValue(pending);
+    await expect(
+      reconcileStripeRefundLifecycle({
+        supabaseAdmin: donationsDb().client,
+        tenantId: TENANT_B,
+        refund: { id: "re_1", status: null } as never,
+      }),
+    ).resolves.toMatchObject({ action: "refund_pending" });
     expect(h.converge).not.toHaveBeenCalled();
   });
 
@@ -380,5 +430,419 @@ describe("AL-2681 part C-2b: refund reconciliation lives with the refund helpers
       donationId: "don_b",
       providerRefundId: "re_1",
     });
+  });
+
+  it("K3: reconciles a requires_action refund that Stripe later cancels instead of treating it as already reconciled", async () => {
+    const requiresActionAttempt = {
+      ...pending,
+      correctionId: null,
+      providerOutcome: {
+        provider: "stripe",
+        status: "requires_action",
+        referenceId: "re_action_1",
+      },
+    };
+    h.loadAttempt.mockResolvedValue(requiresActionAttempt);
+    const outcome = await reconcileStripeRefundLifecycle({
+      supabaseAdmin: {} as never,
+      tenantId: TENANT_B,
+      refund: {
+        id: "re_action_1",
+        object: "refund",
+        status: "canceled",
+      } as never,
+    });
+    expect(h.converge).toHaveBeenCalledWith(
+      expect.objectContaining({
+        attempt: requiresActionAttempt,
+        providerOutcome: expect.objectContaining({
+          provider: "stripe",
+          referenceId: "re_action_1",
+          status: "canceled",
+        }),
+      }),
+    );
+    expect(outcome).toMatchObject({
+      action: "refund_canceled",
+      donationId: "don_b",
+      providerRefundId: "re_action_1",
+    });
+  });
+
+  it.each([
+    ["StripeInvalidRequestError", 400, "charge_disputed", false],
+    ["StripeInvalidRequestError", 404, "resource_missing", false],
+    ["StripeAuthenticationError", 401, "invalid_api_key", false],
+    ["StripePermissionError", 403, "permission_denied", false],
+    ["StripeRateLimitError", 429, "rate_limit", true],
+    ["StripeInvalidRequestError", 408, "request_timeout", true],
+    ["StripeIdempotencyError", 409, "idempotency_key_in_use", true],
+    ["StripeIdempotencyError", 400, "idempotency_error", true],
+    ["StripeConnectionError", undefined, "connection", true],
+    ["StripeAPIError", 424, "external_dependency_failed", true],
+    ["StripeAPIError", 503, "unavailable", true],
+  ] as const)(
+    "classifies %s %s (%s) when create responds",
+    (type, statusCode, code, ambiguous) => {
+      expect(
+        describeStripeRefundError({ type, statusCode, code }),
+      ).toMatchObject({ errorCode: code, ambiguous });
+    },
+  );
+
+  it.each([
+    ["60-second dispatch window", 60_000, 60_000],
+    ["23-hour holder cutoff", 23 * 3600_000, 0],
+  ] as const)(
+    "F5: %s refuses create at the boundary",
+    async (_name, claimAge, tokenAge) => {
+      const now = Date.parse("2026-12-02T12:00:00Z");
+      const clock = vi.spyOn(Date, "now").mockReturnValue(now);
+      const create = vi.fn().mockResolvedValue({ id: "re_fixture" });
+      const holder = {
+        id: "attempt",
+        tenantId: TENANT_A,
+        donationId: "don_a",
+        idempotencyKey: "guard",
+        requestedAmount: 50,
+        state: "claimed" as const,
+        providerOutcome: null,
+        providerReferenceId: null,
+        correctionId: null,
+        finalizedAt: null,
+        createdAt: new Date(now - claimAge).toISOString(),
+        claimedAt: new Date(now - claimAge).toISOString(),
+        updatedAt: new Date(now - tokenAge).toISOString(),
+      };
+      try {
+        await expect(
+          submitRefundParameters({ create }, { amount: 50 }, holder),
+        ).rejects.toThrow(/permission expired/);
+        expect(create).not.toHaveBeenCalled();
+        clock.mockReturnValue(now - 1);
+        await submitRefundParameters({ create }, { amount: 50 }, holder);
+        expect(create).toHaveBeenCalledOnce();
+      } finally {
+        clock.mockRestore();
+      }
+    },
+  );
+
+  it("K2: a failed read proves nothing after retention, so the next scan can record the refund", async () => {
+    const db = donationsDb();
+    const attempt = {
+      id: "attempt-aged-1",
+      tenantId: TENANT_A,
+      donationId: "don_a",
+      idempotencyKey: "key-aged-1",
+      requestedAmount: 5000,
+      state: "claimed" as const,
+      providerOutcome: null,
+      providerReferenceId: null,
+      correctionId: null,
+      claimedAt: "2026-12-01T00:00:00.000Z",
+      finalizedAt: null,
+      createdAt: "2026-12-01T00:00:00.000Z",
+      updatedAt: "2026-12-01T00:00:00.000Z",
+    };
+
+    h.finalizeAttempt.mockResolvedValue({
+      attempt: { ...attempt, state: "finalized" },
+      applied: true,
+      reason: "finalized",
+    });
+    const noRefundOutcome = await reconcileAgedClaimedContributionRefundAttempt(
+      {
+        supabaseAdmin: db.client,
+        attempt,
+        stripe: {
+          refunds: {
+            retrieve: vi.fn(),
+            list: vi.fn().mockResolvedValue({ data: [], has_more: false }),
+          },
+          charges: { retrieve: vi.fn() },
+        },
+      },
+    );
+    expect(noRefundOutcome.action).toBe("refund_claim_needs_review");
+    expect(h.finalizeAttempt).not.toHaveBeenCalled();
+
+    expect(h.note).toHaveBeenCalledWith(
+      expect.objectContaining({ needsPerson: true }),
+    );
+    h.release.mockResolvedValueOnce(true);
+    const list = vi.fn().mockResolvedValue({ data: [], has_more: false });
+    const create = vi
+      .fn()
+      .mockResolvedValue({ id: "re_replayed", status: "pending" });
+    const stripe = {
+      refunds: { list, create, retrieve: vi.fn() },
+      charges: { retrieve: vi.fn() },
+    };
+    h.standing.mockResolvedValue(true);
+    stripe.charges.retrieve.mockResolvedValue({
+      id: "ch_frozen",
+      amount_refunded: 1000,
+    });
+    const unsubmitted = {
+      ...attempt,
+      recoveryContext: { approvalId: "approval" },
+    };
+    const released = await reconcileAgedClaimedContributionRefundAttempt({
+      supabaseAdmin: db.client,
+      attempt: unsubmitted,
+      stripe,
+    });
+    expect(released.action).toBe("refund_claim_expired_uncreated");
+    expect(h.release).toHaveBeenCalledWith({
+      supabaseAdmin: db.client,
+      attempt: unsubmitted,
+      correctionRequestId: "approval",
+    });
+    expect(create).not.toHaveBeenCalled();
+    const now = new Date().toISOString();
+    const parameters = { payment_intent: "pi_shared", amount: 5000 };
+    const submitted = {
+      ...attempt,
+      claimedAt: now,
+      updatedAt: now,
+      recoveryContext: {
+        approvalId: null,
+        parameters,
+        charge: { id: "ch_frozen", amountRefunded: 1000 },
+      },
+    };
+    await reconcileAgedClaimedContributionRefundAttempt({
+      supabaseAdmin: db.client,
+      attempt: submitted,
+      stripe,
+    });
+    expect(create).toHaveBeenCalledExactlyOnceWith(
+      parameters,
+      expect.objectContaining({
+        idempotencyKey: "key-aged-1:refund",
+        maxNetworkRetries: 0,
+      }),
+    );
+    list.mockRejectedValueOnce(new Error("unreadable"));
+    await reconcileAgedClaimedContributionRefundAttempt({
+      supabaseAdmin: db.client,
+      attempt: unsubmitted,
+      stripe,
+    });
+    expect(h.release).toHaveBeenCalledTimes(1);
+    expect(h.note).toHaveBeenLastCalledWith(
+      expect.objectContaining({ needsPerson: false }),
+    );
+    stripe.charges.retrieve.mockResolvedValueOnce({
+      id: "ch_frozen",
+      amount_refunded: 2000,
+    });
+    await expect(
+      reconcileAgedClaimedContributionRefundAttempt({
+        supabaseAdmin: db.client,
+        attempt: submitted,
+        stripe,
+      }),
+    ).resolves.toMatchObject({
+      action: "refund_claim_needs_review",
+      reason: expect.stringMatching(/refunded amount/i),
+    });
+    h.standing.mockResolvedValueOnce(false);
+    await expect(
+      reconcileAgedClaimedContributionRefundAttempt({
+        supabaseAdmin: db.client,
+        attempt: submitted,
+        stripe,
+      }),
+    ).resolves.toMatchObject({
+      action: "refund_claim_needs_review",
+      reason: expect.stringMatching(/decision/i),
+    });
+    expect(create).toHaveBeenCalledTimes(1);
+    const expired = {
+      ...submitted,
+      claimedAt: new Date(Date.now() - 24 * 3600000).toISOString(),
+    };
+    await reconcileAgedClaimedContributionRefundAttempt({
+      supabaseAdmin: db.client,
+      attempt: expired,
+      stripe,
+    });
+    expect(create).toHaveBeenCalledTimes(1);
+
+    h.finalizeAttempt.mockResolvedValue({
+      attempt: { ...attempt, state: "finalized" },
+      applied: true,
+      reason: "finalized",
+    });
+    create.mockRejectedValueOnce({
+      type: "StripeCardError",
+      code: "expired_or_canceled_card",
+      statusCode: 402,
+      headers: {},
+    });
+    await expect(
+      reconcileAgedClaimedContributionRefundAttempt({
+        supabaseAdmin: db.client,
+        attempt: submitted,
+        stripe,
+      }),
+    ).resolves.toMatchObject({ action: "refund_failed" });
+    expect(h.finalizeAttempt).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        recovered: true,
+        providerOutcome: expect.objectContaining({
+          status: "failed",
+          errorCode: "expired_or_canceled_card",
+        }),
+      }),
+    );
+    h.markStagedGiftRefunded.mockRejectedValueOnce(
+      new Error("local update failed"),
+    );
+    list.mockResolvedValueOnce({
+      has_more: false,
+      data: [
+        {
+          id: "re_confirmed",
+          status: "succeeded",
+          metadata: { refund_attempt_id: attempt.id },
+          charge: {
+            id: "ch_frozen",
+            payment_intent: "pi_shared",
+            amount: 5000,
+            amount_refunded: 5000,
+          },
+        },
+      ],
+    });
+    await expect(
+      reconcileAgedClaimedContributionRefundAttempt({
+        supabaseAdmin: db.client,
+        attempt: submitted,
+        stripe,
+      }),
+    ).resolves.toMatchObject({ action: "refund_local_update_failed" });
+    expect(h.finalizeAttempt).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        recovered: true,
+        providerOutcome: expect.objectContaining({
+          status: "local_update_failed",
+          referenceId: "re_confirmed",
+        }),
+      }),
+    );
+    const createsBeforeOutage = create.mock.calls.length;
+    list.mockRejectedValueOnce(new Error("provider read unavailable"));
+    await reconcileAgedClaimedContributionRefundAttempt({
+      supabaseAdmin: db.client,
+      attempt: expired,
+      stripe,
+    });
+    expect(h.note).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        needsPerson: false,
+        reason: expect.stringMatching(/check again/i),
+      }),
+    );
+    list.mockResolvedValueOnce({
+      has_more: false,
+      data: [
+        {
+          id: "re_after_outage",
+          status: "pending",
+          metadata: { refund_attempt_id: expired.id },
+        },
+      ],
+    });
+    await expect(
+      reconcileAgedClaimedContributionRefundAttempt({
+        supabaseAdmin: db.client,
+        attempt: expired,
+        stripe,
+      }),
+    ).resolves.toMatchObject({
+      action: "refund_pending",
+      providerRefundId: "re_after_outage",
+    });
+    expect(h.finalizeAttempt).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        attempt: expired,
+        providerOutcome: expect.objectContaining({
+          referenceId: "re_after_outage",
+        }),
+      }),
+    );
+    expect(create).toHaveBeenCalledTimes(createsBeforeOutage);
+    const legacyStripe = {
+      refunds: {
+        list: vi.fn().mockResolvedValue({
+          data: [{ id: "re_legacy", metadata: {} }],
+          has_more: false,
+        }),
+        retrieve: vi
+          .fn()
+          .mockResolvedValue({ id: "re_legacy", status: "pending" }),
+      },
+      charges: { retrieve: vi.fn() },
+      events: {
+        list: vi.fn().mockResolvedValue({
+          has_more: false,
+          data: [
+            {
+              type: "refund.created",
+              request: { idempotency_key: "key-aged-1:refund" },
+              data: { object: { id: "re_legacy" } },
+            },
+          ],
+        }),
+      },
+    };
+    await expect(
+      reconcileAgedClaimedContributionRefundAttempt({
+        supabaseAdmin: db.client,
+        attempt,
+        stripe: legacyStripe,
+      }),
+    ).resolves.toMatchObject({ providerRefundId: "re_legacy" });
+    expect(legacyStripe.refunds.retrieve).toHaveBeenCalledWith("re_legacy", {
+      expand: ["charge"],
+    });
+    const foundRefundOutcome =
+      await reconcileAgedClaimedContributionRefundAttempt({
+        supabaseAdmin: db.client,
+        attempt,
+        stripe: {
+          refunds: {
+            retrieve: vi.fn(),
+            list: vi.fn().mockResolvedValue({
+              data: [
+                {
+                  id: "re_found_1",
+                  object: "refund",
+                  status: "pending",
+                  metadata: { refund_attempt_id: attempt.id },
+                },
+              ],
+              has_more: false,
+            }),
+          },
+          charges: { retrieve: vi.fn() },
+        },
+      });
+    expect(foundRefundOutcome).toMatchObject({
+      action: "refund_pending",
+      providerRefundId: "re_found_1",
+    });
+    expect(h.finalizeAttempt).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        attempt,
+        providerOutcome: expect.objectContaining({
+          status: "pending",
+          referenceId: "re_found_1",
+        }),
+      }),
+    );
   });
 });

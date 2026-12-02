@@ -81,6 +81,7 @@ function query(data: unknown, error: unknown = null) {
     },
     in: () => chain,
     eq: () => chain,
+    neq: () => chain,
     not: () => chain,
     or: () => chain,
     gt: () => chain,
@@ -258,7 +259,8 @@ beforeEach(() => {
         ? { id }
         : fn === "missionary_workspace_tasks" ||
             fn === "missionary_workspace_follower_requests" ||
-            fn === "missionary_directory"
+            fn === "missionary_directory" ||
+            fn === "posted_gift_effective_lines_for_tenant"
           ? []
           : null,
     ),

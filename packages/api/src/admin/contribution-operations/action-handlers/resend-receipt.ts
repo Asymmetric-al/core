@@ -8,6 +8,7 @@ import {
   requireDependency,
   requireNonEmptyString,
 } from "../action-runtime";
+import { UNPOSTED_LINE_BASED_RECEIPT_REASON } from "../catalog";
 
 import type {
   ContributionActionResult,
@@ -31,6 +32,18 @@ export async function executeResendReceipt<TContribution>(
     stagedGiftId,
   );
   assertExpectedRevisionMatches(input, canonicalContribution);
+  if (canonicalContribution && typeof canonicalContribution === "object") {
+    const record = canonicalContribution as {
+      isLineBasedGift?: boolean;
+      stagedGift?: { status?: string | null } | null;
+    };
+    if (
+      record.isLineBasedGift === true &&
+      record.stagedGift?.status !== "posted"
+    ) {
+      throw new ApiHttpError(409, UNPOSTED_LINE_BASED_RECEIPT_REASON);
+    }
+  }
   const sendReceipt = requireDependency(input.dependencies, "sendReceipt");
   const receipt = await sendReceipt({
     tenantId: input.tenantId,

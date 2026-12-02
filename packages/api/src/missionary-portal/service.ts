@@ -12,6 +12,7 @@ import {
   type MissionaryPortalTaskRow,
 } from "./model";
 import { ApiHttpError, toApiHttpError } from "../shared/http-errors";
+import { loadPostedEffectiveLinesForTenant } from "../shared/line-based-gifts";
 import {
   workspaceArgs,
   type MissionaryScope,
@@ -203,17 +204,22 @@ export async function getMissionaryPortalSnapshot(
 ): Promise<MissionaryPortalSnapshot> {
   const { profile, missionary } = await resolveMissionaryPortalContext(input);
 
-  const [donationsResult, donorsResult, tasksResult, postsResult] =
+  const [donationsResult, postedLines, donorsResult, tasksResult, postsResult] =
     await Promise.all([
       input.supabaseAdmin
         .from("donations")
         .select(DONATION_SELECT)
         .eq("tenant_id", input.tenantId)
         .eq("missionary_id", missionary.id)
+        .neq("intake_format", "line_based")
         .order("gift_date", { ascending: false })
         .limit(250) as unknown as Promise<
         SupabaseResult<MissionaryPortalDonationRow[]>
       >,
+      loadPostedEffectiveLinesForTenant(input.supabaseAdmin, {
+        tenantId: input.tenantId,
+        missionaryId: missionary.id,
+      }),
       input.supabaseAdmin
         .from("donors")
         .select(DONOR_RELATIONSHIP_SELECT)
@@ -237,10 +243,88 @@ export async function getMissionaryPortalSnapshot(
       >,
     ]);
 
+  const legacyDonations = assertArrayResult(
+    donationsResult,
+    "Unable to load missionary gifts",
+  );
+  const postedByGift = new Map<string, MissionaryPortalDonationRow>();
+  for (const line of postedLines) {
+    const existing = postedByGift.get(line.posted_gift_id);
+    if (existing) {
+      existing.amount += Math.max(0, line.effective_amount_cents);
+      if (line.is_anonymous) existing.donor_id = null;
+    } else {
+      postedByGift.set(line.posted_gift_id, {
+        id: line.posted_gift_id,
+        donor_id: line.is_anonymous ? null : line.donor_id,
+        amount: Math.max(0, line.effective_amount_cents),
+        currency: line.currency,
+        status: "completed",
+        donation_type: "one_time",
+        is_recurring: false,
+        gift_date: line.gift_date,
+        created_at: line.posted_at || `${line.gift_date}T00:00:00.000Z`,
+      });
+    }
+  }
+  const postedDonations = [...postedByGift.values()].filter(
+    (gift) => gift.amount > 0,
+  );
+  const mergedDonations =
+    postedDonations.length === 0
+      ? legacyDonations
+      : [...legacyDonations, ...postedDonations]
+          .sort((left, right) => {
+            const leftDate = left.gift_date || left.created_at || "";
+            const rightDate = right.gift_date || right.created_at || "";
+            const byDate = rightDate.localeCompare(leftDate);
+            return byDate !== 0 ? byDate : right.id.localeCompare(left.id);
+          })
+          .slice(0, 250);
+
+  const postedByDonor = new Map<
+    string,
+    { giftCount: number; lastGiftDate: string | null }
+  >();
+  for (const gift of postedDonations) {
+    if (!gift.donor_id) continue;
+    const giftDate = gift.gift_date || gift.created_at || null;
+    const existing = postedByDonor.get(gift.donor_id);
+    if (!existing) {
+      postedByDonor.set(gift.donor_id, {
+        giftCount: 1,
+        lastGiftDate: giftDate,
+      });
+      continue;
+    }
+    existing.giftCount += 1;
+    if (
+      giftDate &&
+      (!existing.lastGiftDate ||
+        giftDate.localeCompare(existing.lastGiftDate) > 0)
+    ) {
+      existing.lastGiftDate = giftDate;
+    }
+  }
+
   const donors = assertArrayResult(
     donorsResult,
     "Unable to load missionary donor relationships",
-  );
+  ).map((donor) => {
+    const posted = postedByDonor.get(donor.id);
+    if (!posted) return donor;
+    const latestDate =
+      posted.lastGiftDate &&
+      (!donor.last_gift_date ||
+        posted.lastGiftDate.localeCompare(donor.last_gift_date) > 0)
+        ? posted.lastGiftDate
+        : donor.last_gift_date;
+    return {
+      ...donor,
+      gift_count: (donor.gift_count ?? 0) + posted.giftCount,
+      last_gift_date: latestDate,
+    };
+  });
   // Pledges name the missionaries row (not the profile), like donations.
   // Scoping by donor alone would count a partner's recurring gifts to other
   // missionaries as this missionary's support. Read every page: the totals
@@ -281,10 +365,7 @@ export async function getMissionaryPortalSnapshot(
   return buildMissionaryPortalSnapshot({
     profile,
     missionary,
-    donations: assertArrayResult(
-      donationsResult,
-      "Unable to load missionary gifts",
-    ),
+    donations: mergedDonations,
     donors,
     pledges,
     tasks: normalizeTaskRows(

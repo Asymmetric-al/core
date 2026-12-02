@@ -1,0 +1,362 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const toastMocks = vi.hoisted(() => ({
+  error: vi.fn(),
+  success: vi.fn(),
+}));
+
+vi.mock("sonner", () => ({
+  toast: toastMocks,
+}));
+
+import { getQueryClient, QueryProvider } from "@asym/database/providers";
+
+import { ContributionDetailOverlay } from "../../../../../apps/admin/app/(app)/contributions/contribution-detail-overlay";
+import { CorrectionApprovalPanel } from "../../../../../apps/admin/app/(app)/contributions/correction-approval-panel";
+import { ContributionOperationShell } from "../../../../../apps/admin/app/(app)/contributions/operation-shell";
+import { OPERATION_DEFINITIONS } from "../../../../../packages/api/src/admin/contribution-operations/catalog";
+
+const DONATION_ID = "00000000-0000-4000-8000-000000000901";
+const STAGED_GIFT_ID = "00000000-0000-4000-8000-000000000902";
+const REQUEST_ID = "00000000-0000-4000-8000-000000000903";
+const PAGE_UPDATED_AT = "2026-12-01T08:00:00.000000+00:00";
+
+function makeDetailPayload(
+  overrides: {
+    revision?: string;
+    updatedAt?: string;
+    donorName?: string;
+    stagedStatus?: string;
+  } = {},
+) {
+  return {
+    id: DONATION_ID,
+    tenantId: "tenant-1",
+    revision: overrides.revision ?? "rev-page-1",
+    isPostedLineBasedGift: false,
+    shared: {
+      donationId: DONATION_ID,
+      amountCents: 10_000,
+      currencyCode: "USD",
+      giftDate: "2026-12-01",
+      donorId: "donor-1",
+      donorName: overrides.donorName ?? "Alice Donor",
+      designationSummary: {
+        fundId: "fund-1",
+        fundName: "General Fund",
+        missionaryId: null,
+        missionaryName: null,
+        lineCount: 1,
+      },
+      paymentStatus: "completed",
+      receiptStatus: "pending",
+      crmPostStatus: null,
+      refundState: "none",
+      refundedAmountCents: 0,
+      correctionState: "none",
+      recurringLinkState: "none",
+    },
+    donor: {
+      id: "donor-1",
+      profileId: null,
+      name: overrides.donorName ?? "Alice Donor",
+      email: "alice@example.test",
+      phoneNumbers: [],
+      location: null,
+      organization: null,
+    },
+    gift: {
+      date: "2026-12-01",
+      createdAt: "2026-12-01T00:00:00.000Z",
+      updatedAt: "2026-12-01T00:00:00.000Z",
+      source: "online",
+      campaignId: null,
+      pledgeId: null,
+    },
+    amount: {
+      value: 10_000,
+      gross: 10_000,
+      net: null,
+      fee: null,
+      taxDeductible: 10_000,
+      currency: "usd",
+    },
+    original: {
+      amountCents: 10_000,
+      fundId: "fund-1",
+      missionaryId: null,
+      paymentStatus: "completed",
+    },
+    payment: {
+      type: "one_time",
+      method: "card",
+      status: "completed",
+      lastFour: null,
+      stripe: {
+        paymentIntentId: "pi_r5_1",
+        chargeId: "ch_r5_1",
+        refundIds: [],
+        replayContext: null,
+      },
+    },
+    designations: {
+      basis: "staged_allocations",
+      lines: [],
+      totalCents: 10_000,
+      reconciles: true,
+    },
+    receipt: { status: "pending", statementStatus: null },
+    refund: { status: "none", amount: 0, refundedAt: null },
+    recurring: {
+      isRecurring: false,
+      interval: null,
+      pledgeId: null,
+      agreement: null,
+      providerRecurrenceWithoutAgreement: false,
+    },
+    stagedGift: {
+      id: STAGED_GIFT_ID,
+      status: overrides.stagedStatus ?? "needs_review",
+      receiptStatus: "pending",
+      crmPostStatus: null,
+      reviewReason: "manual review",
+      twentyRecordId: null,
+      updatedAt: overrides.updatedAt ?? PAGE_UPDATED_AT,
+    },
+    crm: {
+      postStatus: null,
+      twentyRecordId: null,
+      parent: { status: null, twentyRecordId: null, lastError: null },
+      designationRecords: [],
+      failedScopes: [],
+      adapterLimitation: null,
+    },
+    actionAvailability: [
+      {
+        actionType: "approve_staged_gift",
+        available: true,
+        blockedReason: null,
+        nextStep: null,
+        riskLevel: "low",
+      },
+    ],
+    auditEvents: [],
+    corrections: [],
+    correctionRequests: [],
+    adjustments: [],
+    receiptDelivery: null,
+    providerProof: null,
+  };
+}
+
+describe("WP8b PR 2b R2 & R5 UI: page sends expectedStagedGiftUpdatedAt and refreshes on stale posting refusals", () => {
+  let fetchDescriptor: PropertyDescriptor | undefined;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    fetchDescriptor = Object.getOwnPropertyDescriptor(globalThis, "fetch");
+  });
+
+  afterEach(() => {
+    cleanup();
+    getQueryClient().clear();
+    vi.restoreAllMocks();
+    if (fetchDescriptor) {
+      Object.defineProperty(globalThis, "fetch", fetchDescriptor);
+    } else {
+      Reflect.deleteProperty(globalThis, "fetch");
+    }
+  });
+
+  it("sends expectedStagedGiftUpdatedAt on overlay Approve and refetches detail when another person changed the gift", async () => {
+    let detailReads = 0;
+    const actionBodies: Array<Record<string, unknown>> = [];
+    const fetchMock = vi
+      .fn()
+      .mockImplementation(async (url: string, init?: RequestInit) => {
+        if (url.includes("/actions")) {
+          actionBodies.push(
+            JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>,
+          );
+          return {
+            ok: false,
+            status: 409,
+            json: async () => ({
+              error:
+                "Another person changed this gift since you loaded it. Reload the latest detail, review the changes, and try again.",
+            }),
+          };
+        }
+        detailReads += 1;
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            contribution:
+              detailReads === 1
+                ? makeDetailPayload({ donorName: "Alice Donor" })
+                : makeDetailPayload({
+                    revision: "rev-page-2",
+                    updatedAt: "2026-12-01T08:05:00.000000+00:00",
+                    donorName: "Bob Relinked Donor",
+                  }),
+          }),
+        };
+      });
+    Object.defineProperty(globalThis, "fetch", {
+      configurable: true,
+      value: fetchMock,
+    });
+
+    const view = render(
+      <QueryProvider>
+        <ContributionDetailOverlay
+          donationId={DONATION_ID}
+          sourceSurface="contribution_hub"
+          onClose={vi.fn()}
+        />
+      </QueryProvider>,
+    );
+
+    const approveButton = await view.findByRole(
+      "button",
+      { name: /approve/i },
+      { timeout: 10_000 },
+    );
+    fireEvent.click(approveButton);
+
+    await waitFor(() => {
+      expect(toastMocks.error).toHaveBeenCalledWith(
+        expect.stringMatching(/another person changed this gift/i),
+      );
+    });
+    expect(actionBodies[0]?.expectedStagedGiftUpdatedAt).toBe(PAGE_UPDATED_AT);
+    expect(actionBodies[0]?.expectedRevision).toBe("rev-page-1");
+
+    await waitFor(() => {
+      expect(detailReads).toBeGreaterThanOrEqual(2);
+    });
+  });
+
+  it("sends expectedRevision and expectedStagedGiftUpdatedAt when approving a correction request and invalidates queries on stale refusal", async () => {
+    const decisionBodies: Array<Record<string, unknown>> = [];
+    const fetchMock = vi
+      .fn()
+      .mockImplementation(async (_url: string, init?: RequestInit) => {
+        decisionBodies.push(
+          JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>,
+        );
+        return new Response(
+          JSON.stringify({
+            error:
+              "Another person changed this gift since you loaded it. Reload the latest detail, review the changes, and try again.",
+          }),
+          { status: 409, headers: { "content-type": "application/json" } },
+        );
+      });
+    Object.defineProperty(globalThis, "fetch", {
+      configurable: true,
+      value: fetchMock,
+    });
+
+    const queryClient = getQueryClient();
+    const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries");
+
+    const view = render(
+      <QueryProvider>
+        <CorrectionApprovalPanel
+          correctionRequests={[
+            {
+              id: REQUEST_ID,
+              actionType: "donor_relink",
+              status: "pending",
+              reason: "Merged duplicate donor",
+              requestedByProfileId: "profile-requester",
+              requestedByName: "Staff Requester",
+              createdAt: "2026-12-01T07:30:00.000Z",
+              proposedChange: [{ label: "Donor", from: "Alice", to: "Bob" }],
+              viewerCanDecide: true,
+            },
+          ]}
+          detailRevision="rev-page-1"
+          stagedGiftUpdatedAt={PAGE_UPDATED_AT}
+        />
+      </QueryProvider>,
+    );
+
+    const approveButton = view.getByRole("button", { name: "Approve" });
+    fireEvent.click(approveButton);
+
+    await waitFor(() => {
+      expect(toastMocks.error).toHaveBeenCalledWith(
+        expect.stringMatching(/another person changed this gift/i),
+      );
+    });
+    expect(decisionBodies[0]).toMatchObject({
+      decision: "approve",
+      expectedRevision: "rev-page-1",
+      expectedStagedGiftUpdatedAt: PAGE_UPDATED_AT,
+    });
+    expect(invalidateSpy).toHaveBeenCalled();
+  });
+
+  it("sends expectedStagedGiftUpdatedAt from ContributionOperationShell on approve_staged_gift", async () => {
+    const detail = makeDetailPayload();
+    const actionBodies: Array<Record<string, unknown>> = [];
+    const fetchMock = vi
+      .fn()
+      .mockImplementation(async (url: string, init?: RequestInit) => {
+        if (url.includes("/actions")) {
+          actionBodies.push(
+            JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>,
+          );
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              result: {
+                canonicalContribution: detail,
+                auditEventId: "audit-1",
+                taskIds: [],
+              },
+            }),
+          };
+        }
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ contribution: detail }),
+        };
+      });
+    Object.defineProperty(globalThis, "fetch", {
+      configurable: true,
+      value: fetchMock,
+    });
+
+    const view = render(
+      <QueryProvider>
+        <ContributionOperationShell
+          open
+          onClose={vi.fn()}
+          operation={OPERATION_DEFINITIONS.approve_staged_gift}
+          donationId={DONATION_ID}
+          sourceSurface="donor_crm_record"
+        />
+      </QueryProvider>,
+    );
+
+    const submit = await view.findByRole(
+      "button",
+      { name: "Approve and post gift" },
+      { timeout: 10_000 },
+    );
+    fireEvent.click(submit);
+
+    await waitFor(() => {
+      expect(actionBodies).toHaveLength(1);
+    });
+    expect(actionBodies[0]?.expectedStagedGiftUpdatedAt).toBe(PAGE_UPDATED_AT);
+  });
+});

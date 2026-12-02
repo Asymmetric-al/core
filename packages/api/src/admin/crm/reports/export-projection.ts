@@ -24,6 +24,27 @@ const allowedMeasures = [
   "report_gift_limit",
 ];
 
+export type CrmReportAudience = "finance" | "identity_restricted";
+
+export function resolveCrmReportAudience(
+  assignment: AuthenticatedContext["assignment"] | null | undefined,
+): CrmReportAudience {
+  if (!assignment) return "identity_restricted";
+  return assignment.staffRole === "finance" ||
+    membershipHasCapability(
+      {
+        tenantId: assignment.tenantId,
+        role: assignment.membershipRole,
+        staffRole: assignment.staffRole,
+        isTenantAdmin: assignment.isTenantAdmin,
+        isActive: true,
+      },
+      "contributions.manage_settings",
+    )
+    ? "finance"
+    : "identity_restricted";
+}
+
 export function serializeAdminCrmReportCsv(
   report: Awaited<ReturnType<typeof buildAdminCrmExportGroups>>,
   assignment: NonNullable<AuthenticatedContext["assignment"]>,
@@ -49,20 +70,7 @@ export function serializeAdminCrmReportCsv(
       admits(policies, key, { binding: context, ceiling }),
   );
   if (!keys.length) throw new Error("Missing exportable report policy");
-  const audience =
-    assignment.staffRole === "finance" ||
-    membershipHasCapability(
-      {
-        tenantId: assignment.tenantId,
-        role: assignment.membershipRole,
-        staffRole: assignment.staffRole,
-        isTenantAdmin: assignment.isTenantAdmin,
-        isActive: true,
-      },
-      "contributions.manage_settings",
-    )
-      ? "finance"
-      : "identity_restricted";
+  const audience = resolveCrmReportAudience(assignment);
   // The audit row is readable by every staff member of the tenant, so a donor
   // who explicitly chose anonymity is audited only as a count, whoever
   // exports: a group ID resolves to the donor (fix check G2, re-check H1).

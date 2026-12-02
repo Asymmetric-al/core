@@ -184,6 +184,12 @@ export default function WalletPage() {
     landing: () => pageRef.current?.querySelector("h1"),
   });
 
+  const showLoading = loading && !walletRetry.retrying;
+  const showError =
+    !showLoading && (Boolean(wallet.error) || !data || walletRetry.retrying);
+  const showUnavailable = !showLoading && !showError && unavailable;
+  const showLinked = !showLoading && !showError && linked;
+
   const openPortal = async () => {
     setPortalError(false);
     try {
@@ -206,12 +212,12 @@ export default function WalletPage() {
       <PageHeader
         title="Payment methods"
         description={
-          unavailable
+          showUnavailable
             ? undefined
             : "View cards and US bank accounts, or manage all saved methods in Stripe."
         }
       >
-        {linked ? (
+        {showLinked ? (
           <div className="flex flex-col items-start gap-1.5 sm:items-end">
             <Button
               onClick={() => void openPortal()}
@@ -234,9 +240,11 @@ export default function WalletPage() {
       <p
         role="status"
         aria-atomic="true"
-        className={unavailable ? "text-sm text-muted-foreground" : "sr-only"}
+        className={
+          showUnavailable ? "text-sm text-muted-foreground" : "sr-only"
+        }
       >
-        {unavailable ? BILLING_UNAVAILABLE_SENTENCE : null}
+        {showUnavailable ? BILLING_UNAVAILABLE_SENTENCE : null}
       </p>
 
       {portalError ? (
@@ -247,7 +255,7 @@ export default function WalletPage() {
 
       {/* With nothing cached, a retry loads afresh; the error view stays so
           Try again keeps focus. */}
-      {loading && !walletRetry.retrying ? (
+      {showLoading ? (
         <div
           className="space-y-3"
           role="status"
@@ -258,7 +266,7 @@ export default function WalletPage() {
             <Skeleton key={key} className="h-24 w-full rounded-xl" />
           ))}
         </div>
-      ) : wallet.error || !data || walletRetry.retrying ? (
+      ) : showError || !data ? (
         <Card ref={failureView}>
           <CardContent className="space-y-3 p-6">
             <p
@@ -279,7 +287,7 @@ export default function WalletPage() {
             </Button>
           </CardContent>
         </Card>
-      ) : unavailable ? null : data.methods.length === 0 ? (
+      ) : showUnavailable ? null : data.methods.length === 0 ? (
         <Empty>
           <EmptyHeader>
             <EmptyMedia variant="icon">
@@ -289,13 +297,13 @@ export default function WalletPage() {
               <h2>No payment methods to show here</h2>
             </EmptyTitle>
             <EmptyDescription>
-              {linked
+              {showLinked
                 ? "Stripe may have other or older payment details. Open Stripe to view and manage your saved methods."
                 : "When you give, you can save a card for next time."}
             </EmptyDescription>
           </EmptyHeader>
           <EmptyContent>
-            {linked ? (
+            {showLinked ? (
               <Button
                 variant="outline"
                 onClick={() => void openPortal()}
@@ -331,7 +339,7 @@ export default function WalletPage() {
         </ul>
       )}
 
-      {linked && data && data.methods.length > 0 ? (
+      {showLinked && data && data.methods.length > 0 ? (
         <p className="text-sm text-muted-foreground">
           Gift links reflect our records. Confirm or change which method will be
           charged with Manage payment methods.

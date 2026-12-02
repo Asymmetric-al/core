@@ -97,6 +97,10 @@ function fakeAdmin() {
           data: [{ given_cents: 0, gift_count: 0 }],
           error: null,
         });
+      if (name === "posted_gift_effective_lines_for_tenant")
+        return {
+          range: () => Promise.resolve({ data: [], error: null }),
+        };
       if (
         name !== "missionary_workspace_record" &&
         name !== "missionary_workspace_record_write"

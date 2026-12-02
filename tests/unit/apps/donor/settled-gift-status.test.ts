@@ -6,7 +6,7 @@ vi.mock("@asym/database/hooks", () => ({
 
 const { givenThisYear, lastSupported, supportedMissionaries } =
   await import("../../../../apps/donor/features/donor/components/overview/overview-model");
-const { monthlyGivingSeries, receiptPendingNote, unsettledNote, yearSummary } =
+const { monthlyGivingSeries, unsettledNote, yearSummary } =
   await import("../../../../apps/donor/app/(dashboard)/donor-dashboard/history/page-content");
 
 const NOW = new Date(2026, 10, 11, 12);
@@ -42,26 +42,38 @@ const snapshot = (donations: unknown[]) =>
     summary: { statementYears: [] },
   }) as never;
 
-describe("AL-2681 issue 2857 item 16: every donor view counts a settled gift alike, Paid or Received (paid, awaiting review), and a failed one nowhere", () => {
-  it("the overview counts a received gift in this year's total, its count, the last missionary supported and the missionaries supported", () => {
+describe("AL-2681 WP8b PR 2b Contradiction 2: only Paid (posted or legacy settled) gifts count in totals; Received (awaiting review) and failed gifts count nowhere", () => {
+  it("the overview excludes a Received (awaiting review) gift and counts only Paid gifts", () => {
     const portal = snapshot([
       gift("Received"),
       gift("Failed", { id: "d-failed" }),
     ]);
     expect(givenThisYear(portal, NOW)).toMatchObject({
+      totals: [{ currency: "USD", paidUnits: 0 }],
+      paidCount: 0,
+    });
+    expect(lastSupported(portal)).toBeNull();
+    expect(supportedMissionaries(portal, NOW)).toEqual([]);
+
+    const paidPortal = snapshot([
+      gift("Paid"),
+      gift("Received", { id: "d-r" }),
+    ]);
+    expect(givenThisYear(paidPortal, NOW)).toMatchObject({
       totals: [{ currency: "USD", paidUnits: 5000 }],
       paidCount: 1,
     });
-    expect(lastSupported(portal)).toEqual(jordan);
-    expect(supportedMissionaries(portal, NOW)).toEqual([jordan]);
+    expect(lastSupported(paidPortal)).toEqual(jordan);
+    expect(supportedMissionaries(paidPortal, NOW)).toEqual([jordan]);
   });
 
-  it("the history counts a received gift in the month's giving and in the year's sentence", () => {
+  it("the history excludes Received (awaiting review) gifts from the month's giving and the year's sentence", () => {
     const transactions = [
       { date: "2026-11-05T15:00:00.000Z", amount: 50, status: "Received" },
       { date: "2026-11-06T15:00:00.000Z", amount: 20, status: "Failed" },
+      { date: "2026-11-07T15:00:00.000Z", amount: 30, status: "Paid" },
     ];
-    expect(monthlyGivingSeries(transactions, "2026")[10]!.amount).toBe(50);
+    expect(monthlyGivingSeries(transactions, "2026")[10]!.amount).toBe(30);
     expect(
       yearSummary(
         [
@@ -71,20 +83,23 @@ describe("AL-2681 issue 2857 item 16: every donor view counts a settled gift ali
         "2026",
         "2026",
       ),
-    ).toBe("1 gift to Jordan Hale so far this year.");
+    ).toBe("No paid gifts in 2026.");
   });
 });
 
-describe("AL-2681 part 2a fix round F9: a Received gift is counted, so it is not listed under Not counted", () => {
-  it("the Not counted note names processing, failed and refunded gifts and never a Received one; the Received gift's receipt state is said apart", () => {
+describe("AL-2681 WP8b PR 2b Contradiction 2: a Received (awaiting review) gift is listed under Not counted", () => {
+  it("the Not counted note names received awaiting review alongside processing, failed and refunded gifts", () => {
     const year = [
       gift("Received"),
       gift("Processing", { id: "d-p" }),
       gift("Failed", { id: "d-f" }),
     ];
-    expect(unsettledNote(year)).toBe("1 processing · 1 failed");
-    expect(unsettledNote([gift("Received")])).toBeNull();
-    expect(receiptPendingNote(year)).toBe("1 received, not yet receipted");
-    expect(receiptPendingNote([gift("Paid")])).toBeNull();
+    expect(unsettledNote(year)).toBe(
+      "1 received, awaiting review · 1 processing · 1 failed",
+    );
+    expect(unsettledNote([gift("Received")])).toBe(
+      "1 received, awaiting review",
+    );
+    expect(unsettledNote([gift("Paid")])).toBeNull();
   });
 });

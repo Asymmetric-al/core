@@ -11,7 +11,8 @@ import {
   resolveConfirmedReceiptDelivery,
   type ReceiptDeliverySelection,
 } from "./receipt-delivery";
-import { ApiHttpError } from "../../shared/http-errors";
+import { loadContributionRefundAttempt, refundInProgress } from "./store";
+import { ApiHttpError, ApiOperatorRefusal } from "../../shared/http-errors";
 import { asString, isRecord } from "../../shared/json-coerce";
 
 import type {
@@ -248,6 +249,8 @@ export interface DecideCorrectionRequestInput {
   deciderCapabilities: string[];
   dependencies: ContributionActionDependencies;
   policy?: CorrectionApprovalPolicy;
+  expectedRevision?: string | null;
+  expectedStagedGiftUpdatedAt?: string | null;
   /**
    * Approver's updated receipt delivery choice (ADR-CD-030). When omitted,
    * the requester's proposal stands; when provided, it overrides and the
@@ -299,6 +302,59 @@ async function recordCorrectionDecisionOutcome(input: {
   });
 }
 
+const TERMINAL_RECEIPT_LOG_STATUSES = new Set([
+  "sent",
+  "suppressed",
+  "bounced",
+  "complained",
+]);
+
+export const DONOR_RELINK_DECISION_UNSUPPORTED_MESSAGE =
+  "Approving a donor relink request through the correction decision endpoint is not supported until database-enforced relink approvals ship.";
+
+async function isApprovedAdjustmentReceiptIncomplete(input: {
+  supabaseAdmin: SupabaseAdmin;
+  tenantId: string;
+  adjustmentId: string;
+  choice: "email" | "pdf";
+}): Promise<boolean> {
+  const snapRes = await input.supabaseAdmin
+    .from("contribution_receipt_snapshots")
+    .select("id")
+    .eq("tenant_id", input.tenantId)
+    .eq("adjustment_id", input.adjustmentId)
+    .eq("kind", input.choice)
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  if (snapRes.error) {
+    throw new Error(snapRes.error.message);
+  }
+  const snapshotId = isRecord(snapRes.data) ? asString(snapRes.data.id) : null;
+  if (!snapshotId) {
+    return true;
+  }
+  if (input.choice === "pdf") {
+    return false;
+  }
+
+  const logRes = await input.supabaseAdmin
+    .from("email_send_logs")
+    .select("status")
+    .eq("tenant_id", input.tenantId)
+    .eq("metadata->>receiptSnapshotId", snapshotId)
+    .order("requested_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  if (logRes.error) {
+    throw new Error(logRes.error.message);
+  }
+  const status = isRecord(logRes.data) ? asString(logRes.data.status) : null;
+  return !status || !TERMINAL_RECEIPT_LOG_STATUSES.has(status);
+}
+
 /**
  * Approves or rejects a pending correction request (ADR-CD-027).
  *
@@ -312,27 +368,74 @@ export async function decideContributionCorrectionRequest(
 ): Promise<DecideCorrectionRequestOutcome> {
   const request = await loadContributionCorrectionRequest(input);
 
+  if (input.decision === "approve" && request.actionType === "donor_relink") {
+    throw new ApiOperatorRefusal(
+      501,
+      DONOR_RELINK_DECISION_UNSUPPORTED_MESSAGE,
+    );
+  }
+
+  let resumingApprovedAdjustmentReceipt = false;
   if (request.status !== "pending") {
     const sameOutcome =
       (request.status === "approved" && input.decision === "approve") ||
       (request.status === "rejected" && input.decision === "reject");
     if (sameOutcome) {
-      const replayDecision =
-        request.status === "approved" ? "approved" : "rejected";
-      await recordCorrectionDecisionOutcome({
-        supabaseAdmin: input.supabaseAdmin,
-        tenantId: input.tenantId,
-        request,
-        decision: replayDecision,
-        decisionReason: request.decisionReason,
-        recordOutcome: input.recordOutcome,
-      });
-      return { request, idempotentReplay: true };
+      if (
+        request.status === "approved" &&
+        input.decision === "approve" &&
+        request.actionType === "refund"
+      ) {
+        const refundAmount = Number(request.payload.amount);
+        if (Number.isSafeInteger(refundAmount) && refundAmount > 0) {
+          const attempt = await loadContributionRefundAttempt({
+            supabaseAdmin: input.supabaseAdmin,
+            tenantId: input.tenantId,
+            idempotencyKey: `correction-request-apply/${input.tenantId}/${request.id}`,
+            donationId: request.donationId,
+            requestedAmount: refundAmount,
+          });
+          if (attempt?.state === "claimed") {
+            throw refundInProgress(attempt.recoveryContext);
+          }
+        }
+      } else if (
+        request.status === "approved" &&
+        input.decision === "approve" &&
+        request.appliedAdjustmentId
+      ) {
+        const choice = parseReceiptDeliverySelection(
+          request.payload.confirmedReceiptDelivery,
+        )?.choice;
+        if (choice === "email" || choice === "pdf") {
+          resumingApprovedAdjustmentReceipt =
+            await isApprovedAdjustmentReceiptIncomplete({
+              supabaseAdmin: input.supabaseAdmin,
+              tenantId: input.tenantId,
+              adjustmentId: request.appliedAdjustmentId,
+              choice,
+            });
+        }
+      }
+      if (!resumingApprovedAdjustmentReceipt) {
+        const replayDecision =
+          request.status === "approved" ? "approved" : "rejected";
+        await recordCorrectionDecisionOutcome({
+          supabaseAdmin: input.supabaseAdmin,
+          tenantId: input.tenantId,
+          request,
+          decision: replayDecision,
+          decisionReason: request.decisionReason,
+          recordOutcome: input.recordOutcome,
+        });
+        return { request, idempotentReplay: true };
+      }
+    } else {
+      throw new ApiHttpError(
+        409,
+        `This correction request was already ${request.status}.`,
+      );
     }
-    throw new ApiHttpError(
-      409,
-      `This correction request was already ${request.status}.`,
-    );
   }
 
   const policy =
@@ -355,6 +458,22 @@ export async function decideContributionCorrectionRequest(
       );
     }
 
+    const updated = await recordDecision({
+      supabaseAdmin: input.supabaseAdmin,
+      tenantId: input.tenantId,
+      requestId: input.requestId,
+      status: "rejected",
+      deciderProfileId: input.deciderProfileId,
+      decisionReason,
+      followUpTaskId: null,
+    });
+    if (!updated) {
+      throw new ApiHttpError(
+        409,
+        "This correction request was decided concurrently. Reload to see the outcome.",
+      );
+    }
+
     const followUpTaskId = input.createFollowUpTask
       ? await input.createFollowUpTask({
           tenantId: input.tenantId,
@@ -363,20 +482,19 @@ export async function decideContributionCorrectionRequest(
         })
       : null;
 
-    const updated = await recordDecision({
-      supabaseAdmin: input.supabaseAdmin,
-      tenantId: input.tenantId,
-      requestId: input.requestId,
-      status: "rejected",
-      deciderProfileId: input.deciderProfileId,
-      decisionReason,
-      followUpTaskId,
-    });
-    if (!updated) {
-      throw new ApiHttpError(
-        409,
-        "This correction request was decided concurrently. Reload to see the outcome.",
-      );
+    if (followUpTaskId) {
+      const { error: followUpError } = await input.supabaseAdmin
+        .from("contribution_correction_requests")
+        .update({
+          follow_up_task_id: followUpTaskId,
+          updated_at: new Date().toISOString(),
+        })
+        .eq("tenant_id", input.tenantId)
+        .eq("id", input.requestId)
+        .eq("status", "rejected");
+      if (followUpError) {
+        throw new Error(followUpError.message);
+      }
     }
 
     await appendDecisionAuditEvent({
@@ -414,7 +532,9 @@ export async function decideContributionCorrectionRequest(
 
   const receiptDelivery = resolveConfirmedReceiptDelivery({
     proposal: parseReceiptDeliverySelection(request.receiptDeliveryProposal),
-    approverSelection: input.receiptDelivery ?? null,
+    approverSelection: resumingApprovedAdjustmentReceipt
+      ? parseReceiptDeliverySelection(request.payload.confirmedReceiptDelivery)
+      : (input.receiptDelivery ?? null),
   });
   const applicationPayload = {
     ...request.payload,
@@ -426,6 +546,7 @@ export async function decideContributionCorrectionRequest(
       : {}),
   };
 
+  const decisionReason = input.reason?.trim() || null;
   const result = await executeContributionAction({
     tenantId: input.tenantId,
     actorProfileId: input.deciderProfileId,
@@ -433,18 +554,20 @@ export async function decideContributionCorrectionRequest(
     actorCapabilities: input.deciderCapabilities,
     approvalPolicy: policy,
     approvedRequestId: request.id,
+    correctionRequestApproval: resumingApprovedAdjustmentReceipt
+      ? null
+      : {
+          requestId: request.id,
+          deciderProfileId: input.deciderProfileId,
+          decisionReason,
+        },
     sourceSurface: request.sourceSurface,
     contributionId: request.donationId,
     command: parseContributionCommand(request.actionType, applicationPayload),
     reason: request.reason,
     confirmationToken: `correction-request/${request.id}`,
-    // The stored pre-request expectedRevision is stale by construction:
-    // creating the request inserts a request row and an audit event, both of
-    // which change the detail revision fingerprint, so replaying it at apply
-    // time would 409 every approval. Concurrency protection here is the
-    // pending-status compare-and-set in recordDecision plus the approver's
-    // review of current state (#265).
-    expectedRevision: null,
+    expectedRevision: input.expectedRevision ?? null,
+    expectedStagedGiftUpdatedAt: input.expectedStagedGiftUpdatedAt ?? null,
     idempotencyKey: `correction-request-apply/${input.tenantId}/${request.id}`,
     dependencies: {
       ...input.dependencies,
@@ -470,20 +593,22 @@ export async function decideContributionCorrectionRequest(
     },
   });
 
-  const updated = await recordDecision({
-    supabaseAdmin: input.supabaseAdmin,
-    tenantId: input.tenantId,
-    requestId: input.requestId,
-    status: "approved",
-    deciderProfileId: input.deciderProfileId,
-    decisionReason: input.reason?.trim() || null,
-    appliedAdjustmentId: result.adjustmentId ?? null,
-  });
-  if (!updated) {
-    throw new ApiHttpError(
-      409,
-      "This correction request was decided concurrently. Reload to see the outcome.",
-    );
+  if (!result.decisionRecorded && !resumingApprovedAdjustmentReceipt) {
+    const updated = await recordDecision({
+      supabaseAdmin: input.supabaseAdmin,
+      tenantId: input.tenantId,
+      requestId: input.requestId,
+      status: "approved",
+      deciderProfileId: input.deciderProfileId,
+      decisionReason,
+      appliedAdjustmentId: result.adjustmentId ?? null,
+    });
+    if (!updated) {
+      throw new ApiHttpError(
+        409,
+        "This correction request was decided concurrently. Reload to see the outcome.",
+      );
+    }
   }
 
   await appendDecisionAuditEvent({

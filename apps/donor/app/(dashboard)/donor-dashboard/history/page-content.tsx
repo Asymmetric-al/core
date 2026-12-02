@@ -121,29 +121,19 @@ const TYPE_OPTIONS = [
 const STATUS_OPTIONS = [
   { value: "All", label: "All statuses" },
   { value: "Paid", label: "Paid" },
-  { value: "Received", label: "Received, not yet receipted" },
+  { value: "Received", label: "Received, awaiting review" },
   { value: "Processing", label: "Processing" },
   { value: "Failed", label: "Failed" },
   { value: "Refunded", label: "Refunded" },
 ];
 
-export function receiptPendingNote(
-  transactions: { status: string }[],
-): string | null {
-  const received = transactions.filter((t) => t.status === "Received").length;
-  return received > 0 ? `${received} received, not yet receipted` : null;
-}
-
-/**
- * "1 processing · 1 failed" for gifts that are in the year but not in the
- * paid total or receipts; null when every gift was paid.
- */
 export function unsettledNote(
   transactions: { status: string }[],
 ): string | null {
   const count = (status: string) =>
     transactions.filter((t) => t.status === status).length;
   const parts = [
+    ["received, awaiting review", count("Received")],
     ["processing", count("Processing")],
     ["failed", count("Failed")],
     ["refunded", count("Refunded")],
@@ -339,7 +329,6 @@ function YearSummaryCard({
   );
   const showChart = complete && chartCurrencies.length > 0;
   const note = unsettledNote(transactions);
-  const pending = receiptPendingNote(transactions);
   const series = showChart
     ? monthlyGivingSeries(chartTransactions, year, currency)
     : [];
@@ -372,9 +361,6 @@ function YearSummaryCard({
             <p className="text-foreground">
               {yearSummary(transactions, year, currentYear)}
             </p>
-          ) : null}
-          {pending ? (
-            <p className="text-muted-foreground">Counted: {pending}.</p>
           ) : null}
           {note ? (
             <p className="text-muted-foreground">Not counted: {note}.</p>

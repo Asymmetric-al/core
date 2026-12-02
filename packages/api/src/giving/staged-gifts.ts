@@ -482,66 +482,6 @@ export async function markStagedGiftRefunded(input: {
   return toStagedGiftRow((data ?? {}) as JsonRecord);
 }
 
-export async function approveStagedGiftForFinance(
-  input: StagedGiftActionInput,
-): Promise<StagedGiftRow> {
-  const gift = await loadStagedGiftById(input);
-  if (gift.intakeFormat === "line_based") {
-    throw new ApiHttpError(409, LINE_BASED_READY_TO_POST_MESSAGE);
-  }
-  if (!canTransitionStagedGift(gift.status, "ready_to_post")) {
-    throw new ApiHttpError(
-      409,
-      `Cannot approve staged gift from ${gift.status} status.`,
-    );
-  }
-
-  const { data, error } = await input.supabaseAdmin
-    .from("staged_gifts")
-    .update({
-      status: "ready_to_post",
-      crm_post_status: "not_required",
-      crm_outbound_job_id: null,
-      reviewed_by_profile_id: input.actorProfileId,
-      reviewed_at: new Date().toISOString(),
-      last_error_code: null,
-      last_error_message: null,
-      updated_at: new Date().toISOString(),
-    })
-    // Conditional on the state that was checked: a gift refunded, posted or
-    // otherwise moved since it was read matches no row and keeps its state.
-    .eq("id", gift.id)
-    .eq("tenant_id", gift.tenantId)
-    .eq("status", gift.status)
-    .select("*")
-    .maybeSingle();
-
-  if (isLineBasedReadyToPostConstraintError(error)) {
-    throw new ApiHttpError(409, LINE_BASED_READY_TO_POST_MESSAGE);
-  }
-  requireNoError(error, "Failed to approve staged gift.");
-  if (!isRecord(data)) {
-    throw new ApiHttpError(
-      409,
-      "The staged gift changed while it was being approved. Reload it and try again.",
-    );
-  }
-
-  await appendGiftAuditEvent({
-    supabaseAdmin: input.supabaseAdmin,
-    tenantId: gift.tenantId,
-    stagedGiftId: gift.id,
-    actorProfileId: input.actorProfileId,
-    action: "staged_gift_approved_for_finance",
-    note: input.note,
-    details: {
-      crmPostStatus: "not_required",
-    },
-  });
-
-  return toStagedGiftRow(data);
-}
-
 export function rejectRetiredCrmPostingRetry(): never {
   throw new ApiHttpError(410, RETIRED_CRM_POSTING_MESSAGE);
 }

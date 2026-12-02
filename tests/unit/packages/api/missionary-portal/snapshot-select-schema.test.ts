@@ -110,6 +110,8 @@ function recordingClient(selects: Map<string, string[]>) {
         return this.from("missionaries");
       if (name === "missionary_workspace_tasks")
         return this.from("missionary_tasks");
+      if (name === "posted_gift_effective_lines_for_tenant")
+        return this.from("posted_gift_effective_lines");
       throw Error(`Unexpected RPC ${name}`);
     },
     from(table: string) {
@@ -119,6 +121,7 @@ function recordingClient(selects: Map<string, string[]>) {
           return query;
         },
         eq: () => query,
+        neq: () => query,
         in: () => query,
         gt: () => query,
         order: () => query,

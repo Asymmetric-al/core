@@ -23,14 +23,17 @@ describe("admin/contribution-operations/action-availability", () => {
       paymentStatus: "completed",
     });
 
-    for (const actionType of ["approve_staged_gift", "retry_staged_gift"]) {
-      const entry = availabilityFor(entries, actionType);
-      expect(entry.available).toBe(false);
-      expect(entry.blockedReason).toMatch(
-        /no longer an active product workflow/i,
-      );
-      expect(entry.nextStep).toMatch(/historical evidence.*Asym/i);
-    }
+    const approveEntry = availabilityFor(entries, "approve_staged_gift");
+    expect(approveEntry.available).toBe(false);
+    expect(approveEntry.blockedReason).toMatch(/no staged gift/i);
+    expect(approveEntry.nextStep).toMatch(/valid/i);
+
+    const retryEntry = availabilityFor(entries, "retry_staged_gift");
+    expect(retryEntry.available).toBe(false);
+    expect(retryEntry.blockedReason).toMatch(
+      /no longer an active product workflow/i,
+    );
+    expect(retryEntry.nextStep).toMatch(/historical evidence.*Asym/i);
 
     const receiptEntry = availabilityFor(entries, "resend_receipt");
     expect(receiptEntry.available).toBe(false);
@@ -50,11 +53,9 @@ describe("admin/contribution-operations/action-availability", () => {
     });
 
     expect(availabilityFor(reviewable, "approve_staged_gift")).toMatchObject({
-      available: false,
-      blockedReason: expect.stringMatching(
-        /no longer an active product workflow/i,
-      ),
-      nextStep: expect.stringMatching(/historical evidence.*Asym/i),
+      available: true,
+      blockedReason: null,
+      nextStep: null,
     });
     expect(availabilityFor(reviewable, "retry_staged_gift").available).toBe(
       false,

@@ -26,6 +26,7 @@ function createThenableQuery<T>(result: QueryResult<T>) {
   const query: {
     select: ReturnType<typeof vi.fn>;
     eq: ReturnType<typeof vi.fn>;
+    neq: ReturnType<typeof vi.fn>;
     is: ReturnType<typeof vi.fn>;
     in: ReturnType<typeof vi.fn>;
     gte: ReturnType<typeof vi.fn>;
@@ -36,6 +37,7 @@ function createThenableQuery<T>(result: QueryResult<T>) {
   } = {
     select: vi.fn(() => query),
     eq: vi.fn(() => query),
+    neq: vi.fn(() => query),
     is: vi.fn(() => query),
     in: vi.fn(() => query),
     gte: vi.fn(() => query),
@@ -139,7 +141,8 @@ function mockClient(
       ? (adjustmentPages.shift() ?? adjustmentPage())
       : queries.shift(),
   );
-  getAdminClientMock.mockReturnValue({ client: { from }, error: null });
+  const rpc = vi.fn(() => createThenableQuery({ data: [], error: null }));
+  getAdminClientMock.mockReturnValue({ client: { from, rpc }, error: null });
   return from;
 }
 
@@ -173,8 +176,9 @@ describe("api/reads/dashboard-stats", () => {
     const from = vi.fn((table: string) =>
       table === "contribution_adjustments" ? adjustmentPage() : queries.shift(),
     );
+    const rpc = vi.fn(() => createThenableQuery({ data: [], error: null }));
     getAdminClientMock.mockReturnValue({
-      client: { from } as never,
+      client: { from, rpc } as never,
       error: null,
     });
 
@@ -735,7 +739,10 @@ describe("api/reads/dashboard-stats", () => {
     ];
 
     getAdminClientMock.mockReturnValue({
-      client: { from: vi.fn(() => queries.shift()) } as never,
+      client: {
+        from: vi.fn(() => queries.shift()),
+        rpc: vi.fn(() => createThenableQuery({ data: [], error: null })),
+      } as never,
       error: null,
     });
 

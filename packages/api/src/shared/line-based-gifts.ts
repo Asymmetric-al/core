@@ -105,6 +105,242 @@ type SelectClient = {
   };
 };
 
+export type PostedEffectiveLineForStaff = {
+  tenant_id: string;
+  posted_gift_id: string;
+  fund_id: string | null;
+  missionary_id: string | null;
+  legal_entity_id: string;
+  donor_id: string;
+  gift_date: string;
+  currency: string;
+  effective_amount_cents: number;
+  recorded_outside_asym: boolean;
+};
+
+export type PostedEffectiveLineForTenant = PostedEffectiveLineForStaff & {
+  donation_id: string | null;
+  is_anonymous: boolean;
+  fee_cover_amount_cents?: number;
+  posted_at: string;
+};
+
+export type PostedEffectiveLinesFilter = {
+  donorId?: string | null;
+  fundId?: string | null;
+  missionaryId?: string | null;
+  dateFrom?: string | null;
+  dateTo?: string | null;
+};
+
+type PostedLinesQuery = {
+  range(
+    from: number,
+    to: number,
+  ): PromiseLike<{ data: unknown; error: { message: string } | null }>;
+};
+
+type PostedLinesRpcClient = {
+  rpc(
+    fn:
+      | "posted_gift_effective_lines_for_tenant"
+      | "posted_gift_effective_lines_for_staff",
+    args: Record<string, unknown>,
+  ): PostedLinesQuery;
+};
+
+export const POSTED_LINES_PAGE = 1000;
+
+function postedFilterArgs(
+  filter: PostedEffectiveLinesFilter,
+): Record<string, unknown> {
+  const args: Record<string, unknown> = {};
+  if (filter.donorId) args.p_donor_id = filter.donorId;
+  if (filter.fundId) args.p_fund_id = filter.fundId;
+  if (filter.missionaryId) args.p_missionary_id = filter.missionaryId;
+  if (filter.dateFrom) args.p_date_from = filter.dateFrom;
+  if (filter.dateTo) args.p_date_to = filter.dateTo;
+  return args;
+}
+
+function mapStaffPostedLine(
+  row: Record<string, unknown>,
+): PostedEffectiveLineForStaff {
+  return {
+    tenant_id: String(row.tenant_id),
+    posted_gift_id: String(row.posted_gift_id),
+    fund_id: typeof row.fund_id === "string" ? row.fund_id : null,
+    missionary_id:
+      typeof row.missionary_id === "string" ? row.missionary_id : null,
+    legal_entity_id: String(row.legal_entity_id),
+    donor_id: String(row.donor_id),
+    gift_date: String(row.gift_date),
+    currency: String(row.currency),
+    effective_amount_cents: Number(row.effective_amount_cents),
+    recorded_outside_asym: Boolean(row.recorded_outside_asym),
+  };
+}
+
+export async function loadPostedEffectiveLinesForStaff(
+  client: unknown,
+  filter: PostedEffectiveLinesFilter = {},
+): Promise<PostedEffectiveLineForStaff[]> {
+  const rows: PostedEffectiveLineForStaff[] = [];
+  const args = postedFilterArgs(filter);
+  for (let from = 0; ;) {
+    const { data, error } = await (client as PostedLinesRpcClient)
+      .rpc("posted_gift_effective_lines_for_staff", args)
+      .range(from, from + POSTED_LINES_PAGE - 1);
+    if (error) {
+      throw new Error(
+        error.message || "Unable to load posted gift effective lines",
+      );
+    }
+    const page = (Array.isArray(data) ? data : []) as Record<string, unknown>[];
+    for (const row of page) {
+      rows.push(mapStaffPostedLine(row));
+    }
+    if (page.length < POSTED_LINES_PAGE) return rows;
+    from += page.length;
+  }
+}
+
+export async function loadPostedEffectiveLinesForTenant(
+  client: unknown,
+  input: PostedEffectiveLinesFilter & { tenantId: string },
+): Promise<PostedEffectiveLineForTenant[]> {
+  const rows: PostedEffectiveLineForTenant[] = [];
+  const args: Record<string, unknown> = {
+    p_tenant_id: input.tenantId,
+    ...postedFilterArgs(input),
+  };
+  for (let from = 0; ;) {
+    const { data, error } = await (client as PostedLinesRpcClient)
+      .rpc("posted_gift_effective_lines_for_tenant", args)
+      .range(from, from + POSTED_LINES_PAGE - 1);
+    if (error) {
+      throw new Error(
+        error.message || "Unable to load posted gift effective lines",
+      );
+    }
+    const page = (Array.isArray(data) ? data : []) as Record<string, unknown>[];
+    for (const row of page) {
+      rows.push({
+        ...mapStaffPostedLine(row),
+        donation_id:
+          typeof row.donation_id === "string" ? row.donation_id : null,
+        is_anonymous: row.is_anonymous !== false,
+        fee_cover_amount_cents: Number(row.fee_cover_amount_cents ?? 0),
+        posted_at: typeof row.posted_at === "string" ? row.posted_at : "",
+      });
+    }
+    if (page.length < POSTED_LINES_PAGE) return rows;
+    from += page.length;
+  }
+}
+
+type PostedAnonymityRpcClient = {
+  rpc(
+    fn: "posted_gift_anonymity_for_staff",
+    args: { p_posted_gift_ids: string[] },
+  ): PromiseLike<{ data: unknown; error: { message?: string } | null }>;
+};
+
+const POSTED_ANONYMITY_CHUNK_SIZE = 150;
+
+export async function loadPostedGiftAnonymityForStaff(
+  client: unknown,
+  postedGiftIds: string[],
+): Promise<Map<string, boolean>> {
+  const uniqueIds = Array.from(new Set(postedGiftIds.filter(Boolean)));
+  const result = new Map<string, boolean>();
+  if (uniqueIds.length === 0) return result;
+  for (
+    let start = 0;
+    start < uniqueIds.length;
+    start += POSTED_ANONYMITY_CHUNK_SIZE
+  ) {
+    const chunk = uniqueIds.slice(start, start + POSTED_ANONYMITY_CHUNK_SIZE);
+    const { data, error } = await (client as PostedAnonymityRpcClient).rpc(
+      "posted_gift_anonymity_for_staff",
+      { p_posted_gift_ids: chunk },
+    );
+    if (error) {
+      throw new Error(error.message || "Unable to load posted gift anonymity");
+    }
+    for (const row of (Array.isArray(data) ? data : []) as Array<{
+      posted_gift_id?: unknown;
+      is_anonymous?: unknown;
+    }>) {
+      if (typeof row.posted_gift_id === "string") {
+        result.set(row.posted_gift_id, row.is_anonymous !== false);
+      }
+    }
+  }
+  return result;
+}
+
+export const ATTRIBUTION_REVIEW_HOLD_REASONS = [
+  "name_mismatch",
+  "possible_duplicate",
+] as const;
+
+type AttributionHoldQueryClient = {
+  from(table: "staged_gift_holds"): {
+    select(columns: string): {
+      eq(
+        column: string,
+        value: string,
+      ): {
+        in(
+          column: string,
+          values: string[],
+        ): {
+          in(
+            column: string,
+            values: string[],
+          ): {
+            is(
+              column: string,
+              value: null,
+            ): PromiseLike<{
+              data: unknown;
+              error: { message: string } | null;
+            }>;
+          };
+        };
+      };
+    };
+  };
+};
+
+export async function loadOpenAttributionHeldDonationIds(
+  client: unknown,
+  tenantId: string,
+  donationIds: string[],
+): Promise<Set<string>> {
+  const held = new Set<string>();
+  if (donationIds.length === 0) return held;
+  const { data, error } = await (client as AttributionHoldQueryClient)
+    .from("staged_gift_holds")
+    .select("donation_id")
+    .eq("tenant_id", tenantId)
+    .in("donation_id", donationIds)
+    .in("reason", [...ATTRIBUTION_REVIEW_HOLD_REASONS])
+    .is("resolved_at", null);
+  if (error) {
+    throw new Error(error.message || "Unable to load gift attribution holds");
+  }
+  for (const row of (Array.isArray(data) ? data : []) as Array<{
+    donation_id?: unknown;
+  }>) {
+    if (typeof row.donation_id === "string") {
+      held.add(row.donation_id);
+    }
+  }
+  return held;
+}
+
 export async function loadGiftHolds(
   client: unknown,
   tenantId: string,
