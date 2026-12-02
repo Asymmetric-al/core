@@ -1,0 +1,12 @@
+{
+  "pullRequest": 2778,
+  "reasons": [
+    "PR #2778: feat(AL-2676): add invite, revoke, operator admin invite and pre-membership accept commands.",
+    "PR #2778: feat(AL-2676): add membership_invitations table, field policies and internal issuer."
+  ],
+  "entries": [
+    "private.lock_tenant(uuid) EXECUTE",
+    "private.resolve_invitation_for_caller(text,text,uuid) EXECUTE",
+    "tenant_guard.issue_membership_invitation(uuid,text,authz.membership_role,authz.staff_role,boolean,text,text,uuid,text,interval) EXECUTE"
+  ]
+}

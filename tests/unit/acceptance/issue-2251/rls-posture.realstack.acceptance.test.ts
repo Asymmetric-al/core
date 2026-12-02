@@ -24,10 +24,9 @@ import {
   exceptions,
   migrationBatch,
 } from "./harness";
+import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
 
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
-const IN_MIGRATE_JOB =
-  process.env.GITHUB_ACTIONS === "true" && process.env.GITHUB_JOB === "migrate";
 const BYPASS = (owner: string) =>
   `(select r.rolsuper or r.rolbypassrls from pg_roles r where r.oid = ${owner})`;
 /** §3 scope: public base tables (relkind r/p) with a live tenant_id column. */

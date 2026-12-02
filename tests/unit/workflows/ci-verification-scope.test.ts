@@ -8,6 +8,7 @@
  */
 import { describe, expect, it } from "vitest";
 
+import { SMOKE_GATE_NEEDS } from "../helpers/migrate-jobs";
 import {
   EVENT_SCENARIOS,
   evaluateFlag,
@@ -147,13 +148,9 @@ describe("the required browser smoke starts beside migrate", () => {
     expect(needsList(CII["test-e2e-smoke"]!)).toEqual([]);
   });
 
-  it("smoke still waits for migrate and the gate still reads all three", () => {
+  it("smoke still waits for migrate and the gate reads all seven dependencies", () => {
     expect(needsList(CII.smoke!)).toEqual(["migrate"]);
-    expect(needsList(CII["e2e-smoke-gate"]!)).toEqual([
-      "migrate",
-      "smoke",
-      "test-e2e-smoke",
-    ]);
+    expect(needsList(CII["e2e-smoke-gate"]!)).toEqual(SMOKE_GATE_NEEDS);
   });
 });
 

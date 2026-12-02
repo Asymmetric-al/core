@@ -11,10 +11,9 @@ import {
   READER_POLICIES,
   read,
 } from "./harness";
+import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
 
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
-const IN_MIGRATE_JOB =
-  process.env.GITHUB_ACTIONS === "true" && process.env.GITHUB_JOB === "migrate";
 const POINTER = "see docs/security/identity-person-anchor.md and #2267";
 const RETIRED =
   "D-18, AL-2678 (WP5 part 1, plan lines 988 and 1011): the empty persons scaffold of #2256 is dropped and public.parties with donors.party_id and missionaries.party_id takes its place, so each assertion on persons now proves its absence and the same property of the Party that replaces it";

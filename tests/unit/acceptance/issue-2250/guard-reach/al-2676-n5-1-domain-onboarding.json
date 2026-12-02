@@ -1,0 +1,14 @@
+{
+  "pullRequest": 2932,
+  "reasons": [
+    "D-18, AL-2676 N5 PR 1: domain onboarding validates hosts through private.validate_domain_host and private.is_reserved_domain_host (checking private.reserved_domain_hosts), checks per-organization onboarding opt-in through private.is_domain_onboarding_enabled (checking private.domain_onboarding_enabled_tenants), and writes public.site_domains only through postgres-owned definers private.claim_site_domain, private.record_site_domain_check and private.activate_site_domain so site_domains and its generation sequence stay owner-only"
+  ],
+  "entries": [
+    "private.activate_site_domain(uuid,text,uuid,uuid) EXECUTE",
+    "private.claim_site_domain(uuid,uuid,timestamp with time zone,jsonb) EXECUTE",
+    "private.is_domain_onboarding_enabled(uuid) EXECUTE",
+    "private.is_reserved_domain_host(text) EXECUTE",
+    "private.record_site_domain_check(uuid,bigint,timestamp with time zone,text,uuid,uuid,jsonb) EXECUTE",
+    "private.validate_domain_host(text) EXECUTE"
+  ]
+}

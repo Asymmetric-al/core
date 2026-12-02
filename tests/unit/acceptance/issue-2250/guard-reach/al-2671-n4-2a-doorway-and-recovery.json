@@ -1,0 +1,11 @@
+{
+  "pullRequest": 2887,
+  "reasons": [
+    "D-18, AL-2671 N4 2a: the protected-link commands read a login's link epoch through private.login_link_epoch, a landing's use advances it through private.advance_login_link_epoch, and the recovery recipient check finds the login by its address through private.login_by_email (fix round F1), three postgres-owned definers only the guard may execute"
+  ],
+  "entries": [
+    "private.advance_login_link_epoch(uuid) EXECUTE",
+    "private.login_by_email(text) EXECUTE",
+    "private.login_link_epoch(uuid) EXECUTE"
+  ]
+}

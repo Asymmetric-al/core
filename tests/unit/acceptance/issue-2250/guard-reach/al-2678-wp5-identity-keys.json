@@ -1,0 +1,14 @@
+{
+  "pullRequest": 2798,
+  "reasons": [
+    "D-18, AL-2678: the claim commands read the tenant's status through private.share_lock_tenant, and the caller's confirmed email, the claimable donor and the token lifetime through four postgres-owned functions in private",
+    "D-18, AL-2678 bot review #2: the worker-safety commands normalize names and reasons through private.normalize_safety_text"
+  ],
+  "entries": [
+    "private.account_claim_donor(uuid,text) EXECUTE",
+    "private.account_claim_donor_by_id(uuid,uuid) EXECUTE",
+    "private.account_claim_token_lifetime() EXECUTE",
+    "private.login_confirmed_email(uuid) EXECUTE",
+    "private.normalize_safety_text(text) EXECUTE"
+  ]
+}

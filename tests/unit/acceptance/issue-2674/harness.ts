@@ -1,8 +1,8 @@
 /**
  * AL-2674 (WP1 slice 1.1a) shared fixtures for the real-stack suites. They run
  * against the migrated database named by TENANT_GUARD_IT_ADMIN_DATABASE_URL
- * (a PG17 superuser URL, as in CI's `migrate` job); without it they skip,
- * except in that job, where they fail. Every check is one transaction that is
+ * (a PG17 superuser URL, as in CI’s database jobs); without it they skip,
+ * except in those jobs, where they fail. Every check is one transaction that is
  * always rolled back. Callers are emulated as PostgREST does it: SET LOCAL
  * ROLE plus request.jwt.claims and request.headers. The single-claim setting
  * request.jwt.claim.sub, which current PostgREST no longer sets, stays empty,
@@ -14,8 +14,7 @@ import { existsSync, readFileSync } from "node:fs";
 import type pg from "pg";
 
 export const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
-export const IN_MIGRATE_JOB =
-  process.env.GITHUB_ACTIONS === "true" && process.env.GITHUB_JOB === "migrate";
+export { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
 
 export const MIG = "supabase/migrations";
 export const COMMAND_LANE_MIGRATION = `${MIG}/20261117034638_command_lane_human_entry_points.sql`;

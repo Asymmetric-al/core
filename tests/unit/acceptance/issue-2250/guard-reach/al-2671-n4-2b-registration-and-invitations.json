@@ -1,0 +1,14 @@
+{
+  "pullRequest": 2894,
+  "reasons": [
+    "N4 2b adds four more only the guard may execute: private.protected_link_host (the name's admission), private.recovery_recipient_eligible and private.digests_equal (invokers), and private.login_awaits_confirmation (a definer reading the login's confirmation), and for invitations private.live_invitation_expiry and private.invitation_admits_link (definers reading the address's live emailed membership invitation, or the one the link's recipient accepted after the link was issued)"
+  ],
+  "entries": [
+    "private.digests_equal(bytea,bytea) EXECUTE",
+    "private.invitation_admits_link(uuid,text,text,uuid,timestamp with time zone) EXECUTE",
+    "private.live_invitation_expiry(uuid,text,text) EXECUTE",
+    "private.login_awaits_confirmation(uuid) EXECUTE",
+    "private.protected_link_host(uuid,bigint,text) EXECUTE",
+    "private.recovery_recipient_eligible(uuid,uuid) EXECUTE"
+  ]
+}
