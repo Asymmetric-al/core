@@ -664,6 +664,7 @@ jobs:
           export WP8A_REST_IT_SERVICE_KEY WP8A_REST_IT_ANON_KEY
           bunx vitest run --maxWorkers=1 tests/unit/acceptance/issue-2681/wp8a-rest1-reads.postgrest.acceptance.test.ts
       - name: Verify all six posted-gift surface readers through PostgREST (AL-2681, WP8b PR 2b R8)
+        if: ${{ !cancelled() && steps.stack.outcome == 'success' && steps.psql.outcome == 'success' }}
         shell: bash
         env:
           WP8A_REST_IT_URL: http://127.0.0.1:54321
