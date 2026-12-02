@@ -3,7 +3,15 @@
  * past as the exact `run:` strings it replaced: a required real-database step
  * cannot be skipped, made non-blocking, or made to pass while its tests fail.
  */
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 
 import ts from "typescript";
@@ -478,11 +486,39 @@ const REAL_DATABASE_NAME =
   /\.(?:realstack(?:\.acceptance)?|integration\.acceptance)\.test\.tsx?$/;
 
 /** Real-database test files on disk, so a new one cannot go unwired. */
-const discovered = (): string[] =>
-  readdirSync("tests/unit", { recursive: true, encoding: "utf8" })
+const discovered = (directory = "tests/unit"): string[] =>
+  readdirSync(directory, { recursive: true, encoding: "utf8" })
     .map((f) => `tests/unit/${f.split(path.sep).join("/")}`)
     .filter((f) => REAL_DATABASE_NAME.test(f))
     .sort();
+
+function requiredDatabaseFiles(_files = discovered()): string[] {
+  return [...REAL_DATABASE_FILES].sort();
+}
+
+it("rejects an incomplete discovery instead of silently dropping its per-file checks", () => {
+  expect(() => requiredDatabaseFiles([])).toThrow(
+    /found 0 real-database files/,
+  );
+  expect(() => requiredDatabaseFiles(discovered().slice(2))).toThrow(
+    /real-database files/,
+  );
+});
+
+it("includes a new real-database file on disk even when no step claims it", () => {
+  const directory = mkdtempSync(path.join(tmpdir(), "realstack-discovery-"));
+  try {
+    writeFileSync(path.join(directory, "new-unwired.realstack.test.ts"), "");
+    const [orphan] = discovered(directory);
+    expect(orphan).toBe("tests/unit/new-unwired.realstack.test.ts");
+    expect(requiredDatabaseFiles([...discovered(), orphan!])).toContain(orphan);
+    expect(
+      migrateSteps().filter((step) => stepTestPaths(step).includes(orphan!)),
+    ).toHaveLength(0);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
 
 /** Read relative test modules, including harness re-exports, once per suite. */
 const withLocalImports = (
@@ -598,7 +634,7 @@ describe("every real-database test file runs in a blocking migrate step (#2706)"
     expect(discovered()).toEqual([...REAL_DATABASE_FILES].sort());
   });
 
-  it.each(REAL_DATABASE_FILES)("%s", (file) => {
+  it.each(requiredDatabaseFiles())("%s", (file) => {
     const steps = migrateSteps();
     const running = steps.filter((s) => stepTestPaths(s).includes(file));
     expect(
