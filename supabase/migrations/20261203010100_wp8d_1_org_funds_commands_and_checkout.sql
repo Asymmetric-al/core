@@ -9,7 +9,8 @@
 -- name and visibility updates; begin_line_gift hidden-fund refusal and
 -- FOR KEY SHARE serialization; check_signed_in_repeat_gift hidden/closed
 -- refusal; review_staged_gift_allocations R2/A1/A3 rules;
--- approve_and_post_staged_gift org-only restriction_class stamping on
+-- approve_and_post_staged_gift (20261202020000's definition, its refund
+-- guard included) with org-only restriction_class stamping on
 -- gift_receipt_facts.lines_snapshot; platform.provision_tenant replacement
 -- calling private.create_legal_entity_with_starter_funds; and idempotent
 -- backfill of one hidden starter organization-level fund per existing Legal
@@ -3393,10 +3394,25 @@ BEGIN
        AND r.donation_id = v_donation.id
        AND (
          r.state = 'claimed'
-         OR (r.state = 'finalized' AND r.provider_outcome ->> 'status' = 'pending')
+         OR (
+           r.state = 'finalized'
+           AND COALESCE(r.provider_outcome ->> 'status', '') IN ('pending', 'requires_action')
+         )
        )
   ) THEN
     RAISE EXCEPTION 'staged_gift_refund_reserved'
+      USING ERRCODE = '23514';
+  END IF;
+
+  IF EXISTS (
+    SELECT 1
+      FROM public.contribution_refund_attempts AS r
+     WHERE r.tenant_id = v_ctx.tenant_id
+       AND r.donation_id = v_donation.id
+       AND r.state = 'finalized'
+       AND COALESCE(r.provider_outcome ->> 'status', '') NOT IN ('failed', 'canceled', 'pending', 'requires_action')
+  ) THEN
+    RAISE EXCEPTION 'staged_gift_refunded_or_closed'
       USING ERRCODE = '23514';
   END IF;
 
