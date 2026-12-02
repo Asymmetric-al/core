@@ -146,6 +146,11 @@ it("discovers a new file by its suffix and fails if its fixture is unknown", () 
     expect([...discoverSuites(root)]).toEqual([
       [suite.split(path.sep).join("/"), "identity"],
     ]);
+    writeFileSync(
+      path.join(folder, "local-stack.json"),
+      JSON.stringify({ postgrest: "identity", flies: {} }),
+    );
+    expect(() => discoverSuites(root)).toThrow(/local-stack\.json/);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
