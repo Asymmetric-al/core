@@ -555,7 +555,7 @@ describe.skipIf(!ready)(
             outcomes_match: true,
             reference: firstReference,
             id: correctionId,
-            failed_at: expect.any(Date),
+            failed_at: null,
             applied_at: null,
             corrections: 1,
           });
