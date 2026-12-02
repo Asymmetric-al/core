@@ -11,6 +11,34 @@ import {
 } from "../../../../scripts/lib/psql.mjs";
 import { ADMIN_URL } from "../issue-2674/harness";
 
+async function signOutDuringCheck(
+  actor: pg.Client,
+  other: pg.Client,
+  session: string,
+  check: () => ReturnType<typeof requireFreshProof>,
+) {
+  const { rows } = await actor.query<{ pid: number }>(
+    "select pg_backend_pid() as pid",
+  );
+  await other.query("begin");
+  await other.query("delete from auth.sessions where id=$1", [session]);
+  const checking = check();
+  try {
+    await expect
+      .poll(async () => {
+        const locks = await other.query<{ waiting: boolean }>(
+          "select pg_backend_pid() = any(pg_blocking_pids($1)) as waiting",
+          [rows[0]!.pid],
+        );
+        return locks.rows[0]!.waiting;
+      })
+      .toBe(true);
+  } finally {
+    await other.query("commit");
+  }
+  return checking;
+}
+
 describe.skipIf(!ADMIN_URL)(
   "staff session ledger on a migrated local database",
   () => {
@@ -29,7 +57,11 @@ describe.skipIf(!ADMIN_URL)(
       expect(result.status, result.stderr?.toString()).toBe(0);
     });
 
-    it.each(["revoke membership", "expire session"])(
+    it.each([
+      "revoke membership",
+      "expire session",
+      "concurrent provider sign-out",
+    ])(
       "refuses the HTTP guard when a second connection commits %s",
       async (change) => {
         expect(isLoopbackDatabaseUrl(ADMIN_URL)).toBe(true);
@@ -88,13 +120,19 @@ describe.skipIf(!ADMIN_URL)(
               "update authz.memberships set is_active=false where tenant_id=$1 and user_id=$2",
               [tenant, user],
             );
-          else
+          else if (change === "expire session")
             await other.query(
               "update private.staff_sessions set ended_at=clock_timestamp() where session_id=$1",
               [session],
             );
-          const refusal = await requireFreshProof(request, auth, client);
-          expect(refusal?.status).toBe(change === "expire session" ? 401 : 403);
+          const check = () => requireFreshProof(request, auth, client);
+          const refusal =
+            change === "concurrent provider sign-out"
+              ? await signOutDuringCheck(actor, other, session, check)
+              : await check();
+          expect(refusal?.status).toBe(
+            change === "revoke membership" ? 403 : 401,
+          );
           expect(refusal?.headers.get("cache-control")).toContain("no-store");
           const count = await other.query(
             "select count(*)::int as n from public.audit_logs where tenant_id=$1",
