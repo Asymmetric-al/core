@@ -1550,6 +1550,66 @@ describe.skipIf(!ADMIN_URL)(
           /money row\(s\) reference an organization-level fund/i,
         );
 
+        let correctedDonationId = "";
+        let correctedDonorId = "";
+        let correctedPartyId = "";
+        await expectRollbackRefused(
+          "applied correction whose only destination is the starter fund",
+          async () => {
+            correctedPartyId = (
+              await client.query(
+                "SELECT public.donor_party_for_insert($1, NULL, 'Corrected Donor', NULL) AS p",
+                [fx.A.tenant],
+              )
+            ).rows[0].p as string;
+            correctedDonorId = (
+              await client.query(
+                "INSERT INTO public.donors (tenant_id, party_id, name) VALUES ($1, $2, 'Corrected Donor') RETURNING id",
+                [fx.A.tenant, correctedPartyId],
+              )
+            ).rows[0].id as string;
+            correctedDonationId = (
+              await client.query(
+                "INSERT INTO public.donations (tenant_id, donor_id, amount, currency, status) VALUES ($1, $2, 1000, 'usd', 'completed') RETURNING id",
+                [fx.A.tenant, correctedDonorId],
+              )
+            ).rows[0].id as string;
+            await client.query(
+              `INSERT INTO public.contribution_adjustments
+                 (tenant_id, donation_id, adjustment_type, status, effective_values, reason, source_surface)
+               VALUES ($1, $2, 'fund_correction', 'applied',
+                       pg_catalog.jsonb_build_object('fundId', $3::TEXT),
+                       'Donor asked to move the gift', 'contribution_hub')`,
+              [fx.A.tenant, correctedDonationId, starterId],
+            );
+          },
+          async () => {
+            await client.query(
+              "DELETE FROM public.contribution_adjustments WHERE donation_id = $1",
+              [correctedDonationId],
+            );
+            await client.query("DELETE FROM public.donations WHERE id = $1", [
+              correctedDonationId,
+            ]);
+            await client.query("DELETE FROM public.donors WHERE id = $1", [
+              correctedDonorId,
+            ]);
+            await client.query("DELETE FROM public.parties WHERE id = $1", [
+              correctedPartyId,
+            ]);
+          },
+          /money row\(s\) reference an organization-level fund/i,
+        );
+        expect(
+          (
+            await client.query(
+              "SELECT count(*)::int AS n FROM public.funds WHERE id = $1",
+              [starterId],
+            )
+          ).rows[0].n,
+          "the refused Down kept the starter fund",
+        ).toBe(1);
+
         let probeAuditId = "";
         await expectRollbackRefused(
           "audit row of an org-fund command",
