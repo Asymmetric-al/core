@@ -1,7 +1,13 @@
 /** @vitest-environment jsdom */
 /** @vitest-environment-options {"url": "http://localhost/"} */
 
-import { cleanup, fireEvent, render, within } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -168,7 +174,7 @@ afterEach(() => {
 });
 
 describe("AL-2681 WP8d PR 2: Reports, organization funds", () => {
-  it("offers All funds and Organization funds, keeps the choice in the URL and asks for organization funds only", () => {
+  it("offers All funds and Organization funds, keeps the choice in the URL and asks for organization funds only", async () => {
     mocks.useAdminCrmReport.mockReturnValue({
       report: fundReport(),
       isError: false,
@@ -188,8 +194,10 @@ describe("AL-2681 WP8d PR 2: Reports, organization funds", () => {
       dateTo: null,
       fundKind: "organization",
     });
-    expect(onUrlUpdate).toHaveBeenLastCalledWith(
-      expect.objectContaining({ queryString: "?funds=organization" }),
+    await waitFor(() =>
+      expect(onUrlUpdate).toHaveBeenLastCalledWith(
+        expect.objectContaining({ queryString: "?funds=organization" }),
+      ),
     );
   });
 
@@ -239,7 +247,7 @@ describe("AL-2681 WP8d PR 2: Reports, organization funds", () => {
     });
     const view = renderWithUrl(<ReportsPage />);
 
-    expect(mocks.useOrganizationFundsSummary).toHaveBeenLastCalledWith({
+    expect(mocks.useOrganizationFundsSummary.mock.lastCall?.[0]).toEqual({
       dateFrom: null,
       dateTo: null,
     });

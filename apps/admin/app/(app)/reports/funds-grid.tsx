@@ -26,7 +26,7 @@ import { format, parseISO } from "date-fns";
 import { SearchX } from "lucide-react";
 import { useId, useState } from "react";
 
-import type { FundRow } from "./report-model";
+import { describeCurrencies, type FundRow } from "./report-model";
 
 // One decimal everywhere ("7.0%", "45.7%"), so shares line up.
 const SHARE = new Intl.NumberFormat("en-US", {
@@ -43,6 +43,36 @@ function lastGift(value: string | null) {
   return value ? format(parseISO(value), "MMM d, yyyy") : "—";
 }
 
+function FundAmount({ fund }: { fund: FundRow }) {
+  if (fund.currencies.length > 1) {
+    return (
+      <>
+        <span className="sr-only">Gifts in </span>
+        <span>{describeCurrencies(fund.currencies)}</span>
+        <span className="sr-only">, not added together</span>
+      </>
+    );
+  }
+  return <>{money(fund.amountCents)}</>;
+}
+
+function FundShare({ fund }: { fund: FundRow }) {
+  return <>{fund.currencies.length > 1 ? "—" : SHARE.format(fund.share)}</>;
+}
+
+function FundLabel({ fund }: { fund: FundRow }) {
+  return (
+    <span className="flex min-w-0 flex-col">
+      <span className="truncate text-sm font-medium">{fund.label}</span>
+      {fund.restrictionClass ? (
+        <span className="text-xs text-muted-foreground">
+          {fund.restrictionClass}
+        </span>
+      ) : null}
+    </span>
+  );
+}
+
 /** The first column names the grouping: Fund, Missionary or Donor. */
 function labelColumn(singular: string): DataGridColumnDef<FundRow> {
   const title = singular.charAt(0).toUpperCase() + singular.slice(1);
@@ -51,9 +81,7 @@ function labelColumn(singular: string): DataGridColumnDef<FundRow> {
     header: ({ column }) => (
       <DataGridColumnHeader column={column} title={title} />
     ),
-    cell: ({ row }) => (
-      <span className="truncate text-sm font-medium">{row.original.label}</span>
-    ),
+    cell: ({ row }) => <FundLabel fund={row.original} />,
     size: 260,
     meta: { headerTitle: singular },
   };
@@ -67,7 +95,7 @@ const VALUE_COLUMNS: DataGridColumnDef<FundRow>[] = [
     ),
     cell: ({ row }) => (
       <span className="block text-right text-sm tabular-nums">
-        {money(row.original.amountCents)}
+        <FundAmount fund={row.original} />
       </span>
     ),
     size: 150,
@@ -85,7 +113,7 @@ const VALUE_COLUMNS: DataGridColumnDef<FundRow>[] = [
     ),
     cell: ({ row }) => (
       <span className="block text-right text-sm tabular-nums text-muted-foreground">
-        {SHARE.format(row.original.share)}
+        <FundShare fund={row.original} />
       </span>
     ),
     size: 100,
@@ -151,11 +179,16 @@ function FundMobileRow({ fund }: { fund: FundRow }) {
             {fund.label}
           </span>
           <span className="shrink-0 text-sm tabular-nums">
-            {money(fund.amountCents)}
+            <FundAmount fund={fund} />
           </span>
         </div>
+        {fund.restrictionClass ? (
+          <p className="text-xs text-muted-foreground">
+            {fund.restrictionClass}
+          </p>
+        ) : null}
         <p className="text-xs text-muted-foreground">
-          {SHARE.format(fund.share)} of giving ·{" "}
+          <FundShare fund={fund} /> of giving ·{" "}
           {fund.giftCount.toLocaleString("en-US")} gifts ·{" "}
           {fund.donorCount.toLocaleString("en-US")} donors
         </p>

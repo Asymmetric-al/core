@@ -6,6 +6,9 @@ import type { DonorsByFundPoint, GivingByFundPoint } from "./reports-charts";
 import type { AdminCrmReportResponse } from "@asym/database/types";
 import type React from "react";
 
+import { mixedCurrencyNotice } from "@/features/mission-control/components/giving-trend-card";
+import { RESTRICTION_CLASS_LABELS } from "@/features/mission-control/components/organization-fund-shortcuts";
+
 /** Cap chart series so long fund lists stay legible; the endpoint already sorts by amount desc. */
 export const TOP_FUNDS = 8;
 
@@ -14,6 +17,31 @@ export interface ReportKpi {
   value: string;
   context: string;
   icon: React.ComponentType<{ className?: string }>;
+  unavailableReason?: string;
+}
+
+function rowCurrencies(metadata: Record<string, unknown> | undefined) {
+  const value = metadata?.currencies;
+  return Array.isArray(value)
+    ? value
+        .filter((entry): entry is string => typeof entry === "string")
+        .map((code) => code.toUpperCase())
+    : [];
+}
+
+export function reportCurrencies(
+  report: AdminCrmReportResponse | null,
+): string[] {
+  return [
+    ...new Set(
+      (report?.rows ?? []).flatMap((row) => rowCurrencies(row.metadata)),
+    ),
+  ].sort();
+}
+
+export function describeCurrencies(codes: readonly string[]): string {
+  if (codes.length <= 2) return codes.join(" and ");
+  return `${codes.slice(0, -1).join(", ")} and ${codes.at(-1)}`;
 }
 
 function toDollars(amountCents: number): number {
@@ -29,6 +57,11 @@ export function deriveReportKpis(
   const gifts = totals?.giftCount ?? 0;
   const donors = totals?.donorCount ?? 0;
   const average = gifts > 0 ? amount / gifts : 0;
+  const currencies = reportCurrencies(report);
+  const notice =
+    currencies.length > 1
+      ? mixedCurrencyNotice({ currency: null, currencies }, "net giving")
+      : null;
 
   return [
     {
@@ -36,6 +69,7 @@ export function deriveReportKpis(
       icon: DollarSign,
       label: "Net giving",
       value: formatCurrency(amount),
+      unavailableReason: notice ?? undefined,
     },
     {
       context: "Settled gifts",
@@ -48,6 +82,9 @@ export function deriveReportKpis(
       icon: TrendingUp,
       label: "Average gift",
       value: formatCurrency(average),
+      unavailableReason: notice
+        ? "Gifts in different currencies can't be averaged."
+        : undefined,
     },
     {
       context: "Different people who gave",
@@ -115,6 +152,16 @@ export interface FundRow {
   /** Share of all completed giving, 0–1. */
   share: number;
   lastGiftAt: string | null;
+  restrictionClass: string | null;
+  currencies: string[];
+}
+
+function restrictionClassLabel(metadata: Record<string, unknown>) {
+  if (metadata.fundKind !== "organization") return null;
+  const value = metadata.restrictionClass;
+  return value === "unrestricted" || value === "purpose_restricted"
+    ? RESTRICTION_CLASS_LABELS[value]
+    : null;
 }
 
 /** Every fund in the report, with its share of total giving. */
@@ -130,6 +177,8 @@ export function deriveFundRows(
     donorCount: row.donorCount,
     share: total > 0 ? row.amountCents / total : 0,
     lastGiftAt: row.lastGiftAt,
+    restrictionClass: restrictionClassLabel(row.metadata ?? {}),
+    currencies: rowCurrencies(row.metadata),
   }));
 }
 

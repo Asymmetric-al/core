@@ -6,6 +6,7 @@ import {
   useAdminCrmReport,
   type CrmReportGroup,
   type CrmReportPeriodKey,
+  type CrmReportSelection,
 } from "@asym/database/hooks";
 import {
   MetricCard,
@@ -59,6 +60,8 @@ import { ReportsCharts } from "./reports-charts";
 import type { ReportKpi } from "./report-model";
 import type { AdminCrmReportResponse } from "@asym/database/types";
 
+import { OrganizationFundShortcuts } from "@/features/mission-control/components/organization-fund-shortcuts";
+
 const FUNDS_HEADING_ID = "report-funds";
 
 const PERIOD_LABELS: Record<CrmReportPeriodKey, string> = {
@@ -71,6 +74,9 @@ const PERIOD_LABELS: Record<CrmReportPeriodKey, string> = {
 
 const GROUPS = ["funds", "missionaries", "donors"] as const;
 
+const FUNDS_SHOWN = ["all", "organization"] as const;
+type FundsShown = (typeof FUNDS_SHOWN)[number];
+
 /**
  * Grouping and period live in the URL, so reloading or sharing the page
  * keeps the selection. Unknown values fall back to the default report, and
@@ -81,6 +87,7 @@ const reportSearchParams = {
   period: parseAsStringEnum<CrmReportPeriodKey>(
     Object.keys(PERIOD_LABELS) as CrmReportPeriodKey[],
   ).withDefault("all"),
+  funds: parseAsStringEnum<FundsShown>([...FUNDS_SHOWN]).withDefault("all"),
 };
 
 /**
@@ -144,8 +151,12 @@ function KpiRow({
         <MetricCard
           key={kpi.label}
           label={kpi.label}
-          state={unavailable ? "unavailable" : "ready"}
-          unavailableReason="Could not load this figure."
+          state={unavailable || kpi.unavailableReason ? "unavailable" : "ready"}
+          unavailableReason={
+            unavailable
+              ? "Could not load this figure."
+              : (kpi.unavailableReason ?? "Could not load this figure.")
+          }
           value={kpi.value}
           detail={kpi.context}
         />
@@ -164,8 +175,10 @@ export function ReportsPageView({
   isUpdating = false,
   controls,
   givingTrend,
+  shortcuts,
 }: {
   controls?: ReactNode;
+  shortcuts?: ReactNode;
   /** Net giving by month: its own fixed period, read on the server. */
   givingTrend?: ReactNode;
   isUpdating?: boolean;
@@ -290,6 +303,8 @@ export function ReportsPageView({
           <KpiRow kpis={kpis} unavailable={isError || !report} />
         )}
 
+        {shortcuts}
+
         {showFunds ? (
           <ButtonLink
             variant="outline"
@@ -344,10 +359,17 @@ export default function MissionControlReports({
 }: {
   givingTrend?: ReactNode;
 }) {
-  const [{ group, period: periodKey }, setSelection] =
+  const [{ group, period: periodKey, funds: fundsShown }, setSelection] =
     useQueryStates(reportSearchParams);
   const range = useMemo(() => crmReportPeriodRange(periodKey), [periodKey]);
-  const reportQuery = useAdminCrmReport(group, range);
+  const selection = useMemo<CrmReportSelection>(
+    () =>
+      group === "funds" && fundsShown === "organization"
+        ? { ...range, fundKind: "organization" }
+        : range,
+    [fundsShown, group, range],
+  );
+  const reportQuery = useAdminCrmReport(group, selection);
   const errorMessage =
     reportQuery.error instanceof Error
       ? reportQuery.error.message
@@ -358,6 +380,12 @@ export default function MissionControlReports({
   return (
     <ReportsPageView
       givingTrend={givingTrend}
+      shortcuts={
+        <OrganizationFundShortcuts
+          period={range}
+          periodLabel={PERIOD_LABELS[periodKey]}
+        />
+      }
       controls={
         <>
           <ToggleGroup
@@ -375,6 +403,24 @@ export default function MissionControlReports({
             <ToggleGroupItem value="missionaries">Missionary</ToggleGroupItem>
             <ToggleGroupItem value="donors">Donor</ToggleGroupItem>
           </ToggleGroup>
+          {group === "funds" ? (
+            <ToggleGroup
+              aria-label="Funds shown"
+              variant="outline"
+              size="sm"
+              value={[fundsShown]}
+              onValueChange={(values) => {
+                const value = values[0];
+                if (FUNDS_SHOWN.includes(value as FundsShown))
+                  void setSelection({ funds: value as FundsShown });
+              }}
+            >
+              <ToggleGroupItem value="all">All funds</ToggleGroupItem>
+              <ToggleGroupItem value="organization">
+                Organization funds
+              </ToggleGroupItem>
+            </ToggleGroup>
+          ) : null}
           <Select
             value={periodKey}
             // Lets the trigger show "All time", not the stored key "all".

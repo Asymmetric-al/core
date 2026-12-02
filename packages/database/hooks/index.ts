@@ -38,7 +38,9 @@ export {
   type CrmReportGroup,
   type CrmReportPeriod,
   type CrmReportPeriodKey,
+  type CrmReportSelection,
 } from "./admin-crm-report";
+export { useOrganizationFundsSummary } from "./organization-funds";
 export { useDonorHistoryTransactions } from "./donor-history";
 export {
   usePublicLocations,
