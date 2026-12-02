@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
+import { ESLint } from "eslint";
 import { describe, expect, it } from "vitest";
 
 import { canPublishWebStudio } from "../../../apps/admin/src/cms/access/tenant-context";
@@ -207,5 +208,60 @@ describe("AL-2680 R5d and R5e boundaries", () => {
         /\.from\(["'](?:site_release_heads|site_releases|publication_reach_defaults)["']\)/,
       );
     }
+  });
+
+  it("N7: root eslint.config.mjs preserves stricter UI-layer and cms-ui import boundaries on test files", async () => {
+    const eslint = new ESLint({
+      cwd: repoRoot,
+      overrideConfigFile: path.join(repoRoot, "eslint.config.mjs"),
+    });
+
+    const lintRestrictedMessages = async (
+      filePath: string,
+      code: string,
+    ): Promise<string[]> => {
+      const results = await eslint.lintText(code, {
+        filePath: path.join(repoRoot, filePath),
+      });
+      return results.flatMap((result) =>
+        result.messages
+          .filter((message) => message.ruleId === "no-restricted-imports")
+          .map((message) => message.message),
+      );
+    };
+
+    const uiSupabase = await lintRestrictedMessages(
+      "packages/ui/components/sample.test.tsx",
+      'import { createClient } from "@supabase/supabase-js";\nexport const x = createClient;\n',
+    );
+    expect(uiSupabase.some((m) => m.includes("@supabase/*"))).toBe(true);
+
+    const uiAdminDb = await lintRestrictedMessages(
+      "apps/admin/features/sample.test.tsx",
+      'import { createAdminClient } from "@asym/database/supabase/admin";\nexport const x = createAdminClient;\n',
+    );
+    expect(uiAdminDb.some((m) => m.includes("admin database client"))).toBe(
+      true,
+    );
+
+    const cmsUiMotion = await lintRestrictedMessages(
+      "apps/admin/src/cms-ui/sample.test.tsx",
+      'import { motion } from "motion/react";\nexport const x = motion;\n',
+    );
+    expect(cmsUiMotion).toEqual([]);
+
+    const allowedEndpoint = await lintRestrictedMessages(
+      "apps/admin/src/cms/publish-endpoints.ts",
+      'import { fulfilSitePublish } from "@asym/api/cms/publish/fulfil";\nexport const x = fulfilSitePublish;\n',
+    );
+    expect(allowedEndpoint).toEqual([]);
+
+    const disallowedApp = await lintRestrictedMessages(
+      "apps/admin/src/cms/other-caller.ts",
+      'import { fulfilSitePublish } from "@asym/api/cms/publish/fulfil";\nexport const x = fulfilSitePublish;\n',
+    );
+    expect(disallowedApp.some((m) => m.includes("fulfilSitePublish"))).toBe(
+      true,
+    );
   });
 });
