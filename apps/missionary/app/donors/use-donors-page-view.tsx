@@ -35,10 +35,10 @@ import {
 } from "./tag-draft";
 
 import type { Address, Donor } from "./donor-types";
-import type { Profile } from "@asym/database/types";
+import type { SessionProfile } from "@asym/auth/session-profile";
 
 type DonorsPageViewModel = {
-  profile: Profile | null;
+  profile: SessionProfile | null;
   status: {
     isLoading: boolean;
     error: string | null;

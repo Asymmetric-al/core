@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
@@ -14,7 +14,7 @@ const publicLocationsHookPath = fileURLToPath(
 
 const RAW_ALLOWLISTED_FILE = "apps/admin/src/cms/auth/supabase-strategy.ts";
 const STRATEGY_SOURCE = "apps/admin/src/cms/auth/supabase-strategy.ts";
-const BROWSER_ALLOWLISTED_FILE = "apps/admin/lib/authenticated-fetch.ts";
+const FORMER_FETCH_HELPER = "apps/admin/lib/authenticated-fetch.ts";
 const REGULAR_FILE = "apps/donor/app/example.tsx";
 
 describe("TanStack DB browser data boundary", () => {
@@ -58,25 +58,22 @@ describe("TanStack DB browser data boundary", () => {
     expect(readFileSync(STRATEGY_SOURCE, "utf8")).not.toContain(
       "@supabase/supabase-js",
     );
-    // The browser-helper allowlist must NOT exempt raw SDK imports.
     expect(
-      collectAppSupabaseViolationsFromSource(
-        BROWSER_ALLOWLISTED_FILE,
-        rawImport,
-      ),
+      collectAppSupabaseViolationsFromSource(FORMER_FETCH_HELPER, rawImport),
     ).toHaveLength(1);
   });
 
-  it("scopes the browser-helper exemption to the approved fetch helper only", () => {
+  it("exempts no app file from the browser-helper ban, the former fetch helper included (D-18, AL-2671 N6 PR 1: authenticated-fetch.ts is deleted and no page script reads a session)", () => {
     const browserImport =
       'import { createBrowserClient } from "@asym/database/supabase";\n';
 
+    expect(existsSync(FORMER_FETCH_HELPER)).toBe(false);
     expect(
       collectAppSupabaseViolationsFromSource(
-        BROWSER_ALLOWLISTED_FILE,
+        FORMER_FETCH_HELPER,
         browserImport,
       ),
-    ).toEqual([]);
+    ).toHaveLength(1);
     // The raw-import allowlist must NOT exempt browser helper imports.
     expect(
       collectAppSupabaseViolationsFromSource(

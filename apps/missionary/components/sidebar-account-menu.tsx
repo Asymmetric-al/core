@@ -32,7 +32,7 @@ import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import { ChevronsUpDown, Info, LogOut, Settings } from "lucide-react";
 import { useTransition } from "react";
 
-import type { Profile } from "@asym/database/types";
+import type { SessionProfile } from "@asym/auth/session-profile";
 
 /** Signed-in identity and account actions for the sidebar footer. */
 export function SidebarAccountMenu({ roleLabel }: { roleLabel: string }) {
@@ -139,7 +139,7 @@ export function SidebarAccountMenu({ roleLabel }: { roleLabel: string }) {
   );
 }
 
-function displayNameFor(profile: Profile | null, email: string | null) {
+function displayNameFor(profile: SessionProfile | null, email: string | null) {
   const display = profile?.display_name?.trim();
   if (display) return display;
   const full = [profile?.first_name, profile?.last_name]

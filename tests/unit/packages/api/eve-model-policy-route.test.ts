@@ -63,7 +63,7 @@ function request(method = "GET", body?: unknown): NextRequest {
     method,
     body: body === undefined ? undefined : JSON.stringify(body),
     headers: {
-      cookie: "sb-127-auth-token=session",
+      cookie: "__Host-sb-127-auth-token=session",
       ...(body === undefined ? {} : { "content-type": "application/json" }),
     },
   }) as NextRequest;

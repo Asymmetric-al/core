@@ -1,6 +1,7 @@
 "use client";
 
 import { loadDocument } from "@asym/database/document-reload";
+import { ownApiFetch } from "@asym/database/own-api";
 import { PageShell } from "@asym/ui/components/primitives/page-shell";
 import {
   Alert,
@@ -30,8 +31,6 @@ import {
 } from "lucide-react";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
-
-import { fetchWithSupabaseAuth } from "@/lib/authenticated-fetch";
 
 type BindingStatus = "pending" | "active" | "restricted" | "disconnected";
 
@@ -92,13 +91,10 @@ type FetchPaymentAccountsResult =
 
 async function fetchPaymentAccounts(): Promise<FetchPaymentAccountsResult> {
   try {
-    const response = await fetchWithSupabaseAuth(
-      "/api/admin/payment-accounts",
-      {
-        method: "GET",
-        headers: { "Content-Type": "application/json" },
-      },
-    );
+    const response = await ownApiFetch("/api/admin/payment-accounts", {
+      method: "GET",
+      headers: { "Content-Type": "application/json" },
+    });
     const data = (await response.json()) as PaymentAccountsResponse;
     if (!response.ok) {
       return {
@@ -183,17 +179,14 @@ export default function PaymentAccountsPage() {
 
     setSubmittingId(entity.id);
     try {
-      const response = await fetchWithSupabaseAuth(
-        "/api/admin/payment-accounts",
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            legal_entity_id: entity.id,
-            reason,
-          }),
-        },
-      );
+      const response = await ownApiFetch("/api/admin/payment-accounts", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          legal_entity_id: entity.id,
+          reason,
+        }),
+      });
       const data = (await response.json()) as {
         onboardingUrl?: string;
         error?: string;

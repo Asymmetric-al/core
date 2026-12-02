@@ -8,6 +8,10 @@ import {
   type RequestScope,
   requestScopeHeaders,
 } from "@asym/database/request-scope-headers";
+import {
+  sessionCookieClient,
+  sessionCookiePolicyForRequest,
+} from "@asym/database/session-cookie";
 import { getAdminClient } from "@asym/database/supabase/admin";
 import { serverEnv } from "@asym/env";
 import { createServerClient } from "@supabase/ssr";
@@ -190,31 +194,31 @@ function createSessionReader(
   pendingHeaders: Headers,
 ) {
   const requestCookies = parseCookieHeader(request.headers.get("cookie"));
+  const policy = sessionCookiePolicyForRequest(request, {
+    url: connection.url,
+  });
+  if (!policy) {
+    throw new Error("Supabase URL names no project.");
+  }
+  const session = sessionCookieClient(policy, {
+    getAll: () => requestCookies,
+    setAll(cookiesToSet, cacheHeaders) {
+      Object.entries(cacheHeaders).forEach(([name, value]) => {
+        pendingHeaders.set(name, value);
+      });
+      cookiesToSet.forEach((cookie) => {
+        pendingCookies.push({
+          name: cookie.name,
+          value: cookie.value,
+          options: cookie.options,
+        });
+      });
+    },
+  });
 
   return createServerClient(connection.url, connection.anonKey, {
+    ...session.options,
     global: { headers: requestScopeHeaders(scope) },
-    cookies: {
-      getAll() {
-        return requestCookies;
-      },
-      setAll(
-        cookiesToSet: Array<{ name: string; value: string; options?: unknown }>,
-        cacheHeaders: Record<string, string> = {},
-      ) {
-        Object.entries(cacheHeaders).forEach(([name, value]) => {
-          pendingHeaders.set(name, value);
-        });
-        cookiesToSet.forEach(
-          (cookie: { name: string; value: string; options?: unknown }) => {
-            pendingCookies.push({
-              name: cookie.name,
-              value: cookie.value,
-              options: cookie.options as PendingCookie["options"],
-            });
-          },
-        );
-      },
-    },
   });
 }
 

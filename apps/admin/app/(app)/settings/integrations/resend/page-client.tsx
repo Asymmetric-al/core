@@ -1,5 +1,6 @@
 "use client";
 
+import { ownApiFetch } from "@asym/database/own-api";
 import { PageShell } from "@asym/ui/components/primitives/page-shell";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import React, { useEffect, useState } from "react";
@@ -21,8 +22,6 @@ import type {
   SenderIdentity,
   TestSendEmailResponse,
 } from "@asym/email/types";
-
-import { fetchWithSupabaseAuth } from "@/lib/authenticated-fetch";
 
 type ConnectionStatus = "disconnected" | "connecting" | "connected" | "error";
 type TestEmailStatus = "idle" | "sending" | "success" | "error";
@@ -67,7 +66,7 @@ export default function ResendSettingsPage() {
       }));
 
       try {
-        const response = await fetchWithSupabaseAuth("/api/email/connect", {
+        const response = await ownApiFetch("/api/email/connect", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(toResendConnectPayload(value)),
@@ -139,7 +138,7 @@ export default function ResendSettingsPage() {
       setTestError(null);
 
       try {
-        const response = await fetchWithSupabaseAuth("/api/email/test-send", {
+        const response = await ownApiFetch("/api/email/test-send", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -187,7 +186,7 @@ export default function ResendSettingsPage() {
 
   const handleDisconnect = async (): Promise<boolean> => {
     try {
-      const response = await fetchWithSupabaseAuth("/api/email/connect", {
+      const response = await ownApiFetch("/api/email/connect", {
         method: "DELETE",
         headers: { "Content-Type": "application/json" },
       });
@@ -309,7 +308,7 @@ function useResendConnectionHydration({
 
     async function hydrateConnectionState() {
       try {
-        const response = await fetchWithSupabaseAuth("/api/email/connect", {
+        const response = await ownApiFetch("/api/email/connect", {
           method: "GET",
           headers: { "Content-Type": "application/json" },
         });

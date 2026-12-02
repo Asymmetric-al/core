@@ -37,7 +37,7 @@ const unavailable = () =>
 
 const refused = () => noStoreJson(SIGN_IN_REFUSED, 401);
 
-const ASCII_ADDRESS = /^[!-~]+$/;
+const ASCII_ADDRESS = /^[!-?A-~]+@[!-?A-~]+$/;
 
 async function readCredentials(
   request: Request,

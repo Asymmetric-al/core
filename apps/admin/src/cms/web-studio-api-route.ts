@@ -41,7 +41,7 @@ export function claimedCallsOnly<Args>(
     if (!isServeUnderPathsEnabled()) return handler(request, args);
     const caller = await resolveCaller({
       headers: request.headers,
-      request: { method: request.method },
+      request: { method: request.method, url: request.url },
     });
     if (caller.kind === "allow" && caller.generation.kind === "valid") {
       return handler(request, args);

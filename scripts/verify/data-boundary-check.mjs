@@ -30,11 +30,7 @@ const bannedBrowserSupabaseAppImports = [
 // it was approved for, so an allowlisted file cannot silently pick up the
 // other class of banned import later.
 const appRawSupabaseImportAllowlist = new Set([]);
-// Browser Supabase AUTH helper (@asym/database/supabase*) for attaching the
-// session token to fetches; not a table read path.
-const appBrowserSupabaseImportAllowlist = new Set([
-  "apps/admin/lib/authenticated-fetch.ts",
-]);
+const appBrowserSupabaseImportAllowlist = new Set([]);
 const SOURCE_EXTENSIONS = new Set([".ts", ".tsx", ".js", ".jsx", ".mjs"]);
 const SKIP_DIRECTORY_NAMES = new Set([
   "node_modules",
