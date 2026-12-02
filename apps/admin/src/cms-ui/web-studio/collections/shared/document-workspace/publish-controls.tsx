@@ -124,6 +124,7 @@ export function DocumentPublishControls({
 
   const handlePublish = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    event.stopPropagation();
     if (busy || modified || missingTarget) return;
     if (docKind === "page" && !reach) {
       setError("Choose a visibility reach before publishing.");
@@ -193,6 +194,7 @@ export function DocumentPublishControls({
 
   const handleWithdraw = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    event.stopPropagation();
     if (busy) return;
     const trimmed = reason.trim();
     if (!trimmed) {

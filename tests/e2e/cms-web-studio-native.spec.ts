@@ -159,27 +159,30 @@ test.describe("@cms Web Studio native shell (D-18: WP6 part 2b keys a Web Studio
       await expect(saveDraft).toBeDisabled();
       // Publication state: an unpublished draft stays with editors and is
       // not readable on the organization's site.
+      const publicationRow = documentState.locator("dl > div", {
+        has: page.getByRole("term").getByText("Visibility", { exact: true }),
+      });
       if (signsInThroughStub) {
         await expect(
-          documentState.getByText("Editors only", { exact: true }),
+          publicationRow.getByText("Editors only", { exact: true }),
         ).toBeVisible();
         await expect(
-          documentState.getByText(
+          publicationRow.getByText(
             "The site can't show this until it is published.",
             { exact: true },
           ),
         ).toBeVisible();
       } else {
         await expect(
-          documentState.getByText("Publication state unavailable", {
+          publicationRow.getByText("Publication state unavailable", {
             exact: true,
           }),
         ).toBeVisible();
         await expect(
-          documentState.getByRole("button", { name: "Retry" }),
+          publicationRow.getByRole("button", { name: "Retry" }),
         ).toBeVisible();
         await expect(
-          documentState.getByText("Editors only", { exact: true }),
+          publicationRow.getByText("Editors only", { exact: true }),
         ).toHaveCount(0);
       }
       await expect
