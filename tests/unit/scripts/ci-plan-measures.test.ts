@@ -44,3 +44,21 @@ it("rejects invalid sample sizes before contacting GitHub", () => {
   expect(result.status).toBe(2);
   expect(result.stderr).toContain("positive");
 });
+
+it("uses the first actual gate outcome even when a workflow later passed", () => {
+  const fixture = [
+    "import runpy,sys",
+    "from datetime import date",
+    "f=runpy.run_path(sys.argv[1])['gate_measure']",
+    "def pages(url,key):",
+    " if 'workflows' in url: return [{'id':1,'created_at':'2026-12-02T00:00:00Z','status':'completed','conclusion':'success','run_attempt':1},{'id':2,'created_at':'2026-12-02T00:00:00Z','status':'completed','conclusion':'success','run_attempt':2}]",
+    " assert '/attempts/1/jobs' in url",
+    " return [{'name':'ci-gate','conclusion':'skipped' if 'runs/1/' in url else 'failure'}]",
+    "f.__globals__['pages']=pages",
+    "f(date(2026,12,2))",
+  ].join("\n");
+  const run = spawnSync(python, ["-c", fixture, script], { encoding: "utf8" });
+  expect(run.status).toBe(0);
+  expect(run.stdout).toContain("1 of 1 (100.0%)");
+  expect(run.stdout).toContain("1 missing/cancelled");
+});
