@@ -290,4 +290,43 @@ describe("AL-2681 WP8d PR 2: Reports, organization funds", () => {
       ),
     ).toBeTruthy();
   });
+
+  function twoCurrencyReport() {
+    const report = fundReport();
+    report.rows[1]!.metadata = { currencies: ["eur"] };
+    return report;
+  }
+
+  it("adds nothing across currencies in the plain-text summary: the notice, no added figure, no average, no top fund or share", async () => {
+    const { buildGivingSummaryText } =
+      await import("../../../../../apps/admin/app/(app)/reports/report-model");
+    const text = buildGivingSummaryText(twoCurrencyReport());
+
+    expect(text?.split("\n")).toEqual([
+      "Giving summary, all time",
+      "Gifts in this period are in more than one currency (EUR and USD), so net giving can't be added together.",
+      "2 gifts by 2 donors.",
+      "Gifts in different currencies can't be averaged.",
+    ]);
+    expect(text).not.toMatch(/\$|%/);
+  });
+
+  it("draws no giving chart across currencies: the giving card shows the notice and prints no amount, and the donors chart stays", () => {
+    const view = render(
+      <ReportsPageView
+        isError={false}
+        isLoading={false}
+        report={twoCurrencyReport()}
+      />,
+    );
+
+    const giving = view.getByRole("region", { name: "Giving by fund" });
+    expect(
+      within(giving).getAllByText(
+        "Gifts in this period are in more than one currency (EUR and USD), so net giving can't be added together.",
+      ).length,
+    ).toBeGreaterThan(0);
+    expect(giving.textContent).not.toMatch(/\$/);
+    expect(view.getByRole("region", { name: "Donors by fund" })).toBeTruthy();
+  });
 });
