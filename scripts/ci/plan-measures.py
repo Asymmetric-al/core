@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 from datetime import date, datetime, time, timezone
+from itertools import islice
 from pathlib import Path
 
 REPOSITORY = "Asymmetric-al/core"
@@ -47,9 +48,13 @@ def gate_measure(since):
     counts = {"success": 0, "failure": 0, "timed_out": 0}
     excluded = 0
     endpoint = "actions/workflows/ci.yml/runs?event=pull_request"
-    for run in pages(endpoint, "workflow_runs"):
-        if timestamp(run["created_at"]).date() < since:
+    cap = 1000
+    for count, run in enumerate(islice(pages(endpoint, "workflow_runs"), cap), 1):
+        created = timestamp(run["created_at"])
+        if created.date() < since:
             break
+        if count == cap:
+            print(f"1. GitHub's {cap:,}-run cap was reached. Coverage extends back to {created.isoformat()}; earlier runs in the requested window may be missing.")
         if run["status"] != "completed":
             continue
         jobs = pages(f"actions/runs/{run['id']}/attempts/1/jobs", "jobs")
@@ -112,12 +117,12 @@ def merged_measure(since):
 def job_measures(since, limit):
     waits, browser = [], []
     runs = gh("run", "list", "-R", REPOSITORY, "--status", "completed", "--created", f">={since}",
-              "--limit", str(limit), "--json", "databaseId,createdAt,workflowName")
+              "--limit", str(limit), "--json", "databaseId,createdAt,workflowName,attempt")
     for run in runs:
-        for job in pages(f"actions/runs/{run['databaseId']}/jobs?filter=latest", "jobs"):
+        for job in pages(f"actions/runs/{run['databaseId']}/attempts/{run['attempt']}/jobs", "jobs"):
             if job["conclusion"] != "skipped" and job["created_at"] and job["started_at"]:
                 waits.append((timestamp(job["started_at"]) - timestamp(job["created_at"])).total_seconds())
-            if run["workflowName"] == "CI Integration" and job["name"] == "test-e2e" and job["conclusion"] == "success":
+            if run["attempt"] == 1 and run["workflowName"] == "CI Integration" and job["name"] == "test-e2e" and job["conclusion"] == "success":
                 browser.append((timestamp(job["completed_at"]) - timestamp(run["createdAt"])).total_seconds() / 60)
     print(f"5. Job creation to start over 60s: {share(sum(t > 60 for t in waits), len(waits))} in {len(runs)} sampled runs. Baseline 1/9212; revisit budget above 1%.")
     print(f"6. Successful full-browser rounds: median {median(browser)} minutes ({len(browser)} runs). Baseline 41.8m; target about 32.5m.")

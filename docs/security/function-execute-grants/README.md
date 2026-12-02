@@ -8,4 +8,4 @@ Use a section heading naming the issue and work package. Include one row per fun
 | ---------------------- | -------- | ------------------------ |
 | `schema.example(uuid)` | INVOKER  | `postgres` (owner)       |
 
-If a standing function's grants change, also update its row in the [Contract table](../function-execute-grants.md#contract). Security reviewers use the catalog checks against the migrated database to verify actual permissions.
+If a standing function's grants change, also update its row in the [Contract table](../function-execute-grants.md#contract). For each function recorded in both places, at least one fragment must match its current Contract row. Earlier fragments preserve the grants that applied at the time. When a function is dropped, remove its Contract row and its corresponding #2270 pin. Security reviewers use the catalog checks against the migrated database to verify actual permissions.

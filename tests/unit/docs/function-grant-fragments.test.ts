@@ -53,8 +53,18 @@ function grants(cell: string) {
 
 function standingRecords(text: string) {
   const records = new Map<string, string>();
-  for (const line of prose(text)) {
-    if (!/^\s*\|.*\|\s*$/.test(line)) continue;
+  const lines = prose(text);
+  const heading = lines.findIndex((line) => /^## Contract\s*$/.test(line));
+  const section = lines.slice(heading + 1);
+  const nextHeading = section.findIndex((line) => /^#{1,2}\s/.test(line));
+  const contract = section.slice(0, nextHeading < 0 ? undefined : nextHeading);
+  const table = contract.findIndex(
+    (line) => cells(line).join("|") === header.join("|"),
+  );
+  if (heading < 0 || table < 0)
+    throw new Error("Missing Contract grants table");
+  for (const line of contract.slice(table + 2)) {
+    if (!/^\s*\|.*\|\s*$/.test(line)) break;
     const [fn, security, roles] = cells(line);
     const id = signature(fn ?? "");
     if (id && roles && /^(DEFINER|INVOKER)$/.test(security))
@@ -66,7 +76,7 @@ function standingRecords(text: string) {
 function problems(
   name: string,
   text: string,
-  ledger = new Map<string, string>(),
+  observed = new Map<string, Set<string>>(),
 ) {
   const result: string[] = [];
   const slug = /^(al-\d+)-([a-z0-9]+(?:-[a-z0-9]+)*)\.md$/.exec(name);
@@ -83,7 +93,7 @@ function problems(
   if (
     !heading ||
     (slug &&
-      (!heading.toLowerCase().includes(slug[1]) ||
+      (!new RegExp("\\b" + slug[1] + "\\b", "i").test(heading) ||
         !heading.toLowerCase().includes(slug[2].split("-")[0])))
   )
     result.push("missing section heading");
@@ -113,8 +123,11 @@ function problems(
       /^[\s`–—-]*$/.test(roles)
     )
       result.push("invalid function, security mode or grantees");
-    else if (ledger.has(id) && ledger.get(id) !== mode + ":" + grants(roles))
-      result.push(id + " disagrees with the ledger");
+    else {
+      const values = observed.get(id) ?? new Set<string>();
+      values.add(mode + ":" + grants(roles));
+      observed.set(id, values);
+    }
   }
   if (
     [...lines.slice(0, table), ...lines.slice(end)].some((line) =>
@@ -175,13 +188,14 @@ function ledgerProblems(securityDir: string) {
   const directory = path.join(securityDir, "function-execute-grants");
   const records = standingRecords(readFileSync(directory + ".md", "utf8"));
   const failures: string[] = [];
+  const observed = new Map<string, Set<string>>();
   function inspect(root: string) {
     for (const entry of readdirSync(root, { withFileTypes: true })) {
       const file = path.join(root, entry.name);
       if (root === directory) {
         if (entry.name === "README.md" && entry.isFile()) continue;
         const issues = entry.isFile()
-          ? problems(entry.name, readFileSync(file, "utf8"), records)
+          ? problems(entry.name, readFileSync(file, "utf8"), observed)
           : ["expected a fragment file"];
         failures.push(...issues.map((issue) => entry.name + ": " + issue));
       } else if (entry.isDirectory()) inspect(file);
@@ -222,6 +236,11 @@ function ledgerProblems(securityDir: string) {
       failures.push(file + ": place grant fragments in " + directory);
   }
   inspect(securityDir);
+  for (const [id, values] of observed) {
+    const standing = records.get(id);
+    if (standing !== undefined && !values.has(standing))
+      failures.push(id + ": no fragment agrees with the Contract row");
+  }
   return failures;
 }
 it("validates every ledger fragment on disk", () => {
