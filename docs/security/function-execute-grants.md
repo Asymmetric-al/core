@@ -1138,7 +1138,9 @@ organization-level fund command opens with
 `tenant_guard.begin_human_command(p_tenant_id, 'contributions.manage_settings')`,
 requires `READ COMMITTED`, re-checks the locked assignment under
 `private.share_lock_tenant`, and writes `crm_command_logs` (digest-only) and
-`audit_logs` rows. `public.list_public_organization_funds(text)` is the fourth
+`audit_logs` rows, with one exception: `tenant_guard.pin_organization_fund` on
+a fund that is already pinned changes nothing, returns `changed: false`, and
+writes neither row. `public.list_public_organization_funds(text)` is the fourth
 entry on `docs/security/anon-definer-allowlist.json` (Ruling 4). Replaced in
 place with owner, security, and grantees unchanged: `platform.provision_tenant`
 (calls `private.create_legal_entity_with_starter_funds`, returns and audits
