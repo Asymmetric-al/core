@@ -3824,7 +3824,7 @@ describe.skipIf(!ADMIN_URL)(
 
         await tx.query("savepoint m_body_workers");
         const fnNoWorkers = fnDef.replace(
-          "OR (p_include_structural AND rw.refs && v_workers)",
+          "OR (p_include_structural AND l.refs && v_workers)",
           "",
         );
         expect(fnNoWorkers).not.toBe(fnDef);

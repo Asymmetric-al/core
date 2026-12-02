@@ -294,7 +294,9 @@ $$;
 -- Printable ASCII percent escapes other than %25 are decoded. A path whose
 -- first segment is shaped like a language code is read as written and
 -- without that segment, so a link to an existing page is never read as a
--- link to another page only.
+-- link to another page only. The extractor always returns one row and says
+-- so (ROWS 1): with the default estimate of 1000 rows, each reference read
+-- cost the planner millions and compiled to machine code on every call.
 CREATE FUNCTION private.decode_ascii_percent_escapes(p_text TEXT)
 RETURNS TEXT
 LANGUAGE sql
@@ -334,6 +336,7 @@ RETURNS TABLE (
 )
 LANGUAGE plpgsql
 STABLE
+ROWS 1
 SECURITY INVOKER
 SET search_path = ''
 AS $$
@@ -635,7 +638,8 @@ GRANT EXECUTE ON FUNCTION private.web_address_segment_for_screening(TEXT) TO ten
 -- restricted or high-risk worker on a listed page or a menu. A restriction
 -- (p_include_structural) also withdraws every head that references the
 -- restricted worker. Stored reference columns and stored screened text no
--- longer decide a live head.
+-- longer decide a live head. Each head's references are read once, in a
+-- materialized list, so no plan repeats that read per missionary row.
 CREATE OR REPLACE FUNCTION private.withdraw_site_releases_for_parties(
   p_tenant_id UUID,
   p_party_ids UUID[],
@@ -685,13 +689,13 @@ BEGIN
     RETURN;
   END IF;
 
-  WITH live AS (
+  WITH live AS MATERIALIZED (
     SELECT h.id AS head_id,
            h.doc_kind,
            COALESCE(r.path, h.path) AS page_path,
-           r.id AS release_id,
            r.reach,
-           r.body
+           r.body,
+           private.site_release_reference_workers(p_tenant_id, r.id) AS refs
       FROM public.site_release_heads AS h
       JOIN public.site_releases AS r
         ON r.tenant_id = h.tenant_id
@@ -702,9 +706,6 @@ BEGIN
   judged AS (
     SELECT l.head_id
       FROM live AS l
-      CROSS JOIN LATERAL (
-        SELECT private.site_release_reference_workers(p_tenant_id, l.release_id) AS refs
-      ) AS rw
      WHERE pg_catalog.cardinality(
              CASE
                WHEN l.doc_kind = 'navigation'
@@ -712,7 +713,7 @@ BEGIN
                ELSE private.screen_publish_withheld_names(p_tenant_id, l.page_path, l.body, NULL)
              END
            ) > 0
-        OR (p_include_structural AND rw.refs && v_workers)
+        OR (p_include_structural AND l.refs && v_workers)
         OR EXISTS (
           SELECT 1
             FROM public.missionaries AS m
@@ -720,7 +721,7 @@ BEGIN
               ON p.tenant_id = m.tenant_id
              AND p.id = m.party_id
            WHERE m.tenant_id = p_tenant_id
-             AND m.id = ANY (rw.refs)
+             AND m.id = ANY (l.refs)
              AND (
                p.do_not_publish IS TRUE
                OR (
@@ -1082,9 +1083,10 @@ BEGIN
             AND NOT (h.doc_kind = 'navigation' AND h.doc_id IS NOT DISTINCT FROM p_navigation_doc_id)
             AND (
               v_path = ANY (r.referenced_page_paths)
-              OR v_path = ANY (
-                (SELECT l.page_paths
-                   FROM private.extract_core_links_from_body(h.tenant_id, r.body) AS l)
+              OR EXISTS (
+                SELECT 1
+                  FROM private.extract_core_links_from_body(h.tenant_id, r.body) AS l
+                 WHERE v_path = ANY (l.page_paths)
               )
             )
        ) THEN
@@ -1514,9 +1516,10 @@ BEGIN
             AND NOT (h.doc_kind = 'navigation' AND h.doc_id IS NOT DISTINCT FROM v_intent.navigation_doc_id)
             AND (
               v_path = ANY (r.referenced_page_paths)
-              OR v_path = ANY (
-                (SELECT l.page_paths
-                   FROM private.extract_core_links_from_body(h.tenant_id, r.body) AS l)
+              OR EXISTS (
+                SELECT 1
+                  FROM private.extract_core_links_from_body(h.tenant_id, r.body) AS l
+                 WHERE v_path = ANY (l.page_paths)
               )
             )
        ) THEN
