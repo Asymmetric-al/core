@@ -67,6 +67,14 @@ vi.mock("@asym/database/hooks", () => ({
   useMissionControlNeedsAttention: () => ({ data: { groups: [] } }),
   useAdminCrmRecordsInfiniteGrid: queries.grid,
   useAdminCrmRecordDetail: queries.detail,
+  useOrganizationFundGifts: () => ({
+    error: null,
+    errorStatus: null,
+    gifts: null,
+    isError: false,
+    isLoading: false,
+    onRefresh: () => undefined,
+  }),
 }));
 vi.mock(
   "../../../../../apps/admin/app/(app)/contributions/use-admin-contributions",

@@ -6,6 +6,9 @@ import type { DonorsByFundPoint, GivingByFundPoint } from "./reports-charts";
 import type { AdminCrmReportResponse } from "@asym/database/types";
 import type React from "react";
 
+import { mixedCurrencyNotice } from "@/features/mission-control/components/giving-trend-card";
+import { RESTRICTION_CLASS_LABELS } from "@/features/mission-control/components/organization-fund-shortcuts";
+
 /** Cap chart series so long fund lists stay legible; the endpoint already sorts by amount desc. */
 export const TOP_FUNDS = 8;
 
@@ -14,10 +17,47 @@ export interface ReportKpi {
   value: string;
   context: string;
   icon: React.ComponentType<{ className?: string }>;
+  unavailableReason?: string;
+}
+
+function rowCurrencies(metadata: Record<string, unknown> | undefined) {
+  const value = metadata?.currencies;
+  return Array.isArray(value)
+    ? value
+        .filter((entry): entry is string => typeof entry === "string")
+        .map((code) => code.toUpperCase())
+    : [];
+}
+
+export function reportCurrencies(
+  report: AdminCrmReportResponse | null,
+): string[] {
+  return [
+    ...new Set(
+      (report?.rows ?? []).flatMap((row) => rowCurrencies(row.metadata)),
+    ),
+  ].sort();
+}
+
+export function describeCurrencies(codes: readonly string[]): string {
+  if (codes.length <= 2) return codes.join(" and ");
+  return `${codes.slice(0, -1).join(", ")} and ${codes.at(-1)}`;
 }
 
 function toDollars(amountCents: number): number {
   return amountCents / 100;
+}
+
+const NO_AVERAGE_ACROSS_CURRENCIES =
+  "Gifts in different currencies can't be averaged.";
+
+export function reportCurrencyNotice(
+  report: AdminCrmReportResponse | null,
+): string | null {
+  const currencies = reportCurrencies(report);
+  return currencies.length > 1
+    ? mixedCurrencyNotice({ currency: null, currencies }, "net giving")
+    : null;
 }
 
 /** All KPI figures come from the report totals — no fabricated benchmarks. */
@@ -29,6 +69,7 @@ export function deriveReportKpis(
   const gifts = totals?.giftCount ?? 0;
   const donors = totals?.donorCount ?? 0;
   const average = gifts > 0 ? amount / gifts : 0;
+  const notice = reportCurrencyNotice(report);
 
   return [
     {
@@ -36,6 +77,7 @@ export function deriveReportKpis(
       icon: DollarSign,
       label: "Net giving",
       value: formatCurrency(amount),
+      unavailableReason: notice ?? undefined,
     },
     {
       context: "Settled gifts",
@@ -48,6 +90,7 @@ export function deriveReportKpis(
       icon: TrendingUp,
       label: "Average gift",
       value: formatCurrency(average),
+      unavailableReason: notice ? NO_AVERAGE_ACROSS_CURRENCIES : undefined,
     },
     {
       context: "Different people who gave",
@@ -112,9 +155,19 @@ export interface FundRow {
   amountCents: number;
   giftCount: number;
   donorCount: number;
-  /** Share of all completed giving, 0–1. */
-  share: number;
+  /** Share of all completed giving, 0–1; null when the report holds more than one currency. */
+  share: number | null;
   lastGiftAt: string | null;
+  restrictionClass: string | null;
+  currencies: string[];
+}
+
+function restrictionClassLabel(metadata: Record<string, unknown>) {
+  if (metadata.fundKind !== "organization") return null;
+  const value = metadata.restrictionClass;
+  return value === "unrestricted" || value === "purpose_restricted"
+    ? RESTRICTION_CLASS_LABELS[value]
+    : null;
 }
 
 /** Every fund in the report, with its share of total giving. */
@@ -122,22 +175,28 @@ export function deriveFundRows(
   report: AdminCrmReportResponse | null,
 ): FundRow[] {
   const total = report?.totals.amountCents ?? 0;
+  const shareOf = (amountCents: number) =>
+    total > 0 ? amountCents / total : 0;
+  const acrossCurrencies = reportCurrencies(report).length > 1;
   return (report?.rows ?? []).map((row) => ({
     id: row.id,
     label: row.label,
     amountCents: row.amountCents,
     giftCount: row.giftCount,
     donorCount: row.donorCount,
-    share: total > 0 ? row.amountCents / total : 0,
+    share: acrossCurrencies ? null : shareOf(row.amountCents),
     lastGiftAt: row.lastGiftAt,
+    restrictionClass: restrictionClassLabel(row.metadata ?? {}),
+    currencies: rowCurrencies(row.metadata),
   }));
 }
 
 /**
  * A plain-text giving summary to paste into an email or a board report:
  * totals, the average gift and the top fund with its share, from the same
- * report the page shows (amounts exact, from cents). Null when nothing was
- * given, so no empty summary is offered.
+ * report the page shows (amounts exact, from cents). Across currencies it
+ * adds nothing: the KPIs' notice and the counts, no figure and no share.
+ * Null when nothing was given, so no empty summary is offered.
  */
 export function buildGivingSummaryText(
   report: AdminCrmReportResponse | null,
@@ -151,12 +210,21 @@ export function buildGivingSummaryText(
     ? period.charAt(0).toLowerCase() + period.slice(1)
     : period;
   const gifts = totals.giftCount;
+  const counts = `${gifts.toLocaleString("en-US")} ${gifts === 1 ? "gift" : "gifts"} by ${totals.donorCount.toLocaleString("en-US")} ${totals.donorCount === 1 ? "donor" : "donors"}`;
+  const notice = reportCurrencyNotice(report);
   const average = gifts > 0 ? toDollars(totals.amountCents) / gifts : 0;
-  const lines = [
-    `Giving summary, ${periodLead}`,
-    `Net giving (after refunds): ${formatCurrency(toDollars(totals.amountCents))} from ${gifts.toLocaleString("en-US")} ${gifts === 1 ? "gift" : "gifts"} by ${totals.donorCount.toLocaleString("en-US")} ${totals.donorCount === 1 ? "donor" : "donors"}.`,
-    `Average gift: ${formatCurrency(average)}.`,
-  ];
+  const lines = notice
+    ? [
+        `Giving summary, ${periodLead}`,
+        notice,
+        `${counts.charAt(0).toUpperCase()}${counts.slice(1)}.`,
+        NO_AVERAGE_ACROSS_CURRENCIES,
+      ]
+    : [
+        `Giving summary, ${periodLead}`,
+        `Net giving (after refunds): ${formatCurrency(toDollars(totals.amountCents))} from ${counts}.`,
+        `Average gift: ${formatCurrency(average)}.`,
+      ];
   if (report.completeness?.complete === false) {
     const limit = report.completeness.donationLimit;
     lines.splice(
@@ -177,7 +245,7 @@ export function buildGivingSummaryText(
     (best, row) => (!best || row.amountCents > best.amountCents ? row : best),
     null,
   );
-  if (top && top.amountCents > 0) {
+  if (!notice && top && top.amountCents > 0) {
     const share = (top.amountCents / totals.amountCents) * 100;
     lines.push(
       `Top ${reportGroupLabels(report).singular}: ${top.label}, ${formatCurrency(toDollars(top.amountCents))} (${share.toLocaleString("en-US", { maximumFractionDigits: 1, minimumFractionDigits: 1 })}% of giving).`,

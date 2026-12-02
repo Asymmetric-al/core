@@ -7,6 +7,7 @@ import { ownApiFetch } from "@asym/database/own-api";
 
 import type {
   AdminCrmReportResponse,
+  CrmReportFundKind,
   CrmReportSlice,
 } from "@asym/database/types";
 
@@ -25,6 +26,10 @@ export interface CrmReportPeriod {
   dateFrom: string | null;
   dateTo: string | null;
 }
+
+export type CrmReportSelection = CrmReportPeriod & {
+  fundKind?: CrmReportFundKind | null;
+};
 
 const ALL_TIME: CrmReportPeriod = { dateFrom: null, dateTo: null };
 
@@ -66,10 +71,11 @@ export function crmReportExportHref(
   report: Pick<AdminCrmReportResponse, "slice" | "filters">,
 ): string {
   const params = new URLSearchParams({ slice: report.slice });
-  const { dateFrom, dateTo, search } = report.filters;
+  const { dateFrom, dateTo, search, fundKind } = report.filters;
   if (dateFrom) params.set("dateFrom", dateFrom);
   if (dateTo) params.set("dateTo", dateTo);
   if (search) params.set("q", search);
+  if (fundKind) params.set("fundKind", fundKind);
   return `/api/admin/crm/reports/export?${params}`;
 }
 
@@ -88,11 +94,12 @@ async function fetchCrmReport({
 }: {
   signal: AbortSignal;
   slice: CrmReportSlice;
-  period: CrmReportPeriod;
+  period: CrmReportSelection;
 }) {
   const searchParams = new URLSearchParams({ slice });
   if (period.dateFrom) searchParams.set("dateFrom", period.dateFrom);
   if (period.dateTo) searchParams.set("dateTo", period.dateTo);
+  if (period.fundKind) searchParams.set("fundKind", period.fundKind);
   const response = await ownApiFetch(`/api/admin/crm/reports?${searchParams}`, {
     credentials: "same-origin",
     headers: {
@@ -115,13 +122,14 @@ async function fetchCrmReport({
 
 export function useAdminCrmReport(
   slice: CrmReportSlice = "funds",
-  period: CrmReportPeriod = ALL_TIME,
+  period: CrmReportSelection = ALL_TIME,
 ) {
   const { dateFrom, dateTo } = period;
+  const fundKind = period.fundKind ?? null;
   const reportQuery = useQuery({
-    queryKey: [...CRM_REPORT_QUERY_KEY, { slice, dateFrom, dateTo }],
+    queryKey: [...CRM_REPORT_QUERY_KEY, { slice, dateFrom, dateTo, fundKind }],
     queryFn: ({ signal }) =>
-      fetchCrmReport({ signal, slice, period: { dateFrom, dateTo } }),
+      fetchCrmReport({ signal, slice, period: { dateFrom, dateTo, fundKind } }),
     gcTime: 5 * 60 * 1000,
     placeholderData: (previousData) => previousData,
     refetchOnWindowFocus: false,

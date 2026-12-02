@@ -66,6 +66,8 @@
     "./admin/funds/visibility": "./src/admin/funds/visibility.ts",
     "./admin/funds/close": "./src/admin/funds/close.ts",
     "./admin/funds/shortcuts": "./src/admin/funds/shortcuts.ts",
+    "./admin/funds/summary": "./src/admin/funds/summary.ts",
+    "./admin/funds/gifts": "./src/admin/funds/gifts.ts",
     "./admin/payment-accounts/route": "./src/admin/payment-accounts/route.ts",
     "./admin/payment-accounts/tax-id": "./src/admin/payment-accounts/tax-id.ts",
     "./admin/source-codes/route": "./src/admin/source-codes/route.ts",
