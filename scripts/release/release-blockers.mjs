@@ -76,7 +76,10 @@ function parseIssue(line) {
 
 function assertLabelAnswer(stdout) {
   const label = JSON.parse(stdout);
-  if (String(label?.name ?? "").toLowerCase() !== RELEASE_BLOCKER_LABEL) {
+  if (
+    typeof label?.name !== "string" ||
+    label.name.toLowerCase() !== RELEASE_BLOCKER_LABEL
+  ) {
     throw new Error("unexpected gh output");
   }
 }
