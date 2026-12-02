@@ -1,12 +1,21 @@
 import { resolveTenantStripe } from "./tenant-client";
 import {
+  advanceContributionRefundAttempt,
+  noteContributionRefundRecovery,
+  isContributionRefundReplayCurrent,
+  releaseContributionRefundClaim,
   convergePendingContributionRefundWorkflow,
+  finalizeContributionRefundAttempt,
   loadContributionRefundAttemptByProviderReference,
+  type ContributionRefundAttempt,
 } from "../admin/contribution-operations/store";
 import { markStagedGiftRefunded } from "../giving/staged-gifts";
 
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 import type Stripe from "stripe";
+
+export const REFUND_LOCAL_MATCH_FAILED =
+  "The Stripe refund succeeded but no local donation record matched the refunded charge. Reconcile the gift against the provider reference.";
 
 export interface StripeRefundOutcome {
   action: string;
@@ -196,16 +205,26 @@ export async function applyRefundedChargeToDonation(
 }
 
 interface StripeRefundReconciliationApi {
+  events?: Pick<Stripe["events"], "list">;
   refunds: {
+    create?: StripeRefundsApi["refunds"]["create"];
     retrieve(
       id: string,
       params?: Stripe.RefundRetrieveParams,
     ): Promise<Stripe.Refund>;
+    list?: (
+      params?: Stripe.RefundListParams,
+    ) => Promise<Stripe.ApiList<Stripe.Refund>>;
   };
   charges: {
     retrieve(id: string): Promise<Stripe.Charge>;
   };
 }
+
+const IN_PROGRESS_REFUND_STATUSES: ReadonlySet<string> = new Set([
+  "pending",
+  "requires_action",
+]);
 
 async function createTenantStripeRefundClient(params: {
   supabaseAdmin: AdminSupabaseClient;
@@ -244,7 +263,10 @@ export async function reconcileStripeRefundLifecycle(params: {
     };
   }
 
-  if (attempt.providerOutcome && attempt.providerOutcome.status !== "pending") {
+  if (
+    attempt.providerOutcome &&
+    !IN_PROGRESS_REFUND_STATUSES.has(attempt.providerOutcome.status)
+  ) {
     return {
       action: "refund_already_reconciled",
       donationId: attempt.donationId,
@@ -253,7 +275,25 @@ export async function reconcileStripeRefundLifecycle(params: {
     };
   }
 
-  if (refund.status === "pending" || refund.status === "requires_action") {
+  if (
+    refund.status !== "succeeded" &&
+    refund.status !== "failed" &&
+    refund.status !== "canceled"
+  ) {
+    if (
+      attempt.providerOutcome?.status === "pending" &&
+      refund.status === "requires_action"
+    ) {
+      await convergePendingContributionRefundWorkflow({
+        supabaseAdmin,
+        attempt,
+        providerOutcome: {
+          provider: "stripe",
+          status: "requires_action",
+          referenceId: refund.id,
+        },
+      });
+    }
     return {
       action: "refund_pending",
       donationId: attempt.donationId,
@@ -263,63 +303,81 @@ export async function reconcileStripeRefundLifecycle(params: {
   }
 
   if (refund.status !== "succeeded") {
+    const terminalStatus = refund.status === "canceled" ? "canceled" : "failed";
     await convergePendingContributionRefundWorkflow({
       supabaseAdmin,
       attempt,
       providerOutcome: {
         provider: "stripe",
-        status: "failed",
+        status: terminalStatus,
         referenceId: refund.id,
         errorCode: refund.failure_reason ?? refund.status ?? "refund_failed",
         errorMessage: `Stripe reported refund status ${refund.status ?? "failed"}.`,
       },
     });
     return {
-      action: "refund_failed",
+      action:
+        terminalStatus === "canceled" ? "refund_canceled" : "refund_failed",
       donationId: attempt.donationId,
       handled: true,
       providerRefundId: refund.id,
     };
   }
 
-  const stripe =
-    params.stripe ??
-    (await createTenantStripeRefundClient({ supabaseAdmin, tenantId }));
-  let charge: Stripe.Charge;
-  if (typeof refund.charge === "object" && refund.charge !== null) {
-    charge = refund.charge;
-  } else {
-    const chargeId = getStripeObjectId(refund.charge);
-    if (!chargeId) {
-      throw new Error("Stripe refund did not identify a charge to reconcile.");
+  let localOutcome: StripeRefundOutcome | undefined;
+  let localFailure: string | undefined;
+  try {
+    let charge = typeof refund.charge === "object" ? refund.charge : null;
+    if (!charge) {
+      const chargeId = getStripeObjectId(refund.charge);
+      if (!chargeId)
+        throw new Error(
+          "Stripe refund did not identify a charge to reconcile.",
+        );
+      const stripe =
+        params.stripe ??
+        (await createTenantStripeRefundClient({ supabaseAdmin, tenantId }));
+      charge = await stripe.charges.retrieve(chargeId);
     }
-    charge = await stripe.charges.retrieve(chargeId);
+    localOutcome = await applyRefundedChargeToDonation(supabaseAdmin, charge, {
+      tenantId,
+      knownRefundIds: [refund.id],
+    });
+    if (
+      localOutcome.action === "charge_refund_missing_payment_intent" ||
+      localOutcome.action === "charge_refund_not_matched"
+    )
+      localFailure = REFUND_LOCAL_MATCH_FAILED;
+  } catch {
+    localFailure =
+      "The provider refund succeeded but the local update failed. Reconcile this gift against the provider reference.";
   }
 
-  const localOutcome = await applyRefundedChargeToDonation(
-    supabaseAdmin,
-    charge,
-    { tenantId, knownRefundIds: [refund.id] },
-  );
-  if (
-    localOutcome.action === "charge_refund_missing_payment_intent" ||
-    localOutcome.action === "charge_refund_not_matched"
-  ) {
-    throw new Error("Stripe refund did not converge to a local donation.");
-  }
-
-  await convergePendingContributionRefundWorkflow({
+  const { converged } = await convergePendingContributionRefundWorkflow({
     supabaseAdmin,
     attempt,
     providerOutcome: {
       provider: "stripe",
-      status: "succeeded",
+      status: localFailure ? "local_update_failed" : "succeeded",
       referenceId: refund.id,
+      ...(localFailure
+        ? { errorCode: "local_update_failed", errorMessage: localFailure }
+        : {}),
     },
   });
 
+  if (localFailure)
+    return {
+      action: converged
+        ? "refund_local_update_failed"
+        : "refund_already_reconciled",
+      handled: true,
+      donationId: attempt.donationId,
+      providerRefundId: refund.id,
+    };
   return {
     ...localOutcome,
+    handled: true,
     action: "refund_succeeded",
     providerRefundId: refund.id,
   };
@@ -335,6 +393,321 @@ export async function reconcileStripeRefundByProviderId(params: {
     expand: ["charge"],
   });
   return reconcileStripeRefundLifecycle({ ...params, refund, stripe });
+}
+
+async function findProviderRefundForClaimedAttempt(params: {
+  stripe: StripeRefundReconciliationApi;
+  paymentIntentId: string | null;
+  chargeId: string | null;
+  attempt: ContributionRefundAttempt;
+}): Promise<Stripe.Refund | null> {
+  if (!params.stripe.refunds.list) {
+    throw new Error("Stripe client cannot list refunds for claim recovery.");
+  }
+  const target: Pick<Stripe.RefundListParams, "payment_intent" | "charge"> =
+    params.paymentIntentId
+      ? { payment_intent: params.paymentIntentId }
+      : { charge: params.chargeId ?? undefined };
+
+  const candidates = new Set<string>();
+  let startingAfter: string | undefined;
+  for (;;) {
+    const page = await params.stripe.refunds.list({
+      ...target,
+      limit: 100,
+      expand: ["data.charge"],
+      ...(startingAfter ? { starting_after: startingAfter } : {}),
+    });
+    for (const refund of page.data) {
+      candidates.add(refund.id);
+      const meta = refund.metadata ?? {};
+      if (
+        meta.refund_attempt_id === params.attempt.id ||
+        meta.refund_idempotency_key === params.attempt.idempotencyKey
+      ) {
+        return refund;
+      }
+    }
+    if (!page.has_more) break;
+    const next = page.data.at(-1)?.id;
+    if (!next || next === startingAfter)
+      throw new Error("Incomplete refund list.");
+    startingAfter = next;
+  }
+  if (
+    (!params.attempt.recoveryContext ||
+      params.attempt.recoveryContext.legacy) &&
+    candidates.size &&
+    params.stripe.events
+  ) {
+    let cursor: string | undefined;
+    for (;;) {
+      const events: Stripe.ApiList<Stripe.Event> =
+        await params.stripe.events.list({
+          type: "refund.created",
+          created: {
+            gte: Math.floor(Date.parse(params.attempt.claimedAt) / 1000) - 60,
+          },
+          limit: 100,
+          ...(cursor ? { starting_after: cursor } : {}),
+        });
+      for (const event of events.data) {
+        if (
+          event.type === "refund.created" &&
+          event.request?.idempotency_key ===
+            `${params.attempt.idempotencyKey}:refund` &&
+          candidates.has(event.data.object.id)
+        ) {
+          return params.stripe.refunds.retrieve(event.data.object.id, {
+            expand: ["charge"],
+          });
+        }
+      }
+      if (!events.has_more) break;
+      const next = events.data.at(-1)?.id;
+      if (!next || next === cursor)
+        throw new Error("Incomplete refund event list.");
+      cursor = next;
+    }
+  }
+  return null;
+}
+
+export async function reconcileAgedClaimedContributionRefundAttempt(params: {
+  supabaseAdmin: AdminSupabaseClient;
+  attempt: ContributionRefundAttempt;
+  stripe?: StripeRefundReconciliationApi;
+}): Promise<StripeRefundOutcome> {
+  const { supabaseAdmin } = params;
+  const attempt = await advanceContributionRefundAttempt(params);
+  if (!attempt)
+    return { action: "refund_claim_already_resolved", handled: true };
+  const waiting = async (reason: string, needsPerson = true) => {
+    await noteContributionRefundRecovery({
+      supabaseAdmin,
+      attempt,
+      reason,
+      needsPerson,
+    });
+    return {
+      action: "refund_claim_needs_review",
+      donationId: attempt.donationId,
+      handled: true,
+      reason,
+    };
+  };
+  let matchedRefund: Stripe.Refund | null;
+  try {
+    const stripe =
+      params.stripe ??
+      (await createTenantStripeRefundClient({
+        supabaseAdmin,
+        tenantId: attempt.tenantId,
+      }));
+    const parameters = attempt.recoveryContext?.parameters;
+    if (attempt.providerReferenceId) {
+      matchedRefund = await stripe.refunds.retrieve(
+        attempt.providerReferenceId,
+        { expand: ["charge"] },
+      );
+    } else {
+      const { data: donation, error } = await supabaseAdmin
+        .from("donations")
+        .select("stripe_payment_intent_id, stripe_charge_id")
+        .eq("tenant_id", attempt.tenantId)
+        .eq("id", attempt.donationId)
+        .maybeSingle();
+      if (error) throw new Error("Could not read refund target.");
+      const paymentIntentId =
+        parameters?.payment_intent ??
+        donation?.stripe_payment_intent_id ??
+        null;
+      const chargeId = parameters?.charge ?? donation?.stripe_charge_id ?? null;
+      if (!paymentIntentId && !chargeId)
+        return waiting(
+          "The original payment cannot be identified. Posting remains blocked.",
+        );
+      matchedRefund = await findProviderRefundForClaimedAttempt({
+        stripe,
+        paymentIntentId,
+        chargeId,
+        attempt,
+      });
+    }
+    if (
+      !matchedRefund &&
+      attempt.recoveryContext &&
+      !attempt.recoveryContext.legacy &&
+      !parameters
+    ) {
+      const released = await releaseContributionRefundClaim({
+        supabaseAdmin,
+        attempt,
+        correctionRequestId: attempt.recoveryContext.approvalId,
+      });
+      return {
+        action: released
+          ? "refund_claim_expired_uncreated"
+          : "refund_claim_already_resolved",
+        handled: true,
+        donationId: attempt.donationId,
+      };
+    }
+    if (
+      !matchedRefund &&
+      parameters &&
+      stripe.refunds.create &&
+      Date.now() - Date.parse(attempt.claimedAt) < REFUND_REPLAY_WINDOW_MS
+    ) {
+      if (!(await isContributionRefundReplayCurrent(supabaseAdmin, attempt))) {
+        return waiting(
+          "The original refund decision is no longer current. Posting remains blocked.",
+        );
+      }
+      const frozen = attempt.recoveryContext?.charge;
+      if (!frozen?.id || !Number.isSafeInteger(frozen.amountRefunded)) {
+        return waiting(
+          "The original charge balance was not recorded. Posting remains blocked.",
+        );
+      }
+      const charge = await stripe.charges.retrieve(frozen.id);
+      if (
+        charge.id !== frozen.id ||
+        charge.amount_refunded !== frozen.amountRefunded
+      ) {
+        return waiting(
+          "The charge or its refunded amount has changed. Posting remains blocked.",
+        );
+      }
+      try {
+        matchedRefund = (
+          await submitRefundParameters(
+            { create: stripe.refunds.create.bind(stripe.refunds) },
+            parameters,
+            attempt,
+          )
+        ).refund;
+      } catch (error) {
+        const rejection = describeStripeRefundError(error);
+        if (!rejection || rejection.ambiguous) throw error;
+        const result = await finalizeContributionRefundAttempt({
+          recovered: true,
+          supabaseAdmin,
+          attempt,
+          providerOutcome: {
+            provider: "stripe",
+            status: "failed",
+            errorCode: rejection.errorCode,
+            errorMessage: rejection.errorMessage,
+          },
+        });
+        return {
+          action: result.applied
+            ? "refund_failed"
+            : "refund_claim_already_resolved",
+          handled: true,
+          donationId: attempt.donationId,
+        };
+      }
+    }
+    if (!matchedRefund)
+      return waiting(
+        "The provider has no refund that can be matched to this attempt. Finance must reconcile the original payment. Posting remains blocked.",
+      );
+  } catch {
+    return waiting(
+      "The provider outcome could not be confirmed. Recovery will check again. Posting remains blocked.",
+      false,
+    );
+  }
+
+  const providerStatus = matchedRefund.status ?? "pending";
+  if (providerStatus === "succeeded") {
+    let outcomeStatus: "succeeded" | "local_update_failed" = "succeeded";
+    let errorCode: string | null = null;
+    let errorMessage: string | null = null;
+    const charge =
+      typeof matchedRefund.charge === "object" && matchedRefund.charge !== null
+        ? matchedRefund.charge
+        : null;
+    if (charge) {
+      try {
+        const localOutcome = await applyRefundedChargeToDonation(
+          supabaseAdmin,
+          charge,
+          { tenantId: attempt.tenantId, knownRefundIds: [matchedRefund.id] },
+        );
+        if (
+          localOutcome.action === "charge_refund_missing_payment_intent" ||
+          localOutcome.action === "charge_refund_not_matched"
+        ) {
+          outcomeStatus = "local_update_failed";
+          errorCode = "local_update_failed";
+          errorMessage = REFUND_LOCAL_MATCH_FAILED;
+        }
+      } catch {
+        outcomeStatus = "local_update_failed";
+        errorCode = "local_update_failed";
+        errorMessage =
+          "The provider refund succeeded but the local update failed. Reconcile this gift against the provider reference.";
+      }
+    } else {
+      outcomeStatus = "local_update_failed";
+      errorCode = "local_update_failed";
+      errorMessage =
+        "The Stripe refund succeeded without an expanded charge during recovery.";
+    }
+    const result = await finalizeContributionRefundAttempt({
+      recovered: true,
+      supabaseAdmin,
+      attempt,
+      providerOutcome: {
+        provider: "stripe",
+        status: outcomeStatus,
+        referenceId: matchedRefund.id,
+        ...(errorCode ? { errorCode } : {}),
+        ...(errorMessage ? { errorMessage } : {}),
+      },
+    });
+    return {
+      action: !result.applied
+        ? "refund_claim_already_resolved"
+        : outcomeStatus === "succeeded"
+          ? "refund_succeeded"
+          : "refund_local_update_failed",
+      donationId: attempt.donationId,
+      handled: true,
+      providerRefundId: matchedRefund.id,
+      tenantId: attempt.tenantId,
+    };
+  }
+
+  const result = await finalizeContributionRefundAttempt({
+    recovered: true,
+    supabaseAdmin,
+    attempt,
+    providerOutcome: {
+      provider: "stripe",
+      status: providerStatus,
+      referenceId: matchedRefund.id,
+      ...(matchedRefund.failure_reason
+        ? { errorCode: matchedRefund.failure_reason }
+        : {}),
+    },
+  });
+  return {
+    action: !result.applied
+      ? "refund_claim_already_resolved"
+      : providerStatus === "canceled"
+        ? "refund_canceled"
+        : providerStatus === "failed"
+          ? "refund_failed"
+          : "refund_pending",
+    donationId: attempt.donationId,
+    handled: true,
+    providerRefundId: matchedRefund.id,
+    tenantId: attempt.tenantId,
+  };
 }
 
 /**
@@ -398,64 +771,32 @@ export async function retrieveLiveChargeForRefund(
   return null;
 }
 
-export interface CreateStripeRefundInput {
-  stripe: StripeRefundsApi;
-  paymentIntentId: string | null;
-  chargeId: string | null;
-  amountCents: number;
-  idempotencyKey: string;
-  metadata?: Record<string, string>;
-}
+// Leave one hour of Stripe's 24-hour key retention for timing differences.
+const REFUND_REPLAY_WINDOW_MS = 23 * 60 * 60 * 1000;
 
-/**
- * Creates a Stripe refund against the payment intent (preferred) or charge.
- * The caller idempotency key is namespaced with `:refund` so a retried admin
- * action maps to the same Stripe refund attempt.
- */
-export async function createStripeRefund(
-  input: CreateStripeRefundInput,
-): Promise<{ refund: Stripe.Refund; charge: Stripe.Charge | null }> {
-  if (!input.paymentIntentId && !input.chargeId) {
-    throw new Error(
-      "A Stripe payment intent id or charge id is required to create a refund.",
-    );
+export async function submitRefundParameters(
+  refunds: StripeRefundsApi["refunds"],
+  parameters: Stripe.RefundCreateParams,
+  holder: ContributionRefundAttempt,
+) {
+  // An overdue dispatch permission must be reacquired by the scheduled worker.
+  const now = Date.now();
+  if (!(
+    now < Date.parse(holder.updatedAt) + 60_000 &&
+    now < Date.parse(holder.claimedAt) + REFUND_REPLAY_WINDOW_MS
+  )) {
+    throw new Error("Refund dispatch permission expired.");
   }
-
-  const target: Pick<Stripe.RefundCreateParams, "payment_intent" | "charge"> =
-    input.paymentIntentId
-      ? { payment_intent: input.paymentIntentId }
-      : { charge: input.chargeId ?? undefined };
-
-  const refund = await input.stripe.refunds.create(
-    {
-      ...target,
-      amount: input.amountCents,
-      metadata: input.metadata,
-      expand: ["charge"],
-    },
-    { idempotencyKey: `${input.idempotencyKey}:refund` },
-  );
-
-  const charge =
-    typeof refund.charge === "object" && refund.charge !== null
-      ? refund.charge
-      : null;
-
-  return { refund, charge };
+  const refund = await refunds.create(parameters, {
+    idempotencyKey: `${holder.idempotencyKey}:refund`,
+    maxNetworkRetries: 0,
+    timeout: 80_000,
+  });
+  return {
+    refund,
+    charge: typeof refund.charge === "object" ? refund.charge : null,
+  };
 }
-
-/**
- * Stripe error types that are AMBIGUOUS: the request may or may not have
- * been processed (connection dropped, Stripe 5xx, idempotency conflict).
- * Stripe's guidance is to retry these with the SAME idempotency key so the
- * original attempt replays safely. Callers must never record them as
- * definitive provider failures.
- */
-const AMBIGUOUS_STRIPE_ERROR_TYPES: ReadonlySet<string> = new Set([
-  "StripeConnectionError",
-  "StripeAPIError",
-  "StripeIdempotencyError",
-]);
 
 export interface DescribedStripeRefundError {
   errorCode: string;
@@ -483,6 +824,7 @@ export function describeStripeRefundError(
   const candidate = error as {
     type?: unknown;
     rawType?: unknown;
+    statusCode?: unknown;
     code?: unknown;
     message?: unknown;
   };
@@ -506,9 +848,33 @@ export function describeStripeRefundError(
       ? candidate.message
       : "Stripe rejected the refund request.";
 
+  const status = candidate.statusCode;
+  const requestRejected =
+    typeof status === "number"
+      ? status >= 400 && status < 500
+      : [
+          "StripeInvalidRequestError",
+          "StripeCardError",
+          "StripeAuthenticationError",
+          "StripePermissionError",
+        ].includes(errorType);
+  const uncertain =
+    status === 408 ||
+    status === 409 ||
+    status === 424 ||
+    status === 425 ||
+    status === 429 ||
+    [
+      "StripeConnectionError",
+      "StripeRateLimitError",
+      "StripeIdempotencyError",
+    ].includes(errorType) ||
+    errorCode === "rate_limit" ||
+    errorCode === "idempotency_key_in_use";
+
   return {
     errorCode,
     errorMessage,
-    ambiguous: AMBIGUOUS_STRIPE_ERROR_TYPES.has(errorType),
+    ambiguous: !requestRejected || uncertain,
   };
 }

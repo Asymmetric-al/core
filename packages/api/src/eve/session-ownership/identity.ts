@@ -1,4 +1,8 @@
 import { hasTenantAdministratorMembership } from "@asym/auth/permissions";
+import {
+  sessionCookieClient,
+  sessionCookiePolicyForRequest,
+} from "@asym/database/session-cookie";
 import { getSupabasePublicConfig } from "@asym/database/supabase/config";
 import { createServerClient } from "@supabase/ssr";
 import { z } from "zod";
@@ -95,17 +99,16 @@ async function resolveRequestAuthContext(request: Request) {
     return createUnauthenticatedContext();
   }
 
+  const policy = sessionCookiePolicyForRequest(request);
+  if (!policy) {
+    return createUnauthenticatedContext();
+  }
   const requestCookies = parseCookieHeader(cookieHeader);
-  const supabase = createServerClient(url, key, {
-    cookies: {
-      getAll() {
-        return requestCookies;
-      },
-      setAll() {
-        // Eve owns this Request boundary but has no HTTP response cookie store.
-      },
-    },
-  });
+  const supabase = createServerClient(
+    url,
+    key,
+    sessionCookieClient(policy, { getAll: () => requestCookies }).options,
+  );
 
   let accessToken: string | undefined;
   try {

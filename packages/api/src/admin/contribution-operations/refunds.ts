@@ -1,20 +1,31 @@
+import { POSTED_GIFT_MUTATION_UNAVAILABLE_REASON } from "./action-availability";
 import { loadContributionDetailFromSupabase } from "./operations";
 import {
+  advanceContributionRefundAttempt,
   claimContributionRefundAttempt,
   finalizeContributionRefundAttempt,
   loadContributionRefundAttempt,
+  releaseContributionRefundClaim,
+  refundInProgress,
 } from "./store";
 import { loadTenantStripeSecretKey } from "./tenant-stripe-key";
 import { ApiHttpError, ApiOperatorRefusal } from "../../shared/http-errors";
 import { createStripeClient } from "../../stripe/client";
 import {
   applyRefundedChargeToDonation,
-  createStripeRefund,
+  REFUND_LOCAL_MATCH_FAILED,
+  submitRefundParameters,
   describeStripeRefundError,
   retrieveLiveChargeForRefund,
 } from "../../stripe/refunds";
 
-import type { ContributionProviderOutcome } from "./types";
+import type { ContributionRefundAttempt } from "./store";
+import type {
+  ContributionProviderOutcome,
+  ContributionRefundExecution,
+  RefundRecordContext,
+  CorrectionRequestApprovalContext,
+} from "./types";
 import type {
   StripeRefundOutcome,
   StripeRefundsApi,
@@ -33,15 +44,8 @@ import type Stripe from "stripe";
 const STALE_REVISION_MESSAGE =
   "This gift changed since you loaded it. Reload the latest detail, review the changes, and submit the refund again.";
 
-/**
- * Ambiguous transport errors (connection dropped, Stripe 5xx, idempotency
- * conflict): Stripe may or may not have created the refund. Thrown — not
- * returned as a failed outcome — so the shell keeps the form open behind its
- * Retry button with the SAME idempotency key, and the retry replays the
- * identical Stripe attempt instead of minting a new refund.
- */
 const AMBIGUOUS_PROVIDER_ERROR_MESSAGE =
-  "Stripe did not confirm the refund. Retry — the same attempt will be replayed safely.";
+  "Stripe did not confirm the refund. The recovery job will check this attempt.";
 
 /** Stripe metadata values are limited to 500 characters. */
 const STRIPE_METADATA_VALUE_LIMIT = 500;
@@ -57,6 +61,7 @@ const NON_CONVERGING_LOCAL_UPDATE_ACTIONS: ReadonlySet<string> = new Set([
 ]);
 
 export interface RefundContributionThroughStripeInput {
+  recordContext?: RefundRecordContext;
   supabaseAdmin: AdminSupabaseClient;
   tenantId: string;
   contributionId: string;
@@ -66,6 +71,7 @@ export interface RefundContributionThroughStripeInput {
   confirmationToken: string;
   expectedRevision?: string | null;
   idempotencyKey: string;
+  correctionRequestApproval?: CorrectionRequestApprovalContext | null;
   /** Test seam: builds the Stripe client for the resolved secret key. */
   createStripe?: (secretKey: string) => StripeRefundsApi;
 }
@@ -101,10 +107,33 @@ export function refuseRefundWithoutConnectedAccount(): never {
   );
 }
 
+function finalizedOutcome(
+  attempt: ContributionRefundAttempt,
+  decisionRecorded = false,
+  createdByHolder = false,
+): ContributionRefundExecution {
+  if (!attempt.providerOutcome)
+    throw new Error("Finalized refund has no provider outcome.");
+  const auditEventId = attempt.recoveryContext?.executionAuditId;
+  return {
+    ...attempt.providerOutcome,
+    ...(decisionRecorded ? { decisionRecorded: true } : {}),
+    ...(attempt.correctionId && auditEventId
+      ? {
+          executionRecord: {
+            correctionId: attempt.correctionId,
+            auditEventId,
+            ...(createdByHolder ? { createdByHolder: true as const } : {}),
+          },
+        }
+      : {}),
+  };
+}
+
 export async function refundContributionThroughStripe(
   input: RefundContributionThroughStripeInput,
-): Promise<ContributionProviderOutcome> {
-  let refundAttempt = await loadContributionRefundAttempt({
+): Promise<ContributionRefundExecution> {
+  const existing = await loadContributionRefundAttempt({
     supabaseAdmin: input.supabaseAdmin,
     tenantId: input.tenantId,
     idempotencyKey: input.idempotencyKey,
@@ -112,28 +141,23 @@ export async function refundContributionThroughStripe(
     requestedAmount: input.amount,
   });
 
-  if (refundAttempt?.state === "finalized") {
-    if (!refundAttempt.providerOutcome) {
-      throw new Error(
-        "contribution_refund_attempt_recovery_failed: finalized attempt has no provider outcome",
-      );
-    }
-    return refundAttempt.providerOutcome;
+  if (existing?.state === "claimed")
+    throw refundInProgress(existing.recoveryContext);
+  if (existing?.state === "finalized" && !input.correctionRequestApproval) {
+    return finalizedOutcome(existing);
   }
-
-  const isReplayableAttempt = refundAttempt?.state === "claimed";
   const detail = await loadContributionDetailFromSupabase({
     supabaseAdmin: input.supabaseAdmin,
     tenantId: input.tenantId,
     contributionId: input.contributionId,
   });
 
+  if (detail.isPostedLineBasedGift) {
+    throw new ApiHttpError(409, POSTED_GIFT_MUTATION_UNAVAILABLE_REASON);
+  }
+
   // Stale-save protection (ADR-CD-022): reject before any provider call.
-  if (
-    !isReplayableAttempt &&
-    input.expectedRevision &&
-    input.expectedRevision !== detail.revision
-  ) {
+  if (input.expectedRevision && input.expectedRevision !== detail.revision) {
     throw new ApiHttpError(409, STALE_REVISION_MESSAGE);
   }
 
@@ -158,139 +182,151 @@ export async function refundContributionThroughStripe(
 
   // The refundable basis is the ORIGINAL donation amount (what Stripe
   // charged), not the adjusted effective amount (ADR-CD-004).
-  if (!isReplayableAttempt) {
-    const remainingRefundableCents =
-      detail.original.amountCents - detail.refund.amount;
-    if (remainingRefundableCents <= 0) {
-      throw new ApiHttpError(400, "This gift is already fully refunded.");
-    }
-    if (input.amount > remainingRefundableCents) {
-      throw new ApiHttpError(
-        400,
-        `Refund amount exceeds the remaining refundable amount of ${formatCentsAsCurrency(
-          remainingRefundableCents,
-          detail.amount.currency,
-        )}.`,
-      );
-    }
+  const remainingRefundableCents =
+    detail.original.amountCents - detail.refund.amount;
+  if (remainingRefundableCents <= 0) {
+    throw new ApiHttpError(400, "This gift is already fully refunded.");
+  }
+  if (input.amount > remainingRefundableCents) {
+    throw new ApiHttpError(
+      400,
+      `Refund amount exceeds the remaining refundable amount of ${formatCentsAsCurrency(
+        remainingRefundableCents,
+        detail.amount.currency,
+      )}.`,
+    );
   }
 
   const secretKey = await resolveTenantStripeSecretKey({
     supabaseAdmin: input.supabaseAdmin,
     tenantId: input.tenantId,
   });
-  const buildStripeClient = input.createStripe ?? createStripeClient;
-  const stripe: StripeRefundsApi = buildStripeClient(secretKey);
 
-  // Provider-truth over-refund guard: Stripe counts pending refunds into
-  // charge.amount_refunded immediately, so the live charge is the authority
-  // on what remains refundable even when the local record has not converged
-  // for a genuinely new attempt. Returned — not thrown — because it is
-  // provider-verified state the executor should record honestly.
-  if (!isReplayableAttempt) {
-    let liveCharge: Stripe.Charge | null;
-    try {
-      liveCharge = await retrieveLiveChargeForRefund({
-        stripe,
-        paymentIntentId,
-        chargeId,
-      });
-    } catch (error) {
-      const described = describeStripeRefundError(error);
-      if (!described) {
-        throw error;
-      }
-      if (described.ambiguous) {
-        // Nothing was created yet, so a same-key retry is doubly safe.
-        throw new ApiHttpError(502, AMBIGUOUS_PROVIDER_ERROR_MESSAGE);
-      }
-      return {
-        provider: "stripe",
-        status: "failed",
-        errorCode: described.errorCode,
-        errorMessage: described.errorMessage,
-      };
-    }
+  const claimed = await claimContributionRefundAttempt({
+    supabaseAdmin: input.supabaseAdmin,
+    tenantId: input.tenantId,
+    donationId: input.contributionId,
+    requestedAmount: input.amount,
+    idempotencyKey: input.idempotencyKey,
+    correctionRequestApproval: input.correctionRequestApproval ?? null,
+  });
+  const refundAttempt = claimed.attempt;
+  const decisionRecorded = claimed.decisionRecorded;
 
-    if (liveCharge) {
-      const providerRemainingCents =
-        (liveCharge.amount ?? 0) - (liveCharge.amount_refunded ?? 0);
-      if (input.amount > providerRemainingCents) {
-        return {
-          provider: "stripe",
-          status: "failed",
-          errorCode: "refund_exceeds_provider_remaining",
-          errorMessage: `Refund amount exceeds the provider's remaining refundable amount of ${formatCentsAsCurrency(
-            providerRemainingCents,
-            detail.amount.currency,
-          )}. A refund may still be pending provider confirmation.`,
-        };
-      }
-    }
+  if (refundAttempt.state === "finalized") {
+    return finalizedOutcome(refundAttempt, decisionRecorded);
   }
 
-  if (!refundAttempt) {
-    const claimed = await claimContributionRefundAttempt({
-      supabaseAdmin: input.supabaseAdmin,
-      tenantId: input.tenantId,
-      donationId: input.contributionId,
-      requestedAmount: input.amount,
-      idempotencyKey: input.idempotencyKey,
-    });
-    refundAttempt = claimed.attempt;
-
-    if (refundAttempt.state === "finalized") {
-      if (!refundAttempt.providerOutcome) {
-        throw new Error(
-          "contribution_refund_attempt_recovery_failed: finalized attempt has no provider outcome",
-        );
-      }
-      return refundAttempt.providerOutcome;
-    }
-  }
-
-  if (!refundAttempt) {
-    throw new Error(
-      "contribution_refund_attempt_claim_failed: claimed row was not returned",
-    );
-  }
-  const activeRefundAttempt = refundAttempt;
+  let activeRefundAttempt = refundAttempt;
 
   const finalizeAttempt = async (
     providerOutcome: ContributionProviderOutcome,
-  ): Promise<ContributionProviderOutcome> => {
-    await finalizeContributionRefundAttempt({
+  ): Promise<ContributionRefundExecution> => {
+    const finalized = await finalizeContributionRefundAttempt({
       supabaseAdmin: input.supabaseAdmin,
       attempt: activeRefundAttempt,
+      holderContext: {
+        ...input.recordContext,
+        sourceSurface: input.recordContext?.sourceSurface ?? "api",
+        actorProfileId: input.recordContext?.actorProfileId ?? null,
+        reason: input.reason,
+      },
       providerOutcome,
     });
-    return providerOutcome;
+    if (!finalized.applied) {
+      if (
+        finalized.reason === "already_finalized" &&
+        finalized.attempt.providerOutcome
+      ) {
+        return finalizedOutcome(finalized.attempt, decisionRecorded);
+      }
+      throw new ApiHttpError(502, AMBIGUOUS_PROVIDER_ERROR_MESSAGE);
+    }
+    if (finalized.attempt.recoveryContext?.executionAuditId)
+      return finalizedOutcome(finalized.attempt, decisionRecorded, true);
+    return {
+      ...providerOutcome,
+      ...(decisionRecorded ? { decisionRecorded: true } : {}),
+    };
   };
 
-  let refundResult: Awaited<ReturnType<typeof createStripeRefund>>;
+  const releaseUnaskedClaim = async () => {
+    try {
+      await releaseContributionRefundClaim({
+        supabaseAdmin: input.supabaseAdmin,
+        attempt: activeRefundAttempt,
+        correctionRequestId: decisionRecorded
+          ? (input.correctionRequestApproval?.requestId ?? null)
+          : null,
+      });
+    } catch {
+      return;
+    }
+  };
+
+  const buildStripeClient = input.createStripe ?? createStripeClient;
+  const stripe: StripeRefundsApi = buildStripeClient(secretKey);
+
+  let liveCharge: Stripe.Charge | null;
   try {
-    refundResult = await createStripeRefund({
+    liveCharge = await retrieveLiveChargeForRefund({
       stripe,
       paymentIntentId,
       chargeId,
-      amountCents: input.amount,
-      idempotencyKey: input.idempotencyKey,
-      metadata: {
-        tenant_id: input.tenantId,
-        donation_id: input.contributionId,
-        reason: input.reason.slice(0, STRIPE_METADATA_VALUE_LIMIT),
-      },
     });
+  } catch (error) {
+    await releaseUnaskedClaim();
+    if (describeStripeRefundError(error)?.ambiguous)
+      throw new ApiHttpError(502, AMBIGUOUS_PROVIDER_ERROR_MESSAGE);
+    throw error;
+  }
+  if (liveCharge) {
+    const remaining = liveCharge.amount - liveCharge.amount_refunded;
+    if (input.amount > remaining) {
+      await releaseUnaskedClaim();
+      throw new ApiHttpError(
+        409,
+        `Refund amount exceeds the provider's remaining refundable amount of ${formatCentsAsCurrency(remaining, detail.amount.currency)}.`,
+      );
+    }
+  }
+  const parameters: Stripe.RefundCreateParams = {
+    ...(paymentIntentId
+      ? { payment_intent: paymentIntentId }
+      : { charge: chargeId! }),
+    amount: input.amount,
+    expand: ["charge"],
+    metadata: {
+      tenant_id: input.tenantId,
+      donation_id: input.contributionId,
+      reason: input.reason.slice(0, STRIPE_METADATA_VALUE_LIMIT),
+      refund_attempt_id: refundAttempt.id,
+      refund_idempotency_key: input.idempotencyKey,
+    },
+  };
+  const dispatch = await advanceContributionRefundAttempt({
+    supabaseAdmin: input.supabaseAdmin,
+    attempt: refundAttempt,
+    parameters,
+    charge: liveCharge
+      ? { id: liveCharge.id, amountRefunded: liveCharge.amount_refunded }
+      : null,
+  });
+  if (!dispatch) throw refundInProgress();
+  activeRefundAttempt = dispatch;
+  let refundResult: Awaited<ReturnType<typeof submitRefundParameters>>;
+  try {
+    refundResult = await submitRefundParameters(
+      stripe.refunds,
+      parameters,
+      dispatch,
+    );
   } catch (error) {
     const described = describeStripeRefundError(error);
     if (!described) {
       throw error;
     }
 
-    // Ambiguous transport errors are NOT terminal: Stripe may have created
-    // the refund. Throw so the caller retries with the same idempotency key
-    // instead of recording a definitive failure that invites re-submission
-    // under a fresh key.
     if (described.ambiguous) {
       throw new ApiHttpError(502, AMBIGUOUS_PROVIDER_ERROR_MESSAGE);
     }
@@ -348,8 +384,7 @@ export async function refundContributionThroughStripe(
         status: "local_update_failed",
         referenceId: refund.id,
         errorCode: "local_update_failed",
-        errorMessage:
-          "The Stripe refund succeeded but no local donation record matched the refunded charge. Reconcile the gift against the provider reference.",
+        errorMessage: REFUND_LOCAL_MATCH_FAILED,
       });
     }
 

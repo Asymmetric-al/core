@@ -132,7 +132,7 @@ function putRequest(
     method: "PUT",
     headers: {
       "content-type": "application/json",
-      cookie: "sb-local-auth-token=session",
+      cookie: "sb-127-auth-token=session",
       ...headers,
     },
     body: JSON.stringify(body),

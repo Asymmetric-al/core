@@ -33,7 +33,6 @@ const env = readAuthMailEnv();
 const ADMIN_PORT = Number(process.env.AUTH_MAIL_ADMIN_PORT || 3130);
 const ADMIN_ORIGIN = `http://localhost:${ADMIN_PORT}`;
 const UNLISTED_ORIGIN = `http://127.0.0.1:${ADMIN_PORT}`;
-const PROTECTED_CACHE = "private, no-store, no-transform, max-age=0";
 const AREA_ONLY = [
   "cdn-cache-control",
   "vercel-cdn-cache-control",
@@ -274,6 +273,8 @@ async function ownerTextScan(stack: AuthMailEnv) {
   });
 }
 
+const ENROL_ROUTE = "/api/operator/mfa/enrol";
+
 interface SecretForms {
   secret: string;
   grouped: string;
@@ -365,7 +366,7 @@ test.describe("AL-2675 WP2c part 2a, T6: the operator area in the browser", () =
     for (const person of people) await deleteUser(stack, person.userId);
   });
 
-  test("J3: a fresh visitor on the operations address is sent to sign-in, privately", async ({
+  test("J3: a fresh visitor on the operations address is sent to sign-in, privately (D-18, AL-2671 N6 PR 1 fix round 1, R6: with the cookie module's one cache header)", async ({
     browser,
   }) => {
     const response = await fetch(`${ADMIN_ORIGIN}/operator`, {
@@ -377,7 +378,9 @@ test.describe("AL-2675 WP2c part 2a, T6: the operator area in the browser", () =
     expect(`${location.pathname}${location.search}`).toBe(
       "/login?next=%2Foperator",
     );
-    expect(response.headers.get("cache-control")).toBe(PROTECTED_CACHE);
+    expect(response.headers.get("cache-control")).toBe(
+      "private, no-cache, no-store, must-revalidate, max-age=0",
+    );
     const context = await browser.newContext();
     try {
       const page = await context.newPage();
@@ -434,7 +437,7 @@ test.describe("AL-2675 WP2c part 2a, T6: the operator area in the browser", () =
     );
   });
 
-  test("J1, J4, J6 (auth.mfa_factors, Auth's own store, excluded), J7 and J8: an operator enrols, is challenged later, and the key appears nowhere else", async ({
+  test("J1, J4, J6 (auth.mfa_factors, Auth's own store, excluded), J7 and J8: an operator enrols, is challenged later, and the key appears nowhere else (D-18, AL-2671 N6 PR 1: the second factor runs on Core's routes, so the key crosses one answer, /api/operator/mfa/enrol's, uncached, and no page script holds a session token)", async ({
     page,
   }) => {
     const stack = env!;
@@ -453,8 +456,8 @@ test.describe("AL-2675 WP2c part 2a, T6: the operator area in the browser", () =
       headers: Record<string, string>;
     }> = [];
     const consoleLines: string[] = [];
-    let enrolUri = "";
     let enrolQr = "";
+    let enrolCacheControl = "";
 
     const openAdminRequests = new Map<Request, string>();
     page.on("console", (message) => consoleLines.push(message.text()));
@@ -518,16 +521,20 @@ test.describe("AL-2675 WP2c part 2a, T6: the operator area in the browser", () =
         }
       }
       if (
-        url.origin === new URL(stack.supabaseUrl).origin &&
-        url.pathname === "/auth/v1/factors" &&
+        url.origin === ADMIN_ORIGIN &&
+        url.pathname === ENROL_ROUTE &&
         response.request().method() === "POST"
       ) {
-        void response
-          .json()
-          .then((json: { totp?: { uri?: string; qr_code?: string } }) => {
-            enrolUri = json.totp?.uri ?? enrolUri;
-            enrolQr = json.totp?.qr_code ?? enrolQr;
-          })
+        void Promise.all([response.json(), response.allHeaders()])
+          .then(
+            ([json, headers]: [
+              { qrCode?: string },
+              Record<string, string>,
+            ]) => {
+              enrolQr = json.qrCode ?? enrolQr;
+              enrolCacheControl = headers["cache-control"] ?? "";
+            },
+          )
           .catch(() => undefined);
       }
     });
@@ -564,15 +571,14 @@ test.describe("AL-2675 WP2c part 2a, T6: the operator area in the browser", () =
     expect(/^[A-Z2-7]{16,}$/.test(secret), "the page shows a base32 key").toBe(
       true,
     );
-    await expect
-      .poll(() => enrolUri.startsWith("otpauth://") && enrolQr.length > 400)
-      .toBe(true);
+    await expect.poll(() => enrolQr.length > 400).toBe(true);
+    expect(enrolCacheControl).toContain("no-store");
     const svg = enrolQr.replace(/^data:image\/svg\+xml;utf-8,/, "").trim();
     const middle = Math.floor(svg.length / 2);
     const forms: SecretForms = {
       secret,
       grouped: (secret.match(/.{1,4}/g) ?? []).join(" "),
-      uri: enrolUri,
+      uri: "otpauth://",
       qrSlice: svg.slice(middle - 80, middle + 80),
     };
     expect(forms.qrSlice.length, "a slice of the QR's SVG").toBe(160);
@@ -603,6 +609,10 @@ test.describe("AL-2675 WP2c part 2a, T6: the operator area in the browser", () =
     await page.getByRole("button", { name: "Verify", exact: true }).click();
     await expect(page.getByText(VERIFIED)).toBeVisible();
 
+    expect(
+      await page.evaluate(() => document.cookie),
+      "a page script can read no session cookie",
+    ).not.toMatch(/auth-token(?!-code-verifier)/);
     const token = sessionAccessToken(await page.context().cookies());
     const confirmed = await operatorSessionCheck(stack, token);
     expect(confirmed.status).toBe(200);
@@ -662,7 +672,7 @@ test.describe("AL-2675 WP2c part 2a, T6: the operator area in the browser", () =
         .filter((read) => read.text !== null && holds(read.text, forms))
         .map((read) => read.where),
       "admin-origin responses holding the key",
-    ).toEqual([]);
+    ).toEqual([`POST ${ENROL_ROUTE}`]);
     expect(outgoing.length).toBeGreaterThan(0);
     expect(
       outgoing

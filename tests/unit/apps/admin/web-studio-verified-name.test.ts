@@ -381,7 +381,7 @@ describe.each([
 ] as const)(
   "off (switch %s): a client's generation headers change nothing",
   (_label, value) => {
-    it("the gate's scope has today's keys", async () => {
+    it("the gate's scope has today's keys (D-18, fix round 1, R3: and the server's signal for the request's session)", async () => {
       vi.stubEnv("CORE_SERVE_UNDER_PATHS", value);
       vi.stubEnv("CORE_APP_BASE_PATH", "");
       state.signedIn = signedIn(Q);
@@ -395,6 +395,7 @@ describe.each([
       expect(Object.keys(withThem.scope).sort()).toEqual([
         "addressPrefix",
         "assignmentId",
+        "sessionSignal",
         "tenantId",
         "userId",
       ]);

@@ -2,6 +2,7 @@ import { sendEmail } from "@asym/email";
 import { logSystemAuditEvent } from "@asym/lib/audit/logger";
 
 import { loadStagedGiftById } from "./staged-gifts";
+import { UNPOSTED_LINE_BASED_RECEIPT_REASON } from "../admin/contribution-operations/catalog";
 import {
   evaluateEmailConsent,
   type EmailConsentBlockReason,
@@ -42,7 +43,7 @@ interface ReceiptGiftIdentity {
 
 interface ReceiptSendResult {
   sendLogId: string | null;
-  status: "sent" | "failed" | "suppressed" | "bounced";
+  status: "sent" | "failed" | "suppressed" | "bounced" | "superseded";
 }
 
 const FINAL_ROW_STATES: ReadonlySet<string> = new Set([
@@ -380,6 +381,7 @@ async function deliverReceiptEmailForGift(input: {
   customArgs: Record<string, string>;
   recordSuppressed?: boolean;
   answer: ReceiptAnswer;
+  beforeSend?: () => Promise<boolean>;
 }): Promise<ReceiptSendResult> {
   const { gift, donor, receipt } = input;
   const settings = await readTenantEmailSettings(gift.tenantId);
@@ -409,6 +411,10 @@ async function deliverReceiptEmailForGift(input: {
   });
   const readRow = () =>
     readSendLog(input.supabaseAdmin, gift.tenantId, receipt.idempotencyKey);
+
+  if (input.beforeSend && !(await input.beforeSend())) {
+    return { sendLogId: null, status: "superseded" };
+  }
 
   if (!consent.allowed) {
     const recorded = input.recordSuppressed
@@ -612,6 +618,9 @@ export async function sendStagedGiftReceipt(input: {
   stagedGiftId: string;
 }) {
   const gift = await loadStagedGiftById(input);
+  if (gift.intakeFormat === "line_based" && gift.status !== "posted") {
+    throw new ApiHttpError(409, UNPOSTED_LINE_BASED_RECEIPT_REASON);
+  }
   const donor = await loadDonorReceiptIdentity({
     tenantId: gift.tenantId,
     supabaseAdmin: input.supabaseAdmin,
@@ -653,6 +662,7 @@ export async function sendUpdatedReceiptSnapshotEmail(input: {
   stagedGiftId: string;
   snapshotId: string;
   content: ReceiptSnapshotContentV1;
+  beforeSend?: () => Promise<boolean>;
 }) {
   const gift = await loadStagedGiftById(input);
   const donor = await loadDonorReceiptIdentity({
@@ -692,5 +702,6 @@ export async function sendUpdatedReceiptSnapshotEmail(input: {
     customArgs,
     recordSuppressed: true,
     answer: "row",
+    beforeSend: input.beforeSend,
   });
 }

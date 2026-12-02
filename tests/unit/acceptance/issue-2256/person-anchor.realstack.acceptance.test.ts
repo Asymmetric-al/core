@@ -22,6 +22,7 @@ const NOT_A_TENANT_READER = new Set([
   "donor_party_for_insert true",
   "accept_worker_invitation true",
   "posts_review_on_write true",
+  "withheld_folded_names_for_parties true",
 ]);
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
@@ -294,7 +295,7 @@ describe.skipIf(!ADMIN_URL)("#2256 person anchor on the real stack", () => {
   );
 
   tx(
-    `6: profiles.tenant_id is a nullable uuid FK -> tenants(id); the reader set equals §1.3 (${POINTER}; D-18, AL-2678 WP5 rest: the Party writer names profiles and tenant_id but reads only a profile's display_name and full_name by id, never profiles.tenant_id, so it is no reader, as the temporary fill trigger is not; D-18, AL-2678 WP5 rest part B: private.accept_worker_invitation checks that a profile row exists by its id and never reads profiles.tenant_id, so it is no reader either; AL-2680: the posts review trigger reads only a profile's user_id by id, so it is no reader either)`,
+    `6: profiles.tenant_id is a nullable uuid FK -> tenants(id); the reader set equals §1.3 (${POINTER}; D-18, AL-2678 WP5 rest: the Party writer names profiles and tenant_id but reads only a profile's display_name and full_name by id, never profiles.tenant_id, so it is no reader, as the temporary fill trigger is not; D-18, AL-2678 WP5 rest part B: private.accept_worker_invitation checks that a profile row exists by its id and never reads profiles.tenant_id, so it is no reader either; AL-2680: the posts review trigger reads only a profile's user_id by id, so it is no reader either; AL-2680 WP7 PR 3: private.withheld_folded_names_for_parties reads only profile names by id or account_links.user_id, never profiles.tenant_id, so it is no reader either)`,
     async () => {
       expect(
         await one(
@@ -353,6 +354,12 @@ describe.skipIf(!ADMIN_URL)("#2256 person anchor on the real stack", () => {
       );
       expect(String(directorySrc)).toMatch(/\bm\.tenant_id\b/);
       expect(String(directorySrc)).not.toMatch(/\b(?:p|profiles)\.tenant_id\b/);
+      const withheldNamesSrc = await one(
+        "SELECT prosrc FROM pg_proc WHERE oid = 'private.withheld_folded_names_for_parties(uuid,uuid[])'::regprocedure",
+      );
+      expect(String(withheldNamesSrc)).not.toMatch(
+        /\b(?:prof|profiles)\.tenant_id\b/,
+      );
     },
   );
 

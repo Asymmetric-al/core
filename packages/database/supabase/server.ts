@@ -1,11 +1,17 @@
 import { createServerClient } from "@supabase/ssr";
 import { createClient as createSessionlessClient } from "@supabase/supabase-js";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 
 import {
   requestScopeHeaders,
   type RequestScope,
 } from "../request-scope-headers";
+import {
+  sessionCookieClient,
+  sessionCookiePolicyForHeaders,
+  sessionSignalOfCookies,
+  type SessionCookiePolicy,
+} from "../session-cookie";
 import { getSupabasePublicConfig } from "./config";
 
 export type { RequestScope };
@@ -28,10 +34,15 @@ export type { RequestScope };
  * Cookie/session implication: Supabase may refresh auth cookies while handling
  * server-side auth APIs. The `setAll` bridge ensures those cookies are written
  * through when mutation is allowed in the execution context.
+ *
+ * `cookiePolicy` names and marks the session cookie; a caller holding the
+ * request passes the one read from it, and otherwise it is read from the
+ * request's headers.
  */
 export async function createClient(
   scope: RequestScope | null,
   transport: { fetch?: typeof fetch } = {},
+  cookiePolicy?: SessionCookiePolicy | null,
 ) {
   const cookieStore = await cookies();
   const { url, key } = getSupabasePublicConfig();
@@ -42,33 +53,46 @@ export async function createClient(
     );
   }
 
-  return createServerClient(url, key, {
-    cookies: {
-      getAll() {
-        return cookieStore.getAll();
-      },
-      setAll(
-        cookiesToSet: Array<{
-          name: string;
-          value: string;
-          options?: Parameters<typeof cookieStore.set>[2];
-        }>,
-      ) {
-        try {
-          cookiesToSet.forEach(({ name, value, options }) =>
-            cookieStore.set(name, value, options),
-          );
-        } catch {
-          // The `setAll` method was called from a Server Component.
-          // This can be ignored if proxy/middleware refreshes sessions.
-        }
-      },
+  const policy =
+    cookiePolicy === undefined
+      ? await requestSessionCookiePolicy()
+      : cookiePolicy;
+  if (!policy) {
+    throw new Error(
+      "Supabase client misconfigured: NEXT_PUBLIC_SUPABASE_URL names no project.",
+    );
+  }
+  const session = sessionCookieClient(policy, {
+    getAll: () => cookieStore.getAll(),
+    setAll(cookiesToSet) {
+      try {
+        cookiesToSet.forEach(({ name, value, options }) =>
+          cookieStore.set(name, value, options),
+        );
+      } catch {
+        // The `setAll` method was called from a Server Component.
+        // This can be ignored if proxy/middleware refreshes sessions.
+      }
     },
+  });
+
+  return createServerClient(url, key, {
+    ...session.options,
     global: {
       headers: requestScopeHeaders(scope),
       ...(transport.fetch ? { fetch: transport.fetch } : {}),
     },
   });
+}
+
+export async function requestSessionCookiePolicy(): Promise<SessionCookiePolicy | null> {
+  return sessionCookiePolicyForHeaders(await headers());
+}
+
+export async function readSessionSignal(): Promise<string | null> {
+  const policy = await requestSessionCookiePolicy();
+  if (!policy) return null;
+  return sessionSignalOfCookies(policy, (await cookies()).getAll());
 }
 
 export function createAnonymousClient(

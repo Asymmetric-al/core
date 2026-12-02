@@ -6,7 +6,11 @@ import { isServicePortRequest } from "../ports/service-port";
 
 import type { FieldRefusal } from "./refusal";
 import type { DocumentRule } from "./tenant-scoped";
-import type { CollectionBeforeOperationHook, PayloadRequest } from "payload";
+import type {
+  CollectionBeforeOperationHook,
+  CollectionBeforeValidateHook,
+  PayloadRequest,
+} from "payload";
 
 export const PAGE_FAMILIES = ["standard", "missionary", "project"] as const;
 export type PageFamily = (typeof PAGE_FAMILIES)[number];
@@ -15,6 +19,7 @@ const NO_SESSION =
   "Web Studio needs your signed-in session to check this reference. Sign in again and retry.";
 
 const DRAFT_WRITE = Symbol("asym.cms.page-draft-write");
+const RESTORE_AS_DRAFT = Symbol("asym.cms.page-restore-as-draft");
 
 export const refusePublishedStatus: DocumentRule = ({ data, req }) =>
   data._status === "published" && !isServicePortRequest(req)
@@ -31,16 +36,44 @@ export const recordPageWriteMode: CollectionBeforeOperationHook = ({
   operation,
   req,
 }) => {
+  const ctx = req.context as Record<PropertyKey, unknown>;
   if (operation === "update" || operation === "restoreVersion") {
     const { draft, unpublishAllLocales } = args as {
       draft?: unknown;
       unpublishAllLocales?: unknown;
     };
-    (req.context as Record<PropertyKey, unknown>)[DRAFT_WRITE] =
+    const isDraft =
       (draft === true || draft === "true") &&
       !payloadFlagIsSet(unpublishAllLocales);
+    ctx[DRAFT_WRITE] = isDraft;
+    ctx[RESTORE_AS_DRAFT] = operation === "restoreVersion" && isDraft;
+  } else if (operation === "create") {
+    ctx[RESTORE_AS_DRAFT] = false;
   }
   return args;
+};
+
+function isRestoreAsDraft(req: PayloadRequest): boolean {
+  return (
+    (req.context as Record<PropertyKey, unknown>)[RESTORE_AS_DRAFT] === true
+  );
+}
+
+export const coerceRestoreAsDraft: CollectionBeforeValidateHook = ({
+  data,
+  operation,
+  req,
+}) => {
+  if (
+    operation === "update" &&
+    data &&
+    !isServicePortRequest(req) &&
+    isRestoreAsDraft(req) &&
+    data._status === "published"
+  ) {
+    return { ...data, _status: "draft" };
+  }
+  return data;
 };
 
 const LOCK_SECONDS_DEFAULT = 300;

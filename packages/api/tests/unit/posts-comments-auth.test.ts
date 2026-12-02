@@ -123,15 +123,18 @@ describe("posts/comments GET — explicit auth check (finding 06 Gap 3)", () => 
     expect(from).toHaveBeenCalledWith("post_comments");
   });
 
-  it("reads with a session client that sends the resolved tenant and assignment", async () => {
+  it("reads with a session client that sends the resolved tenant and assignment (D-18, AL-2671 N6 PR 1: the client names its cookie from the request's own address)", async () => {
     signedIn("user-1");
     mockClient();
     await GET(request, ctx());
     expect(getAuthContextMock).toHaveBeenCalledWith(request);
-    expect(createClientMock).toHaveBeenCalledWith({
-      tenantId: TENANT,
-      assignmentId: ASSIGNMENT,
-    });
+    expect(createClientMock).toHaveBeenCalledWith(
+      { tenantId: TENANT, assignmentId: ASSIGNMENT },
+      {},
+      expect.objectContaining({
+        name: expect.stringMatching(/^(?:__Host-)?sb-[^.]+-auth-token$/),
+      }),
+    );
   });
 });
 

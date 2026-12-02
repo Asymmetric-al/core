@@ -19,6 +19,7 @@ import { refundContributionThroughStripe } from "../../../../../packages/api/src
 import {
   convergePendingContributionRefundWorkflow,
   loadContributionRefundAttemptByProviderReference,
+  loadLineBasedRefundApprovalBlock,
 } from "../../../../../packages/api/src/admin/contribution-operations/store";
 import { reconcileStripeRefundByProviderId } from "../../../../../packages/api/src/stripe/refunds";
 import {
@@ -243,7 +244,181 @@ function createSupabaseStub(options: SupabaseStubOptions): {
     donation_crm_links: [],
   };
 
+  let claimTick = 0;
+  const nextIso = () => new Date(Date.now() + ++claimTick).toISOString();
+
   const client = {
+    async rpc(name: string, args: Record<string, unknown> = {}) {
+      if (name === "claim_contribution_refund_attempt_locked") {
+        const existing = refundAttempts.find(
+          (row) =>
+            row.tenant_id === args.p_tenant_id &&
+            row.idempotency_key === args.p_idempotency_key,
+        );
+        if (existing) {
+          if (
+            existing.donation_id !== args.p_donation_id ||
+            existing.requested_amount !== args.p_requested_amount
+          ) {
+            return {
+              data: null,
+              error: { code: "23505", message: "refund_attempt_conflict" },
+            };
+          }
+
+          return {
+            data: [
+              {
+                ...existing,
+                updated_at:
+                  existing.state === "claimed" ? null : existing.updated_at,
+                reused: true,
+                decision_recorded: Boolean(args.p_correction_request_id),
+              },
+            ],
+            error: null,
+          };
+        }
+        const now = nextIso();
+        const inserted = {
+          id: `refund-attempt-${refundAttempts.length + 1}`,
+          tenant_id: args.p_tenant_id,
+          donation_id: args.p_donation_id,
+          idempotency_key: args.p_idempotency_key,
+          requested_amount: args.p_requested_amount,
+          state: "claimed",
+          provider_outcome: null,
+          provider_reference_id: null,
+          correction_id: null,
+          claimed_at: now,
+          finalized_at: null,
+          created_at: now,
+          updated_at: now,
+        };
+        refundAttempts.push(inserted);
+        return {
+          data: [
+            {
+              ...inserted,
+              reused: false,
+              decision_recorded: Boolean(args.p_correction_request_id),
+            },
+          ],
+          error: null,
+        };
+      }
+      if (name === "advance_contribution_refund_attempt") {
+        const attempt = refundAttempts.find(
+          (row) =>
+            row.id === args.p_attempt_id &&
+            row.updated_at === args.p_expected_updated_at,
+        );
+        if (!attempt) return { data: [], error: null };
+        attempt.updated_at = nextIso();
+        attempt.recovery_context = {
+          approvalId: null,
+          parameters: args.p_parameters,
+        };
+        return { data: [{ ...attempt }], error: null };
+      }
+      if (name === "finalize_contribution_refund_attempt_locked") {
+        const existing = refundAttempts.find(
+          (row) =>
+            row.tenant_id === args.p_tenant_id &&
+            row.idempotency_key === args.p_idempotency_key,
+        );
+        if (!existing) {
+          return {
+            data: null,
+            error: {
+              code: "P0002",
+              message: "contribution_refund_attempt_not_found",
+            },
+          };
+        }
+        if (existing.state === "finalized") {
+          return {
+            data: [
+              { ...existing, applied: false, reason: "already_finalized" },
+            ],
+            error: null,
+          };
+        }
+        if (existing.updated_at !== args.p_expected_updated_at) {
+          return {
+            data: [{ ...existing, applied: false, reason: "claim_superseded" }],
+            error: null,
+          };
+        }
+        const now = nextIso();
+        existing.state = "finalized";
+        existing.provider_outcome = args.p_provider_outcome;
+        existing.provider_reference_id = args.p_provider_reference_id ?? null;
+        existing.finalized_at = now;
+        existing.updated_at = now;
+        return {
+          data: [{ ...existing, applied: true, reason: "finalized" }],
+          error: null,
+        };
+      }
+      if (name === "release_contribution_refund_claim_locked") {
+        const idx = refundAttempts.findIndex(
+          (row) =>
+            row.tenant_id === args.p_tenant_id &&
+            row.idempotency_key === args.p_idempotency_key &&
+            row.state === "claimed" &&
+            row.updated_at === args.p_expected_updated_at,
+        );
+        if (idx >= 0) {
+          refundAttempts.splice(idx, 1);
+          return { data: true, error: null };
+        }
+        return { data: false, error: null };
+      }
+      if (name === "converge_contribution_refund_attempt_locked") {
+        const existing = refundAttempts.find(
+          (row) =>
+            row.tenant_id === args.p_tenant_id &&
+            row.id === args.p_attempt_id &&
+            row.state === "finalized",
+        );
+        const currentStatus = (
+          existing?.provider_outcome as { status?: string } | null
+        )?.status;
+        const nextOutcome = args.p_provider_outcome as { status?: string };
+        if (
+          !existing ||
+          (currentStatus !== "pending" && currentStatus !== "requires_action")
+        ) {
+          return { data: false, error: null };
+        }
+        const corrId = args.p_correction_id ?? existing.correction_id;
+        if (
+          corrId &&
+          (nextOutcome.status === "succeeded" ||
+            nextOutcome.status === "failed" ||
+            nextOutcome.status === "canceled")
+        ) {
+          const corr = corrections.find(
+            (c) => c.id === corrId && c.tenant_id === args.p_tenant_id,
+          );
+          const corrStatus =
+            nextOutcome.status === "succeeded" ? "applied" : "failed";
+          if (corr && corr.status === "pending") {
+            const now = nextIso();
+            corr.status = corrStatus;
+            corr.provider_outcome = nextOutcome;
+            corr.applied_at = corrStatus === "applied" ? now : null;
+            corr.failed_at = corrStatus === "failed" ? now : null;
+            corr.updated_at = now;
+          }
+        }
+        existing.provider_outcome = nextOutcome;
+        existing.updated_at = nextIso();
+        return { data: true, error: null };
+      }
+      return { data: null, error: null };
+    },
     from(table: string) {
       const rows = tables[table];
       if (!rows) {
@@ -962,7 +1137,7 @@ describe("contribution refundContribution dependency", () => {
       },
     );
 
-    it("replays an ambiguous full refund with the original key after local and live state converge", async () => {
+    it("reports an ambiguous refund in progress without resubmitting the request", async () => {
       const donation = donationRow();
       const stub = createSupabaseStub({ donation });
       const firstStripe = createStripeStub(() => {
@@ -994,43 +1169,57 @@ describe("contribution refundContribution dependency", () => {
         liveCharge: liveCharge({ amount_refunded: 5000 }),
       });
 
-      const outcome = await refundContributionThroughStripe(
-        refundInput({
-          supabaseAdmin: stub.client,
-          createStripe: retryStripe.createStripe,
-          expectedRevision: "revision-before-first-attempt",
-        }),
-      );
-
-      expect(retryStripe.chargeRetrieves).toHaveLength(0);
-      expect(retryStripe.calls).toHaveLength(1);
-      expect(retryStripe.calls[0]!.options.idempotencyKey).toBe(
-        `${IDEMPOTENCY_KEY}:refund`,
-      );
-      expect(outcome).toEqual({
-        provider: "stripe",
-        status: "succeeded",
-        referenceId: "re_1",
+      await expect(
+        refundContributionThroughStripe(
+          refundInput({
+            supabaseAdmin: stub.client,
+            createStripe: retryStripe.createStripe,
+            expectedRevision: "revision-before-first-attempt",
+          }),
+        ),
+      ).rejects.toMatchObject({
+        status: 409,
+        message: expect.stringMatching(/in progress/i),
       });
+      expect(retryStripe.chargeRetrieves).toHaveLength(0);
+      expect(retryStripe.calls).toHaveLength(0);
 
+      stub.refundAttempts[0]!.recovery_context = {
+        needsPerson: true,
+        reason: "The original charge changed.",
+      };
+      await expect(
+        refundContributionThroughStripe(
+          refundInput({
+            supabaseAdmin: stub.client,
+            createStripe: retryStripe.createStripe,
+          }),
+        ),
+      ).rejects.toMatchObject({
+        status: 409,
+        message: expect.stringMatching(
+          /staff review.*original charge changed/i,
+        ),
+      });
       donation.status = "completed";
       donation.refund_amount = 0;
       const newKeyStripe = createStripeStub(() => stripeRefund(), {
         liveCharge: liveCharge({ amount_refunded: 5000 }),
       });
-      const newKeyOutcome = await refundContributionThroughStripe(
-        refundInput({
-          supabaseAdmin: stub.client,
-          createStripe: newKeyStripe.createStripe,
-          expectedRevision: null,
-          idempotencyKey: `${IDEMPOTENCY_KEY}-new`,
-        }),
-      );
-
-      expect(newKeyOutcome).toMatchObject({
-        status: "failed",
-        errorCode: "refund_exceeds_provider_remaining",
+      await expect(
+        refundContributionThroughStripe(
+          refundInput({
+            supabaseAdmin: stub.client,
+            createStripe: newKeyStripe.createStripe,
+            expectedRevision: null,
+            idempotencyKey: `${IDEMPOTENCY_KEY}-new`,
+          }),
+        ),
+      ).rejects.toMatchObject({
+        status: 409,
+        message: expect.stringContaining("$0.00"),
       });
+
       expect(newKeyStripe.chargeRetrieves).toEqual(["ch_1"]);
       expect(newKeyStripe.calls).toHaveLength(0);
     });
@@ -1105,6 +1294,7 @@ describe("contribution refundContribution dependency", () => {
     });
 
     it.each([
+      "StripeRateLimitError",
       "StripeConnectionError",
       "StripeAPIError",
       "StripeIdempotencyError",
@@ -1280,20 +1470,19 @@ describe("contribution refundContribution dependency", () => {
         liveCharge: liveCharge({ amount: 10_000, amount_refunded: 5000 }),
       });
 
-      const outcome = await refundContributionThroughStripe(
-        refundInput({
-          supabaseAdmin: stub.client,
-          createStripe: stripe.createStripe,
-          amount: 6000,
-        }),
-      );
-
-      expect(outcome).toMatchObject({
-        provider: "stripe",
-        status: "failed",
-        errorCode: "refund_exceeds_provider_remaining",
-        errorMessage: expect.stringContaining("$50.00"),
+      await expect(
+        refundContributionThroughStripe(
+          refundInput({
+            supabaseAdmin: stub.client,
+            createStripe: stripe.createStripe,
+            amount: 6000,
+          }),
+        ),
+      ).rejects.toMatchObject({
+        status: 409,
+        message: expect.stringContaining("$50.00"),
       });
+
       expect(stripe.chargeRetrieves).toEqual(["ch_1"]);
       expect(stripe.calls).toHaveLength(0);
       expect(stub.updates).toHaveLength(0);
@@ -1339,23 +1528,24 @@ describe("contribution refundContribution dependency", () => {
         liveCharge: liveCharge({ amount: 5000, amount_refunded: 4000 }),
       });
 
-      const outcome = await refundContributionThroughStripe(
-        refundInput({
-          supabaseAdmin: stub.client,
-          createStripe: stripe.createStripe,
-          amount: 5000,
-        }),
-      );
+      await expect(
+        refundContributionThroughStripe(
+          refundInput({
+            supabaseAdmin: stub.client,
+            createStripe: stripe.createStripe,
+            amount: 5000,
+          }),
+        ),
+      ).rejects.toMatchObject({
+        status: 409,
+        message: expect.stringContaining("$10.00"),
+      });
 
       expect(stripe.paymentIntentRetrieves).toEqual([
         { id: "pi_1", params: { expand: ["latest_charge"] } },
       ]);
       expect(stripe.chargeRetrieves).toHaveLength(0);
-      expect(outcome).toMatchObject({
-        status: "failed",
-        errorCode: "refund_exceeds_provider_remaining",
-        errorMessage: expect.stringContaining("$10.00"),
-      });
+
       expect(stripe.calls).toHaveLength(0);
     });
 
@@ -1454,6 +1644,190 @@ describe("contribution refundContribution dependency", () => {
         "applied",
       );
       expect(correctionStatusForProviderOutcome(null)).toBe("applied");
+    });
+  });
+
+  describe("Addendum 2 (K1, K2, K3): claim ownership, unasked release, and requires_action lifecycle", () => {
+    it("K1: two concurrent same-key retries never overwrite a pending refund with a balance-check failure", async () => {
+      const stub = createSupabaseStub({ donation: donationRow() });
+      let firstCreated = false;
+      let releaseSecondClaim!: () => void;
+      const secondCanClaim = new Promise<void>((resolve) => {
+        releaseSecondClaim = resolve;
+      });
+      let claimCalls = 0;
+      const origRpc = stub.client.rpc.bind(stub.client);
+      (stub.client as unknown as { rpc: typeof origRpc }).rpc = async (
+        name: string,
+        args?: Record<string, unknown>,
+      ) => {
+        if (name === "claim_contribution_refund_attempt_locked") {
+          claimCalls += 1;
+          if (claimCalls === 2) {
+            await secondCanClaim;
+          }
+        }
+        return origRpc(name as never, args as never);
+      };
+
+      let retrieveCalls = 0;
+      const createStripe = (): StripeRefundsApi => ({
+        refunds: {
+          create: async () => {
+            firstCreated = true;
+            return stripeRefund({
+              id: "re_k1_pending",
+              status: "pending",
+              charge: expandedCharge({ amount_refunded: 5000 }),
+            });
+          },
+        },
+        charges: {
+          retrieve: async () => {
+            retrieveCalls += 1;
+            return liveCharge({
+              amount: 5000,
+              amount_refunded: firstCreated ? 5000 : 0,
+            });
+          },
+        },
+        paymentIntents: {
+          retrieve: async (id) =>
+            ({
+              id,
+              object: "payment_intent",
+              latest_charge: liveCharge(),
+            }) as unknown as Stripe.PaymentIntent,
+        },
+      });
+
+      const firstPromise = refundContributionThroughStripe(
+        refundInput({
+          supabaseAdmin: stub.client,
+          createStripe,
+        }),
+      );
+      const secondPromise = refundContributionThroughStripe(
+        refundInput({
+          supabaseAdmin: stub.client,
+          createStripe,
+        }),
+      );
+      await Promise.resolve();
+      releaseSecondClaim();
+
+      const outcomes = await Promise.allSettled([firstPromise, secondPromise]);
+      expect(
+        outcomes.filter((result) => result.status === "fulfilled"),
+      ).toHaveLength(1);
+      expect(outcomes).toContainEqual({
+        status: "rejected",
+        reason: expect.objectContaining({ status: 409 }),
+      });
+      expect(retrieveCalls).toBe(1);
+      expect(stub.refundAttempts[0]).toMatchObject({
+        state: "finalized",
+        provider_reference_id: "re_k1_pending",
+        provider_outcome: {
+          provider: "stripe",
+          status: "pending",
+          referenceId: "re_k1_pending",
+        },
+      });
+    });
+
+    it("K2: a live-charge lookup timeout before refund creation releases the unasked claim so no stranded reservation remains", async () => {
+      const stub = createSupabaseStub({ donation: donationRow() });
+      const releasedKeys: string[] = [];
+      const origRpc = stub.client.rpc.bind(stub.client);
+      (stub.client as unknown as { rpc: typeof origRpc }).rpc = async (
+        name: string,
+        args?: Record<string, unknown>,
+      ) => {
+        if (name === "release_contribution_refund_claim_locked") {
+          releasedKeys.push(String(args?.p_idempotency_key ?? ""));
+          const idx = stub.refundAttempts.findIndex(
+            (row) =>
+              row.tenant_id === args?.p_tenant_id &&
+              row.idempotency_key === args?.p_idempotency_key &&
+              row.state === "claimed",
+          );
+          if (idx >= 0) {
+            stub.refundAttempts.splice(idx, 1);
+            return { data: true, error: null };
+          }
+          return { data: false, error: null };
+        }
+        return origRpc(name as never, args as never);
+      };
+
+      const stripe = createStripeStub(() => stripeRefund(), {
+        retrieveError: {
+          type: "StripeConnectionError",
+          message: "Timed out reading charge",
+        },
+      });
+
+      await expect(
+        refundContributionThroughStripe(
+          refundInput({
+            supabaseAdmin: stub.client,
+            createStripe: stripe.createStripe,
+          }),
+        ),
+      ).rejects.toMatchObject({ status: 502 });
+
+      expect(stripe.calls).toHaveLength(0);
+      expect(releasedKeys).toEqual([IDEMPOTENCY_KEY]);
+      expect(stub.refundAttempts).toHaveLength(0);
+    });
+
+    it("K3: loadLineBasedRefundApprovalBlock treats requires_action as reserved_or_pending and canceled as released", async () => {
+      const actionStub = createSupabaseStub({
+        donation: donationRow(),
+        refundAttempts: [
+          refundAttemptRow({
+            state: "finalized",
+            provider_reference_id: "re_k3_action",
+            provider_outcome: {
+              provider: "stripe",
+              status: "requires_action",
+              referenceId: "re_k3_action",
+            },
+            finalized_at: "2026-07-10T17:01:00.000Z",
+          }),
+        ],
+      });
+      await expect(
+        loadLineBasedRefundApprovalBlock({
+          supabaseAdmin: actionStub.client,
+          tenantId: TENANT_ID,
+          donationId: DONATION_ID,
+        }),
+      ).resolves.toBe("reserved_or_pending");
+
+      const canceledStub = createSupabaseStub({
+        donation: donationRow(),
+        refundAttempts: [
+          refundAttemptRow({
+            state: "finalized",
+            provider_reference_id: "re_k3_action",
+            provider_outcome: {
+              provider: "stripe",
+              status: "canceled",
+              referenceId: "re_k3_action",
+            },
+            finalized_at: "2026-07-10T17:01:00.000Z",
+          }),
+        ],
+      });
+      await expect(
+        loadLineBasedRefundApprovalBlock({
+          supabaseAdmin: canceledStub.client,
+          tenantId: TENANT_ID,
+          donationId: DONATION_ID,
+        }),
+      ).resolves.toBeNull();
     });
   });
 });

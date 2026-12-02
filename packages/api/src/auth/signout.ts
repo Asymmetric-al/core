@@ -7,6 +7,15 @@ import { markSharedOriginSessionChange } from "@asym/auth/clipboard-reset";
 import { requestOrigin } from "@asym/auth/request-headers";
 import { clearedWebStudioCookie } from "@asym/auth/web-studio";
 import { isServeUnderPathsEnabled } from "@asym/database/document-reload";
+import {
+  SESSION_CACHE_HEADERS,
+  isSessionCookieName,
+  preReleaseSessionPolicy,
+  sessionCookieClears,
+  sessionCookieClient,
+  sessionCookiePolicyForRequest,
+  type SessionCookiePolicy,
+} from "@asym/database/session-cookie";
 import { getSupabasePublicConfig } from "@asym/database/supabase/config";
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse } from "next/server";
@@ -44,6 +53,14 @@ function normalizeCookieOptions(options?: PendingCookie["options"]) {
   return sameSite ? { ...rest, sameSite } : rest;
 }
 
+function decodedValue(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
 function parseCookieHeader(cookieHeader: string | null) {
   if (!cookieHeader) return [];
   return cookieHeader
@@ -55,9 +72,31 @@ function parseCookieHeader(cookieHeader: string | null) {
       if (idx === -1) return { name: pair, value: "" };
       return {
         name: pair.slice(0, idx),
-        value: decodeURIComponent(pair.slice(idx + 1)),
+        value: decodedValue(pair.slice(idx + 1)),
       };
     });
+}
+
+async function revokePreReleaseSession(
+  request: Request,
+  policy: SessionCookiePolicy | null,
+  url: string,
+  key: string,
+) {
+  const preRelease = policy ? preReleaseSessionPolicy(policy) : null;
+  if (!preRelease) return;
+  const cookies = parseCookieHeader(request.headers.get("cookie"));
+  if (!cookies.some(({ name }) => isSessionCookieName(preRelease, name)))
+    return;
+  const session = sessionCookieClient(preRelease, { getAll: () => cookies });
+  try {
+    const { error } = await signOutCurrentSession(
+      createServerClient(url, key, session.options),
+    );
+    if (error) console.error("[auth] pre_release_session_revoke_failed");
+  } catch {
+    console.error("[auth] pre_release_session_revoke_failed");
+  }
 }
 
 function createAuthClient(request: Request) {
@@ -66,39 +105,50 @@ function createAuthClient(request: Request) {
   const { url, key } = getSupabasePublicConfig();
 
   if (!url || !key) {
-    return { supabase: null, pendingCookies, pendingHeaders };
+    return { supabase: null, settle: null, pendingCookies, pendingHeaders };
   }
 
+  const policy = sessionCookiePolicyForRequest(request);
+  if (!policy) {
+    return { supabase: null, settle: null, pendingCookies, pendingHeaders };
+  }
+  const revokePreRelease = () =>
+    revokePreReleaseSession(request, policy, url, key);
   const requestCookies = parseCookieHeader(request.headers.get("cookie"));
+  const currentCookies = () => {
+    const jar = new Map(requestCookies.map((c) => [c.name, c.value]));
+    for (const cookie of pendingCookies) {
+      if (!cookie.value || cookie.options?.maxAge === 0)
+        jar.delete(cookie.name);
+      else jar.set(cookie.name, cookie.value);
+    }
+    return [...jar].map(([name, value]) => ({ name, value }));
+  };
 
-  const supabase = createServerClient(url, key, {
-    cookies: {
-      getAll() {
-        return requestCookies;
-      },
-      setAll(
-        cookiesToSet: {
-          name: string;
-          value: string;
-          options?: PendingCookie["options"];
-        }[],
-        cacheHeaders: Record<string, string> = {},
-      ) {
-        Object.entries(cacheHeaders).forEach(([name, value]) => {
-          pendingHeaders.set(name, value);
+  const session = sessionCookieClient(policy, {
+    getAll: currentCookies,
+    setAll(cookiesToSet, cacheHeaders) {
+      Object.entries(cacheHeaders).forEach(([name, value]) => {
+        pendingHeaders.set(name, value);
+      });
+      cookiesToSet.forEach((cookie) => {
+        pendingCookies.push({
+          name: cookie.name,
+          value: cookie.value,
+          options: cookie.options,
         });
-        cookiesToSet.forEach((cookie) => {
-          pendingCookies.push({
-            name: cookie.name,
-            value: cookie.value,
-            options: cookie.options,
-          });
-        });
-      },
+      });
     },
   });
+  const supabase = createServerClient(url, key, session.options);
 
-  return { supabase, pendingCookies, pendingHeaders };
+  return {
+    supabase,
+    settle: session.settle,
+    revokePreRelease,
+    pendingCookies,
+    pendingHeaders,
+  };
 }
 
 function parseOrigin(value: string | null) {
@@ -166,8 +216,17 @@ function clearSharedWebStudioCookieWhenUnderPaths(response: NextResponse) {
 
 function noStoreJson(body: unknown, init?: ResponseInit) {
   const response = NextResponse.json(body, init);
-  response.headers.set("Cache-Control", "no-store");
+  for (const [name, value] of Object.entries(SESSION_CACHE_HEADERS))
+    response.headers.set(name, value);
   return response;
+}
+
+function clearSessionCookies(request: Request, response: NextResponse) {
+  const policy = sessionCookiePolicyForRequest(request);
+  if (!policy) return;
+  const present = parseCookieHeader(request.headers.get("cookie"));
+  for (const { name, value, options } of sessionCookieClears(policy, present))
+    response.cookies.set(name, value, options);
 }
 
 /**
@@ -196,13 +255,14 @@ export async function POST(request: Request) {
         sameSite: "lax",
       });
     }
+    clearSessionCookies(request, response);
     clearSharedWebStudioCookieWhenUnderPaths(response);
     return markSharedOriginSessionChange(response);
   }
 
-  const { supabase, pendingCookies, pendingHeaders } =
+  const { supabase, settle, revokePreRelease, pendingCookies, pendingHeaders } =
     createAuthClient(request);
-  if (!supabase) {
+  if (!supabase || !settle || !revokePreRelease) {
     return noStoreJson(
       { ok: false, error: "Supabase auth is not configured." },
       { status: 503 },
@@ -217,6 +277,8 @@ export async function POST(request: Request) {
     );
   }
 
+  await revokePreRelease();
+  await settle();
   const response = noStoreJson({ ok: true }, { headers: pendingHeaders });
   pendingCookies.forEach((cookie) => {
     response.cookies.set(

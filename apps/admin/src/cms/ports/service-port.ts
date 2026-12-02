@@ -1,4 +1,9 @@
 import { PRINCIPAL_LINKS_SLUG } from "../access/tenant-context";
+import {
+  normalizeSitePagePath,
+  type SitePageSubject,
+} from "../publish-serializer";
+import { idOf } from "../tenancy/reference-guard";
 
 import type {
   BasePayload,
@@ -31,7 +36,10 @@ export type PrincipalLinkRow = {
 };
 
 function serviceContext(): RequestContext {
-  return { [SERVICE_PORT]: true } as unknown as RequestContext;
+  return {
+    [SERVICE_PORT]: true,
+    _asymServicePort: true,
+  } as unknown as RequestContext;
 }
 
 export function isServicePortRequest(
@@ -302,4 +310,223 @@ export async function serviceDelete(
     context: serviceContext(),
     overrideAccess: true,
   });
+}
+
+type PublishPayloadStore = PayloadStore &
+  Pick<BasePayload, "findVersionByID" | "findVersions">;
+
+export type ReadPublishDocumentsInput = {
+  tenantId: string;
+  siteId: string;
+  page?: { docId: string; versionId: string } | null;
+  navigation?: { docId: string; updatedAt: string } | null;
+  verifySourceLock?: boolean;
+};
+
+type PgQueryPool = {
+  query: (sql: string, params: unknown[]) => Promise<{ rows: unknown[] }>;
+};
+
+function readPayloadPgPool(payload: unknown): PgQueryPool | null {
+  const db = (payload as { db?: { pool?: unknown } } | null)?.db;
+  const pool = db?.pool as { query?: unknown } | undefined;
+  return pool && typeof pool.query === "function"
+    ? (pool as PgQueryPool)
+    : null;
+}
+
+export type PublishPageVersion = {
+  id: string;
+  parent: string;
+  version: Record<string, unknown>;
+};
+
+export type ReadPublishDocumentsResult =
+  | {
+      ok: true;
+      pageVersion: PublishPageVersion | null;
+      navigationDoc: Doc | null;
+      sitePagePaths: Map<string, string>;
+      sitePageSubjects: Map<string, SitePageSubject>;
+      mediaAltById: Map<string, string>;
+    }
+  | {
+      ok: false;
+      reason:
+        | "page_not_found"
+        | "page_version_moved"
+        | "navigation_not_found"
+        | "navigation_moved";
+    };
+
+export async function readPublishDocuments(
+  payload: PublishPayloadStore,
+  input: ReadPublishDocumentsInput,
+): Promise<ReadPublishDocumentsResult> {
+  const tenant = input.tenantId.toLowerCase();
+  const site = input.siteId.toLowerCase();
+
+  const pool = input.verifySourceLock ? readPayloadPgPool(payload) : null;
+
+  let pageVersion: PublishPageVersion | null = null;
+  if (input.page) {
+    const pageDocId = input.page.docId.toLowerCase();
+    const pageVersionId = input.page.versionId.toLowerCase();
+    if (pool) {
+      const locked = await pool.query(
+        "select id from cms.pages where id = $1 and lower(tenant) = $2 and site_id = $3 for share",
+        [pageDocId, tenant, site],
+      );
+      if (locked.rows.length === 0) {
+        return { ok: false, reason: "page_not_found" };
+      }
+    }
+    let found: {
+      id?: unknown;
+      parent?: unknown;
+      version?: unknown;
+    } | null = null;
+    try {
+      found = (await payload.findVersionByID({
+        collection: "pages",
+        context: serviceContext(),
+        depth: 0,
+        id: pageVersionId,
+        overrideAccess: true,
+      })) as unknown as {
+        id?: unknown;
+        parent?: unknown;
+        version?: unknown;
+      } | null;
+    } catch (error) {
+      if (!isNotFound(error)) throw error;
+    }
+    const parentId = idOf(found?.parent)?.toLowerCase() ?? null;
+    const versionObj =
+      found?.version && typeof found.version === "object"
+        ? (found.version as Record<string, unknown>)
+        : null;
+    if (
+      !found ||
+      !versionObj ||
+      parentId !== pageDocId ||
+      String(versionObj.tenant ?? "").toLowerCase() !== tenant ||
+      idOf(versionObj.site)?.toLowerCase() !== site
+    ) {
+      return { ok: false, reason: "page_not_found" };
+    }
+    const latest = await payload.findVersions({
+      collection: "pages",
+      context: serviceContext(),
+      depth: 0,
+      limit: 1,
+      overrideAccess: true,
+      pagination: false,
+      sort: "-updatedAt",
+      where: {
+        and: [{ parent: { equals: pageDocId } }, { latest: { equals: true } }],
+      },
+    });
+    const latestId =
+      typeof latest.docs[0]?.id === "string"
+        ? latest.docs[0].id.toLowerCase()
+        : null;
+    if (
+      latestId !== pageVersionId ||
+      (found as { latest?: unknown }).latest !== true
+    ) {
+      return { ok: false, reason: "page_version_moved" };
+    }
+    pageVersion = {
+      id: pageVersionId,
+      parent: pageDocId,
+      version: versionObj,
+    };
+  }
+
+  let navigationDoc: Doc | null = null;
+  if (input.navigation) {
+    const navDocId = input.navigation.docId.toLowerCase();
+    if (pool) {
+      const locked = await pool.query(
+        "select id from cms.navigation where id = $1 and lower(tenant) = $2 and site_id = $3 for share",
+        [navDocId, tenant, site],
+      );
+      if (locked.rows.length === 0) {
+        return { ok: false, reason: "navigation_not_found" };
+      }
+    }
+    const row = await findOne(payload, "navigation", {
+      id: { equals: navDocId },
+    });
+    if (
+      !row ||
+      String(row.tenant ?? "").toLowerCase() !== tenant ||
+      idOf(row.site)?.toLowerCase() !== site
+    ) {
+      return { ok: false, reason: "navigation_not_found" };
+    }
+    const actualInstant = Date.parse(String(row.updatedAt ?? ""));
+    const expectedInstant = Date.parse(input.navigation.updatedAt);
+    if (
+      Number.isNaN(actualInstant) ||
+      Number.isNaN(expectedInstant) ||
+      actualInstant !== expectedInstant
+    ) {
+      return { ok: false, reason: "navigation_moved" };
+    }
+    navigationDoc = row;
+  }
+
+  const tenantMedia = await serviceFind(payload, {
+    collection: "media",
+    where: { tenant: { equals: tenant } },
+  });
+
+  const sitePagePaths = new Map<string, string>();
+  const sitePageSubjects = new Map<string, SitePageSubject>();
+  const recordSubject = (pageId: string, source: Record<string, unknown>) => {
+    const family = source.family;
+    const missionaryId =
+      family === "missionary"
+        ? (idOf(source.missionaryId)?.toLowerCase() ?? null)
+        : null;
+    const fundId =
+      family === "project"
+        ? (idOf(source.fundId)?.toLowerCase() ?? null)
+        : null;
+    if (missionaryId || fundId) {
+      sitePageSubjects.set(pageId, { missionaryId, fundId });
+    } else {
+      sitePageSubjects.delete(pageId);
+    }
+  };
+  if (pageVersion) {
+    try {
+      sitePagePaths.set(
+        pageVersion.parent,
+        normalizeSitePagePath(pageVersion.version.slug),
+      );
+      recordSubject(pageVersion.parent, pageVersion.version);
+    } catch {
+      sitePagePaths.delete(pageVersion.parent);
+      sitePageSubjects.delete(pageVersion.parent);
+    }
+  }
+
+  const mediaAltById = new Map<string, string>();
+  for (const item of tenantMedia) {
+    if (typeof item.alt === "string") {
+      mediaAltById.set(String(item.id).toLowerCase(), item.alt);
+    }
+  }
+
+  return {
+    ok: true,
+    pageVersion,
+    navigationDoc,
+    sitePagePaths,
+    sitePageSubjects,
+    mediaAltById,
+  };
 }

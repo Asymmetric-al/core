@@ -1,0 +1,228 @@
+import pg from "pg";
+
+type PgErrorLike = {
+  code?: string;
+  message?: string;
+  detail?: string;
+  details?: string;
+  hint?: string;
+};
+
+type Filter =
+  | { kind: "eq"; col: string; val: unknown }
+  | { kind: "is"; col: string; val: null };
+
+const TABLE_RETURNING_RPCS = new Set([
+  "web_studio_publish_hosts",
+  "web_studio_live_site_pages",
+  "web_studio_missionary_subject",
+  "web_studio_fund_subject",
+]);
+
+const IDENT_RE = /^[a-z_][a-z0-9_]*$/i;
+
+function assertIdent(name: string): string {
+  if (!IDENT_RE.test(name)) {
+    throw new Error(`Unsupported SQL identifier in test adapter: ${name}`);
+  }
+  return name;
+}
+
+function parseSelectColumns(selectExpr: string): string[] {
+  return selectExpr
+    .split(",")
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .map((col) => assertIdent(col));
+}
+
+function toRpcError(error: unknown): {
+  code?: string;
+  message: string;
+  details?: string;
+  detail?: string;
+  hint?: string;
+} {
+  const err = error as PgErrorLike;
+  return {
+    code: err?.code,
+    message: err?.message ?? String(error),
+    details: err?.detail ?? err?.details,
+    detail: err?.detail ?? err?.details,
+    hint: err?.hint,
+  };
+}
+
+export type RealPgSessionSpec = {
+  userId: string;
+  tenantId: string;
+  assignmentId: string;
+};
+
+async function withPgRole<T>(
+  connectionString: string,
+  role: "authenticated" | "service_role",
+  session: RealPgSessionSpec | null,
+  fn: (client: pg.Client) => Promise<T>,
+): Promise<T> {
+  const client = new pg.Client({ connectionString });
+  await client.connect();
+  try {
+    await client.query("begin");
+    if (role === "authenticated" && session) {
+      await client.query(
+        `select set_config('request.jwt.claims', $1, true),
+                set_config('request.jwt.claim.sub', $2, true),
+                set_config('request.headers', $3, true)`,
+        [
+          JSON.stringify({ sub: session.userId, role: "authenticated" }),
+          session.userId,
+          JSON.stringify({
+            "x-asym-tenant": session.tenantId,
+            "x-asym-assignment": session.assignmentId,
+          }),
+        ],
+      );
+      await client.query("set local role authenticated");
+    } else {
+      await client.query("set local role service_role");
+    }
+    const result = await fn(client);
+    await client.query("commit");
+    return result;
+  } catch (error) {
+    await client.query("rollback").catch(() => undefined);
+    throw error;
+  } finally {
+    await client.end().catch(() => undefined);
+  }
+}
+
+export function createRealPgSupabaseClient(
+  connectionString: string,
+  mode:
+    | { role: "authenticated"; session: RealPgSessionSpec }
+    | { role: "service_role" },
+) {
+  const run = <T>(fn: (client: pg.Client) => Promise<T>) =>
+    withPgRole(
+      connectionString,
+      mode.role,
+      mode.role === "authenticated" ? mode.session : null,
+      fn,
+    );
+
+  return {
+    auth: {
+      getSession: async () => ({
+        data: {
+          session:
+            mode.role === "authenticated"
+              ? { user: { id: mode.session.userId } }
+              : null,
+        },
+      }),
+    },
+    from: (table: string) => {
+      const safeTable = assertIdent(table);
+      let selectCols = ["*"];
+      const filters: Filter[] = [];
+      let limitCount: number | null = null;
+
+      const execute = async (singleMode: "many" | "maybeSingle") => {
+        try {
+          const rows = await run(async (pgClient) => {
+            const values: unknown[] = [];
+            const whereClauses: string[] = [];
+            for (const filter of filters) {
+              const col = assertIdent(filter.col);
+              if (filter.kind === "is") {
+                whereClauses.push(`${col} is null`);
+              } else {
+                values.push(filter.val);
+                whereClauses.push(`${col} = $${values.length}`);
+              }
+            }
+            const whereSql =
+              whereClauses.length > 0
+                ? ` where ${whereClauses.join(" and ")}`
+                : "";
+            const limitSql =
+              limitCount !== null
+                ? ` limit ${limitCount}`
+                : singleMode === "maybeSingle"
+                  ? " limit 2"
+                  : "";
+            const sql = `select ${selectCols.join(", ")} from public.${safeTable}${whereSql}${limitSql}`;
+            const res = await pgClient.query(sql, values);
+            return res.rows as Record<string, unknown>[];
+          });
+          if (singleMode === "maybeSingle") {
+            if (rows.length > 1) {
+              return {
+                data: null,
+                error: {
+                  code: "PGRST116",
+                  message:
+                    "JSON object requested, multiple (or no) rows returned",
+                },
+              };
+            }
+            return { data: rows[0] ?? null, error: null };
+          }
+          return { data: rows, error: null };
+        } catch (error) {
+          return { data: null, error: toRpcError(error) };
+        }
+      };
+
+      const chain = {
+        select: (expr: string) => {
+          selectCols = expr.trim() === "*" ? ["*"] : parseSelectColumns(expr);
+          return chain;
+        },
+        eq: (col: string, val: unknown) => {
+          filters.push({ kind: "eq", col, val });
+          return chain;
+        },
+        is: (col: string, val: null) => {
+          filters.push({ kind: "is", col, val });
+          return chain;
+        },
+        limit: (n: number) => {
+          limitCount = n;
+          return execute("many");
+        },
+        maybeSingle: () => execute("maybeSingle"),
+      };
+      return chain;
+    },
+    rpc: async (name: string, params: Record<string, unknown> = {}) => {
+      const safeName = assertIdent(name);
+      const entries = Object.entries(params);
+      const argsSql = entries
+        .map(([key], index) => `${assertIdent(key)} := $${index + 1}`)
+        .join(", ");
+      const values = entries.map(([, val]) => val);
+      try {
+        const res = await run(async (pgClient) => {
+          if (TABLE_RETURNING_RPCS.has(safeName)) {
+            const queryRes = await pgClient.query(
+              `select * from public.${safeName}(${argsSql})`,
+              values,
+            );
+            return queryRes.rows;
+          }
+          const queryRes = await pgClient.query(
+            `select public.${safeName}(${argsSql}) as res`,
+            values,
+          );
+          return queryRes.rows[0]?.res ?? null;
+        });
+        return { data: res, error: null };
+      } catch (error) {
+        return { data: null, error: toRpcError(error) };
+      }
+    },
+  };
+}

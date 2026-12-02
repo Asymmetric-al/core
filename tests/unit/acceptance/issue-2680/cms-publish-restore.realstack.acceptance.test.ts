@@ -1,0 +1,938 @@
+import { createHash, randomUUID } from "node:crypto";
+
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+
+import {
+  ADMIN_URL,
+  IN_MIGRATE_JOB,
+  bootCmsStack,
+  type CmsStack,
+} from "../issue-2679/cms-harness";
+import {
+  createRealPgSupabaseClient,
+  type RealPgSessionSpec,
+} from "./pg-supabase-adapter";
+
+const SESSION_SPECS = vi.hoisted(() => new Map<string, RealPgSessionSpec>());
+const SESSION_HOOKS = vi.hoisted(
+  () =>
+    new Map<
+      string,
+      {
+        calls: number;
+        onAfterBeforeDelete?: () => Promise<void>;
+        onBeforeAfterDelete?: () => Promise<void>;
+      }
+    >(),
+);
+
+vi.mock(
+  "@payload-config",
+  () => import("../../../../apps/admin/payload.config"),
+);
+
+vi.mock("@supabase/ssr", () => ({
+  createServerClient: vi.fn(
+    (
+      _url: string,
+      _key: string,
+      options: {
+        cookies?: { getAll: () => Array<{ name: string; value: string }> };
+      },
+    ) => {
+      const token =
+        options.cookies
+          ?.getAll()
+          .find((cookie) => cookie.name === "sb-test-user")?.value ?? null;
+      const spec = token ? (SESSION_SPECS.get(token) ?? null) : null;
+      if (!spec || !ADMIN_URL) {
+        return {
+          auth: { getSession: async () => ({ data: { session: null } }) },
+          from: () => ({
+            select: () => ({
+              eq: () => ({ limit: async () => ({ data: [], error: null }) }),
+            }),
+          }),
+          rpc: async () => ({
+            data: null,
+            error: { code: "42501", message: "no session" },
+          }),
+        };
+      }
+      const client = createRealPgSupabaseClient(ADMIN_URL, {
+        role: "authenticated",
+        session: spec,
+      });
+      const hook = token ? SESSION_HOOKS.get(token) : undefined;
+      if (!hook) return client;
+      hook.calls += 1;
+      const callIndex = hook.calls;
+      if (callIndex === 1 && hook.onAfterBeforeDelete) {
+        const afterBefore = hook.onAfterBeforeDelete;
+        const origRpc = client.rpc.bind(client);
+        return {
+          ...client,
+          rpc: async (fn: string, params?: Record<string, unknown>) => {
+            const res = await origRpc(fn, params);
+            if (fn === "web_studio_publish_hold") {
+              await afterBefore();
+            }
+            return res;
+          },
+        };
+      }
+      if (callIndex === 2 && hook.onBeforeAfterDelete) {
+        const beforeAfter = hook.onBeforeAfterDelete;
+        const origGetSession = client.auth.getSession.bind(client.auth);
+        return {
+          ...client,
+          auth: {
+            ...client.auth,
+            getSession: async () => {
+              await beforeAfter();
+              return origGetSession();
+            },
+          },
+        };
+      }
+      return client;
+    },
+  ),
+}));
+
+const sha256 = (value: string) =>
+  createHash("sha256").update(value).digest("hex");
+
+const A = randomUUID();
+const B = randomUUID();
+const SITE_A = randomUUID();
+const SITE_B = randomUUID();
+
+describe("AL-2680 WP7 PR 3: restore-as-draft (#2839 #2) and real-session RLS live-head delete refusal (real stack)", () => {
+  it.skipIf(!IN_MIGRATE_JOB)("migrate supplies its database", () => {
+    expect(ADMIN_URL).not.toBe("");
+  });
+
+  describe.skipIf(!ADMIN_URL)("against Payload and Postgres RLS", () => {
+    let s: CmsStack;
+    let publisherA: Awaited<ReturnType<CmsStack["person"]>>;
+    let editorNoPublishA: Awaited<ReturnType<CmsStack["person"]>>;
+    let staffB: Awaited<ReturnType<CmsStack["person"]>>;
+
+    const seedCoreMembership = async (
+      tenantId: string,
+      person: Awaited<ReturnType<CmsStack["person"]>>,
+      staffRole: string,
+      token: string,
+    ) => {
+      const email = `cpr-${person.id.slice(0, 8)}@example.test`;
+      await s.admin.query(
+        "insert into auth.users (id, email) values ($1, $2)",
+        [person.id, email],
+      );
+      await s.admin.query(
+        `insert into public.profiles (id, email, full_name, role, tenant_id)
+         values ($1, $2, $3, 'admin', $4)
+         on conflict (id) do update
+           set email = excluded.email,
+               full_name = excluded.full_name,
+               role = excluded.role,
+               tenant_id = excluded.tenant_id`,
+        [person.id, email, `Staff ${token}`, tenantId],
+      );
+      await s.admin.query(
+        `insert into authz.memberships (id, user_id, tenant_id, role, staff_role, is_active, revoked_at)
+         values ($1, $2, $3, 'staff', $4, true, null)`,
+        [person.assignmentId, person.id, tenantId, staffRole],
+      );
+      SESSION_SPECS.set(token, {
+        userId: person.id,
+        tenantId,
+        assignmentId: person.assignmentId,
+      });
+    };
+
+    const publishRealHead = async (opts: {
+      sessionToken: string;
+      tenantId: string;
+      siteId: string;
+      page?: { docId: string; versionId: string; slug: string };
+      navigation?: { docId: string; updatedAt: string };
+    }) => {
+      const spec = SESSION_SPECS.get(opts.sessionToken)!;
+      const caller = createRealPgSupabaseClient(ADMIN_URL!, {
+        role: "authenticated",
+        session: spec,
+      });
+      const service = createRealPgSupabaseClient(ADMIN_URL!, {
+        role: "service_role",
+      });
+      const reqRes = await caller.rpc("request_site_publish", {
+        p_tenant_id: opts.tenantId,
+        p_site_id: opts.siteId,
+        p_page_doc_id: opts.page?.docId ?? null,
+        p_page_version_id: opts.page?.versionId ?? null,
+        p_page_slug: opts.page?.slug ?? null,
+        p_subject_kind: opts.page ? "standard" : null,
+        p_ministry_assignment_id: null,
+        p_fund_id: null,
+        p_referenced_worker_ids: [],
+        p_referenced_fund_ids: [],
+        p_navigation_doc_id: opts.navigation?.docId ?? null,
+        p_navigation_updated_at: opts.navigation?.updatedAt ?? null,
+        p_reach: "listed",
+        p_locale: "en",
+        p_navigation_referenced_worker_ids: [],
+        p_navigation_referenced_fund_ids: [],
+      });
+      expect(reqRes.error, JSON.stringify(reqRes.error)).toBeNull();
+      const intentId = (reqRes.data as { intent_id: string }).intent_id;
+      const fulRes = await service.rpc("fulfil_site_publish", {
+        p_intent_id: intentId,
+        p_page_doc_id: opts.page?.docId ?? null,
+        p_page_version_id: opts.page?.versionId ?? null,
+        p_page_slug: opts.page?.slug ?? null,
+        p_page_body: opts.page ? { title: "Live", blocks: [] } : null,
+        p_page_media_asset_ids: [],
+        p_page_referenced_worker_ids: [],
+        p_page_referenced_fund_ids: [],
+        p_navigation_doc_id: opts.navigation?.docId ?? null,
+        p_navigation_updated_at: opts.navigation?.updatedAt ?? null,
+        p_navigation_body: opts.navigation
+          ? { label: "Menu", items: [] }
+          : null,
+        p_content_digest: sha256(`cpr-${intentId}`),
+        p_navigation_referenced_worker_ids: [],
+        p_navigation_referenced_fund_ids: [],
+      });
+      expect(fulRes.error, JSON.stringify(fulRes.error)).toBeNull();
+    };
+
+    beforeAll(async () => {
+      s = await bootCmsStack();
+      publisherA = await s.person(A, "development");
+      editorNoPublishA = await s.person(A, "finance");
+      staffB = await s.person(B, "development");
+
+      await s.admin.query(
+        `insert into public.tenants (id, name, slug, status) values
+         ($1, 'CPR Org A', $2, 'active'),
+         ($3, 'CPR Org B', $4, 'active')`,
+        [A, `cpr-a-${A.slice(0, 8)}`, B, `cpr-b-${B.slice(0, 8)}`],
+      );
+      await s.admin.query(
+        `insert into public.sites (id, tenant_id, name, is_default, status) values
+         ($1, $2, 'Site A', true, 'active'),
+         ($3, $4, 'Site B', true, 'active')`,
+        [SITE_A, A, SITE_B, B],
+      );
+
+      await seedCoreMembership(A, publisherA, "development", "pub-a");
+      await seedCoreMembership(A, editorNoPublishA, "finance", "fin-a");
+      await seedCoreMembership(B, staffB, "development", "pub-b");
+
+      await s.site(A, SITE_A);
+      await s.site(B, SITE_B);
+    }, 120_000);
+
+    afterAll(async () => {
+      SESSION_SPECS.clear();
+      if (s?.admin) {
+        for (const tenantId of [A, B]) {
+          await s.admin
+            .query("delete from public.audit_logs where tenant_id = $1", [
+              tenantId,
+            ])
+            .catch(() => undefined);
+          await s.admin
+            .query(
+              "delete from public.site_release_heads where tenant_id = $1",
+              [tenantId],
+            )
+            .catch(() => undefined);
+          await s.admin
+            .query("delete from public.site_releases where tenant_id = $1", [
+              tenantId,
+            ])
+            .catch(() => undefined);
+          await s.admin
+            .query("delete from public.publish_intents where tenant_id = $1", [
+              tenantId,
+            ])
+            .catch(() => undefined);
+          await s.admin
+            .query("delete from authz.memberships where tenant_id = $1", [
+              tenantId,
+            ])
+            .catch(() => undefined);
+          await s.admin
+            .query("delete from public.sites where tenant_id = $1", [tenantId])
+            .catch(() => undefined);
+          await s.admin
+            .query("delete from public.profiles where tenant_id = $1", [
+              tenantId,
+            ])
+            .catch(() => undefined);
+          await s.admin
+            .query("delete from public.tenants where id = $1", [tenantId])
+            .catch(() => undefined);
+        }
+        for (const p of [publisherA, editorNoPublishA, staffB]) {
+          if (p) {
+            await s.admin
+              .query("delete from auth.users where id = $1", [p.id])
+              .catch(() => undefined);
+          }
+        }
+      }
+      await s?.cleanup();
+    });
+
+    it("#2839 #2: restoring a published version restores as draft while published version and Core release stay unchanged", async () => {
+      const pageSlug = `restore-draft-${randomUUID().slice(0, 8)}`;
+      const page = await s.service.serviceCreate(s.payload as never, {
+        collection: "pages",
+        data: {
+          tenant: A,
+          site: SITE_A,
+          title: "Published Title",
+          slug: pageSlug,
+          _status: "published",
+        },
+        draft: false,
+      });
+      s.created.push(["pages", page.id]);
+
+      const publishedVersions = await s.admin.query(
+        "select id, version__status from cms._pages_v where parent_id = $1 and version__status = 'published'",
+        [page.id],
+      );
+      expect(publishedVersions.rows).toHaveLength(1);
+      const publishedVersionId = publishedVersions.rows[0].id as string;
+
+      await publishRealHead({
+        sessionToken: "pub-a",
+        tenantId: A,
+        siteId: SITE_A,
+        page: {
+          docId: page.id,
+          versionId: publishedVersionId,
+          slug: pageSlug,
+        },
+      });
+      const headBefore = (
+        await s.admin.query(
+          "select status, release_id, head_revision from public.site_release_heads where tenant_id = $1 and site_id = $2 and doc_kind = 'page' and doc_id = $3 and locale = 'en'",
+          [A, SITE_A, page.id],
+        )
+      ).rows[0] as {
+        status: string;
+        release_id: string;
+        head_revision: string | number;
+      };
+      expect(headBefore.status).toBe("live");
+      expect(headBefore.release_id).toBeTruthy();
+
+      await s.payload.update({
+        collection: "pages",
+        id: page.id,
+        data: { title: "Newer Draft Title" },
+        draft: true,
+        overrideAccess: false,
+        user: publisherA,
+        req: await s.reqFor(
+          publisherA,
+          new Headers({ cookie: "sb-test-user=pub-a" }),
+        ),
+      });
+
+      await new Promise((resolve) => setTimeout(resolve, 10));
+
+      const restored = await s.payload.restoreVersion({
+        collection: "pages",
+        id: publishedVersionId,
+        draft: true,
+        overrideAccess: false,
+        user: publisherA,
+        req: await s.reqFor(
+          publisherA,
+          new Headers({ cookie: "sb-test-user=pub-a" }),
+        ),
+      });
+      expect(restored._status).toBe("draft");
+      expect(restored.title).toBe("Published Title");
+
+      const stillPublished = await s.admin.query(
+        "select id, version_title, version__status from cms._pages_v where id = $1",
+        [publishedVersionId],
+      );
+      expect(stillPublished.rows[0].version__status).toBe("published");
+      expect(stillPublished.rows[0].version_title).toBe("Published Title");
+
+      const latestVersion = await s.admin.query(
+        "select id, version__status, version_title from cms._pages_v where parent_id = $1 and latest = true order by updated_at desc",
+        [page.id],
+      );
+      expect(latestVersion.rows).toHaveLength(1);
+      expect(latestVersion.rows[0].version__status).toBe("draft");
+      expect(latestVersion.rows[0].version_title).toBe("Published Title");
+
+      const headAfter = (
+        await s.admin.query(
+          "select status, release_id, head_revision from public.site_release_heads where tenant_id = $1 and site_id = $2 and doc_kind = 'page' and doc_id = $3 and locale = 'en'",
+          [A, SITE_A, page.id],
+        )
+      ).rows[0] as {
+        status: string;
+        release_id: string;
+        head_revision: string | number;
+      };
+      expect(headAfter).toEqual(headBefore);
+    });
+
+    it("R4: enforces live-head delete refusal via real site_release_heads RLS across publisher of A, non-publisher of A, and staff of B", async () => {
+      const { hasLiveSiteHead } =
+        await import("../../../../apps/admin/src/cms/tenancy/core-session");
+
+      const livePageA = await s.page(A, SITE_A, {
+        title: "Live Page A",
+        slug: `live-page-a-${randomUUID().slice(0, 8)}`,
+      });
+      const liveNavA = await s.navigation(A, SITE_A);
+      const livePageB = await s.page(B, SITE_B, {
+        title: "Live Page B",
+        slug: `live-page-b-${randomUUID().slice(0, 8)}`,
+      });
+
+      const vA = (
+        await s.admin.query(
+          "select id from cms._pages_v where parent_id = $1 and latest = true limit 1",
+          [livePageA.id],
+        )
+      ).rows[0].id as string;
+      const vB = (
+        await s.admin.query(
+          "select id from cms._pages_v where parent_id = $1 and latest = true limit 1",
+          [livePageB.id],
+        )
+      ).rows[0].id as string;
+
+      await publishRealHead({
+        sessionToken: "pub-a",
+        tenantId: A,
+        siteId: SITE_A,
+        page: {
+          docId: livePageA.id,
+          versionId: vA,
+          slug: String(livePageA.slug),
+        },
+        navigation: {
+          docId: liveNavA.id,
+          updatedAt: String(liveNavA.updatedAt),
+        },
+      });
+      await publishRealHead({
+        sessionToken: "pub-b",
+        tenantId: B,
+        siteId: SITE_B,
+        page: {
+          docId: livePageB.id,
+          versionId: vB,
+          slug: String(livePageB.slug),
+        },
+      });
+
+      const reqPubA = () =>
+        s.reqFor(publisherA, new Headers({ cookie: "sb-test-user=pub-a" }));
+      const reqFinA = () =>
+        s.reqFor(
+          editorNoPublishA,
+          new Headers({ cookie: "sb-test-user=fin-a" }),
+        );
+      const reqPubB = () =>
+        s.reqFor(staffB, new Headers({ cookie: "sb-test-user=pub-b" }));
+
+      const singlePagePubA = await s.settle(
+        s.payload.delete({
+          collection: "pages",
+          id: livePageA.id,
+          overrideAccess: false,
+          user: publisherA,
+          req: await reqPubA(),
+        }),
+      );
+      expect(singlePagePubA.ok).toBe(false);
+      expect(singlePagePubA.status).toBe(409);
+
+      const bulkPagePubA = await s.payload.delete({
+        collection: "pages",
+        where: { id: { equals: livePageA.id } },
+        overrideAccess: false,
+        user: publisherA,
+        req: await reqPubA(),
+      });
+      expect(bulkPagePubA.docs).toHaveLength(0);
+      expect(bulkPagePubA.errors?.length).toBeGreaterThan(0);
+
+      const singleNavPubA = await s.settle(
+        s.payload.delete({
+          collection: "navigation",
+          id: liveNavA.id,
+          overrideAccess: false,
+          user: publisherA,
+          req: await reqPubA(),
+        }),
+      );
+      expect(singleNavPubA.ok).toBe(false);
+      expect(singleNavPubA.status).toBe(409);
+
+      const singlePageNoPubA = await s.settle(
+        s.payload.delete({
+          collection: "pages",
+          id: livePageA.id,
+          overrideAccess: false,
+          user: editorNoPublishA,
+          req: await reqFinA(),
+        }),
+      );
+      expect(singlePageNoPubA.ok).toBe(false);
+      expect(singlePageNoPubA.status).toBe(409);
+
+      const singleNavNoPubA = await s.settle(
+        s.payload.delete({
+          collection: "navigation",
+          id: liveNavA.id,
+          overrideAccess: false,
+          user: editorNoPublishA,
+          req: await reqFinA(),
+        }),
+      );
+      expect(singleNavNoPubA.ok).toBe(false);
+      expect(singleNavNoPubA.status).toBe(409);
+
+      const bSessionReadingA = await hasLiveSiteHead(
+        {
+          client: createRealPgSupabaseClient(ADMIN_URL!, {
+            role: "authenticated",
+            session: SESSION_SPECS.get("pub-b")!,
+          }) as never,
+          tenantId: A,
+        },
+        "page",
+        livePageA.id,
+      );
+      expect(bSessionReadingA).toBe("unreadable");
+
+      const crossOrgDelete = await s.settle(
+        s.payload.delete({
+          collection: "pages",
+          id: livePageA.id,
+          overrideAccess: false,
+          user: staffB,
+          req: await reqPubB(),
+        }),
+      );
+      expect(crossOrgDelete.ok).toBe(false);
+
+      const ownOrgLiveB = await s.settle(
+        s.payload.delete({
+          collection: "pages",
+          id: livePageB.id,
+          overrideAccess: false,
+          user: staffB,
+          req: await reqPubB(),
+        }),
+      );
+      expect(ownOrgLiveB.ok).toBe(false);
+      expect(ownOrgLiveB.status).toBe(409);
+
+      const noSession = await s.settle(
+        s.payload.delete({
+          collection: "pages",
+          id: livePageA.id,
+          overrideAccess: false,
+          user: publisherA,
+          req: await s.reqFor(publisherA),
+        }),
+      );
+      expect(noSession.ok).toBe(false);
+
+      const callerA = createRealPgSupabaseClient(ADMIN_URL!, {
+        role: "authenticated",
+        session: SESSION_SPECS.get("pub-a")!,
+      });
+      const wPage = await callerA.rpc("withdraw_site_release", {
+        p_tenant_id: A,
+        p_site_id: SITE_A,
+        p_doc_kind: "page",
+        p_doc_id: livePageA.id,
+        p_locale: "en",
+        p_reason: "Retire page",
+      });
+      expect(wPage.error).toBeNull();
+      const wNav = await callerA.rpc("withdraw_site_release", {
+        p_tenant_id: A,
+        p_site_id: SITE_A,
+        p_doc_kind: "navigation",
+        p_doc_id: liveNavA.id,
+        p_locale: "en",
+        p_reason: "Retire nav",
+      });
+      expect(wNav.error).toBeNull();
+
+      const afterWithdrawPageByNonPublisher = await s.settle(
+        s.payload.delete({
+          collection: "pages",
+          id: livePageA.id,
+          overrideAccess: false,
+          user: editorNoPublishA,
+          req: await reqFinA(),
+        }),
+      );
+      expect(afterWithdrawPageByNonPublisher.ok).toBe(true);
+
+      const afterWithdrawNavByPublisher = await s.settle(
+        s.payload.delete({
+          collection: "navigation",
+          id: liveNavA.id,
+          overrideAccess: false,
+          user: publisherA,
+          req: await reqPubA(),
+        }),
+      );
+      expect(afterWithdrawNavByPublisher.ok).toBe(true);
+
+      const callerB = createRealPgSupabaseClient(ADMIN_URL!, {
+        role: "authenticated",
+        session: SESSION_SPECS.get("pub-b")!,
+      });
+      const wPageB = await callerB.rpc("withdraw_site_release", {
+        p_tenant_id: B,
+        p_site_id: SITE_B,
+        p_doc_kind: "page",
+        p_doc_id: livePageB.id,
+        p_locale: "en",
+        p_reason: "Retire B page",
+      });
+      expect(wPageB.error).toBeNull();
+      const afterWithdrawPageB = await s.settle(
+        s.payload.delete({
+          collection: "pages",
+          id: livePageB.id,
+          overrideAccess: false,
+          user: staffB,
+          req: await reqPubB(),
+        }),
+      );
+      expect(afterWithdrawPageB.ok).toBe(true);
+    });
+
+    it("readPublishDocuments reads exact page version and nav updatedAt and refuses moved ones", async () => {
+      const page = await s.page(A, SITE_A, { title: "V1", slug: "v1-page" });
+      const nav = await s.navigation(A, SITE_A);
+      const versions1 = await s.admin.query(
+        "select id from cms._pages_v where parent_id = $1 order by updated_at desc, id desc limit 1",
+        [page.id],
+      );
+      const v1 = versions1.rows[0].id as string;
+
+      const okRead = await s.service.readPublishDocuments(s.payload as never, {
+        tenantId: A,
+        siteId: SITE_A,
+        page: { docId: page.id, versionId: v1 },
+        navigation: { docId: nav.id, updatedAt: String(nav.updatedAt) },
+      });
+      expect(okRead.ok).toBe(true);
+
+      await s.service.serviceUpdate(s.payload as never, {
+        collection: "pages",
+        id: page.id,
+        data: { title: "V2" },
+        draft: true,
+      });
+      const movedPage = await s.service.readPublishDocuments(
+        s.payload as never,
+        {
+          tenantId: A,
+          siteId: SITE_A,
+          page: { docId: page.id, versionId: v1 },
+        },
+      );
+      expect(movedPage).toEqual({ ok: false, reason: "page_version_moved" });
+
+      const movedNav = await s.service.readPublishDocuments(
+        s.payload as never,
+        {
+          tenantId: A,
+          siteId: SITE_A,
+          navigation: { docId: nav.id, updatedAt: "2020-01-01T00:00:00.000Z" },
+        },
+      );
+      expect(movedNav).toEqual({ ok: false, reason: "navigation_moved" });
+
+      await s.service.serviceDelete(s.payload as never, {
+        collection: "pages",
+        id: page.id,
+      });
+      await s.service.serviceDelete(s.payload as never, {
+        collection: "navigation",
+        id: nav.id,
+      });
+    });
+
+    it("N6: bulk delete racing first publish and withdrawn-head republish rolls back in both orders", async () => {
+      const countPageRows = async (pageId: string): Promise<number> => {
+        const res = await s.admin.query(
+          "select count(*)::int as n from cms.pages where id = $1",
+          [pageId],
+        );
+        return res.rows[0].n as number;
+      };
+      const readHeadState = async (pageId: string): Promise<string | null> => {
+        const res = await s.admin.query(
+          `select status from public.site_release_heads
+            where tenant_id = $1 and site_id = $2 and doc_kind = 'page' and doc_id = $3 and locale = 'en'`,
+          [A, SITE_A, pageId],
+        );
+        return (res.rows[0]?.status as string | undefined) ?? null;
+      };
+      const waitForBlockedShareLock = async (deadlineMs: number) => {
+        const start = Date.now();
+        while (Date.now() - start < deadlineMs) {
+          const res = await s.admin.query(
+            `select count(*)::int as n
+               from pg_stat_activity
+              where state = 'active'
+                and wait_event_type = 'Lock'
+                and query ilike '%from cms.pages%'`,
+          );
+          if ((res.rows[0].n as number) > 0) return;
+          await new Promise((resolve) => setTimeout(resolve, 25));
+        }
+        throw new Error(
+          "Timed out waiting for publish FOR SHARE probe to block on bulk delete",
+        );
+      };
+
+      const pageOrderA = await s.page(A, SITE_A, {
+        title: "N6 Order A",
+        slug: `n6-order-a-${randomUUID().slice(0, 8)}`,
+      });
+      const vOrderA = (
+        await s.admin.query(
+          "select id from cms._pages_v where parent_id = $1 and latest = true limit 1",
+          [pageOrderA.id],
+        )
+      ).rows[0].id as string;
+
+      const tokenA = `n6-a-${randomUUID().slice(0, 8)}`;
+      SESSION_SPECS.set(tokenA, SESSION_SPECS.get("pub-a")!);
+      SESSION_HOOKS.set(tokenA, {
+        calls: 0,
+        onAfterBeforeDelete: async () => {
+          const verify = await s.service.readPublishDocuments(
+            s.payload as never,
+            {
+              tenantId: A,
+              siteId: SITE_A,
+              page: { docId: pageOrderA.id, versionId: vOrderA },
+              verifySourceLock: true,
+            },
+          );
+          expect(verify.ok).toBe(true);
+          await publishRealHead({
+            sessionToken: "pub-a",
+            tenantId: A,
+            siteId: SITE_A,
+            page: {
+              docId: pageOrderA.id,
+              versionId: vOrderA,
+              slug: String(pageOrderA.slug),
+            },
+          });
+        },
+      });
+      try {
+        const bulkResA = await s.settle(
+          s.payload.delete({
+            collection: "pages",
+            where: { id: { equals: pageOrderA.id } },
+            overrideAccess: false,
+            user: publisherA,
+            req: await s.reqFor(
+              publisherA,
+              new Headers({ cookie: `sb-test-user=${tokenA}` }),
+            ),
+          }),
+        );
+        expect(await readHeadState(pageOrderA.id)).toBe("live");
+        expect(await countPageRows(pageOrderA.id)).toBe(1);
+        expect(bulkResA.ok).toBe(false);
+        expect(bulkResA.status).toBe(409);
+      } finally {
+        SESSION_HOOKS.delete(tokenA);
+        SESSION_SPECS.delete(tokenA);
+      }
+
+      const pageOrderB = await s.page(A, SITE_A, {
+        title: "N6 Order B",
+        slug: `n6-order-b-${randomUUID().slice(0, 8)}`,
+      });
+      const vOrderB = (
+        await s.admin.query(
+          "select id from cms._pages_v where parent_id = $1 and latest = true limit 1",
+          [pageOrderB.id],
+        )
+      ).rows[0].id as string;
+
+      const tokenB = `n6-b-${randomUUID().slice(0, 8)}`;
+      SESSION_SPECS.set(tokenB, SESSION_SPECS.get("pub-a")!);
+      const callerA = createRealPgSupabaseClient(ADMIN_URL!, {
+        role: "authenticated",
+        session: SESSION_SPECS.get("pub-a")!,
+      });
+      const serviceClient = createRealPgSupabaseClient(ADMIN_URL!, {
+        role: "service_role",
+      });
+      let probePromise: Promise<{ ok: boolean }> | null = null;
+      let openedIntentId = "";
+      SESSION_HOOKS.set(tokenB, {
+        calls: 0,
+        onBeforeAfterDelete: async () => {
+          const reqRes = await callerA.rpc("request_site_publish", {
+            p_tenant_id: A,
+            p_site_id: SITE_A,
+            p_page_doc_id: pageOrderB.id,
+            p_page_version_id: vOrderB,
+            p_page_slug: String(pageOrderB.slug),
+            p_subject_kind: "standard",
+            p_ministry_assignment_id: null,
+            p_fund_id: null,
+            p_referenced_worker_ids: [],
+            p_referenced_fund_ids: [],
+            p_navigation_doc_id: null,
+            p_navigation_updated_at: null,
+            p_reach: "listed",
+            p_locale: "en",
+            p_navigation_referenced_worker_ids: [],
+            p_navigation_referenced_fund_ids: [],
+          });
+          expect(reqRes.error, JSON.stringify(reqRes.error)).toBeNull();
+          openedIntentId = (reqRes.data as { intent_id: string }).intent_id;
+          probePromise = s.service.readPublishDocuments(s.payload as never, {
+            tenantId: A,
+            siteId: SITE_A,
+            page: { docId: pageOrderB.id, versionId: vOrderB },
+            verifySourceLock: true,
+          });
+          await waitForBlockedShareLock(5000);
+        },
+      });
+      try {
+        const bulkResB = await s.settle(
+          s.payload.delete({
+            collection: "pages",
+            where: { id: { equals: pageOrderB.id } },
+            overrideAccess: false,
+            user: publisherA,
+            req: await s.reqFor(
+              publisherA,
+              new Headers({ cookie: `sb-test-user=${tokenB}` }),
+            ),
+          }),
+        );
+        expect(bulkResB.ok).toBe(false);
+        expect(bulkResB.status).toBe(409);
+        expect(probePromise).not.toBeNull();
+        expect((await probePromise!).ok).toBe(true);
+        const fulfilRes = await serviceClient.rpc("fulfil_site_publish", {
+          p_intent_id: openedIntentId,
+          p_page_doc_id: pageOrderB.id,
+          p_page_version_id: vOrderB,
+          p_page_slug: String(pageOrderB.slug),
+          p_page_body: { title: "N6 Order B", blocks: [] },
+          p_page_media_asset_ids: [],
+          p_page_referenced_worker_ids: [],
+          p_page_referenced_fund_ids: [],
+          p_navigation_doc_id: null,
+          p_navigation_updated_at: null,
+          p_navigation_body: null,
+          p_content_digest: sha256(`cpr-${openedIntentId}`),
+          p_navigation_referenced_worker_ids: [],
+          p_navigation_referenced_fund_ids: [],
+        });
+        expect(fulfilRes.error, JSON.stringify(fulfilRes.error)).toBeNull();
+        expect(await readHeadState(pageOrderB.id)).toBe("live");
+        expect(await countPageRows(pageOrderB.id)).toBe(1);
+      } finally {
+        SESSION_HOOKS.delete(tokenB);
+        SESSION_SPECS.delete(tokenB);
+      }
+
+      const wOrderA = await callerA.rpc("withdraw_site_release", {
+        p_tenant_id: A,
+        p_site_id: SITE_A,
+        p_doc_kind: "page",
+        p_doc_id: pageOrderA.id,
+        p_locale: "en",
+        p_reason: "Prepare withdrawn-head republish bulk delete race",
+      });
+      expect(wOrderA.error).toBeNull();
+      expect(await readHeadState(pageOrderA.id)).toBe("withdrawn");
+
+      const tokenW = `n6-w-${randomUUID().slice(0, 8)}`;
+      SESSION_SPECS.set(tokenW, SESSION_SPECS.get("pub-a")!);
+      SESSION_HOOKS.set(tokenW, {
+        calls: 0,
+        onAfterBeforeDelete: async () => {
+          await publishRealHead({
+            sessionToken: "pub-a",
+            tenantId: A,
+            siteId: SITE_A,
+            page: {
+              docId: pageOrderA.id,
+              versionId: vOrderA,
+              slug: String(pageOrderA.slug),
+            },
+          });
+        },
+      });
+      try {
+        const bulkResW = await s.settle(
+          s.payload.delete({
+            collection: "pages",
+            where: { id: { equals: pageOrderA.id } },
+            overrideAccess: false,
+            user: publisherA,
+            req: await s.reqFor(
+              publisherA,
+              new Headers({ cookie: `sb-test-user=${tokenW}` }),
+            ),
+          }),
+        );
+        expect(bulkResW.ok).toBe(false);
+        expect(bulkResW.status).toBe(409);
+        expect(await readHeadState(pageOrderA.id)).toBe("live");
+        expect(await countPageRows(pageOrderA.id)).toBe(1);
+      } finally {
+        SESSION_HOOKS.delete(tokenW);
+        SESSION_SPECS.delete(tokenW);
+      }
+
+      for (const pageId of [pageOrderA.id, pageOrderB.id]) {
+        await callerA.rpc("withdraw_site_release", {
+          p_tenant_id: A,
+          p_site_id: SITE_A,
+          p_doc_kind: "page",
+          p_doc_id: pageId,
+          p_locale: "en",
+          p_reason: "Cleanup N6 test page",
+        });
+        await s.service.serviceDelete(s.payload as never, {
+          collection: "pages",
+          id: pageId,
+        });
+      }
+    });
+  });
+});

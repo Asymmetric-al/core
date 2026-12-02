@@ -3,6 +3,8 @@
  * Only auth, database clients and audit/network boundaries are mocked.
  * Amended by AL-2675 (WP2a): the context is a tenant administrator's flagged
  * staff membership; a super_admin profile role grants nothing.
+ * D-18 (AL-2671 N6 PR 1, invariant 2): the session cookie fixture is the
+ * active project's name only, with __Host- over HTTPS, as a browser sends it.
  */
 import { NextRequest } from "next/server";
 import { beforeEach, expect, it, vi } from "vitest";
@@ -107,7 +109,7 @@ function run(i: number, body: unknown = { name: "View" }, bearer = true) {
         "content-type": "application/json",
         ...(bearer
           ? { authorization: "Bearer acceptance-token" }
-          : { cookie: "sb-local-auth-token=session" }),
+          : { cookie: "sb-127-auth-token=session" }),
       },
       ...(i === 4 ? {} : { body: JSON.stringify(body) }),
     },

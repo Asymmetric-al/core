@@ -802,6 +802,8 @@ describe.skipIf(!ADMIN_URL)(
         "publication_policies publication_policies_assignment_fkey",
         "publication_policies publication_policies_one_per_path",
         "publication_policies publication_policies_one_per_path",
+        "publish_intents publish_intents_missionary_fkey",
+        "site_releases site_releases_missionary_fkey",
       ]);
       const columns = await db.query(
         `select table_name, data_type, is_nullable, column_default from information_schema.columns
@@ -813,6 +815,8 @@ describe.skipIf(!ADMIN_URL)(
           "ministry_media_uploads",
           "ministry_profile_revisions",
           "publication_policies",
+          "publish_intents",
+          "site_releases",
         ]
           .sort()
           .map((table_name) => ({

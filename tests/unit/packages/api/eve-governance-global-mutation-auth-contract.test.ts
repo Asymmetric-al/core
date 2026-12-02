@@ -127,7 +127,7 @@ function createRequest(method: "GET" | "POST" | "PATCH"): NextRequest {
     "https://admin.example.test/api/admin/eve/governance",
     {
       method,
-      headers: { cookie: "sb-127-auth-token=session" },
+      headers: { cookie: "__Host-sb-127-auth-token=session" },
     },
   );
 }

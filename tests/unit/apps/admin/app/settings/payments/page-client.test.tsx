@@ -10,13 +10,14 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
-  fetchWithSupabaseAuth: vi.fn(),
+  ownApiFetch: vi.fn(),
   loadDocument: vi.fn(),
   toastError: vi.fn(),
+  toastSuccess: vi.fn(),
 }));
 
-vi.mock("../../../../../../../apps/admin/lib/authenticated-fetch", () => ({
-  fetchWithSupabaseAuth: mocks.fetchWithSupabaseAuth,
+vi.mock("@asym/database/own-api", () => ({
+  ownApiFetch: mocks.ownApiFetch,
 }));
 
 vi.mock("@asym/database/document-reload", () => ({
@@ -26,7 +27,7 @@ vi.mock("@asym/database/document-reload", () => ({
 vi.mock("sonner", () => ({
   toast: {
     error: mocks.toastError,
-    success: vi.fn(),
+    success: mocks.toastSuccess,
     info: vi.fn(),
     warning: vi.fn(),
   },
@@ -47,6 +48,7 @@ const entityA = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.ownApiFetch.mockReset();
   window.history.replaceState({}, "", "/settings/payments");
   Object.defineProperty(window, "matchMedia", {
     configurable: true,
@@ -69,7 +71,7 @@ afterEach(() => {
 
 describe("Mission Control payment accounts screen", () => {
   it("loads legal entities, validates reason, starts onboarding, and redirects via loadDocument", async () => {
-    mocks.fetchWithSupabaseAuth
+    mocks.ownApiFetch
       .mockResolvedValueOnce(
         new Response(
           JSON.stringify({
@@ -108,7 +110,7 @@ describe("Mission Control payment accounts screen", () => {
       "Reason required",
       expect.anything(),
     );
-    expect(mocks.fetchWithSupabaseAuth).toHaveBeenCalledTimes(1);
+    expect(mocks.ownApiFetch).toHaveBeenCalledTimes(1);
 
     const input = screen.getByLabelText("Audit reason");
     fireEvent.change(input, {
@@ -123,7 +125,7 @@ describe("Mission Control payment accounts screen", () => {
         "https://connect.stripe.com/setup/test-link",
       );
     });
-    expect(mocks.fetchWithSupabaseAuth).toHaveBeenLastCalledWith(
+    expect(mocks.ownApiFetch).toHaveBeenLastCalledWith(
       "/api/admin/payment-accounts",
       expect.objectContaining({
         method: "POST",
@@ -137,7 +139,7 @@ describe("Mission Control payment accounts screen", () => {
 
   it("displays onboarding return notice and active binding summary without an onboarding button", async () => {
     window.history.replaceState({}, "", "/settings/payments?onboarding=return");
-    mocks.fetchWithSupabaseAuth.mockResolvedValueOnce(
+    mocks.ownApiFetch.mockResolvedValueOnce(
       new Response(
         JSON.stringify({
           livemode: false,
@@ -173,7 +175,7 @@ describe("Mission Control payment accounts screen", () => {
   });
 
   it("shows unconfigured warning when STRIPE_SECRET_KEY is not set", async () => {
-    mocks.fetchWithSupabaseAuth.mockResolvedValueOnce(
+    mocks.ownApiFetch.mockResolvedValueOnce(
       new Response(
         JSON.stringify({
           livemode: false,
@@ -193,7 +195,7 @@ describe("Mission Control payment accounts screen", () => {
   });
 
   it("AL-2681 WP8c pull request 1, issue 2857 item 22 part 5: tells the ministry that its connected account's Radar governs direct charges", async () => {
-    mocks.fetchWithSupabaseAuth.mockResolvedValueOnce(
+    mocks.ownApiFetch.mockResolvedValueOnce(
       new Response(
         JSON.stringify({
           livemode: false,
@@ -209,5 +211,132 @@ describe("Mission Control payment accounts screen", () => {
     const note = await screen.findByText(/Radar/);
     expect(note.textContent).toMatch(/connected Stripe account/);
     expect(note.textContent).toMatch(/direct charges/);
+  });
+
+  it("validates and saves a legal entity tax identifier via PATCH /api/admin/payment-accounts/tax-id", async () => {
+    mocks.ownApiFetch
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            livemode: false,
+            configured: false,
+            legalEntities: [{ ...entityA, tax_id: "11-1111111" }],
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            result: {
+              legal_entity_id: entityA.id,
+              country_code: "US",
+              has_tax_id: true,
+              changed: true,
+            },
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        ),
+      );
+
+    render(<PaymentAccountsPage />);
+
+    await screen.findByText("GiveHope Organization");
+    const taxIdInput = screen.getByLabelText(
+      "Tax identifier",
+    ) as HTMLInputElement;
+    const taxReasonInput = screen.getByLabelText(
+      "Tax ID audit reason",
+    ) as HTMLInputElement;
+    const saveButton = screen.getByRole("button", { name: "Save tax ID" });
+
+    expect(taxIdInput.value).toBe("11-1111111");
+
+    fireEvent.change(taxIdInput, { target: { value: "   " } });
+    fireEvent.click(saveButton);
+    expect(
+      screen.getByText(/enter a tax identifier before saving/i),
+    ).toBeTruthy();
+    expect(mocks.ownApiFetch).toHaveBeenCalledTimes(1);
+
+    fireEvent.change(taxIdInput, { target: { value: " 12-3456789 " } });
+    fireEvent.change(taxReasonInput, { target: { value: "no" } });
+    fireEvent.click(saveButton);
+    expect(
+      screen.getByText(/enter an audit reason of at least 3 characters/i),
+    ).toBeTruthy();
+    expect(mocks.ownApiFetch).toHaveBeenCalledTimes(1);
+
+    fireEvent.change(taxReasonInput, {
+      target: { value: "Updated IRS EIN from determination letter" },
+    });
+    fireEvent.click(saveButton);
+
+    await waitFor(() => {
+      expect(mocks.ownApiFetch).toHaveBeenCalledWith(
+        "/api/admin/payment-accounts/tax-id",
+        expect.objectContaining({
+          method: "PATCH",
+          body: JSON.stringify({
+            legalEntityId: entityA.id,
+            taxId: "12-3456789",
+            reason: "Updated IRS EIN from determination letter",
+          }),
+        }),
+      );
+    });
+    await waitFor(() => {
+      expect(mocks.toastSuccess).toHaveBeenCalledWith(
+        "Tax identifier saved",
+        expect.anything(),
+      );
+    });
+    expect(taxIdInput.value).toBe("12-3456789");
+    expect(taxReasonInput.value).toBe("");
+  });
+
+  it("surfaces server errors when saving a legal entity tax identifier fails", async () => {
+    mocks.ownApiFetch
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            livemode: false,
+            configured: true,
+            legalEntities: [entityA],
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            error: "Forbidden: missing payments.manage_account",
+          }),
+          { status: 403, headers: { "content-type": "application/json" } },
+        ),
+      );
+
+    render(<PaymentAccountsPage />);
+
+    await screen.findByText("GiveHope Organization");
+    fireEvent.change(screen.getByLabelText("Tax identifier"), {
+      target: { value: "98-7654321" },
+    });
+    fireEvent.change(screen.getByLabelText("Tax ID audit reason"), {
+      target: { value: "Initial tax ID entry" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save tax ID" }));
+
+    await waitFor(() => {
+      expect(screen.getByRole("alert").textContent).toContain(
+        "Forbidden: missing payments.manage_account",
+      );
+    });
+    expect(mocks.toastError).toHaveBeenCalledWith(
+      "Unable to save tax identifier",
+      expect.objectContaining({
+        description: "Forbidden: missing payments.manage_account",
+      }),
+    );
   });
 });

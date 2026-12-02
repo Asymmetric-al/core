@@ -2,6 +2,7 @@ import { ApiHttpError } from "../../../shared/http-errors";
 import {
   appendAuditEvent,
   assertCanExecuteDirectly,
+  assertExpectedRevisionMatches,
   auditInput,
   correctionInput,
   createCorrectionRecord,
@@ -40,13 +41,25 @@ export async function executeDonorRelink<TContribution>(
     directContributionCapabilityForAction("donor_relink"),
   );
 
+  if (input.expectedRevision) {
+    const canonicalContribution = await loadCanonicalContribution(input);
+    assertExpectedRevisionMatches(input, canonicalContribution);
+  }
+
   const relinkDonor = requireDependency(input.dependencies, "relinkDonor");
   const relink = await relinkDonor({
     tenantId: input.tenantId,
     contributionId: input.contributionId,
     donorId,
+    ...(input.stagedGiftId !== undefined
+      ? { stagedGiftId: input.stagedGiftId }
+      : {}),
     expectedRevision: input.expectedRevision ?? null,
+    ...(input.expectedStagedGiftUpdatedAt !== undefined
+      ? { expectedStagedGiftUpdatedAt: input.expectedStagedGiftUpdatedAt }
+      : {}),
     idempotencyKey: providerIdempotencyKey(input),
+    reason: input.reason ?? null,
   });
   const correctionId = await createCorrectionRecord(
     input,

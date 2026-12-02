@@ -19,7 +19,7 @@ afterEach(() => {
   global.fetch = ORIGINAL_FETCH;
 });
 
-describe("api/auth/signout", () => {
+describe("api/auth/signout (D-18, fix round 1, R6: the cookie module's one cache header)", () => {
   it("uses current-session Supabase signout scope explicitly", async () => {
     const { signOutCurrentSession } =
       await import("../../../packages/api/src/auth/signout");
@@ -48,7 +48,9 @@ describe("api/auth/signout", () => {
     const response = await POST(request);
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ ok: true });
-    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(response.headers.get("cache-control")).toBe(
+      "private, no-cache, no-store, must-revalidate, max-age=0",
+    );
   });
 
   it("rejects cross-origin requests", async () => {
@@ -60,7 +62,9 @@ describe("api/auth/signout", () => {
 
     const response = await POST(request);
     expect(response.status).toBe(403);
-    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(response.headers.get("cache-control")).toBe(
+      "private, no-cache, no-store, must-revalidate, max-age=0",
+    );
   });
 
   it("accepts loopback same-port requests across localhost and 127.0.0.1", async () => {
@@ -84,7 +88,9 @@ describe("api/auth/signout", () => {
     const response = await POST(request);
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ ok: true });
-    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(response.headers.get("cache-control")).toBe(
+      "private, no-cache, no-store, must-revalidate, max-age=0",
+    );
   });
 
   it("returns ok true on valid same-origin request", async () => {
@@ -108,7 +114,9 @@ describe("api/auth/signout", () => {
     const response = await POST(request);
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ ok: true });
-    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(response.headers.get("cache-control")).toBe(
+      "private, no-cache, no-store, must-revalidate, max-age=0",
+    );
   });
 
   it("returns 503 when public Supabase config is missing", async () => {
@@ -125,7 +133,9 @@ describe("api/auth/signout", () => {
 
     const response = await POST(request);
     expect(response.status).toBe(503);
-    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(response.headers.get("cache-control")).toBe(
+      "private, no-cache, no-store, must-revalidate, max-age=0",
+    );
   });
 
   it("clears the e2e bypass cookie when bypass mode is enabled", async () => {
@@ -143,7 +153,9 @@ describe("api/auth/signout", () => {
     const response = await POST(request);
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ ok: true });
-    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(response.headers.get("cache-control")).toBe(
+      "private, no-cache, no-store, must-revalidate, max-age=0",
+    );
     expect(response.headers.get("set-cookie")).toContain("asym_e2e_auth=");
   });
 

@@ -106,11 +106,9 @@ describe("admin/contribution-operations route contract", () => {
 
   it("rejects action types this route dependency set cannot execute", () => {
     const unsupportedActions: ContributionActionType[] = [
-      "approve_staged_gift",
       "retry_staged_gift",
       "crm_repost",
       "metadata_update",
-      "donor_relink",
     ];
 
     for (const actionType of unsupportedActions) {
@@ -121,11 +119,9 @@ describe("admin/contribution-operations route contract", () => {
 
       expect(isContributionRouteActionSupported(actionType)).toBe(false);
       expect(parsed.success).toBe(false);
-      const postingAction = [
-        "approve_staged_gift",
-        "retry_staged_gift",
-        "crm_repost",
-      ].includes(actionType);
+      const postingAction = ["retry_staged_gift", "crm_repost"].includes(
+        actionType,
+      );
       if (postingAction) {
         expect(parsed.error?.issues[0]?.message).toMatch(
           /no longer an active product workflow.*historical evidence/i,

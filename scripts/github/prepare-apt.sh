@@ -775,7 +775,19 @@ active_fallback_host=""
 can_fallback=0
 official_origin=$(format_source_origin "$OFFICIAL_ARCHIVE_URI")
 
-if [ "$APT_PRESERVE_ACTIVE_SOURCE" = "1" ] && [ "$prev_source_kind" = "fallback" ] && [ -n "$prev_source_uri" ] && is_safe_mirror_uri "$prev_source_uri"; then
+if [ "${APT_USE_IMAGE_MIRROR:-0}" = "1" ]; then
+  if [ -z "$fallback_mirror" ]; then
+    echo "No qualified runner image mirror is available" >&2
+    exit 1
+  fi
+  rewrite_apt_sources official
+  rewrite_apt_sources fallback "$fallback_mirror"
+  active_mode="fallback"
+  active_uri="$fallback_mirror"
+  active_fallback_host=$(extract_uri_host "$active_uri")
+  current_source_desc="runner image mirror ($(format_source_origin "$active_uri"))"
+  printf 'fallback\t%s\n' "$active_uri" | sudo tee "$ACTIVE_SOURCE_FILE" >/dev/null
+elif [ "$APT_PRESERVE_ACTIVE_SOURCE" = "1" ] && [ "$prev_source_kind" = "fallback" ] && [ -n "$prev_source_uri" ] && is_safe_mirror_uri "$prev_source_uri"; then
   # Same-run retry refresh stays on the fallback mirror that answered earlier
   # rather than going back to a hung official archive.
   active_mode="fallback"

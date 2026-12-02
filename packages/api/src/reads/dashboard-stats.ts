@@ -11,6 +11,7 @@ import {
   normalizeSharedPaymentStatus,
 } from "../admin/contribution-shared/row-contract";
 import { ADMIN_CACHE_TAGS, READ_CACHE_TAGS } from "../shared/cache-tags";
+import { loadPostedEffectiveLinesForTenant } from "../shared/line-based-gifts";
 
 type QueryError = { message?: string } | null;
 
@@ -170,6 +171,7 @@ async function listSettledGifts(
         "id, amount, refund_amount, currency, status, gift_date, created_at",
       )
       .eq("tenant_id", tenantId)
+      .neq("intake_format", "line_based")
       .or(
         `gift_date.gte.${periodStartIso.slice(0, 10)},and(gift_date.is.null,created_at.gte.${periodStartIso})`,
       )
@@ -181,6 +183,36 @@ async function listSettledGifts(
     rows.push(...((data ?? []) as SettledGiftRow[]));
     if (!data || data.length < PAGE_SIZE) return rows;
   }
+}
+
+async function listPostedGiftsForTrend(
+  client: AdminClient,
+  tenantId: string,
+  periodStartIso: string,
+): Promise<SettledGiftRow[]> {
+  const lines = await loadPostedEffectiveLinesForTenant(client, {
+    tenantId,
+    dateFrom: periodStartIso.slice(0, 10),
+  });
+  const byGift = new Map<string, SettledGiftRow>();
+  for (const line of lines) {
+    const existing = byGift.get(line.posted_gift_id);
+    if (existing) {
+      existing.amount =
+        (existing.amount ?? 0) + Math.max(0, line.effective_amount_cents);
+    } else {
+      byGift.set(line.posted_gift_id, {
+        id: line.posted_gift_id,
+        amount: Math.max(0, line.effective_amount_cents),
+        refund_amount: 0,
+        currency: line.currency,
+        status: "completed",
+        gift_date: line.gift_date,
+        created_at: line.posted_at || `${line.gift_date}T00:00:00.000Z`,
+      });
+    }
+  }
+  return [...byGift.values()].filter((gift) => (gift.amount ?? 0) > 0);
 }
 
 /** An unavailable correction page must never look like no corrections. */
@@ -334,6 +366,7 @@ export async function getDashboardStats(
     missionaryCountResult,
     settledGifts,
     activeFundsCountResult,
+    postedGifts,
   ] = await Promise.all([
     client
       .from("donors")
@@ -350,6 +383,7 @@ export async function getDashboardStats(
       .is("system_purpose", null)
       .eq("tenant_id", tenantId)
       .eq("is_active", true),
+    listPostedGiftsForTrend(client, tenantId, trendStartIso),
   ]);
 
   if (donorCountResult.error) {
@@ -380,7 +414,7 @@ export async function getDashboardStats(
     settledGifts.map((row) => row.id),
   );
   const { trend, revenueThisMonthCents, totalDonationsThisMonth } =
-    buildGivingTrend(settledGifts, adjustments, now);
+    buildGivingTrend([...settledGifts, ...postedGifts], adjustments, now);
 
   return {
     crmRecordCount: donorCountResult.count || 0,

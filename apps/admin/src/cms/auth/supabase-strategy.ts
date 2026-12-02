@@ -29,9 +29,16 @@ import {
   webStudioResolveInput,
   type WebStudioCookieState,
 } from "@asym/auth/web-studio";
+import {
+  sessionCookieClient,
+  sessionCookiePolicyForHeaders,
+} from "@asym/database/session-cookie";
 import { createServerClient } from "@supabase/ssr";
 
-import { PRINCIPAL_LINKS_SLUG } from "../access/tenant-context";
+import {
+  canPublishWebStudio,
+  PRINCIPAL_LINKS_SLUG,
+} from "../access/tenant-context";
 import {
   ensurePrincipalLink,
   type PrincipalLinkRow,
@@ -58,6 +65,7 @@ type CmsAuthUser = PrincipalLinkRow & {
   assignmentId: string;
   staffRole: StaffSubrole | null;
   isTenantAdmin: boolean;
+  canPublish: boolean;
 };
 
 export type SupabaseStrategyDependencies = {
@@ -126,6 +134,13 @@ async function signInPrincipal({
       assignmentId: assignment.assignmentId,
       staffRole: assignment.staffRole,
       isTenantAdmin: assignment.isTenantAdmin,
+      canPublish: canPublishWebStudio({
+        userId,
+        tenantId: assignment.tenantId,
+        assignmentId: assignment.assignmentId,
+        staffRole: assignment.staffRole,
+        isTenantAdmin: assignment.isTenantAdmin,
+      }),
     },
   };
 }
@@ -187,7 +202,7 @@ const refused = (refusal: WebStudioRefusal | null): AuthenticationOutcome => ({
   refusal,
 });
 
-type CallerRequest = { method?: string };
+type CallerRequest = { method?: string; url?: string };
 
 export type WebStudioCaller =
   | {
@@ -293,6 +308,14 @@ async function decideE2EBypass({
   };
 }
 
+function requestAddress(request: CallerRequest | null): URL | null {
+  try {
+    return request?.url ? new URL(request.url) : null;
+  } catch {
+    return null;
+  }
+}
+
 export function createWebStudioCallerResolver(
   dependencies: SupabaseStrategyDependencies = {},
 ): (input: WebStudioCallerInput) => Promise<WebStudioCaller> {
@@ -328,23 +351,19 @@ export function createWebStudioCallerResolver(
       return (await e2e()) ?? refuse("no_session");
     }
 
-    const supabase = createSupabaseClient(supabaseURL, supabaseAnonKey, {
-      cookies: {
-        getAll() {
-          return requestCookies;
-        },
-        setAll(
-          _cookiesToSet: Array<{
-            name: string;
-            value: string;
-            options?: Record<string, unknown>;
-          }>,
-        ) {
-          // This strategy only reads the session. The admin proxy refreshes
-          // it on every Web Studio request, REST routes included.
-        },
-      },
-    });
+    const policy = sessionCookiePolicyForHeaders(
+      headers,
+      requestAddress(request),
+      { url: supabaseURL },
+    );
+    if (!policy) {
+      return (await e2e()) ?? refuse("no_session");
+    }
+    const supabase = createSupabaseClient(
+      supabaseURL,
+      supabaseAnonKey,
+      sessionCookieClient(policy, { getAll: () => requestCookies }).options,
+    );
 
     const {
       data: { user: supabaseUser },
@@ -420,7 +439,7 @@ export function createSupabaseAuthStrategy(
     authenticate: async ({ headers, payload, req, isGraphQL }) => {
       const caller = await resolveCaller({
         headers,
-        request: req ? { method: req.method } : null,
+        request: req ? { method: req.method, url: req.url } : null,
         isGraphQL,
       });
       const outcome =

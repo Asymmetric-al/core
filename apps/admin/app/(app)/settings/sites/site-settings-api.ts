@@ -2,6 +2,27 @@ import { ownApiFetch } from "@asym/database/own-api";
 import { z } from "zod";
 
 export const SITE_SETTINGS_QUERY_KEY = ["admin", "site-settings"] as const;
+export const PUBLICATION_REACH_DEFAULT_QUERY_KEY = [
+  "admin",
+  "publication-reach-default",
+] as const;
+
+export type PublicationReachValue = "listed" | "link_only";
+
+const publicationReachDefaultSchema = z.object({
+  defaultReach: z.enum(["listed", "link_only"]).nullable(),
+  reason: z.string().nullable(),
+  setAt: z.string().nullable(),
+});
+
+const publicationReachDefaultSavedSchema = z.object({
+  defaultReach: z.enum(["listed", "link_only"]),
+  setAt: z.string(),
+});
+
+export type PublicationReachDefault = z.infer<
+  typeof publicationReachDefaultSchema
+>;
 
 const siteSummarySchema = z.object({
   id: z.string(),
@@ -65,7 +86,11 @@ export function stripNameEdges(value: string): string {
 async function send<T>(
   path: string,
   answer: z.ZodType<T>,
-  init: { method: "GET" | "POST"; body?: unknown; signal?: AbortSignal },
+  init: {
+    method: "GET" | "POST" | "PUT";
+    body?: unknown;
+    signal?: AbortSignal;
+  },
 ): Promise<T> {
   const response = await ownApiFetch(path, {
     method: init.method,
@@ -133,4 +158,31 @@ export async function setDonorAccountName(
     body: { displayName },
   });
   return brand;
+}
+
+export function loadPublicationReachDefault(
+  signal?: AbortSignal,
+): Promise<PublicationReachDefault> {
+  return send(
+    "/api/admin/publication-reach-default",
+    publicationReachDefaultSchema,
+    {
+      method: "GET",
+      signal,
+    },
+  );
+}
+
+export function setPublicationReachDefault(
+  defaultReach: PublicationReachValue,
+  reason: string,
+): Promise<{ defaultReach: PublicationReachValue; setAt: string }> {
+  return send(
+    "/api/admin/publication-reach-default",
+    publicationReachDefaultSavedSchema,
+    {
+      method: "PUT",
+      body: { defaultReach, reason },
+    },
+  );
 }

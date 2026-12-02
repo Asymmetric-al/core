@@ -231,7 +231,7 @@ describe("AL-2681 WP8a part 2 rest, PR 1: what a person reads of a line-based gi
     expect(lines.get("g100")).toHaveLength(2);
   });
 
-  it("F6: the portal's figures count settled gifts and the same ones everywhere: a paid line-based gift is in lifetime given, the gift count and this year's total; a failed gift counts nowhere; a line-based gift has no receipt link, receipt count or statement year until WP8b gives it a receipt", () => {
+  it("F6 + never line 6: the portal's figures count only Paid (posted or legacy settled) gifts; a Received (in-review) or failed gift counts nowhere; a line-based gift has no legacy receipt link or statement year until WP8c", () => {
     const fundLine = (donation: string, fund: string, amount: number) => [
       {
         donation_id: donation,
@@ -282,13 +282,13 @@ describe("AL-2681 WP8a part 2 rest, PR 1: what a person reads of a line-based gi
       now: new Date("2026-11-27T12:00:00Z"),
     });
     expect(built.summary).toMatchObject({
-      yearToDateCents: 15300,
-      lifetimeGivenCents: 17800,
-      giftCount: 3,
-      supportedDesignationCount: 3,
+      yearToDateCents: 5000,
+      lifetimeGivenCents: 7500,
+      giftCount: 2,
+      supportedDesignationCount: 2,
       receiptCount: 1,
       statementYears: [2025],
-      latestImpactLabel: "Fund f-received",
+      latestImpactLabel: "Fund f-posted",
     });
     const byId = Object.fromEntries(built.donations.map((d) => [d.id, d]));
     for (const id of ["declined", "received", "posted"])
@@ -315,7 +315,7 @@ describe("AL-2681 WP8a part 2 rest, PR 1: what a person reads of a line-based gi
     });
   });
 
-  it("F6: with no stored totals, lifetime given and the gift count are the settled gifts' own; a failed or processing gift is in neither", () => {
+  it("F6 + never line 6: with no stored totals, lifetime given and the gift count are only Paid gifts; failed, processing and Received (in-review) gifts are in neither", () => {
     const built = buildDonorPortalSnapshot({
       profile,
       donor,
@@ -342,8 +342,8 @@ describe("AL-2681 WP8a part 2 rest, PR 1: what a person reads of a line-based gi
       now: new Date("2026-11-27T12:00:00Z"),
     });
     expect(built.summary).toMatchObject({
-      lifetimeGivenCents: 12800,
-      giftCount: 2,
+      lifetimeGivenCents: 2500,
+      giftCount: 1,
       receiptCount: 1,
     });
   });

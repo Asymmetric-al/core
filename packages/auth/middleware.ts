@@ -1,4 +1,8 @@
 import {
+  sessionCookieClient,
+  sessionCookiePolicyForRequest,
+} from "@asym/database/session-cookie";
+import {
   getSupabasePublicConfig,
   type SupabasePublicConfig,
 } from "@asym/database/supabase/config";
@@ -457,53 +461,46 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
       request: { headers: requestHeaders },
     });
     const refreshHeaders = new Headers();
+    const policy = sessionCookiePolicyForRequest(request, { url });
+    if (!policy) {
+      throw new Error("Supabase URL names no project.");
+    }
 
-    const supabase = createServerClient(url, key, {
-      cookies: {
-        getAll() {
-          return request.cookies.getAll();
-        },
-        setAll(
-          cookiesToSet: {
-            name: string;
-            value: string;
-            options?: Record<string, unknown>;
-          }[],
-          cacheHeaders: Record<string, string> = {},
-        ) {
-          cookiesToSet.forEach(({ name, value }) => {
-            request.cookies.set(name, value);
-          });
-          const cookieHeader = request.headers.get("cookie");
-          if (cookieHeader === null) requestHeaders.delete("cookie");
-          else requestHeaders.set("cookie", cookieHeader);
-          const previousCookies = supabaseResponse.cookies.getAll();
-          supabaseResponse = NextResponse.next({
-            request: { headers: requestHeaders },
-          });
-          previousCookies.forEach((cookie) => {
-            supabaseResponse.cookies.set(cookie);
-          });
-          cookiesToSet.forEach(({ name, value, options }) => {
-            supabaseResponse.cookies.set(
-              name,
-              value,
-              options as Record<string, unknown>,
-            );
-          });
-          Object.entries(cacheHeaders).forEach(([name, value]) => {
-            refreshHeaders.set(name, value);
-          });
-          refreshHeaders.forEach((value, name) => {
-            supabaseResponse.headers.set(name, value);
-          });
-        },
+    const session = sessionCookieClient(policy, {
+      getAll() {
+        return request.cookies.getAll();
+      },
+      setAll(cookiesToSet, cacheHeaders) {
+        cookiesToSet.forEach(({ name, value }) => {
+          request.cookies.set(name, value);
+        });
+        const cookieHeader = request.headers.get("cookie");
+        if (cookieHeader === null) requestHeaders.delete("cookie");
+        else requestHeaders.set("cookie", cookieHeader);
+        const previousCookies = supabaseResponse.cookies.getAll();
+        supabaseResponse = NextResponse.next({
+          request: { headers: requestHeaders },
+        });
+        previousCookies.forEach((cookie) => {
+          supabaseResponse.cookies.set(cookie);
+        });
+        cookiesToSet.forEach(({ name, value, options }) => {
+          supabaseResponse.cookies.set(name, value, options);
+        });
+        Object.entries(cacheHeaders).forEach(([name, value]) => {
+          refreshHeaders.set(name, value);
+        });
+        refreshHeaders.forEach((value, name) => {
+          supabaseResponse.headers.set(name, value);
+        });
       },
     });
+    const supabase = createServerClient(url, key, session.options);
 
     const {
       data: { user },
     } = await supabase.auth.getUser();
+    await session.settle();
     let userId = user?.id ?? null;
     let bypassSession: E2EAuthSession | null = null;
 

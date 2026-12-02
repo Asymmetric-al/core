@@ -2,6 +2,8 @@
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 
+const signalOf = (person: string) => `session-of-${person}`;
+
 /**
  * Check of the fix lists, JR1: once a Web Studio document's scope is retired
  * (here, another person signed in in another tab), its calls to Payload's
@@ -34,17 +36,13 @@ const SCOPE = {
 };
 
 /**
- * The configured project's session cookie, named as supabase-js names it
- * (`sb-<first label of the project's host>-auth-token`); only this one says
- * who is signed in (last read of the first release, L2).
+ * The tab signal on loopback HTTP; the session cookie is HttpOnly, so this
+ * opaque cookie is all a page can read of who is signed in (AL-2671 N6 PR 1).
  */
-const SESSION_COOKIE = `sb-${new URL(process.env.NEXT_PUBLIC_SUPABASE_URL!).hostname.split(".")[0]}-auth-token`;
+const SIGNAL = "asym-session";
 
-/** The browser client's session cookie for `userId`, as @supabase/ssr writes it. */
 function signInBrowserAs(userId: string) {
-  const json = JSON.stringify({ access_token: "t", user: { id: userId } });
-  const value = `base64-${Buffer.from(json).toString("base64url")}`;
-  document.cookie = `${SESSION_COOKIE}=${value}; path=/`;
+  document.cookie = `${SIGNAL}=${signalOf(userId)}; path=/`;
 }
 
 const sent: string[] = [];
@@ -68,10 +66,10 @@ beforeAll(() => {
 afterAll(() => {
   cleanup();
   window.fetch = originalFetch;
-  document.cookie = `${SESSION_COOKIE}=; max-age=0; path=/`;
+  document.cookie = `${SIGNAL}=; max-age=0; path=/`;
 });
 
-it("sends no REST call and no server function once another person signed in, and answers the refusal in the browser", async () => {
+it("sends no REST call and no server function once another person signed in, and answers the refusal in the browser (D-18, AL-2671 N6 PR 1: the other person shows in the tab signal)", async () => {
   signInBrowserAs(PERSON_A);
   const { WebStudioDocument } =
     await import("../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-document");

@@ -76,6 +76,20 @@ export interface ContributionOperationAuditEventInput {
   downstreamEffects?: Record<string, unknown>;
 }
 
+export type RefundRecordContext = Pick<
+  ContributionOperationAuditEventInput,
+  "actorProfileId" | "sourceSurface" | "stagedGiftId" | "reason"
+>;
+
+export type ContributionRefundExecution = ContributionProviderOutcome & {
+  decisionRecorded?: boolean;
+  executionRecord?: {
+    correctionId: string;
+    auditEventId: string;
+    createdByHolder?: true;
+  };
+};
+
 export interface ContributionProviderOutcome {
   provider: "stripe" | "resend" | "twenty" | "platform";
   status: string;
@@ -136,6 +150,12 @@ export interface ContributionCorrectionRecordInput {
   providerOutcome?: ContributionProviderOutcome | null;
 }
 
+export interface CorrectionRequestApprovalContext {
+  requestId: string;
+  deciderProfileId: string | null;
+  decisionReason: string | null;
+}
+
 export interface ContributionActionResult<TContribution = unknown> {
   canonicalContribution: TContribution;
   auditEventId: string;
@@ -150,6 +170,7 @@ export interface ContributionActionResult<TContribution = unknown> {
   receiptOutcome?: ReceiptDeliveryOutcome | null;
   /** True when an idempotent retry returned the previously applied adjustment. */
   idempotentReplay?: boolean;
+  decisionRecorded?: boolean;
   notification?: {
     decision: "sent" | "suppressed" | "blocked" | "failed" | "not_required";
     taskIds?: string[];
@@ -170,6 +191,8 @@ export interface ContributionActionDependencies<TContribution = unknown> {
     stagedGiftId: string;
     actorProfileId: string | null;
     note?: string | null;
+    expectedStagedGiftUpdatedAt?: string | null;
+    idempotencyKey?: string | null;
   }) => Promise<unknown>;
   retryStagedGift?: (input: {
     tenantId: string;
@@ -196,7 +219,10 @@ export interface ContributionActionDependencies<TContribution = unknown> {
     contributionId: string;
     donorId: string;
     expectedRevision?: string | null;
+    expectedStagedGiftUpdatedAt?: string | null;
     idempotencyKey: string;
+    reason?: string | null;
+    stagedGiftId?: string | null;
   }) => Promise<{
     before?: Record<string, unknown> | null;
     after?: Record<string, unknown> | null;
@@ -212,12 +238,14 @@ export interface ContributionActionDependencies<TContribution = unknown> {
     actorCapabilities?: string[];
     expectedRevision?: string | null;
     idempotencyKey?: string | null;
+    correctionRequestApproval?: CorrectionRequestApprovalContext | null;
   }) => Promise<{
     before?: Record<string, unknown> | null;
     after?: Record<string, unknown> | null;
     status?: "pending" | "applied" | "failed" | "voided";
     adjustmentId?: string | null;
     idempotentReplay?: boolean;
+    decisionRecorded?: boolean;
     receiptOutcome?: ReceiptDeliveryOutcome | null;
   }>;
   sendCorrectionNotification?: (input: {
@@ -235,6 +263,7 @@ export interface ContributionActionDependencies<TContribution = unknown> {
     taskIds?: string[];
   }>;
   refundContribution?: (input: {
+    recordContext?: RefundRecordContext;
     tenantId: string;
     contributionId: string;
     amount: number;
@@ -242,7 +271,8 @@ export interface ContributionActionDependencies<TContribution = unknown> {
     confirmationToken: string;
     expectedRevision?: string | null;
     idempotencyKey: string;
-  }) => Promise<ContributionProviderOutcome>;
+    correctionRequestApproval?: CorrectionRequestApprovalContext | null;
+  }) => Promise<ContributionRefundExecution>;
   /**
    * Links a provider-accepted pending refund attempt to the correction that
    * represents it, then immediately reconciles against authoritative provider
@@ -315,6 +345,7 @@ export interface ExecuteContributionActionInput<TContribution = unknown> {
    * bypasses request creation but never audit, reasons, or idempotency.
    */
   approvedRequestId?: string | null;
+  correctionRequestApproval?: CorrectionRequestApprovalContext | null;
   sourceSurface: ContributionSourceSurface;
   contributionId: string;
   stagedGiftId?: string | null;
@@ -331,6 +362,7 @@ export interface ExecuteContributionActionInput<TContribution = unknown> {
    * Stale saves are rejected server-side with a recovery path (ADR-CD-022).
    */
   expectedRevision?: string | null;
+  expectedStagedGiftUpdatedAt?: string | null;
   /** Caller idempotency key so retried saves cannot double-apply. */
   idempotencyKey?: string | null;
   organizationSettings?: ContributionOperationOrganizationSettings;

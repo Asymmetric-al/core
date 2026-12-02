@@ -1813,7 +1813,7 @@ describe("MAJOR-10: defaults.run shell resolution and the workflow key allowlist
     ["gate", "timeout-minutes", 5],
     ["reject", "outputs", { a: "b" }],
   ] as const)("a %s job with '%s' is not modelled", (role, key, value) => {
-    const job = { ...realJob(role), [key]: value } as WorkflowJob;
+    const job = Object.assign(realJob(role), { [key]: value });
     expect(modelledKeyProblems(job, role).join("\n")).toMatch(
       new RegExp(`Job \\(${role}\\) key '${key}' is not modelled`),
     );

@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import {
   buildContributionActionAvailability,
   type ContributionActionAvailability,
+  type LineBasedRefundApprovalBlock,
 } from "./action-availability";
 import {
   buildContributionCrmPostState,
@@ -62,6 +63,7 @@ export type ContributionDetailDonationInput = {
   refundedAt: string | null;
   refundAmount: number;
   source: string | null;
+  intakeFormat?: string | null;
   createdAt: string;
   updatedAt: string;
 };
@@ -89,6 +91,7 @@ export interface ContributionDetailInput {
     crmPostStatus: string | null;
     reviewReason: string | null;
     twentyRecordId: string | null;
+    updatedAt?: string | null;
     holds?: GiftHold[];
   } | null;
   auditEvents?: Array<{
@@ -168,6 +171,9 @@ export interface ContributionDetailInput {
     /** Most recent gift date among the donations linked to this agreement. */
     lastLinkedGiftAt: string | null;
   } | null;
+  isLineBasedGift?: boolean;
+  isPostedLineBasedGift?: boolean;
+  lineBasedRefundApprovalBlock?: LineBasedRefundApprovalBlock;
 }
 
 export interface ContributionDetail {
@@ -262,6 +268,8 @@ export interface ContributionDetail {
   >;
   /** Server-computed action availability (ADR-CD-017 / ADR-CD-018). */
   actionAvailability: ContributionActionAvailability[];
+  isLineBasedGift: boolean;
+  isPostedLineBasedGift: boolean;
   /** Original donation truth — never mutated by corrections (ADR-CD-004). */
   original: {
     amountCents: number;
@@ -432,6 +440,7 @@ function buildContributionRevision(input: {
           crmPostStatus: input.stagedGift.crmPostStatus,
           reviewReason: input.stagedGift.reviewReason,
           twentyRecordId: input.stagedGift.twentyRecordId,
+          updatedAt: input.stagedGift.updatedAt ?? null,
         }
       : null,
     crmLinks: [...input.crmLinks]
@@ -657,6 +666,11 @@ export function buildContributionDetail(
     (donation.isRecurring || donation.recurringInterval) &&
     !hasInternalRecurringLink,
   );
+  const isLineBasedGift =
+    input.isLineBasedGift ?? donation.intakeFormat === "line_based";
+  const isPostedLineBasedGift =
+    input.isPostedLineBasedGift ??
+    (isLineBasedGift && stagedGift?.status === "posted");
 
   return {
     shared,
@@ -759,6 +773,9 @@ export function buildContributionDetail(
       paymentStatus: effective.paymentStatus,
       hasCrmPostFailure: crmPostState.failedScopes.length > 0,
       crmPostFailedScopes: crmPostState.failedScopes,
+      isLineBasedGift,
+      isPostedLineBasedGift,
+      lineBasedRefundApprovalBlock: input.lineBasedRefundApprovalBlock ?? null,
       refund: {
         // Refundable basis is the ORIGINAL donation amount (what the
         // provider charged), never the adjusted effective amount, so the
@@ -770,6 +787,8 @@ export function buildContributionDetail(
         ),
       },
     }),
+    isLineBasedGift,
+    isPostedLineBasedGift,
     tasks: [],
     batches: [],
     donorVisible: {

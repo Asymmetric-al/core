@@ -1,10 +1,6 @@
 "use client";
 
-import {
-  readPlatformHistory,
-  type PlatformHistory,
-  type PlatformHistoryRow,
-} from "@asym/auth/operator-mfa";
+import { readPlatformHistory } from "@asym/auth/operator-mfa-client";
 import { Alert, AlertDescription } from "@asym/ui/components/shadcn/alert";
 import { Button } from "@asym/ui/components/shadcn/button";
 import {
@@ -23,6 +19,11 @@ import {
 } from "@asym/ui/components/shadcn/item";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
+
+import type {
+  PlatformHistory,
+  PlatformHistoryRow,
+} from "@asym/auth/operator-mfa";
 
 const TITLE = "Changes with no organization";
 const DESCRIPTION =

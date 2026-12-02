@@ -2,6 +2,8 @@
 import { cleanup, render } from "@testing-library/react";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 
+const signalOf = (person: string) => `session-of-${person}`;
+
 /**
  * Last read of the first release, L1: Web Studio's document fetch decides
  * once per call. Asked "retired?" and then "which scope?" in two reads, a
@@ -20,10 +22,10 @@ vi.mock(
       >();
     return {
       ...real,
-      readBrowserSessionUserId: () =>
+      readBrowserSessionSignal: () =>
         reads.queue.length > 0
           ? reads.queue.shift()
-          : real.readBrowserSessionUserId(),
+          : real.readBrowserSessionSignal(),
     };
   },
 );
@@ -71,10 +73,10 @@ afterAll(() => {
   window.fetch = originalFetch;
 });
 
-it("a session that changes between two cookie reads never sends a REST call without the document's claims", async () => {
+it("a session that changes between two cookie reads never sends a REST call without the document's claims (D-18, AL-2671 N6 PR 1: the reads are of the tab signal)", async () => {
   const { WebStudioDocument } =
     await import("../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-document");
-  reads.queue.push(PERSON_A);
+  reads.queue.push(signalOf(PERSON_A));
   render(
     <WebStudioDocument
       scope={SCOPE}
@@ -88,7 +90,12 @@ it("a session that changes between two cookie reads never sends a REST call with
     </WebStudioDocument>,
   );
 
-  reads.queue.push(PERSON_A, PERSON_B, PERSON_B, PERSON_B);
+  reads.queue.push(
+    signalOf(PERSON_A),
+    signalOf(PERSON_B),
+    signalOf(PERSON_B),
+    signalOf(PERSON_B),
+  );
   await window.fetch("/web-studio/api/pages/7?draft=true", {
     method: "PATCH",
     body: "{}",

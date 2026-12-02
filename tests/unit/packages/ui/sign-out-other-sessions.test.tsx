@@ -10,10 +10,8 @@ import {
 } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-const auth = vi.hoisted(() => ({ signOut: vi.fn() }));
-vi.mock("@asym/database/supabase", () => ({
-  createBrowserClient: () => ({ auth }),
-}));
+const api = vi.hoisted(() => ({ ownApiFetch: vi.fn() }));
+vi.mock("@asym/database/own-api", () => ({ ownApiFetch: api.ownApiFetch }));
 const scope = vi.hoisted(() => ({ kind: "unscoped" as string }));
 vi.mock("@asym/database/document-scope", () => ({
   readDocumentScopeForSend: () => ({ kind: scope.kind }),
@@ -41,25 +39,27 @@ describe("SignOutOtherSessions", () => {
     expect((await screen.findByRole("alert")).textContent).toContain(
       "Reload the page",
     );
-    expect(auth.signOut).not.toHaveBeenCalled();
+    expect(api.ownApiFetch).not.toHaveBeenCalled();
   });
 
-  it("signs out every other session and keeps this one", async () => {
-    auth.signOut.mockResolvedValue({ error: null });
+  it("signs out every other session and keeps this one (D-18, AL-2671 N6 PR 1: through Core's /api/auth/other-sessions on the page's own cookie)", async () => {
+    api.ownApiFetch.mockResolvedValue(new Response(null, { status: 200 }));
     render(<SignOutOtherSessions />);
     fireEvent.click(
       screen.getByRole("button", { name: "Sign out other devices" }),
     );
     await waitFor(() =>
-      expect(auth.signOut).toHaveBeenCalledWith({ scope: "others" }),
+      expect(api.ownApiFetch).toHaveBeenCalledWith("/api/auth/other-sessions", {
+        method: "POST",
+      }),
     );
     expect((await screen.findByRole("status")).textContent).toContain(
       "You’re signed out everywhere else.",
     );
   });
 
-  it("says so when it couldn't sign the other devices out", async () => {
-    auth.signOut.mockResolvedValue({ error: { message: "network" } });
+  it("says so when it couldn't sign the other devices out (D-18, AL-2671 N6 PR 1: through Core's /api/auth/other-sessions on the page's own cookie)", async () => {
+    api.ownApiFetch.mockResolvedValue(new Response(null, { status: 503 }));
     render(<SignOutOtherSessions />);
     fireEvent.click(
       screen.getByRole("button", { name: "Sign out other devices" }),
@@ -70,8 +70,8 @@ describe("SignOutOtherSessions", () => {
   });
 
   it("keeps focus on the button while it works and ignores repeat presses", async () => {
-    let finish!: (value: { error: null }) => void;
-    auth.signOut.mockReturnValue(
+    let finish!: (value: Response) => void;
+    api.ownApiFetch.mockReturnValue(
       new Promise((resolve) => {
         finish = resolve;
       }),
@@ -91,10 +91,10 @@ describe("SignOutOtherSessions", () => {
     expect(button.hasAttribute("disabled")).toBe(false);
     expect(button.getAttribute("aria-disabled")).toBe("true");
     fireEvent.click(button);
-    expect(auth.signOut).toHaveBeenCalledTimes(1);
+    expect(api.ownApiFetch).toHaveBeenCalledTimes(1);
 
     await act(async () => {
-      finish({ error: null });
+      finish(new Response(null, { status: 200 }));
     });
     expect(screen.getByRole("button", { name: "Sign out other devices" })).toBe(
       button,

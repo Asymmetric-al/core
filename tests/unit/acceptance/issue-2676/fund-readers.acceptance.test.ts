@@ -3,10 +3,17 @@ import { describe, expect, it } from "vitest";
 
 describe("giving target boundaries", () => {
   it.each(["apps/admin/src/cms/tenancy/core-session.ts"])(
-    "%s filters system funds in its project picker lookup (D-18: WP6 part 2b moves both fund reads to the caller-session helper)",
+    "%s filters system funds in its project lookup via web_studio_fund_subject (AL-2680 WP7 PR 3)",
     (path) => {
-      expect(readFileSync(path, "utf8")).toMatch(
-        /\.from\("funds"\)\s*\.select\([^;]+?\.is\("system_purpose", null\)/,
+      const source = readFileSync(path, "utf8");
+      expect(source).toMatch(/\.rpc\("web_studio_fund_subject"/);
+      expect(source).not.toMatch(/\.from\("funds"\)/);
+      const migration = readFileSync(
+        "supabase/migrations/20261202011100_wp7_3_publish_commands.sql",
+        "utf8",
+      );
+      expect(migration).toMatch(
+        /CREATE FUNCTION public\.web_studio_fund_subject[\s\S]*?AND f\.system_purpose IS NULL/,
       );
     },
   );
