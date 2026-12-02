@@ -562,73 +562,27 @@ STABLE
 SECURITY INVOKER
 SET search_path = ''
 AS $$
-  WITH RECURSIVE reached(release_id, ref_workers, ref_funds, ref_paths) AS (
-    SELECT r.id,
-           CASE
-             WHEN r.ministry_assignment_id IS NOT NULL
-               THEN r.referenced_worker_ids || r.ministry_assignment_id
-             ELSE r.referenced_worker_ids
-           END,
-           CASE
-             WHEN r.fund_id IS NOT NULL
-               THEN r.referenced_fund_ids || r.fund_id
-             ELSE r.referenced_fund_ids
-           END,
-           r.referenced_page_paths
-      FROM public.site_release_heads AS h
-      JOIN public.site_releases AS r
-        ON r.tenant_id = h.tenant_id
-       AND r.id = h.release_id
-     WHERE h.tenant_id = p_tenant_id
-       AND h.site_id = p_site_id
-       AND h.doc_kind = 'page'
-       AND h.locale = p_locale
-       AND h.status = 'live'
-       AND h.path = ANY (COALESCE(p_paths, '{}'::TEXT[]))
-    UNION
-    SELECT r2.id,
-           CASE
-             WHEN r2.ministry_assignment_id IS NOT NULL
-               THEN r2.referenced_worker_ids || r2.ministry_assignment_id
-             ELSE r2.referenced_worker_ids
-           END,
-           CASE
-             WHEN r2.fund_id IS NOT NULL
-               THEN r2.referenced_fund_ids || r2.fund_id
-             ELSE r2.referenced_fund_ids
-           END,
-           r2.referenced_page_paths
-      FROM reached AS prev
-      JOIN public.site_release_heads AS h2
-        ON h2.tenant_id = p_tenant_id
-       AND h2.site_id = p_site_id
-       AND h2.doc_kind = 'page'
-       AND h2.locale = p_locale
-       AND h2.status = 'live'
-       AND h2.path = ANY (prev.ref_paths)
-      JOIN public.site_releases AS r2
-        ON r2.tenant_id = h2.tenant_id
-       AND r2.id = h2.release_id
-  )
   SELECT
     COALESCE(
-      (
-        SELECT pg_catalog.array_agg(DISTINCT w ORDER BY w)
-          FROM reached AS rc,
-               LATERAL pg_catalog.unnest(rc.ref_workers) AS uw(w)
-         WHERE w IS NOT NULL
-      ),
+      pg_catalog.array_agg(DISTINCT r.ministry_assignment_id ORDER BY r.ministry_assignment_id)
+        FILTER (WHERE r.ministry_assignment_id IS NOT NULL),
       '{}'::UUID[]
     ) AS worker_ids,
     COALESCE(
-      (
-        SELECT pg_catalog.array_agg(DISTINCT f ORDER BY f)
-          FROM reached AS rc,
-               LATERAL pg_catalog.unnest(rc.ref_funds) AS uf(f)
-         WHERE f IS NOT NULL
-      ),
+      pg_catalog.array_agg(DISTINCT r.fund_id ORDER BY r.fund_id)
+        FILTER (WHERE r.fund_id IS NOT NULL),
       '{}'::UUID[]
-    ) AS fund_ids;
+    ) AS fund_ids
+    FROM public.site_release_heads AS h
+    JOIN public.site_releases AS r
+      ON r.tenant_id = h.tenant_id
+     AND r.id = h.release_id
+   WHERE h.tenant_id = p_tenant_id
+     AND h.site_id = p_site_id
+     AND h.doc_kind = 'page'
+     AND h.locale = p_locale
+     AND h.status = 'live'
+     AND h.path = ANY (COALESCE(p_paths, '{}'::TEXT[]));
 $$;
 ALTER FUNCTION private.resolve_referenced_page_targets(UUID, UUID, TEXT, TEXT[]) OWNER TO postgres;
 REVOKE ALL ON FUNCTION private.resolve_referenced_page_targets(UUID, UUID, TEXT, TEXT[]) FROM PUBLIC, anon, authenticated, service_role;
@@ -1600,8 +1554,8 @@ BEGIN
     RETURN;
   END IF;
 
-  WITH RECURSIVE withdrawn_heads(id, site_id, locale, path) AS (
-    SELECT h.id, h.site_id, h.locale, h.path
+  WITH direct_heads AS (
+    SELECT h.id
       FROM public.site_release_heads AS h
       JOIN public.site_releases AS r
         ON r.tenant_id = h.tenant_id
@@ -1619,19 +1573,60 @@ BEGIN
            )
          )
        )
+  ),
+  linked_target_pages AS (
+    SELECT h.site_id, h.locale, h.path
+      FROM public.site_release_heads AS h
+      JOIN public.site_releases AS r
+        ON r.tenant_id = h.tenant_id
+       AND r.id = h.release_id
+     WHERE h.tenant_id = p_tenant_id
+       AND h.doc_kind = 'page'
+       AND h.status = 'live'
+       AND h.path IS NOT NULL
+       AND (
+         (
+           p_include_structural
+           AND (
+             r.ministry_assignment_id = ANY (v_workers)
+             OR (
+               r.fund_id IS NOT NULL
+               AND EXISTS (
+                 SELECT 1
+                   FROM public.funds AS f
+                  WHERE f.tenant_id = p_tenant_id
+                    AND f.id = r.fund_id
+                    AND f.missionary_id = ANY (v_workers)
+               )
+             )
+           )
+         )
+         OR (
+           pg_catalog.cardinality(v_withheld_names) > 0
+           AND EXISTS (
+             SELECT 1
+               FROM private.screened_address_lines(h.path) AS al(line)
+               JOIN pg_catalog.unnest(v_withheld_names) AS wn(pat)
+                 ON pg_catalog.strpos(al.line, wn.pat) > 0
+           )
+         )
+       )
+  ),
+  withdrawn_heads AS (
+    SELECT dh.id
+      FROM direct_heads AS dh
     UNION
-    SELECT h2.id, h2.site_id, h2.locale, h2.path
-      FROM withdrawn_heads AS w
+    SELECT h2.id
+      FROM linked_target_pages AS ltp
       JOIN public.site_release_heads AS h2
         ON h2.tenant_id = p_tenant_id
-       AND h2.site_id = w.site_id
-       AND h2.locale = w.locale
+       AND h2.site_id = ltp.site_id
+       AND h2.locale = ltp.locale
        AND h2.status = 'live'
       JOIN public.site_releases AS r2
         ON r2.tenant_id = h2.tenant_id
        AND r2.id = h2.release_id
-     WHERE w.path IS NOT NULL
-       AND w.path = ANY (r2.referenced_page_paths)
+     WHERE ltp.path = ANY (r2.referenced_page_paths)
   )
   UPDATE public.site_release_heads AS h
      SET status = 'withdrawn',

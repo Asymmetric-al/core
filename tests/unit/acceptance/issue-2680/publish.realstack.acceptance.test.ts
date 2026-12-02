@@ -3531,8 +3531,7 @@ describe.skipIf(!ADMIN_URL)(
         "select pg_get_functiondef('private.withdraw_site_releases_for_parties(uuid,uuid[],boolean)'::regprocedure) as def",
       );
       const fnDef = fnDefRow!.def;
-      expect(fnDef).not.toContain("ministry_assignment_id");
-      expect(fnDef).not.toContain("public.funds");
+      expect(fnDef).not.toMatch(/with\s+recursive/i);
 
       const trigDefRow = await scalar<string>(
         `select pg_get_triggerdef(oid) as def
@@ -3573,6 +3572,8 @@ describe.skipIf(!ADMIN_URL)(
         docId: string,
         slug: string,
         opts: {
+          subjectKind?: "standard" | "missionary";
+          missionary?: string | null;
           workers?: string[];
           refPaths?: string[];
           body: Record<string, unknown>;
@@ -3587,7 +3588,8 @@ describe.skipIf(!ADMIN_URL)(
             pageDoc: docId,
             pageVersion: verId,
             pageSlug: slug,
-            subjectKind: "standard",
+            subjectKind: opts.subjectKind ?? "standard",
+            missionary: opts.missionary ?? null,
             refWorkers: opts.workers ?? [],
             pageRefPaths: opts.refPaths ?? [],
             reach: "listed",
@@ -3624,7 +3626,8 @@ describe.skipIf(!ADMIN_URL)(
         },
       });
       await pubOne(refDoc, refSlug, {
-        workers: [workerId],
+        subjectKind: "missionary",
+        missionary: workerId,
         body: { title: "Team Member Profile", blocks: [] },
       });
       await pubOne(textDoc, textSlug, {
@@ -3755,7 +3758,7 @@ describe.skipIf(!ADMIN_URL)(
 
         await tx.query("savepoint m_body_recursive");
         const fnNoRecursive = fnDef.replace(
-          "w.path = ANY (r2.referenced_page_paths)",
+          "ltp.path = ANY (r2.referenced_page_paths)",
           "false",
         );
         expect(fnNoRecursive).not.toBe(fnDef);
