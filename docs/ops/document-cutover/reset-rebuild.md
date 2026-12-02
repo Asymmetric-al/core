@@ -1,6 +1,6 @@
 # Fresh reset/rebuild procedure — Phase 18 document cutover
 
-**Procedure version:** 4
+**Procedure version:** 5
 **Owner:** Phase 18 Generated Documents (`docs/prds/sitestacker-parity/phase-18-receipt-pdf-template-system.md`, D17)
 **Consumed by:** `scripts/document-cutover/assess-document-cutover.ts` (presence + digest verified; never executed by the gate)
 
