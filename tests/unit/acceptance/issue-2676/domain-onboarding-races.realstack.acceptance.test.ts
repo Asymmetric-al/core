@@ -1,3 +1,4 @@
+import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -5,6 +6,8 @@ import path from "node:path";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { psqlConnection } from "../../../../scripts/lib/psql.mjs";
+import { VERIFIED_NAME_TIMEOUT_MS } from "../../../../packages/auth/verified-name";
 import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2675/harness";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
@@ -1437,6 +1440,149 @@ describe.skipIf(!ADMIN_URL)(
           .map((r) => String(r.reason));
         if (rejected.length > 0) {
           throw new Error(`G2 race cleanup failed: ${rejected.join("; ")}`);
+        }
+      }
+    });
+
+    it("P2: after its lock block, the Down waits shorter than the resolver timeout (2s < 3s) and fails whole on a contended schema GRANT", async () => {
+      const rollbackFile = path.resolve(
+        process.cwd(),
+        "supabase/migrations/rollback_20261201040000_n5_1_domain_onboarding.sql",
+      );
+      const rollbackSql = readFileSync(rollbackFile, "utf8");
+      const afterLockIdx = rollbackSql.indexOf("$locks$;");
+      expect(afterLockIdx).toBeGreaterThan(-1);
+      const afterLocks = rollbackSql.slice(afterLockIdx + "$locks$;".length);
+      const timeoutMatch =
+        /SET\s+LOCAL\s+lock_timeout\s*=\s*'(\d+)(ms|s)'\s*;/i.exec(afterLocks);
+      expect(
+        timeoutMatch,
+        "rollback file must set a shorter SET LOCAL lock_timeout after the $locks$ block",
+      ).not.toBeNull();
+      const timeoutMs =
+        Number(timeoutMatch![1]) *
+        (timeoutMatch![2]!.toLowerCase() === "s" ? 1000 : 1);
+      expect(timeoutMs).toBeLessThan(VERIFIED_NAME_TIMEOUT_MS);
+
+      const { connection, env } = psqlConnection(ADMIN_URL);
+      const runRollbackWithDeadline = (
+        hardLimitMs: number,
+      ): Promise<{
+        status: number;
+        stderr: string;
+        elapsedMs: number;
+      }> =>
+        new Promise((resolve, reject) => {
+          const startedAt = Date.now();
+          const child = spawn(
+            "psql",
+            [connection, "-X", "-v", "ON_ERROR_STOP=1", "-f", rollbackFile],
+            {
+              cwd: process.cwd(),
+              env,
+              shell: false,
+              stdio: ["ignore", "pipe", "pipe"],
+            },
+          );
+          let stderr = "";
+          let settled = false;
+          child.stderr?.setEncoding("utf8");
+          child.stderr?.on("data", (chunk: string) => {
+            stderr += chunk;
+          });
+          const timer = setTimeout(() => {
+            if (settled) return;
+            settled = true;
+            if (child.pid !== undefined) {
+              try {
+                process.kill(child.pid, "SIGKILL");
+              } catch {
+                void 0;
+              }
+            }
+            reject(
+              new Error(
+                `P2 rollback psql timed out after ${hardLimitMs}ms waiting for lock timeout; stderr: ${stderr}`,
+              ),
+            );
+          }, hardLimitMs);
+          child.on("error", (err) => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            reject(err);
+          });
+          child.on("close", (code) => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            resolve({
+              status: code ?? 1,
+              stderr,
+              elapsedMs: Date.now() - startedAt,
+            });
+          });
+        });
+
+      const hasLedger = (
+        await observer.query<{ present: boolean }>(
+          "select pg_catalog.to_regclass('supabase_migrations.schema_migrations') is not null as present",
+        )
+      ).rows[0]!.present;
+      let savedLaterRows: unknown[] = [];
+
+      try {
+        if (hasLedger) {
+          savedLaterRows = (
+            await observer.query<{ row_json: unknown }>(
+              "select pg_catalog.to_jsonb(sm) as row_json from supabase_migrations.schema_migrations as sm where sm.version > '20261201040100' order by sm.version",
+            )
+          ).rows.map((r) => r.row_json);
+          if (savedLaterRows.length > 0) {
+            await observer.query(
+              "delete from supabase_migrations.schema_migrations where version > '20261201040100'",
+            );
+          }
+        }
+
+        await s1.query("begin");
+        await s1.query("grant usage on schema tenant_guard to authenticated");
+
+        const outcome = await runRollbackWithDeadline(12_000);
+        expect(outcome.status).not.toBe(0);
+        expect(outcome.stderr).toMatch(
+          /canceling statement due to lock timeout/i,
+        );
+        expect(outcome.elapsedMs).toBeLessThan(4_000);
+
+        await s1.query("rollback");
+
+        const stillIntact = (
+          await observer.query<{ ok: boolean }>(
+            `select pg_catalog.to_regprocedure('public.activate_domain(uuid,text)') is not null
+                and pg_catalog.to_regclass('public.site_domain_verification_attempts') is not null as ok`,
+          )
+        ).rows[0]!.ok;
+        expect(stillIntact).toBe(true);
+      } finally {
+        const errors: string[] = [];
+        try {
+          await s1.query("rollback");
+        } catch (err) {
+          errors.push(`s1 rollback: ${String(err)}`);
+        }
+        if (savedLaterRows.length > 0) {
+          try {
+            await observer.query(
+              "insert into supabase_migrations.schema_migrations select (pg_catalog.jsonb_populate_record(null::supabase_migrations.schema_migrations, r)).* from unnest($1::jsonb[]) as r on conflict do nothing",
+              [savedLaterRows],
+            );
+          } catch (err) {
+            errors.push(`restore later ledger rows: ${String(err)}`);
+          }
+        }
+        if (errors.length > 0) {
+          throw new Error(`P2 race cleanup failed: ${errors.join("; ")}`);
         }
       }
     });
