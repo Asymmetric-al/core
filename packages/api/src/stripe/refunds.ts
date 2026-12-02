@@ -545,7 +545,7 @@ export async function reconcileAgedClaimedContributionRefundAttempt(params: {
         ).refund;
       } catch (error) {
         const rejection = describeStripeRefundError(error);
-        if (!rejection?.replayed || rejection.ambiguous) throw error;
+        if (!rejection || rejection.ambiguous) throw error;
         const result = await finalizeContributionRefundAttempt({
           supabaseAdmin,
           attempt,
@@ -753,7 +753,6 @@ export interface DescribedStripeRefundError {
    * terminal failures.
    */
   ambiguous: boolean;
-  replayed: boolean;
 }
 
 /**
@@ -772,7 +771,6 @@ export function describeStripeRefundError(
     type?: unknown;
     rawType?: unknown;
     statusCode?: unknown;
-    headers?: Record<string, unknown>;
     code?: unknown;
     message?: unknown;
   };
@@ -796,25 +794,32 @@ export function describeStripeRefundError(
       ? candidate.message
       : "Stripe rejected the refund request.";
 
+  const status = candidate.statusCode;
+  const requestRejected =
+    typeof status === "number"
+      ? status >= 400 && status < 500
+      : [
+          "StripeInvalidRequestError",
+          "StripeCardError",
+          "StripeAuthenticationError",
+          "StripePermissionError",
+        ].includes(errorType);
+  const uncertain =
+    status === 408 ||
+    status === 409 ||
+    status === 425 ||
+    status === 429 ||
+    [
+      "StripeConnectionError",
+      "StripeRateLimitError",
+      "StripeIdempotencyError",
+    ].includes(errorType) ||
+    errorCode === "rate_limit" ||
+    errorCode === "idempotency_key_in_use";
+
   return {
     errorCode,
     errorMessage,
-    replayed: Object.entries(candidate.headers ?? {}).some(
-      ([name, value]) =>
-        name.toLowerCase() === "idempotent-replayed" && value === "true",
-    ),
-    ambiguous:
-      candidate.statusCode === 408 ||
-      candidate.statusCode === 429 ||
-      (typeof candidate.statusCode === "number" &&
-        candidate.statusCode >= 500) ||
-      candidate.statusCode === 409 ||
-      errorCode === "rate_limit" ||
-      errorCode === "idempotency_key_in_use" ||
-      (errorType !== "StripeCardError" &&
-        !(
-          errorType === "StripeInvalidRequestError" &&
-          ["charge_already_refunded", "amount_too_large"].includes(errorCode)
-        )),
+    ambiguous: !requestRejected || uncertain,
   };
 }
