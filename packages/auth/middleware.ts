@@ -1,3 +1,4 @@
+import { isBackgroundRequest } from "@asym/database/session-activity";
 import {
   isSessionCookieName,
   sessionCookieClient,
@@ -12,6 +13,7 @@ import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
 import { reportAccessDiagnostic } from "./access-diagnostics";
+import { getBearerToken } from "./bearer";
 import { safeNextParam } from "./demo-login";
 import {
   assertSupabaseDatasourceAllowedForE2EBypass,
@@ -317,9 +319,7 @@ function isRoleAllowedForApp(
 }
 
 function userBearer(request: NextRequest): string | null {
-  const token = request.headers
-    .get("authorization")
-    ?.match(/^Bearer (\S+)$/i)?.[1];
+  const token = getBearerToken(request);
   if (!token) return null;
   try {
     const claims = JSON.parse(
@@ -417,7 +417,11 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
         .some(({ name }) => isSessionCookieName(gatePolicy, name));
     const bearer = isApi || isStudioApi ? userBearer(request) : null;
     if (bearer) {
-      const state = await readBearerStaffSession(bearer, null);
+      const state = await readBearerStaffSession(
+        bearer,
+        null,
+        !isBackgroundRequest(request),
+      );
       if (state.state !== "active" && state.state !== "unrestricted") {
         const status = state.state === "unavailable" ? 503 : 401;
         return NextResponse.json(

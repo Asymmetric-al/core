@@ -1,7 +1,7 @@
 "use client";
 
 import { EVE_LAUNCH_CANARY_IDS } from "@asym/api/eve/launch-readiness";
-import { ownApiFetch } from "@asym/database/own-api";
+import { backgroundApiFetch, ownApiFetch } from "@asym/database/own-api";
 import { useLocaleFormat } from "@asym/lib/hooks/use-locale-format";
 import { readJsonBody } from "@asym/lib/http/fetch-result";
 import { Alert, AlertDescription } from "@asym/ui/components/shadcn/alert";
@@ -62,8 +62,10 @@ const FAILED_CANARY_RESULTS = Object.fromEntries(
   EVE_LAUNCH_CANARY_IDS.map((id) => [id, false]),
 );
 
-async function loadReadiness(): Promise<LaunchReadinessResponse> {
-  const response = await ownApiFetch("/api/admin/eve/launch-readiness", {
+async function loadReadiness(
+  fetcher = ownApiFetch,
+): Promise<LaunchReadinessResponse> {
+  const response = await fetcher("/api/admin/eve/launch-readiness", {
     credentials: "same-origin",
     headers: { accept: "application/json" },
   });
@@ -598,7 +600,7 @@ export function EveLaunchReadinessPanel() {
   const manifestRef = useRef<HTMLTextAreaElement>(null);
   const query = useQuery({
     queryKey: QUERY_KEY,
-    queryFn: loadReadiness,
+    queryFn: () => loadReadiness(backgroundApiFetch),
     refetchInterval: 15_000,
     retry: false,
   });

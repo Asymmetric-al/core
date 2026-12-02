@@ -20,7 +20,7 @@ ALTER TABLE private.staff_session_proofs ENABLE ROW LEVEL SECURITY;
 ALTER TABLE private.staff_session_proofs FORCE ROW LEVEL SECURITY;
 REVOKE ALL ON private.staff_sessions, private.staff_session_proofs FROM PUBLIC, anon, authenticated, service_role;
 
-CREATE FUNCTION private.staff_session_state(p_user uuid, p_session uuid, p_tenant uuid)
+CREATE FUNCTION private.staff_session_state(p_user uuid, p_session uuid, p_tenant uuid, p_touch boolean DEFAULT true)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE
   v_started timestamptz;
@@ -72,7 +72,7 @@ BEGIN
     WHERE session_id = p_session AND tenant_id = p_tenant AND proved_at > v_now - interval '10 minutes';
   END IF;
 
-  IF p_tenant IS NULL AND v_seen < statement_timestamp() THEN
+  IF p_touch AND p_tenant IS NULL AND v_seen < statement_timestamp() THEN
     UPDATE private.staff_sessions SET last_seen_at = v_now WHERE session_id = p_session;
   END IF;
   RETURN jsonb_build_object('state', 'active', 'user_id', p_user, 'session_id', p_session, 'proof', v_proof);
@@ -110,9 +110,9 @@ REVOKE ALL ON FUNCTION private.staff_session_is_current(uuid,uuid), private.staf
 GRANT EXECUTE ON FUNCTION private.staff_session_is_current(uuid,uuid), private.staff_proof_is_fresh(uuid,uuid,uuid)
   TO tenant_guard;
 
-CREATE FUNCTION public.check_staff_session(p_tenant_id uuid)
+CREATE FUNCTION public.check_staff_session(p_tenant_id uuid, p_touch boolean DEFAULT true)
 RETURNS jsonb LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = '' AS $$
-  SELECT private.staff_session_state(auth.uid(), (auth.jwt()->>'session_id')::uuid, p_tenant_id);
+  SELECT private.staff_session_state(auth.uid(), (auth.jwt()->>'session_id')::uuid, p_tenant_id, p_touch);
 $$;
 
 CREATE FUNCTION public.record_staff_proof(p_user_id uuid, p_session_id uuid, p_tenant_id uuid, p_method text)
@@ -126,12 +126,12 @@ BEGIN
   RETURN true;
 END $$;
 
-ALTER FUNCTION private.staff_session_state(uuid,uuid,uuid) OWNER TO postgres;
-ALTER FUNCTION public.check_staff_session(uuid) OWNER TO postgres;
+ALTER FUNCTION private.staff_session_state(uuid,uuid,uuid,boolean) OWNER TO postgres;
+ALTER FUNCTION public.check_staff_session(uuid,boolean) OWNER TO postgres;
 ALTER FUNCTION public.record_staff_proof(uuid,uuid,uuid,text) OWNER TO postgres;
-REVOKE ALL ON FUNCTION private.staff_session_state(uuid,uuid,uuid), public.check_staff_session(uuid),
+REVOKE ALL ON FUNCTION private.staff_session_state(uuid,uuid,uuid,boolean), public.check_staff_session(uuid,boolean),
   public.record_staff_proof(uuid,uuid,uuid,text) FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.check_staff_session(uuid) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.check_staff_session(uuid,boolean) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.record_staff_proof(uuid,uuid,uuid,text) TO service_role;
 
 COMMIT;

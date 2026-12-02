@@ -1,3 +1,4 @@
+import { getBearerToken } from "@asym/auth/bearer";
 import { requestScopeHeaders } from "@asym/database/request-scope-headers";
 import {
   isSessionCookieName,
@@ -11,21 +12,6 @@ import { createServerClient } from "@supabase/ssr";
 import type { RequestScope } from "@asym/database/request-scope-headers";
 
 export type RequestSessionClient = Awaited<ReturnType<typeof createClient>>;
-
-function getBearerToken(request: Request): string | null {
-  const authorizationHeader = request.headers.get("authorization")?.trim();
-  if (!authorizationHeader) {
-    return null;
-  }
-
-  const [scheme, ...tokenParts] = authorizationHeader.split(" ");
-  if (scheme?.toLowerCase() !== "bearer") {
-    return null;
-  }
-
-  const token = tokenParts.join(" ").trim();
-  return token || null;
-}
 
 /**
  * Whether the request carries a Supabase session the request's own client

@@ -1,5 +1,7 @@
+import { getBearerToken } from "@asym/auth/bearer";
 import { hasTenantAdministratorMembership } from "@asym/auth/permissions";
 import { readBearerStaffSession } from "@asym/auth/staff-bearer-session";
+import { isBackgroundRequest } from "@asym/database/session-activity";
 import {
   sessionCookieClient,
   sessionCookiePolicyForRequest,
@@ -50,21 +52,6 @@ function createUnauthenticatedContext(): AuthContext {
   };
 }
 
-function getBearerToken(request: Request): string | null {
-  const authorizationHeader = request.headers.get("authorization")?.trim();
-  if (!authorizationHeader) {
-    return null;
-  }
-
-  const [scheme, ...tokenParts] = authorizationHeader.split(" ");
-  if (scheme?.toLowerCase() !== "bearer") {
-    return null;
-  }
-
-  const token = tokenParts.join(" ").trim();
-  return token || null;
-}
-
 function parseCookieHeader(cookieHeader: string) {
   return cookieHeader
     .split(";")
@@ -93,7 +80,11 @@ async function resolveRequestAuthContext(request: Request) {
   async function verifySession(candidate: Request, token: string) {
     const auth = await getAuthContext(candidate, EVE_ADMIN_AUTH_OPTIONS);
     if (!auth.isAuthenticated || !auth.userId || !auth.tenantId) return auth;
-    const state = await readBearerStaffSession(token, null);
+    const state = await readBearerStaffSession(
+      token,
+      null,
+      !isBackgroundRequest(candidate),
+    );
     if (state.state !== "active" || state.userId !== auth.userId)
       return createUnauthenticatedContext();
     return auth;

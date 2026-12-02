@@ -328,3 +328,58 @@ test("a thirteen-hour session ends for staff and remains usable for a donor-only
     await deleteUser(env, user);
   }
 });
+
+test("a background Eve poll expires an unattended staff session", async ({
+  page,
+  baseURL,
+}, testInfo) => {
+  test.skip(
+    testInfo.project.name !== "auth-mail-admin",
+    "Mission Control only.",
+  );
+  if (!baseURL || !env) return;
+  const email = uniqueTestEmail("idle-poll");
+  const user = await createConfirmedUser(env, {
+    email,
+    password: PASSWORD,
+    membership: {
+      role: "staff",
+      staffRole: "finance",
+      tenantId: AUTH_MAIL_TENANT_ID,
+    },
+  });
+  try {
+    await withOwner(env, (db) =>
+      db.query(
+        "update authz.memberships set is_tenant_admin=true where user_id=$1 and tenant_id=$2 and role='staff'",
+        [user, AUTH_MAIL_TENANT_ID],
+      ),
+    );
+    await signIn(page, email);
+    await expect(page).toHaveURL(new URL(TENANT_HOME, baseURL).href);
+    const marked = page.waitForRequest(
+      (req) =>
+        new URL(req.url()).pathname.endsWith("/api/admin/eve/governance") &&
+        req.headers()["x-asym-background"] === "1",
+    );
+    await page.goto(TENANT_HOME + "/settings/eve");
+    await marked;
+    await page.waitForLoadState("networkidle");
+    const expired = page.waitForResponse(
+      (res) =>
+        new URL(res.url()).pathname.includes("/api/admin/eve/") &&
+        res.request().headers()["x-asym-background"] === "1" &&
+        res.status() === 401,
+    );
+    await withOwner(env, async (db) => {
+      const aged = await db.query(
+        "update private.staff_sessions set last_seen_at=clock_timestamp()-interval '61 minutes' where session_id in (select id from auth.sessions where user_id=$1)",
+        [user],
+      );
+      expect(aged.rowCount).toBe(1);
+    });
+    expect((await expired).headers()["cache-control"]).toContain("no-store");
+  } finally {
+    await deleteUser(env, user);
+  }
+});

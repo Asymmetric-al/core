@@ -73,22 +73,25 @@ describe.each([false, true])(
   },
 );
 
-it("checks staff bearer access on an API request without a cookie", async () => {
-  bearer.mockResolvedValue({ state: "expired" });
-  const body = Buffer.from(JSON.stringify({ role: "authenticated" })).toString(
-    "base64url",
-  );
-  const res = await gate(
-    new NextRequest("http://admin.localhost/api/admin/reports", {
-      headers: {
-        host: "admin.localhost",
-        authorization: "Bearer fixture." + body + ".signature",
-      },
-    }),
-  );
-  expect(res.status).toBe(401);
-  expect(res.headers.get("cache-control")).toContain("no-store");
-});
+it.each([" ", "  "])(
+  "checks the same staff bearer as the API handler for scheme separator %j",
+  async (space) => {
+    bearer.mockResolvedValue({ state: "expired" });
+    const body = Buffer.from(
+      JSON.stringify({ role: "authenticated" }),
+    ).toString("base64url");
+    const res = await gate(
+      new NextRequest("http://admin.localhost/api/admin/reports", {
+        headers: {
+          host: "admin.localhost",
+          authorization: "Bearer" + space + "fixture." + body + ".signature",
+        },
+      }),
+    );
+    expect(res.status).toBe(401);
+    expect(res.headers.get("cache-control")).toContain("no-store");
+  },
+);
 
 it("the admitted front keeps an expiry redirect on Core when the upstream is the Core login origin", async () => {
   const { rebaseLocation } = await import("../../../packages/auth/front");
@@ -105,4 +108,27 @@ it("the admitted front keeps an expiry redirect on Core when the upstream is the
   expect(rebaseLocation(result, upstream, origin).headers.get("location")).toBe(
     upstream + "/login",
   );
+});
+
+it.each([
+  ["x-asym-background", "1"],
+  ["next-router-prefetch", "1"],
+  ["next-router-segment-prefetch", "/_tree"],
+  ["purpose", "prefetch"],
+])("checks %s without extending the idle deadline", async (header, value) => {
+  const response = await gate(
+    new NextRequest("http://localhost/api/admin/action", {
+      headers: {
+        host: "localhost",
+        cookie: "sb-local-db-auth-token=fixture",
+        [header]: value,
+      },
+    }),
+  );
+  expect(session.rpc).toHaveBeenCalledWith("check_staff_session", {
+    p_tenant_id: null,
+    p_touch: false,
+  });
+  expect(response.status).toBe(401);
+  expect(response.headers.get("cache-control")).toContain("no-store");
 });

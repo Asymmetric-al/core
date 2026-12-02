@@ -2,7 +2,7 @@
 
 ## Why
 
-On 21 November 2026 the owner decided how organizations are addressed:
+On 21 November 2026 the owner initially decided how organizations are addressed (superseded for sign-in, callbacks, session cookies and signed-in surfaces by the 2 December 2026 decision below):
 
 > For the domain question, the decision is that every tenant's website and
 > dashboards use 100% tenant-owned domains. The entire experience belongs to the
@@ -30,30 +30,44 @@ assumptions.
 A revised domain and routing plan (revision 4 of 21 November 2026) was written
 and checked against `develop`. It put twelve decisions to the owner. On
 24 November 2026 a ruling under the owner's standing rule D-16 settled all
-twelve. Decision 1, where the signed-in areas live, is the owner's own choice:
-paths on one domain. The ruling records what that choice costs. Nothing in the
-ruling commits money.
+twelve; decision 1 kept paths on one domain (now dated history for signed-in
+surfaces). The ruling records what that choice costs. Nothing in the ruling
+commits money.
+
+**Amended 2 December 2026 (issue #2877, item 61):** the owner decided: "sign-in
+always happens on our own domain; the organization's domain shows the public
+website and hands off to ours. Nothing new to build."
+(https://github.com/Asymmetric-al/core/issues/2877#issuecomment-7348110177).
+That decision supersedes the 21 November and 24 November clauses above wherever
+they placed sign-in, callbacks, session cookies or signed-in surfaces on
+tenant-owned names.
 
 ## What Changes
 
-- **Accepted intent.** Every tenant-facing surface (website, donor account,
-  Mission Control, missionary workspace, sign-in and mail links) is served only
-  on names the organization owns and Core has verified. No Asym address is on a
-  tenant-facing path or is a required dependency. Nothing tenant-facing is
-  served before a name is ready, and there is no Asym-domain fallback when a
-  name is lost.
-- **One home domain per organization.** The donor account, sign-in and the
-  dashboards live on the organization's designated home domain, under paths:
-  the website at `/`, the donor account at `/donor-dashboard` (the existing
-  route), Mission Control at `/admin` and the missionary workspace at
-  `/missionary`. A staff member with several roles keeps the short
-  `~<sub-role>` segment. The organization's ID leaves the address: the
-  domain names the organization.
+- **Accepted intent (amended 2 December 2026, item 61).** Each organization's
+  public website is served on names the organization owns and Core has verified;
+  nothing of that public website is served on an unverified name, and no
+  Asym-domain stand-in serves the public website. Sign-in, callbacks, session
+  cookies and signed-in surfaces (donor account, Mission Control, missionary
+  workspace and Web Studio) live only on names Core controls. A public website
+  hands visitors off to Core's own name to sign in and returns only to public
+  pages on the organization's active names; every sign-in, callback,
+  session-cookie-setting, session-cookie-refresh and signed-in route is refused on
+  organization-owned names.
+- **Historical 24 November 2026 home-domain model (superseded 2 December 2026
+  for signed-in surfaces).** The earlier model placed the donor account
+  (`/donor-dashboard`), Mission Control (`/admin`), the missionary workspace
+  (`/missionary`) and sign-in under paths on one tenant-owned home domain. Under
+  item 61, organization-owned names carry public websites only and signed-in
+  work stays on Core's own names.
 - **The twelve rulings** of 24 November 2026, recorded in `design.md` with the
-  reason for each and what it waits for.
-- **Spec deltas:** `platform-product-intent` gains a requirement for
-  tenant-owned names; `platform-surfaces` modifies the donor portal and public
-  website requirements so the account lives on the designated home domain.
+  2 December 2026 amendment stating which rulings and clauses are superseded.
+- **Spec deltas:** `platform-product-intent` adds a requirement that public
+  websites use verified tenant-owned names while sign-in, callbacks, session
+  cookies and signed-in surfaces stay on Core-controlled names;
+  `platform-surfaces` modifies the donor portal and public website requirements
+  so sign-in and the donor account live only on names Core controls and public
+  websites hand off without serving sign-in or session cookies.
 - **Contract sections:** new content-addressed sections replace the "portal
   host" and "Asym doorway origin at startup" clauses in the `platform-surfaces`,
   `identity-and-access` and `outbound-communications` contracts; the active
@@ -69,18 +83,26 @@ ruling commits money.
 
 ## Authority And Its Limits
 
-- The owner's decision of 21 November 2026 is the authority for the target. The
-  ruling of 24 November 2026 under D-16 settles the twelve questions the plan
-  put to him; decision 1 in it is his own choice. Where the ruling differs from
-  the plan's recommendation (decisions 1, 2 and the map-tile part of 7), the
-  ruling governs and the recommendation is recorded as considered and not
-  taken.
+- The owner's decision of 2 December 2026 on item 61 of issue #2877 governs
+  wherever it supersedes the earlier 21 November 2026 decision and 24 November
+  2026 D-16 ruling: sign-in, callbacks, session cookies and signed-in surfaces
+  stay on names Core controls, while organization-owned names carry public
+  websites only. The 21 November and 24 November rulings remain authoritative
+  only for the parts not superseded (recorded by section in `design.md`).
 - This change records intent. Nothing in it says or implies that a package is
   built. What is implemented, integrated or verified is recorded only in the
   [implementation record](../../../docs/audits/core-crm-cms-database-implementation-record.md).
 - Every item `design.md` lists as not verified stays a question until the
   package named for it proves it. A failed proof with no named fallback stops
   its package and returns to the owner.
+- **Left open (the owner's):** (1) whether the serving-under-paths routing built
+  for signed-in pages on an organization's name is removed (asked 3 December
+  2026; mailed links that end in a session are already decided for Core's names
+  under item 61); (2) where token-authenticated Platform API and Remote MCP
+  endpoints answer (`ADR-0240`, asked when that package is groomed); and (3) how
+  a person with donor memberships in several organizations reaches each
+  organization's donor account on Core's names (refused today; asked when N5
+  part 2 is groomed).
 
 ## Non-Goals
 
@@ -101,7 +123,8 @@ ruling commits money.
   (its `platform-surfaces` delta and prose), `sitestacker-parity` (its
   `platform-product-intent` and `outbound-communications` deltas),
   `add-donor-dashboard-depth` (one scenario line).
-- Sources: the owner's decision of 21 November 2026, the revised routing plan
+- Sources: the owner's decision of 2 December 2026 (issue #2877, item 61), the
+  earlier owner decision of 21 November 2026, the revised routing plan
   (revision 4), the ruling of 24 November 2026, the plan, the implementation
   record and the decision records named above.
 

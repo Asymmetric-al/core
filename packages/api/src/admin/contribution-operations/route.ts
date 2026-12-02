@@ -22,6 +22,7 @@ import {
   assertReceiptSnapshotPdfCapability,
   renderContributionReceiptSnapshotPdf,
 } from "./receipt-pdf";
+import { requireRefundProof } from "./refund-proof";
 import {
   assertContributionRouteActionSupported,
   isContributionRouteActionSupported,
@@ -39,7 +40,6 @@ import {
   projectContributionDetailForViewer,
   projectCorrectionRequestsForViewer,
 } from "./viewer-projection";
-import { requireFreshProof } from "../../identity/require-fresh-proof";
 import { revalidateAdminContributionsCache } from "../../shared/cache-tags";
 import {
   ApiHttpError,
@@ -240,10 +240,8 @@ export const POST = withPlatformOperation(
   async ({ request, supabaseAdmin, auth, requestId }) => {
     try {
       const body = actionRequestSchema.parse(await ensureJsonBody(request));
-      if (body.actionType === "refund") {
-        const refusal = await requireFreshProof(request, auth);
-        if (refusal) return refusal;
-      }
+      const refusal = await requireRefundProof(body.actionType, request, auth);
+      if (refusal) return refusal;
       const callerSession = await resolveCallerSessionForAction({
         actionType: body.actionType,
         request,
@@ -337,10 +335,12 @@ export const POST_CORRECTION_REQUEST_DECISION = withPlatformOperation(
           tenantId: auth.tenantId,
           requestId: correctionRequestId,
         });
-        if (correctionRequest.actionType === "refund") {
-          const refusal = await requireFreshProof(request, auth);
-          if (refusal) return refusal;
-        }
+        const refusal = await requireRefundProof(
+          correctionRequest.actionType,
+          request,
+          auth,
+        );
+        if (refusal) return refusal;
         assertContributionRouteActionSupported(correctionRequest.actionType);
         if (correctionRequest.actionType === "donor_relink") {
           throw new ApiOperatorRefusal(
