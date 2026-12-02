@@ -97,7 +97,8 @@ exit "$2"`,
     (status) => {
       const { command, run } = fixture();
       command("curl", `echo garbage; exit ${status}`);
-      expect(run("canvas-prebuild.sh", ["stage"]).status).not.toBe(0);
+      const result = run("canvas-prebuild.sh", ["stage"]);
+      expect(result.status).toBe(status || 1);
     },
   );
 
@@ -110,6 +111,6 @@ exit "$2"`,
       join(root, "node_modules/canvas/build/Release/canvas.node"),
       "local build",
     );
-    expect(run("canvas-prebuild.sh", ["verify"]).status).not.toBe(0);
+    expect(run("canvas-prebuild.sh", ["verify"]).status).toBe(1);
   });
 });
