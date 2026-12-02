@@ -116,8 +116,10 @@ function ContributionsLoadError({
 
 export default function ContributionsPage({
   canManageContributions = false,
+  canChooseOrganizationFunds = false,
 }: {
   canManageContributions?: boolean;
+  canChooseOrganizationFunds?: boolean;
 }) {
   const contributionsQuery = useAdminContributions();
   const needsAttentionQuery = useMissionControlNeedsAttention();
@@ -284,6 +286,7 @@ export default function ContributionsPage({
           <ContributionsFundFilterBar
             scope={fundScope}
             shownCount={contributionRows.length}
+            canChooseOrganizationFunds={canChooseOrganizationFunds}
             onChange={changeFundSelection}
           />
         )}

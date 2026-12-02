@@ -145,13 +145,27 @@ function FundFilterStatus({
 export function ContributionsFundFilterBar({
   scope,
   shownCount,
+  canChooseOrganizationFunds = false,
   onChange,
 }: {
   scope: ContributionFundScope;
   shownCount: number;
+  canChooseOrganizationFunds?: boolean;
   onChange: (selection: OrganizationFundGiftsSelection | null) => void;
 }) {
-  if (!scope.selection) return null;
+  if (!scope.selection) {
+    return canChooseOrganizationFunds ? (
+      <div className="flex">
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => onChange({ fundId: null })}
+        >
+          Organization funds
+        </Button>
+      </div>
+    ) : null;
+  }
   const fund = scope.gifts?.fund;
   const title = scope.selection.fundId
     ? fund
