@@ -1276,17 +1276,15 @@ describe("contribution operations action executor", () => {
       payload: { amount: 500 },
       approvalPolicy: APPROVAL_SUPPRESSED_POLICY,
       dependencies: {
-        refundContribution: vi
-          .fn()
-          .mockResolvedValue({
-            provider: "stripe",
-            status: "failed",
-            errorCode: "charge_disputed",
-            recoveredRecord: {
-              correctionId: "corr_recovered",
-              auditEventId: "audit_recovered",
-            },
-          }),
+        refundContribution: vi.fn().mockResolvedValue({
+          provider: "stripe",
+          status: "failed",
+          errorCode: "charge_disputed",
+          recoveredRecord: {
+            correctionId: "corr_recovered",
+            auditEventId: "audit_recovered",
+          },
+        }),
         createCorrectionRecord,
         appendAuditEvent,
         loadContributionDetail: vi.fn().mockResolvedValue({ id: "donation_1" }),
