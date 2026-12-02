@@ -39,8 +39,8 @@ changes; other hashed ledgers; exact job inventories (semantic, kept).
    `name`, `env` and `run` (a `shell` or `working-directory` would change how
    the line runs), and it does not override the job's `DATABASE_URL` unless
    the caller expects that value. Its position and which other files share
-   the `run:` line are not asserted. A shared test names all real-database
-   acceptance files, checks the list against the files on disk, and asserts
+   the `run:` line are not asserted. A shared test discovers real-database
+   acceptance files by name on disk, checks a minimum count, and asserts
    that one such step runs each file with the database URL variable the file
    reads.
 3. **Structural guard lives outside issue folders.**
