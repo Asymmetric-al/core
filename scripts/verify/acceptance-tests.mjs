@@ -24,6 +24,11 @@ export function buildVitestInvocation(reportFile, cli = vitestCli) {
       `${ACCEPTANCE_DIR}/`,
       "--reporter=default",
       "--reporter=json",
+      ...(process.env.GITHUB_STEP_SUMMARY && !process.env.VITEST_WORKER_ID
+        ? [
+            `--reporter=${path.join(repoRoot, "scripts/ci/vitest-failure-summary.mjs")}`,
+          ]
+        : []),
       `--outputFile.json=${reportFile}`,
       // The module cache lives in node_modules and is wiped when the lockfile
       // hash differs. A run from a fixture root that shares node_modules would

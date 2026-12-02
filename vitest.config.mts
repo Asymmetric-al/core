@@ -74,6 +74,14 @@ export default defineConfig({
     },
   },
   test: {
+    ...(process.env.GITHUB_STEP_SUMMARY && !process.env.VITEST_WORKER_ID
+      ? {
+          reporters: [
+            "default",
+            path.join(rootDir, "scripts/ci/vitest-failure-summary.mjs"),
+          ],
+        }
+      : {}),
     setupFiles: ["./tests/setup/unit-env.ts"],
     include: [
       "tests/unit/**/*.test.ts",
