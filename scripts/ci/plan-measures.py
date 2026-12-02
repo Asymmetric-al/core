@@ -55,6 +55,15 @@ def gate_measure(since):
         jobs = pages(f"actions/runs/{run['id']}/attempts/1/jobs", "jobs")
         gate = next((j for j in jobs if j["name"] == "ci-gate"), {})
         outcome = gate.get("conclusion")
+        if outcome == "cancelled":
+            annotations = pages(f"check-runs/{gate['id']}/annotations")
+            if any(
+                note.get("path") == ".github"
+                and note.get("annotation_level") == "failure"
+                and note.get("message", "").startswith("The job has exceeded the maximum execution time")
+                for note in annotations
+            ):
+                outcome = "timed_out"
         if outcome in counts:
             counts[outcome] += 1
         else:
