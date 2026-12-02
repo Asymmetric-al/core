@@ -754,6 +754,52 @@ describe.skipIf(!ADMIN_URL)(
         }
       }));
 
+    it("a wait together with a reason ends with a person: a refund reservation stays open while the threshold is lowered under the gift, the reservation clears with the threshold still lowered, and the next run records large_gift and posts nothing", () =>
+      inTx(db, async () => {
+        const { fx, adminA } = await world();
+        await setting(adminA, true);
+        const reserved = await paidGift(fx.A, { lines: [{ amount: 6000 }] });
+        expect(await holdsOf(db, reserved.id)).toEqual([]);
+        await role(db, null);
+        const reservation = (
+          await db.query(
+            `INSERT INTO public.contribution_refund_attempts
+               (tenant_id, donation_id, idempotency_key, requested_amount)
+             VALUES ($1, $2, $3, 6000) RETURNING id`,
+            [fx.A.tenant, reserved.intake.donationId, `refund:${randomUUID()}`],
+          )
+        ).rows[0].id as string;
+        await setThreshold(db, fx.A, 5000);
+
+        expect(await outcome(reserved.id)).toMatchObject({
+          outcome: "waiting",
+          waiting_on: "refund_reserved",
+        });
+        expect(await holdsOf(db, reserved.id)).toEqual([]);
+        expect(await due(500)).not.toContain(reserved.id);
+
+        await role(db, null);
+        await db.query(
+          `UPDATE public.contribution_refund_attempts
+              SET state = 'finalized', provider_outcome = '{"status": "failed"}'::jsonb, finalized_at = now()
+            WHERE id = $1`,
+          [reservation],
+        );
+
+        expect(await due(500)).toContain(reserved.id);
+        expect(await outcome(reserved.id)).toMatchObject({
+          outcome: "held",
+          recorded: ["large_gift"],
+        });
+        expect(reasons(await holdsOf(db, reserved.id))).toEqual(["large_gift"]);
+        expect(await stateOf(reserved.id)).toMatchObject({
+          status: "needs_review",
+          review_reason: "held",
+        });
+        expect(await postedOf(reserved.id)).toEqual([]);
+        expect(await due(500)).not.toContain(reserved.id);
+      }));
+
     it("money_due_work lists at most its limit of clean gifts, oldest first, and a second run takes the rest", () =>
       inTx(db, async () => {
         const { fx, adminA } = await world();
