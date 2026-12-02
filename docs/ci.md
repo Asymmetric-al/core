@@ -220,10 +220,12 @@ impact before pushing to `origin/production`.
 
 **The push is the commit the gates ran on (AL-2671).** The command reads the
 commit once, at its start. It computes the deployment impact for that commit
-and pushes it by its name (`<commit>:refs/heads/production`), never `HEAD`.
-After its gates, right before its last read of the release blockers and the
-push, it checks that `HEAD` is still that commit and that no tracked file or
-index entry differs from it, and refuses otherwise.
+and pushes it as `<commit>^{commit}:refs/heads/production`, never `HEAD`. That
+form can only be the commit object: a branch or a tag that carries the same
+hexadecimal name cannot stand in for it. After its gates, right before its
+last read of the release blockers and the push, it checks that `HEAD` is still
+that commit and that no tracked file or index entry differs from it, and
+refuses otherwise.
 
 **Two full runs, as before.** The command runs
 `bun run ci:preflight -- --full` itself, and the pre-push hook runs the full

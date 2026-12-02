@@ -46,7 +46,7 @@ unless the repo is in a release-ready state:
 - deployment impact is summarized for the commit the gates ran on
 - right before the push, `HEAD` is still that commit and no tracked file or
   index entry differs from it
-- that commit is pushed to `origin/production` by its name, never `HEAD`
+- that commit is pushed to `origin/production` by its object id, never `HEAD`
 
 The command sets an internal release env var so the pre-push hook can tell a
 checked production release apart from an accidental direct push.
@@ -54,8 +54,10 @@ checked production release apart from an accidental direct push.
 **The push is the commit the gates ran on (AL-2671).** The command reads the
 commit once, at its start, and everything after uses that commit: the check
 against `develop`, the deployment impact and the push
-(`<commit>:refs/heads/production`). A `HEAD` that has moved, or a tracked file
-that differs, when the gates have ended is a refusal, and nothing is pushed.
+(`<commit>^{commit}:refs/heads/production`). That form can only be the commit
+object: a branch or a tag that carries the same hexadecimal name cannot stand
+in for it. A `HEAD` that has moved, or a tracked file that differs, when the
+gates have ended is a refusal, and nothing is pushed.
 
 **Two full runs, as before.** The command runs the full local profile itself,
 and the pre-push hook runs it again at the push. The second run is the check
@@ -102,11 +104,13 @@ error, a timeout, unparseable output, or a missing `release-blocker` label. It
 asks github.com, whatever host the environment names. A label answer that is
 not the label or whose name is not a text, an issue row that lacks its state
 or its pull-request field, a state other than open or closed and a
-pull-request field that is not an object are refused like an API error, never
-read as "not open". An empty list is read as "none open": the two commands
-issue 2277 accepted print nothing for none, and its acceptance tests pin that.
-For the same reason an answer that is no list and that the accepted filter
-turns into nothing (an empty object) cannot be told from an empty list.
+pull-request field that is neither `null` nor an object are refused like an
+API error, never read as "not open". In that field `null` is an ordinary
+issue, which counts as a blocker, and an object is a pull request, which is
+left out. An empty list is read as "none open": the two commands issue 2277
+accepted print nothing for none, and its acceptance tests pin that. For the
+same reason an answer that is no list and that the accepted filter turns into
+nothing (an empty object) cannot be told from an empty list.
 
 - **Auth:** the check uses your existing `gh` CLI login. Run `gh auth status`
   before releasing. The repo holds no token and the script never reads one.
