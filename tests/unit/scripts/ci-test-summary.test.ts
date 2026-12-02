@@ -12,7 +12,9 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
+
+import GuardedFailureSummary from "../../../scripts/ci/guarded-failure-summary.cjs";
 
 const roots: string[] = [];
 afterEach(() => {
@@ -248,3 +250,31 @@ it.each(["missing", "load", "event"])(
   },
   30_000,
 );
+
+it("keeps optional summary write errors out of the runner's normal output", async () => {
+  const root = mkdtempSync(path.join(tmpdir(), "summary-write-"));
+  roots.push(root);
+  const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
+  vi.stubEnv("GITHUB_STEP_SUMMARY", root);
+  try {
+    const reporter = new GuardedFailureSummary();
+    await reporter.onBegin(
+      { configFile: "playwright.config.ts" },
+      {
+        allTests: () => [
+          {
+            title: "fixture",
+            outcome: () => "unexpected",
+            parent: { project: () => null },
+            location: { file: "fixture.spec.ts", line: 1 },
+          },
+        ],
+      },
+    );
+    await reporter.onEnd({ status: "failed" });
+    expect(warning).not.toHaveBeenCalled();
+  } finally {
+    warning.mockRestore();
+    vi.unstubAllEnvs();
+  }
+});
