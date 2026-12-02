@@ -40,6 +40,24 @@ BEGIN
   IF after_touch <= before_touch THEN RAISE EXCEPTION 'last activity lost within a second'; END IF;
 END $$;
 
+
+SAVEPOINT idle_poll_series;
+DO $$
+DECLARE
+  sid uuid := current_setting('request.jwt.claims')::jsonb->>'session_id';
+  state text;
+BEGIN
+  FOR half_minute IN 1..122 LOOP
+    UPDATE private.staff_sessions SET last_seen_at=last_seen_at-interval '30 seconds' WHERE session_id=sid;
+    state := public.check_staff_session(NULL,false)->>'state';
+    PERFORM pg_temp.check_result(state = CASE WHEN half_minute < 120 THEN 'active' ELSE 'expired' END,'background poll never extends the idle deadline');
+  END LOOP;
+  PERFORM pg_temp.check_result((SELECT ended_at IS NOT NULL FROM private.staff_sessions WHERE session_id=sid),'idle polling session ended');
+END $$;
+ROLLBACK TO idle_poll_series;
+UPDATE private.staff_sessions SET last_seen_at = clock_timestamp()-interval '59 minutes' WHERE session_id=:'s1';
+SELECT pg_temp.check_result(public.check_staff_session(NULL)->>'state'='active','ordinary request at 59 minutes passes');
+SELECT pg_temp.check_result(last_seen_at > clock_timestamp()-interval '1 minute','ordinary request renews activity') FROM private.staff_sessions WHERE session_id=:'s1';
 SET LOCAL ROLE service_role;
 SELECT pg_temp.check_result(public.record_staff_proof(:'staff', :'s1', :'ta', 'password'), 'server records proof');
 RESET ROLE;

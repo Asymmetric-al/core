@@ -109,3 +109,26 @@ it("the admitted front keeps an expiry redirect on Core when the upstream is the
     upstream + "/login",
   );
 });
+
+it.each([
+  ["x-asym-background", "1"],
+  ["next-router-prefetch", "1"],
+  ["next-router-segment-prefetch", "/_tree"],
+  ["purpose", "prefetch"],
+])("checks %s without extending the idle deadline", async (header, value) => {
+  const response = await gate(
+    new NextRequest("http://localhost/api/admin/action", {
+      headers: {
+        host: "localhost",
+        cookie: "sb-local-db-auth-token=fixture",
+        [header]: value,
+      },
+    }),
+  );
+  expect(session.rpc).toHaveBeenCalledWith("check_staff_session", {
+    p_tenant_id: null,
+    p_touch: false,
+  });
+  expect(response.status).toBe(401);
+  expect(response.headers.get("cache-control")).toContain("no-store");
+});
