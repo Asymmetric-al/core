@@ -3217,6 +3217,83 @@ describe.skipIf(!ADMIN_URL)(
         }),
     );
 
+    it.each([
+      ["claimed", 15],
+      ["pending", 5],
+    ] as const)(
+      "F5: %s recovery enforces its %i-minute minimum age",
+      (state, minutes) =>
+        withTwoSessionsLineGift(async ({ fx, donationId }) => {
+          const key = randomUUID();
+          const { id, token } = (
+            await db.query(
+              "SELECT id,updated_at::text AS token FROM public.claim_contribution_refund_attempt_locked($1,$2,100,$3)",
+              [fx.A.tenant, donationId, key],
+            )
+          ).rows[0]!;
+          if (state === "pending")
+            await db.query(
+              "SELECT FROM public.finalize_contribution_refund_attempt_locked($1,$2,$3,$4,'re_guard')",
+              [
+                fx.A.tenant,
+                key,
+                token,
+                {
+                  provider: "stripe",
+                  status: "pending",
+                  referenceId: "re_guard",
+                },
+              ],
+            );
+          for (const [age, expected] of [
+            [minutes * 60 - 30, 0],
+            [minutes * 60 + 1, 1],
+          ]) {
+            const revision = (
+              await db.query(
+                "UPDATE public.contribution_refund_attempts SET updated_at=clock_timestamp()-make_interval(secs=>$1) WHERE id=$2 RETURNING updated_at::text AS token",
+                [age, id],
+              )
+            ).rows[0].token;
+            expect(
+              (
+                await db.query(
+                  "SELECT id FROM public.advance_contribution_refund_attempt($1,$2,$3)",
+                  [fx.A.tenant, id, revision],
+                )
+              ).rows,
+            ).toHaveLength(expected!);
+          }
+        }),
+    );
+
+    it.each(["one dispatch", "23-hour reservation"] as const)(
+      "F5: %s guard rejects dispatch even with the current revision",
+      (rule) =>
+        withTwoSessionsLineGift(async ({ fx, donationId }) => {
+          const { id, token } = (
+            await db.query(
+              "SELECT id,updated_at::text AS token FROM public.claim_contribution_refund_attempt_locked($1,$2,100,$3)",
+              [fx.A.tenant, donationId, randomUUID()],
+            )
+          ).rows[0]!;
+          const submit = (revision: string) =>
+            db.query(
+              "SELECT updated_at::text AS token FROM public.advance_contribution_refund_attempt($1,$2,$3,$4)",
+              [fx.A.tenant, id, revision, { amount: 100 }],
+            );
+          let revision = token;
+          if (rule === "one dispatch")
+            revision = (await submit(token)).rows[0].token;
+          else
+            await db.query(
+              "UPDATE public.contribution_refund_attempts SET claimed_at=clock_timestamp()-interval '23 hours' WHERE id=$1",
+              [id],
+            );
+          expect((await submit(revision)).rows).toHaveLength(0);
+        }),
+    );
+
     it("F4: a claim needing a person bars posting, records one reason and leaves the aged pass", () =>
       withTwoSessionsLineGift(
         async ({
@@ -3850,6 +3927,7 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       const downSql = readFileSync(downPath(), "utf8");
+      expect(downSql.split("BEGIN;")[0]).toMatch(/live attempts.*pre-release/i);
       expect(downSql.startsWith("\\set ON_ERROR_STOP on\n")).toBe(true);
       expect(downSql).toMatch(/no release job/i);
       expect(downSql).toContain(

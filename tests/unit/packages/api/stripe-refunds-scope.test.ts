@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   applyRefundedChargeToDonation,
   describeStripeRefundError,
+  submitRefundParameters,
   reconcileAgedClaimedContributionRefundAttempt,
   reconcileStripeRefundLifecycle,
 } from "../../../../packages/api/src/stripe/refunds";
@@ -453,6 +454,44 @@ describe("AL-2681 part C-2b: refund reconciliation lives with the refund helpers
       expect(
         describeStripeRefundError({ type, statusCode, code }),
       ).toMatchObject({ errorCode: code, ambiguous });
+    },
+  );
+
+  it.each([
+    ["60-second dispatch window", 60_000, 60_000],
+    ["23-hour holder cutoff", 23 * 3600_000, 0],
+  ] as const)(
+    "F5: %s refuses create at the boundary",
+    async (_name, claimAge, tokenAge) => {
+      const now = Date.parse("2026-12-02T12:00:00Z");
+      const clock = vi.spyOn(Date, "now").mockReturnValue(now);
+      const create = vi.fn().mockResolvedValue({ id: "re_fixture" });
+      const holder = {
+        id: "attempt",
+        tenantId: TENANT_A,
+        donationId: "don_a",
+        idempotencyKey: "guard",
+        requestedAmount: 50,
+        state: "claimed" as const,
+        providerOutcome: null,
+        providerReferenceId: null,
+        correctionId: null,
+        finalizedAt: null,
+        createdAt: new Date(now - claimAge).toISOString(),
+        claimedAt: new Date(now - claimAge).toISOString(),
+        updatedAt: new Date(now - tokenAge).toISOString(),
+      };
+      try {
+        await expect(
+          submitRefundParameters({ create }, { amount: 50 }, holder),
+        ).rejects.toThrow(/permission expired/);
+        expect(create).not.toHaveBeenCalled();
+        clock.mockReturnValue(now - 1);
+        await submitRefundParameters({ create }, { amount: 50 }, holder);
+        expect(create).toHaveBeenCalledOnce();
+      } finally {
+        clock.mockRestore();
+      }
     },
   );
 

@@ -125,15 +125,17 @@ describe("AL-2681 part C-2b fix round F2: aged pending refund attempts keep a sc
     );
   });
 
-  it("a refund pass that cannot list its attempts does not fail the dispatch scan", async () => {
+  it("F5: a failed pending scan still processes claimed attempts", async () => {
     state.list.mockRejectedValue(new Error("refund attempts unavailable"));
+    state.listClaimed.mockResolvedValue([attempt("claimed", null)]);
+    state.reconcileClaimed.mockResolvedValue({ action: "refund_pending" });
 
     const { result } = (await oneTick()) as { result: unknown };
 
     expect(state.scan).toHaveBeenCalledTimes(1);
     expect(result).toMatchObject({
       retried: 0,
-      refunds: { scanned: 0, outcomes: [] },
+      refunds: { scanned: 1, outcomes: [{ action: "refund_pending" }] },
     });
   });
 
