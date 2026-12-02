@@ -2560,15 +2560,15 @@ describe.skipIf(!ADMIN_URL)(
           if (!ledgerExists) {
             await db.query("create schema if not exists supabase_migrations");
             await db.query(
-              "create table if not exists supabase_migrations.schema_migrations (version text primary key)",
+              "create table if not exists supabase_migrations.schema_migrations (version text primary key, statements text[], name text)",
             );
             createdLedger = true;
           }
           originalLedgerRows = (
-            await db.query<{ version: string }>(
-              "select version from supabase_migrations.schema_migrations order by version",
+            await db.query<{ row_json: string }>(
+              "select pg_catalog.to_jsonb(sm)::text as row_json from supabase_migrations.schema_migrations as sm order by sm.version",
             )
-          ).rows.map((r) => r.version);
+          ).rows.map((r) => r.row_json);
 
           const sourceVersions = listSourceMigrations({
             root: process.cwd(),
@@ -2895,7 +2895,10 @@ describe.skipIf(!ADMIN_URL)(
               );
               if (originalLedgerRows.length > 0) {
                 await db.query(
-                  "insert into supabase_migrations.schema_migrations (version) select v from unnest($1::text[]) as v on conflict do nothing",
+                  `insert into supabase_migrations.schema_migrations
+                   select (pg_catalog.jsonb_populate_record(null::supabase_migrations.schema_migrations, raw::jsonb)).*
+                     from unnest($1::text[]) as raw
+                   on conflict (version) do nothing`,
                   [originalLedgerRows],
                 );
               }

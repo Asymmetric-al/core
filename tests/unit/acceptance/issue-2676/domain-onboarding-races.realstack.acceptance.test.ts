@@ -1529,13 +1529,13 @@ describe.skipIf(!ADMIN_URL)(
           "select pg_catalog.to_regclass('supabase_migrations.schema_migrations') is not null as present",
         )
       ).rows[0]!.present;
-      let savedLaterRows: unknown[] = [];
+      let savedLaterRows: string[] = [];
 
       try {
         if (hasLedger) {
           savedLaterRows = (
-            await observer.query<{ row_json: unknown }>(
-              "select pg_catalog.to_jsonb(sm) as row_json from supabase_migrations.schema_migrations as sm where sm.version > '20261201040100' order by sm.version",
+            await observer.query<{ row_json: string }>(
+              "select pg_catalog.to_jsonb(sm)::text as row_json from supabase_migrations.schema_migrations as sm where sm.version > '20261201040100' order by sm.version",
             )
           ).rows.map((r) => r.row_json);
           if (savedLaterRows.length > 0) {
@@ -1574,7 +1574,10 @@ describe.skipIf(!ADMIN_URL)(
         if (savedLaterRows.length > 0) {
           try {
             await observer.query(
-              "insert into supabase_migrations.schema_migrations select (pg_catalog.jsonb_populate_record(null::supabase_migrations.schema_migrations, r)).* from unnest($1::jsonb[]) as r on conflict do nothing",
+              `insert into supabase_migrations.schema_migrations
+               select (pg_catalog.jsonb_populate_record(null::supabase_migrations.schema_migrations, raw::jsonb)).*
+                 from unnest($1::text[]) as raw
+               on conflict (version) do nothing`,
               [savedLaterRows],
             );
           } catch (err) {
