@@ -329,7 +329,7 @@ export function EveAdminMemoryPanel() {
     retry: false,
   });
   const mutation = useMutation({
-    mutationFn: (input: Mutation) => requestMemory(input),
+    mutationFn: (input?: Mutation) => requestMemory(input),
     onSuccess(data, variables) {
       client.setQueryData(QUERY_KEY, data);
       if (variables?.method === "PATCH" && variables.body.action === "edit") {

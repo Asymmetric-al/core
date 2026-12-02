@@ -168,7 +168,7 @@ export function EveApprovalBudgetPanel() {
     retry: false,
   });
   const mutation = useMutation({
-    mutationFn: (input: MutationBody) => requestPolicy(input),
+    mutationFn: (input?: MutationBody) => requestPolicy(input),
     onSuccess(data) {
       client.setQueryData(QUERY_KEY, data);
     },
