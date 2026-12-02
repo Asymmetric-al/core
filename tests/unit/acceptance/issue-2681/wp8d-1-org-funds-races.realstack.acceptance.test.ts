@@ -637,7 +637,7 @@ describe.skipIf(!ADMIN_URL)(
         }
       }));
 
-    it("A1 race: review_staged_gift_allocations locks hyphen-less destination fund_id before availability check so concurrent close refuses the allocation in close-first order and waits in review-first order", () =>
+    it("A1 race: review_staged_gift_allocations locks hyphen-less destination fund_id before availability check so concurrent close refuses the allocation in close-first order and waits in review-first order, after which approval posts the reviewed line to the closed fund with that fund's class", () =>
       twoSessions(db, ADMIN_URL, async (s1, s2, fx, hosts) => {
         await feeFund(db, fx.A);
         const adminA = await staff(db, fx.A, "admin");
@@ -786,6 +786,50 @@ describe.skipIf(!ADMIN_URL)(
         const closeRes = await pendingClose;
         expect(closeRes.ok).toBe(true);
         await s2.query("COMMIT");
+
+        await role(db, null);
+        const closedC = (
+          await db.query("SELECT is_active FROM public.funds WHERE id = $1", [
+            fundC,
+          ])
+        ).rows[0].is_active as boolean;
+        expect(closedC).toBe(false);
+
+        await db.query(
+          "UPDATE public.legal_entities SET tax_id = '11-2233445' WHERE id = $1",
+          [fx.A.entity],
+        );
+        const upd3 = await readUpd();
+        let postedFactId = "";
+        await commitWork(async () => {
+          const posted = outcomeOf(
+            await asCaller(
+              db,
+              financeA,
+              "SELECT public.approve_and_post_staged_gift($1, $2, $3::timestamptz, $4, $5) AS r",
+              [
+                fx.A.tenant,
+                stagedId,
+                upd3,
+                randomUUID(),
+                "Approve the line reviewed before its fund closed",
+              ],
+            ),
+          );
+          postedFactId = posted.receipt_fact_id as string;
+        });
+        await role(db, null);
+        const snap = (
+          await db.query(
+            "SELECT lines_snapshot FROM public.gift_receipt_facts WHERE id = $1",
+            [postedFactId],
+          )
+        ).rows[0].lines_snapshot as Array<Record<string, unknown>>;
+        expect(snap).toHaveLength(1);
+        expect(snap[0]).toMatchObject({
+          fund_id: fundC,
+          restriction_class: "unrestricted",
+        });
       }));
 
     it("B3 race: two concurrent Legal Entity creations for the same tenant each commit atomically with their own Fee cover and hidden starter org fund", () =>
