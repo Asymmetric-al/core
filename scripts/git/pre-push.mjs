@@ -3,19 +3,10 @@ import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-import { assertNoReleaseBlockers } from "../release/release-blockers.mjs";
-import {
-  consumeReleaseProof,
-  readReleaseProof,
-  RELEASE_PROOF_ENV,
-} from "../release/release-proof.mjs";
 import { repositoryGitEnvironment } from "./environment.mjs";
 import {
   evaluatePrePushGuard,
-  isDeletion,
   parsePrePushUpdates,
-  RELEASE_PUSH_ENV,
-  RELEASE_REASON_ENV,
   targetsBranch,
 } from "./pre-push-guard.mjs";
 
@@ -46,44 +37,10 @@ export function selectPreflight({ updates, env = process.env }) {
   };
 }
 
-export function provenReleasePush({
-  updates,
-  env = process.env,
-  pushTo = [],
-  readProof = readReleaseProof,
-}) {
-  const reason = env[RELEASE_REASON_ENV];
-  const file = env[RELEASE_PROOF_ENV];
-  if (
-    env[RELEASE_PUSH_ENV] !== "1" ||
-    typeof reason !== "string" ||
-    reason.trim().length === 0 ||
-    typeof file !== "string" ||
-    file.length === 0 ||
-    updates.length !== 1 ||
-    !targetsBranch(updates[0]) ||
-    isDeletion(updates[0])
-  ) {
-    return null;
-  }
-  const [remote, address] = pushTo;
-  const proof = readProof({
-    file,
-    commit: updates[0].localSha,
-    remote,
-    address,
-  });
-  return proof.ok ? { file, ...proof } : null;
-}
-
 export function runPrePush({
   env = process.env,
   input,
   runCommand = spawnSync,
-  pushTo = process.argv.slice(2),
-  checkReleaseBlockers = assertNoReleaseBlockers,
-  readProof = readReleaseProof,
-  consumeProof = consumeReleaseProof,
 }) {
   const updates = parsePrePushUpdates(input);
   const guardResult = evaluatePrePushGuard({ updates, env });
@@ -95,21 +52,6 @@ export function runPrePush({
   }
 
   console.log(`[pre-push-guard] allowed: ${guardResult.reason}`);
-
-  const proven = provenReleasePush({ updates, env, pushTo, readProof });
-  if (proven) {
-    consumeProof(proven.file);
-    console.log(
-      `[pre-push] the release command ran the full profile on ${proven.commit} at ${proven.passedAt}: this push does not run it again`,
-    );
-    try {
-      checkReleaseBlockers({ stage: "at the push" });
-    } catch (error) {
-      console.error(`[pre-push] blocked: ${error.message}`);
-      return 1;
-    }
-    return 0;
-  }
 
   const selection = selectPreflight({ updates, env });
   if (!selection.ok) {

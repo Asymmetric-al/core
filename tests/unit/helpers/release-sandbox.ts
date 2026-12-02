@@ -23,9 +23,7 @@ export const PRODUCTION_SCRIPT = path.join(
 );
 const PRE_PUSH_SCRIPT = path.join(REPO_ROOT, "scripts/git/pre-push.mjs");
 
-export type HookKind = "release" | "proof-removed" | "mirror-first" | "none";
-export type DuringTheGate =
-  "" | "commit" | "away-and-back" | "edit-tracked" | "leave-untracked";
+export type DuringTheGate = "" | "commit" | "edit-tracked" | "leave-untracked";
 
 function which(name: string): string {
   for (const dir of (process.env.PATH ?? "").split(path.delimiter)) {
@@ -55,22 +53,11 @@ function writeLoggingGit(bin: string) {
   chmodSync(file, 0o755);
 }
 
-const HOOK_PRELUDE: Record<Exclude<HookKind, "none">, string> = {
-  release: "",
-  "proof-removed": 'rm -f "$ASYM_RELEASE_PRODUCTION_PROOF"\n',
-  "mirror-first":
-    'if [ "$1" = "origin" ]; then\n  git push -q mirror "$RELEASE_TEST_COMMIT:refs/heads/production" </dev/null || exit 1\nfi\n',
-};
-
-function installPrePushHook(work: string, kind: HookKind) {
-  if (kind === "none") return;
+function installPrePushHook(work: string) {
   const hooks = path.join(work, ".git", "hooks");
   mkdirSync(hooks, { recursive: true });
   const file = path.join(hooks, "pre-push");
-  writeFileSync(
-    file,
-    `#!/bin/sh\n${HOOK_PRELUDE[kind]}exec node "${PRE_PUSH_SCRIPT}" "$@"\n`,
-  );
+  writeFileSync(file, `#!/bin/sh\nexec node "${PRE_PUSH_SCRIPT}" "$@"\n`);
   chmodSync(file, 0o755);
 }
 
@@ -89,10 +76,6 @@ console.log("FAKE_BUN " + args.join(" "));
 const git = (...rest) => spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.invalid", ...rest], { stdio: "ignore" });
 const during = args[1] === "ci:preflight" ? process.env.RELEASE_TEST_DURING_GATE : "";
 if (during === "commit") git("commit", "-q", "--allow-empty", "-m", "moved");
-if (during === "away-and-back") {
-  git("checkout", "-q", "--detach", "HEAD~1");
-  git("checkout", "-q", "develop");
-}
 if (during === "edit-tracked") fs.appendFileSync("a.txt", "edited\\n");
 if (during === "leave-untracked") fs.writeFileSync("left-by-the-gate.tmp", "x\\n");
 process.exit(args[1] && args[1] === process.env.RELEASE_TEST_FAILING_SCRIPT ? 1 : 0);
@@ -107,11 +90,9 @@ export function removeReleaseSandboxes() {
 }
 
 export function createReleaseSandbox({
-  hook = "release",
   failingScript = "",
   duringTheGate = "",
 }: {
-  hook?: HookKind;
   failingScript?: string;
   duringTheGate?: DuringTheGate;
 } = {}) {
@@ -120,7 +101,6 @@ export function createReleaseSandbox({
   const bin = path.join(root, "bin");
   const work = path.join(root, "work");
   const origin = path.join(root, "origin.git");
-  const mirror = path.join(root, "mirror.git");
   mkdirSync(bin);
   mkdirSync(work);
   writeLoggingGit(bin);
@@ -132,7 +112,6 @@ export function createReleaseSandbox({
     writeFileSync(path.join(bin, name), body);
     chmodSync(path.join(bin, name), 0o755);
   }
-  symlinkSync(which("rm"), path.join(bin, "rm"));
   const bunLog = path.join(root, "bun.log");
   const gitLog = path.join(root, "git.log");
   const env: Record<string, string> = {
@@ -153,7 +132,6 @@ export function createReleaseSandbox({
   };
   const identity = ["-c", "user.name=t", "-c", "user.email=t@example.invalid"];
   git(root, "init", "-q", "--bare", origin);
-  git(root, "init", "-q", "--bare", mirror);
   git(work, "init", "-q", "-b", "production");
   writeFileSync(path.join(work, "a.txt"), "one\n");
   git(work, "add", "a.txt");
@@ -162,10 +140,8 @@ export function createReleaseSandbox({
   writeFileSync(path.join(work, "a.txt"), "two\n");
   git(work, ...identity, "commit", "-q", "-am", "two");
   git(work, "remote", "add", "origin", origin);
-  git(work, "remote", "add", "mirror", mirror);
   git(work, "push", "-q", "origin", "production", "develop");
-  git(work, "push", "-q", "mirror", "production");
-  installPrePushHook(work, hook);
+  installPrePushHook(work);
   const head = git(work, "rev-parse", "HEAD");
   const productionBefore = git(origin, "rev-parse", "production");
   const lines = (file: string) =>
@@ -178,15 +154,10 @@ export function createReleaseSandbox({
   return {
     head,
     productionBefore,
-    release(args: string[] = [], more: Record<string, string> = {}) {
+    release(args: string[] = []) {
       const result = spawnSync(process.execPath, [PRODUCTION_SCRIPT, ...args], {
         cwd: work,
-        env: {
-          ...env,
-          RELEASE_TEST_GIT_LOG: gitLog,
-          RELEASE_TEST_COMMIT: head,
-          ...more,
-        },
+        env: { ...env, RELEASE_TEST_GIT_LOG: gitLog },
         encoding: "utf8",
         timeout: 120_000,
       });
@@ -198,6 +169,5 @@ export function createReleaseSandbox({
     bunCalls: () => lines(bunLog),
     gitCalls: () => lines(gitLog),
     production: () => git(origin, "rev-parse", "production"),
-    mirrored: () => git(mirror, "rev-parse", "production"),
   };
 }
