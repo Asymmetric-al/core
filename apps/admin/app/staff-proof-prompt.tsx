@@ -62,7 +62,7 @@ export function StaffProofPrompt() {
           <DialogDescription>
             {complete
               ? "Close this window and try your action again."
-              : "Enter your current password to continue this action."}
+              : "Enter your current password. If you haven’t set one, use Forgot password on the sign-in page to set it."}
           </DialogDescription>
         </DialogHeader>
         {complete ? (

@@ -27,6 +27,7 @@ it("offers proof without resending a refused work request", async () => {
   fireEvent(window, new Event("asym-staff-proof-required"));
   const password = await screen.findByLabelText("Current password");
   fireEvent.change(password, { target: { value: randomUUID() } });
+  expect(screen.getByText(/Forgot password/)).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Confirm identity" }));
   await waitFor(() =>
     expect(ownApiFetch.mock.calls.map((c) => c[0])).toContain(
