@@ -11,6 +11,10 @@ export default class PlaywrightFailureSummary {
   onEnd(result) {
     if (result.status === "passed" || !this.suite) return;
     const config = path.relative(process.cwd(), this.config.configFile);
+    const rerun =
+      config === "playwright.auth-mail.config.ts"
+        ? "bun run test:e2e:auth-mail"
+        : "bunx playwright test --config " + shellArgument(config);
     const entries = [];
     for (const test of this.suite.allTests()) {
       if (test.outcome() !== "unexpected") continue;
@@ -22,8 +26,7 @@ export default class PlaywrightFailureSummary {
       entries.push({
         names: [test.title],
         command:
-          "bunx playwright test --config " +
-          shellArgument(config) +
+          rerun +
           selectProject +
           " --retries=0 " +
           shellArgument(file + ":" + test.location.line),

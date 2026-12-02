@@ -1,5 +1,8 @@
 import { spawnSync } from "node:child_process";
-import { readdirSync, readFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import path from "node:path";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -62,6 +65,56 @@ function uploadedPaths(): string[] {
   }
   return uploads;
 }
+
+it("caps each auth-mail case at four minutes and gives it one attempt", () => {
+  expect(config.timeout).toBeGreaterThan(0);
+  expect(config.timeout).toBeLessThanOrEqual(240_000);
+  expect(config.retries).toBe(0);
+  expect(config.workers).toBe(1);
+});
+
+it("summarizes a timed-out mail case with its project and a local-stack rerun", async () => {
+  const scratch = mkdtempSync(path.join(tmpdir(), "mail-summary-"));
+  const summary = path.join(scratch, "summary.md");
+  try {
+    vi.stubEnv("GITHUB_STEP_SUMMARY", summary);
+    vi.stubEnv("VITEST_WORKER_ID", undefined);
+    vi.resetModules();
+    const { default: mail } = await import("../../playwright.auth-mail.config");
+    const reporters = mail.reporter as [string][];
+    expect(reporters.map(([name]) => path.basename(name))).toEqual([
+      "list",
+      "guarded-failure-summary.cjs",
+    ]);
+    const Reporter = createRequire(import.meta.url)(reporters[1]![0]);
+    const reporter = new Reporter();
+    const file = "tests/e2e/auth-session-cookie.spec.ts";
+    await reporter.onBegin(
+      { configFile: path.resolve("playwright.auth-mail.config.ts") },
+      {
+        allTests: () => [
+          {
+            title: "session cookie round trip",
+            outcome: () => "unexpected",
+            results: [{ status: "timedOut" }],
+            parent: { project: () => ({ name: "auth-mail-admin" }) },
+            location: { file: path.resolve(file), line: 25 },
+          },
+        ],
+      },
+    );
+    await reporter.onEnd({ status: "failed" });
+    const text = readFileSync(summary, "utf8");
+    expect(text).toContain("session cookie round trip");
+    expect(text).toContain(
+      "bun run test:e2e:auth-mail --project 'auth-mail-admin' --retries=0 'tests/e2e/auth-session-cookie.spec.ts:25'",
+    );
+  } finally {
+    vi.unstubAllEnvs();
+    vi.resetModules();
+    rmSync(scratch, { recursive: true, force: true });
+  }
+});
 
 describe("the auth email suite's dev servers", () => {
   it.each(["admin", "missionary"])(

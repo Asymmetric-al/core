@@ -325,7 +325,7 @@ export const MODELLED_KEYS_BY_JOB: Record<
     steps: {
       "name:Reject fork pull requests": ["name", "if", "run"],
       "uses:actions/checkout": ["uses", "with"],
-      "name:Install system dependencies (canvas)": ["name", "run"],
+      "name:Stage verified canvas prebuild": ["name", "run"],
       "uses:actions/setup-node": ["uses", "with"],
       "uses:oven-sh/setup-bun": ["uses", "with"],
       "name:Install dependencies": ["name", "run"],
@@ -391,7 +391,7 @@ export const MODELLED_KEYS_BY_JOB: Record<
     steps: {
       "name:Reject fork pull requests": ["name", "if", "run"],
       "uses:actions/checkout": ["uses", "with"],
-      "name:Install system dependencies (canvas)": ["name", "run"],
+      "name:Stage verified canvas prebuild": ["name", "run"],
       "uses:actions/setup-node": ["uses", "with"],
       "uses:oven-sh/setup-bun": ["uses", "with"],
       "name:Install dependencies": ["name", "run"],
