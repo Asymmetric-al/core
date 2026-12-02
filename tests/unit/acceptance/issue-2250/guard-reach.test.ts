@@ -45,7 +45,7 @@ it("rejects two fragments recording the same grant", () => {
   const dir = folder();
   fragment(dir, "one", [known]);
   fragment(dir, "two", [known]);
-  expect(() => readGuardReach(dir)).toThrow(/duplicate/i);
+  expect(() => readGuardReach(dir)).toThrow(/(?:one|two)\.json: duplicate/i);
 });
 it.each([[], [" "]])(
   "rejects a fragment without a D-18 reason (%#)",
@@ -57,11 +57,14 @@ it.each([[], [" "]])(
       [known],
       reason.filter((v) => typeof v === "string"),
     );
-    expect(() => readGuardReach(dir)).toThrow(/reason/i);
+    expect(() => readGuardReach(dir)).toThrow(
+      /one\.json: missing D-18 reason/i,
+    );
   },
 );
 it("rejects an empty fragment folder", () => {
-  expect(() => readGuardReach(folder())).toThrow(/empty|no .*fragments/i);
+  const dir = folder();
+  expect(() => readGuardReach(dir)).toThrow(`${dir}: no guard-reach fragments`);
 });
 
 it("rejects a non-JSON file beside a valid fragment", () => {
@@ -108,6 +111,7 @@ it.each([
   fragment(dir, "valid", [known]);
   fragment(dir, "invalid", entries);
   expect(() => readGuardReach(dir)).toThrow(error);
+  expect(() => readGuardReach(dir)).toThrow(/invalid\.json:/);
 });
 
 it.each([

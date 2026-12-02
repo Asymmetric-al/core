@@ -131,7 +131,7 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
     expect(job).not.toMatch(/continue-on-error/);
   });
 
-  it("compares after the stack has applied the chain and before the round trips write to it", () => {
+  it("compares the replay before proofs write to the core stack", () => {
     const start = at("name: Start the local Supabase stack");
     const replay = at("supabase-migrations.mjs --hosted-defaults");
     const compare = at("schema-fingerprint.mjs compare");
@@ -395,7 +395,7 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
       expect(workflow).toContain(`      - ${file}\n`);
   });
 
-  it("requires the worker's stored gift through PostgREST after the added partner's visibility, started by its suite and the entry points it drives (AL-2678 WP5 rest 2a, fix round F1)", () => {
+  it("requires the worker's stored gift through PostgREST on the core stack, started by its suite and the entry points it drives (AL-2678 WP5 rest 2a, fix round F1)", () => {
     expect(
       suites.get(
         "tests/unit/acceptance/issue-2678/added-partner-visibility.postgrest.acceptance.test.ts",
