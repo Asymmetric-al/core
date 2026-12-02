@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
@@ -62,4 +62,49 @@ it.each([[], [" "]])(
 );
 it("rejects an empty fragment folder", () => {
   expect(() => readGuardReach(folder())).toThrow(/empty|no .*fragments/i);
+});
+
+it("rejects a non-JSON file beside a valid fragment", () => {
+  const dir = folder();
+  fragment(dir, "valid", [known]);
+  writeFileSync(join(dir, "notes.txt"), "");
+  expect(() => readGuardReach(dir)).toThrow(
+    /Unexpected guard-reach file: notes\.txt/,
+  );
+});
+
+it("identifies a subfolder as an unexpected inventory entry even with a .json suffix", () => {
+  const dir = folder();
+  fragment(dir, "valid", [known]);
+  mkdirSync(join(dir, "nested.json"));
+  expect(() => readGuardReach(dir)).toThrow(
+    /Unexpected guard-reach file: nested\.json/,
+  );
+});
+
+it("rejects a fragment that is not valid JSON", () => {
+  const dir = folder();
+  fragment(dir, "valid", [known]);
+  writeFileSync(join(dir, "broken.json"), "{");
+  expect(() => readGuardReach(dir)).toThrow(SyntaxError);
+});
+
+it.each([
+  { label: "empty entries", entries: [], error: /at least one catalog grant/ },
+  { label: "a blank grant", entries: [" "], error: /invalid catalog grant/ },
+  {
+    label: "an untrimmed grant",
+    entries: [other + " "],
+    error: /invalid catalog grant/,
+  },
+  {
+    label: "a repeated grant within one fragment",
+    entries: [other, other],
+    error: /duplicate grant/,
+  },
+])("rejects $label", ({ entries, error }) => {
+  const dir = folder();
+  fragment(dir, "valid", [known]);
+  fragment(dir, "invalid", entries);
+  expect(() => readGuardReach(dir)).toThrow(error);
 });
