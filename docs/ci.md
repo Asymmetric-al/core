@@ -776,13 +776,13 @@ Three jobs start in parallel on independent stacks. `local-supabase` runs the re
 - _Mission Control CRM reads (WP4a)._ Signed-in staff call each CRM read
   through Auth and PostgREST. The suite checks tenant isolation, personal
   preference ownership, worker names, and the governed export's anonymous
-  donors and audit rows. The auth-mail browser job signs in to search CRM
-  records in each organization, read relationships, and create and read a note.
+  donors and audit rows. In `local-supabase-auth-mail-b`, the CRM journey signs in to search records
+  in each organization, read relationships, and create and read a note.
 - _Platform operator second factor (WP2c):_ `node scripts/e2e/run-operator-mfa.mjs`
   tests TOTP enrolment and challenge against local Auth, the caller's operator
   check through PostgREST, and the operator CLI against the same database.
-  After a successful stack start it runs even if the auth-mail journeys fail,
-  unless the job was cancelled. Missing stack values fail the proof.
+  Once the stack starts and the PostgreSQL client is installed, the proof runs
+  even if a preceding suite fails, unless the job is cancelled. Missing stack values fail the proof.
 - Each job uses the repository's pinned Supabase CLI and the same three-attempt stack start. The first job compares the seeded stack with plain Postgres before any suite writes. The mail jobs install Chromium and pass their file lists to `bun run test:e2e:auth-mail`.
 - `scripts/github/run-local-stack-suites.mjs` finds `*.postgrest.acceptance.test.ts` and `*.localstack.test.ts` in the acceptance tree. Each issue’s `local-stack.json` selects its existing environment profile by suffix, with filename overrides for exceptions and extra plain-database suites that also run on the stack. A new file using an existing profile is picked up automatically. An unmapped fixture fails discovery. The operator MFA suite retains its own launcher. Issue 2269's separately provisioned PostgREST sign-off remains manual.
 - _Auth-mail case limit:_ Each case gets four minutes and one attempt. Across 20 green Local Supabase Stack runs sampled on 2 December 2026, including seven with #2927 merged, the longest passing case took about 108 seconds (Playwright displayed 1.8 minutes). Twice that duration rounds up to four minutes. The job summary names each failed case and gives the command to rerun it against a running local Supabase stack. If a healthy case times out twice in a week, use the new timings to raise the limit.
