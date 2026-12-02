@@ -51,6 +51,19 @@ BEGIN
 END;
 $function$;
 
+-- Command callers can select a donor assignment while holding a staff role elsewhere.
+CREATE FUNCTION private.staff_session_required(p_user uuid, p_session uuid)
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM authz.memberships m JOIN public.tenants t ON t.id = m.tenant_id
+    WHERE m.user_id = p_user AND m.is_active AND m.revoked_at IS NULL
+      AND m.role = 'staff' AND t.status = 'active'
+  ) OR EXISTS (SELECT 1 FROM private.staff_sessions WHERE session_id = p_session);
+$$;
+ALTER FUNCTION private.staff_session_required(uuid,uuid) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.staff_session_required(uuid,uuid) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION private.staff_session_required(uuid,uuid) TO tenant_guard;
+
 CREATE OR REPLACE FUNCTION tenant_guard.begin_human_command(p_tenant_id uuid, p_capability text DEFAULT NULL::text)
  RETURNS tenant_guard.command_context
  LANGUAGE plpgsql
@@ -60,6 +73,7 @@ DECLARE
   v_actor UUID := tenant_guard.caller_id();
   v_named UUID := tenant_guard.request_assignment_id();
   v_ctx tenant_guard.command_context;
+  v_session UUID;
   v_live INTEGER;
   v_request_tenant_id UUID;
 BEGIN
@@ -120,7 +134,8 @@ BEGIN
        AND m.revoked_at IS NULL;
   END IF;
 
-  IF v_ctx.role = 'staff' AND NOT private.staff_session_is_current(v_actor, private.staff_request_session_id()) THEN
+  v_session := private.staff_request_session_id();
+  IF private.staff_session_required(v_actor, v_session) AND NOT private.staff_session_is_current(v_actor, v_session) THEN
     RAISE EXCEPTION 'Staff verification required.' USING ERRCODE = '42501', HINT = 'SESSION_EXPIRED';
   END IF;
 
@@ -175,6 +190,7 @@ BEGIN
     SELECT * FROM (VALUES
       ('tenant_guard.activate_domain(uuid,text)'::regprocedure, 'sites.manage'),
       ('tenant_guard.begin_payment_account_onboarding(uuid,uuid,boolean,text)'::regprocedure, 'payments.manage_account'),
+      ('tenant_guard.cancel_domain_verification(uuid,uuid)'::regprocedure, 'sites.manage'),
       ('tenant_guard.change_membership_role(uuid,uuid,text,text,boolean,text,timestamp with time zone)'::regprocedure, 'people.manage_members'),
       ('tenant_guard.create_site(uuid,text)'::regprocedure, 'sites.manage'),
       ('tenant_guard.designate_home(uuid,text)'::regprocedure, 'sites.manage'),
