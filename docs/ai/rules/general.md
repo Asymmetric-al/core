@@ -150,6 +150,12 @@ or the test helpers that guard a high-risk area is High. No class skips the
 independent review, and after a named last round only a blocking finding
 holds a merge.
 
+For same-repository pull requests into `develop`, CI compares GitHub’s test merge with its first parent, the `develop` commit for that run’s event. Re-running an older run repeats its answer even if `develop` has advanced, so use the class printed on the head that merges after branch protection requires it to catch up. That parent supplies the
+classifier, [protected paths and terms](review-risk.json), and workflow and package
+scripts used to identify dependencies. Workflow edits, unknown changes, and other
+base branches receive High. The rule above decides the class and may assign a
+lower class than the classifier recommends.
+
 ### File hygiene
 
 - Keep changes minimal and localized to the task.

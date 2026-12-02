@@ -510,6 +510,12 @@ Optional focused CMS unit coverage (not a `ci.yml` job today): `bun run test:uni
 - _Stale guard:_ Before writing, it reads the PR's current head. If the head moved since the run started, it logs a notice and writes nothing.
 - _Failure tolerance:_ Any `gh` or API error (a 403 from a read-only token, a rate limit, a 5xx, or no `gh`) emits a `::warning::` and the job stays green. The step is also `continue-on-error`. `ci-gate` does not depend on this job.
 
+### Review class on a pull request
+
+Run `node scripts/ci/review-class.mjs --base origin/develop --head HEAD` from the repository root. It prints the class and deciding paths, including deletions. It uses the working tree’s classifier, so a branch that edits it judges itself locally. Only plain guide prose and recognized product illustrations qualify automatically for Light or Standard.
+
+For same-repository pull requests into `develop`, the Shadscan report job compares GitHub’s test merge with its first parent, the `develop` commit for that run’s event. Re-running an older run repeats its answer even if `develop` has advanced, so use the class printed on the head that merges after the catch-up required by branch protection. The classifier, policy and workflow dependencies come from that parent. The step checks that the merge’s second parent is the PR head and reports High if it cannot verify the merge or run the classifier. Other target branches receive High. Record the class and reason in the PR body. The review rule in `docs/ai/rules/general.md` decides the class and may assign a lower one.
+
 ### Unit feedback report
 
 Run this when you want a structured, actionable unit-test triage report:
