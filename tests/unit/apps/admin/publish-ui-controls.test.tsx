@@ -721,4 +721,118 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
     expect(screen.getByTestId("head-status").textContent).toBe("loading");
     expect(screen.queryByRole("button", { name: "Publish" })).toBeNull();
   });
+
+  it("N8: Default publication reach shows a loading placeholder with no form values while pending, the form on success, and error with Retry on failure", async () => {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    let resolveReach!: (response: Response) => void;
+    mocks.ownApiFetch.mockImplementation((url: string) => {
+      if (url === "/api/admin/sites") {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              sites: [
+                {
+                  id: SITE_ID,
+                  name: "GiveHope",
+                  is_default: true,
+                  status: "active",
+                  primary_domain: "givehope.localhost",
+                },
+              ],
+              brand: { display_name: "GiveHope" },
+            }),
+            { status: 200 },
+          ),
+        );
+      }
+      if (url === "/api/admin/publication-reach-default") {
+        return new Promise<Response>((resolve) => {
+          resolveReach = resolve;
+        });
+      }
+      return Promise.resolve(new Response("{}", { status: 404 }));
+    });
+
+    const first = render(
+      <QueryClientProvider client={queryClient}>
+        <SitesPage />
+      </QueryClientProvider>,
+    );
+
+    const reachSection = await screen.findByRole("region", {
+      name: "Default publication reach",
+    });
+    const busy = within(reachSection).getByRole("status");
+    expect(busy.getAttribute("aria-busy")).toBe("true");
+    expect(within(reachSection).queryAllByRole("radio")).toHaveLength(0);
+    expect(within(reachSection).queryByLabelText("Reason")).toBeNull();
+    expect(within(reachSection).queryByText("Not set")).toBeNull();
+
+    resolveReach(
+      new Response(
+        JSON.stringify({
+          defaultReach: "link_only",
+          reason: "Safety default",
+          setAt: "2026-12-01T08:00:00.000Z",
+        }),
+        { status: 200 },
+      ),
+    );
+
+    await within(reachSection).findByText("Link only");
+    expect(within(reachSection).queryByRole("status")).toBeNull();
+    expect(within(reachSection).getAllByRole("radio")).toHaveLength(2);
+    expect(
+      (within(reachSection).getByLabelText("Reason") as HTMLTextAreaElement)
+        .disabled,
+    ).toBe(false);
+    first.unmount();
+
+    const failClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    mocks.ownApiFetch.mockImplementation((url: string) => {
+      if (url === "/api/admin/sites") {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              sites: [
+                {
+                  id: SITE_ID,
+                  name: "GiveHope",
+                  is_default: true,
+                  status: "active",
+                  primary_domain: "givehope.localhost",
+                },
+              ],
+              brand: { display_name: "GiveHope" },
+            }),
+            { status: 200 },
+          ),
+        );
+      }
+      if (url === "/api/admin/publication-reach-default") {
+        return Promise.resolve(
+          new Response(JSON.stringify({ error: "Unavailable" }), {
+            status: 503,
+          }),
+        );
+      }
+      return Promise.resolve(new Response("{}", { status: 404 }));
+    });
+
+    render(
+      <QueryClientProvider client={failClient}>
+        <SitesPage />
+      </QueryClientProvider>,
+    );
+    const failedSection = await screen.findByRole("region", {
+      name: "Default publication reach",
+    });
+    await within(failedSection).findByRole("button", { name: "Retry" });
+    expect(within(failedSection).getByRole("alert")).toBeTruthy();
+    expect(within(failedSection).queryByRole("status")).toBeNull();
+  });
 });
