@@ -27,21 +27,38 @@ test("the admitted seed home refuses an unproved export and an expired staff ses
     "x-asym-tenant": TA,
     "x-asym-assignment": assignment!,
     "x-asym-scope-generation": String(generation()),
-    referer: page.url(),
   };
-  const withoutProof = await page.request.get(path, {
-    headers,
-    maxRedirects: 0,
-  });
-  expect(withoutProof.status()).toBe(403);
-  expect((await withoutProof.json()).code).toBe("FRESH_PROOF_REQUIRED");
-  expect(withoutProof.headers()["cache-control"]).toContain("no-store");
+  const fetchExport = () =>
+    page.evaluate(
+      async ({ path, headers }) => {
+        const response = await fetch(path, {
+          headers,
+          cache: "no-store",
+          redirect: "manual",
+        });
+        return {
+          status: response.status,
+          code: (await response.json()).code,
+          cache: response.headers.get("cache-control"),
+        };
+      },
+      { path, headers },
+    );
+
+  const withoutProof = await fetchExport();
+  expect(withoutProof.status).toBe(403);
+  expect(withoutProof.code).toBe("FRESH_PROOF_REQUIRED");
+  expect(withoutProof.cache).toContain("no-store");
+  // Leave the live dashboard before aging its session so background refreshes
+  // cannot be the first request to observe expiration.
+  await page.goto("/favicon.ico");
   const ownSession = `select id from auth.sessions where user_id = '${P_ID}' and created_at >= '${start}'::timestamptz`;
   expect(sql(`select count(*) from (${ownSession}) as created`)).toBe("1");
   sql(
     `update private.staff_sessions set last_seen_at = clock_timestamp() - interval '61 minutes' where session_id in (${ownSession})`,
   );
-  const expired = await page.request.get(path, { headers, maxRedirects: 0 });
-  expect(expired.status()).toBe(401);
-  expect(expired.headers()["cache-control"]).toContain("no-store");
+  const expired = await fetchExport();
+  expect(expired.status).toBe(401);
+  expect(expired.code).toBe("SESSION_EXPIRED");
+  expect(expired.cache).toContain("no-store");
 });
