@@ -110,13 +110,15 @@ function classify(file) {
   )
     return ["HIGH", "protected behavior or its tests"];
   if (/^(?:tests\/|(?:apps|packages)\/.*(?:\.test\.|\/tests\/))/.test(file)) {
-    const patch = changedLines(file);
-    if (
-      patch
-        .split("\n")
-        .some((line) => /^[+-][^+-]/.test(line) && guardedTerms.test(line))
-    )
-      return ["HIGH", "changed test guards protected behavior"];
+    if (/\.(?:[cm]?[jt]sx?|py|sh|sql)$/.test(file)) {
+      for (const ref of [base, head]) {
+        if (
+          git("ls-tree", "-z", ref, "--", file) &&
+          guardedTerms.test(snapshot(ref, file))
+        )
+          return ["HIGH", "changed test guards protected behavior"];
+      }
+    }
   }
   return light.test(file)
     ? ["LIGHT", "documentation or CI tooling"]
