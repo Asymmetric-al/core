@@ -1553,35 +1553,63 @@ ALTER FUNCTION private.media_asset_has_live_use(UUID, UUID) OWNER TO postgres;
 REVOKE ALL ON FUNCTION private.media_asset_has_live_use(UUID, UUID) FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION private.media_asset_has_live_use(UUID, UUID) TO tenant_guard;
 
-CREATE FUNCTION private.withdraw_restricted_site_releases()
-RETURNS TRIGGER
+CREATE FUNCTION private.withdraw_site_releases_for_parties(
+  p_tenant_id UUID,
+  p_party_ids UUID[],
+  p_include_structural BOOLEAN
+)
+RETURNS VOID
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = ''
 AS $$
 DECLARE
+  v_restricted_parties UUID[];
   v_workers UUID[];
   v_withheld_names TEXT[];
 BEGIN
-  SELECT COALESCE(pg_catalog.array_agg(m.id), '{}'::UUID[])
-    INTO v_workers
-    FROM public.missionaries AS m
-   WHERE m.tenant_id = NEW.tenant_id
-     AND m.party_id = NEW.id;
-  IF pg_catalog.cardinality(v_workers) = 0 THEN
-    RETURN NULL;
+  IF p_tenant_id IS NULL OR p_party_ids IS NULL OR pg_catalog.cardinality(p_party_ids) = 0 THEN
+    RETURN;
   END IF;
-  v_withheld_names := private.withheld_folded_names_for_parties(NEW.tenant_id, ARRAY[NEW.id]);
+
+  SELECT COALESCE(pg_catalog.array_agg(DISTINCT p.id), '{}'::UUID[]),
+         COALESCE(pg_catalog.array_agg(DISTINCT m.id), '{}'::UUID[])
+    INTO v_restricted_parties, v_workers
+    FROM public.parties AS p
+    JOIN public.missionaries AS m
+      ON m.tenant_id = p.tenant_id
+     AND m.party_id = p.id
+   WHERE p.tenant_id = p_tenant_id
+     AND p.id = ANY (p_party_ids)
+     AND (p.do_not_publish IS TRUE OR p.security_level IN ('restricted', 'high_risk'));
+
+  IF pg_catalog.cardinality(v_workers) = 0 THEN
+    RETURN;
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1
+      FROM public.site_release_heads AS h
+     WHERE h.tenant_id = p_tenant_id
+  ) THEN
+    RETURN;
+  END IF;
+
+  v_withheld_names := private.withheld_folded_names_for_parties(p_tenant_id, v_restricted_parties);
+  IF NOT p_include_structural AND pg_catalog.cardinality(v_withheld_names) = 0 THEN
+    RETURN;
+  END IF;
+
   WITH RECURSIVE withdrawn_heads(id, site_id, locale, path) AS (
     SELECT h.id, h.site_id, h.locale, h.path
       FROM public.site_release_heads AS h
       JOIN public.site_releases AS r
         ON r.tenant_id = h.tenant_id
        AND r.id = h.release_id
-     WHERE h.tenant_id = NEW.tenant_id
+     WHERE h.tenant_id = p_tenant_id
        AND h.status = 'live'
        AND (
-         r.referenced_worker_ids && v_workers
+         (p_include_structural AND r.referenced_worker_ids && v_workers)
          OR (
            pg_catalog.cardinality(v_withheld_names) > 0
            AND EXISTS (
@@ -1595,7 +1623,7 @@ BEGIN
     SELECT h2.id, h2.site_id, h2.locale, h2.path
       FROM withdrawn_heads AS w
       JOIN public.site_release_heads AS h2
-        ON h2.tenant_id = NEW.tenant_id
+        ON h2.tenant_id = p_tenant_id
        AND h2.site_id = w.site_id
        AND h2.locale = w.locale
        AND h2.status = 'live'
@@ -1617,7 +1645,7 @@ BEGIN
   UPDATE public.site_release_heads AS h
      SET path = NULL,
          updated_at = pg_catalog.now()
-   WHERE h.tenant_id = NEW.tenant_id
+   WHERE h.tenant_id = p_tenant_id
      AND h.status = 'withdrawn'
      AND h.path IS NOT NULL
      AND (
@@ -1639,7 +1667,7 @@ BEGIN
             AND r.doc_id = h.doc_id
             AND r.locale = h.locale
             AND (
-              r.referenced_worker_ids && v_workers
+              (p_include_structural AND r.referenced_worker_ids && v_workers)
               OR (
                 pg_catalog.cardinality(v_withheld_names) > 0
                 AND EXISTS (
@@ -1651,21 +1679,238 @@ BEGIN
             )
        )
      );
+END;
+$$;
+ALTER FUNCTION private.withdraw_site_releases_for_parties(UUID, UUID[], BOOLEAN) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.withdraw_site_releases_for_parties(UUID, UUID[], BOOLEAN) FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
+
+CREATE FUNCTION private.withdraw_restricted_site_releases()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_escalated BOOLEAN;
+BEGIN
+  v_escalated :=
+    (NEW.security_level = 'restricted' AND OLD.security_level NOT IN ('restricted', 'high_risk'))
+    OR (NEW.security_level = 'high_risk' AND OLD.security_level IS DISTINCT FROM 'high_risk')
+    OR (NEW.do_not_publish IS TRUE AND OLD.do_not_publish IS NOT TRUE);
+  PERFORM private.withdraw_site_releases_for_parties(NEW.tenant_id, ARRAY[NEW.id], v_escalated);
   RETURN NULL;
 END;
 $$;
 ALTER FUNCTION private.withdraw_restricted_site_releases() OWNER TO postgres;
-REVOKE ALL ON FUNCTION private.withdraw_restricted_site_releases() FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION private.withdraw_restricted_site_releases() FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
 
 CREATE TRIGGER parties_withdraw_site_releases
-  AFTER UPDATE OF security_level, do_not_publish ON public.parties
+  AFTER UPDATE OF security_level, do_not_publish, display_name, public_alias ON public.parties
   FOR EACH ROW
   WHEN (
     (NEW.security_level = 'restricted' AND OLD.security_level NOT IN ('restricted', 'high_risk'))
     OR (NEW.security_level = 'high_risk' AND OLD.security_level IS DISTINCT FROM 'high_risk')
     OR (NEW.do_not_publish IS TRUE AND OLD.do_not_publish IS NOT TRUE)
+    OR (
+      (NEW.do_not_publish IS TRUE OR NEW.security_level IN ('restricted', 'high_risk'))
+      AND (
+        NEW.display_name IS DISTINCT FROM OLD.display_name
+        OR NEW.public_alias IS DISTINCT FROM OLD.public_alias
+      )
+    )
   )
   EXECUTE FUNCTION private.withdraw_restricted_site_releases();
+
+CREATE FUNCTION private.withdraw_site_releases_on_party_restricted()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+BEGIN
+  IF TG_OP = 'UPDATE' AND NEW.legal_name IS NOT DISTINCT FROM OLD.legal_name THEN
+    RETURN NULL;
+  END IF;
+  PERFORM private.withdraw_site_releases_for_parties(NEW.tenant_id, ARRAY[NEW.party_id], FALSE);
+  RETURN NULL;
+END;
+$$;
+ALTER FUNCTION private.withdraw_site_releases_on_party_restricted() OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.withdraw_site_releases_on_party_restricted() FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
+
+CREATE TRIGGER party_restricted_withdraw_site_releases
+  AFTER INSERT OR UPDATE OF legal_name ON private.party_restricted
+  FOR EACH ROW
+  WHEN (NEW.legal_name IS NOT NULL)
+  EXECUTE FUNCTION private.withdraw_site_releases_on_party_restricted();
+
+CREATE FUNCTION private.withdraw_site_releases_on_profile_name()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_row RECORD;
+BEGIN
+  IF TG_OP = 'UPDATE'
+     AND NEW.full_name IS NOT DISTINCT FROM OLD.full_name
+     AND NEW.display_name IS NOT DISTINCT FROM OLD.display_name
+     AND NEW.first_name IS NOT DISTINCT FROM OLD.first_name
+     AND NEW.last_name IS NOT DISTINCT FROM OLD.last_name THEN
+    RETURN NULL;
+  END IF;
+  FOR v_row IN
+    SELECT tenant_id, pg_catalog.array_agg(DISTINCT party_id) AS party_ids
+      FROM (
+        SELECT m.tenant_id, m.party_id
+          FROM public.missionaries AS m
+          JOIN public.parties AS p
+            ON p.tenant_id = m.tenant_id
+           AND p.id = m.party_id
+         WHERE m.profile_id = NEW.id
+           AND (p.do_not_publish IS TRUE OR p.security_level IN ('restricted', 'high_risk'))
+        UNION
+        SELECT al.tenant_id, al.party_id
+          FROM public.account_links AS al
+          JOIN public.parties AS p
+            ON p.tenant_id = al.tenant_id
+           AND p.id = al.party_id
+         WHERE NEW.user_id IS NOT NULL
+           AND al.user_id = NEW.user_id
+           AND (p.do_not_publish IS TRUE OR p.security_level IN ('restricted', 'high_risk'))
+      ) AS matched
+     GROUP BY tenant_id
+  LOOP
+    PERFORM private.withdraw_site_releases_for_parties(v_row.tenant_id, v_row.party_ids, FALSE);
+  END LOOP;
+  RETURN NULL;
+END;
+$$;
+ALTER FUNCTION private.withdraw_site_releases_on_profile_name() OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.withdraw_site_releases_on_profile_name() FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
+
+CREATE TRIGGER profiles_withdraw_site_releases
+  AFTER INSERT OR UPDATE OF full_name, display_name, first_name, last_name ON public.profiles
+  FOR EACH ROW
+  EXECUTE FUNCTION private.withdraw_site_releases_on_profile_name();
+
+CREATE FUNCTION private.withdraw_site_releases_on_profile_revision()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_party_id UUID;
+BEGIN
+  IF TG_OP = 'UPDATE' AND NEW.display_name IS NOT DISTINCT FROM OLD.display_name THEN
+    RETURN NULL;
+  END IF;
+  SELECT m.party_id
+    INTO v_party_id
+    FROM public.missionaries AS m
+   WHERE m.tenant_id = NEW.tenant_id
+     AND m.id = NEW.ministry_assignment_id;
+  IF v_party_id IS NOT NULL THEN
+    PERFORM private.withdraw_site_releases_for_parties(NEW.tenant_id, ARRAY[v_party_id], FALSE);
+  END IF;
+  RETURN NULL;
+END;
+$$;
+ALTER FUNCTION private.withdraw_site_releases_on_profile_revision() OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.withdraw_site_releases_on_profile_revision() FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
+
+CREATE TRIGGER ministry_profile_revisions_withdraw_site_releases
+  AFTER INSERT OR UPDATE OF display_name ON public.ministry_profile_revisions
+  FOR EACH ROW
+  WHEN (NEW.display_name IS NOT NULL)
+  EXECUTE FUNCTION private.withdraw_site_releases_on_profile_revision();
+
+CREATE FUNCTION private.withdraw_site_releases_on_fund_name()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_party_id UUID;
+BEGIN
+  IF TG_OP = 'UPDATE'
+     AND NEW.name IS NOT DISTINCT FROM OLD.name
+     AND NEW.missionary_id IS NOT DISTINCT FROM OLD.missionary_id
+     AND NEW.system_purpose IS NOT DISTINCT FROM OLD.system_purpose THEN
+    RETURN NULL;
+  END IF;
+  SELECT m.party_id
+    INTO v_party_id
+    FROM public.missionaries AS m
+   WHERE m.tenant_id = NEW.tenant_id
+     AND m.id = NEW.missionary_id;
+  IF v_party_id IS NOT NULL THEN
+    PERFORM private.withdraw_site_releases_for_parties(NEW.tenant_id, ARRAY[v_party_id], FALSE);
+  END IF;
+  RETURN NULL;
+END;
+$$;
+ALTER FUNCTION private.withdraw_site_releases_on_fund_name() OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.withdraw_site_releases_on_fund_name() FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
+
+CREATE TRIGGER funds_withdraw_site_releases
+  AFTER INSERT OR UPDATE OF name, missionary_id, system_purpose ON public.funds
+  FOR EACH ROW
+  WHEN (NEW.missionary_id IS NOT NULL AND NEW.system_purpose IS NULL AND NEW.name IS NOT NULL)
+  EXECUTE FUNCTION private.withdraw_site_releases_on_fund_name();
+
+CREATE FUNCTION private.withdraw_site_releases_on_account_link()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+BEGIN
+  IF TG_OP = 'UPDATE'
+     AND NEW.party_id IS NOT DISTINCT FROM OLD.party_id
+     AND NEW.user_id IS NOT DISTINCT FROM OLD.user_id THEN
+    RETURN NULL;
+  END IF;
+  PERFORM private.withdraw_site_releases_for_parties(NEW.tenant_id, ARRAY[NEW.party_id], FALSE);
+  RETURN NULL;
+END;
+$$;
+ALTER FUNCTION private.withdraw_site_releases_on_account_link() OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.withdraw_site_releases_on_account_link() FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
+
+CREATE TRIGGER account_links_withdraw_site_releases
+  AFTER INSERT OR UPDATE OF party_id, user_id ON public.account_links
+  FOR EACH ROW
+  WHEN (NEW.party_id IS NOT NULL AND NEW.user_id IS NOT NULL)
+  EXECUTE FUNCTION private.withdraw_site_releases_on_account_link();
+
+CREATE FUNCTION private.withdraw_site_releases_on_missionary_link()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+BEGIN
+  IF TG_OP = 'UPDATE'
+     AND NEW.party_id IS NOT DISTINCT FROM OLD.party_id
+     AND NEW.profile_id IS NOT DISTINCT FROM OLD.profile_id THEN
+    RETURN NULL;
+  END IF;
+  PERFORM private.withdraw_site_releases_for_parties(NEW.tenant_id, ARRAY[NEW.party_id], FALSE);
+  RETURN NULL;
+END;
+$$;
+ALTER FUNCTION private.withdraw_site_releases_on_missionary_link() OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.withdraw_site_releases_on_missionary_link() FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
+
+CREATE TRIGGER missionaries_withdraw_site_releases
+  AFTER INSERT OR UPDATE OF party_id, profile_id ON public.missionaries
+  FOR EACH ROW
+  WHEN (NEW.party_id IS NOT NULL)
+  EXECUTE FUNCTION private.withdraw_site_releases_on_missionary_link();
 
 CREATE FUNCTION public.web_studio_missionary_subject(
   p_tenant_id UUID,

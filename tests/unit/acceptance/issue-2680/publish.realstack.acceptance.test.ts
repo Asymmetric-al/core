@@ -3528,7 +3528,7 @@ describe.skipIf(!ADMIN_URL)(
 
     it("A7(b): withdraw_restricted_site_releases has no dead branches and every surviving WHEN clause and body branch is strictly necessary", async () => {
       const fnDefRow = await scalar<string>(
-        "select pg_get_functiondef('private.withdraw_restricted_site_releases()'::regprocedure) as def",
+        "select pg_get_functiondef('private.withdraw_site_releases_for_parties(uuid,uuid[],boolean)'::regprocedure) as def",
       );
       const fnDef = fnDefRow!.def;
       expect(fnDef).not.toContain("ministry_assignment_id");
