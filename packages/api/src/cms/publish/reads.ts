@@ -183,26 +183,15 @@ export async function readHasLiveSiteHead(
     docId: string;
   },
 ): Promise<"live" | "publishing" | "clear" | "unreadable"> {
-  if (typeof client.rpc === "function") {
-    const { data, error } = await client.rpc("web_studio_publish_hold", {
-      p_tenant_id: input.tenantId,
-      p_doc_kind: input.docKind,
-      p_doc_id: input.docId.toLowerCase(),
-    });
-    if (error) return "unreadable";
-    if (data === "live" || data === "publishing" || data === "clear") {
-      return data;
-    }
-    return "unreadable";
-  }
-  const { data, error } = await client
-    .from("site_release_heads")
-    .select("id, doc_kind")
-    .eq("tenant_id", input.tenantId)
-    .eq("doc_kind", input.docKind)
-    .eq("doc_id", input.docId.toLowerCase())
-    .eq("status", "live")
-    .limit(1);
+  if (typeof client.rpc !== "function") return "unreadable";
+  const { data, error } = await client.rpc("web_studio_publish_hold", {
+    p_tenant_id: input.tenantId,
+    p_doc_kind: input.docKind,
+    p_doc_id: input.docId.toLowerCase(),
+  });
   if (error) return "unreadable";
-  return Array.isArray(data) && data.length > 0 ? "live" : "clear";
+  if (data === "live" || data === "publishing" || data === "clear") {
+    return data;
+  }
+  return "unreadable";
 }

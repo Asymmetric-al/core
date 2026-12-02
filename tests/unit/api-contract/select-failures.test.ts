@@ -192,7 +192,7 @@ describe("verifySessionSelects", () => {
     }
   });
 
-  it("R4: sweeps Web Studio publish head, release, default-reach, and live-head selects through packages/api/src and SESSION_READ_SELECTS", () => {
+  it("R4: sweeps Web Studio publish head, release, and default-reach selects through packages/api/src and SESSION_READ_SELECTS", () => {
     const repoRoot = path.resolve(import.meta.dirname, "../../..");
     const sites = inventorySelects({
       repoRoot,
@@ -203,13 +203,12 @@ describe("verifySessionSelects", () => {
     expect(tables).toEqual([
       "publication_reach_defaults",
       "site_release_heads",
-      "site_release_heads",
       "site_releases",
     ]);
 
     const registered = SESSION_READ_SELECTS.filter(
       (entry) => entry.file === "packages/api/src/cms/publish/reads.ts",
     );
-    expect(registered).toHaveLength(4);
+    expect(registered).toHaveLength(3);
   });
 });
