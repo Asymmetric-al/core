@@ -1,0 +1,108 @@
+import { NextResponse } from "next/server";
+import { expect, it, vi } from "vitest";
+import { membershipsForRole } from "../../../../fixtures/auth-memberships";
+
+vi.mock("../../../../../packages/api/src/shared/with-operation", () => ({
+  withPlatformOperation: (handler: unknown) => handler,
+}));
+const proof = vi.hoisted(() => vi.fn());
+vi.mock("../../../../../packages/api/src/identity/require-fresh-proof", () => ({
+  requireFreshProof: proof,
+}));
+
+it.each(["create", "process"])(
+  "requires proof before a human can %s a refund batch",
+  async (mode) => {
+    const { POST, POST_PROCESS_BATCH, createContributionBatchSelectionHash } =
+      await import("../../../../../packages/api/src/admin/contribution-batches/route");
+    const auth = {
+      tenantId: "tenant_1",
+      profileId: "profile_1",
+      userId: "user_1",
+      role: "admin",
+      isAuthenticated: true,
+      memberships: membershipsForRole("admin", "tenant_1"),
+    };
+    const records = [
+      {
+        id: "00000000-0000-4000-8000-000000000001",
+        stagedGiftId: null,
+        payload: {},
+      },
+    ];
+    const request = new Request(
+      "https://admin.example.test/api/admin/contribution-batches",
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          actionType: "refund",
+          confirmationToken: "confirm",
+          reason: "Fixture",
+          previewSnapshot: {
+            previewId: "fixture",
+            totalCount: 1,
+            selectionHash: createContributionBatchSelectionHash({
+              actionType: "refund",
+              records,
+            }),
+          },
+          records,
+        }),
+      },
+    );
+    const write = vi.fn(() => {
+      throw Error("unexpected mutation");
+    });
+    const batch = {
+      select() {
+        return this;
+      },
+      eq() {
+        return this;
+      },
+      single: async () => ({
+        data: {
+          operation: "refund",
+          status: "running",
+          execution_mode: "background",
+          created_by_profile_id: auth.profileId,
+        },
+        error: null,
+      }),
+      insert: write,
+      update: write,
+    };
+    const supabaseAdmin = { from: vi.fn(() => batch), rpc: write };
+    const refusal = NextResponse.json(
+      { code: "FRESH_PROOF_REQUIRED" },
+      {
+        status: 403,
+        headers: {
+          "cache-control": "no-store",
+          "x-asym-fresh-proof": "required",
+        },
+      },
+    );
+    proof.mockReset().mockResolvedValue(refusal);
+    const handler = (mode === "create"
+      ? POST
+      : POST_PROCESS_BATCH) as unknown as (
+      context: unknown,
+    ) => Promise<Response>;
+    const response = await handler({
+      auth,
+      request,
+      requestId: "fixture",
+      supabaseAdmin,
+      routeContext: { params: { batchId: "fixture" } },
+    });
+    expect(await response.json()).toMatchObject({
+      code: "FRESH_PROOF_REQUIRED",
+    });
+    expect(response.status).toBe(403);
+    expect(response.headers.get("cache-control")).toContain("no-store");
+    expect(write).not.toHaveBeenCalled();
+    expect(proof).toHaveBeenCalledWith(request, auth);
+  },
+);
