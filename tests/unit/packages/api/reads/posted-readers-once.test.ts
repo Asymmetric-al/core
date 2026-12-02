@@ -20,6 +20,7 @@ import { readMissionaryGiftHistory } from "../../../../../packages/api/src/missi
 import { getMissionaryDonorRows } from "../../../../../packages/api/src/missionary-portal/donors";
 import { getMissionaryPortalSnapshot } from "../../../../../packages/api/src/missionary-portal/service";
 import { getDashboardStats } from "../../../../../packages/api/src/reads/dashboard-stats";
+import { loadPostedEffectiveLinesForTenant } from "../../../../../packages/api/src/shared/line-based-gifts";
 
 type Row = Record<string, unknown>;
 
@@ -581,6 +582,111 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
       "pg-1",
       "pg-anon",
     ]);
+  });
+
+  it("K5(a): missionary metrics on a staff session looks up frozen anonymity and fails closed when a flag is missing", async () => {
+    const staffLines = [
+      {
+        tenant_id: TENANT,
+        posted_gift_id: "pg-named",
+        fund_id: null,
+        missionary_id: WORKER_1,
+        legal_entity_id: "le-1",
+        donor_id: DONOR,
+        gift_date: "2026-11-10",
+        currency: "usd",
+        effective_amount_cents: 4000,
+        recorded_outside_asym: false,
+      },
+      {
+        tenant_id: TENANT,
+        posted_gift_id: "pg-anon",
+        fund_id: null,
+        missionary_id: WORKER_1,
+        legal_entity_id: "le-1",
+        donor_id: DONOR,
+        gift_date: "2026-11-12",
+        currency: "usd",
+        effective_amount_cents: 3000,
+        recorded_outside_asym: false,
+      },
+      {
+        tenant_id: TENANT,
+        posted_gift_id: "pg-missing-flag",
+        fund_id: null,
+        missionary_id: WORKER_1,
+        legal_entity_id: "le-1",
+        donor_id: DONOR,
+        gift_date: "2026-11-14",
+        currency: "usd",
+        effective_amount_cents: 2000,
+        recorded_outside_asym: false,
+      },
+    ];
+    const { client: staffReader, rpcCalls } = createFakeClient(
+      { donations: [] },
+      {
+        posted_gift_effective_lines_for_staff: () => staffLines,
+        posted_gift_anonymity_for_staff: (args) =>
+          [
+            { posted_gift_id: "pg-named", is_anonymous: false },
+            { posted_gift_id: "pg-anon", is_anonymous: true },
+          ].filter((row) =>
+            ((args.p_posted_gift_ids as string[]) ?? []).includes(
+              row.posted_gift_id,
+            ),
+          ),
+      },
+    );
+
+    const result = await readMissionaryGiftHistory(
+      staffReader,
+      WORKER_1,
+      "2026-01-01T00:00:00.000Z",
+      { tenantId: TENANT, useStaffReader: true },
+    );
+
+    expect(result.error).toBeNull();
+    expect(
+      rpcCalls.some((call) => call.fn === "posted_gift_anonymity_for_staff"),
+    ).toBe(true);
+    expect(
+      (result.data ?? []).map((gift) => ({
+        id: gift.id,
+        donor_id: gift.donor_id,
+      })),
+    ).toEqual([
+      { id: "pg-named", donor_id: DONOR },
+      { id: "pg-anon", donor_id: null },
+      { id: "pg-missing-flag", donor_id: null },
+    ]);
+
+    const { client: tenantReader } = createFakeClient(
+      {},
+      {
+        posted_gift_effective_lines_for_tenant: () => [
+          {
+            tenant_id: TENANT,
+            posted_gift_id: "pg-missing-tenant-flag",
+            donation_id: null,
+            fund_id: null,
+            missionary_id: WORKER_1,
+            legal_entity_id: "le-1",
+            donor_id: DONOR,
+            gift_date: "2026-11-14",
+            currency: "usd",
+            effective_amount_cents: 1500,
+            recorded_outside_asym: true,
+            posted_at: "2026-11-14T00:00:00.000Z",
+          },
+        ],
+      },
+    );
+    const loaded = await loadPostedEffectiveLinesForTenant(tenantReader, {
+      tenantId: TENANT,
+      missionaryId: WORKER_1,
+    });
+    expect(loaded[0]?.is_anonymous).toBe(true);
   });
 
   it("Mission Control dashboard stats counts each posted gift once alongside legacy gifts and excludes unposted line-based gifts", async () => {

@@ -1036,4 +1036,162 @@ describe("Phase 5 CRM donor detail and reports", () => {
     expect(finance.groupIds).toEqual(["donors:donor-named-gift"]);
     expect(finance.anonymousGroups).toBe(1);
   });
+
+  it("K5(b): ordinary donor-group report hides anonymous and missing-flag posted gifts from identity-restricted viewers and keeps them visible to finance", async () => {
+    const tables: Record<string, Row[]> = {
+      ...baseTables,
+      donations: [],
+      donors: [
+        {
+          id: "donor-anon-import",
+          tenant_id: "tenant-1",
+          name: "Hidden Imported Donor",
+          organization: null,
+          status: "active",
+          giving_preferences: {
+            defaultAnonymousToRecipient: false,
+            defaultAnonymousToPublic: false,
+          },
+        },
+        {
+          id: "donor-missing-flag",
+          tenant_id: "tenant-1",
+          name: "Missing Flag Donor",
+          organization: null,
+          status: "active",
+          giving_preferences: {
+            defaultAnonymousToRecipient: false,
+            defaultAnonymousToPublic: false,
+          },
+        },
+        {
+          id: "donor-named-import",
+          tenant_id: "tenant-1",
+          name: "Open Imported Donor",
+          organization: null,
+          status: "active",
+          giving_preferences: {
+            defaultAnonymousToRecipient: false,
+            defaultAnonymousToPublic: false,
+          },
+        },
+      ],
+      posted_gift_effective_lines: [
+        {
+          tenant_id: "tenant-1",
+          posted_gift_id: "pg-anon-import",
+          fund_id: "fund-1",
+          missionary_id: null,
+          legal_entity_id: "le-1",
+          donor_id: "donor-anon-import",
+          gift_date: "2026-11-15",
+          currency: "usd",
+          effective_amount_cents: 5000,
+          recorded_outside_asym: true,
+        },
+        {
+          tenant_id: "tenant-1",
+          posted_gift_id: "pg-missing-flag",
+          fund_id: "fund-1",
+          missionary_id: null,
+          legal_entity_id: "le-1",
+          donor_id: "donor-missing-flag",
+          gift_date: "2026-11-16",
+          currency: "usd",
+          effective_amount_cents: 4000,
+          recorded_outside_asym: true,
+        },
+        {
+          tenant_id: "tenant-1",
+          posted_gift_id: "pg-named-import",
+          fund_id: "fund-1",
+          missionary_id: null,
+          legal_entity_id: "le-1",
+          donor_id: "donor-named-import",
+          gift_date: "2026-11-17",
+          currency: "usd",
+          effective_amount_cents: 7500,
+          recorded_outside_asym: true,
+        },
+      ],
+      posted_gift_anonymity: [
+        { posted_gift_id: "pg-anon-import", is_anonymous: true },
+        { posted_gift_id: "pg-named-import", is_anonymous: false },
+      ],
+    };
+
+    const restricted = await buildAdminCrmReport({
+      tenantId: "tenant-1",
+      sessionClient: createSupabaseFixture(tables) as never,
+      params: {
+        slice: "donors",
+        filters: { dateFrom: null, dateTo: null, search: null },
+      },
+      viewerAudience: "identity_restricted",
+    } as never);
+
+    expect(JSON.stringify(restricted.rows)).not.toContain(
+      "Hidden Imported Donor",
+    );
+    expect(JSON.stringify(restricted.rows)).not.toContain("donor-anon-import");
+    expect(JSON.stringify(restricted.rows)).not.toContain("Missing Flag Donor");
+    expect(JSON.stringify(restricted.rows)).not.toContain("donor-missing-flag");
+    expect(restricted.rows).toEqual([
+      expect.objectContaining({
+        id: "unassigned",
+        label: "Anonymous donor",
+        amountCents: 9000,
+        giftCount: 2,
+        donorCount: 0,
+      }),
+      expect.objectContaining({
+        id: "donor-named-import",
+        label: "Open Imported Donor",
+        amountCents: 7500,
+        giftCount: 1,
+        donorCount: 1,
+      }),
+    ]);
+
+    const defaultAudience = await buildAdminCrmReport({
+      tenantId: "tenant-1",
+      sessionClient: createSupabaseFixture(tables) as never,
+      params: {
+        slice: "donors",
+        filters: { dateFrom: null, dateTo: null, search: null },
+      },
+    });
+    expect(JSON.stringify(defaultAudience.rows)).not.toContain(
+      "Hidden Imported Donor",
+    );
+    expect(JSON.stringify(defaultAudience.rows)).not.toContain(
+      "Missing Flag Donor",
+    );
+
+    const hiddenSearch = await buildAdminCrmReport({
+      tenantId: "tenant-1",
+      sessionClient: createSupabaseFixture(tables) as never,
+      params: {
+        slice: "donors",
+        filters: { dateFrom: null, dateTo: null, search: "Hidden Imported" },
+      },
+      viewerAudience: "identity_restricted",
+    } as never);
+    expect(hiddenSearch.rows).toEqual([]);
+
+    const finance = await buildAdminCrmReport({
+      tenantId: "tenant-1",
+      sessionClient: createSupabaseFixture(tables) as never,
+      params: {
+        slice: "donors",
+        filters: { dateFrom: null, dateTo: null, search: null },
+      },
+      viewerAudience: "finance",
+    } as never);
+    expect(finance.rows.map((row) => row.label)).toEqual([
+      "Open Imported Donor",
+      "Hidden Imported Donor",
+      "Missing Flag Donor",
+    ]);
+  });
 });
