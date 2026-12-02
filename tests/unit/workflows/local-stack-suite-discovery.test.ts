@@ -1,14 +1,16 @@
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+
+import { expect, it } from "vitest";
+
 import {
   discoverSuites,
   runSuites,
-  suiteEnvironment,
 } from "../../../scripts/github/run-local-stack-suites.mjs";
-import { expect, it } from "vitest";
-import { loadWorkflowJobs } from "../helpers/workflow-yaml";
+import { suiteEnvironment } from "../../fixtures/local-stack-suite-environment.mjs";
 import { SETUP_READY } from "../helpers/local-supabase-steps";
+import { loadWorkflowJobs } from "../helpers/workflow-yaml";
 
 it("runs the discovered suites in one blocking step on the fingerprinted stack", () => {
   const steps = loadWorkflowJobs(".github/workflows/local-supabase.yml")[
@@ -161,15 +163,21 @@ it("runs each discovered suite once and continues past a failed child with a fai
   const seen: string[] = [];
   const result = runSuites(
     suites,
-    stack,
-    (_exe: string, args: string[], options: { timeout?: number }) => {
-      expect(args.slice(0, 3)).toEqual([
+    (
+      _exe: string,
+      args: string[],
+      options: { timeout?: number; env: Record<string, string> },
+    ) => {
+      expect(args.slice(0, 5)).toEqual([
+        "--import",
+        "./tests/fixtures/load-local-stack-suite.mjs",
         "node_modules/vitest/vitest.mjs",
         "run",
         "--maxWorkers=1",
       ]);
-      const files = args.slice(3);
+      const files = args.slice(5);
       const profile = suites.get(files[0]!);
+      expect(options.env.ASYM_LOCAL_STACK_SUITE_PROFILE).toBe(profile);
       expect(options.timeout).toBe(
         ["operator", "signIn"].includes(profile) ? 600_000 : undefined,
       );

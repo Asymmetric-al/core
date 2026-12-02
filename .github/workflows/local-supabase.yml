@@ -33,6 +33,8 @@ on:
     paths:
       - .github/workflows/local-supabase.yml
       - scripts/github/run-local-stack-suites.mjs
+      - tests/fixtures/local-stack-suite-environment.mjs
+      - tests/fixtures/load-local-stack-suite.mjs
       - tests/unit/acceptance/**/local-stack.json
       - tests/unit/acceptance/**/*.postgrest.acceptance.test.ts
       - tests/unit/acceptance/**/*.localstack.test.ts
