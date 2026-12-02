@@ -36,7 +36,7 @@
 --     AND to_regprocedure('public.finalize_contribution_refund_attempt_locked(uuid,text,timestamptz,jsonb,text)') IS NOT NULL
 --     AND to_regprocedure('public.release_contribution_refund_claim_locked(uuid,text,timestamptz,uuid)') IS NOT NULL
 --     AND to_regprocedure('public.converge_contribution_refund_attempt_locked(uuid,uuid,jsonb,uuid)') IS NOT NULL
---     AND to_regprocedure('public.apply_contribution_adjustment_locked(uuid,uuid,text,jsonb,text,uuid,text,text,text,uuid,uuid,text)') IS NOT NULL
+--     AND to_regprocedure('public.apply_contribution_adjustment_locked(uuid,uuid,text,jsonb,text,uuid,text,text,text,uuid,uuid,text,jsonb)') IS NOT NULL
 --   ) AS applied;
 --   Then follow docs/ops/release-job.md ("If the migration committed but its
 --   ledger row is missing") with version 20261201000300.
@@ -1217,57 +1217,6 @@ REVOKE ALL ON FUNCTION public.check_correction_receipt_claim_current(UUID, UUID,
 GRANT EXECUTE ON FUNCTION public.check_correction_receipt_claim_current(UUID, UUID, UUID, UUID)
   TO service_role;
 
-CREATE FUNCTION public.release_unstarted_receipt_snapshot_claim(
-  p_tenant_id UUID,
-  p_donation_id UUID,
-  p_snapshot_id UUID
-)
-RETURNS BOOLEAN
-LANGUAGE plpgsql
-VOLATILE
-SECURITY DEFINER
-SET search_path = ''
-AS $fn$
-DECLARE
-  v_locked UUID;
-BEGIN
-  SELECT d.id
-    INTO v_locked
-    FROM public.donations AS d
-   WHERE d.tenant_id = p_tenant_id
-     AND d.id = p_donation_id
-   FOR UPDATE;
-
-  IF v_locked IS NULL THEN
-    RETURN false;
-  END IF;
-
-  DELETE FROM public.contribution_receipt_snapshots AS s
-   WHERE s.tenant_id = p_tenant_id
-     AND s.donation_id = p_donation_id
-     AND s.id = p_snapshot_id
-     AND s.kind = 'email'
-     AND NOT EXISTS (
-       SELECT 1
-         FROM public.email_send_logs AS l
-        WHERE l.tenant_id = p_tenant_id
-          AND l.metadata->>'receiptSnapshotId' = p_snapshot_id::TEXT
-     );
-
-  RETURN FOUND;
-END;
-$fn$;
-
-ALTER FUNCTION public.release_unstarted_receipt_snapshot_claim(UUID, UUID, UUID)
-  OWNER TO postgres;
-REVOKE ALL ON FUNCTION public.release_unstarted_receipt_snapshot_claim(UUID, UUID, UUID)
-  FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.release_unstarted_receipt_snapshot_claim(UUID, UUID, UUID)
-  TO service_role;
-
-GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
-SET LOCAL ROLE tenant_guard;
-
 CREATE OR REPLACE FUNCTION tenant_guard.approve_and_post_staged_gift(
   p_tenant_id UUID,
   p_staged_gift_id UUID,
@@ -2438,7 +2387,8 @@ CREATE FUNCTION public.apply_contribution_adjustment_locked(
   p_idempotency_key TEXT DEFAULT NULL,
   p_correction_request_id UUID DEFAULT NULL,
   p_decider_profile_id UUID DEFAULT NULL,
-  p_decision_reason TEXT DEFAULT NULL
+  p_decision_reason TEXT DEFAULT NULL,
+  p_confirmed_receipt_delivery JSONB DEFAULT NULL
 )
 RETURNS TABLE (
   adjustment_id UUID,
@@ -2517,6 +2467,7 @@ BEGIN
                decided_by_profile_id = p_decider_profile_id,
                decided_at = v_now,
                decision_reason = p_decision_reason,
+               payload = r.payload || pg_catalog.jsonb_build_object('confirmedReceiptDelivery', p_confirmed_receipt_delivery),
                applied_adjustment_id = v_existing.id,
                updated_at = v_now
          WHERE r.tenant_id = p_tenant_id
@@ -2582,6 +2533,7 @@ BEGIN
            decided_by_profile_id = p_decider_profile_id,
            decided_at = v_now,
            decision_reason = p_decision_reason,
+           payload = r.payload || pg_catalog.jsonb_build_object('confirmedReceiptDelivery', p_confirmed_receipt_delivery),
            applied_adjustment_id = v_adjustment_id,
            updated_at = v_now
      WHERE r.tenant_id = p_tenant_id
@@ -2600,11 +2552,11 @@ BEGIN
 END;
 $fn$;
 
-ALTER FUNCTION public.apply_contribution_adjustment_locked(UUID, UUID, TEXT, JSONB, TEXT, UUID, TEXT, TEXT, TEXT, UUID, UUID, TEXT)
+ALTER FUNCTION public.apply_contribution_adjustment_locked(UUID, UUID, TEXT, JSONB, TEXT, UUID, TEXT, TEXT, TEXT, UUID, UUID, TEXT, JSONB)
   OWNER TO postgres;
-REVOKE ALL ON FUNCTION public.apply_contribution_adjustment_locked(UUID, UUID, TEXT, JSONB, TEXT, UUID, TEXT, TEXT, TEXT, UUID, UUID, TEXT)
+REVOKE ALL ON FUNCTION public.apply_contribution_adjustment_locked(UUID, UUID, TEXT, JSONB, TEXT, UUID, TEXT, TEXT, TEXT, UUID, UUID, TEXT, JSONB)
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.apply_contribution_adjustment_locked(UUID, UUID, TEXT, JSONB, TEXT, UUID, TEXT, TEXT, TEXT, UUID, UUID, TEXT)
+GRANT EXECUTE ON FUNCTION public.apply_contribution_adjustment_locked(UUID, UUID, TEXT, JSONB, TEXT, UUID, TEXT, TEXT, TEXT, UUID, UUID, TEXT, JSONB)
   TO service_role;
 
 COMMIT;

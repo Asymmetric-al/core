@@ -1033,29 +1033,28 @@ grantees unchanged; it also removes expired pause rows.
 
 ## View and reader functions added or updated by AL-2681 (WP8b PR 2b, effective-amount view and readers)
 
-| Object / Function                                                                                                      | Security                                         | Grantees (exact)                              |
-| ---------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------ | --------------------------------------------- |
-| `public.posted_gift_effective_lines` (view)                                                                            | Definer-rights view (`security_invoker = false`) | `postgres` (owner) only (no API SELECT grant) |
-| `public.posted_gift_effective_lines_for_staff(uuid, uuid, uuid, date, date)`                                           | DEFINER                                          | `postgres` (owner), `authenticated`           |
-| `public.posted_gift_anonymity_for_staff(uuid[])`                                                                       | DEFINER                                          | `postgres` (owner), `authenticated`           |
-| `public.posted_gift_effective_lines_for_tenant(uuid, uuid, uuid, uuid, date, date)`                                    | DEFINER                                          | `postgres` (owner), `service_role`            |
-| `public.line_based_gift_lines(uuid, uuid[])`                                                                           | DEFINER                                          | `postgres` (owner), `service_role`            |
-| `public.donor_portal_login_lifetime(uuid, uuid, uuid)`                                                                 | DEFINER                                          | `postgres` (owner), `service_role`            |
-| `public.admin_contributions_summary(uuid)`                                                                             | INVOKER                                          | `postgres` (owner), `service_role`            |
-| `public.crm_donor_posted_summaries(uuid, uuid[])`                                                                      | DEFINER                                          | `postgres` (owner), `authenticated`           |
-| `public.crm_donors_list(uuid)`                                                                                         | INVOKER                                          | `postgres` (owner), `authenticated`           |
-| `public.search_crm_donors(uuid, text)`                                                                                 | INVOKER                                          | `postgres` (owner), `authenticated`           |
-| `public.crm_donor_text_page(uuid, text, boolean, integer)`                                                             | INVOKER                                          | `postgres` (owner), `authenticated`           |
-| `public.missionary_workspace_follower_requests(uuid, uuid)`                                                            | INVOKER                                          | `postgres` (owner), `service_role`            |
-| `public.claim_correction_receipt_snapshot(uuid, uuid, uuid, text, jsonb, boolean, integer)`                            | DEFINER                                          | `postgres` (owner), `service_role`            |
-| `public.check_correction_receipt_claim_current(uuid, uuid, uuid, uuid)`                                                | DEFINER                                          | `postgres` (owner), `service_role`            |
-| `public.release_unstarted_receipt_snapshot_claim(uuid, uuid, uuid)`                                                    | DEFINER                                          | `postgres` (owner), `service_role`            |
-| `public.claim_contribution_refund_attempt_locked(uuid, uuid, bigint, text, uuid, uuid, text)`                          | DEFINER                                          | `postgres` (owner), `service_role`            |
-| `public.finalize_contribution_refund_attempt_locked(uuid, text, timestamptz, jsonb, text)`                             | DEFINER                                          | `postgres` (owner), `service_role`            |
-| `public.release_contribution_refund_claim_locked(uuid, text, timestamptz, uuid)`                                       | DEFINER                                          | `postgres` (owner), `service_role`            |
-| `public.converge_contribution_refund_attempt_locked(uuid, uuid, jsonb, uuid)`                                          | DEFINER                                          | `postgres` (owner), `service_role`            |
-| `public.apply_contribution_adjustment_locked(uuid, uuid, text, jsonb, text, uuid, text, text, text, uuid, uuid, text)` | DEFINER                                          | `postgres` (owner), `service_role`            |
-| `tenant_guard.approve_and_post_staged_gift(uuid, uuid, timestamptz, uuid, text)`                                       | DEFINER                                          | `tenant_guard` (owner), `authenticated`       |
+| Object / Function                                                                                                             | Security                                         | Grantees (exact)                              |
+| ----------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------ | --------------------------------------------- |
+| `public.posted_gift_effective_lines` (view)                                                                                   | Definer-rights view (`security_invoker = false`) | `postgres` (owner) only (no API SELECT grant) |
+| `public.posted_gift_effective_lines_for_staff(uuid, uuid, uuid, date, date)`                                                  | DEFINER                                          | `postgres` (owner), `authenticated`           |
+| `public.posted_gift_anonymity_for_staff(uuid[])`                                                                              | DEFINER                                          | `postgres` (owner), `authenticated`           |
+| `public.posted_gift_effective_lines_for_tenant(uuid, uuid, uuid, uuid, date, date)`                                           | DEFINER                                          | `postgres` (owner), `service_role`            |
+| `public.line_based_gift_lines(uuid, uuid[])`                                                                                  | DEFINER                                          | `postgres` (owner), `service_role`            |
+| `public.donor_portal_login_lifetime(uuid, uuid, uuid)`                                                                        | DEFINER                                          | `postgres` (owner), `service_role`            |
+| `public.admin_contributions_summary(uuid)`                                                                                    | INVOKER                                          | `postgres` (owner), `service_role`            |
+| `public.crm_donor_posted_summaries(uuid, uuid[])`                                                                             | DEFINER                                          | `postgres` (owner), `authenticated`           |
+| `public.crm_donors_list(uuid)`                                                                                                | INVOKER                                          | `postgres` (owner), `authenticated`           |
+| `public.search_crm_donors(uuid, text)`                                                                                        | INVOKER                                          | `postgres` (owner), `authenticated`           |
+| `public.crm_donor_text_page(uuid, text, boolean, integer)`                                                                    | INVOKER                                          | `postgres` (owner), `authenticated`           |
+| `public.missionary_workspace_follower_requests(uuid, uuid)`                                                                   | INVOKER                                          | `postgres` (owner), `service_role`            |
+| `public.claim_correction_receipt_snapshot(uuid, uuid, uuid, text, jsonb, boolean, integer)`                                   | DEFINER                                          | `postgres` (owner), `service_role`            |
+| `public.check_correction_receipt_claim_current(uuid, uuid, uuid, uuid)`                                                       | DEFINER                                          | `postgres` (owner), `service_role`            |
+| `public.claim_contribution_refund_attempt_locked(uuid, uuid, bigint, text, uuid, uuid, text)`                                 | DEFINER                                          | `postgres` (owner), `service_role`            |
+| `public.finalize_contribution_refund_attempt_locked(uuid, text, timestamptz, jsonb, text)`                                    | DEFINER                                          | `postgres` (owner), `service_role`            |
+| `public.release_contribution_refund_claim_locked(uuid, text, timestamptz, uuid)`                                              | DEFINER                                          | `postgres` (owner), `service_role`            |
+| `public.converge_contribution_refund_attempt_locked(uuid, uuid, jsonb, uuid)`                                                 | DEFINER                                          | `postgres` (owner), `service_role`            |
+| `public.apply_contribution_adjustment_locked(uuid, uuid, text, jsonb, text, uuid, text, text, text, uuid, uuid, text, jsonb)` | DEFINER                                          | `postgres` (owner), `service_role`            |
+| `tenant_guard.approve_and_post_staged_gift(uuid, uuid, timestamptz, uuid, text)`                                              | DEFINER                                          | `tenant_guard` (owner), `authenticated`       |
 
 Migration `20261201000300_wp8b_2b_effective_view_and_readers.sql` revokes `PUBLIC`,
 `anon`, `authenticated` and `service_role` by name before granting.
@@ -1066,7 +1065,6 @@ and `public.posted_gift_anonymity_for_staff`
 gated by `authz.current_tenant_id()` and `authz.staff_read()`, and server services read
 through `public.posted_gift_effective_lines_for_tenant` (`service_role` only).
 `public.claim_correction_receipt_snapshot`, `public.check_correction_receipt_claim_current`,
-`public.release_unstarted_receipt_snapshot_claim`,
 `public.claim_contribution_refund_attempt_locked`,
 `public.finalize_contribution_refund_attempt_locked`,
 `public.release_contribution_refund_claim_locked`,

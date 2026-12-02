@@ -1267,30 +1267,6 @@ async function checkCorrectionReceiptClaimCurrent(input: {
   return data === true;
 }
 
-async function releaseUnstartedReceiptSnapshotClaim(input: {
-  supabaseAdmin: SupabaseAdmin;
-  tenantId: string;
-  contributionId: string;
-  snapshotId: string;
-}): Promise<void> {
-  try {
-    await (
-      input.supabaseAdmin as unknown as {
-        rpc: (
-          fn: "release_unstarted_receipt_snapshot_claim",
-          args: Record<string, unknown>,
-        ) => PromiseLike<{ data: unknown; error: { message: string } | null }>;
-      }
-    ).rpc("release_unstarted_receipt_snapshot_claim", {
-      p_tenant_id: input.tenantId,
-      p_donation_id: input.contributionId,
-      p_snapshot_id: input.snapshotId,
-    });
-  } catch {
-    return;
-  }
-}
-
 async function deliverClaimedEmailReceipt(input: {
   supabaseAdmin: SupabaseAdmin;
   tenantId: string;
@@ -1392,41 +1368,21 @@ async function deliverClaimedEmailReceipt(input: {
     );
   }
   const snapshotId = claim.snapshot.id;
-  let beforeSendThrew = false;
-  let receipt: Awaited<ReturnType<typeof sendUpdatedReceiptSnapshotEmail>>;
-  try {
-    receipt = await sendUpdatedReceiptSnapshotEmail({
-      supabaseAdmin: input.supabaseAdmin,
-      tenantId: input.tenantId,
-      stagedGiftId: input.stagedGiftId,
-      snapshotId,
-      content: claim.snapshot.content,
-      beforeSend: async () => {
-        try {
-          return await checkCorrectionReceiptClaimCurrent({
-            supabaseAdmin: input.supabaseAdmin,
-            tenantId: input.tenantId,
-            contributionId: input.contributionId,
-            adjustmentId: input.adjustmentId,
-            snapshotId,
-          });
-        } catch (error) {
-          beforeSendThrew = true;
-          throw error;
-        }
-      },
-    });
-  } catch (error) {
-    if (beforeSendThrew) {
-      await releaseUnstartedReceiptSnapshotClaim({
+  const receipt = await sendUpdatedReceiptSnapshotEmail({
+    supabaseAdmin: input.supabaseAdmin,
+    tenantId: input.tenantId,
+    stagedGiftId: input.stagedGiftId,
+    snapshotId,
+    content: claim.snapshot.content,
+    beforeSend: () =>
+      checkCorrectionReceiptClaimCurrent({
         supabaseAdmin: input.supabaseAdmin,
         tenantId: input.tenantId,
         contributionId: input.contributionId,
+        adjustmentId: input.adjustmentId,
         snapshotId,
-      });
-    }
-    throw error;
-  }
+      }),
+  });
   return emailReceiptOutcome(base, receipt.status, snapshotId);
 }
 
@@ -1687,6 +1643,7 @@ type LockedAdjustmentRpcClient = {
       p_correction_request_id: string | null;
       p_decider_profile_id: string | null;
       p_decision_reason: string | null;
+      p_confirmed_receipt_delivery: ReceiptDeliverySelection | null;
     },
   ): PromiseLike<{
     data: unknown;
@@ -1927,6 +1884,7 @@ export async function applyContributionCorrection(input: {
     p_decider_profile_id:
       input.correctionRequestApproval?.deciderProfileId ?? null,
     p_decision_reason: input.correctionRequestApproval?.decisionReason ?? null,
+    p_confirmed_receipt_delivery: deliverySelection,
   });
 
   if (rpcResult.error) {

@@ -405,13 +405,9 @@ export async function decideContributionCorrectionRequest(
         input.decision === "approve" &&
         request.appliedAdjustmentId
       ) {
-        const proposedDelivery = resolveConfirmedReceiptDelivery({
-          proposal: parseReceiptDeliverySelection(
-            request.receiptDeliveryProposal,
-          ),
-          approverSelection: input.receiptDelivery ?? null,
-        });
-        const choice = proposedDelivery.confirmed?.choice;
+        const choice = parseReceiptDeliverySelection(
+          request.payload.confirmedReceiptDelivery,
+        )?.choice;
         if (choice === "email" || choice === "pdf") {
           resumingApprovedAdjustmentReceipt =
             await isApprovedAdjustmentReceiptIncomplete({
@@ -537,7 +533,9 @@ export async function decideContributionCorrectionRequest(
 
   const receiptDelivery = resolveConfirmedReceiptDelivery({
     proposal: parseReceiptDeliverySelection(request.receiptDeliveryProposal),
-    approverSelection: input.receiptDelivery ?? null,
+    approverSelection: resumingApprovedAdjustmentReceipt
+      ? parseReceiptDeliverySelection(request.payload.confirmedReceiptDelivery)
+      : (input.receiptDelivery ?? null),
   });
   const applicationPayload = {
     ...request.payload,
