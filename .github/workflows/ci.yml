@@ -43,7 +43,7 @@ jobs:
         run: node scripts/verify/ci-build-policy.mjs
 
   format:
-    timeout-minutes: 10
+    timeout-minutes: 15
     runs-on: ubuntu-latest
     env:
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
@@ -179,7 +179,7 @@ jobs:
       - run: bun run verify:shadcn-config
 
   typecheck:
-    timeout-minutes: 10
+    timeout-minutes: 15
     runs-on: ubuntu-latest
     env:
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
