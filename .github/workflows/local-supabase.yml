@@ -357,10 +357,12 @@ jobs:
           bun-version: ${{ env.BUN_VERSION }}
       - name: Require the repository's Bun and Node.js
         run: node scripts/verify/bun-version.mjs --runtime
-      - name: Install system dependencies (canvas)
-        run: bash scripts/github/install-canvas-deps.sh
+      - name: Stage verified canvas prebuild
+        run: bash scripts/github/canvas-prebuild.sh stage
       - name: Install dependencies
         run: bun ci --no-cache --backend=copyfile
+      - name: Verify installed canvas prebuild
+        run: bash scripts/github/canvas-prebuild.sh verify
       # Applies every migration and the seed to a real Supabase stack (roles,
       # Auth, PostgREST, Mailpit), which CI's plain Postgres does not have.
       # Transient image-pull limits from public.ecr.aws can fail a single start
@@ -700,7 +702,7 @@ jobs:
       - name: Install Playwright Chromium
         id: chromium
         if: ${{ !cancelled() && steps.stack.outcome == 'success' && steps.psql.outcome == 'success' }}
-        run: bunx playwright install --with-deps chromium
+        run: bash scripts/github/install-chromium.sh
       - name: Run the auth email round trips
         if: ${{ !cancelled() && steps.stack.outcome == 'success' && steps.psql.outcome == 'success' && steps.chromium.outcome == 'success' }}
         timeout-minutes: 40
