@@ -285,10 +285,10 @@ describe("AL-2681 WP8d PR 2: Reports, organization funds", () => {
     expect(within(grid).getAllByText("EUR and USD").length).toBeGreaterThan(0);
     expect(within(grid).queryByText("$100.00")).toBeNull();
     expect(
-      view.getByText(
+      view.getAllByText(
         "Gifts in this period are in more than one currency (EUR and USD), so net giving can't be added together.",
-      ),
-    ).toBeTruthy();
+      ).length,
+    ).toBeGreaterThan(0);
   });
 
   function twoCurrencyReport() {

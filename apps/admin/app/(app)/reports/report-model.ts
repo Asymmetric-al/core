@@ -48,6 +48,18 @@ function toDollars(amountCents: number): number {
   return amountCents / 100;
 }
 
+const NO_AVERAGE_ACROSS_CURRENCIES =
+  "Gifts in different currencies can't be averaged.";
+
+export function reportCurrencyNotice(
+  report: AdminCrmReportResponse | null,
+): string | null {
+  const currencies = reportCurrencies(report);
+  return currencies.length > 1
+    ? mixedCurrencyNotice({ currency: null, currencies }, "net giving")
+    : null;
+}
+
 /** All KPI figures come from the report totals — no fabricated benchmarks. */
 export function deriveReportKpis(
   report: AdminCrmReportResponse | null,
@@ -57,11 +69,7 @@ export function deriveReportKpis(
   const gifts = totals?.giftCount ?? 0;
   const donors = totals?.donorCount ?? 0;
   const average = gifts > 0 ? amount / gifts : 0;
-  const currencies = reportCurrencies(report);
-  const notice =
-    currencies.length > 1
-      ? mixedCurrencyNotice({ currency: null, currencies }, "net giving")
-      : null;
+  const notice = reportCurrencyNotice(report);
 
   return [
     {
@@ -82,9 +90,7 @@ export function deriveReportKpis(
       icon: TrendingUp,
       label: "Average gift",
       value: formatCurrency(average),
-      unavailableReason: notice
-        ? "Gifts in different currencies can't be averaged."
-        : undefined,
+      unavailableReason: notice ? NO_AVERAGE_ACROSS_CURRENCIES : undefined,
     },
     {
       context: "Different people who gave",
@@ -185,8 +191,9 @@ export function deriveFundRows(
 /**
  * A plain-text giving summary to paste into an email or a board report:
  * totals, the average gift and the top fund with its share, from the same
- * report the page shows (amounts exact, from cents). Null when nothing was
- * given, so no empty summary is offered.
+ * report the page shows (amounts exact, from cents). Across currencies it
+ * adds nothing: the KPIs' notice and the counts, no figure and no share.
+ * Null when nothing was given, so no empty summary is offered.
  */
 export function buildGivingSummaryText(
   report: AdminCrmReportResponse | null,
@@ -200,12 +207,21 @@ export function buildGivingSummaryText(
     ? period.charAt(0).toLowerCase() + period.slice(1)
     : period;
   const gifts = totals.giftCount;
+  const counts = `${gifts.toLocaleString("en-US")} ${gifts === 1 ? "gift" : "gifts"} by ${totals.donorCount.toLocaleString("en-US")} ${totals.donorCount === 1 ? "donor" : "donors"}`;
+  const notice = reportCurrencyNotice(report);
   const average = gifts > 0 ? toDollars(totals.amountCents) / gifts : 0;
-  const lines = [
-    `Giving summary, ${periodLead}`,
-    `Net giving (after refunds): ${formatCurrency(toDollars(totals.amountCents))} from ${gifts.toLocaleString("en-US")} ${gifts === 1 ? "gift" : "gifts"} by ${totals.donorCount.toLocaleString("en-US")} ${totals.donorCount === 1 ? "donor" : "donors"}.`,
-    `Average gift: ${formatCurrency(average)}.`,
-  ];
+  const lines = notice
+    ? [
+        `Giving summary, ${periodLead}`,
+        notice,
+        `${counts.charAt(0).toUpperCase()}${counts.slice(1)}.`,
+        NO_AVERAGE_ACROSS_CURRENCIES,
+      ]
+    : [
+        `Giving summary, ${periodLead}`,
+        `Net giving (after refunds): ${formatCurrency(toDollars(totals.amountCents))} from ${counts}.`,
+        `Average gift: ${formatCurrency(average)}.`,
+      ];
   if (report.completeness?.complete === false) {
     const limit = report.completeness.donationLimit;
     lines.splice(
@@ -226,7 +242,7 @@ export function buildGivingSummaryText(
     (best, row) => (!best || row.amountCents > best.amountCents ? row : best),
     null,
   );
-  if (top && top.amountCents > 0) {
+  if (!notice && top && top.amountCents > 0) {
     const share = (top.amountCents / totals.amountCents) * 100;
     lines.push(
       `Top ${reportGroupLabels(report).singular}: ${top.label}, ${formatCurrency(toDollars(top.amountCents))} (${share.toLocaleString("en-US", { maximumFractionDigits: 1, minimumFractionDigits: 1 })}% of giving).`,
