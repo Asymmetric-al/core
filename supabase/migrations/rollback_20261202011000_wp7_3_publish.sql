@@ -1,18 +1,18 @@
 \set ON_ERROR_STOP on
 -- AL-2680 (WP7 pull request 3, "Publish"): standalone rollback for both
--- 20261201010000_wp7_3_publish_tables.sql and
--- 20261201010100_wp7_3_publish_commands.sql.
+-- 20261202011000_wp7_3_publish_tables.sql and
+-- 20261202011100_wp7_3_publish_commands.sql.
 --
 -- Not a migration: the runner applies only files named <14 digits>_<name>.sql,
 -- and this file is never applied by it. An operator's last resort, only after
--- the prior release build is back, only while 20261201010100 is the newest
+-- the prior release build is back, only while 20261202011100 is the newest
 -- migration applied, and only when no release job and no preview rebuild is
 -- running and none can start: the coordinator holds releases for its length.
 -- A release commits the Up and only then does its CLI write the ledger row; a
 -- rollback started between the two finds no row to delete, and the CLI then
 -- records a version whose schema is gone, so the next release skips it. Run it
 -- as postgres by this command line, never pasted into an interactive session:
---   psql "$DB" -X -v ON_ERROR_STOP=1 -f supabase/migrations/rollback_20261201010000_wp7_3_publish.sql
+--   psql "$DB" -X -v ON_ERROR_STOP=1 -f supabase/migrations/rollback_20261202011000_wp7_3_publish.sql
 -- The file also sets ON_ERROR_STOP itself: any refusal or error ends psql at
 -- once with a non-zero status, and nothing after it runs.
 --
@@ -21,14 +21,14 @@
 -- publication_reach_defaults with all their rows, drops media_uses.release_id,
 -- removes all publish commands, readers, helpers and withdrawal triggers,
 -- restores pre-PR3 tenant_guard.delete_media_asset and public.funds grants,
--- and removes versions 20261201010000 and 20261201010100 from
+-- and removes versions 20261202011000 and 20261202011100 from
 -- supabase_migrations.schema_migrations in the same transaction so a future
 -- release applies them again.
 --
 -- Refusals (before any schema or data change):
 --   - 55P03 wp7_3_publish_down_busy: any required table or the migration ledger
 --     was held by another transaction on each of 40 NOWAIT tries.
---   - 55000 wp7_3_publish_down_refused: a migration newer than 20261201010100
+--   - 55000 wp7_3_publish_down_refused: a migration newer than 20261202011100
 --     is recorded in supabase_migrations.schema_migrations.
 --   - 23514 wp7_3_publish_down_live_media_uses: EXISTS (SELECT 1 FROM
 --     public.media_uses WHERE release_id IS NOT NULL).
@@ -95,12 +95,12 @@ DECLARE
   v_has_live_uses BOOLEAN := FALSE;
 BEGIN
   IF pg_catalog.to_regclass('supabase_migrations.schema_migrations') IS NOT NULL THEN
-    EXECUTE 'SELECT pg_catalog.max(version) FROM supabase_migrations.schema_migrations WHERE version > ''20261201010100'''
+    EXECUTE 'SELECT pg_catalog.max(version) FROM supabase_migrations.schema_migrations WHERE version > ''20261202011100'''
       INTO v_later;
     IF v_later IS NOT NULL THEN
       RAISE EXCEPTION 'wp7_3_publish_down_refused'
         USING ERRCODE = '55000',
-              DETAIL = pg_catalog.format('A later migration is applied (%s); this rollback is only for 20261201010100 as the newest.', v_later);
+              DETAIL = pg_catalog.format('A later migration is applied (%s); this rollback is only for 20261202011100 as the newest.', v_later);
     END IF;
   END IF;
 
@@ -128,7 +128,7 @@ BEGIN
 END
 $refuse$;
 
--- 2. Undo 20261201010100_wp7_3_publish_commands.sql.
+-- 2. Undo 20261202011100_wp7_3_publish_commands.sql.
 DROP FUNCTION public.contain_media_asset(UUID, UUID, TEXT);
 DROP FUNCTION public.reveal_site_release(UUID, UUID, TEXT);
 DROP FUNCTION public.withdraw_site_release(UUID, UUID, TEXT, UUID, TEXT, TEXT);
@@ -297,7 +297,7 @@ DROP FUNCTION private.media_asset_has_live_use(UUID, UUID);
 DROP FUNCTION private.check_publish_worker_safety(UUID, UUID[], UUID[], TEXT);
 DROP FUNCTION private.normalize_site_page_path(TEXT);
 
--- 3. Undo 20261201010000_wp7_3_publish_tables.sql.
+-- 3. Undo 20261202011000_wp7_3_publish_tables.sql.
 DELETE FROM public.field_policies
  WHERE record_type IN (
          'publication_reach_defaults',
@@ -346,7 +346,7 @@ DROP TABLE public.publication_reach_defaults;
 DO $ledger$
 BEGIN
   IF pg_catalog.to_regclass('supabase_migrations.schema_migrations') IS NOT NULL THEN
-    EXECUTE 'DELETE FROM supabase_migrations.schema_migrations WHERE version IN (''20261201010000'', ''20261201010100'')';
+    EXECUTE 'DELETE FROM supabase_migrations.schema_migrations WHERE version IN (''20261202011000'', ''20261202011100'')';
   END IF;
 END
 $ledger$;

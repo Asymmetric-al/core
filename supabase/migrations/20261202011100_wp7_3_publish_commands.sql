@@ -34,11 +34,11 @@
 -- Check ends
 --
 -- Down: standalone executable file (never applied by the migration runner),
--- rolling back both 20261201010100 and 20261201010000 in one transaction and
+-- rolling back both 20261202011100 and 20261202011000 in one transaction and
 -- removing both versions from supabase_migrations.schema_migrations. Run only
--- while 20261201010100 is the newest migration applied and no release or
+-- while 20261202011100 is the newest migration applied and no release or
 -- preview rebuild is running:
---   psql "$DB" -X -v ON_ERROR_STOP=1 -f supabase/migrations/rollback_20261201010000_wp7_3_publish.sql
+--   psql "$DB" -X -v ON_ERROR_STOP=1 -f supabase/migrations/rollback_20261202011000_wp7_3_publish.sql
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';

@@ -9,7 +9,7 @@ describe("giving target boundaries", () => {
       expect(source).toMatch(/\.rpc\("web_studio_fund_subject"/);
       expect(source).not.toMatch(/\.from\("funds"\)/);
       const migration = readFileSync(
-        "supabase/migrations/20261201010100_wp7_3_publish_commands.sql",
+        "supabase/migrations/20261202011100_wp7_3_publish_commands.sql",
         "utf8",
       );
       expect(migration).toMatch(

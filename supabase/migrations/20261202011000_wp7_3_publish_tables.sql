@@ -56,9 +56,9 @@
 -- Check ends
 --
 -- Down: standalone executable file (never applied by the migration runner).
--- Run only while 20261201010100 is the newest migration applied and no release
+-- Run only while 20261202011100 is the newest migration applied and no release
 -- or preview rebuild is running:
---   psql "$DB" -X -v ON_ERROR_STOP=1 -f supabase/migrations/rollback_20261201010000_wp7_3_publish.sql
+--   psql "$DB" -X -v ON_ERROR_STOP=1 -f supabase/migrations/rollback_20261202011000_wp7_3_publish.sql
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
