@@ -1866,9 +1866,11 @@ describe.skipIf(!ADMIN_URL)(
         refWorkers?: string[];
         refFunds?: string[];
         reach?: "listed" | "link_only";
+        blocks?: Record<string, unknown>[];
       }) => {
         const docId = randomUUID();
         const verId = randomUUID();
+        const body = { title: opts.slug, blocks: opts.blocks ?? [] };
         const req = await runAs(
           dev,
           requestPublishSql({
@@ -1883,6 +1885,7 @@ describe.skipIf(!ADMIN_URL)(
             refWorkers: opts.refWorkers ?? [],
             refFunds: opts.refFunds ?? [],
             reach: opts.reach ?? "listed",
+            pageBody: body,
           }),
         );
         expect(req.ok, `${opts.slug}: ${req.message}`).toBe(true);
@@ -1893,7 +1896,7 @@ describe.skipIf(!ADMIN_URL)(
             pageDoc: docId,
             pageVersion: verId,
             pageSlug: opts.slug,
-            pageBody: { title: opts.slug, blocks: [] },
+            pageBody: body,
             refWorkers: opts.refWorkers ?? [],
             refFunds: opts.refFunds ?? [],
             digest: sha256(`r3-${opts.slug}-${docId}`),
@@ -2003,6 +2006,12 @@ describe.skipIf(!ADMIN_URL)(
         slug: "r3-block-only-page",
         subjectKind: "standard",
         refWorkers: [blockWorker.workerId],
+        blocks: [
+          {
+            blockType: "callToAction",
+            buttonHref: `/workers/${blockWorker.workerId}`,
+          },
+        ],
       });
       await assertRemainsLiveOnNegatives(
         blockWorker.partyId,
