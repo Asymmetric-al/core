@@ -17,6 +17,7 @@ import {
   realstackStepProblems,
   stepTestPaths,
 } from "./realstack-step";
+import { SETUP_READY } from "../../helpers/local-supabase-steps";
 import {
   loadWorkflowJobs,
   type WorkflowStep,
@@ -447,6 +448,7 @@ const REAL_DATABASE_FILES = [
     "issue-2681/wp8a-rest2b-item-zero.realstack",
     "issue-2681/wp8a-rest2b-limit.realstack",
     "issue-2681/wp8a-rest2c0-item-zero.realstack",
+    "issue-2681/wp8b-contract.realstack",
     "issue-2681/wp8b-posting-commands.realstack",
     "issue-2681/wp8b-posting-races.realstack",
     "issue-2681/wp8b-posting-schema.realstack",
@@ -644,7 +646,7 @@ describe("required PostgREST suites run on the local Supabase stack (#2706)", ()
           ),
       );
       expect(runs).toHaveLength(1);
-      expect(runs![0]).not.toHaveProperty("if");
+      expect(runs![0]!.if).toBe(SETUP_READY);
       expect(runs![0]).not.toHaveProperty("continue-on-error");
     },
   );

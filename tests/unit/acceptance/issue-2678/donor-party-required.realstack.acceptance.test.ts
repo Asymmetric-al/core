@@ -312,7 +312,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(await readState()).toEqual(before);
       }));
 
-    it("3. after r5b, no pg_proc function inserts into donors without party_id, begin_donation_saga, atomic_create_donation_with_audit, add_partner and private.insert_giver_donor succeed directly without the fill trigger, and wp8a-rest2a-guest.realstack executes the first paid-gift payment writer path on the migrated schema in the migrate job", () =>
+    it("3. after r5b, no pg_proc function inserts into donors without party_id, add_partner and private.insert_giver_donor succeed directly (D-18, AL-2681 WP8b: begin_donation_saga and atomic_create_donation_with_audit, which this case also ran at the base, are dropped) without the fill trigger, and wp8a-rest2a-guest.realstack executes the first paid-gift payment writer path on the migrated schema in the migrate job", () =>
       tx(db, async () => {
         const col = await db.query(
           "select is_nullable from information_schema.columns where table_schema = 'public' and table_name = 'donors' and column_name = 'party_id'",
@@ -346,8 +346,6 @@ describe.skipIf(!ADMIN_URL)(
         expect(omitting.map((r) => r.fn)).toEqual([]);
         expect(writers.rows.map((r) => r.fn)).toEqual([
           "private.insert_giver_donor",
-          "public.atomic_create_donation_with_audit",
-          "public.begin_donation_saga",
           "tenant_guard.add_partner",
           "tenant_guard.money_apply_payment_event",
         ]);
@@ -367,46 +365,6 @@ describe.skipIf(!ADMIN_URL)(
           expect(typeof r.rows[0].party_id).toBe("string");
           if (expectedParty) expect(r.rows[0].party_id).toBe(expectedParty);
         };
-
-        const freshSaga = randomUUID();
-        await db.query(
-          "insert into auth.users (id, email) values ($1::uuid, 'r5b-saga-' || $1::text || '@example.test')",
-          [freshSaga],
-        );
-        const sagaSignedIn = await db.query(
-          "select public.begin_donation_saga(p_tenant_id => $1, p_profile_id => $2, p_actor_user_id => $2, p_amount => 500, p_idempotency_key => $3) as r",
-          [id.TA, freshSaga, randomUUID()],
-        );
-        await verifyDonor(sagaSignedIn.rows[0].r.donor_id as string);
-
-        const sagaLinked = await db.query(
-          "select public.begin_donation_saga(p_tenant_id => $1, p_profile_id => $2, p_actor_user_id => $2, p_amount => 600, p_idempotency_key => $3) as r",
-          [id.TA, id.UM2, randomUUID()],
-        );
-        await verifyDonor(sagaLinked.rows[0].r.donor_id as string, id.pM2);
-
-        const sagaGuest = await db.query(
-          "select public.begin_donation_saga(p_tenant_id => $1, p_profile_id => null, p_actor_user_id => $2, p_amount => 700, p_idempotency_key => $3) as r",
-          [id.TA, id.US, randomUUID()],
-        );
-        await verifyDonor(sagaGuest.rows[0].r.donor_id as string);
-
-        const freshAtomic = randomUUID();
-        await db.query(
-          "insert into auth.users (id, email) values ($1::uuid, 'r5b-atomic-' || $1::text || '@example.test')",
-          [freshAtomic],
-        );
-        const atomicSignedIn = await db.query(
-          "select public.atomic_create_donation_with_audit(p_tenant_id => $1, p_donor_profile_id => $2, p_actor_user_id => $2, p_missionary_id => null, p_amount => 300) as r",
-          [id.TA, freshAtomic],
-        );
-        await verifyDonor(atomicSignedIn.rows[0].r.donor_id as string);
-
-        const atomicGuest = await db.query(
-          "select public.atomic_create_donation_with_audit(p_tenant_id => $1, p_donor_profile_id => null, p_actor_user_id => $2, p_missionary_id => null, p_amount => 400) as r",
-          [id.TA, id.US],
-        );
-        await verifyDonor(atomicGuest.rows[0].r.donor_id as string);
 
         const partner = await keep(
           "authenticated",

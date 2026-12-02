@@ -125,41 +125,46 @@ describe.skipIf(!ADMIN_URL)(
       }));
 
     for (const overload of [4, 3] as const)
-      it(`through the ${overload}-argument overload, any change to the fee line is 23514: its amount, its removal, its move to a donor fund, a second fee line`, () =>
-        inTx(db, async () => {
-          const { fx, fee, gift } = await feeGift();
-          const before = await lines(gift.id as string);
-          for (const split of [
-            [
-              { fund_id: fx.A.fund, amount: 7100 },
-              { fund_id: fee, amount: 200 },
-            ],
-            [{ fund_id: fx.A.fund, amount: 7300 }],
-            [
-              { fund_id: fx.A.fund, amount: 7000 },
-              { fund_id: fee, amount: 300, line_number: 1 },
-            ],
-            [
-              { fund_id: fee, amount: 7000 },
-              { fund_id: fee, amount: 300 },
-            ],
-            [
-              { fund_id: fx.A.fund, amount: 7000, line_number: 2 },
-              { fund_id: fee, amount: 300 },
-            ],
-          ]) {
-            const args = [fx.A.tenant, gift.id, JSON.stringify(split)];
-            const r = await replace(
-              overload === 4 ? [...args, "needs_review"] : args,
-              overload,
-            );
-            expect([JSON.stringify(split), r.code]).toEqual([
-              JSON.stringify(split),
-              "23514",
-            ]);
-          }
-          expect(await lines(gift.id as string)).toEqual(before);
-        }));
+      it(
+        overload === 4
+          ? "through the 4-argument overload, any change to the fee line is 23514: its amount, its removal, its move to a donor fund, a second fee line"
+          : "through the 3-argument overload, dropped by WP8b (D-18, AL-2681), each of the same splits is 42883 and the lines stay (23514 at the base)",
+        () =>
+          inTx(db, async () => {
+            const { fx, fee, gift } = await feeGift();
+            const before = await lines(gift.id as string);
+            for (const split of [
+              [
+                { fund_id: fx.A.fund, amount: 7100 },
+                { fund_id: fee, amount: 200 },
+              ],
+              [{ fund_id: fx.A.fund, amount: 7300 }],
+              [
+                { fund_id: fx.A.fund, amount: 7000 },
+                { fund_id: fee, amount: 300, line_number: 1 },
+              ],
+              [
+                { fund_id: fee, amount: 7000 },
+                { fund_id: fee, amount: 300 },
+              ],
+              [
+                { fund_id: fx.A.fund, amount: 7000, line_number: 2 },
+                { fund_id: fee, amount: 300 },
+              ],
+            ]) {
+              const args = [fx.A.tenant, gift.id, JSON.stringify(split)];
+              const r = await replace(
+                overload === 4 ? [...args, "needs_review"] : args,
+                overload,
+              );
+              expect([JSON.stringify(split), r.code]).toEqual([
+                JSON.stringify(split),
+                overload === 4 ? "23514" : "42883",
+              ]);
+            }
+            expect(await lines(gift.id as string)).toEqual(before);
+          }),
+      );
 
     it("a split whose donor lines do not sum to the gift is refused at commit by the balance (23514)", () =>
       inTx(db, async () => {
@@ -179,7 +184,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(r.code).toBe("23514");
       }));
 
-    it("a legacy gift's review through both overloads is unchanged", () =>
+    it("a legacy gift's review through the 4-argument overload is unchanged; the 3-argument overload is dropped (42883; D-18, AL-2681 WP8b)", () =>
       inTx(db, async () => {
         const fx = await seedTwoTenants(db);
         await role(db, null);
@@ -203,7 +208,9 @@ describe.skipIf(!ADMIN_URL)(
         expect(
           (await replace([fx.A.tenant, giftId, split, "needs_review"], 4)).ok,
         ).toBe(true);
-        expect((await replace([fx.A.tenant, giftId, split], 3)).ok).toBe(true);
+        expect((await replace([fx.A.tenant, giftId, split], 3)).code).toBe(
+          "42883",
+        );
         expect(await lines(giftId)).toEqual(
           [
             {
