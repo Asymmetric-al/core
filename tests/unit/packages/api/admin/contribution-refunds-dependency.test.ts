@@ -1184,6 +1184,23 @@ describe("contribution refundContribution dependency", () => {
       expect(retryStripe.chargeRetrieves).toHaveLength(0);
       expect(retryStripe.calls).toHaveLength(0);
 
+      stub.refundAttempts[0]!.recovery_context = {
+        needsPerson: true,
+        reason: "The original charge changed.",
+      };
+      await expect(
+        refundContributionThroughStripe(
+          refundInput({
+            supabaseAdmin: stub.client,
+            createStripe: retryStripe.createStripe,
+          }),
+        ),
+      ).rejects.toMatchObject({
+        status: 409,
+        message: expect.stringMatching(
+          /staff review.*original charge changed/i,
+        ),
+      });
       donation.status = "completed";
       donation.refund_amount = 0;
       const newKeyStripe = createStripeStub(() => stripeRefund(), {

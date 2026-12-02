@@ -665,6 +665,53 @@ describe("AL-2681 part C-2b: refund reconciliation lives with the refund helpers
         }),
       }),
     );
+    h.markStagedGiftRefunded.mockRejectedValueOnce(
+      new Error("local update failed"),
+    );
+    list.mockResolvedValueOnce({
+      has_more: false,
+      data: [
+        {
+          id: "re_confirmed",
+          status: "succeeded",
+          metadata: { refund_attempt_id: attempt.id },
+          charge: {
+            id: "ch_frozen",
+            payment_intent: "pi_shared",
+            amount: 5000,
+            amount_refunded: 5000,
+          },
+        },
+      ],
+    });
+    await expect(
+      reconcileAgedClaimedContributionRefundAttempt({
+        supabaseAdmin: db.client,
+        attempt: submitted,
+        stripe,
+      }),
+    ).resolves.toMatchObject({ action: "refund_local_update_failed" });
+    expect(h.finalizeAttempt).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        recovered: true,
+        providerOutcome: expect.objectContaining({
+          status: "local_update_failed",
+          referenceId: "re_confirmed",
+        }),
+      }),
+    );
+    list.mockRejectedValueOnce(new Error("final provider read unavailable"));
+    await reconcileAgedClaimedContributionRefundAttempt({
+      supabaseAdmin: db.client,
+      attempt: expired,
+      stripe,
+    });
+    expect(h.note).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        needsPerson: true,
+        reason: expect.stringMatching(/window/i),
+      }),
+    );
     const legacyStripe = {
       refunds: {
         list: vi.fn().mockResolvedValue({
