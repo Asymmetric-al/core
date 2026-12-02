@@ -84,6 +84,12 @@ export function isCoreSessionHost(host: string): boolean {
   }
 }
 
+const expiryRedirects = new WeakSet<Response>();
+
+export function isStaffExpiryRedirect(response: Response): boolean {
+  return expiryRedirects.has(response);
+}
+
 function loginLocation(request: NextRequest): URL {
   const host = request.headers.get("host") ?? request.nextUrl.host;
   if (isCoreSessionHost(host)) {
@@ -122,6 +128,7 @@ export async function staffSessionRefusal(
         status: 307,
         headers: SESSION_CACHE_HEADERS,
       });
+  if (!options.api) expiryRedirects.add(response);
   if (options.endSession) {
     const clears = sessionCookieClears(
       options.policy,
