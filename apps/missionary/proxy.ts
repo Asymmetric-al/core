@@ -14,6 +14,7 @@ import { resolveUserRoleFromDatabase } from "@asym/auth/resolve-user-role";
 import { refusesAddressOnName } from "@asym/auth/tenant-address";
 import {
   lookUpVerifiedName,
+  refuseInactiveCustomHost,
   verifiedNameUnavailable,
 } from "@asym/auth/verified-name";
 import {
@@ -51,6 +52,8 @@ const authProxy = createAuthMiddleware({
 
 export async function proxy(request: NextRequest) {
   if (!isServeUnderPathsEnabled()) {
+    const inactive = await refuseInactiveCustomHost(request, process.env);
+    if (inactive) return inactive;
     return authProxy(withoutFrontHeaders(request));
   }
   const admission = await admitFromFront(request, {

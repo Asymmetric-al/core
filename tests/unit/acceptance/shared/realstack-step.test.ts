@@ -350,6 +350,8 @@ const REAL_DATABASE_FILES = [
     "issue-2676/caller-assignment-request-organization.realstack",
     "issue-2676/claimed-names.realstack",
     "issue-2676/command-request-organization.realstack",
+    "issue-2676/domain-onboarding-claims.realstack",
+    "issue-2676/domain-onboarding-races.realstack",
     "issue-2676/giving-targets.realstack",
     "issue-2676/home-name.realstack",
     "issue-2676/membership-invitations-commands.realstack",

@@ -14,6 +14,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // eslint-disable-next-line no-restricted-imports -- TODO(admin-ui-boundary-regression) App regression test at the composer's public boundary.
 import { ConversationComposer } from "../../../../../../../apps/admin/features/support-hub/components/detail/composer/ConversationComposer";
+// eslint-disable-next-line no-restricted-imports -- AL-1967 The inbox's retry control shares the composer's recovery provider.
+import { SupportFailureBanner } from "../../../../../../../apps/admin/features/support-hub/components/SupportFailureBanner";
 // eslint-disable-next-line no-restricted-imports -- TODO(admin-ui-boundary-regression) The composer reports failed sends through this provider, as in the inbox.
 import { SupportFailureRecoveryProvider } from "../../../../../../../apps/admin/features/support-hub/hooks/use-support-failure-recovery";
 import { getQueryClient } from "../../../../../../../packages/database/providers/query-client";
@@ -113,6 +115,7 @@ function renderComposer() {
   return render(
     <QueryProvider>
       <SupportFailureRecoveryProvider>
+        <SupportFailureBanner />
         <ConversationComposer conversation={conversation} />
         <button type="button">Next conversation</button>
       </SupportFailureRecoveryProvider>
@@ -173,7 +176,7 @@ const modes = [
     textbox: "Reply message",
     send: "Send reply to donor",
     sending: "Sending reply to donor",
-    done: "Reply sent.",
+    done: "Reply queued.",
   },
   {
     tab: "Internal note",
@@ -238,6 +241,27 @@ async function startSend(
 }
 
 describe("Support composer focus through a send", () => {
+  it("retries the original reply without losing work typed after the failure", async () => {
+    const { requests, editor } = await startSend(modes[0], "the Send button");
+    await requests.respond(502, { error: "Mail server unavailable." });
+    const retry = await screen.findByRole("button", { name: "Retry" });
+    await waitFor(() => expect(editor.isEditable).toBe(true));
+    await act(async () => {
+      editor.commands.setContent(
+        "<p>Keep the revised receipt instructions.</p>",
+      );
+    });
+    fireEvent.click(retry);
+    await waitFor(() => expect(requests.fetchMock).toHaveBeenCalledTimes(2));
+    const bodies = vi.mocked(fetch).mock.calls.map(([, init]) => init?.body);
+    expect(bodies[1]).toBe(bodies[0]);
+    await requests.respond(200, { message: { id: "message-1" } });
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Retry" })).toBeNull(),
+    );
+    expect(editor.getText()).toBe("Keep the revised receipt instructions.");
+  });
+
   it.each(cases)(
     "$tab by $trigger keeps focus in the composer and returns it to the editor after $outcome",
     async (testCase) => {
@@ -257,7 +281,12 @@ describe("Support composer focus through a send", () => {
       );
 
       if (testCase.outcome === "success") {
-        await requests.respond(200, { message: { id: "message-1" } });
+        await requests.respond(200, {
+          message: {
+            id: "message-1",
+            deliveryState: testCase.tab === "Reply" ? "queued" : "delivered",
+          },
+        });
         await waitFor(() =>
           expect(toast.success).toHaveBeenCalledWith(testCase.done),
         );

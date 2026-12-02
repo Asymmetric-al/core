@@ -68,7 +68,7 @@ describe("analytics Try again", () => {
     view.rerender(page());
     expect(button.isConnected).toBe(false);
     expect(
-      screen.getByText("No gifts in the last 12 months yet."),
+      screen.getByText("No completed gifts in the last 12 months."),
     ).toBeTruthy();
     expect(document.activeElement).toBe(
       screen.getByRole("heading", { level: 1, name: "Analytics" }),

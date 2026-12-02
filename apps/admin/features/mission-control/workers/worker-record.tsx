@@ -5,7 +5,8 @@ import { useMC } from "@asym/lib/mission-control/context";
 import { PageShell } from "@asym/ui/components/primitives/page-shell";
 import { Button } from "@asym/ui/components/shadcn/button";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
-import { useParams } from "next/navigation";
+import { ChevronLeft } from "lucide-react";
+import { useParams, useSearchParams } from "next/navigation";
 
 import {
   ConfirmLevelDialog,
@@ -27,12 +28,14 @@ import {
 } from "./workers-api";
 
 function BackToWorkers() {
+  const unreviewedOnly = useSearchParams().get("review") === "unreviewed";
   return (
     <Link
-      href="/workers"
-      className="text-sm text-muted-foreground underline-offset-4 hover:underline"
+      href={unreviewedOnly ? "/workers?review=unreviewed" : "/workers"}
+      className="inline-flex min-h-8 items-center gap-1 rounded-sm text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-ring"
     >
-      Workers
+      <ChevronLeft aria-hidden="true" className="size-4" />
+      {unreviewedOnly ? "Unreviewed workers" : "Workers"}
     </Link>
   );
 }

@@ -1,4 +1,9 @@
 import {
+  answerDomainProbe,
+  DOMAIN_PROBE_HEADER,
+  DOMAIN_PROBE_PATH,
+} from "@asym/auth/domain-probe";
+import {
   frontNotFound,
   routeToDashboard,
   withoutFrontHeaders,
@@ -8,6 +13,7 @@ import { createAuthMiddleware } from "@asym/auth/middleware";
 import { resolveUserRoleFromDatabase } from "@asym/auth/resolve-user-role";
 import {
   lookUpVerifiedNameSurfaces,
+  refuseInactiveCustomHost,
   verifiedNameUnavailable,
 } from "@asym/auth/verified-name";
 import { isServeUnderPathsEnabled } from "@asym/database/document-reload";
@@ -73,6 +79,20 @@ const namedAuthProxy = createAuthMiddleware({
 
 export async function proxy(request: NextRequest) {
   if (!isServeUnderPathsEnabled()) {
+    if (request.nextUrl.pathname === DOMAIN_PROBE_PATH) {
+      return answerDomainProbe({
+        method: request.method,
+        host: request.headers.get("host"),
+        target: "front",
+        header: request.headers.get(DOMAIN_PROBE_HEADER),
+        keys: {
+          key: process.env.FRONT_STAMP_KEY_ADMIN ?? process.env.FRONT_STAMP_KEY,
+          previousKey: process.env.FRONT_STAMP_KEY_PREVIOUS,
+        },
+      });
+    }
+    const inactive = await refuseInactiveCustomHost(request, process.env);
+    if (inactive) return inactive;
     if (isUnroutedReservedPath(request.nextUrl.pathname)) {
       return frontNotFound();
     }
@@ -80,6 +100,18 @@ export async function proxy(request: NextRequest) {
   }
   const routed = await routeToDashboard(request, process.env);
   if (routed) return routed;
+  if (request.nextUrl.pathname === DOMAIN_PROBE_PATH) {
+    return answerDomainProbe({
+      method: request.method,
+      host: request.headers.get("host"),
+      target: "front",
+      header: request.headers.get(DOMAIN_PROBE_HEADER),
+      keys: {
+        key: process.env.FRONT_STAMP_KEY_ADMIN,
+        previousKey: process.env.FRONT_STAMP_KEY_PREVIOUS,
+      },
+    });
+  }
 
   const cleaned = withoutFrontHeaders(request, { stripForwardedHost: true });
   const resolved = resolveDonorPath(request.nextUrl.pathname);

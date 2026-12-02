@@ -121,11 +121,14 @@ describe("PDF Studio controls", () => {
     ).toBe(true);
     expect(screen.queryByText("Unsaved changes")).toBeNull();
     expect(
-      screen.getByText(/Scroll left or right within the editor below/),
-    ).toBeTruthy();
+      screen.queryByText(/Scroll left or right within the editor below/),
+    ).toBeNull();
 
     const props = legacyEditor.props;
     act(() => props?.onReady?.(getPDFStudioConfig()));
+    expect(
+      screen.getByText(/Scroll left or right within the editor below/),
+    ).toBeTruthy();
     expect(
       screen.getByRole("button", { name: "Export" }).hasAttribute("disabled"),
     ).toBe(false);

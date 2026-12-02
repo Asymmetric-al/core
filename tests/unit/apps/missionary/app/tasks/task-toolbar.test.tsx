@@ -217,7 +217,7 @@ it("filters with the tabs only, while the summary figures just report", async ()
     within(tabs).getByRole("tab", { name: "Done", selected: true }),
   ).toBeTruthy();
   expect(
-    await screen.findByRole("heading", { name: "All caught up" }),
+    await screen.findByRole("heading", { name: "No completed tasks" }),
   ).toBeTruthy();
 });
 

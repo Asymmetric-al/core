@@ -1,0 +1,9 @@
+{
+  "test": "recovers the selected document after an unavailable editor embed at 390px",
+  "status": "passed",
+  "durationMs": 7714,
+  "screens": [
+    "pdf-unavailable-390.png",
+    "pdf-recovered-390.png"
+  ]
+}

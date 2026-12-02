@@ -60,9 +60,9 @@ describe("Base UI application stacking setup", () => {
     (app) => {
       const layout = read(`apps/${app}/app/layout.tsx`);
 
-      // The body itself cannot separate page z-indexes from portaled siblings.
+      // The theme bootstrap is a body-level sibling of the isolated app.
       expect(layout).toMatch(
-        /<body[^>]*>\s*<div className="app-root">\s*<ThemeProvider[\s\S]*?\{children\}[\s\S]*?<Toaster \/>\s*<\/ThemeProvider>\s*<\/div>/,
+        /<body\b[^>]*>\s*<ThemeProvider\b[^>]*>\s*<div className="app-root">[\s\S]*?\{children\}[\s\S]*?<Toaster \/>\s*<\/div>\s*<\/ThemeProvider>\s*<\/body>/,
       );
       // The toaster keeps provider context while its real DOM escapes isolation.
       expect(read("packages/ui/components/shadcn/sonner.tsx")).toMatch(
@@ -148,6 +148,8 @@ describe.each(overlays)(
       const popup = await screen.findByRole(role, { name: "Overlay title" });
       const backdrop = document.querySelector(`[data-slot="${name}-overlay"]`);
       expect(backdrop).not.toBeNull();
+      expect(document.body.contains(popup)).toBe(true);
+      expect(document.body.contains(backdrop)).toBe(true);
       expect(container.contains(popup)).toBe(false);
       expect(container.contains(backdrop)).toBe(false);
       expect(backdrop?.classList.contains("absolute")).toBe(true);

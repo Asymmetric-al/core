@@ -18,7 +18,7 @@ import {
   STAGGER_TIGHT,
 } from "@asym/lib/motion-presets";
 import { useWithinViewTransitionRouteLayer } from "@asym/lib/view-transitions";
-import { Target, Users, Shield, Heart, Globe, Sparkles } from "lucide-react";
+import { Target, Users, Shield, Heart, Globe } from "lucide-react";
 import Image from "next/image";
 
 import { buttonVariants } from "@asym/ui/components/shadcn/button";
@@ -29,22 +29,22 @@ const aboutValuesValues = [
   {
     icon: Target,
     title: "Precision",
-    text: "We target specific, verified needs identified by local field leaders with zero delay.",
+    text: "Missionary profiles describe the work, the community and the needs behind a gift.",
   },
   {
     icon: Users,
     title: "Partnership",
-    text: "We don't deploy staff; we deploy resources to the local heroes already on the ground.",
+    text: "Recurring gifts give supporters a way to stay involved over time.",
   },
   {
     icon: Shield,
     title: "Integrity",
-    text: "Radical transparency is our default. You track every cent from pledge to payload.",
+    text: "Donors can review the recipient, amount and status of their gifts in their account.",
   },
   {
     icon: Heart,
     title: "Dignity",
-    text: "We serve humans, not metrics. Every interaction is rooted in mutual respect.",
+    text: "Ministry updates give missionaries a place to tell their own stories.",
   },
 ];
 
@@ -77,39 +77,24 @@ export function AboutHero() {
 
   return (
     <LazyMotion features={domAnimation}>
-      <section className="dark relative pt-48 pb-64 overflow-hidden isolate bg-background text-foreground">
+      <section className="dark relative isolate overflow-hidden bg-background pt-32 pb-16 text-foreground md:pt-44 md:pb-24">
         <div className="absolute inset-0 z-0 opacity-40 pointer-events-none">
           <div className="absolute top-0 right-0 size-250 bg-radial from-primary/10 to-transparent rounded-full" />
           <div className="absolute bottom-0 left-0 size-200 bg-radial from-accent/10 to-transparent rounded-full" />
         </div>
 
         <div className="container mx-auto px-6 relative z-10">
-          <div className="max-w-6xl flex flex-col gap-12">
+          <div className="max-w-4xl flex flex-col gap-5">
             <m.div {...propsHeroEntrance(disableEntrance, 0)}>
-              <div className="inline-flex items-center gap-3 px-5 py-2.5 rounded-full bg-foreground/5 border border-border text-foreground text-xs font-semibold uppercase tracking-widest backdrop-blur-xl">
-                <Sparkles className="size-4 text-primary" /> The Asymmetric
-                Method
-              </div>
-            </m.div>
-
-            <m.div {...propsHeroEntrance(disableEntrance, STAGGER_TIGHT)}>
               <h1 className="text-5xl sm:text-6xl md:text-8xl xl:text-9xl font-semibold tracking-normal text-foreground leading-none font-display text-balance wrap-anywhere">
-                Engineered <br />
-                <span>Restoration.</span>
+                About GiveHope
               </h1>
             </m.div>
 
             <m.div {...propsHeroEntrance(disableEntrance, STAGGER_TIGHT * 2)}>
               <p className="text-2xl md:text-3xl text-muted-foreground max-w-3xl font-light leading-relaxed tracking-tight text-balance">
-                Geography should not dictate destiny. We build the
-                infrastructure that connects{" "}
-                <span className="text-foreground font-medium">
-                  global capital
-                </span>{" "}
-                to{" "}
-                <span className="text-foreground font-medium">
-                  frontline courage.
-                </span>
+                GiveHope connects missionaries with the people who support their
+                work.
               </p>
             </m.div>
           </div>
@@ -124,29 +109,23 @@ export function AboutBelief() {
 
   return (
     <LazyMotion features={domAnimation}>
-      <section className="py-40 bg-background relative overflow-hidden">
+      <section className="py-16 md:py-24 bg-background relative overflow-hidden">
         <div className="container mx-auto px-6">
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-32 items-center">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-10 lg:gap-20 items-center">
             <m.div
               {...propsFadeRiseInView(disableEntrance, { y: 12 })}
-              className="flex flex-col gap-12"
+              className="flex flex-col gap-5"
             >
               <div className="flex flex-col gap-6">
-                <span className="text-muted-foreground font-semibold text-xs">
-                  Our Thesis
-                </span>
                 <h2 className="text-4xl sm:text-6xl md:text-7xl lg:text-6xl xl:text-7xl 2xl:text-8xl font-semibold tracking-normal text-foreground leading-none font-display wrap-anywhere">
-                  Hope as <br />
-                  <span className="text-muted-foreground">Infrastructure.</span>
+                  Missionary partnerships
                 </h2>
               </div>
 
               <p className="text-2xl text-muted-foreground leading-relaxed font-light tracking-tight">
-                Most aid organizations are built for a world that no longer
-                exists. They are slow, opaque, and hierarchical.{" "}
-                <strong>GiveHope</strong> is built for the now. We are a lean,
-                high-trust network of field operators delivering high-impact
-                restoration in real-time.
+                A missionary’s profile tells you where they serve and what their
+                ministry does. Start there to learn about the work and choose
+                whether to give.
               </p>
 
               <div className="pt-8">
@@ -157,7 +136,7 @@ export function AboutBelief() {
                     "scroll-mt-24",
                   )}
                 >
-                  Explore the Frontlines
+                  Meet the missionaries
                 </Link>
               </div>
             </m.div>
@@ -181,11 +160,11 @@ export function AboutBelief() {
                     <Globe className="size-8 text-foreground" />
                   </div>
                   <p className="text-3xl font-semibold font-display text-foreground tracking-tighter">
-                    100% Direct-
+                    Choosing a ministry
                   </p>
                   <p className="text-foreground max-w-xs mx-auto text-sm font-medium">
-                    No middle-management. No administrative leakage. Your
-                    support goes exactly where it&apos;s needed.
+                    Review the recipient and amount in checkout before
+                    confirming a gift.
                   </p>
                 </div>
               </div>
@@ -202,16 +181,12 @@ export function AboutValues() {
 
   return (
     <LazyMotion features={domAnimation}>
-      <section className="py-40 bg-muted">
+      <section className="py-16 md:py-24 bg-muted">
         <div className="container mx-auto px-6">
-          <div className="flex flex-col md:flex-row justify-between items-end mb-32 gap-12">
+          <div className="mb-8 md:mb-12">
             <div className="flex flex-col gap-6">
-              <span className="text-foreground font-semibold text-xs">
-                The Protocol
-              </span>
               <h2 className="text-4xl sm:text-6xl md:text-8xl font-semibold tracking-normal text-foreground leading-none font-display wrap-anywhere">
-                Operational <br />
-                <span className="text-muted-foreground">Principles.</span>
+                Our approach
               </h2>
             </div>
           </div>
@@ -263,15 +238,15 @@ export function AboutLeadership() {
 
   return (
     <LazyMotion features={domAnimation}>
-      <section className="py-40 bg-background">
+      <section className="py-16 md:py-24 bg-background">
         <div className="container mx-auto px-6">
-          <div className="text-center mb-32 flex flex-col gap-6">
-            <span className="text-muted-foreground font-semibold text-xs">
-              The Board
-            </span>
+          <div className="text-center mb-8 md:mb-12 flex flex-col gap-3">
             <h2 className="text-4xl sm:text-6xl md:text-7xl xl:text-8xl font-semibold tracking-normal text-foreground leading-none font-display text-balance wrap-anywhere">
-              Trustees of Hope.
+              Leadership team
             </h2>
+            <p className="text-sm text-muted-foreground">
+              Sample leadership profiles for the GiveHope demo organization.
+            </p>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-12 max-w-5xl mx-auto">
@@ -324,7 +299,7 @@ export function AboutCTA() {
 
   return (
     <LazyMotion features={domAnimation}>
-      <section className="dark py-60 bg-background text-foreground relative overflow-hidden text-center">
+      <section className="dark py-16 md:py-24 bg-background text-foreground relative overflow-hidden text-center">
         <div className="absolute inset-0 opacity-40 pointer-events-none">
           <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 size-300 bg-radial from-primary/10 to-transparent rounded-full" />
         </div>
@@ -337,12 +312,10 @@ export function AboutCTA() {
             })}
           >
             <h2 className="text-5xl sm:text-6xl md:text-8xl font-semibold text-foreground tracking-normal mb-8 leading-none font-display wrap-anywhere">
-              Join the <br />
-              <span className="text-muted-foreground">Method.</span>
+              Support a missionary
             </h2>
             <p className="text-xl md:text-2xl text-foreground/80 max-w-2xl mx-auto mb-16 font-light leading-relaxed tracking-tight">
-              Don&apos;t just watch the world change. Be the reason it does.
-              Join our global sustainer community today.
+              Find a missionary or learn more about the ways you can give.
             </p>
             <div className="flex flex-col md:flex-row gap-4 justify-center">
               <Link
@@ -352,16 +325,16 @@ export function AboutCTA() {
                   "scroll-mt-24",
                 )}
               >
-                View Directory
+                Find a missionary
               </Link>
               <Link
-                href="/workers"
+                href="/ways-to-give"
                 className={cn(
                   buttonVariants({ size: "lg", variant: "outline" }),
                   "scroll-mt-24",
                 )}
               >
-                Choose who to support
+                Ways to give
               </Link>
             </div>
           </m.div>

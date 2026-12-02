@@ -18,8 +18,10 @@ vi.mock("@supabase/supabase-js", () => ({
 }));
 
 const {
+  isLegacyPlatformHost,
   lookUpVerifiedName,
   lookUpVerifiedNameSurfaces,
+  refuseInactiveCustomHost,
   SURFACE_ADMISSION,
   VERIFIED_NAME_TIMEOUT_MS,
 } = await import("../../../packages/auth/verified-name");
@@ -470,5 +472,141 @@ describe("lookUpVerifiedNameSurfaces: donor_account and website in one lookup", 
     await vi.advanceTimersByTimeAsync(VERIFIED_NAME_TIMEOUT_MS);
     await expect(pending).resolves.toEqual({ kind: "unavailable" });
     expect(calls[0]!.signal!.aborted).toBe(true);
+  });
+});
+
+describe("G1: isLegacyPlatformHost exempts loopback addresses and exact/whole-label entries only", () => {
+  const customEnv: Record<string, string | undefined> = {
+    OPERATIONS_NAMES: "ops-custom.example.org,ops-port.example.net:443",
+    VERCEL_URL: "preview-123.custom-vercel.org",
+    VERCEL_BRANCH_URL: "https://branch-456.custom-vercel.org/path",
+    VERCEL_PROJECT_PRODUCTION_URL: "prod-core.custom-core.org:443",
+  };
+
+  it.each([
+    ["IPv4 loopback 127.0.0.1", "127.0.0.1", true],
+    ["IPv4 loopback with port", "127.0.0.1:3000", true],
+    ["IPv4 loopback upper 127/8", "127.255.255.254", true],
+    ["IPv4 unspecified 0.0.0.0", "0.0.0.0", true],
+    ["IPv4 unspecified with port", "0.0.0.0:3000", true],
+    ["IPv6 loopback bare ::1", "::1", true],
+    ["IPv6 loopback bracketed [::1]", "[::1]", true],
+    ["IPv6 loopback bracketed with port", "[::1]:3000", true],
+    ["IPv6 loopback expanded", "0:0:0:0:0:0:0:1", true],
+    ["DNS name starting with 127 label", "127.example.org", false],
+    ["DNS name starting with 127.0.0.1", "127.0.0.1.example.org", false],
+    ["DNS name starting with 0.0.0.0", "0.0.0.0.example.org", false],
+    ["invalid IPv4 octet > 255", "127.0.0.256", false],
+    ["non-loopback IPv4", "128.0.0.1", false],
+    ["non-loopback IPv6 ::2", "::2", false],
+    ["trailing junk after bracketed ::1", "[::1]evil", false],
+    ["suffix localhost exact", "localhost", true],
+    ["suffix localhost subdomain", "demo.localhost:3000", true],
+    ["suffix localhost partial label", "notlocalhost", false],
+    ["suffix localhost embedded", "localhost.example.org", false],
+    ["suffix asymmetric.al exact", "asymmetric.al", true],
+    ["suffix asymmetric.al subdomain", "app.asymmetric.al", true],
+    ["suffix asymmetric.al partial", "notasymmetric.al", false],
+    ["suffix asymmetric.al embedded", "a.asymmetric.al.example.org", false],
+    ["suffix asymmetrical.org exact", "asymmetrical.org", true],
+    ["suffix asymmetrical.org subdomain", "ops.asymmetrical.org", true],
+    ["suffix asymmetrical.org partial", "notasymmetrical.org", false],
+    [
+      "suffix asymmetrical.org embedded",
+      "a.asymmetrical.org.example.org",
+      false,
+    ],
+    ["suffix vercel.app exact", "vercel.app", true],
+    ["suffix vercel.app subdomain", "core.vercel.app", true],
+    ["suffix vercel.app partial", "myvercel.app", false],
+    ["suffix vercel.app embedded", "x.vercel.app.example.org", false],
+    ["suffix test exact", "test", true],
+    ["suffix test subdomain", "app.test", true],
+    ["suffix test partial", "contest", false],
+    ["suffix test embedded", "app.test.example.org", false],
+    ["suffix example exact", "example", true],
+    ["suffix example subdomain", "app.example", true],
+    ["suffix example partial", "myexample", false],
+    ["suffix example embedded", "app.example.org", false],
+    ["suffix invalid exact", "invalid", true],
+    ["suffix invalid subdomain", "app.invalid", true],
+    ["suffix invalid partial", "notinvalid", false],
+    ["suffix invalid embedded", "app.invalid.example.org", false],
+    ["suffix local exact", "local", true],
+    ["suffix local subdomain", "app.local", true],
+    ["suffix local partial", "notlocal", false],
+    ["suffix local embedded", "app.local.example.org", false],
+    ["suffix internal exact", "internal", true],
+    ["suffix internal subdomain", "app.internal", true],
+    ["suffix internal partial", "notinternal", false],
+    ["suffix internal embedded", "app.internal.example.org", false],
+    ["suffix arpa exact", "arpa", true],
+    ["suffix arpa subdomain", "in-addr.arpa", true],
+    ["suffix arpa partial", "notarpa", false],
+    ["suffix arpa embedded", "in-addr.arpa.example.org", false],
+    ["OPERATIONS_NAMES exact", "ops-custom.example.org", true],
+    ["OPERATIONS_NAMES with port", "ops-port.example.net", true],
+    ["OPERATIONS_NAMES subdomain refused", "sub.ops-custom.example.org", false],
+    [
+      "OPERATIONS_NAMES embedded refused",
+      "ops-custom.example.org.evil.net",
+      false,
+    ],
+    ["VERCEL_URL exact", "preview-123.custom-vercel.org", true],
+    [
+      "VERCEL_URL subdomain refused",
+      "sub.preview-123.custom-vercel.org",
+      false,
+    ],
+    ["VERCEL_BRANCH_URL exact", "branch-456.custom-vercel.org", true],
+    [
+      "VERCEL_BRANCH_URL subdomain refused",
+      "sub.branch-456.custom-vercel.org",
+      false,
+    ],
+    ["VERCEL_PROJECT_PRODUCTION_URL exact", "prod-core.custom-core.org", true],
+    [
+      "VERCEL_PROJECT_PRODUCTION_URL subdomain refused",
+      "sub.prod-core.custom-core.org",
+      false,
+    ],
+  ] as const)("%s (%s) -> %s", (_label, host, expected) => {
+    expect(isLegacyPlatformHost(host, customEnv)).toBe(expected);
+  });
+
+  it("refuses an attached non-active custom name like 127.example.org with 404 no-store", async () => {
+    const { NextRequest } = await import("next/server");
+    const req = new NextRequest("https://127.example.org/about", {
+      headers: { host: "127.example.org" },
+    });
+    const res = await refuseInactiveCustomHost(
+      req,
+      customEnv,
+      answering([row({ state: "claimed", is_home: false })]),
+    );
+    expect(res?.status).toBe(404);
+    expect(res?.headers.get("cache-control")).toBe("no-store");
+  });
+
+  it("P1: strips trailing dot and port before testing any exemption including loopback addresses", async () => {
+    const cases = [
+      ["127.0.0.1.", true],
+      ["127.0.0.1.:3000", true],
+      ["0.0.0.0.", true],
+      ["localhost.", true],
+      ["LOCALHOST.:3000", true],
+      ["127.0.0.1.example.org", false],
+      ["127.example.org.", false],
+    ] as const;
+    for (const [host, expected] of cases) {
+      expect(isLegacyPlatformHost(host, customEnv), host).toBe(expected);
+    }
+
+    const { NextRequest } = await import("next/server");
+    const req = new NextRequest("http://127.0.0.1/about", {
+      headers: { host: "127.0.0.1." },
+    });
+    const res = await refuseInactiveCustomHost(req, customEnv, answering([]));
+    expect(res).toBeNull();
   });
 });

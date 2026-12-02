@@ -114,7 +114,12 @@ class ComposerApi {
       });
       await this.held;
       return route.fulfill({
-        json: { message: { id: `sent-${this.sent.length}` } },
+        json: {
+          message: {
+            id: `sent-${this.sent.length}`,
+            deliveryState: path.endsWith("/notes") ? "delivered" : "queued",
+          },
+        },
       });
     }
     // A send invalidates the Support Hub cache, which reads these again.
@@ -345,7 +350,7 @@ for (const viewport of VIEWPORTS) {
         attachments: [],
       },
     });
-    await expect(page.getByText("Reply sent.")).toBeVisible();
+    await expect(page.getByText("Reply queued.")).toBeVisible();
     expect(api.sends("notes")).toEqual([]);
 
     // Internal note: the same key adds the note once, with no line break.
@@ -466,7 +471,7 @@ for (const viewport of VIEWPORTS) {
         attachments: [],
       },
     });
-    await expect(page.getByText("Reply sent.")).toBeVisible();
+    await expect(page.getByText("Reply queued.")).toBeVisible();
     await expect(sendReply).toHaveAccessibleName("Send reply to donor");
     // Nothing to send in the cleared editor.
     await expect(sendReply).toBeDisabled();
