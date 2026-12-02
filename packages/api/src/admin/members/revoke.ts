@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
+import { databaseStaffRefusal } from "../../identity/staff-refusal";
 import { ApiHttpError, ensureJsonBody } from "../../shared/http-errors";
 import { withOperation } from "../../shared/with-operation";
 
@@ -63,6 +64,8 @@ export const POST = withOperation(
     });
 
     if (error || !data) {
+      const staffRefusal = databaseStaffRefusal(error);
+      if (staffRefusal) return staffRefusal;
       const status =
         error?.code === "42501"
           ? 403

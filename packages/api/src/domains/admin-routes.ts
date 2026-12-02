@@ -25,6 +25,11 @@ import {
   type DomainOnboardingPorts,
 } from "./ports";
 import {
+  databaseStaffRefusal,
+  isStaffRefusal,
+  staffRefusalResponse,
+} from "../identity/staff-refusal";
+import {
   withOperation,
   type OperationRouteContext,
 } from "../shared/with-operation";
@@ -52,6 +57,8 @@ function mapCommandError(
   error: { code?: string; message?: string },
   requestId: string,
 ): NextResponse {
+  const staffRefusal = databaseStaffRefusal(error);
+  if (staffRefusal) return staffRefusal;
   if (error.code === "42501") {
     if (error.message?.includes("domain onboarding is not enabled")) {
       return NextResponse.json(
@@ -427,6 +434,18 @@ export function createAdminDomainRouteHandlers(options?: {
                 },
               );
               if (!error) return { ok: true };
+              if (
+                error.code === "42501" &&
+                "hint" in error &&
+                isStaffRefusal(error.hint)
+              ) {
+                return {
+                  ok: false,
+                  status: error.hint === "SESSION_EXPIRED" ? 401 : 403,
+                  code: error.hint,
+                  message: "Staff verification required.",
+                };
+              }
               return {
                 ok: false,
                 status: error.code === "42501" ? 403 : 409,
@@ -435,6 +454,8 @@ export function createAdminDomainRouteHandlers(options?: {
               };
             },
           });
+          if (!outcome.ok && isStaffRefusal(outcome.code))
+            return staffRefusalResponse(outcome.code);
           return NextResponse.json(outcome, {
             status: outcome.ok ? 200 : outcome.status,
           });

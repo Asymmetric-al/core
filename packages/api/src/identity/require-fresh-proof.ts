@@ -3,6 +3,7 @@ import { readStaffSession } from "@asym/auth/staff-session";
 import { SESSION_CACHE_HEADERS } from "@asym/database/session-cookie";
 import { NextResponse } from "next/server";
 
+import { staffRefusalResponse } from "./staff-refusal";
 import {
   createRequestSessionClient,
   type RequestSessionClient,
@@ -34,23 +35,11 @@ export async function requireFreshProof(
       { status: 503, headers: SESSION_CACHE_HEADERS },
     );
   if (decision.state === "expired")
-    return NextResponse.json(
-      { code: "SESSION_EXPIRED", error: "Sign in again." },
-      { status: 401, headers: SESSION_CACHE_HEADERS },
-    );
+    return staffRefusalResponse("SESSION_EXPIRED");
   if (decision.state !== "active" || decision.userId !== auth.userId)
     return NextResponse.json(
       { code: "FORBIDDEN", error: "Staff access required." },
       { status: 403, headers: SESSION_CACHE_HEADERS },
     );
-  return NextResponse.json(
-    {
-      code: "FRESH_PROOF_REQUIRED",
-      error: "Confirm your identity to continue.",
-    },
-    {
-      status: 403,
-      headers: { ...SESSION_CACHE_HEADERS, "x-asym-fresh-proof": "required" },
-    },
-  );
+  return staffRefusalResponse("FRESH_PROOF_REQUIRED");
 }

@@ -40,6 +40,7 @@ import {
   readyToInvite,
 } from "../../auth/invitation-link";
 import { visitorAddress } from "../../auth/sign-in-answers";
+import { databaseStaffRefusal } from "../../identity/staff-refusal";
 import { withOperation } from "../../shared/with-operation";
 
 import type { RequestSessionClient } from "../../shared/request-session-client";
@@ -88,11 +89,9 @@ async function prepare<T extends { reason: string }>(
   if (!read.ok)
     return {
       ok: false,
-      response: await workersFailure(
-        operation,
-        codeOf(read.error),
-        input.requestId,
-      ),
+      response:
+        databaseStaffRefusal(read.error) ??
+        (await workersFailure(operation, codeOf(read.error), input.requestId)),
     };
   const [row] = read.rows;
   if (!row || read.rows.length !== 1)
@@ -331,6 +330,8 @@ export const POST_INVITE = withWorkersWrite(
         p_legal_entity_id: null,
         p_reason: reason,
       });
+      const staffRefusal = databaseStaffRefusal(error);
+      if (staffRefusal) return staffRefusal;
       if (codeOf(error) === "42501") return inviteNotPermitted([]);
       if (error) return refusal("invite", error, requestId);
       const parsed = inviteResultSchema.safeParse(data);

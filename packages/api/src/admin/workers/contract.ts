@@ -10,6 +10,7 @@ import {
   type Worker,
 } from "./envelopes";
 import { normalizesToNothing } from "./safety-text";
+import { databaseStaffRefusal } from "../../identity/staff-refusal";
 import {
   ApiHttpError,
   ensureJsonBody,
@@ -337,6 +338,8 @@ export async function refusal(
   error: RpcError,
   requestId: string,
 ): Promise<NextResponse> {
+  const staffRefusal = databaseStaffRefusal(error);
+  if (staffRefusal) return staffRefusal;
   const known = refusalOf(error);
   if (known) return workerError(known);
   return workersFailure(

@@ -8,6 +8,7 @@ import {
   readyToInvite,
 } from "../../auth/invitation-link";
 import { visitorAddress } from "../../auth/sign-in-answers";
+import { databaseStaffRefusal } from "../../identity/staff-refusal";
 import { ApiHttpError, ensureJsonBody } from "../../shared/http-errors";
 import { withOperation } from "../../shared/with-operation";
 
@@ -122,6 +123,8 @@ export const GET = withOperation(
       p_tenant_id: ctx.tenantId,
     });
     if (error) {
+      const staffRefusal = databaseStaffRefusal(error);
+      if (staffRefusal) return staffRefusal;
       const status = error.code === "42501" ? 403 : 500;
       return NextResponse.json(
         {
@@ -195,6 +198,8 @@ export const POST = withOperation(
     });
 
     if (error || !data) {
+      const staffRefusal = databaseStaffRefusal(error);
+      if (staffRefusal) return staffRefusal;
       const status =
         error?.code === "42501"
           ? 403
