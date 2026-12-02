@@ -336,6 +336,6 @@ BEGIN
 END
 $ledger$;
 
-COMMIT;
+NOTIFY pgrst, 'reload schema';
 
-SELECT pg_notify('pgrst', 'reload schema');
+COMMIT;
