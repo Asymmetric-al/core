@@ -50,6 +50,17 @@ function money(cents: number, currencies: readonly string[]) {
   return formatMoney(cents, (currencies[0] ?? "usd").toUpperCase(), "en-US");
 }
 
+export const ALL_TIME_PERIOD: CrmReportPeriod = {
+  dateFrom: null,
+  dateTo: null,
+};
+
+export function fundNetGivingText(fund: OrganizationFundSummary) {
+  return fund.netGivingCents === null
+    ? "more than one currency"
+    : money(fund.netGivingCents, fund.currencies);
+}
+
 function currencyNotice(currencies: readonly string[]) {
   return mixedCurrencyNotice(
     {
