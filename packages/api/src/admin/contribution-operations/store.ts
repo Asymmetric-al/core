@@ -33,6 +33,7 @@ const PLATFORM_GENERATED_ERROR_CODES: ReadonlySet<string> = new Set([
 ]);
 
 type RefundRecoveryContext = {
+  recoveredAuditId?: string;
   legacy?: boolean;
   charge?: { id: string; amountRefunded: number } | null;
   needsPerson?: boolean;
@@ -471,6 +472,7 @@ export async function finalizeContributionRefundAttempt(input: {
   supabaseAdmin: SupabaseAdmin;
   attempt: ContributionRefundAttempt;
   providerOutcome: ContributionProviderOutcome;
+  recovered?: boolean;
 }): Promise<{
   attempt: ContributionRefundAttempt;
   applied: boolean;
@@ -484,6 +486,7 @@ export async function finalizeContributionRefundAttempt(input: {
     p_idempotency_key: input.attempt.idempotencyKey,
     p_expected_updated_at: input.attempt.updatedAt,
     p_provider_outcome: providerOutcome,
+    p_recovered: input.recovered ?? false,
     p_provider_reference_id: providerOutcome.referenceId ?? null,
   });
 

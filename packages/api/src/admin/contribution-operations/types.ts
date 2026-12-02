@@ -76,6 +76,11 @@ export interface ContributionOperationAuditEventInput {
   downstreamEffects?: Record<string, unknown>;
 }
 
+export type ContributionRefundExecution = ContributionProviderOutcome & {
+  decisionRecorded?: boolean;
+  recoveredRecord?: { correctionId: string; auditEventId: string };
+};
+
 export interface ContributionProviderOutcome {
   provider: "stripe" | "resend" | "twenty" | "platform";
   status: string;
@@ -257,7 +262,7 @@ export interface ContributionActionDependencies<TContribution = unknown> {
     expectedRevision?: string | null;
     idempotencyKey: string;
     correctionRequestApproval?: CorrectionRequestApprovalContext | null;
-  }) => Promise<ContributionProviderOutcome & { decisionRecorded?: boolean }>;
+  }) => Promise<ContributionRefundExecution>;
   /**
    * Links a provider-accepted pending refund attempt to the correction that
    * represents it, then immediately reconciles against authoritative provider

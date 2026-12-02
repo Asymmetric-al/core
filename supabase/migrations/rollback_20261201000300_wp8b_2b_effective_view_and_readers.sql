@@ -94,7 +94,7 @@ ALTER TABLE public.contribution_refund_attempts DROP COLUMN recovery_context;
 DROP FUNCTION IF EXISTS public.apply_contribution_adjustment_locked(UUID, UUID, TEXT, JSONB, TEXT, UUID, TEXT, TEXT, TEXT, UUID, UUID, TEXT, JSONB);
 DROP FUNCTION IF EXISTS public.converge_contribution_refund_attempt_locked(UUID, UUID, JSONB, UUID);
 DROP FUNCTION IF EXISTS public.release_contribution_refund_claim_locked(UUID, TEXT, TIMESTAMPTZ, UUID);
-DROP FUNCTION IF EXISTS public.finalize_contribution_refund_attempt_locked(UUID, TEXT, TIMESTAMPTZ, JSONB, TEXT);
+DROP FUNCTION IF EXISTS public.finalize_contribution_refund_attempt_locked(UUID, TEXT, TIMESTAMPTZ, JSONB, TEXT, BOOLEAN);
 DROP FUNCTION IF EXISTS public.claim_contribution_refund_attempt_locked(UUID, UUID, BIGINT, TEXT, UUID, UUID, TEXT);
 DROP FUNCTION IF EXISTS public.check_correction_receipt_claim_current(UUID, UUID, UUID, UUID);
 DROP FUNCTION IF EXISTS public.claim_correction_receipt_snapshot(UUID, UUID, UUID, TEXT, JSONB, BOOLEAN, INTEGER);

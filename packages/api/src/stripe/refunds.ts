@@ -568,6 +568,7 @@ export async function reconcileAgedClaimedContributionRefundAttempt(params: {
         const rejection = describeStripeRefundError(error);
         if (!rejection || rejection.ambiguous) throw error;
         const result = await finalizeContributionRefundAttempt({
+          recovered: true,
           supabaseAdmin,
           attempt,
           providerOutcome: {
@@ -628,6 +629,7 @@ export async function reconcileAgedClaimedContributionRefundAttempt(params: {
         "The Stripe refund succeeded without an expanded charge during recovery.";
     }
     const result = await finalizeContributionRefundAttempt({
+      recovered: true,
       supabaseAdmin,
       attempt,
       providerOutcome: {
@@ -652,6 +654,7 @@ export async function reconcileAgedClaimedContributionRefundAttempt(params: {
   }
 
   const result = await finalizeContributionRefundAttempt({
+    recovered: true,
     supabaseAdmin,
     attempt,
     providerOutcome: {

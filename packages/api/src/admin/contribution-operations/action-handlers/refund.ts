@@ -57,6 +57,16 @@ export async function executeRefund<TContribution>(
   });
   const providerOutcome = sanitizeProviderOutcome(rawOutcome);
   const decisionRecorded = rawOutcome.decisionRecorded === true;
+  if (rawOutcome.recoveredRecord) {
+    return {
+      canonicalContribution: await loadCanonicalContribution(input),
+      ...rawOutcome.recoveredRecord,
+      providerOutcome,
+      decisionRecorded,
+      idempotentReplay: true,
+      taskIds: [],
+    };
+  }
   const pendingReferenceId =
     providerOutcome.status === "pending" ||
     providerOutcome.status === "requires_action"

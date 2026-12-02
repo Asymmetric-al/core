@@ -35,7 +35,7 @@
 --     AND to_regprocedure('public.contribution_refund_replay_current(uuid,uuid,timestamptz)') IS NOT NULL
 --     AND to_regprocedure('public.advance_contribution_refund_attempt(uuid,uuid,timestamptz,jsonb,jsonb)') IS NOT NULL
 --     AND to_regprocedure('public.claim_contribution_refund_attempt_locked(uuid,uuid,bigint,text,uuid,uuid,text)') IS NOT NULL
---     AND to_regprocedure('public.finalize_contribution_refund_attempt_locked(uuid,text,timestamptz,jsonb,text)') IS NOT NULL
+--     AND to_regprocedure('public.finalize_contribution_refund_attempt_locked(uuid,text,timestamptz,jsonb,text,boolean)') IS NOT NULL
 --     AND to_regprocedure('public.release_contribution_refund_claim_locked(uuid,text,timestamptz,uuid)') IS NOT NULL
 --     AND to_regprocedure('public.converge_contribution_refund_attempt_locked(uuid,uuid,jsonb,uuid)') IS NOT NULL
 --     AND to_regprocedure('public.apply_contribution_adjustment_locked(uuid,uuid,text,jsonb,text,uuid,text,text,text,uuid,uuid,text,jsonb)') IS NOT NULL
@@ -1954,6 +1954,7 @@ RETURNS TABLE (
   finalized_at TIMESTAMPTZ,
   created_at TIMESTAMPTZ,
   updated_at TIMESTAMPTZ,
+  recovery_context JSONB,
   reused BOOLEAN,
   decision_recorded BOOLEAN
 )
@@ -2039,6 +2040,7 @@ BEGIN
       v_attempt.finalized_at,
       v_attempt.created_at,
       CASE WHEN v_attempt.state = 'finalized' THEN v_attempt.updated_at END,
+      v_attempt.recovery_context,
       true,
       v_decision_recorded;
     RETURN;
@@ -2115,6 +2117,7 @@ BEGIN
     v_attempt.finalized_at,
     v_attempt.created_at,
     v_attempt.updated_at,
+    v_attempt.recovery_context,
     false,
     v_decision_recorded;
 END;
@@ -2132,7 +2135,8 @@ CREATE FUNCTION public.finalize_contribution_refund_attempt_locked(
   p_idempotency_key TEXT,
   p_expected_updated_at TIMESTAMPTZ,
   p_provider_outcome JSONB,
-  p_provider_reference_id TEXT DEFAULT NULL
+  p_provider_reference_id TEXT DEFAULT NULL,
+  p_recovered BOOLEAN DEFAULT false
 )
 RETURNS TABLE (
   id UUID,
@@ -2148,6 +2152,7 @@ RETURNS TABLE (
   finalized_at TIMESTAMPTZ,
   created_at TIMESTAMPTZ,
   updated_at TIMESTAMPTZ,
+  recovery_context JSONB,
   applied BOOLEAN,
   reason TEXT
 )
@@ -2159,6 +2164,12 @@ AS $fn$
 DECLARE
   v_attempt RECORD;
   v_now TIMESTAMPTZ;
+  v_correction UUID;
+  v_audit UUID;
+  v_request UUID;
+  v_status TEXT;
+  v_reason TEXT;
+  v_summary JSONB;
 BEGIN
   SELECT a.*
     INTO v_attempt
@@ -2186,6 +2197,7 @@ BEGIN
       v_attempt.finalized_at,
       v_attempt.created_at,
       v_attempt.updated_at,
+      v_attempt.recovery_context,
       false,
       'already_finalized'::TEXT;
     RETURN;
@@ -2206,6 +2218,7 @@ BEGIN
       v_attempt.finalized_at,
       v_attempt.created_at,
       v_attempt.updated_at,
+      v_attempt.recovery_context,
       false,
       'claim_superseded'::TEXT;
     RETURN;
@@ -2215,8 +2228,38 @@ BEGIN
     pg_catalog.clock_timestamp(),
     v_attempt.updated_at + interval '1 microsecond'
   );
+  IF p_recovered THEN
+    v_status := p_provider_outcome->>'status';
+    IF v_status IS NULL OR v_status NOT IN ('pending','requires_action','failed','canceled','succeeded','local_update_failed') THEN
+      RAISE EXCEPTION 'refund_recovery_outcome_unknown' USING ERRCODE = '23514';
+    END IF;
+    SELECT r.id INTO v_request FROM public.contribution_correction_requests r
+      WHERE r.tenant_id = p_tenant_id AND r.donation_id = v_attempt.donation_id AND r.action_type = 'refund'
+        AND (r.id::text = v_attempt.recovery_context->>'approvalId'
+             OR p_idempotency_key = 'correction-request-apply/' || p_tenant_id::text || '/' || r.id::text);
+    v_summary := pg_catalog.jsonb_build_object('refundAmount',v_attempt.requested_amount);
+    v_reason := pg_catalog.concat('Refund recovery recorded ',v_status,
+      CASE WHEN p_provider_outcome->>'errorCode' IS NOT NULL THEN ' (' || (p_provider_outcome->>'errorCode') || ')' END, '.');
+    INSERT INTO public.contribution_corrections
+      (tenant_id,donation_id,correction_type,status,reason,source_surface,after_summary,provider_outcome,applied_at,failed_at)
+    VALUES (p_tenant_id,v_attempt.donation_id,'refund',
+      CASE v_status WHEN 'succeeded' THEN 'applied' WHEN 'pending' THEN 'pending' ELSE 'failed' END,
+      v_reason,'automation',v_summary,p_provider_outcome,
+      CASE WHEN v_status='succeeded' THEN v_now END,CASE WHEN v_status NOT IN ('pending','succeeded') THEN v_now END)
+    RETURNING public.contribution_corrections.id INTO v_correction;
+    INSERT INTO public.contribution_operation_audit_events
+      (tenant_id,donation_id,operation,resource_type,resource_id,source_surface,reason,correction_id,
+       provider_outcome,after_snapshot,downstream_effects)
+    VALUES (p_tenant_id,v_attempt.donation_id,'refund','donation',v_attempt.donation_id,'automation',v_reason,v_correction,
+      p_provider_outcome,v_summary,pg_catalog.jsonb_build_object('refundAttemptId',v_attempt.id,'correctionRequestId',v_request))
+    RETURNING public.contribution_operation_audit_events.id INTO v_audit;
+    UPDATE public.contribution_corrections c SET audit_event_id=v_audit WHERE c.id=v_correction AND c.tenant_id=p_tenant_id;
+  END IF;
   UPDATE public.contribution_refund_attempts AS a
      SET state = 'finalized',
+         correction_id = COALESCE(v_correction,a.correction_id),
+         recovery_context = CASE WHEN p_recovered THEN COALESCE(a.recovery_context,'{}'::JSONB)
+              || pg_catalog.jsonb_build_object('recoveredAuditId',v_audit) ELSE a.recovery_context END,
          provider_outcome = p_provider_outcome,
          provider_reference_id = p_provider_reference_id,
          finalized_at = v_now,
@@ -2239,16 +2282,17 @@ BEGIN
     v_attempt.finalized_at,
     v_attempt.created_at,
     v_attempt.updated_at,
+    v_attempt.recovery_context,
     true,
     'finalized'::TEXT;
 END;
 $fn$;
 
-ALTER FUNCTION public.finalize_contribution_refund_attempt_locked(UUID, TEXT, TIMESTAMPTZ, JSONB, TEXT)
+ALTER FUNCTION public.finalize_contribution_refund_attempt_locked(UUID, TEXT, TIMESTAMPTZ, JSONB, TEXT, BOOLEAN)
   OWNER TO postgres;
-REVOKE ALL ON FUNCTION public.finalize_contribution_refund_attempt_locked(UUID, TEXT, TIMESTAMPTZ, JSONB, TEXT)
+REVOKE ALL ON FUNCTION public.finalize_contribution_refund_attempt_locked(UUID, TEXT, TIMESTAMPTZ, JSONB, TEXT, BOOLEAN)
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.finalize_contribution_refund_attempt_locked(UUID, TEXT, TIMESTAMPTZ, JSONB, TEXT)
+GRANT EXECUTE ON FUNCTION public.finalize_contribution_refund_attempt_locked(UUID, TEXT, TIMESTAMPTZ, JSONB, TEXT, BOOLEAN)
   TO service_role;
 
 CREATE FUNCTION public.release_contribution_refund_claim_locked(

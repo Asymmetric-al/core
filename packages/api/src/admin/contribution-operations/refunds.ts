@@ -18,8 +18,10 @@ import {
   retrieveLiveChargeForRefund,
 } from "../../stripe/refunds";
 
+import type { ContributionRefundAttempt } from "./store";
 import type {
   ContributionProviderOutcome,
+  ContributionRefundExecution,
   CorrectionRequestApprovalContext,
 } from "./types";
 import type {
@@ -102,9 +104,27 @@ export function refuseRefundWithoutConnectedAccount(): never {
   );
 }
 
+function finalizedOutcome(
+  attempt: ContributionRefundAttempt,
+  decisionRecorded = false,
+): ContributionRefundExecution {
+  if (!attempt.providerOutcome)
+    throw new Error("Finalized refund has no provider outcome.");
+  const auditEventId = attempt.recoveryContext?.recoveredAuditId;
+  return {
+    ...attempt.providerOutcome,
+    ...(decisionRecorded ? { decisionRecorded: true } : {}),
+    ...(attempt.correctionId && auditEventId
+      ? {
+          recoveredRecord: { correctionId: attempt.correctionId, auditEventId },
+        }
+      : {}),
+  };
+}
+
 export async function refundContributionThroughStripe(
   input: RefundContributionThroughStripeInput,
-): Promise<ContributionProviderOutcome & { decisionRecorded?: boolean }> {
+): Promise<ContributionRefundExecution> {
   const existing = await loadContributionRefundAttempt({
     supabaseAdmin: input.supabaseAdmin,
     tenantId: input.tenantId,
@@ -115,9 +135,7 @@ export async function refundContributionThroughStripe(
 
   if (existing?.state === "claimed") throw refundInProgress();
   if (existing?.state === "finalized" && !input.correctionRequestApproval) {
-    if (!existing.providerOutcome)
-      throw new Error("Finalized refund has no provider outcome.");
-    return existing.providerOutcome;
+    return finalizedOutcome(existing);
   }
   const detail = await loadContributionDetailFromSupabase({
     supabaseAdmin: input.supabaseAdmin,
@@ -187,22 +205,14 @@ export async function refundContributionThroughStripe(
   const decisionRecorded = claimed.decisionRecorded;
 
   if (refundAttempt.state === "finalized") {
-    if (!refundAttempt.providerOutcome) {
-      throw new Error(
-        "contribution_refund_attempt_recovery_failed: finalized attempt has no provider outcome",
-      );
-    }
-    return {
-      ...refundAttempt.providerOutcome,
-      ...(decisionRecorded ? { decisionRecorded: true } : {}),
-    };
+    return finalizedOutcome(refundAttempt, decisionRecorded);
   }
 
   let activeRefundAttempt = refundAttempt;
 
   const finalizeAttempt = async (
     providerOutcome: ContributionProviderOutcome,
-  ): Promise<ContributionProviderOutcome & { decisionRecorded?: boolean }> => {
+  ): Promise<ContributionRefundExecution> => {
     const finalized = await finalizeContributionRefundAttempt({
       supabaseAdmin: input.supabaseAdmin,
       attempt: activeRefundAttempt,
@@ -213,10 +223,7 @@ export async function refundContributionThroughStripe(
         finalized.reason === "already_finalized" &&
         finalized.attempt.providerOutcome
       ) {
-        return {
-          ...finalized.attempt.providerOutcome,
-          ...(decisionRecorded ? { decisionRecorded: true } : {}),
-        };
+        return finalizedOutcome(finalized.attempt, decisionRecorded);
       }
       throw new ApiHttpError(502, AMBIGUOUS_PROVIDER_ERROR_MESSAGE);
     }
