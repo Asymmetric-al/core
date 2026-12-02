@@ -14,6 +14,7 @@ SELECT gen_random_uuid() AS ta, gen_random_uuid() AS tb, gen_random_uuid() AS ac
        gen_random_uuid() AS person, gen_random_uuid() AS party \gset
 INSERT INTO public.tenants(id,name,slug) VALUES
   (:'ta','Fixture A','fixture-'||:'ta'),(:'tb','Fixture B','fixture-'||:'tb');
+INSERT INTO public.donor_portal_hosts(tenant_id) VALUES (:'ta'),(:'tb');
 INSERT INTO auth.users(id) VALUES (:'actor'),(:'donor'),(:'missionary');
 INSERT INTO authz.memberships(id,user_id,tenant_id,role,staff_role,is_tenant_admin,is_active) VALUES
   (:'member_a',:'actor',:'ta','staff','finance',true,true),(:'member_b',:'actor',:'tb','staff','finance',true,true),
@@ -24,6 +25,8 @@ INSERT INTO public.parties(id,tenant_id,display_name) VALUES (:'party',:'ta','Fi
 INSERT INTO public.donors(id,tenant_id,party_id) VALUES (:'person',:'ta',:'party');
 INSERT INTO public.donations(id,tenant_id,intake_format) VALUES (:'donation',:'ta','legacy_header');
 INSERT INTO public.sites(id,tenant_id,name) VALUES (:'site',:'ta','Fixture');
+INSERT INTO public.site_release_heads(tenant_id,site_id,doc_kind,doc_id,status,withdrawal_cause)
+ VALUES (:'ta',:'site','page',gen_random_uuid(),'withdrawn','manual');
 
 CREATE FUNCTION pg_temp.identify(person uuid, session uuid, tenant uuid, membership uuid DEFAULT NULL)
 RETURNS void LANGUAGE plpgsql AS $$
@@ -38,7 +41,7 @@ END $$;
 CREATE FUNCTION pg_temp.visible(tenant uuid) RETURNS int LANGUAGE sql AS $$
   SELECT (EXISTS(SELECT 1 FROM public.donors WHERE tenant_id=tenant))::int
        + (EXISTS(SELECT 1 FROM public.donations WHERE tenant_id=tenant))::int
-       + (EXISTS(SELECT 1 FROM public.sites WHERE tenant_id=tenant))::int
+       + (EXISTS(SELECT 1 FROM public.site_release_heads WHERE tenant_id=tenant))::int
 $$;
 CREATE FUNCTION pg_temp.expect_denied(tenant uuid, expected_hint text) RETURNS void LANGUAGE plpgsql AS $$
 DECLARE answer text; reported text;
@@ -47,7 +50,7 @@ BEGIN
     IF expected_hint='SESSION_EXPIRED' THEN
       PERFORM public.resolve_command_assignment(tenant);
     ELSE
-      PERFORM public.set_account_brand(tenant,'Fixture');
+      PERFORM public.set_account_brand(tenant,'Refused fixture');
     END IF;
     RAISE EXCEPTION 'Staff command was admitted unexpectedly';
   EXCEPTION WHEN insufficient_privilege THEN
@@ -59,7 +62,9 @@ END $$;
 SELECT pg_temp.identify(:'actor',:'s1',:'ta',:'member_a');
 SET LOCAL ROLE authenticated;
 SELECT pg_temp.assert_true(pg_temp.visible(:'ta')=3,'active staff reads three areas');
+SAVEPOINT active_request;
 SELECT pg_temp.assert_true(public.resolve_command_assignment(:'ta')->>'role'='staff','active staff command');
+ROLLBACK TO active_request;
 SELECT pg_temp.expect_denied(:'ta','FRESH_PROOF_REQUIRED');
 RESET ROLE;
 SELECT pg_temp.assert_true(NOT EXISTS(SELECT 1 FROM private.staff_sessions WHERE session_id=:'s1'),'direct reads and commands created no activity');
@@ -67,7 +72,9 @@ SELECT pg_temp.assert_true(NOT EXISTS(SELECT 1 FROM private.staff_sessions WHERE
 SELECT pg_temp.assert_true(public.record_staff_proof(:'actor',:'s1',:'ta','password'),'record proof on first session');
 SELECT last_seen_at AS previous_activity FROM private.staff_sessions WHERE session_id=:'s1' \gset
 SET LOCAL ROLE authenticated;
+SAVEPOINT proved_request;
 SELECT public.set_account_brand(:'ta','Fixture');
+ROLLBACK TO proved_request;
 SELECT pg_temp.identify(:'actor',:'s1',:'tb',:'member_b');
 SELECT pg_temp.expect_denied(:'tb','FRESH_PROOF_REQUIRED');
 SELECT pg_temp.identify(:'actor',:'s2',:'ta',:'member_a');
@@ -118,4 +125,7 @@ SELECT pg_temp.assert_true(public.resolve_command_assignment(:'ta')->>'role'='do
 SELECT pg_temp.identify(:'missionary',:'missionary',:'ta');
 SELECT pg_temp.assert_true(public.resolve_command_assignment(:'ta')->>'role'='missionary','missionary-only control');
 RESET ROLE;
+SELECT pg_temp.assert_true(NOT EXISTS (
+  SELECT FROM public.donor_account_brands WHERE tenant_id IN (:'ta',:'tb') AND display_name='Refused fixture'
+),'refused commands wrote no brand');
 ROLLBACK;
