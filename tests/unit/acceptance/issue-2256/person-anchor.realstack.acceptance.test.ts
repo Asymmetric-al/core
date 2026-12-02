@@ -22,6 +22,7 @@ const NOT_A_TENANT_READER = new Set([
   "accept_worker_invitation true",
   "posts_review_on_write true",
   "withheld_folded_names_for_parties true",
+  "withdraw_site_releases_for_parties true",
 ]);
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
