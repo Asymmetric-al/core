@@ -1,9 +1,11 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -309,6 +311,40 @@ describe("the search for the tests that name a changed file (AL-2671, D1)", () =
     );
   });
 
+  it("finds a changed root script that a test reads as a property of the manifest's scripts, by a dot or by brackets", () => {
+    const tests = {
+      "tests/unit/dot.test.ts": "expect(manifest.scripts.check).toBe(gate);",
+      "tests/unit/optional.test.ts":
+        "expect(pkg.scripts?.check).toBeDefined();",
+      "tests/unit/double.test.ts": 'expect(scripts["check"]).toBe(gate);',
+      "tests/unit/single.test.ts": "expect(root.scripts['check']).toBe(gate);",
+      "tests/unit/command.test.ts": 'run("bun run check");',
+      "tests/unit/prose.test.ts":
+        "check the scripts, then the check of the scripts. check",
+      "tests/unit/longer.test.ts":
+        'scripts.checkAll; scripts.check_all; scripts["check:types"]; scripts.check:types; bun run check:types',
+      "tests/unit/another-object.test.ts":
+        'subscripts.check; subscripts["check"]; results.check',
+    };
+    const found = findTests({
+      changed: ["package.json"],
+      tracked: [...TRACKED, ...Object.keys(tests)],
+      testFiles: Object.keys(tests),
+      read: (file: string) => tests[file as keyof typeof tests],
+      changedScripts: ["check"],
+    });
+    expect(found.files).toEqual(
+      [
+        ...MANIFEST_GUARDS,
+        "tests/unit/command.test.ts",
+        "tests/unit/dot.test.ts",
+        "tests/unit/double.test.ts",
+        "tests/unit/optional.test.ts",
+        "tests/unit/single.test.ts",
+      ].sort(),
+    );
+  });
+
   it("prints the changed test files themselves, each namer once, sorted, and counts per changed file", () => {
     const tests = {
       "tests/unit/scripts/release-blockers.test.ts":
@@ -349,25 +385,25 @@ describe("the search for the tests that name a changed file (AL-2671, D1)", () =
     ]);
   });
 
-  it("takes the changed files from the commits, the uncommitted edits and the untracked files", () => {
+  it("takes the changed files from the commits, the uncommitted edits and the untracked files, each list as records that end in a NUL", () => {
     const calls: string[][] = [];
     const git = (args: string[]) => {
       calls.push(args);
       if (args.includes("origin/develop...HEAD"))
-        return "committed.ts\nboth.ts\n";
-      if (args.includes("--others")) return "untracked.ts\n";
-      return "edited.ts\nboth.ts\n";
+        return "committed.ts\0both.ts\0";
+      if (args.includes("--others")) return "un tracked.ts\0";
+      return "edited\nfile.ts\0both.ts\0";
     };
     expect(collectChangedFiles({ base: "origin/develop", git })).toEqual([
       "both.ts",
       "committed.ts",
-      "edited.ts",
-      "untracked.ts",
+      "edited\nfile.ts",
+      "un tracked.ts",
     ]);
     expect(calls).toEqual([
-      ["diff", "--name-only", "--no-renames", "origin/develop...HEAD"],
-      ["diff", "--name-only", "--no-renames", "HEAD"],
-      ["ls-files", "--others", "--exclude-standard"],
+      ["diff", "--name-only", "--no-renames", "-z", "origin/develop...HEAD"],
+      ["diff", "--name-only", "--no-renames", "-z", "HEAD"],
+      ["ls-files", "--others", "--exclude-standard", "-z"],
     ]);
   });
 
@@ -386,11 +422,19 @@ describe("the search for the tests that name a changed file (AL-2671, D1)", () =
     expect(inRootVitest("tests/e2e/a.spec.ts")).toBe(false);
     expect(inRootVitest("packages/ui/src/a.test.tsx")).toBe(false);
     expect(inRootVitest("tests/unit/a.test.mjs")).toBe(false);
-    expect(vitestCommand([])).toBeNull();
-    expect(vitestCommand(["tests/e2e/a.spec.ts"])).toBeNull();
+    expect(vitestCommand([], "/repo")).toBeNull();
+    expect(vitestCommand(["tests/e2e/a.spec.ts"], "/repo")).toBeNull();
     expect(
-      vitestCommand(["tests/e2e/a.spec.ts", "tests/unit/a.test.ts"]),
-    ).toEqual(["bunx", ["vitest", "run", "tests/unit/a.test.ts"]]);
+      vitestCommand(["tests/e2e/a.spec.ts", "tests/unit/a b.test.ts"], "/repo"),
+    ).toEqual({
+      command: process.execPath,
+      args: [
+        path.join("/repo", "node_modules", "vitest", "vitest.mjs"),
+        "run",
+        "tests/unit/a b.test.ts",
+      ],
+      shell: false,
+    });
   });
 });
 
@@ -760,10 +804,89 @@ describe("the search, run in a repository (AL-2671, D1)", () => {
     expect(missing.stderr).toMatch(/origin\/nowhere/);
   });
 
+  it("refuses a base it cannot read when the root package.json is among the files, and still searches other files without one", () => {
+    const { dir } = repository();
+    const manifest = search(
+      dir,
+      "--base",
+      "origin/nowhere",
+      "--",
+      "package.json",
+    );
+    expect(manifest.status).not.toBe(0);
+    expect(manifest.stdout).toBe("");
+    expect(manifest.stderr).toMatch(/cannot read origin\/nowhere/);
+    expect(manifest.stderr).not.toMatch(/searched by its name/);
+
+    const other = search(
+      dir,
+      "--base",
+      "origin/nowhere",
+      "--",
+      "src/edited.ts",
+    );
+    expect(other.status).toBe(0);
+    expect(other.stdout.trim()).toBe("tests/unit/edited.test.ts");
+  });
+
+  it("reads a name with a space or a letter outside ASCII as it is, so the changed test is not left out", () => {
+    const { dir, git, write } = repository();
+    const committed = "tests/unit/café menu.test.ts";
+    const untracked = "tests/unit/naïve.test.ts";
+    write(committed, 'import "../../src/edited";\n');
+    git("add", "-A");
+    git("commit", "-q", "-m", "a test with a space and an accent in its name");
+    write("src/edited.ts", "export const b = 2;\n");
+    write(untracked, "export {};\n");
+
+    const result = search(dir);
+    expect(result.status).toBe(0);
+    expect(result.stdout.trim().split("\n")).toEqual([
+      committed,
+      "tests/unit/edited.test.ts",
+      untracked,
+    ]);
+  });
+
   it("with --run starts nothing when no test names a change", () => {
     const { dir } = repository();
     const result = search(dir, "--run");
     expect(result.status).toBe(0);
     expect(result.stderr).toMatch(/nothing to run/);
+  });
+
+  it("with --run starts the runner without a shell, so a path with a space reaches it as one argument", () => {
+    const { dir, write } = repository();
+    write(".git/info/exclude", "node_modules\n");
+    write(
+      "node_modules/vitest/vitest.mjs",
+      [
+        'import { writeFileSync } from "node:fs";',
+        'import path from "node:path";',
+        "writeFileSync(",
+        '  "node_modules/runner.json",',
+        "  JSON.stringify({",
+        "    args: process.argv.slice(2),",
+        "    firstOnPath: (process.env.PATH ?? process.env.Path).split(path.delimiter)[0],",
+        "  }),",
+        ");",
+        "process.exit(7);",
+        "",
+      ].join("\n"),
+    );
+    write("node_modules/.bin/vitest", "#!/bin/sh\nexit 9\n");
+    chmodSync(path.join(dir, "node_modules/.bin/vitest"), 0o755);
+    write("tests/unit/with space.test.ts", 'import "../../src/edited";\n');
+
+    const result = search(dir, "--run");
+    expect(result.status).toBe(7);
+    expect(
+      JSON.parse(
+        readFileSync(path.join(dir, "node_modules/runner.json"), "utf8"),
+      ),
+    ).toEqual({
+      args: ["run", "tests/unit/with space.test.ts"],
+      firstOnPath: path.join(realpathSync(dir), "node_modules", ".bin"),
+    });
   });
 });
