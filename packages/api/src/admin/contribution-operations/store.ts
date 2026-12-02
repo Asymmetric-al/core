@@ -236,7 +236,12 @@ type LockedRefundRpcClient = {
   }>;
 };
 
-export function refundInProgress() {
+export function refundInProgress(context?: RefundRecoveryContext | null) {
+  if (context?.needsPerson)
+    return new ApiHttpError(
+      409,
+      `This refund needs staff review. ${context.reason ?? "Posting remains blocked."}`,
+    );
   return new ApiHttpError(
     409,
     "This refund is in progress. Its provider outcome will be checked automatically.",
@@ -312,7 +317,8 @@ export async function claimContributionRefundAttempt(input: {
     );
   }
 
-  if (row.reused && row.state === "claimed") throw refundInProgress();
+  if (row.reused && row.state === "claimed")
+    throw refundInProgress(row.recovery_context);
 
   return {
     attempt: mapContributionRefundAttempt(row),

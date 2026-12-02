@@ -592,6 +592,18 @@ export async function reconcileAgedClaimedContributionRefundAttempt(params: {
         "The provider has no refund that can be matched to this attempt. Finance must reconcile the original payment. Posting remains blocked.",
       );
   } catch {
+    const replayWindowEnded =
+      Date.now() >= Date.parse(attempt.claimedAt) + REFUND_REPLAY_WINDOW_MS;
+    if (
+      replayWindowEnded &&
+      (attempt.recoveryContext?.parameters ||
+        !attempt.recoveryContext ||
+        attempt.recoveryContext.legacy)
+    ) {
+      return waiting(
+        "The provider outcome could not be read before the replay window ended. Staff must reconcile this gift.",
+      );
+    }
     return waiting(
       "The provider outcome could not be confirmed. Recovery will check again. Posting remains blocked.",
       false,
@@ -608,19 +620,26 @@ export async function reconcileAgedClaimedContributionRefundAttempt(params: {
         ? matchedRefund.charge
         : null;
     if (charge) {
-      const localOutcome = await applyRefundedChargeToDonation(
-        supabaseAdmin,
-        charge,
-        { tenantId: attempt.tenantId, knownRefundIds: [matchedRefund.id] },
-      );
-      if (
-        localOutcome.action === "charge_refund_missing_payment_intent" ||
-        localOutcome.action === "charge_refund_not_matched"
-      ) {
+      try {
+        const localOutcome = await applyRefundedChargeToDonation(
+          supabaseAdmin,
+          charge,
+          { tenantId: attempt.tenantId, knownRefundIds: [matchedRefund.id] },
+        );
+        if (
+          localOutcome.action === "charge_refund_missing_payment_intent" ||
+          localOutcome.action === "charge_refund_not_matched"
+        ) {
+          outcomeStatus = "local_update_failed";
+          errorCode = "local_update_failed";
+          errorMessage =
+            "The Stripe refund succeeded but no local donation record matched the refunded charge. Reconcile the gift against the provider reference.";
+        }
+      } catch {
         outcomeStatus = "local_update_failed";
         errorCode = "local_update_failed";
         errorMessage =
-          "The Stripe refund succeeded but no local donation record matched the refunded charge. Reconcile the gift against the provider reference.";
+          "The provider refund succeeded but the local update failed. Reconcile this gift against the provider reference.";
       }
     } else {
       outcomeStatus = "local_update_failed";

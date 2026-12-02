@@ -133,7 +133,8 @@ export async function refundContributionThroughStripe(
     requestedAmount: input.amount,
   });
 
-  if (existing?.state === "claimed") throw refundInProgress();
+  if (existing?.state === "claimed")
+    throw refundInProgress(existing.recoveryContext);
   if (existing?.state === "finalized" && !input.correctionRequestApproval) {
     return finalizedOutcome(existing);
   }

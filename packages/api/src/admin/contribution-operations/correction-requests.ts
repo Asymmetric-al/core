@@ -396,7 +396,7 @@ export async function decideContributionCorrectionRequest(
             requestedAmount: refundAmount,
           });
           if (attempt?.state === "claimed") {
-            throw refundInProgress();
+            throw refundInProgress(attempt.recoveryContext);
           }
         }
       } else if (
