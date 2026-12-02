@@ -48,7 +48,7 @@ const entityA = {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mocks.fetchWithSupabaseAuth.mockReset();
+  mocks.ownApiFetch.mockReset();
   window.history.replaceState({}, "", "/settings/payments");
   Object.defineProperty(window, "matchMedia", {
     configurable: true,
@@ -214,7 +214,7 @@ describe("Mission Control payment accounts screen", () => {
   });
 
   it("validates and saves a legal entity tax identifier via PATCH /api/admin/payment-accounts/tax-id", async () => {
-    mocks.fetchWithSupabaseAuth
+    mocks.ownApiFetch
       .mockResolvedValueOnce(
         new Response(
           JSON.stringify({
@@ -257,7 +257,7 @@ describe("Mission Control payment accounts screen", () => {
     expect(
       screen.getByText(/enter a tax identifier before saving/i),
     ).toBeTruthy();
-    expect(mocks.fetchWithSupabaseAuth).toHaveBeenCalledTimes(1);
+    expect(mocks.ownApiFetch).toHaveBeenCalledTimes(1);
 
     fireEvent.change(taxIdInput, { target: { value: " 12-3456789 " } });
     fireEvent.change(taxReasonInput, { target: { value: "no" } });
@@ -265,7 +265,7 @@ describe("Mission Control payment accounts screen", () => {
     expect(
       screen.getByText(/enter an audit reason of at least 3 characters/i),
     ).toBeTruthy();
-    expect(mocks.fetchWithSupabaseAuth).toHaveBeenCalledTimes(1);
+    expect(mocks.ownApiFetch).toHaveBeenCalledTimes(1);
 
     fireEvent.change(taxReasonInput, {
       target: { value: "Updated IRS EIN from determination letter" },
@@ -273,7 +273,7 @@ describe("Mission Control payment accounts screen", () => {
     fireEvent.click(saveButton);
 
     await waitFor(() => {
-      expect(mocks.fetchWithSupabaseAuth).toHaveBeenCalledWith(
+      expect(mocks.ownApiFetch).toHaveBeenCalledWith(
         "/api/admin/payment-accounts/tax-id",
         expect.objectContaining({
           method: "PATCH",
@@ -296,7 +296,7 @@ describe("Mission Control payment accounts screen", () => {
   });
 
   it("surfaces server errors when saving a legal entity tax identifier fails", async () => {
-    mocks.fetchWithSupabaseAuth
+    mocks.ownApiFetch
       .mockResolvedValueOnce(
         new Response(
           JSON.stringify({
