@@ -361,7 +361,7 @@
   "apps/donor/app/(dashboard)/donor-dashboard/history/monthly-giving-chart.tsx": 5,
   "apps/donor/app/(dashboard)/donor-dashboard/history/monthly-giving-table.tsx": 1,
   "apps/donor/app/(dashboard)/donor-dashboard/history/page-client.tsx": 1,
-  "apps/donor/app/(dashboard)/donor-dashboard/history/page-content.tsx": 24,
+  "apps/donor/app/(dashboard)/donor-dashboard/history/page-content.tsx": 23,
   "apps/donor/app/(dashboard)/donor-dashboard/layout.tsx": 3,
   "apps/donor/app/(dashboard)/donor-dashboard/pledges/page-client.tsx": 11,
   "apps/donor/app/(dashboard)/donor-dashboard/settings/page-client.tsx": 25,
