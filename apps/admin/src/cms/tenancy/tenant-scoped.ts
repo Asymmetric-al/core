@@ -15,6 +15,7 @@ import { isServicePortRequest } from "../ports/service-port";
 import type {
   Access,
   CollectionAfterDeleteHook,
+  CollectionAfterOperationHook,
   CollectionBeforeChangeHook,
   CollectionBeforeDeleteHook,
   CollectionBeforeOperationHook,
@@ -220,14 +221,47 @@ function guardLiveSiteHeadDelete(
   };
 }
 
+const liveHeadDeleteAborts = new WeakMap<PayloadRequest, unknown>();
+
+const clearLiveHeadDeleteAbort: CollectionBeforeOperationHook = ({
+  args,
+  operation,
+  req,
+}) => {
+  if (operation === "delete") {
+    liveHeadDeleteAborts.delete(req);
+  }
+  return args;
+};
+
 function guardLiveSiteHeadAfterDelete(
   docKind: "page" | "navigation",
 ): CollectionAfterDeleteHook {
   return async ({ id, doc, req }) => {
-    await assertDeleteAllowed(docKind, id, req);
+    try {
+      await assertDeleteAllowed(docKind, id, req);
+    } catch (error) {
+      if (!req.payload?.db?.bulkOperationsSingleTransaction) {
+        liveHeadDeleteAborts.set(req, error);
+      }
+      throw error;
+    }
     return doc;
   };
 }
+
+const guardLiveSiteHeadAfterDeleteOperation: CollectionAfterOperationHook = ({
+  operation,
+  req,
+  result,
+}) => {
+  if (operation === "delete" && liveHeadDeleteAborts.has(req)) {
+    const error = liveHeadDeleteAborts.get(req);
+    liveHeadDeleteAborts.delete(req);
+    throw error;
+  }
+  return result;
+};
 
 export function tenantScoped(
   config: CollectionConfig,
@@ -239,6 +273,8 @@ export function tenantScoped(
       : config.slug === "navigation"
         ? [guardLiveSiteHeadDelete("navigation")]
         : [];
+  const hasLiveHeadGuard =
+    config.slug === "pages" || config.slug === "navigation";
   const liveHeadAfterGuard =
     config.slug === "pages"
       ? [guardLiveSiteHeadAfterDelete("page")]
@@ -257,6 +293,7 @@ export function tenantScoped(
     hooks: {
       ...config.hooks,
       beforeOperation: [
+        ...(hasLiveHeadGuard ? [clearLiveHeadDeleteAbort] : []),
         discardSuppliedId(options.keepsServiceId),
         ...(config.hooks?.beforeOperation ?? []),
       ],
@@ -274,6 +311,10 @@ export function tenantScoped(
         ...liveHeadAfterGuard,
         ...(config.hooks?.afterDelete ?? []),
         logCmsDeleteAudit,
+      ],
+      afterOperation: [
+        ...(config.hooks?.afterOperation ?? []),
+        ...(hasLiveHeadGuard ? [guardLiveSiteHeadAfterDeleteOperation] : []),
       ],
     },
     fields: [tenantField(), ...config.fields],
