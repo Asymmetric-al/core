@@ -1,22 +1,24 @@
+import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
+import path from "node:path";
 
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { Replay } from "../issue-2674/privileges-harness";
+import { ROOT, Replay } from "../issue-2674/privileges-harness";
 import { ADMIN_URL, IN_MIGRATE_JOB, migration } from "./harness";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
 
-function blockOf(text: string, marker: "Check" | "Down") {
+function checkBlockOf(text: string) {
   const lines = text.split("\n");
-  const start = lines.indexOf(`-- ${marker} begins`);
-  const end = lines.indexOf(`-- ${marker} ends`);
+  const start = lines.indexOf("-- Check begins");
+  const end = lines.indexOf("-- Check ends");
   if (start < 0 || end < start) {
-    throw new Error(`missing ${marker} block in migration header`);
+    throw new Error("missing Check block in migration header");
   }
   return lines
     .slice(start + 1, end)
@@ -25,220 +27,43 @@ function blockOf(text: string, marker: "Check" | "Down") {
     .trim();
 }
 
-function stripTx(sql: string) {
-  return sql
-    .replace(/^\s*BEGIN;\s*/i, "")
-    .replace(/\s*COMMIT;\s*(SELECT\s+pg_notify\([^)]*\);\s*)?$/i, "")
-    .trim();
+function rollbackFilePath() {
+  const migDir = path.join(ROOT, "supabase/migrations");
+  const found = readdirSync(migDir).filter((f) =>
+    /^rollback_\d{14}_wp7_3_publish\.sql$/.test(f),
+  );
+  expect(
+    found,
+    "expected one standalone rollback_<version>_wp7_3_publish.sql file",
+  ).toHaveLength(1);
+  return path.join(migDir, found[0]!);
 }
 
 describe.skipIf(!ADMIN_URL)(
-  "AL-2680 WP7 pull request 3: publish migrations replay, Recovery checks, second-run failure and Down round-trip (real stack)",
+  "AL-2680 WP7 pull request 3: publish migrations replay, M1 upfront NOWAIT locks, Recovery checks, second-run failure and M2 standalone rollback (real stack)",
   () => {
     let replay: Replay;
+    let tablesFile: string;
+    let commandsFile: string;
+    let tablesVersion: string;
+    let commandsVersion: string;
     let tablesSql: string;
     let commandsSql: string;
 
     beforeAll(async () => {
-      const tablesFile = migration("_wp7_3_publish_tables");
-      const commandsFile = migration("_wp7_3_publish_commands");
+      tablesFile = migration("_wp7_3_publish_tables");
+      commandsFile = migration("_wp7_3_publish_commands");
       tablesSql = readFileSync(tablesFile, "utf8");
       commandsSql = readFileSync(commandsFile, "utf8");
-      const version = /(\d{14})_/.exec(tablesFile)![1]!;
+      tablesVersion = /(\d{14})_/.exec(tablesFile)![1]!;
+      commandsVersion = /(\d{14})_/.exec(commandsFile)![1]!;
       replay = new Replay(ADMIN_URL!, false);
-      await replay.build((file) => file >= version);
+      await replay.build((file) => file >= tablesVersion);
     }, 600_000);
 
     afterAll(async () => {
       await replay?.close();
     });
-
-    it("Recovery checks return false before and true after applying both migrations, second runs fail cleanly, and Down restores prior state inside a rolled-back transaction", async () => {
-      const tablesCheck = blockOf(tablesSql, "Check");
-      const commandsCheck = blockOf(commandsSql, "Check");
-      const tablesDown = stripTx(blockOf(tablesSql, "Down"));
-      const commandsDown = stripTx(blockOf(commandsSql, "Down"));
-
-      const db = await replay.db();
-
-      expect((await db.query(tablesCheck)).rows[0].committed).toBe(false);
-      expect((await db.query(commandsCheck)).rows[0].committed).toBe(false);
-
-      await db.query(tablesSql);
-      expect((await db.query(tablesCheck)).rows[0].committed).toBe(true);
-      expect((await db.query(commandsCheck)).rows[0].committed).toBe(false);
-
-      await expect(db.query(tablesSql)).rejects.toMatchObject({
-        code: "42P07",
-      });
-      await db.query("rollback").catch(() => undefined);
-
-      await db.query(commandsSql);
-      expect((await db.query(commandsCheck)).rows[0].committed).toBe(true);
-
-      await expect(db.query(commandsSql)).rejects.toMatchObject({
-        code: "42723",
-      });
-      await db.query("rollback").catch(() => undefined);
-
-      const tx = new pg.Client({ connectionString: replay.url });
-      await tx.connect();
-      try {
-        await tx.query("begin");
-        await tx.query(commandsDown);
-        expect((await tx.query(commandsCheck)).rows[0].committed).toBe(false);
-        expect((await tx.query(tablesCheck)).rows[0].committed).toBe(true);
-        await tx.query(tablesDown);
-        expect((await tx.query(tablesCheck)).rows[0].committed).toBe(false);
-        await tx.query("rollback");
-      } finally {
-        await tx.end().catch(() => undefined);
-      }
-
-      expect((await db.query(tablesCheck)).rows[0].committed).toBe(true);
-      expect((await db.query(commandsCheck)).rows[0].committed).toBe(true);
-    }, 120_000);
-
-    it("A7(a) and B4: on its own applied replay, documents both 23514 Down refusals and destructive table drop, and proves each 23514 constraint independently", async () => {
-      expect(tablesSql).toContain("release_id IS NOT NULL");
-      expect(tablesSql).toContain("status = 'contained'");
-      expect(tablesSql).toContain("23514");
-      const unwrappedHeader = tablesSql.replace(/\r?\n--\s*/g, " ");
-      expect(unwrappedHeader).toMatch(
-        /drops\s+site_release_heads,\s+site_releases,\s+publish_intents,\s+and\s+publication_reach_defaults\s+with\s+their\s+rows/i,
-      );
-
-      const tablesFile = migration("_wp7_3_publish_tables");
-      const version = /(\d{14})_/.exec(tablesFile)![1]!;
-      const commandsDown = stripTx(blockOf(commandsSql, "Down"));
-      const tablesDown = stripTx(blockOf(tablesSql, "Down"));
-      const tablesCheck = blockOf(tablesSql, "Check");
-      const commandsCheck = blockOf(commandsSql, "Check");
-
-      const ownReplay = new Replay(ADMIN_URL!, false);
-      try {
-        await ownReplay.build((file) => file >= version);
-        const db = await ownReplay.db();
-        await db.query(tablesSql);
-        await db.query(commandsSql);
-        expect((await db.query(tablesCheck)).rows[0].committed).toBe(true);
-        expect((await db.query(commandsCheck)).rows[0].committed).toBe(true);
-
-        const tenantId = randomUUID();
-        const siteId = randomUUID();
-        const userId = randomUUID();
-        const assignmentId = randomUUID();
-        const intentId = randomUUID();
-        const releaseId = randomUUID();
-        const assetId = randomUUID();
-        const pageDocId = randomUUID();
-        const pageVerId = randomUUID();
-
-        await db.query(
-          "insert into public.tenants (id, name, slug, status) values ($1, 'Down Test Org', $2, 'active')",
-          [tenantId, `down-org-${tenantId.slice(0, 8)}`],
-        );
-        await db.query(
-          "insert into public.sites (id, tenant_id, name, is_default, status) values ($1, $2, 'Site', true, 'active')",
-          [siteId, tenantId],
-        );
-        await db.query("insert into auth.users (id, email) values ($1, $2)", [
-          userId,
-          `down-${userId.slice(0, 8)}@example.test`,
-        ]);
-        await db.query(
-          `insert into public.media_assets
-             (id, tenant_id, status, declared_byte_size, declared_mime_type, mime_type, content_hash, master_key, byte_size, width, height, created_by)
-           values ($1, $2, 'ready', 128, 'image/png', 'image/png', $3, $4, 128, 10, 10, $5)`,
-          [
-            assetId,
-            tenantId,
-            "a".repeat(64),
-            `tenants/${tenantId}/${assetId}`,
-            userId,
-          ],
-        );
-        await db.query(
-          `insert into public.publish_intents
-             (id, tenant_id, site_id, requested_by, assignment_id, resolved_reach, locale,
-              page_doc_id, page_version_id, page_path, expected_page_head_revision,
-              subject_kind, status, expires_at, fulfilled_at, fulfil_digest)
-           values ($1, $2, $3, $4, $5, 'listed', 'en', $6, $7, '/down-img', 0,
-                   'standard', 'fulfilled', now() + interval '5 minutes', now(), $8)`,
-          [
-            intentId,
-            tenantId,
-            siteId,
-            userId,
-            assignmentId,
-            pageDocId,
-            pageVerId,
-            "b".repeat(64),
-          ],
-        );
-        await db.query(
-          `insert into public.site_releases
-             (id, tenant_id, site_id, intent_id, doc_kind, doc_id, doc_version_id,
-              locale, path, subject_kind, reach, content_digest, body,
-              published_by, published_by_assignment_id)
-           values ($1, $2, $3, $4, 'page', $5, $6, 'en', '/down-img', 'standard',
-                   'listed', $7, '{}'::jsonb, $8, $9)`,
-          [
-            releaseId,
-            tenantId,
-            siteId,
-            intentId,
-            pageDocId,
-            pageVerId,
-            "b".repeat(64),
-            userId,
-            assignmentId,
-          ],
-        );
-
-        const tx1 = new pg.Client({ connectionString: ownReplay.url });
-        await tx1.connect();
-        try {
-          await tx1.query("begin");
-          await tx1.query(
-            `insert into public.media_uses (tenant_id, asset_id, release_id, created_by)
-             values ($1, $2, $3, $4)`,
-            [tenantId, assetId, releaseId, userId],
-          );
-          await tx1.query(commandsDown);
-          await expect(tx1.query(tablesDown)).rejects.toMatchObject({
-            code: "23514",
-            constraint: "media_use_subject",
-          });
-          await tx1.query("rollback");
-        } finally {
-          await tx1.end().catch(() => undefined);
-        }
-
-        const tx2 = new pg.Client({ connectionString: ownReplay.url });
-        await tx2.connect();
-        try {
-          await tx2.query("begin");
-          await tx2.query(
-            "update public.media_assets set status = 'contained' where tenant_id = $1 and id = $2",
-            [tenantId, assetId],
-          );
-          await tx2.query(commandsDown);
-          await expect(tx2.query(tablesDown)).rejects.toMatchObject({
-            code: "23514",
-            constraint: "media_assets_status_check",
-          });
-          await tx2.query("rollback");
-        } finally {
-          await tx2.end().catch(() => undefined);
-        }
-
-        expect((await db.query(tablesCheck)).rows[0].committed).toBe(true);
-        expect((await db.query(commandsCheck)).rows[0].committed).toBe(true);
-      } finally {
-        await ownReplay.close();
-      }
-    }, 600_000);
 
     it("M1: T and C take every required table lock NOWAIT in one retry loop at start, stop with 55P03 when busy, never escalate locks after $locks$, and never deadlock a live writer", async () => {
       expect(tablesSql).toContain("DO $locks$");
@@ -247,9 +72,6 @@ describe.skipIf(!ADMIN_URL)(
       expect(commandsSql).toContain("DO $locks$");
       expect(commandsSql).toContain("wp7_3_publish_commands_busy");
       expect(commandsSql).toContain("NOWAIT");
-
-      const tablesFile = migration("_wp7_3_publish_tables");
-      const version = /(\d{14})_/.exec(tablesFile)![1]!;
 
       const lockRank: Record<string, number> = {
         AccessShareLock: 1,
@@ -315,174 +137,468 @@ describe.skipIf(!ADMIN_URL)(
         return false;
       };
 
-      const own = new Replay(ADMIN_URL!, false);
-      try {
-        await own.build((file) => file >= version);
-        const observer = await own.db();
+      const observer = await replay.db();
+      const tablesCheck = checkBlockOf(tablesSql);
+      const commandsCheck = checkBlockOf(commandsSql);
+      expect((await observer.query(tablesCheck)).rows[0].committed).toBe(false);
+      expect((await observer.query(commandsCheck)).rows[0].committed).toBe(
+        false,
+      );
 
-        const checkNoEscalation = async (label: string, sql: string) => {
-          const existingBefore = new Set(
-            (
-              await observer.query<{ rel: string }>(
-                `SELECT n.nspname || '.' || c.relname AS rel
-                   FROM pg_catalog.pg_class AS c
-                   JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace
-                  WHERE c.relkind IN ('r', 'p')
-                    AND n.nspname IN ('public', 'private', 'authz', 'auth')`,
-              )
-            ).rows.map((r) => r.rel),
-          );
-          const { locksBlock, rest } = extractLocksAndRest(sql);
-          const tx = new pg.Client({ connectionString: own.url });
-          await tx.connect();
-          try {
-            await tx.query("BEGIN");
-            await tx.query("SET LOCAL lock_timeout = '5s'");
-            await tx.query(locksBlock);
-            const afterLocks = await readHeldLocks(tx);
-            await tx.query(rest);
-            const afterRest = await readHeldLocks(tx);
-            const escalations: string[] = [];
-            for (const [rel, rank] of afterRest.entries()) {
-              if (!existingBefore.has(rel)) continue;
-              const beforeRank = afterLocks.get(rel) ?? 0;
-              if (rank > beforeRank) {
-                escalations.push(`${rel}: ${beforeRank} -> ${rank}`);
-              }
+      const checkNoEscalation = async (label: string, sql: string) => {
+        const existingBefore = new Set(
+          (
+            await observer.query<{ rel: string }>(
+              `SELECT n.nspname || '.' || c.relname AS rel
+                 FROM pg_catalog.pg_class AS c
+                 JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace
+                WHERE c.relkind IN ('r', 'p')
+                  AND n.nspname IN ('public', 'private', 'authz', 'auth')`,
+            )
+          ).rows.map((r) => r.rel),
+        );
+        const { locksBlock, rest } = extractLocksAndRest(sql);
+        const tx = new pg.Client({ connectionString: replay.url });
+        await tx.connect();
+        try {
+          await tx.query("BEGIN");
+          await tx.query("SET LOCAL lock_timeout = '5s'");
+          await tx.query(locksBlock);
+          const afterLocks = await readHeldLocks(tx);
+          await tx.query(rest);
+          const afterRest = await readHeldLocks(tx);
+          const escalations: string[] = [];
+          for (const [rel, rank] of afterRest.entries()) {
+            if (!existingBefore.has(rel)) continue;
+            const beforeRank = afterLocks.get(rel) ?? 0;
+            if (rank > beforeRank) {
+              escalations.push(`${rel}: ${beforeRank} -> ${rank}`);
             }
-            expect(
-              escalations,
-              `${label} escalated locks after $locks$`,
-            ).toEqual([]);
-            await tx.query("ROLLBACK");
-          } finally {
-            await tx.end().catch(() => undefined);
           }
-        };
-
-        await checkNoEscalation("T", tablesSql);
-
-        const s1 = new pg.Client({ connectionString: own.url });
-        const s2 = new pg.Client({ connectionString: own.url });
-        await s1.connect();
-        await s2.connect();
-        try {
-          await s1.query("BEGIN");
-          await s1.query("LOCK TABLE public.media_uses IN ACCESS SHARE MODE");
-          const s2Pid = (
-            await s2.query<{ pid: number }>("SELECT pg_backend_pid() AS pid")
-          ).rows[0]!.pid;
-          const migratingT = s2.query(tablesSql).then(
-            () => ({
-              ok: true as const,
-              code: null as string | null,
-              message: "",
-            }),
-            (err: { code?: string; message?: string }) => ({
-              ok: false as const,
-              code: err.code ?? null,
-              message: err.message ?? String(err),
-            }),
+          expect(escalations, `${label} escalated locks after $locks$`).toEqual(
+            [],
           );
-          const observedT = await waitForSleepOrBlock(observer, s2Pid, 5000);
-          expect(observedT).toBe(true);
-          await s1.query(
-            "LOCK TABLE public.tenants IN ROW EXCLUSIVE MODE NOWAIT",
-          );
-          await s1.query("COMMIT");
-          const resT = await migratingT;
-          expect(resT.ok, `${resT.code} ${resT.message}`).toBe(true);
+          await tx.query("ROLLBACK");
         } finally {
-          await s1.query("ROLLBACK").catch(() => undefined);
-          await s2.query("ROLLBACK").catch(() => undefined);
-          await s1.end().catch(() => undefined);
-          await s2.end().catch(() => undefined);
+          await tx.end().catch(() => undefined);
         }
+      };
 
-        await checkNoEscalation("C", commandsSql);
+      const preDeleteMediaState = (
+        await observer.query(
+          `SELECT pg_catalog.pg_get_functiondef(p.oid) AS definition,
+                  pg_catalog.pg_get_userbyid(p.proowner) AS owner,
+                  ARRAY(
+                    SELECT CASE WHEN x.grantee = 0 THEN 'PUBLIC' ELSE x.grantee::regrole::text END
+                           || ':' || x.privilege_type || ':' || x.is_grantable || ':' || x.grantor::regrole::text
+                      FROM pg_catalog.aclexplode(COALESCE(p.proacl, pg_catalog.acldefault('f', p.proowner))) AS x
+                     ORDER BY 1
+                  ) AS acl
+             FROM pg_catalog.pg_proc AS p
+            WHERE p.oid = pg_catalog.to_regprocedure('tenant_guard.delete_media_asset(uuid,uuid)')`,
+        )
+      ).rows[0] as { definition: string; owner: string; acl: string[] };
+      expect(preDeleteMediaState).toBeTruthy();
 
-        const c1 = new pg.Client({ connectionString: own.url });
-        const c2 = new pg.Client({ connectionString: own.url });
-        await c1.connect();
-        await c2.connect();
-        try {
-          await c1.query("BEGIN");
-          await c1.query("LOCK TABLE public.funds IN ROW EXCLUSIVE MODE");
-          const c2Pid = (
-            await c2.query<{ pid: number }>("SELECT pg_backend_pid() AS pid")
-          ).rows[0]!.pid;
-          const migratingC = c2.query(commandsSql).then(
-            () => ({
-              ok: true as const,
-              code: null as string | null,
-              message: "",
-            }),
-            (err: { code?: string; message?: string }) => ({
-              ok: false as const,
-              code: err.code ?? null,
-              message: err.message ?? String(err),
-            }),
-          );
-          const observedC = await waitForSleepOrBlock(observer, c2Pid, 5000);
-          expect(observedC).toBe(true);
-          await c1.query(
-            "LOCK TABLE public.parties IN ROW EXCLUSIVE MODE NOWAIT",
-          );
-          await c1.query("COMMIT");
-          const resC = await migratingC;
-          expect(resC.ok, `${resC.code} ${resC.message}`).toBe(true);
-        } finally {
-          await c1.query("ROLLBACK").catch(() => undefined);
-          await c2.query("ROLLBACK").catch(() => undefined);
-          await c1.end().catch(() => undefined);
-          await c2.end().catch(() => undefined);
-        }
+      const preFundsColAcls = (
+        await observer.query(
+          `SELECT a.attname::text AS name,
+                  ARRAY(
+                    SELECT CASE WHEN x.grantee = 0 THEN 'PUBLIC' ELSE x.grantee::regrole::text END
+                           || ':' || x.privilege_type || ':' || x.is_grantable || ':' || x.grantor::regrole::text
+                      FROM pg_catalog.aclexplode(a.attacl) AS x
+                     ORDER BY 1
+                  ) AS acl
+             FROM pg_catalog.pg_attribute AS a
+            WHERE a.attrelid = 'public.funds'::regclass
+              AND a.attnum > 0
+              AND NOT a.attisdropped
+              AND a.attacl IS NOT NULL
+            ORDER BY 1`,
+        )
+      ).rows;
 
-        const busyHolder = new pg.Client({ connectionString: own.url });
-        const busyRunner = new pg.Client({ connectionString: own.url });
-        await busyHolder.connect();
-        await busyRunner.connect();
-        try {
-          await busyHolder.query("BEGIN");
-          await busyHolder.query(
-            "LOCK TABLE public.media_uses IN ACCESS SHARE MODE",
-          );
-          const { locksBlock: tLocks } = extractLocksAndRest(tablesSql);
-          await expect(
-            busyRunner.query(
-              `BEGIN; SET LOCAL lock_timeout = '5s'; ${tLocks} ROLLBACK;`,
-            ),
-          ).rejects.toMatchObject({
-            code: "55P03",
-            message: "wp7_3_publish_tables_busy",
-          });
-          await busyRunner.query("ROLLBACK").catch(() => undefined);
-          await busyHolder.query("ROLLBACK");
+      await checkNoEscalation("T", tablesSql);
 
-          await busyHolder.query("BEGIN");
-          await busyHolder.query(
-            "LOCK TABLE public.parties IN ROW EXCLUSIVE MODE",
-          );
-          const { locksBlock: cLocks } = extractLocksAndRest(commandsSql);
-          await expect(
-            busyRunner.query(
-              `BEGIN; SET LOCAL lock_timeout = '5s'; ${cLocks} ROLLBACK;`,
-            ),
-          ).rejects.toMatchObject({
-            code: "55P03",
-            message: "wp7_3_publish_commands_busy",
-          });
-          await busyRunner.query("ROLLBACK").catch(() => undefined);
-          await busyHolder.query("ROLLBACK");
-        } finally {
-          await busyHolder.query("ROLLBACK").catch(() => undefined);
-          await busyRunner.query("ROLLBACK").catch(() => undefined);
-          await busyHolder.end().catch(() => undefined);
-          await busyRunner.end().catch(() => undefined);
-        }
+      const s1 = new pg.Client({ connectionString: replay.url });
+      const s2 = new pg.Client({ connectionString: replay.url });
+      await s1.connect();
+      await s2.connect();
+      try {
+        await s1.query("BEGIN");
+        await s1.query("LOCK TABLE public.media_uses IN ACCESS SHARE MODE");
+        const s2Pid = (
+          await s2.query<{ pid: number }>("SELECT pg_backend_pid() AS pid")
+        ).rows[0]!.pid;
+        const migratingT = s2.query(tablesSql).then(
+          () => ({
+            ok: true as const,
+            code: null as string | null,
+            message: "",
+          }),
+          (err: { code?: string; message?: string }) => ({
+            ok: false as const,
+            code: err.code ?? null,
+            message: err.message ?? String(err),
+          }),
+        );
+        const observedT = await waitForSleepOrBlock(observer, s2Pid, 5000);
+        expect(observedT).toBe(true);
+        await s1.query(
+          "LOCK TABLE public.tenants IN ROW EXCLUSIVE MODE NOWAIT",
+        );
+        await s1.query("COMMIT");
+        const resT = await migratingT;
+        expect(resT.ok, `${resT.code} ${resT.message}`).toBe(true);
       } finally {
-        await own.close();
+        await s1.query("ROLLBACK").catch(() => undefined);
+        await s2.query("ROLLBACK").catch(() => undefined);
+        await s1.end().catch(() => undefined);
+        await s2.end().catch(() => undefined);
       }
+
+      expect((await observer.query(tablesCheck)).rows[0].committed).toBe(true);
+      expect((await observer.query(commandsCheck)).rows[0].committed).toBe(
+        false,
+      );
+
+      await expect(observer.query(tablesSql)).rejects.toMatchObject({
+        code: "42P07",
+      });
+      await observer.query("rollback").catch(() => undefined);
+
+      await checkNoEscalation("C", commandsSql);
+
+      const c1 = new pg.Client({ connectionString: replay.url });
+      const c2 = new pg.Client({ connectionString: replay.url });
+      await c1.connect();
+      await c2.connect();
+      try {
+        await c1.query("BEGIN");
+        await c1.query("LOCK TABLE public.funds IN ROW EXCLUSIVE MODE");
+        const c2Pid = (
+          await c2.query<{ pid: number }>("SELECT pg_backend_pid() AS pid")
+        ).rows[0]!.pid;
+        const migratingC = c2.query(commandsSql).then(
+          () => ({
+            ok: true as const,
+            code: null as string | null,
+            message: "",
+          }),
+          (err: { code?: string; message?: string }) => ({
+            ok: false as const,
+            code: err.code ?? null,
+            message: err.message ?? String(err),
+          }),
+        );
+        const observedC = await waitForSleepOrBlock(observer, c2Pid, 5000);
+        expect(observedC).toBe(true);
+        await c1.query(
+          "LOCK TABLE public.parties IN ROW EXCLUSIVE MODE NOWAIT",
+        );
+        await c1.query("COMMIT");
+        const resC = await migratingC;
+        expect(resC.ok, `${resC.code} ${resC.message}`).toBe(true);
+      } finally {
+        await c1.query("ROLLBACK").catch(() => undefined);
+        await c2.query("ROLLBACK").catch(() => undefined);
+        await c1.end().catch(() => undefined);
+        await c2.end().catch(() => undefined);
+      }
+
+      expect((await observer.query(commandsCheck)).rows[0].committed).toBe(
+        true,
+      );
+
+      await expect(observer.query(commandsSql)).rejects.toMatchObject({
+        code: "42723",
+      });
+      await observer.query("rollback").catch(() => undefined);
+
+      const busyHolder = new pg.Client({ connectionString: replay.url });
+      const busyRunner = new pg.Client({ connectionString: replay.url });
+      await busyHolder.connect();
+      await busyRunner.connect();
+      try {
+        await busyHolder.query("BEGIN");
+        await busyHolder.query(
+          "LOCK TABLE public.media_uses IN ACCESS SHARE MODE",
+        );
+        const { locksBlock: tLocks } = extractLocksAndRest(tablesSql);
+        await expect(
+          busyRunner.query(
+            `BEGIN; SET LOCAL lock_timeout = '5s'; ${tLocks} ROLLBACK;`,
+          ),
+        ).rejects.toMatchObject({
+          code: "55P03",
+          message: "wp7_3_publish_tables_busy",
+        });
+        await busyRunner.query("ROLLBACK").catch(() => undefined);
+        await busyHolder.query("ROLLBACK");
+
+        await busyHolder.query("BEGIN");
+        await busyHolder.query(
+          "LOCK TABLE public.parties IN ROW EXCLUSIVE MODE",
+        );
+        const { locksBlock: cLocks } = extractLocksAndRest(commandsSql);
+        await expect(
+          busyRunner.query(
+            `BEGIN; SET LOCAL lock_timeout = '5s'; ${cLocks} ROLLBACK;`,
+          ),
+        ).rejects.toMatchObject({
+          code: "55P03",
+          message: "wp7_3_publish_commands_busy",
+        });
+        await busyRunner.query("ROLLBACK").catch(() => undefined);
+        await busyHolder.query("ROLLBACK");
+      } finally {
+        await busyHolder.query("ROLLBACK").catch(() => undefined);
+        await busyRunner.query("ROLLBACK").catch(() => undefined);
+        await busyHolder.end().catch(() => undefined);
+        await busyRunner.end().catch(() => undefined);
+      }
+
+      const downFile = rollbackFilePath();
+      const downSql = readFileSync(downFile, "utf8");
+      const downBase = path.basename(downFile);
+      expect(downSql.startsWith("\\set ON_ERROR_STOP on")).toBe(true);
+      expect(downSql).toContain("DO $locks$");
+      expect(downSql).toContain("wp7_3_publish_down_busy");
+      expect(downSql).toContain("wp7_3_publish_down_refused");
+      expect(downSql).toContain("wp7_3_publish_down_live_media_uses");
+      expect(downSql).toContain("wp7_3_publish_down_contained_media");
+      expect(downSql).toMatch(/no release/i);
+      expect(downSql).toMatch(/preview rebuild/i);
+      expect(downSql).toContain(
+        `psql "$DB" -X -v ON_ERROR_STOP=1 -f supabase/migrations/${downBase}`,
+      );
+      const unwrappedDown = downSql.replace(/\r?\n--\s*/g, " ");
+      expect(unwrappedDown).toMatch(
+        /site_release_heads,\s+site_releases,\s+publish_intents,\s+and\s+publication_reach_defaults/i,
+      );
+      expect(tablesSql).not.toContain("-- Down begins");
+      expect(commandsSql).not.toContain("-- Down begins");
+      expect(tablesSql).toContain(`supabase/migrations/${downBase}`);
+      expect(commandsSql).toContain(`supabase/migrations/${downBase}`);
+
+      await observer.query(
+        "CREATE SCHEMA IF NOT EXISTS supabase_migrations; CREATE TABLE IF NOT EXISTS supabase_migrations.schema_migrations (version text PRIMARY KEY);",
+      );
+      await observer.query("TRUNCATE supabase_migrations.schema_migrations");
+      await observer.query(
+        "INSERT INTO supabase_migrations.schema_migrations (version) VALUES ($1), ($2)",
+        [tablesVersion, commandsVersion],
+      );
+
+      const psqlBin = process.env.PSQL_BIN?.trim() || "psql";
+      const runDownPsql = () =>
+        spawnSync(psqlBin, [replay.url, "-X", "-f", downFile], {
+          encoding: "utf8",
+          timeout: 30_000,
+        });
+
+      await observer.query(
+        "INSERT INTO supabase_migrations.schema_migrations (version) VALUES ('20991231000000')",
+      );
+      const laterRes = runDownPsql();
+      expect(laterRes.error).toBeUndefined();
+      expect(laterRes.status).not.toBe(0);
+      expect(laterRes.stderr).toMatch(/wp7_3_publish_down_refused/);
+      expect(laterRes.stdout).not.toMatch(/pg_notify|COMMIT/);
+      expect((await observer.query(tablesCheck)).rows[0].committed).toBe(true);
+      expect((await observer.query(commandsCheck)).rows[0].committed).toBe(
+        true,
+      );
+      await observer.query(
+        "DELETE FROM supabase_migrations.schema_migrations WHERE version = '20991231000000'",
+      );
+
+      const downBusyHolder = new pg.Client({ connectionString: replay.url });
+      await downBusyHolder.connect();
+      try {
+        await downBusyHolder.query("BEGIN");
+        await downBusyHolder.query(
+          "LOCK TABLE public.media_uses IN ACCESS SHARE MODE",
+        );
+        const busyRes = runDownPsql();
+        expect(busyRes.error).toBeUndefined();
+        expect(busyRes.status).not.toBe(0);
+        expect(busyRes.stderr).toMatch(/wp7_3_publish_down_busy/);
+        expect(busyRes.stdout).not.toMatch(/pg_notify|COMMIT/);
+      } finally {
+        await downBusyHolder.query("ROLLBACK").catch(() => undefined);
+        await downBusyHolder.end().catch(() => undefined);
+      }
+
+      const tenantId = randomUUID();
+      const siteId = randomUUID();
+      const userId = randomUUID();
+      const assignmentId = randomUUID();
+      const intentId = randomUUID();
+      const releaseId = randomUUID();
+      const assetId = randomUUID();
+      const pageDocId = randomUUID();
+      const pageVerId = randomUUID();
+
+      await observer.query(
+        "insert into public.tenants (id, name, slug, status) values ($1, 'Down Test Org', $2, 'active')",
+        [tenantId, `down-org-${tenantId.slice(0, 8)}`],
+      );
+      await observer.query(
+        "insert into public.sites (id, tenant_id, name, is_default, status) values ($1, $2, 'Site', true, 'active')",
+        [siteId, tenantId],
+      );
+      await observer.query(
+        "insert into auth.users (id, email) values ($1, $2)",
+        [userId, `down-${userId.slice(0, 8)}@example.test`],
+      );
+      await observer.query(
+        `insert into public.media_assets
+           (id, tenant_id, status, declared_byte_size, declared_mime_type, mime_type, content_hash, master_key, byte_size, width, height, created_by)
+         values ($1, $2, 'ready', 128, 'image/png', 'image/png', $3, $4, 128, 10, 10, $5)`,
+        [
+          assetId,
+          tenantId,
+          "a".repeat(64),
+          `tenants/${tenantId}/${assetId}`,
+          userId,
+        ],
+      );
+      await observer.query(
+        `insert into public.publish_intents
+           (id, tenant_id, site_id, requested_by, assignment_id, resolved_reach, locale,
+            page_doc_id, page_version_id, page_path, expected_page_head_revision,
+            subject_kind, status, expires_at, fulfilled_at, fulfil_digest)
+         values ($1, $2, $3, $4, $5, 'listed', 'en', $6, $7, '/down-img', 0,
+                 'standard', 'fulfilled', now() + interval '5 minutes', now(), $8)`,
+        [
+          intentId,
+          tenantId,
+          siteId,
+          userId,
+          assignmentId,
+          pageDocId,
+          pageVerId,
+          "b".repeat(64),
+        ],
+      );
+      await observer.query(
+        `insert into public.site_releases
+           (id, tenant_id, site_id, intent_id, doc_kind, doc_id, doc_version_id,
+            locale, path, subject_kind, reach, content_digest, body,
+            published_by, published_by_assignment_id)
+         values ($1, $2, $3, $4, 'page', $5, $6, 'en', '/down-img', 'standard',
+                 'listed', $7, '{}'::jsonb, $8, $9)`,
+        [
+          releaseId,
+          tenantId,
+          siteId,
+          intentId,
+          pageDocId,
+          pageVerId,
+          "b".repeat(64),
+          userId,
+          assignmentId,
+        ],
+      );
+
+      await observer.query(
+        `insert into public.media_uses (tenant_id, asset_id, release_id, created_by)
+         values ($1, $2, $3, $4)`,
+        [tenantId, assetId, releaseId, userId],
+      );
+      const liveUseRes = runDownPsql();
+      expect(liveUseRes.error).toBeUndefined();
+      expect(liveUseRes.status).not.toBe(0);
+      expect(liveUseRes.stderr).toMatch(/wp7_3_publish_down_live_media_uses/);
+      expect(liveUseRes.stdout).not.toMatch(/pg_notify|COMMIT/);
+      await observer.query(
+        "delete from public.media_uses where tenant_id = $1 and asset_id = $2",
+        [tenantId, assetId],
+      );
+
+      await observer.query(
+        "update public.media_assets set status = 'contained' where tenant_id = $1 and id = $2",
+        [tenantId, assetId],
+      );
+      const containedRes = runDownPsql();
+      expect(containedRes.error).toBeUndefined();
+      expect(containedRes.status).not.toBe(0);
+      expect(containedRes.stderr).toMatch(/wp7_3_publish_down_contained_media/);
+      expect(containedRes.stdout).not.toMatch(/pg_notify|COMMIT/);
+      await observer.query(
+        "update public.media_assets set status = 'ready' where tenant_id = $1 and id = $2",
+        [tenantId, assetId],
+      );
+
+      const cleanDown = runDownPsql();
+      expect(cleanDown.error).toBeUndefined();
+      expect(cleanDown.status, cleanDown.stderr).toBe(0);
+
+      expect((await observer.query(tablesCheck)).rows[0].committed).toBe(false);
+      expect((await observer.query(commandsCheck)).rows[0].committed).toBe(
+        false,
+      );
+
+      const remainingLedger = (
+        await observer.query<{ version: string }>(
+          "SELECT version FROM supabase_migrations.schema_migrations WHERE version IN ($1, $2)",
+          [tablesVersion, commandsVersion],
+        )
+      ).rows;
+      expect(remainingLedger).toEqual([]);
+
+      const postDeleteMediaState = (
+        await observer.query(
+          `SELECT pg_catalog.pg_get_functiondef(p.oid) AS definition,
+                  pg_catalog.pg_get_userbyid(p.proowner) AS owner,
+                  ARRAY(
+                    SELECT CASE WHEN x.grantee = 0 THEN 'PUBLIC' ELSE x.grantee::regrole::text END
+                           || ':' || x.privilege_type || ':' || x.is_grantable || ':' || x.grantor::regrole::text
+                      FROM pg_catalog.aclexplode(COALESCE(p.proacl, pg_catalog.acldefault('f', p.proowner))) AS x
+                     ORDER BY 1
+                  ) AS acl
+             FROM pg_catalog.pg_proc AS p
+            WHERE p.oid = pg_catalog.to_regprocedure('tenant_guard.delete_media_asset(uuid,uuid)')`,
+        )
+      ).rows[0] as { definition: string; owner: string; acl: string[] };
+      expect(postDeleteMediaState).toEqual(preDeleteMediaState);
+
+      const postFundsColAcls = (
+        await observer.query(
+          `SELECT a.attname::text AS name,
+                  ARRAY(
+                    SELECT CASE WHEN x.grantee = 0 THEN 'PUBLIC' ELSE x.grantee::regrole::text END
+                           || ':' || x.privilege_type || ':' || x.is_grantable || ':' || x.grantor::regrole::text
+                      FROM pg_catalog.aclexplode(a.attacl) AS x
+                     ORDER BY 1
+                  ) AS acl
+             FROM pg_catalog.pg_attribute AS a
+            WHERE a.attrelid = 'public.funds'::regclass
+              AND a.attnum > 0
+              AND NOT a.attisdropped
+              AND a.attacl IS NOT NULL
+            ORDER BY 1`,
+        )
+      ).rows;
+      expect(postFundsColAcls).toEqual(preFundsColAcls);
+
+      const leftoverTriggers = (
+        await observer.query<{ tgname: string }>(
+          `SELECT tgname
+             FROM pg_catalog.pg_trigger
+            WHERE tgname LIKE '%withdraw_site_releases%'
+              AND NOT tgisinternal`,
+        )
+      ).rows;
+      expect(leftoverTriggers).toEqual([]);
+
+      await observer.query(tablesSql);
+      await observer.query(commandsSql);
+      expect((await observer.query(tablesCheck)).rows[0].committed).toBe(true);
+      expect((await observer.query(commandsCheck)).rows[0].committed).toBe(
+        true,
+      );
     }, 600_000);
   },
 );
