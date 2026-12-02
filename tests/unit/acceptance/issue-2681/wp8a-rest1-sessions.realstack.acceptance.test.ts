@@ -320,6 +320,125 @@ describe.skipIf(!ADMIN_URL)(
       );
     }
 
+    it("AL-2681 WP8b fix round R8: two first gifts of one unlinked login at once, each session holding its own intake before either takes the Party writer's lock: one Party and one donor, the second waits on the writer and is given the first's donor", () =>
+      committed(async (fx) => {
+        const { login, a, b, e1, e2 } = await commit(async () => {
+          const l = await person(db, fx.A);
+          const x = await giftIntake(db, fx.A, {
+            actor: { user: l.user, email: l.email, confirmed: true },
+          });
+          const y = await giftIntake(db, fx.A, {
+            actor: { user: l.user, email: l.email, confirmed: true },
+          });
+          return {
+            login: l,
+            a: x,
+            b: y,
+            e1: await storedPayment(fx, x),
+            e2: await storedPayment(fx, y),
+          };
+        });
+        const holdOwnIntake = async (s: pg.Client, donationId: string) => {
+          await s.query("BEGIN");
+          await s.query("SET LOCAL lock_timeout = '10s'");
+          await s.query("SET LOCAL statement_timeout = '20s'");
+          await s.query(
+            "SELECT 1 FROM public.donations WHERE id = $1 FOR NO KEY UPDATE",
+            [donationId],
+          );
+        };
+        const applyHeld = async (s: pg.Client, eventId: string) => {
+          await s.query("SET LOCAL ROLE tenant_guard");
+          await s.query("SELECT tenant_guard.enter($1)", [fx.A.tenant]);
+          return (
+            await s.query(
+              "SELECT tenant_guard.money_apply_payment_event($1) AS r",
+              [eventId],
+            )
+          ).rows[0].r as Outcome;
+        };
+        const s1 = await openSession();
+        const s2 = await openSession();
+        await holdOwnIntake(s1, a.donationId);
+        await holdOwnIntake(s2, b.donationId);
+        const first = await applyHeld(s1, e1.id);
+        const second = settle(applyHeld(s2, e2.id));
+        await waitsOn(await pid(s2), await pid(s1));
+        await s1.query("COMMIT");
+        const done = await second;
+        await s2.query("COMMIT");
+        expect("value" in done && (done.value as Outcome).donor_id).toBe(
+          first.donor_id,
+        );
+        await role(db, null);
+        const gifts = (
+          await db.query(
+            "SELECT id, donor_id FROM public.donations WHERE id = ANY($1::uuid[]) ORDER BY id",
+            [[a.donationId, b.donationId]],
+          )
+        ).rows as Array<{ id: string; donor_id: string | null }>;
+        expect(gifts).toHaveLength(2);
+        expect(gifts[0]!.donor_id).not.toBeNull();
+        expect(gifts[1]!.donor_id).toBe(gifts[0]!.donor_id);
+        const parties = (
+          await db.query(
+            "SELECT DISTINCT party_id FROM public.donors WHERE tenant_id = $1 AND id IN (SELECT donor_id FROM public.donations WHERE id = ANY($2::uuid[]))",
+            [fx.A.tenant, [a.donationId, b.donationId]],
+          )
+        ).rows;
+        expect(parties).toHaveLength(1);
+        expect(
+          (
+            await db.query(
+              "SELECT count(*)::int AS n FROM public.donors WHERE tenant_id = $1 AND party_id = $2",
+              [fx.A.tenant, parties[0]!.party_id],
+            )
+          ).rows[0].n,
+        ).toBe(1);
+        expect(login.user).toBeTruthy();
+      }));
+
+    it("addendum C6 a: two Party writers of one login at once, neither holding a lock of its own: donor_party_for_insert's own lock makes the second wait and name the first's Party, so the login has one Party and one donor", () =>
+      committed(async (fx) => {
+        const login = await commit(() => person(db, fx.A));
+        const s1 = await opened();
+        const s2 = await opened();
+        const limited = async (s: pg.Client) => {
+          await s.query("BEGIN");
+          await s.query("SET LOCAL lock_timeout = '10s'");
+          await s.query("SET LOCAL statement_timeout = '20s'");
+        };
+        const partyFor = (s: pg.Client) =>
+          s
+            .query(
+              "SELECT public.donor_party_for_insert($1, $2, 'Dana Writer', $3) AS party",
+              [fx.A.tenant, login.user, login.email],
+            )
+            .then((r) => r.rows[0].party as string);
+        await limited(s1);
+        await limited(s2);
+        const first = await partyFor(s1);
+        await s1.query(
+          "INSERT INTO public.donors (tenant_id, party_id, profile_id, name) VALUES ($1, $2, $3, 'Dana Writer')",
+          [fx.A.tenant, first, login.user],
+        );
+        const second = settle(partyFor(s2));
+        await waitsOn(pidOf(s2), pidOf(s1));
+        await s1.query("COMMIT");
+        const named = await second;
+        await s2.query("value" in named ? "COMMIT" : "ROLLBACK");
+        expect("value" in named ? named.value : named.error).toBe(first);
+        await role(db, null);
+        expect(
+          (
+            await db.query(
+              "SELECT count(*)::int AS n FROM public.donors WHERE tenant_id = $1 AND profile_id = $2",
+              [fx.A.tenant, login.user],
+            )
+          ).rows[0].n,
+        ).toBe(1);
+      }));
+
     it("resolution against promotion: a promotion that waits on a resolution in flight is refused while another hold stays open, and refused again when the resolution rolls back", () =>
       committed(async (fx) => {
         const { gift, holds, finance } = await heldGiftCommitted(fx, 2);

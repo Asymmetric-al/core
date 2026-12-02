@@ -33,8 +33,6 @@ Conditionally required:
 
 - `SUPABASE_SERVICE_ROLE_KEY`
 - `STRIPE_SECRET_KEY`
-- `STRIPE_WEBHOOK_SECRET` (legacy: no route reads it since AL-2681 part C-2b
-  retired `/api/webhooks/stripe`; still required until it leaves the schema)
 - `INNGEST_EVENT_KEY`
 - `INNGEST_SIGNING_KEY`
 - `RESEND_API_KEY`

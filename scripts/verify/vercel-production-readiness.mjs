@@ -145,11 +145,6 @@ const COMMON_REQUIRED_ENV = [
     "must start with pk_",
     hasPrefix("pk_"),
   ),
-  required(
-    "STRIPE_WEBHOOK_SECRET",
-    "must start with whsec_",
-    hasPrefix("whsec_"),
-  ),
   required("INNGEST_EVENT_KEY"),
   required(
     "INNGEST_SIGNING_KEY",
