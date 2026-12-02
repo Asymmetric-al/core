@@ -86,6 +86,8 @@ import {
   type WorkflowStep,
 } from "../helpers/workflow-yaml";
 
+const REJECT_JOBS = [...MIGRATION_JOBS, "smoke"];
+
 const CI = ".github/workflows/ci.yml";
 const CI_INTEGRATION = ".github/workflows/ci-integration.yml";
 const WORKFLOWS = [CI, CI_INTEGRATION] as const;
@@ -413,7 +415,7 @@ describe("MAJOR-1: fork-aware runs-on is evaluated with GitHub string comparison
       `\${{ ${FORK_ONLY_STEP_GUARD} && ('a' < 'z' && ${PROXMOX_FROM_JSON} || 'ubuntu-latest') || ${PROXMOX_FROM_JSON} }}`,
     );
 
-  for (const jobId of ["migrate", "smoke"] as const) {
+  for (const jobId of REJECT_JOBS) {
     it(`${jobId}: literal hosted runs-on retains fail-closed fork rejection`, () => {
       const job = jobsOf(source(CI_INTEGRATION), CI_INTEGRATION)[jobId]!;
       expect(isHostedUbuntuLatest(job["runs-on"])).toBe(true);
@@ -589,7 +591,7 @@ describe("MAJOR-3: fork-reject steps are matched by executing them", () => {
       MIGRATION_JOBS.length + 1,
     );
 
-  for (const jobId of ["migrate", "smoke"] as const) {
+  for (const jobId of REJECT_JOBS) {
     it(`${jobId}: real reject step is step 0`, () => {
       const job = jobsOf(source(CI_INTEGRATION), CI_INTEGRATION)[jobId]!;
       expect(forkRejectStepIndex(job)).toBe(0);
@@ -668,7 +670,7 @@ describe("MAJOR-5: fork-reject steps run with the runner's workflow -> job -> st
       addWorkflowEnv(guarded(), 'REVIEW_ALLOW: "no"'),
       "guard, allow=no",
     );
-    for (const jobId of ["migrate", "smoke"] as const) {
+    for (const jobId of REJECT_JOBS) {
       expect(forkRejectStepIndex(jobs[jobId]!), jobId).toBe(-1);
       expect(forkRejectProblems(jobs[jobId]!).join("\n"), jobId).toContain(
         "env key not allowed: REVIEW_ALLOW at workflow env (not in the pinned set)",
@@ -678,7 +680,7 @@ describe("MAJOR-5: fork-reject steps run with the runner's workflow -> job -> st
 
   it("the guard with REVIEW_ALLOW defined nowhere is not modelled, so it fails closed", () => {
     const jobs = jobsOf(guarded(), "guard only");
-    for (const jobId of ["migrate", "smoke"] as const) {
+    for (const jobId of REJECT_JOBS) {
       expect(forkRejectStepIndex(jobs[jobId]!), jobId).toBe(-1);
     }
   });
@@ -708,7 +710,7 @@ describe("MAJOR-5: fork-reject steps run with the runner's workflow -> job -> st
     "%s REVIEW_ALLOW=yes lets the reject body exit 0, so it is no longer a reject step",
     (_level, mutated) => {
       const jobs = jobsOf(mutated(), "env mutation");
-      for (const jobId of ["migrate", "smoke"] as const) {
+      for (const jobId of REJECT_JOBS) {
         const job = jobs[jobId]!;
         expect(forkRejectStepIndex(job), jobId).toBe(-1);
         expect(requiredJobFailsClosedOnFork(job), jobId).toBe(false);
@@ -933,7 +935,7 @@ describe("MINOR-7: non-ASCII literals cannot fake a fork-aware runs-on", () => {
         `${condition.replace("${{ ", `\${{ ${literal} && `)} || ${PROXMOX_FROM_JSON} }}`,
       );
       const jobs = jobsOf(mutated, "MINOR-7");
-      for (const jobId of ["migrate", "smoke"] as const) {
+      for (const jobId of REJECT_JOBS) {
         expect(
           isForkAwareRunsOnExpression(jobs[jobId]!["runs-on"]),
           jobId,
@@ -988,7 +990,7 @@ describe("runner variables do not leak: scrubbed script env, fail-closed referen
     for (const env of [{}, runnerEnv]) {
       withProcessEnv(env, () => {
         const jobs = jobsOf(n1(), "N1");
-        for (const jobId of ["migrate", "smoke"] as const) {
+        for (const jobId of REJECT_JOBS) {
           const job = jobs[jobId]!;
           expect(forkRejectStepIndex(job), jobId).toBe(-1);
           expect(requiredJobFailsClosedOnFork(job), jobId).toBe(false);
@@ -1223,7 +1225,7 @@ describe("reject/gate run bodies are limited to an exact command allowlist", () 
         MIGRATION_JOBS.length + 1,
       );
       const jobs = jobsOf(text, label);
-      for (const jobId of ["migrate", "smoke"] as const) {
+      for (const jobId of REJECT_JOBS) {
         const job = jobs[jobId]!;
         expect(forkRejectStepIndex(job), jobId).toBe(-1);
         expect(requiredJobFailsClosedOnFork(job), jobId).toBe(false);
@@ -1423,7 +1425,7 @@ describe("MAJOR-9: pinned fork-reject if; unmodelled context members fail closed
   it("both real reject steps use exactly the pinned FORK_REJECT_IF (= FORK_ONLY_STEP_GUARD)", () => {
     expect(FORK_REJECT_IF).toBe(FORK_ONLY_STEP_GUARD);
     const jobs = jobsOf(source(CI_INTEGRATION), CI_INTEGRATION);
-    for (const jobId of ["migrate", "smoke"] as const) {
+    for (const jobId of REJECT_JOBS) {
       const step = jobs[jobId]!.steps![0]!;
       expect(step.if, jobId).toBe(FORK_REJECT_IF);
       expect(() => assertPinnedForkRejectIf(step)).not.toThrow();
@@ -1439,7 +1441,7 @@ describe("MAJOR-9: pinned fork-reject if; unmodelled context members fail closed
       "github.event.pull_request.head.repo.fork",
     ],
   ] as const) {
-    for (const jobId of ["migrate", "smoke"] as const) {
+    for (const jobId of REJECT_JOBS) {
       describe(`${label} on the ${jobId} reject step if: ${clause}`, () => {
         const job = () =>
           jobsOf(appendToRejectIf(jobId, clause), label)[jobId]!;
@@ -1588,7 +1590,7 @@ describe("MAJOR-9: pinned fork-reject if; unmodelled context members fail closed
       `\${{ (${FORK_ONLY_STEP_GUARD} && github.job != 'x') && 'ubuntu-latest' || ${PROXMOX_FROM_JSON} }}`,
     );
     const jobs = jobsOf(text, "runs-on");
-    for (const jobId of ["migrate", "smoke"] as const) {
+    for (const jobId of REJECT_JOBS) {
       expect(isForkAwareRunsOnExpression(jobs[jobId]!["runs-on"]), jobId).toBe(
         false,
       );
@@ -1606,7 +1608,6 @@ describe("MAJOR-10: defaults.run shell resolution and the workflow key allowlist
   ] as const;
   const defaultsBlock = (indent: string, shell: string) =>
     `${indent}defaults:\n${indent}  run:\n${indent}    shell: ${JSON.stringify(shell)}\n`;
-  const REJECT_JOBS = [...MIGRATION_JOBS, "smoke"];
   const GATE_JOBS: [string, string][] = [
     [CI_INTEGRATION, "e2e-smoke-gate"],
     [CI_INTEGRATION, "integration-gate"],
@@ -2255,7 +2256,7 @@ describe("repair 6: pinned reject/gate if, whole-object functions, second value 
     for (const set of ["A", "B"] as const) {
       const prs = EVENT_SCENARIOS.filter((s) => s.valueSet === set);
       expect(prs.length, set).toBe(4);
-      for (const jobId of ["migrate", "smoke"] as const) {
+      for (const jobId of REJECT_JOBS) {
         const job = integration[jobId]!;
         for (const scenario of prs) {
           const ctx = scenarioContext(
@@ -2524,7 +2525,7 @@ describe("repair 8 (MAJOR-11): env key names and runner-faithful execution", () 
           source(CI_INTEGRATION),
           envLine("BASH_ENV", BASH_ENV_VALUE),
         ),
-      ["migrate", "smoke"],
+      REJECT_JOBS,
     ],
     [
       "Y2",
