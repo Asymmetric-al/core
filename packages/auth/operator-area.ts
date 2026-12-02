@@ -23,6 +23,7 @@ import {
 } from "./tenant-address";
 
 export const OPERATOR_AREA_ROOT = "/operator";
+export const OPERATOR_API_ROOT = "/api/operator";
 
 const SIGN_IN_PATH = "/login";
 const CALLBACK_PATH = "/auth/callback";
@@ -67,6 +68,13 @@ function isAreaForm(pathname: string): boolean {
   );
 }
 
+function isApiForm(pathname: string): boolean {
+  return (
+    pathname === OPERATOR_API_ROOT ||
+    pathname.startsWith(`${OPERATOR_API_ROOT}/`)
+  );
+}
+
 function decodeAsciiEscapes(pathname: string): string {
   return pathname.replace(/%([0-7][0-9A-Fa-f])/g, (_escape, hex: string) =>
     String.fromCharCode(Number.parseInt(hex, 16)),
@@ -82,6 +90,17 @@ export function isOperatorAreaPath(pathname: string): boolean {
     decoded = decodeAsciiEscapes(pathname);
   }
   return isAreaForm(decoded);
+}
+
+export function isOperatorApiPath(pathname: string): boolean {
+  if (isApiForm(pathname)) return true;
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(pathname);
+  } catch {
+    decoded = decodeAsciiEscapes(pathname);
+  }
+  return isApiForm(decoded);
 }
 
 export function operationsNamesFromEnv(
@@ -208,6 +227,24 @@ function admitted(request: NextRequest, refresh: Refresh): NextResponse {
   return response;
 }
 
+function unauthenticatedApi(refresh: Refresh): NextResponse {
+  const response = withRefresh(
+    NextResponse.json(
+      {
+        error: "Operator authentication is required.",
+        code: "UNAUTHENTICATED",
+      },
+      { status: 401 },
+    ),
+    refresh,
+  );
+  response.headers.set("Cache-Control", AREA_CACHE_CONTROL);
+  response.headers.set("CDN-Cache-Control", "no-store");
+  response.headers.set("Vercel-CDN-Cache-Control", "no-store");
+  response.headers.set("Referrer-Policy", "no-referrer");
+  return response;
+}
+
 export async function admitOperatorArea(
   request: NextRequest,
   env: Record<string, string | undefined>,
@@ -215,7 +252,10 @@ export async function admitOperatorArea(
   const pathname = request.nextUrl.pathname;
   const address = parseTenantAddress(pathname);
   if (address) {
-    return isOperatorAreaPath(address.innerPathname) ? frontNotFound() : null;
+    return isOperatorAreaPath(address.innerPathname) ||
+      isOperatorApiPath(address.innerPathname)
+      ? frontNotFound()
+      : null;
   }
   if (isServeUnderPathsEnabled() && subRoleStartsAnotherAuthority(pathname)) {
     return frontNotFound();
@@ -223,8 +263,16 @@ export async function admitOperatorArea(
   const named = isServeUnderPathsEnabled()
     ? parseSubRoleAddress(pathname)
     : null;
-  if (named && isOperatorAreaPath(named.innerPathname)) return frontNotFound();
-  if (!isOperatorAreaPath(pathname)) return null;
+  if (
+    named &&
+    (isOperatorAreaPath(named.innerPathname) ||
+      isOperatorApiPath(named.innerPathname))
+  ) {
+    return frontNotFound();
+  }
+  const isArea = isOperatorAreaPath(pathname);
+  const isApi = !isArea && isOperatorApiPath(pathname);
+  if (!isArea && !isApi) return null;
   if (
     request.headers.has(FRONT_STAMP_HEADER) ||
     request.headers.has(FRONT_ORIGIN_HEADER) ||
@@ -235,8 +283,22 @@ export async function admitOperatorArea(
   if (!isOperationsAddress(request.headers, operationsNamesFromEnv(env))) {
     return isServeUnderPathsEnabled() ? frontRefusal() : frontNotFound();
   }
-  if (request.method !== "GET" && request.method !== "HEAD") {
-    return frontNotFound();
+  if (isArea) {
+    if (request.method !== "GET" && request.method !== "HEAD") {
+      return frontNotFound();
+    }
+  } else {
+    if (
+      request.method !== "GET" &&
+      request.method !== "HEAD" &&
+      request.method !== "POST"
+    ) {
+      return frontNotFound();
+    }
+    if (request.method === "POST") {
+      const refusal = await admitApiMutation(request, pathname);
+      if (refusal) return refusal;
+    }
   }
 
   const refresh = emptyRefresh();
@@ -246,7 +308,11 @@ export async function admitOperatorArea(
     const {
       data: { user },
     } = await supabase.auth.getUser();
-    if (!user) return signInRedirect(request, refresh);
+    if (!user) {
+      return isApi
+        ? unauthenticatedApi(refresh)
+        : signInRedirect(request, refresh);
+    }
     const { data, error } = await supabase.rpc("caller_is_platform_operator");
     if (error || typeof data !== "boolean") {
       console.error(
