@@ -34,6 +34,8 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 
 const R1_MESSAGE =
   "This fund has received a gift. Close this fund and open another to use a different restriction class.";
+const A4_NAME_LOCK_MESSAGE =
+  "This fund has received a gift. Close this fund and open another to change what it is for.";
 
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 WP8d PR 1: two-session concurrency proofs for R1, R2, B1 seventh pin, and concurrent Legal Entity creation (real stack)",
@@ -830,6 +832,272 @@ describe.skipIf(!ADMIN_URL)(
           fund_id: fundC,
           restriction_class: "unrestricted",
         });
+      }));
+
+    const FUND_CORRECTION_SQL = `INSERT INTO public.contribution_adjustments
+         (tenant_id, donation_id, adjustment_type, status, effective_values, reason, source_surface)
+       VALUES ($1, $2, 'fund_correction', 'applied',
+               pg_catalog.jsonb_build_object('fundId', $3::TEXT),
+               'Donor asked to move the gift', 'contribution_hub')`;
+    const LINES_CORRECTION_SQL = `INSERT INTO public.contribution_adjustments
+         (tenant_id, donation_id, adjustment_type, status, effective_values, reason, source_surface)
+       VALUES ($1, $2, 'allocation_correction', 'applied',
+               pg_catalog.jsonb_build_object('designationLines', pg_catalog.jsonb_build_array(
+                 pg_catalog.jsonb_build_object('id', 'line-1', 'amountCents', 600, 'fundId', NULL, 'missionaryId', NULL, 'memo', NULL),
+                 pg_catalog.jsonb_build_object('id', 'line-2', 'amountCents', 400, 'fundId', pg_catalog.upper($3::TEXT), 'missionaryId', NULL, 'memo', NULL))),
+               'Donor split the gift', 'contribution_hub')`;
+
+    async function legacyDonation(side: { tenant: string }) {
+      let donationId = "";
+      await commitWork(async () => {
+        await role(db, null);
+        const partyId = (
+          await db.query(
+            "SELECT public.donor_party_for_insert($1, NULL, 'T10 Donor', NULL) AS p",
+            [side.tenant],
+          )
+        ).rows[0].p as string;
+        const donorId = (
+          await db.query(
+            "INSERT INTO public.donors (tenant_id, party_id, name) VALUES ($1, $2, 'T10 Donor') RETURNING id",
+            [side.tenant, partyId],
+          )
+        ).rows[0].id as string;
+        donationId = (
+          await db.query(
+            "INSERT INTO public.donations (tenant_id, donor_id, amount, currency, status) VALUES ($1, $2, 1000, 'usd', 'completed') RETURNING id",
+            [side.tenant, donorId],
+          )
+        ).rows[0].id as string;
+      });
+      return donationId;
+    }
+
+    async function dropAdjustments(tenants: string[]) {
+      await role(db, null);
+      await db.query(
+        "DELETE FROM public.contribution_adjustments WHERE tenant_id = ANY($1::uuid[])",
+        [tenants],
+      );
+    }
+
+    async function storedFund(fundId: string) {
+      await role(db, null);
+      return (
+        await db.query(
+          "SELECT name, restriction_class FROM public.funds WHERE id = $1",
+          [fundId],
+        )
+      ).rows[0] as { name: string; restriction_class: string };
+    }
+
+    async function adjustmentsNaming(tenant: string, fundId: string) {
+      await role(db, null);
+      return (
+        await db.query(
+          `SELECT pg_catalog.count(*)::int AS n
+             FROM public.contribution_adjustments AS ca
+            WHERE ca.tenant_id = $1
+              AND (pg_catalog.lower(ca.effective_values ->> 'fundId') = $2::TEXT
+                   OR ca.effective_values -> 'designationLines' @> pg_catalog.jsonb_build_array(
+                        pg_catalog.jsonb_build_object('fundId', pg_catalog.upper($2::TEXT))))`,
+          [tenant, fundId],
+        )
+      ).rows[0].n as number;
+    }
+
+    it("T10 race (class, both orders): a class edit and a correction into the same fund serialize on the fund row, so the correction waits for the edit and lands after it, or the edit waits for the correction and is refused with the R1 text; a correction naming another organization's fund locks nothing of it", () =>
+      twoSessions(db, ADMIN_URL, async (s1, s2, fx) => {
+        const adminA = await staff(db, fx.A, "admin");
+        const adminB = await staff(db, fx.B, "admin");
+        const donation = await legacyDonation(fx.A);
+        const createFund = async (
+          who: Staff,
+          side: typeof fx.A,
+          name: string,
+        ) =>
+          (
+            await commitAsCaller(
+              who,
+              "SELECT public.create_organization_fund($1, $2, $3, 'unrestricted', 'listed', NULL) AS r",
+              [side.tenant, side.entity, name],
+            )
+          ).id as string;
+        try {
+          const editFirst = await createFund(
+            adminA,
+            fx.A,
+            "T10 Class Edit First",
+          );
+          const pid1 = await pidOf(s1);
+          await s2.query("BEGIN");
+          await setCallerSession(s2, adminA);
+          await s2.query(
+            "SELECT public.update_organization_fund($1, $2, NULL, NULL, 'purpose_restricted', false) AS r",
+            [fx.A.tenant, editFirst],
+          );
+          await s1.query("BEGIN");
+          await s1.query("SET LOCAL ROLE service_role");
+          const pendingCorrection = launch(s1, FUND_CORRECTION_SQL, [
+            fx.A.tenant,
+            donation,
+            editFirst,
+          ]);
+          expect(
+            await blockedBy(db, pid1),
+            "the correction waits behind the class edit's lock on the fund",
+          ).toBe(true);
+          await s2.query("COMMIT");
+          const correction = await pendingCorrection;
+          expect(correction.ok).toBe(true);
+          await s1.query("COMMIT");
+          expect(await storedFund(editFirst)).toMatchObject({
+            restriction_class: "purpose_restricted",
+          });
+          expect(await adjustmentsNaming(fx.A.tenant, editFirst)).toBe(1);
+
+          const correctionFirst = await createFund(
+            adminA,
+            fx.A,
+            "T10 Class Correction First",
+          );
+          const pid2 = await pidOf(s2);
+          await s1.query("BEGIN");
+          await s1.query("SET LOCAL ROLE service_role");
+          await s1.query(FUND_CORRECTION_SQL, [
+            fx.A.tenant,
+            donation,
+            correctionFirst,
+          ]);
+          await s2.query("BEGIN");
+          await setCallerSession(s2, adminA);
+          const pendingEdit = launch(
+            s2,
+            "SELECT public.update_organization_fund($1, $2, NULL, NULL, 'purpose_restricted', false) AS r",
+            [fx.A.tenant, correctionFirst],
+          );
+          expect(
+            await blockedBy(db, pid2),
+            "the class edit waits behind the correction's lock on the fund",
+          ).toBe(true);
+          await s1.query("COMMIT");
+          const edit = await pendingEdit;
+          await s2.query("ROLLBACK");
+          expect(edit.ok).toBe(false);
+          if (!edit.ok) {
+            expect(edit.code).toBe("23514");
+            expect(edit.message).toBe(R1_MESSAGE);
+          }
+          expect(await storedFund(correctionFirst)).toMatchObject({
+            restriction_class: "unrestricted",
+          });
+
+          const otherOrgFund = await createFund(adminB, fx.B, "T10 Other Org");
+          await s1.query("BEGIN");
+          await s1.query("SET LOCAL ROLE service_role");
+          await s1.query(FUND_CORRECTION_SQL, [
+            fx.A.tenant,
+            donation,
+            otherOrgFund,
+          ]);
+          await s2.query("BEGIN");
+          await s2.query("SET LOCAL lock_timeout = '5s'");
+          await setCallerSession(s2, adminB);
+          const otherEdit = await launch(
+            s2,
+            "SELECT public.update_organization_fund($1, $2, NULL, NULL, 'purpose_restricted', false) AS r",
+            [fx.B.tenant, otherOrgFund],
+          );
+          await s2.query(otherEdit.ok ? "COMMIT" : "ROLLBACK");
+          await s1.query("ROLLBACK");
+          expect(
+            otherEdit.ok,
+            "nothing of the other organization is locked",
+          ).toBe(true);
+        } finally {
+          await s1.query("ROLLBACK").catch(() => undefined);
+          await s2.query("ROLLBACK").catch(() => undefined);
+          await dropAdjustments([fx.A.tenant, fx.B.tenant]);
+        }
+      }));
+
+    it("T10 race (purpose name, both orders): a rename of a purpose-restricted fund and a correction whose designation line names it serialize on the fund row, so the correction waits for the rename and lands after it, or the rename waits for the correction and is refused with the name-lock text", () =>
+      twoSessions(db, ADMIN_URL, async (s1, s2, fx) => {
+        const adminA = await staff(db, fx.A, "admin");
+        const donation = await legacyDonation(fx.A);
+        const createPurposeFund = async (name: string) =>
+          (
+            await commitAsCaller(
+              adminA,
+              "SELECT public.create_organization_fund($1, $2, $3, 'purpose_restricted', 'listed', NULL) AS r",
+              [fx.A.tenant, fx.A.entity, name],
+            )
+          ).id as string;
+        try {
+          const renameFirst = await createPurposeFund("T10 Well repairs");
+          const pid1 = await pidOf(s1);
+          await s2.query("BEGIN");
+          await setCallerSession(s2, adminA);
+          await s2.query(
+            "SELECT public.update_organization_fund($1, $2, 'T10 School fees', NULL, NULL, false) AS r",
+            [fx.A.tenant, renameFirst],
+          );
+          await s1.query("BEGIN");
+          await s1.query("SET LOCAL ROLE service_role");
+          const pendingCorrection = launch(s1, LINES_CORRECTION_SQL, [
+            fx.A.tenant,
+            donation,
+            renameFirst,
+          ]);
+          expect(
+            await blockedBy(db, pid1),
+            "the correction waits behind the rename's lock on the fund",
+          ).toBe(true);
+          await s2.query("COMMIT");
+          const correction = await pendingCorrection;
+          expect(correction.ok).toBe(true);
+          await s1.query("COMMIT");
+          expect(await storedFund(renameFirst)).toMatchObject({
+            name: "T10 School fees",
+          });
+          expect(await adjustmentsNaming(fx.A.tenant, renameFirst)).toBe(1);
+
+          const correctionFirst = await createPurposeFund("T10 Clean water");
+          const pid2 = await pidOf(s2);
+          await s1.query("BEGIN");
+          await s1.query("SET LOCAL ROLE service_role");
+          await s1.query(LINES_CORRECTION_SQL, [
+            fx.A.tenant,
+            donation,
+            correctionFirst,
+          ]);
+          await s2.query("BEGIN");
+          await setCallerSession(s2, adminA);
+          const pendingRename = launch(
+            s2,
+            "SELECT public.update_organization_fund($1, $2, 'T10 Clean wells', NULL, NULL, false) AS r",
+            [fx.A.tenant, correctionFirst],
+          );
+          expect(
+            await blockedBy(db, pid2),
+            "the rename waits behind the correction's lock on the fund",
+          ).toBe(true);
+          await s1.query("COMMIT");
+          const rename = await pendingRename;
+          await s2.query("ROLLBACK");
+          expect(rename.ok).toBe(false);
+          if (!rename.ok) {
+            expect(rename.code).toBe("23514");
+            expect(rename.message).toBe(A4_NAME_LOCK_MESSAGE);
+          }
+          expect(await storedFund(correctionFirst)).toMatchObject({
+            name: "T10 Clean water",
+          });
+        } finally {
+          await s1.query("ROLLBACK").catch(() => undefined);
+          await s2.query("ROLLBACK").catch(() => undefined);
+          await dropAdjustments([fx.A.tenant]);
+        }
       }));
 
     it("B3 race: two concurrent Legal Entity creations for the same tenant each commit atomically with their own Fee cover and hidden starter org fund", () =>
