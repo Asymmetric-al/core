@@ -137,7 +137,7 @@ beforeEach(() => {
 });
 
 describe("Payload's REST routes under /web-studio/api", () => {
-  it("refresh the session and do nothing else: no role lookup, no redirect", async () => {
+  it("refresh the session and do nothing else: no role lookup, no redirect (D-18, AL-2671 N6 PR 1: every session write sends the cookie module's one cache policy)", async () => {
     state.rows = [
       row(TA, "staff", "development"),
       row(TB, "staff", "development"),
@@ -151,7 +151,9 @@ describe("Payload's REST routes under /web-studio/api", () => {
     expect(response.headers.get("x-middleware-next")).toBe("1");
     expect(location(response)).toBeNull();
     expect(response.headers.get("set-cookie")).toContain("sb-refreshed=fresh");
-    expect(response.headers.get("cache-control")).toBe("private, no-store");
+    expect(response.headers.get("cache-control")).toBe(
+      "private, no-cache, no-store, must-revalidate, max-age=0",
+    );
     expect(state.rpcCalls).toBe(0);
     expect(forwarded(response, "x-asym-role-class")).toBe("staff");
   });

@@ -1,3 +1,7 @@
+import {
+  sessionCookieClient,
+  sessionCookiePolicyForRequest,
+} from "@asym/database/session-cookie";
 import { getSupabasePublicConfig } from "@asym/database/supabase/config";
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
@@ -42,41 +46,36 @@ export async function refreshWebStudioApiSession(
   const { url, key } = getSupabasePublicConfig();
   if (!url || !key) return response;
 
-  const supabase = createServerClient(url, key, {
-    cookies: {
-      getAll() {
-        return request.cookies.getAll();
-      },
-      setAll(
-        cookiesToSet: {
-          name: string;
-          value: string;
-          options?: Record<string, unknown>;
-        }[],
-        cacheHeaders: Record<string, string> = {},
-      ) {
-        cookiesToSet.forEach(({ name, value }) => {
-          request.cookies.set(name, value);
-        });
-        const cookieHeader = request.headers.get("cookie");
-        if (cookieHeader === null) requestHeaders.delete("cookie");
-        else requestHeaders.set("cookie", cookieHeader);
-        const previousCookies = response.cookies.getAll();
-        response = NextResponse.next({ request: { headers: requestHeaders } });
-        previousCookies.forEach((cookie) => response.cookies.set(cookie));
-        cookiesToSet.forEach(({ name, value, options }) => {
-          response.cookies.set(name, value, options);
-        });
-        Object.entries(cacheHeaders).forEach(([name, value]) => {
-          refreshHeaders.set(name, value);
-        });
-        refreshHeaders.forEach((value, name) => {
-          response.headers.set(name, value);
-        });
-      },
+  const policy = sessionCookiePolicyForRequest(request, { url });
+  if (!policy) return response;
+  const session = sessionCookieClient(policy, {
+    getAll() {
+      return request.cookies.getAll();
+    },
+    setAll(cookiesToSet, cacheHeaders) {
+      cookiesToSet.forEach(({ name, value }) => {
+        request.cookies.set(name, value);
+      });
+      const cookieHeader = request.headers.get("cookie");
+      if (cookieHeader === null) requestHeaders.delete("cookie");
+      else requestHeaders.set("cookie", cookieHeader);
+      const previousCookies = response.cookies.getAll();
+      response = NextResponse.next({ request: { headers: requestHeaders } });
+      previousCookies.forEach((cookie) => response.cookies.set(cookie));
+      cookiesToSet.forEach(({ name, value, options }) => {
+        response.cookies.set(name, value, options);
+      });
+      Object.entries(cacheHeaders).forEach(([name, value]) => {
+        refreshHeaders.set(name, value);
+      });
+      refreshHeaders.forEach((value, name) => {
+        response.headers.set(name, value);
+      });
     },
   });
+  const supabase = createServerClient(url, key, session.options);
   await supabase.auth.getUser();
+  await session.settle();
   return response;
 }
 

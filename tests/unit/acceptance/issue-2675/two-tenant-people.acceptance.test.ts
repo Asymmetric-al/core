@@ -13,6 +13,9 @@
  * list reads the member directory on the caller's token (council round 1 on
  * WP2a, F8); the same in-memory client stands in for that token's client and
  * answers the directory as the SQL function does.
+ *
+ * D-18 (AL-2671 N6 PR 1, invariant 2): the session cookie fixture is the
+ * active project's name only, with __Host- over HTTPS, as a browser sends it.
  */
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -195,7 +198,7 @@ describe("AL-2675 sweep: each tenant's people come from that tenant's membership
       const response = await usersGET(
         new NextRequest(
           `https://admin.example.test/api/admin/users?limit=50${role}`,
-          { headers: { cookie: "sb-local-auth-token=session" } },
+          { headers: { cookie: "__Host-sb-127-auth-token=session" } },
         ),
       );
       expect(response.status).toBe(200);

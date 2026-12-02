@@ -13,6 +13,9 @@
  * the action is the tenant administrator's, or the membership classes an
  * endpoint serves). Each is refused, before any data access and naming the
  * gate, under a membership without it, and admitted under one with it.
+ *
+ * D-18 (AL-2671 N6 PR 1, invariant 2): the session cookie fixture is the
+ * active project's name only, with __Host- over HTTPS, as a browser sends it.
  */
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -249,7 +252,7 @@ function member(
 }
 const url = (path: string) =>
   new NextRequest(`https://app.example.test${path}`, {
-    headers: { cookie: "sb-local-auth-token=session" },
+    headers: { cookie: "__Host-sb-127-auth-token=session" },
   });
 const post = (path: string, body: unknown) =>
   new NextRequest(`https://app.example.test${path}`, {

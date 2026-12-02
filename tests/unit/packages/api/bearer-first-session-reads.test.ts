@@ -46,6 +46,7 @@ vi.mock("@asym/env", () => ({
   },
 }));
 vi.mock("next/headers", () => ({
+  headers: async () => new Headers({ host: "localhost:3000" }),
   cookies: async () => ({
     getAll: () => [OTHER_COOKIE],
     set: () => undefined,

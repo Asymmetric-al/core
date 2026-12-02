@@ -52,6 +52,7 @@ const mocks = vi.hoisted(() => ({
   rpcCalls: 0,
   headers: new Map<string, string>(),
   headersCalls: 0,
+  headerReads: [] as string[],
   bypass: false,
   bypassRows: [] as unknown[],
   bypassUserId: "44444444-4444-4444-4444-444444444444",
@@ -93,7 +94,10 @@ vi.mock("next/headers", () => ({
   headers: async () => {
     mocks.headersCalls += 1;
     return {
-      get: (name: string) => mocks.headers.get(name) ?? null,
+      get: (name: string) => {
+        mocks.headerReads.push(name);
+        return mocks.headers.get(name) ?? null;
+      },
       has: (name: string) => mocks.headers.has(name),
     };
   },
@@ -188,6 +192,7 @@ beforeEach(() => {
   mocks.rpcCalls = 0;
   mocks.headers.clear();
   mocks.headersCalls = 0;
+  mocks.headerReads = [];
   mocks.bypass = false;
   mocks.bypassRows = [];
   mocks.bypassUserId = USER_D;
@@ -240,6 +245,7 @@ describe("on: which organization a donor acts in", () => {
         tenantId: tenant,
         assignmentId: expectedRow.id,
         addressPrefix: "",
+        sessionSignal: null,
       });
     }
   });
@@ -304,7 +310,7 @@ describe("on: which organization a donor acts in", () => {
     await expect(readPortalDocumentScope(apiContext)).resolves.toBeNull();
   });
 
-  it("returns null from readPortalDocumentScope when an authenticated A donor context meets valid name B", async () => {
+  it("returns null from readPortalDocumentScope when an authenticated A donor context meets valid name B (D-18, fix round 1, R3: and the server's signal for the request's session, none here)", async () => {
     mocks.headers.set(NAME, TB);
     await expect(
       readPortalDocumentScope(authenticatedDonor(D_A)),
@@ -317,6 +323,7 @@ describe("on: which organization a donor acts in", () => {
       tenantId: TA,
       assignmentId: D_A.id,
       addressPrefix: "",
+      sessionSignal: null,
     });
   });
 
@@ -574,7 +581,7 @@ describe.each([
       vi.stubEnv("CORE_APP_BASE_PATH", "");
     });
 
-    it("readServerNameTenantState gives off and readPortalDocumentScope gives today's scope without calling headers()", async () => {
+    it("readServerNameTenantState gives off and readPortalDocumentScope gives today's scope without reading any x-asym header (D-18, fix round 1, R3: the session signal reads the host to name the cookie, never a name header)", async () => {
       mocks.headers.set(NAME, TB);
       await expect(readServerNameTenantState()).resolves.toEqual({
         kind: "off",
@@ -586,8 +593,11 @@ describe.each([
         tenantId: TA,
         assignmentId: E_A.id,
         addressPrefix: "",
+        sessionSignal: null,
       });
-      expect(mocks.headersCalls).toBe(0);
+      expect(
+        mocks.headerReads.filter((name) => name.startsWith("x-asym-")),
+      ).toEqual([]);
     });
 
     it("refuses D as ambiguous in getAuthContext(), getAuthContext(request) and role check, and resolves E in A", async () => {

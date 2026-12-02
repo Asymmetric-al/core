@@ -281,7 +281,7 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | admin      | `/api/auth/password`                                           | Node.js (no `runtime` segment export) | Core's password change and recovery save                                |
 | admin      | `/api/auth/recovery`                                           | Node.js (no `runtime` segment export) | With the switch on, asks for a recovery link on the organization's name |
 | admin      | `/auth/link/[selector]`                                        | Node.js (no `runtime` segment export) | The protected-action doorway (renders per request)                      |
-| admin      | `/api/auth/session`                                            | Node.js (no `runtime` segment export) | Signed-in user for the browser, no token                                |
+| admin      | `/api/auth/session`                                            | Node.js (no `runtime` segment export) | Signed-in user and own profile for the browser, no token                |
 | admin      | `/api/auth/sign-in`                                            | Node.js (no `runtime` segment export) | Core's sign-in, with its limits                                         |
 | admin      | `/api/auth/signout`                                            | Node.js (no `runtime` segment export) | Auth/session cleanup                                                    |
 | admin      | `/api/cms/media/contain`                                       | Node.js (no `runtime` segment export) | Staff media asset safety containment command                            |
@@ -311,6 +311,11 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | admin      | `/api/operator/domains/attach`                                 | Node.js (no `runtime` segment export) | AAL2 operator manual attachment record (`OPERATIONS_NAMES`)             |
 | admin      | `/api/operator/domains/check`                                  | Node.js (no `runtime` segment export) | AAL2 operator proof and `/admin/login` check (`OPERATIONS_NAMES`)       |
 | admin      | `/api/operator/domains/first-home`                             | Node.js (no `runtime` segment export) | AAL2 operator first-home designation (`OPERATIONS_NAMES`)               |
+| admin      | `/api/operator/history`                                        | Node.js (no `runtime` segment export) | Platform operator history, read on the server at aal2                   |
+| admin      | `/api/operator/mfa`                                            | Node.js (no `runtime` segment export) | Platform operator second-factor state, read on the server               |
+| admin      | `/api/operator/mfa/enrol`                                      | Node.js (no `runtime` segment export) | Platform operator TOTP enrolment; the key is answered uncached          |
+| admin      | `/api/operator/mfa/remove`                                     | Node.js (no `runtime` segment export) | Removes a platform operator's factor on the server                      |
+| admin      | `/api/operator/mfa/verify`                                     | Node.js (no `runtime` segment export) | Operator code check, one provider call under Core's limit               |
 | admin      | `/api/pdf-templates`                                           | Node.js (no `runtime` segment export) | PDF Studio template store                                               |
 | admin      | `/api/pdf-templates/[templateId]`                              | Node.js (no `runtime` segment export) | PDF Studio template store                                               |
 | admin      | `/api/pdf-templates/native/migration-report`                   | Node.js (no `runtime` segment export) | Native PDF Studio migration report                                      |
@@ -324,11 +329,12 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | donor      | `/api/auth/cleanup-demo-users`                                 | Node.js (no `runtime` segment export) | Admin client                                                            |
 | donor      | `/api/auth/demo-account`                                       | Node.js (no `runtime` segment export) | Demo auth server action                                                 |
 | donor      | `/api/auth/email-change`                                       | Node.js (no `runtime` segment export) | With the switch on, asks for both links of a change of sign-in e-mail   |
+| donor      | `/api/auth/other-sessions`                                     | Node.js (no `runtime` segment export) | Signs out the person's other sessions on the server                     |
 | donor      | `/api/auth/password`                                           | Node.js (no `runtime` segment export) | Core's password change and recovery save                                |
 | donor      | `/api/auth/recovery`                                           | Node.js (no `runtime` segment export) | With the switch on, asks for a recovery link on the organization's name |
 | donor      | `/api/auth/registration`                                       | Node.js (no `runtime` segment export) | With the switch on, asks for a registration link with the address alone |
 | donor      | `/auth/link/[selector]`                                        | Node.js (no `runtime` segment export) | The protected-action doorway (renders per request)                      |
-| donor      | `/api/auth/session`                                            | Node.js (no `runtime` segment export) | Signed-in user for the browser, no token                                |
+| donor      | `/api/auth/session`                                            | Node.js (no `runtime` segment export) | Signed-in user and own profile for the browser, no token                |
 | donor      | `/api/auth/sign-in`                                            | Node.js (no `runtime` segment export) | Core's sign-in, with its limits                                         |
 | donor      | `/api/auth/signout`                                            | Node.js (no `runtime` segment export) | Auth/session cleanup                                                    |
 | donor      | `/api/checkout/config`                                         | Node.js (no `runtime` segment export) | Anonymous giving config read (`W8-R18`), anon client                    |
@@ -354,10 +360,11 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | donor      | `/api/upload/image`                                            | Node.js (no `runtime` segment export) | Shared profile-photo upload, request-scoped client                      |
 | missionary | `/api/auth/demo-account`                                       | Node.js (no `runtime` segment export) | Demo auth server action                                                 |
 | missionary | `/api/auth/email-change`                                       | Node.js (no `runtime` segment export) | With the switch on, asks for both links of a change of sign-in e-mail   |
+| missionary | `/api/auth/other-sessions`                                     | Node.js (no `runtime` segment export) | Signs out the person's other sessions on the server                     |
 | missionary | `/api/auth/password`                                           | Node.js (no `runtime` segment export) | Core's password change and recovery save                                |
 | missionary | `/api/auth/recovery`                                           | Node.js (no `runtime` segment export) | With the switch on, asks for a recovery link on the organization's name |
 | missionary | `/auth/link/[selector]`                                        | Node.js (no `runtime` segment export) | The protected-action doorway (renders per request)                      |
-| missionary | `/api/auth/session`                                            | Node.js (no `runtime` segment export) | Signed-in user for the browser, no token                                |
+| missionary | `/api/auth/session`                                            | Node.js (no `runtime` segment export) | Signed-in user and own profile for the browser, no token                |
 | missionary | `/api/auth/sign-in`                                            | Node.js (no `runtime` segment export) | Core's sign-in, with its limits                                         |
 | missionary | `/api/auth/signout`                                            | Node.js (no `runtime` segment export) | Auth/session cleanup                                                    |
 | missionary | `/api/follower-requests`                                       | Node.js (no `runtime` segment export) | Selected missionary RPC, service-role client                            |

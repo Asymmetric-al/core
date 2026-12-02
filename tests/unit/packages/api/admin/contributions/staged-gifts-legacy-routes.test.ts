@@ -294,7 +294,7 @@ function request(pathSuffix: string, method: string, body?: unknown) {
       method,
       headers: {
         "content-type": "application/json",
-        cookie: "sb-local-auth-token=session",
+        cookie: "__Host-sb-127-auth-token=session",
       },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     },

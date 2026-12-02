@@ -12,6 +12,7 @@ vi.mock("@asym/database/supabase/config", () => ({
 }));
 
 vi.mock("next/headers", () => ({
+  headers: async () => new Headers({ host: "localhost:3000" }),
   cookies: async () => ({
     getAll: () =>
       Array.from(fixture.cookies, ([name, value]) => ({ name, value })),
@@ -22,6 +23,8 @@ vi.mock("next/headers", () => ({
 }));
 
 import { GET } from "../../../packages/api/src/auth/session";
+
+const SESSION_ROUTE = "http://localhost:3000/api/auth/session";
 
 const USER = {
   id: "0f8fa7b5-2d8a-4c9e-9a51-2a4b7d0e8c11",
@@ -68,19 +71,22 @@ afterEach(() => {
 
 describe("Core's session-state route (AL-2671 N4 PR 1)", () => {
   it("answers a signed-out browser with no user and no provider call, never cached", async () => {
-    const response = await GET();
+    const response = await GET(new Request(SESSION_ROUTE));
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ user: null });
     expect(response.headers.get("cache-control")).toContain("no-store");
     expect(fetch).not.toHaveBeenCalled();
   });
 
-  it("answers a signed-in browser with the user the provider verified, and no token", async () => {
+  it("answers a signed-in browser with the user the provider verified, and no token (D-18, AL-2671 N6 PR 1 addendum 1, A3: the user's named fields, id and email, no metadata)", async () => {
     withSessionCookie();
-    const response = await GET();
+    const response = await GET(new Request(SESSION_ROUTE));
     const body = await response.text();
     expect(response.status).toBe(200);
-    expect(JSON.parse(body)).toEqual({ user: USER });
+    expect(JSON.parse(body)).toEqual({
+      user: { id: USER.id, email: USER.email },
+    });
+    expect(body).not.toContain("user_metadata");
     expect(body).not.toContain("fixture-access-token");
     expect(body).not.toContain("fixture-refresh-token");
     expect(response.headers.get("cache-control")).toContain("no-store");
@@ -89,7 +95,7 @@ describe("Core's session-state route (AL-2671 N4 PR 1)", () => {
   it("answers no user, as unavailable, when the provider cannot be reached", async () => {
     withSessionCookie();
     vi.stubGlobal("fetch", fakeProvider({ down: true }));
-    const response = await GET();
+    const response = await GET(new Request(SESSION_ROUTE));
     const body = await response.text();
     expect(response.status).toBe(503);
     expect(JSON.parse(body)).toEqual({ user: null });

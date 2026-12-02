@@ -48,6 +48,7 @@ vi.mock("next/navigation", () => ({
   redirect: (target: string) => {
     throw new RedirectError(target);
   },
+  unstable_rethrow: () => undefined,
 }));
 
 const { requireWebStudioAccess } =
