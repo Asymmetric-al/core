@@ -11,6 +11,7 @@ import {
 import React from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
+// eslint-disable-next-line no-restricted-imports -- AL-1931: Exercise the actual task page at its app boundary.
 import TasksPage from "../../../../../../apps/missionary/app/tasks/page-client";
 
 import type { Task } from "@asym/lib/hooks/use-tasks";
@@ -97,6 +98,39 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
+it.each(["List view", "Board view"])(
+  "recovers an unmatched search in %s without reporting that work is complete",
+  async (view) => {
+    state.tasks = [
+      makeTask({}),
+      makeTask({ id: "task-2", title: "Send thank-you", status: "completed" }),
+    ];
+    render(<TasksPage />);
+    fireEvent.click(screen.getByRole("button", { name: view }));
+    if (view === "List view") {
+      fireEvent.click(screen.getByRole("tab", { name: "Done" }));
+    }
+    const search = screen.getByPlaceholderText("Search tasks…");
+    fireEvent.change(search, { target: { value: "unmatched search" } });
+    expect(
+      await screen.findByRole("heading", { name: "No matching tasks" }),
+    ).toBeTruthy();
+    const reset = screen.getByRole("button", {
+      name: "Clear search and filters",
+    });
+    reset.focus();
+    fireEvent.click(reset);
+    await waitFor(() => expect(document.activeElement).toBe(search));
+    expect((search as HTMLInputElement).value).toBe("");
+    expect(await screen.findByText("Send thank-you")).toBeTruthy();
+    if (view === "List view") {
+      expect(
+        screen.getByRole("tab", { name: "Done", selected: true }),
+      ).toBeTruthy();
+    }
+  },
+);
+
 it("keeps the board rendering when a task has a status it has no column for", () => {
   state.tasks = [
     makeTask({}),
@@ -157,8 +191,12 @@ it("tells the user about deferred tasks the board does not show", async () => {
   // Deferred work is left out of the overdue count, so its row does not
   // carry an Overdue badge either (the Overdue filter tab aside).
   expect(
-    screen.queryByText("Overdue", { selector: ":not([role='tab'])" }),
+    screen.queryByText("Overdue", { selector: ":not(dt, [role='tab'])" }),
   ).toBeNull();
+  expect(
+    screen.getByText("Overdue", { selector: "dt" }).nextElementSibling
+      ?.textContent,
+  ).toBe("0");
 });
 
 it("does not show zero task counts while the first load is in progress", () => {
@@ -184,7 +222,11 @@ it("does not show zero task counts while the first load is in progress", () => {
   state.tasks = [];
   state.loading = true;
   render(<TasksPage />);
-  expect(screen.queryByText("Open", { selector: "dt" })).toBeNull();
+  for (const label of ["Open", "Done", "Overdue", "Due today"]) {
+    const term = screen.getByText(label, { selector: "dt" });
+    expect(term.closest("dl")?.getAttribute("aria-busy")).toBe("true");
+    expect(term.nextElementSibling?.textContent).toBe("");
+  }
   vi.unstubAllGlobals();
 });
 
@@ -221,8 +263,10 @@ it("does not show zero task counts when tasks failed to load", () => {
   state.error = "Could not load tasks.";
   render(<TasksPage />);
   expect(screen.getByRole("alert")).toBeTruthy();
-  expect(screen.queryByText("Open", { selector: "dt" })).toBeNull();
-  expect(screen.queryByText("Done", { selector: "dt" })).toBeNull();
+  for (const label of ["Open", "Done", "Overdue", "Due today"]) {
+    const term = screen.getByText(label, { selector: "dt" });
+    expect(term.nextElementSibling?.textContent).toBe("—Not available");
+  }
 });
 
 // The board's deferred note sits above the columns so it is seen without

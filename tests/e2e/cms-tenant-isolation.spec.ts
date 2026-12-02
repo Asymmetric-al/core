@@ -17,8 +17,21 @@ test.describe("@cms CMS tenant isolation", () => {
 
     await skipIfPayloadDatabaseUnreachable(page);
 
-    // Catch-all CMS route returns 404 when no published page exists (see
-    // `app/(public)/(solid)/[...cmsSlug]/page.tsx`); that still satisfies isolation.
-    await expect(page.getByRole("heading", { name: "404" })).toBeVisible();
+    // The missing-page result can stream after the HTTP headers.
+    // Published CMS content must never appear below its recovery actions.
+    const main = page.getByRole("main");
+    await expect(
+      main.getByRole("heading", { name: "Page not found", level: 1 }),
+    ).toBeVisible();
+    await expect(main.getByRole("heading", { level: 1 })).toHaveCount(1);
+    await expect(
+      main.getByRole("article", { includeHidden: true }),
+    ).toHaveCount(0);
+    await expect(
+      main.getByRole("link", { name: "Return home" }),
+    ).toHaveAttribute("href", "/");
+    await expect(
+      main.getByRole("link", { name: "Missionary directory" }),
+    ).toHaveAttribute("href", "/workers");
   });
 });

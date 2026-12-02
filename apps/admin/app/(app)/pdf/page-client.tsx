@@ -702,25 +702,27 @@ export function PDFStudioHeaderSection({
           </AlertDescription>
         </Alert>
       ) : null}
-      <p
-        role="note"
-        className={cn(
-          "shrink-0 border-b px-4 py-2 text-sm text-muted-foreground",
-          engine === "asym_pdf_document_builder" ? "md:hidden" : "lg:hidden",
-        )}
-      >
-        {engine === "asym_pdf_document_builder" ? (
-          <>
-            PDF Studio works best on a larger screen. The editor remains
-            available below.
-          </>
-        ) : (
-          <>
-            Scroll left or right within the editor below to reach the full
-            document canvas and tools.
-          </>
-        )}
-      </p>
+      {isEditorReady && (
+        <p
+          role="note"
+          className={cn(
+            "shrink-0 border-b px-4 py-2 text-sm text-muted-foreground",
+            engine === "asym_pdf_document_builder" ? "md:hidden" : "lg:hidden",
+          )}
+        >
+          {engine === "asym_pdf_document_builder" ? (
+            <>
+              PDF Studio works best on a larger screen. The editor remains
+              available below.
+            </>
+          ) : (
+            <>
+              Scroll left or right within the editor below to reach the full
+              document canvas and tools.
+            </>
+          )}
+        </p>
+      )}
     </>
   );
 }
@@ -1980,7 +1982,12 @@ export default function PDFStudio() {
             tabIndex={0}
             className="absolute inset-0 overflow-x-auto overflow-y-hidden outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
           >
-            <div className="relative h-full min-w-5xl lg:min-w-0">
+            <div
+              className={cn(
+                "relative h-full",
+                effectiveEditorReady && "min-w-5xl lg:min-w-0",
+              )}
+            >
               <LegacyUnlayerDocumentEditor
                 editorId="pdf-studio-editor"
                 onReady={handleEditorReady}

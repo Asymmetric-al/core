@@ -53,7 +53,7 @@ function providerPayment(intent: Record<string, unknown>): ProviderPayment {
   return {
     id: String(intent.id),
     object: intent.object as ProviderPayment["object"],
-    status: String(intent.status),
+    status: intent.status as ProviderPayment["status"],
     amount: asListed(intent.amount),
     amount_received: asListed(intent.amount_received),
     currency: String(intent.currency),
@@ -114,6 +114,30 @@ export async function sendFirstPayment(operationId: string) {
 
 export async function sendCancelPayment(operationId: string) {
   await sendOneOperation(scheduleRuntime(), operationId);
+}
+
+export const REPEAT_READ_DEADLINE_MS = 5_000;
+
+export async function paymentStateFor(
+  input: { account: string; paymentIntentId: string },
+  secretKey: string = serverEnv.STRIPE_SECRET_KEY ?? "",
+) {
+  const stripe = createStripeClient(assertStripeTestModeKey(secretKey), {
+    timeout: REPEAT_READ_DEADLINE_MS,
+    maxNetworkRetries: 0,
+  });
+  const intent = await stripe.paymentIntents.retrieve(
+    input.paymentIntentId,
+    undefined,
+    { stripeAccount: input.account },
+  );
+  return {
+    id: intent.id,
+    status: intent.status,
+    amount: intent.amount,
+    currency: intent.currency,
+    livemode: intent.livemode,
+  };
 }
 
 export async function paymentClientSecret(input: {

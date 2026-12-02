@@ -20,7 +20,7 @@ const PAGE_BOTTOM_GAP = 28;
  * that is not the list body (see `useCrmVirtualAllowance`).
  */
 export function getCrmVirtualHeight(
-  rowCount: number,
+  rowCount: number | null,
   rowHeight: number,
   {
     allowance = null,
@@ -37,14 +37,17 @@ export function getCrmVirtualHeight(
     minViewportShare?: number;
   } = {},
 ) {
+  const room = allowance == null ? FALLBACK_ALLOWANCE : `${allowance}px`;
+  const share =
+    minViewportShare > 0 ? ` ${Math.round(minViewportShare * 100)}dvh,` : "";
+  const viewport = `max(16rem,${share} calc(100dvh - ${room}))`;
+  if (rowCount === null) return viewport;
+
   const contentHeight =
     rowCount * rowHeight +
     VIRTUAL_HEADER_HEIGHT +
     (statusRow ? VIRTUAL_STATUS_ROW_HEIGHT : 0);
-  const room = allowance == null ? FALLBACK_ALLOWANCE : `${allowance}px`;
-  const share =
-    minViewportShare > 0 ? ` ${Math.round(minViewportShare * 100)}dvh,` : "";
-  return `min(max(16rem,${share} calc(100dvh - ${room})), ${contentHeight}px)`;
+  return `min(${viewport}, ${contentHeight}px)`;
 }
 
 /**
@@ -134,8 +137,9 @@ export function useCrmVirtualAllowance(
 /**
  * Virtual-body options for a CRM grid that loads its rows in server pages:
  * a bounded scroll area that asks for the next page near its end, and a
- * status line saying whether more are loading or all are loaded. Undefined
- * while there are no rows (loading and empty states use the plain body).
+ * status line saying whether more are loading or all are loaded. A null count
+ * keeps the viewport while the first page is loading. A confirmed empty result
+ * uses the plain body.
  */
 export function crmVirtualOptions({
   rowCount,
@@ -147,7 +151,7 @@ export function crmVirtualOptions({
   allowance = null,
   minViewportShare = 0,
 }: {
-  rowCount: number;
+  rowCount: number | null;
   rowHeight: number;
   hasMore: boolean;
   isFetchingMore: boolean;
@@ -160,12 +164,20 @@ export function crmVirtualOptions({
   minViewportShare?: number;
 }): DataGridPanelVirtualOptions | undefined {
   if (rowCount === 0) return undefined;
+  const height = getCrmVirtualHeight(rowCount, rowHeight, {
+    allowance,
+    minViewportShare,
+  });
+  if (rowCount === null) {
+    return {
+      estimateSize: rowHeight,
+      height,
+      fetchingMoreMessage: `Loading ${noun[1]}…`,
+    };
+  }
   return {
     estimateSize: rowHeight,
-    height: getCrmVirtualHeight(rowCount, rowHeight, {
-      allowance,
-      minViewportShare,
-    }),
+    height,
     hasMore,
     isFetchingMore,
     onFetchMore: loadMore,

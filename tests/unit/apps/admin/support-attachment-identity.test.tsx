@@ -30,6 +30,15 @@ function Fixture() {
   );
 }
 describe("attachment identities", () => {
+  it("explains the file picker stores details without delivering files", () => {
+    const view = render(<Fixture />);
+    const picker = view.getByRole("button", { name: "Add file details" });
+    const guidance = view.getByText(
+      "Only file details are saved. Recipients won’t receive these files.",
+    );
+    expect(picker.getAttribute("aria-describedby")).toBe(guidance.id);
+  });
+
   it("keeps the remaining file's control and focus when equal-named earlier files are removed", () => {
     const view = render(<Fixture />);
     const buttons = view.getAllByRole("button", { name: "Remove notes.txt" });
@@ -93,7 +102,7 @@ describe("attachment removal focus", () => {
     remove.focus();
     fireEvent.click(remove);
     expect(document.activeElement).toBe(
-      view.getByRole("button", { name: "Attach" }),
+      view.getByRole("button", { name: "Add file details" }),
     );
   });
   it("keeps the file and the focused Remove button while a send is pending", () => {

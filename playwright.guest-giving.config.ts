@@ -58,6 +58,7 @@ export default defineConfig({
   forbidOnly: !!process.env.CI,
   retries: 0,
   workers: 1,
+  maxFailures: LEVEL_2 ? 0 : 50,
   timeout: LEVEL_2 ? 900_000 : 300_000,
   expect: { timeout: LEVEL_2 ? 120_000 : 30_000 },
   reporter: [["list"]],

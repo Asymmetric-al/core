@@ -120,7 +120,7 @@ export function FeaturedUpdateHero({
   const meta = `${postAuthorName(post)} · ${formatPostRelativeTime(post.created_at)}`;
   const title = postTitle(post);
 
-  if (!image || imageFailed) {
+  if (!image) {
     // Without a usable photo, size to the story instead of leaving an empty
     // dark media frame.
     return (
@@ -158,15 +158,17 @@ export function FeaturedUpdateHero({
     // A minimum height, not a fixed one: a long title on a phone grows the
     // story instead of pushing the badge and byline off the top.
     <article className="relative flex min-h-80 flex-col justify-end overflow-hidden rounded-xl border border-background/5 bg-invert text-media-foreground shadow-sm sm:min-h-87.5 lg:min-h-100">
-      <Image
-        src={image}
-        unoptimized
-        alt=""
-        fill
-        sizes="(max-width: 1024px) 100vw, 66vw"
-        className="object-cover"
-        onError={() => setImageFailed(true)}
-      />
+      {!imageFailed ? (
+        <Image
+          src={image}
+          unoptimized
+          alt=""
+          fill
+          sizes="(max-width: 1024px) 100vw, 66vw"
+          className="object-cover"
+          onError={() => setImageFailed(true)}
+        />
+      ) : null}
 
       {/* At least a 75% scrim behind every line keeps text legible on
           bright photos. */}

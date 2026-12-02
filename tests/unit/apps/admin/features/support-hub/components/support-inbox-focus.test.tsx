@@ -23,6 +23,10 @@ import type { ReactNode } from "react";
 const fixture = vi.hoisted(() => ({
   rows: [] as SupportConversation[],
   isError: false,
+  currentAgentId: "agent-me" as string | null,
+  agentsLoading: false,
+  savedViewsLoading: false,
+  savedViewsError: false,
   refetchFails: false,
   retry: (() => Promise.resolve()) as () => Promise<void>,
   // Conversations the pane has loaded; null means all of them.
@@ -103,7 +107,7 @@ vi.mock(
 );
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/lib/current-agent",
-  () => ({ useCurrentSupportAgentId: () => "agent-me" }),
+  () => ({ useCurrentSupportAgentId: () => fixture.currentAgentId }),
 );
 vi.mock("../../../../../../../apps/admin/features/support-hub/lib/now", () => ({
   SupportNowProvider: ({ children }: { children: ReactNode }) => children,
@@ -143,8 +147,15 @@ vi.mock(
   }),
 );
 vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/components/alerts/SupportAgentSetupNotice",
-  () => ({ SupportAgentSetupNotice: () => null }),
+  "../../../../../../../apps/admin/features/support-hub/hooks/use-support-agents",
+  () => ({
+    useSupportAgents: () => ({
+      data: [],
+      isLoading: fixture.agentsLoading,
+      isReady: !fixture.agentsLoading,
+      isError: false,
+    }),
+  }),
 );
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/hooks/use-support-macros",
@@ -152,7 +163,15 @@ vi.mock(
 );
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/hooks/use-support-saved-views",
-  () => ({ useSupportSavedViews: () => ({ data: [] }) }),
+  () => ({
+    useSupportSavedViews: () => ({
+      data: [],
+      access: { canManageAll: true },
+      isLoading: fixture.savedViewsLoading,
+      isReady: !fixture.savedViewsLoading && !fixture.savedViewsError,
+      isError: fixture.savedViewsError,
+    }),
+  }),
 );
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/components/views/SavedViewsBar",
@@ -318,6 +337,10 @@ beforeEach(() => {
   setPlatform("other");
   fixture.rows = ROWS;
   fixture.isError = false;
+  fixture.currentAgentId = "agent-me";
+  fixture.agentsLoading = false;
+  fixture.savedViewsLoading = false;
+  fixture.savedViewsError = false;
   fixture.refetchFails = false;
   fixture.retry = () => Promise.resolve();
   fixture.loadedDetails = null;
@@ -352,6 +375,44 @@ function boardCard(subject: string) {
     name: (name) => name.includes(subject) && !/^Move\b/.test(name),
   });
 }
+
+it("shows inbox controls only after their preceding setup notice has resolved", () => {
+  fixture.currentAgentId = null;
+  fixture.agentsLoading = true;
+  fixture.savedViewsLoading = true;
+  const { rerender } = render(<SupportInbox />);
+  expect(screen.getByRole("status", { name: "Loading inbox" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Report failure" })).toBeNull();
+
+  fixture.agentsLoading = false;
+  rerender(<SupportInbox />);
+  expect(screen.queryByRole("button", { name: "Report failure" })).toBeNull();
+
+  fixture.savedViewsLoading = false;
+  rerender(<SupportInbox />);
+  const setup = screen.getByText("Support agent setup");
+  const summary = screen.getByRole("button", { name: "Report failure" });
+  expect(setup.compareDocumentPosition(summary)).toBe(
+    Node.DOCUMENT_POSITION_FOLLOWING,
+  );
+  expect(boardCard("Receipt question")).toBeTruthy();
+});
+
+it("keeps the inbox usable if setup permissions fail to load", () => {
+  fixture.currentAgentId = null;
+  fixture.agentsLoading = true;
+  fixture.savedViewsError = true;
+  render(<SupportInbox />);
+  expect(boardCard("Receipt question")).toBeTruthy();
+  expect(screen.queryByText("Support agent setup")).toBeNull();
+});
+
+it("shows the inbox to a known agent while setup permissions are still loading", () => {
+  fixture.savedViewsLoading = true;
+  render(<SupportInbox />);
+  expect(boardCard("Receipt question")).toBeTruthy();
+  expect(screen.queryByText("Support agent setup")).toBeNull();
+});
 
 class NarrowGridObserver {
   constructor(

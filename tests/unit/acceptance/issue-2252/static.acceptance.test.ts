@@ -16,6 +16,7 @@ import {
   DOC,
   FOLLOW_UPS,
   AL2678_D18,
+  AL2681_WP8B,
   MIGRATION,
   NEW_CHECK,
   NEW_FK,
@@ -186,7 +187,7 @@ describe("#2252 C7: docs/security/tenant-guard.md `## Composite tenant FKs`", ()
     const end = rest.findIndex((l) => /^## /.test(l));
     return rest.slice(0, end < 0 ? undefined : end).join("\n");
   };
-  it(`has the section, naming the 7 spine FKs and the 12 follow-ups; ${AL2678_D18}`, () => {
+  it(`has the section, naming the 7 spine FKs and the 10 follow-ups; ${AL2678_D18}; ${AL2681_WP8B}`, () => {
     const s = section();
     expect(s, SECTION).not.toBe("");
     for (const n of [...SPINE.map(([, x]) => x), ...FOLLOW_UPS])
@@ -317,7 +318,7 @@ describe("#2252 C5/C6/12: pure evaluator cases", () => {
         fk("x_same_tenant_fk", "x", ["tenant_id", "donor_id"]),
       ]),
     ).toEqual([]);
-    const s = "staged_gifts_donor_id_fkey";
+    const s = "donor_pledges_donor_id_fkey";
     expect(
       evaluate(
         swap(s, (r) => ({

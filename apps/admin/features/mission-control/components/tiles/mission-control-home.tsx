@@ -160,10 +160,7 @@ export function MissionControlHome({ stats = null }: MissionControlHomeProps) {
   );
 
   return (
-    <main
-      aria-label="Mission Control workspace"
-      className="min-h-full px-4 py-6 sm:px-6 lg:px-8"
-    >
+    <div className="min-h-full px-4 py-6 sm:px-6 lg:px-8">
       <div className="flex flex-col gap-6">
         <header className="flex flex-col gap-1">
           <h1 className="text-2xl font-semibold tracking-tight text-foreground wrap-break-word sm:text-3xl lg:text-4xl">
@@ -175,8 +172,6 @@ export function MissionControlHome({ stats = null }: MissionControlHomeProps) {
         </header>
 
         {canOpenContributions ? <NeedsAttentionSummary /> : null}
-
-        <WorkersReviewSummary />
 
         <section
           aria-labelledby={quickActionsHeadingId}
@@ -281,8 +276,10 @@ export function MissionControlHome({ stats = null }: MissionControlHomeProps) {
             </ul>
           </section>
         </ModuleCatalogDialog>
+
+        <WorkersReviewSummary />
       </div>
-    </main>
+    </div>
   );
 }
 

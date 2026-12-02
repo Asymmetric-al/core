@@ -1,5 +1,4 @@
 import { dispatch } from "../../../../server/api";
-import { compressed } from "../../../../server/compress";
 import { authorize, configuration } from "../../../../server/security";
 import { createFactory } from "../../../../server/wiring";
 
@@ -18,7 +17,7 @@ async function handle(request: Request) {
   }
   const denial = authorize(request, config);
   if (denial) return denial;
-  return compressed(request, await dispatch(request, createFactory(config)));
+  return dispatch(request, createFactory(config));
 }
 
 export async function GET(request: Request) {

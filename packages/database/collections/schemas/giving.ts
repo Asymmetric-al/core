@@ -59,39 +59,6 @@ export const donorPledgeSchema = z.object({
   updated_at: z.string().min(1),
 });
 
-export const donationSchema = z.object({
-  id: z.string().min(1),
-  tenant_id: z.string().nullable(),
-  donor_id: z.string().nullable(),
-  missionary_id: z.string().nullable(),
-  fund_id: z.string().nullable(),
-  // Mirrors the DB CHECK constraint donations_amount_nonnegative.
-  amount: z.number().nonnegative(),
-  currency: z.string(),
-  status: donationStatusSchema,
-  donation_type: z.string().nullable(),
-  payment_method: z.string().nullable(),
-  is_recurring: z.boolean().nullable(),
-  recurring_interval: z.string().nullable(),
-  notes: z.string().nullable(),
-  stripe_payment_intent_id: z.string().nullable(),
-  gift_date: z.string().min(1),
-  campaign_id: z.string().nullable(),
-  pledge_id: z.string().nullable(),
-  processed_at: z.string().nullable(),
-  completed_at: z.string().nullable(),
-  failed_at: z.string().nullable(),
-  error_code: z.string().nullable(),
-  error_message: z.string().nullable(),
-  stripe_charge_id: z.string().nullable(),
-  refunded_at: z.string().nullable(),
-  // Mirrors the DB CHECK constraint donations_refund_amount_nonnegative.
-  refund_amount: z.number().nonnegative(),
-  source: z.string().nullable(),
-  created_at: z.string().min(1),
-  updated_at: z.string().min(1),
-});
-
 export const fundSchema = z.object({
   id: z.string().min(1),
   tenant_id: z.string().min(1),

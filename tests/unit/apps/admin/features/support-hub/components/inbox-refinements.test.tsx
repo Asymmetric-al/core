@@ -1,8 +1,12 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { InboxToolbar } from "../../../../../../../apps/admin/features/support-hub/components/toolbar/InboxToolbar";
+
+// eslint-disable-next-line no-restricted-imports -- TODO(admin-ui-boundary-regression) App regression test for timestamp semantics.
 import { RelativeTime } from "../../../../../../../apps/admin/features/support-hub/components/RelativeTime";
+// eslint-disable-next-line no-restricted-imports -- TODO(admin-ui-boundary-regression) App regression test for the inbox controls.
+import { InboxToolbar } from "../../../../../../../apps/admin/features/support-hub/components/toolbar/InboxToolbar";
+
 const mocks = vi.hoisted(() => ({
   setState: vi.fn(),
   state: {
@@ -14,6 +18,7 @@ const mocks = vi.hoisted(() => ({
     layout: "table",
   },
 }));
+const initialState = mocks.state;
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/lib/route-state",
   () => ({ useSupportInboxState: () => mocks }),
@@ -40,8 +45,29 @@ vi.mock(
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  mocks.state = initialState;
 });
 describe("Inbox refinements", () => {
+  it("keeps the reset action in its slot without exposing it before filtering", () => {
+    mocks.state = {
+      ...initialState,
+      q: "",
+      status: "all",
+      assignee: "",
+      labelSlugs: [],
+    };
+    const { rerender } = render(<InboxToolbar />);
+    const slot = screen.getByText("Reset filters");
+    expect(slot).toHaveProperty("disabled", true);
+    expect(screen.queryByRole("button", { name: "Reset filters" })).toBeNull();
+
+    mocks.state = { ...mocks.state, status: "open" };
+    rerender(<InboxToolbar />);
+
+    expect(screen.getByRole("button", { name: "Reset filters" })).toBe(slot);
+    expect(slot).toHaveProperty("disabled", false);
+  });
+
   it("clears every facet in one update without changing layout or view", () => {
     render(<InboxToolbar />);
     fireEvent.click(screen.getByRole("button", { name: "Reset filters" }));

@@ -22,6 +22,7 @@ const NOT_PERMITTED =
   "Only staff with the Restrict publication permission can change these settings.";
 
 const state = vi.hoisted(() => ({
+  search: "",
   mc: { capabilities: ["safety.restrict_publication"] } as {
     capabilities?: string[];
   },
@@ -29,7 +30,7 @@ const state = vi.hoisted(() => ({
 
 vi.mock("next/navigation", () => ({
   useParams: () => ({ assignmentId: "00000000-0000-4000-8000-00000000c0c1" }),
-  useSearchParams: () => new URLSearchParams(),
+  useSearchParams: () => new URLSearchParams(state.search),
 }));
 
 vi.mock("@asym/auth/tenant-navigation", () => ({
@@ -94,6 +95,7 @@ beforeEach(() => {
   posts = [];
   postReply = () => ({ status: 200, body: { worker: current } });
   state.mc = { capabilities: ["safety.restrict_publication"] };
+  state.search = "";
   vi.stubGlobal("fetch", fetchMock);
   fetchMock
     .mockReset()
@@ -155,6 +157,23 @@ function fillReason(dialog: HTMLElement, value = "Field security") {
 }
 
 describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
+  it("returns staff to their review queue and keeps a direct record link rooted in Workers", async () => {
+    state.search = "review=unreviewed";
+    const view = show();
+    const queue = await screen.findByRole("link", {
+      name: "Unreviewed workers",
+    });
+    expect(queue.getAttribute("href")).toBe("/workers?review=unreviewed");
+    view.unmount();
+    state.search = "";
+    show();
+    expect(
+      (await screen.findByRole("link", { name: "Workers" })).getAttribute(
+        "href",
+      ),
+    ).toBe("/workers");
+  });
+
   it("with safety.restrict_publication shows the fields, the Legal name row, every control that applies and gate (e)'s text (AL-2680, WP7 pull request 1 and its fix round C5: a restriction or do-not-publish takes the worker's updates out of every feed but their own and a reviewer's, and off the public site)", async () => {
     current = worker({ doNotPublish: true });
     show();

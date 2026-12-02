@@ -125,7 +125,7 @@ describe("ci-integration workflow contract", () => {
     // starts its own servers, so it starts beside migrate (#2711); the gate
     // still needs and reads all three jobs.
     expect(testE2eSmoke).not.toMatch(/^\s+needs:/m);
-    expect(testE2e).toContain("needs: [smoke, test-e2e-smoke]");
+    expect(testE2e).toContain("needs: [test-e2e-smoke]");
     expect(testE2e).toContain("fetch-depth: 0");
     expect(testE2eSmoke).toContain('E2E_AUTH_BYPASS: "true"');
     expect(testE2eSmoke).toContain(
@@ -405,8 +405,8 @@ describe("ci-integration workflow contract", () => {
 
   it("bounds the AL-2675 steps by their measured times, inside the job's limit", () => {
     const testE2e = jobBlock(workflow, "test-e2e");
-    // D-18: #2734 took 23m16s on GitHub; leave headroom without extending any step.
-    expect(testE2e).toMatch(/^ {4}timeout-minutes: 35$/m);
+    // D-18 / #2874 item 36: normal runs take 24-29m; 45m leaves headroom for slower runners without extending any step.
+    expect(testE2e).toMatch(/^ {4}timeout-minutes: 45$/m);
     const stepBlock = (name: string) => {
       const start = testE2e.indexOf(`      - name: ${name}\n`);
       expect(start).toBeGreaterThanOrEqual(0);
@@ -628,18 +628,22 @@ describe("ci-integration workflow contract", () => {
   // Council on the joined release, JB5: the missionary steps run after an
   // earlier failure, so the server they use must be started then too, or
   // they would fail for its absence and not for their behaviour.
-  it("starts the missionary app after an earlier failure, for the steps that use it", () => {
+  it("starts the missionary app after an earlier failure only when the common setup passed, and waits only for an app that started", () => {
     const testE2e = jobBlock(workflow, "test-e2e");
-    for (const name of [
-      "Start missionary app",
-      "Wait for missionary health endpoint",
-    ]) {
+    for (const [name, condition] of [
+      [
+        "Start missionary app",
+        "if: ${{ !cancelled() && steps.chromium.outcome == 'success' }}",
+      ],
+      [
+        "Wait for missionary health endpoint",
+        "if: ${{ !cancelled() && steps.missionary-start.outcome == 'success' }}",
+      ],
+    ] as const) {
       const start = testE2e.indexOf(`      - name: ${name}\n`);
       expect(start, name).toBeGreaterThanOrEqual(0);
       const next = testE2e.indexOf("      - name: ", start + 1);
-      expect(testE2e.slice(start, next), name).toContain(
-        "if: ${{ !cancelled() }}",
-      );
+      expect(testE2e.slice(start, next), name).toContain(condition);
     }
   });
 

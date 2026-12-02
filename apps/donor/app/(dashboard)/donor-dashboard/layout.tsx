@@ -32,7 +32,7 @@ export default function DonorDashboardLayout({
   children: React.ReactNode;
 }) {
   return (
-    <div className="flex min-h-dvh flex-col bg-background">
+    <div className="flex flex-col bg-background">
       {/*
        * The header and the pages render inside the portal's document scope
        * (WP2b, AL-2675), as the workspace's chrome renders inside its
@@ -42,18 +42,20 @@ export default function DonorDashboardLayout({
        * membership behind a skeleton frame, never `null`, and each route's
        * own `loading.tsx` still streams inside the scoped document.
        */}
-      <Suspense fallback={<DonorPortalFrameSkeleton />}>
-        <DonorPortalDocument>
-          <DonorPortalHeader />
-          <div className="flex flex-1 flex-col">
-            <main id="main-content" className="flex-1 pt-8 pb-20">
-              <RouteMainViewTransitionBoundary className="container-responsive">
-                {children}
-              </RouteMainViewTransitionBoundary>
-            </main>
-          </div>
-        </DonorPortalDocument>
-      </Suspense>
+      <div className="flex min-h-dvh flex-col">
+        <Suspense fallback={<DonorPortalFrameSkeleton />}>
+          <DonorPortalDocument>
+            <DonorPortalHeader />
+            <div className="flex flex-1 flex-col">
+              <main id="main-content" className="flex-1 pt-8 pb-20">
+                <RouteMainViewTransitionBoundary className="container-responsive">
+                  {children}
+                </RouteMainViewTransitionBoundary>
+              </main>
+            </div>
+          </DonorPortalDocument>
+        </Suspense>
+      </div>
       <DonorPortalFooter />
     </div>
   );

@@ -295,7 +295,7 @@ function NodeTable({ detail }: { detail: RunDetailView }) {
       <EmptyNote>The engine reported no node states for this run.</EmptyNote>
     );
   return (
-    <Table>
+    <Table tabIndex={0}>
       <TableCaption>Engine node states</TableCaption>
       <TableHeader>
         <TableRow>

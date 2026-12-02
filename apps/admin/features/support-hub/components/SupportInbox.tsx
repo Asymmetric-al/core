@@ -16,9 +16,12 @@ import { ForYouNotice } from "./alerts/ForYouNotice";
 import { SupportAgentSetupNotice } from "./alerts/SupportAgentSetupNotice";
 import { SupportFailureBanner } from "./SupportFailureBanner";
 import { SupportInboxEmptyState } from "./SupportInboxEmptyState";
+import { SupportInboxSkeleton } from "./SupportInboxSkeleton";
 import { useResolveSupportConversation } from "../hooks/use-resolve-support-conversation";
+import { useSupportAgents } from "../hooks/use-support-agents";
 import { useSupportConversations } from "../hooks/use-support-conversations";
 import { SupportFailureRecoveryProvider } from "../hooks/use-support-failure-recovery";
+import { useSupportSavedViews } from "../hooks/use-support-saved-views";
 import { useCurrentSupportAgentId } from "../lib/current-agent";
 import { inboxContentState } from "../lib/inbox-content-state";
 import { SupportNowProvider, useSupportNow } from "../lib/now";
@@ -70,24 +73,62 @@ export function SupportInbox() {
 
 function SupportInboxSelection() {
   const { state } = useSupportInboxState();
+  const currentAgentId = useCurrentSupportAgentId();
+  const agents = useSupportAgents();
+  const savedViews = useSupportSavedViews();
+  const conversations = useSupportConversations();
+  const [setupNoticePlacement, setSetupNoticePlacement] = React.useState<
+    "before-stats" | "after-inbox" | null
+  >(null);
+  const showSetupNotice =
+    !currentAgentId && agents.isReady && savedViews.isReady;
+
+  if (setupNoticePlacement === null) {
+    const setupIsLoading =
+      !currentAgentId &&
+      !agents.isError &&
+      !savedViews.isError &&
+      (agents.isLoading || savedViews.isLoading);
+    if (setupIsLoading) {
+      return <SupportInboxSkeleton />;
+    }
+    setSetupNoticePlacement(showSetupNotice ? "before-stats" : "after-inbox");
+  }
+
   return (
     <SupportSnoozeMenuRequestProvider
       selectedConversationId={state.selectedConversationId}
     >
-      <SupportInboxBody />
+      <SupportInboxBody
+        currentAgentId={currentAgentId}
+        conversations={conversations}
+        agentSetup={{
+          visible: showSetupNotice,
+          canManageAll: savedViews.access.canManageAll,
+        }}
+        setupNoticeAfterInbox={setupNoticePlacement === "after-inbox"}
+      />
     </SupportSnoozeMenuRequestProvider>
   );
 }
 
-function SupportInboxBody() {
+function SupportInboxBody({
+  currentAgentId,
+  conversations,
+  agentSetup,
+  setupNoticeAfterInbox,
+}: {
+  currentAgentId: string | null;
+  conversations: ReturnType<typeof useSupportConversations>;
+  agentSetup: React.ComponentProps<typeof SupportAgentSetupNotice>;
+  setupNoticeAfterInbox: boolean;
+}) {
   const { state, setState, resetState } = useSupportInboxState();
   // From lg the conversation opens in the side pane, below lg in the phone
   // sheet; each renders only at its size. The sheet portals out of its
   // wrapper, so CSS cannot hide it, and a CSS-hidden pane would still open
   // its own snooze menu on s, a second one over the sheet.
   const isDesktop = useIsDesktop();
-  const currentAgentId = useCurrentSupportAgentId();
-  const conversations = useSupportConversations();
   const nowIso = useSupportNow();
   const palette = useSupportCommandPalette();
   const resolveConversation = useResolveSupportConversation();
@@ -375,6 +416,13 @@ function SupportInboxBody() {
     },
   });
 
+  const setupNotice = (
+    <SupportAgentSetupNotice
+      visible={agentSetup.visible}
+      canManageAll={agentSetup.canManageAll}
+    />
+  );
+
   return (
     <div
       ref={inboxRef}
@@ -388,7 +436,7 @@ function SupportInboxBody() {
     >
       <SupportCommandPalette searchRef={paletteSearchRef} />
       <SupportFailureBanner returnFocus={focusViewSwitcher} />
-      <SupportAgentSetupNotice />
+      {setupNoticeAfterInbox ? null : setupNotice}
       <StatsStrip />
 
       <div className="flex min-h-0 flex-col gap-4 lg:grid lg:grid-cols-12">
@@ -520,6 +568,7 @@ function SupportInboxBody() {
           finalFocus={sheetFinalFocus}
         />
       )}
+      {setupNoticeAfterInbox ? setupNotice : null}
     </div>
   );
 }

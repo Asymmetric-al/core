@@ -95,6 +95,7 @@ type FieldName =
   | "displayName"
   | "legalName"
   | "email"
+  | "legalEntityList"
   | "legalEntity";
 type Problem = { field: FieldName; message: string; focus: string };
 
@@ -851,6 +852,7 @@ export function CreateWorkerDialog() {
   const entitiesQuery = useWorkerLegalEntities(open, tenant?.id ?? null);
   const listFailed = entitiesQuery.isError;
   const listLoading = !listFailed && entitiesQuery.data === undefined;
+  const listError = fields.errors.legalEntityList ?? fields.errors.legalEntity;
   const entities = listFailed ? [] : (entitiesQuery.data ?? []);
   const entity =
     chosenEntity !== null &&
@@ -941,7 +943,7 @@ export function CreateWorkerDialog() {
           ...(listLoading
             ? [
                 {
-                  field: "legalEntity" as const,
+                  field: "legalEntityList" as const,
                   message: ENTITIES_LOADING_PROBLEM,
                   focus: `${id}-reason`,
                 },
@@ -1053,60 +1055,68 @@ export function CreateWorkerDialog() {
           maxLength={REASON_MAX}
         />
       </div>
-      {listLoading ? (
-        <Field data-invalid={fields.errors.legalEntity ? true : undefined}>
-          <p role="status" className="text-sm text-muted-foreground">
-            {ENTITIES_LOADING}
-          </p>
-          {fields.errors.legalEntity ? (
-            <FieldError>{fields.errors.legalEntity}</FieldError>
-          ) : null}
-        </Field>
-      ) : listFailed || listEmpty ? (
-        <Field data-invalid={fields.errors.legalEntity ? true : undefined}>
-          <div
-            role={listFailed ? "alert" : undefined}
-            className="flex flex-wrap items-center gap-2 text-sm"
-          >
-            <span>{listFailed ? ENTITIES_FAILED : ENTITIES_NONE}</span>
-            <Button
-              id={retryId}
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={entitiesQuery.isFetching}
-              aria-describedby={
-                fields.errors.legalEntity ? `${id}-entities-error` : undefined
-              }
-              onClick={() => {
-                fields.clear("legalEntity");
-                void entitiesQuery.refetch();
-              }}
+      <div className="-mx-1 h-24 shrink-0 overflow-y-auto px-1 wrap-anywhere">
+        {listLoading ? (
+          <Field data-invalid={listError ? true : undefined}>
+            <p role="status" className="text-sm text-muted-foreground">
+              {ENTITIES_LOADING}
+            </p>
+            {listError ? <FieldError>{listError}</FieldError> : null}
+          </Field>
+        ) : listFailed || listEmpty ? (
+          <Field data-invalid={fields.errors.legalEntity ? true : undefined}>
+            <div
+              role={listFailed ? "alert" : undefined}
+              className="flex flex-wrap items-center gap-2 text-sm"
             >
-              {ENTITIES_RETRY}
-            </Button>
+              <span>{listFailed ? ENTITIES_FAILED : ENTITIES_NONE}</span>
+              <Button
+                id={retryId}
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={entitiesQuery.isFetching}
+                aria-describedby={
+                  fields.errors.legalEntity ? `${id}-entities-error` : undefined
+                }
+                onClick={() => {
+                  fields.clear("legalEntity");
+                  void entitiesQuery.refetch();
+                }}
+              >
+                {ENTITIES_RETRY}
+              </Button>
+            </div>
+            {fields.errors.legalEntity ? (
+              <FieldError id={`${id}-entities-error`}>
+                {fields.errors.legalEntity}
+              </FieldError>
+            ) : null}
+          </Field>
+        ) : choosesEntity ? (
+          <EntityChoice
+            id={`${id}-entity`}
+            entities={entities}
+            value={entity}
+            onChange={(next) => {
+              setChosenEntity(next);
+              fields.clear("legalEntity");
+            }}
+            disabled={latch.pending}
+            error={
+              fields.errors.legalEntity ??
+              (entityGone ? ENTITY_GONE : undefined)
+            }
+          />
+        ) : (
+          <div className="flex flex-col gap-2 text-sm">
+            <p className="font-medium">Legal entity</p>
+            <p className="text-muted-foreground" role="status">
+              {firstEntity?.name}
+            </p>
           </div>
-          {fields.errors.legalEntity ? (
-            <FieldError id={`${id}-entities-error`}>
-              {fields.errors.legalEntity}
-            </FieldError>
-          ) : null}
-        </Field>
-      ) : choosesEntity ? (
-        <EntityChoice
-          id={`${id}-entity`}
-          entities={entities}
-          value={entity}
-          onChange={(next) => {
-            setChosenEntity(next);
-            fields.clear("legalEntity");
-          }}
-          disabled={latch.pending}
-          error={
-            fields.errors.legalEntity ?? (entityGone ? ENTITY_GONE : undefined)
-          }
-        />
-      ) : null}
+        )}
+      </div>
       <LevelChoice
         id={`${id}-level`}
         legend="Security level (optional)"

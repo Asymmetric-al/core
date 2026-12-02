@@ -94,6 +94,10 @@ describe.skipIf(!ADMIN_URL)("Site commands", () => {
         "insert into public.donor_account_brands(tenant_id,display_name) values ($1,'Brand A'),($2,'Brand B')",
         [id.TA, id.TB],
       );
+      await db.query(
+        "insert into private.domain_onboarding_enabled_tenants(tenant_id,reason) values ($1,'site-commands fixture'),($2,'site-commands fixture')",
+        [id.TA, id.TB],
+      );
       for (const claim of [
         claimSql({
           host: host.readyA,
@@ -573,7 +577,9 @@ describe.skipIf(!ADMIN_URL)("Site commands", () => {
         "designate_home",
         "update public.donor_portal_hosts set primary_domain=null where tenant_id='" +
           tenant +
-          "'",
+          "'; insert into private.domain_onboarding_enabled_tenants(tenant_id,reason) values ('" +
+          tenant +
+          "','site-commands lock fixture')",
         `select public.designate_home('${tenant}','${seeded.host}') as result`,
         [
           [

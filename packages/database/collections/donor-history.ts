@@ -19,6 +19,12 @@ const donorHistoryTransactionSchema = z.object({
   id: z.string().min(1),
   date: z.string().min(1),
   amount: z.number(),
+  amountCents: z.number().optional(),
+  refundedAmount: z.number().optional(),
+  refundedAmountCents: z.number().optional(),
+  currency: z.string().optional(),
+  statementYear: z.number().int().nullable().optional(),
+  olderGiftsOmitted: z.boolean().optional(),
   /** The missionary the gift supports, or the fund when it has none. */
   recipient: z.string().min(1),
   recipientAvatar: z.string().optional(),
@@ -86,6 +92,11 @@ export type DonorPortalHistoryGift = {
   id: string;
   date: string;
   amount: number;
+  amountCents?: number;
+  refundedAmount?: number;
+  refundedAmountCents?: number;
+  currency?: string;
+  statementYear?: number | null;
   designation: {
     name: string;
     type: "missionary" | "fund" | "general";
@@ -99,8 +110,9 @@ export type DonorPortalHistoryGift = {
   receiptUrl: string | null;
 };
 
-type DonorPortalResponse = {
-  portal: { donations: DonorPortalHistoryGift[] };
+type DonorPortalHistory = {
+  donations: DonorPortalHistoryGift[];
+  donationsComplete?: boolean;
 };
 
 /**
@@ -115,6 +127,15 @@ export function toDonorHistoryTransaction(
     id: donation.id,
     date: donation.date,
     amount: donation.amount,
+    amountCents: donation.amountCents,
+    refundedAmountCents: donation.refundedAmountCents,
+    refundedAmount:
+      donation.refundedAmount ??
+      (donation.refundedAmountCents === undefined
+        ? undefined
+        : donation.refundedAmountCents / 100),
+    currency: donation.currency?.trim().toUpperCase(),
+    statementYear: donation.statementYear,
     recipient: missionary?.name ?? donation.designation.name,
     recipientAvatar:
       (missionary ? missionary.avatarUrl : donation.designation.avatarUrl) ??
@@ -125,6 +146,15 @@ export function toDonorHistoryTransaction(
     status: donation.status,
     receiptUrl: donation.receiptUrl,
   };
+}
+
+export function toDonorHistoryTransactions(portal: DonorPortalHistory) {
+  const rows = portal.donations.map(toDonorHistoryTransaction);
+  const oldest = rows.at(-1);
+  if (oldest && portal.donationsComplete === false) {
+    oldest.olderGiftsOmitted = true;
+  }
+  return rows;
 }
 
 async function fetchDonorHistoryTransactions(): Promise<
@@ -142,9 +172,8 @@ async function fetchDonorHistoryTransactions(): Promise<
     throw new Error(`Unable to load donor portal (${response.status})`);
   }
 
-  const payload = (await response.json()) as DonorPortalResponse;
-
-  return payload.portal.donations.map(toDonorHistoryTransaction);
+  const payload = (await response.json()) as { portal: DonorPortalHistory };
+  return toDonorHistoryTransactions(payload.portal);
 }
 
 export const donorHistoryTransactionsCollection = createCollection(

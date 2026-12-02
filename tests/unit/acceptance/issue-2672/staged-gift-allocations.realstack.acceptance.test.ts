@@ -13,7 +13,6 @@
  * rolled back; the race check commits its fixtures and deletes them after.
  */
 import { randomUUID } from "node:crypto";
-import { readFileSync, readdirSync } from "node:fs";
 
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -137,12 +136,7 @@ describe.skipIf(!ADMIN_URL)(
       }
     }
 
-    // Amended by council round 3 (lens 1 I1; record D-18): the migration
-    // expands and does not contract (plan 7.4). The release already running
-    // calls the three-argument function, so it stays, unchanged, beside the
-    // four-argument one until the package that retires the legacy review
-    // route drops it. Both keep the owner, search path and grants.
-    it("has both signatures for this release, each with its owner, search path and grants", async () => {
+    it("has the four-argument signature only, with its owner, search path and grants (D-18, AL-2681 WP8b: the three-argument one, kept beside it until the legacy review route retired, is dropped)", async () => {
       const { rows } = await db.query(
         `select pg_get_function_identity_arguments(p.oid) as args,
                 pg_get_userbyid(p.proowner) as owner,
@@ -164,62 +158,33 @@ describe.skipIf(!ADMIN_URL)(
       };
       expect(rows).toEqual([
         {
-          args: "p_tenant_id uuid, p_staged_gift_id uuid, p_allocations jsonb",
-          ...shape,
-        },
-        {
           args: "p_tenant_id uuid, p_staged_gift_id uuid, p_allocations jsonb, p_expected_status text",
           ...shape,
         },
       ]);
     });
 
-    it("keeps the three-argument function's legacy statements as 20260707220134 created them (D-18, AL-2681 rest PR 1: W8-R14 updates the function, which on a line-based gift hands the four-argument writer the status it locked; its text is the review migration's)", async () => {
-      const source = readFileSync(
-        "supabase/migrations/20260707220134_atomic_staged_gift_allocation_replace.sql",
-        "utf8",
-      );
-      const body = /AS \$function\$([\s\S]*?)\$function\$;/.exec(source)?.[1];
-      expect(body).toBeDefined();
-      const legacy = body!.slice(
-        body!.indexOf("  DELETE FROM public.staged_gift_allocations"),
-      );
-      expect(legacy.length).toBeGreaterThan(100);
-      const review = readdirSync("supabase/migrations").filter((name) =>
-        /^\d{14}_wp8a2_rest_review_and_reads\.sql$/.test(name),
-      );
-      expect(review).toHaveLength(1);
-      const reviewSource = readFileSync(
-        `supabase/migrations/${review[0]}`,
-        "utf8",
-      );
-      const threeArgument = reviewSource.slice(
-        reviewSource.indexOf("  p_allocations JSONB\n)\nRETURNS VOID"),
-      );
-      const current = /AS \$function\$([\s\S]*?)\$function\$;/.exec(
-        threeArgument,
-      )?.[1];
-      const { rows } = await db.query(
-        `select prosrc from pg_proc
-          where oid = 'public.replace_staged_gift_allocations(uuid, uuid, jsonb)'::regprocedure`,
-      );
-      expect(rows[0]?.prosrc).toBe(current);
-      expect(rows[0]?.prosrc.endsWith(legacy)).toBe(true);
-    });
-
-    it("still replaces the split when called as develop's handler calls it, with three named arguments", () =>
+    it("the three-argument function is gone, and a call as develop's handler made it, with three named arguments, is 42883 and leaves the split (D-18, AL-2681 WP8b; at the base it kept 20260707220134's legacy statements and replaced the split)", () =>
       tx(async () => {
         const fixture = await makeFixture(db, "needs_review");
-        await db.query(
-          "grant select, update on public.staged_gifts to service_role; grant select, insert, delete on public.staged_gift_allocations to service_role",
+        const before = await split(db, fixture.giftId);
+        const { rows } = await db.query(
+          "select to_regprocedure('public.replace_staged_gift_allocations(uuid, uuid, jsonb)') as fn",
         );
-        await db.query("set local role service_role");
-        await db.query(
-          `select ${FN}(p_tenant_id => $1::uuid, p_staged_gift_id => $2::uuid, p_allocations => $3::jsonb)`,
-          [fixture.tenantId, fixture.giftId, JSON.stringify(NEW_SPLIT)],
-        );
-        await db.query("reset role");
-        expect(await split(db, fixture.giftId)).toEqual(NEW_SPLIT);
+        expect(rows[0]?.fn).toBeNull();
+        await db.query("savepoint dropped");
+        const code = await db
+          .query(
+            `select ${FN}(p_tenant_id => $1::uuid, p_staged_gift_id => $2::uuid, p_allocations => $3::jsonb)`,
+            [fixture.tenantId, fixture.giftId, JSON.stringify(NEW_SPLIT)],
+          )
+          .then(
+            () => "ok",
+            (error: { code?: string }) => error.code ?? "unknown",
+          );
+        await db.query("rollback to savepoint dropped");
+        expect(code).toBe("42883");
+        expect(await split(db, fixture.giftId)).toEqual(before);
       }));
 
     it("replaces the split of a gift still in the status the caller checked", () =>

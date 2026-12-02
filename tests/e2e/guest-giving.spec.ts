@@ -87,7 +87,7 @@ function proofAccounts(): GivingAccounts {
   };
 }
 
-test.describe.configure({ mode: "serial" });
+test.describe.configure({ mode: LEVEL_2 ? "serial" : "default" });
 
 test.beforeAll(async () => {
   test.skip(
@@ -596,15 +596,63 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
     await answerIntake(page, world.accounts.A1);
     await planStripe(page, { confirms: [DECLINED] });
     const posts = donatePosts(page);
-    await page.goto(
-      checkoutUrl(world.hosts.siteA, `fund_id=${world.funds.A1}&amount=26`),
-    );
-    await typeGuest(page, `second-card-${Date.now()}@example.test`);
-    await waitForChallenge(page);
-    await page.getByRole("button", { name: /^Give \$/ }).click();
-    await expect(page.getByText(WORDS.declined)).toBeVisible();
-    await page.getByRole("button", { name: /^Give \$/ }).click();
-    await expect(page.getByText(WORDS.received)).toBeVisible();
+    const config = Promise.withResolvers<void>();
+    const stripeScript = Promise.withResolvers<void>();
+    await page.route("**/api/checkout/config", async (route) => {
+      await config.promise;
+      await route.fallback();
+    });
+    await page.route("https://js.stripe.com/**/stripe.js", async (route) => {
+      await stripeScript.promise;
+      await route.fallback();
+    });
+
+    const top = (control: Locator) =>
+      control.evaluate(
+        (element) => element.getBoundingClientRect().top + scrollY,
+      );
+    const amount = page.getByRole("textbox", { name: "Amount (USD)" });
+    const cover = page.getByRole("checkbox", { name: /^Add the card fee/ });
+    const give = page.getByRole("button", { name: /^Give \$/ });
+    const pending = page.getByRole("status", { name: "Loading gift details" });
+    const heading = page.getByRole("heading", { name: "Give", exact: true });
+
+    try {
+      await page.goto(
+        checkoutUrl(world.hosts.siteA, `fund_id=${world.funds.A1}&amount=26`),
+        { waitUntil: "domcontentloaded" },
+      );
+      await expect(pending).toBeVisible();
+      await expect(amount).toHaveCount(0);
+      await expect(cover).toHaveCount(0);
+      await page.evaluate(() => document.fonts.ready);
+      const headingTop = await top(heading);
+      config.resolve();
+      await expect(give).toBeVisible();
+      expect.soft(await top(heading)).toBeCloseTo(headingTop, 0);
+      const amountTop = await top(amount);
+      const coverTop = await top(cover);
+
+      const giveTop = await top(give);
+      stripeScript.resolve();
+      await expect(page.getByTestId("stripe-stub-payment")).toBeVisible();
+      expect.soft(await top(amount)).toBeCloseTo(amountTop, 0);
+      expect.soft(await top(cover)).toBeCloseTo(coverTop, 0);
+      expect.soft(await top(give)).toBeCloseTo(giveTop, 0);
+
+      await typeGuest(page, `second-card-${Date.now()}@example.test`);
+      await waitForChallenge(page);
+      await give.click();
+      await expect(page.getByText(WORDS.declined)).toBeVisible();
+      expect.soft(await top(amount)).toBeCloseTo(amountTop, 0);
+      expect.soft(await top(cover)).toBeCloseTo(coverTop, 0);
+      expect.soft(await top(give)).toBeCloseTo(giveTop, 0);
+      await give.click();
+      await expect(page.getByText(WORDS.received)).toBeVisible();
+    } finally {
+      config.resolve();
+      stripeScript.resolve();
+    }
     expect(posts).toHaveLength(1);
     const log = await stubLog(page);
     expect(log.confirms.map((c) => c.clientSecret)).toEqual([
@@ -910,6 +958,176 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
       const log = await stubLog(page);
       expect(log.refused).toEqual([]);
     } finally {
+      await removeDonorLogin(login);
+    }
+  });
+
+  test("item 61: a signed-in repeat gift is asked about on the page; Escape takes no payment and lets the key go; Give again with the same key and a fresh challenge confirms once", async ({
+    page,
+  }) => {
+    const email = `repeat-${Date.now()}@example.test`;
+    const password = `Journey-${Date.now()}-pass!`;
+    const login = await createDonorLogin(email, password);
+    try {
+      await page.context().route("**/api/donate", (route) => {
+        if (route.request().method() !== "POST") return route.continue();
+        const body = JSON.parse(route.request().postData() ?? "{}") as {
+          repeatDecision?: string;
+          lines?: Array<{ amountCents?: number }>;
+        };
+        const cents = body.lines?.[0]?.amountCents ?? 0;
+        return route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify(
+            body.repeatDecision
+              ? {
+                  intakeId: "00000000-0000-4000-8000-000000000061",
+                  clientSecret: "pi_j61_secret_journey",
+                  connectedAccountId: world.accounts.A1,
+                  amountCents: cents,
+                }
+              : {
+                  repeatCheck: {
+                    state: "paid",
+                    priorAmountCents: cents,
+                    minutesAgo: 3,
+                    amountCents: cents,
+                  },
+                },
+          ),
+        });
+      });
+      const posts = donatePosts(page);
+      await signInOnHome(page, world.hosts.homeA, email, password);
+      await page.goto(
+        checkoutUrl(world.hosts.homeA, `fund_id=${world.funds.A1}&amount=33`),
+      );
+      await waitForChallenge(page);
+      const give = page.getByRole("button", { name: /^Give \$[\d.,]+$/ });
+      await give.click();
+      const panel = page.getByRole("region", {
+        name: "About your earlier gift",
+      });
+      await expect(panel).toBeVisible();
+      await expect(panel).toBeFocused();
+      await expect(panel).toContainText(
+        /We received a \$33(\.00)? gift to .+ about 3 minutes ago\. This page hasn't taken another payment\./,
+      );
+      await expect(give).toBeDisabled();
+      await page.keyboard.press("Escape");
+      await expect(
+        page.getByText("This page didn't take another payment."),
+      ).toBeVisible();
+      await expect(panel).toBeHidden();
+
+      await waitForChallenge(page);
+      await give.click();
+      await expect(panel).toBeVisible();
+      await waitForChallenge(page);
+      await panel
+        .getByRole("button", { name: /^Give \$[\d.,]+ again$/ })
+        .click();
+      await expect(page.getByText(WORDS.received)).toBeVisible();
+      await expect.poll(() => posts.length).toBe(3);
+      expect(posts[1]?.key).not.toBe(posts[0]?.key);
+      expect(posts[2]?.key).toBe(posts[1]?.key);
+      expect(posts[2]?.repeatDecision).toBe("confirmed_repeat");
+      expect(posts[2]?.challengeToken).toBeTruthy();
+      const log = await stubLog(page);
+      expect(log.confirms).toHaveLength(1);
+    } finally {
+      await removeDonorLogin(login);
+    }
+  });
+
+  test("item 61 fix round: each of the prompt's three states and the busy state (last list C2) is clean under axe; Tab goes to Confirm then Stop; Stop and Escape give focus back to Give and take no payment", async ({
+    page,
+  }) => {
+    const email = `repeat3-${Date.now()}@example.test`;
+    const password = `Journey-${Date.now()}-pass!`;
+    const login = await createDonorLogin(email, password);
+    let releaseFirst = () => {};
+    const firstAnswer = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+    try {
+      const states = [
+        {
+          state: "paid",
+          priorAmountCents: 3300,
+          minutesAgo: 3,
+          amountCents: 3300,
+        },
+        {
+          state: "processing",
+          priorAmountCents: 3300,
+          minutesAgo: 1,
+          amountCents: 3300,
+        },
+        { state: "unavailable", amountCents: 3300 },
+      ];
+      let answered = 0;
+      await page.context().route("**/api/donate", async (route) => {
+        if (route.request().method() !== "POST") return route.continue();
+        const repeatCheck = states[Math.min(answered, states.length - 1)];
+        answered += 1;
+        if (answered === 1) await firstAnswer;
+        return route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({ repeatCheck }),
+        });
+      });
+      await signInOnHome(page, world.hosts.homeA, email, password);
+      await page.goto(
+        checkoutUrl(world.hosts.homeA, `fund_id=${world.funds.A1}&amount=33`),
+      );
+      const give = page.getByRole("button", { name: /^Give \$[\d.,]+$/ });
+      const panel = page.getByRole("region", {
+        name: "About your earlier gift",
+      });
+      for (const [stop, key] of [
+        ["Don't give again", "Enter"],
+        ["Don't give again", "Escape"],
+        ["Stop here", "Enter"],
+      ] as const) {
+        await waitForChallenge(page);
+        await give.click();
+        if (answered <= 1) {
+          try {
+            await expect(
+              page.locator('[data-checkout-gift][aria-busy="true"]'),
+            ).toBeAttached();
+            await expect(give).toHaveAttribute("aria-disabled", "true");
+            await expect(page.locator("#checkout-amount")).toBeDisabled();
+            await expectNoSeriousAxeViolations(page);
+          } finally {
+            releaseFirst();
+          }
+        }
+        await expect(panel).toBeVisible();
+        await expect(panel).toBeFocused();
+        await waitForChallenge(page);
+        const confirm = panel.getByRole("button").first();
+        await expect(confirm).toBeEnabled();
+        await expectNoSeriousAxeViolations(page);
+        await page.keyboard.press("Tab");
+        await expect(confirm).toBeFocused();
+        await page.keyboard.press("Tab");
+        await expect(panel.getByRole("button", { name: stop })).toBeFocused();
+        await page.keyboard.press(key);
+        await expect(panel).toBeHidden();
+        await expect(
+          page.getByText("This page didn't take another payment."),
+        ).toBeVisible();
+        await expect(give).toBeFocused();
+      }
+      expect(answered).toBe(3);
+      const log = await stubLog(page);
+      expect(log.confirms).toHaveLength(0);
+    } finally {
+      releaseFirst();
       await removeDonorLogin(login);
     }
   });
