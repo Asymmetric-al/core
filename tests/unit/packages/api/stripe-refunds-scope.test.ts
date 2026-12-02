@@ -495,7 +495,7 @@ describe("AL-2681 part C-2b: refund reconciliation lives with the refund helpers
     },
   );
 
-  it("K2: recovery releases unsubmitted claims, replays submitted keys only inside retention, and preserves uncertain legacy claims", async () => {
+  it("K2: a failed read proves nothing after retention, so the next scan can record the refund", async () => {
     const db = donationsDb();
     const attempt = {
       id: "attempt-aged-1",
@@ -700,7 +700,8 @@ describe("AL-2681 part C-2b: refund reconciliation lives with the refund helpers
         }),
       }),
     );
-    list.mockRejectedValueOnce(new Error("final provider read unavailable"));
+    const createsBeforeOutage = create.mock.calls.length;
+    list.mockRejectedValueOnce(new Error("provider read unavailable"));
     await reconcileAgedClaimedContributionRefundAttempt({
       supabaseAdmin: db.client,
       attempt: expired,
@@ -708,10 +709,39 @@ describe("AL-2681 part C-2b: refund reconciliation lives with the refund helpers
     });
     expect(h.note).toHaveBeenLastCalledWith(
       expect.objectContaining({
-        needsPerson: true,
-        reason: expect.stringMatching(/window/i),
+        needsPerson: false,
+        reason: expect.stringMatching(/check again/i),
       }),
     );
+    list.mockResolvedValueOnce({
+      has_more: false,
+      data: [
+        {
+          id: "re_after_outage",
+          status: "pending",
+          metadata: { refund_attempt_id: expired.id },
+        },
+      ],
+    });
+    await expect(
+      reconcileAgedClaimedContributionRefundAttempt({
+        supabaseAdmin: db.client,
+        attempt: expired,
+        stripe,
+      }),
+    ).resolves.toMatchObject({
+      action: "refund_pending",
+      providerRefundId: "re_after_outage",
+    });
+    expect(h.finalizeAttempt).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        attempt: expired,
+        providerOutcome: expect.objectContaining({
+          referenceId: "re_after_outage",
+        }),
+      }),
+    );
+    expect(create).toHaveBeenCalledTimes(createsBeforeOutage);
     const legacyStripe = {
       refunds: {
         list: vi.fn().mockResolvedValue({
