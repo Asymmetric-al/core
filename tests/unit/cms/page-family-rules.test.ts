@@ -4,18 +4,37 @@ const USER = "00000000-0000-4000-8000-0000000000a1";
 const TENANT = "00000000-0000-4000-8000-000000000101";
 const OTHER = "00000000-0000-4000-8000-000000000102";
 const MISSIONARY = "20000000-0000-0000-0000-000000000001";
+const DO_NOT_PUBLISH_MISSIONARY = "20000000-0000-0000-0000-000000000002";
 const FOREIGN_MISSIONARY = "20000000-0000-0000-0000-000000000009";
 const FUND = "21000000-0000-0000-0000-000000000001";
 const SYSTEM_FUND = "21000000-0000-0000-0000-000000000002";
+const DO_NOT_PUBLISH_FUND = "21000000-0000-0000-0000-000000000003";
 const FOREIGN_FUND = "21000000-0000-0000-0000-000000000009";
 
 const missionaries = [
-  { id: MISSIONARY, tenant_id: TENANT, profile_id: "p1", display_name: "Ana" },
+  {
+    id: MISSIONARY,
+    tenant_id: TENANT,
+    public_name: "Ana",
+    security_level: "standard",
+    security_level_source: "confirmed",
+    do_not_publish: false,
+  },
+  {
+    id: DO_NOT_PUBLISH_MISSIONARY,
+    tenant_id: TENANT,
+    public_name: "Hidden Worker",
+    security_level: "restricted",
+    security_level_source: "manual",
+    do_not_publish: true,
+  },
   {
     id: FOREIGN_MISSIONARY,
     tenant_id: OTHER,
-    profile_id: "p2",
-    display_name: "Bo",
+    public_name: "Bo",
+    security_level: "standard",
+    security_level_source: "confirmed",
+    do_not_publish: false,
   },
 ];
 const funds = [
@@ -23,22 +42,41 @@ const funds = [
     id: FUND,
     tenant_id: TENANT,
     system_purpose: null,
-    name: "Wells",
-    description: null,
+    public_name: "Wells",
+    public_description: null,
+    is_active: true,
+    missionary_id: null,
+    do_not_publish: false,
   },
   {
     id: SYSTEM_FUND,
     tenant_id: TENANT,
     system_purpose: "fee_cover",
-    name: "Fees",
-    description: null,
+    public_name: "Fees",
+    public_description: null,
+    is_active: true,
+    missionary_id: null,
+    do_not_publish: false,
+  },
+  {
+    id: DO_NOT_PUBLISH_FUND,
+    tenant_id: TENANT,
+    system_purpose: null,
+    public_name: "Hidden Fund",
+    public_description: null,
+    is_active: true,
+    missionary_id: DO_NOT_PUBLISH_MISSIONARY,
+    do_not_publish: true,
   },
   {
     id: FOREIGN_FUND,
     tenant_id: OTHER,
     system_purpose: null,
-    name: "Other",
-    description: null,
+    public_name: "Other",
+    public_description: null,
+    is_active: true,
+    missionary_id: null,
+    do_not_publish: false,
   },
 ];
 
@@ -60,47 +98,53 @@ vi.mock("@supabase/ssr", () => ({
         },
         rpc: async (
           fn: string,
-          args: { p_tenant_id: string; p_ids: string[] },
+          args: {
+            p_tenant_id: string;
+            p_missionary_id?: string;
+            p_fund_id?: string;
+          },
         ) => {
-          if (fn !== "crm_missionary_labels") throw new Error(fn);
-          return {
-            data: missionaries
-              .filter(
-                (row) =>
-                  row.tenant_id === args.p_tenant_id &&
-                  args.p_ids.includes(row.id),
-              )
-              .map((row) => ({
-                id: row.id,
-                profile_id: row.profile_id,
-                member_profile_id: row.profile_id,
-                display_name: row.display_name,
-                email: null,
-              })),
-            error: null,
-          };
-        },
-        from: (table: string) => {
-          if (table !== "funds") throw new Error(table);
-          const filters: Array<(row: (typeof funds)[number]) => boolean> = [];
-          const chain = {
-            select: () => chain,
-            is: (column: string, value: null) => {
-              filters.push((row) => row[column as "system_purpose"] === value);
-              return chain;
-            },
-            eq: (column: string, value: string) => {
-              filters.push((row) => row[column as "id"] === value);
-              return chain;
-            },
-            maybeSingle: async () => ({
-              data:
-                funds.find((row) => filters.every((filter) => filter(row))) ??
-                null,
+          if (fn === "web_studio_missionary_subject") {
+            return {
+              data: missionaries
+                .filter(
+                  (row) =>
+                    row.tenant_id === args.p_tenant_id &&
+                    row.id === args.p_missionary_id &&
+                    !row.do_not_publish,
+                )
+                .map((row) => ({
+                  id: row.id,
+                  public_name: row.public_name,
+                  security_level: row.security_level,
+                  security_level_source: row.security_level_source,
+                })),
               error: null,
-            }),
-          };
-          return chain;
+            };
+          }
+          if (fn === "web_studio_fund_subject") {
+            return {
+              data: funds
+                .filter(
+                  (row) =>
+                    row.tenant_id === args.p_tenant_id &&
+                    row.id === args.p_fund_id &&
+                    row.system_purpose === null &&
+                    !row.do_not_publish,
+                )
+                .map((row) => ({
+                  id: row.id,
+                  public_name: row.public_name,
+                  public_description: row.public_description,
+                  is_active: row.is_active,
+                  missionary_id: row.missionary_id,
+                  worker_security_level: null,
+                  worker_security_level_source: null,
+                })),
+              error: null,
+            };
+          }
+          throw new Error(fn);
         },
       };
     },
@@ -213,6 +257,16 @@ describe("test 6: each page family's rule, checked on the caller's own session",
     [
       "a fund with system_purpose set",
       { family: "project", fundId: SYSTEM_FUND },
+      "fundId",
+    ],
+    [
+      "a do_not_publish missionary",
+      { family: "missionary", missionaryId: DO_NOT_PUBLISH_MISSIONARY },
+      "missionaryId",
+    ],
+    [
+      "a fund of a do_not_publish worker",
+      { family: "project", fundId: DO_NOT_PUBLISH_FUND },
       "fundId",
     ],
   ])("refuses %s", async (_label, merged, path) => {

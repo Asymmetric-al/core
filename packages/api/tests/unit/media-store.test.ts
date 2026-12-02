@@ -30,7 +30,7 @@ import type { AuthenticatedContext } from "@asym/auth/context";
 type AssetRow = {
   id: string;
   tenant_id: string;
-  status: "uploading" | "ready" | "failed" | "deleted";
+  status: "uploading" | "ready" | "failed" | "contained" | "deleted";
   declared_byte_size: number;
   declared_mime_type: string;
   mime_type: string | null;
@@ -1970,5 +1970,181 @@ describe("WP7 2a: finalize lanes (never-item 3)", () => {
     expect(
       await finalizeMediaUpload(missionary, { assetId: own, ...ministry }),
     ).toMatchObject({ id: own, status: "ready" });
+  });
+});
+
+describe("AL-2680 WP7 PR 3 R6: contained media asset custody state", () => {
+  const tenantA = randomUUID();
+  const authA = makeAuth(tenantA);
+
+  beforeEach(() => {
+    fakeState.rows.clear();
+    fakeState.objects.clear();
+    fakeState.ministryUploads.clear();
+    fakeState.uploadCalls = [];
+    fakeState.removeCalls = [];
+    fakeState.signedUploadCalls = [];
+    fakeState.downloadCalls = [];
+    fakeState.streamDownloadCalls = [];
+    fakeState.onBeforeCasUpdate = null;
+    fakeState.onBeforeStagingDownload = null;
+    fakeState.onAfterUpload = null;
+    fakeState.nextDownloadError = null;
+    fakeState.nextStreamError = null;
+    fakeState.nextUploadError = null;
+    fakeState.nextUpdateError = null;
+    fakeState.nextStreamBody = null;
+  });
+
+  function seedContainedAsset(assetId: string, uploadedBy?: string): AssetRow {
+    const hash = createHash("sha256")
+      .update(`contained-${assetId}`)
+      .digest("hex");
+    const masterKey = buildMediaMasterKey(tenantA, hash);
+    const variants: AssetRow["variants"] = {};
+    const body = Buffer.from([0xff, 0xd8, 0xff, 0xd9]);
+    fakeState.objects.set(masterKey, {
+      bytes: body,
+      contentType: "image/jpeg",
+      version: 1,
+    });
+    for (const name of MEDIA_VARIANT_NAMES) {
+      const key = buildMediaVariantKey(tenantA, hash, name);
+      variants[name] = {
+        key,
+        width: MEDIA_VARIANT_WIDTHS[name],
+        height: 240,
+        byte_size: body.byteLength,
+        mime_type: "image/jpeg",
+      };
+      fakeState.objects.set(key, {
+        bytes: body,
+        contentType: "image/jpeg",
+        version: 1,
+      });
+    }
+    const row: AssetRow = {
+      ...makeRow({ id: assetId, tenant_id: tenantA }),
+      status: "contained",
+      mime_type: "image/jpeg",
+      content_hash: hash,
+      master_key: masterKey,
+      variants,
+      byte_size: body.byteLength,
+      width: 1600,
+      height: 1200,
+    };
+    fakeState.rows.set(assetId, row);
+    if (uploadedBy) {
+      fakeState.ministryUploads.set(assetId, {
+        tenant_id: tenantA,
+        asset_id: assetId,
+        created_by: uploadedBy,
+      });
+    }
+    return row;
+  }
+
+  it("refuses readMediaVariant with 404 (never 500) for default/master and every variant of a contained asset without downloading bytes", async () => {
+    const assetId = randomUUID();
+    seedContainedAsset(assetId);
+
+    for (const variant of [undefined, null, ...MEDIA_VARIANT_NAMES] as const) {
+      await expect(
+        readMediaVariant(authA, { assetId, variant }),
+      ).rejects.toMatchObject({ status: 404 });
+    }
+    expect(fakeState.downloadCalls).toEqual([]);
+    expect(fakeState.streamDownloadCalls).toEqual([]);
+    expect(fakeState.rows.get(assetId)?.status).toBe("contained");
+  });
+
+  it("refuses issueSignedUpload and finalizeMediaUpload (cms and ministry lanes) with 404 (never 500) when meeting a contained row and never resurrects it to ready", async () => {
+    const cmsContainedId = randomUUID();
+    const ministryContainedId = randomUUID();
+    seedContainedAsset(cmsContainedId);
+    seedContainedAsset(ministryContainedId, authA.userId);
+
+    await expect(
+      issueSignedUpload(authA, { assetId: cmsContainedId }),
+    ).rejects.toMatchObject({ status: 404 });
+    await expect(
+      finalizeMediaUpload(authA, { assetId: cmsContainedId, lane: "cms" }),
+    ).rejects.toMatchObject({ status: 404 });
+
+    const assignmentId = randomUUID();
+    const missionary: AuthenticatedContext = {
+      ...authA,
+      role: "missionary",
+      memberships: [
+        {
+          tenantId: tenantA,
+          role: "missionary",
+          isActive: true,
+          staffRole: null,
+          isTenantAdmin: false,
+        },
+      ],
+      assignment: {
+        userId: authA.userId,
+        tenantId: tenantA,
+        assignmentId,
+        membershipRole: "missionary",
+        revision: "1",
+        staffRole: null,
+        isTenantAdmin: false,
+      },
+    };
+    const sessionClient = {
+      rpc: vi.fn().mockResolvedValue({
+        data: [
+          {
+            id: assignmentId,
+            user_id: authA.userId,
+            tenant_id: tenantA,
+            role: "missionary",
+          },
+        ],
+        error: null,
+      }),
+    };
+
+    await expect(
+      issueSignedUpload(missionary, { assetId: ministryContainedId }),
+    ).rejects.toMatchObject({ status: 404 });
+    await expect(
+      finalizeMediaUpload(missionary, {
+        assetId: ministryContainedId,
+        lane: "ministry",
+        sessionClient,
+      }),
+    ).rejects.toMatchObject({ status: 404 });
+
+    expect(fakeState.signedUploadCalls).toEqual([]);
+    expect(fakeState.downloadCalls).toEqual([]);
+    expect(fakeState.uploadCalls).toEqual([]);
+    expect(fakeState.rows.get(cmsContainedId)?.status).toBe("contained");
+    expect(fakeState.rows.get(ministryContainedId)?.status).toBe("contained");
+  });
+
+  it("refuses with 404 and leaves the row contained when containment races before publish_media_finalize", async () => {
+    const assetId = randomUUID();
+    fakeState.rows.set(assetId, makeRow({ id: assetId, tenant_id: tenantA }));
+    fakeState.objects.set(buildMediaStagingKey(tenantA, assetId), {
+      bytes: await createDirtyJpeg(640, 480),
+      contentType: "image/jpeg",
+      version: 1,
+    });
+    fakeState.onBeforeCasUpdate = (id) => {
+      const current = fakeState.rows.get(id);
+      if (current) {
+        fakeState.rows.set(id, { ...current, status: "contained" });
+      }
+    };
+
+    await expect(
+      finalizeMediaUpload(authA, { assetId, lane: "cms" }),
+    ).rejects.toMatchObject({ status: 404 });
+    expect(fakeState.rows.get(assetId)?.status).toBe("contained");
   });
 });

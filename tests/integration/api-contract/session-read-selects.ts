@@ -14,10 +14,45 @@ export const SESSION_READ_SELECTS: readonly SessionReadSelect[] = [
       "Mission Control reads revisions on the caller's session; service_role has no privilege on ministry_profile_revisions.",
   },
   {
+    file: "packages/api/src/admin/publication-reach-default.ts",
+    table: "publication_reach_defaults",
+    match: "default_reach, reason, set_at",
+    reason:
+      "Mission Control reads the organization publication reach default on the caller's session; service_role has no privilege on publication_reach_defaults.",
+  },
+  {
     file: "packages/api/src/profile/revisions.ts",
     table: "ministry_profile_revisions",
     match: "story, tagline, display_name, photo_asset_id, review_state",
     reason:
       "Missionaries read their own revision on the caller's session; service_role has no privilege on ministry_profile_revisions.",
+  },
+  {
+    file: "packages/api/src/cms/publish/reads.ts",
+    table: "site_release_heads",
+    match: "status, path, release_id, head_revision, withdrawal_cause",
+    reason:
+      "Web Studio reads release heads on the caller's session; service_role has no privilege on site_release_heads.",
+  },
+  {
+    file: "packages/api/src/cms/publish/reads.ts",
+    table: "publication_reach_defaults",
+    match: "default_reach",
+    reason:
+      "Web Studio reads the organization publication reach default on the caller's session; service_role has no privilege on publication_reach_defaults.",
+  },
+  {
+    file: "packages/api/src/cms/publish/reads.ts",
+    table: "site_releases",
+    match: "reach, doc_version_id, doc_updated_at, published_at",
+    reason:
+      "Web Studio reads the live site_releases record on the caller's session; service_role has no privilege on site_releases.",
+  },
+  {
+    file: "packages/api/src/cms/publish/reads.ts",
+    table: "site_release_heads",
+    match: "id, doc_kind",
+    reason:
+      "Web Studio delete guard checks live release heads on the caller's session; service_role has no privilege on site_release_heads.",
   },
 ];
