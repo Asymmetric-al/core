@@ -1,4 +1,9 @@
 import { isServeUnderPathsEnabled } from "@asym/database/app-base-path";
+import {
+  sessionCookieClient,
+  sessionCookiePolicyForHeaders,
+  sessionCookiePolicyForRequest,
+} from "@asym/database/session-cookie";
 import { getSupabasePublicConfig } from "@asym/database/supabase/config";
 import { createServerClient, parseCookieHeader } from "@supabase/ssr";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
@@ -151,27 +156,23 @@ async function createAuthContextClient(
   try {
     const cookieStore = await cookies();
     if (!request) await connection();
+    const policy = sessionCookiePolicyForHeaders(await headers());
+    if (!policy) return null;
 
-    return createServerClient(url, key, {
-      cookies: {
-        getAll() {
-          return cookieStore.getAll();
-        },
-        setAll(
-          cookiesToSet: Array<{
-            name: string;
-            value: string;
-            options?: Parameters<typeof cookieStore.set>[2];
-          }>,
-        ) {
+    return createServerClient(
+      url,
+      key,
+      sessionCookieClient(policy, {
+        getAll: () => cookieStore.getAll(),
+        setAll(cookiesToSet) {
           try {
             cookiesToSet.forEach(({ name, value, options }) =>
               cookieStore.set(name, value, options),
             );
           } catch {}
         },
-      },
-    });
+      }).options,
+    );
   } catch (error) {
     unstable_rethrow(error);
 
@@ -185,14 +186,13 @@ async function createAuthContextClient(
       typeof value === "string" ? [{ name, value }] : [],
     );
 
-    return createServerClient(url, key, {
-      cookies: {
-        getAll() {
-          return requestCookies;
-        },
-        setAll() {},
-      },
-    });
+    const policy = sessionCookiePolicyForRequest(request);
+    if (!policy) return null;
+    return createServerClient(
+      url,
+      key,
+      sessionCookieClient(policy, { getAll: () => requestCookies }).options,
+    );
   }
 }
 

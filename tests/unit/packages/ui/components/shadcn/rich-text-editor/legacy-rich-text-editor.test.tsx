@@ -96,12 +96,20 @@ describe("#2407a LegacyRichTextEditor image upload (B)", () => {
     expect(JSON.stringify(onChange.mock.calls)).not.toContain("image");
   });
 
-  it("does not call the route without a session token", async () => {
-    h.getSession.mockResolvedValue({ data: { session: null } });
-    const fetch = vi.spyOn(globalThis, "fetch");
-    upload();
-    await waitFor(() => expect(h.toastError).toHaveBeenCalled());
-    expect(fetch).not.toHaveBeenCalled();
+  it("reads no session in the page and sends no token, so the route reads the request's own cookie (D-18, AL-2671 N6 PR 1: no page script holds a session token)", async () => {
+    const fetch = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(
+        Response.json(
+          { url: "https://cdn/editor/x.png", path: "p" },
+          { status: 201 },
+        ),
+      );
+    const { onChange } = upload();
+    await waitFor(() => expect(onChange).toHaveBeenCalled());
+    expect(h.getSession).not.toHaveBeenCalled();
+    const [, init] = fetch.mock.calls[0]! as [string, RequestInit];
+    expect(new Headers(init.headers).has("authorization")).toBe(false);
     expect(h.from).not.toHaveBeenCalled();
   });
 });

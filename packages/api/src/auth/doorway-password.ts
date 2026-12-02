@@ -5,9 +5,11 @@ import {
   type KeySetWatch,
 } from "@asym/auth/password-recovery-session";
 import { appBasePath } from "@asym/database/app-base-path";
+import { sessionCookieClears } from "@asym/database/session-cookie";
 import {
   createAnonymousClient,
   createClient,
+  requestSessionCookiePolicy,
 } from "@asym/database/supabase/server";
 import { cookies } from "next/headers";
 import { z } from "zod";
@@ -50,8 +52,6 @@ import {
   type LandingKey,
 } from "../identity/protected-links";
 import { clearSignInAccount } from "../identity/sign-in-limits";
-
-const AUTH_COOKIE = /^sb-.+-auth-token(?:\.\d+)?$/;
 
 export type Supabase = Awaited<ReturnType<typeof createClient>>;
 export type VerifiedClient = NonNullable<
@@ -195,9 +195,10 @@ export async function endLandingSession(
   } catch {}
   console.error(`[auth] ${kind}_session_not_ended`);
   const jar = await cookies();
-  for (const { name } of jar.getAll())
-    if (AUTH_COOKIE.test(name))
-      jar.set(name, "", { path: "/", maxAge: 0, expires: new Date(0) });
+  const policy = await requestSessionCookiePolicy();
+  if (!policy) return;
+  for (const clear of sessionCookieClears(policy, jar.getAll()))
+    jar.set(clear.name, "", { ...clear.options, expires: new Date(0) });
 }
 
 async function heldRecoverySession(

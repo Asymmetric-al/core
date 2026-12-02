@@ -74,7 +74,7 @@ function context(membership: Partial<AuthMembership> | null): AuthContext {
 
 const request = () =>
   new NextRequest("https://admin.example.test/api/x", {
-    headers: { cookie: "sb-local-auth-token=test-session" },
+    headers: { cookie: "__Host-sb-127-auth-token=test-session" },
   });
 const ok = vi.fn(async () => NextResponse.json({ ok: true }));
 

@@ -5,13 +5,12 @@ import { unstable_rethrow } from "next/navigation";
 import { connection } from "next/server";
 import { cache } from "react";
 
-import { FRONT_HEADER_PREFIX } from "./front";
 import {
+  carriesScopeOrFrontHeader,
   isOperationsAddress,
   isOperationsSignIn,
   operationsNamesFromEnv,
 } from "./operator-area";
-import { PAGE_SCOPE_HEADERS } from "./request-headers";
 
 export interface OperatorAdmission {
   readonly admitted: boolean;
@@ -19,16 +18,6 @@ export interface OperatorAdmission {
 
 const REFUSED: OperatorAdmission = { admitted: false };
 const ADMITTED: OperatorAdmission = { admitted: true };
-
-type RequestHeaders = Awaited<ReturnType<typeof headers>>;
-
-function carriesScopeOrFrontHeader(requestHeaders: RequestHeaders): boolean {
-  if (PAGE_SCOPE_HEADERS.some((name) => requestHeaders.has(name))) return true;
-  for (const name of requestHeaders.keys()) {
-    if (name.toLowerCase().startsWith(FRONT_HEADER_PREFIX)) return true;
-  }
-  return false;
-}
 
 export async function readOperationsSignIn(): Promise<boolean> {
   if (!isServeUnderPathsEnabled()) return false;

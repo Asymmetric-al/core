@@ -1,7 +1,6 @@
 "use client";
 
 import { ownApiFetch } from "@asym/database/own-api";
-import { createBrowserClient } from "@asym/database/supabase";
 import {
   uploadToCloudinary,
   isCloudinaryEnabled,
@@ -45,7 +44,6 @@ export interface ImageUploadProps {
   children?: React.ReactNode;
   disabled?: boolean;
   uploadFile?: (file: File) => Promise<string>;
-  useBackendProcessing?: boolean;
   triggerAriaLabel?: string;
 }
 
@@ -206,7 +204,6 @@ async function uploadWithBackendProcessing(
   blob: Blob,
   bucket: string,
   path: string,
-  token: string,
 ): Promise<string> {
   const formData = new FormData();
   formData.append("file", blob, "image.webp");
@@ -215,9 +212,6 @@ async function uploadWithBackendProcessing(
 
   const response = await ownApiFetch("/api/upload/image", {
     method: "POST",
-    headers: {
-      Authorization: `Bearer ${token}`,
-    },
     body: formData,
   });
 
@@ -228,32 +222,6 @@ async function uploadWithBackendProcessing(
 
   const data = await response.json();
   return data.url;
-}
-
-async function uploadDirectToStorage(
-  blob: Blob,
-  bucket: string,
-  path: string,
-  userId: string,
-  supabase: ReturnType<typeof createBrowserClient>,
-): Promise<string> {
-  const fileName = `${userId}-${Date.now()}.webp`;
-  const filePath = `${path}/${fileName}`;
-
-  const { error: uploadError } = await supabase.storage
-    .from(bucket)
-    .upload(filePath, blob, {
-      contentType: "image/webp",
-      upsert: true,
-    });
-
-  if (uploadError) throw uploadError;
-
-  const {
-    data: { publicUrl },
-  } = supabase.storage.from(bucket).getPublicUrl(filePath);
-
-  return publicUrl;
 }
 
 export function ImageUpload({
@@ -267,7 +235,6 @@ export function ImageUpload({
   children,
   disabled = false,
   uploadFile,
-  useBackendProcessing = true,
   triggerAriaLabel = "Upload image",
 }: ImageUploadProps) {
   const [isUploading, setIsUploading] = useState(false);
@@ -375,12 +342,6 @@ export function ImageUpload({
           toast.success("Image uploaded successfully");
           return;
         }
-        const supabase = createBrowserClient();
-        const {
-          data: { user },
-        } = await supabase.auth.getUser();
-        if (!user) throw new Error("Not authenticated");
-
         let publicUrl: string;
 
         if (isCloudinaryEnabled) {
@@ -414,25 +375,11 @@ export function ImageUpload({
           }
 
           publicUrl = cloudinaryData.secure_url;
-        } else if (useBackendProcessing) {
-          const {
-            data: { session },
-          } = await supabase.auth.getSession();
-          if (!session?.access_token) throw new Error("No session token");
-
+        } else {
           publicUrl = await uploadWithBackendProcessing(
             croppedBlob,
             bucket,
             path,
-            session.access_token,
-          );
-        } else {
-          publicUrl = await uploadDirectToStorage(
-            croppedBlob,
-            bucket,
-            path,
-            user.id,
-            supabase,
           );
         }
 
@@ -449,7 +396,7 @@ export function ImageUpload({
         uploadInProgressRef.current = false;
       }
     },
-    [bucket, path, onChange, uploadFile, useBackendProcessing],
+    [bucket, path, onChange, uploadFile],
   );
 
   const handleCancel = useCallback(() => {

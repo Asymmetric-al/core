@@ -9,16 +9,16 @@ function readRepoFile(path: string) {
 }
 
 describe("missionary donors page view-model contract", () => {
-  it("keeps the donors page view-model file-local and independent of useAuth return shape", () => {
+  it("keeps the donors page view-model file-local and independent of useAuth return shape (D-18, AL-2671 N6 PR 1 fix round 1, R4: the profile is the session route's named fields, SessionProfile, a Pick of the database Profile)", () => {
     const source = readRepoFile(
       "apps/missionary/app/donors/use-donors-page-view.tsx",
     );
 
     expect(source).toContain(
-      'import type { Profile } from "@asym/database/types";',
+      'import type { SessionProfile } from "@asym/auth/session-profile";',
     );
     expect(source).toContain("type DonorsPageViewModel = {");
-    expect(source).toContain("profile: Profile | null;");
+    expect(source).toContain("profile: SessionProfile | null;");
     expect(source).not.toContain("export type DonorsPageViewModel");
     expect(source).not.toContain('ReturnType<typeof useAuth>["profile"]');
   });

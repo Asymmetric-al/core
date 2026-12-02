@@ -126,6 +126,7 @@ export default defineConfig({
     "**/auth-members-invitations.spec.ts",
     "**/auth-sites-settings.spec.ts",
     "**/auth-operator-area.spec.ts",
+    "**/auth-session-cookie.spec.ts",
   ],
   outputDir: "test-results/auth-mail",
   fullyParallel: false,

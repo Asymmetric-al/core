@@ -1,4 +1,8 @@
 import { requestScopeHeaders } from "@asym/database/request-scope-headers";
+import {
+  sessionCookieClient,
+  sessionCookiePolicyForHeaders,
+} from "@asym/database/session-cookie";
 import { createServerClient } from "@supabase/ssr";
 
 import { readEditingActor } from "../access/tenant-context";
@@ -32,6 +36,14 @@ function parseCookieHeader(header: string | null | undefined) {
     .filter((cookie) => cookie.name.length > 0);
 }
 
+function requestAddress(req: PayloadRequest): URL | null {
+  try {
+    return req.url ? new URL(req.url) : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function openCoreSession(
   req: PayloadRequest,
   dependencies: Dependencies = {},
@@ -41,15 +53,18 @@ export async function openCoreSession(
   const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
   if (!actor || !url || !anonKey) return null;
   const cookies = parseCookieHeader(req.headers?.get("cookie"));
-  if (cookies.length === 0) return null;
+  if (cookies.length === 0 || !req.headers) return null;
+  const policy = sessionCookiePolicyForHeaders(
+    req.headers,
+    requestAddress(req),
+    { url },
+  );
+  if (!policy) return null;
   const client = (dependencies.createClient ?? createServerClient)(
     url,
     anonKey,
     {
-      cookies: {
-        getAll: () => cookies,
-        setAll: () => undefined,
-      },
+      ...sessionCookieClient(policy, { getAll: () => cookies }).options,
       global: {
         headers: requestScopeHeaders({
           tenantId: actor.tenantId,

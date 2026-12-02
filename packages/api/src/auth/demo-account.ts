@@ -9,6 +9,10 @@ import {
 import { markSharedOriginSessionChange } from "@asym/auth/clipboard-reset";
 import { DEMO_PROFILE_ID } from "@asym/auth/constants";
 import { APP_ROLES, type AppRole } from "@asym/auth/roles";
+import {
+  sessionCookieClient,
+  sessionCookiePolicyForRequest,
+} from "@asym/database/session-cookie";
 import { getSupabasePublicConfig } from "@asym/database/supabase/config";
 import { serverEnv } from "@asym/env";
 import { createServerClient } from "@supabase/ssr";
@@ -147,34 +151,28 @@ function createAuthClient(request: Request) {
     return { supabase: null, pendingCookies, pendingHeaders };
   }
 
+  const policy = sessionCookiePolicyForRequest(request);
+  if (!policy) {
+    return { supabase: null, pendingCookies, pendingHeaders };
+  }
   const requestCookies = parseCookieHeader(request.headers.get("cookie"));
 
-  const supabase = createServerClient(url, key, {
-    cookies: {
-      getAll() {
-        return requestCookies;
-      },
-      setAll(
-        cookiesToSet: {
-          name: string;
-          value: string;
-          options?: PendingCookie["options"];
-        }[],
-        cacheHeaders: Record<string, string> = {},
-      ) {
-        Object.entries(cacheHeaders).forEach(([name, value]) => {
-          pendingHeaders.set(name, value);
+  const session = sessionCookieClient(policy, {
+    getAll: () => requestCookies,
+    setAll(cookiesToSet, cacheHeaders) {
+      Object.entries(cacheHeaders).forEach(([name, value]) => {
+        pendingHeaders.set(name, value);
+      });
+      cookiesToSet.forEach((cookie) => {
+        pendingCookies.push({
+          name: cookie.name,
+          value: cookie.value,
+          options: cookie.options,
         });
-        cookiesToSet.forEach((cookie) => {
-          pendingCookies.push({
-            name: cookie.name,
-            value: cookie.value,
-            options: cookie.options,
-          });
-        });
-      },
+      });
     },
   });
+  const supabase = createServerClient(url, key, session.options);
 
   return { supabase, pendingCookies, pendingHeaders };
 }

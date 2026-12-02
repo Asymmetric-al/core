@@ -488,7 +488,7 @@ describe("on: readDocumentScope carries the name's generation (D-18, N2 part 2b:
     mocks.headers.set("x-asym-address-prefix", "/~finance");
   });
 
-  it("sets generation 7 from the trusted header", async () => {
+  it("sets generation 7 from the trusted header (D-18, fix round 1, R3: and the server's signal for the request's session, none here)", async () => {
     mocks.headers.set(NAME_GEN, "7");
     const scope = await readDocumentScope(authOf(P_FIN_A));
     expect(scope).toEqual({
@@ -497,6 +497,7 @@ describe("on: readDocumentScope carries the name's generation (D-18, N2 part 2b:
       assignmentId: P_FIN_A.id,
       addressPrefix: "/~finance",
       generation: 7,
+      sessionSignal: null,
     });
   });
 
@@ -544,7 +545,7 @@ describe.each([
       }
     });
 
-    it("getAuthContext() and readDocumentScope answer as without them, and the scope has today's keys", async () => {
+    it("getAuthContext() and readDocumentScope answer as without them, and the scope has today's keys (D-18, fix round 1, R3: and the server's signal for the request's session, none here)", async () => {
       mocks.rows = Q;
       mocks.headers.set("x-asym-role-class", "staff");
       const without = await getAuthContext();
@@ -560,10 +561,12 @@ describe.each([
         tenantId: TA,
         assignmentId: Q_A.id,
         addressPrefix: `/${TA}`,
+        sessionSignal: null,
       });
       expect(Object.keys(scope!).sort()).toEqual([
         "addressPrefix",
         "assignmentId",
+        "sessionSignal",
         "tenantId",
         "userId",
       ]);

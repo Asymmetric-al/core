@@ -275,8 +275,6 @@ describe("Item 6c & 6d: invitation fragment, doorway, chooser, reload notices, a
   it("prefixes signOutClientSession default redirect when on and keeps /login when off", async () => {
     await signOutClientSession({
       signOutOnServer: async () => ({ ok: true }),
-      createClient: () =>
-        ({ auth: { signOut: async () => ({ error: null }) } }) as never,
     });
     expect(loadMock.loadDocument).toHaveBeenCalledWith("/admin/login");
 
@@ -285,8 +283,6 @@ describe("Item 6c & 6d: invitation fragment, doorway, chooser, reload notices, a
     vi.stubEnv("CORE_APP_BASE_PATH", "");
     await signOutClientSession({
       signOutOnServer: async () => ({ ok: true }),
-      createClient: () =>
-        ({ auth: { signOut: async () => ({ error: null }) } }) as never,
     });
     expect(loadMock.loadDocument).toHaveBeenCalledWith("/login");
   });
