@@ -674,6 +674,55 @@ ALTER FUNCTION private.fold_name_for_screening(TEXT) OWNER TO postgres;
 REVOKE ALL ON FUNCTION private.fold_name_for_screening(TEXT) FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION private.fold_name_for_screening(TEXT) TO tenant_guard;
 
+CREATE FUNCTION private.web_address_segment_for_screening(p_text TEXT)
+RETURNS TEXT
+LANGUAGE sql
+IMMUTABLE
+PARALLEL SAFE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+  SELECT pg_catalog.left(
+    pg_catalog.btrim(
+      pg_catalog.regexp_replace(
+        pg_catalog.lower(pg_catalog.btrim(COALESCE(p_text, ''))),
+        '[^a-z0-9]+',
+        '-',
+        'g'
+      ),
+      '-'
+    ),
+    80
+  );
+$$;
+ALTER FUNCTION private.web_address_segment_for_screening(TEXT) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.web_address_segment_for_screening(TEXT) FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
+
+CREATE FUNCTION private.screened_address_lines(p_address TEXT)
+RETURNS SETOF TEXT
+LANGUAGE sql
+IMMUTABLE
+PARALLEL SAFE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+  SELECT ' ' || f.folded || ' '
+    FROM (SELECT private.fold_name_for_screening(p_address) AS folded) AS f
+   WHERE f.folded <> ''
+  UNION
+  SELECT '-' || s.seg || '-'
+    FROM (
+      SELECT private.web_address_segment_for_screening(raw_seg) AS seg
+        FROM pg_catalog.regexp_split_to_table(
+          pg_catalog.split_part(pg_catalog.split_part(COALESCE(p_address, ''), '#', 1), '?', 1),
+          '/'
+        ) AS raw_seg
+    ) AS s
+   WHERE s.seg <> '';
+$$;
+ALTER FUNCTION private.screened_address_lines(TEXT) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.screened_address_lines(TEXT) FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
+
 CREATE FUNCTION private.withheld_folded_names_for_parties(
   p_tenant_id UUID,
   p_party_ids UUID[] DEFAULT NULL
@@ -695,7 +744,12 @@ AS $$
              WHEN p.do_not_publish IS FALSE
                THEN NULLIF(private.fold_name_for_screening(p.public_alias), '')
              ELSE NULL
-           END AS allowed_alias
+           END AS allowed_alias,
+           CASE
+             WHEN p.do_not_publish IS FALSE
+               THEN NULLIF(private.web_address_segment_for_screening(p.public_alias), '')
+             ELSE NULL
+           END AS allowed_alias_slug
       FROM public.missionaries AS m
       JOIN public.parties AS p
         ON p.tenant_id = m.tenant_id
@@ -705,22 +759,22 @@ AS $$
        AND (p.do_not_publish IS TRUE OR p.security_level IN ('restricted', 'high_risk'))
   ),
   raw_names AS (
-    SELECT tw.party_id, tw.allowed_alias, tw.display_name AS raw_name
+    SELECT tw.party_id, tw.allowed_alias, tw.allowed_alias_slug, tw.display_name AS raw_name
       FROM target_workers AS tw
     UNION ALL
-    SELECT tw.party_id, tw.allowed_alias, tw.public_alias AS raw_name
+    SELECT tw.party_id, tw.allowed_alias, tw.allowed_alias_slug, tw.public_alias AS raw_name
       FROM target_workers AS tw
      WHERE tw.do_not_publish IS TRUE
        AND tw.public_alias IS NOT NULL
     UNION ALL
-    SELECT tw.party_id, tw.allowed_alias, pr.legal_name AS raw_name
+    SELECT tw.party_id, tw.allowed_alias, tw.allowed_alias_slug, pr.legal_name AS raw_name
       FROM target_workers AS tw
       JOIN private.party_restricted AS pr
         ON pr.tenant_id = p_tenant_id
        AND pr.party_id = tw.party_id
      WHERE pr.legal_name IS NOT NULL
     UNION ALL
-    SELECT tw.party_id, tw.allowed_alias, prof_name.val AS raw_name
+    SELECT tw.party_id, tw.allowed_alias, tw.allowed_alias_slug, prof_name.val AS raw_name
       FROM target_workers AS tw
       JOIN public.profiles AS prof
         ON prof.id = tw.profile_id
@@ -750,14 +804,14 @@ AS $$
       ) AS prof_name(val)
      WHERE prof_name.val IS NOT NULL
     UNION ALL
-    SELECT tw.party_id, tw.allowed_alias, rev.display_name AS raw_name
+    SELECT tw.party_id, tw.allowed_alias, tw.allowed_alias_slug, rev.display_name AS raw_name
       FROM target_workers AS tw
       JOIN public.ministry_profile_revisions AS rev
         ON rev.tenant_id = p_tenant_id
        AND rev.ministry_assignment_id = tw.worker_id
      WHERE rev.display_name IS NOT NULL
     UNION ALL
-    SELECT tw.party_id, tw.allowed_alias, f.name AS raw_name
+    SELECT tw.party_id, tw.allowed_alias, tw.allowed_alias_slug, f.name AS raw_name
       FROM target_workers AS tw
       JOIN public.funds AS f
         ON f.tenant_id = p_tenant_id
@@ -767,14 +821,27 @@ AS $$
   ),
   folded_names AS (
     SELECT private.fold_name_for_screening(rn.raw_name) AS folded,
-           rn.allowed_alias
+           private.web_address_segment_for_screening(rn.raw_name) AS addr_slug,
+           rn.allowed_alias,
+           rn.allowed_alias_slug
       FROM raw_names AS rn
      WHERE rn.raw_name IS NOT NULL
+  ),
+  patterns AS (
+    SELECT ' ' || fn.folded || ' ' AS pat
+      FROM folded_names AS fn
+     WHERE pg_catalog.strpos(fn.folded, ' ') > 0
+       AND (fn.allowed_alias IS NULL OR fn.folded <> fn.allowed_alias)
+    UNION
+    SELECT '-' || fn.addr_slug || '-' AS pat
+      FROM folded_names AS fn
+     WHERE pg_catalog.strpos(fn.folded, ' ') > 0
+       AND pg_catalog.strpos(fn.addr_slug, '-') > 0
+       AND (fn.allowed_alias IS NULL OR fn.folded <> fn.allowed_alias)
+       AND (fn.allowed_alias_slug IS NULL OR fn.addr_slug <> fn.allowed_alias_slug)
   )
-  SELECT COALESCE(pg_catalog.array_agg(DISTINCT fn.folded ORDER BY fn.folded), '{}'::TEXT[])
-    FROM folded_names AS fn
-   WHERE pg_catalog.strpos(fn.folded, ' ') > 0
-     AND (fn.allowed_alias IS NULL OR fn.folded <> fn.allowed_alias);
+  SELECT COALESCE(pg_catalog.array_agg(DISTINCT pt.pat ORDER BY pt.pat), '{}'::TEXT[])
+    FROM patterns AS pt;
 $$;
 ALTER FUNCTION private.withheld_folded_names_for_parties(UUID, UUID[]) OWNER TO postgres;
 REVOKE ALL ON FUNCTION private.withheld_folded_names_for_parties(UUID, UUID[]) FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
@@ -860,13 +927,9 @@ BEGIN
   IF v_type IN ('link', 'autolink') THEN
     v_url := COALESCE(p_node->'fields'->>'url', p_node->>'url');
     IF NULLIF(v_url, '') IS NOT NULL THEN
-      v_folded := private.fold_name_for_screening(v_url);
-      IF v_folded <> '' THEN
-        label_name := 'link address';
-        ord := 9;
-        line := ' ' || v_folded || ' ';
-        RETURN NEXT;
-      END IF;
+      RETURN QUERY
+        SELECT 'link address'::TEXT, 9::INTEGER, al.line
+          FROM private.screened_address_lines(v_url) AS al(line);
     END IF;
   END IF;
   IF pg_catalog.jsonb_typeof(p_node->'children') = 'array' THEN
@@ -936,12 +999,18 @@ BEGIN
       'mediaId', 'backgroundImageId', 'version',
       'openInNewTab', 'newTab', 'tag', 'listType', 'direction'
     ) THEN
-      v_folded := private.fold_name_for_screening(p_val #>> '{}');
-      IF v_folded <> '' THEN
-        label_name := p_label;
-        ord := p_ord;
-        line := ' ' || v_folded || ' ';
-        RETURN NEXT;
+      IF p_label IN ('page address', 'link address', 'navigation links') THEN
+        RETURN QUERY
+          SELECT p_label, p_ord, al.line
+            FROM private.screened_address_lines(p_val #>> '{}') AS al(line);
+      ELSE
+        v_folded := private.fold_name_for_screening(p_val #>> '{}');
+        IF v_folded <> '' THEN
+          label_name := p_label;
+          ord := p_ord;
+          line := ' ' || v_folded || ' ';
+          RETURN NEXT;
+        END IF;
       END IF;
     END IF;
     RETURN;
@@ -1014,13 +1083,9 @@ BEGIN
             END IF;
           END IF;
           IF v_nav ? 'href' THEN
-            v_folded := private.fold_name_for_screening(v_nav->>'href');
-            IF v_folded <> '' THEN
-              label_name := 'navigation links';
-              ord := 14;
-              line := ' ' || v_folded || ' ';
-              RETURN NEXT;
-            END IF;
+            RETURN QUERY
+              SELECT 'navigation links'::TEXT, 14::INTEGER, al.line
+                FROM private.screened_address_lines(v_nav->>'href') AS al(line);
           END IF;
         END IF;
       END LOOP;
@@ -1029,13 +1094,9 @@ BEGIN
   END IF;
 
   IF p_path IS NOT NULL THEN
-    v_folded := private.fold_name_for_screening(p_path);
-    IF v_folded <> '' THEN
-      label_name := 'page address';
-      ord := 2;
-      line := ' ' || v_folded || ' ';
-      RETURN NEXT;
-    END IF;
+    RETURN QUERY
+      SELECT 'page address'::TEXT, 2::INTEGER, al.line
+        FROM private.screened_address_lines(p_path) AS al(line);
   END IF;
 
   IF p_body IS NULL OR pg_catalog.jsonb_typeof(p_body) <> 'object' THEN
@@ -1052,22 +1113,14 @@ BEGIN
     END IF;
   END IF;
   IF p_body ? 'slug' THEN
-    v_folded := private.fold_name_for_screening(p_body->>'slug');
-    IF v_folded <> '' THEN
-      label_name := 'page address';
-      ord := 2;
-      line := ' ' || v_folded || ' ';
-      RETURN NEXT;
-    END IF;
+    RETURN QUERY
+      SELECT 'page address'::TEXT, 2::INTEGER, al.line
+        FROM private.screened_address_lines(p_body->>'slug') AS al(line);
   END IF;
   IF p_body ? 'path' THEN
-    v_folded := private.fold_name_for_screening(p_body->>'path');
-    IF v_folded <> '' THEN
-      label_name := 'page address';
-      ord := 2;
-      line := ' ' || v_folded || ' ';
-      RETURN NEXT;
-    END IF;
+    RETURN QUERY
+      SELECT 'page address'::TEXT, 2::INTEGER, al.line
+        FROM private.screened_address_lines(p_body->>'path') AS al(line);
   END IF;
   IF p_body ? 'summary' THEN
     v_folded := private.fold_name_for_screening(p_body->>'summary');
@@ -1254,8 +1307,8 @@ BEGIN
       FROM entries AS e
      WHERE EXISTS (
        SELECT 1
-         FROM pg_catalog.unnest(v_names) AS u(wn)
-        WHERE pg_catalog.strpos(e.line, ' ' || u.wn || ' ') > 0
+         FROM pg_catalog.unnest(v_names) AS u(pat)
+        WHERE pg_catalog.strpos(e.line, u.pat) > 0
      )
   )
   SELECT COALESCE(pg_catalog.array_agg(m.label_name ORDER BY m.ord, m.label_name), '{}'::TEXT[])
@@ -1533,8 +1586,8 @@ BEGIN
            pg_catalog.cardinality(v_withheld_names) > 0
            AND EXISTS (
              SELECT 1
-               FROM pg_catalog.unnest(v_withheld_names) AS wn(name)
-              WHERE pg_catalog.strpos(r.screened_text, ' ' || wn.name || ' ') > 0
+               FROM pg_catalog.unnest(v_withheld_names) AS wn(pat)
+              WHERE pg_catalog.strpos(r.screened_text, wn.pat) > 0
            )
          )
        )
@@ -1572,11 +1625,9 @@ BEGIN
          pg_catalog.cardinality(v_withheld_names) > 0
          AND EXISTS (
            SELECT 1
-             FROM pg_catalog.unnest(v_withheld_names) AS wn(name)
-            WHERE pg_catalog.strpos(
-              ' ' || private.fold_name_for_screening(h.path) || ' ',
-              ' ' || wn.name || ' '
-            ) > 0
+             FROM private.screened_address_lines(h.path) AS al(line)
+             JOIN pg_catalog.unnest(v_withheld_names) AS wn(pat)
+               ON pg_catalog.strpos(al.line, wn.pat) > 0
          )
        )
        OR EXISTS (
@@ -1593,8 +1644,8 @@ BEGIN
                 pg_catalog.cardinality(v_withheld_names) > 0
                 AND EXISTS (
                   SELECT 1
-                    FROM pg_catalog.unnest(v_withheld_names) AS wn(name)
-                   WHERE pg_catalog.strpos(r.screened_text, ' ' || wn.name || ' ') > 0
+                    FROM pg_catalog.unnest(v_withheld_names) AS wn(pat)
+                   WHERE pg_catalog.strpos(r.screened_text, wn.pat) > 0
                 )
               )
             )

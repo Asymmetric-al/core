@@ -3741,7 +3741,7 @@ describe.skipIf(!ADMIN_URL)(
 
         await tx.query("savepoint m_body_screened");
         const fnNoScreened = fnDef.replace(
-          "pg_catalog.strpos(r.screened_text, ' ' || wn.name || ' ') > 0",
+          "pg_catalog.strpos(r.screened_text, wn.pat) > 0",
           "false",
         );
         expect(fnNoScreened).not.toBe(fnDef);
