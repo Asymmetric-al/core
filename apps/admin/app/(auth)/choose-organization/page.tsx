@@ -1,5 +1,5 @@
 import { loadOrganizationChoices } from "@asym/api/auth/organization-choices";
-import { SignedInDocument } from "@asym/auth/session-document";
+import { bindSignedInDocument } from "@asym/auth/session-document";
 import { redirectInTenant } from "@asym/auth/tenant-server";
 import { AuthScreenSkeleton } from "@asym/ui/components/auth/AuthScreenSkeleton";
 import {
@@ -49,19 +49,15 @@ async function Choices({ searchParams }: ChooseOrganizationPageProps) {
   // A failed read is an alert with a way to try again, not the error page
   // (council round 1, A9).
   if (choices.kind === "unavailable") {
-    return (
-      <SignedInDocument>
-        <OrganizationChooserUnavailable retryHref={choices.retryHref} />
-      </SignedInDocument>
+    return bindSignedInDocument(
+      <OrganizationChooserUnavailable retryHref={choices.retryHref} />,
     );
   }
   const options = choices.organizations.flatMap((o) => o.options);
   if (options.length === 0) return redirectInTenant("/no-access");
   // Nothing to choose: go straight there, where the proxy decides again.
   if (options.length === 1) return redirectInTenant(options[0]!.href);
-  return (
-    <SignedInDocument>
-      <OrganizationChooser organizations={choices.organizations} />
-    </SignedInDocument>
+  return bindSignedInDocument(
+    <OrganizationChooser organizations={choices.organizations} />,
   );
 }

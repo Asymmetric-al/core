@@ -44,6 +44,15 @@ const h = vi.hoisted(() => ({
   inviteMail: vi.fn(),
 }));
 
+vi.mock("@asym/auth/staff-session", () => ({
+  readStaffSession: async () => ({
+    state: "active",
+    userId: "00000000-0000-4000-9000-000000000001",
+    sessionId: "session",
+    proof: "password",
+  }),
+}));
+
 vi.mock(
   "../../../../../packages/api/src/auth/invitation-link",
   async (importActual) => ({

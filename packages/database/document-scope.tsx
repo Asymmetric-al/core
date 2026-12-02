@@ -529,7 +529,8 @@ export type DocumentScopeForSend =
   | { readonly kind: "retired" };
 
 export function readDocumentScopeForSend(): DocumentScopeForSend {
-  if (typeof window === "undefined") return { kind: "unscoped" };
+  if (typeof window === "undefined" || (!fixedScope && !sessionBound))
+    return { kind: "unscoped" };
   checkSessionPerson();
   if (retired) return { kind: "retired" };
   if (!fixedScope) return { kind: "unscoped" };

@@ -1,4 +1,4 @@
-import { SignedInDocument } from "@asym/auth/session-document";
+import { bindSignedInDocument } from "@asym/auth/session-document";
 import {
   createAnonymousClient,
   createClient,
@@ -117,5 +117,5 @@ async function CheckoutRequest({ searchParams }: CheckoutPageProps) {
       signedInEmail={email}
     />
   );
-  return email ? <SignedInDocument>{checkout}</SignedInDocument> : checkout;
+  return email ? bindSignedInDocument(checkout) : checkout;
 }

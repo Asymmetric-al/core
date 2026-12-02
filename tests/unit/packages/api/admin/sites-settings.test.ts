@@ -18,6 +18,15 @@ const h = vi.hoisted(() => ({
   auditLog: vi.fn(),
 }));
 
+vi.mock("@asym/auth/staff-session", () => ({
+  readStaffSession: async () => ({
+    state: "active",
+    userId: "00000000-0000-4000-9000-000000000001",
+    sessionId: "session",
+    proof: "password",
+  }),
+}));
+
 vi.mock("@asym/auth/context", async (importOriginal) => ({
   ...(await importOriginal<typeof AuthModule>()),
   getAuthContext: h.auth,

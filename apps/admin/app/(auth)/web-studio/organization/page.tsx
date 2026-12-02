@@ -1,5 +1,5 @@
 import { loadWebStudioOrganizationChoices } from "@asym/api/auth/organization-choices";
-import { SignedInDocument } from "@asym/auth/session-document";
+import { bindSignedInDocument } from "@asym/auth/session-document";
 import { redirectInTenant } from "@asym/auth/tenant-server";
 import {
   safeWebStudioNext,
@@ -70,20 +70,18 @@ async function Choices({ searchParams }: WebStudioOrganizationPageProps) {
     );
   }
   if (choices.kind === "unavailable") {
-    return (
-      <SignedInDocument>
-        <main className="flex min-h-dvh items-center justify-center bg-muted px-4 py-8">
-          <div className="w-full max-w-md">
-            <Alert variant="destructive">
-              <AlertTitle>Your organizations didn’t load</AlertTitle>
-              <AlertDescription>
-                Reload the page to try again. Web Studio opens once it knows
-                which organization you work in.
-              </AlertDescription>
-            </Alert>
-          </div>
-        </main>
-      </SignedInDocument>
+    return bindSignedInDocument(
+      <main className="flex min-h-dvh items-center justify-center bg-muted px-4 py-8">
+        <div className="w-full max-w-md">
+          <Alert variant="destructive">
+            <AlertTitle>Your organizations didn’t load</AlertTitle>
+            <AlertDescription>
+              Reload the page to try again. Web Studio opens once it knows which
+              organization you work in.
+            </AlertDescription>
+          </Alert>
+        </div>
+      </main>,
     );
   }
   if (choices.organizations.length === 0) return redirectInTenant("/no-access");
@@ -101,20 +99,18 @@ async function Choices({ searchParams }: WebStudioOrganizationPageProps) {
     : choices.organizations;
   // Shown even with one option: a person whose earlier choice no longer
   // holds confirms the one that is left, so nothing is ever picked for them.
-  return (
-    <SignedInDocument>
-      <OrganizationChooser
-        organizations={organizations}
-        choose={{
-          ...(isServeUnderPathsEnabled()
-            ? { loadAction: chooseWebStudioOrganizationToLoad }
-            : { action: chooseWebStudioOrganization }),
-          next,
-          // The action refused the last choice (council C11).
-          refused: first(params[WEB_STUDIO_REFUSED_PARAM]) === "1",
-          ...(cameFrom ? { cameFrom: cameFrom.name } : {}),
-        }}
-      />
-    </SignedInDocument>
+  return bindSignedInDocument(
+    <OrganizationChooser
+      organizations={organizations}
+      choose={{
+        ...(isServeUnderPathsEnabled()
+          ? { loadAction: chooseWebStudioOrganizationToLoad }
+          : { action: chooseWebStudioOrganization }),
+        next,
+        // The action refused the last choice (council C11).
+        refused: first(params[WEB_STUDIO_REFUSED_PARAM]) === "1",
+        ...(cameFrom ? { cameFrom: cameFrom.name } : {}),
+      }}
+    />,
   );
 }

@@ -98,7 +98,10 @@ export function ownApiFetch(
     cache: "no-store",
   });
   return Promise.resolve(sent).then((response) => {
-    const proof = response.headers.get("x-asym-fresh-proof");
+    const proof =
+      response.status === 403
+        ? response.headers?.get?.("x-asym-fresh-proof")
+        : null;
     if (response.status === 403 && proof && typeof window !== "undefined") {
       window.dispatchEvent(
         new CustomEvent(STAFF_PROOF_EVENT, { detail: proof }),
