@@ -9,7 +9,12 @@ import {
   isLoopbackDatabaseUrl,
   spawnPsql,
 } from "../../../../scripts/lib/psql.mjs";
-import { ADMIN_URL } from "../issue-2674/harness";
+import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2674/harness";
+
+it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+  "requires the migrate job database",
+  () => expect(ADMIN_URL).not.toBe(""),
+);
 
 async function signOutDuringCheck(
   actor: pg.Client,
@@ -115,6 +120,11 @@ describe.skipIf(!ADMIN_URL)(
             "http://admin.localhost/api/admin/action",
           );
           expect(await requireFreshProof(request, auth, client)).toBeNull();
+          const written = await other.query(
+            "select count(*)::int as n from public.audit_logs where tenant_id=$1",
+            [tenant],
+          );
+          expect(written.rows[0].n).toBeGreaterThan(0);
           if (change === "revoke membership")
             await other.query(
               "update authz.memberships set is_active=false where tenant_id=$1 and user_id=$2",
