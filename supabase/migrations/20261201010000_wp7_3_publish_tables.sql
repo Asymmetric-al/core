@@ -55,56 +55,10 @@
 --      ) AS committed;
 -- Check ends
 --
--- Down (one transaction; run after 20261201010100's Down; fails atomically
--- with 23514 if EXISTS (SELECT 1 FROM public.media_uses WHERE release_id IS NOT NULL)
--- or EXISTS (SELECT 1 FROM public.media_assets WHERE status = 'contained');
--- otherwise drops site_release_heads, site_releases, publish_intents, and
--- publication_reach_defaults with their rows):
--- Down begins
---   BEGIN;
---   SET LOCAL lock_timeout = '5s';
---   DELETE FROM public.field_policies
---    WHERE record_type IN (
---            'publication_reach_defaults',
---            'publish_intents',
---            'site_releases',
---            'site_release_heads'
---          )
---       OR (record_type = 'media_uses' AND field_key = 'release_id');
---   REVOKE SELECT (missionary_id, system_purpose) ON TABLE public.funds FROM tenant_guard;
---   ALTER TABLE public.media_assets
---     DROP CONSTRAINT media_assets_status_check,
---     ADD CONSTRAINT media_assets_status_check
---       CHECK (status IN ('uploading', 'ready', 'failed', 'deleted')),
---     DROP CONSTRAINT media_assets_ready_fields_check,
---     ADD CONSTRAINT media_assets_ready_fields_check CHECK (
---       status <> 'ready'
---       OR (
---         mime_type IS NOT NULL
---         AND content_hash IS NOT NULL
---         AND master_key IS NOT NULL
---         AND byte_size IS NOT NULL
---         AND width IS NOT NULL
---         AND height IS NOT NULL
---       )
---     );
---   DROP INDEX public.media_uses_release_idx;
---   ALTER TABLE public.media_uses
---     DROP CONSTRAINT media_uses_release_once,
---     DROP CONSTRAINT media_use_subject,
---     ADD CONSTRAINT media_use_subject CHECK (
---       (profile_revision_id IS NULL AND post_id IS NOT NULL AND content_version IS NOT NULL)
---       OR (profile_revision_id IS NOT NULL AND post_id IS NULL AND content_version IS NULL)
---     ),
---     DROP CONSTRAINT media_uses_release_fkey,
---     DROP COLUMN release_id;
---   DROP TABLE public.site_release_heads;
---   DROP TABLE public.site_releases;
---   DROP TABLE public.publish_intents;
---   DROP TABLE public.publication_reach_defaults;
---   COMMIT;
---   SELECT pg_notify('pgrst', 'reload schema');
--- Down ends
+-- Down: standalone executable file (never applied by the migration runner).
+-- Run only while 20261201010100 is the newest migration applied and no release
+-- or preview rebuild is running:
+--   psql "$DB" -X -v ON_ERROR_STOP=1 -f supabase/migrations/rollback_20261201010000_wp7_3_publish.sql
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
