@@ -2416,6 +2416,22 @@ describe.skipIf(!ADMIN_URL)(
       expect(rollbackSource).toMatch(/^\\set ON_ERROR_STOP on\b/m);
       expect(rollbackSource).toMatch(/no release.*preview rebuild/i);
       expect(rollbackSource).toMatch(/never pasted/i);
+      const commitMatch = /^COMMIT;\s*$/m.exec(rollbackSource);
+      expect(commitMatch, "missing COMMIT; in rollback file").not.toBeNull();
+      const beforeCommit = rollbackSource.slice(0, commitMatch!.index);
+      const afterCommit = rollbackSource
+        .slice(commitMatch!.index + commitMatch![0].length)
+        .trim();
+      expect(
+        afterCommit,
+        "P3: rollback file must execute nothing after COMMIT;",
+      ).toBe("");
+      expect(
+        beforeCommit,
+        "P3: PostgREST schema reload must run inside the same transaction before COMMIT;",
+      ).toMatch(
+        /NOTIFY\s+pgrst\s*,\s*'reload schema'|pg_notify\s*\(\s*'pgrst'\s*,\s*'reload schema'\s*\)/i,
+      );
 
       const runPsqlFile = (
         filePath: string,
@@ -2641,8 +2657,24 @@ describe.skipIf(!ADMIN_URL)(
         );
         const beforePolicies = await readFieldPolicySet();
 
-        const fullDown = await runPsqlFile(rollbackFile, "full way-back", true);
+        const reloadPayloads: string[] = [];
+        const onPgrstNotify = (msg: { channel: string; payload?: string }) => {
+          if (msg.channel === "pgrst" && msg.payload) {
+            reloadPayloads.push(msg.payload);
+          }
+        };
+        db.on("notification", onPgrstNotify);
+        await db.query("listen pgrst");
+        let fullDown: { status: number; stdout: string; stderr: string };
+        try {
+          fullDown = await runPsqlFile(rollbackFile, "full way-back", true);
+          await db.query("select 1");
+        } finally {
+          await db.query("unlisten pgrst");
+          db.off("notification", onPgrstNotify);
+        }
         expect(fullDown.status, fullDown.stderr).toBe(0);
+        expect(reloadPayloads).toContain("reload schema");
         tornDown = true;
 
         const downFns = await readFunctionSet(n5Functions);
