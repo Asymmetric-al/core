@@ -1,16 +1,29 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-
 import { afterEach, expect, it } from "vitest";
+import { loadWorkflowDocument } from "../helpers/workflow-yaml";
 
 const roots: string[] = [];
+const policy = "docs/ai/rules/review-risk.json";
+const classifier = "scripts/ci/review-class.mjs";
+type Files = Record<string, string | Buffer | null>;
+
 afterEach(() => {
   for (const root of roots.splice(0))
     rmSync(root, { recursive: true, force: true });
 });
-const change = (file: string, before: string, after: string) => {
+
+function fixture(before: Files, after: Files) {
   const cwd = mkdtempSync(path.join(tmpdir(), "classify-diff-"));
   roots.push(cwd);
   const git = (...args: string[]) =>
@@ -25,73 +38,196 @@ const change = (file: string, before: string, after: string) => {
         "commit.gpgsign=false",
         ...args,
       ],
-      { cwd },
-    );
+      { cwd, encoding: "utf8" },
+    ).trim();
+  function write(files: Files) {
+    for (const [name, content] of Object.entries(files)) {
+      const file = path.join(cwd, name);
+      mkdirSync(path.dirname(file), { recursive: true });
+      if (content === null) rmSync(file, { force: true });
+      else writeFileSync(file, content);
+    }
+  }
   git("init", "-q");
-  mkdirSync(path.dirname(path.join(cwd, file)), { recursive: true });
-  writeFileSync(path.join(cwd, file), before);
+  write({
+    ...(existsSync(policy) ? { [policy]: readFileSync(policy) } : {}),
+    ...before,
+  });
   git("add", ".");
-  git("commit", "-qm", "base");
-  writeFileSync(path.join(cwd, file), after);
+  git("commit", "--allow-empty", "-qm", "base");
+  const base = git("rev-parse", "HEAD");
+  write(after);
   git("add", ".");
-  git("commit", "-qm", "head");
-  return spawnSync(
+  git("commit", "--allow-empty", "-qm", "head");
+  return { cwd, git, base, head: git("rev-parse", "HEAD") };
+}
+
+function classify(repo: ReturnType<typeof fixture>, base = repo.base) {
+  const result = spawnSync(
     process.execPath,
-    [
-      path.resolve("scripts/ci/review-class.mjs"),
-      "--base",
-      "HEAD^",
-      "--head",
-      "HEAD",
-    ],
-    { cwd, encoding: "utf8" },
+    [path.resolve(classifier), "--base", base, "--head", "HEAD"],
+    {
+      cwd: repo.cwd,
+      encoding: "utf8",
+    },
   );
-};
-const workflow = (job: string, content: string) =>
-  `name: CI\njobs:\n  ${job}:\n    runs-on: ubuntu-latest\n    steps:\n      - run: ${content}\n`;
+  expect(result.status).toBe(0);
+  return result.stdout.trim().split("\n");
+}
+
 it.each([
-  ["docs/guide.md", "old", "new", "LIGHT"],
-  ["docs/ai/rules/general.md", "old", "new", "HIGH"],
-  ["apps/donor/app/page.tsx", "old", "new", "STANDARD"],
-  ["tests/e2e/helpers/demo-auth.ts", "old", "new", "HIGH"],
-  ["tests/unit/payments.test.ts", "old", "new", "HIGH"],
-  [
-    "tests/unit/feature.test.ts",
-    "old",
-    'import { check } from "@asym/auth";',
-    "HIGH",
-  ],
-  [
-    "tests/unit/feature.test.ts",
-    'import { check } from "@asym/auth";\nexpect(check(row)).toBe(1);',
-    'import { check } from "@asym/auth";\nexpect(check(row)).toBe(2);',
-    "HIGH",
-  ],
-  ["scripts/ci/review-class.mjs", "old", "new", "HIGH"],
-  [
-    ".github/workflows/ci.yml",
-    workflow("format", "a"),
-    workflow("format", "b"),
-    "LIGHT",
-  ],
-  [
-    ".github/workflows/ci.yml",
-    workflow("ci-gate", "a"),
-    workflow("ci-gate", "b"),
-    "HIGH",
-  ],
-  [
-    ".github/workflows/ci.yml",
-    "permissions:\n  contents: read\n" + workflow("format", "a"),
-    "permissions:\n  contents: write\n" + workflow("format", "a"),
-    "HIGH",
-  ],
+  ["docs/guide.md", "LIGHT"],
+  ["docs/ai/rules/general.md", "HIGH"],
+  ["apps/donor/app/page.tsx", "HIGH"],
+  ["scripts/new-tool.mjs", "HIGH"],
+  [".github/workflows/ci.yml", "HIGH"],
+  [".github/workflows/new.yml", "HIGH"],
+  ["docs/guides/wallet.md", "HIGH"],
+  ["supabase/tests/field_policies_rls.sql", "HIGH"],
+  ["playwright.guest-giving.config.ts", "HIGH"],
+  ["tests/e2e/helpers/demo-auth.ts", "HIGH"],
+  ["tests/unit/unknown-helper.test.ts", "HIGH"],
+  ["docs/guides/principal.md", "HIGH"],
+  ["docs/security/guide.md", "HIGH"],
+  ["new-folder/guide.md", "HIGH"],
+])("classifies %s as %s", (file, expected) => {
+  const result = classify(
+    fixture({ [file]: "Old text." }, { [file]: "New text." }),
+  );
+  expect(result[0]).toBe(expected);
+  expect(result.slice(1).join()).toContain(file);
+});
+
+it("reads the protected terms from the trusted policy and checks removed prose too", () => {
+  const file = "docs/guides/guide.md";
+  expect(
+    classify(
+      fixture({ [file]: "A payment guide." }, { [file]: "An overview." }),
+    )[0],
+  ).toBe("HIGH");
+  const source = JSON.parse(readFileSync(policy, "utf8"));
+  source.guardedTerms.push("newly-protected");
+  expect(
+    classify(
+      fixture(
+        { [policy]: JSON.stringify(source), [file]: "Old text." },
+        { [file]: "Newly-protected." },
+      ),
+    )[0],
+  ).toBe("HIGH");
+});
+
+it("reads workflow dependencies through nested workspace scripts at the base even when the head removes the references", () => {
+  const wf = ".github/workflows/proof.yml";
+  const manifest = "packages/proof/package.json";
+  const direct = "tools/fresh-proof.sh";
+  const nested = "packages/proof/bin/deeper.mjs";
+  const repo = fixture(
+    {
+      [wf]: "jobs:\n  first:\n    steps:\n      - run: bash tools/fresh-proof.sh && bun run outer\n",
+      "package.json": JSON.stringify({
+        scripts: { outer: "bun --filter proof run inner" },
+      }),
+      [manifest]: JSON.stringify({
+        name: "proof",
+        scripts: { inner: "node ./bin/deeper.mjs" },
+      }),
+      [direct]: "old",
+      [nested]: "old",
+    },
+    { [wf]: "jobs: {}", [manifest]: "{}", [direct]: "new", [nested]: "new" },
+  );
+  const result = classify(repo);
+  expect(result[0]).toBe("HIGH");
+  for (const file of [direct, nested]) {
+    expect(result.find((line) => line.includes(file))).toMatch(
+      /workflow dependency/,
+    );
+  }
+});
+
+it("includes the removed side of renames and treats mode changes as high", () => {
+  const from = "docs/guides/pledges.md";
+  const to = "docs/guides/guide.md";
+  const repo = fixture(
+    { [from]: "Old text." },
+    { [to]: "Old text.", [from]: null },
+  );
+  expect(classify(repo)[0]).toBe("HIGH");
+  const mode = fixture({ [to]: "Plain text." }, {});
+  chmodSync(path.join(mode.cwd, to), 0o755);
+  mode.git("add", ".");
+  mode.git("commit", "-qm", "mode");
+  expect(classify(mode)[0]).toBe("HIGH");
+});
+
+it("uses STANDARD only for a recognized product asset and HIGH for disguised code", () => {
+  const file = "apps/donor/public/illustrations/tree.png";
+  const png = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jh1sAAAAASUVORK5CYII=",
+    "base64",
+  );
+  expect(classify(fixture({}, { [file]: png }))[0]).toBe("STANDARD");
+  expect(classify(fixture({}, { [file]: "some text" }))[0]).toBe("HIGH");
+});
+
+it("fails high for invalid refs, missing policy and unrecognized material in a prose file", () => {
+  const file = "docs/guide.md";
+  expect(
+    classify(
+      fixture({}, { [file]: "Ordinary description." }),
+      "unavailable",
+    )[0],
+  ).toBe("HIGH");
+  expect(
+    classify(
+      fixture({ [policy]: null }, { [file]: "Ordinary description." }),
+    )[0],
+  ).toBe("HIGH");
+  expect(classify(fixture({}, { [file]: "#!/bin/sh\ntrue" }))[0]).toBe("HIGH");
+});
+
+it.each([
+  ["console.log('LIGHT')", "LIGHT"],
+  ["console.log('invalid')", "HIGH"],
+  ["process.exit(1)", "HIGH"],
+  [null, "HIGH"],
 ])(
-  "classes %s as %s from both revisions",
-  (file, oldText, newText, expected) => {
-    const result = change(file, oldText, newText);
-    expect(result.status).toBe(0);
-    expect(result.stdout.split("\n")[0]).toBe(expected);
-    expect(result.stdout).toContain(file);
+  "displays the base classifier's result, including failures, without failing the advisory step",
+  (source, expected) => {
+    const job = loadWorkflowDocument(".github/workflows/shadscan.yml").jobs!
+      .report!;
+    expect(job.permissions).toEqual({ contents: "read" });
+    const step = job.steps!.find((s) => s.id === "review-class");
+    expect(step).toBeDefined();
+    const ci = loadWorkflowDocument(".github/workflows/ci.yml").jobs!;
+    expect(ci["ci-gate"]!.needs).not.toContain("shadscan-report");
+    const repo = fixture(
+      { [classifier]: source },
+      { [classifier]: "console.log('STANDARD')" },
+    );
+    const summary = path.join(repo.cwd, "summary");
+    for (const destination of [summary, "", repo.cwd]) {
+      const run = spawnSync(
+        "bash",
+        ["-e", "-o", "pipefail", "-c", String(step!.run)],
+        {
+          cwd: repo.cwd,
+          encoding: "utf8",
+          env: {
+            ...process.env,
+            BASE_SHA: repo.base,
+            HEAD_SHA: repo.head,
+            RUNNER_TEMP: repo.cwd,
+            GITHUB_STEP_SUMMARY: destination,
+          },
+        },
+      );
+      expect(run.status).toBe(0);
+      expect(run.stdout).toContain(
+        "::notice title=PR review class::" + expected,
+      );
+    }
+    expect(readFileSync(summary, "utf8")).toContain(String(expected));
   },
 );
