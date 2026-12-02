@@ -18,6 +18,7 @@ vi.mock("@asym/lib/audit/logger", () => ({
 
 import {
   DONATION_ID,
+  FUND_OTHER,
   FUND_W,
   freshState,
   stub,
@@ -126,6 +127,51 @@ describe("AL-2681 WP8d PR 2: a legacy correction never chooses a closed or hidde
     await correctTo(state, "fund_correction", { fundId: FUND_W });
     expect(state.adjustments).toHaveLength(1);
   });
+
+  it.each([
+    ["moved back into it", "fund_correction"],
+    ["split back into it", "allocation_correction"],
+  ] as const)(
+    "takes the gift's own fund as where it sits now: split out of a fund that is then closed, it cannot be %s",
+    async (_label, actionType) => {
+      const state = closedFundsState(FUND_CLOSED);
+      state.funds = [
+        ...state.funds.map((fund) =>
+          fund.id === FUND_CLOSED ? { ...fund, is_active: true } : fund,
+        ),
+        organizationFund(FUND_OTHER),
+      ];
+      await correctTo(state, "allocation_correction", {
+        designationLines: [
+          { amountCents: 15_000, fundId: FUND_W },
+          { amountCents: 10_000, fundId: FUND_OTHER },
+        ],
+      });
+      expect(state.adjustments).toHaveLength(1);
+
+      state.funds = state.funds.map((fund) =>
+        fund.id === FUND_CLOSED ? { ...fund, is_active: false } : fund,
+      );
+      await expect(
+        correctTo(
+          state,
+          actionType,
+          actionType === "fund_correction"
+            ? { fundId: FUND_CLOSED }
+            : {
+                designationLines: [
+                  { amountCents: 15_000, fundId: FUND_CLOSED },
+                  { amountCents: 10_000, fundId: FUND_W },
+                ],
+              },
+        ),
+      ).rejects.toMatchObject({
+        status: 400,
+        message: expect.stringMatching(/closed or hidden/),
+      });
+      expect(state.adjustments).toHaveLength(1);
+    },
+  );
 
   it("lets a split keep the gift's own closed fund", async () => {
     const state = closedFundsState(FUND_CLOSED);
