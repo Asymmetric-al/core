@@ -423,6 +423,9 @@ function VisibilityDialog({
               <AlertDescription>
                 Donors can&apos;t give to a hidden fund, and Web Studio pages
                 that give to it can&apos;t be published while it&apos;s hidden.
+                Pages already public that give to this fund stay public, and
+                their Give link stops working until the page is published again
+                without it.
               </AlertDescription>
             </Alert>
           ) : null}
@@ -512,7 +515,10 @@ function CloseFundDialog({
             Closing stops new gifts to this fund and hides it from donors. It
             leaves the shortcuts on Home, Reports and search, and Web Studio
             pages that give to it can&apos;t be published while it&apos;s
-            closed. Its gifts stay in Reports. This page can&apos;t reopen it.
+            closed. Pages already public that give to this fund stay public, and
+            their Give link stops working until the page is published again
+            without it. Its gifts stay in Reports. This page can&apos;t reopen
+            it.
           </AlertDialogDescription>
         </AlertDialogHeader>
         <Field data-invalid={reasonMissing || undefined}>

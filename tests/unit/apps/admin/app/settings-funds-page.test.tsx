@@ -258,6 +258,9 @@ describe("AL-2681 WP8d PR 2: /settings/funds, for the organization's administrat
     const dialog = await view.findByRole("dialog");
     fireEvent.click(within(dialog).getByRole("radio", { name: "Hidden" }));
     expect(dialog.textContent).toMatch(/Web Studio/);
+    expect(dialog.textContent).toMatch(
+      /Pages already public that give to this fund stay public, and\s+their Give link stops working until the page is published\s+again without it\./,
+    );
 
     const save = within(dialog).getByRole("button", {
       name: "Save visibility",
@@ -284,6 +287,9 @@ describe("AL-2681 WP8d PR 2: /settings/funds, for the organization's administrat
     const dialog = await view.findByRole("alertdialog");
     expect(dialog.textContent).toMatch(/Web Studio/);
     expect(dialog.textContent).toMatch(/shortcut/i);
+    expect(dialog.textContent).toMatch(
+      /Pages already public that give to this fund stay public,\s+and their Give link stops working until the page is published\s+again without it\./,
+    );
 
     const close = within(dialog).getByRole("button", { name: "Close fund" });
     fireEvent.click(close);
