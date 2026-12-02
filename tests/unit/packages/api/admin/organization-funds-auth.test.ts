@@ -82,7 +82,7 @@ function makeRequest(method: string, path: string, body?: unknown) {
   return new NextRequest(`https://admin.example.test${path}`, {
     method,
     headers: {
-      cookie: "sb-local-auth-token=test-session",
+      cookie: "__Host-sb-127-auth-token=test-session",
       ...(body !== undefined ? { "content-type": "application/json" } : {}),
     },
     ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
