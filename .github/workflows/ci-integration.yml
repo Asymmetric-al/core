@@ -60,8 +60,8 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Install system dependencies (canvas)
-        run: bash scripts/github/install-canvas-deps.sh
+      - name: Stage verified canvas prebuild
+        run: bash scripts/github/canvas-prebuild.sh stage
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: ${{ env.NODE_VERSION }}
@@ -70,6 +70,8 @@ jobs:
           bun-version: ${{ env.BUN_VERSION }}
       - name: Install dependencies
         run: bun ci --no-cache --backend=copyfile
+      - name: Verify installed canvas prebuild
+        run: bash scripts/github/canvas-prebuild.sh verify
       - name: Install PostgreSQL client
         run: bash scripts/github/install-postgresql-client.sh
       - name: Apply migrations
@@ -173,8 +175,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Install system dependencies (canvas)
-        run: bash scripts/github/install-canvas-deps.sh
+      - name: Stage verified canvas prebuild
+        run: bash scripts/github/canvas-prebuild.sh stage
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: ${{ env.NODE_VERSION }}
@@ -183,6 +185,8 @@ jobs:
           bun-version: ${{ env.BUN_VERSION }}
       - name: Install dependencies
         run: bun ci --no-cache --backend=copyfile
+      - name: Verify installed canvas prebuild
+        run: bash scripts/github/canvas-prebuild.sh verify
       - name: Start donor app
         run: bash scripts/github/e2e-dev-server.sh donor start 3005
       - name: Wait for health endpoint
@@ -238,8 +242,8 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Install system dependencies (canvas)
-        run: bash scripts/github/install-canvas-deps.sh
+      - name: Stage verified canvas prebuild
+        run: bash scripts/github/canvas-prebuild.sh stage
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: ${{ env.NODE_VERSION }}
@@ -252,6 +256,8 @@ jobs:
           bun-version: ${{ env.BUN_VERSION }}
       - name: Install dependencies
         run: bun ci --no-cache --backend=copyfile
+      - name: Verify installed canvas prebuild
+        run: bash scripts/github/canvas-prebuild.sh verify
       - name: Apply Payload migrations
         run: bun run cms:migrate
       - name: Verify Payload migration status
@@ -259,7 +265,7 @@ jobs:
       - name: Apply demo seed
         run: psql "$DATABASE_URL" -f supabase/seed.sql -v ON_ERROR_STOP=1
       - name: Install Playwright Chromium
-        run: bunx playwright install --with-deps chromium
+        run: bash scripts/github/install-chromium.sh
       - name: Start donor app
         run: bash scripts/github/e2e-dev-server.sh donor start 3005
       - name: Wait for donor health endpoint
@@ -356,13 +362,15 @@ jobs:
         run: bash scripts/github/install-postgresql-client.sh
       - name: Apply migrations
         run: node scripts/verify/supabase-migrations.mjs
-      - name: Install system dependencies (canvas)
-        run: bash scripts/github/install-canvas-deps.sh
+      - name: Stage verified canvas prebuild
+        run: bash scripts/github/canvas-prebuild.sh stage
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: ${{ env.BUN_VERSION }}
       - name: Install dependencies
         run: bun ci --no-cache --backend=copyfile
+      - name: Verify installed canvas prebuild
+        run: bash scripts/github/canvas-prebuild.sh verify
       - name: Apply Payload migrations
         run: bun run cms:migrate
       - name: Verify Payload migration status
@@ -373,7 +381,7 @@ jobs:
         run: bun run cms:fixtures
       - name: Install Playwright Chromium
         id: chromium
-        run: bunx playwright install --with-deps chromium
+        run: bash scripts/github/install-chromium.sh
       - name: Start donor app
         run: bash scripts/github/e2e-dev-server.sh donor start 3005
       - name: Wait for donor health endpoint
@@ -599,9 +607,9 @@ jobs:
           CI_BASE_SHA: ${{ github.event.pull_request.base.sha }}
           CI_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: node scripts/verify/instant-navigation-scope.mjs
-      - name: Install system dependencies (canvas)
+      - name: Stage verified canvas prebuild
         if: github.event_name != 'pull_request' || github.base_ref != 'develop' || steps.scope.outputs.run != 'false'
-        run: bash scripts/github/install-canvas-deps.sh
+        run: bash scripts/github/canvas-prebuild.sh stage
       - name: Set up Bun
         if: github.event_name != 'pull_request' || github.base_ref != 'develop' || steps.scope.outputs.run != 'false'
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
@@ -610,9 +618,12 @@ jobs:
       - name: Install dependencies
         if: github.event_name != 'pull_request' || github.base_ref != 'develop' || steps.scope.outputs.run != 'false'
         run: bun ci --no-cache --backend=copyfile
+      - name: Verify installed canvas prebuild
+        if: github.event_name != 'pull_request' || github.base_ref != 'develop' || steps.scope.outputs.run != 'false'
+        run: bash scripts/github/canvas-prebuild.sh verify
       - name: Install Playwright Chromium
         if: github.event_name != 'pull_request' || github.base_ref != 'develop' || steps.scope.outputs.run != 'false'
-        run: bunx playwright install --with-deps chromium
+        run: bash scripts/github/install-chromium.sh
       - name: Build donor with the testing API exposed
         if: github.event_name != 'pull_request' || github.base_ref != 'develop' || steps.scope.outputs.run != 'false'
         run: bun run build:donor
