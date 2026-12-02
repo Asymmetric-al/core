@@ -443,7 +443,7 @@ describe.skipIf(!ADMIN_URL)("AL-2674 catalog gate (real stack)", () => {
     }
   });
 
-  it("only the verified-host lookup, the home read and the checkout config read are on the anonymous definer allowlist (D-18: AL-2676: WP3b part 2 adds public.resolve_home_host, ruling Q6; AL-2681 PR 2a adds public.checkout_giving_config, ruling W8-R18; AL-2681 PR 2b names it in its four-argument form, the list staying at three)", () => {
+  it("only the verified-host lookup, the home read, the checkout config read, and the public org-funds list are on the anonymous definer allowlist (D-18: AL-2676: WP3b part 2 adds public.resolve_home_host, ruling Q6; AL-2681 PR 2a adds public.checkout_giving_config, ruling W8-R18; AL-2681 PR 2b names it in its four-argument form; AL-2681 WP8d PR 1 adds public.list_public_organization_funds, Ruling 4)", () => {
     expect(json(ANON_DEFINER_ALLOWLIST_PATH)).toMatchObject({
       entries: [
         { function: "public.resolve_verified_host(p_host text)" },
@@ -452,11 +452,12 @@ describe.skipIf(!ADMIN_URL)("AL-2674 catalog gate (real stack)", () => {
           function:
             "public.checkout_giving_config(p_host text, p_targets jsonb, p_surface text, p_source_site uuid)",
         },
+        { function: "public.list_public_organization_funds(p_host text)" },
       ],
     });
     expect(
       (json(ANON_DEFINER_ALLOWLIST_PATH) as { entries: unknown[] }).entries,
-    ).toHaveLength(3);
+    ).toHaveLength(4);
   });
 
   it.each(CASES)(
@@ -499,6 +500,6 @@ describe.skipIf(!ADMIN_URL)("AL-2674 catalog gate (real stack)", () => {
       },
     );
     expect(r.failures).toEqual([]);
-    expect(r.counts.anonAllowed).toBe(4);
+    expect(r.counts.anonAllowed).toBe(5);
   });
 });

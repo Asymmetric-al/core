@@ -3879,6 +3879,21 @@ describe.skipIf(!ADMIN_URL)(
       "supabase/migrations/20261202020000_wp8b_2b_effective_view_and_readers.sql";
     const DOWN_FILE =
       "supabase/migrations/rollback_20261202020000_wp8b_2b_effective_view_and_readers.sql";
+    const LATER_APPROVE_FILE =
+      "supabase/migrations/20261203010100_wp8d_1_org_funds_commands_and_checkout.sql";
+    const LATER_APPROVE_D18 =
+      "D-18, AL-2681 (WP8d PR 1): 20261203010100 later replaces tenant_guard.approve_and_post_staged_gift with this file's text plus organization-fund restriction_class stamping, so this file's Up writes back exactly this file's own body of that function and leaves the rest of it, and every other function, exactly as before";
+    const approveBody = (file: string) => {
+      const s = readFileSync(resolve(process.cwd(), file), "utf8");
+      const open =
+        s.indexOf(
+          "\nAS $$",
+          s.indexOf(
+            "\nCREATE OR REPLACE FUNCTION tenant_guard.approve_and_post_staged_gift(",
+          ),
+        ) + "\nAS $$".length;
+      return s.slice(open, s.indexOf("\n$$;", open) + 1);
+    };
     const migrationPath = () => resolve(process.cwd(), MIGRATION_FILE);
     const downPath = () => resolve(process.cwd(), DOWN_FILE);
     const upBody = () => {
@@ -3985,7 +4000,7 @@ describe.skipIf(!ADMIN_URL)(
       180_000,
     );
 
-    it("K6/A9: rollback refuses when a later version is recorded, removes schema and ledger entry, restores all seven functions with exact owners and ACL sets, and Up re-applies cleanly", () =>
+    it(`K6/A9: rollback refuses when a later version is recorded, removes schema and ledger entry, restores all seven functions with exact owners and ACL sets, and Up re-applies cleanly (${LATER_APPROVE_D18})`, () =>
       inTx(db, async () => {
         await role(db, null);
 
@@ -4105,7 +4120,32 @@ describe.skipIf(!ADMIN_URL)(
           ),
         });
 
+        const APPROVE =
+          "tenant_guard.approve_and_post_staged_gift(uuid,uuid,timestamptz,uuid,text)";
+        const approveAt = restored.findIndex((item) => item.sig === APPROVE);
+        expect(approveAt).toBeGreaterThanOrEqual(0);
+        const liveApproveBody = async () =>
+          (
+            await db.query(
+              "SELECT p.prosrc AS src FROM pg_catalog.pg_proc AS p WHERE p.oid = pg_catalog.to_regprocedure($1)",
+              [APPROVE],
+            )
+          ).rows[0]!.src as string;
+        const withoutApproveBody = (
+          state: Awaited<ReturnType<typeof snapshot>>,
+          body: string,
+        ) => ({
+          ...state,
+          replaced: state.replaced.map((fn, i) =>
+            i === approveAt && fn
+              ? { ...fn, definition: String(fn.definition).replace(body, "") }
+              : fn,
+          ),
+        });
+
         const before = await snapshot();
+        const approveBefore = await liveApproveBody();
+        expect(approveBefore).toBe(approveBody(LATER_APPROVE_FILE));
 
         const sourceUpToThis = listSourceMigrations({
           root: process.cwd(),
@@ -4193,7 +4233,12 @@ describe.skipIf(!ADMIN_URL)(
         expect(order.pending).toEqual([MIGRATION_VERSION]);
 
         await db.query(upBody());
-        expect(await snapshot()).toEqual(before);
+        const after = await snapshot();
+        const approveAfter = await liveApproveBody();
+        expect(approveAfter).toBe(approveBody(MIGRATION_FILE));
+        expect(withoutApproveBody(after, approveAfter)).toEqual(
+          withoutApproveBody(before, approveBefore),
+        );
       }));
   },
 );

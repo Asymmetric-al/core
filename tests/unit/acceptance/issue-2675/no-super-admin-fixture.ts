@@ -4,6 +4,7 @@ import type pg from "pg";
 
 export const OVERRIDES: Record<string, Record<string, string>> = {
   donations: { intake_format: "'legacy_header'" },
+  funds: { fund_kind: "'other'" },
   crm_notes: { visibility: "'standard'", title: "'t'", body: "'b'" },
   support_tickets: {
     queue_id: "'donor_care'",

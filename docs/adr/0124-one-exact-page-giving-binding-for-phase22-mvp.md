@@ -87,6 +87,21 @@ fresh explicit navigation and inherits no Designation or Giving context.
 - **Open.** How lines frozen on a fund ID are read as Designations when Phase 13
   lands is not settled here (council record C.8, reservation 3).
 
+### 2026-12-01: Organization-level funds follow the same exact-Fund-ID binding rule (AL-2681, WP8d PR 1)
+
+- **Clarification.** Organization-level funds (`public.funds.fund_kind = 'organization'`)
+  are ordinary `public.funds` rows bound by their exact Fund ID under the same
+  one-binding rule as missionary or project funds. An organization-level fund is
+  always an explicit donor choice and never a silent fallback when a page or link
+  omits or breaks its binding.
+- **Visibility and fail-closed checkout.** `public_visibility` (`listed`,
+  `direct_link_only`, `hidden`) is orthogonal to `is_active`. Checkout
+  (`public.checkout_giving_config` and `tenant_guard.begin_line_gift`) admits
+  only active, non-hidden, non-reserved targets; `hidden`, closed, or reserved
+  `fee_cover` targets fail closed with no fallback or probing. Web Studio
+  publish/bind refusal and public Give hiding for closed or hidden funds ship in
+  WP8d PR 2 on WP7 PR 3's subject/safety functions.
+
 ## Related decisions
 
 - [ADR-0026 - Public website surface in the donor app](./0026-public-website-surface-in-donor-app.md)

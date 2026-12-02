@@ -302,6 +302,7 @@ type FundMetaRow = {
   start_date: string | null;
   end_date: string | null;
   system_purpose?: string | null;
+  fund_kind?: string | null;
 };
 
 type AllocationRow = {
@@ -461,7 +462,7 @@ export async function loadSharedContributionRowInputs(
       ? await client
           .from("funds")
           .select(
-            "id, name, missionary_id, goal_amount, start_date, end_date, system_purpose",
+            "id, name, missionary_id, goal_amount, start_date, end_date, system_purpose, fund_kind",
           )
           .eq("tenant_id", input.tenantId)
           .in("id", fundIds)
@@ -482,6 +483,7 @@ export async function loadSharedContributionRowInputs(
         start_date: fund.start_date,
         end_date: fund.end_date,
         system_purpose: fund.system_purpose ?? null,
+        fund_kind: fund.fund_kind ?? null,
       },
     ]),
   );

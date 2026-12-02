@@ -78,13 +78,18 @@ describe.skipIf(!ADMIN_URL)(
       ).rows[0].id as string;
     }
 
-    async function fundOf(side: Side, name: string, worker: string | null) {
+    async function fundOf(
+      side: Side,
+      name: string,
+      worker: string | null,
+      visibility: "listed" | "direct_link_only" | "hidden" = "direct_link_only",
+    ) {
       await role(db, null);
       return (
         await db.query(
-          `INSERT INTO public.funds (tenant_id, legal_entity_id, name, missionary_id)
-           VALUES ($1, $2, $3, $4) RETURNING id`,
-          [side.tenant, side.entity, name, worker],
+          `INSERT INTO public.funds (tenant_id, legal_entity_id, name, missionary_id, public_visibility)
+           VALUES ($1, $2, $3, $4, $5) RETURNING id`,
+          [side.tenant, side.entity, name, worker, visibility],
         )
       ).rows[0].id as string;
     }
@@ -183,15 +188,22 @@ describe.skipIf(!ADMIN_URL)(
         }
       }));
 
-    it("a fund not tied to a worker shows no name, since the public site lists no fund to an anonymous visitor; a fund tied to a worker shows that worker's published name, never its own", () =>
+    it("a non-missionary active non-hidden fund shows its own tenant-chosen name (WP8d PR 1, item 48), a hidden fund is refused, and a fund tied to a worker shows that worker's published name, never its own", () =>
       inTx(db, async () => {
         const { fx, hosts } = await world();
-        expect(await nameFor(hosts.site, [{ fund: fx.A.fund }])).toBeNull();
+        expect(await nameFor(hosts.site, [{ fund: fx.A.fund }])).toBe(
+          "R1a fund",
+        );
         expect(
           await nameFor(hosts.site, [
             { fund: await fundOf(fx.A, "Clinic Expansion", null) },
           ]),
-        ).toBeNull();
+        ).toBe("Clinic Expansion");
+        expect(
+          await configRead(db, hosts.site, [
+            { fund: await fundOf(fx.A, "Hidden Fund", null, "hidden") },
+          ]),
+        ).toEqual([]);
         const shown = await workerWith(fx.A, {
           display: "Legal Name Seven",
           alias: "Field Team West",
