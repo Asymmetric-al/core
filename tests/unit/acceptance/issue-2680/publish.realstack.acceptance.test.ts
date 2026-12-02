@@ -142,6 +142,7 @@ describe.skipIf(!ADMIN_URL)(
     const assetContain = randomUUID();
     const assetB = randomUUID();
     const assetMinistry = randomUUID();
+    const extraUsers: string[] = [];
 
     const admin = who(id, "US", "mS", "TA");
     const dev = who(id, "UST", "mST", "TA");
@@ -230,45 +231,46 @@ describe.skipIf(!ADMIN_URL)(
     beforeAll(async () => {
       await db.connect();
       await db.query("begin");
-      await db.query(fixtureSql(id));
-      await db.query(
-        `update public.parties
+      try {
+        await db.query(fixtureSql(id));
+        await db.query(
+          `update public.parties
             set security_level = 'standard',
                 security_level_source = 'manual'
           where id in ($1, $2)`,
-        [id.pMA, id.pM2],
-      );
-      await db.query(
-        `insert into public.parties (id, tenant_id, display_name, public_alias, security_level, security_level_source, do_not_publish) values
+          [id.pMA, id.pM2],
+        );
+        await db.query(
+          `insert into public.parties (id, tenant_id, display_name, public_alias, security_level, security_level_source, do_not_publish) values
            ($1, $4, 'Unreviewed Worker', null, 'standard', 'unreviewed_default', false),
            ($2, $4, 'Do Not Publish Worker', 'Hidden Alias', 'standard', 'manual', true),
            ($3, $4, 'Restricted Legal Name', 'Cedar Hope', 'restricted', 'manual', false)`,
-        [partyUnreviewed, partyDnp, partyRestricted, id.TA],
-      );
-      await db.query(
-        `insert into public.missionaries (id, tenant_id, party_id, profile_id, legal_entity_id) values
+          [partyUnreviewed, partyDnp, partyRestricted, id.TA],
+        );
+        await db.query(
+          `insert into public.missionaries (id, tenant_id, party_id, profile_id, legal_entity_id) values
            ($1, $4, $5, null, $4),
            ($2, $4, $6, null, $4),
            ($3, $4, $7, null, $4)`,
-        [
-          workerUnreviewed,
-          workerDnp,
-          workerRestricted,
-          id.TA,
-          partyUnreviewed,
-          partyDnp,
-          partyRestricted,
-        ],
-      );
-      await db.query(
-        `insert into public.sites (id, tenant_id, name, is_default, status) values
+          [
+            workerUnreviewed,
+            workerDnp,
+            workerRestricted,
+            id.TA,
+            partyUnreviewed,
+            partyDnp,
+            partyRestricted,
+          ],
+        );
+        await db.query(
+          `insert into public.sites (id, tenant_id, name, is_default, status) values
            ($1, $4, 'Primary Site', false, 'active'),
            ($2, $4, 'Inactive Site', false, 'inactive'),
            ($3, $5, 'Other Org Site', true, 'active')`,
-        [siteA, siteAInactive, siteB, id.TA, id.TB],
-      );
-      await db.query(
-        `insert into public.site_domains (
+          [siteA, siteAInactive, siteB, id.TA, id.TB],
+        );
+        await db.query(
+          `insert into public.site_domains (
            host, tenant_id, surfaces, site_id, expected_project,
            control_proved_at, attached_at, routing_proved_at, https_proved_at,
            sign_in_ready_at, activation_proved_at
@@ -289,32 +291,32 @@ describe.skipIf(!ADMIN_URL)(
              now() - interval '4 minutes', now() - interval '3 minutes',
              now() - interval '2 minutes', now() - interval '1 minute'
            )`,
-        [id.TA, id.TB, siteA, siteB],
-      );
-      await db.query(
-        `insert into public.funds (id, tenant_id, legal_entity_id, name, description, is_active, missionary_id, system_purpose) values
+          [id.TA, id.TB, siteA, siteB],
+        );
+        await db.query(
+          `insert into public.funds (id, tenant_id, legal_entity_id, name, description, is_active, missionary_id, system_purpose) values
            ($1, $7, $7, 'Clean Water', 'Clean water wells', true, null, null),
            ($2, $7, $7, 'Standard Worker Fund', 'Support standard worker', true, $9, null),
            ($3, $7, $7, 'DNP Worker Fund', 'Secret description', true, $10, null),
            ($4, $7, $7, 'Restricted Worker Legal Fund', 'Secret location details', true, $11, null),
            ($5, $7, $7, 'Fee Cover', 'Internal', true, null, 'fee_cover'),
            ($6, $8, $8, 'Foreign Fund', 'Foreign', true, null, null)`,
-        [
-          fundStandard,
-          fundWorker,
-          fundDnpWorker,
-          fundRestrictedWorker,
-          fundSystem,
-          fundB,
-          id.TA,
-          id.TB,
-          id.mA,
-          workerDnp,
-          workerRestricted,
-        ],
-      );
-      await db.query(
-        `insert into public.media_assets (
+          [
+            fundStandard,
+            fundWorker,
+            fundDnpWorker,
+            fundRestrictedWorker,
+            fundSystem,
+            fundB,
+            id.TA,
+            id.TB,
+            id.mA,
+            workerDnp,
+            workerRestricted,
+          ],
+        );
+        await db.query(
+          `insert into public.media_assets (
            id, tenant_id, status, declared_byte_size, declared_mime_type,
            mime_type, content_hash, master_key, byte_size, width, height, created_by
          ) values
@@ -323,35 +325,55 @@ describe.skipIf(!ADMIN_URL)(
            ($3, $6, 'ready', 1024, 'image/webp', 'image/webp', $12, 'k3', 1024, 800, 600, $8),
            ($4, $7, 'ready', 1024, 'image/webp', 'image/webp', $13, 'k4', 1024, 800, 600, $8),
            ($5, $6, 'ready', 1024, 'image/webp', 'image/webp', $14, 'k5', 1024, 800, 600, $9)`,
-        [
-          assetA1,
-          assetA2,
-          assetContain,
-          assetB,
-          assetMinistry,
-          id.TA,
-          id.TB,
-          id.UST,
-          id.UM,
-          sha256("h1"),
-          sha256("h2"),
-          sha256("h3"),
-          sha256("h4"),
-          sha256("h5"),
-        ],
-      );
-      await db.query(
-        `insert into public.ministry_media_uploads (tenant_id, asset_id, ministry_assignment_id, created_by)
+          [
+            assetA1,
+            assetA2,
+            assetContain,
+            assetB,
+            assetMinistry,
+            id.TA,
+            id.TB,
+            id.UST,
+            id.UM,
+            sha256("h1"),
+            sha256("h2"),
+            sha256("h3"),
+            sha256("h4"),
+            sha256("h5"),
+          ],
+        );
+        await db.query(
+          `insert into public.ministry_media_uploads (tenant_id, asset_id, ministry_assignment_id, created_by)
          values ($1, $2, $3, $4)`,
-        [id.TA, assetMinistry, id.mA, id.UM],
-      );
-      await db.query("commit");
+          [id.TA, assetMinistry, id.mA, id.UM],
+        );
+        await db.query("commit");
+      } catch (error) {
+        await db.query("rollback").catch(() => undefined);
+        throw error;
+      }
     }, 60_000);
 
     afterAll(async () => {
       try {
         await db.query("rollback").catch(() => undefined);
         const tenants = [id.TA, id.TB];
+        const users = [
+          id.UDA,
+          id.UDC,
+          id.UD2,
+          id.UM,
+          id.UM2,
+          id.US,
+          id.UBS,
+          id.UST,
+          id.UMR,
+          id.UMBO,
+          id.UMN,
+          id.UML,
+          ...STAFF_ROLES.map((r) => id[`U_${r}`]),
+          ...extraUsers,
+        ];
         for (const sql of [
           "delete from public.audit_logs where tenant_id = any($1::uuid[])",
           "delete from public.media_uses where tenant_id = any($1::uuid[])",
@@ -365,18 +387,35 @@ describe.skipIf(!ADMIN_URL)(
           "delete from public.funds where tenant_id = any($1::uuid[])",
           "delete from public.site_domains where tenant_id = any($1::uuid[])",
           "delete from public.sites where tenant_id = any($1::uuid[])",
+          "delete from public.donor_feed_preferences where tenant_id = any($1::uuid[])",
+          "delete from public.donor_activities where tenant_id = any($1::uuid[])",
+          "delete from public.donor_pledges where tenant_id = any($1::uuid[])",
+          "delete from public.donations where tenant_id = any($1::uuid[])",
           "delete from public.follows where tenant_id = any($1::uuid[])",
           "delete from public.account_links where tenant_id = any($1::uuid[])",
           "delete from public.donors where tenant_id = any($1::uuid[])",
+          "delete from public.giving_target_entity_locks where tenant_id = any($1::uuid[])",
           "delete from public.missionaries where tenant_id = any($1::uuid[])",
           "delete from private.party_restricted where tenant_id = any($1::uuid[])",
           "delete from public.parties where tenant_id = any($1::uuid[])",
           "delete from authz.memberships where tenant_id = any($1::uuid[])",
+          "delete from public.profiles where tenant_id = any($1::uuid[])",
           "delete from public.legal_entities where tenant_id = any($1::uuid[])",
           "delete from public.tenants where id = any($1::uuid[])",
         ]) {
-          await db.query(sql, [tenants]).catch(() => undefined);
+          await db.query(sql, [tenants]);
         }
+        await db.query(
+          "delete from authz.memberships where user_id = any($1::uuid[])",
+          [users],
+        );
+        await db.query(
+          "delete from public.profiles where id = any($1::uuid[]) or user_id = any($1::uuid[])",
+          [users],
+        );
+        await db.query("delete from auth.users where id = any($1::uuid[])", [
+          users,
+        ]);
       } finally {
         await db.end().catch(() => undefined);
       }
@@ -2676,6 +2715,7 @@ describe.skipIf(!ADMIN_URL)(
       const mariaWorker = randomUUID();
       const mariaUser = randomUUID();
       const mariaFund = randomUUID();
+      extraUsers.push(mariaUser);
       await db.query("insert into auth.users (id, email) values ($1, $2)", [
         mariaUser,
         `maria-${mariaUser.slice(0, 8)}@example.test`,
@@ -3078,6 +3118,7 @@ describe.skipIf(!ADMIN_URL)(
 
       const otherOrgAdminUser = randomUUID();
       const otherOrgAdminMembership = randomUUID();
+      extraUsers.push(otherOrgAdminUser);
       await db.query("insert into auth.users (id, email) values ($1, $2)", [
         otherOrgAdminUser,
         `a4-orgb-${otherOrgAdminUser.slice(0, 8)}@example.test`,
@@ -3789,6 +3830,7 @@ describe.skipIf(!ADMIN_URL)(
       const graceParty = randomUUID();
       const graceWorker = randomUUID();
       const graceFund = randomUUID();
+      extraUsers.push(graceUser);
       await db.query("insert into auth.users (id, email) values ($1, $2)", [
         graceUser,
         `grace-${graceUser.slice(0, 8)}@example.test`,
@@ -4445,6 +4487,7 @@ describe.skipIf(!ADMIN_URL)(
       const johnUser = randomUUID();
       const johnParty = randomUUID();
       const johnWorker = randomUUID();
+      extraUsers.push(johnUser);
       await db.query("insert into auth.users (id, email) values ($1, $2)", [
         johnUser,
         `john-${johnUser.slice(0, 8)}@example.test`,
@@ -4563,6 +4606,7 @@ describe.skipIf(!ADMIN_URL)(
       expect(await statusOf(aliasDoc)).toBe("live");
 
       const linkedUser = randomUUID();
+      extraUsers.push(linkedUser);
       await db.query("insert into auth.users (id, email) values ($1, $2)", [
         linkedUser,
         `linked-${linkedUser.slice(0, 8)}@example.test`,

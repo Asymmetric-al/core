@@ -206,27 +206,44 @@ describe.skipIf(!ADMIN_URL)(
         await second.connect();
         await run(f, [first, second, admin]);
       } finally {
-        await first.end().catch(() => undefined);
-        await second.end().catch(() => undefined);
-        await admin.query("rollback").catch(() => undefined);
-        for (const sql of [
-          "delete from public.audit_logs where tenant_id = $1",
-          "delete from public.media_uses where tenant_id = $1",
-          "delete from public.site_release_heads where tenant_id = $1",
-          "delete from public.site_releases where tenant_id = $1",
-          "delete from public.publish_intents where tenant_id = $1",
-          "delete from public.publication_reach_defaults where tenant_id = $1",
-          "delete from public.sites where tenant_id = $1",
-          "delete from public.missionaries where tenant_id = $1",
-          "delete from private.party_restricted where tenant_id = $1",
-          "delete from public.parties where tenant_id = $1",
-          "delete from authz.memberships where tenant_id = $1",
-          "delete from public.legal_entities where tenant_id = $1",
-          "delete from public.tenants where id = $1",
-        ]) {
-          await admin.query(sql, [f.tenant]).catch(() => undefined);
+        try {
+          await first.end().catch(() => undefined);
+          await second.end().catch(() => undefined);
+          await admin.query("rollback").catch(() => undefined);
+          for (const sql of [
+            "delete from public.audit_logs where tenant_id = $1",
+            "delete from public.media_uses where tenant_id = $1",
+            "delete from public.site_release_heads where tenant_id = $1",
+            "delete from public.site_releases where tenant_id = $1",
+            "delete from public.publish_intents where tenant_id = $1",
+            "delete from public.publication_reach_defaults where tenant_id = $1",
+            "delete from public.sites where tenant_id = $1",
+            "delete from public.giving_target_entity_locks where tenant_id = $1",
+            "delete from public.missionaries where tenant_id = $1",
+            "delete from private.party_restricted where tenant_id = $1",
+            "delete from public.parties where tenant_id = $1",
+            "delete from authz.memberships where tenant_id = $1",
+            "delete from public.profiles where tenant_id = $1",
+            "delete from public.legal_entities where tenant_id = $1",
+            "delete from public.tenants where id = $1",
+          ]) {
+            await admin.query(sql, [f.tenant]);
+          }
+          await admin.query(
+            "delete from authz.memberships where user_id = any($1::uuid[])",
+            [users],
+          );
+          await admin.query(
+            "delete from public.profiles where id = any($1::uuid[]) or user_id = any($1::uuid[])",
+            [users],
+          );
+          await admin.query(
+            "delete from auth.users where id = any($1::uuid[])",
+            [users],
+          );
+        } finally {
+          await admin.end().catch(() => undefined);
         }
-        await admin.end().catch(() => undefined);
       }
     }
 
