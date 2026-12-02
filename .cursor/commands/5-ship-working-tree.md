@@ -1,7 +1,7 @@
 # 5-ship-working-tree
 
 **Name:** `5-ship-working-tree`  
-**Purpose:** Turn **local, uncommitted changes** into a clean feature branch + (draft) PR, request the correct **CODEOWNERS reviewer(s)** (only) immediately, push to GitHub, and **watch CI checks** until pass/fail—then notify the user and offer troubleshooting on failures. Do not request additional human reviewers: `develop` requires zero approving reviews and merges through GitHub once required checks pass (`docs/ci.md`, Branch protection).
+**Purpose:** Turn **local, uncommitted changes** into a clean feature branch + PR, request the correct **CODEOWNERS reviewer(s)** (only) immediately, push to GitHub, and **watch CI checks** until pass/fail—then notify the user and offer troubleshooting on failures. Do not request additional human reviewers: `develop` requires zero approving reviews and merges through GitHub once required checks pass (`docs/ci.md`, Branch protection).
 
 **Applies when:** You have meaningful local changes (staged/unstaged/untracked) that you want shipped via PR.  
 **Do not use when:** You are mid-rebase/merge, you suspect secrets are present, or you need a multi-commit / multi-PR breakdown.
@@ -25,16 +25,12 @@
 - **PR base must be explicit.** The command must list remote branches and choose a base (default: `develop`). Never target `production`: it changes only through `bun run release:production` (`docs/ai/rules/general.md`). This repository has no `main` branch.
 - **Branch name must be derived from a summary of changes.**
   - Format: `<ticket?>-<kebab-summary>` (ticket optional, e.g. `al-123-...`)
-- **Local quality gates should run before opening/marking a PR ready.**
-  - For this repo, the canonical PR readiness gate is `bun run ci:preflight` (`docs/ai/rules/general.md`; stage order in `docs/ci.md`). Its build stage is conditional, so do not add an unconditional `bun run build`.
-  - The local gate assumes a `develop` base. CI builds every app for any other base, so run `bun run ci:preflight -- --full` when the pull-request base is not `develop`. The command chosen here is **the selected preflight**.
-  - `ci:preflight` stops at the first failed stage and has no resume option, so a later stage may not have run. After any fix that follows a gate failure (format, lint, typecheck, build or unit), rerun the selected preflight from the start; a single passing gate is not enough.
-  - If formatting fails, fix with `bun run format`, then rerun the selected preflight.
+- Follow the local checks in `docs/ci.md` (“Local checks before a handback”) and size review using `docs/ai/rules/general.md`. Required CI must pass on the exact PR head.
 - **Secrets safety is mandatory.** If secret-like content is detected, stop and require explicit user override.
 - **CODEOWNERS must drive reviewer selection.**
   - Parse CODEOWNERS patterns and choose owners relevant to the files changed.
   - Then **explicitly request reviews** in GitHub (CODEOWNERS alone does not always auto-request).
-- **PR should be created as Draft by default.**
+- **Open the PR for review after local checks pass. Follow an explicit request for a draft.**
   - When all checks pass, flip to “Ready for review.”
 - **After PR creation, the command must watch checks and report pass/fail.**
   - On failure: summarize failing checks and ask permission to troubleshoot.
@@ -272,14 +268,12 @@ If the staged set is extremely large (e.g., lockfile churn + generated files):
 
 ### 7) Run local quality gates (pre-PR)
 
-Run the selected preflight:
+Run the tests you added or changed. Follow the checks for browser specs, pins and migrations in `docs/ci.md`. Run each file reported as “not run here” with its own runner.
 
 ```bash
-bun run ci:preflight            # PR base is develop
-bun run ci:preflight -- --full  # any other PR base
+node scripts/verify/tests-naming-changes.mjs --run
+bun run ci:preflight -- --fast
 ```
-
-`ci:preflight` runs format, integrity, lint, typecheck and unit stages and compiles only when the change requires it. It stops at the first failed stage and has no resume option. Use `bun run ci:preflight -- --full` for an explicit QA or release checkpoint, and whenever the pull-request base is not `develop`. Every rerun in this command means the selected preflight, from the start, in the same mode as the first run.
 
 #### If `format:check` fails
 
@@ -300,7 +294,7 @@ git diff --stat
 3. Classify the result:
 
 - **Case A — diff is reasonable** (mostly within your staged/expected files):
-  - Rerun the selected preflight from the start (`bun run ci:preflight`, or `bun run ci:preflight -- --full` when the base is not `develop`). Continue only if it passes.
+  - Rerun the fast preflight after correcting the formatting.
 - **Case B — touched many pre-existing/unrelated files** (repo-wide drift):
   - The command must stop and ask which path to take (see “Gate stop decision” below).
 - **Case C — still failing** (the rerun fails at its format stage again):
@@ -308,39 +302,9 @@ git diff --stat
 
 #### Gate stop decision (required)
 
-If any gate fails (including `format:check`), the command must print a concise summary and offer **three** options:
-
-1. **Abort now**  
-   Keep branch + changes intact. No PR is created.
-
-2. **Proceed anyway**  
-   Create a **Draft PR** with the current changes and watch CI. Expect red checks.
-
-3. **Troubleshoot & fix now (recommended)**  
-   The command enters **Troubleshooting Mode** for the failing category, attempts minimal fixes, reruns the selected preflight from the start, and only continues if it passes. Rerunning only the failed gate is not enough, because the stages after it have not run.
-
-Default should be: **stop and wait for the user to choose 1/2/3**.
+If a local gate fails, fix the cause, run the failing check, and rerun `bun run ci:preflight -- --fast` before publishing. If the fix is outside the assigned scope, hand back the failure with the branch intact.
 
 ---
-
-### 7B) Troubleshooting Mode: build requires env vars (common in this repo)
-
-If the preflight build stage runs and fails with missing env vars (example: `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`), the command must **stop** and offer a decision:
-
-1. **Load from root `.env.local` and retry preflight** _(recommended if `.env.local` exists)_
-2. **Manually provide env vars for this session and retry preflight**
-3. **Proceed anyway (Draft PR) and let CI validate**
-
-Implementation for option 1 (never print secrets; never commit env files):
-
-```bash
-test -f ./.env.local || (echo ".env.local not found; choose option 2 or 3" && exit 1)
-set -a && . ./.env.local && set +a
-env | rg '^NEXT_PUBLIC_SUPABASE_(URL|ANON_KEY)=' | sed 's/=.*$/=<redacted>/' || true
-bun run ci:preflight  # the selected preflight: add -- --full when the PR base is not develop
-```
-
-Run it in the same env-loaded shell session so every stage sees the same environment.
 
 ### 7A) Troubleshooting Mode: formatting drift (repo-wide)
 
@@ -361,7 +325,7 @@ git add -A
 git commit -m "chore: format baseline" -m "ref autoship"
 ```
 
-4. Rerun the selected preflight from the start. If it passes, continue to PR creation.
+4. Rerun the fast preflight from the start. If it passes, continue to PR creation.
 
 #### Strategy 2 — Split formatting into a dedicated PR (best practice)
 
@@ -389,7 +353,7 @@ git switch -c chore-format-baseline-YYYYMMDD
 
 ```bash
 bun run format
-bun run ci:preflight  # the selected preflight: add -- --full when the PR base is not develop
+bun run ci:preflight -- --fast
 ```
 
 4. Commit + push:
@@ -400,25 +364,25 @@ git commit -m "chore: format baseline" -m "ref autoship"
 git push -u origin chore-format-baseline-YYYYMMDD
 ```
 
-5. Create a **Draft PR** for the baseline:
+5. Create a PR for the baseline:
 
 ```bash
-gh pr create --base <base> --head chore-format-baseline-YYYYMMDD --title "chore: format baseline" --body "Repo-wide formatting drift fix." --draft
+gh pr create --base <base> --head chore-format-baseline-YYYYMMDD --title "chore: format baseline" --body "Repo-wide formatting drift fix."
 ```
 
 6. Request CODEOWNERS reviewers (same process as Step 11) and watch checks.
 
 7. After the baseline PR is merged:
 
-- Return to your feature branch and rebase onto updated base:
+- Return to your feature branch and merge the updated base at the merge slot:
 
 ```bash
 git switch <new-branch>
 git fetch origin --prune
-git rebase origin/<base>
+git merge origin/<base>
 ```
 
-- Then rerun the selected preflight from the start and continue with normal PR creation.
+- Then rerun the fast preflight from the start and continue with normal PR creation.
 
 > If you have permission and prefer automation, optionally enable auto-merge on the baseline PR once checks pass. Otherwise, prompt the user to merge it manually.
 
@@ -456,7 +420,7 @@ git push -u origin <new-branch>
 
 ---
 
-### 10) Create PR (Draft by default) + structured body
+### 10) Create PR after local checks + structured body
 
 Create PR via `gh` (always run with `GITHUB_TOKEN` unset if it exists):
 
@@ -467,8 +431,7 @@ gh pr create \
   --base <base> \
   --head <new-branch> \
   --title "<pr-title>" \
-  --body-file <generated-body-file> \
-  --draft
+  --body-file <generated-body-file>
 ```
 
 PR body must include:
@@ -554,13 +517,7 @@ gh pr view --comments | rg -n "greptile|codex|automation:" || true
 
 On **success**:
 
-- Convert draft → ready:
-
-```bash
-gh pr ready
-```
-
-Then report to the user:
+Report to the user:
 
 - PR URL
 - base + head branches
@@ -591,10 +548,10 @@ When approved, the command should:
    - lint → `bun run lint`
    - typecheck → `bun run typecheck`
    - build → `bun run build:<app>` for the failing app (`docs/ci.md` describes the conditional build policy)
-   - unit → `bun run test:unit`
+   - unit → run the failing test files with their configured runner
    - format → `bun run format`
 3. Attempt minimal fixes, then:
-   - rerun the selected preflight from the start (`bun run ci:preflight`, or `bun run ci:preflight -- --full` when the base is not `develop`); the failing gate alone is not enough
+   - run the changed tests, then the fast preflight
    - commit with message `AL-123: fix CI <category>` (or `fix CI <category>`)
    - push
    - re-watch checks

@@ -68,7 +68,7 @@ Before enabling:
 5. exercise protected-path, stale-SHA, missing-review, failing-check, active
    ruleset, and merge-rejection fixtures and confirm none call merge;
 6. confirm every path creates #419 audit and governance records; and
-7. run `bun run ci:preflight`, strict OpenSpec validation, and
+7. run the local checks in `docs/ci.md`, strict OpenSpec validation, and
    `bun run --filter @asym/eve-runtime info`.
 
 ## Emergency stop and rollback

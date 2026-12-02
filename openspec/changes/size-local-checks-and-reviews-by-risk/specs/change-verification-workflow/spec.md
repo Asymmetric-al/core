@@ -4,9 +4,9 @@
 
 ### Requirement: Local Checks Before A Handback Are Sized By The Change
 
-An agent or developer SHALL run, before a handback or a push, the checks its
+For ordinary work, before a handback or feature-branch push, an agent or developer SHALL run the checks its
 own change calls for and the fast preflight profile, and SHALL NOT be required
-to run a whole suite locally. The rule sizes what is re-run. It MUST NOT be
+to run a whole suite locally. A push to `production` follows the release requirement below, including the full local profile. The rule sizes what is re-run. It MUST NOT be
 read as permission to leave a change without a test, to skip a failing or
 touched test, or to bypass a hook.
 
@@ -121,13 +121,13 @@ independent review.
 #### Scenario: A pull request changes only documents or CI scripts
 
 - **WHEN** a pull request changes documents and nothing under
-  `docs/security/**`, or CI scripts and workflow files in no high-risk area
+  `docs/security/**` and leaves the review-class rulebook untouched, or changes CI scripts and workflow files in no high-risk area
 - **THEN** one independent review is enough
 
 #### Scenario: A pull request changes the rule that sizes reviews
 
-- **WHEN** a pull request changes the classes of review or the list of
-  high-risk areas
+- **WHEN** a pull request changes `docs/ai/rules/general.md`, which defines
+  the review classes and their high-risk areas
 - **THEN** it gets the review of the high class, although it changes only a
   document
 

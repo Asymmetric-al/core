@@ -1,3 +1,8 @@
+## Verification
+
+- Local checks run (tests, browser specs and fast preflight):
+- Review class and reason (HIGH, STANDARD or LIGHT, based on the diff):
+
 ## Deploy Checklist (for PRs to `production` or `develop`)
 
 - [ ] CI passes

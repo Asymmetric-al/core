@@ -13,7 +13,7 @@ Use this when adding tests, modifying critical flows, or verifying changes.
 - **Unit tests:** Vitest (`vitest.config.mts` collects `tests/unit/**/*.test.ts(x)`, `packages/api/tests/unit/**`, `packages/auth/**/*.test.ts` and `apps/factory-console/tests/**`).
 - **Unit-test skill:** Use `docs/ai/skills/vitest/SKILL.md` for Core-specific
   Vitest 5 test placement, filtering, mocking, environments, isolation, and
-  measured coverage scope. Use `bun run test:unit` for the full gate; do not use
+  measured coverage scope. Required CI runs `bun run test:unit` for the full gate; do not use
   `bun test`, which selects Bun's test runner. Without test filters,
   `test:unit` leaves `tests/unit/acceptance/` to `bun run test:acceptance` (CI
   runs it once, in the `acceptance-tests` job). With filters
@@ -239,16 +239,16 @@ already reachable from `develop`.
 
 ## Minimal examples
 
-### Run all E2E tests
+### Run the browser spec for a changed screen
 
 ```bash
-bun run test:e2e
+bun run test:e2e tests/e2e/usability-smoke.spec.ts --project=chromium
 ```
 
-### Run unit tests
+### Run affected unit tests
 
 ```bash
-bun run test:unit
+node scripts/verify/tests-naming-changes.mjs --run
 ```
 
 ### Run a11y checks
