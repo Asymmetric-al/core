@@ -13,6 +13,7 @@
     "./client-session": "./client-session.ts",
     "./session-profile": "./session-profile.ts",
     "./client-signout": "./client-signout.ts",
+    "./session-document": "./session-document.tsx",
     "./staff-session": "./staff-session.ts",
     "./mutation-admission": "./mutation-admission.ts",
     "./middleware": "./middleware.ts",
