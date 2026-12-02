@@ -3,6 +3,8 @@ import { createHash, randomUUID } from "node:crypto";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { normalizeWebAddressSegment } from "../../../../apps/admin/src/cms/web-address";
+
 import {
   serializeNavigationForPublish,
   serializePageForPublish,
@@ -4182,6 +4184,200 @@ describe.skipIf(!ADMIN_URL)(
       expect(postSibling.ful.ok, postSibling.ful.message).toBe(true);
       const postList = await publishPage("n2-post-list", nestedListChildren);
       expect(postList.ful.ok, postList.ful.message).toBe(true);
+    });
+
+    it("N4: compares addresses using web-address.ts normalization so starter-produced accented slugs are refused and withdrawn", async () => {
+      const siteN4 = randomUUID();
+      await db.query(
+        "insert into public.sites (id, tenant_id, name, is_default, status) values ($1, $2, 'N4 Site', false, 'active')",
+        [siteN4, id.TA],
+      );
+
+      const joseParty = randomUUID();
+      const joseWorker = randomUUID();
+      await db.query(
+        `insert into public.parties (id, tenant_id, display_name, public_alias, security_level, security_level_source, do_not_publish)
+         values ($1, $2, 'José García', 'Cedar Trail', 'standard', 'manual', false)`,
+        [joseParty, id.TA],
+      );
+      await db.query(
+        `insert into public.missionaries (id, tenant_id, party_id, profile_id, legal_entity_id)
+         values ($1, $2, $3, null, $2)`,
+        [joseWorker, id.TA, joseParty],
+      );
+
+      const starterSlug = `${normalizeWebAddressSegment("José García")}-${joseWorker.slice(0, 8)}`;
+      expect(starterSlug).toBe(`jos-garc-a-${joseWorker.slice(0, 8)}`);
+
+      const preDoc = randomUUID();
+      const preVer = randomUUID();
+      const preBody = {
+        schemaVersion: 1,
+        family: "standard",
+        title: "Regional Story",
+        slug: starterSlug,
+        path: `/${starterSlug}`,
+        blocks: [],
+      };
+      const reqPre = await runAs(
+        dev,
+        requestPublishSql({
+          tenant: id.TA,
+          site: siteN4,
+          pageDoc: preDoc,
+          pageVersion: preVer,
+          pageSlug: starterSlug,
+          subjectKind: "standard",
+          reach: "listed",
+        }),
+      );
+      expect(reqPre.ok, reqPre.message).toBe(true);
+      const fulPre = await runService(
+        fulfilPublishSql({
+          intentId: (reqPre.row!.res as { intent_id: string }).intent_id,
+          pageDoc: preDoc,
+          pageVersion: preVer,
+          pageSlug: starterSlug,
+          pageBody: preBody,
+          digest: sha256(`n4-pre-${preDoc}`),
+        }),
+      );
+      expect(fulPre.ok, fulPre.message).toBe(true);
+
+      await db.query(
+        "update public.parties set security_level = 'restricted' where tenant_id = $1 and id = $2",
+        [id.TA, joseParty],
+      );
+      const preHead = await scalar<{ status: string; path: string | null }>(
+        "select status, path from public.site_release_heads where tenant_id = $1 and doc_id = $2",
+        [id.TA, preDoc],
+      );
+      expect(preHead?.status).toBe("withdrawn");
+      expect(preHead?.path).toBeNull();
+
+      const repubDoc = randomUUID();
+      const repubVer = randomUUID();
+      const repubReq = await runAs(
+        dev,
+        requestPublishSql({
+          tenant: id.TA,
+          site: siteN4,
+          pageDoc: repubDoc,
+          pageVersion: repubVer,
+          pageSlug: starterSlug,
+          subjectKind: "missionary",
+          missionary: joseWorker,
+          reach: "link_only",
+        }),
+      );
+      if (repubReq.ok) {
+        const repubFul = await runService(
+          fulfilPublishSql({
+            intentId: (repubReq.row!.res as { intent_id: string }).intent_id,
+            pageDoc: repubDoc,
+            pageVersion: repubVer,
+            pageSlug: starterSlug,
+            pageBody: {
+              schemaVersion: 1,
+              family: "missionary",
+              title: "Cedar Trail — Give",
+              slug: starterSlug,
+              path: `/${starterSlug}`,
+              blocks: [],
+            },
+            digest: sha256(`n4-repub-${repubDoc}`),
+          }),
+        );
+        expect(repubFul.ok).toBe(false);
+        expect(repubFul.code).toBe("42501");
+        expect(repubFul.message).toMatch(/page address/i);
+        expect(repubFul.message).not.toMatch(/jos[eé]|garc[ií]a/i);
+      } else {
+        expect(repubReq.code).toBe("42501");
+        expect(repubReq.message).toMatch(/page address/i);
+        expect(repubReq.message).not.toMatch(/jos[eé]|garc[ií]a/i);
+      }
+
+      const linkDoc = randomUUID();
+      const linkVer = randomUUID();
+      const linkSlug = `n4-link-${linkDoc.slice(0, 8)}`;
+      const linkReq = await runAs(
+        dev,
+        requestPublishSql({
+          tenant: id.TA,
+          site: siteN4,
+          pageDoc: linkDoc,
+          pageVersion: linkVer,
+          pageSlug: linkSlug,
+          subjectKind: "standard",
+          reach: "listed",
+        }),
+      );
+      expect(linkReq.ok, linkReq.message).toBe(true);
+      const linkFul = await runService(
+        fulfilPublishSql({
+          intentId: (linkReq.row!.res as { intent_id: string }).intent_id,
+          pageDoc: linkDoc,
+          pageVersion: linkVer,
+          pageSlug: linkSlug,
+          pageBody: {
+            schemaVersion: 1,
+            family: "standard",
+            title: "Team Notes",
+            slug: linkSlug,
+            path: `/${linkSlug}`,
+            blocks: [
+              {
+                blockType: "call-to-action",
+                headline: "Read more",
+                buttonLabel: "Story",
+                buttonHref: `/${starterSlug}`,
+              },
+            ],
+          },
+          digest: sha256(`n4-link-${linkDoc}`),
+        }),
+      );
+      expect(linkFul.ok).toBe(false);
+      expect(linkFul.code).toBe("42501");
+      expect(linkFul.message).toMatch(/link address/i);
+      expect(linkFul.message).not.toMatch(/jos[eé]|garc[ií]a/i);
+
+      const aliasSlug = `${normalizeWebAddressSegment("Cedar Trail")}-${joseWorker.slice(0, 8)}`;
+      const aliasDoc = randomUUID();
+      const aliasVer = randomUUID();
+      const aliasReq = await runAs(
+        dev,
+        requestPublishSql({
+          tenant: id.TA,
+          site: siteN4,
+          pageDoc: aliasDoc,
+          pageVersion: aliasVer,
+          pageSlug: aliasSlug,
+          subjectKind: "missionary",
+          missionary: joseWorker,
+          reach: "link_only",
+        }),
+      );
+      expect(aliasReq.ok, aliasReq.message).toBe(true);
+      const aliasFul = await runService(
+        fulfilPublishSql({
+          intentId: (aliasReq.row!.res as { intent_id: string }).intent_id,
+          pageDoc: aliasDoc,
+          pageVersion: aliasVer,
+          pageSlug: aliasSlug,
+          pageBody: {
+            schemaVersion: 1,
+            family: "missionary",
+            title: "Cedar Trail — Give",
+            slug: aliasSlug,
+            path: `/${aliasSlug}`,
+            blocks: [],
+          },
+          digest: sha256(`n4-alias-${aliasDoc}`),
+        }),
+      );
+      expect(aliasFul.ok, aliasFul.message).toBe(true);
     });
   },
 );
