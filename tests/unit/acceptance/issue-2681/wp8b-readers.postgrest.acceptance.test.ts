@@ -421,6 +421,65 @@ describe.skipIf(!ready)(
       }
     });
 
+    it("C1: a final provider refund on an in-review line-based gift leaves the live remainder refundable", async () => {
+      const { donationId, pi } = await commit(async () => {
+        const gift = await giftIntake(db, fx.A, {
+          lines: [{ fund: fx.A.fund, amount: 10_000 }],
+        });
+        const payment = await pay(db, gift);
+        return { donationId: gift.donationId, pi: payment.pi };
+      });
+      const charge = {
+        id: "ch_" + randomUUID(),
+        payment_intent: pi,
+        amount: 10_000,
+        amount_refunded: 0,
+      };
+      const create = vi.fn(async ({ amount }: { amount: number }) => {
+        charge.amount_refunded += amount;
+        return {
+          id: "re_" + randomUUID(),
+          status: "succeeded",
+          charge: { ...charge },
+        };
+      });
+      const stripe = {
+        charges: { retrieve: vi.fn(async () => ({ ...charge })) },
+        paymentIntents: {
+          retrieve: vi.fn(async () => ({ latest_charge: { ...charge } })),
+        },
+        refunds: { create },
+      };
+      const refund = (amount: number) => {
+        const key = randomUUID();
+        return refundContributionThroughStripe({
+          supabaseAdmin: admin() as never,
+          tenantId: fx.A.tenant,
+          contributionId: donationId,
+          amount,
+          reason: "Partial refund",
+          idempotencyKey: key,
+          confirmationToken: key,
+          createStripe: () => stripe as never,
+        });
+      };
+      await expect(refund(4000)).resolves.toMatchObject({
+        status: "local_update_failed",
+      });
+      expect(charge.amount_refunded).toBe(4000);
+      await expect(refund(6000)).resolves.toMatchObject({
+        status: "local_update_failed",
+      });
+      await expect(refund(1)).rejects.toMatchObject({
+        status: 409,
+        message: expect.stringContaining(
+          "provider's remaining refundable amount",
+        ),
+      });
+      expect(create).toHaveBeenCalledTimes(2);
+      expect(charge.amount_refunded).toBe(10_000);
+    });
+
     it("T2: a dead pre-dispatch holder releases its approval after an empty provider read and the approval retry refunds once", async () => {
       const requestId = randomUUID(),
         tenantId = fx.A.tenant,
