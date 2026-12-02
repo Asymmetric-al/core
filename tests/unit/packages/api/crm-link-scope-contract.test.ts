@@ -80,16 +80,10 @@ describe("CRM donation link parent-scope contract", () => {
     expect(report).toMatch(parentLinkCollectionRead);
   });
 
-  it("does not queue Twenty CRM posts when approving a staged gift for finance", () => {
-    const approve = sourceSection(
-      stagedGiftsSource,
-      "export async function approveStagedGiftForFinance(",
-      "export function rejectRetiredCrmPostingRetry()",
-    );
-
-    expect(approve).toContain('crm_post_status: "not_required"');
-    expect(approve).not.toContain("donation_crm_links");
-    expect(approve).not.toContain('crm_provider: "twenty"');
-    expect(approve).not.toContain("queueStagedGiftPostingToTwenty");
+  it("removes the retired legacy finance approval helper and never queues Twenty CRM posts in staged-gifts", () => {
+    expect(stagedGiftsSource).not.toContain("approveStagedGiftForFinance");
+    expect(stagedGiftsSource).not.toContain("donation_crm_links");
+    expect(stagedGiftsSource).not.toContain('crm_provider: "twenty"');
+    expect(stagedGiftsSource).not.toContain("queueStagedGiftPostingToTwenty");
   });
 });

@@ -72,6 +72,9 @@ export async function executeCorrection<TContribution>(
     actorCapabilities: input.actorCapabilities,
     expectedRevision: input.expectedRevision ?? null,
     idempotencyKey,
+    ...(input.correctionRequestApproval
+      ? { correctionRequestApproval: input.correctionRequestApproval }
+      : {}),
   });
 
   if (correction.idempotentReplay) {
@@ -94,6 +97,7 @@ export async function executeCorrection<TContribution>(
       correctionId: null,
       adjustmentId: correction.adjustmentId ?? null,
       idempotentReplay: true,
+      decisionRecorded: correction.decisionRecorded === true,
       receiptOutcome: correction.receiptOutcome ?? null,
       taskIds: [],
     };
@@ -134,6 +138,7 @@ export async function executeCorrection<TContribution>(
     auditEventId,
     correctionId,
     adjustmentId: correction.adjustmentId ?? null,
+    decisionRecorded: correction.decisionRecorded === true,
     receiptOutcome: correction.receiptOutcome ?? null,
     approvalStatus: "applied",
     notification,

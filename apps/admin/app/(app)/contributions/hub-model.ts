@@ -273,6 +273,8 @@ export function planBulkReceipt(
             ? "suppressed"
             : row.receiptStatus,
           paymentStatus: row.status,
+          isLineBasedGift: row.isLineBasedGift,
+          stagedGiftStatus: row.stagedGiftStatus,
         })?.blockedReason ?? null)
       : NO_STAGED_GIFT_RECEIPT_REASON;
     if (reason !== null) {

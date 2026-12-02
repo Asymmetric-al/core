@@ -25,6 +25,10 @@ function donationsTable(rows: Row[], failAtFrom?: number) {
           filters.push((row) => row[column] === value);
           return query;
         },
+        neq(column: string, value: unknown) {
+          filters.push((row) => row[column] !== value);
+          return query;
+        },
         gte(column: string, value: string) {
           filters.push((row) => String(row[column]) >= value);
           return query;

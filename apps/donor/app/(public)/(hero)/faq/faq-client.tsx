@@ -264,8 +264,7 @@ export function FAQPageClient() {
               Still have questions?
             </h2>
             <p className="text-invert-foreground/75 text-lg max-w-md font-light leading-relaxed">
-              Your gifts, receipts and saved payment methods are all in the
-              donor portal.
+              Your gifts and receipts are in the donor portal.
             </p>
           </div>
 

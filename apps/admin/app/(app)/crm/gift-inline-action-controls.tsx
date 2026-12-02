@@ -41,11 +41,7 @@ import type {
   CrmTablePreferencesResponse,
 } from "@asym/database/types";
 
-const CRM_POSTING_ACTION_TYPES = new Set([
-  "approve_staged_gift",
-  "retry_staged_gift",
-  "crm_repost",
-]);
+const CRM_POSTING_ACTION_TYPES = new Set(["retry_staged_gift", "crm_repost"]);
 
 function isCrmPostingAction(actionType: string): boolean {
   return CRM_POSTING_ACTION_TYPES.has(actionType);

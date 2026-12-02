@@ -469,6 +469,7 @@ describe("contribution operations action executor", () => {
       contributionId: "donation_1",
       donorId: "donor_new",
       expectedRevision: "rev_relink",
+      reason: "Merged duplicate donor",
       idempotencyKey: expect.stringMatching(
         /^contribution-action\/tenant_1\/donation_1\/donor_relink\/confirmation-[0-9a-f]{32}$/,
       ),
@@ -1257,6 +1258,45 @@ describe("contribution operations action executor", () => {
     });
 
     expect(linkAndReconcilePendingRefundAttempt).not.toHaveBeenCalled();
+  });
+
+  it("F3: a replay returns the recovered correction and audit without recording them again", async () => {
+    const createCorrectionRecord = vi.fn(),
+      appendAuditEvent = vi.fn();
+    const result = await executeContributionAction({
+      tenantId: "tenant_1",
+      actorProfileId: "profile_1",
+      actorPermissions: [],
+      actorCapabilities: ["contributions.run_refunds"],
+      sourceSurface: "contribution_hub",
+      contributionId: "donation_1",
+      actionType: "refund",
+      reason: "Refund request",
+      confirmationToken: "confirm",
+      payload: { amount: 500 },
+      approvalPolicy: APPROVAL_SUPPRESSED_POLICY,
+      dependencies: {
+        refundContribution: vi.fn().mockResolvedValue({
+          provider: "stripe",
+          status: "failed",
+          errorCode: "charge_disputed",
+          executionRecord: {
+            correctionId: "corr_recovered",
+            auditEventId: "audit_recovered",
+          },
+        }),
+        createCorrectionRecord,
+        appendAuditEvent,
+        loadContributionDetail: vi.fn().mockResolvedValue({ id: "donation_1" }),
+      },
+    });
+    expect(result).toMatchObject({
+      idempotentReplay: true,
+      correctionId: "corr_recovered",
+      auditEventId: "audit_recovered",
+    });
+    expect(createCorrectionRecord).not.toHaveBeenCalled();
+    expect(appendAuditEvent).not.toHaveBeenCalled();
   });
 
   it("preserves platform-generated reconciliation messages for local_update_failed refunds", async () => {

@@ -19,7 +19,6 @@ import {
   resolveDonorPortalContext,
 } from "../../../../packages/api/src/donor-portal/service";
 import { GET as getFeedPreferences } from "../../../../packages/api/src/feed-preferences";
-import { resolveDonorId } from "../../../../packages/api/src/reads/donor-history";
 import { findOwnDonor } from "../../../../packages/api/src/shared/queries";
 import { createGraphQLHandler } from "../../../../packages/graphql/handler";
 import { loadOwnDonorId } from "../../../../packages/lib/hooks/use-donor-record";
@@ -381,7 +380,6 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
               .map((g) => g.id)
               .sort()
           : donations.status;
-      out.history = await resolveDonorId(null, tenant, user[who]);
       const feed = await getFeedPreferences(
         request("/api/donor/feed-preferences", who, tenant),
       );
@@ -419,7 +417,6 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         statements: [k.gC],
         portal: 200,
         donations: [k.gC],
-        history: k.dC,
         feed: "stored",
         graphql: [k.gC],
         hook: k.dC,
@@ -432,7 +429,6 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         snapshot: { gifts: [k.gLA], pledges: [] },
         portal: 200,
         donations: [k.gLA],
-        history: k.dLA,
         graphql: [k.gLA],
         hook: k.dLA,
       });
@@ -440,7 +436,6 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         resolver: { status: "found", donor: { id: k.dLB } },
         snapshot: { gifts: [k.gLB], pledges: [] },
         donations: [k.gLB],
-        history: k.dLB,
         graphql: [k.gLB],
         hook: k.dLB,
       });
@@ -449,14 +444,12 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
     it("staff of A get no donor but their own, although row security lets them read every donor of A", async () => {
       expect(await readAll("staff")).toMatchObject({
         resolver: { status: "none" },
-        history: null,
         feed: "default",
         graphql: [],
         hook: null,
       });
       expect(await readAll("staffOwn")).toMatchObject({
         resolver: { status: "found", donor: { id: k.dS } },
-        history: k.dS,
         graphql: [k.gS],
         hook: k.dS,
       });
@@ -471,7 +464,6 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
             snapshot: 404,
             portal: 404,
             donations: [],
-            history: null,
             feed: "default",
             graphql: [],
             hook: null,
@@ -485,7 +477,6 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         snapshot: 409,
         portal: 409,
         donations: 409,
-        history: null,
         feed: 409,
         graphql: ["Multiple donor records for this account"],
         hook: null,

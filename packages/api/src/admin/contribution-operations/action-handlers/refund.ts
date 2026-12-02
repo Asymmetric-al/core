@@ -40,22 +40,43 @@ export async function executeRefund<TContribution>(
   );
 
   const refund = requireDependency(input.dependencies, "refundContribution");
-  const providerOutcome = sanitizeProviderOutcome(
-    await refund({
-      tenantId: input.tenantId,
-      contributionId: input.contributionId,
-      amount,
-      reason: input.reason ?? "",
-      confirmationToken:
-        normalizedToken(input.confirmationToken) ??
-        normalizedToken(input.approvedRequestId) ??
-        "",
-      expectedRevision: input.expectedRevision ?? null,
-      idempotencyKey: providerIdempotencyKey(input),
-    }),
-  );
+  const rawOutcome = await refund({
+    recordContext: {
+      actorProfileId: input.actorProfileId,
+      sourceSurface: input.sourceSurface,
+      stagedGiftId: input.stagedGiftId ?? null,
+    },
+    tenantId: input.tenantId,
+    contributionId: input.contributionId,
+    amount,
+    reason: input.reason ?? "",
+    confirmationToken:
+      normalizedToken(input.confirmationToken) ??
+      normalizedToken(input.approvedRequestId) ??
+      "",
+    expectedRevision: input.expectedRevision ?? null,
+    idempotencyKey: providerIdempotencyKey(input),
+    ...(input.correctionRequestApproval
+      ? { correctionRequestApproval: input.correctionRequestApproval }
+      : {}),
+  });
+  const providerOutcome = sanitizeProviderOutcome(rawOutcome);
+  const decisionRecorded = rawOutcome.decisionRecorded === true;
+  const record = rawOutcome.executionRecord;
+  if (record && !record.createdByHolder) {
+    return {
+      canonicalContribution: await loadCanonicalContribution(input),
+      correctionId: record.correctionId,
+      auditEventId: record.auditEventId,
+      providerOutcome,
+      decisionRecorded,
+      idempotentReplay: true,
+      taskIds: [],
+    };
+  }
   const pendingReferenceId =
-    providerOutcome.status === "pending"
+    providerOutcome.status === "pending" ||
+    providerOutcome.status === "requires_action"
       ? normalizedToken(providerOutcome.referenceId)
       : null;
   if (providerOutcome.status === "pending" && !pendingReferenceId) {
@@ -64,15 +85,17 @@ export async function executeRefund<TContribution>(
       "Pending refund outcome returned no reference.",
     );
   }
-  const correctionId = await createCorrectionRecord(
-    input,
-    correctionInput(input, {
-      correctionType: "refund",
-      status: correctionStatusForProviderOutcome(providerOutcome.status),
-      providerOutcome,
-      afterSummary: { refundAmount: amount },
-    }),
-  );
+  const correctionId =
+    record?.correctionId ??
+    (await createCorrectionRecord(
+      input,
+      correctionInput(input, {
+        correctionType: "refund",
+        status: correctionStatusForProviderOutcome(providerOutcome.status),
+        providerOutcome,
+        afterSummary: { refundAmount: amount },
+      }),
+    ));
   if (pendingReferenceId) {
     const linkAndReconcilePendingRefundAttempt = requireDependency(
       input.dependencies,
@@ -84,14 +107,16 @@ export async function executeRefund<TContribution>(
       correctionId,
     });
   }
-  const auditEventId = await appendAuditEvent(
-    input,
-    auditInput(input, {
-      correctionId,
-      providerOutcome,
-      afterSummary: { refundAmount: amount },
-    }),
-  );
+  const auditEventId =
+    record?.auditEventId ??
+    (await appendAuditEvent(
+      input,
+      auditInput(input, {
+        correctionId,
+        providerOutcome,
+        afterSummary: { refundAmount: amount },
+      }),
+    ));
   const notification = await sendCorrectionNotification(input, {
     auditEventId,
     correctionId,
@@ -103,6 +128,7 @@ export async function executeRefund<TContribution>(
     canonicalContribution: await loadCanonicalContribution(input),
     auditEventId,
     correctionId,
+    decisionRecorded,
     notification,
     taskIds: notification.taskIds ?? [],
     providerOutcome,

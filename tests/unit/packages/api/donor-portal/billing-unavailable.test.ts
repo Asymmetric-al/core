@@ -104,12 +104,19 @@ describe("AL-2681 part C-3, ruling 4: the donor's billing answers billing_unavai
     ["GET", "cus_1"],
     ["POST", "cus_1"],
   ] as const)(
-    "AL-2681 part C-3 fix round B2: %s with customer %s, when the organization's row cannot be read, is a server error, never 404 Tenant not found",
+    "AL-2681 part C-3 fix round B2 & #2857 item 77: %s with customer %s, when the organization's row cannot be read, throws a 500 ApiHttpError without carrying the lookup error message",
     async (method, customer) => {
       state.donor = { id: "donor-1", stripe_customer_id: customer };
       state.tenantError = { message: "tenants unavailable" };
 
-      await expect(call(method === "GET" ? GET : POST, method)).rejects.toThrow(
+      const caught = await call(method === "GET" ? GET : POST, method).catch(
+        (error: unknown) => error,
+      );
+      expect(caught).toMatchObject({
+        name: "ApiHttpError",
+        status: 500,
+      });
+      expect(caught instanceof Error ? caught.message : "").not.toContain(
         "tenants unavailable",
       );
     },

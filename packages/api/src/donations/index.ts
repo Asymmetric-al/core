@@ -8,6 +8,7 @@ import { type NextRequest, NextResponse } from "next/server";
 
 import { DONATION_WITH_PARTIES_SELECT, giftWorker } from "./select";
 import { toErrorResponse } from "../shared/http-errors";
+import { loadOpenAttributionHeldDonationIds } from "../shared/line-based-gifts";
 import { findOwnDonor, type OwnDonorLookup } from "../shared/queries";
 
 function getSupabaseAdmin() {
@@ -73,12 +74,29 @@ export async function GET(request: NextRequest) {
         { status: 500 },
       );
     }
-    const donations = (data ?? []).map((donation) => ({
-      ...donation,
-      missionary: donation.missionary
-        ? giftWorker(donation.missionary as unknown as Record<string, unknown>)
-        : null,
-    }));
+    const rawRows = data ?? [];
+    const lineBasedIds = rawRows
+      .filter(
+        (donation) =>
+          (donation as { intake_format?: string | null }).intake_format ===
+          "line_based",
+      )
+      .map((donation) => donation.id);
+    const heldIds = await loadOpenAttributionHeldDonationIds(
+      supabaseAdmin,
+      ctx.tenantId,
+      lineBasedIds,
+    );
+    const donations = rawRows
+      .filter((donation) => !heldIds.has(donation.id))
+      .map((donation) => ({
+        ...donation,
+        missionary: donation.missionary
+          ? giftWorker(
+              donation.missionary as unknown as Record<string, unknown>,
+            )
+          : null,
+      }));
     return NextResponse.json(
       { donations },
       { headers: { "Cache-Control": "private, no-store" } },

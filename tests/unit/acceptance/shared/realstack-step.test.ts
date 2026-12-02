@@ -454,6 +454,7 @@ const REAL_DATABASE_FILES = [
     "issue-2681/wp8a-rest2b-limit.realstack",
     "issue-2681/wp8a-rest2c0-item-zero.realstack",
     "issue-2681/wp8b-contract.realstack",
+    "issue-2681/wp8b-effective-view.realstack",
     "issue-2681/wp8b-posting-commands.realstack",
     "issue-2681/wp8b-posting-races.realstack",
     "issue-2681/wp8b-posting-schema.realstack",
@@ -637,6 +638,7 @@ describe("required PostgREST suites run on the local Supabase stack (#2706)", ()
     "issue-2679/media-storage",
     "issue-2680/review-routes",
     "issue-2678/workspace",
+    "issue-2681/wp8b-readers",
   ])(
     "runs %s in a blocking step (AL-2680 fix round T7 adds the review routes)",
     (suite) => {

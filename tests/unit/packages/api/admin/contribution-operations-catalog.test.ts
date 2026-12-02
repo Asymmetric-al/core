@@ -110,12 +110,12 @@ describe("OPERATION_DEFINITIONS", () => {
     ).toEqual({ amount: 2550 });
   });
 
-  it("keeps CRM posting-unavailable copy for approve and retry", () => {
+  it("keeps approval copy for approve_staged_gift and CRM posting-unavailable copy for retry", () => {
     expect(OPERATION_DEFINITIONS.approve_staged_gift.title).toBe(
-      "CRM posting unavailable",
+      "Approve and post gift",
     );
     expect(OPERATION_DEFINITIONS.approve_staged_gift.description).toBe(
-      "Recorded posting state is historical while CRM data is maintained in Asym.",
+      "Approves this gift and posts it to the contribution ledger.",
     );
     expect(OPERATION_DEFINITIONS.retry_staged_gift.title).toBe(
       "CRM posting unavailable",
@@ -177,7 +177,7 @@ describe("contributionActionTitle", () => {
   it("covers every Contribution action type with known-good titles", () => {
     const expectedTitles: Record<ContributionActionType, string> = {
       resend_receipt: "Send receipt",
-      approve_staged_gift: "CRM posting unavailable",
+      approve_staged_gift: "Approve and post gift",
       retry_staged_gift: "CRM posting unavailable",
       crm_repost: "Repost to CRM",
       metadata_update: "Update metadata",
@@ -203,9 +203,9 @@ describe("contributionActionTitle", () => {
 });
 
 describe("contributionActionName", () => {
-  it("keeps blocked CRM approve and retry distinguishable", () => {
+  it("keeps gift approval and retired CRM posting retry distinguishable", () => {
     expect(contributionActionName("approve_staged_gift")).toBe(
-      "CRM approval/posting",
+      "Gift approval and posting",
     );
     expect(contributionActionName("retry_staged_gift")).toBe(
       "CRM posting retry",
