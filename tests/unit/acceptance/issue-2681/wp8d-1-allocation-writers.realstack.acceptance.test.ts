@@ -260,16 +260,36 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     it("anon and authenticated hold no write on public.staged_gift_allocations or public.donation_intake_lines", async () => {
-      const held = (
+      const writesHeld = async () =>
+        (
+          await db.query(
+            `SELECT r || ' ' || t || ' ' || priv AS grant
+               FROM unnest(ARRAY['anon', 'authenticated']) AS r,
+                    unnest(ARRAY['public.staged_gift_allocations', 'public.donation_intake_lines']) AS t,
+                    unnest(ARRAY['INSERT', 'UPDATE', 'DELETE', 'TRUNCATE']) AS priv
+              WHERE CASE
+                      WHEN priv IN ('INSERT', 'UPDATE')
+                        THEN pg_catalog.has_any_column_privilege(r, t, priv)
+                      ELSE pg_catalog.has_table_privilege(r, t, priv)
+                    END
+              ORDER BY 1`,
+          )
+        ).rows.map((row) => row.grant as string);
+
+      await db.query("BEGIN");
+      try {
         await db.query(
-          `SELECT r || ' ' || t || ' ' || priv AS grant
-             FROM unnest(ARRAY['anon', 'authenticated']) AS r,
-                  unnest(ARRAY['public.staged_gift_allocations', 'public.donation_intake_lines']) AS t,
-                  unnest(ARRAY['INSERT', 'UPDATE', 'DELETE', 'TRUNCATE']) AS priv
-            WHERE pg_catalog.has_table_privilege(r, t, priv)`,
-        )
-      ).rows.map((row) => row.grant as string);
-      expect(held).toEqual([]);
+          "GRANT UPDATE (fund_id) ON public.staged_gift_allocations TO authenticated",
+        );
+        expect(
+          await writesHeld(),
+          "a column-only grant is a write the signed-in role holds",
+        ).toEqual(["authenticated public.staged_gift_allocations UPDATE"]);
+      } finally {
+        await db.query("ROLLBACK");
+      }
+
+      expect(await writesHeld()).toEqual([]);
     });
   },
 );

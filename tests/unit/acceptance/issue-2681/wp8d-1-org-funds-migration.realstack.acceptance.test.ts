@@ -122,11 +122,23 @@ describe.skipIf(!ADMIN_URL)(
           },
         ]);
 
+        const signedInWrites = `SELECT has_any_column_privilege('authenticated', 'public.funds', 'INSERT') AS auth_insert,
+                                       has_any_column_privilege('authenticated', 'public.funds', 'UPDATE') AS auth_update`;
+        await db.query("SAVEPOINT column_only_grant");
+        await db.query(
+          "GRANT INSERT (name), UPDATE (public_note) ON public.funds TO authenticated",
+        );
+        expect(
+          (await db.query(signedInWrites)).rows[0],
+          "a column-only grant is a write the signed-in role holds",
+        ).toEqual({ auth_insert: true, auth_update: true });
+        await db.query("ROLLBACK TO SAVEPOINT column_only_grant");
+
         const privs = (
           await db.query(
             `SELECT has_table_privilege('authenticated', 'public.funds', 'SELECT') AS auth_select,
-                    has_table_privilege('authenticated', 'public.funds', 'INSERT') AS auth_insert,
-                    has_table_privilege('authenticated', 'public.funds', 'UPDATE') AS auth_update,
+                    has_any_column_privilege('authenticated', 'public.funds', 'INSERT') AS auth_insert,
+                    has_any_column_privilege('authenticated', 'public.funds', 'UPDATE') AS auth_update,
                     has_table_privilege('authenticated', 'public.funds', 'DELETE') AS auth_delete,
                     has_table_privilege('anon', 'public.funds', 'SELECT') AS anon_select,
                     has_table_privilege('tenant_guard', 'public.funds', 'DELETE') AS tg_delete,
