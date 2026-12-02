@@ -49,7 +49,7 @@ describe.skipIf(!ADMIN_URL)(
       );
     }
 
-    it("the database's writers of donations are the two legacy functions and the intake command, nothing else", () =>
+    it("the database's one writer of donations is the intake command, nothing else (D-18, AL-2681 WP8b: the two legacy functions it named beside it at the base are dropped)", () =>
       inTx(db, async () => {
         await role(db, null);
         const writers = (
@@ -62,13 +62,11 @@ describe.skipIf(!ADMIN_URL)(
           )
         ).rows.map((r) => r.f as string);
         expect(writers).toEqual([
-          "atomic_create_donation_with_audit(uuid,uuid,uuid,uuid,bigint,text,uuid,text,text,jsonb,text,text)",
-          "begin_donation_saga(uuid,uuid,uuid,bigint,text,uuid,uuid,text,text,text,jsonb)",
           "tenant_guard.begin_line_gift(uuid,text,text,text,jsonb,bigint,text,boolean,text,jsonb,jsonb,uuid)",
         ]);
       }));
 
-    it("before the rule each legacy writer already refuses a gift without an organization and writes nothing, so the rule changes no running statement", () =>
+    it("before the rule each legacy writer already refuses a gift without an organization and writes nothing, so the rule changes no running statement (D-18, AL-2681 WP8b: both are now dropped, so each call is refused as 42883)", () =>
       inTx(db, async () => {
         await beforeTheRule();
         await role(db, "service_role");
@@ -83,8 +81,7 @@ describe.skipIf(!ADMIN_URL)(
           [randomUUID()],
         );
         await role(db, null);
-        expect(saga.ok).toBe(false);
-        expect(atomic.ok).toBe(false);
+        expect([saga.code, atomic.code]).toEqual(["42883", "42883"]);
         const orphans = (
           await db.query(
             "SELECT count(*)::int AS n FROM public.donations WHERE tenant_id IS NULL",

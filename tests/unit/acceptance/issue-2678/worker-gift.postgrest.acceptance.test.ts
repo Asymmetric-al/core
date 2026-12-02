@@ -14,7 +14,7 @@ const PEOPLE = ["worker", "split"] as const;
 type Person = (typeof PEOPLE)[number];
 
 describe.skipIf(!required && ![url, database, service].some(Boolean))(
-  "AL-2678 WP5 rest 2a, fix rounds F1 and F5: begin_donation_saga stores a gift on the donor the login reaches, also through its sole worker row, replays a key as that gift, and refuses a login whose Party has no donor while it holds one on another Party (real PostgREST) (D-18, AL-2681 part C-2a: POST /api/donations and GraphQL createDonation are retired, so the route cases go and the SQL cases stay)",
+  "AL-2678 WP5 rest 2a, fix rounds F1 and F5: begin_donation_saga stores a gift on the donor the login reaches, also through its sole worker row, replays a key as that gift, and refuses a login whose Party has no donor while it holds one on another Party (real PostgREST) (D-18, AL-2681 part C-2a: POST /api/donations and GraphQL createDonation are retired, so the route cases go and the SQL cases stay) (D-18, AL-2681 WP8b: the saga is dropped, so through PostgREST its RPC is not found, PGRST202, and stores nothing)",
   () => {
     const TA = randomUUID();
     const k = Object.fromEntries(
@@ -204,35 +204,16 @@ describe.skipIf(!required && ![url, database, service].some(Boolean))(
       }
     });
 
-    it("begin_donation_saga stores the worker's gift on the donor of its worker Party, and the same key replays that gift: one gift (D-18, AL-2681 part C-2a: the routes that called it are retired; the SQL keeps its answer)", async () => {
+    it("begin_donation_saga, dropped by WP8b, is not found through PostgREST for the worker (PGRST202) and stores no gift on the worker Party's donor (at the base it stored one gift there and replayed its key)", async () => {
       const key = `worker-${randomUUID()}`;
-      const fresh = await begin("worker", key);
-      const retry = await begin("worker", key);
-      const rows = await stored(key);
-      expect({
-        fresh: fresh.ok && fresh.replayed,
-        retry: retry.ok && retry.replayed,
-        gifts: rows.length,
-        donor: rows[0]?.donor_id,
-        same: fresh.ok && retry.ok && fresh.id === retry.id,
-        stored: fresh.ok && fresh.id === rows[0]?.donation_id,
-      }).toEqual({
-        fresh: false,
-        retry: true,
-        gifts: 1,
-        donor: k.dWorker,
-        same: true,
-        stored: true,
-      });
+      const answer = await begin("worker", key);
+      expect(answer).toMatchObject({ ok: false, code: "PGRST202" });
+      expect(await stored(key)).toEqual([]);
     });
 
-    it("begin_donation_saga refuses a login whose Party has no donor while it holds one on another Party (21000) and stores nothing (fix round F5)", async () => {
+    it("begin_donation_saga, dropped by WP8b, is not found through PostgREST for a login whose Party has no donor while it holds one on another Party (PGRST202) and stores nothing (21000 at the base, fix round F5)", async () => {
       const refusal = await begin("split", `split-${randomUUID()}`);
-      expect(refusal).toMatchObject({
-        ok: false,
-        code: "21000",
-        message: "More than one donor for this person in the organization",
-      });
+      expect(refusal).toMatchObject({ ok: false, code: "PGRST202" });
       expect(
         (
           await db.query(

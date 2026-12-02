@@ -13,7 +13,6 @@ import {
   postsCollection,
 } from "./tables/content";
 import {
-  donationsCollection,
   donorActivitiesCollection,
   donorPledgesCollection,
   fundsCollection,
@@ -96,12 +95,6 @@ export const collectionRegistry = [
     mutationPolicy: "server-command",
     notes:
       "Recurring giving and payment method state remains server-command owned.",
-  }),
-  supabaseEntry("donationsCollection", donationsCollection, {
-    rls: "demo-review-required",
-    mutationPolicy: "server-command",
-    notes:
-      "Donation creation, payment confirmation, receipts, refunds, and corrections remain server-command owned.",
   }),
   supabaseEntry("fundsCollection", fundsCollection, {
     rls: "demo-review-required",
