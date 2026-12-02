@@ -439,10 +439,12 @@ function fundGiftsState(partial: Record<string, unknown>) {
   };
 }
 
-function renderContributionsPage() {
+function renderContributionsPage(
+  props: { canChooseOrganizationFunds?: boolean } = {},
+) {
   return render(
     <QueryProvider>
-      <ContributionsPage />
+      <ContributionsPage {...props} />
     </QueryProvider>,
   );
 }
@@ -2001,6 +2003,34 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
       });
       expect(useOrganizationFundGiftsMock).toHaveBeenLastCalledWith(null);
       expect(view.queryByRole("region", { name: "Fund filter" })).toBeNull();
+      expect(
+        view.queryByRole("button", { name: "Organization funds" }),
+      ).toBeNull();
+    });
+
+    it("offers Organization funds with no fund filter to a holder of both capabilities, asks nothing until it is chosen, and the control sets funds=organization", async () => {
+      const view = renderContributionsPage({
+        canChooseOrganizationFunds: true,
+      });
+      await waitFor(() => {
+        expect(view.getByText("Mina Missionary")).toBeTruthy();
+      });
+      expect(useOrganizationFundGiftsMock).toHaveBeenLastCalledWith(null);
+
+      const control = view.getByRole("button", { name: "Organization funds" });
+      control.focus();
+      expect(document.activeElement).toBe(control);
+      fireEvent.click(control);
+
+      expect(routerReplaceMock).toHaveBeenLastCalledWith(
+        "/contributions?funds=organization",
+        { scroll: false },
+      );
+      await waitFor(() => {
+        expect(useOrganizationFundGiftsMock).toHaveBeenLastCalledWith({
+          fundId: null,
+        });
+      });
     });
 
     it("shows only the fund's gifts, with its Reports figures, and clears back to every gift", async () => {
