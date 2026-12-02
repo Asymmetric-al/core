@@ -1,6 +1,8 @@
 import AxeBuilder from "@axe-core/playwright";
 import { test, expect, type Page } from "@playwright/test";
 
+import { waitForOverlayOpen } from "./helpers/overlay";
+
 import { installDemoSessionInBrowser } from "./helpers/install-demo-session";
 
 async function gotoHealthyHomepage(page: Page) {
@@ -165,7 +167,7 @@ test.describe("Accessibility Tests", () => {
     await gotoHealthyHomepage(page);
 
     await page.getByRole("button", { name: "Open menu" }).click();
-    await expect(page.locator("#mobile-menu")).toBeVisible();
+    await waitForOverlayOpen(page.locator("#mobile-menu"));
     await expect(page.locator('#mobile-menu [role="menu"]')).toHaveCount(0);
     await expect(page.locator('#mobile-menu [role="menuitem"]')).toHaveCount(0);
 

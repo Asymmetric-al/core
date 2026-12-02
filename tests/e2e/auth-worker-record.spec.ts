@@ -3,6 +3,8 @@ import { randomUUID } from "node:crypto";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 
+import { waitForOverlayOpen } from "./helpers/overlay";
+
 import {
   readAuthMailEnv,
   waitForHydratedForm,
@@ -52,6 +54,11 @@ async function expectAccessible(page: Page, scope?: string) {
       violation.impact === "critical" || violation.impact === "serious",
   );
   expect(serious, JSON.stringify(serious, null, 2)).toEqual([]);
+}
+
+async function expectAccessibleDialog(page: Page) {
+  await waitForOverlayOpen(page.getByRole("dialog"));
+  await expectAccessible(page, '[role="dialog"]');
 }
 
 async function unreviewedCount(page: Page) {
@@ -223,7 +230,7 @@ test.describe("AL-2678 WP5 part 2-r2b1: the worker's record in Mission Control o
       .getByRole("button", { name: `Confirm level for ${workerName}` })
       .click();
     await expect(page.getByRole("dialog")).toBeVisible();
-    await expectAccessible(page, '[role="dialog"]');
+    await expectAccessibleDialog(page);
     await page.getByRole("dialog").getByLabel("Reason").fill("Reviewed");
     expect(
       (await submitDialog(page, "confirm", "Confirm level")).status(),
@@ -238,7 +245,7 @@ test.describe("AL-2678 WP5 part 2-r2b1: the worker's record in Mission Control o
     await page.getByRole("button", { name: `Restrict ${workerName}` }).click();
     const restrict = page.getByRole("dialog");
     await expect(restrict.getByText("What it does not change.")).toBeVisible();
-    await expectAccessible(page, '[role="dialog"]');
+    await expectAccessibleDialog(page);
     await restrict.getByRole("radio", { name: "Restricted" }).check();
     await restrict.getByLabel("Public alias").fill(alias);
     await restrict.getByLabel("Reason").fill("Field security");
@@ -251,7 +258,7 @@ test.describe("AL-2678 WP5 part 2-r2b1: the worker's record in Mission Control o
     await page
       .getByRole("button", { name: `Show legal name for ${workerName}` })
       .click();
-    await expectAccessible(page, '[role="dialog"]');
+    await expectAccessibleDialog(page);
     await page.getByRole("dialog").getByLabel("Reason").fill("Visa paperwork");
     expect(
       (await submitDialog(page, "reveal", "Show legal name")).status(),
@@ -261,7 +268,7 @@ test.describe("AL-2678 WP5 part 2-r2b1: the worker's record in Mission Control o
     await expect(
       page.locator("[data-sentry-block]").getByText(legalName),
     ).toBeVisible();
-    await expectAccessible(page, '[role="dialog"]');
+    await expectAccessibleDialog(page);
     await page
       .getByRole("dialog")
       .getByRole("button", { name: "Hide" })
@@ -272,7 +279,7 @@ test.describe("AL-2678 WP5 part 2-r2b1: the worker's record in Mission Control o
     await page
       .getByRole("button", { name: `Lift restriction for ${workerName}` })
       .click();
-    await expectAccessible(page, '[role="dialog"]');
+    await expectAccessibleDialog(page);
     const lift = page.getByRole("dialog");
     await lift.getByRole("radio", { name: "Standard" }).check();
     await lift.getByLabel("Reason").fill("Back home");
@@ -449,7 +456,7 @@ test.describe("AL-2678 WP5 part 2-r2b1: the worker's record in Mission Control o
     await expect(
       dialog.getByText("GiveHope Demo Organization", { exact: true }),
     ).toBeVisible();
-    await expectAccessible(page, '[role="dialog"]');
+    await expectAccessibleDialog(page);
     await dialog.getByLabel("Display name").fill(addedName);
     await dialog.getByLabel("Legal name").fill(addedLegal);
     await dialog.getByLabel("Reason").fill("New field worker");
