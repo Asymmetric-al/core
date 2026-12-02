@@ -107,6 +107,7 @@ packages/api/src/admin/workflows/notification-policy.ts operation_admin_context 
 packages/api/src/admin/workflows/summaries.ts operation_admin_context 1
 packages/api/src/auth/auth-links.ts service_role_key 1 ruling:D-266-Q2
 packages/api/src/auth/cleanup-demo-users.ts admin_client 1
+packages/api/src/cms/publish/fulfil.ts admin_client 1 ruling:W7-R1
 packages/api/src/donate/guest/intake-route.ts admin_client 1 ruling:W8-R17
 packages/api/src/donations/index.ts admin_client 1
 packages/api/src/donor-portal/billing.ts operation_admin_context 1

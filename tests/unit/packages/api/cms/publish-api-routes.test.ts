@@ -1,0 +1,439 @@
+import { randomUUID } from "node:crypto";
+
+import {
+  GET as reachDefaultGet,
+  PUT as reachDefaultPut,
+} from "@asym/api/admin/publication-reach-default";
+import { POST as containMediaPost } from "@asym/api/cms/media/contain";
+import { POST as deleteMediaPost } from "@asym/api/cms/media/delete";
+import { fulfilSitePublish } from "@asym/api/cms/publish/fulfil";
+import { ApiHttpError } from "@asym/api/shared/http-errors";
+import { NextRequest } from "next/server";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import type { AuthContext, AuthenticatedContext } from "@asym/auth/context";
+
+const mocks = vi.hoisted(() => ({
+  getAuthContext: vi.fn(),
+  createRequestSessionClient: vi.fn(),
+  requestScopeOf: vi.fn(),
+  requireCapability: vi.fn(),
+  getAdminClient: vi.fn(),
+  adminRpc: vi.fn(),
+  sessionRpc: vi.fn(),
+  sessionFrom: vi.fn(),
+  sessionSelect: vi.fn(),
+  sessionEq: vi.fn(),
+  sessionMaybeSingle: vi.fn(),
+}));
+
+vi.mock("@asym/lib/monitoring/sentry", () => ({ captureError: vi.fn() }));
+
+vi.mock("@asym/lib/audit/logger", () => ({
+  createAuditLogger: vi.fn(() => ({
+    logRequired: vi.fn(),
+    log: vi.fn(),
+  })),
+}));
+
+vi.mock("@asym/auth/context", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@asym/auth/context")>();
+  return {
+    ...original,
+    getAuthContext: mocks.getAuthContext,
+    requestScopeOf: mocks.requestScopeOf,
+    requireCapability: mocks.requireCapability,
+  };
+});
+
+vi.mock(
+  "../../../../../packages/api/src/shared/request-session-client",
+  async (importOriginal) => {
+    const original =
+      await importOriginal<
+        typeof import("../../../../../packages/api/src/shared/request-session-client")
+      >();
+    return {
+      ...original,
+      createRequestSessionClient: mocks.createRequestSessionClient,
+    };
+  },
+);
+
+vi.mock("@asym/database/supabase/admin", () => ({
+  getAdminClient: mocks.getAdminClient,
+}));
+
+const tenantA = randomUUID();
+const userA = randomUUID();
+const assignmentA = randomUUID();
+const assetA = randomUUID();
+const siteA = randomUUID();
+const intentA = randomUUID();
+const pageDocA = randomUUID();
+const pageVersionA = randomUUID();
+const releaseA = randomUUID();
+
+const currentCapabilities = new Set<string>();
+
+function makeStaffAuth(): AuthenticatedContext {
+  return {
+    userId: userA,
+    email: "staff@example.test",
+    tenantId: tenantA,
+    role: "staff",
+    staffRole: "development",
+    isTenantAdmin: false,
+    profileId: null,
+    isAuthenticated: true,
+    memberships: [
+      {
+        id: assignmentA,
+        tenantId: tenantA,
+        role: "staff",
+        staffRole: "development",
+        isActive: true,
+        isTenantAdmin: false,
+      },
+    ],
+  } as AuthenticatedContext;
+}
+
+function jsonReq(
+  url: string,
+  method: "GET" | "POST" | "PUT",
+  body?: unknown,
+): NextRequest {
+  return new NextRequest(url, {
+    method,
+    headers: {
+      authorization: "Bearer test-jwt-token",
+      ...(body !== undefined ? { "content-type": "application/json" } : {}),
+    },
+    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+  });
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  currentCapabilities.clear();
+  currentCapabilities.add("web_studio.edit");
+  currentCapabilities.add("web_studio.publish");
+  currentCapabilities.add("sites.manage");
+  currentCapabilities.add("safety.restrict_publication");
+
+  mocks.getAuthContext.mockResolvedValue(makeStaffAuth() as AuthContext);
+  mocks.requestScopeOf.mockReturnValue({
+    tenantId: tenantA,
+    assignmentId: assignmentA,
+  });
+  mocks.requireCapability.mockImplementation((_auth, capability: string) => {
+    if (!currentCapabilities.has(capability)) {
+      throw new ApiHttpError(403, `Missing capability: ${capability}`);
+    }
+  });
+  mocks.sessionMaybeSingle.mockResolvedValue({ data: null, error: null });
+  mocks.sessionEq.mockReturnValue({ maybeSingle: mocks.sessionMaybeSingle });
+  mocks.sessionSelect.mockReturnValue({ eq: mocks.sessionEq });
+  mocks.sessionFrom.mockReturnValue({ select: mocks.sessionSelect });
+  mocks.createRequestSessionClient.mockReturnValue({
+    rpc: mocks.sessionRpc,
+    from: mocks.sessionFrom,
+  });
+  mocks.getAdminClient.mockReturnValue({
+    client: { rpc: mocks.adminRpc },
+    error: null,
+  });
+});
+
+describe("AL-2680 publish API routes & fulfilment", () => {
+  it("fulfilSitePublish calls only fulfil_site_publish via admin client and normalizes UUIDs", async () => {
+    mocks.adminRpc.mockResolvedValueOnce({
+      data: {
+        tenant_id: tenantA,
+        intent_id: intentA,
+        site_id: siteA,
+        page_release_id: releaseA,
+        navigation_release_id: null,
+        page_head_revision: 1,
+        navigation_head_revision: null,
+        reach: "listed",
+        path: "/about",
+        already_fulfilled: false,
+      },
+      error: null,
+    });
+
+    const result = await fulfilSitePublish({
+      intentId: intentA.toUpperCase(),
+      pageDocId: pageDocA.toUpperCase(),
+      pageVersionId: pageVersionA.toUpperCase(),
+      pageSlug: "about",
+      pageBody: { title: "About", blocks: [] },
+      pageMediaAssetIds: [assetA.toUpperCase()],
+      pageReferencedWorkerIds: [],
+      pageReferencedFundIds: [],
+      navigationDocId: null,
+      navigationUpdatedAt: null,
+      navigationBody: null,
+      contentDigest: "a".repeat(64),
+    });
+
+    expect(mocks.adminRpc).toHaveBeenCalledTimes(1);
+    expect(mocks.adminRpc).toHaveBeenCalledWith("fulfil_site_publish", {
+      p_intent_id: intentA.toLowerCase(),
+      p_page_doc_id: pageDocA.toLowerCase(),
+      p_page_version_id: pageVersionA.toLowerCase(),
+      p_page_slug: "about",
+      p_page_body: { title: "About", blocks: [] },
+      p_page_media_asset_ids: [assetA.toLowerCase()],
+      p_page_referenced_worker_ids: [],
+      p_page_referenced_fund_ids: [],
+      p_navigation_doc_id: null,
+      p_navigation_updated_at: null,
+      p_navigation_body: null,
+      p_content_digest: "a".repeat(64),
+      p_navigation_referenced_worker_ids: [],
+      p_navigation_referenced_fund_ids: [],
+      p_page_referenced_page_paths: [],
+      p_navigation_referenced_page_paths: [],
+    });
+    expect(result).toEqual({
+      tenantId: tenantA,
+      intentId: intentA,
+      siteId: siteA,
+      pageReleaseId: releaseA,
+      navigationReleaseId: null,
+      pageHeadRevision: 1,
+      navigationHeadRevision: null,
+      reach: "listed",
+      path: "/about",
+      alreadyFulfilled: false,
+    });
+  });
+
+  it("fulfilSitePublish maps SQLSTATE codes to 403, 400, 404, 409 and unknown failures to 503", async () => {
+    const cases: Array<[string | undefined, number]> = [
+      ["42501", 403],
+      ["22023", 400],
+      ["22004", 400],
+      ["P0002", 404],
+      ["40001", 409],
+      ["23505", 409],
+      ["08006", 503],
+      [undefined, 503],
+    ];
+
+    for (const [code, expectedStatus] of cases) {
+      mocks.adminRpc.mockResolvedValueOnce({
+        data: null,
+        error: { code, message: `err-${code ?? "none"}` },
+      });
+      await expect(
+        fulfilSitePublish({
+          intentId: intentA,
+          pageDocId: pageDocA,
+          pageVersionId: pageVersionA,
+          pageSlug: "about",
+          pageBody: { title: "About", blocks: [] },
+          pageMediaAssetIds: [],
+          pageReferencedWorkerIds: [],
+          pageReferencedFundIds: [],
+          navigationDocId: null,
+          navigationUpdatedAt: null,
+          navigationBody: null,
+          contentDigest: "a".repeat(64),
+        }),
+      ).rejects.toMatchObject({ status: expectedStatus });
+    }
+
+    mocks.getAdminClient.mockReturnValueOnce({
+      client: null,
+      error: "missing admin key",
+    });
+    await expect(
+      fulfilSitePublish({
+        intentId: intentA,
+        pageDocId: pageDocA,
+        pageVersionId: pageVersionA,
+        pageSlug: "about",
+        pageBody: { title: "About", blocks: [] },
+        pageMediaAssetIds: [],
+        pageReferencedWorkerIds: [],
+        pageReferencedFundIds: [],
+        navigationDocId: null,
+        navigationUpdatedAt: null,
+        navigationBody: null,
+        contentDigest: "a".repeat(64),
+      }),
+    ).rejects.toMatchObject({ status: 503 });
+  });
+
+  it("media delete maps SQLSTATE 55006 (live use) to 409", async () => {
+    mocks.sessionRpc.mockResolvedValueOnce({
+      data: null,
+      error: {
+        code: "55006",
+        message: "media_delete: media asset is in live use",
+      },
+    });
+    const res = await deleteMediaPost(
+      jsonReq("http://localhost:3001/api/cms/media/delete", "POST", {
+        assetId: assetA,
+      }),
+    );
+    expect(res.status).toBe(409);
+  });
+
+  it("media contain requires web_studio.publish, rejects invisible reasons, and calls contain_media_asset", async () => {
+    currentCapabilities.delete("web_studio.publish");
+    const forbidden = await containMediaPost(
+      jsonReq("http://localhost:3001/api/cms/media/contain", "POST", {
+        assetId: assetA,
+        reason: "Safety removal",
+      }),
+    );
+    expect(forbidden.status).toBe(403);
+    expect(mocks.sessionRpc).not.toHaveBeenCalled();
+
+    currentCapabilities.add("web_studio.publish");
+    const blankReason = await containMediaPost(
+      jsonReq("http://localhost:3001/api/cms/media/contain", "POST", {
+        assetId: assetA,
+        reason: "   \u200B\uFEFF   ",
+      }),
+    );
+    expect(blankReason.status).toBe(400);
+    expect(mocks.sessionRpc).not.toHaveBeenCalled();
+
+    const containedAt = "2026-12-01T08:00:00.000Z";
+    mocks.sessionRpc.mockResolvedValueOnce({
+      data: {
+        asset_id: assetA,
+        tenant_id: tenantA,
+        status: "contained",
+        contained_at: containedAt,
+      },
+      error: null,
+    });
+    const ok = await containMediaPost(
+      jsonReq("http://localhost:3001/api/cms/media/contain", "POST", {
+        assetId: assetA.toUpperCase(),
+        reason: "Field photo safety containment",
+      }),
+    );
+    expect(ok.status).toBe(200);
+    expect(ok.headers.get("cache-control")).toBe("private, no-store");
+    expect(await ok.json()).toEqual({
+      assetId: assetA,
+      status: "contained",
+      containedAt,
+    });
+    expect(mocks.sessionRpc).toHaveBeenCalledWith("contain_media_asset", {
+      p_tenant_id: tenantA,
+      p_asset_id: assetA.toLowerCase(),
+      p_reason: "Field photo safety containment",
+    });
+
+    mocks.sessionRpc.mockResolvedValueOnce({
+      data: null,
+      error: { code: "P0002", message: "Media asset not found" },
+    });
+    const missing = await containMediaPost(
+      jsonReq("http://localhost:3001/api/cms/media/contain", "POST", {
+        assetId: assetA,
+        reason: "Field photo safety containment",
+      }),
+    );
+    expect(missing.status).toBe(404);
+  });
+
+  it("publication reach default GET reads session table with no-store and PUT requires safety.restrict_publication and reason", async () => {
+    mocks.sessionMaybeSingle.mockResolvedValueOnce({
+      data: {
+        default_reach: "link_only",
+        reason: "Sensitive region organization",
+        set_at: "2026-12-01T07:00:00.000Z",
+      },
+      error: null,
+    });
+    const getRes = await reachDefaultGet(
+      jsonReq(
+        "http://localhost:3001/api/admin/publication-reach-default",
+        "GET",
+      ),
+    );
+    expect(getRes.status).toBe(200);
+    expect(getRes.headers.get("cache-control")).toBe("private, no-store");
+    expect(await getRes.json()).toEqual({
+      defaultReach: "link_only",
+      reason: "Sensitive region organization",
+      setAt: "2026-12-01T07:00:00.000Z",
+    });
+    expect(mocks.sessionFrom).toHaveBeenCalledWith(
+      "publication_reach_defaults",
+    );
+
+    currentCapabilities.delete("safety.restrict_publication");
+    const noCap = await reachDefaultPut(
+      jsonReq(
+        "http://localhost:3001/api/admin/publication-reach-default",
+        "PUT",
+        {
+          defaultReach: "listed",
+          reason: "Public organization default",
+        },
+      ),
+    );
+    expect(noCap.status).toBe(403);
+    expect(mocks.sessionRpc).not.toHaveBeenCalled();
+
+    currentCapabilities.add("safety.restrict_publication");
+    const badReason = await reachDefaultPut(
+      jsonReq(
+        "http://localhost:3001/api/admin/publication-reach-default",
+        "PUT",
+        {
+          defaultReach: "listed",
+          reason: "\u200B  ",
+        },
+      ),
+    );
+    expect(badReason.status).toBe(400);
+    expect(mocks.sessionRpc).not.toHaveBeenCalled();
+
+    const setAt = "2026-12-01T08:15:00.000Z";
+    mocks.sessionRpc.mockResolvedValueOnce({
+      data: {
+        tenant_id: tenantA,
+        default_reach: "listed",
+        set_at: setAt,
+      },
+      error: null,
+    });
+    const putRes = await reachDefaultPut(
+      jsonReq(
+        "http://localhost:3001/api/admin/publication-reach-default",
+        "PUT",
+        {
+          defaultReach: "listed",
+          reason: "Public organization default",
+        },
+      ),
+    );
+    expect(putRes.status).toBe(200);
+    expect(putRes.headers.get("cache-control")).toBe("private, no-store");
+    expect(await putRes.json()).toEqual({
+      defaultReach: "listed",
+      setAt,
+    });
+    expect(mocks.sessionRpc).toHaveBeenCalledWith(
+      "set_publication_reach_default",
+      {
+        p_tenant_id: tenantA,
+        p_default_reach: "listed",
+        p_reason: "Public organization default",
+      },
+    );
+  });
+});

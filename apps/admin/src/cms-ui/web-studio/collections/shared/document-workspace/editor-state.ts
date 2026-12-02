@@ -1,7 +1,20 @@
 export type UploadStatus = "failed" | "idle" | "uploading";
 
+export type CoreReleaseHeadState = {
+  status: "live" | "withdrawn";
+  reach?: "listed" | "link_only" | null;
+  sourceVersionId?: string | null;
+  sourceUpdatedAt?: string | null;
+  withdrawalCause?: "manual" | "worker_restriction" | null;
+};
+
+export type CoreReleaseHeadStatus =
+  "idle" | "loading" | "ready" | "unavailable";
+
 export type NativeDocumentPrimaryStateInput = {
   backgroundProcessing: boolean;
+  coreHead?: CoreReleaseHeadState | null;
+  coreHeadStatus?: CoreReleaseHeadStatus;
   documentId: string | null;
   documentIsLocked: boolean;
   hasDrafts: boolean;
@@ -29,6 +42,8 @@ type NativeDocumentStateItem = NativeDocumentPrimaryState & {
 };
 
 type NativeDocumentStateItemsInput = NativeDocumentPrimaryStateInput & {
+  currentVersionId?: string | null;
+  currentUpdatedAt?: string | null;
   hasPublishedDoc: boolean;
   previewSupported: boolean;
   previewURL: string | null;
@@ -137,15 +152,15 @@ export function resolveNativeDocumentPrimaryState(
     };
   }
 
-  if (input.status === "published") {
+  if (input.coreHead?.status === "live") {
     return {
-      description: "This document has a published version.",
+      description: "This document has a live release on the site.",
       label: "Published",
       tone: "success",
     };
   }
 
-  if (input.status === "draft") {
+  if (input.hasDrafts) {
     return {
       description: "The latest saved version is a draft.",
       label: "Draft saved",
@@ -186,21 +201,47 @@ export function glanceNativeDocumentStateItems(
   });
 }
 
-function resolvePublicationState(
+function instantsDiffer(
+  current: string | null | undefined,
+  published: string | null | undefined,
+): boolean {
+  if (!current || !published) return false;
+  const currentMs = Date.parse(current);
+  const publishedMs = Date.parse(published);
+  if (!Number.isNaN(currentMs) && !Number.isNaN(publishedMs)) {
+    return currentMs !== publishedMs;
+  }
+  return current !== published;
+}
+
+function resolveConfirmedPublicationState(
   input: NativeDocumentStateItemsInput,
 ): NativeDocumentPrimaryState {
-  if (!input.hasDrafts) {
-    return {
-      description: "This collection saves without draft or publish versions.",
-      label: "Direct save",
-      tone: "muted",
-    };
-  }
-
-  // Who can see it, not the status again: public reads (the organization's
-  // site) get only published versions (`publishedPublicReadAccess`); drafts
-  // stay with signed-in editors.
-  if (input.status === "published") {
+  if (input.coreHead?.status === "live") {
+    const hasNewerPageDraft =
+      input.hasDrafts &&
+      Boolean(input.currentVersionId) &&
+      Boolean(input.coreHead.sourceVersionId) &&
+      input.currentVersionId !== input.coreHead.sourceVersionId;
+    const hasNewerNavigationEdit =
+      !input.hasDrafts &&
+      instantsDiffer(input.currentUpdatedAt, input.coreHead.sourceUpdatedAt);
+    if (hasNewerPageDraft || hasNewerNavigationEdit) {
+      return {
+        description:
+          "The site can show the last published version. Publish to share these changes.",
+        label: "Older version public",
+        tone: "warning",
+      };
+    }
+    if (input.coreHead.reach === "link_only") {
+      return {
+        description:
+          "People with the link can open this published version. It is hidden from listings and search.",
+        label: "Shared by link",
+        tone: "success",
+      };
+    }
     return {
       description:
         "The organization's site can show this version. Only editors see drafts.",
@@ -209,21 +250,20 @@ function resolvePublicationState(
     };
   }
 
-  if (input.hasPublishedDoc && input.unpublishedVersionCount > 0) {
+  if (input.coreHead?.status === "withdrawn") {
+    if (input.coreHead.withdrawalCause === "worker_restriction") {
+      return {
+        description:
+          "Withdrawn automatically because a person it names may no longer be published. Remove or update that reference before publishing again.",
+        label: "Withdrawn automatically",
+        tone: "warning",
+      };
+    }
     return {
       description:
-        "The site can show the last published version. Publish to share these changes.",
-      label: "Older version public",
-      tone: "warning",
-    };
-  }
-
-  if (input.hasPublishedDoc) {
-    return {
-      description:
-        "The organization's site can show the published version. Only editors see drafts.",
-      label: "Public",
-      tone: "success",
+        "This document was withdrawn from the site. Publish again to make it live.",
+      label: "Withdrawn",
+      tone: "info",
     };
   }
 
@@ -232,6 +272,45 @@ function resolvePublicationState(
     label: "Editors only",
     tone: "info",
   };
+}
+
+function resolvePublicationState(
+  input: NativeDocumentStateItemsInput,
+): NativeDocumentPrimaryState {
+  if (!input.hasDrafts && input.coreHead === undefined) {
+    return {
+      description: "This collection saves without draft or publish versions.",
+      label: "Direct save",
+      tone: "muted",
+    };
+  }
+
+  if (input.coreHeadStatus === "unavailable") {
+    if (input.coreHead) {
+      const lastConfirmed = resolveConfirmedPublicationState(input);
+      return {
+        description: `Could not confirm the current publication state. Last confirmed: ${lastConfirmed.label}. Retry to check.`,
+        label: "Publication state unconfirmed",
+        tone: "warning",
+      };
+    }
+    return {
+      description:
+        "Could not read whether this document is live on the site. Retry to check.",
+      label: "Publication state unavailable",
+      tone: "warning",
+    };
+  }
+
+  if (!input.coreHead && input.coreHeadStatus === "loading") {
+    return {
+      description: "Reading whether this document is live on the site.",
+      label: "Checking publication state",
+      tone: "muted",
+    };
+  }
+
+  return resolveConfirmedPublicationState(input);
 }
 
 function resolveAutosaveState(

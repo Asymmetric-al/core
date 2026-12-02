@@ -210,6 +210,7 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | admin      | `/api/admin/posts/[postId]/review`                             | Node.js (no `runtime` segment export) | Request-scoped review command (updates.review)                          |
 | admin      | `/api/admin/profile-revisions`                                 | Node.js (no `runtime` segment export) | Request-scoped profile revision review (`updates.review`)               |
 | admin      | `/api/admin/publication-policies`                              | Node.js (no `runtime` segment export) | Request-scoped publication policy (staff)                               |
+| admin      | `/api/admin/publication-reach-default`                         | Node.js (no `runtime` segment export) | Request-scoped organization publication reach default                   |
 | admin      | `/api/admin/sites`                                             | Node.js (no `runtime` segment export) | Caller-token Sites read and create (`withOperation`)                    |
 | admin      | `/api/admin/sites/brand`                                       | Node.js (no `runtime` segment export) | Caller-token donor account name (`withOperation`)                       |
 | admin      | `/api/admin/sites/status`                                      | Node.js (no `runtime` segment export) | Caller-token Site status (`withOperation`)                              |
@@ -278,6 +279,7 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | admin      | `/api/auth/session`                                            | Node.js (no `runtime` segment export) | Signed-in user and own profile for the browser, no token                |
 | admin      | `/api/auth/sign-in`                                            | Node.js (no `runtime` segment export) | Core's sign-in, with its limits                                         |
 | admin      | `/api/auth/signout`                                            | Node.js (no `runtime` segment export) | Auth/session cleanup                                                    |
+| admin      | `/api/cms/media/contain`                                       | Node.js (no `runtime` segment export) | Staff media asset safety containment command                            |
 | admin      | `/api/cms/media/delete`                                        | Node.js (no `runtime` segment export) | Staff media asset tombstone command                                     |
 | admin      | `/api/cms/media/finalize`                                      | Node.js (no `runtime` segment export) | Staff media sanitization and custody finalize                           |
 | admin      | `/api/cms/media/start`                                         | Node.js (no `runtime` segment export) | Staff media upload-start and signed upload token                        |

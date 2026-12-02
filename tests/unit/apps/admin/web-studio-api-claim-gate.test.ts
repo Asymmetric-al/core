@@ -68,6 +68,9 @@ const ROOT: readonly Endpoint[] = [
   { method: "POST", path: "/web-studio/create-from-template" },
   { method: "POST", path: "/web-studio/media/register" },
   { method: "POST", path: "/web-studio/media/remove" },
+  { method: "POST", path: "/web-studio/publish" },
+  { method: "POST", path: "/web-studio/withdraw" },
+  { method: "GET", path: "/web-studio/heads" },
 ];
 const COLLECTION: readonly Endpoint[] = [
   { method: "POST", path: "/:id/duplicate" },
@@ -137,13 +140,13 @@ describe("the endpoints under Web Studio's REST route, derived from the pinned P
     );
   });
 
-  it("include Core's three custom endpoints (create from template, the media library's register and remove), and no upload, orderable or global endpoint", () => {
+  it("include Core's six custom endpoints (create from template, media register/remove, publish/withdraw/heads), and no upload, orderable or global endpoint", () => {
     const config = readFileSync(
       path.join(process.cwd(), "apps/admin/payload.config.ts"),
       "utf8",
     );
     expect(config).toMatch(
-      /endpoints: \[\s*webStudioCreateFromTemplateEndpoint,\s*webStudioMediaRegisterEndpoint,\s*webStudioMediaRemoveEndpoint,\s*\]/,
+      /endpoints: \[\s*webStudioCreateFromTemplateEndpoint,\s*webStudioMediaRegisterEndpoint,\s*webStudioMediaRemoveEndpoint,\s*webStudioPublishEndpoint,\s*webStudioWithdrawEndpoint,\s*webStudioHeadsEndpoint,\s*\]/,
     );
     const media = readFileSync(
       path.join(process.cwd(), "apps/admin/src/cms/media-endpoints.ts"),
@@ -151,6 +154,13 @@ describe("the endpoints under Web Studio's REST route, derived from the pinned P
     );
     expect(media).toContain('path: "/web-studio/media/register"');
     expect(media).toContain('path: "/web-studio/media/remove"');
+    const publish = readFileSync(
+      path.join(process.cwd(), "apps/admin/src/cms/publish-endpoints.ts"),
+      "utf8",
+    );
+    expect(publish).toContain('path: "/web-studio/publish"');
+    expect(publish).toContain('path: "/web-studio/withdraw"');
+    expect(publish).toContain('path: "/web-studio/heads"');
     expect(config).not.toMatch(/\bglobals:/);
     const collections = readFileSync(
       path.join(process.cwd(), "apps/admin/src/cms/collections/media.ts"),

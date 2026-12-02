@@ -386,4 +386,18 @@ describe("the media library's registration and removal under /web-studio/api (WP
       expect(store.remove).not.toHaveBeenCalled();
     },
   );
+
+  it("R6: refuses registration (404) and removal before deletion (409) without 500 when media custody status is contained", async () => {
+    store.rows = [{ id: ASSET, tenant_id: TENANT_A, status: "contained" }];
+    const registerRes = await call(register, {
+      assetId: ASSET,
+      alt: "Contained photo",
+    });
+    expect(registerRes.status).toBe(404);
+    expect(store.register).not.toHaveBeenCalled();
+
+    const removeRes = await call(remove, { assetId: ASSET });
+    expect(removeRes.status).toBe(409);
+    expect(store.remove).not.toHaveBeenCalled();
+  });
 });
