@@ -57,11 +57,28 @@ rules.
    git commit -m "fix(scope): describe the change" -m "ref AL-123"
    ```
 
-5. **Run the repository gate.** Before marking the pull request ready:
+5. **Run the local checks.** Before marking the pull request ready, run all
+   six, each sized by the change and none a whole suite:
+   - the tests you added or changed;
+   - every test file that names a file you changed: the first command below
+     runs the ones the root Vitest configuration includes and prints the
+     others as "not run here"; run each of those with its own runner;
+   - the browser spec that drives a screen or a route you changed
+     (`docs/ci.md`, "Local checks before a handback", shows how to find it);
+   - every test that pins a symbol, option, script name, workflow step or
+     database object you changed;
+   - for a migration, the replay and your own real-stack suites;
+   - the fast profile, which `git push` runs too.
 
    ```bash
-   bun run ci:preflight
+   node scripts/verify/tests-naming-changes.mjs --run
+   node scripts/verify/supabase-migrations.mjs   # only for a migration
+   bun run ci:preflight -- --fast
    ```
+
+   Required CI runs the whole suites on every push to a same-repository pull
+   request; the pull request is ready when the required checks are green on
+   its exact head (`docs/ai/rules/general.md`, CI gate).
 
 6. **Request review.** Include `Fixes #123` on its own line in the pull-request
    body, using the GitHub issue number. Keep `AL-123` in the branch and PR title;
@@ -75,7 +92,7 @@ rules.
 A human or approved agent may continue another authorized actor's branch. The
 pre-push hook guards direct production pushes and runs the fast preflight
 profile (`bun run ci:preflight -- --fast`); it does not inspect commit
-identity. Run the full `bun run ci:preflight` before the pull request is ready. Eve checks the authenticated GitHub command
+identity. Required CI, not a local full profile, proves the whole suites before the pull request is ready. Eve checks the authenticated GitHub command
 sender before privileged work. See `docs/ops/github-access.md`.
 
 ## Troubleshooting

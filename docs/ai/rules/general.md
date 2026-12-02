@@ -33,26 +33,62 @@ Use this as the default rulebook for any repo change or AL-### issue workflow.
 
 ### CI gate
 
-- Canonical PR readiness: `bun run ci:preflight`, the full profile, with
-  conditional development compilation. Use `bun run ci:preflight -- --full`
-  for explicit QA/release checkpoints. Routine develop merges do not trigger
-  Vercel deployments.
+- **Required CI is the whole-suite gate.** Every push to a same-repository
+  pull request runs the whole unit suite, the whole acceptance suite, the
+  `migrate` job and the browser smoke on clean machines, and the build of the
+  apps the change calls for (every app on a pull request into `production`),
+  and `develop` merges only when the required checks are green on the exact
+  head. PR readiness is that state, read from GitHub, not a local run. Routine
+  develop merges do not trigger Vercel deployments.
+- **Local checks before a handback or a push are sized by the change**
+  (owner's decision, 2 December 2026). Run all of these, and no whole suite:
+  1. the tests you added or changed. Red before green stays the rule
+     (`docs/ai/skills/tdd/SKILL.md`): this list sizes what you re-run, never
+     whether your change has a test;
+  2. every test file that names a file you changed:
+     `node scripts/verify/tests-naming-changes.mjs --run` finds them,
+     uncommitted changes included, and runs the ones the root Vitest
+     configuration includes. It prints each other one as "not run here": run
+     each of those with its own runner (a browser spec as item 3 says).
+     `docs/ci.md`, "Local checks before a handback", says how a file is named;
+  3. when you changed a screen or a route a person sees, the browser spec
+     that drives it, by the command its CI step runs (the lookup is in the
+     same section). A search for file names does not find it;
+  4. every test that pins a symbol, option, script name, workflow step or
+     database object you changed (grep `tests/` and `scripts/`);
+  5. for a migration, the replay
+     (`node scripts/verify/supabase-migrations.mjs`) and your own real-stack
+     suites;
+  6. `bun run ci:preflight -- --fast`, which `git push` runs too.
+- Do not run `bun run test:unit`, `bun run test:acceptance`, `bun run check`
+  or `bun run ci:preflight` without `--fast` on a machine you share with other
+  agents: those are the suites CI runs, they take the machine from the others
+  and they fail falsely under load. Nothing else is loosened: hooks stay on, a
+  failing test is fixed and never skipped or deleted, a test you touched is
+  run, and a check you did not run is not claimed. Say in the handback or the
+  pull request what you ran, and that the whole suites are CI's.
+- The full profile, `bun run ci:preflight`, stays the local mirror of CI's
+  blocking stages (`-- --full` compiles every app). A push to `production`
+  runs it, the Core factory's publish step runs it, and you may run it on a
+  machine you do not share. It is not required before a pull request.
 - Push gate: `git push` runs the fast profile (`bun run ci:preflight -- --fast`):
   formatting of the changed files, lint and typecheck of the affected
   workspaces, and the verifiers whose inputs the push changed (it prints a
-  skip line for the others). It runs no unit, acceptance or build stage;
-  required CI runs those on every pull request. It needs the network only
+  skip line for the others). It runs no unit, acceptance or build stage and
+  neither `skills:verify` nor `verify:eslint`; required CI runs the suites
+  and those two verifiers on every pull request, and the build when the
+  change calls for one. It needs the network only
   for the shadcn upstream review, which runs for a push that changes one of
   its inputs, an empty or unreadable branch diff, or a review baseline or
-  tsconfig chain that cannot be read. A push to `production` runs
-  `-- --full`, and `ASYM_PRE_PUSH_PROFILE=full` selects the full profile for
-  any push.
+  tsconfig chain that cannot be read. A release to `production` runs
+  `-- --full`, and so does any other authorized push to it;
+  `ASYM_PRE_PUSH_PROFILE=full` selects the full profile for any push.
 - A failed stage prints the command that re-runs it alone; run that, fix,
   then rerun the whole profile.
 - `docs/ci.md` owns the exact stage order of both profiles and the dated live
   GitHub required-context inventory.
 - Run focused commands while iterating. Fix formatting with `bun run format`,
-  then prove the final result with `bun run ci:preflight`.
+  then run the local checks above; required CI proves the whole suites.
 - Documentation-only changes iterate on structural checks:
   `bunx prettier --check <files>`, plus `bunx vitest run tests/unit/docs` when
   an instruction, rulebook or skill changes. The PR gate is unchanged.
@@ -68,6 +104,52 @@ Use this as the default rulebook for any repo change or AL-### issue workflow.
 - If `next build` or `next dev` stops with a Next.js upgrade recommendation,
   rerun the same command once within five minutes, report the recommendation,
   and don't upgrade unasked.
+
+### Review depth by risk
+
+Size the review of a pull request by what its diff touches: the changed
+paths, never the branch name or the title (owner's decision, 2 December
+2026).
+
+| Class    | The diff touches                                                                                                  | Review                                                                                                                                                                                                 |
+| -------- | ----------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| High     | A high-risk area: the list below                                                                                  | An independent review and an adversarial read, both on the first head; one fix round; a confirmation that checks each named fix and attacks the fix round's new code; every review-bot comment triaged |
+| Standard | Anything else that changes behaviour                                                                              | One independent review, one fix round, one confirmation                                                                                                                                                |
+| Light    | Documents only (never `docs/security/**`, never this section); CI scripts and workflow files in no high-risk area | One independent review; whoever merges reads the fix diff; of a review bot's comments, only those it labels major or critical                                                                          |
+
+A path is high-risk by what it can do, so a new file of the same kind is High
+without being listed here. The paths named are today's examples:
+
+- **It holds money, identity or access:** money; identity and sessions;
+  permissions, tenant isolation or row security; a migration;
+  `docs/security/**`.
+- **It runs with production secrets or write permission:** the release path
+  (`scripts/release/**`, the push hook, `release.yml`, `release-source.yml`)
+  and every script those run, wherever it lives
+  (`scripts/github/install-postgresql-client.sh`, `install-canvas-deps.sh`
+  and `prepare-apt.sh`, `scripts/supabase-cli.mjs`,
+  `scripts/verify/supabase-migrations.mjs`,
+  `scripts/sql/hosted-default-privileges.sql`); a workflow that holds a
+  production secret or a write permission
+  (`sync-vercel-production-env.yml`,
+  `configure-resend-production-webhook.yml`, `qa-smoke-preview-deploy.yml`,
+  `mirror-ci-images.yml`); and any edit of a workflow's `permissions:`, of
+  the secrets it reads or of a pinned action.
+- **It decides what a required check or the local gate runs:** a gate job,
+  the definition of a required check, `scripts/verify/ci-preflight.mjs`,
+  `scripts/verify/deployment-discipline.mjs`, `apps/*/vercel.json`.
+- **It decides who must review, or how deep a review goes:**
+  `.github/CODEOWNERS`, and this section itself: a change to the table or to
+  this list is High, not a document.
+- **It is a test or a test helper that guards any of these:** a unit test or
+  a browser spec of a high-risk area, and the helpers it stands on, such as
+  those that sign a person in (`tests/e2e/helpers/demo-auth.ts`,
+  `install-demo-session.ts`, `totp.ts`).
+
+"Tests only" is not a class, and neither is "a helper": a change to the tests
+or the test helpers that guard a high-risk area is High. No class skips the
+independent review, and after a named last round only a blocking finding
+holds a merge.
 
 ### File hygiene
 
@@ -102,14 +184,14 @@ Use this as the default rulebook for any repo change or AL-### issue workflow.
 ### PR checklist
 
 - [ ] Branch is not a direct production push to `production`
-- [ ] `bun run ci:preflight` (full profile) passes; the push hook's fast
-      profile alone is not PR readiness
+- [ ] The local checks sized by the change were run and are named in the
+      handback or the pull request; required CI is green on the exact head
 - [ ] Changes are minimal and scoped
 
 ## Minimal examples
 
 - Branch name: `feature/AL-123-add-metrics-card`
-- CI command: `bun run ci:preflight`
+- Local check before a push: `bun run ci:preflight -- --fast`
 
 ## Common mistakes / pitfalls
 

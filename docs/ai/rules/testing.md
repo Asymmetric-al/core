@@ -42,8 +42,8 @@ Use this when adding tests, modifying critical flows, or verifying changes.
   `tests/e2e/instant-navigation.spec.ts`; rules:
   `docs/ai/rules/frontend.md` → Instant Navigation). Add `instant()` coverage
   when building or changing navigation-critical routes.
-- **Local CI parity:** Run `bun run ci:preflight` (the full profile) before a PR is ready; development compilation is conditional on dependency/build inputs. Use `bun run ci:preflight -- --full` for full QA/release parity.
-- **Fast local gate:** `bun run check` runs `lint`, `typecheck`, and `test:unit` only. Use it for tight iteration loops.
+- **Local checks before a handback:** sized by the change, never the whole suites: the tests you added or changed, every test file that names a file you changed, the browser spec that drives a screen you changed, the pins, for a migration the replay and your own real-stack suites, then `bun run ci:preflight -- --fast`. Required CI runs the whole unit and acceptance suites on every push to a same-repository pull request. The rule is in `docs/ai/rules/general.md` (CI gate); the searches are in `docs/ci.md` ("Local checks before a handback"). The full profile (`bun run ci:preflight`; `-- --full` compiles every app) stays the local mirror of CI for a push to `production`, the factory's publish step and a machine you do not share.
+- **Whole-suite local gate:** `bun run check` runs `lint`, `typecheck`, and the whole `test:unit`. CI runs the same on every push to a same-repository pull request; run it locally only on a machine you do not share with other agents.
 - **Pre-push gate:** `git push` runs the fast profile (`bun run ci:preflight -- --fast`): changed-file formatting, affected lint and typecheck, and the verifiers whose inputs the push changed, with no unit, acceptance or build stage. Stages and coverage: `docs/ci.md`.
 - **Full mirror:** `bun run ci:preflight` runs `scripts/verify/ci-preflight.mjs`, which mirrors the blocking stages in `.github/workflows/ci.yml` (through `test:unit` and `test:acceptance`). It does **not** run `verify:deployment-discipline`; use `bun run verify:deployment-discipline` or `bun run release:production` when branch-protection or Vercel release posture changes.
 
@@ -209,7 +209,7 @@ already reachable from `develop`.
 
 1. Decide the test scope (unit, e2e, a11y, perf, or specific user flow).
 2. Add coverage to the appropriate Playwright specs if needed.
-3. Run `bun run ci:preflight` before the PR is ready (the push hook runs only the fast profile).
+3. Run the local checks sized by your change before the handback (`docs/ai/rules/general.md`, CI gate); required CI runs the whole suites.
 4. Run the relevant Playwright command(s) before marking a PR ready.
 5. Fix failures before proceeding.
 6. For user-facing/runtime PRs targeting `develop`, apply `qa:smoke` when the
@@ -223,7 +223,7 @@ already reachable from `develop`.
 - [ ] Performance thresholds are preserved
 - [ ] Critical user flows have Playwright coverage
 - [ ] Unit tests added for new logic/utils where applicable
-- [ ] Local CI parity gate passed (`bun run ci:preflight`)
+- [ ] Local checks sized by the change run and named; required CI green on the exact head
 - [ ] `qa:smoke` applied for eligible user-facing/runtime PRs, or skipped with
       docs-only/non-runtime rationale
 - [ ] PR preview smoke reports use no credentials, no secret values, and no
