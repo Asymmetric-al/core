@@ -62,3 +62,25 @@ it("uses the first actual gate outcome even when a workflow later passed", () =>
   expect(run.stdout).toContain("1 of 1 (100.0%)");
   expect(run.stdout).toContain("1 missing/cancelled");
 });
+
+it("counts a cancelled gate with GitHub's job deadline annotation as a failed first attempt", () => {
+  const fixture = [
+    "import runpy,sys",
+    "from datetime import date",
+    "measure=runpy.run_path(sys.argv[1])['gate_measure']",
+    "def pages(url,key=None):",
+    " if 'workflows' in url: return [{'id':i,'created_at':'2026-12-02T00:00:00Z','status':'completed'} for i in (1,2)]",
+    " if url.endswith('/jobs'): return [{'id':int(url.split('/')[2]),'name':'ci-gate','conclusion':'cancelled'}]",
+    " if url=='check-runs/1/annotations': return [{'annotation_level':'failure','path':'.github','message':'The job has exceeded the maximum execution time of 5m0s'}]",
+    " assert url=='check-runs/2/annotations'",
+    " return [{'annotation_level':'failure','path':'.github','message':'The operation was canceled.'}]",
+    "measure.__globals__['pages']=pages",
+    "measure(date(2026,12,2))",
+  ].join("\n");
+  const result = spawnSync(python, ["-c", fixture, script], {
+    encoding: "utf8",
+  });
+  expect(result.status).toBe(0);
+  expect(result.stdout).toContain("1 of 1 (100.0%)");
+  expect(result.stdout).toContain("1 missing/cancelled");
+});
