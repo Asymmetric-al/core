@@ -31,6 +31,7 @@
 --     AND to_regprocedure('public.crm_donors_list(uuid)') IS NOT NULL
 --     AND to_regprocedure('public.claim_correction_receipt_snapshot(uuid,uuid,uuid,text,jsonb,boolean,integer)') IS NOT NULL
 --     AND to_regprocedure('public.check_correction_receipt_claim_current(uuid,uuid,uuid,uuid)') IS NOT NULL
+--     AND to_regprocedure('public.note_contribution_refund_recovery(uuid,uuid,timestamptz,text,boolean)') IS NOT NULL
 --     AND to_regprocedure('public.advance_contribution_refund_attempt(uuid,uuid,timestamptz,jsonb)') IS NOT NULL
 --     AND to_regprocedure('public.claim_contribution_refund_attempt_locked(uuid,uuid,bigint,text,uuid,uuid,text)') IS NOT NULL
 --     AND to_regprocedure('public.finalize_contribution_refund_attempt_locked(uuid,text,timestamptz,jsonb,text)') IS NOT NULL
@@ -1839,6 +1840,37 @@ REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 -- NULL identifies pre-upgrade attempts whose original dispatch is unknown.
 ALTER TABLE public.contribution_refund_attempts ADD COLUMN recovery_context JSONB;
 
+CREATE FUNCTION public.note_contribution_refund_recovery(
+  p_tenant_id UUID, p_attempt_id UUID, p_expected_updated_at TIMESTAMPTZ,
+  p_reason TEXT, p_needs_person BOOLEAN
+)
+RETURNS BOOLEAN
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = ''
+AS $fn$
+DECLARE
+  v_gift UUID;
+BEGIN
+  UPDATE public.contribution_refund_attempts AS a
+     SET recovery_context = COALESCE(a.recovery_context, '{"legacy":true}'::JSONB)
+          || pg_catalog.jsonb_strip_nulls(pg_catalog.jsonb_build_object(
+               'reason', p_reason, 'needsPerson', NULLIF(p_needs_person, false))),
+         updated_at = GREATEST(pg_catalog.clock_timestamp(), a.updated_at + interval '1 microsecond')
+   WHERE a.tenant_id = p_tenant_id AND a.id = p_attempt_id AND a.state = 'claimed'
+     AND a.updated_at = p_expected_updated_at AND a.recovery_context->>'needsPerson' IS NULL
+     AND (p_needs_person OR a.recovery_context->>'reason' IS DISTINCT FROM p_reason)
+   RETURNING a.donation_id INTO v_gift;
+  IF NOT FOUND THEN RETURN false; END IF;
+  INSERT INTO public.contribution_operation_audit_events
+    (tenant_id, donation_id, operation, resource_type, resource_id, source_surface, reason, downstream_effects)
+  VALUES (p_tenant_id, v_gift, 'refund', 'donation', v_gift, 'automation', p_reason,
+          pg_catalog.jsonb_build_object('refundAttemptId',p_attempt_id,'needsPerson',p_needs_person));
+  RETURN true;
+END;
+$fn$;
+ALTER FUNCTION public.note_contribution_refund_recovery(UUID, UUID, TIMESTAMPTZ, TEXT, BOOLEAN) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.note_contribution_refund_recovery(UUID, UUID, TIMESTAMPTZ, TEXT, BOOLEAN) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.note_contribution_refund_recovery(UUID, UUID, TIMESTAMPTZ, TEXT, BOOLEAN) TO service_role;
+
 CREATE FUNCTION public.advance_contribution_refund_attempt(
   p_tenant_id UUID, p_attempt_id UUID, p_expected_updated_at TIMESTAMPTZ,
   p_parameters JSONB DEFAULT NULL
@@ -1852,9 +1884,10 @@ AS $fn$
            ELSE a.recovery_context || pg_catalog.jsonb_build_object('parameters', p_parameters) END
    WHERE a.tenant_id = p_tenant_id AND a.id = p_attempt_id
      AND a.updated_at = p_expected_updated_at
+     AND a.recovery_context->>'needsPerson' IS NULL
      AND ((p_parameters IS NOT NULL AND a.state = 'claimed' AND a.recovery_context IS NOT NULL
            AND a.claimed_at > pg_catalog.clock_timestamp() - interval '23 hours'
-           AND NOT (a.recovery_context ? 'parameters'))
+           AND a.recovery_context ? 'approvalId' AND NOT (a.recovery_context ? 'parameters'))
        OR (p_parameters IS NULL AND (
              (a.state = 'claimed' AND a.updated_at <= pg_catalog.clock_timestamp() - interval '15 minutes')
           OR (a.state = 'finalized' AND a.provider_outcome->>'status' IN ('pending', 'requires_action')
@@ -2117,7 +2150,7 @@ BEGIN
     RETURN;
   END IF;
 
-  IF v_attempt.updated_at IS DISTINCT FROM p_expected_updated_at THEN
+  IF v_attempt.updated_at IS DISTINCT FROM p_expected_updated_at OR v_attempt.recovery_context->>'needsPerson' IS NOT NULL THEN
     RETURN QUERY SELECT
       v_attempt.id,
       v_attempt.tenant_id,
@@ -2234,7 +2267,8 @@ BEGIN
   IF NOT FOUND
      OR v_attempt.state IS DISTINCT FROM 'claimed'
      OR v_attempt.provider_reference_id IS NOT NULL
-     OR v_attempt.recovery_context IS NULL OR v_attempt.recovery_context ? 'parameters'
+     OR v_attempt.recovery_context IS NULL OR NOT (v_attempt.recovery_context ? 'approvalId')
+     OR v_attempt.recovery_context ?| ARRAY['parameters','needsPerson']
      OR (v_attempt.recovery_context->>'approvalId')::uuid IS DISTINCT FROM p_correction_request_id
      OR v_attempt.updated_at IS DISTINCT FROM p_expected_updated_at THEN
     RETURN false;

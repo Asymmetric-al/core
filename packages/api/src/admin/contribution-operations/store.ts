@@ -33,6 +33,9 @@ const PLATFORM_GENERATED_ERROR_CODES: ReadonlySet<string> = new Set([
 ]);
 
 type RefundRecoveryContext = {
+  legacy?: boolean;
+  needsPerson?: boolean;
+  reason?: string;
   approvalId: string | null;
   parameters?: Stripe.RefundCreateParams;
 };
@@ -323,7 +326,7 @@ export async function loadLineBasedRefundApprovalBlock(input: {
 }): Promise<LineBasedRefundApprovalBlock> {
   const { data, error } = await input.supabaseAdmin
     .from(CONTRIBUTION_REFUND_ATTEMPTS_TABLE)
-    .select("id, state, provider_outcome")
+    .select("id, state, provider_outcome, recovery_context")
     .eq("tenant_id", input.tenantId)
     .eq("donation_id", input.donationId);
 
@@ -335,10 +338,12 @@ export async function loadLineBasedRefundApprovalBlock(input: {
 
   let hasReservedOrPending = false;
   const claimedIds = new Set<string>();
+  let recoveryReason: string | undefined;
   const rows = (Array.isArray(data) ? data : []) as Array<{
     id?: string;
     state?: unknown;
     provider_outcome?: unknown;
+    recovery_context?: RefundRecoveryContext;
   }>;
   for (const row of rows) {
     const state = asString(row.state);
@@ -351,7 +356,11 @@ export async function loadLineBasedRefundApprovalBlock(input: {
         (outcomeStatus === "pending" || outcomeStatus === "requires_action"))
     ) {
       hasReservedOrPending = true;
-      if (state === "claimed" && row.id) claimedIds.add(row.id);
+      if (state === "claimed" && row.id) {
+        claimedIds.add(row.id);
+        if (row.recovery_context?.reason)
+          recoveryReason = row.recovery_context.reason;
+      }
     } else if (
       state === "finalized" &&
       outcomeStatus !== "failed" &&
@@ -361,6 +370,7 @@ export async function loadLineBasedRefundApprovalBlock(input: {
     }
   }
 
+  if (recoveryReason) return { recoveryReason };
   for (const event of input.recentAuditEvents ?? []) {
     if (
       event.operation !== "refund" ||
@@ -383,6 +393,7 @@ type FinalizeRefundAttemptLockedRow = ContributionRefundAttemptRow & {
 type RefundAttemptMutationRpcClient = {
   rpc(
     fn:
+      | "note_contribution_refund_recovery"
       | "advance_contribution_refund_attempt"
       | "finalize_contribution_refund_attempt_locked"
       | "release_contribution_refund_claim_locked"
@@ -394,6 +405,24 @@ type RefundAttemptMutationRpcClient = {
   }>;
 };
 
+export async function noteContributionRefundRecovery(input: {
+  supabaseAdmin: SupabaseAdmin;
+  attempt: ContributionRefundAttempt;
+  reason: string;
+  needsPerson: boolean;
+}) {
+  const { error } = await (
+    input.supabaseAdmin as unknown as RefundAttemptMutationRpcClient
+  ).rpc("note_contribution_refund_recovery", {
+    p_tenant_id: input.attempt.tenantId,
+    p_attempt_id: input.attempt.id,
+    p_expected_updated_at: input.attempt.updatedAt,
+    p_reason: input.reason,
+    p_needs_person: input.needsPerson,
+  });
+  if (error)
+    throw new Error(error.message ?? "Could not record refund recovery.");
+}
 export async function advanceContributionRefundAttempt(input: {
   supabaseAdmin: SupabaseAdmin;
   attempt: ContributionRefundAttempt;
@@ -585,6 +614,7 @@ export async function listAgedClaimedContributionRefundAttempts(input: {
     .from(CONTRIBUTION_REFUND_ATTEMPTS_TABLE)
     .select("*")
     .eq("state", "claimed")
+    .is("recovery_context->>needsPerson", null)
     .lte("updated_at", cutoff)
     .order("updated_at", { ascending: true })
     .order("id", { ascending: true })

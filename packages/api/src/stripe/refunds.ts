@@ -1,7 +1,7 @@
 import { resolveTenantStripe } from "./tenant-client";
 import {
   advanceContributionRefundAttempt,
-  appendContributionOperationAuditEvent,
+  noteContributionRefundRecovery,
   releaseContributionRefundClaim,
   convergePendingContributionRefundWorkflow,
   finalizeContributionRefundAttempt,
@@ -411,7 +411,8 @@ async function findProviderRefundForClaimedAttempt(params: {
     startingAfter = next;
   }
   if (
-    !params.attempt.recoveryContext &&
+    (!params.attempt.recoveryContext ||
+      params.attempt.recoveryContext.legacy) &&
     candidates.size &&
     params.stripe.events
   ) {
@@ -457,18 +458,12 @@ export async function reconcileAgedClaimedContributionRefundAttempt(params: {
   const attempt = await advanceContributionRefundAttempt(params);
   if (!attempt)
     return { action: "refund_claim_already_resolved", handled: true };
-  const waiting = async (reason: string) => {
-    await appendContributionOperationAuditEvent({
+  const waiting = async (reason: string, needsPerson = true) => {
+    await noteContributionRefundRecovery({
       supabaseAdmin,
-      event: {
-        tenantId: attempt.tenantId,
-        contributionId: attempt.donationId,
-        actorProfileId: null,
-        actionType: "refund",
-        sourceSurface: "api",
-        reason,
-        downstreamEffects: { refundAttemptId: attempt.id },
-      },
+      attempt,
+      reason,
+      needsPerson,
     });
     return {
       action: "refund_claim_needs_review",
@@ -515,7 +510,12 @@ export async function reconcileAgedClaimedContributionRefundAttempt(params: {
         attempt,
       });
     }
-    if (!matchedRefund && attempt.recoveryContext && !parameters) {
+    if (
+      !matchedRefund &&
+      attempt.recoveryContext &&
+      !attempt.recoveryContext.legacy &&
+      !parameters
+    ) {
       const released = await releaseContributionRefundClaim({
         supabaseAdmin,
         attempt,
@@ -572,6 +572,7 @@ export async function reconcileAgedClaimedContributionRefundAttempt(params: {
   } catch {
     return waiting(
       "The provider outcome could not be confirmed. Recovery will check again. Posting remains blocked.",
+      false,
     );
   }
 
