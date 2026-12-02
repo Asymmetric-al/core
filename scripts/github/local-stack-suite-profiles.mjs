@@ -1,0 +1,87 @@
+export const localStackProfiles = {
+  missionary: {
+    apiUrl: ["MISSIONARY_IT_SUPABASE_URL"],
+    databaseUrl: ["MISSIONARY_IT_ADMIN_DATABASE_URL"],
+    serviceRoleKey: ["MISSIONARY_IT_SERVICE_ROLE_KEY"],
+  },
+  tenant: {
+    apiUrl: ["WP3_TENANT_IT_URL"],
+    databaseUrl: ["WP3_TENANT_IT_DATABASE_URL"],
+    anonKey: ["WP3_TENANT_IT_ANON_KEY"],
+    serviceRoleKey: ["WP3_TENANT_IT_SERVICE_KEY"],
+  },
+  identity: {
+    apiUrl: ["WP5_IDENTITY_IT_URL"],
+    databaseUrl: ["WP5_IDENTITY_IT_DATABASE_URL"],
+    anonKey: ["WP5_IDENTITY_IT_ANON_KEY"],
+    serviceRoleKey: ["WP5_IDENTITY_IT_SERVICE_KEY"],
+  },
+  workerGift: {
+    apiUrl: ["WP5_IDENTITY_IT_URL"],
+    databaseUrl: ["WP5_IDENTITY_IT_DATABASE_URL"],
+    serviceRoleKey: ["WP5_IDENTITY_IT_SERVICE_KEY"],
+  },
+  field: {
+    required: ["FIELD_POLICY_IT_REQUIRED"],
+    apiUrl: ["FIELD_POLICY_IT_SUPABASE_URL", "APP_HEALTH_IT_SUPABASE_URL"],
+    anonKey: ["FIELD_POLICY_IT_ANON_KEY", "APP_HEALTH_IT_ANON_KEY"],
+  },
+  crm: {
+    required: ["CRM_READ_IT_REQUIRED"],
+    apiUrl: ["CRM_READ_IT_SUPABASE_URL"],
+    databaseUrl: ["CRM_READ_IT_ADMIN_DATABASE_URL"],
+    serviceRoleKey: ["CRM_READ_IT_AUDIT_KEY"],
+    anonKey: ["CRM_READ_IT_ANON_KEY"],
+  },
+  care: {
+    required: ["MEMBER_CARE_IT_REQUIRED"],
+    apiUrl: ["MEMBER_CARE_IT_SUPABASE_URL"],
+    databaseUrl: ["MEMBER_CARE_IT_ADMIN_DATABASE_URL"],
+    anonKey: ["MEMBER_CARE_IT_ANON_KEY"],
+    serviceRoleKey: ["MEMBER_CARE_IT_SERVICE_ROLE_KEY"],
+  },
+  demoCare: {
+    required: ["DEMO_CARE_IT_REQUIRED"],
+    apiUrl: ["DEMO_CARE_IT_SUPABASE_URL"],
+    databaseUrl: ["DEMO_CARE_IT_ADMIN_DATABASE_URL"],
+    anonKey: ["DEMO_CARE_IT_ANON_KEY"],
+    serviceRoleKey: ["DEMO_CARE_IT_SERVICE_ROLE_KEY"],
+  },
+  database: {
+    databaseUrl: ["TENANT_GUARD_IT_ADMIN_DATABASE_URL"],
+  },
+  media: {
+    apiUrl: ["WP6_MEDIA_IT_URL"],
+    databaseUrl: ["WP6_MEDIA_IT_DATABASE_URL"],
+    anonKey: ["WP6_MEDIA_IT_ANON_KEY"],
+    serviceRoleKey: ["WP6_MEDIA_IT_SERVICE_KEY"],
+  },
+  contributions: {
+    apiUrl: ["WP8A_REST_IT_URL"],
+    databaseUrl: ["WP8A_REST_IT_DATABASE_URL"],
+    serviceRoleKey: ["WP8A_REST_IT_SERVICE_KEY"],
+    anonKey: ["WP8A_REST_IT_ANON_KEY"],
+  },
+  authority: {
+    apiUrl: ["WP2C_REST_IT_URL"],
+    databaseUrl: ["WP2C_REST_IT_DATABASE_URL"],
+    serviceRoleKey: ["WP2C_REST_IT_SERVICE_KEY"],
+    anonKey: ["WP2C_REST_IT_ANON_KEY"],
+  },
+  operator: {
+    required: ["OPERATOR_MFA_REQUIRED"],
+    apiUrl: ["OPERATOR_MFA_API_URL"],
+    databaseUrl: ["OPERATOR_MFA_DB_URL"],
+    mailUrl: ["OPERATOR_MFA_MAIL_URL"],
+    anonKey: ["OPERATOR_MFA_ANON_KEY"],
+    serviceRoleKey: ["OPERATOR_MFA_SERVICE_KEY"],
+  },
+  signIn: {
+    required: ["N4_SIGN_IN_IT_REQUIRED"],
+    apiUrl: ["N4_SIGN_IN_IT_URL"],
+    databaseUrl: ["N4_SIGN_IN_IT_DATABASE_URL"],
+    mailUrl: ["N4_SIGN_IN_IT_MAIL_URL"],
+    anonKey: ["N4_SIGN_IN_IT_ANON_KEY"],
+    serviceRoleKey: ["N4_SIGN_IN_IT_SERVICE_KEY"],
+  },
+};

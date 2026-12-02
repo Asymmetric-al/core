@@ -749,18 +749,9 @@ the secrets it needs by name and the owner's steps to switch it on, is
 
 ## Local Supabase stack workflow (`local-supabase.yml`)
 
-Starts a local Supabase stack from source and runs the Supabase Auth email
-round trips against it. A workflow of its own, so `ci.yml` and
-`ci-integration.yml` do not change. This optional job checks the following
-contracts.
+Three jobs start in parallel on independent stacks. `local-supabase` runs the release replay, fingerprint comparison, database proofs and guest giving. `local-supabase-auth-mail-a` and `local-supabase-auth-mail-b` each run seven files from the auth-mail Playwright config with one worker and zero retries. A failed job records its own artifacts.
 
-- _The migration chain and the seed on the real Supabase image._ It is the
-  only job that applies them with Supabase's roles and grants and a `postgres`
-  that is not a superuser. Every other job applies them to plain Postgres as a
-  superuser, which hid two stage 1 migrations that the real image refuses
-  (council round 2). So every pull request that changes
-  `supabase/migrations/**`, `supabase/seed.sql`, `supabase/config.toml` or the
-  CLI pin in `scripts/supabase-cli.mjs` starts the stack.
+- _The migration chain and the seed on the real Supabase image._ Each stack applies them with Supabase's roles and grants. Pull requests that change `supabase/migrations/**`, `supabase/seed.sql`, `supabase/config.toml` or the CLI pin in `scripts/supabase-cli.mjs` start all three jobs.
 - _The email round trips of WP0b and WP1.4:_ a password recovery email in each
   app, and a sign-up confirmation that lands signed in on the host it was asked
   from, on two hosts of the donor portal. Pull requests that change the auth
@@ -785,41 +776,17 @@ contracts.
 - _Mission Control CRM reads (WP4a)._ Signed-in staff call each CRM read
   through Auth and PostgREST. The suite checks tenant isolation, personal
   preference ownership, worker names, and the governed export's anonymous
-  donors and audit rows. The auth-mail browser job signs in to search CRM
-  records in each organization, read relationships, and create and read a note.
+  donors and audit rows. In `local-supabase-auth-mail-b`, the CRM journey signs in to search records
+  in each organization, read relationships, and create and read a note.
 - _Platform operator second factor (WP2c):_ `node scripts/e2e/run-operator-mfa.mjs`
   tests TOTP enrolment and challenge against local Auth, the caller's operator
   check through PostgREST, and the operator CLI against the same database.
-  After a successful stack start it runs even if the auth-mail journeys fail,
-  unless the job was cancelled. Missing stack values fail the proof.
-- _Job:_ installs the Supabase CLI at the version `scripts/supabase-cli.mjs`
-  pins, starts the stack with `bun run supabase -- start` (every migration and
-  the seed, then Auth, PostgREST and Mailpit), then runs
-  `bun run test:e2e:auth-mail` with Playwright's dev servers. A chain or seed
-  the real image refuses fails the "Start the local Supabase stack" step.
+  Once the stack starts and the PostgreSQL client is installed, the proof runs
+  even if a preceding suite fails, unless the job is cancelled. Missing stack values fail the proof.
+- Each job uses the repository's pinned Supabase CLI and the same three-attempt stack start. The first job compares the seeded stack with plain Postgres before any suite writes. The mail jobs install Chromium and pass their file lists to `bun run test:e2e:auth-mail`.
+- `scripts/github/run-local-stack-suites.mjs` finds `*.postgrest.acceptance.test.ts` and `*.localstack.test.ts` in the acceptance tree. Each issue’s `local-stack.json` selects its existing environment profile by suffix, with filename overrides for exceptions and extra plain-database suites that also run on the stack. A new file using an existing profile is picked up automatically. An unmapped fixture fails discovery. The operator MFA suite retains its own launcher. Issue 2269's separately provisioned PostgREST sign-off remains manual.
 - _Auth-mail case limit:_ Each case gets four minutes and one attempt. Across 20 green Local Supabase Stack runs sampled on 2 December 2026, including seven with #2927 merged, the longest passing case took about 108 seconds (Playwright displayed 1.8 minutes). Twice that duration rounds up to four minutes. The job summary names each failed case and gives the command to rerun it against a running local Supabase stack. If a healthy case times out twice in a week, use the new timings to raise the limit.
-- _Every failure in one run (AL-2671):_ after the replay's comparison, every
-  test step (each PostgREST and local-stack suite, the browser install, the
-  browser journeys and the second-factor proofs) carries
-  `if: ${{ !cancelled() && steps.stack.outcome == 'success' && steps.psql.outcome == 'success' }}`,
-  and a browser journey also requires `steps.chromium.outcome == 'success'`.
-  A failed suite therefore no longer hides the suites after it: one run
-  reports every failure. The job is still red when any step failed, because
-  no step and not the job sets `continue-on-error`. A step runs after an
-  earlier TEST failed, never after the setup it needs failed: when the stack
-  did not start, a step before it failed, or the PostgreSQL client that
-  follows it did not install (`id: psql`; the operator proofs call `psql`),
-  every test step is skipped and the job fails at once, so nothing waits out
-  a time limit against a stack that is not there; a stack that stops mid-run
-  fails each later step in seconds, where it reads the stack's status. Every
-  step after the stack start carries that condition, whatever command it
-  runs, unless `tests/unit/helpers/local-supabase-steps.ts` lists it by name:
-  the client install, the replay and its comparison (no condition), the two
-  failure-only steps (`failure()`) and the two browser journeys. A new step
-  therefore fails
-  `tests/unit/workflows/local-supabase-every-failure.test.ts` until it has
-  the condition or is listed; that test also runs the job's steps through
-  these cases.
+- After setup, proofs run when the stack and PostgreSQL client succeeded and the job is still active. Browser journeys also require a successful Chromium install. The suite runner uses one Vitest worker and continues after a failed invocation, then returns failure if any suite failed. Each job keeps its failure logs and uploads its own artifact.
 - _Run it locally:_ `tests/e2e/README.md`, "Auth email round trips".
 
 ## Mirror CI images workflow (`mirror-ci-images.yml`)

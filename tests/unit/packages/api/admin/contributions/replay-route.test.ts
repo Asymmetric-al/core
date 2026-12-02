@@ -26,25 +26,6 @@ vi.mock("@asym/lib/audit/logger", () => ({
   createAuditLogger: createAuditLoggerMock,
 }));
 
-vi.mock("zod", () => {
-  const stringSchema = {
-    min: () => stringSchema,
-    optional: () => stringSchema,
-    uuid: () => stringSchema,
-  };
-  const objectSchema = {
-    parse: (value: unknown) => value,
-    refine: () => objectSchema,
-  };
-
-  return {
-    z: {
-      object: () => objectSchema,
-      string: () => stringSchema,
-    },
-  };
-});
-
 vi.mock("@asym/env", () => ({
   serverEnv: {},
 }));

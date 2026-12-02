@@ -13,8 +13,12 @@ import {
   stepsWithTheWrongCondition,
 } from "../helpers/local-supabase-steps";
 import { runJobSteps, stepsWithOutcome } from "../helpers/step-outcomes";
-import type { WorkflowStep } from "../helpers/workflow-yaml";
+import { loadWorkflowJobs, type WorkflowStep } from "../helpers/workflow-yaml";
+import mailConfig from "../../../playwright.auth-mail.config";
 
+const coreJourneys = BROWSER_JOURNEYS.filter(
+  (n) => n !== "Run the auth email round trips",
+);
 const steps = localSupabaseSteps();
 const names = (list: readonly WorkflowStep[]) =>
   list.map((step) => step.name ?? step.uses ?? step.run);
@@ -30,7 +34,7 @@ const listed = [
 ];
 const tests = after.filter((step) => !listed.includes(String(step.name)));
 const journeys = tests.filter((step) =>
-  BROWSER_JOURNEYS.includes(String(step.name)),
+  coreJourneys.includes(String(step.name)),
 );
 const proofs = tests.filter((step) => !journeys.includes(step));
 const comparison = named("The replay fingerprints exactly as the stack does");
@@ -45,11 +49,11 @@ describe("Local Supabase Stack workflow: one run reports every failure (AL-2671)
     expect(stack.name).toBe("Start the local Supabase stack");
     expect(client.name).toBe("Install PostgreSQL client");
     expect(browser.name).toBe(BROWSER_INSTALL);
-    for (const name of [...listed, ...BROWSER_JOURNEYS]) {
+    for (const name of [...listed, ...coreJourneys]) {
       expect(names(after), name).toContain(name);
     }
     expect(proofs.length).toBeGreaterThan(0);
-    expect(journeys).toHaveLength(BROWSER_JOURNEYS.length);
+    expect(journeys).toHaveLength(coreJourneys.length);
     expect(steps.indexOf(client)).toBeLessThan(steps.indexOf(tests[0]!));
     for (const step of journeys) {
       expect(steps.indexOf(step), String(step.name)).toBeGreaterThan(
@@ -63,7 +67,7 @@ describe("Local Supabase Stack workflow: one run reports every failure (AL-2671)
     expect(browser.if).toBe(SETUP_READY);
     expect(
       names(tests.filter((step) => step.if === SETUP_AND_BROWSER_READY)),
-    ).toEqual(BROWSER_JOURNEYS);
+    ).toEqual(coreJourneys);
   });
 
   it.each([
@@ -170,3 +174,74 @@ describe("Local Supabase Stack workflow: one run reports every failure (AL-2671)
     expect(skippedIn(run, [browser, ...tests])).toEqual([]);
   });
 });
+
+const mailJobs = ["local-supabase-auth-mail-a", "local-supabase-auth-mail-b"];
+const jobs = loadWorkflowJobs(".github/workflows/local-supabase.yml");
+const mailStep = "Run the auth email round trips";
+
+it("assigns every configured mail spec once to two independent jobs", () => {
+  expect(steps.some((s) => s.name === mailStep)).toBe(false);
+  const all = mailJobs.flatMap((id) => {
+    const job = jobs[id]!;
+    expect(job, id).toBeDefined();
+    expect(job.needs).toBeUndefined();
+    expect(job.if).toBeUndefined();
+    const command = job
+      .steps!.find((s) => s.name === mailStep)!
+      .run!.trim()
+      .split(/\s+/);
+    expect(command.slice(0, 3)).toEqual(["bun", "run", "test:e2e:auth-mail"]);
+    expect(command.slice(3).length).toBeGreaterThan(0);
+    return command.slice(3);
+  });
+  const configured = (mailConfig.testMatch as string[]).map((p) =>
+    p.replace("**/", "tests/e2e/"),
+  );
+  expect(all.sort()).toEqual(configured.sort());
+  expect(mailConfig.workers).toBe(1);
+  expect(mailConfig.retries).toBe(0);
+});
+
+it.each(mailJobs)(
+  "%s reports failed setup, browser or journeys and respects cancellation",
+  (id) => {
+    const job = jobs[id]!;
+    expect(job, id).toBeDefined();
+    const mailSteps = job.steps!;
+    const mail = mailSteps.find((s) => s.name === mailStep)!;
+    const install = mailSteps.find((s) => s.id === "chromium")!;
+    const stackIndex = mailSteps.findIndex((s) => s.id === "stack");
+    expect(mailSteps.slice(0, stackIndex + 1)).toEqual(
+      steps.slice(0, steps.indexOf(stack) + 1),
+    );
+    expect(mailSteps.find((s) => s.id === "psql")).toEqual(client);
+    expect(install).toEqual(browser);
+    const artifact = mailSteps.find(
+      (s) => s.name === "Upload artifact on failure",
+    )!;
+    expect(artifact.with?.name).toBe(`${id}-results`);
+    expect(artifact.with?.path).toBe("test-results/auth-mail/");
+    expect(mail.if).toBe(SETUP_AND_BROWSER_READY);
+    expect(stepsWithTheWrongCondition(mailSteps)).toEqual([]);
+    expect(job["continue-on-error"]).toBeUndefined();
+    expect(mailSteps.every((s) => s["continue-on-error"] === undefined)).toBe(
+      true,
+    );
+    const healthy = runJobSteps(mailSteps);
+    expect(healthy.outcomes.get(mail)).toBe("success");
+    for (const failed of mailSteps.slice(1, mailSteps.indexOf(mail) + 1)) {
+      const run = runJobSteps(mailSteps, { failing: [failed] });
+      expect(run.result).toBe("failure");
+      expect(run.outcomes.get(mail)).toBe(
+        failed === mail ? "failure" : "skipped",
+      );
+      for (const n of RUNS_ONLY_AFTER_A_FAILURE)
+        expect(run.outcomes.get(mailSteps.find((s) => s.name === n)!)).toBe(
+          "success",
+        );
+    }
+    expect(runJobSteps(mailSteps, { cancelled: true }).outcomes.get(mail)).toBe(
+      "skipped",
+    );
+  },
+);
