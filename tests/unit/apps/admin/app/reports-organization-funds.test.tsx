@@ -329,4 +329,17 @@ describe("AL-2681 WP8d PR 2: Reports, organization funds", () => {
     expect(giving.textContent).not.toMatch(/\$/);
     expect(view.getByRole("region", { name: "Donors by fund" })).toBeTruthy();
   });
+
+  it("shows no fund's share of giving across currencies, even for a fund given in one currency", () => {
+    const view = render(
+      <ReportsPageView
+        isError={false}
+        isLoading={false}
+        report={twoCurrencyReport()}
+      />,
+    );
+
+    const grid = view.getByRole("region", { name: "Funds" });
+    expect(grid.textContent).not.toMatch(/%/);
+  });
 });
