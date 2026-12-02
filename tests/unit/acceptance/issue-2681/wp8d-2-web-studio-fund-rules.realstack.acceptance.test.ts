@@ -5,9 +5,12 @@ import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
   asCaller,
+  blockedBy,
   feeFund,
   inTx,
   outcomeOf,
+  pidOf,
+  removeTwoTenants,
   role,
   seedTwoTenants,
   staff,
@@ -253,5 +256,162 @@ describe.skipIf(!ADMIN_URL)(
         ]);
         expect(passed.ok).toBe(true);
       }));
+
+    const PUBLISH =
+      "SELECT private.check_publish_worker_safety($1, '{}'::uuid[], $2::uuid[], 'listed') AS r";
+    const CHANGES = {
+      close:
+        "SELECT public.close_organization_fund($1, $2, 'Closed while a page was being published') AS r",
+      hide: "SELECT public.set_organization_fund_visibility($1, $2, 'hidden', 'Hidden while a page was being published') AS r",
+    } as const;
+
+    function send(
+      client: pg.Client,
+      sql: string,
+      params: unknown[],
+    ): Promise<Refusal> {
+      return client.query(sql, params).then(
+        (res) => ({
+          ok: true,
+          rows: res.rows as Array<Record<string, unknown>>,
+        }),
+        (e: Refusal) => ({
+          ok: false,
+          rows: [],
+          code: e.code,
+          message: e.message,
+          hint: e.hint,
+          detail: e.detail,
+        }),
+      );
+    }
+
+    async function beginAs(client: pg.Client, who: Staff | null) {
+      await client.query("BEGIN");
+      if (!who) return;
+      await client.query(
+        `SELECT set_config('request.jwt.claims', $1, true),
+                set_config('request.jwt.claim.sub', '', true),
+                set_config('request.headers', $2, true),
+                set_config('app.current_tenant_id', '', true)`,
+        [
+          JSON.stringify({ sub: who.user, role: "authenticated" }),
+          JSON.stringify({
+            "x-asym-tenant": who.tenant,
+            "x-asym-assignment": who.assignment,
+          }),
+        ],
+      );
+      await client.query("SET LOCAL ROLE authenticated");
+    }
+
+    async function committedOpenFund() {
+      const fx = await seedTwoTenants(db);
+      const adminA = await staff(db, fx.A, "admin");
+      await db.query("BEGIN");
+      try {
+        const fund = await createFund(
+          adminA,
+          fx.A.tenant,
+          fx.A.entity,
+          "Race Fund",
+          "listed",
+          null,
+        );
+        await db.query("COMMIT");
+        return { fx, adminA, fund };
+      } catch (error) {
+        await db.query("ROLLBACK").catch(() => undefined);
+        await removeTwoTenants(db, fx);
+        throw error;
+      }
+    }
+
+    async function fundState(fund: string) {
+      await role(db, null);
+      return (
+        await db.query(
+          "SELECT is_active, public_visibility FROM public.funds WHERE id = $1",
+          [fund],
+        )
+      ).rows[0];
+    }
+
+    for (const change of ["close", "hide"] as const) {
+      it(`a ${change} that holds the fund first makes a publish wait, and once it commits the publish is refused with fund_closed_or_hidden (two sessions, committed)`, async () => {
+        const { fx, adminA, fund } = await committedOpenFund();
+        const blocker = new pg.Client({ connectionString: ADMIN_URL });
+        const waiter = new pg.Client({ connectionString: ADMIN_URL });
+        await Promise.all([blocker.connect(), waiter.connect()]);
+        try {
+          await beginAs(blocker, adminA);
+          expect(
+            (await send(blocker, CHANGES[change], [fx.A.tenant, fund])).ok,
+          ).toBe(true);
+
+          await beginAs(waiter, null);
+          const waiterPid = await pidOf(waiter);
+          const pending = send(waiter, PUBLISH, [fx.A.tenant, [fund]]);
+          expect(await blockedBy(db, waiterPid)).toBe(true);
+
+          await blocker.query("COMMIT");
+          const published = await pending;
+          await waiter.query("ROLLBACK");
+
+          expect(published).toMatchObject({
+            ok: false,
+            code: "42501",
+            hint: "fund_closed_or_hidden",
+            detail: `fund_id=${fund}`,
+          });
+          expect(await fundState(fund)).toEqual(
+            change === "close"
+              ? { is_active: false, public_visibility: "listed" }
+              : { is_active: true, public_visibility: "hidden" },
+          );
+        } finally {
+          await blocker.end().catch(() => undefined);
+          await waiter.end().catch(() => undefined);
+          await removeTwoTenants(db, fx);
+        }
+      });
+
+      it(`a publish that holds the fund first makes a ${change} wait until the publish commits, and the ${change} then commits (two sessions, committed)`, async () => {
+        const { fx, adminA, fund } = await committedOpenFund();
+        const blocker = new pg.Client({ connectionString: ADMIN_URL });
+        const waiter = new pg.Client({ connectionString: ADMIN_URL });
+        await Promise.all([blocker.connect(), waiter.connect()]);
+        try {
+          await beginAs(blocker, null);
+          expect((await send(blocker, PUBLISH, [fx.A.tenant, [fund]])).ok).toBe(
+            true,
+          );
+
+          await beginAs(waiter, adminA);
+          const waiterPid = await pidOf(waiter);
+          const pending = send(waiter, CHANGES[change], [fx.A.tenant, fund]);
+          expect(await blockedBy(db, waiterPid)).toBe(true);
+          expect(await fundState(fund)).toEqual({
+            is_active: true,
+            public_visibility: "listed",
+          });
+
+          await blocker.query("COMMIT");
+          const changed = await pending;
+          await waiter.query(changed.ok ? "COMMIT" : "ROLLBACK");
+
+          expect(changed.ok).toBe(true);
+          expect(await fundState(fund)).toEqual(
+            change === "close"
+              ? { is_active: false, public_visibility: "listed" }
+              : { is_active: true, public_visibility: "hidden" },
+          );
+        } finally {
+          await blocker.end().catch(() => undefined);
+          await waiter.end().catch(() => undefined);
+          await removeTwoTenants(db, fx);
+        }
+      });
+    }
   },
 );
