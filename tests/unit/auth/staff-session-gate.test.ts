@@ -1,0 +1,70 @@
+import { NextRequest } from "next/server";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createAuthMiddleware } from "../../../packages/auth/middleware";
+
+const session = vi.hoisted(() => ({ rpc: vi.fn(), signOut: vi.fn() }));
+vi.mock("@supabase/ssr", () => ({
+  createServerClient: () => ({
+    rpc: session.rpc,
+    auth: {
+      getUser: async () => ({ data: { user: { id: "user" } } }),
+      signOut: session.signOut,
+    },
+  }),
+}));
+vi.mock("@asym/database/supabase/config", () => ({
+  getSupabasePublicConfig: () => ({
+    url: "http://local-db.example",
+    key: "fixture",
+  }),
+}));
+const tenant = "00000000-0000-0000-0000-000000000001";
+const gate = createAuthMiddleware({
+  roleClass: "staff",
+  tenantAddress: true,
+  protectedRoutePrefixes: ["/"],
+  webStudio: { readCookie: async () => ({ kind: "missing" }) },
+});
+
+beforeEach(() => {
+  session.rpc
+    .mockReset()
+    .mockResolvedValue({ data: { state: "expired" }, error: null });
+  session.signOut.mockReset().mockResolvedValue({ error: null });
+});
+afterEach(() => vi.unstubAllEnvs());
+
+describe.each([false, true])(
+  "staff expiry behind the admitted proxy, paths=%s",
+  (on) => {
+    it.each([
+      ["/account", 307],
+      ["/api/admin/domains", 401],
+      ["/web-studio/api/pages", 401],
+      ["/web-studio", 401],
+      ["/eve/v1/session", 401],
+    ] as const)("ends the shared session on %s", async (path, status) => {
+      vi.stubEnv("CORE_SERVE_UNDER_PATHS", on ? "1" : undefined);
+      const host = on ? "give-hope-demo.localhost" : "admin.localhost";
+      const req = new NextRequest("http://" + host + path, {
+        headers: {
+          host,
+          cookie: "sb-local-db-auth-token.0=fixture; asym-session=fixture",
+        },
+      });
+      const response = await gate(
+        req,
+        on ? { nameTenantId: tenant, nameGeneration: 1 } : {},
+      );
+      expect(response.status).toBe(status);
+      expect(response.headers.get("cache-control")).toContain("no-store");
+      expect(response.cookies.get("sb-local-db-auth-token.0")?.maxAge).toBe(0);
+      expect(response.cookies.get("asym-session")?.maxAge).toBe(0);
+      expect(session.signOut).toHaveBeenCalledWith({ scope: "local" });
+      if (status === 307)
+        expect(new URL(response.headers.get("location")!).pathname).toMatch(
+          /\/login$/,
+        );
+    });
+  },
+);
