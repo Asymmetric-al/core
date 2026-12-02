@@ -476,7 +476,7 @@ export function createAdminDomainRouteHandlers(options?: {
         if (error) return mapCommandError(error, requestId);
         return NextResponse.json(data, { status: 200 });
       },
-      { capability: SITES_CAPABILITY },
+      { freshProof: true, capability: SITES_CAPABILITY },
     ),
   );
 
