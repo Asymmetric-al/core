@@ -508,9 +508,9 @@ Optional focused CMS unit coverage (not a `ci.yml` job today): `bun run test:uni
 
 ### Review class on a pull request
 
-Run `node scripts/ci/review-class.mjs --base origin/develop --head HEAD` from the repository root. This runs the working tree’s classifier, so a branch that edits it judges itself locally. CI runs the base commit’s classifier for pull requests into `develop`. The first line gives the class. The following lines identify the deciding paths, including deletions. The classifier reads policy and workflow dependencies from the base revision. Only simple guide prose and recognized product illustrations qualify automatically for Light and Standard. Unknown paths, protected behavior and workflow changes receive High.
+Run `node scripts/ci/review-class.mjs --base origin/develop --head HEAD` from the repository root. It prints the class and deciding paths, including deletions. It uses the working tree’s classifier, so a branch that edits it judges itself locally. Only plain guide prose and recognized product illustrations qualify automatically for Light or Standard.
 
-Record the review class and reason in the pull request body. Same-repository pull requests also show the class in the advisory Shadscan report job's annotation and summary. The step displays High for any other base and if history, policy or the classifier is unavailable. The classifier never recommends a lower class than the rule. The review rule in `docs/ai/rules/general.md` decides the class and may assign a lower one.
+For same-repository pull requests into `develop`, the Shadscan report job compares GitHub’s test merge with its first parent, the `develop` commit the change would land on. The classifier, policy and workflow dependencies come from that parent. The step checks that the merge’s second parent is the PR head and reports High if it cannot verify the merge or run the classifier. Other target branches receive High. Record the class and reason in the PR body. The review rule in `docs/ai/rules/general.md` decides the class and may assign a lower one.
 
 ### Unit feedback report
 

@@ -151,12 +151,12 @@ or the test helpers that guard a high-risk area is High. No class skips the
 independent review, and after a named last round only a blocking finding
 holds a merge.
 
-The advisory classifier reads the [protected paths and terms](review-risk.json)
-from the `develop` base revision for pull requests targeting `develop`. It checks every path against them and derives workflow
-dependencies from that revision's workflows and package scripts. Every workflow
-edit, unclassified change, and pull request targeting another branch receives High.
-The classifier never recommends a lower class than the rule. The rule above
-decides the review class, which may be lower than the recommendation.
+For pull requests into `develop`, CI compares GitHub’s test merge with its first
+parent, the `develop` commit the change would land on. That parent supplies the
+classifier, [protected paths and terms](review-risk.json), and workflow and package
+scripts used to identify dependencies. Workflow edits, unknown changes, and other
+base branches receive High. The rule above decides the class and may assign a
+lower class than the classifier recommends.
 
 ### File hygiene
 

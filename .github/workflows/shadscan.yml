@@ -36,27 +36,29 @@ jobs:
         if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
         env:
           BASE_REF: ${{ github.event.pull_request.base.ref }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          MERGE_SHA: ${{ github.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           GH_TOKEN: ${{ github.token }}
         run: |
-          ensure_merge_base() {
-            git merge-base "$BASE_SHA" "$HEAD_SHA" >/dev/null 2>&1 && return 0
-            timeout --kill-after=2s 30s git -c credential.helper='!gh auth git-credential' fetch --quiet --no-tags --depth=32 origin "$BASE_SHA" "$HEAD_SHA" || return 1
-            git merge-base "$BASE_SHA" "$HEAD_SHA" >/dev/null 2>&1
-          }
-          classify() {
-            git show "$BASE_SHA:scripts/ci/review-class.mjs" > "$RUNNER_TEMP/base-review-class.mjs" || return 1
-            timeout --kill-after=2s 20s node "$RUNNER_TEMP/base-review-class.mjs" --base "$BASE_SHA" --head "$HEAD_SHA" --class-only
-          }
           level=HIGH
           reason=''
           if [[ "${BASE_REF:-}" != develop ]]; then
             reason='the base is not develop'
-          elif ! ensure_merge_base; then
-            reason='the merge base was not fetched'
-          elif result=$(classify); then
-            case "$result" in HIGH|STANDARD|LIGHT) level=$result ;; esac
+          elif ! timeout --kill-after=2s 30s git -c credential.helper='!gh auth git-credential' fetch --quiet --no-tags --depth=2 origin "$MERGE_SHA"; then
+            reason='the test merge was not fetched'
+          elif ! parents=$(git show -s --format=%P "$MERGE_SHA") ||
+               ! read -r first second extra <<< "$parents" ||
+               [[ -z "$first" || -z "$second" || -n "$extra" || "$second" != "$HEAD_SHA" ]]; then
+            reason='the test merge is not of this head'
+          elif ! git show "$first:scripts/ci/review-class.mjs" > "$RUNNER_TEMP/base-review-class.mjs"; then
+            reason='the first parent has no readable classifier'
+          elif ! result=$(timeout --kill-after=2s 20s node "$RUNNER_TEMP/base-review-class.mjs" --base "$first" --head "$MERGE_SHA" --class-only); then
+            reason='the classifier did not complete'
+          else
+            case "$result" in
+              HIGH|STANDARD|LIGHT) level=$result ;;
+              *) reason='the classifier returned an unexpected class' ;;
+            esac
           fi
           printf '::notice title=PR review class::%s%s\n' "$level" "${reason:+ — $reason}"
           if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
