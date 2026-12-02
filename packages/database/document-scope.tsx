@@ -5,6 +5,7 @@ import {
   useContext,
   useEffect,
   useLayoutEffect,
+  useState,
   useSyncExternalStore,
 } from "react";
 
@@ -302,6 +303,17 @@ function fixDocumentScope(
   segment: DocumentSegment,
 ): boolean {
   if (typeof window === "undefined") return true;
+  if (
+    sessionBound &&
+    scope.sessionSignal !== undefined &&
+    fixedSessionUser !== scope.sessionSignal
+  ) {
+    if (!retired) {
+      retired = true;
+      queueMicrotask(notifyScopeRetired);
+    }
+    return false;
+  }
   if (fixedScope === null) {
     fixedScope = Object.freeze({ ...scope });
     fixedSegment = segment;
@@ -348,6 +360,28 @@ export function SessionDocument({
   );
   return isRetired || (typeof window !== "undefined" && retired) ? (
     <ScopeReloadNotice cause="refused" />
+  ) : (
+    children
+  );
+}
+
+export function BrowserSessionDocument({ children }: { children: ReactNode }) {
+  const [signal] = useState(() =>
+    typeof window === "undefined" ? null : readBrowserSessionSignal(),
+  );
+  useEffect(() => {
+    if (window.cookieStore) return;
+    const timer = window.setInterval(() => {
+      if (
+        (sessionBound || fixedScope) &&
+        document.visibilityState === "visible"
+      )
+        checkSessionPerson();
+    }, 1500);
+    return () => window.clearInterval(timer);
+  }, []);
+  return signal ? (
+    <SessionDocument signal={signal}>{children}</SessionDocument>
   ) : (
     children
   );
