@@ -5,7 +5,7 @@ import {
   eveModelPolicyActions,
   eveModelPolicyDocumentSchema,
 } from "@asym/api/eve/model-policy";
-import { ownApiFetch } from "@asym/database/own-api";
+import { backgroundApiFetch, ownApiFetch } from "@asym/database/own-api";
 import {
   Alert,
   AlertDescription,
@@ -98,8 +98,10 @@ type EveModelPolicyMutation =
 
 const MODEL_POLICY_QUERY_KEY = ["admin", "eve", "model-policy"] as const;
 
-async function loadEveModelPolicy(): Promise<EveModelPolicyResponse> {
-  const response = await ownApiFetch("/api/admin/eve/model-policy", {
+async function loadEveModelPolicy(
+  fetcher = ownApiFetch,
+): Promise<EveModelPolicyResponse> {
+  const response = await fetcher("/api/admin/eve/model-policy", {
     credentials: "same-origin",
     headers: { accept: "application/json" },
   });
@@ -903,7 +905,7 @@ export function EveModelPolicyPanel() {
   const [overrideReason, setOverrideReason] = useState("");
   const query = useQuery({
     queryKey: MODEL_POLICY_QUERY_KEY,
-    queryFn: loadEveModelPolicy,
+    queryFn: () => loadEveModelPolicy(backgroundApiFetch),
     staleTime: 15_000,
     refetchInterval: 15_000,
     retry: false,

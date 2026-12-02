@@ -1,3 +1,4 @@
+import { isBackgroundRequest } from "@asym/database/session-activity";
 import {
   isLoopbackHost,
   SESSION_CACHE_HEADERS,
@@ -9,7 +10,7 @@ import { NextResponse, type NextRequest } from "next/server";
 interface Rpc {
   rpc(
     name: "check_staff_session",
-    args: { p_tenant_id: string | null },
+    args: { p_tenant_id: string | null; p_touch?: boolean },
   ): PromiseLike<{ data: unknown; error: unknown }>;
 }
 
@@ -25,10 +26,12 @@ export type StaffSessionState =
 export async function readStaffSession(
   client: Rpc,
   tenantId: string | null,
+  touch = true,
 ): Promise<StaffSessionState> {
   try {
     const { data, error } = await client.rpc("check_staff_session", {
       p_tenant_id: tenantId,
+      ...(touch ? {} : { p_touch: false }),
     });
     if (!error && data && typeof data === "object" && "state" in data) {
       if (
@@ -111,7 +114,11 @@ export async function staffSessionRefusal(
     endSession?: () => Promise<unknown>;
   },
 ): Promise<NextResponse | null> {
-  const decision = await readStaffSession(client, null);
+  const decision = await readStaffSession(
+    client,
+    null,
+    !isBackgroundRequest(request),
+  );
   if (decision.state === "active" || decision.state === "unrestricted")
     return null;
   if (decision.state === "unavailable")

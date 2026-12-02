@@ -1,6 +1,6 @@
 "use client";
 
-import { ownApiFetch } from "@asym/database/own-api";
+import { backgroundApiFetch, ownApiFetch } from "@asym/database/own-api";
 import { readJsonBody } from "@asym/lib/http/fetch-result";
 import { Alert, AlertDescription } from "@asym/ui/components/shadcn/alert";
 import { Badge } from "@asym/ui/components/shadcn/badge";
@@ -29,8 +29,10 @@ interface NotificationResponse extends EveNotificationAdminView {
 
 const QUERY_KEY = ["admin", "eve", "notifications"] as const;
 
-async function loadNotifications(): Promise<NotificationResponse> {
-  const response = await ownApiFetch("/api/admin/eve/notifications", {
+async function loadNotifications(
+  fetcher = ownApiFetch,
+): Promise<NotificationResponse> {
+  const response = await fetcher("/api/admin/eve/notifications", {
     credentials: "same-origin",
     headers: { accept: "application/json" },
   });
@@ -82,7 +84,7 @@ export function EveNotificationsPanel() {
   const queryClient = useQueryClient();
   const query = useQuery({
     queryKey: QUERY_KEY,
-    queryFn: loadNotifications,
+    queryFn: () => loadNotifications(backgroundApiFetch),
     staleTime: 15_000,
     refetchInterval: 30_000,
     retry: false,

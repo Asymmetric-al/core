@@ -9,6 +9,7 @@ import {
   SCOPE_GENERATION_HEADER,
   SCOPE_REFUSED_HEADER,
 } from "./request-scope-headers";
+import { BACKGROUND_REQUEST_HEADER } from "./session-activity";
 
 export const STAFF_PROOF_EVENT = "asym-staff-proof-required";
 
@@ -208,4 +209,13 @@ export async function ownApiDownload(
   } finally {
     keepFileAddress(url);
   }
+}
+
+export function backgroundApiFetch(
+  path: string,
+  init: RequestInit = {},
+): Promise<Response> {
+  const headers = new Headers(init.headers);
+  headers.set(BACKGROUND_REQUEST_HEADER, "1");
+  return ownApiFetch(path, { ...init, headers });
 }

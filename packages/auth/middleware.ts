@@ -1,3 +1,4 @@
+import { isBackgroundRequest } from "@asym/database/session-activity";
 import {
   isSessionCookieName,
   sessionCookieClient,
@@ -416,7 +417,11 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
         .some(({ name }) => isSessionCookieName(gatePolicy, name));
     const bearer = isApi || isStudioApi ? userBearer(request) : null;
     if (bearer) {
-      const state = await readBearerStaffSession(bearer, null);
+      const state = await readBearerStaffSession(
+        bearer,
+        null,
+        !isBackgroundRequest(request),
+      );
       if (state.state !== "active" && state.state !== "unrestricted") {
         const status = state.state === "unavailable" ? 503 : 401;
         return NextResponse.json(

@@ -1,7 +1,7 @@
 "use client";
 
 import { EVE_ADMIN_MEMORY_CATEGORIES } from "@asym/api/eve/admin-memory";
-import { ownApiFetch } from "@asym/database/own-api";
+import { backgroundApiFetch, ownApiFetch } from "@asym/database/own-api";
 import {
   useLocaleFormat,
   type DateInput,
@@ -118,8 +118,11 @@ const LABELS: Record<EveAdminMemoryCategory, string> = {
   decision: "Decisions",
 };
 
-async function requestMemory(input?: Mutation): Promise<ResponseBody> {
-  const response = await ownApiFetch(
+async function requestMemory(
+  input?: Mutation,
+  fetcher = ownApiFetch,
+): Promise<ResponseBody> {
+  const response = await fetcher(
     "/api/admin/eve/admin-memory",
     input
       ? {
@@ -320,13 +323,13 @@ export function EveAdminMemoryPanel() {
   const [deleteIntent, setDeleteIntent] = useState<EntryMutationIntent>();
   const query = useQuery({
     queryKey: QUERY_KEY,
-    queryFn: () => requestMemory(),
+    queryFn: () => requestMemory(undefined, backgroundApiFetch),
     staleTime: 15_000,
     refetchInterval: 15_000,
     retry: false,
   });
   const mutation = useMutation({
-    mutationFn: requestMemory,
+    mutationFn: (input: Mutation) => requestMemory(input),
     onSuccess(data, variables) {
       client.setQueryData(QUERY_KEY, data);
       if (variables?.method === "PATCH" && variables.body.action === "edit") {
