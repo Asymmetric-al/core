@@ -89,3 +89,20 @@ it("checks staff bearer access on an API request without a cookie", async () => 
   expect(res.status).toBe(401);
   expect(res.headers.get("cache-control")).toContain("no-store");
 });
+
+it("the admitted front keeps an expiry redirect on Core when the upstream is the Core login origin", async () => {
+  const { rebaseLocation } = await import("../../../packages/auth/front");
+  const upstream = "https://admin.asymmetric.al";
+  const origin = "https://ministry.example.org";
+  const req = new NextRequest(upstream + "/account", {
+    headers: {
+      host: new URL(origin).host,
+      cookie:
+        "__Host-sb-local-db-auth-token.0=fixture; __Host-asym-session=fixture",
+    },
+  });
+  const result = await gate(req, { nameTenantId: tenant, nameGeneration: 1 });
+  expect(rebaseLocation(result, upstream, origin).headers.get("location")).toBe(
+    upstream + "/login",
+  );
+});
