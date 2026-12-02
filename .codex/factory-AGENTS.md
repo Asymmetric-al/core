@@ -17,6 +17,8 @@ Start specialists fresh with their own role, relevant request/materials and
 constraints. Do not reuse team-aware demo conversations. Setup maintenance
 does not authorize starting a product trial.
 
+For builder verification, follow the repository’s `AGENTS.md` and its local-checks procedure in `docs/ci.md`.
+
 Repository implementation, security, tests and product boundaries still apply.
 This policy grants no new merge, deployment, credential, repository-policy-change
 or production-write authority.

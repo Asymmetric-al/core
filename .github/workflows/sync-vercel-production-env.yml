@@ -23,6 +23,7 @@ permissions:
 
 jobs:
   sync:
+    timeout-minutes: 15
     if: inputs.confirm == 'sync-production-env'
     runs-on: ubuntu-latest
     environment: production

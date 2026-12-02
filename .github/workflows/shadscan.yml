@@ -41,8 +41,9 @@ jobs:
         id: install
         timeout-minutes: 15
         run: |
-          bash scripts/github/install-canvas-deps.sh
+          bash scripts/github/canvas-prebuild.sh stage
           bun ci --no-cache --backend=copyfile
+          bash scripts/github/canvas-prebuild.sh verify
       - name: Audit the submitted head
         id: audit
         timeout-minutes: 10

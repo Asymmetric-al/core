@@ -20,7 +20,7 @@ Use this doc when a task touches:
 
 ## Workflow Steps
 
-1. Confirm schema source-of-truth from `supabase/migrations/*.sql`.
+1. Confirm schema source-of-truth from `supabase/migrations/*.sql`. For a function addition, replacement or drop, record its exact EXECUTE grants in a new work-package fragment as described in `docs/security/function-execute-grants/README.md`.
 2. Keep `supabase/seed.sql` deterministic and idempotent.
 3. Ensure seed data satisfies relational constraints and required columns.
 4. Keep secrets out of SQL and docs (env vars only).

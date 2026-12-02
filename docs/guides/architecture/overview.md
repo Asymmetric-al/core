@@ -330,9 +330,7 @@ bun run dev:donor
 bun run dev:missionary
 ```
 
-Use `bun run check` for standard code checks and `bun run ci:preflight` for
-the full local gate. Exact checks depend on the modified domain and current
-repository scripts.
+Follow the local checks in `docs/ci.md` (“Local checks before a handback”) and size review using `docs/ai/rules/general.md`.
 
 Environment schemas live in `packages/env`. Existing `.env.local` and
 credentials are opaque secure inputs; do not print, copy or overwrite them

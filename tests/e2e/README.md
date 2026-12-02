@@ -15,7 +15,7 @@
 
 ## Running E2E tests locally
 
-`bun run test:e2e`
+Find the affected spec and its CI invocation using `docs/ci.md`, “Local checks before a handback”. For example, run the Chromium smoke command with the one spec that drives the changed route.
 
 Uses `scripts/run-with-ci-env.mjs` so `SKIP_ENV_VALIDATION` and placeholder Supabase URLs apply unless `.env.local` overrides them.
 

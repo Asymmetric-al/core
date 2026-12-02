@@ -829,6 +829,16 @@ describe("the search, run in a repository (AL-2671, D1)", () => {
     expect(other.stdout.trim()).toBe("tests/unit/edited.test.ts");
   });
 
+  it("refuses an explicit root manifest when a readable base has no common ancestor", () => {
+    const { dir, git } = repository();
+    const tree = git("rev-parse", "HEAD^{tree}").trim();
+    const unrelated = git("commit-tree", tree, "-m", "unrelated root").trim();
+    const result = search(dir, "--base", unrelated, "--", "package.json");
+    expect(result.status).toBe(2);
+    expect(result.stdout).toBe("");
+    expect(result.stderr).toContain("common ancestor");
+  });
+
   it("reads a name with a space or a letter outside ASCII as it is, so the changed test is not left out", () => {
     const { dir, git, write } = repository();
     const committed = "tests/unit/café menu.test.ts";

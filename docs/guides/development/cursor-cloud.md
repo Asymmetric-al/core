@@ -95,9 +95,4 @@ Optional (local dev and Cursor Cloud sandboxes only; do **not** rely on this in 
 
 ### Checks
 
-Standard commands from root `AGENTS.md`:
-
-- Lint: `bun run lint`
-- Typecheck: `bun run typecheck`
-- Unit tests: `bun run test:unit`
-- All checks: `bun run check`
+Follow the local checks in `docs/ci.md` (“Local checks before a handback”) and size review using `docs/ai/rules/general.md`.

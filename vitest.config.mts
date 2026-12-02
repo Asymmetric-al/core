@@ -3,8 +3,9 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import react from "@vitejs/plugin-react";
-import { defineConfig } from "vitest/config";
+import { configDefaults, defineConfig } from "vitest/config";
 
+import { failureSummaryReporters } from "./scripts/verify/failure-summary-reporter.cjs";
 import { perImporterAtAlias } from "./vitest.per-importer-alias.mts";
 import { pinWorkspacePackages } from "./vitest.pin-workspace-packages.mts";
 
@@ -74,6 +75,10 @@ export default defineConfig({
     },
   },
   test: {
+    reporters: [
+      ...configDefaults.reporters,
+      ...failureSummaryReporters(rootDir),
+    ],
     setupFiles: ["./tests/setup/unit-env.ts"],
     include: [
       "tests/unit/**/*.test.ts",

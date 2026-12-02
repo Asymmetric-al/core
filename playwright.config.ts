@@ -1,3 +1,4 @@
+import { failureSummaryReporters } from "./scripts/verify/failure-summary-reporter.cjs";
 import path from "path";
 
 import { loadEnvConfig } from "@next/env";
@@ -299,6 +300,7 @@ export default defineConfig({
       { outputFile: runStatusFile },
     ],
     ["list"],
+    ...failureSummaryReporters(__dirname).map((file): [string] => [file]),
     ["html", { outputFolder: reportDirectory }],
     ["json", { outputFile: path.join(reportDirectory, "results.json") }],
   ],

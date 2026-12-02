@@ -163,8 +163,7 @@ repo checks to the main agent:
 - `bun run format:check`
 - `bun run lint`
 - `bun run typecheck`
-- `bun run test:unit`
-- `bun run check`
+- Run the relevant tests by path and follow `docs/ci.md` (“Local checks before a handback”).
 
 Do not run expensive checks by default if targeted OpenSpec and diff inspection
 are enough for the alignment question. Never run `openspec update`,
