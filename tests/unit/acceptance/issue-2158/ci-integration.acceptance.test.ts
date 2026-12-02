@@ -48,7 +48,7 @@ const EXPECTED_RUNS_ON: Record<string, RunsOnExpectation> = {
 
 /** Spec rev 3 line 358 — exact timeout-minutes where rev 3 states the value for that moved job. */
 const MOVED_JOBS = [
-  "migrate",
+  ...MIGRATION_JOBS,
   "smoke",
   "test-e2e-smoke",
   "test-e2e",
@@ -59,7 +59,7 @@ const MOVED_JOB_EXACT_TIMEOUT_MINUTES: Record<
   (typeof MOVED_JOBS)[number],
   number
 > = {
-  migrate: 50,
+  ...Object.fromEntries(MIGRATION_JOBS.map((id) => [id, 50])),
   smoke: 10,
   "test-e2e-smoke": 25,
   // D-18 / #2874 item 36: normal runs take 24-29m; the 45-minute job cap leaves headroom for slower hosted runners.
