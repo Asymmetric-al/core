@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -187,4 +188,39 @@ it("runs each discovered suite once and continues past a failed child with a fai
   );
   expect(result).toBe(1);
   expect(seen.sort()).toEqual([...suites.keys()].sort());
+});
+
+it("loads only the selected fixture’s values in the Vitest child and rejects a remote stack", () => {
+  const root = mkdtempSync(path.join(tmpdir(), "local-stack-loader-"));
+  try {
+    mkdirSync(path.join(root, "scripts"));
+    writeFileSync(
+      path.join(root, "scripts/supabase-cli.mjs"),
+      "process.stdout.write(process.env.FIXTURE_STATUS);",
+    );
+    const loader = path.resolve("tests/fixtures/load-local-stack-suite.mjs");
+    const probe =
+      "if (process.env.FIELD_POLICY_IT_ANON_KEY !== 'fixture-anon' || process.env.APP_HEALTH_IT_ANON_KEY !== 'fixture-anon' || process.env.CRM_READ_IT_AUDIT_KEY) process.exit(3)";
+    const check = (api: string) =>
+      spawnSync(process.execPath, ["--import", loader, "--eval", probe], {
+        cwd: root,
+        encoding: "utf8",
+        env: {
+          ASYM_LOCAL_STACK_SUITE_PROFILE: "field",
+          FIXTURE_STATUS: [
+            `API_URL="${api}"`,
+            'DB_URL="postgresql://localhost/test"',
+            'MAILPIT_URL="http://localhost:54324"',
+            'ANON_KEY="fixture-anon"',
+            'SERVICE_ROLE_KEY="fixture-service"',
+          ].join("\n"),
+        },
+      });
+    expect(check("http://127.0.0.1:54321").status).toBe(0);
+    const refused = check("https://example.invalid");
+    expect(refused.status).toBe(1);
+    expect(refused.stderr).toContain("not on this machine");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
