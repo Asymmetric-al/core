@@ -275,7 +275,10 @@ test("Sign out other devices ends the other sessions through Core's route and ke
 
     await page.reload();
     await expect(page).toHaveURL(new URL(surface.settings, baseURL).toString());
-    await other.goto(surface.homePath);
+    // An already retiring document can start its own navigation to sign-in.
+    await other.goto(surface.homePath).catch((error: Error) => {
+      if (!error.message.includes("net::ERR_ABORTED")) throw error;
+    });
     await expect(other).toHaveURL(/\/login(?:\?|$)/);
   } finally {
     await elsewhere.close();
