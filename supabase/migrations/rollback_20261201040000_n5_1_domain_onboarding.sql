@@ -35,6 +35,10 @@
 -- busy, all locks are released immediately, the script emits a retry notice,
 -- sleeps 0.10 to 0.25 seconds, and retries up to 40 times before stopping with
 -- 55P03 n5_1_domain_onboarding_down_busy, holding nothing and changing nothing.
+-- Once the lock block finishes, SET LOCAL lock_timeout = '2s' bounds every
+-- remaining statement (including catalog/schema GRANT updates) strictly below
+-- the 3-second live site_domains resolver timeout so the Down fails whole if
+-- any catalog lock is contended.
 --
 -- Refusal rules (all checked before any schema, function, data, or ledger
 -- change; refuses 55000 n5_1_domain_onboarding_down_refused):
@@ -50,7 +54,7 @@
 --      public.site_domains (WHERE claim_attempt_id IS NOT NULL).
 
 BEGIN;
-SET LOCAL lock_timeout = '5s';
+SET LOCAL lock_timeout = '2s';
 SET LOCAL search_path = public, pg_catalog;
 
 DO $locks$
@@ -95,6 +99,8 @@ BEGIN
   END LOOP;
 END
 $locks$;
+
+SET LOCAL lock_timeout = '2s';
 
 DO $refuse$
 DECLARE
