@@ -147,11 +147,11 @@ const RESET_PROCEDURE = {
   // Version 4 (AL-2674, review N2): a warning that this gate's own address
   // check is weaker than the release job's, and what to set by hand on a
   // hosted address. No step of the procedure changes.
-  pinnedVersion: "4",
+  pinnedVersion: "5",
   // Trusted digest of the committed procedure document at this pin. Editing
-  // the markdown while leaving Procedure version: 4 must stop the line.
+  // the markdown while leaving the procedure version unchanged must stop the line.
   expectedDigest:
-    "9f1ba1687f2ae61e3ac25980780763a9821105e1e1b0b589925d15df4dac6c37",
+    "1fa73fdd3a7c67f303f035588c36e27bbd1de4c7a12f85a31339363814c0c8e2",
 };
 const ROLLBACK_PROCEDURE = {
   reference:

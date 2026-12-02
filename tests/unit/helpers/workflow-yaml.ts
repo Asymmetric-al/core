@@ -273,7 +273,7 @@ export function workflowEnvOf(job: WorkflowJob): unknown {
  *   `steps`, `timeout-minutes`, plus `if`/`needs` (smoke).
  * - reject-job steps: `name`, `if`, `run`, `uses`, `with` (no step `env`).
  * - gate jobs (e2e-smoke-gate, integration-gate, e2e-gate, ci.yml ci-gate):
- *   `if`, `needs`, `runs-on`, `steps`.
+ *   `if`, `needs`, `runs-on`, `steps`; ci-gate also has a bounded job timeout.
  * - gate-job steps: `name`, `run`, `uses`, `with`, plus `env` (ci-gate); no
  *   step `if`.
  * Not modelled anywhere, for example: `defaults`, `container`, `strategy`
@@ -299,7 +299,7 @@ export const MODELLED_JOB_KEYS: Record<ModelledRole, readonly string[]> = {
     "steps",
     "timeout-minutes",
   ],
-  gate: ["if", "needs", "runs-on", "steps"],
+  gate: ["if", "needs", "runs-on", "steps", "timeout-minutes"],
 };
 export const MODELLED_STEP_KEYS: Record<ModelledRole, readonly string[]> = {
   reject: ["if", "name", "run", "uses", "with"],
@@ -419,7 +419,7 @@ export const MODELLED_KEYS_BY_JOB: Record<
     },
   },
   "ci-gate": {
-    job: ["if", "needs", "runs-on", "steps"],
+    job: ["if", "needs", "runs-on", "steps", "timeout-minutes"],
     steps: {
       "uses:actions/checkout": ["uses", "with"],
       "uses:actions/setup-node": ["uses", "with"],

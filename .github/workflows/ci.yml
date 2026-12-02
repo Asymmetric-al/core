@@ -22,6 +22,7 @@ concurrency:
 
 jobs:
   compilation-plan:
+    timeout-minutes: 5
     runs-on: ubuntu-latest
     outputs:
       requested: ${{ steps.plan.outputs.requested }}
@@ -42,6 +43,7 @@ jobs:
         run: node scripts/verify/ci-build-policy.mjs
 
   format:
+    timeout-minutes: 15
     runs-on: ubuntu-latest
     env:
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
@@ -51,8 +53,8 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Install system dependencies (canvas)
-        run: bash scripts/github/install-canvas-deps.sh
+      - name: Stage verified canvas prebuild
+        run: bash scripts/github/canvas-prebuild.sh stage
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: ${{ env.NODE_VERSION }}
@@ -65,17 +67,20 @@ jobs:
           key: turbo-${{ runner.os }}-bun-${{ env.BUN_VERSION }}-${{ github.sha }}
           restore-keys: turbo-${{ runner.os }}-bun-${{ env.BUN_VERSION }}-
       - run: bun ci --no-cache --backend=copyfile
+      - name: Verify installed canvas prebuild
+        run: bash scripts/github/canvas-prebuild.sh verify
       - run: bun run format:check
 
   integrity:
+    timeout-minutes: 10
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Install system dependencies (canvas)
-        run: bash scripts/github/install-canvas-deps.sh
+      - name: Stage verified canvas prebuild
+        run: bash scripts/github/canvas-prebuild.sh stage
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: ${{ env.NODE_VERSION }}
@@ -85,6 +90,8 @@ jobs:
       - name: Verify approved Node runtime
         run: node scripts/verify/node-version.mjs
       - run: bun ci --no-cache --backend=copyfile
+      - name: Verify installed canvas prebuild
+        run: bash scripts/github/canvas-prebuild.sh verify
       - run: bun run skills:verify
       - run: bun run verify:phase25-spec
       - run: bun run verify:phase27-spec
@@ -130,8 +137,8 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Install system dependencies (canvas)
-        run: bash scripts/github/install-canvas-deps.sh
+      - name: Stage verified canvas prebuild
+        run: bash scripts/github/canvas-prebuild.sh stage
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: ${{ env.NODE_VERSION }}
@@ -144,6 +151,8 @@ jobs:
           key: turbo-${{ runner.os }}-bun-${{ env.BUN_VERSION }}-${{ github.sha }}
           restore-keys: turbo-${{ runner.os }}-bun-${{ env.BUN_VERSION }}-
       - run: bun ci --no-cache --backend=copyfile
+      - name: Verify installed canvas prebuild
+        run: bash scripts/github/canvas-prebuild.sh verify
       - name: Run affected lint on pull requests
         if: github.event_name == 'pull_request'
         env:
@@ -176,6 +185,7 @@ jobs:
       - run: bun run verify:shadcn-config
 
   typecheck:
+    timeout-minutes: 15
     runs-on: ubuntu-latest
     env:
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
@@ -185,8 +195,8 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Install system dependencies (canvas)
-        run: bash scripts/github/install-canvas-deps.sh
+      - name: Stage verified canvas prebuild
+        run: bash scripts/github/canvas-prebuild.sh stage
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: ${{ env.NODE_VERSION }}
@@ -199,6 +209,8 @@ jobs:
           key: turbo-${{ runner.os }}-bun-${{ env.BUN_VERSION }}-${{ github.sha }}
           restore-keys: turbo-${{ runner.os }}-bun-${{ env.BUN_VERSION }}-
       - run: bun ci --no-cache --backend=copyfile
+      - name: Verify installed canvas prebuild
+        run: bash scripts/github/canvas-prebuild.sh verify
       - name: Run affected typecheck on pull requests
         if: github.event_name == 'pull_request'
         env:
@@ -223,8 +235,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Install system dependencies (canvas)
-        run: bash scripts/github/install-canvas-deps.sh
+      - name: Stage verified canvas prebuild
+        run: bash scripts/github/canvas-prebuild.sh stage
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: ${{ env.NODE_VERSION }}
@@ -237,6 +249,8 @@ jobs:
           key: turbo-${{ runner.os }}-bun-${{ env.BUN_VERSION }}-${{ github.sha }}
           restore-keys: turbo-${{ runner.os }}-bun-${{ env.BUN_VERSION }}-
       - run: bun ci --no-cache --backend=copyfile
+      - name: Verify installed canvas prebuild
+        run: bash scripts/github/canvas-prebuild.sh verify
       - name: Compile requested apps
         env:
           CI_BUILD_APPS: ${{ needs.compilation-plan.outputs.apps }}
@@ -277,8 +291,8 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Install system dependencies (canvas)
-        run: bash scripts/github/install-canvas-deps.sh
+      - name: Stage verified canvas prebuild
+        run: bash scripts/github/canvas-prebuild.sh stage
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: ${{ env.NODE_VERSION }}
@@ -291,6 +305,8 @@ jobs:
           key: turbo-${{ runner.os }}-bun-${{ env.BUN_VERSION }}-${{ github.sha }}
           restore-keys: turbo-${{ runner.os }}-bun-${{ env.BUN_VERSION }}-
       - run: bun ci --no-cache --backend=copyfile
+      - name: Verify installed canvas prebuild
+        run: bash scripts/github/canvas-prebuild.sh verify
       - name: Run unit tests
         run: bun run test:unit --shard=${{ matrix.shard }}/${{ strategy.job-total }}
       # Each shard's coverage covers only its own files. Nothing merges or
@@ -316,8 +332,8 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Install system dependencies (canvas)
-        run: bash scripts/github/install-canvas-deps.sh
+      - name: Stage verified canvas prebuild
+        run: bash scripts/github/canvas-prebuild.sh stage
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: ${{ env.NODE_VERSION }}
@@ -325,10 +341,13 @@ jobs:
         with:
           bun-version: ${{ env.BUN_VERSION }}
       - run: bun ci --no-cache --backend=copyfile
+      - name: Verify installed canvas prebuild
+        run: bash scripts/github/canvas-prebuild.sh verify
       - name: Run acceptance tests
         run: bun run test:acceptance
 
   ci-gate:
+    timeout-minutes: 5
     if: always()
     needs:
       [

@@ -5,6 +5,7 @@ user-owned changes. Do not silently weaken independently authored acceptance;
 return necessary oracle changes to the coordinator. Do not push, merge or deploy.
 Report changed paths, verification results and remaining acceptance gaps.
 
+Run the tests you added or changed and the local checks in `docs/ci.md` (“Local checks before a handback”). Report any runner the executor cannot provide.
 Run checks only with the `mcp__core-check__run_check` tool, which executes in the
 factory's disposable, credential-free container against your candidate files.
 You have no host shell; if a check you need cannot run there, report it as a gap.

@@ -124,21 +124,9 @@ bun run build:missionary:strict
 bunx turbo run build --filter=@asym/ui
 ```
 
-## Full quality gate (local PR-readiness)
+## Local checks before a pull request
 
-```bash
-bun run format:check
-bun run lint
-bun run typecheck
-bun run build
-bun run test:unit
-```
-
-Extended local validation sweep (includes Playwright + verify + husky prepare):
-
-```bash
-bun run validate:full
-```
+Follow the local checks in `docs/ci.md` (“Local checks before a handback”) and size review using `docs/ai/rules/general.md`. Run added and changed tests first. Required CI runs the complete suites on the pull request head.
 
 ## Scoped troubleshooting flow
 
