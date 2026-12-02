@@ -1,19 +1,11 @@
-/**
- * Semantic check for a real-stack verification step in ci-integration.yml's
- * required `migrate` job (#2706). It replaces exact step indexes, exact `run:`
- * strings and relative-order pins: the step exists once, cannot be skipped or
- * made non-blocking, carries no key but `name`, `env` and `run`, runs after
- * the database is migrated, and runs the named files with vitest, on one line
- * with nothing but `--no-file-parallelism` and plain test paths. A path may be
- * a Bash glob (`*`, `?`, `[...]`), which counts as the files it matches.
- * Which other files share the `run:` line and the step's position among
- * sibling verification steps are not asserted.
- */
+/** Semantic checks for real-database proofs. Each proof belongs to one blocking
+ * database job and runs the named Vitest files on its migrated database. */
 import { existsSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
 
 import { expect } from "vitest";
 
+import { MIGRATION_JOBS, SEED_READY } from "../../helpers/migrate-jobs";
 import {
   loadWorkflowDocument,
   workflowJobs,
@@ -97,12 +89,17 @@ export function expandGlob(word: string): string[] | undefined {
  */
 const STEP_KEYS = new Set(["name", "env", "run", "if", "continue-on-error"]);
 
-export function migrateJob(): WorkflowJob | undefined {
-  return workflowJobs(loadWorkflowDocument(CII), CII).migrate;
+export function migrationJobs(): WorkflowJob[] {
+  const jobs = workflowJobs(loadWorkflowDocument(CII), CII);
+  return MIGRATION_JOBS.map((id) => {
+    const job = jobs[id];
+    if (!job) throw new Error(`Missing database job ${id}`);
+    return job;
+  });
 }
 
 export function migrateSteps(): WorkflowStep[] {
-  return migrateJob()?.steps ?? [];
+  return migrationJobs()[0]!.steps ?? [];
 }
 
 /** Remove Bash backslash-newline continuations without inserting separators. */
@@ -164,7 +161,25 @@ export function realstackStepProblems(
   if (step["continue-on-error"] !== undefined) {
     problems.push(`${name}: sets continue-on-error, so it is not blocking`);
   }
-  if (step.if !== undefined) {
+  if (step.if === SEED_READY) {
+    const seeds = steps.filter((s) => s.id === "seed");
+    const seed = seeds[0];
+    if (
+      seeds.length !== 1 ||
+      seed?.name !== "Apply demo seed" ||
+      seed.if !== undefined ||
+      seed["continue-on-error"] !== undefined ||
+      normalizeRunLine(seed.run) !==
+        'psql "$DATABASE_URL" -f supabase/seed.sql -v ON_ERROR_STOP=1' ||
+      steps.indexOf(seed) <=
+        steps.findIndex((s) => s.name === "Apply migrations") ||
+      steps.indexOf(seed) >= steps.indexOf(step)
+    ) {
+      problems.push(
+        `${name}: needs the blocking demo seed after migrations and before verification`,
+      );
+    }
+  } else if (step.if !== undefined) {
     problems.push(`${name}: has an if, so it can be skipped`);
   }
   const migrated = steps.findIndex((s) => s.name === "Apply migrations");
@@ -266,14 +281,18 @@ export function realstackStepProblems(
   return problems;
 }
 
-/** Asserts the step in the real `migrate` job and returns it. */
+/** Asserts the step in its owning database job and returns it. */
 export function expectRealstackStep(
   name: string,
   files: readonly string[],
   env?: Record<string, string>,
   options?: { oneFileAtATime?: boolean },
 ): WorkflowStep {
-  const steps = migrateSteps();
+  const owners = migrationJobs().filter((job) =>
+    job.steps?.some((s) => s.name === name),
+  );
+  expect(owners, `jobs containing '${name}'`).toHaveLength(1);
+  const steps = owners[0]!.steps!;
   expect(realstackStepProblems(steps, name, files, env, options)).toEqual([]);
   return steps.find((s) => s.name === name)!;
 }

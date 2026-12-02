@@ -16,6 +16,7 @@ import path from "node:path";
 
 import { afterAll, describe, expect, it } from "vitest";
 
+import { SEED_READY } from "../helpers/migrate-jobs";
 import {
   EXPECTATIONS_PATH,
   checkSeedCounts,
@@ -133,7 +134,7 @@ describe("the tracked expectation file", () => {
       "utf8",
     );
     expect(workflow).toContain(
-      "      - name: Verify seed counts\n        run: node scripts/verify/seed-counts.mjs\n",
+      `      - name: Verify seed counts\n        if: ${SEED_READY}\n        run: node scripts/verify/seed-counts.mjs\n`,
     );
     expect(workflow).not.toMatch(/SELECT COUNT\(\*\) FROM public\.profiles/i);
   });

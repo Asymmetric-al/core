@@ -8,6 +8,7 @@
 
 import { describe, expect, it } from "vitest";
 
+import { MIGRATION_JOBS, SMOKE_GATE_NEEDS } from "../../helpers/migrate-jobs";
 import {
   FORK_FAIL_MESSAGE,
   analyzeSelfHostedForkSafety,
@@ -33,7 +34,9 @@ type RunsOnExpectation = "ubuntu-latest" | "ubuntu-slim";
 
 /** Complete job inventory, with the hosted-CI routing amendment. */
 const EXPECTED_RUNS_ON: Record<string, RunsOnExpectation> = {
-  migrate: "ubuntu-latest",
+  ...Object.fromEntries(
+    MIGRATION_JOBS.map((id) => [id, "ubuntu-latest" as const]),
+  ),
   smoke: "ubuntu-latest",
   "test-e2e-smoke": "ubuntu-latest",
   "test-e2e": "ubuntu-latest",
@@ -64,7 +67,7 @@ const MOVED_JOB_EXACT_TIMEOUT_MINUTES: Record<
   "instant-nav": 25,
 };
 
-const FORK_REJECT_REQUIRED = ["migrate", "smoke"] as const;
+const FORK_REJECT_REQUIRED = [...MIGRATION_JOBS, "smoke"];
 
 const REQUIRED_CHECK_JOB_IDS = ["migrate", "smoke", "e2e-smoke-gate"] as const;
 
@@ -174,15 +177,11 @@ describe("issue #2158 PR B — ci-integration.yml acceptance", () => {
   });
 
   describe("(e) hosted gates fail closed when heavy needs skipped on fork", () => {
-    it("e2e-smoke-gate uses if: always() and needs migrate, smoke, test-e2e-smoke", () => {
+    it("e2e-smoke-gate uses if: always() and needs all five database jobs, smoke and browser smoke", () => {
       expect(isAlwaysExpression(ifExpression(jobs["e2e-smoke-gate"]))).toBe(
         true,
       );
-      expect(needsList(jobs["e2e-smoke-gate"])).toEqual([
-        "migrate",
-        "smoke",
-        "test-e2e-smoke",
-      ]);
+      expect(needsList(jobs["e2e-smoke-gate"])).toEqual(SMOKE_GATE_NEEDS);
     });
 
     it("e2e-smoke-gate fails closed when test-e2e-smoke was skipped", () => {

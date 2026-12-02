@@ -37,9 +37,13 @@ has no `main` branch; do not create or target one.
 - `integration-gate` covers:
   - `migrate` (DB migrations + seed verification)
   - `smoke` (app boot + health check)
-  - `e2e-smoke-gate` (summary gate for `migrate`, `smoke` and `test-e2e-smoke`)
+  - `e2e-smoke-gate` (summary gate for the five database jobs, `smoke` and `test-e2e-smoke`)
 - `e2e-smoke-gate` covers:
   - `migrate` (DB migrations + seed verification)
+  - `migrate-release` (release database suites and Payload qualification)
+  - `migrate-program-2670-2674` (program database suites for issues 2670–2674)
+  - `migrate-program-2675-2679` (program database suites for issues 2675–2679)
+  - `migrate-program-2680-2689` (program database suites for issues 2680–2689)
   - `smoke` (app boot + health check)
   - `test-e2e-smoke` (`bun run test:e2e:smoke`)
 - `e2e-gate` covers:

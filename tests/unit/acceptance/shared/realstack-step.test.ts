@@ -20,8 +20,7 @@ import { describe, expect, it } from "vitest";
 import {
   expectRealstackStep,
   ONE_FILE_AT_A_TIME,
-  migrateJob,
-  migrateSteps,
+  migrationJobs,
   realstackStepProblems,
   stepTestPaths,
 } from "./realstack-step";
@@ -342,7 +341,9 @@ it("includes a new real-database file on disk even when no step claims it", () =
     expect(orphan).toBe("tests/unit/new-unwired.realstack.test.ts");
     expect(requiredDatabaseFiles([...discovered(), orphan!])).toContain(orphan);
     expect(
-      migrateSteps().filter((step) => stepTestPaths(step).includes(orphan!)),
+      migrationJobs()
+        .flatMap((job) => job.steps ?? [])
+        .filter((step) => stepTestPaths(step).includes(orphan!)),
     ).toHaveLength(0);
   } finally {
     rmSync(directory, { recursive: true, force: true });
@@ -459,13 +460,24 @@ describe("database URL inputs", () => {
 });
 
 describe("every real-database test file runs in a blocking migrate step (#2706)", () => {
+  const scheduled = migrationJobs().flatMap((job) =>
+    (job.steps ?? []).flatMap((step) => {
+      const paths = stepTestPaths(step);
+      return paths.map((file) => ({
+        file,
+        job,
+        step,
+        serial: paths.length > 1,
+      }));
+    }),
+  );
   it.each(requiredDatabaseFiles())("%s", (file) => {
-    const steps = migrateSteps();
-    const running = steps.filter((s) => stepTestPaths(s).includes(file));
+    const matches = scheduled.filter((proof) => proof.file === file);
     expect(
-      running.map((s) => s.name),
-      "migrate steps that run it",
+      matches.map(({ step }) => step.name),
+      "database steps that run it",
     ).toHaveLength(1);
+    const { job, step, serial } = matches[0]!;
     const variables = databaseUrlVariables(file);
     expect(variables, "the database URL variables it reads").not.toHaveLength(
       0,
@@ -478,9 +490,11 @@ describe("every real-database test file runs in a blocking migrate step (#2706)"
         .map((variable) => [variable, "${{ env.DATABASE_URL }}"]),
     );
     expect(
-      realstackStepProblems(steps, running[0]!.name!, [file], env),
+      realstackStepProblems(job.steps!, step.name!, [file], env, {
+        oneFileAtATime: serial,
+      }),
     ).toEqual([]);
-    const jobEnv = migrateJob()?.env as Record<string, unknown> | undefined;
+    const jobEnv = job.env as Record<string, unknown> | undefined;
     expect(jobEnv?.DATABASE_URL, "migrate job sets DATABASE_URL").toEqual(
       expect.stringMatching(/\S/),
     );
@@ -527,14 +541,23 @@ describe("required PostgREST suites run on the local Supabase stack (#2706)", ()
 
 describe("#2714's real-stack steps (AL-2671 stage 1)", () => {
   const MIGRATED = "${{ env.DATABASE_URL }}";
-  it("the program step runs every issue-2670..2689 real-stack suite, one file at a time", () => {
-    expectRealstackStep(
-      "Verify AL-2671 program suites, issues 2670-2689 (real stack)",
-      requiredDatabaseFiles().filter((f) => /\/issue-26[78]\d\//.test(f)),
-      { TENANT_GUARD_IT_ADMIN_DATABASE_URL: MIGRATED },
-      { oneFileAtATime: true },
-    );
-  });
+  it.each([
+    ["2670-2674", /\/issue-267[0-4]\//],
+    ["2675-2679", /\/issue-267[5-9]\//],
+    ["2680-2689", /\/issue-268[0-9]\//],
+  ] as const)(
+    "issues %s run exactly their files, one at a time",
+    (range, pattern) => {
+      const files = requiredDatabaseFiles().filter((f) => pattern.test(f));
+      const step = expectRealstackStep(
+        `Verify AL-2671 program suites, issues ${range} (real stack)`,
+        files,
+        { TENANT_GUARD_IT_ADMIN_DATABASE_URL: MIGRATED },
+        { oneFileAtATime: true },
+      );
+      expect(stepTestPaths(step).sort()).toEqual(files.sort());
+    },
+  );
   it("the release step runs the release database and CMS role suites", () => {
     expectRealstackStep(
       "Verify release job database steps, schema fingerprint and CMS roles (real stack)",
