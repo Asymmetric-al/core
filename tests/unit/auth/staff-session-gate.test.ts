@@ -18,6 +18,10 @@ vi.mock("@asym/database/supabase/config", () => ({
     key: "fixture",
   }),
 }));
+const bearer = vi.hoisted(() => vi.fn());
+vi.mock("../../../packages/auth/staff-bearer-session", () => ({
+  readBearerStaffSession: bearer,
+}));
 const tenant = "00000000-0000-0000-0000-000000000001";
 const gate = createAuthMiddleware({
   roleClass: "staff",
@@ -68,3 +72,20 @@ describe.each([false, true])(
     });
   },
 );
+
+it("checks staff bearer access on an API request without a cookie", async () => {
+  bearer.mockResolvedValue({ state: "expired" });
+  const body = Buffer.from(JSON.stringify({ role: "authenticated" })).toString(
+    "base64url",
+  );
+  const res = await gate(
+    new NextRequest("http://admin.localhost/api/admin/reports", {
+      headers: {
+        host: "admin.localhost",
+        authorization: "Bearer fixture." + body + ".signature",
+      },
+    }),
+  );
+  expect(res.status).toBe(401);
+  expect(res.headers.get("cache-control")).toContain("no-store");
+});

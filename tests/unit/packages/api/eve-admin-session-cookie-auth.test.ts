@@ -1,8 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { getAuthContextMock, getSupabasePublicConfigMock } = vi.hoisted(() => ({
-  getAuthContextMock: vi.fn(),
-  getSupabasePublicConfigMock: vi.fn(),
+const { getAuthContextMock, getSupabasePublicConfigMock, checkBearer } =
+  vi.hoisted(() => ({
+    checkBearer: vi.fn(),
+    getAuthContextMock: vi.fn(),
+    getSupabasePublicConfigMock: vi.fn(),
+  }));
+
+vi.mock("../../../../packages/auth/staff-bearer-session", () => ({
+  readBearerStaffSession: checkBearer,
 }));
 
 vi.mock("@asym/auth/context", () => ({
@@ -41,6 +47,14 @@ const verifiedAdmin = {
 
 describe("Eve admin cookie authentication", () => {
   beforeEach(() => {
+    checkBearer
+      .mockReset()
+      .mockResolvedValue({
+        state: "active",
+        userId: "verified-user",
+        sessionId: "session",
+        proof: null,
+      });
     getAuthContextMock.mockReset();
     getSupabasePublicConfigMock.mockReset();
     getSupabasePublicConfigMock.mockReturnValue({
@@ -123,5 +137,17 @@ describe("Eve admin cookie authentication", () => {
       roleClass: "staff",
       nameTenant: "ignore",
     });
+  });
+});
+
+it("refuses an expired staff session on the direct Eve channel", async () => {
+  getAuthContextMock.mockResolvedValue(verifiedAdmin);
+  checkBearer.mockResolvedValue({ state: "expired" });
+  const req = new Request("https://eve.test/eve/v1/session", {
+    headers: { authorization: "Bearer direct-token" },
+  });
+  expect(await resolveAdminEveSessionIdentity(req)).toEqual({
+    ok: false,
+    reason: "unauthenticated",
   });
 });
