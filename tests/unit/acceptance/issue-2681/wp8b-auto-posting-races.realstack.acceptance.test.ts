@@ -67,8 +67,8 @@ describe.skipIf(!ADMIN_URL)(
       );
       const s1 = new pg.Client({ connectionString: ADMIN_URL });
       const s2 = new pg.Client({ connectionString: ADMIN_URL });
-      await Promise.all([s1.connect(), s2.connect()]);
       try {
+        await Promise.all([s1.connect(), s2.connect()]);
         return await fn(s1, s2, fx);
       } finally {
         await Promise.allSettled([s1.end(), s2.end()]);
