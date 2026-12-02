@@ -37,6 +37,9 @@ import {
   listAgedClaimedContributionRefundAttempts,
   loadContributionRefundAttempt,
 } from "../../../../packages/api/src/admin/contribution-operations/store";
+import { sweepAgedPendingContributionRefunds } from "../../../../packages/api/src/admin/contribution-operations/pending-refund-sweep";
+import { loadContributionDetailFromSupabase } from "../../../../packages/api/src/admin/contribution-operations/operations";
+import { resolveTenantStripe } from "../../../../packages/api/src/stripe/tenant-client";
 import { refundContributionThroughStripe } from "../../../../packages/api/src/admin/contribution-operations/refunds";
 import {
   reconcileAgedClaimedContributionRefundAttempt,
@@ -57,6 +60,10 @@ vi.mock(
     loadTenantStripeSecretKey: async () => "test-double",
   }),
 );
+
+vi.mock("../../../../packages/api/src/stripe/tenant-client", () => ({
+  resolveTenantStripe: vi.fn(),
+}));
 
 vi.mock("@asym/database/supabase/admin", () => {
   let client: ReturnType<typeof createClient> | undefined;
@@ -421,74 +428,177 @@ describe.skipIf(!ready)(
       }
     });
 
-    it("C1: a final provider refund on an in-review line-based gift leaves the live remainder refundable", async () => {
-      const { donationId, pi } = await commit(async () => {
-        const gift = await giftIntake(db, fx.A, {
-          actor: {
-            user: logins.donorA!.id,
-            email: logins.donorA!.email,
-            confirmed: true,
-          },
-          contact: {
-            email: logins.donorA!.email,
-            first: "Named",
-            last: "Donor",
-          },
-          lines: [{ fund: fx.A.fund, amount: 10_000 }],
+    it.each(["succeeded", "pending", "requires_action"] as const)(
+      "C1/C5: a line-based refund initially %s releases the remaining balance after provider success",
+      async (initialStatus) => {
+        const { donationId, pi } = await commit(async () => {
+          const gift = await giftIntake(db, fx.A, {
+            actor: {
+              user: logins.donorA!.id,
+              email: logins.donorA!.email,
+              confirmed: true,
+            },
+            contact: {
+              email: logins.donorA!.email,
+              first: "Named",
+              last: "Donor",
+            },
+            lines: [{ fund: fx.A.fund, amount: 10_000 }],
+          });
+          const payment = await pay(db, gift);
+          return { donationId: gift.donationId, pi: payment.pi };
         });
-        const payment = await pay(db, gift);
-        return { donationId: gift.donationId, pi: payment.pi };
-      });
-      const charge = {
-        id: "ch_" + randomUUID(),
-        payment_intent: pi,
-        amount: 10_000,
-        amount_refunded: 0,
-      };
-      const create = vi.fn(async ({ amount }: { amount: number }) => {
-        charge.amount_refunded += amount;
-        return {
-          id: "re_" + randomUUID(),
-          status: "succeeded",
-          charge: { ...charge },
+        const charge = {
+          id: "ch_" + randomUUID(),
+          payment_intent: pi,
+          amount: 10_000,
+          amount_refunded: 0,
         };
-      });
-      const stripe = {
-        charges: { retrieve: vi.fn(async () => ({ ...charge })) },
-        paymentIntents: {
-          retrieve: vi.fn(async () => ({ latest_charge: { ...charge } })),
-        },
-        refunds: { create },
-      };
-      const refund = (amount: number) => {
-        const key = randomUUID();
-        return refundContributionThroughStripe({
+        const firstReference = "re_" + randomUUID();
+        const create = vi.fn(async ({ amount }: { amount: number }) => {
+          if (amount === 4000 && initialStatus !== "succeeded")
+            return { id: firstReference, status: initialStatus };
+          charge.amount_refunded += amount;
+          return {
+            id: "re_" + randomUUID(),
+            status: "succeeded",
+            charge: { ...charge },
+          };
+        });
+        const stripe = {
+          charges: { retrieve: vi.fn(async () => ({ ...charge })) },
+          paymentIntents: {
+            retrieve: vi.fn(async () => ({ latest_charge: { ...charge } })),
+          },
+          refunds: {
+            create,
+            retrieve: vi
+              .fn()
+              .mockRejectedValueOnce(new Error("provider read unavailable"))
+              .mockImplementation(async () => ({
+                id: firstReference,
+                status: "succeeded",
+                charge: { ...charge },
+              })),
+          },
+        };
+        vi.mocked(resolveTenantStripe).mockResolvedValue({
+          ok: true,
+          stripe,
+        } as never);
+        const refund = (amount: number) => {
+          const key = randomUUID();
+          return refundContributionThroughStripe({
+            supabaseAdmin: admin() as never,
+            tenantId: fx.A.tenant,
+            contributionId: donationId,
+            amount,
+            reason: "Partial refund",
+            idempotencyKey: key,
+            confirmationToken: key,
+            createStripe: () => stripe as never,
+          });
+        };
+        const first = await refund(4000);
+        if (initialStatus === "succeeded") {
+          expect(first.status).toBe("local_update_failed");
+        } else {
+          expect(first.status).toBe(initialStatus);
+          const correctionId = first.executionRecord!.correctionId;
+          const outcome = async () =>
+            (
+              await db.query(
+                "SELECT a.provider_outcome->>'status' AS attempt, c.provider_outcome->>'status' AS correction, c.status, c.audit_event_id AS audit FROM public.contribution_refund_attempts a JOIN public.contribution_corrections c ON c.id=a.correction_id WHERE a.tenant_id=$1 AND a.donation_id=$2 AND a.provider_reference_id=$3",
+                [fx.A.tenant, donationId, firstReference],
+              )
+            ).rows[0];
+          const age = () =>
+            db.query(
+              "UPDATE public.contribution_refund_attempts SET updated_at=now()-interval '6 minutes' WHERE tenant_id=$1 AND donation_id=$2 AND provider_reference_id=$3",
+              [fx.A.tenant, donationId, firstReference],
+            );
+          const sweep = () =>
+            sweepAgedPendingContributionRefunds({
+              supabaseAdmin: admin() as never,
+            });
+          await age();
+          expect((await sweep()).outcomes).toContainEqual(
+            expect.objectContaining({
+              action: "refund_reconciliation_failed",
+              providerRefundId: firstReference,
+            }),
+          );
+          expect(await outcome()).toMatchObject({
+            attempt: initialStatus,
+            correction: initialStatus,
+          });
+          await expect(refund(6000)).rejects.toMatchObject({ status: 409 });
+          charge.amount_refunded = 4000;
+          await age();
+          expect((await sweep()).outcomes).toContainEqual(
+            expect.objectContaining({
+              action: "refund_local_update_failed",
+              providerRefundId: firstReference,
+            }),
+          );
+          const settled = await outcome();
+          expect(settled).toMatchObject({
+            attempt: "local_update_failed",
+            correction: "local_update_failed",
+            status: "failed",
+            audit: expect.any(String),
+          });
+          const events = async () =>
+            (
+              await db.query(
+                "SELECT id, provider_outcome->>'status' AS status FROM public.contribution_operation_audit_events WHERE correction_id=$1 ORDER BY created_at, id",
+                [correctionId],
+              )
+            ).rows;
+          const recorded = await events();
+          expect(recorded).toContainEqual({
+            id: first.executionRecord!.auditEventId,
+            status: initialStatus,
+          });
+          await age();
+          expect(
+            (await sweep()).outcomes.some(
+              (row) => row.providerRefundId === firstReference,
+            ),
+          ).toBe(false);
+          expect(await events()).toEqual(recorded);
+          expect(await outcome()).toEqual(settled);
+          expect(stripe.refunds.retrieve).toHaveBeenCalledTimes(2);
+        }
+        const detail = await loadContributionDetailFromSupabase({
           supabaseAdmin: admin() as never,
           tenantId: fx.A.tenant,
           contributionId: donationId,
-          amount,
-          reason: "Partial refund",
-          idempotencyKey: key,
-          confirmationToken: key,
-          createStripe: () => stripe as never,
         });
-      };
-      await expect(refund(4000)).resolves.toMatchObject({
-        status: "local_update_failed",
-      });
-      expect(charge.amount_refunded).toBe(4000);
-      await expect(refund(6000)).resolves.toMatchObject({
-        status: "local_update_failed",
-      });
-      await expect(refund(1)).rejects.toMatchObject({
-        status: 409,
-        message: expect.stringContaining(
-          "provider's remaining refundable amount",
-        ),
-      });
-      expect(create).toHaveBeenCalledTimes(2);
-      expect(charge.amount_refunded).toBe(10_000);
-    });
+        expect(detail.refund.amount).toBe(0);
+        expect(detail.actionAvailability).toContainEqual(
+          expect.objectContaining({
+            actionType: "approve_staged_gift",
+            available: false,
+            blockedReason: expect.stringMatching(
+              /refunded, voided, or closed/i,
+            ),
+          }),
+        );
+        expect(charge.amount_refunded).toBe(4000);
+        await expect(refund(6000)).resolves.toMatchObject({
+          status: "local_update_failed",
+        });
+        await expect(refund(100)).rejects.toMatchObject({
+          status: 409,
+          message: expect.stringContaining(
+            "provider's remaining refundable amount",
+          ),
+        });
+        expect(create).toHaveBeenCalledTimes(2);
+        expect(charge.amount_refunded).toBe(10_000);
+      },
+    );
 
     it("T2: a dead pre-dispatch holder releases its approval after an empty provider read and the approval retry refunds once", async () => {
       const requestId = randomUUID(),

@@ -347,8 +347,12 @@ describe("AL-2681 part C-2b: refund reconciliation lives with the refund helpers
     expect(db.updates[0]?.values.stripe_refund_ids).toEqual(["re_9"]);
   });
 
-  it("refuses to converge a succeeded refund whose payment names no gift of the organization", async () => {
-    h.loadAttempt.mockResolvedValue({ ...pending, tenantId: TENANT_A });
+  it("converges a known provider success as a local failure when no gift matches in the owning organization", async () => {
+    h.loadAttempt.mockResolvedValue({
+      ...pending,
+      tenantId: TENANT_A,
+      donationId: "don_a",
+    });
     const db = donationsDb();
     await expect(
       reconcileStripeRefundLifecycle({
@@ -361,8 +365,30 @@ describe("AL-2681 part C-2b: refund reconciliation lives with the refund helpers
           charge: charge("pi_b_only"),
         } as never,
       }),
-    ).rejects.toThrow("Stripe refund did not converge to a local donation.");
+    ).resolves.toMatchObject({
+      action: "refund_local_update_failed",
+      donationId: "don_a",
+    });
     expect(db.updates).toEqual([]);
+    expect(h.converge).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        providerOutcome: expect.objectContaining({
+          status: "local_update_failed",
+          referenceId: "re_1",
+        }),
+      }),
+    );
+  });
+
+  it("keeps the pending attempt when the provider returns no settlement status", async () => {
+    h.loadAttempt.mockResolvedValue(pending);
+    await expect(
+      reconcileStripeRefundLifecycle({
+        supabaseAdmin: donationsDb().client,
+        tenantId: TENANT_B,
+        refund: { id: "re_1", status: null } as never,
+      }),
+    ).resolves.toMatchObject({ action: "refund_pending" });
     expect(h.converge).not.toHaveBeenCalled();
   });
 
