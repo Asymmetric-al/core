@@ -173,6 +173,48 @@
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
+-- 0. Every lock at once or none, never waiting while holding one.
+DO $locks$
+DECLARE
+  v_try INTEGER := 0;
+BEGIN
+  LOOP
+    BEGIN
+      LOCK TABLE public.parties IN SHARE ROW EXCLUSIVE MODE NOWAIT;
+      LOCK TABLE private.party_restricted IN SHARE ROW EXCLUSIVE MODE NOWAIT;
+      LOCK TABLE public.profiles IN SHARE ROW EXCLUSIVE MODE NOWAIT;
+      LOCK TABLE public.ministry_profile_revisions IN SHARE ROW EXCLUSIVE MODE NOWAIT;
+      LOCK TABLE public.funds IN SHARE ROW EXCLUSIVE MODE NOWAIT;
+      LOCK TABLE public.account_links IN SHARE ROW EXCLUSIVE MODE NOWAIT;
+      LOCK TABLE public.missionaries IN SHARE ROW EXCLUSIVE MODE NOWAIT;
+      LOCK TABLE public.tenants IN ACCESS SHARE MODE NOWAIT;
+      LOCK TABLE public.sites IN ACCESS SHARE MODE NOWAIT;
+      LOCK TABLE public.site_domains IN ACCESS SHARE MODE NOWAIT;
+      LOCK TABLE public.media_assets IN ACCESS SHARE MODE NOWAIT;
+      LOCK TABLE public.media_uses IN ACCESS SHARE MODE NOWAIT;
+      LOCK TABLE public.ministry_media_uploads IN ACCESS SHARE MODE NOWAIT;
+      LOCK TABLE public.posts IN ACCESS SHARE MODE NOWAIT;
+      LOCK TABLE public.publication_reach_defaults IN ACCESS SHARE MODE NOWAIT;
+      LOCK TABLE public.publish_intents IN ACCESS SHARE MODE NOWAIT;
+      LOCK TABLE public.site_releases IN ACCESS SHARE MODE NOWAIT;
+      LOCK TABLE public.site_release_heads IN ACCESS SHARE MODE NOWAIT;
+      LOCK TABLE public.audit_logs IN ACCESS SHARE MODE NOWAIT;
+      LOCK TABLE authz.memberships IN ACCESS SHARE MODE NOWAIT;
+      EXIT;
+    EXCEPTION WHEN lock_not_available THEN
+      v_try := v_try + 1;
+      IF v_try >= 40 THEN
+        RAISE EXCEPTION 'wp7_3_publish_commands_busy'
+          USING ERRCODE = '55P03',
+                DETAIL = 'A live transaction held a table this migration needs on each of 40 tries; it holds no lock and changed nothing.',
+                HINT = 'Start the release again: the migration runs again from the start.';
+      END IF;
+      PERFORM pg_catalog.pg_sleep(0.1 + pg_catalog.random() * 0.15);
+    END;
+  END LOOP;
+END
+$locks$;
+
 CREATE FUNCTION private.normalize_site_page_path(p_slug TEXT)
 RETURNS TEXT
 LANGUAGE plpgsql

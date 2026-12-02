@@ -109,6 +109,35 @@
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
+-- 0. Every lock at once or none, never waiting while holding one.
+DO $locks$
+DECLARE
+  v_try INTEGER := 0;
+BEGIN
+  LOOP
+    BEGIN
+      LOCK TABLE public.media_uses IN ACCESS EXCLUSIVE MODE NOWAIT;
+      LOCK TABLE public.media_assets IN ACCESS EXCLUSIVE MODE NOWAIT;
+      LOCK TABLE public.tenants IN SHARE ROW EXCLUSIVE MODE NOWAIT;
+      LOCK TABLE public.sites IN SHARE ROW EXCLUSIVE MODE NOWAIT;
+      LOCK TABLE public.missionaries IN SHARE ROW EXCLUSIVE MODE NOWAIT;
+      LOCK TABLE public.funds IN SHARE ROW EXCLUSIVE MODE NOWAIT;
+      LOCK TABLE public.field_policies IN ROW EXCLUSIVE MODE NOWAIT;
+      EXIT;
+    EXCEPTION WHEN lock_not_available THEN
+      v_try := v_try + 1;
+      IF v_try >= 40 THEN
+        RAISE EXCEPTION 'wp7_3_publish_tables_busy'
+          USING ERRCODE = '55P03',
+                DETAIL = 'A live transaction held a table this migration needs on each of 40 tries; it holds no lock and changed nothing.',
+                HINT = 'Start the release again: the migration runs again from the start.';
+      END IF;
+      PERFORM pg_catalog.pg_sleep(0.1 + pg_catalog.random() * 0.15);
+    END;
+  END LOOP;
+END
+$locks$;
+
 CREATE TABLE public.publication_reach_defaults (
   tenant_id UUID PRIMARY KEY REFERENCES public.tenants (id) ON DELETE RESTRICT,
   default_reach TEXT NOT NULL
