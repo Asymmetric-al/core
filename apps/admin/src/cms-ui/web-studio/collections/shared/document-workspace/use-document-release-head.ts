@@ -234,10 +234,10 @@ export function useDocumentReleaseHead(
       : null;
   const status: DocumentReleaseHeadStatus = !targetKey
     ? "idle"
-    : activeData
-      ? "ready"
-      : query.isError
-        ? "unavailable"
+    : query.isError
+      ? "unavailable"
+      : activeData
+        ? "ready"
         : "loading";
 
   return {

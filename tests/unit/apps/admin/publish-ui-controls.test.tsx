@@ -696,7 +696,7 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
     resolveRefetch(refetchErrorResponse);
     await waitFor(() => expect(refetchErrorResponse.bodyUsed).toBe(true));
     await waitFor(() =>
-      expect(screen.getByTestId("head-status").textContent).toBe("ready"),
+      expect(screen.getByTestId("head-status").textContent).toBe("unavailable"),
     );
     expect(screen.getByRole("dialog", { name: /Publish page/i })).toBeTruthy();
 

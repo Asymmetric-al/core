@@ -214,17 +214,9 @@ function instantsDiffer(
   return current !== published;
 }
 
-function resolvePublicationState(
+function resolveConfirmedPublicationState(
   input: NativeDocumentStateItemsInput,
 ): NativeDocumentPrimaryState {
-  if (!input.hasDrafts && input.coreHead === undefined) {
-    return {
-      description: "This collection saves without draft or publish versions.",
-      label: "Direct save",
-      tone: "muted",
-    };
-  }
-
   if (input.coreHead?.status === "live") {
     const hasNewerPageDraft =
       input.hasDrafts &&
@@ -275,7 +267,33 @@ function resolvePublicationState(
     };
   }
 
-  if (!input.coreHead && input.coreHeadStatus === "unavailable") {
+  return {
+    description: "The site can't show this until it is published.",
+    label: "Editors only",
+    tone: "info",
+  };
+}
+
+function resolvePublicationState(
+  input: NativeDocumentStateItemsInput,
+): NativeDocumentPrimaryState {
+  if (!input.hasDrafts && input.coreHead === undefined) {
+    return {
+      description: "This collection saves without draft or publish versions.",
+      label: "Direct save",
+      tone: "muted",
+    };
+  }
+
+  if (input.coreHeadStatus === "unavailable") {
+    if (input.coreHead) {
+      const lastConfirmed = resolveConfirmedPublicationState(input);
+      return {
+        description: `Could not confirm the current publication state. Last confirmed: ${lastConfirmed.label}. Retry to check.`,
+        label: "Publication state unconfirmed",
+        tone: "warning",
+      };
+    }
     return {
       description:
         "Could not read whether this document is live on the site. Retry to check.",
@@ -292,11 +310,7 @@ function resolvePublicationState(
     };
   }
 
-  return {
-    description: "The site can't show this until it is published.",
-    label: "Editors only",
-    tone: "info",
-  };
+  return resolveConfirmedPublicationState(input);
 }
 
 function resolveAutosaveState(
