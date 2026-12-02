@@ -2539,350 +2539,400 @@ describe.skipIf(!ADMIN_URL)(
       const tempUser = randomUUID();
       const tempSite = randomUUID();
       const tempHost = `g2-att-${tempTenant.slice(0, 8)}.hope-missions.org`;
+      const p5SentinelVersion = "20240101000000";
+      const p5SentinelName = "p5_ledger_sentinel";
+      const p5SentinelStatements = ["SELECT 1", "SELECT 2"];
+      let seededP5Sentinel = false;
 
       try {
-        if (!ledgerExists) {
-          await db.query("create schema if not exists supabase_migrations");
-          await db.query(
-            "create table if not exists supabase_migrations.schema_migrations (version text primary key)",
+        if (ledgerExists) {
+          const inserted = await db.query<{ version: string }>(
+            `insert into supabase_migrations.schema_migrations (version, statements, name)
+             values ($1, $2::text[], $3)
+             on conflict (version) do nothing
+             returning version`,
+            [p5SentinelVersion, p5SentinelStatements, p5SentinelName],
           );
-          createdLedger = true;
+          seededP5Sentinel = inserted.rows.length > 0;
         }
-        originalLedgerRows = (
-          await db.query<{ version: string }>(
-            "select version from supabase_migrations.schema_migrations order by version",
-          )
-        ).rows.map((r) => r.version);
 
-        const sourceVersions = listSourceMigrations({
-          root: process.cwd(),
-        }).supabase;
-        const appliedUpToN5 = sourceVersions.filter(
-          (v) => v <= "20261201040100",
-        );
-        await db.query("delete from supabase_migrations.schema_migrations");
-        await db.query(
-          "insert into supabase_migrations.schema_migrations (version) select v from unnest($1::text[]) as v on conflict do nothing",
-          [appliedUpToN5],
-        );
+        try {
+          if (!ledgerExists) {
+            await db.query("create schema if not exists supabase_migrations");
+            await db.query(
+              "create table if not exists supabase_migrations.schema_migrations (version text primary key)",
+            );
+            createdLedger = true;
+          }
+          originalLedgerRows = (
+            await db.query<{ version: string }>(
+              "select version from supabase_migrations.schema_migrations order by version",
+            )
+          ).rows.map((r) => r.version);
 
-        await db.query(
-          "insert into supabase_migrations.schema_migrations (version) values ('20991231000000') on conflict do nothing",
-        );
-        const laterRefusal = await runPsqlFile(
-          rollbackFile,
-          "later-version refusal",
-          false,
-        );
-        expect(laterRefusal.status).not.toBe(0);
-        expect(laterRefusal.stderr).toMatch(
-          /n5_1_domain_onboarding_down_refused/,
-        );
-        await db.query(
-          "delete from supabase_migrations.schema_migrations where version = '20991231000000'",
-        );
+          const sourceVersions = listSourceMigrations({
+            root: process.cwd(),
+          }).supabase;
+          const appliedUpToN5 = sourceVersions.filter(
+            (v) => v <= "20261201040100",
+          );
+          await db.query("delete from supabase_migrations.schema_migrations");
+          await db.query(
+            "insert into supabase_migrations.schema_migrations (version) select v from unnest($1::text[]) as v on conflict do nothing",
+            [appliedUpToN5],
+          );
 
-        await db.query(
-          "insert into private.reserved_domain_hosts (host, reason) values ($1, 'G2 owner reservation')",
-          [customReserved],
-        );
-        const reservedRefusal = await runPsqlFile(
-          rollbackFile,
-          "owner-added reserved-host refusal",
-          false,
-        );
-        expect(reservedRefusal.status).not.toBe(0);
-        expect(reservedRefusal.stderr).toMatch(
-          /n5_1_domain_onboarding_down_refused/,
-        );
-        expect(reservedRefusal.stderr).toMatch(/reserved_domain_hosts/);
-        const afterReservedRefusalFns = await readFunctionSet(n5Functions);
-        expect(afterReservedRefusalFns.every((r) => r.owner !== null)).toBe(
-          true,
-        );
-        const ledgerAfterRefusal = (
-          await db.query<{ version: string }>(
-            "select version from supabase_migrations.schema_migrations where version in ('20261201040000', '20261201040100') order by version",
-          )
-        ).rows.map((r) => r.version);
-        expect(ledgerAfterRefusal).toEqual([
-          "20261201040000",
-          "20261201040100",
-        ]);
-        await db.query(
-          "delete from private.reserved_domain_hosts where host = $1",
-          [customReserved],
-        );
+          await db.query(
+            "insert into supabase_migrations.schema_migrations (version) values ('20991231000000') on conflict do nothing",
+          );
+          const laterRefusal = await runPsqlFile(
+            rollbackFile,
+            "later-version refusal",
+            false,
+          );
+          expect(laterRefusal.status).not.toBe(0);
+          expect(laterRefusal.stderr).toMatch(
+            /n5_1_domain_onboarding_down_refused/,
+          );
+          await db.query(
+            "delete from supabase_migrations.schema_migrations where version = '20991231000000'",
+          );
 
-        await db.query(
-          "insert into public.tenants (id, name, slug, status) values ($1, 'G2 Temp', $2, 'active')",
-          [tempTenant, `g2-temp-${tempTenant.slice(0, 8)}`],
-        );
-        await db.query("insert into auth.users (id) values ($1)", [tempUser]);
-        await db.query(
-          "insert into public.sites (id, tenant_id, name, is_default, status) values ($1, $2, 'Default', true, 'active')",
-          [tempSite, tempTenant],
-        );
-        const token = `asym-verify=${"a".repeat(64)}`;
-        await db.query(
-          `insert into public.site_domain_verification_attempts
+          await db.query(
+            "insert into private.reserved_domain_hosts (host, reason) values ($1, 'G2 owner reservation')",
+            [customReserved],
+          );
+          const reservedRefusal = await runPsqlFile(
+            rollbackFile,
+            "owner-added reserved-host refusal",
+            false,
+          );
+          expect(reservedRefusal.status).not.toBe(0);
+          expect(reservedRefusal.stderr).toMatch(
+            /n5_1_domain_onboarding_down_refused/,
+          );
+          expect(reservedRefusal.stderr).toMatch(/reserved_domain_hosts/);
+          const afterReservedRefusalFns = await readFunctionSet(n5Functions);
+          expect(afterReservedRefusalFns.every((r) => r.owner !== null)).toBe(
+            true,
+          );
+          const ledgerAfterRefusal = (
+            await db.query<{ version: string }>(
+              "select version from supabase_migrations.schema_migrations where version in ('20261201040000', '20261201040100') order by version",
+            )
+          ).rows.map((r) => r.version);
+          expect(ledgerAfterRefusal).toEqual([
+            "20261201040000",
+            "20261201040100",
+          ]);
+          await db.query(
+            "delete from private.reserved_domain_hosts where host = $1",
+            [customReserved],
+          );
+
+          await db.query(
+            "insert into public.tenants (id, name, slug, status) values ($1, 'G2 Temp', $2, 'active')",
+            [tempTenant, `g2-temp-${tempTenant.slice(0, 8)}`],
+          );
+          await db.query("insert into auth.users (id) values ($1)", [tempUser]);
+          await db.query(
+            "insert into public.sites (id, tenant_id, name, is_default, status) values ($1, $2, 'Default', true, 'active')",
+            [tempSite, tempTenant],
+          );
+          const token = `asym-verify=${"a".repeat(64)}`;
+          await db.query(
+            `insert into public.site_domain_verification_attempts
             (tenant_id, environment, host, site_id, surfaces, challenge_record_name, challenge_token, challenge_sha256, started_by_kind, started_by, expires_at)
            values ($1, 'production', $2, $3, array['website']::text[], '_asym-verify.' || $2, $4, pg_catalog.sha256(pg_catalog.convert_to($4, 'UTF8')), 'operator', $5, now() + interval '7 days')`,
-          [tempTenant, tempHost, tempSite, token, tempUser],
-        );
-        const attemptRefusal = await runPsqlFile(
-          rollbackFile,
-          "unclaimed-attempt refusal",
-          false,
-        );
-        expect(attemptRefusal.status).not.toBe(0);
-        expect(attemptRefusal.stderr).toMatch(
-          /n5_1_domain_onboarding_down_refused/,
-        );
-        expect(attemptRefusal.stderr).toMatch(
-          /site_domain_verification_attempts/,
-        );
-        await db.query(
-          "delete from public.site_domain_verification_attempts where tenant_id = $1",
-          [tempTenant],
-        );
-        await db.query("delete from public.sites where id = $1", [tempSite]);
-        await db.query("delete from public.tenants where id = $1", [
-          tempTenant,
-        ]);
-        await db.query("delete from auth.users where id = $1", [tempUser]);
+            [tempTenant, tempHost, tempSite, token, tempUser],
+          );
+          const attemptRefusal = await runPsqlFile(
+            rollbackFile,
+            "unclaimed-attempt refusal",
+            false,
+          );
+          expect(attemptRefusal.status).not.toBe(0);
+          expect(attemptRefusal.stderr).toMatch(
+            /n5_1_domain_onboarding_down_refused/,
+          );
+          expect(attemptRefusal.stderr).toMatch(
+            /site_domain_verification_attempts/,
+          );
+          await db.query(
+            "delete from public.site_domain_verification_attempts where tenant_id = $1",
+            [tempTenant],
+          );
+          await db.query("delete from public.sites where id = $1", [tempSite]);
+          await db.query("delete from public.tenants where id = $1", [
+            tempTenant,
+          ]);
+          await db.query("delete from auth.users where id = $1", [tempUser]);
 
-        const beforeFns = await readFunctionSet([
-          ...n5Functions,
-          "tenant_guard.designate_home(uuid,text)",
-        ]);
-        const beforeSiteDomainsAcl = await readTableAclSet(
-          "public.site_domains",
-        );
-        const beforePolicies = await readFieldPolicySet();
+          const beforeFns = await readFunctionSet([
+            ...n5Functions,
+            "tenant_guard.designate_home(uuid,text)",
+          ]);
+          const beforeSiteDomainsAcl = await readTableAclSet(
+            "public.site_domains",
+          );
+          const beforePolicies = await readFieldPolicySet();
 
-        await db.query(
-          "insert into public.tenants (id, name, slug, status) values ($1, 'P4 Policy Org', $2, 'active')",
-          [overrideTenant, `p4-org-${overrideTenant.slice(0, 8)}`],
-        );
-        await db.query(
-          `insert into public.field_policies (record_type, field_key, surface, tenant_id, visible, editable, exportable, sensitivity_category)
+          await db.query(
+            "insert into public.tenants (id, name, slug, status) values ($1, 'P4 Policy Org', $2, 'active')",
+            [overrideTenant, `p4-org-${overrideTenant.slice(0, 8)}`],
+          );
+          await db.query(
+            `insert into public.field_policies (record_type, field_key, surface, tenant_id, visible, editable, exportable, sensitivity_category)
            values
              ('site_domains', 'claim_attempt_id', 'mission_control', $1, false, false, false, 'internal'),
              ('site_domain_verification_attempts', 'host', 'mission_control', $1, false, false, false, 'internal')`,
-          [overrideTenant],
-        );
+            [overrideTenant],
+          );
 
-        const reloadPayloads: string[] = [];
-        const onPgrstNotify = (msg: { channel: string; payload?: string }) => {
-          if (msg.channel === "pgrst" && msg.payload) {
-            reloadPayloads.push(msg.payload);
+          const reloadPayloads: string[] = [];
+          const onPgrstNotify = (msg: {
+            channel: string;
+            payload?: string;
+          }) => {
+            if (msg.channel === "pgrst" && msg.payload) {
+              reloadPayloads.push(msg.payload);
+            }
+          };
+          db.on("notification", onPgrstNotify);
+          await db.query("listen pgrst");
+          let fullDown: { status: number; stdout: string; stderr: string };
+          try {
+            fullDown = await runPsqlFile(rollbackFile, "full way-back", true);
+            await db.query("select 1");
+          } finally {
+            await db.query("unlisten pgrst");
+            db.off("notification", onPgrstNotify);
           }
-        };
-        db.on("notification", onPgrstNotify);
-        await db.query("listen pgrst");
-        let fullDown: { status: number; stdout: string; stderr: string };
-        try {
-          fullDown = await runPsqlFile(rollbackFile, "full way-back", true);
-          await db.query("select 1");
-        } finally {
-          await db.query("unlisten pgrst");
-          db.off("notification", onPgrstNotify);
-        }
-        expect(fullDown.status, fullDown.stderr).toBe(0);
-        expect(reloadPayloads).toContain("reload schema");
-        tornDown = true;
+          expect(fullDown.status, fullDown.stderr).toBe(0);
+          expect(reloadPayloads).toContain("reload schema");
+          tornDown = true;
 
-        const downFns = await readFunctionSet(n5Functions);
-        expect(downFns.every((r) => r.owner === null)).toBe(true);
-        const restoredHome = (
-          await db.query<{
-            owner: string;
-            prosrc: string;
-            acl: string[];
-          }>(
-            `select pg_catalog.pg_get_userbyid(p.proowner) as owner,
+          const downFns = await readFunctionSet(n5Functions);
+          expect(downFns.every((r) => r.owner === null)).toBe(true);
+          const restoredHome = (
+            await db.query<{
+              owner: string;
+              prosrc: string;
+              acl: string[];
+            }>(
+              `select pg_catalog.pg_get_userbyid(p.proowner) as owner,
                     p.prosrc,
                     (select coalesce(array_agg(x::text order by x::text), array[]::text[])
                        from unnest(coalesce(p.proacl, pg_catalog.acldefault('f', p.proowner))) as x) as acl
                from pg_catalog.pg_proc as p
               where p.oid = pg_catalog.to_regprocedure('tenant_guard.designate_home(uuid,text)')`,
-          )
-        ).rows[0]!;
-        expect(restoredHome.owner).toBe("tenant_guard");
-        expect(restoredHome.prosrc).not.toContain(
-          "is_domain_onboarding_enabled",
-        );
-        expect(restoredHome.acl).toEqual([
-          "authenticated=X/tenant_guard",
-          "tenant_guard=X/tenant_guard",
-        ]);
-        expect(await readFieldPolicySet()).toEqual([]);
-        const survivingTenantOverrides = (
-          await db.query<{ key: string }>(
-            `select record_type || ':' || field_key || ':' || surface as key
+            )
+          ).rows[0]!;
+          expect(restoredHome.owner).toBe("tenant_guard");
+          expect(restoredHome.prosrc).not.toContain(
+            "is_domain_onboarding_enabled",
+          );
+          expect(restoredHome.acl).toEqual([
+            "authenticated=X/tenant_guard",
+            "tenant_guard=X/tenant_guard",
+          ]);
+          expect(await readFieldPolicySet()).toEqual([]);
+          const survivingTenantOverrides = (
+            await db.query<{ key: string }>(
+              `select record_type || ':' || field_key || ':' || surface as key
                from public.field_policies
               where tenant_id = $1
               order by 1`,
-            [overrideTenant],
-          )
-        ).rows.map((r) => r.key);
-        expect(
-          survivingTenantOverrides,
-          "P4: tenant-owned field_policies overrides must survive the Down",
-        ).toEqual([
-          "site_domain_verification_attempts:host:mission_control",
-          "site_domains:claim_attempt_id:mission_control",
-        ]);
+              [overrideTenant],
+            )
+          ).rows.map((r) => r.key);
+          expect(
+            survivingTenantOverrides,
+            "P4: tenant-owned field_policies overrides must survive the Down",
+          ).toEqual([
+            "site_domain_verification_attempts:host:mission_control",
+            "site_domains:claim_attempt_id:mission_control",
+          ]);
 
-        const remainingTables = (
-          await db.query<{ present: boolean }>(
-            `select (
+          const remainingTables = (
+            await db.query<{ present: boolean }>(
+              `select (
                pg_catalog.to_regclass('public.site_domain_verification_attempts') is not null
                or pg_catalog.to_regclass('public.site_domain_proof_evidence') is not null
                or pg_catalog.to_regclass('private.reserved_domain_hosts') is not null
                or pg_catalog.to_regclass('private.domain_onboarding_enabled_tenants') is not null
              ) as present`,
-          )
-        ).rows[0]!.present;
-        expect(remainingTables).toBe(false);
-
-        const appliedAfterDown = (
-          await db.query<{ version: string }>(
-            "select version from supabase_migrations.schema_migrations order by version",
-          )
-        ).rows.map((r) => r.version);
-        expect(appliedAfterDown).not.toContain("20261201040000");
-        expect(appliedAfterDown).not.toContain("20261201040100");
-        const order = checkMigrationOrder({
-          ledger: "supabase",
-          source: sourceVersions,
-          applied: appliedAfterDown,
-        });
-        expect(order.ok, order.reason).toBe(true);
-        expect(order.pending).toContain("20261201040000");
-        expect(order.pending).toContain("20261201040100");
-
-        const reappliedT = await runPsqlFile(
-          tablesUpFile,
-          "re-apply tables Up",
-          true,
-        );
-        expect(reappliedT.status, reappliedT.stderr).toBe(0);
-        const reappliedC = await runPsqlFile(
-          commandsUpFile,
-          "re-apply commands Up",
-          true,
-        );
-        expect(reappliedC.status, reappliedC.stderr).toBe(0);
-        tornDown = false;
-
-        const afterFns = await readFunctionSet([
-          ...n5Functions,
-          "tenant_guard.designate_home(uuid,text)",
-        ]);
-        expect(afterFns).toEqual(beforeFns);
-        expect(await readTableAclSet("public.site_domains")).toEqual(
-          beforeSiteDomainsAcl,
-        );
-        expect(await readFieldPolicySet()).toEqual(beforePolicies);
-      } finally {
-        const cleanupErrors: string[] = [];
-        const recordCleanup = async (
-          step: string,
-          fn: () => Promise<unknown>,
-        ) => {
-          try {
-            await fn();
-          } catch (error) {
-            cleanupErrors.push(
-              `${step}: ${error instanceof Error ? error.message : String(error)}`,
-            );
-          }
-        };
-        if (tornDown) {
-          await recordCleanup("reapply 20261201040000", async () => {
-            const r = await runPsqlFile(
-              tablesUpFile,
-              "cleanup reapply tables Up",
-              true,
-            );
-            if (r.status !== 0) throw new Error(r.stderr);
-          });
-          await recordCleanup("reapply 20261201040100", async () => {
-            const r = await runPsqlFile(
-              commandsUpFile,
-              "cleanup reapply commands Up",
-              true,
-            );
-            if (r.status !== 0) throw new Error(r.stderr);
-          });
-        }
-        await recordCleanup("delete custom reserved host", async () => {
-          const exists = (
-            await db.query<{ present: boolean }>(
-              "select pg_catalog.to_regclass('private.reserved_domain_hosts') is not null as present",
             )
-          ).rows[0]?.present;
-          if (exists) {
-            await db.query(
-              "delete from private.reserved_domain_hosts where host = $1",
-              [customReserved],
-            );
-          }
-        });
-        await recordCleanup("delete temp attempt", async () => {
-          const exists = (
-            await db.query<{ present: boolean }>(
-              "select pg_catalog.to_regclass('public.site_domain_verification_attempts') is not null as present",
+          ).rows[0]!.present;
+          expect(remainingTables).toBe(false);
+
+          const appliedAfterDown = (
+            await db.query<{ version: string }>(
+              "select version from supabase_migrations.schema_migrations order by version",
             )
-          ).rows[0]?.present;
-          if (exists) {
-            await db.query(
-              "delete from public.site_domain_verification_attempts where tenant_id = $1",
-              [tempTenant],
-            );
-          }
-        });
-        await recordCleanup("delete temp site", () =>
-          db.query("delete from public.sites where id = $1", [tempSite]),
-        );
-        await recordCleanup("delete temp tenant", () =>
-          db.query("delete from public.tenants where id = $1", [tempTenant]),
-        );
-        await recordCleanup("delete P4 tenant field_policies overrides", () =>
-          db.query("delete from public.field_policies where tenant_id = $1", [
-            overrideTenant,
-          ]),
-        );
-        await recordCleanup("delete P4 override tenant", () =>
-          db.query("delete from public.tenants where id = $1", [
-            overrideTenant,
-          ]),
-        );
-        await recordCleanup("delete temp user", () =>
-          db.query("delete from auth.users where id = $1", [tempUser]),
-        );
-        if (createdLedger) {
-          await recordCleanup("drop temp ledger", () =>
-            db.query(
-              "drop table if exists supabase_migrations.schema_migrations",
-            ),
+          ).rows.map((r) => r.version);
+          expect(appliedAfterDown).not.toContain("20261201040000");
+          expect(appliedAfterDown).not.toContain("20261201040100");
+          const order = checkMigrationOrder({
+            ledger: "supabase",
+            source: sourceVersions,
+            applied: appliedAfterDown,
+          });
+          expect(order.ok, order.reason).toBe(true);
+          expect(order.pending).toContain("20261201040000");
+          expect(order.pending).toContain("20261201040100");
+
+          const reappliedT = await runPsqlFile(
+            tablesUpFile,
+            "re-apply tables Up",
+            true,
           );
-        } else {
-          await recordCleanup("restore ledger", async () => {
-            await db.query("delete from supabase_migrations.schema_migrations");
-            if (originalLedgerRows.length > 0) {
+          expect(reappliedT.status, reappliedT.stderr).toBe(0);
+          const reappliedC = await runPsqlFile(
+            commandsUpFile,
+            "re-apply commands Up",
+            true,
+          );
+          expect(reappliedC.status, reappliedC.stderr).toBe(0);
+          tornDown = false;
+
+          const afterFns = await readFunctionSet([
+            ...n5Functions,
+            "tenant_guard.designate_home(uuid,text)",
+          ]);
+          expect(afterFns).toEqual(beforeFns);
+          expect(await readTableAclSet("public.site_domains")).toEqual(
+            beforeSiteDomainsAcl,
+          );
+          expect(await readFieldPolicySet()).toEqual(beforePolicies);
+        } finally {
+          const cleanupErrors: string[] = [];
+          const recordCleanup = async (
+            step: string,
+            fn: () => Promise<unknown>,
+          ) => {
+            try {
+              await fn();
+            } catch (error) {
+              cleanupErrors.push(
+                `${step}: ${error instanceof Error ? error.message : String(error)}`,
+              );
+            }
+          };
+          if (tornDown) {
+            await recordCleanup("reapply 20261201040000", async () => {
+              const r = await runPsqlFile(
+                tablesUpFile,
+                "cleanup reapply tables Up",
+                true,
+              );
+              if (r.status !== 0) throw new Error(r.stderr);
+            });
+            await recordCleanup("reapply 20261201040100", async () => {
+              const r = await runPsqlFile(
+                commandsUpFile,
+                "cleanup reapply commands Up",
+                true,
+              );
+              if (r.status !== 0) throw new Error(r.stderr);
+            });
+          }
+          await recordCleanup("delete custom reserved host", async () => {
+            const exists = (
+              await db.query<{ present: boolean }>(
+                "select pg_catalog.to_regclass('private.reserved_domain_hosts') is not null as present",
+              )
+            ).rows[0]?.present;
+            if (exists) {
               await db.query(
-                "insert into supabase_migrations.schema_migrations (version) select v from unnest($1::text[]) as v on conflict do nothing",
-                [originalLedgerRows],
+                "delete from private.reserved_domain_hosts where host = $1",
+                [customReserved],
               );
             }
           });
+          await recordCleanup("delete temp attempt", async () => {
+            const exists = (
+              await db.query<{ present: boolean }>(
+                "select pg_catalog.to_regclass('public.site_domain_verification_attempts') is not null as present",
+              )
+            ).rows[0]?.present;
+            if (exists) {
+              await db.query(
+                "delete from public.site_domain_verification_attempts where tenant_id = $1",
+                [tempTenant],
+              );
+            }
+          });
+          await recordCleanup("delete temp site", () =>
+            db.query("delete from public.sites where id = $1", [tempSite]),
+          );
+          await recordCleanup("delete temp tenant", () =>
+            db.query("delete from public.tenants where id = $1", [tempTenant]),
+          );
+          await recordCleanup("delete P4 tenant field_policies overrides", () =>
+            db.query("delete from public.field_policies where tenant_id = $1", [
+              overrideTenant,
+            ]),
+          );
+          await recordCleanup("delete P4 override tenant", () =>
+            db.query("delete from public.tenants where id = $1", [
+              overrideTenant,
+            ]),
+          );
+          await recordCleanup("delete temp user", () =>
+            db.query("delete from auth.users where id = $1", [tempUser]),
+          );
+          if (createdLedger) {
+            await recordCleanup("drop temp ledger", () =>
+              db.query(
+                "drop table if exists supabase_migrations.schema_migrations",
+              ),
+            );
+          } else {
+            await recordCleanup("restore ledger", async () => {
+              await db.query(
+                "delete from supabase_migrations.schema_migrations",
+              );
+              if (originalLedgerRows.length > 0) {
+                await db.query(
+                  "insert into supabase_migrations.schema_migrations (version) select v from unnest($1::text[]) as v on conflict do nothing",
+                  [originalLedgerRows],
+                );
+              }
+            });
+          }
+          if (cleanupErrors.length > 0) {
+            throw new Error(
+              `G2 way-back cleanup failed: ${cleanupErrors.join("; ")}`,
+            );
+          }
         }
-        if (cleanupErrors.length > 0) {
-          throw new Error(
-            `G2 way-back cleanup failed: ${cleanupErrors.join("; ")}`,
+
+        if (seededP5Sentinel) {
+          const restored = (
+            await db.query<{
+              version: string;
+              name: string | null;
+              statements: string[] | null;
+            }>(
+              "select version, name, statements from supabase_migrations.schema_migrations where version = $1",
+              [p5SentinelVersion],
+            )
+          ).rows[0];
+          expect(
+            restored,
+            "P5: way-back test must restore whole schema_migrations rows including name and statements",
+          ).toEqual({
+            version: p5SentinelVersion,
+            name: p5SentinelName,
+            statements: p5SentinelStatements,
+          });
+        }
+      } finally {
+        if (seededP5Sentinel) {
+          await db.query(
+            "delete from supabase_migrations.schema_migrations where version = $1",
+            [p5SentinelVersion],
           );
         }
       }
