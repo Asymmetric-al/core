@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import {
   mkdtempSync,
   mkdirSync,
@@ -63,8 +63,10 @@ describe.skipIf(process.platform !== "linux")("CI dependency installs", () => {
       mkdirSync(join(root, "scripts/github"), { recursive: true });
       writeFileSync(
         join(root, "scripts/github/prepare-apt.sh"),
-        'test "$APT_USE_IMAGE_MIRROR" = 1 && apt-get update',
+        'echo "prepare:${APT_USE_IMAGE_MIRROR:-0}" >> apt.calls; apt-get update',
       );
+      command("sudo", 'exec "$@"');
+      command("dpkg", 'echo "dpkg $*" >> apt.calls');
       command("apt-get", 'echo "$*" >> apt.calls');
       command(
         "bunx",
@@ -78,8 +80,21 @@ exit "$2"`,
       expect(
         readFileSync(join(root, "attempts"), "utf8").trim().split("\n"),
       ).toHaveLength(attempts);
-      if (attempts === 2)
-        expect(readFileSync(join(root, "apt.calls"), "utf8")).toBe("update\n");
+      const calls = readFileSync(join(root, "apt.calls"), "utf8")
+        .trim()
+        .split("\n");
+      expect(calls).toEqual(
+        attempts === 1
+          ? ["prepare:0", "update"]
+          : [
+              "prepare:0",
+              "update",
+              "prepare:1",
+              "update",
+              "dpkg --configure -a",
+              "install -f -y",
+            ],
+      );
     },
   );
 
@@ -107,6 +122,47 @@ exit "$2"`,
     },
   );
 
+  it("bounds transient fetch retries and validates the installed contents of the staged archive", () => {
+    const { root, command, run } = fixture();
+    const stage = join(root, "build/Release");
+    mkdirSync(stage, { recursive: true });
+    writeFileSync(join(stage, "canvas.node"), "native");
+    writeFileSync(join(stage, "libfixture.so"), "library");
+    execFileSync("tar", ["-czf", "fixture.tgz", "build"], { cwd: root });
+    command(
+      "curl",
+      `echo "$*" > curl.args
+while [ "$1" != "--output" ]; do shift; done
+cp fixture.tgz "$2"`,
+    );
+    command("sha256sum", "cat >/dev/null");
+    command("node", "exit 0");
+    expect(run("canvas-prebuild.sh", ["stage"]).status).toBe(0);
+    expect(readFileSync(join(root, "curl.args"), "utf8")).toMatch(
+      /--retry [12] /,
+    );
+    expect(readFileSync(join(root, "curl.args"), "utf8")).toMatch(
+      /--retry-max-time [1-9]\d* /,
+    );
+    const installed = join(root, "node_modules/canvas");
+    mkdirSync(installed, { recursive: true });
+    execFileSync("tar", ["-xzf", join(root, "fixture.tgz"), "-C", installed]);
+    expect(run("canvas-prebuild.sh", ["verify"]).status).toBe(0);
+    writeFileSync(
+      join(installed, "build/Release/libfixture.so"),
+      "different library",
+    );
+    expect(run("canvas-prebuild.sh", ["verify"]).status).not.toBe(0);
+  });
+
+  it("names the active release installer and its recovery in operational guidance", () => {
+    expect(readFileSync("docs/ops/release-job.md", "utf8")).toContain(
+      "Stage verified canvas prebuild",
+    );
+    expect(readFileSync("docs/ai/rules/general.md", "utf8")).toContain(
+      "canvas-prebuild.sh",
+    );
+  });
   it("requires the pinned installed binary before a job uses canvas", () => {
     const { root, run } = fixture();
     mkdirSync(join(root, "node_modules/canvas/build/Release"), {
