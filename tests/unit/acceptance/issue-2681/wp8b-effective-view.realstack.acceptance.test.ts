@@ -3158,6 +3158,65 @@ describe.skipIf(!ADMIN_URL)(
         expect((await standing()).rows[0]!.current).toBe(false);
       }));
 
+    it.each(["failed", "pending", "succeeded"] as const)(
+      "F3: recovered %s creates one linked execution record while approval stays approved",
+      (status) =>
+        withTwoSessionsLineGift(async ({ fx, donationId }) => {
+          const requestId = randomUUID(),
+            key = `correction-request-apply/${fx.A.tenant}/${requestId}`;
+          await db.query(
+            "INSERT INTO public.contribution_correction_requests(id,tenant_id,donation_id,action_type,payload,reason,source_surface) VALUES($1,$2,$3,'refund','{\"amount\":100}','Refund requested','contribution_hub')",
+            [requestId, fx.A.tenant, donationId],
+          );
+          const { id, token } = (
+            await db.query(
+              "SELECT id,updated_at::text AS token FROM public.claim_contribution_refund_attempt_locked($1,$2,100,$3,$4,NULL,'Approved')",
+              [fx.A.tenant, donationId, key, requestId],
+            )
+          ).rows[0]!;
+          const ref = status === "failed" ? null : "re_fixture";
+          const outcome = {
+            provider: "stripe",
+            status,
+            ...(ref ? { referenceId: ref } : { errorCode: "charge_disputed" }),
+          };
+          const finish = () =>
+            db.query(
+              "SELECT applied FROM public.finalize_contribution_refund_attempt_locked($1,$2,$3,$4,$5,true)",
+              [fx.A.tenant, key, token, JSON.stringify(outcome), ref],
+            );
+          expect((await finish()).rows[0]!.applied).toBe(true);
+          expect((await finish()).rows[0]!.applied).toBe(false);
+          const linked = await db.query(
+            "SELECT c.status,c.provider_outcome,c.applied_at,c.failed_at,e.reason,e.downstream_effects FROM public.contribution_refund_attempts a JOIN public.contribution_corrections c ON c.id=a.correction_id JOIN public.contribution_operation_audit_events e ON e.correction_id=c.id AND e.id=c.audit_event_id WHERE a.id=$1",
+            [id],
+          );
+          expect(linked.rows).toHaveLength(1);
+          expect(linked.rows[0]).toMatchObject({
+            status: status === "succeeded" ? "applied" : status,
+            provider_outcome: outcome,
+            downstream_effects: {
+              refundAttemptId: id,
+              correctionRequestId: requestId,
+            },
+          });
+          expect(linked.rows[0]!.applied_at !== null).toBe(
+            status === "succeeded",
+          );
+          expect(linked.rows[0]!.failed_at !== null).toBe(status === "failed");
+          if (status === "failed")
+            expect(linked.rows[0]!.reason).toContain("charge_disputed");
+          expect(
+            (
+              await db.query(
+                "SELECT status FROM public.contribution_correction_requests WHERE id=$1",
+                [requestId],
+              )
+            ).rows[0]!.status,
+          ).toBe("approved");
+        }),
+    );
+
     it("F4: a claim needing a person bars posting, records one reason and leaves the aged pass", () =>
       withTwoSessionsLineGift(
         async ({

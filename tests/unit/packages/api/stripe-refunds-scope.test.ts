@@ -619,6 +619,7 @@ describe("AL-2681 part C-2b: refund reconciliation lives with the refund helpers
     ).resolves.toMatchObject({ action: "refund_failed" });
     expect(h.finalizeAttempt).toHaveBeenLastCalledWith(
       expect.objectContaining({
+        recovered: true,
         providerOutcome: expect.objectContaining({
           status: "failed",
           errorCode: "expired_or_canceled_card",
