@@ -138,14 +138,17 @@ describe("Eve admin cookie authentication", () => {
   });
 });
 
-it("refuses an expired staff session on the direct Eve channel", async () => {
-  getAuthContextMock.mockResolvedValue(verifiedAdmin);
-  checkBearer.mockResolvedValue({ state: "expired" });
-  const req = new Request("https://eve.test/eve/v1/session", {
-    headers: { authorization: "Bearer direct-token" },
-  });
-  expect(await resolveAdminEveSessionIdentity(req)).toEqual({
-    ok: false,
-    reason: "unauthenticated",
-  });
-});
+it.each([" ", "  "])(
+  "refuses an expired staff session on the direct Eve channel with separator %j",
+  async (space) => {
+    getAuthContextMock.mockResolvedValue(verifiedAdmin);
+    checkBearer.mockResolvedValue({ state: "expired" });
+    const req = new Request("https://eve.test/eve/v1/session", {
+      headers: { authorization: "Bearer" + space + "direct-token" },
+    });
+    expect(await resolveAdminEveSessionIdentity(req)).toEqual({
+      ok: false,
+      reason: "unauthenticated",
+    });
+  },
+);

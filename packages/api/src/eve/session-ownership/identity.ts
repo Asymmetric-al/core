@@ -1,3 +1,4 @@
+import { getBearerToken } from "@asym/auth/bearer";
 import { hasTenantAdministratorMembership } from "@asym/auth/permissions";
 import { readBearerStaffSession } from "@asym/auth/staff-bearer-session";
 import {
@@ -48,21 +49,6 @@ function createUnauthenticatedContext(): AuthContext {
     tenantId: null,
     userId: null,
   };
-}
-
-function getBearerToken(request: Request): string | null {
-  const authorizationHeader = request.headers.get("authorization")?.trim();
-  if (!authorizationHeader) {
-    return null;
-  }
-
-  const [scheme, ...tokenParts] = authorizationHeader.split(" ");
-  if (scheme?.toLowerCase() !== "bearer") {
-    return null;
-  }
-
-  const token = tokenParts.join(" ").trim();
-  return token || null;
 }
 
 function parseCookieHeader(cookieHeader: string) {

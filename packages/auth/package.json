@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./bearer": "./bearer.ts",
     ".": "./index.ts",
     "./context": "./context.ts",
     "./permissions": "./permissions.ts",
