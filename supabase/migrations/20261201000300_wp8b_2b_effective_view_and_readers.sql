@@ -1967,6 +1967,7 @@ DECLARE
   v_req RECORD;
   v_donation RECORD;
   v_staged_status TEXT := NULL;
+  v_blocking_context JSONB;
   v_attempt RECORD;
   v_now TIMESTAMPTZ;
   v_decision_recorded BOOLEAN := false;
@@ -2065,11 +2066,17 @@ BEGIN
     RAISE EXCEPTION 'posted_gift_mutation_refused' USING ERRCODE = '23514';
   END IF;
 
-  IF EXISTS (
-    SELECT FROM public.contribution_refund_attempts a
-     WHERE a.tenant_id = p_tenant_id AND a.donation_id = p_donation_id
-       AND (a.state = 'claimed' OR a.provider_outcome->>'status' IN ('pending','requires_action'))
-  ) THEN
+  SELECT a.recovery_context INTO v_blocking_context
+    FROM public.contribution_refund_attempts AS a
+   WHERE a.tenant_id = p_tenant_id AND a.donation_id = p_donation_id
+     AND (a.state = 'claimed' OR a.provider_outcome->>'status' IN ('pending','requires_action'))
+   ORDER BY (a.recovery_context->>'needsPerson' = 'true') DESC NULLS LAST, a.created_at DESC
+   LIMIT 1;
+  IF FOUND THEN
+    IF v_blocking_context->>'needsPerson' = 'true' THEN
+      RAISE EXCEPTION 'gift_refund_needs_review' USING ERRCODE = '40001',
+        DETAIL = COALESCE(v_blocking_context->>'reason', 'Posting remains blocked.');
+    END IF;
     RAISE EXCEPTION 'gift_refund_still_unresolved' USING ERRCODE = '40001';
   END IF;
 

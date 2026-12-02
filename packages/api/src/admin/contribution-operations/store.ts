@@ -233,7 +233,7 @@ type LockedRefundRpcClient = {
     },
   ): PromiseLike<{
     data: unknown;
-    error: { code?: string; message?: string } | null;
+    error: { code?: string; message?: string; details?: string } | null;
   }>;
 };
 
@@ -279,6 +279,12 @@ export async function claimContributionRefundAttempt(input: {
     if (raw === "posted_gift_mutation_refused") {
       throw new ApiHttpError(409, POSTED_GIFT_MUTATION_UNAVAILABLE_REASON);
     }
+    if (raw === "gift_refund_needs_review")
+      throw refundInProgress({
+        approvalId: null,
+        needsPerson: true,
+        reason: error.details,
+      });
     if (raw === "gift_refund_still_unresolved")
       throw new ApiHttpError(
         409,
