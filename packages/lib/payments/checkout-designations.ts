@@ -27,10 +27,12 @@ export type CoreAddressReferences = {
 export type CoreAddressCandidate = CoreAddressReferences & {
   host: string | null;
   internalPagePaths: string[];
+  unreadable: boolean;
 };
 
 export type CoreLinkTargets = CoreAddressReferences & {
   pagePaths: string[];
+  unreadable: boolean;
 };
 
 export type ExtractCoreAddressOptions = {
@@ -102,8 +104,13 @@ const NON_PAGE_FIRST_SEGMENTS = new Set([
   "web-studio",
   "workers",
 ]);
-const RELATIVE_BASE_HOST = "core-relative.invalid";
-const RELATIVE_BASE = `https://${RELATIVE_BASE_HOST}`;
+const RELATIVE_BASE = "https://core-relative.invalid";
+const LINK_TAB_OR_NEWLINE_RE = /[\t\n\r]+/g;
+const LINK_EDGE_CONTROL_RE = /^[\u0000- ]+|[\u0000- ]+$/g;
+const LINK_SCHEME_RE = /^([A-Za-z][A-Za-z0-9+.-]*):/;
+const PLAIN_AUTHORITY_RE = /^[A-Za-z0-9.-]+(?::([0-9]{1,5}))?$/;
+
+type LinkForm = "relative" | "absolute" | "skip" | "unreadable";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -260,6 +267,25 @@ function readInternalPagePath(active: readonly string[]): string | null {
   return joined.length <= 201 ? joined : null;
 }
 
+function readLinkForm(link: string): LinkForm {
+  const cut = link.search(/[?#]/);
+  const head = (cut === -1 ? link : link.slice(0, cut)).replaceAll("\\", "/");
+  const scheme = LINK_SCHEME_RE.exec(head)?.[1]?.toLowerCase();
+  let rest = head;
+  if (scheme !== undefined) {
+    rest = head.slice(scheme.length + 1);
+    if (scheme === "https" && !rest.startsWith("//")) return "relative";
+    if (scheme !== "http" && scheme !== "https") return "skip";
+  } else if (!head.startsWith("//")) {
+    return "relative";
+  }
+  const authority = rest.replace(/^\/+/, "").split("/", 1)[0] ?? "";
+  if (authority === "") return "skip";
+  const plain = PLAIN_AUTHORITY_RE.exec(authority);
+  if (!plain || Number(plain[1] ?? "0") > 65535) return "unreadable";
+  return "absolute";
+}
+
 export function inspectCoreAddressCandidate(
   href: string | null | undefined,
 ): CoreAddressCandidate {
@@ -268,14 +294,23 @@ export function inspectCoreAddressCandidate(
     internalPagePaths: [],
     workerIds: [],
     fundIds: [],
+    unreadable: false,
   };
-  const trimmed = trimToNull(href);
-  if (!trimmed || trimmed.startsWith("#")) {
+  const link =
+    typeof href === "string"
+      ? href
+          .replace(LINK_TAB_OR_NEWLINE_RE, "")
+          .replace(LINK_EDGE_CONTROL_RE, "")
+      : "";
+  if (!link || link.startsWith("#")) {
     return empty;
   }
+  const form = readLinkForm(link);
+  if (form === "skip") return empty;
+  if (form === "unreadable") return { ...empty, unreadable: true };
   let parsed: URL;
   try {
-    parsed = new URL(trimmed, RELATIVE_BASE);
+    parsed = new URL(link, RELATIVE_BASE);
   } catch {
     return empty;
   }
@@ -283,10 +318,7 @@ export function inspectCoreAddressCandidate(
     return empty;
   }
 
-  const host =
-    parsed.hostname === RELATIVE_BASE_HOST
-      ? null
-      : normalizeCoreHost(parsed.hostname);
+  const host = form === "absolute" ? normalizeCoreHost(parsed.hostname) : null;
   const workerIds = new Set<string>();
   const fundIds = new Set<string>();
 
@@ -325,14 +357,15 @@ export function inspectCoreAddressCandidate(
 
   const segments = parsed.pathname
     .split("/")
-    .filter(Boolean)
-    .map((segment) => safeDecodeSegment(segment).trim());
+    .map((segment) => safeDecodeSegment(segment).trim())
+    .filter(Boolean);
   collectPathSegmentRefsWithPrefixes(segments, workerIds, fundIds);
   return {
     host,
     internalPagePaths: extractInternalPagePaths(segments),
     workerIds: [...workerIds].sort(),
     fundIds: [...fundIds].sort(),
+    unreadable: false,
   };
 }
 
@@ -341,13 +374,22 @@ export function readCoreLinkTargets(
   ownHosts: ReadonlySet<string>,
 ): CoreLinkTargets {
   const candidate = inspectCoreAddressCandidate(href);
-  if (candidate.host !== null && !ownHosts.has(candidate.host)) {
-    return { pagePaths: [], workerIds: [], fundIds: [] };
+  if (
+    candidate.unreadable ||
+    (candidate.host !== null && !ownHosts.has(candidate.host))
+  ) {
+    return {
+      pagePaths: [],
+      workerIds: [],
+      fundIds: [],
+      unreadable: candidate.unreadable,
+    };
   }
   return {
     pagePaths: candidate.internalPagePaths,
     workerIds: candidate.workerIds,
     fundIds: candidate.fundIds,
+    unreadable: false,
   };
 }
 

@@ -2,8 +2,8 @@ import { createHash } from "node:crypto";
 
 import { sanitizePublicCmsHref } from "@asym/lib/cms/public-page";
 import {
-  inspectCoreAddressCandidate,
   normalizeCoreHost,
+  readCoreLinkTargets,
 } from "@asym/lib/payments/checkout-designations";
 
 import { isSafeExternalHref } from "./tenancy/navigation-rules";
@@ -148,19 +148,21 @@ function collectAddressRefs(
   selfPath?: string | null,
 ) {
   if (!href) return;
-  const candidate = inspectCoreAddressCandidate(href);
-  if (candidate.host !== null && !ownHosts.has(candidate.host)) {
-    return;
+  const targets = readCoreLinkTargets(href, ownHosts);
+  if (targets.unreadable) {
+    throw new Error(
+      `${sourceLabel} links to ${href}, an address Web Studio cannot read. Write it as https://name.example/path, with no user name, empty port or encoded character in the name.`,
+    );
   }
-  for (const id of candidate.workerIds) {
+  for (const id of targets.workerIds) {
     workerIds.add(id);
     addSource(sources.workers, id, sourceLabel);
   }
-  for (const id of candidate.fundIds) {
+  for (const id of targets.fundIds) {
     fundIds.add(id);
     addSource(sources.funds, id, sourceLabel);
   }
-  for (const pagePath of candidate.internalPagePaths) {
+  for (const pagePath of targets.pagePaths) {
     if (pagePath === selfPath) continue;
     referencedPagePaths.add(pagePath);
     const linkedPageId = pageIdByPath.get(pagePath);
