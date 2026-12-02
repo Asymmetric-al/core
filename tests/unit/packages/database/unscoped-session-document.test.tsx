@@ -44,3 +44,17 @@ it("rejects the server's stale session before showing the enrolment screen", asy
   expect(screen.queryByText("Authenticator setup")).toBeNull();
   expect(readDocumentScopeForSend().kind).toBe("retired");
 });
+
+it("a signed-in person's static page also disappears after a session switch", async () => {
+  const { ScopeReloadNotices } =
+    await import("../../../../packages/ui/components/scope-reload-notices");
+  render(
+    <ScopeReloadNotices>
+      <p>Switch account</p>
+    </ScopeReloadNotices>,
+  );
+  expect(screen.getByText("Switch account")).toBeTruthy();
+  document.cookie = "asym-session=another; path=/";
+  act(() => window.dispatchEvent(new Event("focus")));
+  expect(screen.queryByText("Switch account")).toBeNull();
+});
