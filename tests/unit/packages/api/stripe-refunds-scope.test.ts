@@ -13,6 +13,7 @@ const h = vi.hoisted(() => ({
   finalizeAttempt: vi.fn(),
   release: vi.fn(),
   audit: vi.fn(),
+  note: vi.fn(),
   loadAttempt: vi.fn(),
   resolveTenantStripe: vi.fn(),
 }));
@@ -33,6 +34,7 @@ vi.mock(
     }) => attempt,
     releaseContributionRefundClaim: h.release,
     appendContributionOperationAuditEvent: h.audit,
+    noteContributionRefundRecovery: h.note,
     loadContributionRefundAttemptByProviderReference: h.loadAttempt,
   }),
 );
@@ -491,7 +493,9 @@ describe("AL-2681 part C-2b: refund reconciliation lives with the refund helpers
     expect(noRefundOutcome.action).toBe("refund_claim_needs_review");
     expect(h.finalizeAttempt).not.toHaveBeenCalled();
 
-    expect(h.audit).toHaveBeenCalledOnce();
+    expect(h.note).toHaveBeenCalledWith(
+      expect.objectContaining({ needsPerson: true }),
+    );
     h.release.mockResolvedValueOnce(true);
     const list = vi.fn().mockResolvedValue({ data: [], has_more: false });
     const create = vi
@@ -544,6 +548,9 @@ describe("AL-2681 part C-2b: refund reconciliation lives with the refund helpers
       stripe,
     });
     expect(h.release).toHaveBeenCalledTimes(1);
+    expect(h.note).toHaveBeenLastCalledWith(
+      expect.objectContaining({ needsPerson: false }),
+    );
     const expired = {
       ...submitted,
       claimedAt: new Date(Date.now() - 24 * 3600000).toISOString(),

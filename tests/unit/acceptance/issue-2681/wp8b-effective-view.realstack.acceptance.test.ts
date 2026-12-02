@@ -3113,6 +3113,79 @@ describe.skipIf(!ADMIN_URL)(
         ));
     }
 
+    it("F4: a claim needing a person bars posting, records one reason and leaves the aged pass", () =>
+      withTwoSessionsLineGift(
+        async ({
+          s1,
+          fx,
+          donationId,
+          stagedGiftId,
+          stagedUpdatedAt,
+          finance,
+        }) => {
+          const key = randomUUID(),
+            reason = "The original payment cannot be identified.";
+          const args = [fx.A.tenant, donationId, key];
+          const { id, token } = (
+            await db.query(
+              "SELECT id,updated_at::text AS token FROM public.claim_contribution_refund_attempt_locked($1,$2,100,$3)",
+              args,
+            )
+          ).rows[0]!;
+          const note = () =>
+            db.query(
+              "SELECT public.note_contribution_refund_recovery($1,$2,$3,$4,true) AS saved",
+              [fx.A.tenant, id, token, reason],
+            );
+          expect((await note()).rows[0]!.saved).toBe(true);
+          expect((await note()).rows[0]!.saved).toBe(false);
+          const aged = (
+            await db.query(
+              "UPDATE public.contribution_refund_attempts SET updated_at=now()-interval '2 hours' WHERE id=$1 RETURNING updated_at::text AS token,recovery_context",
+              [id],
+            )
+          ).rows[0]!;
+          expect(aged.recovery_context).toMatchObject({
+            needsPerson: true,
+            reason,
+          });
+          expect(
+            (
+              await db.query(
+                "SELECT id FROM public.advance_contribution_refund_attempt($1,$2,$3)",
+                [fx.A.tenant, id, aged.token],
+              )
+            ).rows,
+          ).toEqual([]);
+          expect(
+            (
+              await db.query(
+                "SELECT count(*)::int AS n FROM public.contribution_operation_audit_events WHERE tenant_id=$1 AND downstream_effects->>'refundAttemptId'=$2",
+                [fx.A.tenant, id],
+              )
+            ).rows[0]!.n,
+          ).toBe(1);
+          await beginStaffTx(s1, finance);
+          expect(
+            await runQueryCatching(
+              s1,
+              "SELECT public.approve_and_post_staged_gift($1,$2,$3,$4,$5)",
+              [
+                fx.A.tenant,
+                stagedGiftId,
+                stagedUpdatedAt,
+                randomUUID(),
+                "Refund still needs finance",
+              ],
+            ),
+          ).toMatchObject({
+            ok: false,
+            message: "staged_gift_refund_reserved",
+          });
+          await s1.query("ROLLBACK");
+        },
+      ));
+
     for (const recoverFirst of [true, false]) {
       it(`T2: dispatch permission and aged recovery serialize (recovery first = ${recoverFirst})`, () =>
         withTwoSessionsLineGift(async ({ s1, s2, fx, donationId }) => {
