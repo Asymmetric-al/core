@@ -86,6 +86,7 @@ it("rejects a fragment that is not valid JSON", () => {
   const dir = folder();
   fragment(dir, "valid", [known]);
   writeFileSync(join(dir, "broken.json"), "{");
+  expect(() => readGuardReach(dir)).toThrow(SyntaxError);
   expect(() => readGuardReach(dir)).toThrow(/broken\.json/);
 });
 
