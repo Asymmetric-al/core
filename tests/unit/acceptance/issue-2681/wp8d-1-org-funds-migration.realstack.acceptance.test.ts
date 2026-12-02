@@ -1484,6 +1484,7 @@ describe.skipIf(!ADMIN_URL)(
           setupSql: () => Promise<void>,
           cleanupSql: () => Promise<void>,
           pattern: RegExp,
+          afterRefusal?: () => Promise<void>,
         ) => {
           await setupSql();
           try {
@@ -1514,6 +1515,7 @@ describe.skipIf(!ADMIN_URL)(
               )
             ).rows[0].t;
             expect(stillPresent, `${label} left DB untouched`).not.toBeNull();
+            await afterRefusal?.();
           } finally {
             await cleanupSql();
           }
@@ -1621,6 +1623,150 @@ describe.skipIf(!ADMIN_URL)(
           ).rows[0].n,
           "the refused Down kept the starter fund",
         ).toBe(1);
+
+        const pageIntentSql = (
+          subjectKind: "standard" | "project",
+          fundColumns: string,
+          fundValues: string,
+        ) =>
+          `INSERT INTO public.publish_intents
+             (tenant_id, site_id, requested_by, assignment_id, resolved_reach,
+              page_doc_id, page_version_id, page_path, subject_kind, expected_page_head_revision,
+              expires_at${fundColumns})
+           VALUES ($1, $2, gen_random_uuid(), gen_random_uuid(), 'listed',
+                   gen_random_uuid(), gen_random_uuid(), '/about', '${subjectKind}', 0,
+                   now() + interval '1 hour'${fundValues})
+           RETURNING id`;
+        const navigationIntentSql = (fundColumns: string, fundValues: string) =>
+          `INSERT INTO public.publish_intents
+             (tenant_id, site_id, requested_by, assignment_id, resolved_reach,
+              navigation_doc_id, navigation_updated_at, expected_nav_head_revision,
+              expires_at${fundColumns})
+           VALUES ($1, $2, gen_random_uuid(), gen_random_uuid(), 'listed',
+                   gen_random_uuid(), now(), 0,
+                   now() + interval '1 hour'${fundValues})
+           RETURNING id`;
+        const navigationReleaseSql = (
+          fundColumns: string,
+          fundValues: string,
+        ) =>
+          `INSERT INTO public.site_releases
+             (tenant_id, site_id, intent_id, doc_kind, doc_id, doc_updated_at, reach,
+              content_digest, published_by, published_by_assignment_id, body${fundColumns})
+           VALUES ($1, $2, $3, 'navigation', gen_random_uuid(), now(), 'listed',
+                   repeat('a', 64), gen_random_uuid(), gen_random_uuid(), ${fundValues})
+           RETURNING id`;
+        const publishProbes: Array<{
+          label: string;
+          intentSql: string;
+          intentNamesStarter: boolean;
+          releaseSql?: string;
+        }> = [
+          {
+            label:
+              "publish intent naming the untouched starter fund only in its page references",
+            intentSql: pageIntentSql(
+              "standard",
+              ", referenced_fund_ids",
+              ", ARRAY[$3::uuid]",
+            ),
+            intentNamesStarter: true,
+          },
+          {
+            label:
+              "publish intent naming the untouched starter fund only in its navigation references",
+            intentSql: navigationIntentSql(
+              ", navigation_referenced_fund_ids",
+              ", ARRAY[$3::uuid]",
+            ),
+            intentNamesStarter: true,
+          },
+          {
+            label:
+              "site release naming the untouched starter fund only in its references",
+            intentSql: navigationIntentSql("", ""),
+            intentNamesStarter: false,
+            releaseSql: navigationReleaseSql(
+              ", referenced_fund_ids",
+              "'{}'::jsonb, ARRAY[$4::uuid]",
+            ),
+          },
+          {
+            label:
+              "site release naming the untouched starter fund only in its stored body",
+            intentSql: navigationIntentSql("", ""),
+            intentNamesStarter: false,
+            releaseSql: navigationReleaseSql(
+              "",
+              "jsonb_build_object('items', jsonb_build_array(jsonb_build_object('href', '/funds/' || $4::text)))",
+            ),
+          },
+          {
+            label:
+              "publish intent naming the untouched starter fund as its project fund_id",
+            intentSql: pageIntentSql("project", ", fund_id", ", $3::uuid"),
+            intentNamesStarter: true,
+          },
+        ];
+        for (const probe of publishProbes) {
+          let probeIntentId = "";
+          let probeReleaseId = "";
+          await expectRollbackRefused(
+            probe.label,
+            async () => {
+              probeIntentId = (
+                await client.query(
+                  probe.intentSql,
+                  probe.intentNamesStarter
+                    ? [fx.A.tenant, hosts.siteId, starterId]
+                    : [fx.A.tenant, hosts.siteId],
+                )
+              ).rows[0].id as string;
+              if (probe.releaseSql) {
+                probeReleaseId = (
+                  await client.query(probe.releaseSql, [
+                    fx.A.tenant,
+                    hosts.siteId,
+                    probeIntentId,
+                    starterId,
+                  ])
+                ).rows[0].id as string;
+              }
+            },
+            async () => {
+              if (probeReleaseId) {
+                await client.query(
+                  "DELETE FROM public.site_releases WHERE id = $1",
+                  [probeReleaseId],
+                );
+              }
+              if (probeIntentId) {
+                await client.query(
+                  "DELETE FROM public.publish_intents WHERE id = $1",
+                  [probeIntentId],
+                );
+              }
+            },
+            /publish intent or site release row\(s\) name an organization-level fund/i,
+            async () => {
+              const kept = (
+                await client.query(
+                  `SELECT (SELECT count(*)::int FROM public.funds WHERE id = $1) AS funds,
+                          (SELECT count(*)::int FROM public.publish_intents WHERE id = $2) AS intents,
+                          (SELECT count(*)::int FROM public.site_releases WHERE id = $3) AS releases`,
+                  [starterId, probeIntentId, probeReleaseId || null],
+                )
+              ).rows[0] as { funds: number; intents: number; releases: number };
+              expect(kept, `${probe.label}: fund and Publish row kept`).toEqual(
+                {
+                  funds: 1,
+                  intents: 1,
+                  releases: probe.releaseSql ? 1 : 0,
+                },
+              );
+            },
+          );
+        }
 
         let probeAuditId = "";
         await expectRollbackRefused(
