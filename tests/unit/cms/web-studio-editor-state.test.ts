@@ -322,6 +322,141 @@ describe("Web Studio editor state adapter", () => {
       tone: "info",
     });
   });
+
+  it("item 19: a cached live head with unavailable status never reports Published in the header and matches the publication row", () => {
+    const primary = resolveNativeDocumentPrimaryState({
+      ...baseInput,
+      coreHead: { status: "live", reach: "listed", sourceVersionId: "v1" },
+      coreHeadStatus: "unavailable",
+    });
+    expect(primary.label).not.toBe("Published");
+    expect(primary.label).toBe("Publication state unconfirmed");
+    expect(primary.tone).toBe("warning");
+
+    const items = buildNativeDocumentStateItems({
+      ...baseInput,
+      hasPublishedDoc: false,
+      coreHead: { status: "live", reach: "listed", sourceVersionId: "v1" },
+      coreHeadStatus: "unavailable",
+      currentVersionId: "v2",
+      previewSupported: true,
+      previewURL: "/web-studio/preview/pages/42",
+      unpublishedVersionCount: 1,
+    });
+    const editing = items.find((item) => item.id === "editing")!;
+    const publication = items.find((item) => item.id === "publication")!;
+    expect(editing.label).not.toBe("Published");
+    expect(editing).toMatchObject({
+      label: publication.label,
+      tone: publication.tone,
+      description: publication.description,
+    });
+    expect(editing.label).toBe("Publication state unconfirmed");
+    expect(editing.description).toMatch(/Last confirmed: Older version public/);
+
+    const withdrawnItems = buildNativeDocumentStateItems({
+      ...baseInput,
+      hasPublishedDoc: false,
+      coreHead: { status: "withdrawn", withdrawalCause: "manual" },
+      coreHeadStatus: "unavailable",
+      previewSupported: true,
+      previewURL: "/web-studio/preview/pages/42",
+      unpublishedVersionCount: 0,
+    });
+    const withdrawnEditing = withdrawnItems.find(
+      (item) => item.id === "editing",
+    )!;
+    const withdrawnPublication = withdrawnItems.find(
+      (item) => item.id === "publication",
+    )!;
+    expect(withdrawnEditing).toMatchObject({
+      label: withdrawnPublication.label,
+      tone: withdrawnPublication.tone,
+      description: withdrawnPublication.description,
+    });
+    expect(withdrawnEditing.label).toBe("Publication state unconfirmed");
+
+    const noHeadPageItems = buildNativeDocumentStateItems({
+      ...baseInput,
+      hasPublishedDoc: false,
+      coreHead: null,
+      coreHeadStatus: "unavailable",
+      previewSupported: true,
+      previewURL: "/web-studio/preview/pages/42",
+      unpublishedVersionCount: 0,
+    });
+    const noHeadPageEditing = noHeadPageItems.find(
+      (item) => item.id === "editing",
+    )!;
+    const noHeadPagePublication = noHeadPageItems.find(
+      (item) => item.id === "publication",
+    )!;
+    expect(noHeadPageEditing).toMatchObject({
+      label: noHeadPagePublication.label,
+      tone: noHeadPagePublication.tone,
+      description: noHeadPagePublication.description,
+    });
+    expect(noHeadPageEditing.label).toBe("Publication state unavailable");
+    expect(noHeadPageEditing.tone).toBe("warning");
+
+    const noHeadNavItems = buildNativeDocumentStateItems({
+      ...baseInput,
+      hasDrafts: false,
+      status: undefined,
+      hasPublishedDoc: false,
+      coreHead: null,
+      coreHeadStatus: "unavailable",
+      previewSupported: false,
+      previewURL: null,
+      unpublishedVersionCount: 0,
+    });
+    const noHeadNavEditing = noHeadNavItems.find(
+      (item) => item.id === "editing",
+    )!;
+    const noHeadNavPublication = noHeadNavItems.find(
+      (item) => item.id === "publication",
+    )!;
+    expect(noHeadNavEditing).toMatchObject({
+      label: noHeadNavPublication.label,
+      tone: noHeadNavPublication.tone,
+      description: noHeadNavPublication.description,
+    });
+    expect(noHeadNavEditing.label).toBe("Publication state unavailable");
+
+    const directItems = buildNativeDocumentStateItems({
+      ...baseInput,
+      hasDrafts: false,
+      status: undefined,
+      hasPublishedDoc: false,
+      coreHead: undefined,
+      coreHeadStatus: "unavailable",
+      previewSupported: false,
+      previewURL: null,
+      unpublishedVersionCount: 0,
+    });
+    expect(directItems.find((item) => item.id === "editing")?.label).toBe(
+      "Saved",
+    );
+    expect(directItems.find((item) => item.id === "publication")?.label).toBe(
+      "Direct save",
+    );
+
+    const loadingItems = buildNativeDocumentStateItems({
+      ...baseInput,
+      hasPublishedDoc: false,
+      coreHead: null,
+      coreHeadStatus: "loading",
+      previewSupported: true,
+      previewURL: "/web-studio/preview/pages/42",
+      unpublishedVersionCount: 0,
+    });
+    expect(loadingItems.find((item) => item.id === "editing")?.label).toBe(
+      "Draft saved",
+    );
+    expect(loadingItems.find((item) => item.id === "publication")?.label).toBe(
+      "Checking publication state",
+    );
+  });
 });
 
 describe("describeUnpublishedVersions", () => {
