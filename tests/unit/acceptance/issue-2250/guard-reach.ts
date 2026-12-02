@@ -6,8 +6,9 @@ const directory = fileURLToPath(new URL("./guard-reach/", import.meta.url));
 
 export function readGuardReach(root = directory): string[] {
   const entries = new Set<string>();
-  for (const file of readdirSync(root)) {
-    if (!file.endsWith(".json"))
+  for (const entry of readdirSync(root, { withFileTypes: true })) {
+    const file = entry.name;
+    if (entry.isDirectory() || !file.endsWith(".json"))
       throw new Error("Unexpected guard-reach file: " + file);
     const fragment = JSON.parse(readFileSync(join(root, file), "utf8"));
     if (
