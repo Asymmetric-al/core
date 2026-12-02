@@ -252,8 +252,10 @@ export async function deleteDocument(
   baseURL: string,
   collection: "pages",
   id: string,
+  { maxRetries = 0 }: { maxRetries?: number } = {},
 ) {
   return page.request.delete(`${baseURL}/web-studio/api/${collection}/${id}`, {
     headers: await writeHeaders(page, baseURL),
+    maxRetries,
   });
 }

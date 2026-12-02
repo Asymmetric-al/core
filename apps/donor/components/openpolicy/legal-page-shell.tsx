@@ -33,7 +33,7 @@ export function LegalPageShell({
 }: LegalPageShellProps) {
   return (
     <div className="min-h-dvh bg-linear-to-b from-secondary/40 via-background to-background selection:bg-primary/15">
-      <div className="container-responsive py-12 sm:py-16 lg:py-20">
+      <div className="container-responsive pb-12 pt-24 sm:pb-16 sm:pt-28 lg:pb-20">
         <div className="mx-auto flex max-w-5xl flex-col gap-8 sm:gap-10">
           <header className="flex flex-col gap-6">
             <div className="flex flex-col gap-4">
@@ -45,14 +45,16 @@ export function LegalPageShell({
               </p>
             </div>
 
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm text-muted-foreground">
-              <span className="font-medium text-foreground">
-                Effective date
-              </span>
-              <span>{effectiveDate ?? "TODO: Replace before production."}</span>
-            </div>
+            {effectiveDate && (
+              <p className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm text-muted-foreground">
+                <span className="font-medium text-foreground">
+                  Effective date
+                </span>
+                <span>{effectiveDate}</span>
+              </p>
+            )}
 
-            <div className="flex flex-wrap gap-2">
+            <nav aria-label="Policies" className="flex flex-wrap gap-2">
               {legalRoutes.map((route) => (
                 <Link
                   key={route.key}
@@ -66,7 +68,7 @@ export function LegalPageShell({
                   {route.label}
                 </Link>
               ))}
-            </div>
+            </nav>
           </header>
 
           <Separator className="bg-border/80" />

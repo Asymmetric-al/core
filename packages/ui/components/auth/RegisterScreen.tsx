@@ -104,6 +104,8 @@ export function RegisterScreen({
   const [notice, setNotice] = React.useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = React.useState(false);
   const submissionInFlight = React.useRef(false);
+  const emailId = React.useId();
+  const passwordId = React.useId();
   const passwordHintId = React.useId();
   const onName = isServeUnderPathsEnabled();
 
@@ -233,9 +235,9 @@ export function RegisterScreen({
               )}
 
               <div className="flex flex-col gap-2">
-                <AuthLabel htmlFor="email">Email</AuthLabel>
+                <AuthLabel htmlFor={emailId}>Email</AuthLabel>
                 <AuthInput
-                  id="email"
+                  id={emailId}
                   type="email"
                   autoComplete="email"
                   value={email}
@@ -246,9 +248,9 @@ export function RegisterScreen({
 
               {onName ? null : (
                 <div className="flex flex-col gap-2">
-                  <AuthLabel htmlFor="password">Password</AuthLabel>
+                  <AuthLabel htmlFor={passwordId}>Password</AuthLabel>
                   <AuthInput
-                    id="password"
+                    id={passwordId}
                     type="password"
                     autoComplete="new-password"
                     // Matches the length check in handleSubmit.

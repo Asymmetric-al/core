@@ -18,7 +18,10 @@ const donations = ["Paid", "Received", "Processing", "Failed", "Refunded"].map(
     },
     fund: null,
     missionary: null,
-    receiptUrl: null,
+    receiptUrl:
+      status === "Paid"
+        ? `/api/donor/receipts/history-layout-gift-${index}`
+        : null,
   }),
 );
 
@@ -86,7 +89,9 @@ for (const viewport of [
         const before = await positions();
         gifts.resolve();
         await expect(
-          page.getByRole("button", { name: `Download ${year} summary so far` }),
+          page.getByRole("button", {
+            name: `Download ${year} giving activity`,
+          }),
         ).toBeVisible();
         await expect(page.getByText(/Counted: 1 received/)).toBeVisible();
         await expect(page.getByText(/Not counted: 1 processing/)).toBeVisible();

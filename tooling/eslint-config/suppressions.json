@@ -93,7 +93,7 @@
   },
   "apps/donor/app/(public)/(hero)/workers/workers-client.tsx": {
     "shadcn/no-arbitrary-values": {
-      "count": 5
+      "count": 4
     }
   },
   "apps/donor/app/(public)/(solid)/help/about/page.tsx": {
@@ -101,14 +101,9 @@
       "count": 4
     }
   },
-  "apps/donor/app/(public)/(solid)/sign/[token]/page-client.tsx": {
-    "shadcn/no-restyle": {
-      "count": 2
-    }
-  },
   "apps/donor/app/(public)/(solid)/where-we-work/map-wrapper.tsx": {
     "shadcn/no-arbitrary-values": {
-      "count": 5
+      "count": 4
     },
     "shadcn/no-restyle": {
       "count": 10
@@ -150,7 +145,7 @@
       "count": 7
     },
     "shadcn/no-raw-colors": {
-      "count": 84
+      "count": 78
     },
     "shadcn/no-restyle": {
       "count": 88
@@ -599,7 +594,7 @@
       "count": 1
     },
     "shadcn/no-restyle": {
-      "count": 56
+      "count": 52
     }
   },
   "packages/ui/components/shadcn/data-table/data-table-toolbar.tsx": {

@@ -160,9 +160,8 @@ export function Footer() {
               </span>
             </Link>
             <p className="text-invert-foreground/75 text-sm leading-relaxed max-w-xs">
-              Bridging the gap between compassion and action. Supporting
-              verified field partners in the world&apos;s most fractured
-              regions.
+              Explore missionary profiles, follow ministry updates and manage
+              your giving.
             </p>
           </div>
 
@@ -207,8 +206,7 @@ export function Footer() {
               </>
             )}
             <p className="text-xs text-invert-foreground/75">
-              © 2025 GiveHope. <br className="sm:hidden" />
-              Registered 501(c)(3) nonprofit.
+              © 2025 GiveHope.
             </p>
           </div>
         </div>

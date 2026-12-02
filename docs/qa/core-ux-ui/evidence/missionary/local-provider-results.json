@@ -1,0 +1,61 @@
+{
+  "surface": "Missionary workspace",
+  "database": {
+    "engine": "PostgreSQL 17.12",
+    "forwardMigrationsVerified": 225,
+    "setup": "node scripts/verify/supabase-migrations.mjs --hosted-defaults",
+    "seed": "supabase/seed.sql",
+    "applicationGrantOverrides": false
+  },
+  "providers": {
+    "auth": "Supabase Auth v2.197.0",
+    "inbox": "Mailpit v1.31.3",
+    "rest": "PostgREST 16.4",
+    "applicationAuthBypass": false,
+    "browserRequestInterception": false,
+    "externalDelivery": false
+  },
+  "recovery": {
+    "spec": "tests/e2e/auth-password-recovery.spec.ts",
+    "project": "auth-mail-missionary",
+    "passed": 1,
+    "exitCode": 0,
+    "testSeconds": 18.4,
+    "receivedInLocalInbox": true,
+    "returnedToRequestingHost": true,
+    "newPasswordSignInStatus": 200,
+    "oldPasswordSignInStatus": 400,
+    "freshBrowserReachedSelectedTenant": true,
+    "reusedLinkShowedExpiredPage": true
+  },
+  "additionalRecoveryOrigins": [
+    {
+      "project": "auth-mail-donor",
+      "origin": "http://localhost:44457",
+      "destination": "/donor-dashboard",
+      "testSeconds": 32.4,
+      "passed": 1,
+      "exitCode": 0
+    },
+    {
+      "project": "auth-mail-admin",
+      "origin": "http://localhost:44458",
+      "destination": "selected organization in Mission Control",
+      "testDuration": "1.2m",
+      "passed": 1,
+      "exitCode": 0
+    }
+  ],
+  "taskAndDraft": {
+    "passed": 1,
+    "exitCode": 0,
+    "testDuration": "2.8m",
+    "taskWriteStatus": 201,
+    "databaseConfirmedTaskTenantAndTitle": true,
+    "freshSessionFoundTask": true,
+    "clearingUnmatchedSearchRestoredInputFocusAndTask": true,
+    "draftWriteStatus": 201,
+    "thirdSessionFoundTitleInDrafts": true,
+    "databaseConfirmedDraftStatus": "draft"
+  }
+}

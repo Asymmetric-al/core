@@ -266,7 +266,7 @@ describe("Mission Control overview", () => {
   it("says once that the dashboard figures couldn't load, naming what is missing", () => {
     render(<MissionControlHome />);
     expect(
-      screen.getByRole("main", { name: "Mission Control workspace" }),
+      screen.getByRole("heading", { name: "Mission Control", level: 1 }),
     ).toBeTruthy();
     const alerts = screen.getAllByRole("alert");
     expect(alerts).toHaveLength(1);

@@ -9,7 +9,6 @@ import {
   type DonorPortalSnapshot,
 } from "@asym/database/hooks";
 import { useIsHydrated } from "@asym/lib/hooks/use-locale-format";
-import { formatCurrency } from "@asym/lib/utils";
 import { useWithinViewTransitionRouteLayer } from "@asym/lib/view-transitions";
 import { PageHeader } from "@asym/ui/components/page-header";
 import {
@@ -51,6 +50,8 @@ import {
 import { UpdateRailThumbnail } from "./update-rail-thumbnail";
 
 import type { OverviewAlert } from "./overview/overview-model";
+
+import { formatGiftMoney } from "@/lib/gift-status";
 
 const LONG_DAY = new Intl.DateTimeFormat("en-US", {
   month: "long",
@@ -423,7 +424,7 @@ export function DonorDashboardMainBody() {
         className="sm:flex-col sm:items-start lg:flex-row lg:items-end"
       >
         <div className="flex max-w-full items-start gap-2">
-          <div className="grid w-52 min-w-0 grid-cols-1">
+          <div className="grid w-44 min-w-0 grid-cols-1 sm:w-52">
             {portalLoading ? (
               <Skeleton className="h-9 w-full pointer-coarse:h-11" />
             ) : (
@@ -442,7 +443,7 @@ export function DonorDashboardMainBody() {
               </Link>
             )}
           </div>
-          <div className="grid min-h-9 w-32 shrink-0 sm:w-52 pointer-coarse:min-h-11">
+          <div className="grid min-h-9 w-40 shrink-0 sm:w-64 pointer-coarse:min-h-11">
             {showStatementSlot && portalLoading ? (
               <Skeleton className="h-9 w-full pointer-coarse:h-11" />
             ) : statementYear ? (
@@ -455,7 +456,7 @@ export function DonorDashboardMainBody() {
               >
                 <Download data-icon="inline-start" aria-hidden />
                 <span className="whitespace-normal text-xs leading-tight sm:text-sm">
-                  {`${statementYear} giving statement`}
+                  {`Download ${statementYear} giving activity`}
                 </span>
               </Button>
             ) : null}
@@ -504,9 +505,17 @@ export function DonorDashboardMainBody() {
                 : "Giving this year"
             }
             value={
-              year.complete
-                ? formatCurrency(year.paid)
-                : `At least ${formatCurrency(year.paid)}`
+              year.totals.length === 0
+                ? formatGiftMoney(0)
+                : year.totals.map(({ currency, paidUnits }) => (
+                    <span key={currency} className="block">
+                      {year.complete ? "" : "At least "}
+                      {formatGiftMoney(paidUnits, currency)}
+                      {year.totals.length > 1 && (
+                        <span className="ml-1 text-sm">{currency}</span>
+                      )}
+                    </span>
+                  ))
             }
             detail={
               <>
@@ -515,9 +524,14 @@ export function DonorDashboardMainBody() {
                     ? "1 gift"
                     : `${year.paidCount} gifts`
                   : `Your latest ${year.paidCount} gifts; see Giving history`}
-                {year.processing > 0
-                  ? ` · ${formatCurrency(year.processing)} still processing`
-                  : ""}
+                {year.totals
+                  .filter((total) => total.processingUnits > 0)
+                  .map(({ currency, processingUnits }) => (
+                    <span className="block" key={currency}>
+                      {formatGiftMoney(processingUnits, currency)} still
+                      processing
+                    </span>
+                  ))}
               </>
             }
             href="/donor-dashboard/history"
@@ -526,7 +540,7 @@ export function DonorDashboardMainBody() {
           />
           <StatCard
             title="Next gift"
-            value={next ? formatCurrency(next.amount) : "None scheduled"}
+            value={next ? next.amount : "None scheduled"}
             detail={
               next
                 ? `To ${next.name} ${whenFrom(next.date)}`

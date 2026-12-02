@@ -121,7 +121,7 @@ for (const viewport of [
         const given = page.getByRole("region", { name: `Given in ${year}` });
         const latest = page.getByRole("region", { name: "Latest update" });
         const statement = page.getByRole("button", {
-          name: `${year - 1} giving statement`,
+          name: `Download ${year - 1} giving activity`,
         });
         const account = page.getByTestId("account-menu");
         const accountChevron = account.locator("svg.lucide-chevron-down");
@@ -183,7 +183,7 @@ for (const viewport of [
           statementBeforeWallet!.x + statementBeforeWallet!.width,
         ).toBeLessThanOrEqual(viewport.width);
         await expect(statement).toHaveAccessibleName(
-          `${year - 1} giving statement`,
+          `Download ${year - 1} giving activity`,
         );
         const supportedGive = support.getByRole("link", {
           name: "Give to Jordan",

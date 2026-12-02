@@ -15,7 +15,6 @@ import {
   RadioGroupItem,
 } from "@asym/ui/components/shadcn/radio-group";
 import { cn } from "@asym/ui/lib/utils";
-import { ShieldCheck } from "lucide-react";
 import Link from "next/link";
 import React, { useState } from "react";
 
@@ -167,10 +166,9 @@ export function GivingWidget({
           </Button>
         )}
 
-        <div className="flex items-center justify-center gap-2 text-xs text-muted-foreground font-medium">
-          <ShieldCheck className="size-3.5 text-success" aria-hidden="true" />{" "}
-          Secure payment &bull; Tax-deductible where applicable
-        </div>
+        <p className="text-center text-xs text-muted-foreground">
+          Review your gift at checkout.
+        </p>
       </div>
     </Card>
   );

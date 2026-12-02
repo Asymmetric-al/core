@@ -478,6 +478,12 @@ function ApplicationShell({ children }: { children: ReactNode }) {
   const { fullscreen } = useShellNavigation();
   return (
     <SidebarProvider>
+      <a
+        href="#mission-control-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:start-4 focus:top-4 focus:z-100 focus:rounded-lg focus:bg-background focus:px-4 focus:py-2 focus:text-foreground focus:shadow-lg"
+      >
+        Skip to main content
+      </a>
       {!fullscreen ? <AppSidebar /> : null}
       <div className="flex min-w-0 flex-1 flex-col">
         {!fullscreen ? (
@@ -485,8 +491,15 @@ function ApplicationShell({ children }: { children: ReactNode }) {
         ) : (
           <div inert aria-hidden="true" className="h-12 border-b" />
         )}
-        <RouteMainViewTransitionBoundary className="flex min-w-0 flex-1 flex-col">
-          {children}
+        <RouteMainViewTransitionBoundary>
+          <main
+            id="mission-control-content"
+            aria-label="Mission Control workspace"
+            tabIndex={-1}
+            className="flex min-w-0 flex-1 flex-col"
+          >
+            {children}
+          </main>
         </RouteMainViewTransitionBoundary>
       </div>
     </SidebarProvider>

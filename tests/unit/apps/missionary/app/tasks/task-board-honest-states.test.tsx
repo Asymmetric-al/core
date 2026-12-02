@@ -98,6 +98,39 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
+it.each(["List view", "Board view"])(
+  "recovers an unmatched search in %s without reporting that work is complete",
+  async (view) => {
+    state.tasks = [
+      makeTask({}),
+      makeTask({ id: "task-2", title: "Send thank-you", status: "completed" }),
+    ];
+    render(<TasksPage />);
+    fireEvent.click(screen.getByRole("button", { name: view }));
+    if (view === "List view") {
+      fireEvent.click(screen.getByRole("tab", { name: "Done" }));
+    }
+    const search = screen.getByPlaceholderText("Search tasks…");
+    fireEvent.change(search, { target: { value: "unmatched search" } });
+    expect(
+      await screen.findByRole("heading", { name: "No matching tasks" }),
+    ).toBeTruthy();
+    const reset = screen.getByRole("button", {
+      name: "Clear search and filters",
+    });
+    reset.focus();
+    fireEvent.click(reset);
+    await waitFor(() => expect(document.activeElement).toBe(search));
+    expect((search as HTMLInputElement).value).toBe("");
+    expect(await screen.findByText("Send thank-you")).toBeTruthy();
+    if (view === "List view") {
+      expect(
+        screen.getByRole("tab", { name: "Done", selected: true }),
+      ).toBeTruthy();
+    }
+  },
+);
+
 it("keeps the board rendering when a task has a status it has no column for", () => {
   state.tasks = [
     makeTask({}),

@@ -125,15 +125,15 @@ export default function RootLayout({
         <meta name="theme-color" content="#ffffff" />
       </head>
       <body className={`${fontVariables} font-sans antialiased`}>
-        <div className="app-root">
-          <ThemeProvider
-            attribute="class"
-            defaultTheme="light"
-            forcedTheme="light"
-            enableSystem={false}
-            storageKey="donor-theme"
-            disableTransitionOnChange
-          >
+        <ThemeProvider
+          attribute="class"
+          defaultTheme="light"
+          forcedTheme="light"
+          enableSystem={false}
+          storageKey="donor-theme"
+          disableTransitionOnChange
+        >
+          <div className="app-root">
             <TooltipProvider delay={0}>
               <QueryProvider>
                 <MotionProvider>
@@ -159,8 +159,8 @@ export default function RootLayout({
               </QueryProvider>
             </TooltipProvider>
             <Toaster />
-          </ThemeProvider>
-        </div>
+          </div>
+        </ThemeProvider>
       </body>
     </html>
   );

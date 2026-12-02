@@ -283,7 +283,7 @@ describe("donor overview", () => {
 
   it("finds the next scheduled gift among active recurring gifts", () => {
     expect(nextScheduledGift(snapshot(), NOW)).toEqual({
-      amount: 30,
+      amount: "$30.00",
       name: "Field Team 1",
       date: "2026-11-20",
     });
@@ -305,9 +305,8 @@ describe("donor overview", () => {
 
   it("totals paid gifts this year and names what is still processing", () => {
     expect(givenThisYear(snapshot(), NOW)).toEqual({
-      paid: 50,
+      totals: [{ currency: "USD", paidUnits: 5000, processingUnits: 2000 }],
       paidCount: 1,
-      processing: 20,
       complete: true,
     });
   });
@@ -346,7 +345,11 @@ describe("givenThisYear completeness", () => {
       { donationsComplete: false, donations: [thisYear("a")] } as never,
       NOW,
     );
-    expect(year).toMatchObject({ paid: 50, paidCount: 1, complete: false });
+    expect(year).toMatchObject({
+      totals: [{ currency: "USD", paidUnits: 5000 }],
+      paidCount: 1,
+      complete: false,
+    });
   });
 
   it("is complete when a capped list already reaches last year", () => {
@@ -357,11 +360,43 @@ describe("givenThisYear completeness", () => {
       } as never,
       NOW,
     );
-    expect(year).toMatchObject({ paid: 50, paidCount: 1, complete: true });
+    expect(year).toMatchObject({
+      totals: [{ currency: "USD", paidUnits: 5000 }],
+      paidCount: 1,
+      complete: true,
+    });
   });
 });
 
 describe("givenThisYear refunds", () => {
+  it("keeps annual paid and processing amounts in their source currencies", () => {
+    const year = givenThisYear(
+      snapshot({
+        donations: [
+          donation({
+            id: "us",
+            amountCents: 5000,
+            currency: "usd",
+            refundedAmountCents: 500,
+          }),
+          donation({ id: "jp", amountCents: 1250, currency: "jpy" }),
+          donation({
+            id: "pending-jp",
+            amountCents: 800,
+            currency: "jpy",
+            status: "Processing",
+          }),
+        ],
+      }),
+      NOW,
+    );
+    expect(year.totals).toEqual([
+      { currency: "JPY", paidUnits: 1250, processingUnits: 800 },
+      { currency: "USD", paidUnits: 4500, processingUnits: 0 },
+    ]);
+    expect(year.paidCount).toBe(2);
+  });
+
   it("counts a partly refunded gift at what the donor still gave", () => {
     const year = givenThisYear(
       {
@@ -382,6 +417,9 @@ describe("givenThisYear refunds", () => {
       } as never,
       NOW,
     );
-    expect(year).toMatchObject({ paid: 60, paidCount: 1 });
+    expect(year).toMatchObject({
+      totals: [{ currency: "USD", paidUnits: 6000 }],
+      paidCount: 1,
+    });
   });
 });
