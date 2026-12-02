@@ -33,6 +33,7 @@ on:
     paths:
       - .github/workflows/local-supabase.yml
       - scripts/github/run-local-stack-suites.mjs
+      - scripts/github/local-stack-suite-profiles.mjs
       - tests/fixtures/local-stack-suite-environment.mjs
       - tests/fixtures/load-local-stack-suite.mjs
       - tests/unit/acceptance/**/local-stack.json

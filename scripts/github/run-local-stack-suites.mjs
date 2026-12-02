@@ -5,10 +5,10 @@ import { pathToFileURL } from "node:url";
 
 import { z } from "zod";
 
-import { localStackProfiles } from "../../tests/fixtures/local-stack-suite-environment.mjs";
+import { localStackProfiles } from "./local-stack-suite-profiles.mjs";
 
 const ROOT = "tests/unit/acceptance";
-const profileName = z.enum(localStackProfiles);
+const profileName = z.enum(Object.keys(localStackProfiles));
 const fixtureConfig = z.strictObject({
   postgrest: profileName.optional(),
   localstack: profileName.optional(),
@@ -62,7 +62,7 @@ export function discoverSuites(root = ROOT) {
       : "postgrest";
     const profile =
       config?.files?.[path.posix.basename(file)] ?? config?.[kind];
-    if (!profile || !localStackProfiles.includes(profile))
+    if (!profile || !Object.hasOwn(localStackProfiles, profile))
       throw new Error(`${file}: declare its fixture in local-stack.json`);
     selected.set(path.join(root, file).split(path.sep).join("/"), profile);
   }
