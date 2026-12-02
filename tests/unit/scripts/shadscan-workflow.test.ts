@@ -165,6 +165,29 @@ describe("Shadscan reporting workflow", () => {
     },
   );
 
+  it("checks develop, fetches the event merge, verifies both parents and then reads the classifier", () => {
+    const step = stepWith((candidate) => candidate.id === "review-class");
+    expect(evaluate(text(step.env?.MERGE_SHA), {})).toBe(MERGE);
+    expect(evaluate(text(step.env?.HEAD_SHA), {})).toBe(HEAD);
+    expect(step.env?.BASE_SHA).toBeUndefined();
+    const shell = run(step);
+    expect(shell).not.toMatch(/merge-base|--depth=32|BASE_SHA/);
+    const checks = [
+      /BASE_REF[^\n]*!= develop/,
+      /git [^\n]*fetch [^\n]*--depth=2\s+origin "\$MERGE_SHA"/,
+      /git show [^\n]*%P[^\n]*"\$MERGE_SHA"/,
+      /"\$second" != "\$HEAD_SHA"/,
+      /git show "\$first:scripts\/ci\/review-class.mjs"/,
+      /--base "\$first" --head "\$MERGE_SHA"/,
+    ];
+    let previous = -1;
+    for (const check of checks) {
+      const index = shell.search(check);
+      expect(index, String(check)).toBeGreaterThan(previous);
+      previous = index;
+    }
+  });
+
   it("isolates dependency installation and the audit from write permissions", () => {
     const { jobs = {} } = loadWorkflowDocument(
       ".github/workflows/shadscan.yml",
