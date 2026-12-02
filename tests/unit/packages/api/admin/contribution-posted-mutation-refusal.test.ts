@@ -55,7 +55,10 @@ vi.mock(
 import { buildContributionActionAvailability } from "../../../../../packages/api/src/admin/contribution-operations/action-availability";
 import { buildContributionDetail } from "../../../../../packages/api/src/admin/contribution-operations/detail-read-model";
 import { buildInlineContributionActions } from "../../../../../packages/api/src/admin/contribution-operations/inline-actions";
-import { applyContributionCorrection } from "../../../../../packages/api/src/admin/contribution-operations/operations";
+import {
+  applyContributionCorrection,
+  loadContributionDetailFromSupabase,
+} from "../../../../../packages/api/src/admin/contribution-operations/operations";
 import { refundContributionThroughStripe } from "../../../../../packages/api/src/admin/contribution-operations/refunds";
 import { POST } from "../../../../../packages/api/src/admin/contribution-operations/route";
 import { projectContributionDetailForViewer } from "../../../../../packages/api/src/admin/contribution-operations/viewer-projection";
@@ -856,6 +859,52 @@ describe("WP8b PR 2b R1: posted line-based gifts refuse refunds and corrections 
         /received and not counted/i,
       );
     }
+  });
+
+  it("shows the matching recovery reason on the gift's blocked posting action", async () => {
+    const { client } = makeAdminStub({
+      intakeFormat: "line_based",
+      stagedStatus: "needs_review",
+    });
+    const from = vi.mocked(client.from);
+    const original = from.getMockImplementation()!;
+    from.mockImplementation(((table: string) => {
+      if (table === "contribution_refund_attempts")
+        return makeTableChain({
+          data: [{ id: "live", state: "claimed" }],
+          error: null,
+        });
+      if (table === "contribution_operation_audit_events")
+        return makeTableChain({
+          data: [
+            {
+              operation: "refund",
+              reason: "Older payment requires review",
+              downstream_effects: { refundAttemptId: "old" },
+            },
+            {
+              operation: "refund",
+              reason: "The provider outcome could not be confirmed.",
+              downstream_effects: { refundAttemptId: "live" },
+            },
+          ],
+          error: null,
+        });
+      return original(table);
+    }) as typeof client.from);
+    const detail = await loadContributionDetailFromSupabase({
+      supabaseAdmin: client,
+      tenantId: TENANT_ID,
+      contributionId: DONATION_ID,
+    });
+    expect(
+      detail.actionAvailability.find(
+        (row) => row.actionType === "approve_staged_gift",
+      ),
+    ).toMatchObject({
+      available: false,
+      blockedReason: "The provider outcome could not be confirmed.",
+    });
   });
 
   it("A2: reserves the refund attempt in the database before calling any Stripe endpoint and never calls Stripe if concurrent posting won the lock", async () => {
