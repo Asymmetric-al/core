@@ -69,9 +69,9 @@ jobs:
         with:
           bun-version: ${{ env.BUN_VERSION }}
       - name: Install dependencies
-        run: bun ci --no-cache --backend=copyfile
-      - name: Verify installed canvas prebuild
-        run: bash scripts/github/canvas-prebuild.sh verify
+        run: |
+          bun ci --no-cache --backend=copyfile
+          bash scripts/github/canvas-prebuild.sh verify
       - name: Install PostgreSQL client
         run: bash scripts/github/install-postgresql-client.sh
       - name: Apply migrations
@@ -184,9 +184,9 @@ jobs:
         with:
           bun-version: ${{ env.BUN_VERSION }}
       - name: Install dependencies
-        run: bun ci --no-cache --backend=copyfile
-      - name: Verify installed canvas prebuild
-        run: bash scripts/github/canvas-prebuild.sh verify
+        run: |
+          bun ci --no-cache --backend=copyfile
+          bash scripts/github/canvas-prebuild.sh verify
       - name: Start donor app
         run: bash scripts/github/e2e-dev-server.sh donor start 3005
       - name: Wait for health endpoint

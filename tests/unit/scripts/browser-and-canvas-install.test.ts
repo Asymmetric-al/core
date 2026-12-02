@@ -65,18 +65,23 @@ it.each([
     const steps = loadWorkflowDocument(`.github/workflows/${workflow}.yml`)
       .jobs![name]!.steps!;
     const index = steps.findIndex(
-      (step) => step.run === "bun ci --no-cache --backend=copyfile",
+      (step) => step.name === "Install dependencies",
     );
     const install = steps[index]!;
     const stage = steps.find(
       (step) => step.run === "bash scripts/github/canvas-prebuild.sh stage",
     );
-    const verify = steps[index + 1];
+    const verifyCommand = "bash scripts/github/canvas-prebuild.sh verify";
+    const installSteps = [install];
+    if (steps[index + 1]?.run === verifyCommand)
+      installSteps.push(steps[index + 1]!);
     expect(index).toBeGreaterThan(0);
     expect(stage).toBeDefined();
     expect(steps.indexOf(stage!)).toBeLessThan(index);
-    expect(verify?.run).toBe("bash scripts/github/canvas-prebuild.sh verify");
-    for (const step of [stage!, verify!]) {
+    expect(
+      installSteps.flatMap((step) => step.run?.trim().split("\n")),
+    ).toEqual(["bun ci --no-cache --backend=copyfile", verifyCommand]);
+    for (const step of [stage!, ...installSteps]) {
       expect(step.if).toBe(install.if);
       expect(step["continue-on-error"]).toBeUndefined();
     }
