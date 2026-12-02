@@ -117,7 +117,7 @@ export function NavbarClient({
       {isHydrated ? <CurrentPathname onChange={setPathname} /> : null}
       <header>
         {/* The target is a <main id="main-content"> in every live Navbar
-          consumer: public (hero)/(solid) layouts and the donor dashboard. */}
+          consumer: the public (solid) layout and the donor dashboard. */}
         {/* react-doctor-disable-next-line react-doctor/anchor-target-exists */}
         <a
           href="#main-content"
