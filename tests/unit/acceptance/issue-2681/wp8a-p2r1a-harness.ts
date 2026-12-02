@@ -99,6 +99,39 @@ export async function attempt(
 
 export const refusal = (a: Attempt) => `${a.code} ${a.message}`;
 
+export async function legacySagaGift(
+  db: pg.Client,
+  tenantId: string,
+  amount = 4000,
+  key = `legacy-${randomUUID()}`,
+) {
+  await role(db, null);
+  const donorId = (
+    await db.query(
+      `INSERT INTO public.donors (tenant_id, party_id, giving_preferences, total_given)
+       VALUES ($1, public.donor_party_for_insert($1, NULL, NULL, NULL), '{}'::jsonb, 0)
+       RETURNING id`,
+      [tenantId],
+    )
+  ).rows[0].id as string;
+  const donationId = (
+    await db.query(
+      `INSERT INTO public.donations (tenant_id, donor_id, amount, currency, status)
+       VALUES ($1, $2, $3, 'usd', 'processing') RETURNING id`,
+      [tenantId, donorId, amount],
+    )
+  ).rows[0].id as string;
+  const outboxId = (
+    await db.query(
+      `INSERT INTO public.donation_saga_outbox
+         (tenant_id, donation_id, donor_id, amount, currency, idempotency_key, status, next_attempt_at)
+       VALUES ($1, $2, $3, $4, 'usd', $5, 'pending', now()) RETURNING id`,
+      [tenantId, donationId, donorId, amount, key],
+    )
+  ).rows[0].id as string;
+  return { donation_id: donationId, outbox_id: outboxId, donor_id: donorId };
+}
+
 export async function grant(db: pg.Client, statements: string[]) {
   await role(db, null);
   await db.query(

@@ -77,15 +77,15 @@ export default function RootLayout({
         ) : null}
       </head>
       <body className={`${fontVariables} font-sans antialiased`}>
-        <div className="app-root">
-          <ThemeProvider
-            attribute="class"
-            defaultTheme="light"
-            forcedTheme="light"
-            enableSystem={false}
-            storageKey="admin-theme"
-            disableTransitionOnChange
-          >
+        <ThemeProvider
+          attribute="class"
+          defaultTheme="light"
+          forcedTheme="light"
+          enableSystem={false}
+          storageKey="admin-theme"
+          disableTransitionOnChange
+        >
+          <div className="app-root">
             <BoneyardRegistry />
             <PayloadClipboardGuard />
             {/* A navigation across the tenant segment's boundary loads a
@@ -103,8 +103,8 @@ export default function RootLayout({
             </ScopeReloadNotices>
             <AdminTanStackDevtools />
             <Toaster />
-          </ThemeProvider>
-        </div>
+          </div>
+        </ThemeProvider>
       </body>
     </html>
   );

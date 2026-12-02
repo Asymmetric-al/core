@@ -9,9 +9,8 @@ import {
   AvatarFallback,
   AvatarImage,
 } from "@asym/ui/components/shadcn/avatar";
-import { Badge } from "@asym/ui/components/shadcn/badge";
 import { SharedNamedViewTransition } from "@asym/ui/components/view-transitions";
-import { MapPin, ShieldCheck } from "lucide-react";
+import { MapPin } from "lucide-react";
 import Image from "next/image";
 
 import type { FieldWorker } from "@/lib/mock-data";
@@ -72,9 +71,6 @@ export function WorkerProfileHeroWithViewTransitions({
                 {worker.title}
               </h1>
             </SharedNamedViewTransition>
-            <Badge variant="success">
-              <ShieldCheck aria-hidden="true" /> Verified
-            </Badge>
           </div>
           <p className="text-muted-foreground font-medium text-sm">
             {worker.category}

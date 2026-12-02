@@ -477,7 +477,6 @@ its owner and grantee (`tenant_guard`) unchanged.
 | `private.money_norm(text)`, `private.money_entered_name(text, text)`, `private.money_duplicate_donors(uuid, text, text, jsonb, uuid)`, `private.money_large_gift_hold(bigint, text, bigint)` | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `public.line_based_gift_lines(uuid, uuid[])`                                                                                                                                                 | DEFINER  | `postgres` (owner), `service_role`      |
 | `public.actor_gifts_without_donor(uuid, uuid)`                                                                                                                                               | DEFINER  | `postgres` (owner), `service_role`      |
-| `public.donor_portal_lifetime(uuid, uuid, uuid[])`                                                                                                                                           | DEFINER  | `postgres` (owner), `service_role`      |
 | `private.staged_gifts_hold_guard()` (trigger)                                                                                                                                                | DEFINER  | `postgres` (owner)                      |
 
 `public.actor_gifts_without_donor(uuid, uuid)` (fix round F2) is a
@@ -489,7 +488,8 @@ with its owner and grants unchanged and its search path emptied.
 2857 item 8, `20261127050000_wp8a2_rest2a_item_zero.sql`) is a
 `postgres`-owned STABLE definer with EXECUTE for `service_role` only: the
 sum and count of a person's settled gifts, by the portal list's ownership
-filters, so the lifetime figures do not depend on the 250 rows it shows.
+filters, so the lifetime figures do not depend on the 250 rows it shows. WP8b pull request 1 (`20261201030000`) drops it, with its grant;
+`public.donor_portal_login_lifetime(uuid, uuid, uuid)` stays.
 
 Each revokes `PUBLIC`, `anon`, `authenticated` and `service_role` by name
 before granting (`20261127030100_wp8a2_rest_holds.sql`,
@@ -1030,6 +1030,84 @@ policy, no API grant); the checked intake verifies the decision against that
 row and begins the gift through the unchanged `tenant_guard.begin_line_gift`.
 `public.purge_intake_attempts` is replaced with its owner, security and
 grantees unchanged; it also removes expired pause rows.
+
+## Functions changed by AL-2681 (WP8b pull request 1, the contract)
+
+| Function                                                 | Security | EXECUTE grantees (exact) |
+| -------------------------------------------------------- | -------- | ------------------------ |
+| `private.stripe_raw_events_sealed()` (trigger)           | INVOKER  | `postgres` (owner)       |
+| `private.donation_saga_outbox_legacy_frozen()` (trigger) | INVOKER  | `postgres` (owner)       |
+
+`20261201030000_wp8b_contract.sql` drops, with their grants, the legacy
+saga's thirteen signatures: `public.begin_donation_saga`,
+`public.atomic_create_donation_with_audit`,
+`public.claim_donation_saga_event`, `public.claim_due_donation_saga_events`,
+`public.claim_donation_saga_event_with_fee_quote`,
+`public.complete_donation_saga_event`, both
+`public.record_donation_saga_failure` overloads,
+`public.claim_stripe_raw_event`, `public.complete_stripe_raw_event`,
+`public.record_stripe_raw_event_failure`, the three-argument
+`public.replace_staged_gift_allocations(uuid, uuid, jsonb)` and
+`public.donor_portal_lifetime(uuid, uuid, uuid[])`. The four-argument
+`public.replace_staged_gift_allocations`, `public.donor_party_for_insert`,
+`public.donor_portal_login_lifetime` and the anonymous
+`public.checkout_giving_config(text, jsonb, text, uuid)` stay.
+`private.donations_intake_generation()`, `private.staged_gifts_generation()`
+and `private.donation_saga_outbox_kind()` are replaced with their owner,
+security and grantees unchanged; each now refuses a legacy-format row to
+every role but `postgres` (`23514`). `private.stripe_raw_events_sealed()` is
+a `postgres`-owned invoker with EXECUTE revoked from `PUBLIC`, `anon`,
+`authenticated` and `service_role` by name; it backs the triggers that refuse
+every write to `public.stripe_raw_events` (`23514`).
+`private.donation_saga_outbox_legacy_frozen()` is a `postgres`-owned invoker
+with EXECUTE revoked from `PUBLIC`, `anon`, `authenticated` and
+`service_role` by name; it backs the triggers that refuse an update, delete
+or truncate of a `legacy_saga` outbox row to every role but `postgres`
+(`23514`).
+
+## Functions added by AL-2676 (N5 pull request 1, domain onboarding and proofs)
+
+| Function                                                                               | Security | EXECUTE grantees (exact)                |
+| -------------------------------------------------------------------------------------- | -------- | --------------------------------------- |
+| `public.start_domain_verification(uuid, text, uuid, text[], text)`                     | INVOKER  | `postgres` (owner), `authenticated`     |
+| `public.cancel_domain_verification(uuid, uuid)`                                        | INVOKER  | `postgres` (owner), `authenticated`     |
+| `public.touch_domain_verification_check(uuid, uuid)`                                   | INVOKER  | `postgres` (owner), `authenticated`     |
+| `public.read_tenant_domain_onboarding(uuid)`                                           | INVOKER  | `postgres` (owner), `authenticated`     |
+| `public.activate_domain(uuid, text)`                                                   | INVOKER  | `postgres` (owner), `authenticated`     |
+| `public.start_first_domain_verification(uuid, text, uuid, text[], text, text)`         | INVOKER  | `postgres` (owner), `authenticated`     |
+| `public.touch_operator_domain_verification_check(uuid, uuid)`                          | INVOKER  | `postgres` (owner), `authenticated`     |
+| `public.record_domain_attachment(uuid, text, text)`                                    | INVOKER  | `postgres` (owner), `authenticated`     |
+| `public.designate_first_home(uuid, text, text)`                                        | INVOKER  | `postgres` (owner), `authenticated`     |
+| `public.read_operator_domain_onboarding(uuid)`                                         | INVOKER  | `postgres` (owner), `authenticated`     |
+| `public.claim_verified_domain(uuid, timestamptz, jsonb)`                               | INVOKER  | `postgres` (owner), `service_role`      |
+| `public.record_domain_check(bigint, timestamptz, text, uuid, uuid, jsonb)`             | INVOKER  | `postgres` (owner), `service_role`      |
+| `tenant_guard.start_domain_verification(uuid, text, uuid, text[], text)`               | DEFINER  | `tenant_guard` (owner), `authenticated` |
+| `tenant_guard.cancel_domain_verification(uuid, uuid)`                                  | DEFINER  | `tenant_guard` (owner), `authenticated` |
+| `tenant_guard.touch_domain_verification_check(uuid, uuid)`                             | DEFINER  | `tenant_guard` (owner), `authenticated` |
+| `tenant_guard.read_tenant_domain_onboarding(uuid)`                                     | DEFINER  | `tenant_guard` (owner), `authenticated` |
+| `tenant_guard.activate_domain(uuid, text)`                                             | DEFINER  | `tenant_guard` (owner), `authenticated` |
+| `tenant_guard.claim_verified_domain(uuid, uuid, timestamptz, jsonb)`                   | DEFINER  | `tenant_guard` (owner), `service_role`  |
+| `tenant_guard.record_domain_check(uuid, bigint, timestamptz, text, uuid, uuid, jsonb)` | DEFINER  | `tenant_guard` (owner), `service_role`  |
+| `platform.start_first_domain_verification(uuid, text, uuid, text[], text, text)`       | DEFINER  | `postgres` (owner), `authenticated`     |
+| `platform.touch_operator_domain_verification_check(uuid, uuid)`                        | DEFINER  | `postgres` (owner), `authenticated`     |
+| `platform.record_domain_attachment(uuid, text, text)`                                  | DEFINER  | `postgres` (owner), `authenticated`     |
+| `platform.designate_first_home(uuid, text, text)`                                      | DEFINER  | `postgres` (owner), `authenticated`     |
+| `platform.read_operator_domain_onboarding(uuid)`                                       | DEFINER  | `postgres` (owner), `authenticated`     |
+| `private.validate_domain_host(text)`                                                   | INVOKER  | `postgres` (owner), `tenant_guard`      |
+| `private.is_reserved_domain_host(text)`                                                | DEFINER  | `postgres` (owner), `tenant_guard`      |
+| `private.is_domain_onboarding_enabled(uuid)`                                           | DEFINER  | `postgres` (owner), `tenant_guard`      |
+| `private.claim_site_domain(uuid, uuid, timestamptz, jsonb)`                            | DEFINER  | `postgres` (owner), `tenant_guard`      |
+| `private.record_site_domain_check(uuid, bigint, timestamptz, text, uuid, uuid, jsonb)` | DEFINER  | `postgres` (owner), `tenant_guard`      |
+| `private.activate_site_domain(uuid, text, uuid, uuid)`                                 | DEFINER  | `postgres` (owner), `tenant_guard`      |
+
+Migrations `20261201040000` and `20261201040100` revoke `PUBLIC`, `anon`,
+`authenticated` and `service_role` by name before granting. `public.site_domains`
+and `public.site_domains_generation_seq` keep owner-only writes and zero new
+write grants; the worker wrappers `public.claim_verified_domain` and
+`public.record_domain_check` take no host or tenant argument and anchor
+`tenant_id` from `public.site_domain_verification_attempts` (`service_role`
+column `SELECT (id, tenant_id)`) and `public.site_domains` (existing
+`service_role` column `SELECT (generation, tenant_id)`).
 
 ## Functions added by AL-2680 (WP7 pull request 3, Publish)
 

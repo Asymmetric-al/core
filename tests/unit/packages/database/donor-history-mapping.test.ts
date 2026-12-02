@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 
-import { toDonorHistoryTransaction } from "../../../../packages/database/collections/donor-history";
+import {
+  toDonorHistoryTransaction,
+  toDonorHistoryTransactions,
+} from "../../../../packages/database/collections/donor-history";
 
 const gift = {
   id: "gift-1",
@@ -24,6 +27,27 @@ const gift = {
 };
 
 describe("donor history rows", () => {
+  it("retains the original amount, currency and refund and identifies the bounded history window", () => {
+    const donations = [
+      { ...gift, currency: "CAD", refundedAmount: 12.25 },
+      { ...gift, id: "older", date: "2025-12-31" },
+    ];
+    const [newer, older] = toDonorHistoryTransactions({
+      donations,
+      donationsComplete: false,
+    });
+    expect(newer).toMatchObject({
+      amount: 50,
+      currency: "CAD",
+      refundedAmount: 12.25,
+    });
+    expect(newer?.olderGiftsOmitted).toBeFalsy();
+    expect(older?.olderGiftsOmitted).toBe(true);
+    expect(
+      toDonorHistoryTransactions({ donations })[1]?.olderGiftsOmitted,
+    ).toBeFalsy();
+  });
+
   it("names the missionary a gift supports and the fund separately", () => {
     expect(toDonorHistoryTransaction(gift)).toEqual({
       id: "gift-1",

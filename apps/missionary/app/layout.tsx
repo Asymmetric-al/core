@@ -156,15 +156,15 @@ export default function RootLayout({
         ) : null}
       </head>
       <body className={`${fontVariables} font-sans antialiased`}>
-        <div className="app-root">
-          <ThemeProvider
-            attribute="class"
-            defaultTheme="light"
-            forcedTheme="light"
-            enableSystem={false}
-            storageKey="missionary-theme"
-            disableTransitionOnChange
-          >
+        <ThemeProvider
+          attribute="class"
+          defaultTheme="light"
+          forcedTheme="light"
+          enableSystem={false}
+          storageKey="missionary-theme"
+          disableTransitionOnChange
+        >
+          <div className="app-root">
             <BoneyardRegistry />
             {/* A navigation across the tenant segment's boundary loads a
                 new document (AL-2675). So the `workspace` element below, built
@@ -197,8 +197,8 @@ export default function RootLayout({
               </TenantSegmentBoundary>
             </ScopeReloadNotices>
             <Toaster />
-          </ThemeProvider>
-        </div>
+          </div>
+        </ThemeProvider>
       </body>
     </html>
   );

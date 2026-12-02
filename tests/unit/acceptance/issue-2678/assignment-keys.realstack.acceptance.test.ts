@@ -138,7 +138,7 @@ describe.skipIf(!ADMIN_URL)(
       };
     }
 
-    it("1. derives the key on insert, through each table's live writer or as owner where it has none: a post, a task, a follow and a follower request for (TA, P) get MA, an owner-written donor gets MA, and a saga donor, which names no worker, gets NULL (red: 42703)", async () => {
+    it("1. derives the key on insert, through each table's live writer or as owner where it has none: a post, a task, a follow and a follower request for (TA, P) get MA, an owner-written donor gets MA, and a giver's donor, which names no worker, gets NULL (red: 42703) (D-18, AL-2681 WP8b: begin_donation_saga, which wrote that donor at the base, is dropped; the donor is the Party writer's insert it made)", async () => {
       await within(async () => {
         const giver = randomUUID();
         await db.query(
@@ -146,8 +146,9 @@ describe.skipIf(!ADMIN_URL)(
           [giver],
         );
         await db.query(
-          "select public.begin_donation_saga(p_tenant_id => $1, p_profile_id => $2, p_actor_user_id => $2, p_amount => 500, p_idempotency_key => $3)",
-          [id.TA, giver, randomUUID()],
+          `insert into public.donors (tenant_id, party_id, profile_id, giving_preferences, total_given)
+           values ($1, public.donor_party_for_insert($1, $2, null, null), $2, '{}'::jsonb, 0)`,
+          [id.TA, giver],
         );
         const saga = await db.query(
           "select id from public.donors where tenant_id = $1 and profile_id = $2",

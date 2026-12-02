@@ -1,0 +1,80 @@
+{
+  "source": "Hosted W6 trace and isolated Chromium with the current Workers directory and form. The local browser controlled the legal-entity GET and worker POST. Tenant routing, database persistence and the Home count still belong to the hosted W6 suite.",
+  "hosted": {
+    "hostedCommit": "9795b44ae",
+    "run": 46640848587,
+    "job": 142619441755,
+    "artifact": 15487442157,
+    "read": {
+      "route": "/api/admin/workers/legal-entities",
+      "status": 200,
+      "returnedEntities": 1,
+      "durationMs": 1712
+    },
+    "submitFinishedMsAfterReadStarted": 978,
+    "readStillPendingMs": 734,
+    "validationSeenInDOM": true,
+    "numberOfWorkerCreateRequests": 0
+  },
+  "before": [
+    {
+      "mode": "early-single",
+      "stale": true,
+      "picker": true,
+      "reasonFocused": true,
+      "posts": 0
+    },
+    {
+      "mode": "ready-single",
+      "stale": false,
+      "picker": false,
+      "reasonFocused": true,
+      "posts": 1,
+      "status": 201,
+      "readback": true,
+      "errors": []
+    },
+    {
+      "mode": "ready-multi",
+      "stale": false,
+      "picker": true,
+      "reasonFocused": true,
+      "posts": 1,
+      "status": 201,
+      "readback": true,
+      "errors": []
+    }
+  ],
+  "after": [
+    {
+      "mode": "early-single",
+      "stale": false,
+      "picker": false,
+      "reasonFocused": true,
+      "posts": 1,
+      "status": 201,
+      "readback": true,
+      "errors": []
+    },
+    {
+      "mode": "ready-single",
+      "stale": false,
+      "picker": false,
+      "reasonFocused": true,
+      "posts": 1,
+      "status": 201,
+      "readback": true,
+      "errors": []
+    },
+    {
+      "mode": "ready-multi",
+      "stale": false,
+      "picker": true,
+      "reasonFocused": true,
+      "posts": 1,
+      "status": 201,
+      "readback": true,
+      "errors": []
+    }
+  ]
+}

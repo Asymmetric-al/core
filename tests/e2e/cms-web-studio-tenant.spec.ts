@@ -2,6 +2,7 @@ import {
   expect as baseExpect,
   errors as playwrightErrors,
   test,
+  type APIResponse,
   type Locator,
   type Page,
   type Request,
@@ -701,6 +702,7 @@ test("@cms a person in two organizations sees each one's pages, documents and me
   const stamp = `wsten-${Date.now()}`;
   const created: Array<[string, "pages", string]> = [];
   const relabelled: Array<[string, string, string]> = [];
+  const failures: unknown[] = [];
 
   try {
     // No choice yet: Web Studio asks, and never picks the first.
@@ -806,25 +808,62 @@ test("@cms a person in two organizations sees each one's pages, documents and me
       );
       auditReceived(await received.stop(), otherTitle, where);
     }
-  } finally {
-    if (!signsInThroughStub) {
+  } catch (error) {
+    failures.push(error);
+  }
+
+  async function finishCleanup(request: Promise<APIResponse>) {
+    try {
+      const response = await request;
+      if (!response.ok()) {
+        throw new Error(
+          `Fixture cleanup returned HTTP ${response.status()} for ${new URL(response.url()).pathname}`,
+        );
+      }
+    } catch (error) {
+      failures.push(error);
+    }
+  }
+
+  if (!signsInThroughStub) {
+    try {
       await deleteDocumentsInDb(
         "pages",
         created.map(([, , id]) => id),
       );
+    } catch (error) {
+      failures.push(error);
     }
-    for (const tenant of [DEMO, SECOND]) {
+  }
+
+  for (const tenant of [DEMO, SECOND]) {
+    try {
       await switchOrganization(page, base, tenant);
-      if (signsInThroughStub) {
-        for (const [owner, collection, id] of created) {
-          if (owner === tenant)
-            await deleteDocument(page, base, collection, id);
+    } catch (error) {
+      failures.push(error);
+      continue;
+    }
+    if (signsInThroughStub) {
+      for (const [owner, collection, id] of created) {
+        if (owner === tenant) {
+          await finishCleanup(
+            deleteDocument(page, base, collection, id, { maxRetries: 1 }),
+          );
         }
       }
-      for (const [owner, id, alt] of relabelled) {
-        if (owner === tenant) await restoreMediaAlt(page, base, id, alt);
+    }
+    for (const [owner, id, alt] of relabelled) {
+      if (owner === tenant) {
+        await finishCleanup(restoreMediaAlt(page, base, id, alt));
       }
     }
+  }
+  if (failures.length === 1) throw failures[0];
+  if (failures.length > 1) {
+    throw new AggregateError(
+      failures,
+      "Web Studio tenant isolation or fixture cleanup failed",
+    );
   }
 });
 

@@ -77,6 +77,7 @@ function DataTableToolbarSearch<TData extends RowData>({
   urlStatePending,
   searchOpen,
   onSearchOpenChange,
+  clearSearchButton,
 }: {
   table: Table<TData>;
   searchKey?: string;
@@ -84,6 +85,7 @@ function DataTableToolbarSearch<TData extends RowData>({
   urlStatePending: boolean;
   searchOpen: boolean;
   onSearchOpenChange: React.Dispatch<React.SetStateAction<boolean>>;
+  clearSearchButton: React.ReactNode;
 }) {
   if (!searchKey) {
     return null;
@@ -94,6 +96,7 @@ function DataTableToolbarSearch<TData extends RowData>({
       <div className="relative hidden sm:block flex-1 max-w-sm">
         <Search className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
         <Input
+          data-table-search=""
           aria-label={searchPlaceholder}
           placeholder={searchPlaceholder}
           value={(table.getColumn(searchKey)?.getFilterValue() as string) ?? ""}
@@ -104,17 +107,7 @@ function DataTableToolbarSearch<TData extends RowData>({
           aria-busy={urlStatePending || undefined}
           className="h-9 pl-9 rounded-xl bg-background"
         />
-        {(table.getColumn(searchKey)?.getFilterValue() as string) && (
-          <Button
-            variant="ghost"
-            size="icon"
-            className="absolute right-1 top-1/2 -translate-y-1/2 size-7"
-            onClick={() => table.getColumn(searchKey)?.setFilterValue("")}
-            aria-label="Clear search"
-          >
-            <X className="size-3.5" />
-          </Button>
-        )}
+        {clearSearchButton}
       </div>
       <Button
         variant="outline"
@@ -289,6 +282,7 @@ function DataTableToolbarMobileSearch<TData extends RowData>({
   searchPlaceholder,
   urlStatePending,
   mobileSearchInputRef,
+  clearSearchButton,
 }: {
   table: Table<TData>;
   searchKey?: string;
@@ -296,6 +290,7 @@ function DataTableToolbarMobileSearch<TData extends RowData>({
   searchPlaceholder: string;
   urlStatePending: boolean;
   mobileSearchInputRef: React.RefObject<HTMLInputElement | null>;
+  clearSearchButton: React.ReactNode;
 }) {
   if (!searchKey || !searchOpen) {
     return null;
@@ -306,6 +301,7 @@ function DataTableToolbarMobileSearch<TData extends RowData>({
       <div className="relative">
         <Search className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
         <Input
+          data-table-search=""
           aria-label={searchPlaceholder}
           ref={mobileSearchInputRef}
           placeholder={searchPlaceholder}
@@ -317,17 +313,7 @@ function DataTableToolbarMobileSearch<TData extends RowData>({
           aria-busy={urlStatePending || undefined}
           className="h-10 pl-9 rounded-xl bg-background"
         />
-        {(table.getColumn(searchKey)?.getFilterValue() as string) && (
-          <Button
-            variant="ghost"
-            size="icon"
-            className="absolute right-1 top-1/2 -translate-y-1/2 size-8"
-            onClick={() => table.getColumn(searchKey)?.setFilterValue("")}
-            aria-label="Clear search"
-          >
-            <X className="size-4" />
-          </Button>
-        )}
+        {clearSearchButton}
       </div>
     </div>
   );
@@ -383,32 +369,64 @@ export function DataTableToolbarResponsive<TData extends RowData>({
 }: DataTableToolbarResponsiveProps<TData>) {
   const [mobileFiltersOpen, setMobileFiltersOpen] = React.useState(false);
   const [searchOpen, setSearchOpen] = React.useState(false);
-  const [resetRequested, setResetRequested] = React.useState(false);
-  const [resetFocused, setResetFocused] = React.useState(false);
+  const toolbarRef = React.useRef<HTMLDivElement>(null);
+  const [pendingAction, setPendingAction] = React.useState<{
+    kind: "reset" | "desktop" | "mobile";
+    button: HTMLButtonElement;
+  } | null>(null);
+  // v9 exposes render state via table.state.
+  const isFiltered = table.state.columnFilters.length > 0;
+  const searchColumn = searchKey ? table.getColumn(searchKey) : undefined;
+  const hasSearch = Boolean(searchColumn?.getFilterValue());
+  const actionWillDisappear =
+    pendingAction?.kind === "reset" ? !isFiltered : !hasSearch;
   const urlStatePendingRef = React.useRef(urlStatePending);
   const sawUrlStatePendingRef = React.useRef(false);
   React.useLayoutEffect(() => {
     urlStatePendingRef.current = urlStatePending;
-    if (urlStatePending && resetRequested) {
+    if (urlStatePending && pendingAction) {
       sawUrlStatePendingRef.current = true;
     }
-  }, [urlStatePending, resetRequested]);
+  }, [urlStatePending, pendingAction]);
   React.useEffect(() => {
-    if (urlStatePending || !resetRequested) return;
+    if (urlStatePending || !pendingAction) return;
+    const finish = () => {
+      const toolbar = toolbarRef.current;
+      if (
+        toolbar &&
+        actionWillDisappear &&
+        document.activeElement === pendingAction.button
+      ) {
+        const visible = Array.from(
+          toolbar.querySelectorAll<HTMLElement>(
+            'input[data-table-search]:enabled, button:enabled:not([aria-disabled="true"])',
+          ),
+        ).filter((control) => control.offsetWidth > 0);
+        const searchInput = visible.find(
+          (control) => control.tagName === "INPUT",
+        );
+        (searchInput ?? visible[0] ?? toolbar).focus();
+      }
+      setPendingAction(null);
+    };
     if (sawUrlStatePendingRef.current) {
       sawUrlStatePendingRef.current = false;
-      setResetRequested(false);
+      finish();
       return;
     }
     // Give the parent URL transition one macrotask to publish pending.
     const timeout = window.setTimeout(() => {
-      if (!urlStatePendingRef.current) setResetRequested(false);
+      if (!urlStatePendingRef.current) finish();
     }, 1);
     return () => window.clearTimeout(timeout);
-  }, [urlStatePending, resetRequested]);
+  }, [urlStatePending, pendingAction, actionWillDisappear]);
   const mobileSearchInputRef = React.useRef<HTMLInputElement>(null);
-  // v9 removed `table.getState()`; `table.state` is the render-read surface.
-  const isFiltered = table.state.columnFilters.length > 0;
+  const facetFields = filterFields.filter(
+    (field) => field.options?.length && table.getColumn(String(field.id)),
+  );
+  const hasFilterControls =
+    facetFields.length > 0 ||
+    (enableAdvancedFilter && advancedFilterFields.length > 0);
   const [localFilter, setLocalFilter] = React.useState<AdvancedFilterState>(
     advancedFilter ?? createEmptyFilterState(),
   );
@@ -442,8 +460,46 @@ export function DataTableToolbarResponsive<TData extends RowData>({
     mobileSearchInputRef.current?.focus();
   }, [searchOpen]);
 
+  function keepFocusedAction(
+    kind: "reset" | "desktop" | "mobile",
+    button: HTMLButtonElement,
+  ) {
+    if (button !== document.activeElement) return;
+    sawUrlStatePendingRef.current = false;
+    setPendingAction({ kind, button });
+  }
+
+  function renderClearSearch(layout: "desktop" | "mobile") {
+    const ownsFocus = pendingAction?.kind === layout;
+    if (!searchColumn || (!hasSearch && !ownsFocus)) return null;
+    return (
+      <Button
+        variant="ghost"
+        size="icon"
+        className={cn(
+          "absolute right-1 top-1/2 -translate-y-1/2",
+          layout === "mobile" ? "size-8" : "size-7",
+        )}
+        onClick={(event) => {
+          keepFocusedAction(layout, event.currentTarget);
+          searchColumn.setFilterValue("");
+        }}
+        onBlur={() => setPendingAction(null)}
+        disabled={!hasSearch || urlStatePending}
+        focusableWhenDisabled={ownsFocus}
+        aria-label="Clear search"
+      >
+        <X className={layout === "mobile" ? "size-4" : "size-3.5"} />
+      </Button>
+    );
+  }
+
   return (
-    <div className={cn("flex flex-col gap-3", className)}>
+    <div
+      ref={toolbarRef}
+      tabIndex={-1}
+      className={cn("flex flex-col gap-3", className)}
+    >
       <div className="flex items-center gap-2">
         <DataTableToolbarSearch
           table={table}
@@ -452,11 +508,12 @@ export function DataTableToolbarResponsive<TData extends RowData>({
           urlStatePending={urlStatePending}
           searchOpen={searchOpen}
           onSearchOpenChange={setSearchOpen}
+          clearSearchButton={renderClearSearch("desktop")}
         />
 
         <DataTableToolbarFacetFilters
           table={table}
-          filterFields={filterFields}
+          filterFields={facetFields}
           enableAdvancedFilter={enableAdvancedFilter}
           advancedFilterFields={advancedFilterFields}
           localFilter={localFilter}
@@ -464,34 +521,38 @@ export function DataTableToolbarResponsive<TData extends RowData>({
           urlStatePending={urlStatePending}
         />
 
-        <div className="lg:hidden">
-          <MobileFiltersDrawer
-            open={mobileFiltersOpen}
-            onOpenChange={setMobileFiltersOpen}
-            table={table}
-            filterFields={filterFields}
-            advancedFilterFields={advancedFilterFields}
-            advancedFilter={localFilter}
-            onAdvancedFilterChange={handleAdvancedFilterChange}
-            activeFilterCount={activeFilterCount}
-            onReset={resetAllFilters}
-            enableAdvancedFilter={enableAdvancedFilter}
-            urlStatePending={urlStatePending}
-          />
-        </div>
+        {hasFilterControls && (
+          <div className="lg:hidden">
+            <MobileFiltersDrawer
+              open={mobileFiltersOpen}
+              onOpenChange={setMobileFiltersOpen}
+              table={table}
+              filterFields={facetFields}
+              advancedFilterFields={advancedFilterFields}
+              advancedFilter={localFilter}
+              onAdvancedFilterChange={handleAdvancedFilterChange}
+              activeFilterCount={activeFilterCount}
+              onReset={resetAllFilters}
+              enableAdvancedFilter={enableAdvancedFilter}
+              urlStatePending={urlStatePending}
+            />
+          </div>
+        )}
 
-        {(isFiltered || (resetRequested && resetFocused)) && (
+        {(isFiltered || pendingAction?.kind === "reset") && (
           <Button
             variant="ghost"
-            onClick={() => {
-              setResetRequested(true);
+            onClick={(event) => {
+              keepFocusedAction("reset", event.currentTarget);
               resetAllFilters();
             }}
-            onFocus={() => setResetFocused(true)}
-            onBlur={() => setResetFocused(false)}
+            onBlur={() => setPendingAction(null)}
             disabled={!isFiltered || urlStatePending}
-            focusableWhenDisabled={resetRequested && resetFocused}
-            className="hidden lg:flex h-9 px-3 rounded-xl text-muted-foreground hover:text-foreground"
+            focusableWhenDisabled={pendingAction?.kind === "reset"}
+            className={cn(
+              "h-9 px-3 rounded-xl text-muted-foreground hover:text-foreground",
+              hasFilterControls && "hidden lg:flex",
+            )}
           >
             Reset
             <X className="ml-2 size-4" aria-hidden="true" />
@@ -518,6 +579,7 @@ export function DataTableToolbarResponsive<TData extends RowData>({
         searchPlaceholder={searchPlaceholder}
         urlStatePending={urlStatePending}
         mobileSearchInputRef={mobileSearchInputRef}
+        clearSearchButton={renderClearSearch("mobile")}
       />
 
       <DataTableToolbarActiveFilters

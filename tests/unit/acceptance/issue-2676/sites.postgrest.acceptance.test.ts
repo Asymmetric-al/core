@@ -115,6 +115,10 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           "insert into public.donor_account_brands(tenant_id,display_name) values ($1,'Sites fixture')",
           [tenant],
         );
+        await db.query(
+          "insert into private.domain_onboarding_enabled_tenants(tenant_id,reason) values ($1,'Sites fixture')",
+          [tenant],
+        );
         await db.query(claimSql({ host, tenant, site, proofs: 5 }));
         await db.query("commit");
       } catch (error) {
@@ -129,6 +133,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           await db.query("begin");
           try {
             for (const table of [
+              "private.domain_onboarding_enabled_tenants",
               "public.audit_logs",
               "public.donor_account_brands",
               "public.donor_portal_hosts",

@@ -1,5 +1,4 @@
 // @vitest-environment jsdom
-import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vitest";
 
@@ -26,8 +25,6 @@ it("labels the public worker profile as sample content", async () => {
   const note = root.querySelector('[role="note"]');
   expect(note?.textContent).toContain("Sample profile");
   expect(note?.textContent).toContain("funding progress");
-  // The hero shows a "Verified" badge; the notice must cover it too.
-  expect(note?.textContent).toContain("Verified");
-  // Every fact on the profile is demo data, not only the fields listed.
-  expect(note?.textContent).toContain("Everything on this profile");
+  expect(note?.textContent).toContain("updates on this profile are examples");
+  expect(root.textContent).not.toContain("Verified");
 });

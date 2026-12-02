@@ -1,39 +1,62 @@
-import { readFileSync } from "node:fs";
+/** @vitest-environment jsdom */
 
-import { describe, expect, it } from "vitest";
+import { createElement, type PropsWithChildren } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it, vi } from "vitest";
 
-const root = new URL("../../../../", import.meta.url);
+// eslint-disable-next-line no-restricted-imports -- AL-1967 Exercise sticky positioning in the actual staff shell.
+import { MCShell } from "../../../../apps/admin/app/mc-shell";
 
-function shellSource() {
-  return readFileSync(new URL("apps/admin/app/mc-shell.tsx", root), "utf8");
+vi.mock("@asym/lib/mission-control/context", () => ({
+  MCProvider: ({ children }: PropsWithChildren) => children,
+  useMC: () => ({ user: null, role: "admin", tenant: null }),
+}));
+vi.mock("next/navigation", () => ({
+  usePathname: () => "/crm",
+  useRouter: () => ({ push: vi.fn() }),
+}));
+vi.mock("../../../../apps/admin/app/eve/global-panel", () => ({
+  EveGlobalPanel: () => null,
+}));
+
+function renderShell() {
+  const markup = renderToStaticMarkup(
+    createElement(MCShell, {
+      children: createElement("h1", null, "CRM records"),
+    }),
+  );
+  return new DOMParser().parseFromString(markup, "text/html");
 }
 
 describe("Mission Control shell scrolling", () => {
-  it("lets the page scroll the window, so the header and sticky toolbars stay in view", () => {
-    const source = shellSource();
-    const shell = source.slice(source.indexOf("function ApplicationShell"));
-    // An overflow-hidden or overflow-auto ancestor that never scrolls becomes
-    // the sticky container: the header (sticky top-0) and the grid selection
-    // bars (sticky top-14) would then scroll away with the page.
-    const column = shell.match(/<div className="([^"]*)">\s*\{!fullscreen/);
-    expect(column).not.toBeNull();
-    expect(column![1]).not.toMatch(/overflow-(hidden|auto|scroll)/);
-    expect(column![1].split(" ")).toContain("min-w-0");
+  it("leaves the window as the scroll container for the header and route toolbars", () => {
+    const shell = renderShell();
+    const header = shell.querySelector("header")!;
+    const main = shell.querySelector("main")!;
+    const column = header.parentElement!;
+    expect(column.contains(main)).toBe(true);
+    expect(column.classList).toContain("min-w-0");
+    expect(main.classList).toContain("min-w-0");
 
-    const main = shell.match(
-      /<RouteMainViewTransitionBoundary className="([^"]*)"/,
-    );
-    expect(main).not.toBeNull();
-    expect(main![1]).not.toMatch(/overflow-(hidden|auto|scroll)/);
-    expect(main![1].split(" ")).toContain("min-w-0");
+    // An overflow ancestor can capture sticky positioning even if it never scrolls.
+    for (const start of [header, main]) {
+      for (
+        let element: Element | null = start;
+        element;
+        element = element.parentElement
+      ) {
+        expect(element.className).not.toMatch(
+          /(?:^|[\s:])!?overflow(?:-[xy])?-(?:hidden|auto|scroll)(?=!?\s|!?$)/,
+        );
+      }
+    }
   });
 
-  it("keeps the pinned header opaque, so scrolled content never shows through", () => {
-    const source = shellSource();
-    const header = source.match(/<header className="([^"]*)"/);
-    expect(header).not.toBeNull();
-    const classes = header![1].split(" ");
-    expect(classes).toContain("bg-background");
-    expect(header![1]).not.toMatch(/bg-background\/\d+|backdrop-blur/);
+  it("pins the opaque header at the top of the viewport", () => {
+    const header = renderShell().querySelector("header")!;
+    expect([...header.classList]).toEqual(
+      expect.arrayContaining(["sticky", "top-0", "bg-background"]),
+    );
+    expect(header.className).not.toMatch(/bg-background\/\d+|backdrop-blur/);
   });
 });
