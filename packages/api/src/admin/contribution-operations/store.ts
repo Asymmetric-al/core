@@ -676,7 +676,12 @@ export async function convergePendingContributionRefundWorkflow(input: {
   supabaseAdmin: SupabaseAdmin;
   attempt: ContributionRefundAttempt;
   providerOutcome: ContributionProviderOutcome & {
-    status: "succeeded" | "failed" | "canceled" | "requires_action";
+    status:
+      | "succeeded"
+      | "local_update_failed"
+      | "failed"
+      | "canceled"
+      | "requires_action";
   };
 }): Promise<{ converged: boolean }> {
   // Terminal attempt outcomes are immutable. Duplicate or out-of-order

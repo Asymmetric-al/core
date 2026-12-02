@@ -2473,20 +2473,20 @@ BEGIN
     IF v_current_status <> 'pending' THEN
       RETURN false;
     END IF;
-  ELSIF v_next_status NOT IN ('succeeded', 'failed', 'canceled') THEN
+  ELSIF v_next_status NOT IN ('succeeded', 'local_update_failed', 'failed', 'canceled') THEN
     RETURN false;
   END IF;
 
   v_now := pg_catalog.clock_timestamp();
   v_correction_id := COALESCE(p_correction_id, v_attempt.correction_id);
 
-  IF v_correction_id IS NOT NULL AND v_next_status IN ('succeeded', 'failed', 'canceled') THEN
+  IF v_correction_id IS NOT NULL AND v_next_status IN ('succeeded', 'local_update_failed', 'failed', 'canceled') THEN
     v_corr_status := CASE WHEN v_next_status = 'succeeded' THEN 'applied' ELSE 'failed' END;
     UPDATE public.contribution_corrections AS c
        SET status = v_corr_status,
            provider_outcome = p_provider_outcome,
            applied_at = CASE WHEN v_corr_status = 'applied' THEN v_now ELSE NULL END,
-           failed_at = CASE WHEN v_corr_status = 'failed' THEN v_now ELSE NULL END
+           failed_at = CASE WHEN v_next_status IN ('failed', 'canceled') THEN v_now ELSE NULL END
      WHERE c.id = v_correction_id
        AND c.tenant_id = p_tenant_id
        AND c.donation_id = v_attempt.donation_id

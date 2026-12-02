@@ -14,6 +14,9 @@ import { markStagedGiftRefunded } from "../giving/staged-gifts";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 import type Stripe from "stripe";
 
+export const REFUND_LOCAL_MATCH_FAILED =
+  "The Stripe refund succeeded but no local donation record matched the refunded charge. Reconcile the gift against the provider reference.";
+
 export interface StripeRefundOutcome {
   action: string;
   donationId?: string;
@@ -272,7 +275,11 @@ export async function reconcileStripeRefundLifecycle(params: {
     };
   }
 
-  if (refund.status === "pending" || refund.status === "requires_action") {
+  if (
+    refund.status !== "succeeded" &&
+    refund.status !== "failed" &&
+    refund.status !== "canceled"
+  ) {
     if (
       attempt.providerOutcome?.status === "pending" &&
       refund.status === "requires_action"
@@ -317,44 +324,60 @@ export async function reconcileStripeRefundLifecycle(params: {
     };
   }
 
-  const stripe =
-    params.stripe ??
-    (await createTenantStripeRefundClient({ supabaseAdmin, tenantId }));
-  let charge: Stripe.Charge;
-  if (typeof refund.charge === "object" && refund.charge !== null) {
-    charge = refund.charge;
-  } else {
-    const chargeId = getStripeObjectId(refund.charge);
-    if (!chargeId) {
-      throw new Error("Stripe refund did not identify a charge to reconcile.");
+  let localOutcome: StripeRefundOutcome | undefined;
+  let localFailure: string | undefined;
+  try {
+    let charge = typeof refund.charge === "object" ? refund.charge : null;
+    if (!charge) {
+      const chargeId = getStripeObjectId(refund.charge);
+      if (!chargeId)
+        throw new Error(
+          "Stripe refund did not identify a charge to reconcile.",
+        );
+      const stripe =
+        params.stripe ??
+        (await createTenantStripeRefundClient({ supabaseAdmin, tenantId }));
+      charge = await stripe.charges.retrieve(chargeId);
     }
-    charge = await stripe.charges.retrieve(chargeId);
+    localOutcome = await applyRefundedChargeToDonation(supabaseAdmin, charge, {
+      tenantId,
+      knownRefundIds: [refund.id],
+    });
+    if (
+      localOutcome.action === "charge_refund_missing_payment_intent" ||
+      localOutcome.action === "charge_refund_not_matched"
+    )
+      localFailure = REFUND_LOCAL_MATCH_FAILED;
+  } catch {
+    localFailure =
+      "The provider refund succeeded but the local update failed. Reconcile this gift against the provider reference.";
   }
 
-  const localOutcome = await applyRefundedChargeToDonation(
-    supabaseAdmin,
-    charge,
-    { tenantId, knownRefundIds: [refund.id] },
-  );
-  if (
-    localOutcome.action === "charge_refund_missing_payment_intent" ||
-    localOutcome.action === "charge_refund_not_matched"
-  ) {
-    throw new Error("Stripe refund did not converge to a local donation.");
-  }
-
-  await convergePendingContributionRefundWorkflow({
+  const { converged } = await convergePendingContributionRefundWorkflow({
     supabaseAdmin,
     attempt,
     providerOutcome: {
       provider: "stripe",
-      status: "succeeded",
+      status: localFailure ? "local_update_failed" : "succeeded",
       referenceId: refund.id,
+      ...(localFailure
+        ? { errorCode: "local_update_failed", errorMessage: localFailure }
+        : {}),
     },
   });
 
+  if (localFailure)
+    return {
+      action: converged
+        ? "refund_local_update_failed"
+        : "refund_already_reconciled",
+      handled: true,
+      donationId: attempt.donationId,
+      providerRefundId: refund.id,
+    };
   return {
     ...localOutcome,
+    handled: true,
     action: "refund_succeeded",
     providerRefundId: refund.id,
   };
@@ -620,8 +643,7 @@ export async function reconcileAgedClaimedContributionRefundAttempt(params: {
         ) {
           outcomeStatus = "local_update_failed";
           errorCode = "local_update_failed";
-          errorMessage =
-            "The Stripe refund succeeded but no local donation record matched the refunded charge. Reconcile the gift against the provider reference.";
+          errorMessage = REFUND_LOCAL_MATCH_FAILED;
         }
       } catch {
         outcomeStatus = "local_update_failed";

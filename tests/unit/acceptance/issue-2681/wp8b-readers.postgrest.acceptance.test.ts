@@ -465,6 +465,14 @@ describe.skipIf(!ready)(
             charge: { ...charge },
           };
         });
+        const readSettlement = vi
+          .fn()
+          .mockRejectedValueOnce(new Error("provider read unavailable"))
+          .mockImplementation(async () => ({
+            id: firstReference,
+            status: "succeeded",
+            charge: { ...charge },
+          }));
         const stripe = {
           charges: { retrieve: vi.fn(async () => ({ ...charge })) },
           paymentIntents: {
@@ -472,14 +480,10 @@ describe.skipIf(!ready)(
           },
           refunds: {
             create,
-            retrieve: vi
-              .fn()
-              .mockRejectedValueOnce(new Error("provider read unavailable"))
-              .mockImplementation(async () => ({
-                id: firstReference,
-                status: "succeeded",
-                charge: { ...charge },
-              })),
+            retrieve: (id: string) =>
+              id === firstReference
+                ? readSettlement()
+                : Promise.resolve({ id, status: "pending" }),
           },
         };
         vi.mocked(resolveTenantStripe).mockResolvedValue({
@@ -562,14 +566,15 @@ describe.skipIf(!ready)(
           const events = async () =>
             (
               await db.query(
-                "SELECT id, provider_outcome->>'status' AS status FROM public.contribution_operation_audit_events WHERE correction_id=$1 ORDER BY created_at, id",
-                [correctionId],
+                "SELECT id, correction_id, provider_outcome->>'status' AS status FROM public.contribution_operation_audit_events WHERE tenant_id=$1 AND donation_id=$2 AND operation='refund' ORDER BY created_at, id",
+                [fx.A.tenant, donationId],
               )
             ).rows;
           const recorded = await events();
           expect(recorded).toEqual([
             {
               id: first.executionRecord!.auditEventId,
+              correction_id: correctionId,
               status: initialStatus,
             },
           ]);
@@ -581,7 +586,7 @@ describe.skipIf(!ready)(
           ).toBe(false);
           expect(await events()).toEqual(recorded);
           expect(await outcome()).toEqual(settled);
-          expect(stripe.refunds.retrieve).toHaveBeenCalledTimes(2);
+          expect(readSettlement).toHaveBeenCalledTimes(2);
         }
         const detail = await loadContributionDetailFromSupabase({
           supabaseAdmin: admin() as never,

@@ -13,6 +13,7 @@ import { ApiHttpError, ApiOperatorRefusal } from "../../shared/http-errors";
 import { createStripeClient } from "../../stripe/client";
 import {
   applyRefundedChargeToDonation,
+  REFUND_LOCAL_MATCH_FAILED,
   submitRefundParameters,
   describeStripeRefundError,
   retrieveLiveChargeForRefund,
@@ -383,8 +384,7 @@ export async function refundContributionThroughStripe(
         status: "local_update_failed",
         referenceId: refund.id,
         errorCode: "local_update_failed",
-        errorMessage:
-          "The Stripe refund succeeded but no local donation record matched the refunded charge. Reconcile the gift against the provider reference.",
+        errorMessage: REFUND_LOCAL_MATCH_FAILED,
       });
     }
 
