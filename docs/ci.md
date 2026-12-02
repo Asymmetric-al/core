@@ -218,72 +218,35 @@ The release command checks deployment discipline, full local CI preflight, and t
 `HEAD` is already reachable from fetched `develop`, then summarizes deployment
 impact before pushing to `origin/production`.
 
-**One full profile per release (AL-2671).** The command runs
-`bun run ci:preflight -- --full` itself, once, before any push, as it always
-did, with the repository's hooks or without them. Until 2 December 2026 the
-push it made ran the same profile a second time in the pre-push hook. The hook
-now skips that second run for the command's own push and for no other. The
-command pushes the commit its gate ran on, by its name, never `HEAD`.
+**The push is the commit the gates ran on (AL-2671).** The command reads the
+commit once, at its start. It computes the deployment impact for that commit
+and pushes it by its name (`<commit>:refs/heads/production`), never `HEAD`.
+After its gates, right before its last read of the release blockers and the
+push, it checks that `HEAD` is still that commit and that no tracked file or
+index entry differs from it, and refuses otherwise.
 
-**The gate ran on the commit.** Before its gate the command reads Git's own
-record of the moves of `HEAD` in the release checkout, and again when the gate
-has ended. It refuses, writes no proof and pushes nothing when the record
-changed, even if `HEAD` is back where it was; when `HEAD` is not the commit at
-the end; and when the index or a tracked file differs from the commit at the
-end. It does not see a tracked file that was edited and restored by hand while
-the gate ran: the release checkout is the releasing person's alone for the
-length of the gate.
-
-**What the hook skips, and when.** It skips its profile only when all of this
-holds:
-
-- the push updates `refs/heads/production` and nothing else, and deletes
-  nothing;
-- it carries the release marker and the reason that the guard already
-  requires;
-- the command's proof holds. After its profile has passed, the command writes
-  a file into a fresh directory that only the releasing person can enter and
-  names it in the environment of its own push
-  (`ASYM_RELEASE_PRODUCTION_PROOF`). The file says which commit the full
-  profile passed on, when, which process wrote it, and which remote the
-  command pushes to: its name and a digest of its push address, never the
-  address. The hook accepts it only as a plain file of the releasing person's
-  that nobody else can read, for exactly the commit being pushed, to exactly
-  the remote and address Git names in the hook's own arguments, within fifteen
-  minutes of the profile's end, and while the process that wrote it is still
-  running.
-
-The hook removes the proof when it accepts it, and the command removes the
-directory when it exits. A stale or a copied proof is therefore stopped by
-five limits: one commit, one remote, one push, one running command and a
-quarter of an hour. A push to another remote that runs this hook with the same
-environment, a mirror for one, does not use the proof up and runs the profile.
-In every other case the hook is the hook of `develop`: it runs the profile it
-would have run, prints what it would have printed and reads nothing.
-`scripts/git/pre-push-guard.mjs` is unchanged, and `scripts/git/pre-push.mjs`
-differs from `develop`'s by added lines only.
-
-The proof is neither a secret nor a signature. A person who writes one by hand
-skips only the hook's duplicate run, as `git push --no-verify` would, and
-GitHub's protection of `production` still requires the six checks.
-
-**The six required checks are GitHub's to require.** The command does not read
-them. The protection of `production` evaluates `ci-gate`, `e2e-gate`,
-`e2e-smoke-gate`, `migrate`, `release-source-gate` and `smoke` on the commit
-at the moment of the push and refuses a commit that is not green. Read them on
-the release pull request's own runs before starting the command
-(`docs/ops/release-job.md`, step 4): GitHub's refusal comes only after the
-local profile has run.
+**Two full runs, as before.** The command runs
+`bun run ci:preflight -- --full` itself, and the pre-push hook runs the full
+profile again at the push: the second run is the check that the tree being
+pushed is the tree that was tested. `scripts/git/pre-push.mjs` and
+`scripts/git/pre-push-guard.mjs` are unchanged. GitHub's protection of
+`production` requires the six checks (`ci-gate`, `e2e-gate`,
+`e2e-smoke-gate`, `migrate`, `release-source-gate` and `smoke`) on the commit
+at the push. The command reads none of them: `docs/ops/release-job.md`, step
+4, says how to wait for them.
 
 **Release blockers.** The command reads them at its start and again right
-before the push. When the hook has skipped its profile it reads them once
-more. Each read is made against github.com, whatever host the environment
-names, and an answer or a row it cannot read is a refusal.
+before the push. Each read is made against github.com, whatever host the
+environment names, and a label answer or an issue row it cannot read is a
+refusal.
 
-What stays open: a blocker labelled after the last read and before GitHub
-receives the push is not seen, and GitHub does not enforce the label. Without
-the repository's hooks the command's read right before the push is the last
-one, as before. The push starts the Release
+What stays open: between the command's last check and the hook's run the
+checkout could be moved by hand; the hook then tests what is checked out while
+the commit the command named is pushed. The release checkout is the releasing
+person's alone for the length of the release. A blocker labelled after the
+last read is not seen, and GitHub does not enforce the label.
+
+The push starts the Release
 workflow, which is the only thing that deploys production; Vercel's Git
 integration deploys no branch (`apps/*/vercel.json`).
 Emergency bypasses require an explicit reason:
@@ -869,7 +832,7 @@ Vercel's Git integration deploys no branch in any of the three app configs; prod
 
 The existing same-repository, non-draft, `qa:smoke` gate is retained. The preview helper pins Vercel CLI, checks the selected Core app/team, pulls preview settings from the monorepo root, builds locally, and uploads prebuilt output. It removes local `.vercel` state before each app and in a finalizer, and suppresses raw CLI output that could contain environment values. Build output and downloaded environment files must never become diagnostic artifacts.
 
-Production branch protections and source ancestry checks are unchanged. `release:production` always uses `ci:preflight -- --full`, including when its source is `develop`. Since AL-2671 its own push does not run that profile a second time in the pre-push hook, which still runs it for any other authorized push to `production` (see "Production release guard" above).
+Production branch protections and source ancestry checks are unchanged. `release:production` always uses `ci:preflight -- --full`, including when its source is `develop`.
 
 ## Self-hosted runner security
 

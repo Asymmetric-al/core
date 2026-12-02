@@ -42,58 +42,39 @@ unless the repo is in a release-ready state:
   preflight and again right before the push; see [Release blockers](#release-blockers))
 - deployment discipline verifier passes
 - full local `ci:preflight` passes
-- `HEAD` did not move while those gates ran, and the index and the tracked
-  files are the commit's when they have ended
 - release HEAD is already reachable from the fetched `develop` branch
-- deployment impact is summarized before pushing the commit the gates ran on
-  to `origin/production`, by its name
+- deployment impact is summarized for the commit the gates ran on
+- right before the push, `HEAD` is still that commit and no tracked file or
+  index entry differs from it
+- that commit is pushed to `origin/production` by its name, never `HEAD`
 
 The command sets an internal release env var so the pre-push hook can tell a
 checked production release apart from an accidental direct push.
 
-**One full profile per release (AL-2671).** The command runs the full local
-profile itself, once, as it always did. Until 2 December 2026 the push it made
-ran the same profile a second time in the pre-push hook. For the command's own
-push, and for no other, the hook now skips that second run. It does so only
-when the push updates `production` and nothing else, carries the release
-marker and reason, and the command's proof holds: a file the command writes
-after its profile has passed, in a fresh directory that only the releasing
-person can enter, which names the commit, the time, the process that wrote it
-and the remote it pushes to. The hook accepts it for exactly the commit and
-the remote of the push being made, within fifteen minutes, while that process
-is still running, and removes it when it does. A stale or a copied proof fits
-no other commit, no other remote and no second push. In every other case the
-hook behaves exactly as it did before: an ordinary push, a direct push to
-`production`, a push to a mirror and the emergency push are unchanged.
+**The push is the commit the gates ran on (AL-2671).** The command reads the
+commit once, at its start, and everything after uses that commit: the check
+against `develop`, the deployment impact and the push
+(`<commit>:refs/heads/production`). A `HEAD` that has moved, or a tracked file
+that differs, when the gates have ended is a refusal, and nothing is pushed.
 
-What this proof is and is not: it tells the hook that the command already ran
-the full profile on this commit; a person who forges it skips only the hook's
-duplicate run, as `--no-verify` would, and GitHub's own protection of
-`production` still requires the six checks.
+**Two full runs, as before.** The command runs the full local profile itself,
+and the pre-push hook runs it again at the push. The second run is the check
+that the tree being pushed is the tree that was tested. GitHub's protection of
+`production` requires the six checks on the commit at the push; the command
+reads none of them, so read them on the release pull request's own runs before
+you start it ([the release job runbook](./release-job.md), step 4).
 
-**The gate ran on the commit.** The command compares Git's own record of the
-moves of `HEAD` before its gates and after them, and refuses when `HEAD` moved
-at any moment in between, even if it is back. What this does not see is a
-tracked file that was edited and restored by hand while the gates ran: the
-release checkout is the releasing person's alone for the length of the gate.
-
-**The six required checks are GitHub's to require.** The command reads none of
-them. GitHub's protection of `production` evaluates them on the commit at the
-push and refuses a commit that is not green. Read them on the release pull
-request's own runs before you start the command
-([the release job runbook](./release-job.md), step 4).
-
-What stays open: a `release-blocker` label applied after the last read and
-before GitHub receives the push does not stop that release, since GitHub does
-not enforce the label.
+What stays open: between the command's last check and the hook's run the
+checkout could be moved by hand. The hook then tests what is checked out while
+the commit the command named is pushed. The release checkout is the releasing
+person's alone for the length of the release.
 
 ## Guardrails
 
 - Direct `git push origin production` is blocked by `.husky/pre-push`.
 - Non-production pushes run the fast preflight profile
-  (`bun run ci:preflight -- --fast`). The release command runs the full
-  profile with every app compiled, and so does the hook for any other
-  authorized push to `production`.
+  (`bun run ci:preflight -- --fast`); a production push from the release
+  command runs the full profile with every app compiled.
 - Emergency production pushes require a visible reason:
 
   ```bash
@@ -111,9 +92,7 @@ requests and closed issues carrying the label are ignored.
 
 `bun run release:production` checks for blockers twice: right after the branch
 and clean-worktree checks (before the slow gates), and again right before the
-push, so a label applied during the preflight still stops the release. For the
-command's own push the pre-push hook, when it has skipped its profile, reads
-them a third time. When
+push, so a label applied during the preflight still stops the release. When
 blockers exist it prints each issue's number, title and URL and exits non-zero
 without pushing. The logic lives in `scripts/release/release-blockers.mjs`.
 
@@ -121,11 +100,13 @@ The check fails closed. It refuses the release when it cannot prove there are
 zero blockers: `gh` missing or not authenticated, a network, API or pagination
 error, a timeout, unparseable output, or a missing `release-blocker` label. It
 asks github.com, whatever host the environment names. A label answer that is
-not the label, an issue row that lacks its state or its pull-request field, a
-state other than open or closed and a pull-request field that is not an object
-are refused like an API error, never read as "not open". An empty list is read
-as "none open": the two commands issue 2277 accepted print nothing for none,
-and its acceptance tests pin that.
+not the label or whose name is not a text, an issue row that lacks its state
+or its pull-request field, a state other than open or closed and a
+pull-request field that is not an object are refused like an API error, never
+read as "not open". An empty list is read as "none open": the two commands
+issue 2277 accepted print nothing for none, and its acceptance tests pin that.
+For the same reason an answer that is no list and that the accepted filter
+turns into nothing (an empty object) cannot be told from an empty list.
 
 - **Auth:** the check uses your existing `gh` CLI login. Run `gh auth status`
   before releasing. The repo holds no token and the script never reads one.
