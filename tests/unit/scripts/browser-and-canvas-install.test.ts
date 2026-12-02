@@ -15,6 +15,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   loadWorkflowDocument,
   parseWorkflowSource,
+  resolveRunSettings,
   workflowJobs,
   type WorkflowStep,
 } from "../helpers/workflow-yaml";
@@ -110,6 +111,11 @@ function expectInstallCommands(installSteps: WorkflowStep[]) {
     "bun ci --no-cache --backend=copyfile",
     verifyCommand,
   ]);
+  if (installSteps.length === 1)
+    expect(
+      [undefined, "bash", "sh"],
+      "combined install shell must stop on failure",
+    ).toContain(resolveRunSettings(installSteps[0]!).shell.value);
 }
 
 it.each([
