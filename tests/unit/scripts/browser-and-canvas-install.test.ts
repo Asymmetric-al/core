@@ -1,8 +1,8 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import {
-  existsSync,
   mkdtempSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
@@ -64,19 +64,17 @@ const installerJobs = [
 
 function directInstallerJobs(directory: string) {
   const found: string[] = [];
-  for (const [workflow, name] of installerJobs) {
-    const file = workflow + ".yml";
-    if (!existsSync(join(directory, file))) continue;
-    const steps =
-      loadWorkflowDocument(join(directory, file)).jobs?.[name]?.steps ?? [];
-    if (
-      steps.some((step) =>
-        /install-canvas-deps\.sh|bunx\s+playwright\s+install/.test(
-          step.run ?? "",
-        ),
-      )
-    )
-      found.push(file + ": " + name);
+  const legacyInstaller =
+    /\binstall-canvas-deps\.sh\b|\bbunx\s+(?:--no-install\s+)?playwright\s+install\b/;
+  for (const file of readdirSync(directory).filter((name) =>
+    /\.ya?ml$/.test(name),
+  )) {
+    const { jobs } = loadWorkflowDocument(join(directory, file));
+    for (const [name, job] of Object.entries(jobs ?? {})) {
+      if (job.steps?.some((step) => legacyInstaller.test(step.run ?? ""))) {
+        found.push(file + ": " + name);
+      }
+    }
   }
   return found;
 }
