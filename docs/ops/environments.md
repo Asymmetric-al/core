@@ -60,7 +60,7 @@ Set the following values in Vercel **Preview** scope for all three projects:
 | `NEXT_PUBLIC_SENTRY_DSN`             | Preview Sentry DSN                    | Optional in preview                        |
 | `NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME`  | Preview/shared Cloudinary cloud name  | Non-secret identifier                      |
 
-`STRIPE_WEBHOOK_SECRET` is intentionally not set for preview. Preview URLs are ephemeral and do not receive Stripe webhooks; `@asym/env` allows this variable to be omitted when `VERCEL_ENV === "preview"`. It signed the legacy `/api/webhooks/stripe` route, which AL-2681 part C-2b retired: no route reads it, though `@asym/env` still requires it in protected deployments until it leaves the schema. `STRIPE_CONNECT_WEBHOOK_SECRET` is likewise unset in local and preview environments; while unset, `apps/admin` `/api/webhooks/stripe-connect` answers `503` without touching the database. The connected-accounts endpoint is a Stripe event destination on the platform's own account ("Events from: Your account"), payload style **thin**, subscribed to the Accounts v2 account events `v2.core.account.created`, `v2.core.account.updated`, `v2.core.account.closed`, `v2.core.account[requirements].updated` and `v2.core.account[configuration.merchant].capability_status_updated`; `STRIPE_CONNECT_WEBHOOK_SECRET` is that destination's own signing secret. A thin event names the account but carries no state, so the endpoint reads the account from Stripe with `STRIPE_SECRET_KEY` before it changes a binding. In this program that key must be a test key (`sk_test_` or `rk_test_`): onboarding and the endpoint refuse a live key.
+`STRIPE_WEBHOOK_SECRET` left `@asym/env` in AL-2681 WP8b. It signed the legacy `/api/webhooks/stripe` route, which AL-2681 part C-2b retired, and no environment needs it; it is removed from the three Vercel projects once that release is live. `STRIPE_CONNECT_WEBHOOK_SECRET` is likewise unset in local and preview environments; while unset, `apps/admin` `/api/webhooks/stripe-connect` answers `503` without touching the database. The connected-accounts endpoint is a Stripe event destination on the platform's own account ("Events from: Your account"), payload style **thin**, subscribed to the Accounts v2 account events `v2.core.account.created`, `v2.core.account.updated`, `v2.core.account.closed`, `v2.core.account[requirements].updated` and `v2.core.account[configuration.merchant].capability_status_updated`; `STRIPE_CONNECT_WEBHOOK_SECRET` is that destination's own signing secret. A thin event names the account but carries no state, so the endpoint reads the account from Stripe with `STRIPE_SECRET_KEY` before it changes a binding. In this program that key must be a test key (`sk_test_` or `rk_test_`): onboarding and the endpoint refuse a live key.
 
 ### 4.2 Layered monorepo build controls
 
@@ -245,7 +245,6 @@ For each Vercel project (`admin`, `donor`, `missionary`):
 | `SUPABASE_SERVICE_ROLE_KEY`          |
 | `STRIPE_SECRET_KEY`                  |
 | `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` |
-| `STRIPE_WEBHOOK_SECRET`              |
 | `NEXT_PUBLIC_APP_URL`                |
 | `NEXT_PUBLIC_SITE_URL`               |
 | `INNGEST_EVENT_KEY`                  |
@@ -390,7 +389,6 @@ Set these Vercel variables in the **Production** scope before deploying:
 | `SUPABASE_SERVICE_ROLE_KEY`            | Yes                       | Yes                         | Yes                      | Server-only key from that same project                                                                                                                                    |
 | `STRIPE_SECRET_KEY`                    | Yes                       | Yes                         | Yes                      | Use test mode pending live cutover; not observable from the public bundle                                                                                                 |
 | `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY`   | Yes                       | Yes                         | Yes                      | Use test mode; verify the delivered bundle before accepting the release                                                                                                   |
-| `STRIPE_WEBHOOK_SECRET`                | Yes                       | Yes                         | Yes                      | Legacy: its `/api/webhooks/stripe` route was retired (AL-2681 part C-2b) and no route reads it; `@asym/env` still requires it until it leaves the schema                  |
 | `STRIPE_CONNECT_WEBHOOK_SECRET`        | Optional until configured | No                          | No                       | Signing secret (`whsec_...`) of the thin event destination for Accounts v2 account events at `/api/webhooks/stripe-connect`; returns `503` while unset                    |
 | `STRIPE_PAYMENT_EVENTS_WEBHOOK_SECRET` | Optional until configured | No                          | No                       | Signing secret (`whsec_...`) of the snapshot event destination for connected accounts' payment events at `/api/webhooks/stripe-payment-events`; returns `503` while unset |
 | `TURNSTILE_SECRET_KEY`                 | No                        | Optional until giving opens | No                       | Secret of this environment's Cloudflare Turnstile key pair; server-only                                                                                                   |
@@ -424,7 +422,7 @@ Production Stripe webhook endpoints:
 | Admin | `https://admin.asymmetric.al/api/webhooks/stripe-connect` (event destination: events from your account, thin payload, Accounts v2 account events; uses `STRIPE_CONNECT_WEBHOOK_SECRET`) |
 | Admin | `https://admin.asymmetric.al/api/webhooks/stripe-payment-events` (connected accounts' payment events, snapshot payload; uses `STRIPE_PAYMENT_EVENTS_WEBHOOK_SECRET`)                    |
 
-The legacy `/api/webhooks/stripe` endpoint on admin, donor and missionary, with its `payment_intent.*` and `charge.refunded` subscription, was retired in AL-2681 part C-2b; delete it in Stripe. The `/api/webhooks/stripe-connect` destination takes Accounts v2 account events as thin payloads, and its signing secret goes only in `STRIPE_CONNECT_WEBHOOK_SECRET` on the admin app, never in `STRIPE_WEBHOOK_SECRET`. For a settings-only production change there is no commit or push. Dispatch **Release** anew with operation `release` and `apps: all`; check that the plan logged `build` for admin, donor and missionary and that each production domain serves the ID the run logged.
+The legacy `/api/webhooks/stripe` endpoint on admin, donor and missionary, with its `payment_intent.*` and `charge.refunded` subscription, was retired in AL-2681 part C-2b; delete it in Stripe. The `/api/webhooks/stripe-connect` destination takes Accounts v2 account events as thin payloads, and its signing secret goes only in `STRIPE_CONNECT_WEBHOOK_SECRET` on the admin app. For a settings-only production change there is no commit or push. Dispatch **Release** anew with operation `release` and `apps: all`; check that the plan logged `build` for admin, donor and missionary and that each production domain serves the ID the run logged.
 
 Production Resend webhook endpoint:
 
@@ -471,9 +469,6 @@ defaults to dry-run. The workflow reads these GitHub secret names:
 
 - `STRIPE_SECRET_KEY`
 - `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY`
-- `ADMIN_STRIPE_WEBHOOK_SECRET`
-- `DONOR_STRIPE_WEBHOOK_SECRET`
-- `MISSIONARY_STRIPE_WEBHOOK_SECRET`
 - `SENTRY_DSN`
 - `NEXT_PUBLIC_SENTRY_DSN`
 - `SENTRY_AUTH_TOKEN` (targeted only when source map upload is required)

@@ -384,12 +384,6 @@ describe.skipIf(!local)(
   },
 );
 
-/**
- * Criterion 15 (scope amendment, issue comment 6388667290): overlapping first
- * gifts through `begin_donation_saga`, the RPC behind POST /api/donate. A
- * third session holds SHARE on donors (blocks INSERT, not SELECT) until both
- * calls have looked up the donor and wait to insert, then lets them go.
- */
 const TC = "22540000-0000-4000-8000-00000000000c";
 const ROUNDS = 3;
 const pid = (n: number) =>
@@ -419,93 +413,48 @@ async function beginDonationSaga(
   }
 }
 
-async function firstGiftRace(profile: string, round: number) {
-  const [lock, a, b] = [0, 1, 2].map(
-    () => new pg.Client({ connectionString: URL_ }),
-  );
-  await Promise.all([lock, a, b].map((c) => c!.connect()));
-  try {
-    const pids = await Promise.all(
-      [a, b].map(
-        async (c) => (await c!.query("SELECT pg_backend_pid() p")).rows[0].p,
-      ),
-    );
-    await lock!.query("BEGIN; LOCK TABLE public.donors IN SHARE MODE;");
-    const gifts = [a, b].map((c, i) =>
-      beginDonationSaga(c!, {
-        p_tenant_id: TC,
-        p_profile_id: profile,
-        p_actor_user_id: profile,
-        p_missionary_id: null,
-        p_fund_id: null,
-        p_amount: 1000 + i,
-        p_currency: "usd",
-        p_idempotency_key: `acc2254-c15-${round}-${i}`,
-        p_ip_address: null,
-        p_user_agent: "acc2254",
-      }),
-    );
-    for (let t = 0; ; t++) {
-      const waiting = await lock!.query(
-        `SELECT count(*) FILTER (WHERE relation = 'public.donors'::regclass)::int donors,
-                count(*) FILTER (WHERE locktype = 'advisory')::int writer
-           FROM pg_locks WHERE NOT granted AND pid = ANY($1)`,
-        [pids],
-      );
-      if (waiting.rows[0].donors === 1 && waiting.rows[0].writer === 1) break;
-      expect(
-        t,
-        "one gift reaches the donor insert and the other the Party writer's lock",
-      ).toBeLessThan(400);
-      await new Promise((r) => setTimeout(r, 25));
-    }
-    await lock!.query("ROLLBACK");
-    return await Promise.all(gifts);
-  } finally {
-    await Promise.all([lock, a, b].map((c) => c!.end()));
-  }
-}
-
 describe.skipIf(!local)(
   "#2254 criterion 15 (amendment 6388667290): concurrent first gifts",
   () => {
     afterAll(() => {
       q(CLEAN_C);
     });
-    it(`criterion 15: two overlapping first gifts for one profile, different idempotency keys, both succeed on one donor (x${ROUNDS}); D-18, AL-2678: the donor's Party is removed with it before its tenant; D-18, AL-2678 WP5 rest: the Party writer now adds that Party, and a gift looks up the person's donor under the writer's lock, so the first gift queues on the donors lock this case holds while the second queues on the writer's lock until the first commits`, async () => {
+    it(`criterion 15: a first gift for a profile through begin_donation_saga, the RPC POST /api/donate called, is 42883 and writes no donor, gift or outbox row (x${ROUNDS}) (D-18, AL-2681 WP8b: the saga is dropped; at the base two overlapping first gifts with different keys both succeeded on one donor)`, async () => {
       q(
         `${CLEAN_C} INSERT INTO public.tenants(id,name,slug) VALUES ('${TC}','acc2254 c','acc2254-c');
         INSERT INTO auth.users(id) SELECT ('22540000-0000-4000-8000-' || lpad(to_hex(3072 + n), 12, '0'))::uuid FROM generate_series(1, ${ROUNDS}) n;`,
       );
-      for (let round = 1; round <= ROUNDS; round++) {
-        const profile = pid(round);
-        const results = await firstGiftRace(profile, round);
-        expect(
-          results.map((r) =>
-            r.ok ? `ok replayed=${r.replayed}` : `${r.code}: ${r.message}`,
-          ),
-          `round ${round}: no 500 / unique violation`,
-        ).toEqual(["ok replayed=false", "ok replayed=false"]);
-        expect(
-          q(`SELECT count(*) || '|' || count(DISTINCT o.donor_id) || '|' || count(DISTINCT d.id)
-          FROM public.donation_saga_outbox o JOIN public.donations d ON d.id = o.donation_id
-          JOIN public.donors r ON r.id = o.donor_id WHERE o.tenant_id = '${TC}' AND r.profile_id = '${profile}';`),
-          `round ${round}: two gifts on one donor`,
-        ).toBe("2|1|2");
-        expect(
-          q(
-            `SELECT count(*) FROM public.donors WHERE tenant_id = '${TC}' AND profile_id = '${profile}';`,
-          ),
-          `round ${round}: exactly one donors row`,
-        ).toBe("1");
+      const client = new pg.Client({ connectionString: URL_ });
+      await client.connect();
+      try {
+        for (let round = 1; round <= ROUNDS; round++) {
+          const profile = pid(round);
+          const result = await beginDonationSaga(client, {
+            p_tenant_id: TC,
+            p_profile_id: profile,
+            p_actor_user_id: profile,
+            p_amount: 1000,
+            p_idempotency_key: `acc2254-c15-${round}`,
+          });
+          expect(result.ok ? "ok" : result.code, `round ${round}`).toBe(
+            "42883",
+          );
+        }
+      } finally {
+        await client.end();
       }
+      expect(
+        q(
+          `SELECT (SELECT count(*) FROM public.donors WHERE tenant_id = '${TC}') || '|' || (SELECT count(*) FROM public.donations WHERE tenant_id = '${TC}') || '|' || (SELECT count(*) FROM public.donation_saga_outbox WHERE tenant_id = '${TC}');`,
+        ),
+      ).toBe("0|0|0");
     }, 60_000);
-    it("criterion 15: the normalized-email key cannot race through the saga (it never writes donors.email)", () => {
-      const src = q(
-        "SELECT string_agg(prosrc, E'\\n') FROM pg_proc WHERE proname = 'begin_donation_saga' AND pronamespace = 'public'::regnamespace;",
-      );
-      expect(src).toMatch(/INSERT INTO public\.donors/i);
-      expect(src, "saga writes no donor email").not.toMatch(/email/i);
+    it("criterion 15: the saga that held the normalized-email key's race is gone, and no gift writes donors.email (D-18, AL-2681 WP8b)", () => {
+      expect(
+        q(
+          "SELECT count(*) FROM pg_proc WHERE proname = 'begin_donation_saga' AND pronamespace = 'public'::regnamespace;",
+        ),
+      ).toBe("0");
       expect(
         q(
           `SELECT count(*) FROM public.donors WHERE tenant_id = '${TC}' AND (email IS NOT NULL OR email_normalized IS NOT NULL);`,

@@ -11,7 +11,6 @@ describe("collection registry", () => {
       supabaseTableCollectionRegistry.map((entry) => entry.name).toSorted(),
     ).toEqual([
       "assetsCollection",
-      "donationsCollection",
       "donorActivitiesCollection",
       "donorPledgesCollection",
       "donorsCollection",
