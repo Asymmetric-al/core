@@ -629,7 +629,7 @@ describe.skipIf(!ADMIN_URL)(
         );
         await replica(
           db,
-          `UPDATE public.mission_control_tasks AS t SET status = 'resolved'
+          `UPDATE public.mission_control_tasks AS t SET status = 'completed'
             WHERE t.tenant_id = $1 AND t.issue_type = 'payment_event_deferred'`,
           [fx.A.tenant],
         );
