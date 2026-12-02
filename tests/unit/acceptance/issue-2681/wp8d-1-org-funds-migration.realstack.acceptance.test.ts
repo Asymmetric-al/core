@@ -1813,9 +1813,10 @@ describe.skipIf(!ADMIN_URL)(
       filePath: string,
       appName: string,
       timeoutMs = 30_000,
+      bin = psqlBin,
     ) => {
       const child = spawn(
-        psqlBin,
+        bin,
         [
           targetUrl,
           "-X",
@@ -1944,6 +1945,25 @@ describe.skipIf(!ADMIN_URL)(
       }
       if (cleanupError) {
         throw cleanupError;
+      }
+    });
+
+    it("T8: a psql child that fails to start reaches the contention wait as its own start error, never as an unhandled rejection", async () => {
+      const app = `wp8d_t8_${suffix}`;
+      const proc = spawnPsqlFile(
+        dbUrlFor(d1DbName),
+        M2_PATH,
+        app,
+        30_000,
+        `wp8d-no-such-psql-${suffix}`,
+      );
+      try {
+        await expect(
+          waitForContention(admin, d1DbName, app, proc, "T8 psql", 5_000),
+        ).rejects.toThrow(/ENOENT/);
+        await expect(proc.done).rejects.toThrow(/ENOENT/);
+      } finally {
+        await proc.terminate();
       }
     });
 
