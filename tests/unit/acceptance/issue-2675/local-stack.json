@@ -1,0 +1,6 @@
+{
+  "postgrest": "missionary",
+  "files": {
+    "no-super-admin.postgrest.acceptance.test.ts": "authority"
+  }
+}

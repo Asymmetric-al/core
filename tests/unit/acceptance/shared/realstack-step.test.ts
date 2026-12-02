@@ -15,6 +15,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import ts from "typescript";
+import { discoverSuites } from "../../../../scripts/github/run-local-stack-suites.mjs";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -523,14 +524,9 @@ describe("required PostgREST suites run on the local Supabase stack (#2706)", ()
     "runs %s in a blocking step (AL-2680 fix round T7 adds the review routes)",
     (suite) => {
       const file = `${A}/${suite}.postgrest.acceptance.test.ts`;
-      const runs = job?.steps?.filter((step) =>
-        step.run
-          ?.split("\n")
-          .some(
-            (line) =>
-              line.startsWith("bunx vitest run --maxWorkers=1 ") &&
-              line.split(" ").includes(file),
-          ),
+      expect(discoverSuites().has(file)).toBe(true);
+      const runs = job?.steps?.filter(
+        (s) => s.run === "node scripts/github/run-local-stack-suites.mjs",
       );
       expect(runs).toHaveLength(1);
       expect(runs![0]!.if).toBe(SETUP_READY);
