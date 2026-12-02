@@ -170,51 +170,125 @@ it("runs each discovered suite once and continues past a failed child with a fai
       args: string[],
       options: { timeout?: number; env: Record<string, string> },
     ) => {
-      expect(args.slice(0, 5)).toEqual([
+      expect(args.slice(0, 4)).toEqual([
         "--import",
         "./tests/fixtures/load-local-stack-suite.mjs",
-        "node_modules/vitest/vitest.mjs",
-        "run",
-        "--maxWorkers=1",
+        path.resolve("scripts/github/run-local-stack-suites.mjs"),
+        "--vitest-batch",
       ]);
-      const files = args.slice(5);
+      const files = args.slice(4);
       const profile = suites.get(files[0]!);
       expect(options.env.ASYM_LOCAL_STACK_SUITE_PROFILE).toBe(profile);
       expect(options.timeout).toBe(
         ["operator", "signIn"].includes(profile) ? 600_000 : undefined,
       );
       seen.push(...files);
-      return { status: seen.length === files.length ? 1 : 0 };
+      return {
+        status: seen.length === files.length ? 1 : 0,
+        output: [
+          null,
+          null,
+          null,
+          files.map((f) => path.resolve(f)).join("\0"),
+        ],
+      };
     },
   );
   expect(result).toBe(1);
   expect(seen.sort()).toEqual([...suites.keys()].sort());
 });
 
-it("fails a zero-exit batch for the individual file with no passing case and still runs later suites", () => {
-  const first = "first.localstack.test.ts";
-  const skipped = "skipped.localstack.test.ts";
-  const later = "later.postgrest.acceptance.test.ts";
-  const suites = new Map([
-    [first, "signIn"],
-    [skipped, "signIn"],
-    [later, "identity"],
-  ]);
-  const calls: string[][] = [];
-  const error = vi.spyOn(console, "error").mockImplementation(() => {});
+it.each([
+  { secondFilePasses: true, expectedStatus: 0 },
+  { secondFilePasses: false, expectedStatus: 1 },
+])(
+  "checks each file in a zero-exit batch and runs later suites (second file passed: $secondFilePasses)",
+  ({ secondFilePasses, expectedStatus }) => {
+    const first = "first.localstack.test.ts";
+    const second = "second.localstack.test.ts";
+    const later = "later.postgrest.acceptance.test.ts";
+    const suites = new Map([
+      [first, "signIn"],
+      [second, "signIn"],
+      [later, "identity"],
+    ]);
+    const calls: string[][] = [];
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const status = runSuites(suites, (_exe: string, args: string[]) => {
+        const files = args.filter((arg) => suites.has(arg));
+        calls.push(files);
+        const passing = files.filter((f) => f !== second || secondFilePasses);
+        return {
+          status: 0,
+          output: [
+            null,
+            null,
+            null,
+            passing.map((f) => path.resolve(f)).join("\0"),
+          ],
+        };
+      });
+      expect(calls).toEqual([[first, second], [later]]);
+      expect(status).toBe(expectedStatus);
+      if (secondFilePasses) expect(error).not.toHaveBeenCalled();
+      else
+        expect(error).toHaveBeenCalledWith(
+          `No passing cases reported for ${second}`,
+        );
+    } finally {
+      error.mockRestore();
+    }
+  },
+);
+
+it("reports passing files from Vitest and preserves the child failure status", () => {
+  const root = mkdtempSync(path.join(tmpdir(), "local-stack-batch-"));
   try {
-    const status = runSuites(suites, (_exe: string, args: string[]) => {
-      const files = args.filter((arg) => suites.has(arg));
-      calls.push(files);
-      return { status: 0, output: [null, null, null, path.resolve(files[0]!)] };
-    });
-    expect(calls).toEqual([[first, skipped], [later]]);
-    expect(status).toBe(1);
-    expect(error).toHaveBeenCalledWith(expect.stringContaining(skipped));
+    writeFileSync(
+      path.join(root, "vitest.config.mjs"),
+      'export default {test:{globals:true,include:["*.test.mjs"]}}',
+    );
+    const first = path.join(root, "first.test.mjs");
+    const second = path.join(root, "second.test.mjs");
+    const failed = path.join(root, "failed.test.mjs");
+    writeFileSync(
+      first,
+      'describe("nested", () => { it("passes", () => {}); });',
+    );
+    writeFileSync(
+      second,
+      'it("passes", () => {}); it.skip("skips", () => {});',
+    );
+    writeFileSync(
+      failed,
+      'it("passes", () => {}); it("fails", () => { throw Error("fixture failure"); });',
+    );
+    const runner = path.resolve("scripts/github/run-local-stack-suites.mjs");
+    const batch = (...files: string[]) =>
+      spawnSync(process.execPath, [runner, "--vitest-batch", ...files], {
+        cwd: root,
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "pipe", "pipe"],
+        env: { ...process.env, GITHUB_ACTIONS: "", GITHUB_STEP_SUMMARY: "" },
+      });
+    const clean = batch(first, second);
+    expect(clean.status, clean.stderr).toBe(0);
+    expect(clean.output[3]!.split("\0").sort()).toEqual([first, second].sort());
+    writeFileSync(
+      second,
+      'describe.skip("unconfigured", () => { it("skips", () => {}); });',
+    );
+    const skipped = batch(first, second);
+    expect(skipped.status, skipped.stderr).toBe(0);
+    expect(skipped.output[3]).toBe(first);
+    const broken = batch(failed);
+    expect(broken.status).toBe(1);
+    expect(broken.output[3]).toBe(failed);
   } finally {
-    error.mockRestore();
+    rmSync(root, { recursive: true, force: true });
   }
-});
+}, 60_000);
 
 it("loads only the selected fixture’s values in the Vitest child and rejects a remote stack", () => {
   const root = mkdtempSync(path.join(tmpdir(), "local-stack-loader-"));

@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, globSync, readFileSync } from "node:fs";
+import { existsSync, globSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { z } from "zod";
 
@@ -70,6 +70,26 @@ export function discoverSuites(root = ROOT) {
   return selected;
 }
 
+const batchArgument = "--vitest-batch";
+const runnerPath = fileURLToPath(import.meta.url);
+
+async function runVitestBatch(files) {
+  if (!files.length)
+    throw new Error("A local stack batch needs at least one file");
+  const { startVitest } = await import("vitest/node");
+  const context = await startVitest(files, {
+    run: true,
+    watch: false,
+    maxWorkers: 1,
+  });
+  const passingFiles = context.state
+    .getTestModules()
+    .filter((module) => !module.children.allTests("passed").next().done)
+    .map((module) => path.resolve(module.moduleId));
+  writeFileSync(3, passingFiles.join("\0"));
+  await context.exit();
+}
+
 export function runSuites(suites, run) {
   let failed = false;
   const batches = new Map();
@@ -84,20 +104,29 @@ export function runSuites(suites, run) {
       [
         "--import",
         "./tests/fixtures/load-local-stack-suite.mjs",
-        "node_modules/vitest/vitest.mjs",
-        "run",
-        "--maxWorkers=1",
+        runnerPath,
+        batchArgument,
         ...files,
       ],
       {
         env: { ...process.env, ASYM_LOCAL_STACK_SUITE_PROFILE: profile },
-        stdio: "inherit",
+        stdio: ["inherit", "inherit", "inherit", "pipe"],
+        encoding: "utf8",
         shell: false,
         ...(["operator", "signIn"].includes(profile)
           ? { timeout: 600_000 }
           : {}),
       },
     );
+    const passingFiles = new Set(
+      (result.output?.[3] ?? "").toString().split("\0"),
+    );
+    for (const file of files) {
+      if (!passingFiles.has(path.resolve(file))) {
+        console.error(`No passing cases reported for ${file}`);
+        failed = true;
+      }
+    }
     if (result.status !== 0 || result.error) {
       console.error(`Local stack verification failed: ${files.join(", ")}`);
       failed = true;
@@ -110,5 +139,9 @@ if (
   process.argv[1] &&
   pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url
 ) {
-  process.exitCode = runSuites(discoverSuites(), spawnSync);
+  if (process.argv[2] === batchArgument) {
+    await runVitestBatch(process.argv.slice(3));
+  } else {
+    process.exitCode = runSuites(discoverSuites(), spawnSync);
+  }
 }
