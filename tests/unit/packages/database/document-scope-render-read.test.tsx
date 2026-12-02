@@ -1,7 +1,12 @@
 // @vitest-environment jsdom
 import { act, cleanup, render, screen } from "@testing-library/react";
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("react", async (importOriginal) => {
+  const react = await importOriginal<typeof import("react")>();
+  return { ...react, useSyncExternalStore: vi.fn(react.useSyncExternalStore) };
+});
 
 const reloadDocument = vi.hoisted(() => vi.fn());
 vi.mock(
@@ -33,6 +38,7 @@ const fetchMock = vi.fn(async () => Response.json({}));
 let errors: unknown[][] = [];
 
 beforeEach(() => {
+  vi.mocked(useSyncExternalStore).mockClear();
   reloadDocument.mockReset();
   fetchMock.mockReset();
   vi.stubGlobal("fetch", fetchMock);
@@ -53,39 +59,85 @@ afterEach(() => {
 });
 
 describe("AL-2671 N6 PR 1 addendum 2, E1: a render only reads the document's scope", () => {
-  it("a render that reads the scope after a sign-out elsewhere changes nothing while it renders, and the document then gives way", async () => {
+  it.each([
+    { signal: "stays cleared", restored: false },
+    { signal: "is restored before the microtask", restored: true },
+  ])(
+    "a render withholds the scope without notifying listeners, then the document gives way when the signal $signal",
+    async ({ restored }) => {
+      signalFor(SIGNAL_A);
+      vi.resetModules();
+      const mod = await import("../../../../packages/database/document-scope");
+      const reads: unknown[] = [];
+      const hookReads: unknown[] = [];
+      let rerender: () => void = () => undefined;
+
+      function GiftsReadingTheScope() {
+        const [, setTick] = useState(0);
+        rerender = () => setTick((tick) => tick + 1);
+        reads.push(mod.getDocumentScope());
+        hookReads.push([mod.useDocumentScope(), mod.useFixedDocumentScope()]);
+        return <p>gifts of the first person</p>;
+      }
+
+      render(
+        <mod.DocumentScopeProvider scope={SCOPE}>
+          <GiftsReadingTheScope />
+        </mod.DocumentScopeProvider>,
+      );
+      expect(reads.at(-1)).toEqual(SCOPE);
+      expect(screen.getByText("gifts of the first person")).toBeTruthy();
+
+      const [subscribe] = vi.mocked(useSyncExternalStore).mock.calls[0]!;
+      const listener = vi.fn();
+      const unsubscribe = subscribe(listener);
+      signalFor(null);
+      act(rerender);
+      expect(reads.at(-1)).toBeNull();
+      expect.soft(hookReads.at(-1)).toEqual([null, null]);
+      expect(listener).not.toHaveBeenCalled();
+      if (restored) signalFor(SIGNAL_A);
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(listener).toHaveBeenCalledTimes(1);
+      unsubscribe();
+
+      expect(
+        errors.some((args) =>
+          /Cannot update a component/.test(String(args[0])),
+        ),
+      ).toBe(false);
+      expect(reads.at(-1)).toBeNull();
+      expect(mod.getDocumentScope()).toBeNull();
+      expect(screen.queryByText("gifts of the first person")).toBeNull();
+      expect(reloadDocument).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it("withholds the observed scope from another read and an own-API send before the microtask runs", async () => {
     signalFor(SIGNAL_A);
     vi.resetModules();
     const mod = await import("../../../../packages/database/document-scope");
-    const reads: unknown[] = [];
-    let rerender: () => void = () => undefined;
-
-    function GiftsReadingTheScope() {
-      const [, setTick] = useState(0);
-      rerender = () => setTick((tick) => tick + 1);
-      reads.push(mod.getDocumentScope());
-      return <p>gifts of the first person</p>;
-    }
-
+    const { ownApiFetch } =
+      await import("../../../../packages/database/own-api");
     render(
       <mod.DocumentScopeProvider scope={SCOPE}>
-        <GiftsReadingTheScope />
+        gifts
       </mod.DocumentScopeProvider>,
     );
-    expect(reads.at(-1)).toEqual(SCOPE);
-    expect(screen.getByText("gifts of the first person")).toBeTruthy();
 
-    signalFor(null);
     await act(async () => {
-      rerender();
+      signalFor(null);
+      expect(mod.getDocumentScope()).toBeNull();
+      signalFor(SIGNAL_A);
+      expect.soft(mod.getDocumentScope()).toBeNull();
+      const response = ownApiFetch("/api/donor/portal");
+      expect.soft(fetchMock).not.toHaveBeenCalled();
+      expect((await response).headers.get("x-asym-scope-refused")).toBe(
+        "retired",
+      );
     });
-
-    expect(
-      errors.some((args) => /Cannot update a component/.test(String(args[0]))),
-    ).toBe(false);
-    expect(reads.at(-1)).toBeNull();
-    expect(mod.getDocumentScope()).toBeNull();
-    expect(screen.queryByText("gifts of the first person")).toBeNull();
     expect(reloadDocument).toHaveBeenCalledTimes(1);
   });
 
