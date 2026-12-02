@@ -22,6 +22,10 @@ vi.mock("next/image", () => ({
   default: ({ alt }: { alt?: string }) => <img alt={alt} />,
 }));
 
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: vi.fn() }),
+}));
+
 vi.mock("next/headers", () => ({
   headers: async () => {
     state.headerReads += 1;
