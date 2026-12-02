@@ -23,6 +23,7 @@ import { toApiHttpError } from "../shared/http-errors";
 import {
   loadPostedEffectiveLinesForStaff,
   loadPostedEffectiveLinesForTenant,
+  loadPostedGiftAnonymityForStaff,
 } from "../shared/line-based-gifts";
 import { resolveWorkspaceWorker } from "../shared/missionary-authority";
 import { createBearerSessionClient } from "../shared/request-session-client";
@@ -349,6 +350,13 @@ export async function readMissionaryGiftHistory(
             missionaryId,
             dateFrom,
           });
+      const postedAnonymity =
+        options?.useStaffReader && postedLines.length > 0
+          ? await loadPostedGiftAnonymityForStaff(
+              reader,
+              postedLines.map((line) => line.posted_gift_id),
+            )
+          : null;
       const byGift = new Map<
         string,
         {
@@ -364,8 +372,11 @@ export async function readMissionaryGiftHistory(
         }
       >();
       for (const line of postedLines) {
-        const isAnonymous =
-          "is_anonymous" in line ? Boolean(line.is_anonymous) : false;
+        const isAnonymous = options?.useStaffReader
+          ? postedAnonymity?.get(line.posted_gift_id) !== false
+          : "is_anonymous" in line
+            ? line.is_anonymous !== false
+            : true;
         const postedAt =
           "posted_at" in line &&
           typeof line.posted_at === "string" &&

@@ -229,7 +229,7 @@ export async function loadPostedEffectiveLinesForTenant(
         ...mapStaffPostedLine(row),
         donation_id:
           typeof row.donation_id === "string" ? row.donation_id : null,
-        is_anonymous: Boolean(row.is_anonymous),
+        is_anonymous: row.is_anonymous !== false,
         fee_cover_amount_cents: Number(row.fee_cover_amount_cents ?? 0),
         posted_at: typeof row.posted_at === "string" ? row.posted_at : "",
       });
@@ -237,6 +237,47 @@ export async function loadPostedEffectiveLinesForTenant(
     if (page.length < POSTED_LINES_PAGE) return rows;
     from += page.length;
   }
+}
+
+type PostedAnonymityRpcClient = {
+  rpc(
+    fn: "posted_gift_anonymity_for_staff",
+    args: { p_posted_gift_ids: string[] },
+  ): PromiseLike<{ data: unknown; error: { message?: string } | null }>;
+};
+
+const POSTED_ANONYMITY_CHUNK_SIZE = 150;
+
+export async function loadPostedGiftAnonymityForStaff(
+  client: unknown,
+  postedGiftIds: string[],
+): Promise<Map<string, boolean>> {
+  const uniqueIds = Array.from(new Set(postedGiftIds.filter(Boolean)));
+  const result = new Map<string, boolean>();
+  if (uniqueIds.length === 0) return result;
+  for (
+    let start = 0;
+    start < uniqueIds.length;
+    start += POSTED_ANONYMITY_CHUNK_SIZE
+  ) {
+    const chunk = uniqueIds.slice(start, start + POSTED_ANONYMITY_CHUNK_SIZE);
+    const { data, error } = await (client as PostedAnonymityRpcClient).rpc(
+      "posted_gift_anonymity_for_staff",
+      { p_posted_gift_ids: chunk },
+    );
+    if (error) {
+      throw new Error(error.message || "Unable to load posted gift anonymity");
+    }
+    for (const row of (Array.isArray(data) ? data : []) as Array<{
+      posted_gift_id?: unknown;
+      is_anonymous?: unknown;
+    }>) {
+      if (typeof row.posted_gift_id === "string") {
+        result.set(row.posted_gift_id, row.is_anonymous !== false);
+      }
+    }
+  }
+  return result;
 }
 
 export const ATTRIBUTION_REVIEW_HOLD_REASONS = [

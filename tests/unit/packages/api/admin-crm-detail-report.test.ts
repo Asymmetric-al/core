@@ -1128,7 +1128,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
         filters: { dateFrom: null, dateTo: null, search: null },
       },
       viewerAudience: "identity_restricted",
-    } as never);
+    });
 
     expect(JSON.stringify(restricted.rows)).not.toContain(
       "Hidden Imported Donor",
@@ -1176,7 +1176,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
         filters: { dateFrom: null, dateTo: null, search: "Hidden Imported" },
       },
       viewerAudience: "identity_restricted",
-    } as never);
+    });
     expect(hiddenSearch.rows).toEqual([]);
 
     const finance = await buildAdminCrmReport({
@@ -1187,7 +1187,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
         filters: { dateFrom: null, dateTo: null, search: null },
       },
       viewerAudience: "finance",
-    } as never);
+    });
     expect(finance.rows.map((row) => row.label)).toEqual([
       "Open Imported Donor",
       "Hidden Imported Donor",

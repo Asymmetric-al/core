@@ -4,7 +4,10 @@ import {
 } from "../member-labels";
 import { reportGroupRevision } from "./report-revision";
 import { ApiHttpError } from "../../../shared/http-errors";
-import { loadPostedEffectiveLinesForStaff } from "../../../shared/line-based-gifts";
+import {
+  loadPostedEffectiveLinesForStaff,
+  loadPostedGiftAnonymityForStaff,
+} from "../../../shared/line-based-gifts";
 import {
   deriveEffectiveContribution,
   mapContributionAdjustmentRow,
@@ -13,6 +16,7 @@ import {
 import { normalizeSharedPaymentStatus } from "../../contribution-shared/row-contract";
 import { toContributionCents } from "../../contribution-shared/row-inputs";
 
+import type { CrmReportAudience } from "./export-projection";
 import type { AdminCrmReportParams } from "./query";
 import type { RequestSessionClient } from "../../../shared/request-session-client";
 import type {
@@ -492,6 +496,7 @@ interface ReportInput {
   params: AdminCrmReportParams;
   /** Read bound; defaults to {@link CRM_REPORT_DONATION_LIMIT}. */
   maxDonations?: number;
+  viewerAudience?: CrmReportAudience;
 }
 
 export function buildAdminCrmReport(input: ReportInput) {
@@ -526,36 +531,38 @@ export async function buildAdminCrmExportGroups(input: ReportInput) {
   };
 }
 
+function donorHasAnonymousPreference(donor: DonorRow | undefined): boolean {
+  const prefs = donor?.giving_preferences;
+  return Boolean(
+    prefs &&
+    typeof prefs === "object" &&
+    (("defaultAnonymousToPublic" in prefs &&
+      prefs.defaultAnonymousToPublic === true) ||
+      ("defaultAnonymousToRecipient" in prefs &&
+        prefs.defaultAnonymousToRecipient === true)),
+  );
+}
+
 async function fetchPostedGiftAnonymity(
   sessionClient: RequestSessionClient,
   postedGiftIds: string[],
+  strict: boolean,
 ): Promise<Map<string, boolean>> {
-  const result = new Map<string, boolean>();
-  for (
-    let start = 0;
-    start < postedGiftIds.length;
-    start += CRM_LOOKUP_CHUNK_SIZE
-  ) {
-    const chunk = postedGiftIds.slice(start, start + CRM_LOOKUP_CHUNK_SIZE);
-    const { data, error } = await (
-      sessionClient as unknown as {
-        rpc: (
-          fn: "posted_gift_anonymity_for_staff",
-          args: { p_posted_gift_ids: string[] },
-        ) => PromiseLike<{
-          data: Array<{ posted_gift_id: string; is_anonymous: boolean }> | null;
-          error: { message?: string } | null;
-        }>;
-      }
-    ).rpc("posted_gift_anonymity_for_staff", {
-      p_posted_gift_ids: chunk,
-    });
-    assertNoError(error, "Failed to load posted gift anonymity flags.");
-    for (const row of data ?? []) {
-      result.set(row.posted_gift_id, row.is_anonymous === true);
-    }
+  let result: Map<string, boolean>;
+  try {
+    result = await loadPostedGiftAnonymityForStaff(
+      sessionClient,
+      postedGiftIds,
+    );
+  } catch (error) {
+    throw new ApiHttpError(
+      500,
+      error instanceof Error && error.message
+        ? error.message
+        : "Failed to load posted gift anonymity flags.",
+    );
   }
-  if (postedGiftIds.some((id) => !result.has(id))) {
+  if (strict && postedGiftIds.some((id) => !result.has(id))) {
     throw new ApiHttpError(
       500,
       "A posted gift anonymity record could not be resolved for export.",
@@ -698,39 +705,47 @@ async function buildReport(
 
   const ids = uniq(gifts.map((gift) => gift.donorId));
   const donors = await loadReportLabels(ids, (chunk) =>
-    fetchDonors(
-      input.sessionClient,
-      input.tenantId,
-      chunk,
-      anonymousDonors !== undefined,
-    ),
+    fetchDonors(input.sessionClient, input.tenantId, chunk, true),
   );
   recordLookupCompleteness(ids, donors);
+  const postedGiftIds = uniq(postedGifts.map((gift) => gift.id));
+  const postedGiftIdSet = new Set(postedGiftIds);
+  let visibleGifts = gifts;
   if (anonymousDonors) {
     const postedAnonymity = await fetchPostedGiftAnonymity(
       input.sessionClient,
-      uniq(postedGifts.map((gift) => gift.id)),
+      postedGiftIds,
+      true,
     );
     for (const gift of gifts) {
-      if (
-        gift.donorId &&
-        (gift.isAnonymous === true || postedAnonymity.get(gift.id) === true)
-      ) {
+      const isPosted = postedGiftIdSet.has(gift.id);
+      const isGiftAnonymous = isPosted
+        ? postedAnonymity.get(gift.id) !== false
+        : gift.isAnonymous === true;
+      if (gift.donorId && isGiftAnonymous) {
         anonymousDonors.add(gift.donorId);
       }
     }
     for (const donor of donors.values()) {
-      const prefs = donor.giving_preferences;
-      if (
-        prefs &&
-        typeof prefs === "object" &&
-        (("defaultAnonymousToPublic" in prefs &&
-          prefs.defaultAnonymousToPublic === true) ||
-          ("defaultAnonymousToRecipient" in prefs &&
-            prefs.defaultAnonymousToRecipient === true))
-      )
+      if (donorHasAnonymousPreference(donor)) {
         anonymousDonors.add(donor.id);
+      }
     }
+  } else if ((input.viewerAudience ?? "identity_restricted") !== "finance") {
+    const postedAnonymity = await fetchPostedGiftAnonymity(
+      input.sessionClient,
+      postedGiftIds,
+      false,
+    );
+    visibleGifts = gifts.map((gift) => {
+      if (!gift.donorId) return gift;
+      const isPosted = postedGiftIdSet.has(gift.id);
+      const isHidden = isPosted
+        ? postedAnonymity.get(gift.id) !== false
+        : gift.isAnonymous === true ||
+          donorHasAnonymousPreference(donors.get(gift.donorId));
+      return isHidden ? { ...gift, donorId: null } : gift;
+    });
   }
   return respond(
     aggregateGifts({
@@ -743,7 +758,7 @@ async function buildReport(
         return donor?.name ?? donor?.organization ?? "Unnamed donor";
       },
       getStatus: (id) => (id ? (donors.get(id)?.status ?? null) : null),
-      gifts,
+      gifts: visibleGifts,
       search: anonymousDonors ? null : input.params.filters.search,
     }),
   );

@@ -566,6 +566,15 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
       {
         posted_gift_effective_lines_for_staff: (args) =>
           filterPostedLines(POSTED_LINES_TENANT, args),
+        posted_gift_anonymity_for_staff: (args) =>
+          POSTED_LINES_TENANT.filter((row) =>
+            ((args.p_posted_gift_ids as string[]) ?? []).includes(
+              String(row.posted_gift_id),
+            ),
+          ).map((row) => ({
+            posted_gift_id: row.posted_gift_id,
+            is_anonymous: row.is_anonymous,
+          })),
       },
     );
 
@@ -577,10 +586,15 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
     );
 
     expect(fromStaff.error).toBeNull();
-    expect(fromStaff.data?.map((gift) => gift.id)).toEqual([
-      "don-legacy",
-      "pg-1",
-      "pg-anon",
+    expect(
+      (fromStaff.data ?? []).map((gift) => ({
+        id: gift.id,
+        donor_id: gift.donor_id,
+      })),
+    ).toEqual([
+      { id: "don-legacy", donor_id: DONOR },
+      { id: "pg-1", donor_id: DONOR },
+      { id: "pg-anon", donor_id: null },
     ]);
   });
 
@@ -756,6 +770,15 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
       {
         posted_gift_effective_lines_for_staff: (args) =>
           filterPostedLines(POSTED_LINES_TENANT, args),
+        posted_gift_anonymity_for_staff: (args) =>
+          POSTED_LINES_TENANT.filter((row) =>
+            ((args.p_posted_gift_ids as string[]) ?? []).includes(
+              String(row.posted_gift_id),
+            ),
+          ).map((row) => ({
+            posted_gift_id: row.posted_gift_id,
+            is_anonymous: row.is_anonymous,
+          })),
         crm_missionary_labels: (args) =>
           [
             {
@@ -836,6 +859,15 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
       {
         posted_gift_effective_lines_for_staff: (args) =>
           filterPostedLines(POSTED_LINES_TENANT, args),
+        posted_gift_anonymity_for_staff: (args) =>
+          POSTED_LINES_TENANT.filter((row) =>
+            ((args.p_posted_gift_ids as string[]) ?? []).includes(
+              String(row.posted_gift_id),
+            ),
+          ).map((row) => ({
+            posted_gift_id: row.posted_gift_id,
+            is_anonymous: row.is_anonymous,
+          })),
         crm_missionary_labels: (args) =>
           [
             {
