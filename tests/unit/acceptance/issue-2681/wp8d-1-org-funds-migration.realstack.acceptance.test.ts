@@ -1270,6 +1270,21 @@ describe("AL-2681 WP8d PR 1 (A7 + A5 + D1 + D2 + D3): standalone rollback script
     ).toMatch(
       /LOCK\s+TABLE\s+public\.contribution_adjustments\s+IN\s+ACCESS\s+EXCLUSIVE\s+MODE\s+NOWAIT/i,
     );
+    const downLockBlock = rollbackSql.slice(
+      rollbackSql.indexOf("DO $locks$"),
+      rollbackSql.indexOf("$locks$;"),
+    );
+    for (const tbl of ["public.publish_intents", "public.site_releases"]) {
+      expect(
+        downLockBlock,
+        `P1: Down locks ${tbl} SHARE NOWAIT in its one acquisition block, so no Publish row is written between its check and COMMIT`,
+      ).toMatch(
+        new RegExp(
+          `LOCK\\s+TABLE\\s+${tbl.replace(".", "\\.")}\\s+IN\\s+SHARE\\s+MODE\\s+NOWAIT`,
+          "i",
+        ),
+      );
+    }
   });
 });
 
