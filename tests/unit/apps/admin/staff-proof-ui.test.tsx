@@ -13,7 +13,7 @@ vi.mock("@asym/database/own-api", () => ({
   ownApiFetch,
   STAFF_PROOF_EVENT: "asym-staff-proof-required",
 }));
-const credentialsModule = "../../../../apps/admin/app/staff-authenticators";
+const credentialsModule = "../../../../apps/admin/app/staff-proof-prompt";
 afterEach(() => {
   cleanup();
   ownApiFetch.mockReset();
@@ -39,23 +39,4 @@ it("offers proof without resending a refused work request", async () => {
       c[0].startsWith("/api/admin/staff-session/"),
     ),
   ).toBe(true);
-});
-it("shows the setup key inside the blocked recording region until enrolment is dismissed", async () => {
-  const { StaffAuthenticators } = await import(credentialsModule);
-  const key = randomUUID();
-  ownApiFetch.mockImplementation(async (path: string) =>
-    Response.json(
-      path.endsWith("factors")
-        ? { factors: [] }
-        : { ok: true, factorId: "factor", secret: key },
-    ),
-  );
-  render(<StaffAuthenticators />);
-  fireEvent.click(
-    await screen.findByRole("button", { name: "Add authenticator" }),
-  );
-  const secret = await screen.findByText(key);
-  expect(secret.closest("[data-sentry-block]")).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: "Cancel setup" }));
-  await waitFor(() => expect(screen.queryByText(key)).toBeNull());
 });

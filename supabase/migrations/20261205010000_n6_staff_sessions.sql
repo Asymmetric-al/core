@@ -9,7 +9,7 @@ CREATE TABLE private.staff_session_proofs (
   session_id uuid NOT NULL REFERENCES private.staff_sessions ON DELETE CASCADE,
   tenant_id uuid NOT NULL REFERENCES public.tenants ON DELETE CASCADE,
   proved_at timestamptz NOT NULL,
-  method text NOT NULL CHECK (method IN ('password', 'totp')),
+  method text NOT NULL CHECK (method IN ('password')),
   PRIMARY KEY (session_id, tenant_id)
 );
 ALTER TABLE private.staff_sessions OWNER TO postgres;
@@ -86,7 +86,7 @@ $$;
 CREATE FUNCTION public.record_staff_proof(p_user_id uuid, p_session_id uuid, p_tenant_id uuid, p_method text)
 RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 BEGIN
-  IF p_tenant_id IS NULL OR p_method IS NULL OR p_method NOT IN ('password', 'totp') THEN RETURN false; END IF;
+  IF p_tenant_id IS NULL OR p_method IS NULL OR p_method NOT IN ('password') THEN RETURN false; END IF;
   IF private.staff_session_state(p_user_id, p_session_id, p_tenant_id)->>'state' <> 'active' THEN RETURN false; END IF;
   INSERT INTO private.staff_session_proofs(session_id, tenant_id, proved_at, method)
   VALUES (p_session_id, p_tenant_id, clock_timestamp(), p_method)

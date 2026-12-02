@@ -8,11 +8,12 @@ import {
   type RequestSessionClient,
 } from "../shared/request-session-client";
 
+const acceptedProofMethods = new Set(["password"]);
+
 export async function requireFreshProof(
   request: Request,
   auth: AuthenticatedContext,
   client?: RequestSessionClient,
-  method?: "totp",
 ) {
   const sessionClient =
     client ?? (await createRequestSessionClient(request, requestScopeOf(auth)));
@@ -21,7 +22,7 @@ export async function requireFreshProof(
     decision.state === "active" &&
     decision.userId === auth.userId &&
     decision.proof &&
-    (!method || method === decision.proof)
+    acceptedProofMethods.has(decision.proof)
   )
     return null;
   if (decision.state === "unavailable")
@@ -37,11 +38,19 @@ export async function requireFreshProof(
       { code: "SESSION_EXPIRED", error: "Sign in again." },
       { status: 401, headers: SESSION_CACHE_HEADERS },
     );
+  if (decision.state !== "active" || decision.userId !== auth.userId)
+    return NextResponse.json(
+      { code: "FORBIDDEN", error: "Staff access required." },
+      { status: 403, headers: SESSION_CACHE_HEADERS },
+    );
   return NextResponse.json(
     {
       code: "FRESH_PROOF_REQUIRED",
       error: "Confirm your identity to continue.",
     },
-    { status: 403, headers: SESSION_CACHE_HEADERS },
+    {
+      status: 403,
+      headers: { ...SESSION_CACHE_HEADERS, "x-asym-fresh-proof": "required" },
+    },
   );
 }

@@ -19,7 +19,7 @@ export type StaffSessionState =
       state: "active";
       userId: string;
       sessionId: string;
-      proof: "password" | "totp" | null;
+      proof: string | null;
     };
 
 export async function readStaffSession(
@@ -49,7 +49,7 @@ export async function readStaffSession(
           state: "active",
           userId: data.user_id,
           sessionId: data.session_id,
-          proof: proof === "totp" || proof === "password" ? proof : null,
+          proof: typeof proof === "string" ? proof : null,
         };
       }
     }

@@ -10,6 +10,8 @@ import {
   SCOPE_REFUSED_HEADER,
 } from "./request-scope-headers";
 
+export const STAFF_PROOF_EVENT = "asym-staff-proof-required";
+
 /**
  * The one way page code calls the app's own API routes (plan 5.2, "Calls from
  * a page to the app's own API carry the tenant too"; WP2b, AL-2675).
@@ -96,6 +98,12 @@ export function ownApiFetch(
     cache: "no-store",
   });
   return Promise.resolve(sent).then((response) => {
+    const proof = response.headers.get("x-asym-fresh-proof");
+    if (response.status === 403 && proof && typeof window !== "undefined") {
+      window.dispatchEvent(
+        new CustomEvent(STAFF_PROOF_EVENT, { detail: proof }),
+      );
+    }
     if (scope && response.headers.has(SCOPE_REFUSED_HEADER)) {
       retireDocumentScope();
     }

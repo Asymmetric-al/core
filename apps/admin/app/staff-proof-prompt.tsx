@@ -1,0 +1,93 @@
+"use client";
+
+import { ownApiFetch, STAFF_PROOF_EVENT } from "@asym/database/own-api";
+import { LabeledField } from "@asym/ui/components/primitives/labeled-field";
+import { Button } from "@asym/ui/components/shadcn/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@asym/ui/components/shadcn/dialog";
+import { Input } from "@asym/ui/components/shadcn/input";
+import { useEffect, useState, type FormEvent } from "react";
+
+export function StaffProofPrompt() {
+  const [open, setOpen] = useState(false);
+  const [complete, setComplete] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    function show() {
+      setComplete(false);
+      setError("");
+      setOpen(true);
+    }
+    window.addEventListener(STAFF_PROOF_EVENT, show);
+    return () => window.removeEventListener(STAFF_PROOF_EVENT, show);
+  }, []);
+  async function confirm(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy) return;
+    const form = event.currentTarget;
+    const password = String(new FormData(form).get("password") ?? "");
+    form.reset();
+    setBusy(true);
+    setError("");
+    try {
+      const response = await ownApiFetch("/api/admin/staff-session/password", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ password }),
+      });
+      if (response.ok) setComplete(true);
+      else {
+        const answer: { error?: string } = await response.json();
+        setError(answer.error ?? "Identity verification failed.");
+      }
+    } catch {
+      setError("Could not verify your password. Try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogContent data-sentry-block>
+        <DialogHeader>
+          <DialogTitle>
+            {complete ? "Identity confirmed" : "Confirm your identity"}
+          </DialogTitle>
+          <DialogDescription>
+            {complete
+              ? "Close this window and try your action again."
+              : "Enter your current password to continue this action."}
+          </DialogDescription>
+        </DialogHeader>
+        {complete ? (
+          <Button onClick={() => setOpen(false)}>Done</Button>
+        ) : (
+          <form
+            method="post"
+            onSubmit={confirm}
+            className="flex flex-col gap-4"
+          >
+            <LabeledField label="Current password">
+              <Input
+                name="password"
+                type="password"
+                autoComplete="current-password"
+                required
+              />
+            </LabeledField>
+            {error && <p role="alert">{error}</p>}
+            <Button type="submit" disabled={busy}>
+              Confirm identity
+            </Button>
+          </form>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
