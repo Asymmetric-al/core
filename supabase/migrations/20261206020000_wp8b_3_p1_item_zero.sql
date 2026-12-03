@@ -47,11 +47,12 @@
 --       waits for the donation. An organization no longer active then
 --       answers outcome 'refused', refusal 'organization_inactive', as the
 --       entry does, with nothing counted or written. Otherwise the run is
---       counted; a gift posted meanwhile answers 'already_posted'; one with
---       an open 'auto_post_failed' hold answers 'held' with nothing
---       recorded; else the hold 'auto_post_failed' is recorded (details:
---       the SQLSTATE and the count), the gift is marked held, the audit row
---       is written, and the answer is 'held'.
+--       counted; a gift posted meanwhile answers 'already_posted'; one that
+--       has had an 'auto_post_failed' hold, open or resolved, answers 'held'
+--       with nothing recorded (a hold a person resolved while this run was
+--       failing is not written again); else the hold 'auto_post_failed' is
+--       recorded (details: the SQLSTATE and the count), the gift is marked
+--       held, the audit row is written, and the answer is 'held'.
 --    c. A statement deadline or a cancel request fires once: once the block
 --       has caught it (57014), the rest of the call runs with no deadline.
 --       So the handler sets lock_timeout to 3s for itself, transaction-local,
@@ -2322,7 +2323,6 @@ BEGIN
          WHERE h.tenant_id = p_tenant_id
            AND h.staged_gift_id = p_staged_gift_id
            AND h.reason = 'auto_post_failed'
-           AND h.resolved_at IS NULL
       ) THEN
         v_answer := pg_catalog.jsonb_build_object(
           'outcome', 'held',
