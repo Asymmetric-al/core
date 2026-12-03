@@ -4,6 +4,7 @@ import path from "node:path";
 
 import { describe, expect, it } from "vitest";
 
+import { CMS_FIXTURE_CONTRACT } from "../../e2e/helpers/fixture-contract";
 import { SMOKE_GATE_NEEDS } from "../helpers/migrate-jobs";
 import * as W from "../helpers/workflow-yaml";
 
@@ -605,6 +606,35 @@ describe("ci-integration workflow contract", () => {
   // JR12: the CMS step's selection leaves the Web Studio spec out, shown by
   // listing what it runs, not by reading its pattern; the Web Studio step's
   // own selection lists it.
+  it("sets the CMS fixture flag only on steps of jobs that migrate Payload and seed the CMS fixtures first, and the CMS step sets it", () => {
+    const jobs = W.loadWorkflowJobs(WORKFLOW_PATH);
+    const flagged = Object.entries(jobs).flatMap(([jobId, job]) =>
+      W.allSteps(job)
+        .map((step, index) => ({ jobId, job, step, index }))
+        .filter(
+          ({ step }) => step.env?.[CMS_FIXTURE_CONTRACT.flag] !== undefined,
+        ),
+    );
+
+    expect(flagged.map(({ step }) => step.name)).toContain(
+      "Run Playwright CMS E2E",
+    );
+    for (const { jobId, job, step, index } of flagged) {
+      const label = `${jobId} / ${step.name}`;
+      expect(step.env?.[CMS_FIXTURE_CONTRACT.flag], label).toBe("1");
+      const earlier = W.allSteps(job)
+        .slice(0, index)
+        .map((before) => before.run ?? "");
+      expect(earlier, label).toContain("bun run cms:migrate");
+      expect(earlier, label).toContain("bun run cms:fixtures");
+      expect(job.env, label).toHaveProperty("PAYLOAD_DATABASE_URI");
+    }
+    const cmsStep = flagged.find(
+      ({ step }) => step.name === "Run Playwright CMS E2E",
+    )!.step;
+    expect(cmsStep.run).toBe("bun run test:e2e:cms --project=chromium");
+  });
+
   it("leaves the Web Studio tenant spec out of the CMS step, by listing", () => {
     const cms = listPlaywrightTests([
       "--grep",
@@ -719,7 +749,7 @@ describe("ci-integration workflow contract", () => {
     expect(donorSmoke).toContain("upload-crop.spec.ts");
   }, 60_000);
 
-  it("can collect the admin table pages smoke spec for CMS E2E", () => {
+  it("loads the admin table pages smoke spec without import errors, since the CMS step's --grep run loads every spec file", () => {
     const listed = listPlaywrightTests([
       "tests/e2e/admin-table-pages-smoke.spec.ts",
       "--project=chromium",

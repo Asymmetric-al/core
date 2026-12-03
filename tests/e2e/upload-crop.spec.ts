@@ -8,8 +8,12 @@ import {
   type Page,
 } from "@playwright/test";
 
-import { installDonorPhotoFixture } from "./helpers/donor-photo";
 import { getDemoRoleMap } from "./helpers/demo-auth";
+import { installDonorPhotoFixture } from "./helpers/donor-photo";
+import {
+  DEMO_AUTH_CONTRACT,
+  requireSetupUnder,
+} from "./helpers/fixture-contract";
 import { installDemoSessionInBrowser } from "./helpers/install-demo-session";
 
 const TEST_IMAGE_PATH = path.join(__dirname, "fixtures", "test-image.png");
@@ -105,12 +109,11 @@ async function getDemoAuthState(
 }
 
 /** Required setup is broken: fail under CI (the smoke gate), skip locally. */
-function requireDemoSetup(reason: string) {
-  if (process.env.CI) {
-    throw new Error(`Required E2E setup unavailable: ${reason}`);
-  }
-  test.skip(true, reason);
-}
+const requireDemoSetup = requireSetupUnder(
+  DEMO_AUTH_CONTRACT,
+  test,
+  process.env,
+);
 
 test.beforeEach(async ({ page }, testInfo) => {
   const suiteName = testInfo.titlePath[1] ?? "";

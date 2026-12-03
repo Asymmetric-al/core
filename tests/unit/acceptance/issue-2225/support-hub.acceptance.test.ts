@@ -16,6 +16,7 @@ import {
 } from "./harness";
 import { SUPPORT_CONVERSATIONS_FIXTURE } from "../../../../packages/api/src/admin/support-hub/adapter/fixtures";
 import { DEMO_TENANT_ID } from "../../../../packages/auth/constants";
+import * as fixtureContract from "../../../e2e/helpers/fixture-contract";
 
 const UNKNOWN = /unknown|non-?existent/i;
 const HUB_OPTIONS = {
@@ -24,6 +25,7 @@ const HUB_OPTIONS = {
       SUPPORT_CONVERSATIONS_FIXTURE,
     },
     "../../packages/auth/constants": { DEMO_TENANT_ID },
+    "./helpers/fixture-contract": fixtureContract,
   },
 };
 
