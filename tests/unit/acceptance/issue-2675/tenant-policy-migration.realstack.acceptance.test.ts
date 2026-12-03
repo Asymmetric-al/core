@@ -2114,10 +2114,21 @@ describe.skipIf(!ADMIN_URL)(
                 "insert into storage.objects (bucket_id, name, owner) values ($1, $2, $3)",
                 [o.bucket, o.from, id.UP],
               );
+              const sessionId = await fixtureSessionId(
+                db,
+                "authenticated",
+                id.UP,
+              );
               await db.query("set local role authenticated");
               await db.query(
                 `select set_config('request.jwt.claims', $1, true), set_config('request.jwt.claim.sub', '', true), set_config('request.headers', '', true)`,
-                [JSON.stringify({ sub: id.UP, role: "authenticated" })],
+                [
+                  JSON.stringify({
+                    sub: id.UP,
+                    role: "authenticated",
+                    session_id: sessionId,
+                  }),
+                ],
               );
               await db.query(`update storage.objects set name = '${o.to}'`);
               await db.query("reset role");
