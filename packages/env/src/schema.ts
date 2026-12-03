@@ -110,6 +110,14 @@ const resendEncryptionKeySchema = requireInProtectedDeployments(
   "RESEND_ENCRYPTION_KEY must be at least 32 characters",
 );
 
+const resendEncryptionKeyPreviousSchema = z
+  .string()
+  .optional()
+  .refine(
+    (value) => !value || value.length >= 32,
+    "RESEND_ENCRYPTION_KEY_PREVIOUS must be at least 32 characters",
+  );
+
 export const env = createEnv({
   server: {
     NODE_ENV: nodeEnvSchema,
@@ -195,6 +203,7 @@ export const env = createEnv({
     RESEND_API_KEY: resendApiKeySchema,
     RESEND_WEBHOOK_SECRET: resendWebhookSecretSchema,
     RESEND_ENCRYPTION_KEY: resendEncryptionKeySchema,
+    RESEND_ENCRYPTION_KEY_PREVIOUS: resendEncryptionKeyPreviousSchema,
     SENTRY_DSN: z
       .string()
       .url()
@@ -383,6 +392,7 @@ export const env = createEnv({
     RESEND_API_KEY: process.env.RESEND_API_KEY,
     RESEND_WEBHOOK_SECRET: process.env.RESEND_WEBHOOK_SECRET,
     RESEND_ENCRYPTION_KEY: process.env.RESEND_ENCRYPTION_KEY,
+    RESEND_ENCRYPTION_KEY_PREVIOUS: process.env.RESEND_ENCRYPTION_KEY_PREVIOUS,
     SENTRY_DSN: process.env.SENTRY_DSN,
     CLOUDINARY_API_SECRET: process.env.CLOUDINARY_API_SECRET,
     ALLOW_DEMO_ACCOUNTS: process.env.ALLOW_DEMO_ACCOUNTS,
