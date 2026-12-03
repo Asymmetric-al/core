@@ -101,6 +101,28 @@ const METHODS: Init[] = [
   },
 ];
 
+const NEVER_READ_AS_PAGES = [
+  "/care",
+  "/care/x",
+  "/%63are",
+  "/funds",
+  "/funds/x",
+  "/%66unds",
+  "/projects",
+  "/projects/x",
+  "/%70rojects",
+  "/workers",
+  "/workers/x",
+  "/%77orkers",
+];
+
+const NEVER_READ_AS_PAGES_TRANSPORT = [
+  "/care.segments/_tree.segment",
+  "/funds.segments/_tree.segment",
+  "/projects.segments/_tree.segment",
+  "/workers.segments/_tree.segment",
+];
+
 async function expectReservedMiss(path: string, init: Init = {}) {
   state.sessionReads = 0;
   state.lookups = [];
@@ -159,6 +181,13 @@ describe.each([
     ])("%s, for every method", async (path) => {
       for (const init of METHODS) await expectReservedMiss(path, init);
     });
+
+    it.each(NEVER_READ_AS_PAGES)(
+      "%s, a name the link parsers never read as a page, for every method",
+      async (path) => {
+        for (const init of METHODS) await expectReservedMiss(path, init);
+      },
+    );
 
     it("never refuses a first segment a donor route serves, nor an ordinary page (guard)", async () => {
       expect(ROUTED).toEqual(
@@ -219,6 +248,13 @@ describe("on: a reserved first segment no donor route serves answers 404 before 
   ])("%s, for every method", async (path) => {
     for (const init of METHODS) await expectReservedMiss(path, init);
   });
+
+  it.each([...NEVER_READ_AS_PAGES, ...NEVER_READ_AS_PAGES_TRANSPORT])(
+    "%s, a name the link parsers never read as a page, for every method",
+    async (path) => {
+      for (const init of METHODS) await expectReservedMiss(path, init);
+    },
+  );
 
   it("leaves /admin and /missionary to the dashboards' routing (guard)", async () => {
     for (const [path, origin] of [
