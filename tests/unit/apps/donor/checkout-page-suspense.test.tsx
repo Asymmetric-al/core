@@ -1,6 +1,8 @@
 import { isValidElement, Suspense, type ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
 
+import { resolveAsyncElement } from "../../helpers/resolve-async-element";
+
 const reads = vi.hoisted(() => ({ headers: 0, host: 0, user: 0 }));
 
 vi.mock("next/headers", () => ({
@@ -63,14 +65,9 @@ describe("AL-2681 part C item zero, item 57: the checkout page streams its reque
   });
 
   it("inside the boundary the reads happen, and the checkout gets the link the address carried", async () => {
-    const boundary = suspenseIn(
+    const rendered = (await resolveAsyncElement(
       CheckoutPage({ searchParams: Promise.resolve({ fund_id: FUND }) }),
-    )!;
-    const body = boundary.props.children as ReactElement<object>;
-    const render = body.type as (props: object) => Promise<unknown>;
-    const rendered = (await render(body.props)) as ReactElement<{
-      link: { target: unknown };
-    }>;
+    )) as ReactElement<{ link: { target: unknown } }>;
     expect(rendered.type).toBe(CheckoutPageClient);
     expect(rendered.props.link.target).toEqual({ kind: "fund", id: FUND });
     expect(reads.headers).toBe(1);
