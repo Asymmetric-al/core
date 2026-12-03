@@ -27,12 +27,16 @@ const NOT_A_TENANT_READER = new Set([
 
 function profilesTenantIdReads(source: string): string[] {
   const names = new Set(["profiles"]);
-  for (const match of source.matchAll(/\bprofiles\s+(?:AS\s+)?(\w+)/gi)) {
+  for (const match of source.matchAll(
+    /(?<![\w$])"?profiles"?\s+(?:AS\s+)?"?(\w+)/gi,
+  )) {
     names.add(match[1]!.toLowerCase());
   }
   return [...names]
     .filter((name) =>
-      new RegExp(`\\b${name}\\s*\\.\\s*"?tenant_id\\b`, "i").test(source),
+      new RegExp(`(?<![\\w$])"?${name}"?\\s*\\.\\s*"?tenant_id\\b`, "i").test(
+        source,
+      ),
     )
     .sort();
 }
