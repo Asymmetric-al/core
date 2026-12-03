@@ -125,6 +125,22 @@ function unreadable(table: Table, deployments: Config[]): string[] {
 
 const TENANTS = ["tenant-a", "tenant-b", "tenant-c", "tenant-d", "tenant-e"];
 
+const LOCAL_DATABASE = "http://127.0.0.1:54321";
+const LOCAL_HOST_LINE = "Database host: 127.0.0.1";
+const WRITE_LOCAL = ["--write", "--project-ref", "local"];
+const PROJECT_REF = "abcdefghijklmnopqrst";
+const OTHER_PROJECT_REF = "tsrqponmlkjihgfedcba";
+const HOSTED_DATABASE = `https://${PROJECT_REF}.supabase.co`;
+const HOSTED_HOST_LINE = `Database host: ${PROJECT_REF}.supabase.co`;
+const NO_REF =
+  "Re-encryption stopped before any read: --write needs --project-ref <ref>.";
+const OTHER_HOST =
+  "Re-encryption stopped before any read: the database host is not the one --project-ref names.";
+const USAGE =
+  "Re-encryption stopped before any read: run with no argument to scan, or with --write --project-ref <ref> to write.";
+const NO_ADDRESS =
+  "Re-encryption stopped before any read: NEXT_PUBLIC_SUPABASE_URL is missing or is not an address.";
+
 function rollout(
   table: Table,
   deployments: Config[],
@@ -416,7 +432,8 @@ describe("issue 2760: tenant email keys read with a current and a previous key",
     const lines: string[] = [];
     const exitCode = await asAsync(steps.swap, () =>
       runReencryption({
-        argv: ["--write"],
+        argv: WRITE_LOCAL,
+        databaseUrl: LOCAL_DATABASE,
         reencrypt: (options) => reencryptStoredTenantEmailKeys(table, options),
         write: (line) => lines.push(line),
       }),
@@ -448,6 +465,7 @@ describe("issue 2760: tenant email keys read with a current and a previous key",
       asAsync(steps.swap, () =>
         runReencryption({
           argv,
+          databaseUrl: LOCAL_DATABASE,
           reencrypt: (options: { write: boolean }) =>
             reencryptStoredTenantEmailKeys(table, options),
           write: (line) => lines.push(line),
@@ -459,7 +477,7 @@ describe("issue 2760: tenant email keys read with a current and a previous key",
     expect(table.rows).toEqual(before);
     const scanned = JSON.parse(lines.at(-1)!);
 
-    expect(await run(["--write"])).toBe(0);
+    expect(await run(WRITE_LOCAL)).toBe(0);
     const wrote = JSON.parse(lines.at(-1)!);
 
     expect(scanned).toEqual({
@@ -483,7 +501,8 @@ describe("issue 2760: tenant email keys read with a current and a previous key",
     const lines: string[] = [];
     const failWith = (error: unknown) =>
       runReencryption({
-        argv: ["--write"],
+        argv: WRITE_LOCAL,
+        databaseUrl: LOCAL_DATABASE,
         reencrypt: async () => {
           throw error;
         },
@@ -510,8 +529,11 @@ describe("issue 2760: tenant email keys read with a current and a previous key",
     expect(await failWith(`thrown ${stored}`)).toBe(1);
 
     expect(lines).toEqual([
+      LOCAL_HOST_LINE,
       "Re-encryption stopped: a read or write failed (code 57014).",
+      LOCAL_HOST_LINE,
       "Re-encryption stopped: a read or write failed (status 503).",
+      LOCAL_HOST_LINE,
       "Re-encryption stopped: a read or write failed (no code).",
     ]);
     expect(lines.join(" ")).not.toContain(stored);
@@ -524,14 +546,16 @@ describe("issue 2760: tenant email keys read with a current and a previous key",
     const lines: string[] = [];
     const exitCode = await asAsync(steps.swap, () =>
       runReencryption({
-        argv: ["--write"],
+        argv: WRITE_LOCAL,
+        databaseUrl: LOCAL_DATABASE,
         reencrypt: (options) => reencryptStoredTenantEmailKeys(table, options),
         write: (line) => lines.push(line),
       }),
     );
     expect(exitCode).toBe(0);
-    expect(lines).toHaveLength(1);
-    expect(JSON.parse(lines[0]!)).toEqual({
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toBe(LOCAL_HOST_LINE);
+    expect(JSON.parse(lines[1]!)).toEqual({
       mode: "write",
       changed: 1,
       skipped: 0,
@@ -548,12 +572,127 @@ describe("issue 2760: tenant email keys read with a current and a previous key",
     table.save({ current: newKey() }, "tenant-b");
     const failed = await asAsync(steps.swap, () =>
       runReencryption({
-        argv: ["--write"],
+        argv: WRITE_LOCAL,
+        databaseUrl: LOCAL_DATABASE,
         reencrypt: (options) => reencryptStoredTenantEmailKeys(table, options),
         write: (line) => lines.push(line),
       }),
     );
     expect(failed).toBe(1);
     expect(JSON.parse(lines.at(-1)!)).toMatchObject({ unreadable: 1 });
+  });
+
+  function targetedRuns() {
+    const steps = documentedSteps();
+    const table = new Table();
+    table.saveOld(steps.before.current, "tenant-a");
+    const before = new Map(table.rows);
+    const lines: string[] = [];
+    let reads = 0;
+    const run = (argv: string[], databaseUrl: string | undefined) =>
+      asAsync(steps.swap, () =>
+        runReencryption({
+          argv,
+          databaseUrl,
+          reencrypt: (options) => {
+            reads += 1;
+            return reencryptStoredTenantEmailKeys(table, options);
+          },
+          write: (line) => lines.push(line),
+        }),
+      );
+    return { table, before, lines, run, reads: () => reads };
+  }
+
+  it("prints the database host on every run, and --write with no --project-ref or with another project's reads and writes nothing and exits 1", async () => {
+    const { table, before, lines, run, reads } = targetedRuns();
+
+    expect(await run(["--write"], HOSTED_DATABASE)).toBe(1);
+    expect(
+      await run(
+        ["--write", "--project-ref", OTHER_PROJECT_REF],
+        HOSTED_DATABASE,
+      ),
+    ).toBe(1);
+    expect(
+      await run(["--write", "--project-ref", "local"], HOSTED_DATABASE),
+    ).toBe(1);
+    expect(
+      await run(["--write", "--project-ref", PROJECT_REF], LOCAL_DATABASE),
+    ).toBe(1);
+    expect(
+      await run(["--project-ref", OTHER_PROJECT_REF], HOSTED_DATABASE),
+    ).toBe(1);
+
+    expect(reads()).toBe(0);
+    expect(table.rows).toEqual(before);
+    expect(lines).toEqual([
+      HOSTED_HOST_LINE,
+      NO_REF,
+      HOSTED_HOST_LINE,
+      OTHER_HOST,
+      HOSTED_HOST_LINE,
+      OTHER_HOST,
+      LOCAL_HOST_LINE,
+      OTHER_HOST,
+      HOSTED_HOST_LINE,
+      OTHER_HOST,
+    ]);
+  });
+
+  it("with --project-ref naming the host's project, or local for a loopback host, --write writes, and a scan needs no reference", async () => {
+    const { table, before, lines, run, reads } = targetedRuns();
+
+    expect(await run([], HOSTED_DATABASE)).toBe(0);
+    expect(table.rows).toEqual(before);
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toBe(HOSTED_HOST_LINE);
+    expect(JSON.parse(lines[1]!)).toMatchObject({ mode: "scan", changed: 1 });
+
+    expect(
+      await run(["--write", "--project-ref", PROJECT_REF], HOSTED_DATABASE),
+    ).toBe(0);
+    expect(lines[2]).toBe(HOSTED_HOST_LINE);
+    expect(JSON.parse(lines[3]!)).toMatchObject({ mode: "write", changed: 1 });
+    expect(table.rows.get("tenant-a")).not.toBe(before.get("tenant-a"));
+
+    for (const address of [
+      "http://localhost:54321",
+      LOCAL_DATABASE,
+      "http://[::1]:54321",
+    ])
+      expect(await run(WRITE_LOCAL, address)).toBe(0);
+    expect(
+      lines.slice(4).filter((line) => line.startsWith("Database host: ")),
+    ).toEqual([
+      "Database host: localhost",
+      LOCAL_HOST_LINE,
+      "Database host: [::1]",
+    ]);
+    expect(reads()).toBe(5);
+  });
+
+  it("stops before reading when the arguments are not understood or the database address is missing or not an address, and prints neither", async () => {
+    const { table, before, lines, run, reads } = targetedRuns();
+
+    expect(await run(["--wrte"], HOSTED_DATABASE)).toBe(1);
+    expect(await run(["--write", "--project-ref"], HOSTED_DATABASE)).toBe(1);
+    expect(await run(["--project-ref", "Not.A.Ref"], HOSTED_DATABASE)).toBe(1);
+    expect(await run(["--write", "--write"], HOSTED_DATABASE)).toBe(1);
+    expect(await run([], undefined)).toBe(1);
+    expect(await run([], "")).toBe(1);
+    expect(await run(WRITE_LOCAL, "not an address")).toBe(1);
+
+    expect(reads()).toBe(0);
+    expect(table.rows).toEqual(before);
+    expect(lines).toEqual([
+      USAGE,
+      USAGE,
+      USAGE,
+      USAGE,
+      NO_ADDRESS,
+      NO_ADDRESS,
+      NO_ADDRESS,
+    ]);
   });
 });
