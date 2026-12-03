@@ -40,7 +40,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-import { afterAll, beforeAll, expect, it } from "vitest";
+import { afterAll, beforeAll, expect, it, onTestFinished } from "vitest";
 
 import {
   createTenantFixture,
@@ -594,7 +594,14 @@ describeLive("tenant isolation through the Data API", (stack) => {
    * sweeping the seed user again.
    */
   it("the seed tenant's claim does not resolve, so its user is not swept (known defect)", async () => {
-    const seed = await userClient(stack, db, SEED_USER_A);
+    const claims = await claimsOfUser(db, SEED_USER_A);
+    onTestFinished(async () => {
+      await db.query("delete from auth.sessions where id=$1 and user_id=$2", [
+        claims.session_id,
+        SEED_USER_A,
+      ]);
+    });
+    const seed = claimsClient(stack, claims);
     const problems = await identityProblems(seed, SEED_USER_A, TENANT_A);
     console.info(
       `API contract: known defect: the seed user's token fails the identity guard (${problems.join("; ")}); authz.current_tenant_id() rejects the seed tenant id ${TENANT_A}, which is not a version 1-5 UUID.`,
