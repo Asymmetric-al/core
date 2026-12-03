@@ -428,6 +428,7 @@ const evaluate = (
     serviceRoleExceptions?: unknown;
     ownMinistry?: unknown;
     anchorFunctions?: object[];
+    authenticatedDefiners?: string[];
   } = {},
 ) =>
   evaluateTenantRlsCatalog(
@@ -451,6 +452,8 @@ const evaluate = (
     more.serviceRoleExceptions ?? { entries: [] },
     [],
     more.ownMinistry ?? { entries: [], reviewed: {} },
+    undefined,
+    more.authenticatedDefiners,
   );
 const codes = (result: ReturnType<typeof evaluate>) =>
   result.failures.map(
@@ -700,6 +703,93 @@ describe("evaluateTenantRlsCatalog: SECURITY DEFINER hygiene (AL-2674, plan 5.4)
       anon_execute: false,
     });
     expect(codes(evaluate([], listed(), [ok], [], list))).toEqual(expected);
+  });
+});
+
+describe("evaluateTenantRlsCatalog: definers authenticated may execute outside the command schemas (R-W7 MF2)", () => {
+  const signedIn = (fn: string, over: Record<string, unknown> = {}) =>
+    definer(fn, "postgres", true, { authenticated_execute: true, ...over });
+  const judge = (
+    definers: object[],
+    authenticatedDefiners: string[] | undefined,
+    anonAllowlist: unknown = allow(),
+  ) =>
+    evaluate([], listed(), definers, [], anonAllowlist, {
+      authenticatedDefiners,
+    });
+
+  it("fails one AUTHENTICATED_DEFINERS does not list, in public or authz, naming it", () => {
+    const result = judge(
+      [signedIn("public.leaky_donors(p_tenant uuid)"), signedIn("authz.f()")],
+      [],
+    );
+    expect(codes(result)).toEqual([
+      "DEFINER_AUTHENTICATED_UNREVIEWED public.leaky_donors(p_tenant uuid)",
+      "DEFINER_AUTHENTICATED_UNREVIEWED authz.f()",
+    ]);
+    expect(result.failures[0]?.detail).toContain(
+      "AUTHENTICATED_DEFINERS (scripts/verify/tenant-rls-catalog.mjs) does not list it",
+    );
+  });
+
+  it("passes a listed one, one in a command schema, an anon-allowlisted one and one authenticated may not execute", () => {
+    const result = judge(
+      [
+        signedIn("public.reviewed(uuid)"),
+        signedIn("platform.cmd(uuid)"),
+        signedIn("public.read_x(text)", {
+          anon_execute: true,
+          volatility: "s",
+        }),
+        definer("public.service_only()"),
+      ],
+      ["public.reviewed(uuid)"],
+      allow("public.read_x(text)"),
+    );
+    expect(result.failures).toEqual([]);
+  });
+
+  it("adds no second failure to a definer another rule already fails", () => {
+    expect(
+      codes(judge([signedIn("public.f()", { search_path: null })], [])),
+    ).toEqual(["DEFINER_SEARCH_PATH_UNSET public.f()"]);
+  });
+
+  it("fails a listed signature that is gone or that authenticated may no longer execute", () => {
+    expect(
+      codes(
+        judge(
+          [definer("public.closed()")],
+          ["public.closed()", "public.gone()"],
+        ),
+      ),
+    ).toEqual([
+      "AUTHENTICATED_DEFINER_STALE public.closed()",
+      "AUTHENTICATED_DEFINER_STALE public.gone()",
+    ]);
+  });
+
+  it("reads authenticated's EXECUTE on every definer; only the full-chain verifier passes the inventory, which names each signature once, outside the command schemas and the anon allowlist", () => {
+    expect(codes(judge([signedIn("public.f()")], undefined))).toEqual([]);
+    expect(TENANT_RLS_CATALOG_SQL).toContain(
+      "'authenticated_execute', has_function_privilege('authenticated', p.oid, 'EXECUTE')",
+    );
+    expect(String(tenantRlsCatalog.runTenantRlsCatalogGate)).toContain(
+      "authenticatedDefiners = undefined",
+    );
+    expect(
+      readFileSync("scripts/verify/supabase-migrations.mjs", "utf8"),
+    ).toContain("authenticatedDefiners: AUTHENTICATED_DEFINERS");
+    const inventory: string[] = [...tenantRlsCatalog.AUTHENTICATED_DEFINERS];
+    const anon = JSON.parse(
+      readFileSync("docs/security/anon-definer-allowlist.json", "utf8"),
+    ).entries.map((e: { function: string }) => e.function);
+    expect(new Set(inventory).size).toBe(inventory.length);
+    expect(
+      inventory.filter(
+        (fn) => /^(tenant_guard|platform)\./.test(fn) || anon.includes(fn),
+      ),
+    ).toEqual([]);
   });
 });
 
@@ -1118,6 +1208,40 @@ describe("evaluateTenantRlsCatalog: table grants in public (AL-2674 council roun
     expect(result.failures[5]).toMatchObject({
       detail: expect.stringContaining("anon holds SELECT"),
     });
+  });
+
+  it("R-W7 MF3: counts a privilege anon or authenticated reaches through a role it uses or can SET ROLE to, the owner's included, admits it only by a policy that reaches that API role, and names the chain", () => {
+    const sql = tenantRlsCatalog.UNADMITTED_TABLE_GRANTS_SQL;
+    expect(sql).not.toContain("a.grantee in (0, 'anon'::regrole");
+    expect(sql).toContain("join pg_auth_members m on m.member = chain.oid");
+    expect(sql).toContain(
+      "pg_has_role(r, oid, 'USAGE') or pg_has_role(r, oid, 'SET')",
+    );
+    expect(sql).toContain("join grantee g on g.oid = a.grantee");
+    expect(sql).toContain(
+      "aclexplode(coalesce(c.relacl, acldefault('r', c.relowner)))",
+    );
+    expect(sql).toContain("where pg_has_role(g.r, x.rid, 'USAGE')");
+    expect(sql).not.toContain("p.polroles @> array[a.grantee]");
+    const result = evaluate([], listed(), [], [], allow(), {
+      grants: [
+        grant(
+          "posted_gift_effective_lines",
+          "authenticated > r1 > r2",
+          "SELECT",
+          {
+            kind: "v",
+          },
+        ),
+      ],
+    });
+    expect(result.failures).toEqual([
+      expect.objectContaining({
+        code: "GRANT_ON_VIEW",
+        table: "posted_gift_effective_lines",
+        detail: expect.stringContaining("authenticated > r1 > r2 holds SELECT"),
+      }),
+    ]);
   });
 });
 

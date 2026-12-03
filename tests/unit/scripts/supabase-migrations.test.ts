@@ -14,7 +14,10 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { afterEach, describe, expect, it } from "vitest";
-import { KEPT_READS } from "../../../scripts/verify/tenant-rls-catalog.mjs";
+import {
+  AUTHENTICATED_DEFINERS,
+  KEPT_READS,
+} from "../../../scripts/verify/tenant-rls-catalog.mjs";
 
 import {
   ownMinistryCommandRows,
@@ -157,6 +160,7 @@ function runVerifier(
         volatility: "s",
         public_execute: false,
         anon_execute: true,
+        authenticated_execute: true,
       },
       {
         function: "public.resolve_home_host(p_host text)",
@@ -167,6 +171,7 @@ function runVerifier(
         volatility: "s",
         public_execute: false,
         anon_execute: true,
+        authenticated_execute: true,
       },
       {
         function:
@@ -178,6 +183,7 @@ function runVerifier(
         volatility: "s",
         public_execute: false,
         anon_execute: true,
+        authenticated_execute: true,
       },
       {
         function: "public.list_public_organization_funds(p_host text)",
@@ -188,7 +194,19 @@ function runVerifier(
         volatility: "s",
         public_execute: false,
         anon_execute: true,
+        authenticated_execute: true,
       },
+      ...AUTHENTICATED_DEFINERS.map((fn) => ({
+        function: fn,
+        schema: fn.slice(0, fn.indexOf(".")),
+        owner: "postgres",
+        owner_bypass: true,
+        search_path: '""',
+        volatility: "s",
+        public_execute: false,
+        anon_execute: false,
+        authenticated_execute: true,
+      })),
     ],
     // AL-2674: the gate also reads the command-schema functions, the
     // wrappers that call into them and the unadmitted table grants.
