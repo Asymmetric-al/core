@@ -13,12 +13,32 @@ export { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2674/harness";
 
 type Row = Record<string, unknown>;
 type Filter = { op: "eq" | "neq" | "ilike" | "is"; col: string; val: unknown };
+type Write =
+  | { kind: "insert"; row: Row }
+  | { kind: "upsert"; row: Row; onConflict: string }
+  | { kind: "update"; row: Row };
 
 const IDENT = /^[a-z_][a-z0-9_]*$/;
 
 function ident(name: string) {
   if (!IDENT.test(name)) throw new Error(`Unsupported identifier: ${name}`);
   return name;
+}
+
+function param(value: unknown) {
+  return value !== null && typeof value === "object" && !Array.isArray(value)
+    ? JSON.stringify(value)
+    : value;
+}
+
+function whereOf(filters: Filter[], values: unknown[]) {
+  const where = filters.map((f) => {
+    if (f.op === "is") return `${ident(f.col)} IS NULL`;
+    values.push(f.val);
+    const op = f.op === "eq" ? "=" : f.op === "neq" ? "<>" : "ILIKE";
+    return `${ident(f.col)} ${op} $${values.length}`;
+  });
+  return where.length > 0 ? `WHERE ${where.join(" AND ")}` : "";
 }
 
 function errorOf(error: unknown) {
@@ -53,19 +73,48 @@ export function serviceClient(url: string) {
     let cols = "*";
     let limit: number | null = null;
     let order: { col: string; ascending: boolean } | null = null;
+    let write: Write | null = null;
+    const execWrite = async (w: Write) => {
+      try {
+        await run(async (c) => {
+          const keys = Object.keys(w.row).map(ident);
+          const values = keys.map((k) => param(w.row[k]));
+          if (w.kind === "update") {
+            const sets = keys.map((k, i) => `${k} = $${i + 1}`).join(", ");
+            const where = whereOf(filters, values);
+            await c.query(
+              `UPDATE public.${ident(table)} SET ${sets} ${where}`,
+              values,
+            );
+            return;
+          }
+          const slots = keys.map((_, i) => `$${i + 1}`).join(", ");
+          const conflict =
+            w.kind === "upsert"
+              ? ` ON CONFLICT (${w.onConflict
+                  .split(",")
+                  .map((col) => ident(col.trim()))
+                  .join(", ")}) DO UPDATE SET ${keys
+                  .map((k) => `${k} = EXCLUDED.${k}`)
+                  .join(", ")}`
+              : "";
+          await c.query(
+            `INSERT INTO public.${ident(table)} (${keys.join(", ")}) VALUES (${slots})${conflict}`,
+            values,
+          );
+        });
+        return { data: null, error: null };
+      } catch (error) {
+        return { data: null, error: errorOf(error) };
+      }
+    };
     const exec = async (mode: "many" | "single" | "maybeSingle") => {
       try {
         const rows = await run(async (c) => {
           const values: unknown[] = [];
-          const where = filters.map((f) => {
-            if (f.op === "is") return `${ident(f.col)} IS NULL`;
-            values.push(f.val);
-            const op = f.op === "eq" ? "=" : f.op === "neq" ? "<>" : "ILIKE";
-            return `${ident(f.col)} ${op} $${values.length}`;
-          });
           const sql = [
             `SELECT ${cols} FROM public.${ident(table)}`,
-            where.length > 0 ? `WHERE ${where.join(" AND ")}` : "",
+            whereOf(filters, values),
             order
               ? `ORDER BY ${ident(order.col)} ${order.ascending ? "ASC" : "DESC"}`
               : "",
@@ -89,6 +138,18 @@ export function serviceClient(url: string) {
       }
     };
     const chain = {
+      insert(row: Row) {
+        write = { kind: "insert", row };
+        return chain;
+      },
+      upsert(row: Row, options: { onConflict: string }) {
+        write = { kind: "upsert", row, onConflict: options.onConflict };
+        return chain;
+      },
+      update(row: Row) {
+        write = { kind: "update", row };
+        return chain;
+      },
       select(expr: string) {
         cols =
           expr.trim() === "*"
@@ -129,7 +190,7 @@ export function serviceClient(url: string) {
         resolve: (value: { data: unknown; error: unknown }) => A,
         reject?: (reason: unknown) => B,
       ) {
-        return exec("many").then(resolve, reject);
+        return (write ? execWrite(write) : exec("many")).then(resolve, reject);
       },
     };
     return chain;
@@ -320,7 +381,7 @@ export function mailDeps(
       });
     },
     audit: async (event) => {
-      options.audits?.push(event as Row);
+      options.audits?.push(event as unknown as Row);
     },
     now: options.now,
   };
