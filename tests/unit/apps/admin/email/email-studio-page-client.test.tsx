@@ -1,6 +1,5 @@
 /** @vitest-environment jsdom */
 
-import React from "react";
 import { getQueryClient, QueryProvider } from "@asym/database/providers";
 import {
   AlertDialog,
@@ -19,10 +18,12 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { setPlatform } from "@ui-sdk/core/testing";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import React from "react";
 import { toast } from "sonner";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import EmailStudio from "../../../../../apps/admin/app/(app)/email/page-client";
 
@@ -68,312 +69,6 @@ vi.mock("sonner", () => ({
     info: vi.fn(),
     success: vi.fn(),
   },
-}));
-
-vi.mock("@asym/ui/lib/utils", () => ({
-  cn: (...classes: Array<string | false | null | undefined>) =>
-    classes.filter(Boolean).join(" "),
-}));
-
-vi.mock("@/lib/utils", () => ({
-  cn: (...classes: Array<string | false | null | undefined>) =>
-    classes.filter(Boolean).join(" "),
-}));
-
-vi.mock("@asym/ui/components/shadcn/button", () => ({
-  Button: ({
-    children,
-    disabled,
-    focusableWhenDisabled,
-    onClick,
-    ...props
-  }: React.ButtonHTMLAttributes<HTMLButtonElement> & {
-    focusableWhenDisabled?: boolean;
-  }) => (
-    <button
-      aria-disabled={disabled && focusableWhenDisabled ? true : undefined}
-      disabled={disabled && !focusableWhenDisabled}
-      onClick={(event) => {
-        if (disabled) {
-          event.preventDefault();
-          return;
-        }
-        onClick?.(event);
-      }}
-      type="button"
-      {...props}
-    >
-      {children}
-    </button>
-  ),
-}));
-
-vi.mock("@asym/ui/components/shadcn/dialog", () => ({
-  Dialog: ({
-    children,
-    open,
-    onOpenChange,
-  }: {
-    children: React.ReactNode;
-    open?: boolean;
-    onOpenChange?: (open: boolean) => void;
-  }) =>
-    open ? (
-      <div>
-        {children}
-        <button type="button" onClick={() => onOpenChange?.(false)}>
-          Dismiss dialog
-        </button>
-      </div>
-    ) : null,
-  DialogContent: ({ children }: { children: React.ReactNode }) => (
-    <div>{children}</div>
-  ),
-  DialogDescription: ({ children }: { children: React.ReactNode }) => (
-    <p>{children}</p>
-  ),
-  DialogFooter: ({ children }: { children: React.ReactNode }) => (
-    <footer>{children}</footer>
-  ),
-  DialogHeader: ({ children }: { children: React.ReactNode }) => (
-    <header>{children}</header>
-  ),
-  DialogTitle: ({ children }: { children: React.ReactNode }) => (
-    <h2>{children}</h2>
-  ),
-}));
-
-vi.mock("@asym/ui/components/shadcn/alert", () => ({
-  Alert: ({
-    children,
-    role,
-    ...props
-  }: React.HTMLAttributes<HTMLDivElement> & { role?: string }) => (
-    <div role={role ?? "alert"} {...props}>
-      {children}
-    </div>
-  ),
-  AlertDescription: ({ children }: { children: React.ReactNode }) => (
-    <div>{children}</div>
-  ),
-  AlertTitle: ({ children }: { children: React.ReactNode }) => (
-    <h3>{children}</h3>
-  ),
-}));
-
-vi.mock("@asym/ui/components/shadcn/badge", () => ({
-  Badge: ({ children }: { children: React.ReactNode }) => (
-    <span>{children}</span>
-  ),
-}));
-
-vi.mock("@asym/ui/components/shadcn/dropdown-menu", () => ({
-  DropdownMenu: ({ children }: { children: React.ReactNode }) => (
-    <div>{children}</div>
-  ),
-  DropdownMenuContent: ({ children }: { children: React.ReactNode }) => (
-    <div>{children}</div>
-  ),
-  DropdownMenuGroup: ({ children }: { children: React.ReactNode }) => (
-    <div>{children}</div>
-  ),
-  DropdownMenuItem: ({
-    children,
-    onClick,
-    disabled,
-  }: {
-    children: React.ReactNode;
-    onClick?: () => void;
-    disabled?: boolean;
-  }) => (
-    <button type="button" onClick={onClick} disabled={disabled}>
-      {children}
-    </button>
-  ),
-  DropdownMenuSeparator: () => null,
-  DropdownMenuShortcut: ({ children }: { children: React.ReactNode }) => (
-    <span>{children}</span>
-  ),
-  DropdownMenuTrigger: ({
-    children,
-    render,
-  }: {
-    children?: React.ReactNode;
-    render?: React.ReactNode;
-  }) => <>{render ?? children}</>,
-}));
-
-vi.mock("@asym/ui/components/shadcn/empty", () => ({
-  Empty: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-  EmptyDescription: ({ children }: { children: React.ReactNode }) => (
-    <p>{children}</p>
-  ),
-  EmptyHeader: ({ children }: { children: React.ReactNode }) => (
-    <div>{children}</div>
-  ),
-  EmptyMedia: ({ children }: { children: React.ReactNode }) => (
-    <div>{children}</div>
-  ),
-  EmptyTitle: ({ children }: { children: React.ReactNode }) => (
-    <h3>{children}</h3>
-  ),
-}));
-
-vi.mock("@asym/ui/components/shadcn/field", () => ({
-  Field: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-  FieldDescription: ({ children }: { children: React.ReactNode }) => (
-    <p>{children}</p>
-  ),
-  FieldGroup: ({ children }: { children: React.ReactNode }) => (
-    <div>{children}</div>
-  ),
-  FieldLabel: ({
-    children,
-    htmlFor,
-    className,
-  }: React.LabelHTMLAttributes<HTMLLabelElement>) => (
-    <label htmlFor={htmlFor} className={className}>
-      {children}
-    </label>
-  ),
-}));
-
-vi.mock("@asym/ui/components/shadcn/item", () => ({
-  Item: ({
-    children,
-    render,
-  }: {
-    children?: React.ReactNode;
-    render?: React.ReactElement;
-  }) =>
-    React.isValidElement(render) ? (
-      React.cloneElement(render, undefined, children)
-    ) : (
-      <div>{children}</div>
-    ),
-  ItemContent: ({ children }: { children: React.ReactNode }) => (
-    <div>{children}</div>
-  ),
-  ItemDescription: ({ children }: { children: React.ReactNode }) => (
-    <p>{children}</p>
-  ),
-  ItemGroup: ({ children }: { children: React.ReactNode }) => (
-    <div>{children}</div>
-  ),
-  ItemMedia: ({ children }: { children: React.ReactNode }) => (
-    <div>{children}</div>
-  ),
-  ItemTitle: ({ children }: { children: React.ReactNode }) => (
-    <span>{children}</span>
-  ),
-}));
-
-vi.mock("@asym/ui/components/shadcn/spinner", () => ({
-  Spinner: () => <span role="status">Loading</span>,
-}));
-
-vi.mock("@asym/ui/components/shadcn/input", () => ({
-  Input: (props: React.InputHTMLAttributes<HTMLInputElement>) => (
-    <input {...props} />
-  ),
-}));
-
-vi.mock("@asym/ui/components/shadcn/kbd", () => ({
-  Kbd: ({ children }: { children: React.ReactNode }) => <kbd>{children}</kbd>,
-}));
-
-vi.mock("@asym/ui/components/shadcn/label", () => ({
-  Label: ({
-    children,
-    ...props
-  }: React.LabelHTMLAttributes<HTMLLabelElement>) => (
-    <label {...props}>{children}</label>
-  ),
-}));
-
-vi.mock("@asym/ui/components/shadcn/separator", () => ({
-  Separator: () => <hr />,
-}));
-
-vi.mock("@asym/ui/components/shadcn/textarea", () => ({
-  Textarea: (props: React.TextareaHTMLAttributes<HTMLTextAreaElement>) => (
-    <textarea {...props} />
-  ),
-}));
-
-vi.mock("@asym/ui/components/shadcn/toggle-group", () => ({
-  ToggleGroup: ({
-    children,
-    disabled,
-    onValueChange,
-    "aria-label": ariaLabel,
-  }: {
-    children: React.ReactNode;
-    disabled?: boolean;
-    onValueChange?: (value: string[]) => void;
-    "aria-label"?: string;
-  }) => (
-    <div aria-label={ariaLabel} data-disabled={disabled}>
-      {React.Children.map(children, (child) => {
-        if (!React.isValidElement(child)) {
-          return child;
-        }
-        return child;
-      })}
-      <button
-        type="button"
-        hidden
-        data-testid="toggle-group-change"
-        onClick={() => onValueChange?.(["desktop"])}
-      />
-    </div>
-  ),
-  ToggleGroupItem: ({
-    children,
-    value,
-    disabled,
-    "aria-label": ariaLabel,
-  }: {
-    children: React.ReactNode;
-    value: string;
-    disabled?: boolean;
-    "aria-label"?: string;
-  }) => (
-    <button
-      type="button"
-      aria-label={ariaLabel}
-      disabled={disabled}
-      value={value}
-    >
-      {children}
-    </button>
-  ),
-}));
-
-vi.mock("@asym/ui/components/shadcn/tooltip", () => ({
-  Tooltip: ({ children }: { children: React.ReactNode }) => <>{children}</>,
-  TooltipContent: ({ children }: { children: React.ReactNode }) => (
-    <div>{children}</div>
-  ),
-  TooltipTrigger: ({
-    children,
-    render,
-  }: {
-    children?: React.ReactNode;
-    render?: React.ReactNode;
-  }) => <>{render ?? children}</>,
-}));
-
-vi.mock("@asym/ui/components/studio/EmailStudioMergeTagMenu", () => ({
-  EmailStudioMergeTagMenu: ({ disabled }: { disabled?: boolean }) => (
-    <button disabled={disabled} type="button">
-      Merge tags
-    </button>
-  ),
-}));
-
-vi.mock("@asym/ui/components/studio/EmailStudioProviderStatus", () => ({
-  EmailStudioProviderStatus: () => <span>React Email</span>,
 }));
 
 vi.mock("@asym/ui/components/studio/EmailStudioPreview", () => ({
@@ -571,6 +266,46 @@ function pressKey(init: KeyboardEventInit) {
 const plain = (text: string | null | undefined) =>
   (text ?? "").replace(/[⁦⁩]/g, "");
 
+async function shownHint(name: string) {
+  const trigger = () => screen.getByRole("button", { name, exact: true });
+  await waitFor(() => expect(trigger()).toHaveProperty("disabled", false));
+  fireEvent.keyDown(document.body, { key: "Tab" });
+  trigger().focus();
+  const hints = await waitFor(() => {
+    const shown = Array.from(document.querySelectorAll("kbd"), (kbd) =>
+      plain(kbd.textContent),
+    );
+    expect(shown).toHaveLength(1);
+    return shown;
+  });
+  trigger().blur();
+  await waitFor(() => expect(document.querySelector("kbd")).toBeNull());
+  return hints[0];
+}
+
+async function openMoreActions() {
+  fireEvent.click(
+    screen.getByRole("button", { name: /more email template actions/i }),
+  );
+  return screen.findByRole("menu");
+}
+
+async function closeMenu(menu: HTMLElement) {
+  fireEvent.keyDown(menu, { key: "Escape" });
+  await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+}
+
+function dialogCloseButton() {
+  return within(screen.getByRole("dialog")).getByRole("button", {
+    name: "Close",
+  });
+}
+
+async function dismissDialog() {
+  fireEvent.click(dialogCloseButton());
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+}
+
 describe("EmailStudio page", () => {
   beforeEach(() => {
     // Control is `mod` unless a test picks Apple.
@@ -656,18 +391,20 @@ describe("EmailStudio page", () => {
       target: { value: "Keep this draft" },
     });
     fireEvent.click(
-      screen.getByRole("button", { name: /more email template actions/i }),
+      within(await openMoreActions()).getByRole("menuitem", {
+        name: "New template",
+      }),
     );
-    fireEvent.click(screen.getByText("New template", { exact: true }));
     fireEvent.click(screen.getByRole("button", { name: "Keep editing" }));
     expect(screen.getByPlaceholderText("Untitled email")).toHaveProperty(
       "value",
       "Keep this draft",
     );
     fireEvent.click(
-      screen.getByRole("button", { name: /more email template actions/i }),
+      within(await openMoreActions()).getByRole("menuitem", {
+        name: "New template",
+      }),
     );
-    fireEvent.click(screen.getByText("New template", { exact: true }));
     fireEvent.click(screen.getByRole("button", { name: "Discard changes" }));
     expect(screen.getByPlaceholderText("Untitled email")).toHaveProperty(
       "value",
@@ -703,11 +440,15 @@ describe("EmailStudio page", () => {
     ).toBeTruthy();
 
     const saveButton = screen.getByRole("button", { name: /^save$/i });
-    const exportButton = screen.getByRole("button", {
-      name: /^export as html/i,
-    });
     expect((saveButton as HTMLButtonElement).disabled).toBe(true);
-    expect((exportButton as HTMLButtonElement).disabled).toBe(true);
+    const menu = await openMoreActions();
+    expect(
+      within(menu)
+        .getByRole("menuitem", { name: /^export as html/i })
+        .getAttribute("aria-disabled"),
+    ).toBe("true");
+    await closeMenu(menu);
+    (document.activeElement as HTMLElement | null)?.blur();
 
     // Save keeps the key so the browser's "Save page" stays closed; undo and
     // export go back to the browser while nothing can be edited.
@@ -837,13 +578,13 @@ describe("EmailStudio page", () => {
       (screen.getByRole("button", { name: /^redo$/i }) as HTMLButtonElement)
         .disabled,
     ).toBe(true);
+    const menu = await openMoreActions();
     expect(
-      (
-        screen.getByRole("button", {
-          name: /export as html/i,
-        }) as HTMLButtonElement
-      ).disabled,
-    ).toBe(false);
+      within(menu)
+        .getByRole("menuitem", { name: /export as html/i })
+        .getAttribute("aria-disabled"),
+    ).not.toBe("true");
+    await closeMenu(menu);
     expect(
       (
         screen.getByRole("button", {
@@ -852,8 +593,11 @@ describe("EmailStudio page", () => {
       ).disabled,
     ).toBe(false);
     expect(
-      (screen.getByRole("button", { name: /merge tags/i }) as HTMLButtonElement)
-        .disabled,
+      (
+        screen.getByRole("button", {
+          name: /^merge tag$/i,
+        }) as HTMLButtonElement
+      ).disabled,
     ).toBe(false);
     expect(editorHandle.loadDesign).not.toHaveBeenCalled();
 
@@ -1054,7 +798,7 @@ describe("EmailStudio page", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /open template/i }));
     await screen.findByRole("heading", { name: "Open template" });
-    fireEvent.click(screen.getByRole("button", { name: /dismiss dialog/i }));
+    await dismissDialog();
 
     expect(screen.queryByRole("heading", { name: "Open template" })).toBeNull();
     expect(screen.getByText("Unsaved")).toBeTruthy();
@@ -1200,6 +944,7 @@ describe("EmailStudio page", () => {
     await waitFor(() => {
       const saveButton = screen.getByRole("button", {
         name: /^save$/i,
+        hidden: true,
       }) as HTMLButtonElement;
       expect(saveButton.disabled).toBe(true);
       expect(saveButton.getAttribute("aria-disabled")).toBeNull();
@@ -1250,12 +995,15 @@ describe("EmailStudio page", () => {
         (
           screen.getByRole("button", {
             name: /send test email/i,
+            hidden: true,
           }) as HTMLButtonElement
         ).disabled,
       ).toBe(true);
     });
 
-    fireEvent.click(screen.getByRole("button", { name: /send test email/i }));
+    fireEvent.click(
+      screen.getByRole("button", { name: /send test email/i, hidden: true }),
+    );
     expect(screen.queryByLabelText(/recipient/i)).toBeNull();
     expect(
       fetchMock.mock.calls.filter(
@@ -1333,7 +1081,7 @@ describe("EmailStudio page", () => {
     screen.getByPlaceholderText("Untitled email").focus();
     expect(pressKey({ key: "s", ctrlKey: true })).toBe(true);
     expect(await screen.findByText("Save email template")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: /dismiss dialog/i }));
+    await dismissDialog();
     expect(screen.queryByText("Save email template")).toBeNull();
 
     fireEvent.click(
@@ -1365,20 +1113,17 @@ describe("EmailStudio page", () => {
       expect(pressKey({ key: "s", ctrlKey: true })).toBe(true);
       expect(screen.queryByText("Save email template")).toBeNull();
     };
-    const dismiss = () =>
-      fireEvent.click(screen.getByRole("button", { name: /dismiss dialog/i }));
+    const dismiss = () => dismissDialog();
 
     fireEvent.click(screen.getByRole("button", { name: /send test email/i }));
     expectSaveStaysClosed(screen.getByLabelText(/recipient/i));
-    dismiss();
+    await dismiss();
 
     (document.activeElement as HTMLElement | null)?.blur();
     expect(pressKey({ key: "e", ctrlKey: true })).toBe(true);
     await screen.findByText("Exported HTML");
-    expectSaveStaysClosed(
-      screen.getByRole("button", { name: /dismiss dialog/i }),
-    );
-    dismiss();
+    expectSaveStaysClosed(dialogCloseButton());
+    await dismiss();
 
     fireEvent.click(
       screen.getByRole("button", { name: "Open template", exact: true }),
@@ -1386,18 +1131,17 @@ describe("EmailStudio page", () => {
     await screen.findByText(
       "Choose a saved email template to load into the editor.",
     );
-    expectSaveStaysClosed(
-      screen.getByRole("button", { name: /dismiss dialog/i }),
-    );
-    dismiss();
+    expectSaveStaysClosed(dialogCloseButton());
+    await dismiss();
 
     fireEvent.change(screen.getByPlaceholderText("Untitled email"), {
       target: { value: "Keep this draft" },
     });
     fireEvent.click(
-      screen.getByRole("button", { name: /more email template actions/i }),
+      within(await openMoreActions()).getByRole("menuitem", {
+        name: "New template",
+      }),
     );
-    fireEvent.click(screen.getByText("New template", { exact: true }));
     expectSaveStaysClosed(
       await screen.findByRole("button", { name: "Keep editing" }),
     );
@@ -1433,7 +1177,7 @@ describe("EmailStudio page", () => {
     );
     await screen.findByTestId("react-email-editor");
     // The shell's Eve sheet is a real Base UI dialog outside the studio's own
-    // state (this file stubs the shared Dialog).
+    // state, like the studio's own dialogs here.
     const outsideDialog = render(
       <Sheet open>
         <SheetContent>
@@ -1490,7 +1234,17 @@ describe("EmailStudio page", () => {
     );
     await screen.findByTestId("react-email-editor");
 
-    fireEvent.click(screen.getByTestId("toggle-group-change"));
+    const mobile = () => screen.getByRole("button", { name: "Mobile preview" });
+    await waitFor(() => expect(mobile()).toHaveProperty("disabled", false));
+    fireEvent.click(mobile());
+    await waitFor(() =>
+      expect(mobile().getAttribute("aria-pressed")).toBe("true"),
+    );
+    expect(
+      screen
+        .getByRole("button", { name: "Desktop preview" })
+        .getAttribute("aria-pressed"),
+    ).toBe("false");
     expect(screen.queryByRole("dialog", { name: "Email preview" })).toBeNull();
     expect(editorHandle.exportEmail).not.toHaveBeenCalled();
 
@@ -1583,11 +1337,15 @@ describe("EmailStudio page", () => {
           .getByRole("button", { name: "Redo", exact: true })
           .getAttribute("aria-keyshortcuts"),
       ).toBe(`${ariaModifier}+Shift+Z`);
-      expect(
-        Array.from(document.querySelectorAll("kbd"), (kbd) =>
-          plain(kbd.textContent),
-        ),
-      ).toEqual(historyHints);
+      editorHandle.canUndo.mockReturnValue(true);
+      editorHandle.canRedo.mockReturnValue(true);
+      fireEvent.click(
+        screen.getByRole("button", { name: "Simulate design update" }),
+      );
+      expect([await shownHint("Undo"), await shownHint("Redo")]).toEqual(
+        historyHints,
+      );
+      (document.activeElement as HTMLElement | null)?.blur();
 
       expect(pressKey({ key: "s", [otherModifier]: true })).toBe(false);
       expect(screen.queryByText("Save email template")).toBeNull();
@@ -1803,14 +1561,18 @@ describe("EmailStudio page", () => {
     fireEvent.click(screen.getByRole("button", { name: /^save$/i }));
     await screen.findByText("Save email template");
 
-    fireEvent.click(screen.getByRole("button", { name: /open template/i }));
+    fireEvent.click(
+      screen.getByRole("button", { name: /open template/i, hidden: true }),
+    );
     fireEvent.click(
       await screen.findByRole("button", { name: /legacy welcome/i }),
     );
 
     editorReadyControl.defer = true;
     editorHandle.appliedDesign = {};
-    fireEvent.click(screen.getByRole("button", { name: /open template/i }));
+    fireEvent.click(
+      screen.getByRole("button", { name: /open template/i, hidden: true }),
+    );
     fireEvent.click(
       await screen.findByRole("button", { name: /react welcome/i }),
     );
@@ -1825,8 +1587,12 @@ describe("EmailStudio page", () => {
     await waitFor(() => {
       expect(screen.getByTestId("react-email-editor")).toBeTruthy();
       expect(
-        (screen.getByRole("button", { name: /^save$/i }) as HTMLButtonElement)
-          .disabled,
+        (
+          screen.getByRole("button", {
+            name: /^save$/i,
+            hidden: true,
+          }) as HTMLButtonElement
+        ).disabled,
       ).toBe(true);
     });
     expect(editorHandle.appliedDesign).toEqual({});
