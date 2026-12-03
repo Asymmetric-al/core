@@ -2,7 +2,6 @@
 
 import { formatPledgeDate } from "@asym/api/donor-portal/pledge-view";
 import { formatMoney, isSupportedCurrency } from "@asym/api/money";
-import { TenantLink as Link } from "@asym/auth/tenant-navigation";
 import {
   useDonorPortalSnapshot,
   useDonorWallet,
@@ -15,11 +14,10 @@ import {
   AvatarImage,
 } from "@asym/ui/components/shadcn/avatar";
 import { Badge } from "@asym/ui/components/shadcn/badge";
-import { Button, buttonVariants } from "@asym/ui/components/shadcn/button";
+import { Button } from "@asym/ui/components/shadcn/button";
 import { Card, CardContent } from "@asym/ui/components/shadcn/card";
 import {
   Empty,
-  EmptyContent,
   EmptyDescription,
   EmptyHeader,
   EmptyTitle,
@@ -320,11 +318,6 @@ export default function DonorPledgesPage() {
               A monthly gift gives a missionary support they can plan around.
             </EmptyDescription>
           </EmptyHeader>
-          <EmptyContent>
-            <Link href="/workers" className={buttonVariants()}>
-              Find a missionary
-            </Link>
-          </EmptyContent>
         </Empty>
       ) : (
         <>

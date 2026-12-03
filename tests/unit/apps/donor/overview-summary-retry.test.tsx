@@ -212,7 +212,13 @@ it("replaces the loading cards with the settled Home sections", () => {
   expect(screen.getByRole("region", { name: "Next gift" })).toBeTruthy();
   expect(screen.getByRole("region", { name: "Who you support" })).toBeTruthy();
   expect(screen.getByRole("region", { name: "Latest update" })).toBeTruthy();
-  expect(screen.getByRole("link", { name: "Find a missionary" })).toBeTruthy();
+  expect(screen.queryByRole("link", { name: "Find a missionary" })).toBeNull();
+  expect(
+    screen
+      .queryAllByRole("link")
+      .map((link) => link.getAttribute("href"))
+      .filter((href) => href === "/workers"),
+  ).toEqual([]);
   expect(screen.getByText("None scheduled")).toBeTruthy();
 });
 

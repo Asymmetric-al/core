@@ -223,11 +223,8 @@ describe("WalletPage", () => {
     expect(
       screen.getByRole("heading", { name: "No payment methods to show here" }),
     ).toBeTruthy();
-    expect(
-      screen
-        .getByRole("link", { name: "Find a missionary" })
-        .getAttribute("href"),
-    ).toBe("/workers");
+    expect(screen.getByText(/save a card for next time/)).toBeTruthy();
+    expect(screen.queryAllByRole("link")).toEqual([]);
     expect(
       screen.queryByRole("button", { name: "Manage payment methods" }),
     ).toBeNull();

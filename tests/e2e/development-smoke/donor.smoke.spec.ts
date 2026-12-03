@@ -13,8 +13,8 @@ import {
  *
  * Project: development-donor (see playwright.development-smoke.config.ts).
  *
- * The donor app's `/` is a public marketing landing; the authenticated donor
- * surface lives at `/donor-dashboard`. We `ensureAuthenticated` first
+ * The donor app's `/` answers not found until organization sites are served;
+ * the authenticated donor surface lives at `/donor-dashboard`. We `ensureAuthenticated` first
  * (handles the login flow if needed) then drive the dashboard directly.
  */
 
@@ -26,7 +26,7 @@ test.describe("development-donor smoke", () => {
   test("donor lands on /donor-dashboard with greeting + giving summary + updates", async ({
     page,
   }) => {
-    // Donor `/` is the public marketing page; drive auth via the protected
+    // Donor `/` is no page of its own; drive auth via the protected
     // dashboard path so the /login redirect (with ?next=/donor-dashboard)
     // fires reliably. Positive auth marker: the dashboard greeting.
     await ensureAuthenticated(page, {

@@ -904,7 +904,8 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
     await expect(thanks).toBeInViewport();
     await expect(thanks).toBeFocused();
     const nav = await page
-      .getByRole("navigation", { name: "Main navigation" })
+      .getByRole("banner")
+      .locator(":scope > :not(a)")
       .boundingBox();
     const box = await thanks.boundingBox();
     expect(box!.y).toBeGreaterThanOrEqual(nav!.y + nav!.height - 1);

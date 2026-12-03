@@ -157,10 +157,7 @@ describe("donor shell contract: public static shell + dashboard gate ordering", 
     expect(source).not.toMatch(/key=\{pathname\}/);
   });
 
-  it("pins the navbar variant of each public route group", () => {
-    expect(read("apps/donor/app/(public)/(hero)/layout.tsx")).toMatch(
-      /variant="hero"/,
-    );
+  it("pins the navbar variant of the public route group", () => {
     expect(read("apps/donor/app/(public)/(solid)/layout.tsx")).toMatch(
       /variant="solid"/,
     );
@@ -178,11 +175,11 @@ describe("donor shell contract: public static shell + dashboard gate ordering", 
       .map((entry) => entry.replaceAll("\\", "/"))
       .filter((entry) => entry.endsWith("page.tsx"));
 
-    // Only (hero) and (solid) pin a navbar variant. A page added directly under
+    // Only (solid) pins a navbar variant. A page added directly under
     // (public) renders with no navbar at all, and nothing else would catch it.
     expect(pages.length).toBeGreaterThan(0);
     for (const page of pages) {
-      expect(page).toMatch(/^\((hero|solid)\)\//);
+      expect(page).toMatch(/^\(solid\)\//);
     }
   });
 
@@ -202,28 +199,6 @@ describe("donor shell contract: public static shell + dashboard gate ordering", 
     const firstSuspenseIndex = source.indexOf("<Suspense");
     expect(jsonLdIndex).toBeGreaterThan(-1);
     expect(firstSuspenseIndex).toBeGreaterThan(jsonLdIndex);
-  });
-
-  it("keeps the sign route's connection() inside its Suspense child", () => {
-    const source = read(
-      "apps/donor/app/(public)/(solid)/sign/[token]/page.tsx",
-    );
-
-    // connection() in the default export opts the whole route out of
-    // prerendering; it only stays cheap while it is isolated in its own child.
-    expectConnectionIsolatedInSuspenseChild(source, "Page");
-  });
-
-  it("keeps the home route's request read below a Suspense boundary", () => {
-    const source = read("apps/donor/app/(public)/(hero)/page.tsx");
-
-    // The CMS read is the route's only request-time work. Hoisting it into the
-    // page body or into HomeHero pulls the above-the-fold shell dynamic.
-    expect(source).toMatch(
-      /<Suspense[\s\S]*?<LatestMinistryUpdates \/>[\s\S]*?<\/Suspense>/,
-    );
-    expect(source).not.toMatch(/\bheaders\b/);
-    expect(source).not.toMatch(/\bconnection\b/);
   });
 
   it("keeps the dashboard group's Suspense boundary in place", () => {
@@ -250,16 +225,13 @@ describe("donor shell contract: public static shell + dashboard gate ordering", 
   });
 
   it("gives every live Navbar consumer a real main skip target", () => {
-    const hero = read("apps/donor/app/(public)/(hero)/layout.tsx");
     const solid = read("apps/donor/app/(public)/(solid)/layout.tsx");
     const dashboard = read(
       "apps/donor/app/(dashboard)/donor-dashboard/layout.tsx",
     );
 
-    expect(hero).toMatch(/<main\b[^>]*\bid=["']main-content["']/);
     expect(solid).toMatch(/<main\b[^>]*\bid=["']main-content["']/);
     expect(dashboard).toMatch(/<main\b[^>]*\bid=["']main-content["']/);
-    expect(hero).not.toMatch(/<div id=["']main-content["']/);
     expect(solid).not.toMatch(/<div id=["']main-content["']/);
   });
 
@@ -269,9 +241,6 @@ describe("donor shell contract: public static shell + dashboard gate ordering", 
     ).not.toMatch(/<main\b/);
     expect(
       read("apps/donor/app/(public)/(solid)/workers/[id]/layout.tsx"),
-    ).not.toMatch(/<main\b/);
-    expect(
-      read("apps/donor/app/(public)/(solid)/sign/[token]/page-client.tsx"),
     ).not.toMatch(/<main\b/);
   });
 
