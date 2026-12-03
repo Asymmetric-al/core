@@ -5,7 +5,7 @@
  */
 import { describe, expect, it, vi } from "vitest";
 
-import { HUB, asserted, loadSpec, read, runOne, type Step } from "./harness";
+import { HUB, asserted, loadSpec, read, runOne } from "./harness";
 import { SUPPORT_CONVERSATIONS_FIXTURE } from "../../../../packages/api/src/admin/support-hub/adapter/fixtures";
 import { DEMO_TENANT_ID } from "../../../../packages/auth/constants";
 
@@ -168,30 +168,40 @@ describe("#2225 C3 Support Hub smoke", () => {
     ["/support/reports/overview", null],
     ["/support/settings/inbox", null],
   ] as const)(
-    "criterion 9 (guard; the byte pin is retired per #2706): a passing smoke case loads %s, asserts a named visible heading and fails when the route crashes",
+    "criterion 9: under CI=1, a smoke case checks visibility on %s and fails on a simulated crash there",
     async (pathname, chrome) => {
-      const spec = loadSpec(HUB, HUB_OPTIONS);
-      const shown = (steps: Step[], locator: RegExp) =>
-        asserted(steps, locator, /toBeVisible/).some((step) => !step.not);
+      const env = { CI: "1" };
+      const spec = loadSpec(HUB, { ...HUB_OPTIONS, env });
       const candidates: { title: string; problems: string[] }[] = [];
       for (const [index, testCase] of spec.tests.entries()) {
         const healthy = await spec.run(testCase);
         const visits = healthy.steps.some(
-          (step) =>
-            step.kind === "goto" &&
-            new URL(step.path, "http://app.test").pathname === pathname,
+          (step) => step.kind === "goto" && step.pathname === pathname,
         );
         if (!visits) continue;
-        const crashed = await runHub(index, { world: { crashed: true } });
+        const visible = healthy.steps.filter(
+          (step) => step.pathname === pathname && step.requiresVisible,
+        );
+        const crashed = await runHub(index, {
+          env,
+          world: { crashPathname: pathname },
+        });
+        const crashAssertion = crashed.steps.findLast(
+          (step) => step.error === crashed.error,
+        );
         const problems = [
-          healthy.outcome === "passed" ? "" : `does not pass: ${healthy.error}`,
-          shown(healthy.steps, /getByRole\(\["heading",\{[^}]*"name":/)
+          healthy.outcome === "passed"
+            ? ""
+            : `${healthy.outcome} under CI=1: ${healthy.error}`,
+          visible.some((step) => step.namedHeading)
             ? ""
             : "asserts no visible heading by name",
-          !chrome || shown(healthy.steps, chrome)
+          !chrome || visible.some((step) => chrome.test(step.path))
             ? ""
             : `asserts no visible ${chrome} shell chrome`,
-          crashed.outcome === "failed" && /#__next_error__/.test(crashed.error)
+          crashed.outcome === "failed" &&
+          crashAssertion?.pathname === pathname &&
+          crashAssertion.path.includes("#__next_error__")
             ? ""
             : "does not fail when #__next_error__ renders",
         ].filter(Boolean);
@@ -201,7 +211,7 @@ describe("#2225 C3 Support Hub smoke", () => {
         candidates
           .filter(({ problems }) => problems.length === 0)
           .map(({ title }) => title),
-        `Support Hub smoke must keep a passing case for ${pathname} that asserts a visible heading by name${chrome ? ` and the ${chrome} shell chrome` : ""} and fails when #__next_error__ renders. Cases that load it: ${JSON.stringify(candidates)}`,
+        `Support Hub smoke must keep a passing case for ${pathname} under CI=1 that asserts a visible heading by name${chrome ? ` and visible ${chrome} shell chrome` : ""} on that path and fails there when the harness renders #__next_error__. Cases that load it: ${JSON.stringify(candidates)}`,
       ).not.toEqual([]);
     },
   );
