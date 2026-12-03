@@ -37,12 +37,22 @@ function profilesTenantIdReads(source: string): string[] {
     .sort();
 }
 
-it("6: the profiles.tenant_id probe finds a read through the bare table name or any alias", () => {
+it("6: the profiles.tenant_id probe finds a read through the bare table name or any alias, the table name quoted or not", () => {
   expect(
     profilesTenantIdReads(
       "SELECT x.tenant_id FROM public.profiles AS x WHERE x.id = $1",
     ),
   ).toEqual(["x"]);
+  expect(
+    profilesTenantIdReads(
+      'SELECT p.tenant_id FROM public."profiles" AS p WHERE p.id = $1',
+    ),
+  ).toEqual(["p"]);
+  expect(
+    profilesTenantIdReads(
+      'SELECT 1 FROM "profiles" p JOIN m ON m.tenant_id = p.tenant_id',
+    ),
+  ).toEqual(["p"]);
   expect(
     profilesTenantIdReads(
       "SELECT 1 FROM public.profiles\n  q JOIN m ON m.tenant_id = q.tenant_id",
