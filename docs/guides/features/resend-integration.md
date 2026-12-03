@@ -290,9 +290,12 @@ using the Supabase admin client.
 `POST /api/email/webhooks/resend` uses deterministic tenant resolution with hybrid
 strictness:
 
-- Outbound events (`email.delivered`, `email.bounced`, etc.) must resolve a
-  tenant from payload (`tenant_id`) or `email_send_logs` lookup by
-  `resend_message_id`. If unresolved, the endpoint returns `422`.
+- Outbound events (`email.delivered`, `email.bounced`, etc.) whose message has
+  no delivery record (see
+  [Webhook Events for Delivery Records](#webhook-events-for-delivery-records))
+  must resolve a tenant from payload (`tenant_id`) or `email_send_logs` lookup
+  by `resend_message_id`. If unresolved, the endpoint returns `422`. This path
+  updates only `email_send_logs` rows with no `purpose`, and never a gift.
 - Dependency failures such as unavailable Supabase admin access or failed lookup
   queries return `503` so Resend can retry rather than treating the event as a
   permanent bad payload.
@@ -302,6 +305,36 @@ strictness:
   not store inbound metadata without a tenant assignment.
 - Core persistence failures return `503` with `webhook_persistence_failed` and a
   correlation id. Detailed database context is logged server-side only.
+
+## Webhook Events for Delivery Records
+
+Receipts and updated receipts go through the mail gateway
+(`packages/api/src/email/gateway.ts`). It commits a delivery record in
+`email_send_logs` before it calls Resend, and writes Resend's id for the message
+to the record only when the call returns. Each send carries one constant tag,
+`asym_record` with the value `1`, and no organization tag.
+
+- An outbound event whose message has a delivery record is governed by that
+  record, marked or not: `mail_delivery_apply_event` writes the event and moves
+  the record and its gift in one transaction, in the record's organization,
+  and the endpoint answers `200` with `resolutionSource: "record"`. An event
+  that names another organization is logged, without any address, and not
+  followed. Such an event never takes the path above.
+- A delivery moves the record to `sent`, and its gift to `sent` where it reads
+  otherwise. A bounce or a complaint makes the record final and leaves the gift
+  `sent`: nothing reads a bounced receipt as delivered, and a staff re-send of
+  it answers bounced without a call.
+- A bounce suppresses the address only when the record has one recipient and
+  the event names exactly one. Otherwise nothing is suppressed, and the reason
+  is logged without the address. Bounce text is stored without any address.
+- A marked event whose message no record carries yet answers `503` with
+  `mail_record_not_found` and writes nothing, so that Resend tries it again:
+  the event can arrive before the call returns. Resend retries a message
+  immediately, then after 5 seconds, 5 minutes, 30 minutes, 2 hours, 5 hours,
+  10 hours and 10 hours, each period starting when the attempt before it fails
+  ([retries and replays](https://resend.com/docs/webhooks/retries-and-replays)),
+  so about 27 hours in all.
+- An unmarked event whose message has no record takes the path above.
 
 ## Key Rotation Runbooks
 
@@ -339,9 +372,12 @@ secret in Resend if needed.
 Each stored value names the key that wrote it (`v2:<key ID>:...`); a `v1` value,
 written before key IDs, was written with the key in use when the feature
 shipped. A deployment writes with `RESEND_ENCRYPTION_KEY` and reads with it and
-with the optional `RESEND_ENCRYPTION_KEY_PREVIOUS`, so no step below leaves a
-stored key unreadable, provided step 4 waits as it says, and a rollback is a
-change of settings.
+with the optional `RESEND_ENCRYPTION_KEY_PREVIOUS`, so a rollback is a change
+of settings. An older build cannot be made to refuse a write: a deployment
+built before step 2 writes with `old` for as long as it can take a save. Step 4
+makes that less likely and does not rule it out. The design is detection and
+recovery: step 5 finds a key saved late under `old`, and it can be recovered
+only while `old` is still held.
 
 The stored keys sit in one database that ordinary Preview, `core-development`
 and, until WP11, Production all read
@@ -359,9 +395,11 @@ the step before. Call the value in use `old` and the new one `new`.
    `bun scripts/email/reencrypt-tenant-email-keys.ts` with the environment of a
    deployment that reads the database. The operator supplies
    `RESEND_ENCRYPTION_KEY` and `RESEND_ENCRYPTION_KEY_PREVIOUS` from where they
-   are kept: a pulled environment does not contain them for Production. Every
-   run first prints `Database host: <host>`, the host of
-   `NEXT_PUBLIC_SUPABASE_URL` and nothing else. Run it first as it is: it only
+   are kept: a pulled environment does not contain them for Production. A run
+   with valid arguments and a readable `NEXT_PUBLIC_SUPABASE_URL` first prints
+   `Database host: <host>`, the host of that address and nothing else; a run
+   stopped for its arguments, or for a missing or unreadable address, prints
+   only why it stopped. Run it first as it is: it only
    reads, and prints one line of the counts it would produce,
    `{"mode":"scan","changed":…,"skipped":…,"conflicted":…,"unreadable":…}`.
    Then run it with `--write --project-ref <ref>`, where `<ref>` is the
@@ -373,23 +411,28 @@ the step before. Call the value in use `old` and the new one `new`.
    with `--write --project-ref <ref>` again until it reports `changed`,
    `conflicted` and `unreadable` all 0. It exits 1 while a stored key does not
    decrypt under either value: find out why before step 4.
-4. **Remove.** First make sure that no deployment built before step 2, which
-   writes with `old`, can still take a save. A deployment keeps answering at
-   its own address after a newer one is promoted, and a browser that loaded it
-   can stay bound to it for as long as the project's
-   [Skew Protection](https://vercel.com/docs/skew-protection) setting allows.
-   So wait that long after step 2's deployments are live in every scope, or
-   remove the deployments built before step 2. Then run step 3's scan once
-   more, and go on only if it reports `changed`, `conflicted` and `unreadable`
-   all 0; otherwise repeat step 3. Then unset `RESEND_ENCRYPTION_KEY_PREVIOUS`
-   and redeploy.
+4. **Remove.** Remove every deployment built before step 2, which writes with
+   `old`, in every scope that reads the database, previews included. Promoting
+   a newer deployment does not stop an older one: it keeps answering at its
+   own address, a browser that loaded it can stay bound to it through
+   [Skew Protection](https://vercel.com/docs/skew-protection), and work already
+   running in it runs to its duration limit. A removed deployment can no
+   longer be reached at its address or selected through Skew Protection
+   ([stopping traffic to an old deployment](https://vercel.com/kb/guide/how-to-stop-traffic-to-an-old-deployment-on-vercel)).
+   Then wait the project's longest function duration, so that a save already
+   running in a removed deployment has time to end. The wait only reduces the
+   chance of a late save under `old`: Vercel gives no signal that every
+   invocation of a deployment has ended. Then run step 3's scan once more, and
+   go on only if it reports `changed`, `conflicted` and `unreadable` all 0;
+   otherwise repeat step 3. Then unset `RESEND_ENCRYPTION_KEY_PREVIOUS` and
+   redeploy.
 5. **Check.** With step 4's values, run the script once more without
-   `--write`. `unreadable` must be 0. If it is not, a deployment of step 1
-   saved a key with `old` after step 3's last clean run: put step 2's values
-   back and repeat step 3. Keep `old` where it is kept until this check has
-   been clean after that same wait. A key saved late under `old` can be
-   recovered (step 2's values back, step 3 again) only while `old` is still
-   held. After `old` is destroyed, that organization connects its mail again.
+   `--write`. `unreadable` must be 0. If it is not, a deployment built before
+   step 2 saved a key with `old` after step 3's last clean run: put step 2's
+   values back and repeat step 3. Keep `old` where it is kept until this check
+   is clean. A key saved late under `old` can be recovered (step 2's values
+   back, step 3 again) only while `old` is still held. After `old` is
+   destroyed, that organization connects its mail again.
 6. Verify tenants can still hydrate integration state and send test email.
 
 Step 1 is not optional: a deployment that still holds `old` alone cannot read a
