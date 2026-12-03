@@ -2405,7 +2405,14 @@ describe.skipIf(!ADMIN_URL)(
         expect(accepted.code, accepted.message).toBeNull();
       }));
 
+    const sharedDomainCommands = async () =>
+      (
+        await db.query(
+          "select oid::regprocedure::text as signature, prosrc as body from pg_proc where pronamespace='tenant_guard'::regnamespace and (proname like '%domain%' or proname='designate_home') order by 1",
+        )
+      ).rows;
     it("G2: executable single-transaction way-back file refuses before changing anything on reserved-host/attempt/claim/later-version, removes both ledger versions, restores pre-N5 state and ACL sets, and lets both Ups reapply cleanly", async () => {
+      const originalCommands = await sharedDomainCommands();
       const rollbackFile = path.resolve(
         process.cwd(),
         "supabase/migrations/rollback_20261201040000_n5_1_domain_onboarding.sql",
@@ -2947,6 +2954,7 @@ describe.skipIf(!ADMIN_URL)(
           );
         }
       }
+      expect(await sharedDomainCommands()).toEqual(originalCommands);
     });
   },
 );
