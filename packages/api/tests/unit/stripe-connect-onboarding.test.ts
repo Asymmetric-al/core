@@ -549,6 +549,40 @@ describe("Mission Control onboarding route (R31, finding 8)", () => {
     expect(fake.accounts.size).toBe(0);
   });
 
+  it.each(["GET", "POST"] as const)(
+    "preserves session expiry at the legal-entity RPC during %s",
+    async (method) => {
+      const fake = createFakeStripe();
+      const { session } = createFakeSession();
+      const rpc = session.rpc;
+      authState.sessionClient = {
+        ...session,
+        rpc: async (fn: string, args: Record<string, unknown>) =>
+          fn === "list_payment_legal_entities"
+            ? {
+                data: null,
+                error: {
+                  code: "42501",
+                  hint: "SESSION_EXPIRED",
+                  message: "Staff verification required.",
+                },
+              }
+            : rpc(fn, args),
+      };
+      const { handlers, createStripe } = handlersWith(fake);
+      const response =
+        method === "POST"
+          ? await post(handlers)
+          : await handlers.GET(
+              new NextRequest(ORIGIN + "/api/admin/payment-accounts"),
+            );
+      expect(response.status).toBe(401);
+      expect(await response.json()).toMatchObject({ code: "SESSION_EXPIRED" });
+      expect(response.headers.get("Cache-Control")).toContain("no-store");
+      expect(createStripe).not.toHaveBeenCalled();
+    },
+  );
+
   it("a database refusal comes before any provider call", async () => {
     const fake = createFakeStripe();
     const { session } = createFakeSession({
