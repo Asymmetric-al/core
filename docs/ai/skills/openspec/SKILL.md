@@ -7,7 +7,7 @@ compatibility: Requires openspec CLI.
 metadata:
   author: openspec
   version: "1.0"
-  references: "4dc55c469b49"
+  references: "eac6a9f83d3b"
 ---
 
 <!-- CORE-OVERLAY-START -->
@@ -104,11 +104,11 @@ When the user asks for work, find the row that matches, then use that skill and 
 
 - If the request could mean more than one row, ask which, naming the choices.
 - If a matching active change already exists under `openspec/changes/`, resume or update it rather than recreating it.
-- If the skill for the row is not installed, say so. Core intentionally curates the `openspec` router and seven workflow skills (`openspec-explore`, `openspec-propose`, `openspec-update-change`, `openspec-apply-change`, `openspec-verify-change`, `openspec-sync-specs`, and `openspec-archive-change`) and does not enable `openspec-new-change`, `openspec-continue-change`, `openspec-ff-change`, `openspec-bulk-archive-change`, or `openspec-onboard`. Route to the matching Core skill instead, or read `references/without-skills.md` for repository-safe `bun run openspec --` steps; never suggest installing skills with `openspec config profile` or `openspec update`.
+- If the required skill is unavailable, stop at that step and explain which workflow is missing. Follow Core's curated skill refresh process. Close merged, accepted changes through `openspec-archive-change`.
 
 **Several steps at once**
 
-If the request asks for more than one row, such as "verify this change, then archive it", do them in order, one skill at a time. Finish each before you start the next. Each skill's own rules still apply: when one tells you to stop and wait for the user, stop there and say what comes next.
+For requests with several steps, such as "implement this change, then archive it", run them in order, one skill at a time. Follow each skill's instructions and finish it before starting the next. Stop if a skill needs user input or is unavailable, and explain what remains. If you know a later skill is unavailable, mention it before starting.
 
 **If this project does not use OpenSpec**
 

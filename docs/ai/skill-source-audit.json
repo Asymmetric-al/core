@@ -1589,8 +1589,8 @@
       "sourcePath": "docs/ai/skills/cache-components/SKILL.md",
       "rawSkillHash": null,
       "lockHash": null,
-      "entrypointHash": "8f0de44b837e2b9aac3763607808b685ae8a43b011e318b40107f9775869cf38",
-      "treeHash": "e793d203639ebabeb6c056ce5a7c2fb49f7748507b3bb578b392f2203f8e1e12",
+      "entrypointHash": "10d3a67dfbf74aebb275aa10d7fbfef5b918934d5616abd19b7416adb4016861",
+      "treeHash": "c35eac291985df18362040d41ea07d84bcc0fbd1d7feb9e1024ae5421b22515d",
       "license": {
         "identifier": null,
         "status": "not-established-in-this-review",
@@ -6137,13 +6137,13 @@
       "ownership": "ecosystem",
       "authorship": "upstream with Core adaptations",
       "source": "vercel/next.js",
-      "importedRef": "4e5335a00314be7fbb2aace5e9be56a88e64e5a8",
-      "examinedRef": "4e5335a00314be7fbb2aace5e9be56a88e64e5a8",
+      "importedRef": "62f94d4a9a8fc30e79a6295413cfeba462ab75ac",
+      "examinedRef": "62f94d4a9a8fc30e79a6295413cfeba462ab75ac",
       "sourcePath": "skills/next-bundle-optimizer",
-      "rawSkillHash": "250f8c9a2ee0934c8d572cd3869e29f085c11ae9bb444181b08b2f67770bfb2c",
-      "lockHash": "250f8c9a2ee0934c8d572cd3869e29f085c11ae9bb444181b08b2f67770bfb2c",
-      "entrypointHash": "0b749818aad2953eeeccf0225bbef3936a201b51c830647d5233faa4134cbf97",
-      "treeHash": "0660ab9331e6abe0c830df0d4d8e87f31ecc17dc2c6edb4094830814a3094254",
+      "rawSkillHash": "a0cba357640fdba9077e529547a512062db50665e456485bc234bf096589edda",
+      "lockHash": "a0cba357640fdba9077e529547a512062db50665e456485bc234bf096589edda",
+      "entrypointHash": "30aecb2d7ba1955eca428018044141fa273e0f40220eec920681a5bbf3b6fa2c",
+      "treeHash": "a70699594b120116e7941e99d94a296cbcd24e772bf43472a00858e9370b013c",
       "license": {
         "identifier": "MIT",
         "status": "notice-preserved",
@@ -6156,30 +6156,32 @@
       },
       "adaptations": [
         "Marked Core overlay after the frontmatter: Turbopack apps only (not apps/factory-console, which builds with webpack), Bun commands for next analyze and bun why, analyzer output kept outside the repository, sandbox escapes only through the client's permission request, and fix-mode dependency and UI changes routed through Core skills and rulebooks. Upstream text unchanged.",
-        "AL-2715 review fixes: the overlay says the capture commands are unexercised in Core and must be confirmed on first use, and that a capture missing environment is stopped and reported rather than run through the untried build environment wrapper. Restored by ecosystem-core-overlays.json at every skills:sync."
+        "Use the Core product app build command with --analyze to capture a production compilation. The donor production report and default JSON Lines export have been exercised; named-snapshot captures remain distinct."
       ],
       "evidence": ".agents/skills/next-bundle-optimizer/references/upstream.md",
       "reviewEvidence": [
         {
           "kind": "reviewed-source-import-record",
           "source": "vercel/next.js",
-          "examinedRef": "4e5335a00314be7fbb2aace5e9be56a88e64e5a8",
-          "releaseTag": "v16.4.5",
-          "upstreamTree": "cbd1253f81a7a2c4ecbd56fb4d39cd1f27cf13b1",
-          "rawSkillHash": "250f8c9a2ee0934c8d572cd3869e29f085c11ae9bb444181b08b2f67770bfb2c",
+          "examinedRef": "62f94d4a9a8fc30e79a6295413cfeba462ab75ac",
+          "releaseTag": "v16.5.0",
+          "upstreamTree": "d89b65de3d90fbc11b37a200486c084c781228f9",
+          "rawSkillHash": "a0cba357640fdba9077e529547a512062db50665e456485bc234bf096589edda",
           "sourceFileHashes": {
-            "SKILL.md": "250f8c9a2ee0934c8d572cd3869e29f085c11ae9bb444181b08b2f67770bfb2c",
+            "SKILL.md": "a0cba357640fdba9077e529547a512062db50665e456485bc234bf096589edda",
+            "references/client-dependencies.md": "a5e66602efddb544fb6f67b16f45beda1d5ed1f15309e335bf517a21a4d03d2d",
             "references/fix-patterns.md": "c805ff1f56678dcc906bd66990c553c9087f13215d1c426d387ca1d96ff4d0aa",
             "references/graph-methods.md": "e636d046190ebff651dbd74d6fa9999a9bc3c1882ec315ac8303ff8be1bdc242"
           },
           "adaptedFileHashes": {
-            "SKILL.md": "0b749818aad2953eeeccf0225bbef3936a201b51c830647d5233faa4134cbf97",
+            "SKILL.md": "30aecb2d7ba1955eca428018044141fa273e0f40220eec920681a5bbf3b6fa2c",
             "references/UPSTREAM-license.md": "ee765244e2d59f5234d474f62e0766fa0c8b99af967fdd4c0cb8dcb0c76ea224",
+            "references/client-dependencies.md": "0e9601857d96082655163397f13d83af37b8499a209730a76e3569db8c878444",
             "references/fix-patterns.md": "c805ff1f56678dcc906bd66990c553c9087f13215d1c426d387ca1d96ff4d0aa",
             "references/graph-methods.md": "e636d046190ebff651dbd74d6fa9999a9bc3c1882ec315ac8303ff8be1bdc242",
-            "references/upstream.md": "3633ce5f72735f011b513c827acf0265d5dc43ee20ceb4617a062f3a4823c3a3"
+            "references/upstream.md": "9dd80c41a0979b20a054990bea52852c8b1fc0589784a6cb03963f41c2b8fa74"
           },
-          "claim": "Imported with skills@1.5.7 from a reviewed local checkout of the release tag matching the installed Next.js; imported code was not executed."
+          "claim": "Staged the complete skill from the matching release tag with skills@1.5.7. All source files matched their Git blobs before applying Core adaptations."
         }
       ]
     },
@@ -6189,13 +6191,13 @@
       "ownership": "ecosystem",
       "authorship": "upstream with Core adaptations",
       "source": "vercel/next.js",
-      "importedRef": "684cf7ea8915613a53e1ed34d88d2cfb093ed57d",
-      "examinedRef": "684cf7ea8915613a53e1ed34d88d2cfb093ed57d",
+      "importedRef": "62f94d4a9a8fc30e79a6295413cfeba462ab75ac",
+      "examinedRef": "62f94d4a9a8fc30e79a6295413cfeba462ab75ac",
       "sourcePath": "skills/next-cache-components-adoption",
-      "rawSkillHash": "20bd3022e370fff23f3c3956c7f02e79edcee451a6533aa8d98f7e0fce40e35e",
-      "lockHash": "20bd3022e370fff23f3c3956c7f02e79edcee451a6533aa8d98f7e0fce40e35e",
-      "entrypointHash": "5a4ec79547d8f13a5910a5b5e9e5e0657d6e7a939ffb4badc03e152ee2eb2b13",
-      "treeHash": "7cca540bf1cf1e1323dc617eefb29bc7ff92874483b40c55559a72805bd362fa",
+      "rawSkillHash": "8cd4f1b295d86013d2f14ebcd52f98c8b3fd734e996a8fc93b6f2478a43c9a76",
+      "lockHash": "8cd4f1b295d86013d2f14ebcd52f98c8b3fd734e996a8fc93b6f2478a43c9a76",
+      "entrypointHash": "cbbba8293f36639384136e4fa80f61e4789642ec41b4e657e3c8d8d9aa593c84",
+      "treeHash": "037d975bd5dde97a06503abc21591d0e599aea7a721c5c889763eee2b060db26",
       "license": {
         "identifier": "MIT",
         "status": "notice-preserved",
@@ -6216,17 +6218,23 @@
         {
           "kind": "reviewed-source-import-record",
           "source": "vercel/next.js",
-          "examinedRef": "684cf7ea8915613a53e1ed34d88d2cfb093ed57d",
-          "rawSkillHash": "20bd3022e370fff23f3c3956c7f02e79edcee451a6533aa8d98f7e0fce40e35e",
-          "sourceFileHashes": null,
+          "examinedRef": "62f94d4a9a8fc30e79a6295413cfeba462ab75ac",
+          "releaseTag": "v16.5.0",
+          "upstreamTree": "f6d6fe15819a5de2d9dcc908f51fc5dcd817cfcb",
+          "rawSkillHash": "8cd4f1b295d86013d2f14ebcd52f98c8b3fd734e996a8fc93b6f2478a43c9a76",
+          "sourceFileHashes": {
+            "SKILL.md": "8cd4f1b295d86013d2f14ebcd52f98c8b3fd734e996a8fc93b6f2478a43c9a76",
+            "references/dev-only-validations.md": "57383f4216cf0409041cf0129f97bad0f489246f7c4fa9e7308576b6b843817f",
+            "references/per-page-decisions.md": "5064a7efdfe073bb644883edfa00ae919b60b8c76bf12d25b2e1e83b49913c83"
+          },
           "adaptedFileHashes": {
-            "SKILL.md": "5a4ec79547d8f13a5910a5b5e9e5e0657d6e7a939ffb4badc03e152ee2eb2b13",
+            "SKILL.md": "cbbba8293f36639384136e4fa80f61e4789642ec41b4e657e3c8d8d9aa593c84",
             "references/UPSTREAM-license.md": "ee765244e2d59f5234d474f62e0766fa0c8b99af967fdd4c0cb8dcb0c76ea224",
             "references/dev-only-validations.md": "57383f4216cf0409041cf0129f97bad0f489246f7c4fa9e7308576b6b843817f",
             "references/per-page-decisions.md": "5064a7efdfe073bb644883edfa00ae919b60b8c76bf12d25b2e1e83b49913c83",
-            "references/upstream.md": "d80a86e247bafc037f3751862956e099b58675f6349fa1712af1aa5e70babfdb"
+            "references/upstream.md": "e4db36508717509f5ff8d737e3f4b4e835f890a20ae015bbac583c22fdafb242"
           },
-          "claim": "Per-skill immutable source review and compatibility/import record; imported code was not executed by refresh."
+          "claim": "Staged the complete skill from the matching release tag with skills@1.5.7. All source files matched their Git blobs before applying Core adaptations."
         }
       ]
     },
@@ -6236,13 +6244,13 @@
       "ownership": "ecosystem",
       "authorship": "upstream with Core adaptations",
       "source": "vercel/next.js",
-      "importedRef": "684cf7ea8915613a53e1ed34d88d2cfb093ed57d",
-      "examinedRef": "684cf7ea8915613a53e1ed34d88d2cfb093ed57d",
+      "importedRef": "62f94d4a9a8fc30e79a6295413cfeba462ab75ac",
+      "examinedRef": "62f94d4a9a8fc30e79a6295413cfeba462ab75ac",
       "sourcePath": "skills/next-cache-components-optimizer",
-      "rawSkillHash": "3d0e8eb9d922538de71def2e75ebfc1e1d5ec86e5eeaf0b3b51f22cc38a29f99",
-      "lockHash": "3d0e8eb9d922538de71def2e75ebfc1e1d5ec86e5eeaf0b3b51f22cc38a29f99",
-      "entrypointHash": "3d0e8eb9d922538de71def2e75ebfc1e1d5ec86e5eeaf0b3b51f22cc38a29f99",
-      "treeHash": "07a8038077c3cdd7e9b4fe7f25f86ea4e6a5f224aaafee5deff0db2950ca9d4c",
+      "rawSkillHash": "437c9c21bc15804050ffc2f423ef041c4b705997a811f9a496ab64e3ceccceec",
+      "lockHash": "437c9c21bc15804050ffc2f423ef041c4b705997a811f9a496ab64e3ceccceec",
+      "entrypointHash": "437c9c21bc15804050ffc2f423ef041c4b705997a811f9a496ab64e3ceccceec",
+      "treeHash": "d4ed793adfed987c12c5ab1c992b42eb8b3ede1afb46b0d962f7fa5b3bb18bc4",
       "license": {
         "identifier": "MIT",
         "status": "notice-preserved",
@@ -6261,18 +6269,25 @@
         {
           "kind": "reviewed-source-import-record",
           "source": "vercel/next.js",
-          "examinedRef": "684cf7ea8915613a53e1ed34d88d2cfb093ed57d",
-          "rawSkillHash": "3d0e8eb9d922538de71def2e75ebfc1e1d5ec86e5eeaf0b3b51f22cc38a29f99",
-          "sourceFileHashes": null,
-          "adaptedFileHashes": {
-            "SKILL.md": "3d0e8eb9d922538de71def2e75ebfc1e1d5ec86e5eeaf0b3b51f22cc38a29f99",
-            "reference/red-test-robustness.md": "d1355ef608d8c7319e1f6f2eeca6075f156b21a65a5e36af8242f1270ea59433",
-            "references/UPSTREAM-license.md": "ee765244e2d59f5234d474f62e0766fa0c8b99af967fdd4c0cb8dcb0c76ea224",
-            "references/upstream.md": "65c42ca9d85e05c9adc0ecace5befab2fe90eb839de78e72bf80d0c7836d4e0a",
-            "rig-template.md": "6128549ae453d0f5169e5c85d0ef11a19a09e9c97de04b64bc59e9851f6f92d7",
-            "test-template.md": "dfdca255b0704d1b904512664cb9a9bb1266ca1eb5df4e75b6d4e72d7ad07b39"
+          "examinedRef": "62f94d4a9a8fc30e79a6295413cfeba462ab75ac",
+          "releaseTag": "v16.5.0",
+          "upstreamTree": "c4b3c867d8123ef3e38f8738abbfa075d00c3dcf",
+          "rawSkillHash": "437c9c21bc15804050ffc2f423ef041c4b705997a811f9a496ab64e3ceccceec",
+          "sourceFileHashes": {
+            "SKILL.md": "437c9c21bc15804050ffc2f423ef041c4b705997a811f9a496ab64e3ceccceec",
+            "reference/red-test-robustness.md": "9d0b1086edebef0c0f637a7f22a737255996527f9269cefc176aff2635cf04c2",
+            "rig-template.md": "2860d854c30132c2509dc487ec34c9ddc9096145c151588564ffcde0b8ffb98b",
+            "test-template.md": "ea4cfbe101166b6b12fbea4c6bf67fc53f2659e7d596e581ca8a35612c5cb1eb"
           },
-          "claim": "Per-skill immutable source review and compatibility/import record; imported code was not executed by refresh."
+          "adaptedFileHashes": {
+            "SKILL.md": "437c9c21bc15804050ffc2f423ef041c4b705997a811f9a496ab64e3ceccceec",
+            "reference/red-test-robustness.md": "9d0b1086edebef0c0f637a7f22a737255996527f9269cefc176aff2635cf04c2",
+            "references/UPSTREAM-license.md": "ee765244e2d59f5234d474f62e0766fa0c8b99af967fdd4c0cb8dcb0c76ea224",
+            "references/upstream.md": "8929a9391edcc373bb415732af6fc6ebba70dd82ee3f12aefa1dfedcd7317f94",
+            "rig-template.md": "2860d854c30132c2509dc487ec34c9ddc9096145c151588564ffcde0b8ffb98b",
+            "test-template.md": "ea4cfbe101166b6b12fbea4c6bf67fc53f2659e7d596e581ca8a35612c5cb1eb"
+          },
+          "claim": "Staged the complete skill from the matching release tag with skills@1.5.7. All source files matched their Git blobs before applying Core adaptations."
         }
       ]
     },
@@ -6282,13 +6297,13 @@
       "ownership": "ecosystem",
       "authorship": "upstream with Core adaptations",
       "source": "vercel/next.js",
-      "importedRef": "684cf7ea8915613a53e1ed34d88d2cfb093ed57d",
-      "examinedRef": "684cf7ea8915613a53e1ed34d88d2cfb093ed57d",
+      "importedRef": "62f94d4a9a8fc30e79a6295413cfeba462ab75ac",
+      "examinedRef": "62f94d4a9a8fc30e79a6295413cfeba462ab75ac",
       "sourcePath": "skills/next-dev-loop",
-      "rawSkillHash": "ca45c937ae77b2dc39399ffbe5afbfabcc1862056a62fd50c76342a32e6f8375",
-      "lockHash": "ca45c937ae77b2dc39399ffbe5afbfabcc1862056a62fd50c76342a32e6f8375",
-      "entrypointHash": "48b93b279d1fa59448916a5fcb48c92a7e018de1e5887128d18c9711ec652b69",
-      "treeHash": "7c21aeb99580eb1adb33850d941f550e152288174951b166886aed8754d81630",
+      "rawSkillHash": "a052e353b9173c55ba63d0c08eeafea06033e65bb0d959d4eb275594093951bd",
+      "lockHash": "a052e353b9173c55ba63d0c08eeafea06033e65bb0d959d4eb275594093951bd",
+      "entrypointHash": "92871a70720853b263abe2b37cbad581863d9ada7d397363518618ebfca6fdb7",
+      "treeHash": "8476a78aef871d42bc378ed18495b9f41a1c4ba5eb163b2ce7a9bda31491d29b",
       "license": {
         "identifier": "MIT",
         "status": "notice-preserved",
@@ -6308,15 +6323,19 @@
         {
           "kind": "reviewed-source-import-record",
           "source": "vercel/next.js",
-          "examinedRef": "684cf7ea8915613a53e1ed34d88d2cfb093ed57d",
-          "rawSkillHash": "ca45c937ae77b2dc39399ffbe5afbfabcc1862056a62fd50c76342a32e6f8375",
-          "sourceFileHashes": null,
-          "adaptedFileHashes": {
-            "SKILL.md": "ca45c937ae77b2dc39399ffbe5afbfabcc1862056a62fd50c76342a32e6f8375",
-            "references/UPSTREAM-license.md": "ee765244e2d59f5234d474f62e0766fa0c8b99af967fdd4c0cb8dcb0c76ea224",
-            "references/upstream.md": "4c2fff3fe42eeab7f40680cd81792cc7504e2eaff3589963568b5b8c328a2b44"
+          "examinedRef": "62f94d4a9a8fc30e79a6295413cfeba462ab75ac",
+          "releaseTag": "v16.5.0",
+          "upstreamTree": "bd2a594ce1fd9813adfbe438fee8488cdc0171de",
+          "rawSkillHash": "a052e353b9173c55ba63d0c08eeafea06033e65bb0d959d4eb275594093951bd",
+          "sourceFileHashes": {
+            "SKILL.md": "a052e353b9173c55ba63d0c08eeafea06033e65bb0d959d4eb275594093951bd"
           },
-          "claim": "Per-skill immutable source review and compatibility/import record; imported code was not executed by refresh."
+          "adaptedFileHashes": {
+            "SKILL.md": "92871a70720853b263abe2b37cbad581863d9ada7d397363518618ebfca6fdb7",
+            "references/UPSTREAM-license.md": "ee765244e2d59f5234d474f62e0766fa0c8b99af967fdd4c0cb8dcb0c76ea224",
+            "references/upstream.md": "ad9edf06483f89eb4ee401cf58fa307acd69281d397acf36c832228c8c1ab1a1"
+          },
+          "claim": "Staged the complete skill from the matching release tag with skills@1.5.7. All source files matched their Git blobs before applying Core adaptations."
         }
       ]
     },
@@ -6326,13 +6345,13 @@
       "ownership": "ecosystem",
       "authorship": "upstream with Core adaptations",
       "source": "vercel/next.js",
-      "importedRef": "4e5335a00314be7fbb2aace5e9be56a88e64e5a8",
-      "examinedRef": "4e5335a00314be7fbb2aace5e9be56a88e64e5a8",
+      "importedRef": "62f94d4a9a8fc30e79a6295413cfeba462ab75ac",
+      "examinedRef": "62f94d4a9a8fc30e79a6295413cfeba462ab75ac",
       "sourcePath": "skills/next-partial-prefetching-adoption",
-      "rawSkillHash": "258989169e683a33512ce0c7078314a82cd0ad6aa721f0207753773088d8902b",
-      "lockHash": "258989169e683a33512ce0c7078314a82cd0ad6aa721f0207753773088d8902b",
-      "entrypointHash": "51f2eea0b25c84ed966a54872f610dd877d9a379b099df864c6b9bcb1b5719ea",
-      "treeHash": "05a8d087271f3f69e23016f531153feb84dc0a70c1cac8c2bee624d78db56f1e",
+      "rawSkillHash": "a5e398cf3fe5aa3ad886a96f8dd0ee3067711040cd3e4e9eefce5b89aeadd1cc",
+      "lockHash": "a5e398cf3fe5aa3ad886a96f8dd0ee3067711040cd3e4e9eefce5b89aeadd1cc",
+      "entrypointHash": "dfbe9989ad17d25755d0fd964c9a49f4430d14929be4666a72ebe1bd6b693fb3",
+      "treeHash": "e018484ce34d232c352e3750778e8e5aad2727f2d6b4b93cb805d76150af37ae",
       "license": {
         "identifier": "MIT",
         "status": "notice-preserved",
@@ -6352,21 +6371,21 @@
         {
           "kind": "reviewed-source-import-record",
           "source": "vercel/next.js",
-          "examinedRef": "4e5335a00314be7fbb2aace5e9be56a88e64e5a8",
-          "releaseTag": "v16.4.5",
-          "upstreamTree": "ae20d672e38bcd4ab6c5e9b348e98e6872a9231d",
-          "rawSkillHash": "258989169e683a33512ce0c7078314a82cd0ad6aa721f0207753773088d8902b",
+          "examinedRef": "62f94d4a9a8fc30e79a6295413cfeba462ab75ac",
+          "releaseTag": "v16.5.0",
+          "upstreamTree": "b9b17417bc215cae9fa08161c15ed2d308b69283",
+          "rawSkillHash": "a5e398cf3fe5aa3ad886a96f8dd0ee3067711040cd3e4e9eefce5b89aeadd1cc",
           "sourceFileHashes": {
-            "SKILL.md": "258989169e683a33512ce0c7078314a82cd0ad6aa721f0207753773088d8902b",
-            "rig-template.md": "d3f296e1e29d93086f89fbfd0997b688c494513ccfc731cb06f2c67aef2ec3e6"
+            "SKILL.md": "a5e398cf3fe5aa3ad886a96f8dd0ee3067711040cd3e4e9eefce5b89aeadd1cc",
+            "rig-template.md": "20d3364837571469fc347704a8b7b4654de4050699ffb34f058f064f7c382da3"
           },
           "adaptedFileHashes": {
-            "SKILL.md": "51f2eea0b25c84ed966a54872f610dd877d9a379b099df864c6b9bcb1b5719ea",
+            "SKILL.md": "dfbe9989ad17d25755d0fd964c9a49f4430d14929be4666a72ebe1bd6b693fb3",
             "references/UPSTREAM-license.md": "ee765244e2d59f5234d474f62e0766fa0c8b99af967fdd4c0cb8dcb0c76ea224",
-            "references/upstream.md": "aed05da751005cdf6b21a540cdcc030b67b7a7910fe12de0c75d0e418d37082f",
-            "rig-template.md": "d3f296e1e29d93086f89fbfd0997b688c494513ccfc731cb06f2c67aef2ec3e6"
+            "references/upstream.md": "32771f9aea29c4d79ff1c01c7addf1e2a965ee4e45eb94164c6b737a0a00b189",
+            "rig-template.md": "20d3364837571469fc347704a8b7b4654de4050699ffb34f058f064f7c382da3"
           },
-          "claim": "Imported with skills@1.5.7 from a reviewed local checkout of the release tag matching the installed Next.js; imported code was not executed."
+          "claim": "Staged the complete skill from the matching release tag with skills@1.5.7. All source files matched their Git blobs before applying Core adaptations."
         }
       ]
     },
@@ -6376,13 +6395,13 @@
       "ownership": "ecosystem",
       "authorship": "upstream with Core adaptations",
       "source": "vercel/next.js",
-      "importedRef": "4e5335a00314be7fbb2aace5e9be56a88e64e5a8",
-      "examinedRef": "4e5335a00314be7fbb2aace5e9be56a88e64e5a8",
+      "importedRef": "62f94d4a9a8fc30e79a6295413cfeba462ab75ac",
+      "examinedRef": "62f94d4a9a8fc30e79a6295413cfeba462ab75ac",
       "sourcePath": "skills/next-partial-prefetching-optimizer",
-      "rawSkillHash": "876634c57c5cfbace95edcbe6c7e9bdea199fa53c09cd177990dc936876db345",
-      "lockHash": "876634c57c5cfbace95edcbe6c7e9bdea199fa53c09cd177990dc936876db345",
-      "entrypointHash": "37f72bafbb8e24dd13e615714f96afca322b8cd36d0c978ddacbec85c5583217",
-      "treeHash": "6421500d53db6672b551daa8b062376924c0f9d1e2686f7fd8a18d1dcdecd1df",
+      "rawSkillHash": "173ec2ebaaf7d23d50df7a00de064e7c83dfb5b9c835fd8a6935d713ac2243c8",
+      "lockHash": "173ec2ebaaf7d23d50df7a00de064e7c83dfb5b9c835fd8a6935d713ac2243c8",
+      "entrypointHash": "051b117b4056677ff206b1de16aee75d474219a58f2d6c4716eb0b5d7b799c21",
+      "treeHash": "59215abfde496c17c7e0e4c8e8bd9f1d160a00f5aaeef05849952d7fdde5803a",
       "license": {
         "identifier": "MIT",
         "status": "notice-preserved",
@@ -6401,23 +6420,23 @@
         {
           "kind": "reviewed-source-import-record",
           "source": "vercel/next.js",
-          "examinedRef": "4e5335a00314be7fbb2aace5e9be56a88e64e5a8",
-          "releaseTag": "v16.4.5",
-          "upstreamTree": "a3818456a2fa20adf76d7c08ab088a2e8efcb8dd",
-          "rawSkillHash": "876634c57c5cfbace95edcbe6c7e9bdea199fa53c09cd177990dc936876db345",
+          "examinedRef": "62f94d4a9a8fc30e79a6295413cfeba462ab75ac",
+          "releaseTag": "v16.5.0",
+          "upstreamTree": "df35840a7b90f7b2cc3fd8bda0bba0257fded2b8",
+          "rawSkillHash": "173ec2ebaaf7d23d50df7a00de064e7c83dfb5b9c835fd8a6935d713ac2243c8",
           "sourceFileHashes": {
-            "SKILL.md": "876634c57c5cfbace95edcbe6c7e9bdea199fa53c09cd177990dc936876db345",
-            "reference/red-test-robustness.md": "dd70265f32a5ecf1b798d98fa047420ca71f1897ae1399fb2e4a4805f49a9f1d",
-            "rig-template.md": "031c73bb10e9fe1966b2eaaa546f421de9b0633dc29979cf43c2d2313b2ea775"
+            "SKILL.md": "173ec2ebaaf7d23d50df7a00de064e7c83dfb5b9c835fd8a6935d713ac2243c8",
+            "reference/red-test-robustness.md": "e98951b20be8a77cf28a22f5fca4fffcbcf9635d85f783693277a7230f8f6916",
+            "rig-template.md": "ff092d5ffc323b3e40d39a6813691f9d1e8fab35d5e7ffdcb3100d63b73630af"
           },
           "adaptedFileHashes": {
-            "SKILL.md": "37f72bafbb8e24dd13e615714f96afca322b8cd36d0c978ddacbec85c5583217",
-            "reference/red-test-robustness.md": "dd70265f32a5ecf1b798d98fa047420ca71f1897ae1399fb2e4a4805f49a9f1d",
+            "SKILL.md": "051b117b4056677ff206b1de16aee75d474219a58f2d6c4716eb0b5d7b799c21",
+            "reference/red-test-robustness.md": "e98951b20be8a77cf28a22f5fca4fffcbcf9635d85f783693277a7230f8f6916",
             "references/UPSTREAM-license.md": "ee765244e2d59f5234d474f62e0766fa0c8b99af967fdd4c0cb8dcb0c76ea224",
-            "references/upstream.md": "08029e321f978dc433b74bc8a1c4d95bedaab92c5c392070c67fcf58014cfabb",
-            "rig-template.md": "031c73bb10e9fe1966b2eaaa546f421de9b0633dc29979cf43c2d2313b2ea775"
+            "references/upstream.md": "18b06039f60a015c8a74870112eb8082e9eb915868c1a6ce4708049bf8ef0a70",
+            "rig-template.md": "ff092d5ffc323b3e40d39a6813691f9d1e8fab35d5e7ffdcb3100d63b73630af"
           },
-          "claim": "Imported with skills@1.5.7 from a reviewed local checkout of the release tag matching the installed Next.js; imported code was not executed."
+          "claim": "Staged the complete skill from the matching release tag with skills@1.5.7. All source files matched their Git blobs before applying Core adaptations."
         }
       ]
     },
@@ -6433,7 +6452,7 @@
       "rawSkillHash": "0e13161f7f5b43d6dcd3d0f991f2d854abe01779d97fe7b53dfd5b4cca07354b",
       "lockHash": "0e13161f7f5b43d6dcd3d0f991f2d854abe01779d97fe7b53dfd5b4cca07354b",
       "entrypointHash": "b3b6924d79bf0b685c5d50525612885a17c8afb1f3f83a2a1792dfd144bc96bc",
-      "treeHash": "af46a975c9cb1a381f9379e084ce69a69970d0a4fa65e7af6ae99d20f0d28972",
+      "treeHash": "764549ae8ded5c8a12db82a63bb104b9fa19876d9aa077573d6f04f545d62ccd",
       "license": {
         "identifier": "MIT",
         "status": "notice-preserved",
@@ -6688,13 +6707,13 @@
       "ownership": "canonical",
       "authorship": "upstream with Core adaptations",
       "source": "Fission-AI/OpenSpec",
-      "importedRef": null,
-      "examinedRef": "f1cd852f4edce22b8df9548a4df889172ca8ff25",
+      "importedRef": "1cd87c4e811dbfe6f3bd380fe111aafa2fee017e",
+      "examinedRef": "1cd87c4e811dbfe6f3bd380fe111aafa2fee017e",
       "sourcePath": "skills/openspec/SKILL.md",
-      "rawSkillHash": "d1a7bc41fef98ad98c3b69fa926901908f7b3e95be38b9ade39287056cb3b0b3",
-      "lockHash": "66adc24c0e8c46b893f7abad70cd14810039f6dda0785dde0f7531c5312b89a6",
-      "entrypointHash": "66adc24c0e8c46b893f7abad70cd14810039f6dda0785dde0f7531c5312b89a6",
-      "treeHash": "1329f9182d983bb207b0828284b7ce638394dc0f1865376a043def0b64947de8",
+      "rawSkillHash": "1a4ca74d2376103246dfedab0cfa0d852a59d1a9a62d8964c75a59301fbbc4ac",
+      "lockHash": "0a425b2aad68e5403c77680092d581489ed15ef92a7395e58977b20ba5d42177",
+      "entrypointHash": "0a425b2aad68e5403c77680092d581489ed15ef92a7395e58977b20ba5d42177",
+      "treeHash": "3d3061a01c78fb8517128a1ced595e4a23d750a3cb017a798f154dd6dddbb897",
       "license": {
         "identifier": null,
         "status": "notice-preserved",
@@ -6706,24 +6725,23 @@
         ]
       },
       "adaptations": [
-        "Reviewed against installed OpenSpec v2.2.0 source, adding Core's overlay and reconciling SKILL.md and references/*.md to Core's pinned local CLI, existing-change, missing-skill, and merge-before-archive policy; this is not a latest-HEAD claim."
+        "OpenSpec @fission-ai/openspec@2.3.0 source, Core overlay and pinned CLI. Local-only router and references, with the obsolete fallback removed."
       ],
       "evidence": "docs/ai/skills/openspec/references/upstream.md",
       "reviewEvidence": [
         {
           "kind": "complete-reviewed-source-comparison",
-          "examinedRef": "f1cd852f4edce22b8df9548a4df889172ca8ff25",
+          "examinedRef": "1cd87c4e811dbfe6f3bd380fe111aafa2fee017e",
           "sourcePath": "skills/openspec/SKILL.md",
-          "upstreamFileCount": 4,
+          "upstreamFileCount": 3,
           "normalizedDifferences": [
             "SKILL.md",
             "references/answers.md",
-            "references/where-things-stand.md",
-            "references/without-skills.md"
+            "references/where-things-stand.md"
           ],
           "omittedOptionalFiles": [],
           "proof": [
-            "Reviewed against installed OpenSpec v2.2.0 source, adding Core's overlay and reconciling SKILL.md and references/*.md to Core's pinned local CLI, existing-change, missing-skill, and merge-before-archive policy; this is not a latest-HEAD claim."
+            "OpenSpec @fission-ai/openspec@2.3.0 source, Core overlay and pinned CLI. Local-only router and references, with the obsolete fallback removed."
           ],
           "method": "Trusted repository formatter and explicit Core compatibility review; no imported scripts executed."
         }
@@ -6735,13 +6753,13 @@
       "ownership": "canonical",
       "authorship": "upstream with Core adaptations",
       "source": "Fission-AI/OpenSpec",
-      "importedRef": null,
-      "examinedRef": "f1cd852f4edce22b8df9548a4df889172ca8ff25",
+      "importedRef": "1cd87c4e811dbfe6f3bd380fe111aafa2fee017e",
+      "examinedRef": "1cd87c4e811dbfe6f3bd380fe111aafa2fee017e",
       "sourcePath": "skills/openspec-apply-change/SKILL.md",
-      "rawSkillHash": "a8933b263ab01b4ce0a04ac805bd5321cadab78c84b6717b8617fea7eb2dc7dc",
-      "lockHash": "70a8a9b8d1d0603e83fb85b939e9d303ba9b864b07690df5cd52c0c0e8b39b1b",
-      "entrypointHash": "70a8a9b8d1d0603e83fb85b939e9d303ba9b864b07690df5cd52c0c0e8b39b1b",
-      "treeHash": "b5e11a1d5c719b85b6d52408503772617c5f88da69d49db3d15fdc04f4e12750",
+      "rawSkillHash": "02e0e203f76635d6bd382b6500908ab5ab319eac08dd55c1b5892c58278be5f8",
+      "lockHash": "0a710b58a9ee0033a717dedd6ea9f6c6c80d3d40046719bd61a306cdc5d28fac",
+      "entrypointHash": "0a710b58a9ee0033a717dedd6ea9f6c6c80d3d40046719bd61a306cdc5d28fac",
+      "treeHash": "64e9e102b56c9e44de8c4d0bc0dce60e3b1ab7a39b657f8ff574cb2cbc47d460",
       "license": {
         "identifier": null,
         "status": "notice-preserved",
@@ -6753,19 +6771,19 @@
         ]
       },
       "adaptations": [
-        "Reviewed against installed OpenSpec v2.2.0 source, preserving committed Core overlay and CLI adapters; this is not a latest-HEAD claim."
+        "OpenSpec @fission-ai/openspec@2.3.0 source, Core overlay and pinned CLI. Assigned task scope and independent slice handoff; whole-change actions retain CLI completion semantics."
       ],
       "evidence": "docs/ai/skills/openspec-apply-change/references/upstream.md",
       "reviewEvidence": [
         {
           "kind": "complete-reviewed-source-comparison",
-          "examinedRef": "f1cd852f4edce22b8df9548a4df889172ca8ff25",
+          "examinedRef": "1cd87c4e811dbfe6f3bd380fe111aafa2fee017e",
           "sourcePath": "skills/openspec-apply-change/SKILL.md",
           "upstreamFileCount": 1,
           "normalizedDifferences": ["SKILL.md"],
           "omittedOptionalFiles": [],
           "proof": [
-            "Reviewed against installed OpenSpec v2.2.0 source, preserving committed Core overlay and CLI adapters; this is not a latest-HEAD claim."
+            "OpenSpec @fission-ai/openspec@2.3.0 source, Core overlay and pinned CLI. Assigned task scope and independent slice handoff; whole-change actions retain CLI completion semantics."
           ],
           "method": "Trusted repository formatter and explicit Core compatibility review; no imported scripts executed."
         }
@@ -6777,13 +6795,13 @@
       "ownership": "canonical",
       "authorship": "upstream with Core adaptations",
       "source": "Fission-AI/OpenSpec",
-      "importedRef": null,
-      "examinedRef": "f1cd852f4edce22b8df9548a4df889172ca8ff25",
+      "importedRef": "1cd87c4e811dbfe6f3bd380fe111aafa2fee017e",
+      "examinedRef": "1cd87c4e811dbfe6f3bd380fe111aafa2fee017e",
       "sourcePath": "skills/openspec-archive-change/SKILL.md",
-      "rawSkillHash": "8ea5eb23ac050a781616c7b951228c9763f62fccb7e0a6537f286679f1c01a08",
-      "lockHash": "1371a49db70bff5922951a6e60a7bba9d989e6d55dfb981f10b1eb888cf63980",
-      "entrypointHash": "1371a49db70bff5922951a6e60a7bba9d989e6d55dfb981f10b1eb888cf63980",
-      "treeHash": "1bd836af359f455848f1ea1b9f1b7dfab324b8a788aee7159a38b04d5bc5cd0d",
+      "rawSkillHash": "53731ec8352481a6a5173d5fb5d65f11eaf21185a65db69eed01ab095881ed55",
+      "lockHash": "14dd1798e81a0c31becb192cca6d775688ab2dfefb0eafcd6b1cf3f79b98fef0",
+      "entrypointHash": "14dd1798e81a0c31becb192cca6d775688ab2dfefb0eafcd6b1cf3f79b98fef0",
+      "treeHash": "b096ec2f242f6aeccce650d5647c38141f142a939977e697181274c32385d8e9",
       "license": {
         "identifier": null,
         "status": "notice-preserved",
@@ -6795,19 +6813,19 @@
         ]
       },
       "adaptations": [
-        "Reviewed against installed OpenSpec v2.2.0 source, preserving committed Core overlay and CLI adapters; this is not a latest-HEAD claim."
+        "OpenSpec @fission-ai/openspec@2.3.0 source, Core overlay and pinned CLI. Require readable completion evidence, accepted merge and synchronized deltas before the move; report the outcome and recover failed completion actions."
       ],
       "evidence": "docs/ai/skills/openspec-archive-change/references/upstream.md",
       "reviewEvidence": [
         {
           "kind": "complete-reviewed-source-comparison",
-          "examinedRef": "f1cd852f4edce22b8df9548a4df889172ca8ff25",
+          "examinedRef": "1cd87c4e811dbfe6f3bd380fe111aafa2fee017e",
           "sourcePath": "skills/openspec-archive-change/SKILL.md",
           "upstreamFileCount": 1,
           "normalizedDifferences": ["SKILL.md"],
           "omittedOptionalFiles": [],
           "proof": [
-            "Reviewed against installed OpenSpec v2.2.0 source, preserving committed Core overlay and CLI adapters; this is not a latest-HEAD claim."
+            "OpenSpec @fission-ai/openspec@2.3.0 source, Core overlay and pinned CLI. Require readable completion evidence, accepted merge and synchronized deltas before the move; report the outcome and recover failed completion actions."
           ],
           "method": "Trusted repository formatter and explicit Core compatibility review; no imported scripts executed."
         }
@@ -6819,13 +6837,13 @@
       "ownership": "canonical",
       "authorship": "upstream with Core adaptations",
       "source": "Fission-AI/OpenSpec",
-      "importedRef": null,
-      "examinedRef": "f1cd852f4edce22b8df9548a4df889172ca8ff25",
+      "importedRef": "1cd87c4e811dbfe6f3bd380fe111aafa2fee017e",
+      "examinedRef": "1cd87c4e811dbfe6f3bd380fe111aafa2fee017e",
       "sourcePath": "skills/openspec-explore/SKILL.md",
-      "rawSkillHash": "8eb7074d34277cf09e630ebd189a127154b8007d48445824b2c4c676806d501a",
-      "lockHash": "5dcf11708e042422e76e47e3b930a6e5262ce179dfd231f08e8075c087bf890f",
-      "entrypointHash": "5dcf11708e042422e76e47e3b930a6e5262ce179dfd231f08e8075c087bf890f",
-      "treeHash": "43f7be0eba269ac0bc99df5a6158498b28a89bd45283eb029cfb83ada933160a",
+      "rawSkillHash": "e373678f5849044063865dce01d18986cf8bbe876e38bdef84d25bd65c3b5d4a",
+      "lockHash": "bec768659ade5e22345d0d6583eb74f61be7428f967836f8504df6c51ca8dfb4",
+      "entrypointHash": "bec768659ade5e22345d0d6583eb74f61be7428f967836f8504df6c51ca8dfb4",
+      "treeHash": "6a8bed01a13ab35e76336f29c6d3fa7b64eda3016603875c253dbea57f2046e3",
       "license": {
         "identifier": null,
         "status": "notice-preserved",
@@ -6837,19 +6855,19 @@
         ]
       },
       "adaptations": [
-        "Reviewed against installed OpenSpec v2.2.0 source, preserving committed Core overlay and CLI adapters; this is not a latest-HEAD claim."
+        "OpenSpec @fission-ai/openspec@2.3.0 source, Core overlay and pinned CLI. Repository-local, read-only exploration; creation actions require a confirmed capture."
       ],
       "evidence": "docs/ai/skills/openspec-explore/references/upstream.md",
       "reviewEvidence": [
         {
           "kind": "complete-reviewed-source-comparison",
-          "examinedRef": "f1cd852f4edce22b8df9548a4df889172ca8ff25",
+          "examinedRef": "1cd87c4e811dbfe6f3bd380fe111aafa2fee017e",
           "sourcePath": "skills/openspec-explore/SKILL.md",
           "upstreamFileCount": 1,
           "normalizedDifferences": ["SKILL.md"],
           "omittedOptionalFiles": [],
           "proof": [
-            "Reviewed against installed OpenSpec v2.2.0 source, preserving committed Core overlay and CLI adapters; this is not a latest-HEAD claim."
+            "OpenSpec @fission-ai/openspec@2.3.0 source, Core overlay and pinned CLI. Repository-local, read-only exploration; creation actions require a confirmed capture."
           ],
           "method": "Trusted repository formatter and explicit Core compatibility review; no imported scripts executed."
         }
@@ -6861,13 +6879,13 @@
       "ownership": "canonical",
       "authorship": "upstream with Core adaptations",
       "source": "Fission-AI/OpenSpec",
-      "importedRef": null,
-      "examinedRef": "f1cd852f4edce22b8df9548a4df889172ca8ff25",
+      "importedRef": "1cd87c4e811dbfe6f3bd380fe111aafa2fee017e",
+      "examinedRef": "1cd87c4e811dbfe6f3bd380fe111aafa2fee017e",
       "sourcePath": "skills/openspec-propose/SKILL.md",
-      "rawSkillHash": "e353e74472fdef44af4af2c646348085b5b87df60efe06949ca401ff00c972e6",
-      "lockHash": "d443ecb16e4d964fb9fe4fbca8e5a50320279c81d0539ac50d8edb2304da9bbe",
-      "entrypointHash": "d443ecb16e4d964fb9fe4fbca8e5a50320279c81d0539ac50d8edb2304da9bbe",
-      "treeHash": "70462e18e1dff33a083b446038d12be0c7c8ae47de905b7ba4fc06e76b528654",
+      "rawSkillHash": "87666f864531a9d4d4bbc8c9aebb76e0f474176c8f5ddacd47ece5ac1137db3b",
+      "lockHash": "f393ab60e8b9f7d1395ee56539d231008ea24241ed693cd08ea1ade144cf8b46",
+      "entrypointHash": "f393ab60e8b9f7d1395ee56539d231008ea24241ed693cd08ea1ade144cf8b46",
+      "treeHash": "b4c50bc872821dac6f795ea2d7ac78dff54ca1e7c1a8049ad4992438a8714fba",
       "license": {
         "identifier": null,
         "status": "notice-preserved",
@@ -6879,19 +6897,19 @@
         ]
       },
       "adaptations": [
-        "Reviewed against installed OpenSpec v2.2.0 source, preserving committed Core overlay and CLI adapters; this is not a latest-HEAD claim."
+        "OpenSpec @fission-ai/openspec@2.3.0 source, Core overlay and pinned CLI. Repository-local creation inputs and the configured spec-driven schema."
       ],
       "evidence": "docs/ai/skills/openspec-propose/references/upstream.md",
       "reviewEvidence": [
         {
           "kind": "complete-reviewed-source-comparison",
-          "examinedRef": "f1cd852f4edce22b8df9548a4df889172ca8ff25",
+          "examinedRef": "1cd87c4e811dbfe6f3bd380fe111aafa2fee017e",
           "sourcePath": "skills/openspec-propose/SKILL.md",
           "upstreamFileCount": 1,
           "normalizedDifferences": ["SKILL.md"],
           "omittedOptionalFiles": [],
           "proof": [
-            "Reviewed against installed OpenSpec v2.2.0 source, preserving committed Core overlay and CLI adapters; this is not a latest-HEAD claim."
+            "OpenSpec @fission-ai/openspec@2.3.0 source, Core overlay and pinned CLI. Repository-local creation inputs and the configured spec-driven schema."
           ],
           "method": "Trusted repository formatter and explicit Core compatibility review; no imported scripts executed."
         }
@@ -6903,13 +6921,13 @@
       "ownership": "canonical",
       "authorship": "upstream with Core adaptations",
       "source": "Fission-AI/OpenSpec",
-      "importedRef": null,
-      "examinedRef": "f1cd852f4edce22b8df9548a4df889172ca8ff25",
+      "importedRef": "1cd87c4e811dbfe6f3bd380fe111aafa2fee017e",
+      "examinedRef": "1cd87c4e811dbfe6f3bd380fe111aafa2fee017e",
       "sourcePath": "skills/openspec-sync-specs/SKILL.md",
-      "rawSkillHash": "75556d2ca69892525698a0c681e0c3deead1e25f3b7b9be5449eaaf1621f026b",
-      "lockHash": "abad850be1b643b3306de032ff352b02cdc138df932653e24bc3251716a49933",
-      "entrypointHash": "abad850be1b643b3306de032ff352b02cdc138df932653e24bc3251716a49933",
-      "treeHash": "27c49756b5b729c6a71c09baa27ab9a6ab4649f634c0172f6a2dd99ec1b57f4b",
+      "rawSkillHash": "e3dceca6227f6b9f014c6f367ecc2cf6df3a8d85ac3e031b49de06878d88b224",
+      "lockHash": "2d35e2a3c190d3defd3eaa7a7524525cefde117b3f714fa83545358c08d8771b",
+      "entrypointHash": "2d35e2a3c190d3defd3eaa7a7524525cefde117b3f714fa83545358c08d8771b",
+      "treeHash": "d7192c810650ebf0956e8099fd5225967cb5da636b603eef174b25516b236d48",
       "license": {
         "identifier": null,
         "status": "notice-preserved",
@@ -6921,19 +6939,19 @@
         ]
       },
       "adaptations": [
-        "Reviewed against installed OpenSpec v2.2.0 source, preserving committed Core overlay and CLI adapters; this is not a latest-HEAD claim."
+        "OpenSpec @fission-ai/openspec@2.3.0 source, Core overlay and pinned CLI. Require whole-change accepted target evidence, strict verification and complete readable tracking before any durable subset write."
       ],
       "evidence": "docs/ai/skills/openspec-sync-specs/references/upstream.md",
       "reviewEvidence": [
         {
           "kind": "complete-reviewed-source-comparison",
-          "examinedRef": "f1cd852f4edce22b8df9548a4df889172ca8ff25",
+          "examinedRef": "1cd87c4e811dbfe6f3bd380fe111aafa2fee017e",
           "sourcePath": "skills/openspec-sync-specs/SKILL.md",
           "upstreamFileCount": 1,
           "normalizedDifferences": ["SKILL.md"],
           "omittedOptionalFiles": [],
           "proof": [
-            "Reviewed against installed OpenSpec v2.2.0 source, preserving committed Core overlay and CLI adapters; this is not a latest-HEAD claim."
+            "OpenSpec @fission-ai/openspec@2.3.0 source, Core overlay and pinned CLI. Require whole-change accepted target evidence, strict verification and complete readable tracking before any durable subset write."
           ],
           "method": "Trusted repository formatter and explicit Core compatibility review; no imported scripts executed."
         }
@@ -6945,13 +6963,13 @@
       "ownership": "canonical",
       "authorship": "upstream with Core adaptations",
       "source": "Fission-AI/OpenSpec",
-      "importedRef": null,
-      "examinedRef": "f1cd852f4edce22b8df9548a4df889172ca8ff25",
+      "importedRef": "1cd87c4e811dbfe6f3bd380fe111aafa2fee017e",
+      "examinedRef": "1cd87c4e811dbfe6f3bd380fe111aafa2fee017e",
       "sourcePath": "skills/openspec-update-change/SKILL.md",
-      "rawSkillHash": "ca7ef061078b2260be47c2654e7df29b4c81ac1173dc73cbd565c3ea40879e87",
-      "lockHash": "9a680c674f14417cf4c15eaa256b1f36788f071cace8fb0a2e90e012d34fa492",
-      "entrypointHash": "9a680c674f14417cf4c15eaa256b1f36788f071cace8fb0a2e90e012d34fa492",
-      "treeHash": "caeeba8e26b724460713ecc85203b34895cb0b4ef9e27adcb813958b2ae0da7c",
+      "rawSkillHash": "80c7e03c79c206ebf3d8190793226b3bdfe035a7ca15014acfed0d9d4e702c60",
+      "lockHash": "c4baf989eb8cd839dd0c5b63930b8109c068d7837b90b88fd222c8ff110bf50b",
+      "entrypointHash": "c4baf989eb8cd839dd0c5b63930b8109c068d7837b90b88fd222c8ff110bf50b",
+      "treeHash": "d91ddc270cae2bf05a722664fa9c5ded3eb9c9bae2814d7bf9a70d922e5558f7",
       "license": {
         "identifier": null,
         "status": "notice-preserved",
@@ -6963,19 +6981,19 @@
         ]
       },
       "adaptations": [
-        "Reviewed against installed OpenSpec v2.2.0 source, preserving committed Core overlay and CLI adapters; this is not a latest-HEAD claim."
+        "OpenSpec @fission-ai/openspec@2.3.0 source, Core overlay and pinned CLI. Repository-safe refresh guidance and routing to the archive skill after merge and acceptance."
       ],
       "evidence": "docs/ai/skills/openspec-update-change/references/upstream.md",
       "reviewEvidence": [
         {
           "kind": "complete-reviewed-source-comparison",
-          "examinedRef": "f1cd852f4edce22b8df9548a4df889172ca8ff25",
+          "examinedRef": "1cd87c4e811dbfe6f3bd380fe111aafa2fee017e",
           "sourcePath": "skills/openspec-update-change/SKILL.md",
           "upstreamFileCount": 1,
           "normalizedDifferences": ["SKILL.md"],
           "omittedOptionalFiles": [],
           "proof": [
-            "Reviewed against installed OpenSpec v2.2.0 source, preserving committed Core overlay and CLI adapters; this is not a latest-HEAD claim."
+            "OpenSpec @fission-ai/openspec@2.3.0 source, Core overlay and pinned CLI. Repository-safe refresh guidance and routing to the archive skill after merge and acceptance."
           ],
           "method": "Trusted repository formatter and explicit Core compatibility review; no imported scripts executed."
         }
@@ -6987,13 +7005,13 @@
       "ownership": "canonical",
       "authorship": "upstream with Core adaptations",
       "source": "Fission-AI/OpenSpec",
-      "importedRef": null,
-      "examinedRef": "f1cd852f4edce22b8df9548a4df889172ca8ff25",
+      "importedRef": "1cd87c4e811dbfe6f3bd380fe111aafa2fee017e",
+      "examinedRef": "1cd87c4e811dbfe6f3bd380fe111aafa2fee017e",
       "sourcePath": "skills/openspec-verify-change/SKILL.md",
-      "rawSkillHash": "3b86fbb9734fdb6b942dd12d0afa4247457aa7f212bb48832eae133f5e66880a",
-      "lockHash": "6a31216bd1e7d7ffc96c2344de5a95b05b34a8ddfd7a8c59745344e9b58921fa",
-      "entrypointHash": "6a31216bd1e7d7ffc96c2344de5a95b05b34a8ddfd7a8c59745344e9b58921fa",
-      "treeHash": "801bf7aaa7bda0c17c5dd4e9dfd3346c4a5fef9f368b0cea6ccf38033f396f13",
+      "rawSkillHash": "e92b816d2554e29140d167dd5ffc3f7c3c50d0fcc3743e58d4e6e65c4c00a678",
+      "lockHash": "6c94761a2e7dd0a7676b9af53866028fe48de55102e9ed73acf94eb06f82923c",
+      "entrypointHash": "6c94761a2e7dd0a7676b9af53866028fe48de55102e9ed73acf94eb06f82923c",
+      "treeHash": "d1424d0e02cac4e96ff76ffd34613faa1f1f8c4c1ae53cc9306a81a972a3e6e3",
       "license": {
         "identifier": null,
         "status": "notice-preserved",
@@ -7005,19 +7023,19 @@
         ]
       },
       "adaptations": [
-        "Reviewed against installed OpenSpec v2.2.0 source, preserving committed Core overlay and CLI adapters; this is not a latest-HEAD claim."
+        "OpenSpec @fission-ai/openspec@2.3.0 source, Core overlay and pinned CLI. Use read-only Apply context; grade only the selected task, requirement and scenario scope and keep technical verdicts separate from archive acceptance."
       ],
       "evidence": "docs/ai/skills/openspec-verify-change/references/upstream.md",
       "reviewEvidence": [
         {
           "kind": "complete-reviewed-source-comparison",
-          "examinedRef": "f1cd852f4edce22b8df9548a4df889172ca8ff25",
+          "examinedRef": "1cd87c4e811dbfe6f3bd380fe111aafa2fee017e",
           "sourcePath": "skills/openspec-verify-change/SKILL.md",
           "upstreamFileCount": 1,
           "normalizedDifferences": ["SKILL.md"],
           "omittedOptionalFiles": [],
           "proof": [
-            "Reviewed against installed OpenSpec v2.2.0 source, preserving committed Core overlay and CLI adapters; this is not a latest-HEAD claim."
+            "OpenSpec @fission-ai/openspec@2.3.0 source, Core overlay and pinned CLI. Use read-only Apply context; grade only the selected task, requirement and scenario scope and keep technical verdicts separate from archive acceptance."
           ],
           "method": "Trusted repository formatter and explicit Core compatibility review; no imported scripts executed."
         }
@@ -12081,8 +12099,8 @@
       "sourcePath": "skills/vitest/SKILL.md",
       "rawSkillHash": "d0c470a07b90936ca77fea9fbe25ab657a5bc1f386eb45b18bb70899df7e6baf",
       "lockHash": "0efd9cf8c56aada060d418d009cfe621a7915d0c73a958fe611985bc0c2fa4b8",
-      "entrypointHash": "31f00f10db6f9be98c4a82ef44556ece810a98949d5b95da79852511acec9d52",
-      "treeHash": "b10effbe747e00ec00a862321e1897100c443de183dafb9dd7b244a0376a979e",
+      "entrypointHash": "a768bfeb7f50e98ac5deafa2722a72e1783699305f50358adb8718b7bb4ce9df",
+      "treeHash": "997770afc88797d6cc3073a6b528a54d1e755d1d97bde02c4b515bf9960c86e3",
       "license": {
         "identifier": "MIT",
         "status": "notice-preserved",

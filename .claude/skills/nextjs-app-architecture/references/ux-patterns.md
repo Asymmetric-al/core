@@ -1,17 +1,17 @@
 # UX patterns
 
-Interaction decisions on top of the architecture: which feedback mechanism to reach for, and the boundary edge-cases that trip agents up. Hook mechanics live in the React / Next docs — linked, not restated. The deeper end-to-end picture is the Building interactive apps guide (installed: `node_modules/next/dist/docs/01-app/02-guides/interactive-apps.md`).
+Interaction decisions on top of the architecture: which feedback mechanism to reach for, and the boundary edge-cases that trip agents up. Hook mechanics live in the React / Next docs — linked, not restated. The deeper end-to-end picture is the Building interactive apps guide (installed: `node_modules/next/dist/docs/app/guides/interactive-apps.md`).
 
 ## Choose the feedback mechanism
 
-| Situation                                                              | Reach for                                                                                                                                                        | Key rule                                                                                                                                                                                                                |
-| ---------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Mutation unlikely to fail (favorite, vote, follow)                     | [`useOptimistic`](https://react.dev/reference/react/useOptimistic)                                                                                               | Update immediately, roll back on throw. Set it inside a transition; inside `<form action>` React opens the transition for you. Use a reducer for counters.                                                              |
-| No optimistic fit (filters, sort, navigation)                          | [`useTransition`](https://react.dev/reference/react/useTransition) + `data-pending`                                                                              | Put `data-pending` on the pending node; let ancestors react with CSS (`has-data-pending:` for a direct parent, `group-has-data-pending:` further up) so it bubbles without prop drilling.                               |
-| Errors only the action can find (validation, moderation, a taken slot) | [`useActionState`](https://react.dev/reference/react/useActionState)                                                                                             | Action returns `{ error }` plus the submitted values; render inline with `aria-invalid` + `role="alert"`.                                                                                                               |
-| Submit disable + spinner                                               | [`useFormStatus`](https://react.dev/reference/react-dom/hooks/useFormStatus)                                                                                     | Call it from a child of `<form>`, not the form component itself.                                                                                                                                                        |
-| One-shot result with no visible change                                 | toast                                                                                                                                                            | See below.                                                                                                                                                                                                              |
-| Selections that live in the URL (filters, wizard steps)                | `useOptimistic(draft)` + `router.replace` (installed: `node_modules/next/dist/docs/01-app/03-api-reference/04-functions/use-router.md`) inside `startTransition` | The URL is the source of truth; the optimistic draft keeps the control responsive until the server confirms the new search params. Submit the final draft to the action through hidden inputs and re-validate it there. |
+| Situation                                                              | Reach for                                                                                                                                               | Key rule                                                                                                                                                                                                                |
+| ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Mutation unlikely to fail (favorite, vote, follow)                     | [`useOptimistic`](https://react.dev/reference/react/useOptimistic)                                                                                      | Update immediately, roll back on throw. Set it inside a transition; inside `<form action>` React opens the transition for you. Use a reducer for counters.                                                              |
+| No optimistic fit (filters, sort, navigation)                          | [`useTransition`](https://react.dev/reference/react/useTransition) + `data-pending`                                                                     | Put `data-pending` on the pending node; let ancestors react with CSS (`has-data-pending:` for a direct parent, `group-has-data-pending:` further up) so it bubbles without prop drilling.                               |
+| Errors only the action can find (validation, moderation, a taken slot) | [`useActionState`](https://react.dev/reference/react/useActionState)                                                                                    | Action returns `{ error }` plus the submitted values; render inline with `aria-invalid` + `role="alert"`.                                                                                                               |
+| Submit disable + spinner                                               | [`useFormStatus`](https://react.dev/reference/react-dom/hooks/useFormStatus)                                                                            | Call it from a child of `<form>`, not the form component itself.                                                                                                                                                        |
+| One-shot result with no visible change                                 | toast                                                                                                                                                   | See below.                                                                                                                                                                                                              |
+| Selections that live in the URL (filters, wizard steps)                | `useOptimistic(draft)` + `router.replace` (installed: `node_modules/next/dist/docs/app/api-reference/functions/use-router.md`) inside `startTransition` | The URL is the source of truth; the optimistic draft keeps the control responsive until the server confirms the new search params. Submit the final draft to the action through hidden inputs and re-validate it there. |
 
 ### Name the signal when a subtree has more than one pending source
 
@@ -161,7 +161,7 @@ A plain `<form method="get">` uses native browser navigation. Use a client navig
 - **Submit in a transition.** `onSubmit` prevents the default and runs `startTransition(() => router.push(href))`. The submit button's `useFormStatus` spinner already reflects that transition; don't add a second one.
 - **Fade the current results.** Render the results as children of the form's client shell under `data-pending={isPending ? '' : undefined}` with `transition-opacity data-pending:opacity-60`. The old results stay on screen, dimmed, until the new ones commit.
 
-`next/form` (installed: `node_modules/next/dist/docs/01-app/03-api-reference/02-components/form.md`) gives a string-action form client navigation and prefetching. Put `useFormStatus` in a child button for pending feedback; use the client shell when the current results should dim.
+`next/form` (installed: `node_modules/next/dist/docs/app/api-reference/components/form.md`) gives a string-action form client navigation and prefetching. Put `useFormStatus` in a child button for pending feedback; use the client shell when the current results should dim.
 
 ## Toasts
 
@@ -175,7 +175,7 @@ A plain `<form method="get">` uses native browser navigation. Use a client navig
 
 Gate behind a confirmation dialog whose confirm button owns the pending state, toast `error` from the result, and navigate away only after `{ ok: true }`. Mind two edge cases:
 
-- **Don't use `redirect()` (installed: `node_modules/next/dist/docs/01-app/03-api-reference/04-functions/redirect.md`) inside an action when the click/dialog caller must toast, close, or do other success work.** `redirect()` terminates that action path. Return `{ ok: true }` and navigate with `router.push()`. (Form actions are different — see `references/queries-actions.md`.)
+- **Don't use `redirect()` (installed: `node_modules/next/dist/docs/app/api-reference/functions/redirect.md`) inside an action when the click/dialog caller must toast, close, or do other success work.** `redirect()` terminates that action path. Return `{ ok: true }` and navigate with `router.push()`. (Form actions are different — see `references/queries-actions.md`.)
 - **Don't wrap the whole action call in `useTransition`** inside the dialog — with view transitions on, that animates the background UI behind the dialog. Track pending with `useState` / `useOptimistic(false)` and reserve `startTransition` for the post-success navigation only.
 
 ## Blocking a write in flight
@@ -186,7 +186,7 @@ If the blocker participates in a route transition, render it from a layout that 
 
 ## Leaving a finished flow
 
-Redirect from the completing action with `RedirectType.replace` (installed: `node_modules/next/dist/docs/01-app/03-api-reference/04-functions/redirect.md`), so the final step is replaced by the result page instead of sitting one swipe behind it. Don't add an "already done, redirect to the result" check unless the product must forbid repeating the flow.
+Redirect from the completing action with `RedirectType.replace` (installed: `node_modules/next/dist/docs/app/api-reference/functions/redirect.md`), so the final step is replaced by the result page instead of sitting one swipe behind it. Don't add an "already done, redirect to the result" check unless the product must forbid repeating the flow.
 
 ## View transitions: portaled / floating UI
 
@@ -200,7 +200,7 @@ A reusable design component (`<ToggleGroup>`, `<BottomNav>`, `<SubmitButton>`) c
 
 ## URL-based pagination
 
-Drive the page number through `searchParams`, render each page as its own `<Suspense>` boundary so pages stream independently, and add "load more" with `<Link scroll={false}>`. See linking and navigating (installed: `node_modules/next/dist/docs/01-app/01-getting-started/04-linking-and-navigating.md`).
+Drive the page number through `searchParams`, render each page as its own `<Suspense>` boundary so pages stream independently, and add "load more" with `<Link scroll={false}>`. See linking and navigating (installed: `node_modules/next/dist/docs/app/getting-started/linking-and-navigating.md`).
 
 ```tsx
 import { Suspense } from "react";
@@ -223,7 +223,7 @@ export function Feed({ page = 1 }: { page?: number }) {
 }
 ```
 
-The first page can render in the parent boundary; later pages get their own fallbacks so "load more" streams only the newly requested page. If the URL update should preserve scroll, use `<Link scroll={false}>` (installed: `node_modules/next/dist/docs/01-app/03-api-reference/02-components/link.md`).
+The first page can render in the parent boundary; later pages get their own fallbacks so "load more" streams only the newly requested page. If the URL update should preserve scroll, use `<Link scroll={false}>` (installed: `node_modules/next/dist/docs/app/api-reference/components/link.md`).
 
 ## Global client state
 

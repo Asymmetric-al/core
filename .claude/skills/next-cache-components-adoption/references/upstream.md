@@ -3,17 +3,19 @@ source_name: vercel/next.js
 source_url: https://github.com/vercel/next.js
 source_type: github
 upstream_path: skills/next-cache-components-adoption/SKILL.md
-reviewed_commit: 684cf7ea8915613a53e1ed34d88d2cfb093ed57d
-skills_lock_hash: 20bd3022e370fff23f3c3956c7f02e79edcee451a6533aa8d98f7e0fce40e35e
+release_tag: v16.5.0
+upstream_tree: f6d6fe15819a5de2d9dcc908f51fc5dcd817cfcb
+reviewed_commit: 62f94d4a9a8fc30e79a6295413cfeba462ab75ac
+skills_lock_hash: 8cd4f1b295d86013d2f14ebcd52f98c8b3fd734e996a8fc93b6f2478a43c9a76
 license: MIT
-last_reviewed: 2026-10-22
+last_reviewed: 2026-12-03
 ownership: ecosystem
 ---
 
 # Upstream: next-cache-components-adoption
 
-Reviewed source: https://github.com/vercel/next.js/tree/684cf7ea8915613a53e1ed34d88d2cfb093ed57d/skills/next-cache-components-adoption
-Raw upstream `SKILL.md` SHA-256: `20bd3022e370fff23f3c3956c7f02e79edcee451a6533aa8d98f7e0fce40e35e`. License notices are preserved in `UPSTREAM-license.md`.
+Reviewed source: https://github.com/vercel/next.js/tree/62f94d4a9a8fc30e79a6295413cfeba462ab75ac/skills/next-cache-components-adoption
+Raw upstream `SKILL.md` SHA-256: `8cd4f1b295d86013d2f14ebcd52f98c8b3fd734e996a8fc93b6f2478a43c9a76`. License notices are preserved in `UPSTREAM-license.md`.
 
 Outcome: updated from the complete installed upstream subtree. Reviewed obsolete upstream companions are removed. Core adaptations: a marked Core overlay (AL-2715) records that every app already runs `cacheComponents: true` and rules out the unpinned codemods, `npx skills add`, `--force` and `git stash`.
 

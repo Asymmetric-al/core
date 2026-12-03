@@ -650,37 +650,37 @@
       "source": "vercel/next.js",
       "sourceType": "github",
       "skillPath": "skills/next-bundle-optimizer/SKILL.md",
-      "computedHash": "250f8c9a2ee0934c8d572cd3869e29f085c11ae9bb444181b08b2f67770bfb2c"
+      "computedHash": "a0cba357640fdba9077e529547a512062db50665e456485bc234bf096589edda"
     },
     "next-cache-components-adoption": {
       "source": "vercel/next.js",
       "sourceType": "github",
       "skillPath": "skills/next-cache-components-adoption/SKILL.md",
-      "computedHash": "20bd3022e370fff23f3c3956c7f02e79edcee451a6533aa8d98f7e0fce40e35e"
+      "computedHash": "8cd4f1b295d86013d2f14ebcd52f98c8b3fd734e996a8fc93b6f2478a43c9a76"
     },
     "next-cache-components-optimizer": {
       "source": "vercel/next.js",
       "sourceType": "github",
       "skillPath": "skills/next-cache-components-optimizer/SKILL.md",
-      "computedHash": "3d0e8eb9d922538de71def2e75ebfc1e1d5ec86e5eeaf0b3b51f22cc38a29f99"
+      "computedHash": "437c9c21bc15804050ffc2f423ef041c4b705997a811f9a496ab64e3ceccceec"
     },
     "next-dev-loop": {
       "source": "vercel/next.js",
       "sourceType": "github",
       "skillPath": "skills/next-dev-loop/SKILL.md",
-      "computedHash": "ca45c937ae77b2dc39399ffbe5afbfabcc1862056a62fd50c76342a32e6f8375"
+      "computedHash": "a052e353b9173c55ba63d0c08eeafea06033e65bb0d959d4eb275594093951bd"
     },
     "next-partial-prefetching-adoption": {
       "source": "vercel/next.js",
       "sourceType": "github",
       "skillPath": "skills/next-partial-prefetching-adoption/SKILL.md",
-      "computedHash": "258989169e683a33512ce0c7078314a82cd0ad6aa721f0207753773088d8902b"
+      "computedHash": "a5e398cf3fe5aa3ad886a96f8dd0ee3067711040cd3e4e9eefce5b89aeadd1cc"
     },
     "next-partial-prefetching-optimizer": {
       "source": "vercel/next.js",
       "sourceType": "github",
       "skillPath": "skills/next-partial-prefetching-optimizer/SKILL.md",
-      "computedHash": "876634c57c5cfbace95edcbe6c7e9bdea199fa53c09cd177990dc936876db345"
+      "computedHash": "173ec2ebaaf7d23d50df7a00de064e7c83dfb5b9c835fd8a6935d713ac2243c8"
     },
     "nextjs-app-architecture": {
       "source": "aurorascharff/nextjs-app-architecture-skill",
@@ -710,57 +710,57 @@
       "source": "Fission-AI/OpenSpec",
       "sourceType": "github",
       "skillPath": "skills/openspec/SKILL.md",
-      "computedHash": "66adc24c0e8c46b893f7abad70cd14810039f6dda0785dde0f7531c5312b89a6",
-      "treeHash": "99dbd17cbb1cc3206afe1660ce6ddf44e429a063a48698f0fdfd77828374f99f"
+      "computedHash": "0a425b2aad68e5403c77680092d581489ed15ef92a7395e58977b20ba5d42177",
+      "treeHash": "94c8922360fa22f23eddd8ac2c790b57cf40103b5ccdb68d80756821b45e5ea2"
     },
     "openspec-apply-change": {
       "source": "Fission-AI/OpenSpec",
       "sourceType": "github",
       "skillPath": "skills/openspec-apply-change/SKILL.md",
-      "computedHash": "70a8a9b8d1d0603e83fb85b939e9d303ba9b864b07690df5cd52c0c0e8b39b1b",
-      "treeHash": "9e10e220eb434f87942d5d64e3bce9e4a97ee8096285822a39f5c35d7b90e350"
+      "computedHash": "0a710b58a9ee0033a717dedd6ea9f6c6c80d3d40046719bd61a306cdc5d28fac",
+      "treeHash": "08056a68999ef1f2eedeb070913802ba17417165e26b719c8aa4b9ef0b1b5373"
     },
     "openspec-archive-change": {
       "source": "Fission-AI/OpenSpec",
       "sourceType": "github",
       "skillPath": "skills/openspec-archive-change/SKILL.md",
-      "computedHash": "1371a49db70bff5922951a6e60a7bba9d989e6d55dfb981f10b1eb888cf63980",
-      "treeHash": "b83bee31488efb2d83f347359eec2b6e77591470d911ab4cfb142b776b13841b"
+      "computedHash": "14dd1798e81a0c31becb192cca6d775688ab2dfefb0eafcd6b1cf3f79b98fef0",
+      "treeHash": "3edf9a6c8323a11d20b7c31a1142a4a289ac77f3b19d8debbfa6b80a1b3327a7"
     },
     "openspec-explore": {
       "source": "Fission-AI/OpenSpec",
       "sourceType": "github",
       "skillPath": "skills/openspec-explore/SKILL.md",
-      "computedHash": "5dcf11708e042422e76e47e3b930a6e5262ce179dfd231f08e8075c087bf890f",
-      "treeHash": "275ca73e55ff718f2ac2db2c334f9c1ce50d17f98165380e89ed294009ac4432"
+      "computedHash": "bec768659ade5e22345d0d6583eb74f61be7428f967836f8504df6c51ca8dfb4",
+      "treeHash": "20cfaf7ff34d260c14938b4a2684b158b733021ad15e9433b80f2cfc1290142f"
     },
     "openspec-propose": {
       "source": "Fission-AI/OpenSpec",
       "sourceType": "github",
       "skillPath": "skills/openspec-propose/SKILL.md",
-      "computedHash": "d443ecb16e4d964fb9fe4fbca8e5a50320279c81d0539ac50d8edb2304da9bbe",
-      "treeHash": "5d713a9937d78521e6914c367e0f2e6e1b83d03a0e974d150398eb03b33a33c5"
+      "computedHash": "f393ab60e8b9f7d1395ee56539d231008ea24241ed693cd08ea1ade144cf8b46",
+      "treeHash": "7cf034dc1a97ef8c49760560707889e788f0d54bd7d07ac85b212ef056334ced"
     },
     "openspec-sync-specs": {
       "source": "Fission-AI/OpenSpec",
       "sourceType": "github",
       "skillPath": "skills/openspec-sync-specs/SKILL.md",
-      "computedHash": "abad850be1b643b3306de032ff352b02cdc138df932653e24bc3251716a49933",
-      "treeHash": "a5776d56eb49a91d3fbe160bbd494bf288fa0d67a6699a89363743a6b1925a96"
+      "computedHash": "2d35e2a3c190d3defd3eaa7a7524525cefde117b3f714fa83545358c08d8771b",
+      "treeHash": "10f4e64e02b41e9642990149b798090b4192eedd5778a564c5c0d7f2833d3b04"
     },
     "openspec-update-change": {
       "source": "Fission-AI/OpenSpec",
       "sourceType": "github",
       "skillPath": "skills/openspec-update-change/SKILL.md",
-      "computedHash": "9a680c674f14417cf4c15eaa256b1f36788f071cace8fb0a2e90e012d34fa492",
-      "treeHash": "8d6502340301c3ec1f54171fbaa25a3bf639e9082d082eb0f8db5bda31a85825"
+      "computedHash": "c4baf989eb8cd839dd0c5b63930b8109c068d7837b90b88fd222c8ff110bf50b",
+      "treeHash": "57a4b5abfcaacfeaf8704687c521151f8a1e807e7b65ce9edc10375cc71e552c"
     },
     "openspec-verify-change": {
       "source": "Fission-AI/OpenSpec",
       "sourceType": "github",
       "skillPath": "skills/openspec-verify-change/SKILL.md",
-      "computedHash": "6a31216bd1e7d7ffc96c2344de5a95b05b34a8ddfd7a8c59745344e9b58921fa",
-      "treeHash": "e24a381bc34a853261368d835e2f49720cd318a3660dbb90bc726ae3ce30b41b"
+      "computedHash": "6c94761a2e7dd0a7676b9af53866028fe48de55102e9ed73acf94eb06f82923c",
+      "treeHash": "dfb4447a498feb9f9008dce92013f41f8932711f4a851194f2d170fffb3ae2e1"
     },
     "p3-help": {
       "source": "uzairansaruzi/p3-stack",

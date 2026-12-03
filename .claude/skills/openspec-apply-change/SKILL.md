@@ -39,7 +39,12 @@ Allowed-tools metadata includes `Bash(bun:*)` so the local wrapper can run.
    or active change.
 2. Invoke `bun run openspec --` with the explicit change ID for mutating work.
 3. Keep Core TDD, UI, data-boundary, and Guardian rules in force.
-4. Leave the change active until implementation has merged.
+4. For a task slice, implement the assigned task IDs and their necessary
+   dependencies. Hand the slice to independent review with its task IDs, actual
+   test or runtime evidence, and remaining unchecked IDs. Stop at that boundary.
+   Do not handle `lifecycle.completed`
+   unless a fresh Apply response reports `all_done` for the whole change.
+5. Leave the change active until implementation has merged.
 
 ### Checklist
 
@@ -65,14 +70,14 @@ Implement tasks from an OpenSpec change.
    If a name is provided, use it. Otherwise:
    - Infer from conversation context if the user mentioned a change
    - Auto-select if only one active change exists
-   - If ambiguous, run `openspec list --json` to get available changes and ask the user to select one
+   - If ambiguous, run `bun run openspec -- list --json` to get available changes and ask the user to select one
 
    Always announce: "Using change: <name>" and how to override (e.g., `openspec-apply-change <other>`).
 
 2. **Check status to understand the schema**
 
    ```bash
-   openspec status --change "<name>" --json
+   bun run openspec -- status --change "<name>" --json
    ```
 
    Parse the JSON to understand:
@@ -83,7 +88,7 @@ Implement tasks from an OpenSpec change.
 3. **Get apply instructions**
 
    ```bash
-   openspec instructions apply --change "<name>" --json
+   bun run openspec -- instructions apply --change "<name>" --json
    ```
 
    This returns:
@@ -94,12 +99,13 @@ Implement tasks from an OpenSpec change.
    - Optional `context`: current required project instruction input from the selected root
    - Optional `operationGuidance`: current advisory guidance for apply
    - `missingArtifacts` (when present): required artifact ids with no output
+   - Optional `lifecycle` (`before`, `completed`, `handling`) or `lifecycleError`: project lifecycle actions for this run. Older CLIs omit both. When both are absent, skip every lifecycle step below.
 
    **Handle states:**
-   - If `state: "blocked"`: show the message and pause implementation.
+   - If `state: "blocked"`: show the message and pause implementation. Skip lifecycle actions.
      - If `missingArtifacts` is non-empty: show the missing artifacts and the recovery step from the CLI’s `instruction` field.
      - Otherwise, follow the CLI instruction to create or repair the schema-configured tracking file from existing planning artifacts. Do not assume another artifact is ready or start implementation while blocked.
-   - If `state: "all_done"`: report that all tracked tasks are complete and suggest review or verification as appropriate before archiving
+   - If `state: "all_done"`: report that all tracked tasks are complete and suggest review or verification as appropriate before archiving. Skip `lifecycle.before`. If `lifecycle.completed` is present, read every `contextFiles` path first, then handle it following `lifecycle.handling`. If `lifecycleError` is present, report it and finish.
    - Otherwise: proceed to implementation
 
    Treat `context` as a required prompt-level input. Read and consider it, and
@@ -127,6 +133,10 @@ Implement tasks from an OpenSpec change.
    Do not copy `context` or `operationGuidance` verbatim into implementation
    files or planning artifacts unless the user separately asks for that content.
 
+   When ready to implement, once per start or resume and before any edits:
+   - If `lifecycleError` is present: report its `issues` and `fix`, and stop before editing anything.
+   - If `lifecycle.before` is present: handle it following `lifecycle.handling`.
+
 5. **Show current progress**
 
    Display:
@@ -137,14 +147,16 @@ Implement tasks from an OpenSpec change.
 
 6. **Implement tasks (loop until done or blocked)**
 
-   For each pending task:
+   For each pending task in the authorized scope:
    - Show which task is being worked on
    - Make the code changes required
    - Keep changes minimal and focused
    - Before editing, confirm the checkbox at the returned `sourcePath` and `line` still matches the task description; if it does not, rerun the apply instructions and use the refreshed location
    - Mark the task complete at its returned `sourcePath` and `line`: `- [ ]` → `- [x]`
    - Rerun the apply instructions and confirm that task is now done and progress changed
-   - Continue to next task
+   - Continue to the next in-scope task. When the assigned slice is finished, report its evidence and the remaining task IDs.
+
+   Ignore `lifecycle` and `lifecycleError` on these reruns. Lifecycle actions come only from the Step 3 read.
 
    **Pause if:**
    - Task is unclear → ask for clarification
@@ -158,8 +170,8 @@ Implement tasks from an OpenSpec change.
    Display:
    - Tasks completed this session
    - Overall progress: "N/M tasks complete"
-   - If all done: report that tracked tasks are complete and suggest review or verification as appropriate before archiving
-   - If paused: explain why and wait for guidance
+   - If all done (the latest apply response has `state: "all_done"` on tracked schemas, or implementation finished without pausing on schemas without task tracking): report completion and suggest review or verification as appropriate before archiving. Then, if `lifecycle.completed` from Step 3 is present, handle it once following `lifecycle.handling`. If `lifecycleError` is present, report it and finish.
+   - If paused: explain why and wait for guidance. Do not handle `lifecycle.completed`.
 
 **Output During Implementation**
 
@@ -231,6 +243,9 @@ What would you like to do?
 - Consider every guidance entry; explain any inapplicable or conflicting advice
 - Do not copy runtime context or operation guidance into implementation files or planning artifacts
 - Preserve CLI-controlled blocked/ready/all-done behavior and completion criteria
+- Take lifecycle actions only from the Step 3 read, never from `bun run openspec -- lifecycle actions`
+- Handle `lifecycle.before` once before edits and `lifecycle.completed` once when Apply finishes implementing (`state: "all_done"` on tracked schemas, or after finishing without pausing on schemas without task tracking), never when blocked or paused
+- What an action does, including pausing for input, comes from its own `instructions`
 
 **Fluid Workflow Integration**
 

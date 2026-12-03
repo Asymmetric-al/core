@@ -27,9 +27,10 @@ function git(cwd: string, args: string[]) {
     ),
   });
   expect(result.status, result.stderr).toBe(0);
+  return result.stdout.trim();
 }
 
-async function fixture() {
+async function fixture(unreconciledVerify = false) {
   const temporaryRoot = path.join(repoRoot, ".tmp");
   await mkdir(temporaryRoot, { recursive: true });
   const root = await mkdtemp(path.join(temporaryRoot, "openspec-refresh-"));
@@ -67,7 +68,7 @@ Upstream workflow prose without a title.
 
 Keep the upstream workflow body.
 
-- If the skill for the row is not installed, say so, then read \`references/without-skills.md\` and follow the section for that skill. Tell the user they can install it with \`openspec config profile\`, then \`openspec update\`.
+- If the required skill is unavailable, stop at that step and tell the user which skill to add using \`openspec config profile\`, then \`openspec update\`. Do not substitute another workflow unless the user explicitly requests an alternative.
 
 **If this project does not use OpenSpec**
 
@@ -92,7 +93,8 @@ In both branches, never create the root as a side effect: do not run \`openspec 
 
 **Input**: A change name.
 
-${name === "openspec-update-change" ? 'Revise existing artifacts. If an artifact is missing, identify it and show the next ready artifact from `openspec status --change "<name>" --json`.\n\n- If the request changes the change\'s _intent_ rather than refining it, ask for a distinct unused name and recommend `openspec new change "<new-change-name>"`.\n- Everything done and implemented -> suggest archiving with `openspec archive "<name>"`.\n' : ""}
+${unreconciledVerify && name === "openspec-verify-change" ? "Alternate verdict: Ready for archive." : ""}
+${name === "openspec-update-change" ? 'Revise existing artifacts. If an artifact is missing, identify it and show the next ready artifact from `openspec status --change "<name>" --json`.\n\n- If the request changes the change\'s _intent_ rather than refining it, ask for a distinct unused name and recommend `openspec new change "<new-change-name>"`.\n- Everything done and implemented -> Review the completed work, then ask to archive this change.\n' : ""}
 ${name === "openspec-apply-change" ? "- If `missingArtifacts` is non-empty: show the missing artifacts and the recovery step from the CLI’s `instruction` field. Keep the selected store on any follow-up command.\n" : ""}
 
 \`\`\`markdown
@@ -121,6 +123,10 @@ Check help (\`openspec <command> --help\`).
 - Set up a project, or add an agent to it: \`openspec init\`.
 - Refresh the skills after upgrading OpenSpec: \`openspec update\`.
 
+### Set up checks and actions
+
+Validate it with \`openspec lifecycle actions\`, adding \`--store <id>\` for a selected store.
+
 ## Stores
 
 Run \`openspec store --help\` and pass \`--store <id>\`.
@@ -141,29 +147,10 @@ Run \`openspec store --help\` and pass \`--store <id>\`.
 Say where things stand in a sentence or two, name the next step and the skill that does it, and offer to do it. Do not start it until they say so.
 `,
       );
+      await mkdir(path.join(canonical, "references"), { recursive: true });
       await writeFile(
-        path.join(source, "references", "without-skills.md"),
-        `# Doing a step without its skill
-
-Use this when the skill for a step is not installed. The user can install the skill instead with \`openspec config profile\`, then \`openspec update\`.
-
-## openspec-propose, openspec-new-change, openspec-continue-change, openspec-ff-change
-
-1. Start the change: \`openspec new change "<name>"\`, using a short kebab-case name.
-2. Run \`openspec status --change "<name>" --json\` to see which artifacts are ready.
-
-## openspec-update-change
-
-Run \`openspec validate "<name>"\`.
-
-## openspec-archive-change, openspec-bulk-archive-change
-
-Run \`openspec archive "<name>" --yes\`.
-
-## openspec-onboard
-
-Walk the user through one small change.
-`,
+        path.join(canonical, "references", "without-skills.md"),
+        "old fallback",
       );
     }
     await writeFile(
@@ -198,14 +185,20 @@ Use the repository's bun run openspec wrapper.
     "-m",
     "Synthetic upstream fixture",
   ]);
-  git(upstream, ["tag", `v${version}`]);
+  git(upstream, ["tag", `@fission-ai/openspec@${version}`]);
+  const fixtureCommit = git(upstream, ["rev-parse", "HEAD"]);
   const scriptPath = path.join(root, "scripts/refresh-upstream-skills.mjs");
   const script = await readFile(scriptPath, "utf8");
   const sourceRepo = 'repo: "https://github.com/Fission-AI/OpenSpec.git"';
   expect(script).toContain(sourceRepo);
   await writeFile(
     scriptPath,
-    script.replace(sourceRepo, `repo: ${JSON.stringify(upstream)}`),
+    script
+      .replace(sourceRepo, `repo: ${JSON.stringify(upstream)}`)
+      .replace(
+        /(ref: "@fission-ai\/openspec@[^"]+",\s*reviewedCommit: ")[a-f0-9]{40}"/,
+        (_match, before: string) => `${before}${fixtureCommit}"`,
+      ),
   );
   await writeFile(
     path.join(root, "skills-lock.json"),
@@ -214,7 +207,7 @@ Use the repository's bun run openspec wrapper.
   return root;
 }
 
-function refresh(root: string) {
+function refresh(root: string, expectedStatus = 0) {
   const result = spawnSync(
     process.execPath,
     ["scripts/refresh-upstream-skills.mjs", "--only=Fission-AI/OpenSpec"],
@@ -227,7 +220,8 @@ function refresh(root: string) {
       ),
     },
   );
-  expect(result.status, result.stdout + result.stderr).toBe(0);
+  expect(result.status, result.stdout + result.stderr).toBe(expectedStatus);
+  return result;
 }
 
 afterEach(async () => {
@@ -237,6 +231,17 @@ afterEach(async () => {
 });
 
 describe("OpenSpec skill refresh", () => {
+  it("rejects an upstream archive verdict that bypasses Core's verification scope", async () => {
+    const root = await fixture(true);
+    const lock = path.join(root, "skills-lock.json");
+    const before = await readFile(lock, "utf8");
+    const result = refresh(root, 1);
+    expect(result.stderr).toContain(
+      "Unsupported OpenSpec completion guidance in openspec-verify-change",
+    );
+    expect(await readFile(lock, "utf8")).toBe(before);
+  });
+
   it("retains Core wrapper permission, upstream permissions, overlays and final-byte hashes on repeated refresh", async () => {
     const root = await fixture();
     refresh(root);
@@ -268,11 +273,7 @@ describe("OpenSpec skill refresh", () => {
         expect(content).not.toContain(
           "offer to set it up with `openspec init`",
         );
-        for (const refName of [
-          "answers.md",
-          "where-things-stand.md",
-          "without-skills.md",
-        ]) {
+        for (const refName of ["answers.md", "where-things-stand.md"]) {
           const refContent = await readFile(
             path.join(root, "docs/ai/skills/openspec/references", refName),
             "utf8",
@@ -281,6 +282,14 @@ describe("OpenSpec skill refresh", () => {
           expect(refContent, refName).not.toContain("--store");
           expect(refContent, refName).not.toContain("openspec store list");
         }
+        await expect(
+          readFile(
+            path.join(
+              root,
+              "docs/ai/skills/openspec/references/without-skills.md",
+            ),
+          ),
+        ).rejects.toMatchObject({ code: "ENOENT" });
       } else {
         expect(content).toContain("Core checkout containing its local");
       }
@@ -288,14 +297,15 @@ describe("OpenSpec skill refresh", () => {
         const description = content.match(/^description: (.+)$/m)?.[1];
         expect(description).not.toContain("run that command instead");
         expect(description).toContain("repository-safe");
-        // 2.1 gives the recovery commands itself, so Core keeps them as is.
-        expect(content).toContain('openspec status --change "<name>" --json');
         expect(content).toContain(
-          'recommend `openspec new change "<new-change-name>"`',
+          'bun run openspec -- status --change "<name>" --json',
+        );
+        expect(content).toContain(
+          'recommend `bun run openspec -- new change "<new-change-name>"`',
         );
         // Core archives only merged, accepted work, through its workflow.
         expect(content).toContain(
-          "merged and accepted -> suggest the `openspec-archive-change` workflow",
+          "Once merged and accepted, use `openspec-archive-change`",
         );
         expect(content).not.toContain(
           "suggest archiving with `openspec archive",

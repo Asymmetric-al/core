@@ -7,7 +7,7 @@
 Installed Next.js docs, docs/ai/rules/frontend.md, docs/ai/rules/testing.md, and docs/guides/architecture/data-access-boundary.md govern every recipe below. Core already enables Cache Components and partial prefetching. Use only APIs and test harnesses supported by the installed Next.js and Playwright versions. Keep server reads, tags, invalidators and business commands in packages/api; app feature folders own UI and browser query keys only. Do not add dependencies or alternate browser harnesses as a skill refresh side effect.
 <!-- CORE-OVERLAY-END -->
 
-What this architecture makes testable, and how to assert it. Test-runner mechanics come from the Playwright guide (installed: `node_modules/next/dist/docs/01-app/02-guides/testing/playwright.md`) and the `instant()` reference (installed: `node_modules/next/dist/docs/01-app/02-guides/instant-navigation.md`); this page only decides what a test should claim.
+What this architecture makes testable, and how to assert it. Test-runner mechanics come from the Playwright guide (installed: `node_modules/next/dist/docs/app/guides/testing/playwright.md`) and the `instant()` reference (installed: `node_modules/next/dist/docs/app/guides/instant-navigation.md`); this page only decides what a test should claim.
 
 ## Assert the loading sequence, not the data
 
@@ -24,7 +24,7 @@ Do not assert on skeletons. A fallback can be replaced before the assertion runs
 
 Prefer roles and names (`getByRole('heading', { name })`, `getByRole('button', { name })`) over test ids. When a test id is needed for a data-dependent body, put it on the feature component's root element, not in the page, so pages can be recomposed without touching tests.
 
-Next.js keeps recently visited segments mounted in a hidden `<Activity>` (installed: `node_modules/next/dist/docs/01-app/02-guides/preserving-ui-state.md`), so after a client navigation the previous route's rows, headings and buttons are still in the DOM. Use visibility-aware selectors (installed: `node_modules/next/dist/docs/01-app/02-guides/preserving-ui-state.md`) (`filter({ visible: true })`) for anything that exists on more than one route, or a strict-mode locator resolves to both copies. A button that appears in a list row and in a detail toolbar needs to be scoped to its container for the same reason.
+Next.js keeps recently visited segments mounted in a hidden `<Activity>` (installed: `node_modules/next/dist/docs/app/guides/preserving-ui-state.md`), so after a client navigation the previous route's rows, headings and buttons are still in the DOM. Use visibility-aware selectors (installed: `node_modules/next/dist/docs/app/guides/preserving-ui-state.md`) (`filter({ visible: true })`) for anything that exists on more than one route, or a strict-mode locator resolves to both copies. A button that appears in a list row and in a detail toolbar needs to be scoped to its container for the same reason.
 
 ## Mutations
 

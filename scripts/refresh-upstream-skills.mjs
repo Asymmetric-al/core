@@ -325,7 +325,10 @@ const githubUpstreamGroups = [
     repo: "https://github.com/Fission-AI/OpenSpec.git",
     source: "Fission-AI/OpenSpec",
     sourceUrl: "https://github.com/Fission-AI/OpenSpec",
-    ref: "v2.2.0",
+    ref: "@fission-ai/openspec@2.3.0",
+    reviewedCommit: "1cd87c4e811dbfe6f3bd380fe111aafa2fee017e",
+    refreshCommand:
+      "node scripts/refresh-upstream-skills.mjs --only=Fission-AI/OpenSpec",
     sourceRoot: "skills",
     skillNames: openspecSkillNames,
     lockSkillPath(skillName) {
@@ -335,7 +338,7 @@ const githubUpstreamGroups = [
       return `skills/${skillName}/`;
     },
     sourceUrlForSkill(skillName) {
-      return `https://github.com/Fission-AI/OpenSpec/tree/v2.2.0/skills/${skillName}`;
+      return `https://github.com/Fission-AI/OpenSpec/tree/${this.reviewedCommit}/skills/${skillName}`;
     },
     skillExtraCopies: Object.fromEntries(
       openspecSkillNames.map((skillName) => [
@@ -2012,11 +2015,145 @@ async function ensureOpenSpecRepositoryScope(skillName, targetRoot) {
       /^   Choose one schema form below\. If a registered store[^\n]+$/m,
       "   Use Core's existing `spec-driven` schema with the local pinned wrapper below.",
     );
+  if (skillName === "openspec-explore") {
+    content = content.replace(
+      " (with `--store <id>` for a selected store)",
+      "",
+    );
+  }
+  if (skillName === "openspec-propose") {
+    content = content
+      .replace(
+        /^   Run `openspec instructions create --json` from the current working directory[^\n]+$/m,
+        "   Run `bun run openspec -- instructions create --json` from the Core checkout and confirm its repository-local root. On a missing or invalid root, report the error and stop before creating files.",
+      )
+      .replace(
+        /   Use the configured default schema unless[\s\S]*?   Otherwise, omit `--schema` to preserve the configured default\./,
+        "   Core uses the configured `spec-driven` schema for every change.",
+      )
+      .replace(
+        /   Using an explicitly requested schema:\n[\s\S]*?   ```\n\n   This creates/,
+        "   This creates",
+      );
+  }
+  if (skillName === "openspec-archive-change") {
+    content = content
+      .replace(
+        /   Keep the same selected-root flags on this command\. This lookup is advisory and[\s\S]*?   Do not report an error and do not stop\./,
+        "   Core requires the pinned CLI archive inputs. If the lookup fails or returns invalid JSON, report the failure and stop before syncing specs or moving the change.",
+      )
+      .replaceAll(
+        "   - Ask the user to confirm they want to proceed\n   - Proceed if user confirms",
+        "   - Stop before syncing or archiving. Leave the change active and report the incomplete work.",
+      )
+      .replace(
+        "- Don't block archive on warnings - just inform and confirm",
+        "- Report accepted warnings and follow-ups. Unmerged work, incomplete tasks or artifacts, and unresolved critical findings block archive.",
+      )
+      .replace(
+        'explain why and offer only "Archive without syncing", "Cancel"',
+        "report the blockers and stop before writing or archiving",
+      )
+      .replace(
+        '"Sync now (recommended)", "Archive without syncing", "Cancel"',
+        '"Sync now", "Cancel"',
+      )
+      .replace(
+        '"Archive without syncing" or "Archive now"',
+        '"Archive now" (all deltas already synced)',
+      )
+      .replace(
+        "inline if that skill is installed, or otherwise perform the delta-to-main-spec merge inline yourself (an agent-driven intelligent merge either way)",
+        "inline (stop before writing if the required skill is unavailable)",
+      )
+      .replace(
+        "inline if that skill is installed, or otherwise perform the delta-to-main-spec merge inline yourself (agent-driven either way)",
+        "inline and wait for it to finish",
+      )
+      .replace(
+        "When you merge inline because the sync skill is not installed, keep its safeguards.",
+        "Preserve the sync safeguards.",
+      )
+      .replace(
+        "Note about any warnings (incomplete artifacts/tasks)",
+        "Accepted warnings and separately tracked follow-ups",
+      )
+      .replace(
+        '"No delta specs" or "Sync skipped"',
+        '"No delta specs" or "Already synchronized"',
+      )
+      .replace(
+        /^<"All artifacts complete\..*Archived with 2 incomplete tasks"\)>$/m,
+        "<Report completed tasks, applicable artifacts and accepted warnings.>",
+      )
+      .replace(
+        "**If `totalTasks` is zero:** Proceed without a task-related warning.",
+        '**Confirm the tracking state before every archive:** Run `bun run openspec -- instructions apply --change "<name>" --json` for read-only task evidence. Ignore Apply lifecycle fields. If `taskTrackingConfigured` is true, require `state: "all_done"`, a nonempty task list, complete matching counts and no unavailable tracking files. A 0/0 total from a prose-only tracking file cannot prove completion. For a schema that explicitly disables tracking, record its status and rely on independent whole-change verification. On a blocked, missing, contradictory or unreadable result, leave the change active and stop before syncing or moving it.',
+      );
+  }
+  if (skillName === "openspec-apply-change") {
+    content = content
+      .replace(
+        "For each pending task:",
+        "For each pending task in the authorized scope:",
+      )
+      .replace(
+        "   - Continue to next task",
+        "   - Continue to the next in-scope task. When the assigned slice is finished, report its evidence and the remaining task IDs.",
+      );
+  }
+  if (skillName === "openspec-verify-change") {
+    content = content
+      .replace(
+        "   Create a report structure with three dimensions:",
+        "   Define the verification scope before scoring. For an assigned slice, include only the named task IDs and their necessary dependencies. Read the full governing context and map those tasks to the effective requirements, binding contract clauses, scenarios, design decisions and consumers they affect. Identify unrelated work separately. Missing or ambiguous scope mappings are not verified. For a whole-change review, include every task and effective requirement.\n\n   Create a report structure with three dimensions:",
+      )
+      .replace(
+        /   - Report complete vs total tasks from `progress`\.[\s\S]*?Mark as done if already implemented"/,
+        "   - For a whole-change review, every remaining task is CRITICAL. Report `progress` totals and incomplete checkboxes without descriptions. For an assigned slice, count selected tasks and dependencies, mark each incomplete in-scope task CRITICAL, and list unrelated unchecked tasks as remaining parent work. Show the parent's `progress` separately. If a selected task cannot be located or an unidentified checkbox could belong to it, mark the slice check not verified.",
+      )
+      .replace(
+        "If `unavailableTrackingFiles` is nonempty, mark **Task Completion** as not verified and include every unavailable path and reason.",
+        "If `unavailableTrackingFiles` is nonempty, list every unavailable path and reason. Mark whole-change Task Completion not verified. In a slice, mark Task Completion not verified if an unavailable file could affect any selected task or dependency.",
+      )
+      .replace(
+        "The section decides what the check looks for.",
+        "Retain only the requirements and scenarios mapped to the verification scope for all subsequent checks and counts. Identify uncovered or ambiguous obligations explicitly. A partially covered requirement can support only a scoped verdict. The section decides what the check looks for.",
+      )
+      .replace(
+        "For each ADDED or MODIFIED requirement from delta specs",
+        "For each in-scope ADDED or MODIFIED requirement from delta specs",
+      )
+      .replace(
+        "For each scenario under an ADDED or MODIFIED",
+        "For each in-scope scenario under an ADDED or MODIFIED",
+      )
+      .replace(
+        "     - Extract key decisions",
+        "     - Extract the in-scope decisions",
+      )
+      .replace("      - Incomplete tasks", "      - Incomplete in-scope tasks")
+      .replace(
+        /   - If CRITICAL issues: "X critical issue\(s\) found\.[\s\S]*?   - Include the suggestion count when nonzero in every final assessment\./,
+        "   - Report critical findings, warnings and suggestions with their counts. For every missing or skipped applicable check, name the check and its reason and limit the verdict to the checks that ran.\n   - When all applicable checks passed, report `Technical verification passed for the assigned slice` with its task IDs, or `Technical verification passed for the whole change` for a whole-change review. List any accepted warnings or follow-ups. Neither verdict authorizes synchronization or archiving. Archive evaluates merge and acceptance separately on the accepted target branch.",
+      );
+  }
+  if (skillName === "openspec-sync-specs") {
+    content = content
+      .replace(
+        "3. **Find delta specs**",
+        '   Complete the whole-change acceptance check in the Core workflow above before selecting any delta paths. For standalone Sync, use this status result for required artifacts and `bun run openspec -- instructions apply --change "<name>" --json` for read-only task evidence. Ignore Apply lifecycle fields. If `taskTrackingConfigured` is true, require `state: "all_done"`, a nonempty task list, complete matching counts and no unavailable tracking files. A 0/0 total from a prose-only tracking file cannot prove completion. If the schema explicitly disables tracking, document that and rely on independent whole-change verification. Check the accepted target revision, strict validation, verification and critical findings. If Archive already checked the same change and revision, reuse that evidence. On incomplete, invalid, missing or stale evidence, leave durable specs untouched. A selected subset limits the writes only.\n\n3. **Find delta specs**',
+      )
+      .replace(
+        "archive when implementation is complete.",
+        "use the Archive workflow when closing this accepted change.",
+      );
+  }
   if (skillName === "openspec") {
     const missingSkillReplacement =
-      "- If a matching active change already exists under `openspec/changes/`, resume or update it rather than recreating it.\n- If the skill for the row is not installed, say so. Core intentionally curates the `openspec` router and seven workflow skills (`openspec-explore`, `openspec-propose`, `openspec-update-change`, `openspec-apply-change`, `openspec-verify-change`, `openspec-sync-specs`, and `openspec-archive-change`) and does not enable `openspec-new-change`, `openspec-continue-change`, `openspec-ff-change`, `openspec-bulk-archive-change`, or `openspec-onboard`. Route to the matching Core skill instead, or read `references/without-skills.md` for repository-safe `bun run openspec --` steps; never suggest installing skills with `openspec config profile` or `openspec update`.";
+      "- If a matching active change already exists under `openspec/changes/`, resume or update it rather than recreating it.\n- If the required skill is unavailable, stop at that step and explain which workflow is missing. Follow Core's curated skill refresh process. Close merged, accepted changes through `openspec-archive-change`.";
     const missingSkillPattern =
-      /^- If the skill for the row is not installed, say so, then read `references\/without-skills\.md` and follow the section for that skill\. Tell the user they can install it with `openspec config profile`, then `openspec update`\.$/m;
+      /^- If the required skill is unavailable, stop at that step and tell the user which skill to add using `openspec config profile`, then `openspec update`\. Do not substitute another workflow unless the user explicitly requests an alternative\.$/m;
     if (!missingSkillPattern.test(content)) {
       throw new Error(
         "Unsupported OpenSpec router missing-skill block in openspec/SKILL.md; reconcile Core policy before refreshing.",
@@ -2043,11 +2180,23 @@ async function ensureOpenSpecRepositoryScope(skillName, targetRoot) {
       "If the user means the openspec update CLI command, which refreshes generated files, run that command instead.",
       "Requests for the openspec update CLI must use Core's repository-safe refresh workflow; never run the updater against this customized checkout.",
     );
-    // 2.1 suggests the raw archive command once work is implemented. Core
-    // archives only merged, accepted work, through its archive workflow.
     content = content.replace(
-      '- Everything done and implemented -> suggest archiving with `openspec archive "<name>"`.',
-      "- Everything done, implemented, merged and accepted -> suggest the `openspec-archive-change` workflow. Do not suggest archiving unmerged work.",
+      "Everything done and implemented -> Review the completed work, then ask to archive this change.",
+      "Everything done and implemented -> Review the completed work. Once merged and accepted, use `openspec-archive-change`.",
+    );
+  }
+  if (
+    (skillName === "openspec-verify-change" &&
+      /Ready for archive|Add CRITICAL issue for each listed incomplete task/.test(
+        content,
+      )) ||
+    (skillName === "openspec-archive-change" &&
+      /Archive without syncing|Proceed without a task-related warning|a failed lookup must never block archiving|Proceed if user confirms/.test(
+        content,
+      ))
+  ) {
+    throw new Error(
+      `Unsupported OpenSpec completion guidance in ${skillName}; reconcile Core's verification scope and acceptance checks before refreshing.`,
     );
   }
   if (
@@ -2058,6 +2207,11 @@ async function ensureOpenSpecRepositoryScope(skillName, targetRoot) {
     throw new Error(
       `Unsupported OpenSpec routing in ${skillName}; reconcile Core's local-only workflow before refreshing.`,
     );
+  // Make the upstream inline and fenced command examples runnable from Core.
+  content = content.replace(
+    /(^[ \t]*|`)openspec (?=(?:list|show|status|instructions|context|new|lifecycle|validate|schemas|archive|templates)\b)/gm,
+    "$1bun run openspec -- ",
+  );
   content = await formatSource(skillPath, content, "managed");
   await writeFile(skillPath, content, "utf8");
 }
@@ -2069,7 +2223,6 @@ async function reconcileOpenSpecRouterReferences(targetRoot) {
     "references",
     "where-things-stand.md",
   );
-  const withoutPath = path.join(targetRoot, "references", "without-skills.md");
 
   let answers = (await readFile(answersPath, "utf8")).replaceAll("\r\n", "\n");
   answers = answers
@@ -2097,7 +2250,7 @@ async function reconcileOpenSpecRouterReferences(targetRoot) {
       ].join("\n"),
     )
     .replace(
-      /## Setting things up\n\n[\s\S]*?\n\n## Stores/,
+      /## Setting things up\n\n[\s\S]*?\n\n### Set up checks and actions/,
       [
         "## Setting things up",
         "",
@@ -2106,8 +2259,13 @@ async function reconcileOpenSpecRouterReferences(targetRoot) {
         "- Teach agents something about this project: add a short line under `context` in `openspec/config.yaml`. Edit the file only after the user approves the wording.",
         "- Core uses the built-in `spec-driven` schema and keeps `openspec/project.md` as its index. Do not enable custom schemas.",
         "",
-        "## Stores",
+        "### Set up checks and actions",
       ].join("\n"),
+    )
+    .replace(", or in the selected store's config", "")
+    .replace(
+      "`openspec lifecycle actions`, adding `--store <id>` for a selected store",
+      "`bun run openspec -- lifecycle actions`",
     )
     .replace(
       /## Stores\n\n[\s\S]*?\n\n## Something is wrong/,
@@ -2132,6 +2290,7 @@ async function reconcileOpenSpecRouterReferences(targetRoot) {
     /--store|openspec store|`openspec (?:list|status|show|validate|view|doctor|feedback|schemas|templates)|Set up a project|Refresh the skills after upgrading/.test(
       answers,
     ) ||
+    !answers.includes("`bun run openspec -- lifecycle actions`") ||
     !answers.includes(
       "- `openspec/project.md`: Core's human-oriented OpenSpec index.",
     ) ||
@@ -2167,56 +2326,6 @@ async function reconcileOpenSpecRouterReferences(targetRoot) {
     );
   }
   await writeFile(wherePath, where, "utf8");
-
-  let without = (await readFile(withoutPath, "utf8")).replaceAll("\r\n", "\n");
-  without = without
-    .replace(
-      '1. Start the change: `openspec new change "<name>"`, using a short kebab-case name.',
-      '1. Check `bun run openspec -- list --json` first; if a matching active change already exists, resume or update it rather than recreating it. Otherwise start the change: `bun run openspec -- new change "<name>"`, using a short kebab-case name.',
-    )
-    .replace(
-      /## openspec-archive-change, openspec-bulk-archive-change\n\n[\s\S]*?\n\n## openspec-onboard/,
-      [
-        "## openspec-archive-change, openspec-bulk-archive-change",
-        "",
-        'Core archives a change only after implementation has merged and become accepted repository reality; never archive unmerged or incomplete work on a feature branch. Confirm merge acceptance and completion with `bun run openspec -- status --change "<name>" --json` and `bun run openspec -- list --json`. If anything is unmerged or unfinished, leave the change active and stop. Once merged and accepted, run `bun run openspec -- archive "<name>" --yes` one change at a time; do not bulk-archive.',
-        "",
-        "## openspec-onboard",
-      ].join("\n"),
-    )
-    .replace(
-      "The user can install the skill instead with `openspec config profile`, then `openspec update`.",
-      "__CORE_WITHOUT_SKILLS_POLICY__",
-    )
-    .replaceAll("`openspec ", "`bun run openspec -- ")
-    .replace(
-      "__CORE_WITHOUT_SKILLS_POLICY__",
-      "Core intentionally curates the `openspec` router and seven workflow skills and does not enable `openspec-new-change`, `openspec-continue-change`, `openspec-ff-change`, `openspec-bulk-archive-change`, or `openspec-onboard`. Never suggest installing them with `openspec config profile` or `openspec update`.",
-    )
-    .replace(
-      '`bun run openspec -- validate "<name>"`',
-      '`bun run openspec -- validate "<name>" --strict`',
-    );
-  without = await formatSource(withoutPath, without, "managed");
-  if (
-    /--store|openspec store|install the skill instead|`openspec (?:list|status|show|validate|new change|instructions|archive)/.test(
-      without,
-    ) ||
-    !without.includes(
-      "Check `bun run openspec -- list --json` first; if a matching active change already exists, resume or update it rather than recreating it.",
-    ) ||
-    !without.includes(
-      "Core archives a change only after implementation has merged and become accepted repository reality; never archive unmerged or incomplete work on a feature branch.",
-    ) ||
-    !without.includes(
-      "Never suggest installing them with `openspec config profile` or `openspec update`.",
-    )
-  ) {
-    throw new Error(
-      "Unsupported OpenSpec content remained in openspec/references/without-skills.md; reconcile Core policy before refreshing.",
-    );
-  }
-  await writeFile(withoutPath, without, "utf8");
 }
 
 async function applyPostRefreshReplacements(skillName, targetRoot) {
