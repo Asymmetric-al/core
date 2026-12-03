@@ -1,5 +1,5 @@
-import { existsSync, readdirSync } from "node:fs";
-import { resolve } from "node:path";
+import { globSync } from "node:fs";
+import { resolve, sep } from "node:path";
 
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -262,6 +262,8 @@ describe.each([
   );
 
   it("serves the donor after looking up their account", async () => {
+    const adminClient = throwingClient();
+    h.getAdminClient.mockReturnValue({ client: adminClient, error: null });
     h.getAuthContext.mockResolvedValue(context("donor"));
     const response = await call();
     expect(response.status, `donor reaches ${route}`).toBe(status);
@@ -275,9 +277,9 @@ describe.each([
     ).toEqual([[PROFILE, TENANT]]);
     expect(
       h.resolveDonorPortalContext.mock.calls.every(
-        ([client]) => client !== undefined && client !== null,
+        ([client]) => client === adminClient,
       ),
-      "the account lookup receives a database client",
+      "the account lookup receives the acquired database client",
     ).toBe(true);
   });
 });
@@ -315,16 +317,22 @@ describe("AL-2676 (record row WP2c, WP3): the donor app mounts only what a donor
   });
 
   it("the donor app mounts no /api/posts item route under any segment name", () => {
-    const root = resolve(import.meta.dirname, "../../../..");
-    const posts = "apps/donor/app/api/posts";
-    const routes = readdirSync(resolve(root, posts), { withFileTypes: true })
-      .filter((entry) => entry.isDirectory() && entry.name.startsWith("["))
-      .flatMap((segment) =>
-        ["ts", "tsx", "js", "jsx"].map(
-          (extension) => `${posts}/${segment.name}/route.${extension}`,
-        ),
-      )
-      .filter((route) => existsSync(resolve(root, route)));
+    const app = "apps/donor/app";
+    const routes = globSync("**/route.{ts,tsx,js,jsx}", {
+      cwd: resolve(import.meta.dirname, "../../../..", app),
+      followSymlinks: true,
+    })
+      .map((route) => route.split(sep).join("/"))
+      .filter((route) => {
+        const segments = route.split("/").slice(0, -1);
+        const pathname = segments
+          .filter(
+            (segment) => !segment.startsWith("@") && !/^\(.*\)$/.test(segment),
+          )
+          .join("/");
+        return /^api\/posts\/\[[^/]+\]$/.test(pathname);
+      })
+      .map((route) => app + "/" + route);
     expect(
       routes,
       "Donor /api/posts/[segment] item routes must be absent",
