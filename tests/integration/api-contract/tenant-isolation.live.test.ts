@@ -9,10 +9,10 @@
  * who reads what inside a tenant without breaking it:
  *
  * - no signed-in caller receives a row whose tenant_id names another tenant,
- *   unless a ruling makes that row public (ruled-public-reads.ts: published
- *   locations; the admin connection computes exactly which rows); NULL-tenant
- *   rows (platform defaults such as field_policies) belong to no tenant and
- *   are not counted;
+ *   unless a ruling makes that row public (ruled-public-reads.ts, which holds
+ *   none since AL-2680 closed locations); NULL-tenant rows (platform defaults
+ *   such as field_policies) belong to no tenant and are not counted;
+ * - every signed-in caller is refused locations;
  * - `anon` receives no row, and is refused the post tables and locations;
  * - a read Postgres refuses for lack of privilege on the swept relation
  *   (42501 naming it) counts as no rows. If the role still holds column
@@ -74,9 +74,9 @@ const repoRoot = path.resolve(import.meta.dirname, "../../..");
 
 /**
  * Tables each signed-in caller must have evidence on, in both directions:
- * the money and people tables, the column-grant path (missionaries) and the
- * ruled-row path (locations). Anon must be refused the post tables and
- * locations (AL-2680, WP7 part 4b). A table missing here was either
+ * the money and people tables and the column-grant path (missionaries).
+ * Every signed-in caller must be refused locations, and anon the post tables
+ * and locations (AL-2680, WP7 part 4b). A table missing here was either
  * unreadable (refused) or held no row the caller must not read; the failure
  * lists which.
  */
@@ -88,8 +88,8 @@ const REQUIRED_EVIDENCE = {
     "profiles",
     "missionaries",
     "posts",
-    "locations",
   ],
+  refusedToSignedIn: ["locations"],
   refusedToAnon: [
     "posts",
     "post_comments",
@@ -442,6 +442,7 @@ describeLive("tenant isolation through the Data API", (stack) => {
     expect(tables.map((t) => t.table)).toEqual(
       expect.arrayContaining([
         ...REQUIRED_EVIDENCE.signedIn,
+        ...REQUIRED_EVIDENCE.refusedToSignedIn,
         ...REQUIRED_EVIDENCE.refusedToAnon,
       ]),
     );
@@ -590,8 +591,14 @@ describeLive("tenant isolation through the Data API", (stack) => {
       expect(problems, `caller ${key}`).toEqual([]);
     });
 
-    it(`a user of tenant ${key} reads no row of another tenant`, async () => {
+    it(`a user of tenant ${key} reads no row of another tenant, and is refused locations`, async () => {
       const result = await sweep(callers[key]);
+      expect(
+        REQUIRED_EVIDENCE.refusedToSignedIn.filter(
+          (table) => !result.refused.includes(table),
+        ),
+        "tables every signed-in caller must be refused",
+      ).toEqual([]);
       expect(
         REQUIRED_EVIDENCE.signedIn.filter(
           (table) => !result.evidenced.includes(table),

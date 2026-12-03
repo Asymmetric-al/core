@@ -92,9 +92,9 @@ Signed-in reads follow `authz.current_tenant_id()`. Since the second release of 
 
 **Realtime:** since the second release of WP2b no tenant table is in `supabase_realtime`, `funds` included (plan 5.2): a subscription would need a read policy that ignores the active tenant. The catalog gate fails a published tenant table.
 
-## `posts`, the post tables and `locations`: no anonymous read (AL-2680)
+## `posts`, the post tables and `locations`: no anonymous read, and no signed-in read of `locations` (AL-2680)
 
-Since WP7 part 4b (`supabase/migrations/20261208010000_wp7_4b_anon_reads_closed.sql`, audit NA-06) `anon` holds no privilege on `posts`, `post_comments`, `post_fires`, `post_likes`, `post_prayers` or `locations`, on the tables or on their columns, and no policy on them reaches `anon`: a read or a write is refused with `42501`, not answered empty. Signed-in readers keep what they read before; `tanstack browser read` on `locations` is `TO authenticated` and stays a reviewed exception in `docs/security/tenant-policy-exceptions.json`.
+Since WP7 part 4b (`supabase/migrations/20261208010000_wp7_4b_anon_reads_closed.sql`, audit NA-06) `anon` holds no privilege on `posts`, `post_comments`, `post_fires`, `post_likes`, `post_prayers` or `locations`, on the tables or on their columns, and no policy on them reaches `anon`: a read or a write is refused with `42501`, not answered empty. Signed-in readers keep what they read of the post tables. On `locations` the same migration revokes every privilege `authenticated` holds and drops `tanstack browser read`, its one policy, which let a signed-in member of any organization read every published location of every other one: row security stays enabled with no policy, so a signed-in read is refused with `42501` too. Mission Control reads locations through `/api/admin/locations`, with the admin client and a tenant filter. No reviewed exception remains for `locations` in `docs/security/tenant-policy-exceptions.json`.
 
 Before it, WP7 pull request 1 (`supabase/migrations/20261127070000_wp7_1_review.sql`) had given `anon` eighteen columns of `posts` under `posts anonymous approved read`, and the four post tables an anonymous read of the rows of such a post. The migration's header holds the Down that restores them.
 

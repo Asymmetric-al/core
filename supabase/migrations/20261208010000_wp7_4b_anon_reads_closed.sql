@@ -1,6 +1,7 @@
 -- AL-2680 (WP7 part 4b, audit NA-06): anon reads no post, post comment,
--- reaction or location. Revocations only, plus the field-policy rows that
--- classify the one relation anon keeps (ruling WP7 4b (c), option A).
+-- reaction or location, and no signed-in reader reads a location.
+-- Revocations only, plus the field-policy rows that classify the one
+-- relation anon keeps (ruling WP7 4b (c), option A).
 --
 -- What it does, all in one transaction:
 --   - revokes every privilege anon holds on public.posts, public.locations,
@@ -9,9 +10,12 @@
 --   - drops the five policies written for anon: "posts anonymous approved
 --     read" and "post_comments|post_fires|post_likes|post_prayers anonymous
 --     read";
---   - narrows "tanstack browser read" on public.locations from anon and
---     authenticated to authenticated, so signed-in readers keep the rows they
---     read before;
+--   - revokes every privilege authenticated holds on public.locations and
+--     drops its one policy, "tanstack browser read": a signed-in member of
+--     any organization read every published location of every other one.
+--     Row security stays enabled, with no policy. Mission Control reads
+--     locations through its server route, with the admin client and a tenant
+--     filter;
 --   - inserts the 30 baseline rows of public.field_policies (tenant_id null)
 --     for public.currency_metadata's six columns over the five surfaces, as
 --     docs/security/field-policies/manifest.json classifies them: category
@@ -19,13 +23,15 @@
 --     exportable;
 --   - ends with assertions that raise (no other check runs on a hosted
 --     database):
---       - anon holds no privilege on the six tables, directly, through PUBLIC
---         or through a role it is a member of: no table privilege of SELECT,
+--       - anon holds no privilege on the six tables, and authenticated none
+--         on public.locations, directly, through PUBLIC or through a role it
+--         is a member of: no table privilege of SELECT,
 --         INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER and MAINTAIN
 --         (PostgreSQL 17, supabase/config.toml major_version) and no column
 --         privilege;
---       - no policy on the six tables reaches anon, directly, through PUBLIC
---         or through a role anon is a member of;
+--       - no policy on the six tables reaches anon, and none on
+--         public.locations reaches authenticated, directly, through PUBLIC or
+--         through a role it is a member of;
 --       - the 30 rows stand with exactly those flags, so ON CONFLICT DO
 --         NOTHING cannot hide a row already there with other flags.
 --     They read the database as it stands at the commit: a grant or a policy
@@ -42,9 +48,9 @@
 --   - ROW EXCLUSIVE and ACCESS SHARE on public.field_policies (the inserted
 --     rows and the assertion)
 --
--- Safe to run twice: REVOKE, DROP POLICY IF EXISTS and ALTER POLICY leave a
--- closed table as it is, the insert skips rows already there, and the
--- assertions hold either way.
+-- Safe to run twice: REVOKE and DROP POLICY IF EXISTS leave a closed table as
+-- it is, the insert skips rows already there, and the assertions hold either
+-- way.
 --
 -- This file has committed when this read-only check returns true (false
 -- before it, never an error):
@@ -54,16 +60,19 @@
 --              FROM unnest(ARRAY['posts', 'locations', 'post_comments',
 --                     'post_fires', 'post_likes', 'post_prayers']) AS t(name)
 --             WHERE has_any_column_privilege('anon', 'public.' || t.name, 'SELECT'))
+--      AND NOT has_any_column_privilege('authenticated', 'public.locations', 'SELECT')
 --      AND (SELECT count(*) FROM public.field_policies
 --            WHERE record_type = 'currency_metadata' AND tenant_id IS NULL) = 30 AS committed;
 -- Check ends
 --
 -- Down, as text (no rollback file): run by hand in one transaction; safe to
--- run twice. It restores anon's grants and policies as they stood before this
--- file, and deletes the 30 rows. With it, restore the five anonymous entries
--- and locations' roles in docs/security/tenant-policy-exceptions.json and the
--- currency_metadata entries and floor override this change added to the
--- manifest and the census.
+-- run twice. It restores anon's grants and policies, and authenticated's read
+-- of public.locations, as they stood before this file, and deletes the 30
+-- rows. With it, restore the five anonymous entries and the locations entry
+-- (TO anon, authenticated) of docs/security/tenant-policy-exceptions.json,
+-- the browser locations collection and its registry entry in
+-- packages/database/collections, and the currency_metadata entries and floor
+-- override this change added to the manifest and the census.
 --   BEGIN;
 --   GRANT SELECT ON TABLE public.locations, public.post_comments,
 --     public.post_fires, public.post_likes, public.post_prayers TO anon;
@@ -71,7 +80,11 @@
 --     image_url, post_type, type, visibility, status, like_count,
 --     prayer_count, fires_count, comment_count, created_at, updated_at,
 --     ministry_assignment_id) ON TABLE public.posts TO anon;
---   ALTER POLICY "tanstack browser read" ON public.locations TO anon, authenticated;
+--   GRANT SELECT ON TABLE public.locations TO authenticated;
+--   DROP POLICY IF EXISTS "tanstack browser read" ON public.locations;
+--   CREATE POLICY "tanstack browser read" ON public.locations
+--     FOR SELECT TO anon, authenticated
+--     USING (status = 'published');
 --   DROP POLICY IF EXISTS "posts anonymous approved read" ON public.posts;
 --   CREATE POLICY "posts anonymous approved read" ON public.posts
 --     FOR SELECT TO anon
@@ -124,7 +137,9 @@ DROP POLICY IF EXISTS "post_fires anonymous read" ON public.post_fires;
 DROP POLICY IF EXISTS "post_likes anonymous read" ON public.post_likes;
 DROP POLICY IF EXISTS "post_prayers anonymous read" ON public.post_prayers;
 
-ALTER POLICY "tanstack browser read" ON public.locations TO authenticated;
+REVOKE ALL ON TABLE public.locations FROM authenticated;
+
+DROP POLICY IF EXISTS "tanstack browser read" ON public.locations;
 
 INSERT INTO public.field_policies (
   record_type,
@@ -176,6 +191,8 @@ DECLARE
 BEGIN
   FOR shut IN
     SELECT 'anon'::text AS role, closed AS tables
+    UNION ALL
+    SELECT 'authenticated', ARRAY['locations']
   LOOP
     SELECT string_agg(c.relname || ' ' || p.privilege, ', '
                       ORDER BY c.relname, p.privilege)

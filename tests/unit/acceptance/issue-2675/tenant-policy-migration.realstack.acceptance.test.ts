@@ -1687,7 +1687,7 @@ describe.skipIf(!ADMIN_URL)(
       // through a row whose subject is none of the callers and which is not
       // public: they admit a row with no header only to its subject
       // (profiles, account_claim_requests), to anyone when it is published
-      // (locations, posts) or to a super admin (field_policies, swept whole).
+      // (posts) or to a super admin (field_policies, swept whole).
       // Callers include a donor and a missionary whose own rows the sweep
       // holds, with a positive control each, so a table whose rows only their
       // subject reads can fail the sweep (fixcheck F3).
@@ -1724,7 +1724,6 @@ describe.skipIf(!ADMIN_URL)(
           );
           // A row of each pinned table that no caller below may read.
           const pinnedRow: Record<string, Record<string, string>> = {
-            locations: { status: "'draft'" },
             profiles: {},
           };
           expect(candidates.filter((t) => pinned.has(t))).toEqual(
@@ -1811,10 +1810,6 @@ describe.skipIf(!ADMIN_URL)(
           expect(await count("UB", undefined, "account_claim_requests")).toBe(
             0,
           );
-          await db.query(
-            `update public.locations set status = 'published' where id = '${only.locations}'`,
-          );
-          expect(await count("UADM", undefined, "locations")).toBe(1);
         }));
 
       // R8: the member directory answers only for the tenant the request
@@ -2438,7 +2433,7 @@ describe.skipIf(!ADMIN_URL)(
           }
         }));
 
-      it("public locations for a caller with no resolved row, and, since WP7 pull request 1 (AL-2680) made the post tables' signed-in reads tenant-bound, no comment of a public post for that caller", () =>
+      it("no location for a caller with no resolved row, since WP7 part 4b (AL-2680) closed locations to every signed-in reader (42501), and, since WP7 pull request 1 (AL-2680) made the post tables' signed-in reads tenant-bound, no comment of a public post for that caller", () =>
         tx(async () => {
           const loc = randomUUID();
           const post = randomUUID();
@@ -2466,8 +2461,7 @@ describe.skipIf(!ADMIN_URL)(
             { sub: "UX" },
             `select id from public.locations where id = '${loc}'`,
           );
-          expect(locations.code, locations.message).toBeNull();
-          expect(locations.rows).toHaveLength(1);
+          expect(locations.code, locations.message).toBe("42501");
           const comments = await as(
             "authenticated",
             { sub: "UX" },

@@ -26,7 +26,7 @@ export {
   postPrayersCollection,
   postsCollection,
 } from "./tables/content";
-export { assetsCollection, locationsCollection } from "./tables/app";
+export { assetsCollection } from "./tables/app";
 
 export type DonorCollectionRow = z.output<typeof donorSchema>;
 export type DonorActivityCollectionRow = z.output<typeof donorActivitySchema>;

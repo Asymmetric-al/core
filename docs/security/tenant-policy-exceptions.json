@@ -14,18 +14,6 @@
       "ruling": "plan 5.4 and WP2's acceptance list; brief stage5/wp2c-rest.md, part B, invariant 3"
     },
     {
-      "table": "locations",
-      "policy": "tanstack browser read",
-      "cmd": "SELECT",
-      "roles": ["authenticated"],
-      "permissive": true,
-      "using": "(status = 'published'::text)",
-      "check": null,
-      "reason": "Published rows, TO authenticated: a signed-in reader of any tenant reads every published location, as before WP7 part 4b, which took anon off this policy (NA-06; record D-05 had taken NA-06 at its default).",
-      "ends": "Not yet named: WP7 part 4b ended the anonymous half only; the signed-in half is reported for a ruling",
-      "ruling": "activation review Q3; WP7 part 4b (AL-2680)"
-    },
-    {
       "table": "profiles",
       "policy": "profiles select own authenticated",
       "cmd": "SELECT",
