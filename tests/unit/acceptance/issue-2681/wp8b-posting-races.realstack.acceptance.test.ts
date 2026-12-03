@@ -73,6 +73,7 @@ describe.skipIf(!ADMIN_URL)(
         client,
         "authenticated",
         who.user,
+        who.tenant,
       );
       await client.query(
         `SELECT set_config('request.jwt.claims', $1, true),

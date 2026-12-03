@@ -365,7 +365,12 @@ export async function asCaller(
   },
 ): Promise<Attempt> {
   await role(db, null);
-  const sessionId = await fixtureSessionId(db, "authenticated", who.user);
+  const sessionId = await fixtureSessionId(
+    db,
+    "authenticated",
+    who.user,
+    who.tenant,
+  );
   await db.query(
     `SELECT set_config('request.jwt.claims', $1, true),
             set_config('request.jwt.claim.sub', '', true),

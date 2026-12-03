@@ -23,6 +23,7 @@ import {
   ANON_DEFINER_ALLOWLIST_PATH,
   TENANT_POLICY_EXCEPTIONS_PATH,
   TENANT_RLS_CATALOG_SQL,
+  SESSION_CLAIM_REVIEW_PATH,
   TENANT_RLS_EXCEPTIONS_PATH,
   evaluateTenantRlsCatalog,
 } from "../../../../scripts/verify/tenant-rls-catalog.mjs";
@@ -2379,6 +2380,11 @@ describe.skipIf(!ADMIN_URL)(
             json(TENANT_RLS_EXCEPTIONS_PATH),
             json(ANON_DEFINER_ALLOWLIST_PATH),
             json(TENANT_POLICY_EXCEPTIONS_PATH),
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            json(SESSION_CLAIM_REVIEW_PATH),
           ) as {
             failures: { code: string; table?: string; function?: string }[];
           };

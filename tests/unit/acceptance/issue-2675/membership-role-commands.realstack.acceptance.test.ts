@@ -1083,6 +1083,7 @@ describe.skipIf(!ADMIN_URL)(
           `begin;
            delete from public.audit_logs where tenant_id = '${t}';
            delete from authz.memberships where tenant_id = '${t}' or user_id in ('${u1}', '${u2}');
+           delete from private.staff_session_proofs where tenant_id = '${t}';
            delete from public.tenants where id = '${t}';
            delete from auth.users where id in ('${u1}', '${u2}');
            commit;`,

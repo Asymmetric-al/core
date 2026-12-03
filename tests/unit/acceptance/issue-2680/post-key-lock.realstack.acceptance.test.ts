@@ -81,7 +81,12 @@ async function signIn(
   assignment: string,
 ) {
   await client.query("begin");
-  const sessionId = await fixtureSessionId(client, "authenticated", user);
+  const sessionId = await fixtureSessionId(
+    client,
+    "authenticated",
+    user,
+    tenant,
+  );
   await client.query(
     `set local role authenticated;
      select set_config('request.jwt.claims', '${JSON.stringify({ session_id: sessionId, sub: user, role: "authenticated" })}', true),

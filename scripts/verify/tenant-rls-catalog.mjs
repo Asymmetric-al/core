@@ -54,7 +54,7 @@ const repoRoot = path.resolve(
 );
 export const TENANT_RLS_EXCEPTIONS_PATH =
   "docs/security/rls-deny-by-default-exceptions.json";
-const SESSION_CLAIM_REVIEW_PATH =
+export const SESSION_CLAIM_REVIEW_PATH =
   "docs/security/staff-session-claim-review.json";
 const SESSION_READER = "private.staff_request_session_id()";
 const CATALOG_GATE_PATH = "scripts/verify/tenant-rls-catalog.mjs";

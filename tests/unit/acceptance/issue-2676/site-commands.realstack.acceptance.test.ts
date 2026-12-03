@@ -806,6 +806,10 @@ describe.skipIf(!ADMIN_URL)("Site commands", () => {
           [tenant, user],
         );
         await db.query("delete from public.profiles where user_id=$1", [user]);
+        await db.query(
+          "delete from private.staff_session_proofs where tenant_id=$1",
+          [tenant],
+        );
         await db.query("delete from public.tenants where id=$1", [tenant]);
         await db.query("delete from auth.users where id=$1", [user]);
         await db.query("commit");

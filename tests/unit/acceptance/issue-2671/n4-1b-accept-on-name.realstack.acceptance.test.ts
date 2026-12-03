@@ -223,6 +223,10 @@ describe.skipIf(!ADMIN_URL)(
           "delete from authz.memberships where tenant_id = $1 or user_id = any($2::uuid[])",
           [tenant, users],
         );
+        await admin.query(
+          "delete from private.staff_session_proofs where tenant_id=$1",
+          [tenant],
+        );
         await admin.query("delete from public.tenants where id = $1", [tenant]);
         await admin.query("delete from auth.users where id = any($1::uuid[])", [
           users,

@@ -226,6 +226,10 @@ describe.skipIf(!ADMIN_URL)(
         }
         if (tenants.length > 0) {
           await observer.query(
+            "delete from private.staff_session_proofs where tenant_id=any($1::uuid[])",
+            [tenants],
+          );
+          await observer.query(
             "delete from public.tenants where id = any($1::uuid[])",
             [tenants],
           );

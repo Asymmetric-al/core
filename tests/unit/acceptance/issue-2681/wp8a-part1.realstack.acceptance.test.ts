@@ -10,6 +10,7 @@ import {
   ANON_DEFINER_ALLOWLIST_PATH,
   TENANT_POLICY_EXCEPTIONS_PATH,
   TENANT_RLS_CATALOG_SQL,
+  SESSION_CLAIM_REVIEW_PATH,
   TENANT_RLS_EXCEPTIONS_PATH,
   evaluateTenantRlsCatalog,
   runTenantRlsCatalogGate,
@@ -98,6 +99,7 @@ describe.skipIf(!ADMIN_URL)(
           client,
           "authenticated",
           userId,
+          tenantId,
         );
         await client.query("SET LOCAL ROLE authenticated");
         await client.query(
@@ -188,6 +190,7 @@ describe.skipIf(!ADMIN_URL)(
         "public.mission_control_task_links",
         "public.mission_control_tasks",
         "public.audit_logs",
+        "private.staff_session_proofs",
         "public.stripe_connect_events",
         "public.workflow_dispatch_requests",
         "public.payment_account_bindings",
@@ -1793,6 +1796,11 @@ describe.skipIf(!ADMIN_URL)(
           readJson(TENANT_RLS_EXCEPTIONS_PATH),
           readJson(ANON_DEFINER_ALLOWLIST_PATH),
           readJson(TENANT_POLICY_EXCEPTIONS_PATH),
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          readJson(SESSION_CLAIM_REVIEW_PATH),
         );
         const planted = evaluated.failures
           .filter((f: { function?: string }) =>
