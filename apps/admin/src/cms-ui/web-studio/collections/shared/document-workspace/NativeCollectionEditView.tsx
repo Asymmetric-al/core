@@ -1052,6 +1052,7 @@ function NativeDocumentFormBridge({
               navigationUpdatedAt={navigationUpdatedAt}
               modified={modified}
               headState={publishHeadData}
+              headAvailable={releaseHead.status === "ready"}
               onChanged={() => {
                 void releaseHead.refetch();
               }}

@@ -497,6 +497,12 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
             p_doc_id: pageOrder1.id,
             p_locale: "en",
             p_reason: "Withdraw before B2 race",
+            p_expected_release_id: (
+              await s.admin.query(
+                "select release_id::text as release_id from public.site_release_heads where tenant_id = $1 and site_id = $2 and doc_kind = 'page' and doc_id = $3 and locale = 'en' and status = 'live'",
+                [A, SITE_A, pageOrder1.id],
+              )
+            ).rows[0]?.release_id,
           });
           expect(wd.error).toBeNull();
         }
@@ -548,6 +554,12 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
             p_doc_id: pageOrder2.id,
             p_locale: "en",
             p_reason: "Withdraw before B2 order 2",
+            p_expected_release_id: (
+              await s.admin.query(
+                "select release_id::text as release_id from public.site_release_heads where tenant_id = $1 and site_id = $2 and doc_kind = 'page' and doc_id = $3 and locale = 'en' and status = 'live'",
+                [A, SITE_A, pageOrder2.id],
+              )
+            ).rows[0]?.release_id,
           });
           expect(wd.error).toBeNull();
         }
@@ -556,6 +568,10 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
         await deleter.connect();
         try {
           await deleter.query("begin");
+          const deleterPid = Number(
+            (await deleter.query("select pg_catalog.pg_backend_pid() as pid"))
+              .rows[0].pid,
+          );
           await deleter.query("delete from cms.pages where id = $1", [
             pageOrder2.id,
           ]);
@@ -567,15 +583,39 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
               publishSettled = true;
             });
           const deadline = Date.now() + 5_000;
+          let sawPending = false;
           while (!publishSettled && Date.now() < deadline) {
             const pending = await s.admin.query(
               "select id from public.publish_intents where tenant_id = $1 and page_doc_id = $2 and status = 'pending'",
               [A, pageOrder2.id],
             );
-            if (pending.rows.length > 0) break;
+            if (pending.rows.length > 0) {
+              sawPending = true;
+              break;
+            }
             await new Promise((resolve) => setTimeout(resolve, 25));
           }
-          await new Promise((resolve) => setTimeout(resolve, 100));
+          expect(
+            sawPending,
+            `${mode} order 2: the publish opened its intent before the deletion committed`,
+          ).toBe(true);
+          let sawWait = false;
+          const waitDeadline = Date.now() + 10_000;
+          while (!publishSettled && Date.now() < waitDeadline) {
+            const waiting = await s.admin.query(
+              "select 1 from pg_catalog.pg_stat_activity where $1::int = any(pg_catalog.pg_blocking_pids(pid))",
+              [deleterPid],
+            );
+            if (waiting.rows.length > 0) {
+              sawWait = true;
+              break;
+            }
+            await new Promise((resolve) => setTimeout(resolve, 25));
+          }
+          expect(
+            sawWait,
+            `${mode} order 2: the publish waited for the deletion`,
+          ).toBe(true);
           await deleter.query("commit");
 
           const pubRes2 = await publishPromise;
