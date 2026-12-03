@@ -69,6 +69,7 @@ const withdrawBodySchema = z
     docId: uuid,
     locale: z.string().trim().min(1).max(32).optional(),
     reason: z.string().min(1).max(500),
+    expectedReleaseId: uuid,
   })
   .strict();
 
@@ -487,6 +488,7 @@ export const webStudioWithdrawEndpoint: Endpoint = {
       p_doc_id: body.value.docId,
       p_locale: body.value.locale || "en",
       p_reason: body.value.reason,
+      p_expected_release_id: body.value.expectedReleaseId,
     });
     if (error) {
       return mapRpcError(error);

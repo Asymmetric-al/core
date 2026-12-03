@@ -1,0 +1,16 @@
+{
+  "pullRequest": 2951,
+  "reasons": [
+    "PR #2951: fix(AL-2680): complete publish name screening and re-screen live heads.",
+    "PR #2951: fix(AL-2680): screen publishes against workers and links as the browser reads them."
+  ],
+  "entries": [
+    "private.extract_screened_entries(text,text,jsonb) EXECUTE",
+    "private.lexical_inline_text(jsonb) EXECUTE",
+    "private.plain_link_text(text) EXECUTE",
+    "private.screened_address_lines(text) EXECUTE",
+    "private.walk_lexical_screened(jsonb) EXECUTE",
+    "private.walk_screened_json(text,integer,text,jsonb) EXECUTE",
+    "private.web_address_segment_for_screening(text) EXECUTE"
+  ]
+}
