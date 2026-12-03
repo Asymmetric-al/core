@@ -400,6 +400,11 @@ export function withWorkersWrite<Args extends unknown[]>(
     const response = await handler(...args);
     if (response.status === 403) {
       const body = await jsonBody(response);
+      if (
+        body?.code === "FRESH_PROOF_REQUIRED" &&
+        response.headers.get("x-asym-fresh-proof") === "required"
+      )
+        return response;
       if (body?.code !== "NOT_PERMITTED")
         return NextResponse.json(
           {
