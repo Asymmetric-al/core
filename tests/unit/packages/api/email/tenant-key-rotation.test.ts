@@ -388,6 +388,49 @@ describe("issue 2760: tenant email keys read with a current and a previous key",
     expect(table.rows.get("tenant-a")).toBe(damaged);
   });
 
+  it("without --write the script scans: it never calls replace, writes nothing, says it scanned, and prints the counts the writing run then prints", async () => {
+    const steps = documentedSteps();
+    const table = new Table();
+    table.saveOld(steps.before.current, "tenant-a");
+    table.save(steps.before, "tenant-b");
+    table.save(steps.swap, "tenant-c");
+    const before = new Map(table.rows);
+    let replaceCalls = 0;
+    table.beforeReplace = () => {
+      replaceCalls += 1;
+    };
+    const lines: string[] = [];
+    const run = (argv: string[]) =>
+      asAsync(steps.swap, () =>
+        runReencryption({
+          argv,
+          reencrypt: (options: { write: boolean }) =>
+            reencryptStoredTenantEmailKeys(table, options),
+          write: (line) => lines.push(line),
+        }),
+      );
+
+    expect(await run([])).toBe(0);
+    expect(replaceCalls).toBe(0);
+    expect(table.rows).toEqual(before);
+    const scanned = JSON.parse(lines.at(-1)!);
+
+    expect(await run(["--write"])).toBe(0);
+    const wrote = JSON.parse(lines.at(-1)!);
+
+    expect(scanned).toEqual({
+      mode: "scan",
+      changed: 2,
+      skipped: 1,
+      conflicted: 0,
+      unreadable: 0,
+    });
+    expect(wrote).toEqual({ ...scanned, mode: "write" });
+    expect(replaceCalls).toBe(2);
+    expect(table.rows.get("tenant-c")).toBe(before.get("tenant-c"));
+    expect(table.rows.get("tenant-a")).not.toBe(before.get("tenant-a"));
+  });
+
   it("the script prints the counts and no key, and fails while a row cannot be read", async () => {
     const steps = documentedSteps();
     const table = new Table();
