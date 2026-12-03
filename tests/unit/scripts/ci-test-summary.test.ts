@@ -189,6 +189,22 @@ it("counts a browser case declared to fail apart from passing cases", () => {
   );
 }, 120_000);
 
+it("counts a serial case that passed and was skipped when its group was retried as passed", () => {
+  const { status, text } = runBrowserFixture(
+    "core-browser-serial-retry-",
+    "retries: 1",
+    [
+      'test.describe.serial("serial group", () => {',
+      '  test("passes, then fails when the group is retried", ({}, info) => { if (info.retry) throw new Error("retry"); });',
+      '  test("passes before the group is retried", () => {});',
+      '  test("fails", () => { throw new Error("retries the group"); });',
+      "});",
+    ].join("\n"),
+  );
+  expect(status).toBe(1);
+  expect(text).toContain("Run complete (failed): 1 failed, 1 flaky, 1 passed.");
+}, 120_000);
+
 it("reports a browser run cut off by its global timeout as incomplete", () => {
   const { status, text } = runBrowserFixture(
     "core-browser-timedout-",

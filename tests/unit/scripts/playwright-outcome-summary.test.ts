@@ -18,7 +18,7 @@ function browserTest(options: {
   line: number;
   outcome: "skipped" | "expected" | "unexpected" | "flaky";
   results: Attempt[];
-  expectedStatus?: "passed" | "skipped";
+  expectedStatus?: "passed" | "skipped" | "failed";
   file?: string;
   project?: string;
 }) {
@@ -131,7 +131,7 @@ describe("the Playwright step summary", () => {
     expect(text).toContain(
       "Run complete (failed): 1 failed, 0 flaky, 1 passed.",
     );
-    expect(text).toContain("Failed on every attempt:");
+    expect(text).toContain("Unexpected outcomes:");
     expect(text).toContain(
       "tests/e2e/missionary-account-frame.spec.ts:251 [missionary-boneyard] protected deep links keep their destination",
     );
@@ -142,6 +142,25 @@ describe("the Playwright step summary", () => {
         path.sep,
       ),
     );
+  });
+
+  it("lists a test declared to fail that passed under unexpected outcomes, with its real attempts", () => {
+    const text = report(
+      [
+        browserTest({
+          title: "known defect",
+          line: 40,
+          outcome: "unexpected",
+          expectedStatus: "failed",
+          results: [{ status: "passed" }, { status: "passed" }],
+        }),
+      ],
+      "failed",
+    );
+    expect(text).toMatch(
+      /Unexpected outcomes:\n {2}tests\/e2e\/missionary-account-frame\.spec\.ts:40 \[missionary-boneyard\] known defect\n {4}attempt 1 passed in 1\.0 s; attempt 2 passed in 1\.0 s/,
+    );
+    expect(text).not.toContain("Failed on every attempt");
   });
 
   it("counts an intentional skip as skipped, not as a test that did not run", () => {
@@ -197,6 +216,30 @@ describe("the Playwright step summary", () => {
       expect(text).not.toMatch(/\b0 flaky/);
     },
   );
+
+  it("counts a test whose retry was interrupted as not finished, with each attempt", () => {
+    const text = report(
+      [
+        passing("one", 10),
+        browserTest({
+          title: "retry cut short",
+          line: 20,
+          outcome: "unexpected",
+          results: [
+            { status: "failed", duration: 2_000 },
+            { status: "interrupted", duration: 4_000 },
+          ],
+        }),
+      ],
+      "interrupted",
+    );
+    expect(text).toContain(
+      "Run incomplete (interrupted): 1 of 2 tests did not finish, so the flaky count is unknown. Finished: 1 passed.",
+    );
+    expect(text).toMatch(
+      /Did not finish:\n {2}tests\/e2e\/missionary-account-frame\.spec\.ts:20 \[missionary-boneyard\] retry cut short\n {4}attempt 1 failed in 2\.0 s; attempt 2 interrupted in 4\.0 s/,
+    );
+  });
 
   it("reports a failed run that stopped before every test ran as incomplete", () => {
     const text = report(

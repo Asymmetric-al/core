@@ -26,13 +26,16 @@ function passedOnRetry(test) {
 }
 
 export function classifyTest(test) {
-  switch (test.outcome()) {
+  const outcome = test.outcome();
+  if (outcome !== "flaky" && finalStatus(test) === "interrupted")
+    return "notFinished";
+  switch (outcome) {
     case "flaky":
       return "flaky";
     case "unexpected":
       return "failed";
     case "expected":
-      return finalStatus(test) === "passed" ? "passed" : "failedAsExpected";
+      return test.expectedStatus === "failed" ? "failedAsExpected" : "passed";
     default:
       return test.expectedStatus === "skipped" ? "skipped" : "notFinished";
   }
@@ -167,7 +170,7 @@ export function summarizeRun(tests, status) {
       by.flaky.filter((test) => !passedOnRetry(test)),
       attempts,
     ),
-    ...section("Failed on every attempt:", by.failed, attempts),
+    ...section("Unexpected outcomes:", by.failed, attempts),
     ...section("Did not finish:", by.notFinished, attempts),
     ...section(
       "Timings (annotation “" + TIMING_ANNOTATION + "”):",
