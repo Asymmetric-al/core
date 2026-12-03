@@ -278,5 +278,44 @@ describe.skipIf(!ADMIN_URL)(
         recipient_id: s.donor,
       });
     });
+
+    it("W8-R42: a record of one organization whose source is another organization's gift is not rebuilt from that gift, its donor or its profile; nothing is sent, the record is left, and past 23 hours it becomes unknown", async () => {
+      const a = await side("OwnOrganization");
+      const b = await side("OtherOrganization");
+      const record = await ended(a);
+      await db.query(
+        `UPDATE public.email_send_logs
+            SET source_id = $2, staged_gift_id = $2, recipient_id = $3
+          WHERE id = $1`,
+        [record.id, b.gift, b.donor],
+      );
+      await age(record.id, "pending", 5, null);
+      const otherGift = await giftReceipt(db, b.gift);
+      const p = provider();
+      const result = await mailPart(mailDeps(ADMIN_URL, p.send));
+      expect(result.failures).toBeGreaterThanOrEqual(1);
+      expect(callsFor(p, a)).toHaveLength(0);
+      expect(callsFor(p, b)).toHaveLength(0);
+      expect(JSON.stringify(p.calls)).not.toContain(b.email);
+      expect((await recordsOf(db, a.tenant))[0]).toMatchObject({
+        id: record.id,
+        status: "pending",
+        source_id: b.gift,
+        request_digest: record.request_digest,
+      });
+      expect(await recordsOf(db, b.tenant)).toHaveLength(0);
+      expect(await giftReceipt(db, b.gift)).toEqual(otherGift);
+      await age(record.id, "pending", 23 * 60 + 30, null);
+      const later = provider();
+      await mailPart(mailDeps(ADMIN_URL, later.send));
+      expect(callsFor(later, a)).toHaveLength(0);
+      expect(JSON.stringify(later.calls)).not.toContain(b.email);
+      expect((await recordsOf(db, a.tenant))[0]).toMatchObject({
+        id: record.id,
+        status: "unknown",
+        error_code: "not_taken_up",
+      });
+      expect(await giftReceipt(db, b.gift)).toEqual(otherGift);
+    });
   },
 );
