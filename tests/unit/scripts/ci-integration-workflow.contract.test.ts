@@ -70,6 +70,14 @@ function listPlaywrightTests(args: string[]): string {
   return output;
 }
 
+function scriptArgs(step: W.WorkflowStep, script: string) {
+  for (const line of (step.run ?? "").split("\n")) {
+    const [runner, run, name, ...args] = line.trim().split(/\s+/);
+    if (runner === "bun" && run === "run" && name === script) return args;
+  }
+  return undefined;
+}
+
 // Check of the fix lists, JR12: a step that needs a server runs after an
 // earlier failure only when that server answered its health check.
 const ADMIN_READY =
@@ -606,47 +614,80 @@ describe("ci-integration workflow contract", () => {
     expect(stepBlock("Web Studio tenant (admin app)")).toContain(BOTH_READY);
   });
 
-  it("sets the CMS fixture flag, from any env level, for the CMS step of test-e2e alone, after that job seeds the CMS fixtures", () => {
-    const runs = (step: W.WorkflowStep, script: string) =>
-      (step.run ?? "").split(/\s+/).includes(script);
+  it("declares the CMS fixture flag, as a literal from any env level, only on the step that runs test:e2e:cms, in test-e2e after a cms:migrate step and then a cms:fixtures step", () => {
+    const flag = CMS_FIXTURE_CONTRACT.flag;
     const steps = Object.entries(W.loadWorkflowJobs(WORKFLOW_PATH)).flatMap(
       ([jobId, job]) => {
         const { workflowEnv, jobEnv } = W.stepEnvContextOf(job);
-        return W.allSteps(job).map((step, index, all) => ({
+        return W.allSteps(job).map((step, index) => ({
           jobId,
-          label: `${jobId} / ${step.name ?? step.uses}`,
+          index,
+          label: `${jobId} / step ${index + 1} (${step.name ?? step.uses})`,
           step,
-          earlier: all.slice(0, index),
-          promised: fixturePromised(
-            CMS_FIXTURE_CONTRACT,
-            W.effectiveStepEnv(workflowEnv, jobEnv, step.env),
-          ),
+          env: W.effectiveStepEnv(workflowEnv, jobEnv, step.env),
         }));
       },
     );
-    const cms = steps.filter(({ step }) => runs(step, "test:e2e:cms"));
-
-    expect(cms.map(({ jobId }) => jobId)).toEqual(["test-e2e"]);
+    const cmsSteps = steps.filter(({ step }) =>
+      scriptArgs(step, "test:e2e:cms"),
+    );
     expect(
-      steps.filter(({ promised }) => promised).map(({ label }) => label),
-      `steps that run with ${CMS_FIXTURE_CONTRACT.flag} set`,
-    ).toEqual([cms[0]!.label]);
+      cmsSteps.map(({ jobId }) => jobId),
+      `steps that run test:e2e:cms: ${cmsSteps.map(({ label }) => label).join(", ")}`,
+    ).toEqual(["test-e2e"]);
+    const cms = cmsSteps[0]!;
     expect(
-      cms[0]!.earlier.some((step) => runs(step, "cms:fixtures")),
-      `${cms[0]!.label} runs after a step that runs cms:fixtures`,
-    ).toBe(true);
+      steps
+        .filter(({ env }) => env[flag]?.includes("${{"))
+        .map(({ label }) => label),
+      `steps whose ${flag} is an unresolved expression, an unproven fixture promise`,
+    ).toEqual([]);
+    expect(
+      steps
+        .filter(({ env }) => fixturePromised(CMS_FIXTURE_CONTRACT, env))
+        .map(({ label }) => label),
+      `steps whose effective env sets ${flag}`,
+    ).toEqual([cms.label]);
+    const before = (script: string, later: { index: number }) =>
+      steps.find(
+        ({ jobId, index, step }) =>
+          jobId === cms.jobId &&
+          index < later.index &&
+          scriptArgs(step, script),
+      );
+    const seed = before("cms:fixtures", cms);
+    expect(
+      seed,
+      `${cms.label} comes after a step of its job that runs cms:fixtures`,
+    ).toBeDefined();
+    expect(
+      before("cms:migrate", seed!),
+      `${seed!.label}, which runs cms:fixtures, comes after a step of its job that runs cms:migrate`,
+    ).toBeDefined();
   });
 
   // JR12: the CMS step's selection leaves the Web Studio spec out, shown by
   // listing what it runs, not by reading its pattern; the Web Studio step's
   // own selection lists it.
-  it("leaves the Web Studio tenant spec out of the CMS step, by listing", () => {
+  it("gives the CMS step the chromium project alone and no --list, and leaves the Web Studio tenant spec out of its selection, by listing", () => {
+    const steps = W.allSteps(W.loadWorkflowJobs(WORKFLOW_PATH)["test-e2e"]!);
+    const index = steps.findIndex((step) => scriptArgs(step, "test:e2e:cms"));
+    const label = `test-e2e / step ${index + 1} (${steps[index]?.name})`;
+    const args = scriptArgs(steps[index] ?? {}, "test:e2e:cms") ?? [];
+    expect(
+      [...args.join(" ").matchAll(/--project[= ](\S+)/g)].map((m) => m[1]),
+      `Playwright projects that ${label} runs`,
+    ).toEqual(["chromium"]);
+    expect(
+      args,
+      `${label} runs its tests rather than only listing them`,
+    ).not.toContain("--list");
     const cms = listPlaywrightTests([
       "--grep",
       "@cms",
       "--grep-invert",
       "@manual|@cms-local|cms-web-studio-tenant\.spec",
-      "--project=chromium",
+      ...args,
       "--list",
     ]);
     expect(cms).toContain("@cms");
