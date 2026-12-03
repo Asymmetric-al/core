@@ -857,7 +857,41 @@ export function migrate({
   });
   refusePending(checks, "the migrate step");
   log("Both ledgers hold every source migration.");
+  reportRescreenWithdrawals({ databaseUrl: settings.databaseUrl, query, log });
   sweepSitePresentations({ settings, query, runCommand, log });
+}
+
+const RESCREEN_TALLY_SQL = `SELECT json_build_object(
+  'withdrawn', (SELECT count(*) FROM public.audit_logs WHERE action = 'site_release.withdrawn_on_rescreen')
+)::text;`;
+
+export function reportRescreenWithdrawals({
+  databaseUrl,
+  query = queryJson,
+  log = console.log,
+}) {
+  let tally;
+  try {
+    tally = query({
+      databaseUrl,
+      sql: RESCREEN_TALLY_SQL,
+      label: "read the name re-screen tally",
+    });
+  } catch (error) {
+    stop(
+      `Could not read how many live releases the name re-screen withdrew: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+  const withdrawn = tally?.withdrawn;
+  if (!Number.isSafeInteger(withdrawn) || withdrawn < 0) {
+    stop(
+      "The name re-screen tally was not a count; read public.audit_logs where action = 'site_release.withdrawn_on_rescreen' before deploying.",
+    );
+  }
+  log(
+    `Name re-screen (migration 20261204010000): ${withdrawn} live release(s) withdrawn. Above zero, read which heads were withdrawn and tell each organization's staff (docs/ops/release-job.md).`,
+  );
+  return withdrawn;
 }
 
 function refusePending(checks, after) {
