@@ -4,6 +4,10 @@ import path from "node:path";
 
 import { describe, expect, it } from "vitest";
 
+import {
+  CMS_FIXTURE_CONTRACT,
+  fixturePromised,
+} from "../../e2e/helpers/fixture-contract";
 import { SMOKE_GATE_NEEDS } from "../helpers/migrate-jobs";
 import * as W from "../helpers/workflow-yaml";
 
@@ -51,9 +55,18 @@ function stepNames(jobYaml: string): string[] {
 }
 
 function listPlaywrightTests(args: string[]): string {
+  const separator = args.indexOf("--");
+  const optionEnd = separator === -1 ? args.length : separator;
   const result = spawnSync(
     process.execPath,
-    [PLAYWRIGHT_CLI, "test", ...args, "--reporter=list"],
+    [
+      PLAYWRIGHT_CLI,
+      "test",
+      "--list",
+      ...args.slice(0, optionEnd),
+      "--reporter=list",
+      ...args.slice(optionEnd),
+    ],
     {
       encoding: "utf8",
     },
@@ -64,6 +77,15 @@ function listPlaywrightTests(args: string[]): string {
   expect(result.status).toBe(0);
 
   return output;
+}
+
+function scriptArgs(step: W.WorkflowStep, script: string) {
+  for (const line of (step.run ?? "").split("\n")) {
+    const [runner, run, name, ...args] = line.trim().split(/\s+/);
+    if (runner === "bun" && run === "run" && name === script)
+      return args[0] === "--" ? args.slice(1) : args;
+  }
+  return undefined;
 }
 
 // Check of the fix lists, JR12: a step that needs a server runs after an
@@ -602,18 +624,94 @@ describe("ci-integration workflow contract", () => {
     expect(stepBlock("Web Studio tenant (admin app)")).toContain(BOTH_READY);
   });
 
+  it("declares the CMS fixture flag, as a literal from any env level, only on the step that runs test:e2e:cms, in test-e2e after a cms:migrate step and then a cms:fixtures step", () => {
+    const flag = CMS_FIXTURE_CONTRACT.flag;
+    const steps = Object.entries(W.loadWorkflowJobs(WORKFLOW_PATH)).flatMap(
+      ([jobId, job]) => {
+        const { workflowEnv, jobEnv } = W.stepEnvContextOf(job);
+        return W.allSteps(job).map((step, index) => ({
+          jobId,
+          index,
+          label: `${jobId} / step ${index + 1} (${step.name ?? step.uses})`,
+          step,
+          env: W.effectiveStepEnv(workflowEnv, jobEnv, step.env),
+        }));
+      },
+    );
+    const cmsSteps = steps.filter(({ step }) =>
+      scriptArgs(step, "test:e2e:cms"),
+    );
+    expect(
+      cmsSteps.map(({ jobId }) => jobId),
+      `steps that run "bun run test:e2e:cms": ${cmsSteps.map(({ label }) => label).join(", ") || "none"}`,
+    ).toEqual(["test-e2e"]);
+    const cms = cmsSteps[0]!;
+    expect(
+      steps
+        .filter(({ env }) => env[flag]?.includes("${{"))
+        .map(({ label }) => label),
+      `steps whose ${flag} is an unresolved expression, an unproven fixture promise`,
+    ).toEqual([]);
+    expect(
+      steps
+        .filter(({ env }) => fixturePromised(CMS_FIXTURE_CONTRACT, env))
+        .map(({ label }) => label),
+      `steps whose effective env sets ${flag}`,
+    ).toEqual([cms.label]);
+    const before = (script: string, later: { index: number }) =>
+      steps.find(
+        ({ jobId, index, step }) =>
+          jobId === cms.jobId &&
+          index < later.index &&
+          scriptArgs(step, script),
+      );
+    const seed = before("cms:fixtures", cms);
+    expect(
+      seed,
+      `${cms.label} comes after a step of its job that runs cms:fixtures`,
+    ).toBeDefined();
+    expect(
+      before("cms:migrate", seed!),
+      `${seed!.label}, which runs cms:fixtures, comes after a step of its job that runs cms:migrate`,
+    ).toBeDefined();
+  });
+
   // JR12: the CMS step's selection leaves the Web Studio spec out, shown by
   // listing what it runs, not by reading its pattern; the Web Studio step's
   // own selection lists it.
-  it("leaves the Web Studio tenant spec out of the CMS step, by listing", () => {
+  it("gives the CMS step the chromium project alone and no --list, and leaves the Web Studio tenant spec out of its selection, by listing", () => {
+    const steps = W.allSteps(W.loadWorkflowJobs(WORKFLOW_PATH)["test-e2e"]!);
+    const index = steps.findIndex((step) => scriptArgs(step, "test:e2e:cms"));
+    expect(index, 'a test-e2e step runs "bun run test:e2e:cms"').not.toBe(-1);
+    const label = `test-e2e / step ${index + 1} (${steps[index]!.name})`;
+    const args = scriptArgs(steps[index]!, "test:e2e:cms")!;
+    expect(
+      [...args.join(" ").matchAll(/--project[= ](\S+)/g)].map((m) => m[1]),
+      `Playwright projects that ${label} runs`,
+    ).toEqual(["chromium"]);
+    expect(
+      args,
+      `${label} runs its tests rather than only listing them`,
+    ).not.toContain("--list");
+    expect(
+      args.filter((arg) => /^--ui(?:-host|-port)?(?:=|$)/.test(arg)),
+      `${label} runs its tests without Playwright UI mode`,
+    ).toEqual([]);
     const cms = listPlaywrightTests([
       "--grep",
       "@cms",
       "--grep-invert",
       "@manual|@cms-local|cms-web-studio-tenant\.spec",
-      "--project=chromium",
-      "--list",
+      ...args,
     ]);
+    expect(
+      [
+        ...new Set(
+          [...cms.matchAll(/^\s+\[([^\]]+)\]\s+[›>]/gm)].map((m) => m[1]),
+        ),
+      ],
+      `Playwright projects listed for ${label}`,
+    ).toEqual(["chromium"]);
     expect(cms).toContain("@cms");
     expect(cms).not.toContain("cms-web-studio-tenant.spec.ts");
     const own = listPlaywrightTests([
@@ -623,7 +721,6 @@ describe("ci-integration workflow contract", () => {
       "@cms",
       "--grep-invert",
       "@manual|@cms-local",
-      "--list",
     ]);
     expect(own).toContain("cms-web-studio-tenant.spec.ts");
   }, 60_000);
@@ -719,7 +816,7 @@ describe("ci-integration workflow contract", () => {
     expect(donorSmoke).toContain("upload-crop.spec.ts");
   }, 60_000);
 
-  it("can collect the admin table pages smoke spec for CMS E2E", () => {
+  it("loads the admin table pages smoke spec without import errors, since the CMS step's --grep run loads every spec file", () => {
     const listed = listPlaywrightTests([
       "tests/e2e/admin-table-pages-smoke.spec.ts",
       "--project=chromium",

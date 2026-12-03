@@ -1,6 +1,16 @@
 import { expect, test } from "@playwright/test";
 
+import {
+  DEMO_AUTH_CONTRACT,
+  requireSetupUnder,
+} from "./helpers/fixture-contract";
 import { installDemoSessionInBrowser } from "./helpers/install-demo-session";
+
+const requireDemoSetup = requireSetupUnder(
+  DEMO_AUTH_CONTRACT,
+  test,
+  process.env,
+);
 
 test.describe("Donation flow", () => {
   test("signed-out checkout goes to sign-in, keeps the gift, and never reaches payment UI or API", async ({
@@ -41,10 +51,11 @@ test.describe("Donation flow", () => {
     page,
   }) => {
     const session = await installDemoSessionInBrowser(page, "donor");
-    test.skip(
-      !session.ok,
-      `Donor demo session unavailable: POST /api/auth/demo-account returned ${session.status}.`,
-    );
+    if (!session.ok) {
+      requireDemoSetup(
+        `Donor demo session unavailable: POST /api/auth/demo-account returned ${session.status}.`,
+      );
+    }
     const donatePosts: string[] = [];
     page.on("request", (request) => {
       if (

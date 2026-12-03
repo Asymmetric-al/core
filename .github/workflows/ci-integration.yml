@@ -684,6 +684,7 @@ jobs:
           CI: "1"
           PLAYWRIGHT_BASE_URL: "http://127.0.0.1:3005"
           PLAYWRIGHT_INCLUDE_ADMIN: "1"
+          ASYM_E2E_REQUIRE_CMS_FIXTURES: "1"
         run: bun run test:e2e:cms --project=chromium
       # Web Studio under the person's organization (AL-2675; council on the
       # joined release, JB4): its own step, as the program's other specs run,
