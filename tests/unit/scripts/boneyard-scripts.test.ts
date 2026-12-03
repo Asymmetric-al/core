@@ -47,7 +47,7 @@ describe("boneyard maintenance contract", () => {
       "tests/e2e/missionary-account-frame.spec.ts",
     );
     expect(readRepoFile(".github/workflows/ci-integration.yml")).toContain(
-      "run: bun run test:e2e:boneyard:missionary",
+      "run: bun run test:e2e:boneyard:missionary --max-failures=1",
     );
   });
 
