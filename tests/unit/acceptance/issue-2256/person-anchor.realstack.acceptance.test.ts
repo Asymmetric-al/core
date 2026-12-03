@@ -25,6 +25,39 @@ const NOT_A_TENANT_READER = new Set([
   "withdraw_site_releases_for_parties true",
 ]);
 
+function profilesTenantIdReads(source: string): string[] {
+  const names = new Set(["profiles"]);
+  for (const match of source.matchAll(/\bprofiles\s+(?:AS\s+)?(\w+)/gi)) {
+    names.add(match[1]!.toLowerCase());
+  }
+  return [...names]
+    .filter((name) =>
+      new RegExp(`\\b${name}\\s*\\.\\s*"?tenant_id\\b`, "i").test(source),
+    )
+    .sort();
+}
+
+it("6: the profiles.tenant_id probe finds a read through the bare table name or any alias", () => {
+  expect(
+    profilesTenantIdReads(
+      "SELECT x.tenant_id FROM public.profiles AS x WHERE x.id = $1",
+    ),
+  ).toEqual(["x"]);
+  expect(
+    profilesTenantIdReads(
+      "SELECT 1 FROM public.profiles\n  q JOIN m ON m.tenant_id = q.tenant_id",
+    ),
+  ).toEqual(["q"]);
+  expect(
+    profilesTenantIdReads("SELECT public.profiles.tenant_id FROM profiles"),
+  ).toEqual(["profiles"]);
+  expect(
+    profilesTenantIdReads(
+      "SELECT prof.full_name FROM public.profiles AS prof JOIN m ON m.tenant_id = $1",
+    ),
+  ).toEqual([]);
+});
+
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "OQ9: the migrate job sets TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
@@ -353,19 +386,15 @@ describe.skipIf(!ADMIN_URL)("#2256 person anchor on the real stack", () => {
         "SELECT prosrc FROM pg_proc WHERE oid = 'public.member_care_directory_rows(uuid,uuid,integer)'::regprocedure",
       );
       expect(String(directorySrc)).toMatch(/\bm\.tenant_id\b/);
-      expect(String(directorySrc)).not.toMatch(/\b(?:p|profiles)\.tenant_id\b/);
+      expect(profilesTenantIdReads(String(directorySrc))).toEqual([]);
       const withheldNamesSrc = await one(
         "SELECT prosrc FROM pg_proc WHERE oid = 'private.withheld_folded_names_for_parties(uuid,uuid[])'::regprocedure",
       );
-      expect(String(withheldNamesSrc)).not.toMatch(
-        /\b(?:prof|profiles)\.tenant_id\b/,
-      );
+      expect(profilesTenantIdReads(String(withheldNamesSrc))).toEqual([]);
       const withdrawReleasesSrc = await one(
         "SELECT prosrc FROM pg_proc WHERE oid = 'private.withdraw_site_releases_for_parties(uuid,uuid[],boolean)'::regprocedure",
       );
-      expect(String(withdrawReleasesSrc)).not.toMatch(
-        /\b(?:prof|profiles)\.tenant_id\b/,
-      );
+      expect(profilesTenantIdReads(String(withdrawReleasesSrc))).toEqual([]);
     },
   );
 
