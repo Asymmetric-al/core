@@ -180,6 +180,8 @@ ALTER FUNCTION private.require_fresh_staff_proof(uuid,uuid) OWNER TO postgres;
 REVOKE ALL ON FUNCTION private.require_fresh_staff_proof(uuid,uuid) FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION private.require_fresh_staff_proof(uuid,uuid) TO tenant_guard;
 
+GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
+SET LOCAL ROLE tenant_guard;
 DO $guarded_commands$
 DECLARE
   entry record;
@@ -217,5 +219,7 @@ BEGIN
       E'\n  PERFORM private.require_fresh_staff_proof(v_ctx.tenant_id, v_ctx.actor_id);');
   END LOOP;
 END $guarded_commands$;
+RESET ROLE;
+REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 
 COMMIT;
