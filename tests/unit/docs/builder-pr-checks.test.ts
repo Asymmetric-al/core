@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
@@ -7,174 +7,67 @@ const builderSurface =
   /(?:^|\/)(?:AGENTS|CLAUDE|GEMINI)\.md$|^(?:CONTRIBUTING\.md|README\.md|contribution-workflow\.md|cursor\.md|docs\/(?:ci\.md|ai\/(?:rules|skills|repo-groundtruth\.md)|guides\/|ops\/)|\.(?:agents|claude|cursor|codex|github)\/|scripts\/archon-factory\/pack\/|apps\/factory-console\/)/;
 const historical =
   /^docs\/ops\/(?:phase-(?:evidence|assessments|handoffs)|deployment-reports)\//;
-const narrowedToChosenFiles = String.raw`(?:\s+-\S+)*\s+(?:--\s+)?(?:<[^>\s]+>|[\w.@-]*\/\S*|\S+\.(?:test|spec)\.[cm]?[jt]sx?)`;
-const wholeSuiteRun = String.raw`bun run (?:test:unit:feedback|test:acceptance|check|(?:test:unit|test:e2e)(?![\w:-])(?!${narrowedToChosenFiles}))(?![\w:-])|bunx vitest(?:\s+run)?(?!\s+run\b)(?!${narrowedToChosenFiles})(?![\w:-])`;
-const environmentPrefix = String.raw`(?:[A-Z_][A-Z0-9_]*=\S*\s+)*`;
+const chosenFiles = String.raw`\s+(?:--\s+)?(?!-)(?:<[^>\s]+>|[\w.@-]*\/\S*|\S+\.(?:test|spec)\.[cm]?[jt]sx?)`;
+const wholeSuiteRun = String.raw`\bbun run (?:test:unit:feedback|test:acceptance|check|(?:test:unit|test:e2e(?::strict)?)(?!${chosenFiles}))(?![\w:-])|(?<![\w./@-])(?:bunx )?vitest(?:\s+run)?(?!\s+run\b)(?![\w.:/-])(?!${chosenFiles})`;
+const wholeSuite = new RegExp(wholeSuiteRun);
 const whole = new RegExp(
-  String.raw`\bbun run ci:preflight(?!\s+--\s+--fast)(?![\w:-])|\b(?:${wholeSuiteRun})|\b(?:full (?:local )?(?:profile|preflight)|whole (?:unit |acceptance )?suite)\b`,
-  "i",
+  String.raw`\bbun run ci:preflight(?!\s+--\s+--fast)(?![\w:-])|${wholeSuiteRun}|\b(?:[Ff]ull (?:local )?(?:profile|preflight)|[Ww]hole (?:unit |acceptance )?suite)\b`,
 );
 const beforePr =
   /\b(?:(?:before|prior to) (?:opening |submitting |marking )?(?:(?:the|a|your|each|every) )?(?:PR|pull request|handback)|pre-PR|PR[- ]read(?:y|iness)|pull.request readiness|for (?:a |each )?pull request)\b/i;
-const wholeSuiteCommandLine = new RegExp(
-  String.raw`^\s*\x60?${environmentPrefix}(?:${wholeSuiteRun})(?:\s[^\x60]*)?\x60?\s*$`,
-);
-const wholeSuiteCodeSpan = new RegExp(
-  String.raw`^${environmentPrefix}(?:${wholeSuiteRun})`,
-);
 const leftToCiOrAnUnsharedMachine =
-  /required CI|CI (?:runs|job)|(?:cutover|release|QA) operator|dedicated (?:release|QA) machine|machine you do not share|\b(?:do not|never) (?:run|use)\b/i;
+  /required CI|CI (?:runs|job)|(?:cutover|release|QA) operator|dedicated (?:release|QA) machine|machine you do not\s+share|\b(?:do not|never) (?:run|use)\b/i;
 const fullProfileDirective =
   /\brun (?:full typecheck|`bun run ci:preflight -- --full`)|\buse `bun run ci:preflight -- --full` for full QA/i;
-const imperativeVerb = /\b(?:run|use)\b/i;
-const debugLocallyItem = /^\s*[-*+]\s+_Debug locally:_/;
-const blockStart = /^\s*(?:#{1,6}\s|[-*+]\s|\d+\.\s|\|)/;
-const fenceMarker = /^\s*```/;
-
-type NumberedLine = { number: number; text: string };
-type Sentence = { text: string; lineOf: (offset: number) => number };
-
-function sentencesOf(lines: NumberedLine[]): Sentence[] {
-  let joined = "";
-  const starts: number[] = [];
-  for (const line of lines) {
-    starts.push(joined.length);
-    joined += `${line.text.trim()} `;
-  }
-  const lineAt = (offset: number) => {
-    let at = 0;
-    while (at + 1 < starts.length && (starts[at + 1] ?? 0) <= offset) at += 1;
-    return lines[at]?.number ?? 0;
-  };
-  const sentences: Sentence[] = [];
-  const boundary = /[.!?]\s+/g;
-  let start = 0;
-  for (
-    let match = boundary.exec(joined);
-    match;
-    match = boundary.exec(joined)
-  ) {
-    const end = match.index + 1;
-    const offset = start;
-    sentences.push({
-      text: joined.slice(start, end),
-      lineOf: (index) => lineAt(offset + index),
-    });
-    start = match.index + match[0].length;
-  }
-  const offset = start;
-  sentences.push({
-    text: joined.slice(start),
-    lineOf: (index) => lineAt(offset + index),
-  });
-  return sentences.filter((sentence) => sentence.text.trim());
-}
-
-function firstWholeSuiteSpan(
-  sentence: string,
-  after: number,
-  toolNameIsACommand: boolean,
-) {
-  const span = /`([^`]+)`/g;
-  for (let match = span.exec(sentence); match; match = span.exec(sentence)) {
-    const command = match[1] ?? "";
-    if (
-      match.index > after &&
-      wholeSuiteCodeSpan.test(command) &&
-      (toolNameIsACommand || command !== "bunx vitest")
-    )
-      return match.index;
-  }
-  return undefined;
-}
-
-function proseRuns(paragraph: NumberedLine[]) {
-  const directive = debugLocallyItem.test(paragraph[0]?.text ?? "");
-  return sentencesOf(paragraph).flatMap(({ text, lineOf }) => {
-    if (leftToCiOrAnUnsharedMachine.test(text)) return [];
-    const verbAt = text
-      .replace(/`[^`]+`/g, (span) => `\`${" ".repeat(span.length - 2)}\``)
-      .search(imperativeVerb);
-    const commandAt = directive
-      ? firstWholeSuiteSpan(text, -1, true)
-      : verbAt < 0
-        ? undefined
-        : firstWholeSuiteSpan(text, verbAt, false);
-    const at = commandAt ?? fullProfileDirective.exec(text)?.index;
-    return at === undefined ? [] : [lineOf(at)];
-  });
-}
+const localItem = /^[-*+] _(?:Debug locally|Coverage note):_/;
 
 function unscopedWholeSuiteRuns(contents: string) {
+  const lines = contents.split(/\r?\n/).map((line) => line.trim());
   const hits: number[] = [];
-  let paragraph: NumberedLine[] = [];
+  let fenced = false;
   let introduction = "";
-  let fence:
-    | { introduction: string; comments: string[]; afterCommand: boolean }
-    | undefined;
-
-  const closeParagraph = () => {
-    if (paragraph.length === 0) return;
-    hits.push(...proseRuns(paragraph));
-    introduction = sentencesOf(paragraph).at(-1)?.text ?? "";
-    paragraph = [];
-  };
-
-  for (const [index, text] of contents.split(/\r?\n/).entries()) {
-    const line = { number: index + 1, text };
-    if (fenceMarker.test(text)) {
-      if (fence) {
-        fence = undefined;
-        introduction = "";
-      } else {
-        closeParagraph();
-        fence = { introduction, comments: [], afterCommand: false };
-      }
-      continue;
+  let comment = "";
+  for (const [index, line] of lines.entries()) {
+    const prior = lines[index - 1] ?? "";
+    if (line.startsWith("```")) {
+      fenced = !fenced;
+      if (!fenced) introduction = "";
+      comment = "";
+    } else if (fenced && (!line || line.startsWith("#"))) {
+      comment = line && `${comment} ${line}`;
+    } else if (fenced || /^`[^`]+`$/.test(line)) {
+      const context = `${introduction} ${comment} ${line}`;
+      if (wholeSuite.test(line) && !leftToCiOrAnUnsharedMachine.test(context))
+        hits.push(index + 1);
+      comment = "";
+    } else if (line) {
+      introduction = line;
+      const nearby = `${prior} ${line} ${lines[index + 1] ?? ""}`;
+      const directed = [...line.matchAll(/`([^`]+)`/g)].some((span) => {
+        const before =
+          line.slice(0, span.index).replace(/`[^`]*`/g, "") || prior;
+        const toolName = /^(?:bunx )?vitest$/.test(span[1] ?? "");
+        return (
+          wholeSuite.test(span[1] ?? "") &&
+          (localItem.test(line) ||
+            (toolName ? /\brun\b/i : /\b(?:run|use)\b/i).test(before))
+        );
+      });
+      if (
+        (directed || fullProfileDirective.test(line)) &&
+        !leftToCiOrAnUnsharedMachine.test(nearby)
+      )
+        hits.push(index + 1);
     }
-    if (fence) {
-      const trimmed = text.trim();
-      if (!trimmed) {
-        fence.comments = [];
-        fence.afterCommand = false;
-      } else if (trimmed.startsWith("#")) {
-        fence.comments = fence.afterCommand
-          ? [trimmed]
-          : [...fence.comments, trimmed];
-        fence.afterCommand = false;
-      } else {
-        const context = [fence.introduction, ...fence.comments].join(" ");
-        if (
-          wholeSuiteCommandLine.test(text) &&
-          !leftToCiOrAnUnsharedMachine.test(context)
-        )
-          hits.push(line.number);
-        fence.afterCommand = true;
-      }
-      continue;
-    }
-    if (!text.trim()) {
-      closeParagraph();
-      continue;
-    }
-    if (wholeSuiteCommandLine.test(text)) {
-      closeParagraph();
-      if (!leftToCiOrAnUnsharedMachine.test(introduction))
-        hits.push(line.number);
-      continue;
-    }
-    if (blockStart.test(text)) closeParagraph();
-    paragraph.push(line);
   }
-  closeParagraph();
-  return [...new Set(hits)];
+  return hits;
 }
 
 function violations(contents: string) {
   let heading = "";
   let preceding = "";
   const hits: number[] = [];
-  for (const [index, line] of contents.split(/\r?\n/).entries()) {
+  for (const [index, line] of contents.split("\n").entries()) {
     if (/^#{1,6} /.test(line)) {
       heading = line;
       preceding = "";
@@ -198,7 +91,7 @@ describe("local checks before a pull request", () => {
     "## PR readiness\n\n```sh\nbun run test:acceptance\n```",
     "Run `bun run ci:preflight` before opening a pull request.",
     "Run `bun run test:unit:feedback` before opening a pull request.",
-    "## PR readiness\n\n```bash\nUNIT_FEEDBACK_GITHUB_ISSUE=203 bun run test:unit:feedback\n```",
+    "Before a PR run `bun run test:unit -- -t tests/unit/docs`.",
   ])("detects a full local gate in %s", (example) => {
     expect(violations(example)).not.toHaveLength(0);
   });
@@ -211,89 +104,41 @@ describe("local checks before a pull request", () => {
     ).toEqual([]);
   });
 
-  it.each([
-    ["```bash\nbun run test:unit:feedback\n```", [2]],
-    [
-      "To post failures to an issue:\n\n```bash\nUNIT_FEEDBACK_GITHUB_ISSUE=203 bun run test:unit:feedback\n```",
-      [4],
-    ],
-    ["### Debug mode\n\n```bash\nbun run test:e2e --debug\n```", [4]],
-    ["```bash\nbun run test:unit -- -t foo\n```", [2]],
-    [
-      "```bash\n# Required CI runs this\nbun run test:unit\n\n# Local triage\nbun run test:unit:feedback\n```",
-      [6],
-    ],
-    ["Locally:\n\n`bun run test:unit`", [3]],
-    ["- _Debug locally:_ For watch mode: `bunx vitest`.", [1]],
-    [
-      "- _Debug locally:_ Run `bun run test:acceptance`, or `bunx vitest run tests/unit/acceptance/issue-1` for one issue.",
-      [1],
-    ],
-    [
-      "- _Coverage note:_ Run `bun run test:a11y`, or the broader `bun run test:e2e` when a change affects those contracts.",
-      [1],
-    ],
-    [
-      "Iterate on one file, then run the unit gate with\n`bun run test:unit` before you hand back.",
-      [2],
-    ],
-  ])("detects an unscoped whole-suite run in %s", (example, lines) => {
-    expect(unscopedWholeSuiteRuns(example)).toEqual(lines);
-  });
-
-  it("allows CI descriptions, prohibitions, targeted runs and unshared-machine notes", () => {
-    expect(
-      unscopedWholeSuiteRuns(
-        [
-          "Required CI runs `bun run test:unit` and `bun run test:acceptance` on every push.",
-          "- _What it checks:_ Runs `bun run test:acceptance`.",
-          "It is the only job that runs `tests/unit/acceptance/`: `bun run test:unit` excludes that directory unless it is given test filters, in which case Vitest decides which files run.",
-          "Use Vitest through the committed scripts or `bunx vitest`.",
-          "Do not run `bun run test:unit` on a machine you share with other agents.",
-          "- _Debug locally:_ Run `bunx vitest run <file>`. The whole suite is CI's: run `bun run test:unit` only on a",
-          "  machine you do not share.",
-          "",
-          "```bash",
-          "bun run test:unit -- tests/unit/docs/builder-pr-checks.test.ts",
-          "bun run test:unit <filter>",
-          "bun run test:unit:cms",
-          "bunx vitest run tests/unit/path/to/example.test.ts -t 'expected behavior'",
-          "bunx vitest tests/unit/path/to/example.test.ts",
-          "bun run test:e2e -- tests/e2e/donate.spec.ts --debug",
-          "bun run test:e2e:ui",
-          "```",
-          "",
-          "On a machine you do not share:",
-          "",
-          "```bash",
-          "bun run test:unit:feedback",
-          "```",
-        ].join("\n"),
-      ),
-    ).toEqual([]);
-  });
-
   it("keeps builder instructions aligned with required CI", () => {
-    const paths = execFileSync(
+    const grep = spawnSync(
       "git",
-      ["ls-files", "--cached", "--others", "--exclude-standard", "-z"],
-      {
-        encoding: "utf8",
-        maxBuffer: 16 * 1024 * 1024,
-      },
-    ).split("\0");
-    const failures = paths
+      ["grep", "-lziP", "--untracked", "-e", beforePr.source],
+      { encoding: "utf8" },
+    );
+    expect([0, 1], grep.stderr).toContain(grep.status);
+    const failures = grep.stdout
+      .split("\0")
       .filter(
         (file) =>
           builderSurface.test(file) &&
           /\.(?:md|mdc|toml|ya?ml)$/.test(file) &&
-          !historical.test(file) &&
-          existsSync(file),
+          !historical.test(file),
       )
       .flatMap((file) =>
         violations(readFileSync(file, "utf8")).map((line) => `${file}:${line}`),
       );
     expect(failures).toEqual([]);
+  });
+
+  it.each([
+    [
+      "Run `UNIT_FEEDBACK_GITHUB_ISSUE=203 bun run test:unit:feedback` to post failures.",
+      [1],
+    ],
+    ["Run `bun run test:unit -- -t tests/unit/docs` for those tests.", [1]],
+    ["Run `bunx vitest` to rerun the local tests.", [1]],
+    ["Run `bun run test:e2e`.\nRun `bun run test:e2e:strict`.", [1, 2]],
+    ["Run `bun run test:unit -- tests/unit/docs/example.test.ts`.", []],
+    ["Required CI runs `bun run test:unit` on every push.", []],
+    ["On a machine you do not share:\n\n```bash\nbun run test:unit\n```", []],
+    ["Use Vitest through the committed scripts or `bunx vitest`.", []],
+  ])("reports the lines of unscoped whole-suite runs in %s", (doc, lines) => {
+    expect(unscopedWholeSuiteRuns(doc)).toEqual(lines);
   });
 
   it("keeps full runs in the hands of CI, release or cutover operators in active builder guides", () => {

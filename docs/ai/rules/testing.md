@@ -178,15 +178,19 @@ already reachable from `develop`.
   Hub smoke). It blocks merges without running the full broad Playwright
   inventory.
 - The smoke gate is not an accessibility, hydration, performance, or full auth
-  gate. Changes in those areas still need the relevant command, such as
-  `bun run test:a11y`, `bun run test:perf`, or the broader `bun run test:e2e`.
+  gate. For a change in those areas, run the specs that cover it by path (the
+  browser-spec lookup in `docs/ci.md`), `bun run test:a11y` or
+  `bun run test:perf`; run the broad `bun run test:e2e` inventory only on a
+  machine you do not share.
 - The required `e2e-gate` on `production` must run a bounded production-release suite, not the
   full broad local Playwright inventory. Use `bun run test:e2e:production-gate`
   for the release gate and keep local-seed-only CMS proof under
   `bun run test:e2e:cms:local`.
-- Broad local suites (`bun run test:e2e`, `bun run test:e2e:cms`,
-  `bun run test:perf`) remain useful for feature work, but do not replace the
-  required gate jobs in branch protection.
+- Broad suites (`bun run test:e2e`, `bun run test:e2e:cms`,
+  `bun run test:perf`) do not replace the required gate jobs in branch
+  protection. On a shared machine, run the specs that drive your change by
+  path; run the broad `bun run test:e2e` inventory only on a machine you do not
+  share.
 
 ## Development deployment smoke
 
@@ -273,10 +277,14 @@ bun run test:e2e:ui
 
 ### Debug mode
 
-Substitute the spec path for `<spec>`:
+Substitute the spec path for `<spec>` and, for `<project>`, the Playwright
+project of the script that runs the spec in CI; pass that script's `-c <config>`
+too when it has one. The browser-spec lookup in `docs/ci.md` ("Local checks
+before a handback") finds the script and its CI step. For example,
+`tests/e2e/upload-crop.spec.ts` runs only under `chromium-donor`.
 
 ```bash
-node scripts/run-with-ci-env.mjs -- node node_modules/@playwright/test/cli.js test <spec> --project=chromium --workers=1 --debug
+node scripts/run-with-ci-env.mjs -- node node_modules/@playwright/test/cli.js test <spec> --project=<project> --workers=1 --debug
 ```
 
 ### View report

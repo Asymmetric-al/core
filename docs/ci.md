@@ -405,16 +405,6 @@ Current OpenSpec validation uses the locally pinned CLI:
 bun run openspec:validate
 ```
 
-### Tooling warning audit (periodic)
-
-Run this maintenance check to detect known test-runner deprecation warnings (for example, Vite CJS Node API deprecations) before they become CI noise:
-
-```bash
-bun run test:unit:warnings
-```
-
-This check runs unit tests and fails if blocked warning patterns are present in test output.
-
 ---
 
 ## Fast-checks workflow (`ci.yml`)
@@ -520,7 +510,7 @@ For same-repository pull requests into `develop`, the Shadscan report job compar
 
 `bun run test:unit:feedback` is a whole-suite command: it first runs the whole unfiltered unit suite (`bun run test:unit`), so run it only on a machine you do not share. To iterate on a shared machine, use the focused commands under `test-unit` above.
 
-The command writes ignored artifacts to `test-results/unit-feedback/latest.md` and `test-results/unit-feedback/latest.json`, and exits with the underlying unit-test status. On failure, it reruns each failing test file with `bunx vitest run <test-file>` and classifies failures into remediation categories: import path, server/client boundary, fallback routing, rich-text image policy, or unrelated.
+The command writes ignored artifacts to `test-results/unit-feedback/latest.md` and `test-results/unit-feedback/latest.json`, and exits with the underlying unit-test status. On failure, it reruns the failing test files with `bunx vitest run <test-file>`, at most 20 unique files by default (`UNIT_FEEDBACK_MAX_RERUNS=<number>` sets the cap), and classifies failures into remediation categories: import path, server/client boundary, fallback routing, rich-text image policy, or unrelated.
 
 On a machine you do not share:
 
@@ -633,7 +623,7 @@ All five jobs start independently. Each rejects forks, builds the same Postgres 
   after the browser install is listed by name with its condition in
   `tests/unit/workflows/full-browser-job-every-failure.test.ts`: a new step,
   however it is spelled, fails that pin until it is listed.
-- _Debug locally:_ For local diagnosis, run the spec by path as shown under “Local checks before a handback”. A release PR runs `bun run test:e2e:production-gate`. Other test entry points include `bun run test:e2e:cms` for portable CMS/admin coverage, `bun run test:e2e:cms:local` for the local seed-dependent CMS proof, `bun run test:e2e:strict` (core strict env), `bun run test:e2e:cms:strict` (CMS strict env), `bun run test:perf` (perf-only suites), or, on a machine you do not share, `bun run test:e2e --project=chromium` (Chromium only). Use `bun run test:e2e:ui` for interactive debugging.
+- _Debug locally:_ For local diagnosis, run the spec by path as shown under “Local checks before a handback”. A release PR runs `bun run test:e2e:production-gate`. Other test entry points include `bun run test:e2e:cms` for portable CMS/admin coverage, `bun run test:e2e:cms:local` for the local seed-dependent CMS proof, `bun run test:e2e:cms:strict` (CMS strict env) and `bun run test:perf` (perf-only suites). `bun run test:e2e:strict` (core strict env) selects the same broad inventory as `bun run test:e2e`, and `bun run test:e2e --project=chromium` runs that inventory under Chromium only: run them only on a machine you do not share. Use `bun run test:e2e:ui` for interactive debugging.
 
 ### `instant-nav`
 

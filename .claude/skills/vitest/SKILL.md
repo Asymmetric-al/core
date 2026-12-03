@@ -53,9 +53,10 @@ share:
 - `bun run test:unit` runs the whole non-acceptance unit suite with the
   supported V8 coverage provider; required CI runs it in three shards.
 - `bun run test:unit:feedback` runs that whole suite first
-  (`scripts/verify/unit-feedback.mjs`), then reruns each failing file and
-  writes a triage report under `test-results/unit-feedback/`. It is not a
-  focused runner.
+  (`scripts/verify/unit-feedback.mjs`), then reruns the failing files (at
+  most 20 by default; `UNIT_FEEDBACK_MAX_RERUNS` sets the cap) and writes a
+  triage report under `test-results/unit-feedback/`. It is not a focused
+  runner.
 
 ## Workflow
 
