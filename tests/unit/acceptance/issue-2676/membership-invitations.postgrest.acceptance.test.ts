@@ -1,3 +1,4 @@
+import { proveOnlyProviderSession } from "../shared/provider-session";
 import { randomUUID } from "node:crypto";
 
 import pg from "pg";
@@ -139,6 +140,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
             missionary.id,
           ],
         );
+        await proveOnlyProviderSession(db, admin.id, tenantId);
         await db.query("commit");
       } catch (error) {
         await db.query("rollback");
@@ -161,6 +163,10 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
             );
             await db.query(
               "delete from public.audit_logs where tenant_id = $1",
+              [tenantId],
+            );
+            await db.query(
+              "delete from private.staff_session_proofs where tenant_id=$1",
               [tenantId],
             );
             await db.query("delete from public.tenants where id = $1", [
@@ -314,6 +320,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           "insert into authz.memberships (id, user_id, tenant_id, role, staff_role, is_tenant_admin, is_active) values ($1, $2, $3, 'staff', 'development', true, true)",
           [adminBMembershipId, adminUserId, tenantB],
         );
+        await proveOnlyProviderSession(db!, adminUserId, tenantB);
         await db!.query("commit");
       } catch (error) {
         await db!.query("rollback");
@@ -401,6 +408,10 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           );
           await db!.query(
             "delete from public.audit_logs where tenant_id = $1",
+            [tenantB],
+          );
+          await db!.query(
+            "delete from private.staff_session_proofs where tenant_id=$1",
             [tenantB],
           );
           await db!.query("delete from public.tenants where id = $1", [

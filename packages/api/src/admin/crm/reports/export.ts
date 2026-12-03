@@ -85,6 +85,7 @@ export const GET = withOperation(
     }
   },
   {
+    freshProof: true,
     capability: "admin.reports.view",
   },
 );

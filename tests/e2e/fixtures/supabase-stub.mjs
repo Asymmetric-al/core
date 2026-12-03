@@ -20,8 +20,17 @@
 // `POST /__stub/reset`, which change the rows the stub serves the way
 // revoking a membership changes the live rows.
 //
+// The staff session limits (AL-2671, N6) add `public.check_staff_session`,
+// which the admin proxy asks on every signed-in request: a state other than
+// one the function returns is a 503. The stub answers it from the caller's
+// token, as the function reads `auth.uid()` and the `session_id` claim, which
+// every access token it issues carries, as Supabase Auth's do. It keeps no
+// session record, so a session is current while its token is, and it holds no
+// password proof.
+//
 // Usage: node tests/e2e/fixtures/supabase-stub.mjs
 //   (port: SUPABASE_STUB_PORT, default 33998; bound to 127.0.0.1)
+import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import http from "node:http";
 
@@ -54,10 +63,13 @@ function claimsOf(token) {
   }
 }
 
-function callerOf(req) {
+function bearerClaimsOf(req) {
   const token = /^Bearer (.+)$/.exec(req.headers.authorization ?? "")?.[1];
-  if (!token) return null;
-  const payload = claimsOf(token);
+  return token ? claimsOf(token) : null;
+}
+
+function callerOf(req) {
+  const payload = bearerClaimsOf(req);
   if (!payload) return null;
   // An access token past its expiry is refused, as Supabase Auth refuses it.
   if (typeof payload.exp === "number" && payload.exp * 1000 < Date.now()) {
@@ -93,6 +105,7 @@ function refreshedSession(refreshToken) {
       exp: expiresAt,
       aud: "authenticated",
       role: "authenticated",
+      session_id: randomUUID(),
     },
   ]
     .map((part) => Buffer.from(JSON.stringify(part)).toString("base64url"))
@@ -136,6 +149,7 @@ function sessionFor(person) {
       aud: "authenticated",
       role: "authenticated",
       email: `${person.userId}@example.test`,
+      session_id: randomUUID(),
     },
   ]
     .map((part) => Buffer.from(JSON.stringify(part)).toString("base64url"))
@@ -156,6 +170,31 @@ function sessionFor(person) {
       user_metadata: {},
       created_at: "2026-11-17T00:00:00.000Z",
     },
+  };
+}
+
+/**
+ * `public.check_staff_session(p_tenant_id)` for a fixture person: no session
+ * id is expired; staff nowhere is unrestricted, or forbidden in a named
+ * organization; staff is active, or forbidden in an organization where the
+ * person is not staff.
+ */
+function staffSessionState(person, sessionId, tenantId) {
+  if (typeof sessionId !== "string" || !sessionId) return { state: "expired" };
+  const staffIn = person.memberships
+    .filter((membership) => membership.role === "staff")
+    .map((membership) => membership.tenantId);
+  if (!staffIn.length) {
+    return { state: tenantId === null ? "unrestricted" : "forbidden" };
+  }
+  if (tenantId !== null && !staffIn.includes(tenantId)) {
+    return { state: "forbidden" };
+  }
+  return {
+    state: "active",
+    user_id: person.userId,
+    session_id: sessionId,
+    proof: null,
   };
 }
 
@@ -289,6 +328,14 @@ const server = http.createServer((req, res) => {
             is_active: true,
             is_tenant_admin,
           })),
+      );
+    }
+    if (url.pathname === "/rest/v1/rpc/check_staff_session" && person) {
+      const tenantId = (raw ? JSON.parse(raw) : {}).p_tenant_id ?? null;
+      return send(
+        res,
+        200,
+        staffSessionState(person, bearerClaimsOf(req)?.session_id, tenantId),
       );
     }
     if (url.pathname === "/rest/v1/rpc/web_studio_publish_hold" && person) {

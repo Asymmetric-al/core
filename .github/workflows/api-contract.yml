@@ -49,6 +49,7 @@ on:
       - scripts/api-contract/**
       - tests/integration/api-contract/**
       - tests/unit/api-contract/**
+      - tests/unit/acceptance/shared/provider-session.ts
       - packages/**
       - supabase/migrations/**
       - supabase/seed.sql
@@ -67,6 +68,7 @@ on:
       - scripts/lib/psql.mjs
       - scripts/lib/environment-marker.mjs
       - tests/integration/supabase/postgres17-upgrade-readiness-verification.sql
+      - docs/security/staff-session-claim-review.json
       - docs/security/anon-definer-allowlist.json
       - docs/security/rls-deny-by-default-exceptions.json
       - docs/security/tenant-key-exceptions.json

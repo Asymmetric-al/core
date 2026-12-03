@@ -1,3 +1,4 @@
+import { hasServiceBearer } from "@asym/auth/bearer";
 import { getAdminClient } from "@asym/database/supabase/admin";
 import { serverEnv } from "@asym/env";
 import { NextResponse } from "next/server";
@@ -111,8 +112,7 @@ export async function POST(request: Request) {
     );
   }
 
-  const authHeader = request.headers.get("authorization");
-  if (authHeader !== `Bearer ${cronSecret}`) {
+  if (!hasServiceBearer(request, cronSecret)) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 

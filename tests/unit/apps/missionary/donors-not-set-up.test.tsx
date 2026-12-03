@@ -28,6 +28,7 @@ const fixture = vi.hoisted(() => ({
   error: null as Error | null,
   updatedAt: 1,
   refetch: vi.fn(async () => {}),
+  refetchInBackground: vi.fn(async () => {}),
   invalidate: vi.fn(async () => {}),
   toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() },
 }));
@@ -39,6 +40,7 @@ vi.mock("@asym/database/hooks", () => ({
     error: fixture.error,
     dataUpdatedAt: fixture.updatedAt,
     refetch: fixture.refetch,
+    refetchInBackground: fixture.refetchInBackground,
     hasMore: false,
     isLoadingMore: false,
     loadMore: async () => {},
@@ -301,7 +303,9 @@ describe("WP7 1e fix round: Partners after a first read met the notice (F3, F6, 
       window.dispatchEvent(new Event("focus"));
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
-    expect(fixture.refetch).toHaveBeenCalledWith({ cancelRefetch: false });
+    expect(fixture.refetchInBackground).toHaveBeenCalledWith(
+      (await import("@asym/database/own-api")).backgroundApiFetch,
+    );
     fixture.error = null;
     fixture.rows = [partner];
     fixture.updatedAt = Date.now();

@@ -8,6 +8,7 @@
  *
  * Owned by Acceptance. Implementers must not edit this file to satisfy their PR.
  */
+import { fixtureSessionId } from "../shared/provider-session";
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 
@@ -125,11 +126,14 @@ describe.skipIf(!ADMIN_URL)("#2251 tenant table RLS posture (R)", () => {
   ) {
     await db.query("savepoint q");
     try {
+      const sessionId = await fixtureSessionId(db, role, claims ? U : null);
       await db.query(`set local role ${role}`);
       await db.query(
         "select set_config('request.jwt.claims', $1, true), set_config('request.jwt.claim.sub', $2, true), set_config('request.headers', $3, true)",
         [
-          claims ?? "",
+          claims
+            ? JSON.stringify({ ...JSON.parse(claims), session_id: sessionId })
+            : "",
           claims ? U : "",
           claims ? JSON.stringify({ "x-asym-tenant": TA }) : "",
         ],

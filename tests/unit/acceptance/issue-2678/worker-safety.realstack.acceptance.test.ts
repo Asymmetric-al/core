@@ -1,3 +1,4 @@
+import { fixtureSessionId } from "../shared/provider-session";
 import { randomUUID } from "node:crypto";
 
 import pg from "pg";
@@ -1187,9 +1188,15 @@ describe.skipIf(!ADMIN_URL)(
           "update authz.memberships set is_active = false, is_tenant_admin = false where id = $1",
           [f.membership],
         );
+        await command.query("begin");
+        const sessionId = await fixtureSessionId(
+          command,
+          "authenticated",
+          f.user,
+        );
         await command.query(
-          `begin; set local role authenticated;
-           select set_config('request.jwt.claims', '${JSON.stringify({ sub: f.user, role: "authenticated" })}', true),
+          `set local role authenticated;
+           select set_config('request.jwt.claims', '${JSON.stringify({ session_id: sessionId, sub: f.user, role: "authenticated" })}', true),
                   set_config('request.jwt.claim.sub', '', true),
                   set_config('request.headers', '${JSON.stringify({ "x-asym-tenant": f.tenant, "x-asym-assignment": f.membership })}', true);`,
         );

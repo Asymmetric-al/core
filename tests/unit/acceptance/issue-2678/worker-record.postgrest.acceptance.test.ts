@@ -13,6 +13,7 @@ import {
 } from "vitest";
 
 import { downSql } from "./assignment-keys.helpers";
+import { proveOnlyProviderSession } from "../shared/provider-session";
 import { BLANK_ALIASES, REAL_ALIAS, codePoints } from "./blank-aliases";
 import { migration } from "./harness";
 import {
@@ -965,6 +966,34 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         ).map((r) => r.role as string),
       };
     }
+
+    it("the invitation route sends the password challenge before issuing anything and accepts a fresh proof", async () => {
+      const w = await newWorker("Proof fixture");
+      const email = "invite-" + randomUUID() + "@example.test";
+      const issued = async () =>
+        (
+          await db.query(
+            "select count(*)::int as n from public.membership_invitations where tenant_id=$1 and email=$2",
+            [TA, email],
+          )
+        ).rows[0].n;
+      await db.query(
+        "delete from private.staff_session_proofs where tenant_id=$1 and session_id in (select id from auth.sessions where user_id=$2)",
+        [TA, user.A],
+      );
+      try {
+        const refused = await invite(w.worker, email);
+        expect(refused.status).toBe(403);
+        expect.soft((await refused.json()).code).toBe("FRESH_PROOF_REQUIRED");
+        expect.soft(refused.headers.get("x-asym-fresh-proof")).toBe("required");
+        expect.soft(refused.headers.get("cache-control")).toContain("no-store");
+        expect(await issued()).toBe(0);
+      } finally {
+        await proveOnlyProviderSession(db, user.A, TA);
+      }
+      expect((await invite(w.worker, email)).status).toBe(201);
+      expect(await issued()).toBe(1);
+    });
 
     it("W7 (fix round of 2869): through the invite route with A's real token, a worker with no login is invited: 201 with the link, no-store and no referrer, and one issued missionary invitation naming the worker's Party; R, who has a login, is refused 409 HAS_LOGIN and nothing is issued (guard: the route was proven against mocks only)", async () => {
       const w = await newWorker("Worker Ibis");

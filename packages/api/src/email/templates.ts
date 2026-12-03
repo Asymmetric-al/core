@@ -24,6 +24,7 @@ import {
   updateEmailTemplate,
   type EmailTemplateRow,
 } from "./template-store";
+import { requireFreshProof } from "../identity/require-fresh-proof";
 import {
   ApiHttpError,
   ensureJsonBody,
@@ -288,6 +289,8 @@ export async function POST_EXPORT(
 ) {
   try {
     const ctx = await requireAdminContext(request);
+    const refusal = await requireFreshProof(request, ctx);
+    if (refusal) return refusal;
     const { templateId } = await context.params;
     const template = await requireEmailTemplate(ctx.tenantId, templateId);
 

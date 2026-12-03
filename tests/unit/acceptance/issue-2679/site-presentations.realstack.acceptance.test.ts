@@ -1,3 +1,4 @@
+import { createProviderSession } from "../shared/provider-session";
 import { randomBytes, randomUUID } from "node:crypto";
 
 import pg from "pg";
@@ -59,6 +60,7 @@ describe.skipIf(!ADMIN_URL)(
       user: "",
       tenant: "",
       assignment: "",
+      session: "",
     };
 
     beforeAll(async () => {
@@ -182,7 +184,8 @@ describe.skipIf(!ADMIN_URL)(
         [assignment, user, tenant],
       );
       made.users.push(user);
-      Object.assign(caller, { user, tenant, assignment });
+      const session = await createProviderSession(s.admin, user, tenant);
+      Object.assign(caller, { user, tenant, assignment, session });
     }
 
     function sessionClient() {
@@ -197,7 +200,11 @@ describe.skipIf(!ADMIN_URL)(
             await client.query(
               "select set_config('request.jwt.claims', $1, true), set_config('request.jwt.claim.sub', '', true), set_config('request.headers', $2, true)",
               [
-                JSON.stringify({ sub: caller.user, role: "authenticated" }),
+                JSON.stringify({
+                  sub: caller.user,
+                  role: "authenticated",
+                  session_id: caller.session,
+                }),
                 JSON.stringify({
                   "x-asym-tenant": caller.tenant,
                   "x-asym-assignment": caller.assignment,

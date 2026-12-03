@@ -200,6 +200,70 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
     expect(mocks.fulfilSitePublish).not.toHaveBeenCalled();
   });
 
+  it.each(["SESSION_EXPIRED", "FRESH_PROOF_REQUIRED"] as const)(
+    "preserves %s from an admitted publish or withdrawal",
+    async (hint) => {
+      const page = { docId: PAGE_DOC, versionId: PAGE_VER };
+      mocks.readPublishDocuments.mockResolvedValueOnce({
+        ok: true,
+        pageVersion: {
+          id: PAGE_VER,
+          parent: PAGE_DOC,
+          version: {
+            id: PAGE_DOC,
+            tenant: TENANT,
+            site: SITE,
+            family: "standard",
+            title: "About",
+            slug: "about",
+            layout: [],
+          },
+        },
+        navigationDoc: null,
+        sitePagePaths: new Map([[PAGE_DOC, "/about"]]),
+        mediaAltById: new Map(),
+      });
+      const refusal = {
+        data: null,
+        error: { code: "42501", message: "Staff verification required.", hint },
+      };
+      mocks.rpc.mockResolvedValueOnce(refusal).mockResolvedValueOnce(refusal);
+      const publish = await webStudioPublishEndpoint.handler(
+        makeReq(
+          "https://admin.test/web-studio/api/web-studio/publish",
+          "POST",
+          { siteId: SITE, page, reach: "listed" },
+        ) as never,
+      );
+      const withdraw = await webStudioWithdrawEndpoint.handler(
+        makeReq(
+          "https://admin.test/web-studio/api/web-studio/withdraw",
+          "POST",
+          {
+            siteId: SITE,
+            docKind: "page",
+            docId: PAGE_DOC,
+            reason: "Event ended",
+            expectedReleaseId: PAGE_REL,
+          },
+        ) as never,
+      );
+      expect(mocks.rpc.mock.calls.map(([command]) => command)).toEqual([
+        "request_site_publish",
+        "withdraw_site_release",
+      ]);
+      for (const response of [publish, withdraw]) {
+        expect(response.status).toBe(hint === "SESSION_EXPIRED" ? 401 : 403);
+        expect(await response.json()).toMatchObject({ code: hint });
+        expect(response.headers.get("cache-control")).toContain("no-store");
+        expect(response.headers.get("x-asym-fresh-proof")).toBe(
+          hint === "FRESH_PROOF_REQUIRED" ? "required" : null,
+        );
+      }
+      expect(mocks.fulfilSitePublish).not.toHaveBeenCalled();
+    },
+  );
+
   it("publishes an atomic page + navigation set through request_site_publish then fulfilSitePublish", async () => {
     const navUpdatedAt = "2026-12-01T07:30:00.000Z";
     const readyRead = {

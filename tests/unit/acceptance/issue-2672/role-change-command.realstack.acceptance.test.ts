@@ -49,6 +49,7 @@
  * the CI `migrate` job, where it fails. Every check runs in its own
  * transaction, rolled back.
  */
+import { fixtureSessionId } from "../shared/provider-session";
 import { randomUUID } from "node:crypto";
 
 import pg from "pg";
@@ -168,13 +169,23 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
       : undefined;
     await db.query("savepoint call");
     try {
+      const sessionId = await fixtureSessionId(
+        db,
+        "authenticated",
+        caller ? people[caller] : null,
+        tenant,
+      );
       await db.query("set local role authenticated");
       await db.query(
         `select set_config('request.jwt.claims', $1, true), set_config('request.jwt.claim.sub', '', true),
                 set_config('request.headers', $2, true)`,
         [
           caller
-            ? JSON.stringify({ sub: people[caller], role: "authenticated" })
+            ? JSON.stringify({
+                session_id: sessionId,
+                sub: people[caller],
+                role: "authenticated",
+              })
             : "",
           JSON.stringify(
             assignment

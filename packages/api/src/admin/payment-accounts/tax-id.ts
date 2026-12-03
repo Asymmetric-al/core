@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
+import { databaseStaffRefusal } from "../../identity/staff-refusal";
 import { ensureJsonBody, toErrorResponse } from "../../shared/http-errors";
 import { withOperation } from "../../shared/with-operation";
 
@@ -71,6 +72,8 @@ export const PATCH = withOperation(
       });
 
       if (error) {
+        const staffRefusal = databaseStaffRefusal(error);
+        if (staffRefusal) return staffRefusal;
         const status = mapStatus(error.code);
         return NextResponse.json(
           {
@@ -96,5 +99,5 @@ export const PATCH = withOperation(
       );
     }
   },
-  { capability: "payments.manage_account" },
+  { freshProof: true, capability: "payments.manage_account" },
 );

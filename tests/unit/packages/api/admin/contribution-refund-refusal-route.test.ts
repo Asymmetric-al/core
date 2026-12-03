@@ -17,6 +17,10 @@ const {
   loadCorrectionApprovalPolicyMock: vi.fn(),
 }));
 
+vi.mock("../../../../../packages/api/src/identity/require-fresh-proof", () => ({
+  requireFreshProof: async () => null,
+}));
+
 vi.mock("@asym/database/supabase/admin", () => ({
   getAdminClient: () => ({ client: { from: vi.fn() }, error: null }),
 }));

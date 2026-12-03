@@ -11,6 +11,7 @@
  *
  * Runs against TENANT_GUARD_IT_ADMIN_DATABASE_URL (see ./harness.ts).
  */
+import { fixtureSessionId } from "../shared/provider-session";
 import { randomUUID } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 
@@ -22,6 +23,7 @@ import {
   ANON_DEFINER_ALLOWLIST_PATH,
   TENANT_POLICY_EXCEPTIONS_PATH,
   TENANT_RLS_CATALOG_SQL,
+  SESSION_CLAIM_REVIEW_PATH,
   TENANT_RLS_EXCEPTIONS_PATH,
   evaluateTenantRlsCatalog,
 } from "../../../../scripts/verify/tenant-rls-catalog.mjs";
@@ -1067,11 +1069,21 @@ describe.skipIf(!ADMIN_URL)(
       ) {
         await db.query("savepoint claims");
         try {
+          const sessionId = await fixtureSessionId(
+            db,
+            "authenticated",
+            id[sub],
+          );
           await db.query("set local role authenticated");
           await db.query(
             "select set_config('request.jwt.claims', $1, true), set_config('request.jwt.claim.sub', '', true), set_config('request.headers', $2, true)",
             [
-              JSON.stringify({ sub: id[sub], role: "authenticated", ...extra }),
+              JSON.stringify({
+                session_id: sessionId,
+                sub: id[sub],
+                role: "authenticated",
+                ...extra,
+              }),
               headers ? JSON.stringify(headers) : "",
             ],
           );
@@ -2102,10 +2114,21 @@ describe.skipIf(!ADMIN_URL)(
                 "insert into storage.objects (bucket_id, name, owner) values ($1, $2, $3)",
                 [o.bucket, o.from, id.UP],
               );
+              const sessionId = await fixtureSessionId(
+                db,
+                "authenticated",
+                id.UP,
+              );
               await db.query("set local role authenticated");
               await db.query(
                 `select set_config('request.jwt.claims', $1, true), set_config('request.jwt.claim.sub', '', true), set_config('request.headers', '', true)`,
-                [JSON.stringify({ sub: id.UP, role: "authenticated" })],
+                [
+                  JSON.stringify({
+                    sub: id.UP,
+                    role: "authenticated",
+                    session_id: sessionId,
+                  }),
+                ],
               );
               await db.query(`update storage.objects set name = '${o.to}'`);
               await db.query("reset role");
@@ -2368,6 +2391,11 @@ describe.skipIf(!ADMIN_URL)(
             json(TENANT_RLS_EXCEPTIONS_PATH),
             json(ANON_DEFINER_ALLOWLIST_PATH),
             json(TENANT_POLICY_EXCEPTIONS_PATH),
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            json(SESSION_CLAIM_REVIEW_PATH),
           ) as {
             failures: { code: string; table?: string; function?: string }[];
           };

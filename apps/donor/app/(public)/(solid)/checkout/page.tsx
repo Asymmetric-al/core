@@ -1,3 +1,4 @@
+import { bindSignedInDocument } from "@asym/auth/session-document";
 import {
   createAnonymousClient,
   createClient,
@@ -105,7 +106,7 @@ async function CheckoutRequest({ searchParams }: CheckoutPageProps) {
   });
   const email =
     facts.isHome || surface === "donor_account" ? await signedInEmail() : null;
-  return (
+  const checkout = (
     <CheckoutPageClient
       link={link}
       surface={surface}
@@ -116,4 +117,5 @@ async function CheckoutRequest({ searchParams }: CheckoutPageProps) {
       signedInEmail={email}
     />
   );
+  return email ? bindSignedInDocument(checkout) : checkout;
 }

@@ -9,6 +9,9 @@ import {
   SCOPE_GENERATION_HEADER,
   SCOPE_REFUSED_HEADER,
 } from "./request-scope-headers";
+import { BACKGROUND_REQUEST_HEADER } from "./session-activity";
+
+export const STAFF_PROOF_EVENT = "asym-staff-proof-required";
 
 /**
  * The one way page code calls the app's own API routes (plan 5.2, "Calls from
@@ -96,6 +99,15 @@ export function ownApiFetch(
     cache: "no-store",
   });
   return Promise.resolve(sent).then((response) => {
+    const proof =
+      response.status === 403
+        ? response.headers?.get?.("x-asym-fresh-proof")
+        : null;
+    if (response.status === 403 && proof && typeof window !== "undefined") {
+      window.dispatchEvent(
+        new CustomEvent(STAFF_PROOF_EVENT, { detail: proof }),
+      );
+    }
     if (scope && response.headers.has(SCOPE_REFUSED_HEADER)) {
       retireDocumentScope();
     }
@@ -197,4 +209,13 @@ export async function ownApiDownload(
   } finally {
     keepFileAddress(url);
   }
+}
+
+export function backgroundApiFetch(
+  path: string,
+  init: RequestInit = {},
+): Promise<Response> {
+  const headers = new Headers(init.headers);
+  headers.set(BACKGROUND_REQUEST_HEADER, "1");
+  return ownApiFetch(path, { ...init, headers });
 }

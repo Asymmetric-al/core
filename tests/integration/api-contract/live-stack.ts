@@ -14,6 +14,7 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import pg from "pg";
 import { describe } from "vitest";
+import { createProviderSession } from "../../unit/acceptance/shared/provider-session";
 
 import {
   claimsForAuthUser,
@@ -94,7 +95,10 @@ export async function claimsOfUser(
     [userId],
   );
   if (!rows[0]) throw new Error(`auth.users has no row ${userId}`);
-  return claimsForAuthUser(rows[0]);
+  return {
+    ...claimsForAuthUser(rows[0]),
+    session_id: await createProviderSession(db, userId),
+  };
 }
 
 /** A client whose token carries exactly `claims`, with optional request headers. */

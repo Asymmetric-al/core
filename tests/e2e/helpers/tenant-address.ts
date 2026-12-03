@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
 
 import { DEMO_TENANT_ID } from "../../../packages/auth/constants";
 import {
@@ -92,6 +93,7 @@ async function addStubSession(
       exp: expiresAt,
       aud: "authenticated",
       role: "authenticated",
+      session_id: randomUUID(),
     },
   ]
     .map((part) => Buffer.from(JSON.stringify(part)).toString("base64url"))

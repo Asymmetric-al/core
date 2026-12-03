@@ -1,3 +1,4 @@
+import { createProviderSession } from "../shared/provider-session";
 import { randomUUID } from "node:crypto";
 
 import pg from "pg";
@@ -296,7 +297,11 @@ describe.skipIf(!ADMIN_URL)(
       await s.query(
         `SELECT set_config('request.jwt.claims', $1, true), set_config('request.headers', $2, true)`,
         [
-          JSON.stringify({ sub: who.user, role: "authenticated" }),
+          JSON.stringify({
+            sub: who.user,
+            role: "authenticated",
+            session_id: await createProviderSession(s, who.user),
+          }),
           JSON.stringify({
             "x-asym-tenant": fx.A.tenant,
             "x-asym-assignment": who.assignment,
@@ -557,7 +562,11 @@ describe.skipIf(!ADMIN_URL)(
           `SELECT set_config('request.jwt.claims', $1, true),
                   set_config('request.headers', $2, true)`,
           [
-            JSON.stringify({ sub: finance.user, role: "authenticated" }),
+            JSON.stringify({
+              sub: finance.user,
+              role: "authenticated",
+              session_id: await createProviderSession(s1, finance.user),
+            }),
             JSON.stringify({
               "x-asym-tenant": fx.A.tenant,
               "x-asym-assignment": finance.assignment,
@@ -977,7 +986,11 @@ describe.skipIf(!ADMIN_URL)(
                     set_config('request.headers', $2, true),
                     set_config('app.current_tenant_id', '', true)`,
             [
-              JSON.stringify({ sub: admin.user, role: "authenticated" }),
+              JSON.stringify({
+                sub: admin.user,
+                role: "authenticated",
+                session_id: await createProviderSession(s, admin.user),
+              }),
               JSON.stringify({
                 "x-asym-tenant": admin.tenant,
                 "x-asym-assignment": admin.assignment,

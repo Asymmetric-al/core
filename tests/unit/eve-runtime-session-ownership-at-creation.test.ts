@@ -231,6 +231,15 @@ function createFakeSupabaseClient(
   };
 }
 
+vi.mock("@asym/auth/staff-bearer-session", () => ({
+  readBearerStaffSession: async (token: string) => ({
+    state: "active",
+    userId: USERS_BY_TOKEN[token]?.userId,
+    sessionId: "session",
+    proof: null,
+  }),
+}));
+
 vi.mock("next/server", () => ({ connection: async () => undefined }));
 vi.mock("next/headers", () => ({
   cookies: async () => ({ getAll: () => [], set: vi.fn() }),
