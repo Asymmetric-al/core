@@ -1,75 +1,101 @@
-# Pause handoff: the quality-toolchain migration (AL-2728)
+# Handoff: the quality-toolchain migration (AL-2728)
 
-Written on 20 November 2026, at the owner's request, before a pause of unknown length. The work resumes when the
-other open pull-request stack has merged, probably on a codebase that has moved a good deal. This file says where
-the work stands, what is left, what to do first on resuming, and what was learned. `design.md` remains the plan and
-`tasks.md` the checklist; where this file and the design disagree, the design wins. Delete this file at close-out:
-the final handoff of task CL-1 replaces it.
+First written on 20 November 2026, when the owner paused the work. Rewritten on 1 December 2026 for the agent that
+resumes it, after develop had moved about 2,300 commits. The pause is over: the stack it waited for has merged.
+
+This file says where the work stands, what changed during the pause, what is left in order, and what to do first.
+`design.md` remains the plan (v11), `tasks.md` the checklist and `implementation-guide.md` the working rules.
+**Until the `openspec` update of section 7, step 0 lands, sections 4 to 7 of this file override those three files
+wherever they disagree.** Those files still describe 20 November in several places:
+
+- the stack hold of design L12, and pins refreshed "with a comment";
+- `SAFETY:` comments, and reason comments in config;
+- the E64 override;
+- WF-2 as one piece at the linter switchover;
+- the delegate model list.
+
+Elsewhere the design wins. The 20 November version of this file is in the git history at `ac61fe5bd`. Delete this
+file at close-out; the final handoff of task CL-1 replaces it.
+
+Facts below were measured or inspected at develop `6cf20a1ea` on 1 December 2026 unless a line says otherwise. The 50
+commits after it, up to `6ae9fe9e1` (#2901, AL-2681), touch no file this work edits: `scripts/` apart from
+`vercel-production-readiness.mjs`, `tooling/`, the root manifests, `.github/`, `.husky/`, `oxlint.config.mts` and this
+directory are unchanged. They do add product code and about 3,000 lines of tests, so the counts below are already low.
 
 ## 1. In brief
 
 The change moves Core from ESLint and Prettier to Oxlint and Oxfmt (through Ultracite, with its anti-slop rules),
-runs typed lint on TSRS, and moves the native compiler to TypeScript 7.1.0-beta. It ends with no lint debt.
+runs typed lint on TSRS, and moved the native compiler to TypeScript 7.1.0-beta. It ends with no lint debt.
 
-- **Done: 20 of the 34 task lines**, which is roughly 35 to 40 percent of the effort. The plan, the tool install, the
-  compiler move and all the preparation for the formatter and the linter are finished and pushed.
-- **Not done:** the two switchovers (formatter, then linter), the two mechanical passes, the repairs, and close-out.
-  The repairs are the largest part by far: about 55,000 findings once the spacing pass has cleared about 44,000.
-- **The debt grows while lint is not gated.** One merge from develop on the day of the pause added 4,756 findings
-  and three new ESLint rules that the linter switchover must carry (section 4.1).
-- **Why it stopped here:** the switchovers edit `ci.yml`, the pre-commit hook and the pre-push script. The other
-  stack (section 7.2) edits the same files, and the plan says to let it land first (design L12).
-- **Nothing new gates commits or CI yet**, with two exceptions that are live on the branch: the compiler is
-  TypeScript 7.1.0-beta, and root configuration, `scripts/` and `tooling/` are now type-checked. `bun run lint` is
-  still ESLint and `bun run format` is still Prettier.
+- **Done: 20 of the 35 task lines.** At the pause that was roughly 35 to 40 percent of the effort; with the debt half
+  again as large, it is less now. The done lines cover the plan, the tool install, the
+  compiler move, all preparation for the formatter and the linter, and eight lint repairs. All of it is on develop:
+  #2730, #2731 and #2738 merged on 20 and 21 November 2026.
+- **Active on develop:** the TypeScript 7.1.0-beta compiler, and type-checking of root configuration, `scripts/` and
+  `tooling/`. **Not active:** `bun run lint` is still ESLint and `bun run format` is still Prettier. Nothing checks new
+  code against the new lint policy.
+- **Not done:** the two switchovers (formatter, then linter), the two mechanical passes, the repairs and close-out.
+- **The debt grew by half during the pause.** There are now 146,691 typed findings with every rule on, against 98,639 at
+  the pause. Tests hold 101,483 of them. After the spacing pass (M1) about 81,000 remain, against about 55,000
+  expected at the pause.
+- **The comment ban changes the plan.** #2754 (AL-2751, merged 23 November) bans new comments in source with a per-file
+  ratchet. The plan relied on new comments in three places, and the ban adds a fourth rule of Core's own that the
+  linter switchover must carry. See section 5.3 and the decisions in section 6.
+- **The formatter switchover is larger than planned.** Since the plan was written, three more callers of Prettier have
+  appeared: the agent edit hook, the pre-push format stage and `scripts/delete-comments.mjs`. All must move to Oxfmt
+  in the same pull request (section 5.4).
+- **Nothing blocks the next step except the decisions in section 6.** The other stack has merged, and no open pull
+  request touches the files the switchovers edit.
 
 ## 2. Where everything is
 
-| Item               | State                                                                                                                                                                                             |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Tracking issue     | #2728, open (Linear AL-2728)                                                                                                                                                                      |
-| Pull request #2730 | **Merged into develop** on 20 November 2026 as `b821d5a37`: the plan, the pinned tools (inactive), the first lint config, the lint launcher, the TSRS proof                                       |
-| Pull request #2731 | **Open**, base develop, branch `chore/AL-2728-quality-toolchain`. Everything else done so far. Green on its last pushed commit before this file was added                                         |
-| Follow-up issue    | #2732, open: compile the central tests (not part of this change)                                                                                                                                  |
-| Plan and records   | this directory: `design.md` (plan v11), `tasks.md`, `implementation-guide.md`, `evidence.md` (E1 to E81), `council-record.md`, `requirement-map.md`, `program-inventory.json`, `lint-counts.json` |
+<!-- prettier-ignore -->
+| Item | State |
+|---|---|
+| Tracking issue | #2728, open, no comments since 19 November (Linear AL-2728) |
+| #2730 | Merged 20 November as `b821d5a37`: the plan, the pinned tools (inactive), the first lint config, the launcher, the TSRS proof |
+| #2731 | Merged 21 November as `1021bd0fa`: the compiler move, the program checks, and the formatter and linter preparation (inactive). Its branch was refreshed by two merges on 22 November (local time) that regenerated `lint-counts.json`, `program-inventory.json` and `pending.json` |
+| #2738 | Merged 21 November as `c90e090d1`: eight LC-0 repairs (section 4.2) |
+| This pull request | Branch `chore/AL-2728-resume-handoff`: this file, `records/`, `lint-counts.json` re-measured, evidence E83 and E84, `tasks.md` state. It changes no code, config or test. The pickup point is on develop; start step 0 of section 7 on a new branch from develop |
+| Follow-up issue | #2732, open: compile the central tests (not part of this change). The owner added two comments on 25 November |
+| Plan and records | This directory: `design.md` (plan v11), `tasks.md`, `implementation-guide.md`, `evidence.md` (E1 to E84), `council-record.md`, `requirement-map.md`, `program-inventory.json`, `lint-counts.json`, and `records/` (delegate briefs, reports and the LC-0 patch; its `README.md` is the index) |
 
-**Pinned versions (design L1):** Ultracite 8.3.0 with one local patch, Oxlint 1.94.0, Oxfmt 0.79.0, TSRS
-7.1.0-beta.tsrs2, `@typescript/native` as `typescript@7.1.0-beta` (root alias and 16 workspace pins), classic
-TypeScript 6.0.3 for the compiler API, the parser and the editor.
+**Pinned versions (design L1), unchanged on develop:** Ultracite 8.3.0 with one local patch
+(`tooling/quality/patches/ultracite@8.3.0.patch`), Oxlint 1.94.0, Oxfmt 0.79.0, TSRS 7.1.0-beta.tsrs2,
+`@typescript/native` as `typescript@7.1.0-beta` (root alias and 16 workspace pins), classic TypeScript 6.0.3 for the
+compiler API, the parser and the editor. ESLint 10.13.0 and Prettier 3.9.10 still run the gates. `oxlint-tsgolint` is
+not installed. Newer releases exist; section 5.7 says why to stay pinned for now.
 
-**Commits on #2731, oldest first.** Merge commits are left out.
+**Commits of #2731, oldest first** (merge commits left out):
 
 <!-- prettier-ignore -->
 | Commit | Tasks | What it does |
 |---|---|---|
 | `6e24bf412` | TS-1, GEN-1a, RB-1 | Compiler to 7.1.0-beta: alias, 16 pins, lockfile; five Admin type annotations; `ES2023.Intl`; route types through `next typegen`; verifier and fixtures |
-| `9154806ff` | FM-1, FM-2, FM-3, GEN-1b | `oxfmt.config.mts` (inactive); `scripts/lib/format-source.mts`, the one formatting adapter; every script that called Prettier now formats through the adapter; `.prettierignore` additions |
-| `db72f5c92` | TS-3 | `tsconfig.root.json`, `scripts/tsconfig.json`, `tooling/tsconfig.json` compiled by the root Turbo task `typecheck:programs`; lint-context programs for the central tests with typed controls; `program-inventory.json` |
-| `e1ba8035a` | docs | Marks eight tasks verified |
+| `9154806ff` | FM-1, FM-2, FM-3, GEN-1b | `oxfmt.config.mts` (inactive); `scripts/lib/format-source.mts`, the one formatting adapter; every script that called Prettier then formats through the adapter |
+| `db72f5c92` | TS-3 | `tsconfig.root.json`, `scripts/tsconfig.json`, `tooling/tsconfig.json` compiled by the root Turbo task `typecheck:programs`; lint-context programs for the central tests; `program-inventory.json` |
 | `6013f3fd2` | SD-1 | `--refresh-local` and `--refresh-diffs` for `scripts/verify/shadcn-diff.mjs` |
-| `60de1a3e9` | PL-0 | `tooling/quality/eslint-parity.json`, its generator, and one seeded violation per mapped rule |
+| `60de1a3e9` | PL-0 | `tooling/quality/eslint-parity.json`, its generator, one seeded violation per mapped rule |
 | `f1841022e` | PL-1 | The lint policy in `oxlint.config.mts`; `tooling/quality/pending.json`; `scripts/verify/lint-pending.mts`; `lint-counts.json` |
-| `4d8ce929a` | chore | Program inventory regenerated after a develop merge |
-| `08ade687c` | PL-2 | The import tiers in `oxlint.config.mts`; scope controls for the tiers, Next, React JSX, Vitest and Playwright |
-| `ab0c41f48` | review fix | A unit test that compiles the three root programs (pull-request CI skipped them; see section 9) |
+| `08ade687c` | PL-2 | The import tiers; scope controls for the tiers, Next, React JSX, Vitest and Playwright |
+| `ab0c41f48` | review fix | A unit test that compiles the three root programs |
 | `32629ceb5` | QB-1 | The Query bridge: `tooling/quality/eslint-query.config.mjs`, `lint:query` in six workspaces, its controls |
-| `2b299ef37` | chore | Parity list regenerated for the new `tooling/quality` JavaScript file |
-| the commit that adds this file | tidy | After merging develop at `7b0ac284b`: records regenerated, E82, this file. See section 4.1 |
+| `91b690649`, `ac61fe5bd` | records | The pause: records regenerated after a develop merge, E82, the first version of this file |
 
-## 3. What is active today and what is not
+## 3. What is active on develop
 
 <!-- prettier-ignore -->
-| Thing | State on the #2731 branch |
+| Thing | State |
 |---|---|
 | Compiler | **Active.** Every workspace `typecheck` and build uses TypeScript 7.1.0-beta. The rollback to 7.0.2 was rehearsed once (design L8) |
-| Root, `scripts/`, `tooling/` type-check | **Active.** `bun run typecheck` runs it (each workspace `typecheck` depends on `//#typecheck:programs`), and so does the unit run (`tests/unit/scripts/typescript-root-programs.test.ts`). A script with a type error now fails |
-| `bun run lint`, lint-staged, CI lint | **Unchanged: ESLint.** |
-| `bun run format`, `format:check`, CI format | **Unchanged: Prettier.** |
-| Scripts that format generated output | **Changed.** They call Oxfmt through the adapter, not Prettier. Their current output equals the committed files and passes Prettier's check |
-| The new lint config and launcher | Installed, not called by any script, hook or workflow. Run by hand: `node tooling/quality/lint.mts --typed` |
-| `lint:query` | Scripts exist in six workspaces and at the root. Not part of `lint`, hooks or CI |
-| `verify:lint-pending`, `verify:eslint-parity` | No package scripts yet. Run by hand: `node scripts/verify/lint-pending.mts`, `node scripts/verify/eslint-parity.mts --check` |
-| New unit tests | **Active** in the unit run: the launcher, backend, parity, pending, scope, Query-bridge, formatter and program tests |
+| Root, `scripts/`, `tooling/` type-check | **Active** in `bun run typecheck` (each workspace `typecheck` depends on `//#typecheck:programs`) and in the unit run (`tests/unit/scripts/typescript-root-programs.test.ts`). Pull-request CI still has no `typecheck:programs` step (risk 10.1) |
+| `bun run lint`, lint-staged, CI lint | **Unchanged: ESLint**, including `core/no-comments` from #2754 |
+| `bun run format`, `format:check`, CI format, pre-push format stage, agent edit hook | **Unchanged: Prettier** |
+| Scripts that format generated output | Format through `scripts/lib/format-source.mts` (Oxfmt), except `scripts/delete-comments.mjs`, which arrived later and calls Prettier (section 5.4) |
+| The new lint config and launcher | Installed, called by no script, hook or workflow. Run by hand: `node tooling/quality/lint.mts --typed` |
+| `lint:query` | Scripts in six workspaces and at the root; not part of `lint`, hooks or CI |
+| `verify:lint-pending`, `verify:eslint-parity` | No package scripts. Run by hand: `node scripts/verify/lint-pending.mts`, `node scripts/verify/eslint-parity.mts --check` |
+| The migration's unit tests | **Active** in the sharded unit run: launcher, backend, parity, pending, scope, Query bridge, formatter and program tests |
 
 ## 4. Task status
 
@@ -80,354 +106,623 @@ TypeScript 6.0.3 for the compiler API, the parser and the editor.
 |---|---|---|
 | 1. Plan | 1.1, 1.2 | 1.3 OS-1 (final strict validation and reconciliation, at close-out) |
 | 2. Tools, inactive | TC-1, TC-2, TC-3, TC-4, TF-1 | none |
-| 3. Compiler | TS-1, GEN-1a, RB-1, TS-3 | none |
+| 3. Compiler | TS-1, GEN-1a, RB-1, TS-3 | none (the move to 7.1 stable is a later change, section 7) |
 | 4. Formatter | FM-1, FM-2, FM-3, GEN-1b, SD-1 | FC-1 (switchover), FC-2 (the one formatting commit) |
-| 5. Linter | PL-0, PL-1, PL-2, QB-1 | BC-1 (backend comparison), LC-1 (switchover), WF-2 (edit hook) |
+| 5. Linter | PL-0, PL-1, PL-2, QB-1 | LC-0 (second half), BC-1, LC-1, WF-2 |
 | 6. Mechanical fixes | none | M1 (spacing), M2 (safe autofixes) |
 | 7. Repairs | none | MK-1 (module mocks), RS-\* (repairs by area) |
 | 8. Close-out | none | WF-5, WF-7, PF-1, CL-1 |
 
-### 4.1 The last commit before the pause
+### 4.1 Findings that can never be pending
 
-- **Develop was merged in** (merge commit `71dde57a3`; develop then included #2734, the tenant-routing release).
-  The one conflict, in the Shadscan proof ledger, was resolved by taking develop's file and recomputing the proofs
-  of the six manifests this branch changes.
-- **Every derived record was regenerated on that tree** (section 7.3). The pending list went from 833 to 844
-  entries: one dropped as clean, twelve added for findings the merge brought in.
-- **Three ESLint rules of Core's own arrived with that merge** (E82): `own-api/no-direct-call`,
-  `tenant-navigation/no-prefixless-navigation` and `tenant-navigation/no-tenantless-cache`. They guard tenant
-  correctness, are enforced at `error`, and have no Oxlint equivalent. The parity list records them as unexpected
-  gaps and the parity test pins them by name. The linter switchover must keep them enforced (section 5.2, item 8;
-  design L10).
-- **The parity test no longer regenerates the list from the live ESLint configs in the unit run.** It reads the
-  committed record. Otherwise every ESLint change on develop would fail the unit run of someone who has nothing to
-  do with this migration. The drift check is explicit instead: `node scripts/verify/eslint-parity.mts --check`, or
-  the test with `CORE_ESLINT_PARITY=live`.
-- **This file was added.**
-- **LC-0 is half done, on its own branch.** Seventeen findings can never be pending: 13 from rules ESLint enforces
-  today and 4 from the Query bridge. A delegate repaired all of them; an independent review by a different model
-  accepted eight and rejected the rest. The eight accepted repairs are on `chore/AL-2728-cutover-repairs`, stacked
-  on this branch, as a draft pull request. They are kept apart because they change product code, including the
-  donor checkout's payment handler, while everything else on this branch is inactive. Section 4.2 has every site.
+Since #2731 merged, `scripts/verify/lint-pending.mts` refuses any pending entry that is absent at the merge base with
+develop (`lint-pending.mts:152-160`). Counts may rise within an existing entry, but no rule and workspace pair can be
+added or widened. Two kinds of finding therefore have to be **repaired** before typed lint can gate:
+
+- **Parity findings:** a rule ESLint enforces today is never pending (design L5).
+- **New pairs:** findings for a rule and workspace that had no entry when #2731 merged.
+
+With the pending list applied, typed lint on develop reports **136 findings**:
+
+- **7 parity findings:** the five purity sites of section 4.2, and two `import/no-duplicates` in
+  `packages/api/src/follower-requests/index.ts:5` and `request.ts:4` (added by #2876).
+- **129 findings in 50 new pairs** (39 rules). The largest are `vitest/valid-expect` in `packages/api` (20),
+  `typescript/array-type` in `scripts` (14) and `typescript/no-useless-default-assignment` in `apps/admin` (13). By file,
+  `packages/api/tests/unit/media-store.test.ts` holds 21, and two scripts under `scripts/e2e/` hold 26.
+
+The Query bridge (`bun run lint:query`) reports the four `no-rest-destructuring` findings in
+`packages/database/hooks/member-care.ts` (lines 220, 243, 252, 261). The verifier also reports **eight clean pending
+entries** to delete. Re-measure all of this at the revision you start from: develop adds findings every day.
 
 ### 4.2 LC-0, site by site
 
 <!-- prettier-ignore -->
 | Site | Finding | State |
 |---|---|---|
-| `apps/admin/features/support-hub/components/settings/automations/AutomationRuleForm.tsx` | `react/purity` ×2 | Repaired on the branch; reviewed correct |
-| `apps/missionary/app/analytics/page-client.tsx` | `react/purity` | Repaired on the branch; reviewed correct |
-| `apps/missionary/app/tasks/page-client.tsx` | `react/purity` (dead code) | Repaired on the branch; reviewed correct |
-| `packages/ui/components/primitives/motion-preset.tsx`, `ripple-button.tsx` | `import/no-duplicates` ×2 | Repaired on the branch; reviewed correct |
-| `apps/admin/src/cms-ui/web-studio/collections/shared/list-workspace/relationship-filter-options.ts` | `react/exhaustive-deps` | Repaired on the branch with a new test; reviewed correct. The `eslint-disable` comment is gone |
-| `apps/donor/app/(public)/(solid)/checkout/checkout-client.tsx` | `react/refs` | Repaired on the branch; reviewed correct. The payment handler is built when the donor confirms instead of during render; the 49 checkout tests pass on the old and the new code. The `eslint-disable` comment is gone, so LC-1 has only the inline configuration comment on line 4 to convert (E64) |
-| `apps/admin/app/(app)/crm/giving-by-year-chart.tsx` | `react/purity` | **Redo.** Reading the year once at mount leaves an open chart on last year after 1 January |
-| `apps/donor/app/(dashboard)/donor-dashboard/history/page-content.tsx` | `react/purity` | **Redo.** The same for the current month. Its test must not mock `@asym/database/hooks` |
-| `apps/donor/app/(dashboard)/donor-dashboard/wallet/page-client.tsx` | `react/purity` | **Redo.** A card that expires while the wallet is open keeps "Expires soon" |
-| `apps/donor/features/donor/components/donor-dashboard-main-body.tsx` | `react/purity` | **Redo.** After 1 January an open overview shows last year's heading and $0.00 |
-| `apps/admin/features/support-hub/hooks/use-support-stats.ts` | `react/purity` | **Owner decision.** The repair read the inbox's shared minute clock, so Past due advances as time passes; today it updates only when the rows change |
-| `packages/database/hooks/member-care.ts` | Query `no-rest-destructuring` ×4 | **Redo.** The repair kept the keys and their order but lost type narrowing on `isError` and `isSuccess`, and still reads `data` before a consumer asks for it |
+| `apps/admin/features/support-hub/components/settings/automations/AutomationRuleForm.tsx` | `react/purity` ×2 | On develop via #2738. Uses value-only lazy `useState`, which `react/hook-use-state` flags (decision 6.8) |
+| `apps/missionary/app/analytics/page-client.tsx` | `react/purity` | On develop via #2738. Same `react/hook-use-state` note |
+| `apps/missionary/app/tasks/page-client.tsx` | `react/purity` (dead code) | On develop via #2738 |
+| `packages/ui/components/primitives/motion-preset.tsx`, `ripple-button.tsx` | `import/no-duplicates` ×2 | On develop via #2738 |
+| `apps/admin/src/cms-ui/web-studio/collections/shared/list-workspace/relationship-filter-options.ts` | `react/exhaustive-deps` | On develop via #2738, with its test |
+| `apps/donor/app/(public)/(solid)/checkout/checkout-client.tsx` | `react/refs` | **Superseded.** #2868 (`153ed1bbf`) rewrote the checkout: the repaired payment factory and the inline ESLint configuration comment (E64) are gone, and refs are read only in effects and handlers |
+| `apps/admin/app/(app)/crm/giving-by-year-chart.tsx:164` | `react/purity` | **Redo.** File unchanged since the patch |
+| `apps/donor/app/(dashboard)/donor-dashboard/history/page-content.tsx:343` | `react/purity` | **Redo.** File changed under AL-2681; the flagged line did not |
+| `apps/donor/app/(dashboard)/donor-dashboard/wallet/page-client.tsx:165` | `react/purity` | **Redo.** As above |
+| `apps/donor/features/donor/components/donor-dashboard-main-body.tsx:415` | `react/purity` | **Redo.** As above |
+| `apps/admin/features/support-hub/hooks/use-support-stats.ts:35` | `react/purity` | **Owner decision 6.4**, then repair |
+| `packages/database/hooks/member-care.ts` | Query `no-rest-destructuring` ×4 | **Redo.** #2785 (`368e870a8`, AL-2677) added an `options` argument to two hooks and the first consumer that reads `error` after `isError` |
+| `packages/api/src/follower-requests/index.ts`, `request.ts` | `import/no-duplicates` ×2 | **New since the pause.** Merge the two imports of `./requester` into one |
 
-What the redo needs:
+The full 17-repair patch, its report and the review are in `records/` (`patches/lc-0.patch`, `reports/lc-0.md`,
+`reports/lc-0-review.md`). **Do not apply the rejected hunks.** Most of them no longer apply, and all but the
+support-stats hunk add comments, which the ban forbids. What the redo needs:
 
-- **A clock that is pure in render and still moves.** All nine purity findings are `new Date()` during render;
-  ESLint's check knows only `Date.now`, `Math.random` and `performance.now`, which is why it is silent. Reading the
-  clock once in `useState` satisfies the rule and breaks views that stay open across midnight, a month end or a
-  year end. Read "now" from state that an effect or an external store advances, at the grain the view needs (a day
-  for the wallet and the overview, a month or a year for the charts), and make it survive a suspended tab. The
-  support hub's `useSupportNow` is the local precedent; decide whether one shared hook serves all four views. Pin
-  each with a test that rerenders the same mounted view across the boundary.
-- **`react/hook-use-state` conflicts with that fix.** It flags `const [now] = useState(() => …)`, and its own fix
-  would break purity. It is pending today; decide in the policy whether it stays on.
-- **Member care.** Keep every variant of the query result union (a distributive type, no cast), read `query.data`
-  only when a consumer reads `data` or a derived field, and add a type-level test at the public hook and a test
-  that a status-only consumer does not re-render on a data-only change.
+- **One shared clock.** All five purity findings are `new Date()` during render. Reading the clock once in `useState`
+  satisfies the rule but leaves an open view stale across midnight, a month end or a year end; that is why the review
+  rejected those repairs. Develop has no shared clock. `useSupportNow` is Admin-only and does not handle a suspended
+  tab. Build one hook in `packages/lib/hooks` (next to `use-time-ago`), for example
+  `useCalendarNow(grain: "day" | "month" | "year")`:
+  - implement it with `useSyncExternalStore` and module-scope `subscribe` and `getSnapshot`;
+  - make the snapshot a stable key (`YYYY-MM-DD`, `YYYY-MM` or the year);
+  - have `subscribe` arm a timer for the next boundary and also listen for `visibilitychange` and `focus`;
+  - give it a `getServerSnapshot`, chosen per view: `null` until hydration, or the same key. These are
+    server-rendered App Router views;
+  - call it above any early return (the CRM chart returns at `:154`, before its clock read);
+  - add no comments to it.
 
-The full patch, the author's report and the review are in the coordinator's records (section 11).
+  Prove with a seeded control that typed lint reports neither `react/purity` nor `react/hook-use-state` on it.
 
-## 5. What is left, in order
+- **Thread the clock through hidden reads.** The overview and history views also read the clock through helper default
+  parameters (`overview-model.ts`; `getHistoryYearOptions` at `page-content.tsx:73`, `:255`, `:511`). Pass one value
+  through all of them, or the views disagree at a boundary.
+- **Pin each view with a test that rerenders the same mounted view across the boundary.** The history test must not
+  mock `@asym/database/hooks`. The CRM chart takes its data as a prop and needs no module mock.
+- **Member care.** Start from develop's file and keep the `options` arguments. Return a type that keeps every
+  variant of the query result union: a distributive mapping, with no cast. Read `query.data` only in getters for
+  `data` and the derived fields, including `useCareActivity`'s render-time memo dependency. Keep the result's keys and
+  their order (the existing `Object.keys` test). Add a type-level test at
+  each public hook and two tracking tests:
+  - a status-only consumer does not re-render on a data-only change;
+  - a data-only consumer does not re-render on a status-only change.
 
-Each step is its own pull request unless noted (design L13). #2731 already mixes the compiler with the formatter
-and linter preparation; section 8 has a recommendation about that.
+  Use a real `QueryProvider` with a fetch stub. `records/reports/lc-0-review.md` has the review's reasoning.
 
-### 5.1 Formatter switchover (FC-1), then the one formatting commit (FC-2)
+- **Ask the review for the two probes that caught the rejected repairs:** rerender a mounted view across a date
+  boundary, and compile a consumer against the changed types.
 
-FC-1 changes, in one pull request:
+## 5. What changed during the pause
 
-1. `format` and `format:check` call Oxfmt from the repository root with
-   `--no-error-on-unmatched-pattern --disable-nested-config` (design L7).
-2. Pre-commit becomes a read-only check (design L11): `lint-staged --concurrent false --no-stash --fail-on-changes
---no-hide-partially-staged` running `oxfmt --check`, and the hook refuses, by name, any eligible staged file that
-   also has unstaged changes.
-3. The CI format job, `ci:preflight`, the contract tests that pin their stage order, the editor settings
-   (`.vscode/extensions.json`, `.vscode/settings.json`) and the docs.
-4. The direct Prettier dependency is removed. Search every tracked file for remaining callers first. One historical
-   call stays: `docs/qa/admin-workspaces-hillclimb/**/capture-analysis.mjs` is protected evidence, not live tooling.
-5. Verify VR-8 and VR-9 (design section 8).
+### 5.1 The other stack merged
 
-FC-2 is one commit from a clean tree by one writer with nothing else in it: `oxfmt --write` over the repository.
-When FM-1 was built, Oxfmt listed 223 files that differ; expect a different number later. In the same commit,
-refresh every record the formatting stales (section 7.3), then add the commit to `.git-blame-ignore-revs` in the
-next commit. A reviewer replays the command on the parent and compares (implementation guide section 4a).
+All six pull requests the pause waited for merged on 21 November 2026 (UTC). #2723, #2726 and #2727 merged into
+#2725's branch and reached develop with #2725 (`8241b7b8f`). #2716 (`dde69ed24`) and #2722 (`b55d43a23`) merged into
+develop directly. #2731 merged on top of #2725. The hold of design L12 is over.
 
-### 5.2 Linter switchover (BC-1, then LC-1, then WF-2)
+<!-- prettier-ignore -->
+| Pull request | What it left on develop that matters here |
+|---|---|
+| #2716 (AL-2706) | Byte pins and fingerprints are gone from the acceptance suites, including those for `ci.yml`. The **job set** of `ci.yml` and the `ci-gate` needs string are still pinned, by the Acceptance-owned `issue-2153` suite and by `issue-2158`, `attribution-retirement.contract.test.ts` and `tests/unit/helpers/required-ci-checks.ts`. So steps can be edited and jobs cannot be added: put new commands in the existing `format`, `lint` and `typecheck` jobs |
+| #2725 (AL-2707) | Shadscan is advisory and its ledger is deleted (`tooling/shadscan/findings.json` is gone; `verify:shadscan` became `shadscan:audit`). No Shadscan proof refreshes any more |
+| #2723 (AL-2704) | React Doctor is advisory and its ledger is deleted. The owner's ruling of 18 November never to edit that ledger has nothing left to act on |
+| #2726 (AL-2710, AL-2711) | `ci:preflight` now has `full`, `--fast` and `--only` profiles with scoped stages; pre-push runs the fast profile by default. The unit run is sharded in three. The agent edit hook `scripts/agent-hooks/after-edit.mjs` is registered in `.claude/settings.json`, `.codex/hooks.json` and `.cursor/hooks.json` and runs Prettier, then ESLint. SD-1 survived the merge |
+| #2727 (AL-2708) | PostgREST contract tests: `test:api-contract*` scripts and an advisory workflow |
+| #2722 (AL-2709) | Factory merge-queue support. No merge queue is enabled on develop, so pushes and merges work as before |
 
-BC-1 is one comparison of TSRS against the stock backend in a scratch copy at the switchover revision, recorded in
-`evidence.md` (design L4).
+**Branch protection on develop:** required checks are `ci-gate`, `e2e-smoke-gate`, `migrate` and `smoke`. Branches
+must be up to date (strict). Review conversations must be resolved. Merge commits only. About 8 to 23 pull requests
+merge each day.
 
-LC-1 is the largest single pull request before the repairs. Its list, including everything found on the way here:
+### 5.2 Today's CI, hooks and preflight
 
-1. **Scripts.** `bun run lint` becomes the typed launcher over the repository, then `lint:query`, then `lint:ui`.
-   Add `lint:fast` and `fix`. Workspace `lint` scripts call the launcher on their own directory; Turbo `lint` tasks
-   are uncached (design L3).
-2. **Hooks and CI.** The untyped launcher joins the read-only pre-commit check. The CI lint job runs the typed
-   launcher, the Query bridge per workspace and the shadcn bridge.
-3. **Wire the two verifiers.** Add `"verify:lint-pending": "node scripts/verify/lint-pending.mts"` and a
-   `verify-lint-pending` stage after lint in `scripts/verify/ci-preflight.mjs`. In CI, pass
-   `--base <the pull request's base commit>`; the default base is `origin/develop`. The exact edits are in the PL-1
-   report (section 11).
-4. **Repair what today's rules already forbid.** With the pending list applied, typed lint reports 13 findings from
-   rules ESLint enforces today, and the Query bridge reports 4. They can never be pending. Eight are repaired on
-   the LC-0 branch; five purity findings and the four Query findings still need the work section 4.2 describes.
-5. **Re-measure the pending list** on the merged tree (section 7.3). New code in develop will have added findings.
-6. **Directives.** Convert non-shadcn `eslint-disable` and `eslint-enable` comments in authored sources to
-   `oxlint-*`. Delete the 230 `eslint-disable no-restricted-imports` comments in `tests/**`: the import tiers do not
-   apply there. The one ESLint inline configuration comment, in the donor checkout file, becomes a root-config
-   override for that file (E64).
-7. **The shadcn bridge.** Reduce its ESLint config to what the six rules need (E63) and keep its controls and health
-   check (design L10, VR-4). Remove the general ESLint configs and plugins.
-8. **Keep Core's own ESLint rules enforced.** The three tenant rules of E82 live in
-   `tooling/eslint-config/own-api.mjs` and `tenant-navigation.mjs`, and more may have been added since. First try
-   them through Oxlint's JS plugin loader, the way the Query rules run; keep that only if a seeded violation of each
-   fires and a valid twin passes in every scope. Otherwise they stay on ESLint as a third bridge. The same goes for
-   the public-content boundary check in `packages/api`, which also runs through ESLint (PL-2 report). Run
-   `node scripts/verify/eslint-parity.mts --write` first: its unexpected gaps are the full list to decide.
-9. **Retire the parity generator.** `scripts/verify/eslint-parity.mts` reads the ESLint configs that this step
-   removes. Keep the seeded violations by moving them into the config smoke test; delete the generator, its record
-   and the test that compares them.
-10. **Record the known gap.** `react/no-deprecated` has no Oxlint 1.94.0 equivalent (section 8).
-11. **Docs.** A first `docs/ai/rules/code-quality.md`; the "Enforcement" section of
-    `docs/guides/architecture/data-access-boundary.md`; AGENTS routing.
-12. Verify VR-4, VR-6 and VR-9.
+Build the switchovers on this structure, not on the one the plan and the PL-1 report describe.
 
-WF-2 adapts the agent edit hook that pull request #2726 adds: swap its two tool calls to Oxfmt and the untyped
-launcher, and correct its message (design L11). Do it in LC-1 if #2726 has merged, otherwise when it does.
+- **CI format job** (`ci.yml:44-68`): `bun run format:check`, which is `prettier . --check`.
+- **CI lint job** (`ci.yml:122-176`, 25-minute timeout):
+  - on pull requests, `bunx turbo run lint --affected` over apps, packages and tooling.
+  - on pushes and merge groups, `bun run lint` (`turbo run lint`; `turbo.json` has no root `lint` task).
+  - so root `tests/**`, `scripts/**` and root files are never ESLint-linted in CI, on any event.
+  - then, in order: `verify:comments` (with `COMMENT_RATCHET_BASE` on pull requests and `COMMENT_RATCHET_PUSHED_FROM`
+    on pushes; nothing for merge groups), the service-key ceiling,
+    `verify:data-boundary`, the two CMS checks, `verify:workspace-contract`, `verify:bun-lock-drift`, `verify:eslint`,
+    `verify:shadcn-config`.
+- **Pre-commit** (`.husky/pre-commit`): `bunx lint-staged --concurrent false --no-stash --no-hide-partially-staged`.
+  lint-staged runs `node tooling/eslint-config/lint.mjs --fix` on code under apps, packages and tooling, and
+  `prettier --ignore-unknown --write` on every file.
+- **Pre-push:** `node scripts/git/pre-push.mjs`, which runs the fast `ci:preflight` profile. A full run takes 24 to 45
+  minutes and now happens only for factory publishing, production pushes or on request.
+- **Fast profile format stage:** `bun run prettier --check --ignore-unknown` on changed files
+  (`ci-preflight.mjs:339-353`). Its shared inputs list only Prettier configs (`:171-180`). The contract test pins
+  that argv (`ci-preflight.contract.test.ts:402-423`).
+- **Typecheck:** pull requests run `turbo run typecheck --affected`, so a change only to root configuration,
+  `scripts/` or `tooling/` may select no workspace (risk 10.1).
 
-### 5.3 Mechanical fixes (M1, M2)
+### 5.3 The comment ban (#2754, AL-2751)
+
+What it enforces:
+
+- **Rule:** `core/no-comments` at `error`, defined in `tooling/eslint-config/no-comments.mjs` and spread into every
+  ESLint config through `base.mjs`. It covers TypeScript and JavaScript under apps, packages, `scripts/`, `tests/`,
+  `tooling/` and root files.
+- **What stays legal:** comments a tool reads. That covers `eslint-*`, `oxlint-*` and `react-doctor-*` directives,
+  `@ts-*`, `prettier-ignore` and `oxfmt-ignore`, coverage, bundler and test-environment pragmas, licence headers, JSDoc
+  with `@deprecated`, and JSDoc types in JavaScript.
+- **Gate:** `bun run verify:comments` (`scripts/verify/comment-ratchet.mjs`), in both preflight profiles and in the
+  CI lint job. It parses every tracked file itself with `@typescript-eslint/parser`.
+- **When it fails:** a file has more banned comments than at the base. Or `tooling/eslint-config/comment-baseline.json`
+  does not match the tree exactly, so a count that drops also fails until `bun run verify:comments -- --write`.
+  `--write` refuses while any file has grown. The baseline holds 19,776 comments in 2,473 files.
+- **The owner's intent:** comments in source are removed for good. Excuses become issues and decision records become
+  ADRs. The ban left AL-2728 out of its scope and expected the parity list to show `core/no-comments` as a gap.
+
+Where it collides with this plan (decisions in section 6):
+
+1. **`SAFETY:` comments.** Design section 4.1 repairs `anti-slop/require-safety-comment-for-type-assertion`
+   (7,134 findings now) with "otherwise a `SAFETY:` comment". That comment is new prose and fails the ratchet.
+   Develop has none today. Decision 6.1.
+2. **Reasons beside config entries.** The spec delta (`specs/code-quality-toolchain/spec.md:13-17`) and design L2, L5
+   and section 4.2 put the reason for each ignore, adaptation and override in a comment in `oxlint.config.mts`. That
+   file has 38 baselined comments and cannot gain one. Reasons must become data, for example a `reason` string in a
+   typed table that maps into the config, or live in `evidence.md`. Decision 6.2.
+3. **Pin comments.** Design L12 and section 7.3 of the old handoff refresh an acceptance pin "with a comment naming
+   this change". The byte pins are gone (#2716), so the instruction is obsolete; reasons go in commit messages.
+4. **A fourth rule of Core's own.** LC-1 must carry `core/no-comments` the way it carries the three tenant rules of E82
+   (section 7, LC-1). LC-1 must also keep `no-comments.mjs`, `comment-baseline.json` and `@typescript-eslint/parser`,
+   or move them with their importers, because the ratchet uses them.
+5. **A new derived record.** Every step that deletes comments, or deletes or renames a commented file, runs
+   `bun run verify:comments -- --write` in the same commit. A step that raises a count cannot be fixed by `--write`.
+   FC-2 and M1 should change no count: run the gate as an invariant, and treat a mismatch as a formatter defect.
+6. **Repairs add no comments.** This holds in every brief, in tests and tooling too, and in any new file. Rules that
+   accept a comment as an escape (`no-empty`, `default-case`, `no-fallthrough`) need restructured code.
+   `jsdoc/require-*-description` is repaired by deleting the JSDoc. The 280 `jsdoc/check-tag-names` findings in tests
+   (256 at `eba558d56`) are very likely the `/** @vitest-environment */` pragmas. Fix those by configuration, never by
+   deletion. Confirm this by running the rule first.
+7. **Directives lose their tracking reference.** `verify:eslint` requires a `TODO(...)` or `AL-###` reference only on
+   `eslint-disable`. When LC-1 converts directives to `oxlint-*`, extend that check, and add tests for the
+   `oxlint-disable-next-line`, `oxlint-disable`/`oxlint-enable` and `oxfmt-ignore` forms to the ban's rule test.
+   Afterwards, limit the `eslint-*` allowance to the remaining ESLint bridge scopes.
+
+### 5.4 More callers of Prettier
+
+Bun installs with the isolated linker, so removing the root `prettier` dependency (FC-1 item 4) really removes
+`node_modules/prettier`. Every caller left behind then breaks:
+
+- **The fast pre-push format stage** fails on every push with changed files.
+- **The agent edit hook** goes silent. `after-edit.mjs:207` returns no commands at all when Prettier is missing, so
+  the ESLint report disappears too, in all three harnesses.
+- **`scripts/delete-comments.mjs`** (from #2754) imports Prettier at module load, so its unit test and the
+  `/delete-comment` skill fail. The skill (`docs/ai/skills/delete-comment/SKILL.md:160` and its mirrors) also tells
+  agents to run `bunx prettier --check`.
+
+All three move to Oxfmt in the formatter pull request (section 7). The formatter half of WF-2 moves there with them.
+
+### 5.5 Core's own ESLint rules changed
+
+The three tenant rules of E82 gained behaviour after the pause, in AL-2671:
+
+- `tenant-navigation/no-prefixless-navigation` now also reports addresses that start with an organization ID. It
+  checks template literals and `+` forms and has a per-function allowlist matched on the repository-relative path.
+- `own-api/no-direct-call` also matches `/admin/api` and `/missionary/api`.
+
+Three new tests drive the ESLint engine directly: `tests/unit/front/client-base-path.test.tsx`,
+`tests/unit/scripts/tenant-navigation-organization-id.test.ts` and `tests/unit/scripts/no-comments-lint-rule.test.ts`. LC-1's seeded
+violations and valid twins must cover the new behaviour, and LC-1 must port or keep those three tests.
+`eslint-parity.json` was not regenerated after these changes or after #2754.
+
+### 5.6 The debt grew
+
+<!-- prettier-ignore -->
+| Measured at | Findings, every rule on | Product | Tests | Scripts and tooling |
+|---|---:|---:|---:|---:|
+| `71dde57a3` (20 November, the pause) | 98,639 | 28,683 | 62,045 | 7,911 |
+| `eba558d56` (records refreshed 22 November) | 103,251 | 28,827 | 65,845 | 8,579 |
+| `6cf20a1ea` (1 December) | 146,691 | 34,641 | 101,483 | 10,567 |
+
+The largest increases since the pause are `anti-slop/require-readable-spacing` (+21,748), `eslint/curly`
+(+4,171), `typescript/no-non-null-assertion` (+2,996), `anti-slop/require-safety-comment-for-type-assertion` (+2,603),
+`vitest/prefer-expect-resolves` (+2,390) and `typescript/no-unsafe-type-assertion` (+1,868). Root `tests/` went from
+60,096 to 98,762 findings. Develop is written to ESLint's rules alone, so until LC-1 gates lint, each week of delay
+adds repair work, mostly in tests.
+
+### 5.7 Upstream releases
+
+Checked on npm and GitHub on 1 December 2026 (evidence E84):
+
+- **Newer releases exist:** Ultracite 8.3.2, Oxlint 1.96.0, Oxfmt 0.81.0, TSRS 7.1.0-beta.tsrs7 and
+  `oxlint-tsgolint` 7.0.2009.
+- **TypeScript 7.1 is still beta.** npm `latest` is 7.0.2. The release candidate was scheduled for 1 December and was
+  not yet published; the stable release is planned for December.
+- **The anti-slop crash is not fixed upstream.** Ultracite 8.3.1 and 8.3.2 ship plugin bytes identical to 8.3.0, and
+  anti-slop#60 is open. Treat the TC-2 patch as permanent for now: on an Ultracite bump, re-key it in
+  `patchedDependencies` and update `quality-antislop-patch.test.ts:19-20`.
+- **Oxlint 1.96 renames the type-aware backend's error messages** (oxc#30198). The launcher's crash check
+  (`tooling/quality/lint.mts:148-149`) and `quality-tsrs-backend.test.ts:203` know only the old wording. An Oxlint
+  bump must widen that match, or a backend crash would read as findings.
+- **The tools move together.** Ultracite 8.3.2 needs Oxlint 1.95 or later and enables a typed rule that TSRS has only
+  from tsrs5. Oxlint 1.95 or later needs `oxlint-tsgolint` 7.0.2008 or later, so the L4 fallback pin (7.0.2007) no
+  longer installs. The new rules' findings cannot be parked in `pending.json` (section 4.1).
+- **No change to `react/no-deprecated` or the import-pattern depth (E81).** Oxlint still has no `react/no-deprecated`;
+  oxc#1022 names `typescript/no-deprecated` as its equivalent. The automatic `/**` expansion stays. JS plugins are
+  still alpha and cannot run typed rules, so the Query bridge stays.
+- **Ultracite 8.3.2's Landmines preset adds `SAFETY` to its comment allow-list.** That changes the reason design
+  section 10 gives for deferring Landmines, and bears on decision 6.1.
+
+## 6. Decisions to make before the next steps
+
+Make each decision in the OpenSpec change (`design.md`, the spec delta, `tasks.md`, `implementation-guide.md`)
+before the step that needs it. A change to a ratified decision gets a focused review by a different model; the full
+council is not re-run. Decisions marked **owner** are product or protection choices; ask once, with the
+recommendation.
+
+<!-- prettier-ignore -->
+| # | Decision | Needed before | Recommendation |
+|---|---|---|---|
+| 6.1 | **Owner.** How `anti-slop/require-safety-comment-for-type-assertion` coexists with the comment ban | Any RS-\* repair of casts; LC-1 policy | Turn the rule off as a Core adaptation. Unsafe casts stay caught by `typescript/no-unsafe-type-assertion`, `no-chained-type-assertions` and `no-widen-then-assert`. A necessary unsafe cast carries an `oxlint-disable-next-line` directive whose text after `--` states the invariant and a tracking reference. Delete the rule's pending entries if it goes off. The options: (a) off, as recommended; (b) keep it on, and where a cast cannot be removed require `// oxlint-disable-next-line anti-slop/require-safety-comment-for-type-assertion -- <invariant> AL-###`, which the ban allows but means up to 7,134 directives; (c) a machine-read `SAFETY:` form exempted in `no-comments.mjs`, which amends the ban. Ultracite 8.3.2's Landmines preset now allows `SAFETY` comments (section 5.7) |
+| 6.2 | Where the reason for each config entry lives | FC-1 (ignores), LC-1 | As data: `{ pattern, reason }` and `{ files, rules, reason }` records mapped into `ignorePatterns` and `overrides`, with the spec delta amended to say "carries its reason in the configuration". Optionally move the 38 existing reason comments into that data and lower the baseline |
+| 6.3 | How LC-1 carries the four rules of Core's own (the three of E82 and `core/no-comments`) | LC-1 | Try Oxlint's JS plugin loader first: all four are untyped, and 1.94 has the comment API. Keep it only if, in every scope, a seeded violation fires and a valid twin passes, including the AL-2671 behaviour and the comment baseline's per-file allowance. Otherwise keep them on one ESLint bridge. The `verify:comments` ratchet stays the gate either way |
+| 6.4 | **Owner.** The support inbox's "Past due" count | The LC-0 redo | Either (a) the shared inbox minute clock, so Past due advances as time passes (the patch's comment-neutral hunk), or (b) compute at `new Date(query.dataUpdatedAt)`, which keeps today's cadence of updating when rows refresh. The current code cannot stay: `react/purity` is a parity rule |
+| 6.5 | **Owner.** A short pause on merges into develop while the formatter pull request lands | FC-1 and FC-2 merge | Ask for a window of a few hours. The `format` job is part of `ci-gate` and branches must be up to date, so the formatting commit must be topped up after the last develop merge (section 7) |
+| 6.6 | Tool versions | After FC-2 | Stay pinned through FC-1 and FC-2. Then make the cohort upgrade its own L1 change before BC-1, with releases at least a week old, using the checklist of section 7. Move the compiler to 7.1 stable only after LC-1, in its own L8-style change, with the matching TSRS |
+| 6.7 | `react/no-deprecated` | LC-1 | Clear `typescript/no-deprecated` in the four app workspaces (40 at `6cf20a1ea`, 37 of them in Admin) within LC-1 and delete those pending entries, so that the rule upstream names as the successor covers the apps. Otherwise keep the stated gap of the old decision 8.1 |
+| 6.8 | `react/hook-use-state` | The LC-0 redo | Add it to the existing "Preserve Core's ... conventions" group in `oxlint.config.mts:50-58` (no new comment) and delete its pending entry. The `useSyncExternalStore` clock avoids it anyway; keeping it means re-repairing two accepted sites |
+| 6.9 | An independent review of #2731's active parts | Before FC-1 | #2731 merged without one (risk 10.7). Review the compiler pins, the program checks and their unit test, and the refreshed records. It is cheap, and FC-1 builds on them |
+| 6.10 | **Owner.** The stale branch `cursor/prettier-rewrite-notices-80db` (`44876dd28`, no pull request) | FC-1 | It edits the hook function FC-1 rewrites. Ask whether to delete it |
+| 6.11 | **Owner.** Report the anti-slop crash to Ultracite, which bundles the plugin | None | Optional. The drafted report is `records/reports/tc-2-upstream-report.md`; anti-slop's author now recommends another config, and #60 is unanswered |
+| 6.12 | **Owner.** Whether `ban-source-comments` (AL-2751; every task checked) is synced or archived before FC-1 amends its design D5, which names Prettier as the formatter | FC-1 | Let FC-1 amend D5 to "the repository formatter" and record it in both changes; ask only if the owner wants that change archived first |
+
+Decisions taken earlier that still stand (old section 8): four import restrictions stricter than ESLint's; root
+`tests/**` and `scripts/**` outside the import tiers; `tsconfig.root.json` rather than a root `tsconfig.json`; the local
+`Bun` declaration in `scripts/shadcn/add-shadcnuikit.ts`; the temporary `typed-control-*` folders; and the parity test
+reading the committed record. The old decision "`ci.yml` was not edited" no longer applies: its steps can be edited
+(section 5.1).
+
+## 7. What is left, in order
+
+Each numbered step is its own pull request unless noted (design L13). Every pull request follows the
+implementation guide sections 3 to 4a, adds no comments, and refreshes the records of section 8.2 that it stales.
+
+**0. Take over on a new branch from develop.**
+
+- Install and regenerate the records of section 8.2 in one commit.
+- Make the decisions of section 6 that the next steps need, asking the owner early for theirs.
+- Record the decisions in one `openspec` update. It covers every edit that sections 5 and 6 call for:
+  - **`design.md` and the spec delta:**
+    - L2, L5 and section 4.2: reasons as data;
+    - section 4.1: the `SAFETY:` repair;
+    - L10: four rules of Core's own;
+    - L11: WF-2 split between FC-1 and LC-1;
+    - L12: the stack hold and pin comments are obsolete;
+    - L4: a fallback of 7.0.2008 or later;
+    - L1: the patch is permanent for now;
+    - section 5 step 4: E64.
+  - **`tasks.md`:**
+    - 4.6 drops the wait for the stack and ships with FC-2;
+    - 5.5 names four rules of Core's own;
+    - 5.6 splits WF-2.
+  - **`implementation-guide.md`:**
+    - section 1: the model list of the pickup brief;
+    - section 2: the gate time;
+    - section 4 step 1: before LC-1, a repair runs `node tooling/quality/lint.mts --typed <paths>`, because
+      `lint:fast` does not exist yet;
+    - section 4 step 5: no `SAFETY:` comments;
+    - section 5: the obsolete Shadscan, pin-comment and open-stack rows.
+
+  The update states that where this change and `ban-source-comments` conflict over comments, the ban wins unless the
+  owner rules otherwise.
+
+- Merge that pull request, then branch each later step from develop.
+- Post a short status comment on #2728.
+
+**1. The formatter: FC-1 and FC-2 in one pull request.** A separate FC-1 merge would turn `ci-gate` red on develop and
+on every open pull request until FC-2 lands. The commits, in order:
+
+1. **FC-1.**
+   - **Scripts.** `format` and `format:check` call Oxfmt from the root with
+     `--no-error-on-unmatched-pattern --disable-nested-config` (design L7). Keep the script names and the existing
+     `format` job.
+   - **Pre-commit.** lint-staged checks with `oxfmt --check`. The hook becomes read-only (`--fail-on-changes`) and
+     refuses, by name, an eligible staged file that also has unstaged changes (design L11). Decide what happens to the
+     ESLint `--fix` task in lint-staged: drop `--fix` now, or add `--fail-on-changes` only in LC-1. Record the choice
+     under L11.
+   - **The fast preflight format stage** runs `oxfmt --check` with the same L7 flags on changed chunks.
+     - Add `oxfmt.config.mts` to its shared inputs.
+     - Update `ci-preflight.contract.test.ts:402-423`, `tests/unit/format-gate.contract.test.ts` and `docs/ci.md`
+       (lines 107, 147 and 292-294).
+     - Do not change `FULL_PASS_LINE`.
+   - **The formatter half of WF-2.**
+     - The edit hook runs Oxfmt with the L7 flags (detect `oxfmt` instead of `prettier`).
+     - Fix its message about pre-commit fixes.
+     - Update the `.codex/hooks.json` description and `tests/unit/scripts/agent-hooks.test.ts`.
+
+     Codex users re-trust the hook after its description changes.
+
+   - **`scripts/delete-comments.mjs`.**
+     - It formats through `formatSource(..., "trusted")` with the adapter's ignore patterns.
+     - Re-baseline `delete-comments.test.ts:213-250`.
+     - Point the skill at the Oxfmt check, then run `bun run skills:sync` and the audit-hash refresh.
+     - `ban-source-comments` design D5 names Prettier: amend it (decision 6.12).
+   - **Editor settings and docs.** `.vscode/` has no tracked files, so its settings are new files. Search
+     `docs/ai/skills` for `bunx prettier` too.
+   - **Remove the direct Prettier dependency.** Search every tracked file for callers first. One historical call stays:
+     `docs/qa/admin-workspaces-hillclimb/**/capture-analysis.mjs`, which is protected evidence. Then run
+     `bun install` and the whole unit suite, plus the agent-hooks, delete-comments and format-gate tests. VR-8 needs
+     that run, because only then is Prettier really absent.
+   - **Optional.** Add `bunx turbo run typecheck:programs` to the pull-request branch of the existing `typecheck` job
+     and the fast typecheck stage (risk 10.1).
+2. **FC-2.** One writer, a clean tree, `oxfmt --write` over the repository, nothing else in the commit.
+   - **Check the list first.** FM-1 counted 223 files to change; on 1 December the check lists 261, including files of
+     other active OpenSpec changes, 45 under `docs/prds`, ADRs and skill provenance files. Diff the list against
+     FM-1's and check each new path against `docs/ai/protected-paths.md` and the FM-1 ignore tests.
+   - **In the same commit,** refresh the records that formatting stales (section 8.2; at least the skill audit hashes
+     and the shadcn baseline).
+   - **Run `verify:comments` as an invariant.**
+3. **Blame-ignore.** Add the FC-2 commit to `.git-blame-ignore-revs` (the file does not exist yet).
+4. **Top-up.** After the last develop merge, run `oxfmt --write` again. If it changes anything, add a top-up commit,
+   replayed like FC-2, and list it in `.git-blame-ignore-revs` too.
+
+Verify VR-8 and VR-9 (design section 8). A reviewer replays each formatting commit on its parent (implementation
+guide section 4a).
+
+**2. The cohort upgrade, as its own change (recommended, decision 6.6).**
+
+1. Pick Ultracite 8.3.2 or later with matching Oxlint and Oxfmt, and TSRS tsrs5 or later, each published at least a
+   week earlier.
+2. Re-key the TC-2 patch.
+3. Widen `lint.mts:148-149` for the renamed backend messages, and update the version-pinned tests
+   (`typescript-toolchain.test.ts`, `quality-tsrs-backend.test.ts`, `quality-antislop-patch.test.ts`). Add a VR-4 case
+   in which a backend failure comes with untyped findings and the launcher exits 2.
+4. Add new typed rules to `typedRules`.
+5. Move the L4 fallback to `oxlint-tsgolint` 7.0.2008 or later.
+6. Re-measure. Repair or turn off each new rule's findings, since none can be pending.
+7. Rerun VR-1 to VR-5 and VR-8 on Windows and Ubuntu.
+8. If Oxfmt's output changed, reformat in the same pull request:
+   - as a separate mechanical commit after the last develop merge, listed in `.git-blame-ignore-revs`;
+   - rerun the five renderers with `--check`;
+   - ask for another merge window (decision 6.5).
+
+   A formatter bump without its reformat turns develop red, exactly as FC-1 would.
+
+**3. LC-0, second half, with the new pairs.** Product code, reviewed by a different model. Repair every finding of
+section 4.1:
+
+- the four purity redos on one shared clock, and the support stats per decision 6.4;
+- member care;
+- the two `import/no-duplicates`;
+- the 129 new-pair findings.
+
+Delete the clean pending entries. If review needs it, split this into two pull requests: the clock and member care,
+then the rest.
+
+**4. BC-1.** One comparison of TSRS against the stock backend in a scratch copy at the cutover revision, recorded in
+`evidence.md` (design L4). Use `oxlint-tsgolint` 7.0.2008 or later if the cohort moved.
+
+**5. LC-1, the linter switchover.** The largest pull request before the repairs. This list replaces section 5.2 of
+the 20 November version:
+
+1. **Scripts.** `bun run lint` becomes the typed launcher over the repository, then `lint:query`, then `lint:ui`. Add
+   `lint:fast` and `fix`. Workspace `lint` scripts call the launcher on their own directory; `packages/eve-runtime`
+   now includes `scripts/`. Turbo `lint` tasks are uncached (design L3).
+2. **CI.** Everything goes in the existing `lint` job; add no job.
+   - **The gate.** On every event, run `node tooling/quality/lint.mts --typed` over the repository with the pending
+     list applied. Today's pull-request step covers affected workspaces only.
+   - **Central tests.** Where the E41 imports listed in `records/reports/ts-3.md` resolve as `any`, the gate can miss
+     findings that need the declared type, such as an unhandled promise returned by one of those imports. The VR-7
+     controls cover other imports. TS-3 defers the missing declaration paths to #2732.
+   - **Then** run `bun run lint:query` (the Query bridge per workspace), `bun run lint:ui` (the shadcn bridge) and
+     `bun run verify:lint-pending -- --base "$PENDING_BASE"`. The last is a new package script; it checks the list
+     itself, not the findings outside it.
+   - **The base.** Take it as the `verify:comments` step does: `origin/<base_ref>` on `pull_request` and
+     `github.event.before` on `push`. Add `github.event.merge_group.base_sha` on `merge_group`, which that step does
+     not handle.
+   - **Keep** the `verify:comments` step and its environment.
+3. **Preflight.**
+   - Decide whether `verify-lint-pending` is excluded from the fast profile or scoped by inputs. It runs typed lint over
+     the repository, which takes about 25 seconds and 2 GB.
+   - Change the fast `lint` stage and its pinned argv (`ci-preflight.contract.test.ts:446-455`) in step with the CI
+     lint step.
+   - Update the contract test's stage lists and `docs/ci.md`.
+   - The PL-1 report's preflight and CI edits predate #2726 and are superseded.
+4. **Pre-commit.** The untyped launcher joins the read-only check.
+5. **Re-measure the pending list** on the merged tree, and repair any parity or new-pair finding that appeared since
+   step 3.
+6. **Directives.**
+   - Convert `eslint-disable` and `eslint-enable` in authored sources to `oxlint-*`, outside the shadcn and Query
+     bridge scopes.
+   - Delete the `eslint-disable no-restricted-imports` comments in `tests/**`, where the import tiers do not apply:
+     233 on 1 December, 19 of them in `tests/fixtures`. Decide whether fixtures are in scope.
+   - The ratchet does not count directives.
+   - Extend the tracking-reference check to `oxlint-*` (section 5.3, item 7).
+   - The E64 override is not needed: its comment is gone.
+7. **The shadcn bridge.**
+   - Reduce its ESLint config to what its six rules need (E63), keeping its controls and health check.
+   - Remove the general ESLint configs and plugins, **but keep** `tooling/eslint-config/no-comments.mjs`,
+     `comment-baseline.json` and `@typescript-eslint/parser`, or move them with their importers.
+   - Retire or repoint `verify:eslint`'s three callers: `package.json`, the `verify-eslint` preflight stage with its
+     contract entries, and `ci.yml:175`.
+8. **Core's own rules** (decision 6.3). Run `node scripts/verify/eslint-parity.mts --write` first.
+   - **The full list is its unexpected gaps.** After step 0's `--write` there are five: the three tenant rules,
+     `core/no-comments` and `react/no-deprecated` (decision 6.7).
+   - **Seeds.** The seeded violations cover the AL-2671 behaviour of section 5.5.
+   - **Prove them through `bun run lint`,** not only through a root run over a list of files. Such a run once skipped
+     Admin's tenant-navigation rule.
+   - **Tests.** Port or keep `tests/unit/front/client-base-path.test.tsx`,
+     `tests/unit/scripts/tenant-navigation-organization-id.test.ts` and `tests/unit/scripts/no-comments-lint-rule.test.ts`.
+   - **The public-content boundary check** in `packages/api` (PL-2 report) is handled the same way.
+9. **Retire the parity generator.** Move its seeded violations into the config smoke test; delete the generator, its
+   record and the test that compares them.
+10. **`react/no-deprecated`** per decision 6.7.
+11. **Docs.**
+    - A first `docs/ai/rules/code-quality.md`, which links or absorbs the comment-ban rule now in
+      `docs/ai/rules/general.md`.
+    - The "Enforcement" section of `docs/guides/architecture/data-access-boundary.md`, which changed after the merge.
+    - The AGENTS routing.
+12. **WF-2, the lint half, in this pull request.** Without it, removing the ESLint configs breaks the edit hook in all
+    three harnesses.
+    - Swap the edit hook's ESLint call to the untyped launcher.
+    - Check that it still reports `core/no-comments`.
+    - Update `agent-hooks.test.ts` and the `.codex/hooks.json` description.
+13. Verify VR-4, VR-6, VR-9 and VR-10.
+
+**6. M1 and M2.**
 
 - **M1.** Apply the fix of `anti-slop/require-readable-spacing` and format, repeating until nothing changes, as one
-  commit. It clears 43,919 findings (13,771 product, 25,122 tests, 5,026 scripts). Check typecheck, tests, and that
-  the test names in the unit run's report are unchanged.
-- **M2.** Safe autofix rules, one commit per rule, each gated by typecheck and tests; revert files that fail and
-  leave them to manual repair. A trial at the plan's base showed a bulk type-import fix breaking 108 compile sites
-  (E27), so `import/consistent-type-specifier-style` (990 findings) needs care.
+  commit. It clears 65,667 findings. Check typecheck, tests, unchanged test names and `verify:comments`.
+- **M2.** Safe autofix rules, one commit per rule, each gated by typecheck, tests and `verify:comments`.
+  - Run `--write` when a count drops.
+  - Revert a file whose count rises, or that fails, and leave it to manual repair.
+  - `import/consistent-type-specifier-style` (1,388 findings) needs care: a bulk trial broke 108 compile sites (E27).
 
-### 5.4 Repairs (MK-1, then RS-\*)
+**7. MK-1, then RS-\*.**
 
-- **MK-1 first.** Sort the 1,477 `anti-slop/no-module-mocking` findings (all in tests, over 400 files) into mocks
-  of an external boundary and mocks of Core's own modules; add the three evasion checks; add the payment secret key
-  to the keys the unit setup deletes (design section 4.5).
-- **RS-\*.** One pull request per workspace or rule group. Each deletes its pending entries, adds a seeded violation
-  per rule it turns on, follows the forbidden-repairs list of design section 4.5, and is reviewed by a different
-  model from its author (implementation guide section 4). Section 6 sizes them.
+- **MK-1.** Sort the 2,036 `anti-slop/no-module-mocking` findings into mocks of an external boundary and mocks of
+  Core's own modules. Add the three evasion checks, and add the payment secret key to the keys the unit setup deletes
+  (design section 4.5).
+- **RS-\*.** One pull request per workspace or rule group.
+  - Each deletes its pending entries, adds a seeded violation per rule it turns on, and follows design section 4.5 and
+    section 5.3 above.
+  - Each is reviewed by a different model.
+  - Section 9 sizes them.
 
-### 5.5 Close-out (WF-5, WF-7, PF-1, CL-1, OS-1)
+**8. The compiler to TypeScript 7.1 stable** (decision 6.6). One change: the alias, the 16 pins, the lockfile, the
+verifier and its test, a rehearsed rollback, and the matching TSRS.
 
-Update the rulebook, the routing and the canonical Ultracite skill; observe the edit hook in each harness; record
-time and memory before and after; delete the pending list and its check; turn on unused-directive errors; run the
-final verification (VR-12) on a fresh install; hold the independent final review; write the final handoff; validate
-and reconcile the OpenSpec change. Delete this file.
+**9. Close-out** (WF-5, WF-7, PF-1, CL-1, OS-1):
 
-## 6. Numbers and analysis
+- Update the rulebook, the routing and the canonical Ultracite skill.
+- Observe the edit hook in each harness.
+- Record time and memory before and after.
+- Delete the pending list and its check, and turn on unused-directive errors.
+- Run VR-12 on a fresh install, then hold the independent final review.
+- Write the final handoff. Validate and reconcile the OpenSpec change: design section 5 step 4 and E64 get a
+  superseded note, and the comment baseline belongs to `ban-source-comments`, outside "No Baseline Remains".
+- Delete this file.
 
-Measured on Ubuntu at the merge commit `71dde57a3`, with every policy rule on. `lint-counts.json` has every row;
-regenerate it with `node scripts/verify/lint-pending.mts --counts`.
+## 8. Resuming
 
-- **98,639 typed findings:** 28,683 in product code, 62,045 in tests, 7,911 in scripts and tooling.
-- **98,626 of them are pending** in 844 entries under 36 repair tasks. The other 13 are from rules ESLint enforces
-  today (section 5.2, item 4).
-- **One rule is 45 percent of the total:** `anti-slop/require-readable-spacing`, 43,919, cleared by M1.
-- After M1 about **55,000** remain. How many of those M2 clears is unknown until M2 runs; a trial of every safe fix
-  at the plan's base left about 33,000 (E25), under an older policy.
-- **The total was 93,883 one merge earlier.** Pull request #2734 alone added 4,756 findings: 3,419 in tests, 976 in
-  product code, 361 in scripts. Nothing checks new code against the new policy until LC-1, so every week of pause
-  adds repair work, mostly in tests.
+### 8.1 First steps
+
+1. Read this file, then `tasks.md`, then `implementation-guide.md`, then `records/README.md`. Read design sections as
+   each step needs them.
+2. Check what merged since this file's revision. `git log --oneline 6cf20a1ea..origin/develop` filtered to
+   `scripts/`, `tooling/`, `package.json`, `.github/`, `.husky/`, `oxlint.config.mts` and this directory shows the
+   drift.
+3. Start a new branch from develop, run `bun install --frozen-lockfile`, and regenerate the records of section 8.2.
+4. Run the checks of section 8.3. Fix what the drift broke before starting new work.
+5. Continue with section 7 from step 0.
+
+### 8.2 Records to regenerate
+
+<!-- prettier-ignore -->
+| Record | State on 1 December | Goes stale when | Regenerate |
+|---|---|---|---|
+| `bun.lock` | current | a manifest changes | `bun install`, then `bun run verify:bun-lock-drift` and `bun run verify:workspace-contract` |
+| `program-inventory.json` (this directory) | **stale**: `--check` fails; it records 4,470 TypeScript files of 5,089 tracked | a tracked TypeScript file or `tsconfig` is added or removed | `node scripts/verify/typescript-programs.mts --write`, format, then `--check`. A new `tsconfig` also needs an entry in that script |
+| `tooling/quality/eslint-parity.json` | **stale**: `--check` fails (`core/no-comments`, the AL-2671 changes, eve-runtime `scripts/`, two root Playwright configs) | an ESLint config changes, or a new JS or TS file appears where the root ESLint config applies | `node scripts/verify/eslint-parity.mts --write`; add `core/no-comments` to the pinned gap list in `quality-eslint-parity.test.ts`. Nothing in the unit run detects drift |
+| `tooling/quality/pending.json` | **stale**: eight clean entries | develop adds or removes findings | `node scripts/verify/lint-pending.mts --base origin/develop`; delete the entries it reports as clean. It refuses added or widened entries (section 4.1) |
+| `lint-counts.json` (this directory) | current at `6cf20a1ea` (this pull request) | the same | `node scripts/verify/lint-pending.mts --counts`, written to the file and formatted |
+| `tooling/eslint-config/comment-baseline.json` | current (owned by `ban-source-comments`) | a commit deletes comments, or deletes or renames a commented file; or a develop merge conflicts on its lines | `bun run verify:comments -- --write`, then `bun run verify:comments`. Never to cover growth. On a merge conflict, never hand-merge: take either side, then `--write` |
+| shadcn upstream baseline | current | a file it hashes changes | `node scripts/verify/shadcn-diff.mjs --refresh-local <paths>`; `--refresh-diffs <paths>` contacts the registry |
+| Skill audit hashes and mirrors | current | skill tooling or a skill changes | `bun run skills:sync` on Linux, then `node scripts/update-skill-audit-hashes.mjs` |
+
+### 8.3 Checks to run
+
+These run on Linux:
+
+- `bun run verify:workspace-contract`, `bun run verify:typescript-toolchain` and `bun run typecheck --force`.
+- `node tooling/quality/lint.mts --typed`. Expect the findings of section 4.1 until LC-0 is done.
+- `node scripts/verify/lint-pending.mts` and `node scripts/verify/eslint-parity.mts --check`.
+- `bun run lint:query`. Expect member care until LC-0 is done.
+- `bun run verify:comments`.
+- The test files `tests/unit/scripts/quality-*.test.ts`, `typescript-*.test.ts`, `format*.test.ts`,
+  `shadcn-diff*.test.ts`, `comment-ratchet.test.ts`, `delete-comments.test.ts` and `agent-hooks.test.ts`, plus
+  `tests/unit/format-gate.contract.test.ts`.
+- The five document renderers with `--check` (FM-3).
+- `bun run ci:preflight`. Pre-push runs the fast profile; run the full profile before a pull request that changes
+  gates.
+
+## 9. Numbers
+
+Measured on Ubuntu at `6cf20a1ea` with every policy rule on. `lint-counts.json` has every row.
+
+- **146,691 typed findings:** 34,641 in product code, 101,483 in tests, 10,567 in scripts and tooling. 146,555 are
+  under the 842 pending entries; 136 are not (section 4.1).
+- **One rule is 45 percent of the total:** `anti-slop/require-readable-spacing`, 65,667, cleared by M1. About 81,000
+  remain after M1. How many M2 clears is unknown until it runs.
+- **The slow part** is about 26,000 findings on unsafe types and assertions. That covers `no-non-null-assertion`
+  (5,794), `no-unsafe-type-assertion` (4,942), the safety-comment rule (7,134; decision 6.1), `no-unsafe-member-access`
+  (3,801), `no-unsafe-assignment` (2,611) and `anti-slop/no-unsafe-dictionary-type` (2,108). Each needs a real repair,
+  and many sit on money, tenant or auth paths where design section 4.5 demands a preservation test first. The 2,036
+  module mocks are the other slow part.
+- **Typed lint over the repository** took 25 seconds of wall time, about 158 seconds of CPU and 1.9 GB of peak memory
+  on Ubuntu. `oxfmt --check` took under 2 seconds and lists 261 files.
 
 <!-- prettier-ignore -->
 | Repair task | Entries | Findings | | Largest rules (all areas) | Findings |
 |---|---:|---:|---|---|---:|
-| `RS-tests` | 126 | 58,035 | | `anti-slop/require-readable-spacing` (M1) | 43,919 |
-| `RS-packages-api` | 53 | 9,361 | | `eslint/curly` | 7,388 |
-| `RS-apps-admin` | 50 | 7,757 | | `anti-slop/require-safety-comment-for-type-assertion` | 4,531 |
-| `RS-scripts` | 35 | 6,870 | | `typescript/no-unsafe-type-assertion` | 3,074 |
-| `RS-packages-ui` | 46 | 3,028 | | `typescript/no-non-null-assertion` | 2,798 |
-| `RS-apps-factory-console` | 44 | 2,893 | | `typescript/no-unsafe-member-access` | 2,417 |
-| `RS-typescript` | 31 | 991 | | `typescript/no-unsafe-assignment` | 2,129 |
-| `RS-packages-auth` | 40 | 990 | | `unicorn/text-encoding-identifier-case` | 1,946 |
-| `RS-unicorn` | 42 | 974 | | `anti-slop/no-module-mocking` (MK-1) | 1,477 |
-| `RS-packages-database` | 37 | 908 | | `anti-slop/no-unsafe-dictionary-type` | 1,435 |
-| `RS-apps-missionary` | 35 | 897 | | `vitest/prefer-expect-resolves` | 1,309 |
-| `RS-packages-eve-runtime` | 29 | 808 | | `anti-slop/no-runtime-typeof` | 1,259 |
-| the other 24 tasks | 276 | 5,114 | | `vitest/consistent-test-it` | 1,077 |
+| `RS-tests` | 126 | 95,274 | | `anti-slop/require-readable-spacing` (M1) | 65,667 |
+| `RS-packages-api` | 53 | 12,745 | | `eslint/curly` | 11,559 |
+| `RS-scripts` | 35 | 9,344 | | `anti-slop/require-safety-comment-for-type-assertion` | 7,134 |
+| `RS-apps-admin` | 49 | 8,655 | | `typescript/no-non-null-assertion` | 5,794 |
+| `RS-packages-ui` | 46 | 3,285 | | `typescript/no-unsafe-type-assertion` | 4,942 |
+| `RS-apps-factory-console` | 44 | 2,893 | | `typescript/no-unsafe-member-access` | 3,801 |
+| `RS-packages-auth` | 40 | 1,921 | | `vitest/prefer-expect-resolves` | 3,699 |
+| `RS-unicorn` | 42 | 1,376 | | `typescript/no-unsafe-assignment` | 2,611 |
+| `RS-typescript` | 31 | 1,345 | | `unicorn/text-encoding-identifier-case` | 2,381 |
+| `RS-apps-missionary` | 35 | 1,244 | | `vitest/valid-expect` | 2,303 |
+| `RS-apps-donor` | 39 | 1,173 | | `anti-slop/no-unsafe-dictionary-type` | 2,108 |
+| `RS-packages-database` | 37 | 984 | | `anti-slop/no-module-mocking` (MK-1) | 2,036 |
+| the other 24 tasks | 265 | 6,316 | | `anti-slop/no-runtime-typeof` | 1,533 |
 
-**Where the effort is.** Many of the large rules have safe or near-mechanical fixes (`curly`, the unicorn and
-vitest style rules, type-import style). The slow part is the roughly 17,000 findings about unsafe types and
-assertions (`no-unsafe-*`, `no-non-null-assertion`, the two type-assertion rules, `strict-boolean-expressions`),
-because each needs a real repair and many sit on money, tenant or auth paths where design section 4.5 demands a
-preservation test first. The 1,477 module mocks are the other slow part. Tests hold twice the findings of product
-code, so the test areas decide the schedule.
+## 10. Risks and known problems
 
-**Costs observed.** Typed lint over the repository takes 25 to 45 seconds and about 1.5 GB of memory on Linux. The
-pre-push gate takes 24 to 45 minutes and only one runs at a time on the shared machine; the wait for its lock has
-been up to 25 minutes. About twenty pushes so far.
-
-## 7. Resuming on a changed codebase
-
-### 7.1 First steps
-
-1. Read this file, then `tasks.md`, then `implementation-guide.md`.
-2. Find out what merged: the state of #2731 and of every pull request in section 7.2.
-3. If #2731 is still open, merge develop into its branch (never rebase or force-push a pushed branch here) and
-   resolve conflicts with section 7.2. If #2731 has merged, branch from develop for the next pull request.
-4. `bun install --frozen-lockfile`, then regenerate the records of section 7.3 in order.
-5. Run the checks of section 7.4. Fix what the merge broke before starting new work.
-6. Re-check the assumptions of section 7.5.
-7. Continue with section 5 from the top.
-
-### 7.2 The other stack, and what each part changes for this work
-
-<!-- prettier-ignore -->
-| Pull request | What it does | What to do here when it has merged |
-|---|---|---|
-| #2716 (AL-2706) | Replaces byte pins in the acceptance suites with rule assertions, including the three suites that pin `ci.yml` (#2153, #2201, #2221) | `ci.yml` can be edited normally. Add a pull-request step that runs `bunx turbo run typecheck:programs`; then the unit test `typescript-root-programs.test.ts` may stay as a second guard or go |
-| #2725 (AL-2707) | Makes Shadscan advisory and retires its ledger; edits `ci.yml`, `.husky/pre-commit`, `ci-preflight.mjs`, `package.json`, `tooling/shadscan/findings.json` | In `findings.json` take develop's side: this branch only refreshed proof hashes there. Stop refreshing Shadscan proofs (section 7.3). Keep both sides' `package.json` script edits |
-| #2723 (AL-2704) | Makes React Doctor advisory and retires its ledger | Nothing to merge by hand. This change never edits the React Doctor ledger (owner ruling of 18 November 2026) |
-| #2726 (AL-2710, AL-2711) | Speeds up pre-push, shards the required unit run, adds the agent edit hook; edits `ci.yml`, `ci-preflight.mjs`, its contract test, `scripts/verify/shadcn-diff.mjs`, hook registrations | Re-apply SD-1's changes to `shadcn-diff.mjs` (the SD-1 report lists the functions changed) and rerun `shadcn-diff-refresh.test.ts` with the existing shadcn-diff suites. Check that the new quality tests land in a shard and pass there. WF-2 can now be done |
-| #2727 (AL-2708) | PostgREST contract tests in CI; edits `package.json` | Keep both sides' script edits |
-| #2722 (AL-2709) | Lets the factory land pull requests through a merge queue | Pushes and required checks may work differently; read its docs before the next push |
-
-Files the two switchovers will edit and the stack also edits: `.github/workflows/ci.yml`, `.husky/pre-commit`,
-`scripts/verify/ci-preflight.mjs`, `tests/unit/scripts/ci-preflight.contract.test.ts`, the hook registrations
-(`.claude/settings.json`, `.codex/hooks.json`, `.cursor/hooks.json`) and `package.json`. Build the switchovers on
-develop's structure at that time. On a conflict keep the applicable edits from both sides; never take one side
-wholesale (design L12).
-
-### 7.3 Records to regenerate after any merge, in this order
-
-<!-- prettier-ignore -->
-| Record | Goes stale when | Regenerate |
-|---|---|---|
-| `bun.lock` | `package.json` conflicts are resolved | `bun install`, then `bun run verify:bun-lock-drift` and `bun run verify:workspace-contract` |
-| `program-inventory.json` (this directory) | any tracked TypeScript file or `tsconfig` is added or removed | `node scripts/verify/typescript-programs.mts --write`, format it, then `--check`. A new `tsconfig` also needs an entry in that script, or `typescript-programs.test.ts` fails |
-| `tooling/quality/eslint-parity.json` | an ESLint config changes, or the first JavaScript file appears in a directory the root ESLint config covers | `node scripts/verify/eslint-parity.mts --check` shows drift and `--write` regenerates. A rule the generator cannot map becomes an unexpected gap: decide it (section 5.2, item 8) and add it to the pinned list in `quality-eslint-parity.test.ts`. Nothing in the unit run detects drift (section 4.1) |
-| `tooling/quality/pending.json` | develop adds or removes findings | Run `node tooling/quality/lint.mts --typed --format json` and `node scripts/verify/lint-pending.mts --base origin/develop`. Delete entries the verifier reports as clean. A finding from a rule with no entry is repaired; an entry may be added only while #2731 has not merged, because afterwards the verifier refuses added or widened entries |
-| `lint-counts.json` (this directory) | the same | `node scripts/verify/lint-pending.mts --counts`, written to the file and formatted |
-| Shadscan proof hashes (`tooling/shadscan/findings.json`) | a cited file changes (any `package.json`); **only while the ledger exists** | Re-check the entry's claim, then set the proof's hash to the SHA-256 of the file's bytes; `bun run verify:shadscan` |
-| shadcn upstream baseline | a file it hashes changes | `node scripts/verify/shadcn-diff.mjs --refresh-local <paths>`; `--refresh-diffs <paths>` for upstream diffs (contacts the registry) |
-| Skill audit hashes and mirrors | skill tooling or a skill changes | `bun run skills:sync` on Linux, then `node scripts/update-skill-audit-hashes.mjs` |
-| Acceptance pins | a pinned file changes; **only while byte pins exist** | Re-check what the pin protects; update it with a comment naming this change, keeping the check (design L12) |
-
-### 7.4 Checks to rerun after the merge
-
-`bun run verify:workspace-contract`, `bun run verify:typescript-toolchain`, `bun run typecheck --force`,
-`node tooling/quality/lint.mts --typed` (expect only the known parity findings), `node scripts/verify/lint-pending.mts`,
-`node scripts/verify/eslint-parity.mts --check`, `bun run lint:query`, the test files
-`tests/unit/scripts/quality-*.test.ts`, `typescript-*.test.ts`, `format*.test.ts` and `shadcn-diff*.test.ts`, the five
-document renderers with `--check` (FM-3), then `bun run ci:preflight` on Linux.
-
-### 7.5 Assumptions to re-check
-
-- **Tool versions.** TypeScript 7.1 may have left beta, and TSRS, Oxlint and Ultracite will have newer releases. Do
-  not upgrade inside a task. Design L1 makes an upgrade its own change: qualify the four tools together and rerun
-  VR-1 to VR-5 and VR-8. Two local workarounds exist only because of the pinned versions and should be re-tested on
-  any upgrade: the Ultracite alias patch (TC-2) and the explicit `/**` form of every import pattern (E81).
-- **The pending list's base.** The verifier compares against `origin/develop` by default. Once #2731 is on develop,
-  a pull request that adds findings for a rule with no pending entry fails typed lint, but nothing runs typed lint
-  in CI until LC-1. So develop can collect findings that LC-1 must then repair or, in its own first commit, record.
-- **New unit tests in develop.** Tests written during the pause follow ESLint's rules, not the new policy. Expect
-  the test areas to have grown.
-- **The other stack's shape.** Section 7.2 describes the pull requests as they were on 20 November 2026.
-
-## 8. Decisions taken that the owner may want to review
-
-1. **`react/no-deprecated` is a stated partial gap.** Oxlint 1.94.0 has no equivalent. React 19.3.1 no longer exports
-   most of what it flags, and `react/no-find-dom-node`, `react/no-render-return-value` and `react/no-unsafe` (with
-   `checkAliases`) stay on. Legacy calls whose return value is unused, and a few streaming and test-utility APIs,
-   are not covered. The alternative is to keep this one rule on an ESLint bridge.
-2. **Four import restrictions are stricter than ESLint's were**, each with no finding today: the health route keeps
-   tiers 0 and 1; the two motion modules keep the cross-app ban; the 12 table-boundary files keep the UI layer's
-   Supabase bans; Factory Console's `src/` and all of `tooling/**` are covered.
-3. **Root `tests/**` and `scripts/**` stay outside the import tiers**, as under ESLint. `tests/**` imports app code
-   746 times on purpose.
-4. **`ci.yml` was not edited.** Three acceptance suites pin its bytes. The root type-check is wired through Turbo
-   and a unit test instead (section 9, item 1).
-5. **The root program is `tsconfig.root.json`, not a root `tsconfig.json`**, so React Doctor's audit and the shadcn
-   view do not pick it up. The cost: typed lint sees the 12 root files only in a looser default program;
-   `typecheck` still compiles them strictly.
-6. **`scripts/shadcn/add-shadcnuikit.ts` declares its one `Bun` call locally** instead of installing `@types/bun`.
-7. **The typed controls for the central tests** write temporary `typed-control-*` folders under `tests/**` during
-   the unit run and remove them afterwards; they add about nine seconds.
-8. **The three tenant rules of E82 are recorded as gaps, not yet solved.** How LC-1 carries them (Oxlint's JS plugin
-   loader, or a third ESLint bridge) is undecided until both are tested; design L10 says so and asks for a focused
-   review of that paragraph when work resumes.
-9. **The parity test reads the committed record instead of the live ESLint configs** (section 4.1), so that other
-   work is not blocked by this migration's bookkeeping during the pause.
-10. **#2731 is larger than the plan intended** (about 235 files, 129 of them test fixtures). It holds the compiler
-    together with the formatter and linter preparation. Recommendation: merge it as it stands before the
-    switchovers, since everything in it except the compiler and the root type-check is inactive; then one pull
-    request per step of section 5. Note that merging it switches every type-check and build to TypeScript
-    7.1.0-beta.
-
-## 9. Risks and known problems
-
-1. **Pull-request CI type-checks only affected workspaces.** A change to root configuration, `scripts/` or
-   `tooling/` alone selects no workspace, so the Turbo task `typecheck:programs` does not run there. The unit test
-   `typescript-root-programs.test.ts` covers the gap. Replace or complement it with a CI step once `ci.yml` can be
-   edited (section 7.2, #2716).
-2. **One record is checked in the unit run and can fail other people's pull requests:** program coverage. A new
-   `tsconfig` that `scripts/verify/typescript-programs.mts` does not classify fails `typescript-programs.test.ts`,
-   and the message names the fix. The parity list is deliberately not checked there (section 4.1), so it can go
-   stale unnoticed: run its `--check` on resuming, and expect more rules like those of E82.
-3. **Generated output is formatted by Oxfmt while the gate still checks with Prettier.** Today the two agree on
-   every generated file. If a regeneration during the pause produces output Prettier rejects, finish FC-1 rather
-   than hand-format.
+1. **Pull-request CI type-checks only affected workspaces.** A change only to root configuration, `scripts/` or
+   `tooling/` may select no workspace, so `typecheck:programs` does not run; the unit test
+   `typescript-root-programs.test.ts` covers the gap. `ci.yml` steps can now be edited, so add the step (section 7,
+   step 1).
+2. **Program coverage is checked in the unit run.** A new `tsconfig` that `scripts/verify/typescript-programs.mts`
+   does not classify fails `typescript-programs.test.ts`; the message names the fix. The parity list is deliberately
+   not checked there, so it goes stale unnoticed: run its `--check` on resuming.
+3. **Generated output is formatted by Oxfmt while the gate checks with Prettier.** The two agree on every generated
+   file today. If a regeneration produces output Prettier rejects, finish FC-1 rather than hand-format.
 4. **TypeScript 7.1.0-beta is a beta.** If it blocks a gate, the rollback of design L8 is one forward commit.
-5. **Develop keeps adding findings** until LC-1 gates lint: 4,756 from one pull request (section 6). It also adds
-   ESLint rules of Core's own (E82), each of which LC-1 has to carry.
-6. **`verify:shadcn-diff` depends on a rate-limited public registry.** It failed two pushes with "shadcn CLI
-   coverage failed" and passed after a wait. It retries only on HTTP 502 to 504.
-7. **Automated review was thin on #2731.** One reviewer skips pull requests over 100 files, and two others were at
-   their usage limits for most of the work. Linux runs and the full pre-push gate carried verification. An
-   independent review of #2731 before it merges would be worth its cost.
-8. **The admin build job lacks `PAYLOAD_SECRET` in `ci.yml`.** This predates the change; it is noted in #2731.
+5. **Develop keeps adding findings, and new pairs cannot be parked.** Section 5.6 has the growth. Every new rule and
+   workspace pair must be repaired before typed lint gates.
+6. **The comment ban and this plan conflict until section 6 is decided.** A brief written from the unamended design
+   (a `SAFETY:` comment, a reason comment in config, a reused LC-0 hunk) fails `verify:comments` in CI.
+7. **#2731 merged without an independent review of its final head.** One reviewer skipped it for size and two others
+   were at their limits. Decision 6.9.
+8. **The formatter landing races develop.** Strict up-to-date checks and 8 to 23 merges a day mean the formatting
+   commit goes stale quickly; plan the window (decision 6.5) and the top-up commit. Open pull requests at that time
+   need a develop merge and a format run.
+9. **The admin build job lacks `PAYLOAD_SECRET` in `ci.yml`.** This predates the change and is still true at
+   `6cf20a1ea`.
 
-## 10. What cost time, and what to do differently
+## 11. What cost time, and what to do differently
 
-- **Verify on Linux before believing a delegate's test run.** Delegates work on Windows, where the wider suites
-  fail for environment reasons (147 failures in one run that had one real failure on Linux).
-- **Derived records multiply.** Almost every commit staled one of the records in section 7.3 and failed a hook or
-  the gate once. Regenerate all of them before each commit; a single script that does so would repay itself.
-- **Any `package.json` edit stales Shadscan proofs** while that ledger exists. Batch manifest edits.
-- **Stacked branches and the gate.** Pushing two branches together starts a duplicate CI run whose cancellation
-  looks like failures. Push one branch at a time.
+- **Verify on Linux before believing a delegate's test run.** Delegates on Windows saw 147 failures in a run that had
+  one real failure on Linux.
+- **Derived records multiply.** Almost every commit staled one of the records in section 8.2 and failed a hook or the
+  gate once. Regenerate all of them before each commit; a single script that does so would repay itself.
+- **Push one branch at a time.** Pushing two stacked branches together starts a duplicate CI run whose cancellation
+  looks like failures.
 - **Check the install after switching branches.** A stale `node_modules` from the other branch failed one gate run.
-- **A policy change can break an earlier task's controls.** PL-1 turned off the rule TS-3's typed controls used,
-  and the pending list hid it in the test folders. The controls now bypass the pending list and use a rule the
-  policy keeps.
-- **Engines differ in small ways that only a comparison shows.** The import-pattern depth difference (E81) was
-  found by running both engines over every import specifier in the tree; a literal port would have opened holes.
-- **Briefs for delegates should say which protected files exist.** One patch edited two acceptance pins and missed
-  a third; the fix was to avoid the pinned file altogether.
+- **A policy change can break an earlier task's controls.** PL-1 turned off the rule TS-3's typed controls used, and
+  the pending list hid it. Controls now bypass the pending list and use a rule the policy keeps.
+- **Engines differ in small ways that only a comparison shows.** The import-pattern depth difference (E81) was found
+  by running both engines over every import specifier.
+- **Briefs must name the protected files and the comment ban.** One patch edited two acceptance pins and missed a
+  third. Today the bigger trap is the ban: say in every brief that no file may gain a comment.
 - **A review by a different model earns its cost on product code.** The LC-0 repairs passed typed lint, five
-  typechecks and 418 tests, and the review still rejected nine of seventeen by rerendering the same mounted view
-  across a date boundary and by compiling a consumer against the changed types. Ask for those two probes in every
-  repair brief.
+  typechecks and 418 tests, and the review still rejected nine of seventeen.
 
-## 11. Records
+## 12. Records
 
 - **In this directory:** the plan and its records (section 2).
-- **Delegate briefs, reports and patches** for every task are kept by the coordinator outside the repository; the
-  reports name the exact edits proposed for later steps (PL-1, PL-2, QB-1, SD-1, TS-3). Ask the coordinator's
-  thread for them.
-- **Evidence added during implementation:** E80 (Vitest listing), E81 (import-pattern depth) and E82 (the three new
-  ESLint rules and the growth in findings) in `evidence.md`.
+- **`records/`:** the delegate briefs, their reports and the LC-0 patch, copied from the coordinator's private
+  folder on 1 December 2026. The reports name the exact edits proposed for later steps; section 7 says where those
+  are superseded. `records/README.md` is the index.
+- **Not published:** the owner's assignment and research handoff (see the header of `design.md`), the council's raw
+  round transcripts (summarized in `council-record.md`), the coordinator's running log and its machine-specific
+  scripts. They stay with the owner.
+- **Evidence added during implementation:** E80 (Vitest listing), E81 (import-pattern depth), E82 (three new ESLint
+  rules and the growth in findings), E83 (the re-measurement of 1 December 2026) and E84 (upstream releases on
+  1 December 2026) in `evidence.md`.
