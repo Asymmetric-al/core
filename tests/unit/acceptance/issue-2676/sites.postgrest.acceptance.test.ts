@@ -750,7 +750,24 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           await routeRequest("/api/admin/sites", { name: "Forged Site" }),
         );
         expect(created.status).toBe(403);
-        expect((await created.json()).code).toBe("NOT_PERMITTED");
+        expect((await created.json()).code).toBe("FORBIDDEN");
+        expect(await snapshotOther()).toEqual(before);
+        const direct = await fetch(url + "/rest/v1/rpc/create_site", {
+          method: "POST",
+          headers: {
+            apikey: anon!,
+            authorization: "Bearer " + token,
+            "Content-Type": "application/json",
+            "x-asym-tenant": other,
+            "x-asym-assignment": forgedAssignment,
+          },
+          body: JSON.stringify({
+            p_tenant_id: other,
+            p_name: "Refused fixture",
+          }),
+        });
+        expect(direct.status).toBe(403);
+        expect(await direct.json()).toMatchObject({ code: "42501" });
       } finally {
         forged = false;
       }
