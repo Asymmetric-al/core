@@ -45,9 +45,18 @@ describe.skipIf(!ADMIN_URL)(
       expect(a.message).toBe(message);
     };
 
-    const accepted = (a: Attempt, why: string) => {
+    const accepted = (
+      a: Attempt,
+      why: string,
+      expected?: Record<string, unknown>,
+    ) => {
       expect(a.ok, `${why}: ${refusal(a)}`).toBe(true);
       expect(a.rows, `${why} must write exactly one row`).toHaveLength(1);
+      if (expected)
+        expect(
+          a.rows[0],
+          `${why} must persist the written value`,
+        ).toMatchObject(expected);
     };
 
     async function legacyDonation(side: Tenant) {
@@ -187,7 +196,7 @@ describe.skipIf(!ADMIN_URL)(
           db,
           `INSERT INTO public.contribution_refund_attempts
              (tenant_id, donation_id, idempotency_key, requested_amount, correction_id)
-           VALUES ($1, $2, $3, 1000, $4) RETURNING id`,
+           VALUES ($1, $2, $3, 1000, $4) RETURNING id, correction_id`,
           [tenant, donation, `guard-${randomUUID()}`, correctionId],
         );
 
@@ -209,6 +218,7 @@ describe.skipIf(!ADMIN_URL)(
           accepted(
             await insertAttempt(A.tenant, donationA, correctionA),
             "control: an attempt with the organization's own correction for that donation",
+            { correction_id: correctionA },
           );
           refused(
             await insertAttempt(A.tenant, donationB, null),
@@ -241,13 +251,14 @@ describe.skipIf(!ADMIN_URL)(
           const update = (set: string, value: string) =>
             attempt(
               db,
-              `UPDATE public.contribution_refund_attempts SET ${set} = $2 WHERE id = $1 RETURNING id`,
+              `UPDATE public.contribution_refund_attempts SET ${set} = $2 WHERE id = $1 RETURNING id, correction_id`,
               [id, value],
             );
 
           accepted(
             await update("correction_id", correctionA),
             "control: linking the organization's own correction",
+            { correction_id: correctionA },
           );
           refused(
             await update("donation_id", donationB),
@@ -296,6 +307,7 @@ describe.skipIf(!ADMIN_URL)(
               `UPDATE public.legal_entity_receipt_sequences SET next_number = 6 ${where} RETURNING next_number`,
             ),
             "control: advancing the receipt number",
+            { next_number: "6" },
           );
           refused(
             await write(
@@ -483,7 +495,9 @@ describe.skipIf(!ADMIN_URL)(
             );
 
           accepted(await setAttempts(3), "control: rewriting the same count");
-          accepted(await setAttempts(4), "control: counting one more attempt");
+          accepted(await setAttempts(4), "control: counting one more attempt", {
+            process_attempts: 4,
+          });
           refused(
             await setAttempts(2),
             "23514",
