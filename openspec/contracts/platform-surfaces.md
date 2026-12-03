@@ -727,6 +727,24 @@ The **`asym` CLI** MUST be non-interactive by default, emit deterministic `--jso
 
 <!-- prettier-ignore-start -->
 
+<a id="contract-bcac29727b93aed47a3c"></a>
+
+## Donor Portal As The Donor Self-Service Surface
+
+<!-- BEGIN CONTRACT {"id":"bcac29727b93aed47a3c","name":"Donor Portal As The Donor Self-Service Surface"} -->
+
+The donor/supporter portal (`apps/donor`) SHALL be the unified self-service home for all non-staff, non-appointed-missionary people (`ADR-0242`, `ADR-0243`, `ADR-0245`). It MUST let supporters manage giving, recurring gifts, payment methods, receipts, and statements alongside context-gated tabs that appear only when relevant to that person: **Ministry Updates & Prayer** (financial donors and approved non-donor prayer partners with zero financial-donor prerequisite), **My Campaigns** (Phase 36 P2P/trip fundraising), **My Trips & Events** (Phase 37 registrations and trip dashboards), and **My Journey / Application** (Phase 41 mobilization applications). People graduate to the Missionary Workspace only upon actual missionary appointment.
+
+The portal SHALL feel calm, clear, confidence-building, and easy to use, styled with the organization's bounded, WCAG-AA-enforced, data-only **Unified Tenant Brand Version** (`ADR-0243` — zero custom CSS, zero-FOUC SSR CSS tokens, Core structure/layout/status colors locked). It MUST highlight the most common donor actions clearly and MUST NOT bury them inside staff workflows, internal terminology, or operational detours.
+
+It MUST NOT be modeled as a Site or become a staff operations surface; accounts and authorized history SHALL remain Tenant-wide across all Sites. Per Phase 24 D57/D58, as amended on 2026-12-02 by the owner's decision on item 61 (superseding the 2026-11-24 home-domain hosting clause and the 2026-12-01 `give.ministry.org` hosting clause), sign-in, callbacks, session cookies, and the Donor Portal SHALL be served only on names Core controls, with one stable Tenant Donor Account Brand. A Tenant-owned public Site MAY hand off to Core's name for sign-in and return to an allowed public page on an active name of the same Tenant, and MUST NOT serve any sign-in form, callback, session cookie, session-cookie-setting route, or session-cookie-refresh. Neither the Default Site nor the entry Site SHALL fragment or reskin that account experience; source-Site attribution MAY remain visible on authorized gift records.
+
+<!-- END CONTRACT -->
+
+<!-- prettier-ignore-end -->
+
+<!-- prettier-ignore-start -->
+
 <a id="contract-bccf369572cfa985de13"></a>
 
 ## Locale Preview Forms And Portability Use Guided Explicit Journeys

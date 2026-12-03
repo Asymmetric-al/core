@@ -1,0 +1,6 @@
+{
+  "postgrest": "identity",
+  "files": {
+    "worker-gift.postgrest.acceptance.test.ts": "workerGift"
+  }
+}
