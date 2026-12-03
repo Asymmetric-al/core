@@ -101,6 +101,7 @@ function run(
     published?: string[];
     keptReads?: readonly string[] | undefined;
     sessionClaimReview?: unknown;
+    readerCallers?: object[];
   } = {},
 ) {
   const snapshot = {
@@ -116,6 +117,7 @@ function run(
     service_role_schemas: [],
     policies,
     tenant_helpers: more.helpers ?? [...HELPERS, UID],
+    session_reader_callers: more.readerCallers ?? [],
     published: more.published ?? [],
     every_policy: [...policies.map((p) => everyRow(p)), ...(more.every ?? [])],
     policy_functions: more.functions ?? [],
@@ -481,7 +483,14 @@ describe("reviewed staff session claim reader", () => {
   const claim =
     "NULLIF(pg_catalog.current_setting('request.jwt.claims', true), '')::jsonb ->> 'session_id'";
   const source = "SELECT " + claim;
+  const caller = {
+    function: "authz.request_assignment()",
+    body: "select private.staff_request_session_id() is not null",
+  };
+  const digest = (body: string) =>
+    createHash("sha256").update(body).digest("hex");
   const entry = {
+    callers: [{ signature: caller.function, bodySha256: digest(caller.body) }],
     signature,
     reason: "Only checks whether the selected staff session is current.",
     review: "AL-2671 session claim ruling, 2026-12-03",
@@ -490,6 +499,9 @@ describe("reviewed staff session claim reader", () => {
   };
   const reader = {
     function: signature,
+    owner: "postgres",
+    security_definer: false,
+    execute_grants: ["postgres", "tenant_guard"],
     body: source,
     search_path: '""',
     root: false,
@@ -499,9 +511,57 @@ describe("reviewed staff session claim reader", () => {
       run([], {
         helpers: [...HELPERS, UID, ...helpers],
         sessionClaimReview: review,
+        readerCallers: [
+          { function: caller.function, bodySha256: digest(caller.body) },
+        ],
       }),
     );
   }
+
+  it("refuses an unreviewed root using the session reader to choose a tenant", () => {
+    const root = {
+      ...HELPERS[1],
+      body: "select tenant_id from private.staff_session_proofs where session_id = private.staff_request_session_id() limit 1",
+    };
+    expect(evaluate([reader, root])).toContain(
+      "SESSION_CLAIM_CALLER_UNREVIEWED " + root.function,
+    );
+  });
+
+  it("requires the exact reviewed caller bodies and list", () => {
+    const changed = {
+      ...entry,
+      callers: [{ signature: caller.function, bodySha256: digest("changed") }],
+    };
+    expect(evaluate([reader], { entries: [changed] })).toContain(
+      "SESSION_CLAIM_CALLER_CHANGED " + caller.function,
+    );
+    const stale = {
+      ...entry,
+      callers: [
+        ...entry.callers,
+        { signature: "private.retired()", bodySha256: digest("retired") },
+      ],
+    };
+    expect(evaluate([reader], { entries: [stale] })).toContain(
+      "SESSION_CLAIM_CALLER_STALE private.retired()",
+    );
+    expect(
+      evaluate([reader], {
+        entries: [{ ...entry, callers: [...entry.callers, ...entry.callers] }],
+      }),
+    ).toContain("SESSION_CLAIM_REVIEW_MALFORMED " + signature);
+  });
+
+  it.each([
+    { owner: "authenticated" },
+    { security_definer: true },
+    { execute_grants: ["authenticated", "postgres", "tenant_guard"] },
+  ])("pins the reader's owner, security mode and grants", (change) => {
+    expect(evaluate([{ ...reader, ...change }])).toContain(
+      "SESSION_CLAIM_READER_CHANGED " + signature,
+    );
+  });
 
   it("admits only the reviewed body", () => {
     expect(evaluate([reader])).toEqual([]);
