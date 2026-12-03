@@ -1,5 +1,5 @@
-import { existsSync, readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
+import { existsSync } from "node:fs";
+import { resolve } from "node:path";
 
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -40,11 +40,17 @@ vi.mock("@asym/database/supabase/post-interactions", () => ({
 }));
 
 import { GET as donationsGET } from "../../../../packages/api/src/donations";
-import { GET as postsGET } from "../../../../packages/api/src/posts/index";
+import {
+  GET as postsGET,
+  POST as postsPOST,
+} from "../../../../packages/api/src/posts/index";
+import {
+  PATCH as postPATCH,
+  DELETE as postDELETE,
+} from "../../../../packages/api/src/posts/post";
 
 import type * as SessionModule from "../../../../packages/api/src/shared/request-session-client";
 
-const root = fileURLToPath(new URL("../../../../", import.meta.url));
 const TENANT = "6f1c2a4e-9b3d-4c5e-8f7a-0b1c2d3e4f5a";
 const PROFILE = "00000000-0000-4000-8000-0000000000aa";
 
@@ -142,10 +148,6 @@ beforeEach(() => {
   h.getAuthContext.mockReset();
 });
 
-function reExports(path: string): string {
-  return readFileSync(`${root}${path}`, "utf8").trim();
-}
-
 describe("AL-2676 (record row WP2c, WP3): the donor app mounts only what a donor membership can pass (D-18, AL-2681 PR 2b: POST /api/donate is now the guest intake, which needs no membership; part C-2a: /api/donations serves GET only)", () => {
   it.each([
     [
@@ -168,19 +170,39 @@ describe("AL-2676 (record row WP2c, WP3): the donor app mounts only what a donor
     },
   );
 
-  it("the donor app re-exports only GET for /api/posts and mounts no /api/posts/[postId] route; the missionary app keeps both", () => {
-    expect(reExports("apps/donor/app/api/posts/route.ts")).toBe(
-      'export { GET } from "@asym/api/posts";',
+  it("the donor app mounts only the shared GET at /api/posts", async () => {
+    const route = await import("../../../../apps/donor/app/api/posts/route");
+    expect(Object.keys(route), "Donor /api/posts must export only GET").toEqual(
+      ["GET"],
     );
+    expect(route.GET, "Donor GET must use the shared posts handler").toBe(
+      postsGET,
+    );
+  });
+
+  it("the donor app mounts no /api/posts/[postId] route", () => {
+    const route = resolve(
+      import.meta.dirname,
+      "../../../../apps/donor/app/api/posts/[postId]/route.ts",
+    );
+    expect(existsSync(route), "Donor /api/posts/[postId] must be absent").toBe(
+      false,
+    );
+  });
+
+  it("the missionary app mounts the shared list, create, update and delete handlers", async () => {
+    const posts =
+      await import("../../../../apps/missionary/app/api/posts/route");
+    const post =
+      await import("../../../../apps/missionary/app/api/posts/[postId]/route");
     expect(
-      existsSync(`${root}apps/donor/app/api/posts/[postId]/route.ts`),
-    ).toBe(false);
-    expect(reExports("apps/missionary/app/api/posts/route.ts")).toBe(
-      'export { GET, POST } from "@asym/api/posts";',
-    );
-    expect(reExports("apps/missionary/app/api/posts/[postId]/route.ts")).toBe(
-      'export { PATCH, DELETE } from "@asym/api/posts/post";',
-    );
+      { ...posts },
+      "Missionary /api/posts must mount the shared GET and POST",
+    ).toEqual({ GET: postsGET, POST: postsPOST });
+    expect(
+      { ...post },
+      "Missionary /api/posts/[postId] must mount the shared PATCH and DELETE",
+    ).toEqual({ PATCH: postPATCH, DELETE: postDELETE });
   });
 
   it("GET /api/posts?status=draft refuses a staff-only membership with 403", async () => {

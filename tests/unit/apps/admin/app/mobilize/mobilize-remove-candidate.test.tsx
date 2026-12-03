@@ -1,7 +1,6 @@
 /** @vitest-environment jsdom */
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import Mobilize from "../../../../../../apps/admin/app/(app)/mobilize/page-client";
 
 vi.mock("@asym/database/hooks", () => ({
   useMobilizeCandidates: () => {
@@ -10,6 +9,9 @@ vi.mock("@asym/database/hooks", () => ({
     );
   },
 }));
+const { default: Mobilize } =
+  await import("../../../../../../apps/admin/app/(app)/mobilize/page-client");
+
 afterEach(cleanup);
 
 it("explains the disconnected pipeline and keeps the real Locations destination", () => {
@@ -30,7 +32,21 @@ it("explains the disconnected pipeline and keeps the real Locations destination"
   expect(
     screen.getByRole("link", { name: "Manage locations" }).getAttribute("href"),
   ).toBe("/mobilize/locations");
-  expect(screen.queryByRole("button", { name: /add candidate/i })).toBeNull();
+  expect(
+    screen.queryByRole("button", { name: /add candidate/i }),
+    "The disconnected pipeline must not offer to add a candidate",
+  ).toBeNull();
   expect(screen.queryByRole("combobox")).toBeNull();
-  expect(screen.queryByText("Sample candidates")).toBeNull();
+  expect(
+    screen.queryAllByRole("row"),
+    "The disconnected pipeline must not show candidate rows",
+  ).toHaveLength(0);
+  expect(
+    screen.queryByRole("button", { name: /advance/i }),
+    "The disconnected pipeline must not offer to advance a candidate",
+  ).toBeNull();
+  expect(
+    screen.queryByText("Sample candidates"),
+    "The disconnected pipeline must not show a sample candidate notice",
+  ).toBeNull();
 });
