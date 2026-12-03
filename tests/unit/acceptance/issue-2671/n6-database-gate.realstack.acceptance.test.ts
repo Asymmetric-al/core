@@ -31,7 +31,7 @@ it("replaces guarded command bodies as their owner and releases schema creation 
 async function singlyGuardedCommandNames(db: pg.Client): Promise<string[]> {
   const res =
     await db.query(`select proname from pg_proc where pronamespace='tenant_guard'::regnamespace
-        and prosrc ~* 'BEGIN[[:space:]]+v_ctx[[:space:]]*:=[[:space:]]*tenant_guard[.]begin_human_command[(][^;]+;[[:space:]]*PERFORM[[:space:]]+private[.]require_fresh_staff_proof[(]'
+        group by proname having count(*)=1 and bool_and(prosrc ~* 'BEGIN[[:space:]]+v_ctx[[:space:]]*:=[[:space:]]*tenant_guard[.]begin_human_command[(][^;]+;[[:space:]]*PERFORM[[:space:]]+private[.]require_fresh_staff_proof[(]')
         order by proname`);
   return res.rows.map((row) => row.proname);
 }
