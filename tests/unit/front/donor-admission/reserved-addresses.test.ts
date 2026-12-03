@@ -187,8 +187,34 @@ describe.each([
     it("passes guest giving's /api/checkout/config to its route (guard)", async () => {
       await expectCheckoutConfigPassed();
     });
+
+    // 2960's follow-up, item 4 (N5 part 2, change 8): off mode tested the
+    // raw pathname, so a reserved name's transport spelling was forwarded.
+    it.each([
+      "/give.segments/_tree.segment",
+      "/give.segments/_tree.segment.rsc",
+      "/web-studio.segments/_tree.segment",
+      "/invite.segments/_tree.segment",
+      "/maplibre.segments/_tree.segment",
+      "/give.rsc",
+    ])(
+      "%s on Core's own name, for every method, before the auth proxy",
+      async (path) => {
+        for (const init of METHODS) {
+          state.sessionReads = 0;
+          const label = `${init.method ?? "GET"} ${path}`;
+          await expectRefused(
+            await donorModule.proxy(donorRequest(CORE_DONOR, path, init)),
+            label,
+          );
+          expect(state.sessionReads, `${label}: the auth proxy ran`).toBe(0);
+        }
+      },
+    );
   },
 );
+
+const CORE_DONOR = "localhost:25160";
 
 async function expectCheckoutConfigPassed() {
   const response = await donorModule.proxy(
