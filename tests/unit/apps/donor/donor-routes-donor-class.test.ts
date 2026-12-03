@@ -246,9 +246,18 @@ describe.each([
       expect(await response.json()).toMatchObject({
         error: expect.stringContaining("requires a donor membership"),
       });
-      expect(h.resolveDonorPortalContext).not.toHaveBeenCalled();
-      expect(h.resolveTenantStripe).not.toHaveBeenCalled();
-      expect(h.touched).toEqual([]);
+      expect(
+        h.touched,
+        "no gift lookup, body read or service-key client use",
+      ).toEqual([]);
+      expect(
+        h.resolveDonorPortalContext.mock.calls.length,
+        "no donor account lookup",
+      ).toBe(0);
+      expect(
+        h.resolveTenantStripe.mock.calls.length,
+        "no tenant Stripe lookup",
+      ).toBe(0);
     },
   );
 
@@ -257,11 +266,13 @@ describe.each([
     const response = await call();
     expect(response.status, `donor reaches ${route}`).toBe(status);
     expect(await response.text()).toContain(content);
-    expect(h.resolveDonorPortalContext).toHaveBeenCalledWith(
-      expect.anything(),
-      PROFILE,
-      TENANT,
-    );
+    expect(
+      h.resolveDonorPortalContext.mock.calls.map(([, profile, tenant]) => [
+        profile,
+        tenant,
+      ]),
+      "the account lookup uses the caller's profile and tenant",
+    ).toEqual([[PROFILE, TENANT]]);
   });
 });
 
@@ -298,13 +309,15 @@ describe("AL-2676 (record row WP2c, WP3): the donor app mounts only what a donor
   });
 
   it("the donor app mounts no /api/posts/[postId] route", () => {
-    const route = resolve(
-      import.meta.dirname,
-      "../../../../apps/donor/app/api/posts/[postId]/route.ts",
-    );
-    expect(existsSync(route), "Donor /api/posts/[postId] must be absent").toBe(
-      false,
-    );
+    const routes = ["ts", "tsx", "js", "jsx"]
+      .map((extension) =>
+        resolve(
+          import.meta.dirname,
+          `../../../../apps/donor/app/api/posts/[postId]/route.${extension}`,
+        ),
+      )
+      .filter((route) => existsSync(route));
+    expect(routes, "Donor /api/posts/[postId] must be absent").toEqual([]);
   });
 
   it("the missionary app mounts the shared list, create, update and delete handlers", async () => {
