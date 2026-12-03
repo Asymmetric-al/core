@@ -1882,13 +1882,13 @@ BEGIN
 
     SELECT COALESCE(pg_catalog.array_agg(DISTINCT w.missionary_id), ARRAY[]::UUID[])
       INTO v_workers
-      FROM public.staged_gift_allocations AS a
-     CROSS JOIN LATERAL (
-       SELECT private.line_worker_id(a.tenant_id, a.missionary_id, a.fund_id) AS missionary_id
-     ) AS w
-     WHERE a.tenant_id = p_tenant_id
-       AND a.staged_gift_id = p_staged_gift_id
-       AND w.missionary_id IS NOT NULL;
+      FROM (
+        SELECT private.line_worker_id(a.tenant_id, a.missionary_id, a.fund_id) AS missionary_id
+          FROM public.staged_gift_allocations AS a
+         WHERE a.tenant_id = p_tenant_id
+           AND a.staged_gift_id = p_staged_gift_id
+      ) AS w
+     WHERE w.missionary_id IS NOT NULL;
 
     PERFORM 1
        FROM public.parties AS p
