@@ -189,6 +189,17 @@ function runVerifier(
         public_execute: false,
         anon_execute: true,
       },
+      // AL-2671, N5 part 2 PR 1: the website hand-off's anonymous read.
+      {
+        function: "public.check_website_hand_off(p_site_id uuid, p_host text)",
+        schema: "public",
+        owner: "postgres",
+        owner_bypass: true,
+        search_path: '""',
+        volatility: "s",
+        public_execute: false,
+        anon_execute: true,
+      },
     ],
     // AL-2674: the gate also reads the command-schema functions, the
     // wrappers that call into them and the unadmitted table grants.

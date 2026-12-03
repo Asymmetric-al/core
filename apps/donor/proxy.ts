@@ -42,6 +42,7 @@ const authOptions: AuthMiddlewareOptions = {
     "/",
     "/auth/callback",
     "/auth/link",
+    "/auth/hand-off",
     "/register",
     "/forgot-password",
     "/api/auth/demo-account",

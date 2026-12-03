@@ -1,0 +1,194 @@
+import {
+  isOrganizationNameRequest,
+  isSessionRootPath,
+  organizationNameRefusalResponse,
+} from "@asym/auth/organization-name";
+import { createAnonymousClient } from "@asym/database/supabase/server";
+
+export const ENTRY_SITE_COOKIE = "asym-entry-site";
+
+const ENTRY_SECONDS = 60 * 60;
+const VERSION = "v1";
+const MAX_RETURN_LENGTH = 2048;
+const CANONICAL_UUID =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const VISIBLE_ASCII = /^[\x21-\x7e]+$/;
+const DNS_NAME =
+  /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+const FALLBACK = "/";
+const DESTINATIONS: Readonly<Record<string, string>> = {
+  login: "/login",
+  portal: "/donor-dashboard",
+};
+
+export interface EntrySite {
+  readonly siteId: string;
+  readonly tenantId: string;
+}
+
+type Check =
+  | { kind: "bound"; tenantId: string; hostAdmitted: boolean }
+  | { kind: "refused" }
+  | { kind: "unavailable" };
+
+function isRefusedPublicPath(pathname: string): boolean {
+  if (isSessionRootPath(pathname)) return true;
+  if (pathname === "/api" || pathname.startsWith("/api/")) return true;
+  if (pathname === "/_next" || pathname.startsWith("/_next/")) return true;
+  return /\.(?:rsc|segments?)(?:\/|$)/.test(pathname);
+}
+
+export function publicReturnUrl(raw: string | null | undefined): string | null {
+  if (typeof raw !== "string" || raw.length > MAX_RETURN_LENGTH) return null;
+  if (!VISIBLE_ASCII.test(raw) || raw.includes("\\") || raw.includes("#"))
+    return null;
+  if (!raw.startsWith("https://")) return null;
+  const rest = raw.slice("https://".length);
+  const slash = rest.indexOf("/");
+  if (slash <= 0) return null;
+  const host = rest.slice(0, slash);
+  if (!DNS_NAME.test(host) || host.length > 253) return null;
+  const pathAndQuery = rest.slice(slash);
+  const query = pathAndQuery.indexOf("?");
+  const pathname = query === -1 ? pathAndQuery : pathAndQuery.slice(0, query);
+  if (pathname.includes("//") || pathname.includes("%")) return null;
+  if (
+    pathname.split("/").some((segment) => segment === "." || segment === "..")
+  ) {
+    return null;
+  }
+  if (isRefusedPublicPath(pathname)) return null;
+  let parsed: URL;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    return null;
+  }
+  if (
+    parsed.href !== raw ||
+    parsed.protocol !== "https:" ||
+    parsed.host !== host ||
+    parsed.pathname !== pathname ||
+    parsed.username !== "" ||
+    parsed.password !== ""
+  ) {
+    return null;
+  }
+  return raw;
+}
+
+async function checkHandOff(
+  siteId: string,
+  host: string | null,
+): Promise<Check> {
+  try {
+    const client = createAnonymousClient();
+    if (!client) return { kind: "unavailable" };
+    const { data, error } = await client.rpc("check_website_hand_off", {
+      p_site_id: siteId,
+      p_host: host,
+    });
+    if (error || !Array.isArray(data)) return { kind: "unavailable" };
+    if (data.length === 0) return { kind: "refused" };
+    if (data.length !== 1) return { kind: "unavailable" };
+    const row = data[0] as { tenant_id?: unknown; host_admitted?: unknown };
+    if (
+      typeof row.tenant_id !== "string" ||
+      !CANONICAL_UUID.test(row.tenant_id) ||
+      typeof row.host_admitted !== "boolean"
+    ) {
+      return { kind: "unavailable" };
+    }
+    return {
+      kind: "bound",
+      tenantId: row.tenant_id,
+      hostAdmitted: row.host_admitted,
+    };
+  } catch {
+    return { kind: "unavailable" };
+  }
+}
+
+function coreRedirect(location: string, cookie?: string): Response {
+  const headers = new Headers({ location, "cache-control": "no-store" });
+  if (cookie) headers.append("set-cookie", cookie);
+  return new Response(null, { status: 303, headers });
+}
+
+function entryCookieValue(siteId: string, returnUrl: string | null): string {
+  return `${VERSION}.${siteId}.${Buffer.from(returnUrl ?? "").toString("base64url")}`;
+}
+
+function entryCookie(value: string): string {
+  return `${ENTRY_SITE_COOKIE}=${value}; Path=/; Max-Age=${ENTRY_SECONDS}; HttpOnly; Secure; SameSite=Lax`;
+}
+
+function readCookieValue(request: Request): string | null {
+  const found = (request.headers.get("cookie") ?? "")
+    .split(";")
+    .map((part) => part.trim())
+    .filter((part) => part.startsWith(`${ENTRY_SITE_COOKIE}=`));
+  if (found.length !== 1) return null;
+  return found[0]!.slice(ENTRY_SITE_COOKIE.length + 1);
+}
+
+function readBinding(
+  request: Request,
+): { siteId: string; returnUrl: string | null } | null {
+  const value = readCookieValue(request);
+  if (!value) return null;
+  const parts = value.split(".");
+  if (parts.length !== 3) return null;
+  const [version, siteId, encoded] = parts as [string, string, string];
+  if (version !== VERSION || !CANONICAL_UUID.test(siteId)) return null;
+  if (!/^[A-Za-z0-9_-]*$/.test(encoded)) return null;
+  const decoded = Buffer.from(encoded, "base64url").toString("utf8");
+  return {
+    siteId,
+    returnUrl: decoded === "" ? null : publicReturnUrl(decoded),
+  };
+}
+
+export async function readEntrySite(
+  request: Request,
+): Promise<EntrySite | null> {
+  const binding = readBinding(request);
+  if (!binding) return null;
+  const check = await checkHandOff(binding.siteId, null);
+  return check.kind === "bound"
+    ? { siteId: binding.siteId, tenantId: check.tenantId }
+    : null;
+}
+
+export async function handOffGET(request: Request): Promise<Response> {
+  if (isOrganizationNameRequest(request)) {
+    return organizationNameRefusalResponse();
+  }
+  const params = new URL(request.url).searchParams;
+  const destination = DESTINATIONS[params.get("to") ?? "login"] ?? "/login";
+  const sites = params.getAll("site");
+  const siteId = sites.length === 1 ? sites[0]!.toLowerCase() : "";
+  if (!CANONICAL_UUID.test(siteId)) return coreRedirect(destination);
+  const check = await checkHandOff(siteId, null);
+  if (check.kind !== "bound") return coreRedirect(destination);
+  const returns = params.getAll("return");
+  const returnUrl = returns.length === 1 ? publicReturnUrl(returns[0]) : null;
+  return coreRedirect(
+    destination,
+    entryCookie(entryCookieValue(siteId, returnUrl)),
+  );
+}
+
+export async function handOffReturnGET(request: Request): Promise<Response> {
+  if (isOrganizationNameRequest(request)) {
+    return organizationNameRefusalResponse();
+  }
+  const binding = readBinding(request);
+  if (!binding?.returnUrl) return coreRedirect(FALLBACK);
+  const host = new URL(binding.returnUrl).host;
+  const check = await checkHandOff(binding.siteId, host);
+  if (check.kind !== "bound" || !check.hostAdmitted) {
+    return coreRedirect(FALLBACK);
+  }
+  return coreRedirect(binding.returnUrl);
+}

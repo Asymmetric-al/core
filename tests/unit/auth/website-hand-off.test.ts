@@ -15,14 +15,12 @@ const state = vi.hoisted(() => ({
   }) => { data: unknown; error: unknown },
 }));
 
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: () => ({
-    client: {
-      rpc: async (fn: string, args: Record<string, unknown>) => {
-        state.calls.push({ fn, args });
-        if (fn !== "check_website_hand_off") throw new Error(fn);
-        return state.answer(args as { p_site_id: string; p_host: null });
-      },
+vi.mock("@asym/database/supabase/server", () => ({
+  createAnonymousClient: () => ({
+    rpc: async (fn: string, args: Record<string, unknown>) => {
+      state.calls.push({ fn, args });
+      if (fn !== "check_website_hand_off") throw new Error(fn);
+      return state.answer(args as { p_site_id: string; p_host: null });
     },
   }),
 }));
