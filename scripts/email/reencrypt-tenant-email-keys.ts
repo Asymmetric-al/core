@@ -6,13 +6,16 @@ export interface ReencryptionReport {
 }
 
 export async function runReencryption(input: {
-  reencrypt: () => Promise<ReencryptionReport>;
+  argv: readonly string[];
+  reencrypt: (options: { write: boolean }) => Promise<ReencryptionReport>;
   write: (line: string) => void;
 }): Promise<number> {
+  const write = input.argv.includes("--write");
   try {
-    const report = await input.reencrypt();
+    const report = await input.reencrypt({ write });
     input.write(
       JSON.stringify({
+        mode: write ? "write" : "scan",
         changed: report.changed,
         skipped: report.skipped,
         conflicted: report.conflicted,
@@ -34,14 +37,19 @@ if (import.meta.main) {
   const rotation = (await import(`${EMAIL_SOURCE}/key-rotation.ts`)) as {
     reencryptStoredTenantEmailKeys: (
       store: unknown,
+      options: { write: boolean },
     ) => Promise<ReencryptionReport>;
   };
   const settings = (await import(`${EMAIL_SOURCE}/settings-store.ts`)) as {
     storedTenantEmailKeys: unknown;
   };
   process.exitCode = await runReencryption({
-    reencrypt: () =>
-      rotation.reencryptStoredTenantEmailKeys(settings.storedTenantEmailKeys),
+    argv: process.argv.slice(2),
+    reencrypt: (options) =>
+      rotation.reencryptStoredTenantEmailKeys(
+        settings.storedTenantEmailKeys,
+        options,
+      ),
     write: (line) => console.log(line),
   });
 }

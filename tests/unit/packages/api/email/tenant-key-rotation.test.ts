@@ -149,7 +149,7 @@ async function reencryptUntilSettled(table: Table, config: Config) {
   const reports = [];
   for (let run = 0; run < 5; run += 1) {
     const report = await asAsync(config, () =>
-      reencryptStoredTenantEmailKeys(table, { pageSize: 2 }),
+      reencryptStoredTenantEmailKeys(table, { pageSize: 2, write: true }),
     );
     reports.push(report);
     if (report.changed === 0 && report.conflicted === 0) break;
@@ -333,7 +333,7 @@ describe("issue 2760: tenant email keys read with a current and a previous key",
     const strangerRow = table.rows.get("tenant-d");
 
     const first = await asAsync(steps.swap, () =>
-      reencryptStoredTenantEmailKeys(table),
+      reencryptStoredTenantEmailKeys(table, { write: true }),
     );
     expect(first).toEqual({
       changed: 2,
@@ -342,7 +342,7 @@ describe("issue 2760: tenant email keys read with a current and a previous key",
       unreadable: 1,
     });
     const second = await asAsync(steps.swap, () =>
-      reencryptStoredTenantEmailKeys(table),
+      reencryptStoredTenantEmailKeys(table, { write: true }),
     );
     expect(second).toEqual({
       changed: 0,
@@ -373,7 +373,8 @@ describe("issue 2760: tenant email keys read with a current and a previous key",
     const lines: string[] = [];
     const exitCode = await asAsync(steps.swap, () =>
       runReencryption({
-        reencrypt: () => reencryptStoredTenantEmailKeys(table),
+        argv: ["--write"],
+        reencrypt: (options) => reencryptStoredTenantEmailKeys(table, options),
         write: (line) => lines.push(line),
       }),
     );
@@ -438,13 +439,15 @@ describe("issue 2760: tenant email keys read with a current and a previous key",
     const lines: string[] = [];
     const exitCode = await asAsync(steps.swap, () =>
       runReencryption({
-        reencrypt: () => reencryptStoredTenantEmailKeys(table),
+        argv: ["--write"],
+        reencrypt: (options) => reencryptStoredTenantEmailKeys(table, options),
         write: (line) => lines.push(line),
       }),
     );
     expect(exitCode).toBe(0);
     expect(lines).toHaveLength(1);
     expect(JSON.parse(lines[0]!)).toEqual({
+      mode: "write",
       changed: 1,
       skipped: 0,
       conflicted: 0,
@@ -460,7 +463,8 @@ describe("issue 2760: tenant email keys read with a current and a previous key",
     table.save({ current: newKey() }, "tenant-b");
     const failed = await asAsync(steps.swap, () =>
       runReencryption({
-        reencrypt: () => reencryptStoredTenantEmailKeys(table),
+        argv: ["--write"],
+        reencrypt: (options) => reencryptStoredTenantEmailKeys(table, options),
         write: (line) => lines.push(line),
       }),
     );

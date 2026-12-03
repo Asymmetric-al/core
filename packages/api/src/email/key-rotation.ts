@@ -26,7 +26,7 @@ export interface ReencryptionReport {
 
 export async function reencryptStoredTenantEmailKeys(
   store: StoredTenantEmailKeys,
-  options: { pageSize?: number } = {},
+  options: { write: boolean; pageSize?: number },
 ): Promise<ReencryptionReport> {
   const pageSize = options.pageSize ?? 100;
   const report: ReencryptionReport = {
@@ -48,6 +48,10 @@ export async function reencryptStoredTenantEmailKeys(
       }
       if (isUnderCurrentResendKey(row.encryptedApiKey)) {
         report.skipped += 1;
+        continue;
+      }
+      if (!options.write) {
+        report.changed += 1;
         continue;
       }
       const replaced = await store.replace(

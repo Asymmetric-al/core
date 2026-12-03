@@ -358,12 +358,15 @@ the step before. Call the value in use `old` and the new one `new`.
    `bun scripts/email/reencrypt-tenant-email-keys.ts` with the environment of a
    deployment that reads the database (for example
    `bun --env-file=<the scope's pulled environment> scripts/email/reencrypt-tenant-email-keys.ts`).
-   It rewrites each stored key that is not under `new`, only where the stored
-   value has not changed since it read it, and prints one line of counts:
-   `{"changed":…,"skipped":…,"conflicted":…,"unreadable":…}`. It prints no key.
-   Run it again until it reports `changed`, `conflicted` and `unreadable` all 0.
-   It exits 1 while a stored key is under neither value: find out why before
-   step 4.
+   Run it first as it is: it only reads, and prints one line of the counts it
+   would produce,
+   `{"mode":"scan","changed":…,"skipped":…,"conflicted":…,"unreadable":…}`.
+   Then run it with `--write`: it rewrites each stored key that is not under
+   `new`, only where the stored value has not changed since it read it, and
+   prints the same line with `"mode":"write"`. It prints no key. Run it with
+   `--write` again until it reports `changed`, `conflicted` and `unreadable`
+   all 0. It exits 1 while a stored key does not decrypt under either value:
+   find out why before step 4.
 4. **Remove.** Unset `RESEND_ENCRYPTION_KEY_PREVIOUS` and redeploy.
 5. Verify tenants can still hydrate integration state and send test email.
 
@@ -376,7 +379,8 @@ Rollback is a change of settings and loses no save:
 - During or after step 1: unset `RESEND_ENCRYPTION_KEY_PREVIOUS` again. Nothing
   has been written with `new`.
 - During or after steps 2 and 3: put step 1's values back. To leave `new`
-  entirely, run the script with those values until it reports `changed`,
+  entirely, run the script with `--write` and those values until it reports
+  `changed`,
   `conflicted` and `unreadable` all 0, then unset
   `RESEND_ENCRYPTION_KEY_PREVIOUS`.
 - During or after step 4: put step 2's values back.
