@@ -136,7 +136,7 @@ const DROPPED = [
 const KEPT: Array<[string, string]> = [
   ["/donor-dashboard", "/donor-dashboard"],
   ["/donor-dashboard/history?year=2025", "/donor-dashboard/history?year=2025"],
-  ["/workers/abc", "/workers/abc"],
+  ["/about-us/abc", "/about-us/abc"],
   ["/a?b=/../c", "/a?b=/../c"],
 ];
 
@@ -158,7 +158,7 @@ describe("on: index table 6.2, next on GET /register (every row the redirect bra
       await donorModule.proxy(
         siteRequest(
           SITE_A,
-          "/register?next=/donor-dashboard&next=/workers/abc",
+          "/register?next=/donor-dashboard&next=/about-us/abc",
         ),
       ),
       homeLocation("/register"),
