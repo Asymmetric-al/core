@@ -148,6 +148,21 @@ describe("the required browser smoke starts beside migrate", () => {
     expect(needsList(CII["test-e2e-smoke"]!)).toEqual([]);
   });
 
+  it("Run Playwright smoke suite runs unconditionally and blocks on failure", () => {
+    const step = stepsOf(CII["test-e2e-smoke"]).find(
+      (step) => step.name === "Run Playwright smoke suite",
+    );
+    expect(step?.run).toBe("bun run test:e2e:smoke");
+    expect(
+      step?.if,
+      "Run Playwright smoke suite must have no if condition",
+    ).toBeUndefined();
+    expect(
+      step?.["continue-on-error"],
+      "Run Playwright smoke suite must have no continue-on-error",
+    ).toBeUndefined();
+  });
+
   it("smoke still waits for migrate and the gate reads all seven dependencies", () => {
     expect(needsList(CII.smoke!)).toEqual(["migrate"]);
     expect(needsList(CII["e2e-smoke-gate"]!)).toEqual(SMOKE_GATE_NEEDS);
