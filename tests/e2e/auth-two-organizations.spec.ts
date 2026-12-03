@@ -128,6 +128,7 @@ test("a person in both organizations chooses one, works there, and is refused a 
     await page.goto("/choose-organization");
     await expect(second).toBeVisible();
     const peer = await page.context().newPage();
+    const tabTimeout = { timeout: 10_000 };
     try {
       await peer.goto("/choose-organization");
       const signedOut = await peer.evaluate(
@@ -143,8 +144,22 @@ test("a person in both organizations chooses one, works there, and is refused a 
       await page.bringToFront();
       await expect(page).toHaveURL(/\/login(?:\?|$)/);
       await expect(second).toHaveCount(0);
+      await expect(peer, "The peer tab reaches sign-in").toHaveURL(
+        /\/login(?:\?|$)/,
+        { timeout: 20_000 },
+      );
+      await test.step(
+        "The peer sign-in page finishes loading and answers",
+        async () => {
+          await peer.waitForLoadState("load");
+          expect(await peer.evaluate(() => document.readyState)).toBe(
+            "complete",
+          );
+        },
+        tabTimeout,
+      );
     } finally {
-      await peer.close();
+      await test.step("Close the peer tab", () => peer.close(), tabTimeout);
     }
   } finally {
     await deleteUser(env, userId);
