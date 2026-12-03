@@ -21,6 +21,7 @@ Current workflow semantics:
 - `instant-nav` compiles donor for production PRs/pushes, explicit manual integration QA, and same-repository PRs into `develop` whose changes can affect donor or the `instant()` guards. On `develop` it is a visible, non-required check that no gate needs; on `production`, `e2e-gate` requires it. Required migration, smoke, and development smoke gates continue running.
 - Explicit `qa:smoke` previews compile on the standard GitHub runner, then use `vercel deploy --prebuilt --target=preview`; Vercel does not compile the source again. Preview serving and fixed subscription costs still apply.
 - `ci-integration.yml` runs on all PR bases. Pushes still run only on `develop` and `production`.
+- `api-contract.yml` runs on all PR bases with no path filter, on pushes to `develop` and on `merge_group`. Its one job, `api-contract`, is a required check on `develop` in its own right, not through a gate; see [API Contract workflow](#api-contract-workflow-api-contractyml).
 - `shadscan-report` calls the reusable `.github/workflows/shadscan.yml`, which runs the locked workspace Shadscan audit once on the submitted head commit, uploads the raw report and its JSON summary from a read-only job, then publishes advisory scores from a separate job. It is not required: `ci-gate` does not need it, and no score, finding or scan failure blocks a merge. See [Shadscan](guides/development/shadscan.md) for reading and triaging the report.
 - `e2e-smoke-gate` needs all five database jobs, `smoke`, and `test-e2e-smoke` and passes
   only when all seven succeeded; `integration-gate` summarizes `migrate`,
@@ -47,7 +48,8 @@ Current workflow semantics:
   `test-e2e` alone would not skip it. Required checks `ci-gate`,
   `migrate`, `smoke`, and `e2e-smoke-gate` still run and report on
   merge-group commits; `e2e-smoke-gate` still needs all five database jobs, `smoke`, and
-  `test-e2e-smoke` to succeed (fails closed).
+  `test-e2e-smoke` to succeed (fails closed). The required `api-contract`
+  check, from its own workflow, also runs and reports there.
 - The canonical repository has no `main` branch. Legacy deny-only configuration
   may still mention it.
 
@@ -100,10 +102,10 @@ Run `python3 scripts/ci/plan-measures.py --since YYYY-MM-DD --runs 120` in a cur
 ### Local checks before a handback
 
 Required CI runs the whole unit suite, the whole acceptance suite, the
-`migrate` job and the browser smoke on every push to a same-repository pull
-request, and the build of the apps a change calls for (every app on a pull
-request into `production`), so a handback or a push needs only the checks the
-change itself calls for. The rule and its six items are in
+`migrate` job, the browser smoke and the API contract check on every push to a
+same-repository pull request, and the build of the apps a change calls for
+(every app on a pull request into `production`), so a handback or a push needs
+only the checks the change itself calls for. The rule and its six items are in
 `docs/ai/rules/general.md` (CI gate). Two of the items are searches.
 
 **Every test file that names a file the branch changed.** A helper changed
@@ -689,14 +691,20 @@ All five jobs start independently. Each rejects forks, builds the same Postgres 
 
 ## API Contract workflow (`api-contract.yml`)
 
-This advisory workflow runs on pull requests that change API contract inputs,
-pushes to `develop`, and manual dispatch. It starts PostgREST on a fresh
-Postgres service after applying the same migrations and demo seed as `migrate`.
+Its job, `api-contract`, is a required check on `develop` (owner ruling of
+2026-12-03; see [Branch protection](#branch-protection)). So the workflow runs
+on every pull request, with no path filter, in the merge queue
+(`merge_group`), on pushes to `develop` and on manual dispatch: a required
+check that a path filter skips never reports, and the pull request waits for
+it. It starts PostgREST on a fresh Postgres service after applying the same
+migrations and demo seed as `migrate`.
 The tests exercise statically resolvable `packages/api` selects, real missionary
 portal reads, the configured row cap, and tenant isolation. The isolation sweep
 verifies each fixture caller's subject and tenant claim, then reports which
 tables produced isolation evidence, lacked fixture evidence, or refused access.
-The required unit job also runs the pure tests under `tests/unit/api-contract/`.
+The required unit job also runs the pure tests under `tests/unit/api-contract/`;
+`workflow-paths.test.ts` there fails if the pull-request trigger gains a path
+filter or the `merge_group` trigger goes.
 
 For a local run on a disposable Docker stack:
 
@@ -838,7 +846,10 @@ required. Those two sets must not be conflated.
 Verified through the GitHub branch-protection API on 2026-09-23:
 
 - `develop` uses strict status checks and requires `ci-gate`,
-  `e2e-smoke-gate`, `migrate`, and `smoke`.
+  `e2e-smoke-gate`, `migrate`, and `smoke`. `api-contract` joins them by the
+  owner's ruling of 2026-12-03: a repository admin adds it once the change
+  that makes `api-contract.yml` report on every pull request and in the merge
+  queue has merged, so it is not part of the 2026-09-23 readback.
 - `production` uses strict status checks and requires `ci-gate`, `e2e-gate`,
   `e2e-smoke-gate`, `migrate`, `release-source-gate`, and `smoke`.
 - Both branches enforce administrators and disable force pushes and deletion.
