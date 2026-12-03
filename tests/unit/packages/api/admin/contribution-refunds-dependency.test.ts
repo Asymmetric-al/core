@@ -21,11 +21,11 @@ import {
   loadContributionRefundAttemptByProviderReference,
   loadLineBasedRefundApprovalBlock,
 } from "../../../../../packages/api/src/admin/contribution-operations/store";
-import { reconcileStripeRefundByProviderId } from "../../../../../packages/api/src/stripe/refunds";
 import {
   correctionStatusForProviderOutcome,
   isFailedProviderOutcomeStatus,
 } from "../../../../../packages/api/src/admin/contribution-operations/types";
+import { reconcileStripeRefundByProviderId } from "../../../../../packages/api/src/stripe/refunds";
 
 import type { StripeRefundsApi } from "../../../../../packages/api/src/stripe/refunds";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
@@ -46,6 +46,7 @@ interface RecordedUpdate {
 
 interface SupabaseStubOptions {
   donation: Row;
+  stagedGift?: Row;
   tenant?: Row | null;
   donationUpdateError?: string | null;
   refundAttempts?: Row[];
@@ -75,6 +76,19 @@ function donationRow(overrides: Row = {}): Row {
   };
 }
 
+function readyToPostStagedGift() {
+  return {
+    id: "staged-gift-1",
+    tenant_id: TENANT_ID,
+    donation_id: DONATION_ID,
+    amount: 5000,
+    currency: "usd",
+    intake_format: "legacy_header",
+    status: "ready_to_post",
+    metadata: {},
+  };
+}
+
 class TableQuery {
   private filters: Record<string, unknown> = {};
   private patch: Record<string, unknown> | null = null;
@@ -95,6 +109,11 @@ class TableQuery {
   update(patch: Record<string, unknown>) {
     this.patch = patch;
     return this;
+  }
+
+  insert(row: Row) {
+    this.rows.push(row);
+    return Promise.resolve({ data: null, error: null });
   }
 
   upsert(
@@ -223,10 +242,12 @@ function createSupabaseStub(options: SupabaseStubOptions): {
   updates: RecordedUpdate[];
   refundAttempts: Row[];
   corrections: Row[];
+  stagedGiftAuditEvents: Row[];
 } {
   const updates: RecordedUpdate[] = [];
   const refundAttempts = options.refundAttempts ?? [];
   const corrections = options.corrections ?? [];
+  const stagedGiftAuditEvents: Row[] = [];
   const tenant =
     options.tenant === undefined
       ? { id: TENANT_ID, stripe_secret_key: TENANT_STRIPE_KEY }
@@ -234,8 +255,10 @@ function createSupabaseStub(options: SupabaseStubOptions): {
   const tables: Record<string, Row[]> = {
     donations: [options.donation],
     tenants: tenant ? [tenant] : [],
-    staged_gifts: [],
+    staged_gifts: options.stagedGift ? [options.stagedGift] : [],
+    staged_gift_audit_events: stagedGiftAuditEvents,
     staged_gift_allocations: [],
+    staged_gift_holds: [],
     contribution_adjustments: [],
     contribution_operation_audit_events: [],
     contribution_corrections: corrections,
@@ -433,7 +456,13 @@ function createSupabaseStub(options: SupabaseStubOptions): {
     },
   } as unknown as AdminSupabaseClient;
 
-  return { client, updates, refundAttempts, corrections };
+  return {
+    client,
+    updates,
+    refundAttempts,
+    corrections,
+    stagedGiftAuditEvents,
+  };
 }
 
 interface RecordedRefundCreate {
@@ -898,7 +927,8 @@ describe("contribution refundContribution dependency", () => {
 
   describe("successful full refund", () => {
     it("creates the Stripe refund and applies the absolute local write", async () => {
-      const stub = createSupabaseStub({ donation: donationRow() });
+      const stagedGift = readyToPostStagedGift();
+      const stub = createSupabaseStub({ donation: donationRow(), stagedGift });
       const stripe = createStripeStub(() => stripeRefund());
 
       const outcome = await refundContributionThroughStripe(
@@ -946,6 +976,10 @@ describe("contribution refundContribution dependency", () => {
         referenceId: "re_1",
       });
       expect(isFailedProviderOutcomeStatus(outcome.status)).toBe(false);
+      expect(
+        stagedGift.status,
+        "a full refund must persist the retained staged gift as refunded",
+      ).toBe("refunded");
     });
 
     it("unions the created refund id with stored and charge-reported refund ids", async () => {
@@ -983,7 +1017,8 @@ describe("contribution refundContribution dependency", () => {
 
   describe("partial refund", () => {
     it("converges refund_amount to the charge total and preserves the status", async () => {
-      const stub = createSupabaseStub({ donation: donationRow() });
+      const stagedGift = readyToPostStagedGift();
+      const stub = createSupabaseStub({ donation: donationRow(), stagedGift });
       const stripe = createStripeStub(() =>
         stripeRefund({
           amount: 2000,
@@ -1013,6 +1048,22 @@ describe("contribution refundContribution dependency", () => {
         status: "succeeded",
         referenceId: "re_1",
       });
+      expect(
+        stagedGift,
+        "a partial refund must keep the retained staged gift ready to post and record a partial refund",
+      ).toMatchObject({
+        status: "ready_to_post",
+        metadata: { latestRefund: { fullRefund: false } },
+      });
+      expect(
+        stub.stagedGiftAuditEvents,
+        "the retained staged gift audit must classify a partial refund as partial",
+      ).toMatchObject([
+        {
+          staged_gift_id: stagedGift.id,
+          action: "staged_gift_partially_refunded",
+        },
+      ]);
     });
   });
 

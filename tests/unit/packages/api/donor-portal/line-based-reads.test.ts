@@ -299,6 +299,65 @@ describe("AL-2681 WP8a part 2 rest, PR 1: what a person reads of a line-based gi
     });
   });
 
+  it("shows a fully reversed posted gift as refunded and excludes it from paid giving figures and impact", () => {
+    const reversedId = "reversed";
+    const built = buildDonorPortalSnapshot({
+      profile,
+      donor,
+      donations: [
+        row({
+          id: reversedId,
+          intake_format: "line_based",
+          staged_gift: { status: "posted" },
+          lines: [{ ...lineRow(reversedId, 1), amount: 10300 }],
+        }),
+        row({
+          id: "paid",
+          intake_format: "legacy_header",
+          amount: 2500,
+          gift_date: "2026-11-26T00:00:00Z",
+          fund: { id: "f-paid", name: "Clean Water" },
+        }),
+      ],
+      pledges: [],
+      feedPreferences: null,
+      now: new Date("2026-11-27T12:00:00Z"),
+      postedGiftLines: [
+        {
+          tenant_id: donor.tenant_id,
+          donor_id: donor.id,
+          donation_id: reversedId,
+          posted_gift_id: "posted-reversed",
+          legal_entity_id: "entity-1",
+          fund_id: "f1",
+          missionary_id: null,
+          gift_date: "2026-11-27",
+          currency: "usd",
+          effective_amount_cents: 0,
+          recorded_outside_asym: false,
+          is_anonymous: false,
+          posted_at: "2026-11-27T00:00:00Z",
+        },
+      ],
+    });
+
+    expect
+      .soft(
+        built.donations.find((gift) => gift.id === reversedId),
+        "the posted gift with zero effective cents must display as refunded",
+      )
+      .toMatchObject({ status: "Refunded", amountCents: 0 });
+    expect(
+      built.summary,
+      "only the positive gift contributes to year-to-date giving, gift count, designations, and impact",
+    ).toMatchObject({
+      yearToDateCents: 2500,
+      giftCount: 1,
+      supportedDesignationCount: 1,
+      latestImpactLabel: "Clean Water",
+    });
+  });
+
   it("issue 2857 item 8: lifetime given and the gift count come from the settled aggregate the service reads with the list's ownership filters, not from the newest 250 gifts", () => {
     const built = buildDonorPortalSnapshot({
       profile,
