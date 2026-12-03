@@ -1,0 +1,491 @@
+import { randomUUID } from "node:crypto";
+
+import pg from "pg";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import {
+  ADMIN_URL,
+  IN_MIGRATE_JOB,
+  attempt,
+  attemptSteps,
+  inTx,
+  insertPostedGift,
+  outcome,
+  role,
+  seedTenant,
+  type Attempt,
+  type GiftLine,
+  type Tenant,
+} from "./harness";
+
+const hex64 = () => randomUUID().replaceAll("-", "").repeat(2);
+
+it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+  "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
+  () => expect(ADMIN_URL).not.toBe(""),
+);
+
+describe.skipIf(!ADMIN_URL)(
+  "money, receipt and intake triggers refuse the write they exist to stop (real stack, rolled back)",
+  () => {
+    const db = new pg.Client({ connectionString: ADMIN_URL });
+
+    beforeAll(async () => {
+      await db.connect();
+    });
+
+    afterAll(async () => {
+      await db.end();
+    });
+
+    const refused = (a: Attempt, code: string, message: string) => {
+      expect(a.ok, `expected ${message} (${code}), got ${outcome(a)}`).toBe(
+        false,
+      );
+      expect(a.code, a.message).toBe(code);
+      expect(a.message).toBe(message);
+    };
+
+    const accepted = (a: Attempt, why: string) =>
+      expect(a.ok, `${why}: ${outcome(a)}`).toBe(true);
+
+    async function legacyDonation(side: Tenant) {
+      await role(db, null);
+      return (
+        await db.query(
+          `INSERT INTO public.donations (tenant_id, donor_id, amount, currency, status)
+           VALUES ($1, $2, 4000, 'usd', 'processing') RETURNING id`,
+          [side.tenant, side.donor],
+        )
+      ).rows[0].id as string;
+    }
+
+    async function correction(side: Tenant, donation: string) {
+      await role(db, null);
+      return (
+        await db.query(
+          `INSERT INTO public.contribution_corrections
+             (tenant_id, donation_id, correction_type, reason, source_surface)
+           VALUES ($1, $2, 'refund', 'Database guard refund', 'contribution_hub') RETURNING id`,
+          [side.tenant, donation],
+        )
+      ).rows[0].id as string;
+    }
+
+    describe("private.posted_gift_lines_balance_check (posted_gifts_lines_balance and posted_gift_lines_balance)", () => {
+      const post = (
+        side: Tenant,
+        amount: number,
+        feeCoverCents: number,
+        lines: GiftLine[],
+      ) =>
+        attemptSteps(db, async () => {
+          await insertPostedGift(db, side, { amount, feeCoverCents, lines });
+          await db.query("SET CONSTRAINTS ALL IMMEDIATE");
+        });
+
+      it.each([
+        ["no lines", 1000, 0, []],
+        ["lines summing below the gift amount", 1000, 0, [{ amount: 900 }]],
+        [
+          "lines summing above the gift amount",
+          1000,
+          0,
+          [{ amount: 600 }, { amount: 500 }],
+        ],
+        [
+          "a fee-cover amount with no fee-cover line",
+          1100,
+          100,
+          [{ amount: 1100 }],
+        ],
+        [
+          "a fee-cover line on a gift that records no fee cover",
+          1100,
+          0,
+          [{ amount: 1000 }, { amount: 100, feeCover: true }],
+        ],
+        [
+          "a fee-cover line that differs from the recorded fee cover",
+          1100,
+          100,
+          [{ amount: 1040 }, { amount: 60, feeCover: true }],
+        ],
+      ] as const)(
+        "refuses a posted gift with %s (posted_gift_lines_unbalanced)",
+        (_label, amount, fee, lines) =>
+          inTx(db, async () => {
+            const side = await seedTenant(db, "balance");
+            refused(
+              await post(side, amount, fee, [...lines]),
+              "23514",
+              "posted_gift_lines_unbalanced",
+            );
+          }),
+      );
+
+      it.each([
+        [
+          "lines that sum to the gift amount",
+          1000,
+          0,
+          [{ amount: 600 }, { amount: 400 }],
+        ],
+        [
+          "a fee-cover line equal to the recorded fee cover",
+          1100,
+          100,
+          [{ amount: 1000 }, { amount: 100, feeCover: true }],
+        ],
+      ] as const)(
+        "accepts a posted gift with %s (control)",
+        (_label, amount, fee, lines) =>
+          inTx(db, async () => {
+            const side = await seedTenant(db, "balance");
+            accepted(
+              await post(side, amount, fee, [...lines]),
+              "a balanced posted gift must post",
+            );
+          }),
+      );
+
+      it("refuses a line added to a posted gift after it balanced (posted_gift_lines_balance on posted_gift_lines)", () =>
+        inTx(db, async () => {
+          const side = await seedTenant(db, "balance");
+          const gift = await insertPostedGift(db, side, {
+            amount: 1000,
+            lines: [{ amount: 1000 }],
+          });
+          accepted(
+            await attempt(db, "SET CONSTRAINTS ALL IMMEDIATE"),
+            "control: the one-line gift balances",
+          );
+          refused(
+            await attempt(
+              db,
+              `INSERT INTO public.posted_gift_lines
+                 (tenant_id, posted_gift_id, legal_entity_id, currency, line_number, fund_id, is_fee_cover, amount)
+               VALUES ($1, $2, $3, 'usd', 2, $4, false, 100)`,
+              [side.tenant, gift, side.entity, side.fund],
+            ),
+            "23514",
+            "posted_gift_lines_unbalanced",
+          );
+        }));
+    });
+
+    describe("public.enforce_contribution_refund_attempt_tenant_ref", () => {
+      const insertAttempt = (
+        tenant: string,
+        donation: string,
+        correctionId: string | null,
+      ) =>
+        attempt(
+          db,
+          `INSERT INTO public.contribution_refund_attempts
+             (tenant_id, donation_id, idempotency_key, requested_amount, correction_id)
+           VALUES ($1, $2, $3, 1000, $4) RETURNING id`,
+          [tenant, donation, `guard-${randomUUID()}`, correctionId],
+        );
+
+      it("accepts an attempt whose donation and correction belong to its organization, and refuses one whose donation or correction does not", () =>
+        inTx(db, async () => {
+          const A = await seedTenant(db, "A");
+          const B = await seedTenant(db, "B");
+          const donationA = await legacyDonation(A);
+          const otherDonationA = await legacyDonation(A);
+          const donationB = await legacyDonation(B);
+          const correctionA = await correction(A, donationA);
+          const correctionOnOtherA = await correction(A, otherDonationA);
+          const correctionB = await correction(B, donationB);
+
+          accepted(
+            await insertAttempt(A.tenant, donationA, null),
+            "control: an attempt on the organization's own donation",
+          );
+          accepted(
+            await insertAttempt(A.tenant, donationA, correctionA),
+            "control: an attempt with the organization's own correction for that donation",
+          );
+          refused(
+            await insertAttempt(A.tenant, donationB, null),
+            "23503",
+            "contribution refund attempt donation tenant mismatch",
+          );
+          refused(
+            await insertAttempt(A.tenant, donationA, correctionB),
+            "23503",
+            "contribution refund attempt correction tenant mismatch",
+          );
+          refused(
+            await insertAttempt(A.tenant, donationA, correctionOnOtherA),
+            "23503",
+            "contribution refund attempt correction tenant mismatch",
+          );
+        }));
+
+      it("refuses an UPDATE that moves an attempt onto another organization's donation, correction or tenant", () =>
+        inTx(db, async () => {
+          const A = await seedTenant(db, "A");
+          const B = await seedTenant(db, "B");
+          const donationA = await legacyDonation(A);
+          const donationB = await legacyDonation(B);
+          const correctionA = await correction(A, donationA);
+          const correctionB = await correction(B, donationB);
+          const created = await insertAttempt(A.tenant, donationA, null);
+          accepted(created, "fixture attempt");
+          const id = created.rows[0]!.id as string;
+          const update = (set: string, value: string) =>
+            attempt(
+              db,
+              `UPDATE public.contribution_refund_attempts SET ${set} = $2 WHERE id = $1`,
+              [id, value],
+            );
+
+          accepted(
+            await update("correction_id", correctionA),
+            "control: linking the organization's own correction",
+          );
+          refused(
+            await update("donation_id", donationB),
+            "23503",
+            "contribution refund attempt donation tenant mismatch",
+          );
+          refused(
+            await update("correction_id", correctionB),
+            "23503",
+            "contribution refund attempt correction tenant mismatch",
+          );
+          refused(
+            await update("tenant_id", B.tenant),
+            "23503",
+            "contribution refund attempt donation tenant mismatch",
+          );
+        }));
+    });
+
+    describe("private.receipt_sequence_monotonic (legal_entity_receipt_sequences)", () => {
+      async function sequence(side: Tenant, next: number) {
+        await role(db, null);
+        await db.query(
+          `INSERT INTO public.legal_entity_receipt_sequences (tenant_id, legal_entity_id, next_number)
+           VALUES ($1, $2, $3)`,
+          [side.tenant, side.entity, next],
+        );
+      }
+
+      it("accepts a strictly increasing next_number and refuses a repeat, a decrease, a move, a delete and a truncate", () =>
+        inTx(db, async () => {
+          const side = await seedTenant(db, "receipts");
+          const other = await seedTenant(db, "receipts-other");
+          const secondEntity = randomUUID();
+          await db.query(
+            `INSERT INTO public.legal_entities (id, tenant_id, name, country_code, currency, legal_name)
+             VALUES ($1, $2, 'Second guard entity', 'US', 'usd', 'Second Guard Inc.')`,
+            [secondEntity, side.tenant],
+          );
+          await sequence(side, 5);
+          const where = `WHERE tenant_id = '${side.tenant}' AND legal_entity_id = '${side.entity}'`;
+          const write = (sql: string) => attempt(db, sql);
+
+          accepted(
+            await write(
+              `UPDATE public.legal_entity_receipt_sequences SET next_number = 6 ${where}`,
+            ),
+            "control: advancing the receipt number",
+          );
+          refused(
+            await write(
+              `UPDATE public.legal_entity_receipt_sequences SET next_number = 6 ${where}`,
+            ),
+            "23514",
+            "receipt_sequence_non_monotonic",
+          );
+          refused(
+            await write(
+              `UPDATE public.legal_entity_receipt_sequences SET next_number = 3 ${where}`,
+            ),
+            "23514",
+            "receipt_sequence_non_monotonic",
+          );
+          refused(
+            await write(
+              `UPDATE public.legal_entity_receipt_sequences SET legal_entity_id = '${secondEntity}', next_number = 7 ${where}`,
+            ),
+            "23514",
+            "receipt_sequence_non_monotonic",
+          );
+          refused(
+            await write(
+              `UPDATE public.legal_entity_receipt_sequences SET tenant_id = '${other.tenant}', legal_entity_id = '${other.entity}', next_number = 8 ${where}`,
+            ),
+            "23514",
+            "receipt_sequence_non_monotonic",
+          );
+          refused(
+            await write(
+              `DELETE FROM public.legal_entity_receipt_sequences ${where}`,
+            ),
+            "23514",
+            "receipt_sequence_immutable",
+          );
+          refused(
+            await write("TRUNCATE public.legal_entity_receipt_sequences"),
+            "23514",
+            "receipt_sequence_immutable",
+          );
+        }));
+    });
+
+    describe("private.gift_receipt_facts_insert_guard", () => {
+      const fact = (
+        side: Tenant,
+        gift: string,
+        overrides: {
+          reason?: string;
+          lines?: unknown;
+          receiptNumber?: number;
+        } = {},
+      ) =>
+        attempt(
+          db,
+          `INSERT INTO public.gift_receipt_facts
+             (tenant_id, posted_gift_id, legal_entity_id, donor_id, receipt_number, facts_version,
+              fact_reason, donor_legal_name, issuer_legal_name, issuer_country_code, issuer_tax_id,
+              currency, gift_date, total_amount_cents, tax_deductible_amount_cents, lines_snapshot)
+           VALUES ($1, $2, $3, $4, $5, 1, $6, 'Pat Donor', 'Guard Entity Inc.', 'US', '12-3456789',
+                   'usd', current_date, 2500, 2500, $7::jsonb)`,
+          [
+            side.tenant,
+            gift,
+            side.entity,
+            side.donor,
+            overrides.receiptNumber ?? 1,
+            overrides.reason ?? "initial",
+            JSON.stringify(
+              overrides.lines ?? [{ line_number: 1, amount_cents: 2500 }],
+            ),
+          ],
+        );
+
+      it("accepts initial facts for an eligible gift and refuses a non-initial reason, a memo or non-object line, and an ineligible gift", () =>
+        inTx(db, async () => {
+          const side = await seedTenant(db, "receipt-facts");
+          const eligible = await insertPostedGift(db, side, {
+            amount: 2500,
+            lines: [{ amount: 2500 }],
+          });
+          const ineligible = await insertPostedGift(db, side, {
+            amount: 2500,
+            eligibility: "issuer_tax_id_missing",
+            lines: [{ amount: 2500 }],
+          });
+          await role(db, null);
+
+          refused(
+            await fact(side, eligible, { reason: "correction" }),
+            "23514",
+            "receipt_fact_initial_reason_required",
+          );
+          refused(
+            await fact(side, eligible, {
+              lines: [
+                { line_number: 1, amount_cents: 2500, memo: "In memory of" },
+              ],
+            }),
+            "23514",
+            "receipt_fact_memo_forbidden",
+          );
+          refused(
+            await fact(side, eligible, { lines: ["line 1"] }),
+            "23514",
+            "receipt_fact_memo_forbidden",
+          );
+          refused(
+            await fact(side, ineligible),
+            "23514",
+            "receipt_fact_ineligible_gift",
+          );
+          accepted(
+            await fact(side, eligible),
+            "control: initial facts for an eligible posted gift",
+          );
+        }));
+    });
+
+    describe("private.donation_intake_requests_sealed", () => {
+      it("accepts a new intake request key and refuses changing, deleting or truncating one", () =>
+        inTx(db, async () => {
+          const side = await seedTenant(db, "intake");
+          const donation = await legacyDonation(side);
+          const key = hex64();
+          await role(db, null);
+          accepted(
+            await attempt(
+              db,
+              `INSERT INTO public.donation_intake_requests (tenant_id, key_digest, request_digest, donation_id)
+               VALUES ($1, $2, $3, $4)`,
+              [side.tenant, key, hex64(), donation],
+            ),
+            "control: recording a new intake request key",
+          );
+          await db.query("SET CONSTRAINTS ALL IMMEDIATE");
+          const where = [side.tenant, key];
+          refused(
+            await attempt(
+              db,
+              "UPDATE public.donation_intake_requests SET request_digest = $3 WHERE tenant_id = $1 AND key_digest = $2",
+              [...where, hex64()],
+            ),
+            "23514",
+            "donation_intake_request_sealed",
+          );
+          refused(
+            await attempt(
+              db,
+              "DELETE FROM public.donation_intake_requests WHERE tenant_id = $1 AND key_digest = $2",
+              where,
+            ),
+            "23514",
+            "donation_intake_request_sealed",
+          );
+          refused(
+            await attempt(db, "TRUNCATE public.donation_intake_requests"),
+            "23514",
+            "donation_intake_request_sealed",
+          );
+        }));
+    });
+
+    describe("private.enforce_stripe_connect_events_monotonic_attempts", () => {
+      it("accepts keeping or raising process_attempts and refuses lowering it", () =>
+        inTx(db, async () => {
+          await role(db, null);
+          const id = (
+            await db.query(
+              `INSERT INTO public.stripe_connect_events
+                 (stripe_event_id, event_type, livemode, event_created_at, payload_sha256, raw_payload,
+                  processing_status, process_attempts)
+               VALUES ($1, 'account.updated', false, now(), $2, '{}'::jsonb, 'ignored', 3)
+               RETURNING id`,
+              [`evt_guard_${randomUUID().replaceAll("-", "")}`, hex64()],
+            )
+          ).rows[0].id as string;
+          const setAttempts = (n: number) =>
+            attempt(
+              db,
+              "UPDATE public.stripe_connect_events SET process_attempts = $2 WHERE id = $1",
+              [id, n],
+            );
+
+          accepted(await setAttempts(3), "control: rewriting the same count");
+          accepted(await setAttempts(4), "control: counting one more attempt");
+          refused(
+            await setAttempts(2),
+            "23514",
+            "stripe_connect_events.process_attempts cannot decrease (old=4, new=2)",
+          );
+        }));
+    });
+  },
+);
