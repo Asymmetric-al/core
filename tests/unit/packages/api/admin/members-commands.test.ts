@@ -1,9 +1,6 @@
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type * as AuthModule from "../../../../../packages/auth/context";
-import type { AuthContext } from "../../../../../packages/auth/context";
-
 const TENANT = "00000000-0000-4000-8000-0000000000a1";
 const ADMIN_ROW = "00000000-0000-4000-8000-00000000a0a1";
 const STAFF_ROW = "00000000-0000-4000-8000-00000000a0a2";
@@ -71,9 +68,7 @@ vi.mock(
 vi.mock(
   "../../../../../packages/api/src/shared/request-session-client",
   async (original) => ({
-    ...(await original<
-      typeof import("../../../../../packages/api/src/shared/request-session-client")
-    >()),
+    ...(await original<typeof SessionModule>()),
     createRequestSessionClient: h.session,
   }),
 );
@@ -86,6 +81,10 @@ import { POST as revokeMembershipPOST } from "../../../../../packages/api/src/ad
 import { POST as revokeInvitationPOST } from "../../../../../packages/api/src/admin/members/revoke-invitation";
 import { POST as changeRolePOST } from "../../../../../packages/api/src/admin/members/role";
 import { GET as usersGET } from "../../../../../packages/api/src/admin/users";
+
+import type * as SessionModule from "../../../../../packages/api/src/shared/request-session-client";
+import type * as AuthModule from "../../../../../packages/auth/context";
+import type { AuthContext } from "../../../../../packages/auth/context";
 
 function makeAuth(
   membershipRole: "staff" | "missionary" | "donor",
@@ -177,7 +176,9 @@ describe("AL-2676 WP3c item 7: member directory access and member management com
 
   it("refuses a non-admin staff member on every member-management route", async () => {
     h.auth.mockResolvedValue(makeAuth("staff", { isTenantAdmin: false }));
-    const rpc = vi.fn();
+    const rpc = vi
+      .fn()
+      .mockResolvedValue({ data: { changed: true }, error: null });
     h.session.mockResolvedValue({ rpc });
 
     expect(
@@ -236,6 +237,7 @@ describe("AL-2676 WP3c item 7: member directory access and member management com
           }),
         )
       ).status,
+      "revoking a membership requires people.manage_members",
     ).toBe(403);
 
     expect(rpc).not.toHaveBeenCalled();
@@ -386,6 +388,11 @@ describe("AL-2676 WP3c item 7: member directory access and member management com
       }),
     );
     expect(revMemRes.status).toBe(200);
+    expect(rpc).toHaveBeenCalledWith("revoke_membership", {
+      p_tenant_id: TENANT,
+      p_membership_id: TARGET_ROW,
+      p_reason: "Departed",
+    });
     expect(h.serviceKeyUsed).not.toHaveBeenCalled();
   });
 
