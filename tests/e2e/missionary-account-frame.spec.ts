@@ -58,6 +58,7 @@ async function capture(page: Page, testInfo: TestInfo, name: string) {
  */
 const WORKSPACE_READY_MS = 90_000;
 const LOGIN_AND_WORKSPACE_FIRST_COMPILES_MS = 2 * WORKSPACE_READY_MS;
+const DEMO_ACCESS_SHOWN_MS = 45_000;
 test.describe.configure({ timeout: LOGIN_AND_WORKSPACE_FIRST_COMPILES_MS });
 
 async function timePhase(phase: string, run: () => Promise<unknown>) {
@@ -74,6 +75,15 @@ async function timePhase(phase: string, run: () => Promise<unknown>) {
   } finally {
     timing.description = `${phase} ${verb} ${((Date.now() - startedAt) / 1000).toFixed(1)} s`;
   }
+}
+
+async function clickDemoAccess(page: Page) {
+  const demoAccess = page.getByRole("button", { name: "Demo Access" });
+  await expect(
+    demoAccess,
+    "Demo Access control not found on the sign-in page; it appears only after GET /api/auth/demo-account reports the demo account available",
+  ).toBeVisible({ timeout: DEMO_ACCESS_SHOWN_MS });
+  await demoAccess.click();
 }
 
 async function expectWorkspaceReady(page: Page) {
@@ -111,9 +121,7 @@ async function enterDemoWorkspace(page: Page, next = "/") {
     await page.goto(`/login?next=${encodeURIComponent(next)}`);
     await expect(page.getByRole("heading", { name: "Sign In" })).toBeVisible();
   });
-  await timePhase("sign-in: Demo Access click", () =>
-    page.getByRole("button", { name: "Demo Access" }).click(),
-  );
+  await timePhase("sign-in: Demo Access click", () => clickDemoAccess(page));
   await timePhase("sign-in: workspace ready", async () => {
     // Signed-in pages live under the demo organization's address (plan 5.2).
     await page.waitForURL(
@@ -282,7 +290,7 @@ test("protected deep links retain their validated destination through the author
   expect(new URL(page.url()).searchParams.get("next")).toBe(destination);
   await expectStandaloneAccountFrame(page);
   await timePhase("deep-link sign-in: Demo Access click", () =>
-    page.getByRole("button", { name: "Demo Access" }).click(),
+    clickDemoAccess(page),
   );
   await timePhase("deep-link sign-in: workspace ready", async () => {
     await expect(page).toHaveURL(/\/settings\?tab=account$/, {
@@ -332,9 +340,7 @@ test("mobile workspace sign-out removes sidebar portals and shortcuts and demo s
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await page.keyboard.press("Control+b");
   await expect(page.locator('[data-slot="sidebar"]')).toHaveCount(0);
-  await timePhase("sign-back: Demo Access click", () =>
-    page.getByRole("button", { name: "Demo Access" }).click(),
-  );
+  await timePhase("sign-back: Demo Access click", () => clickDemoAccess(page));
   await timePhase("sign-back: workspace ready", async () => {
     await expect(page).toHaveURL(new RegExp(`${DEMO_TENANT_PREFIX}$`));
     // A new document: wait until it can take the shortcut (AR12).
