@@ -1571,7 +1571,6 @@
   "tests/unit/api-contract/select-failures.test.ts": 7,
   "tests/unit/api-contract/stack-config.test.ts": 4,
   "tests/unit/api-contract/workflow-checkout.test.ts": 2,
-  "tests/unit/api-contract/workflow-paths.test.ts": 21,
   "tests/unit/apps/account-recovery-copy.test.tsx": 4,
   "tests/unit/apps/admin/admin-access-gate.test.ts": 10,
   "tests/unit/apps/admin/admin-revealed-a11y.test.tsx": 1,

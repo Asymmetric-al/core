@@ -4,7 +4,7 @@
  * this directory plus the check's pure tests in tests/unit/api-contract. The
  * root `include` does not reach `tests/integration`, so `bun run test:unit`
  * never starts the live tests here; it does run tests/unit/api-contract, so
- * the harness-safety, refusal, known-defect and filter rules are enforced by
+ * the harness-safety, refusal, known-defect and trigger rules are enforced by
  * the required unit run as well as by this project.
  *
  * Pure tests (`*.test.ts`) run anywhere. The live ones (`*.live.test.ts`) need

@@ -1,37 +1,20 @@
 name: API Contract
 
-# Advisory real-backend check (#2708, openspec/changes/add-api-contract-verification).
+# API contract check (#2708, openspec/changes/add-api-contract-verification).
+# A required status check on develop (owner ruling 2026-12-03): it runs on
+# every pull request, in the merge queue and on develop pushes, so it always
+# reports.
 #
 # Builds the database the way ci-integration.yml's migrate job does (plain
-# Postgres 17, compat bootstrap, every migration, the demo seed), starts
-# PostgREST on it with the schemas and row cap supabase/config.toml declares,
-# and runs tests/integration/api-contract with tokens minted for this run (the
-# project also runs the check's pure tests in tests/unit/api-contract, which
-# the required unit run covers too):
-#
-# - every statically resolvable packages/api select runs through the Data
-#   API, so a phantom column, embed or unexposed schema fails by file and
-#   line; selects built at run time are listed as not verified;
-# - the real missionary-portal reads run for two tenants;
-# - a read matching more rows than max_rows returns exactly the cap;
-# - every tenant table is probed as a user of each of two tenants written for
-#   the run and as anon, after each user's token is shown to reach the
-#   database with its subject and its tenant claim (the seed's demo tenant id
-#   is not accepted by authz.current_tenant_id(), so its user is not a
-#   caller; a test reports that defect). What that proves is printed per
-#   caller: tables evidenced (readable
-#   and holding rows the caller must not read; donors, donations,
-#   donor_pledges, profiles, missionaries, posts and locations must be), tables
-#   readable but unevidenced, and tables refused for lack of privilege. Plain
-#   Postgres lacks hosted Supabase's default grants, so a refused table proves
-#   nothing about its row policy on a hosted project.
-#
-# Its own workflow, so no file of ci.yml or ci-integration.yml changes. Not a
-# required check: promoting it needs an unfiltered pull_request trigger and a
-# merge_group trigger, since a filtered required check never reports on the
-# pull requests it skips (and workflow-paths.test.ts adapted with it). It uses
-# no repository secrets: the JWT secret and database passwords are random per
-# run.
+# Postgres 17, compat bootstrap, every migration, the demo seed), serves it
+# through PostgREST with the schemas and row cap supabase/config.toml
+# declares, and runs tests/integration/api-contract with tokens minted for
+# the run: every statically resolvable packages/api select, the real
+# missionary-portal reads for two tenants, the row cap, and every tenant table
+# probed as a user of each of two tenants and as anon (docs/ci.md, API
+# Contract workflow). The pure tests in tests/unit/api-contract also run in
+# the unit job. No repository secrets: the JWT secret and database passwords
+# are random per run.
 #
 # Local run: node scripts/api-contract/stack.mjs up && node
 # scripts/api-contract/stack.mjs test; node scripts/api-contract/stack.mjs down
@@ -39,52 +22,10 @@ name: API Contract
 on:
   workflow_dispatch:
   pull_request:
-    # The inputs workflow-paths.test.ts derives: the files the steps run and
-    # what they import, spawn or read by a literal path, the project's tests
-    # and their imports, the Vitest configuration chain and the workspace
-    # packages the swept code needs. It fails when one is missing. Paths
-    # built at run time are not derived.
-    paths:
-      - .github/workflows/api-contract.yml
-      - scripts/api-contract/**
-      - tests/integration/api-contract/**
-      - tests/unit/api-contract/**
-      - packages/**
-      - supabase/migrations/**
-      - supabase/seed.sql
-      - supabase/config.toml
-      - scripts/sql/supabase-compat-bootstrap.sql
-      - scripts/sql/postgres17-upgrade-readiness.sql
-      - scripts/sql/hosted-default-privileges.sql
-      - scripts/verify/supabase-migrations.mjs
-      - scripts/verify/tenant-rls-catalog.mjs
-      - scripts/verify/field-policy-census.mjs
-      - scripts/verify/command-capabilities.json
-      - scripts/verify/command-entry-boundaries.mjs
-      - scripts/release/schema-fingerprint.mjs
-      - scripts/release/lib/postgres.mjs
-      - scripts/lib/postgres-upgrade-preflight.mjs
-      - scripts/lib/psql.mjs
-      - scripts/lib/environment-marker.mjs
-      - tests/integration/supabase/postgres17-upgrade-readiness-verification.sql
-      - docs/security/anon-definer-allowlist.json
-      - docs/security/rls-deny-by-default-exceptions.json
-      - docs/security/tenant-key-exceptions.json
-      - docs/security/tenant-policy-exceptions.json
-      - docs/security/field-policies/**
-      - scripts/github/canvas-prebuild.sh
-      - scripts/github/install-postgresql-client.sh
-      - scripts/github/prepare-apt.sh
-      - vitest.config.mts
-      - scripts/verify/failure-summary-reporter.cjs
-      - scripts/ci/*failure-summary.*
-      - vitest.*.mts
-      - tests/setup/**
-      - tests/mocks/**
-      - package.json
-      - bun.lock
   push:
     branches: [develop]
+  merge_group:
+    types: [checks_requested]
 
 permissions:
   contents: read

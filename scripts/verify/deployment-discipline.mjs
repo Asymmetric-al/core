@@ -411,7 +411,13 @@ async function main() {
           DEVELOPMENT_BRANCH,
         ),
         requiredApprovingReviewCount: 0,
-        requiredContexts: ["ci-gate", "e2e-smoke-gate", "migrate", "smoke"],
+        requiredContexts: [
+          "api-contract",
+          "ci-gate",
+          "e2e-smoke-gate",
+          "migrate",
+          "smoke",
+        ],
         forbiddenContexts: ["e2e-gate", "release-source-gate"],
       }),
     );
