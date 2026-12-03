@@ -273,8 +273,10 @@ bun run test:e2e:ui
 
 ### Debug mode
 
+Substitute the spec path for `<spec>`:
+
 ```bash
-bun run test:e2e --debug
+node scripts/run-with-ci-env.mjs -- node node_modules/@playwright/test/cli.js test <spec> --project=chromium --workers=1 --debug
 ```
 
 ### View report

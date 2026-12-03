@@ -25,10 +25,12 @@ committed scripts or `bunx vitest`.
 
 ## Commands
 
-```bash
-# Full CI-equivalent unit suite with the supported V8 coverage provider
-bun run test:unit
+Run focused commands locally. Required CI runs the whole unit and acceptance
+suites on every push to a same-repository pull request, so never run a whole
+suite on a machine you share with other agents (`docs/ai/rules/general.md`,
+CI gate).
 
+```bash
 # Focused file or directory while iterating
 bunx vitest run tests/unit/path/to/example.test.ts
 
@@ -38,9 +40,22 @@ bunx vitest run tests/unit/path/to/example.test.ts -t "expected behavior"
 # Watch a focused surface
 bunx vitest tests/unit/path/to/example.test.ts
 
-# Structured failure report and targeted reruns
-bun run test:unit:feedback
+# A changed area: the tests you changed and every root Vitest file that names a file you changed
+node scripts/verify/tests-naming-changes.mjs --run
+
+# A focused run through the unit-test wrapper, with V8 coverage in coverage/
+bun run test:unit -- tests/unit/path/to/example.test.ts
 ```
+
+Whole-suite commands are CI's. Run them locally only on a machine you do not
+share:
+
+- `bun run test:unit` runs the whole non-acceptance unit suite with the
+  supported V8 coverage provider; required CI runs it in three shards.
+- `bun run test:unit:feedback` runs that whole suite first
+  (`scripts/verify/unit-feedback.mjs`), then reruns each failing file and
+  writes a triage report under `test-results/unit-feedback/`. It is not a
+  focused runner.
 
 ## Workflow
 
