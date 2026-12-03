@@ -4,6 +4,7 @@ import {
   readWebStudioReleaseHead,
   type PublishReadClient,
 } from "@asym/api/cms/publish/reads";
+import { databaseStaffRefusal } from "@asym/api/identity/staff-refusal";
 import { ApiHttpError, ensureJsonBody } from "@asym/api/shared/http-errors";
 import { Forbidden } from "payload";
 import { z } from "zod";
@@ -153,6 +154,8 @@ function mapRpcError(
   error: { code?: string; message?: string; details?: string; detail?: string },
   sources?: ReferenceSourceMap,
 ): Response {
+  const staffRefusal = databaseStaffRefusal(error);
+  if (staffRefusal) return staffRefusal;
   const baseMessage = error.message || "Request refused";
   const message = prefixItemSource(
     baseMessage,
