@@ -65,9 +65,11 @@ and locally. It fails, naming every problem, when:
 - `ROW_MISSING`, `ROW_UNEXPECTED`, `ROW_DRIFT`: `public.field_policies` does not
   equal the manifest's rows exactly. A tenant override row, or a row for a record
   type the manifest does not classify, is unexpected;
-- `ANON_READ`: `anon` may select a column in `public` that the manifest does not
-  classify, or classifies without the public surface visible (AL-2680, WP7 part
-  4b: after it `anon` selects `currency_metadata`'s six columns only).
+- `ANON_READ`: the catalog read gives no list of the columns `anon` may select,
+  or `anon` may select a column in `public` that the manifest does not classify,
+  or classifies as anything but `v--` on the public surface: visible, not
+  editable, not exportable (AL-2680, WP7 part 4b: after it `anon` selects
+  `currency_metadata`'s six columns only, each `v--`).
 
 Run it on a disposable local database after applying the chain:
 `DATABASE_URL=<local URL> node scripts/verify/supabase-migrations.mjs`. It

@@ -98,7 +98,7 @@ Since WP7 part 4b (`supabase/migrations/20261208010000_wp7_4b_anon_reads_closed.
 
 Before it, WP7 pull request 1 (`supabase/migrations/20261127070000_wp7_1_review.sql`) had given `anon` eighteen columns of `posts` under `posts anonymous approved read`, and the four post tables an anonymous read of the rows of such a post. The migration's header holds the Down that restores them.
 
-`anon` reads one relation in `public`, `currency_metadata`, which holds no tenant: its six columns, each classified `public` with the public surface visible in `docs/security/field-policies/manifest.json`. The field-policy census fails any column `anon` may select that the manifest does not classify so (`ANON_READ`).
+`anon` reads one relation in `public`, `currency_metadata`, which holds no tenant: its six columns, each classified `public` and exactly `v--` on the public surface (visible, not editable, not exportable) in `docs/security/field-policies/manifest.json`. The field-policy census fails any column `anon` may select that the manifest does not classify so, and a catalog read that gives no list of those columns (`ANON_READ`).
 
 ## Live names and the pre-assert
 

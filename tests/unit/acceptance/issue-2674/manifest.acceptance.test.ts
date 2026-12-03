@@ -152,6 +152,7 @@ function catalogOf(m: Manifest): Catalog {
     })),
     reserved_present: [],
     rows: gate.expectedFieldPolicyRows(m),
+    anon_readable: [],
   };
 }
 const codes = (problems: string[]) =>
