@@ -48,11 +48,4 @@ export const SESSION_READ_SELECTS: readonly SessionReadSelect[] = [
     reason:
       "Web Studio reads the live site_releases record on the caller's session; service_role has no privilege on site_releases.",
   },
-  {
-    file: "packages/api/src/cms/publish/reads.ts",
-    table: "site_release_heads",
-    match: "id, doc_kind",
-    reason:
-      "Web Studio delete guard checks live release heads on the caller's session; service_role has no privilege on site_release_heads.",
-  },
 ];
