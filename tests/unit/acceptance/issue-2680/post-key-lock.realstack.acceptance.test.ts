@@ -1,3 +1,4 @@
+import { fixtureSessionId } from "../shared/provider-session";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 
@@ -79,9 +80,16 @@ async function signIn(
   tenant: string,
   assignment: string,
 ) {
+  await client.query("begin");
+  const sessionId = await fixtureSessionId(
+    client,
+    "authenticated",
+    user,
+    tenant,
+  );
   await client.query(
-    `begin; set local role authenticated;
-     select set_config('request.jwt.claims', '${JSON.stringify({ sub: user, role: "authenticated" })}', true),
+    `set local role authenticated;
+     select set_config('request.jwt.claims', '${JSON.stringify({ session_id: sessionId, sub: user, role: "authenticated" })}', true),
             set_config('request.jwt.claim.sub', '', true),
             set_config('request.headers', '${JSON.stringify({ "x-asym-tenant": tenant, "x-asym-assignment": assignment })}', true);`,
   );
@@ -274,9 +282,15 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     async function asInvited(client: pg.Client, f: Fixture) {
+      await client.query("begin");
+      const sessionId = await fixtureSessionId(
+        client,
+        "authenticated",
+        f.author,
+      );
       await client.query(
-        `begin; set local role authenticated;
-         select set_config('request.jwt.claims', '${JSON.stringify({ sub: f.author, role: "authenticated" })}', true),
+        `set local role authenticated;
+         select set_config('request.jwt.claims', '${JSON.stringify({ session_id: sessionId, sub: f.author, role: "authenticated" })}', true),
                 set_config('request.jwt.claim.sub', '', true),
                 set_config('request.headers', '${JSON.stringify({ "x-asym-tenant": f.tenant })}', true);`,
       );

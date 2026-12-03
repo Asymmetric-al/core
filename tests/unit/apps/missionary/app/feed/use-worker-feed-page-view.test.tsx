@@ -2767,10 +2767,15 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
         const view = remountable();
         await waitFor(() => expect(view.result.current.notSetUp).toBe(true));
         expect(view.result.current.notSetUpTakesFocus).toBe(false);
+        const beforeAsk = fetchMock.mock.calls.length;
         await act(async () => {
           window.dispatchEvent(new Event("focus"));
           await new Promise((resolve) => setTimeout(resolve, 0));
         });
+        const reads = fetchMock.mock.calls.slice(beforeAsk);
+        expect(reads.length).toBeGreaterThan(0);
+        for (const [, init] of reads)
+          expect(new Headers(init?.headers).get("x-asym-background")).toBe("1");
         expect(view.result.current.notSetUp).toBe(true);
         expect(view.result.current.notSetUpTakesFocus).toBe(false);
       });

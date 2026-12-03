@@ -24,6 +24,7 @@ import {
   requestCarriesSupabaseSession,
   type RequestSessionClient,
 } from "./request-session-client";
+import { requireFreshProof } from "../identity/require-fresh-proof";
 
 import type { NextRequest } from "next/server";
 
@@ -66,6 +67,7 @@ export interface PlatformOperationContext extends BaseOperationContext {
  */
 export interface OperationOptions {
   capability?: Capability;
+  freshProof?: true;
   tenantAdministrator?: true;
   roleClasses?: readonly RoleClass[];
   /**
@@ -265,6 +267,14 @@ export function withOperation<
       context.request,
       scope,
     );
+    if (options?.freshProof) {
+      const refusal = await requireFreshProof(
+        context.request,
+        context.auth,
+        sessionClient,
+      );
+      if (refusal) return refusal;
+    }
     return handler({ ...context, sessionClient }, routeContext);
   }, options);
 }

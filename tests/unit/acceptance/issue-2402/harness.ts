@@ -14,6 +14,8 @@ import { existsSync, readFileSync, readdirSync } from "node:fs";
 import pg from "pg";
 import { expect } from "vitest";
 
+import { fixtureSessionId } from "../shared/provider-session";
+
 export const MIG = "supabase/migrations";
 export const NAME = "20261025125700_crm_table_preference_session_identity.sql";
 export const FORWARD = `${MIG}/${NAME}`;
@@ -236,9 +238,10 @@ export class Stack {
       if (tenant !== undefined) headerMap["x-asym-tenant"] = tenant;
       if (assignment !== undefined) headerMap["x-asym-assignment"] = assignment;
       const headers = Object.keys(headerMap).length > 0 ? headerMap : "";
+      const sessionId = await fixtureSessionId(this.db, role, sub);
       await this.db.query(`set local role ${role};
         select set_config('request.jwt.claim.sub',${literal(sub)},true),
-        set_config('request.jwt.claims',${literal({ sub: sub || null, role })},true),
+        set_config('request.jwt.claims',${literal({ session_id: sessionId, sub: sub || null, role })},true),
         set_config('request.headers',${literal(headers)},true)`);
       const result = await this.db.query(sql);
       await this.db.query("reset role; release savepoint actor");

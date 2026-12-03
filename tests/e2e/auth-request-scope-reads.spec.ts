@@ -371,6 +371,9 @@ test.describe("Mission Control", () => {
           })
           .click();
         await studio.waitForURL((url) => url.pathname === "/web-studio");
+        await expect(
+          studio.locator("[data-web-studio-scope]").first(),
+        ).toHaveAttribute("data-web-studio-scope", tenant);
         const { missionaries } = await studioLists(studio, tenant);
         const ids = (
           missionaries.json as { missionaries: { id: string }[] }

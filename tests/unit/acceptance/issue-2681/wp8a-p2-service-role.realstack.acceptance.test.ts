@@ -23,6 +23,7 @@ import {
   ANON_DEFINER_ALLOWLIST_PATH,
   TENANT_POLICY_EXCEPTIONS_PATH,
   TENANT_RLS_CATALOG_SQL,
+  SESSION_CLAIM_REVIEW_PATH,
   TENANT_RLS_EXCEPTIONS_PATH,
   evaluateTenantRlsCatalog,
   runTenantRlsCatalogGate,
@@ -423,6 +424,11 @@ describe.skipIf(!ADMIN_URL)(
           readJson(TENANT_RLS_EXCEPTIONS_PATH),
           readJson(ANON_DEFINER_ALLOWLIST_PATH),
           readJson(TENANT_POLICY_EXCEPTIONS_PATH),
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          readJson(SESSION_CLAIM_REVIEW_PATH),
         );
         expect(
           evaluated.failures
@@ -462,6 +468,11 @@ describe.skipIf(!ADMIN_URL)(
           readJson(TENANT_RLS_EXCEPTIONS_PATH),
           readJson(ANON_DEFINER_ALLOWLIST_PATH),
           readJson(TENANT_POLICY_EXCEPTIONS_PATH),
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          readJson(SESSION_CLAIM_REVIEW_PATH),
         );
         expect(
           evaluated.failures
@@ -729,12 +740,20 @@ describe.skipIf(!ADMIN_URL)(
         ["COMMAND_EXCEPTION_UNREVIEWED", "COMMAND_HUMAN_NO_PREAMBLE"].includes(
           f.code,
         );
+      const sessionReaderAddedLater = (f: {
+        code: string;
+        function?: string;
+      }) =>
+        f.code === "SESSION_CLAIM_READER_STALE" &&
+        f.function === "private.staff_request_session_id()";
+      expect(gate.failures.filter(sessionReaderAddedLater)).toHaveLength(1);
       const later = (f: {
         code: string;
         table?: string;
         detail?: string;
         function?: string;
       }) =>
+        sessionReaderAddedLater(f) ||
         redeemReviewedLater(f) ||
         acceptReviewedLater(f) ||
         reviewLater(f) ||

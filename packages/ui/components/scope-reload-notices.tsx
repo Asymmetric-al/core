@@ -1,5 +1,6 @@
 "use client";
 
+import { BrowserSessionDocument } from "@asym/database/document-scope";
 import {
   SCOPE_RELOAD_MESSAGES,
   ScopeReloadViewProvider,
@@ -53,7 +54,7 @@ function ScopeReloadView({ stuck, reload, homeHref }: ScopeReloadViewProps) {
 export function ScopeReloadNotices({ children }: { children: ReactNode }) {
   return (
     <ScopeReloadViewProvider value={ScopeReloadView}>
-      {children}
+      <BrowserSessionDocument>{children}</BrowserSessionDocument>
     </ScopeReloadViewProvider>
   );
 }

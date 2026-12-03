@@ -1,0 +1,11 @@
+{
+  "reasons": [
+    "D-18, AL-2681 WP8b PR 3, P1: intake, the posting worker and approval resolve a line's worker through private.line_worker_id and build receipt facts lines through private.receipt_fact_lines, and the posting worker reads and counts its failed runs through private.auto_post_failed_runs and private.count_auto_post_failure; four postgres-owned definers only the guard may execute, each refusing unless the entered organization is the one named"
+  ],
+  "entries": [
+    "private.auto_post_failed_runs(uuid,uuid) EXECUTE",
+    "private.count_auto_post_failure(uuid,uuid,integer,text) EXECUTE",
+    "private.line_worker_id(uuid,uuid,uuid) EXECUTE",
+    "private.receipt_fact_lines(uuid,uuid) EXECUTE"
+  ]
+}

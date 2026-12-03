@@ -1,7 +1,7 @@
 "use client";
 
 import { EVE_POLICY_ACTION_IDS } from "@asym/api/eve/approval-budget";
-import { ownApiFetch } from "@asym/database/own-api";
+import { backgroundApiFetch, ownApiFetch } from "@asym/database/own-api";
 import {
   useLocaleFormat,
   type DateInput,
@@ -109,8 +109,11 @@ const ACTION_LABELS: Record<EvePolicyActionId, string> = {
   "product.donor.write": "Attempt stricter donor-data class",
 };
 
-async function requestPolicy(body?: MutationBody): Promise<ResponseBody> {
-  const response = await ownApiFetch(
+async function requestPolicy(
+  body?: MutationBody,
+  fetcher = ownApiFetch,
+): Promise<ResponseBody> {
+  const response = await fetcher(
     "/api/admin/eve/approval-budget",
     body
       ? {
@@ -159,13 +162,13 @@ export function EveApprovalBudgetPanel() {
   const [targetKey, setTargetKey] = useState("review:tracer");
   const query = useQuery({
     queryKey: QUERY_KEY,
-    queryFn: () => requestPolicy(),
+    queryFn: () => requestPolicy(undefined, backgroundApiFetch),
     staleTime: 15_000,
     refetchInterval: 15_000,
     retry: false,
   });
   const mutation = useMutation({
-    mutationFn: requestPolicy,
+    mutationFn: (input?: MutationBody) => requestPolicy(input),
     onSuccess(data) {
       client.setQueryData(QUERY_KEY, data);
     },

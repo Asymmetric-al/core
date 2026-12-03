@@ -127,7 +127,9 @@ test("a recovery email round trip ends signed in with the new password", async (
     await expect(
       page.getByRole("heading", { name: "Choose a new password" }),
     ).toBeVisible();
-    await expect(page.getByText(`For ${email}.`)).toBeVisible();
+    await expect(
+      page.getByRole("main").getByText(`For ${email}.`),
+    ).toBeVisible();
     await waitForHydratedForm(page);
     await page.getByLabel("New password", { exact: true }).fill(newPassword);
     await page.getByLabel("Confirm new password").fill(newPassword);

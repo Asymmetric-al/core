@@ -27,6 +27,10 @@ const {
   restoreEmailTemplateVersionMock: vi.fn(),
 }));
 
+vi.mock("../../../../../packages/api/src/identity/require-fresh-proof", () => ({
+  requireFreshProof: async () => null,
+}));
+
 vi.mock("@asym/auth/context", () => ({
   getAuthContext: getAuthContextMock,
   requireRole: requireRoleMock,

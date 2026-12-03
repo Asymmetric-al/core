@@ -54,6 +54,7 @@ function toRpcError(error: unknown): {
 }
 
 export type RealPgSessionSpec = {
+  sessionId: string;
   userId: string;
   tenantId: string;
   assignmentId: string;
@@ -75,7 +76,11 @@ async function withPgRole<T>(
                 set_config('request.jwt.claim.sub', $2, true),
                 set_config('request.headers', $3, true)`,
         [
-          JSON.stringify({ sub: session.userId, role: "authenticated" }),
+          JSON.stringify({
+            sub: session.userId,
+            role: "authenticated",
+            session_id: session.sessionId,
+          }),
           session.userId,
           JSON.stringify({
             "x-asym-tenant": session.tenantId,

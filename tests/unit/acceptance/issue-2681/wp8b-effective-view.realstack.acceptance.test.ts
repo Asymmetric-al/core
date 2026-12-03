@@ -1,3 +1,4 @@
+import { fixtureSessionId } from "../shared/provider-session";
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
@@ -1482,13 +1483,22 @@ describe.skipIf(!ADMIN_URL)(
 
     async function prepareCallerTx(client: pg.Client, who: Staff) {
       await client.query("BEGIN");
+      const sessionId = await fixtureSessionId(
+        client,
+        "authenticated",
+        who.user,
+      );
       await client.query(
         `SELECT set_config('request.jwt.claims', $1, true),
                 set_config('request.jwt.claim.sub', '', true),
                 set_config('request.headers', $2, true),
                 set_config('app.current_tenant_id', '', true)`,
         [
-          JSON.stringify({ sub: who.user, role: "authenticated" }),
+          JSON.stringify({
+            session_id: sessionId,
+            sub: who.user,
+            role: "authenticated",
+          }),
           JSON.stringify({
             "x-asym-tenant": who.tenant,
             "x-asym-assignment": who.assignment,
@@ -2413,13 +2423,22 @@ describe.skipIf(!ADMIN_URL)(
 
     async function beginStaffTx(client: pg.Client, caller: Staff) {
       await client.query("BEGIN");
+      const sessionId = await fixtureSessionId(
+        client,
+        "authenticated",
+        caller.user,
+      );
       await client.query(
         `SELECT pg_catalog.set_config('request.jwt.claims', $1, true),
                 pg_catalog.set_config('request.jwt.claim.sub', '', true),
                 pg_catalog.set_config('request.headers', $2, true),
                 pg_catalog.set_config('app.current_tenant_id', '', true)`,
         [
-          JSON.stringify({ sub: caller.user, role: "authenticated" }),
+          JSON.stringify({
+            session_id: sessionId,
+            sub: caller.user,
+            role: "authenticated",
+          }),
           JSON.stringify({
             "x-asym-tenant": caller.tenant,
             "x-asym-assignment": caller.assignment,
@@ -3880,9 +3899,9 @@ describe.skipIf(!ADMIN_URL)(
     const DOWN_FILE =
       "supabase/migrations/rollback_20261202020000_wp8b_2b_effective_view_and_readers.sql";
     const LATER_APPROVE_FILE =
-      "supabase/migrations/20261203010100_wp8d_1_org_funds_commands_and_checkout.sql";
+      "supabase/migrations/20261206020000_wp8b_3_p1_item_zero.sql";
     const LATER_APPROVE_D18 =
-      "D-18, AL-2681 (WP8d PR 1): 20261203010100 later replaces tenant_guard.approve_and_post_staged_gift with this file's text plus organization-fund restriction_class stamping, so this file's Up writes back exactly this file's own body of that function and leaves the rest of it, and every other function, exactly as before";
+      "D-18, AL-2681 (WP8d PR 1, then WP8b PR 3 P1): 20261203010100 and then 20261206020000 later replace tenant_guard.approve_and_post_staged_gift with this file's text plus organization-fund restriction_class stamping and then facts lines from private.receipt_fact_lines, so this file's Up writes back exactly this file's own body of that function and leaves the rest of it, and every other function, exactly as before";
     const approveBody = (file: string) => {
       const s = readFileSync(resolve(process.cwd(), file), "utf8");
       const open =

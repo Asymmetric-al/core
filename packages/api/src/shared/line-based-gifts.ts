@@ -32,6 +32,7 @@ export type LineBasedGiftLine = {
 export type GiftHold = {
   id: string;
   reason: string;
+  label: string | null;
   createdAt: string | null;
   resolvedAt: string | null;
   resolutionReason: string | null;
@@ -341,6 +342,10 @@ export async function loadOpenAttributionHeldDonationIds(
   return held;
 }
 
+const GIFT_HOLD_LABELS = new Map<string, string>([
+  ["auto_post_failed", "Automatic posting failed. Review and post by hand."],
+]);
+
 export async function loadGiftHolds(
   client: unknown,
   tenantId: string,
@@ -357,6 +362,7 @@ export async function loadGiftHolds(
     (row) => ({
       id: String(row.id),
       reason: String(row.reason),
+      label: GIFT_HOLD_LABELS.get(String(row.reason)) ?? null,
       createdAt: typeof row.created_at === "string" ? row.created_at : null,
       resolvedAt: typeof row.resolved_at === "string" ? row.resolved_at : null,
       resolutionReason:

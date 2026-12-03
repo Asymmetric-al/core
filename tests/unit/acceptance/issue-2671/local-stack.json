@@ -1,3 +1,4 @@
 {
-  "localstack": "signIn"
+  "localstack": "signIn",
+  "postgrest": "signIn"
 }

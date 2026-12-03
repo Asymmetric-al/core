@@ -1,3 +1,4 @@
+import { createProviderSession } from "../shared/provider-session";
 import { randomUUID } from "node:crypto";
 
 import pg from "pg";
@@ -435,7 +436,11 @@ describe.skipIf(!ADMIN_URL)(
                     set_config('request.headers', $2, true),
                     set_config('app.current_tenant_id', '', true)`,
             [
-              JSON.stringify({ sub: adminA.user, role: "authenticated" }),
+              JSON.stringify({
+                sub: adminA.user,
+                role: "authenticated",
+                session_id: await createProviderSession(db, adminA.user),
+              }),
               JSON.stringify({
                 "x-asym-tenant": adminA.tenant,
                 "x-asym-assignment": adminA.assignment,

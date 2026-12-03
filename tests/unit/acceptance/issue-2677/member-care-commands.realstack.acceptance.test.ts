@@ -1,3 +1,4 @@
+import { fixtureSessionId } from "../shared/provider-session";
 import { randomUUID } from "node:crypto";
 
 import pg from "pg";
@@ -76,6 +77,11 @@ describe.skipIf(!ADMIN_URL)(
     ) {
       await db.query("savepoint persist_step");
       try {
+        const sessionId = await fixtureSessionId(
+          db,
+          role,
+          caller.sub ? (allIds[caller.sub] ?? caller.sub) : null,
+        );
         await db.query(`set local role ${role}`);
         const subId = caller.sub ? (allIds[caller.sub] ?? caller.sub) : null;
         await db.query(
@@ -83,7 +89,9 @@ describe.skipIf(!ADMIN_URL)(
                   set_config('request.jwt.claim.sub', $2, true),
                   set_config('request.headers', $3, true)`,
           [
-            subId ? JSON.stringify({ sub: subId, role }) : "",
+            subId
+              ? JSON.stringify({ session_id: sessionId, sub: subId, role })
+              : "",
             subId ?? "",
             caller.headers ? JSON.stringify(caller.headers) : "",
           ],
@@ -1093,13 +1101,22 @@ describe.skipIf(!ADMIN_URL)(
             await connA.query(raceSql);
 
             await connB.query("begin");
+            const sessionId = await fixtureSessionId(
+              connB,
+              "authenticated",
+              userId,
+            );
             await connB.query("set local role authenticated");
             await connB.query(
               `select set_config('request.jwt.claims', $1, true),
                       set_config('request.jwt.claim.sub', $2, true),
                       set_config('request.headers', $3, true)`,
               [
-                JSON.stringify({ sub: userId, role: "authenticated" }),
+                JSON.stringify({
+                  session_id: sessionId,
+                  sub: userId,
+                  role: "authenticated",
+                }),
                 userId,
                 JSON.stringify({
                   "x-asym-tenant": tenantId,

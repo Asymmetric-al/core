@@ -64,6 +64,10 @@
       "types": "./document-scope.tsx",
       "default": "./document-scope.tsx"
     },
+    "./session-activity": {
+      "types": "./session-activity.ts",
+      "default": "./session-activity.ts"
+    },
     "./session-cookie": {
       "types": "./session-cookie.ts",
       "default": "./session-cookie.ts"

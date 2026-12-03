@@ -22,6 +22,7 @@ import {
   assertReceiptSnapshotPdfCapability,
   renderContributionReceiptSnapshotPdf,
 } from "./receipt-pdf";
+import { requireRefundProof } from "./refund-proof";
 import {
   assertContributionRouteActionSupported,
   isContributionRouteActionSupported,
@@ -239,6 +240,8 @@ export const POST = withPlatformOperation(
   async ({ request, supabaseAdmin, auth, requestId }) => {
     try {
       const body = actionRequestSchema.parse(await ensureJsonBody(request));
+      const refusal = await requireRefundProof(body.actionType, request, auth);
+      if (refusal) return refusal;
       const callerSession = await resolveCallerSessionForAction({
         actionType: body.actionType,
         request,
@@ -332,6 +335,12 @@ export const POST_CORRECTION_REQUEST_DECISION = withPlatformOperation(
           tenantId: auth.tenantId,
           requestId: correctionRequestId,
         });
+        const refusal = await requireRefundProof(
+          correctionRequest.actionType,
+          request,
+          auth,
+        );
+        if (refusal) return refusal;
         assertContributionRouteActionSupported(correctionRequest.actionType);
         if (correctionRequest.actionType === "donor_relink") {
           throw new ApiOperatorRefusal(

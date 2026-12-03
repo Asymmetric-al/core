@@ -1,3 +1,4 @@
+import { hasServiceBearer } from "@asym/auth/bearer";
 import { getAdminClient } from "@asym/database/supabase/admin";
 import { type NextRequest, NextResponse } from "next/server";
 
@@ -71,8 +72,7 @@ function jsonNoStore(body: HealthStatus | null, status: number) {
 export async function GET(request: NextRequest) {
   const cronSecret = process.env.CRON_SECRET;
   if (cronSecret) {
-    const authHeader = request.headers.get("authorization");
-    if (authHeader !== `Bearer ${cronSecret}`) {
+    if (!hasServiceBearer(request, cronSecret)) {
       return jsonNoStore(null, 401);
     }
   }
