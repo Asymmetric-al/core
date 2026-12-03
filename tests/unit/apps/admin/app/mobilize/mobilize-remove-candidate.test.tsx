@@ -39,7 +39,7 @@ it("explains the disconnected pipeline and keeps the real Locations destination"
   expect(screen.queryByRole("combobox")).toBeNull();
   expect(
     screen.queryAllByRole("row"),
-    "The disconnected pipeline must not show candidate rows",
+    "The disconnected pipeline must not show any table rows",
   ).toHaveLength(0);
   expect(
     screen.queryByRole("button", { name: /advance/i }),
