@@ -405,16 +405,6 @@ Current OpenSpec validation uses the locally pinned CLI:
 bun run openspec:validate
 ```
 
-### Tooling warning audit (periodic)
-
-Run this maintenance check to detect known test-runner deprecation warnings (for example, Vite CJS Node API deprecations) before they become CI noise:
-
-```bash
-bun run test:unit:warnings
-```
-
-This check runs unit tests and fails if blocked warning patterns are present in test output.
-
 ---
 
 ## Fast-checks workflow (`ci.yml`)
@@ -488,7 +478,7 @@ This check runs unit tests and fails if blocked warning patterns are present in 
 - _Artifacts:_ Each shard uploads its `coverage/` as `unit-test-coverage-<i>` (`if-no-files-found: ignore`, retained for 7 days). The supported V8 provider emits measured `coverage-summary.json`, the standard Istanbul `coverage-final.json`, and an HTML report. Each report covers only the files its shard ran; nothing merges or reads them.
 - _Why it exists:_ Validates pure logic, utilities, and shared package behaviour without a browser or network.
 - _Server-entry load gate:_ `tests/unit/scripts/server-entries-load.test.ts` loads every server entry the way the hosting runtime loads it, on a Node that refuses `require()` of an ES module. What it loads, what it keeps external and what it does not cover: [the server-entry load gate](ops/server-entry-load-gate.md).
-- _Debug locally:_ Run `bun run test:unit` to execute unit tests and generate coverage output in `coverage/` (on POSIX hosts, workflow shell probes under `tests/unit/workflows/` require `jq` on `PATH`). `bun run test:unit --shard=<i>/3` runs one CI shard's files: Vitest hashes the forward-slash path, so the split matches CI's (on Windows the runner also leaves out `tests/unit/scripts/bun-version.test.ts`, which can move one file across a shard boundary). With test filters (`bun run test:unit <filter>`) Vitest's own matching decides which files run, acceptance files included. For watch mode: `bunx vitest`.
+- _Debug locally:_ Run the failing file or directory with `bunx vitest run <path>`, or with `bun run test:unit <filter>` for coverage output in `coverage/` (with test filters Vitest's own matching decides which files run, acceptance files included). For a changed area, `node scripts/verify/tests-naming-changes.mjs --run` runs the tests you changed and every root Vitest file that names a file you changed. Watch a focused file with `bunx vitest <path>`. The whole suite is CI's: run `bun run test:unit`, or one CI shard's files with `bun run test:unit --shard=<i>/3`, only on a machine you do not share (Vitest hashes the forward-slash path, so the split matches CI's; on Windows the runner also leaves out `tests/unit/scripts/bun-version.test.ts`, which can move one file across a shard boundary). On POSIX hosts, workflow shell probes under `tests/unit/workflows/` require `jq` on `PATH`.
 
 Optional focused CMS unit coverage (not a `ci.yml` job today): `bun run test:unit:cms`.
 
@@ -499,7 +489,7 @@ Optional focused CMS unit coverage (not a `ci.yml` job today): `bun run test:uni
 - _Runner:_ GitHub-hosted `ubuntu-latest`, with no job-level `if:`, no `needs` and no path filter. It runs on every event, including fork PRs and `merge_group`, and never concludes `skipped`. It uses no secrets, variables or Turbo cache and inherits the workflow's read-only token permissions.
 - _Gate:_ `ci-gate` needs this job and requires `"acceptance": "success"` in `CI_RESULTS`. Any other result, including `skipped`, fails `ci-gate`.
 - _Why it exists:_ Acceptance criteria get a named check that cannot be skipped, including on fork PRs, where `test-unit` is skipped. It is the only job in `ci.yml` that runs these files. The integration workflow also runs real-database acceptance suites in `migrate`.
-- _Debug locally:_ Run `bun run test:acceptance`, or `bunx vitest run tests/unit/acceptance/issue-<number>` for one issue's suite.
+- _Debug locally:_ Run one issue's suite with `bunx vitest run tests/unit/acceptance/issue-<number>`, or one file with `bunx vitest run <file>`. The whole suite, `bun run test:acceptance`, is CI's: run it locally only on a machine you do not share.
 
 ### `ci-gate-comment`
 
@@ -518,15 +508,17 @@ For same-repository pull requests into `develop`, the Shadscan report job compar
 
 ### Unit feedback report
 
-Run this when you want a structured, actionable unit-test triage report:
+`bun run test:unit:feedback` is a whole-suite command: it first runs the whole unfiltered unit suite (`bun run test:unit`), so run it only on a machine you do not share. To iterate on a shared machine, use the focused commands under `test-unit` above.
+
+The command writes ignored artifacts to `test-results/unit-feedback/latest.md` and `test-results/unit-feedback/latest.json`, and exits with the underlying unit-test status. On failure, it reruns the failing test files with `bunx vitest run <test-file>`, at most 20 unique files by default (`UNIT_FEEDBACK_MAX_RERUNS=<number>` sets the cap), and classifies failures into remediation categories: import path, server/client boundary, fallback routing, rich-text image policy, or unrelated.
+
+On a machine you do not share:
 
 ```bash
 bun run test:unit:feedback
 ```
 
-The command runs `bun run test:unit`, writes ignored artifacts to `test-results/unit-feedback/latest.md` and `test-results/unit-feedback/latest.json`, and exits with the underlying unit-test status. On failure, it reruns each failing test file with `bunx vitest run <test-file>` and classifies failures into remediation categories: import path, server/client boundary, fallback routing, rich-text image policy, or unrelated.
-
-To post only failing reports to a tracking issue:
+To post only failing reports to a tracking issue, on a machine you do not share:
 
 ```bash
 UNIT_FEEDBACK_GITHUB_ISSUE=203 bun run test:unit:feedback
@@ -557,7 +549,7 @@ All five jobs start independently. Each rejects forks, builds the same Postgres 
 
 - _What it does:_ Starts `apps/donor` on port 3005 with `SKIP_ENV_VALIDATION=1` and stub Supabase values, polls `http://127.0.0.1:3005/api/health` for up to 60 seconds, then asserts the response contains `"status":"ok"`.
 - _Why it matters:_ Verifies the app boots without a crash — catches missing imports, broken middleware, and startup-time errors that build alone cannot catch.
-- _Debug locally:_ Run `bun run test:e2e` (default CI-equivalent env) or `bun run dev:donor` with real `.env.local` values, then `curl http://localhost:3005/api/health`. Expect `{"status":"ok","checks":{"supabase":"ok"},"observability":{"surface":"donor",...}}`; `observability.release` carries the commit/ref/environment metadata when the deployment provides it.
+- _Debug locally:_ Start donor the way the job does, with CI-equivalent stub values (`node scripts/run-with-ci-env.mjs -- bun run --cwd apps/donor dev -- --port 3005 --hostname 127.0.0.1`), then `curl http://127.0.0.1:3005/api/health`; or start it with real `.env.local` values (`bun run dev:donor`, port 3000), then `curl http://localhost:3000/api/health`. Expect `{"status":"ok","checks":{"supabase":"ok"},"observability":{"surface":"donor",...}}`; `observability.release` carries the commit/ref/environment metadata when the deployment provides it.
 
 ### `test-e2e-smoke` (no `needs`; starts beside `migrate`)
 
@@ -573,7 +565,7 @@ All five jobs start independently. Each rejects forks, builds the same Postgres 
   the first non-success in the order of their dependencies. See § Branch protection for which contexts GitHub
   currently requires.
 - _Debug locally:_ Run `bun run test:e2e:smoke` after `bun run test:e2e:auth-preflight` with donor on port 3005.
-- _Coverage note:_ This bounded smoke gate is not the a11y, hydration, perf, or full auth signal. Run `bun run test:a11y`, `bun run test:perf`, or the broader `bun run test:e2e` when a change affects those contracts.
+- _Coverage note:_ This bounded smoke gate is not the a11y, hydration, perf, or full auth signal. When a change affects those contracts, run the spec that covers it by path (the [browser-spec lookup](#local-checks-before-a-handback)), `bun run test:a11y` or `bun run test:perf`; the broad `bun run test:e2e` inventory is for a machine you do not share.
 - _Regression guards (unit):_ `tests/unit/scripts/ci-integration-workflow.contract.test.ts` locks `integration-gate` / `e2e-smoke-gate` / `e2e-gate` wiring; `tests/unit/e2e/e2e-flake-guards.test.ts` forbids `waitForTimeout` in `tests/e2e/**/*.spec.ts`; `tests/unit/scripts/ci-preflight.contract.test.ts` locks `ci:preflight` stage order; `tests/unit/scripts/local-gates.contract.test.ts` locks `bun run check`; `tests/unit/apps/donor-missionary-unit-smoke.contract.test.ts` keeps donor/missionary unit smoke coverage and API email mock posture.
 
 ### `test-e2e` (needs: `test-e2e-smoke`)
@@ -631,7 +623,7 @@ All five jobs start independently. Each rejects forks, builds the same Postgres 
   after the browser install is listed by name with its condition in
   `tests/unit/workflows/full-browser-job-every-failure.test.ts`: a new step,
   however it is spelled, fails that pin until it is listed.
-- _Debug locally:_ For local diagnosis, run the spec by path as shown under “Local checks before a handback”. A release PR runs `bun run test:e2e:production-gate`. Other test entry points include `bun run test:e2e:cms` for portable CMS/admin coverage, `bun run test:e2e:cms:local` for the local seed-dependent CMS proof, `bun run test:e2e:strict` (core strict env), `bun run test:e2e:cms:strict` (CMS strict env), `bun run test:perf` (perf-only suites), or `bun run test:e2e --project=chromium` (Chromium only). Use `bun run test:e2e:ui` for interactive debugging.
+- _Debug locally:_ For local diagnosis, run the spec by path as shown under “Local checks before a handback”. A release PR runs `bun run test:e2e:production-gate`. Other test entry points include `bun run test:e2e:cms` for portable CMS/admin coverage, `bun run test:e2e:cms:local` for the local seed-dependent CMS proof, `bun run test:e2e:cms:strict` (CMS strict env) and `bun run test:perf` (perf-only suites). `bun run test:e2e:strict` (core strict env) selects the same broad inventory as `bun run test:e2e`, and `bun run test:e2e --project=chromium` runs that inventory under Chromium only: run them only on a machine you do not share. Use `bun run test:e2e:ui` for interactive debugging.
 
 ### `instant-nav`
 

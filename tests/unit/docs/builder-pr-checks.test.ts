@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
@@ -7,10 +7,68 @@ const builderSurface =
   /(?:^|\/)(?:AGENTS|CLAUDE|GEMINI)\.md$|^(?:CONTRIBUTING\.md|README\.md|contribution-workflow\.md|cursor\.md|docs\/(?:ci\.md|ai\/(?:rules|skills|repo-groundtruth\.md)|guides\/|ops\/)|\.(?:agents|claude|cursor|codex|github)\/|scripts\/archon-factory\/pack\/|apps\/factory-console\/)/;
 const historical =
   /^docs\/ops\/(?:phase-(?:evidence|assessments|handoffs)|deployment-reports)\//;
-const whole =
-  /\bbun run (?:ci:preflight(?!\s+--\s+--fast)|test:unit|test:acceptance|check)(?![\w:-])|\b(?:full (?:local )?(?:profile|preflight)|whole (?:unit |acceptance )?suite)\b/i;
-const beforePr =
-  /\b(?:(?:before|prior to) (?:opening |submitting |marking )?(?:(?:the|a|your|each|every) )?(?:PR|pull request|handback)|pre-PR|PR[- ]read(?:y|iness)|pull.request readiness|for (?:a |each )?pull request)\b/i;
+const chosenFiles = String.raw`\s+(?:--\s+)?(?!-)(?:<[^>\s]+>|[\w.@-]*\/\S*|\S+\.(?:test|spec)\.[cm]?[jt]sx?)`;
+const wholeSuiteRun = String.raw`\bbun run (?:test:unit:feedback|test:acceptance|check|(?:test:unit|test:e2e(?::strict)?)(?!${chosenFiles}))(?![\w:-])|(?<![\w./@-])(?:bunx )?vitest(?:\s+run)?(?!\s+run\b)(?![\w.:/-])(?!${chosenFiles})`;
+const wholeSuite = new RegExp(wholeSuiteRun);
+const whole = new RegExp(
+  String.raw`\bbun run ci:preflight(?!\s+--\s+--fast)(?![\w:-])|${wholeSuiteRun}|\b(?:[Ff]ull (?:local )?(?:profile|preflight)|[Ww]hole (?:unit |acceptance )?suite)\b`,
+);
+const beforePrPhrase =
+  /(before|prior to) (opening |submitting |marking )?((the|a|your|each|every) )?(PR|pull request|handback)|pre-PR|PR[- ]read(y|iness)|pull.request readiness|for (a |each )?pull request/;
+const beforePr = new RegExp(String.raw`\b(${beforePrPhrase.source})\b`, "i");
+const beforePrPrefilter = beforePrPhrase.source.replace(
+  "pull.request",
+  "pull.{1,4}request",
+);
+const leftToCiOrAnUnsharedMachine =
+  /required CI|CI (?:runs|job)|(?:cutover|release|QA) operator|dedicated (?:release|QA) machine|machine you do not\s+share|\b(?:do not|never) (?:run|use)\b/i;
+const fullProfileDirective =
+  /\brun (?:full typecheck|`bun run ci:preflight -- --full`)|\buse `bun run ci:preflight -- --full` for full QA/i;
+const localItem = /^[-*+] _(?:Debug locally|Coverage note):_/;
+const markdownBlockStart = /^(?:(?:[-*+]|\d+[.)]|#{1,6})(?:\s|$)|\|)/;
+
+function unscopedWholeSuiteRuns(contents: string) {
+  const lines = contents.split(/\r?\n/).map((line) => line.trim());
+  const hits: number[] = [];
+  let fenced = false;
+  let introduction = "";
+  let comment = "";
+  for (const [index, line] of lines.entries()) {
+    const prior = lines[index - 1] ?? "";
+    if (line.startsWith("```")) {
+      fenced = !fenced;
+      if (!fenced) introduction = "";
+      comment = "";
+    } else if (fenced && (!line || line.startsWith("#"))) {
+      comment = line && `${comment} ${line}`;
+    } else if (fenced || /^`[^`]+`$/.test(line)) {
+      const context = `${introduction} ${comment} ${line}`;
+      if (wholeSuite.test(line) && !leftToCiOrAnUnsharedMachine.test(context))
+        hits.push(index + 1);
+      comment = "";
+    } else if (line) {
+      introduction = line;
+      const next = lines[index + 1] ?? "";
+      const nearby = `${markdownBlockStart.test(line) ? "" : prior} ${line} ${markdownBlockStart.test(next) ? "" : next}`;
+      const directed = [...line.matchAll(/`([^`]+)`/g)].some((span) => {
+        const before =
+          line.slice(0, span.index).replace(/`[^`]*`/g, "") || prior;
+        const toolName = /^(?:bunx )?vitest$/.test(span[1] ?? "");
+        return (
+          wholeSuite.test(span[1] ?? "") &&
+          (localItem.test(line) ||
+            (toolName ? /\brun\b/i : /\b(?:run|use)\b/i).test(before))
+        );
+      });
+      if (
+        (directed || fullProfileDirective.test(line)) &&
+        !leftToCiOrAnUnsharedMachine.test(nearby)
+      )
+        hits.push(index + 1);
+    }
+  }
+  return hits;
+}
 
 function violations(contents: string) {
   let heading = "";
@@ -39,6 +97,8 @@ describe("local checks before a pull request", () => {
     "Before a PR run the full preflight.",
     "## PR readiness\n\n```sh\nbun run test:acceptance\n```",
     "Run `bun run ci:preflight` before opening a pull request.",
+    "Run `bun run test:unit:feedback` before opening a pull request.",
+    "Before a PR run `bun run test:unit -- -t tests/unit/docs`.",
   ])("detects a full local gate in %s", (example) => {
     expect(violations(example)).not.toHaveLength(0);
   });
@@ -46,32 +106,55 @@ describe("local checks before a pull request", () => {
   it("allows the required CI gate, scoped checks and the release gate", () => {
     expect(
       violations(
-        "## PR readiness\nCI runs the whole suite.\nbun run ci:preflight -- --fast\n## Production release\nbun run ci:preflight -- --full",
+        "## PR readiness\nCI runs the whole suite.\nbun run ci:preflight -- --fast\nbun run test:unit -- tests/unit/docs/builder-pr-checks.test.ts\nbun run test:unit:cms\n## Production release\nbun run ci:preflight -- --full",
       ),
     ).toEqual([]);
   });
 
   it("keeps builder instructions aligned with required CI", () => {
-    const paths = execFileSync(
+    const grep = spawnSync(
       "git",
-      ["ls-files", "--cached", "--others", "--exclude-standard", "-z"],
-      {
-        encoding: "utf8",
-        maxBuffer: 16 * 1024 * 1024,
-      },
-    ).split("\0");
-    const failures = paths
+      ["grep", "-lziEw", "--untracked", "-e", beforePrPrefilter],
+      { encoding: "utf8" },
+    );
+    expect([0, 1], grep.stderr).toContain(grep.status);
+    const failures = grep.stdout
+      .split("\0")
       .filter(
         (file) =>
           builderSurface.test(file) &&
           /\.(?:md|mdc|toml|ya?ml)$/.test(file) &&
-          !historical.test(file) &&
-          existsSync(file),
+          !historical.test(file),
       )
       .flatMap((file) =>
         violations(readFileSync(file, "utf8")).map((line) => `${file}:${line}`),
       );
     expect(failures).toEqual([]);
+  });
+
+  it.each([
+    [
+      "Run `UNIT_FEEDBACK_GITHUB_ISSUE=203 bun run test:unit:feedback` to post failures.",
+      [1],
+    ],
+    ["Run `bun run test:unit -- -t tests/unit/docs` for those tests.", [1]],
+    ["Run `bunx vitest` to rerun the local tests.", [1]],
+    ["Run `bun run test:e2e`.\nRun `bun run test:e2e:strict`.", [1, 2]],
+    ["Run `bun run test:unit -- tests/unit/docs/example.test.ts`.", []],
+    ["Required CI runs `bun run test:unit` on every push.", []],
+    [
+      "- Required CI runs `bun run test:unit` in three shards.\n- _Debug locally:_ Run `bun run test:acceptance`.",
+      [2],
+    ],
+    [
+      "- _Debug locally:_ Run `bun run test:unit`.\n- _Note:_ Required CI runs `bun run test:acceptance`.",
+      [1],
+    ],
+    ["- Run `bun run test:e2e` only on a\n  machine you do not share.", []],
+    ["On a machine you do not share:\n\n```bash\nbun run test:unit\n```", []],
+    ["Use Vitest through the committed scripts or `bunx vitest`.", []],
+  ])("reports the lines of unscoped whole-suite runs in %s", (doc, lines) => {
+    expect(unscopedWholeSuiteRuns(doc)).toEqual(lines);
   });
 
   it("keeps full runs in the hands of CI, release or cutover operators in active builder guides", () => {
@@ -82,24 +165,14 @@ describe("local checks before a pull request", () => {
       "docs/ai/rules/testing.md",
       "CONTRIBUTING.md",
       "tests/e2e/README.md",
+      "docs/ai/skills/vitest/SKILL.md",
+      "docs/ci.md",
     ];
-    const failures = files.flatMap((file) => {
-      const lines = readFileSync(file, "utf8").split("\n");
-      return lines.flatMap((line, index) => {
-        const directive =
-          /^(?:\s*`?(?:bun run (?:test:e2e|test:unit|test:acceptance|check)|bunx vitest run)`?\s*$)|(?:\brun (?:full typecheck|.bun run check.|.bun run ci:preflight -- --full.)|\buse .bun run (?:test:unit. for the full gate|ci:preflight -- --full. for full QA))/i.test(
-            line,
-          );
-        const context = lines
-          .slice(Math.max(0, index - 2), index + 1)
-          .join(" ");
-        const operator =
-          /(?:required CI|CI (?:runs|job)|(?:cutover|release|QA) operator|dedicated (?:release|QA) machine)/i.test(
-            context,
-          );
-        return directive && !operator ? [file + ":" + (index + 1)] : [];
-      });
-    });
+    const failures = files.flatMap((file) =>
+      unscopedWholeSuiteRuns(readFileSync(file, "utf8")).map(
+        (line) => `${file}:${line}`,
+      ),
+    );
     expect(failures).toEqual([]);
   });
 
