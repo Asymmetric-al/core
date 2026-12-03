@@ -595,6 +595,13 @@ UPDATE public.sites SET primary_domain=t.slug||'.localhost' FROM public.tenants 
 INSERT INTO public.donor_portal_hosts(id,tenant_id,primary_domain)
 SELECT md5(id::text||':home')::uuid,id,slug||'.localhost' FROM public.tenants;
 INSERT INTO public.donor_account_brands(tenant_id,display_name) SELECT id,name FROM public.tenants;
+-- Core's own names for its three signed-in surfaces (AL-2671, N5 part 2): every
+-- mailed link opens on the one mapped to its surface. These are the local
+-- auth-mail ports (playwright.auth-mail.config.ts); each environment inserts
+-- its own.
+INSERT INTO private.core_surface_hosts(surface,host)
+VALUES ('donor_account','localhost:3105'),('staff','localhost:3130'),('missionary','localhost:4100')
+ON CONFLICT (surface) DO UPDATE SET host=excluded.host;
 INSERT INTO public.sites(id,tenant_id,name)
 VALUES (md5('00000000-0000-0000-0000-000000000002:second-site')::uuid,'00000000-0000-0000-0000-000000000002','Harbor Light Partners');
 

@@ -1,13 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// N5 part 2 invariants 5 and 6, section 4 tests 6 and 7 (AL-2671). Mailed
-// links are asked for and redeemed only on Core's names, in both routing
-// modes. The organization is never read from the request: it is the entry
-// Site's, bound by the website hand-off, or, for recovery without one, the one
-// organization in which the address's person holds a live assignment, read
-// from stored rows. Registration needs an entry Site. Every outcome gives the
-// same status and words, and an organization's name mails nothing.
-
 const h = vi.hoisted(() => ({
   after: [] as Array<() => Promise<void> | void>,
   entry: vi.fn(),
@@ -107,6 +99,7 @@ function ask(
           "content-type": "application/json",
           "x-asym-role-class": options.role ?? "donor",
           "x-asym-front-visitor": "198.51.100.23",
+          "x-forwarded-for": "198.51.100.23",
           ...options.headers,
         },
         body: JSON.stringify({ email: "person@example.test", ...options.body }),

@@ -229,7 +229,6 @@ export const POST = withOperation(
         },
         visitor: visitorAddress(request),
         sender: ready.sender,
-        homeGeneration: ready.homeGeneration,
       });
       return NextResponse.json(
         {

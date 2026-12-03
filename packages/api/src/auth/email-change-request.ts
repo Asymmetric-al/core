@@ -1,7 +1,8 @@
+import { getAuthContext } from "@asym/auth/context";
 import {
-  readNameGeneration,
-  readNameTenantState,
-} from "@asym/auth/request-headers";
+  isOrganizationNameRequest,
+  organizationNameRefusalResponse,
+} from "@asym/auth/organization-name";
 import {
   appBasePath,
   isServeUnderPathsEnabled,
@@ -17,9 +18,14 @@ import {
   sendAuthMail,
   type AuthSender,
 } from "./auth-mail";
-import { surfaceOfBase } from "./doorway-page";
+import { surfaceOfRequest } from "./doorway-page";
 import { linkOrigin } from "./link-request";
-import { newLinkSecrets, sealWithVerifier, verifierDigest } from "./link-seal";
+import {
+  CORE_LINK_GENERATION,
+  newLinkSecrets,
+  sealWithVerifier,
+  verifierDigest,
+} from "./link-seal";
 import { checkCurrentPassword } from "./password";
 import {
   noStoreJson,
@@ -112,7 +118,7 @@ export const emailChangeBody = z.object({
 
 interface AddressChangeIssue {
   tenantId: string;
-  nameGeneration: number;
+  membershipId: string;
   surface: ProtectedSurface;
   basePath: string;
   userId: string;
@@ -132,7 +138,7 @@ function sealedLink(issue: AddressChangeIssue, kind: AddressChangeKind) {
       verifierDigest: verifierDigest(selector, verifier),
       sealed: sealWithVerifier(ADDRESS_CHANGE_CREDENTIAL, verifier, {
         tenantId: issue.tenantId,
-        nameGeneration: issue.nameGeneration,
+        nameGeneration: CORE_LINK_GENERATION,
         surface: issue.surface,
         kind,
         selector,
@@ -161,7 +167,7 @@ async function issueAndSend(issue: AddressChangeIssue): Promise<string> {
     const current = sealedLink(issue, "address_change_current");
     const fresh = sealedLink(issue, "address_change_new");
     const issued = await issueAddressChange({
-      nameGeneration: issue.nameGeneration,
+      membershipId: issue.membershipId,
       surface: issue.surface,
       userId: issue.userId,
       currentEmail: issue.currentEmail,
@@ -238,7 +244,10 @@ async function readChange(
 }
 
 export async function POST(request: Request): Promise<Response> {
-  if (!isServeUnderPathsEnabled()) return new Response(null, { status: 404 });
+  if (isOrganizationNameRequest(request))
+    return organizationNameRefusalResponse();
+  const surface = surfaceOfRequest(request);
+  if (!surface) return new Response(null, { status: 404 });
   const change = await readChange(request);
   if ("status" in change) return refuse(change);
 
@@ -254,16 +263,25 @@ export async function POST(request: Request): Promise<Response> {
   if (!person?.email) return refuse(ANSWERS.signedOut);
   const currentEmail = person.email.toLowerCase();
 
-  const name = readNameTenantState(request.headers);
-  const generation = readNameGeneration(request.headers);
-  if (name.kind !== "valid" || generation.kind !== "valid")
+  let assignment: { assignmentId: string; tenantId: string } | null;
+  try {
+    const context = await getAuthContext(request);
+    const held = context.assignment;
+    assignment =
+      held &&
+      held.userId === person.id &&
+      held.membershipRole === SURFACE_ROLE[surface]
+        ? { assignmentId: held.assignmentId, tenantId: held.tenantId }
+        : null;
+  } catch {
     return refuse(ANSWERS.unavailable);
-  const base = appBasePath();
-  const surface = surfaceOfBase(base);
+  }
+  if (!assignment) return notAdmitted(surface);
+  const base = isServeUnderPathsEnabled() ? appBasePath() : "";
   let admitted: boolean;
   try {
     admitted = await admitLinkRecipient(
-      generation.generation,
+      { membership: assignment.assignmentId },
       surface,
       "address_change_current",
       currentEmail,
@@ -277,7 +295,7 @@ export async function POST(request: Request): Promise<Response> {
 
   let sender: AuthSender | null;
   try {
-    sender = await readAuthSender(name.tenantId);
+    sender = await readAuthSender(assignment.tenantId);
   } catch {
     return refuse(ANSWERS.unavailable);
   }
@@ -299,8 +317,8 @@ export async function POST(request: Request): Promise<Response> {
   if (change.newEmail === currentEmail) return noStoreJson(EMAIL_CHANGE_SENT);
 
   const issue: AddressChangeIssue = {
-    tenantId: name.tenantId,
-    nameGeneration: generation.generation,
+    tenantId: assignment.tenantId,
+    membershipId: assignment.assignmentId,
     surface,
     basePath: base,
     userId: person.id,

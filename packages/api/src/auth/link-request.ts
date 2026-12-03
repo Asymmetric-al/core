@@ -1,7 +1,7 @@
 import {
-  readNameGeneration,
-  readNameTenantState,
-} from "@asym/auth/request-headers";
+  isOrganizationNameRequest,
+  organizationNameRefusalResponse,
+} from "@asym/auth/organization-name";
 import {
   appBasePath,
   isServeUnderPathsEnabled,
@@ -16,8 +16,13 @@ import {
   type AuthMail,
   type AuthSender,
 } from "./auth-mail";
-import { surfaceOfBase } from "./doorway-page";
-import { newLinkSecrets, sealWithVerifier, verifierDigest } from "./link-seal";
+import { surfaceOfRequest } from "./doorway-page";
+import {
+  CORE_LINK_GENERATION,
+  newLinkSecrets,
+  sealWithVerifier,
+  verifierDigest,
+} from "./link-seal";
 import {
   noStoreJson,
   readEmail,
@@ -25,10 +30,12 @@ import {
   signInClientAddress,
   visitorAddress,
 } from "./sign-in-answers";
+import { readEntrySite } from "./website-hand-off";
 import { hasHardSuppression } from "../identity/auth-mail-store";
 import {
   extendLinkIssuanceLease,
   issueProtectedLink,
+  readSoleRecoveryAssignment,
   releaseLinkIssuanceLease,
   takeLinkIssuance,
   takeLinkIssuanceLease,
@@ -40,18 +47,25 @@ const SEND_LEASE_SECONDS = 300;
 
 export const mailedLinkBody = z.object({ email: z.string() });
 
+const LOOPBACK_NAME = /^(?:localhost|127(?:\.\d{1,3}){3}|\[::1\])$/;
+
 export function linkOrigin(host: string): string {
-  if (host === "localhost" || host.endsWith(".localhost")) {
-    const port = process.env.CORE_LOCAL_NAME_PORT?.trim() ?? "";
-    return `http://${host}${/^\d{2,5}$/.test(port) ? `:${port}` : ""}`;
+  const port = /:(\d{2,5})$/.exec(host);
+  const name = port ? host.slice(0, -port[0].length) : host;
+  if (LOOPBACK_NAME.test(name) || name.endsWith(".localhost")) {
+    const local = process.env.CORE_LOCAL_NAME_PORT?.trim() ?? "";
+    return `http://${host}${!port && /^\d{2,5}$/.test(local) ? `:${local}` : ""}`;
   }
   return `https://${host}`;
 }
 
+export type OrganizationAnchor =
+  { readonly site: string } | { readonly membership: string };
+
 export interface LinkRequest {
   email: string;
   tenantId: string;
-  nameGeneration: number;
+  anchor: OrganizationAnchor;
   surface: ProtectedSurface;
   basePath: string;
   address: string | null;
@@ -70,13 +84,13 @@ export interface MailedLink {
   tokenKind: ProviderTokenKind;
   lifetimeSeconds: number;
   surfaces: readonly ProtectedSurface[];
+  needsEntrySite: boolean;
   admit(request: LinkRequest): Promise<boolean>;
   mail(organization: string | null, url: string): AuthMail;
   answers: {
     sent: { ok: true; message: string };
     invalid: Refusal;
     unavailable: Refusal;
-    senderUnready: Refusal;
   };
 }
 
@@ -121,7 +135,7 @@ async function issueAndSend(
   if (token === "unavailable") return "unavailable";
   const { selector, verifier } = newLinkSecrets();
   const issued = await issueProtectedLink({
-    nameGeneration: request.nameGeneration,
+    anchor: request.anchor,
     surface: request.surface,
     kind: link.kind,
     recipientUserId: token.userId,
@@ -130,7 +144,7 @@ async function issueAndSend(
     verifierDigest: verifierDigest(selector, verifier),
     sealedCredential: sealWithVerifier(token.tokenHash, verifier, {
       tenantId: request.tenantId,
-      nameGeneration: request.nameGeneration,
+      nameGeneration: CORE_LINK_GENERATION,
       surface: request.surface,
       kind: link.kind,
       selector,
@@ -149,12 +163,48 @@ async function issueAndSend(
   return sent ? "sent" : "send-failed";
 }
 
-async function issueQuietly(
-  request: LinkRequest,
+interface AskedLink {
+  request: Request;
+  email: string;
+  surface: ProtectedSurface;
+  basePath: string;
+  address: string;
+  visitor: string | null;
+}
+
+async function chooseOrganization(
+  asked: AskedLink,
   link: MailedLink,
-): Promise<void> {
+): Promise<{ tenantId: string; anchor: OrganizationAnchor } | null> {
+  const entry = await readEntrySite(asked.request);
+  if (entry)
+    return { tenantId: entry.tenantId, anchor: { site: entry.siteId } };
+  if (link.needsEntrySite) return null;
+  const sole = await readSoleRecoveryAssignment(asked.email);
+  return sole
+    ? { tenantId: sole.tenantId, anchor: { membership: sole.membershipId } }
+    : null;
+}
+
+async function issueQuietly(asked: AskedLink, link: MailedLink): Promise<void> {
   try {
-    const outcome = await issueMailedLink(request, link);
+    const chosen = await chooseOrganization(asked, link);
+    if (!chosen) return;
+    const sender = await readAuthSender(chosen.tenantId);
+    if (!sender) return;
+    const outcome = await issueMailedLink(
+      {
+        email: asked.email,
+        tenantId: chosen.tenantId,
+        anchor: chosen.anchor,
+        surface: asked.surface,
+        basePath: asked.basePath,
+        address: asked.address,
+        visitor: asked.visitor,
+        sender,
+      },
+      link,
+    );
     if (outcome === "unavailable" || outcome === "send-failed")
       console.error(`[auth] ${link.kind}_link_${outcome.replace("-", "_")}`);
   } catch {
@@ -164,10 +214,10 @@ async function issueQuietly(
 
 export function mailedLinkRoute(link: MailedLink) {
   return async function POST(request: Request): Promise<Response> {
-    if (!isServeUnderPathsEnabled()) return new Response(null, { status: 404 });
-    const base = appBasePath();
-    const surface = surfaceOfBase(base);
-    if (!link.surfaces.includes(surface))
+    if (isOrganizationNameRequest(request))
+      return organizationNameRefusalResponse();
+    const surface = surfaceOfRequest(request);
+    if (!surface || !link.surfaces.includes(surface))
       return new Response(null, { status: 404 });
     let body: unknown;
     try {
@@ -185,33 +235,18 @@ export function mailedLinkRoute(link: MailedLink) {
     const parsed = mailedLinkBody.safeParse(body);
     const email = parsed.success ? readEmail(parsed.data.email) : null;
     if (!email) return noStoreJson(link.answers.invalid, 400);
-
-    const name = readNameTenantState(request.headers);
-    const generation = readNameGeneration(request.headers);
-    if (name.kind !== "valid" || generation.kind !== "valid")
-      return noStoreJson(link.answers.unavailable, 503);
     const address = signInClientAddress(request);
     if (!address) return noStoreJson(link.answers.unavailable, 503);
 
-    let sender: AuthSender | null;
-    try {
-      sender = await readAuthSender(name.tenantId);
-    } catch {
-      return noStoreJson(link.answers.unavailable, 503);
-    }
-    if (!sender) return noStoreJson(link.answers.senderUnready, 503);
-
-    const issue: LinkRequest = {
+    const asked: AskedLink = {
+      request,
       email,
-      tenantId: name.tenantId,
-      nameGeneration: generation.generation,
       surface,
-      basePath: base,
+      basePath: isServeUnderPathsEnabled() ? appBasePath() : "",
       address,
       visitor: visitorAddress(request),
-      sender,
     };
-    after(() => issueQuietly(issue, link));
+    after(() => issueQuietly(asked, link));
     return noStoreJson(link.answers.sent);
   };
 }

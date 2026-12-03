@@ -358,7 +358,6 @@ export const POST_INVITE = withWorkersWrite(
           },
           visitor: visitorAddress(request),
           sender: ready.sender,
-          homeGeneration: ready.homeGeneration,
         });
         return NextResponse.json(
           { invitation, delivery: deliveryOf(outcome) },

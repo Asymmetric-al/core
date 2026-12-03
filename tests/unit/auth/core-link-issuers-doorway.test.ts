@@ -1,14 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// N5 part 2 invariant 6, section 4 test 6 (AL-2671). Invitations, both
-// change-of-e-mail links and the doorway work on Core's names only, in both
-// routing modes. Each link is anchored to a stored row of its organization
-// (the invitation, the signed-in assignment) and carries Core's link
-// generation, never a name generation. The doorway takes the organization
-// and host from the stored link and refuses a request on any other host; its
-// surface comes from the app that serves it, not from the address prefix.
-// An organization's name mails nothing and serves no doorway.
-
 const h = vi.hoisted(() => ({
   after: [] as Array<() => Promise<void> | void>,
   sender: vi.fn(),
@@ -89,9 +80,9 @@ const SENDER = {
   replyTo: null,
 };
 const ORG_NAME = "www.hope-mission.org";
-const SELECTOR = "S".repeat(43);
-const VERIFIER = "V".repeat(43);
-const CSRF = "C".repeat(43);
+const SELECTOR = Buffer.alloc(32, 1).toString("base64url");
+const VERIFIER = Buffer.alloc(32, 2).toString("base64url");
+const CSRF = Buffer.alloc(32, 3).toString("base64url");
 
 function request(
   host: string,
@@ -231,6 +222,7 @@ describe.each([
             "content-type": "application/json",
             "x-asym-role-class": role,
             "x-asym-front-visitor": "198.51.100.23",
+            "x-forwarded-for": "198.51.100.23",
           },
           body: JSON.stringify({
             currentPassword: "a long enough password",

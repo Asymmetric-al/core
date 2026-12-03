@@ -12,7 +12,7 @@ export const RECOVERY_LINK_SECONDS = 30 * 60;
 export const RECOVERY_SENT = {
   ok: true,
   message:
-    "If an account uses that address here, we’ve sent it a link to choose a new password.",
+    "If an account uses that address, we’ve sent it a link to choose a new password. If nothing arrives, start again from your organization’s website.",
 } as const;
 
 const RECOVERY: MailedLink = {
@@ -20,9 +20,10 @@ const RECOVERY: MailedLink = {
   tokenKind: "recovery",
   lifetimeSeconds: RECOVERY_LINK_SECONDS,
   surfaces: ["staff", "missionary", "donor_account"],
+  needsEntrySite: false,
   admit: (request) =>
     admitLinkRecipient(
-      request.nameGeneration,
+      request.anchor,
       request.surface,
       "recovery",
       request.email,
@@ -40,12 +41,6 @@ const RECOVERY: MailedLink = {
       code: "RECOVERY_UNAVAILABLE",
       error:
         "We can’t send a reset link right now. Try again in a few minutes.",
-    },
-    senderUnready: {
-      ok: false,
-      code: "RECOVERY_MAIL_UNAVAILABLE",
-      error:
-        "This organization can’t send email right now, so we couldn’t send a reset link. Ask the organization for help.",
     },
   },
 };

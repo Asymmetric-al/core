@@ -581,9 +581,7 @@ describe("AL-2671 N4 2b (invariants 5, 7 and 12): with the switch on, a member i
   beforeEach(() => {
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
     h.auth.mockResolvedValue(makeAuth("staff", { isTenantAdmin: true }));
-    h.inviteReady
-      .mockReset()
-      .mockResolvedValue({ sender: SENDER, homeGeneration: 7 });
+    h.inviteReady.mockReset().mockResolvedValue({ sender: SENDER });
     h.inviteMail.mockReset().mockResolvedValue("sent");
   });
   afterEach(() => {
@@ -660,7 +658,6 @@ describe("AL-2671 N4 2b (invariants 5, 7 and 12): with the switch on, a member i
           expiresAt: "2026-12-07T00:00:00.000Z",
         },
         sender: SENDER,
-        homeGeneration: 7,
       }),
     );
   });

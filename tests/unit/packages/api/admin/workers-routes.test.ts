@@ -1275,7 +1275,7 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
         "missionary",
       );
 
-      h.inviteReady.mockResolvedValue({ sender: SENDER, homeGeneration: 7 });
+      h.inviteReady.mockResolvedValue({ sender: SENDER });
       stubSession({
         worker_records: { data: [row()] },
         invite_worker: { data: inviteAnswer() },
@@ -1308,7 +1308,6 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
             expiresAt: "2026-12-05T09:00:00+00:00",
           },
           sender: SENDER,
-          homeGeneration: 7,
         }),
       );
     } finally {
