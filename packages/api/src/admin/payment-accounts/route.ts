@@ -191,6 +191,8 @@ export function createPaymentAccountsHandlers(
 
         for (const res of [entitiesRes, bindingsRes, intentsRes]) {
           if (res.error) {
+            const staffRefusal = databaseStaffRefusal(res.error);
+            if (staffRefusal) return staffRefusal;
             return NextResponse.json(
               { error: res.error.message, requestId },
               { status: mapDatabaseErrorStatus(res.error.code) },
@@ -358,6 +360,8 @@ export function createPaymentAccountsHandlers(
           (row) => row.id === intent.legal_entity_id,
         );
         if (entitiesRes.error || !entity) {
+          const staffRefusal = databaseStaffRefusal(entitiesRes.error);
+          if (staffRefusal) return staffRefusal;
           return NextResponse.json(
             {
               error: "No legal entity with that id in this organization.",
