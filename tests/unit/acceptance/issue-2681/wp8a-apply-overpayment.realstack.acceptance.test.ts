@@ -41,10 +41,17 @@ const overpayment = {
   extraCents: 1,
 };
 
+const wrongCurrency = {
+  name: "currency eur for a usd intake",
+  extraCents: 0,
+  currency: "eur",
+};
+
 const linkedPaymentRefusals: (EventTerms & { name: string })[] = [
   overpayment,
-  { name: "currency eur for a usd intake", extraCents: 0, currency: "eur" },
+  wrongCurrency,
   { name: "amount_received one cent short", extraCents: 0, receivedDelta: -1 },
+  { name: "amount_received one cent over", extraCents: 0, receivedDelta: 1 },
 ];
 
 async function paymentState(db: pg.Client, tenant: string) {
@@ -148,10 +155,11 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     describe.each(paths)("$name", (path) => {
-      const refusals =
-        path.match === "linked" && path.effect === "succeeded"
+      const linkedRefusals =
+        path.effect === "succeeded"
           ? linkedPaymentRefusals
-          : [overpayment];
+          : [overpayment, wrongCurrency];
+      const refusals = path.match === "linked" ? linkedRefusals : [overpayment];
 
       it.each(refusals)("refuses $name and leaves money unchanged", (refusal) =>
         inTx(db, async () => {
