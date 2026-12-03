@@ -1,0 +1,380 @@
+import { createCipheriv, createHash, randomBytes } from "node:crypto";
+
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import {
+  decryptResendApiKey,
+  encryptResendApiKey,
+  isUnderCurrentResendKey,
+} from "../../../../../packages/api/src/email/crypto";
+import type { StoredTenantEmailKeys } from "../../../../../packages/api/src/email/key-rotation";
+
+const reencryptStoredTenantEmailKeys = async (
+  ...args: Parameters<
+    typeof import("../../../../../packages/api/src/email/key-rotation").reencryptStoredTenantEmailKeys
+  >
+) =>
+  (
+    await import("../../../../../packages/api/src/email/key-rotation")
+  ).reencryptStoredTenantEmailKeys(...args);
+
+const runReencryption = async (
+  ...args: Parameters<
+    typeof import("../../../../../scripts/email/reencrypt-tenant-email-keys").runReencryption
+  >
+) =>
+  (
+    await import("../../../../../scripts/email/reencrypt-tenant-email-keys")
+  ).runReencryption(...args);
+
+type Config = { current: string; previous?: string };
+
+const newKey = () => randomBytes(32).toString("base64url");
+const newApiKey = () => `re_${randomBytes(12).toString("hex")}`;
+
+function as<T>(config: Config, fn: () => T): T {
+  vi.stubEnv("RESEND_ENCRYPTION_KEY", config.current);
+  vi.stubEnv("RESEND_ENCRYPTION_KEY_PREVIOUS", config.previous ?? "");
+  try {
+    return fn();
+  } finally {
+    vi.unstubAllEnvs();
+  }
+}
+
+async function asAsync<T>(config: Config, fn: () => Promise<T>): Promise<T> {
+  vi.stubEnv("RESEND_ENCRYPTION_KEY", config.current);
+  vi.stubEnv("RESEND_ENCRYPTION_KEY_PREVIOUS", config.previous ?? "");
+  try {
+    return await fn();
+  } finally {
+    vi.unstubAllEnvs();
+  }
+}
+
+function v1Value(secret: string, plain: string): string {
+  const key = createHash("sha256").update(secret).digest();
+  const iv = randomBytes(12);
+  const cipher = createCipheriv("aes-256-gcm", key, iv);
+  const payload = Buffer.concat([cipher.update(plain, "utf8"), cipher.final()]);
+  return [
+    "v1",
+    iv.toString("base64url"),
+    cipher.getAuthTag().toString("base64url"),
+    payload.toString("base64url"),
+  ].join(":");
+}
+
+class Table implements StoredTenantEmailKeys {
+  readonly rows = new Map<string, string>();
+  readonly saved = new Map<string, string>();
+  saves = 0;
+  beforeReplace: ((tenantId: string) => void) | null = null;
+  afterReplace: (() => void) | null = null;
+
+  save(config: Config, tenantId: string, plain = newApiKey()) {
+    this.rows.set(
+      tenantId,
+      as(config, () => encryptResendApiKey(plain)),
+    );
+    this.saved.set(tenantId, plain);
+    this.saves += 1;
+  }
+
+  saveOld(secret: string, tenantId: string) {
+    const plain = newApiKey();
+    this.rows.set(tenantId, v1Value(secret, plain));
+    this.saved.set(tenantId, plain);
+  }
+
+  async list(afterTenantId: string | null, limit: number) {
+    return [...this.rows.entries()]
+      .filter(
+        ([tenantId]) => afterTenantId === null || tenantId > afterTenantId,
+      )
+      .sort(([a], [b]) => a.localeCompare(b))
+      .slice(0, limit)
+      .map(([tenantId, encryptedApiKey]) => ({ tenantId, encryptedApiKey }));
+  }
+
+  async replace(tenantId: string, expected: string, next: string) {
+    this.beforeReplace?.(tenantId);
+    const replaced = this.rows.get(tenantId) === expected;
+    if (replaced) this.rows.set(tenantId, next);
+    this.afterReplace?.();
+    return replaced;
+  }
+}
+
+function unreadable(table: Table, deployments: Config[]): string[] {
+  const problems: string[] = [];
+  for (const [tenantId, stored] of table.rows) {
+    deployments.forEach((config, index) => {
+      let read: string | null = null;
+      try {
+        read = as(config, () => decryptResendApiKey(stored));
+      } catch {
+        read = null;
+      }
+      if (read !== table.saved.get(tenantId))
+        problems.push(`${tenantId} unreadable by deployment ${index}`);
+    });
+  }
+  return problems;
+}
+
+const TENANTS = ["tenant-a", "tenant-b", "tenant-c", "tenant-d", "tenant-e"];
+
+function rollout(
+  table: Table,
+  deployments: Config[],
+  to: Config,
+  checks: string[][],
+  stopAfter = deployments.length,
+) {
+  const saveFromEach = () =>
+    deployments.forEach((config) =>
+      table.save(config, TENANTS[table.saves % TENANTS.length]!),
+    );
+  saveFromEach();
+  checks.push(unreadable(table, deployments));
+  for (let index = 0; index < stopAfter; index += 1) {
+    deployments[index] = to;
+    saveFromEach();
+    checks.push(unreadable(table, deployments));
+  }
+}
+
+async function reencryptUntilSettled(table: Table, config: Config) {
+  const reports = [];
+  for (let run = 0; run < 5; run += 1) {
+    const report = await asAsync(config, () =>
+      reencryptStoredTenantEmailKeys(table, { pageSize: 2 }),
+    );
+    reports.push(report);
+    if (report.changed === 0 && report.conflicted === 0) break;
+  }
+  return reports;
+}
+
+function documentedSteps() {
+  const k1 = newKey();
+  const k2 = newKey();
+  return {
+    before: { current: k1 },
+    stage: { current: k1, previous: k2 },
+    swap: { current: k2, previous: k1 },
+    after: { current: k2 },
+  };
+}
+
+describe("issue 2760: tenant email keys read with a current and a previous key", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("writes the v2 format with a key ID and never the key, and reads it back", () => {
+    const key = newKey();
+    const plain = newApiKey();
+    const stored = as({ current: key }, () => encryptResendApiKey(plain));
+    const parts = stored.split(":");
+    expect(parts).toHaveLength(5);
+    expect(parts[0]).toBe("v2");
+    expect(parts[1]).toMatch(/^[A-Za-z0-9_-]{8,}$/);
+    expect(stored).not.toContain(key);
+    expect(stored).not.toContain(plain);
+    expect(as({ current: key }, () => decryptResendApiKey(stored))).toBe(plain);
+    expect(as({ current: key }, () => isUnderCurrentResendKey(stored))).toBe(
+      true,
+    );
+  });
+
+  it("writes with the current key only, and reads a value of the other key it holds", () => {
+    const steps = documentedSteps();
+    const plain = newApiKey();
+    const underK1 = as(steps.before, () => encryptResendApiKey(plain));
+    const underK2 = as(steps.swap, () => encryptResendApiKey(plain));
+    expect(
+      as(steps.stage, () => encryptResendApiKey(plain)).split(":")[1],
+    ).toBe(underK1.split(":")[1]);
+    expect(underK2.split(":")[1]).not.toBe(underK1.split(":")[1]);
+    expect(as(steps.swap, () => decryptResendApiKey(underK1))).toBe(plain);
+    expect(as(steps.stage, () => decryptResendApiKey(underK2))).toBe(plain);
+    expect(as(steps.swap, () => isUnderCurrentResendKey(underK1))).toBe(false);
+    expect(as(steps.stage, () => isUnderCurrentResendKey(underK2))).toBe(false);
+    expect(() =>
+      as(steps.before, () => decryptResendApiKey(underK2)),
+    ).toThrow();
+  });
+
+  it("refuses a value of a key the deployment does not hold, naming no key", () => {
+    const steps = documentedSteps();
+    const stranger = newKey();
+    const stored = as({ current: stranger }, () =>
+      encryptResendApiKey(newApiKey()),
+    );
+    let message = "";
+    try {
+      as(steps.swap, () => decryptResendApiKey(stored));
+    } catch (error) {
+      message = error instanceof Error ? error.message : String(error);
+    }
+    expect(message).toMatch(/does not hold/);
+    for (const secret of [stranger, steps.swap.current, steps.swap.previous])
+      expect(message).not.toContain(secret);
+  });
+
+  it("rotates the key with tenant saves before, during and after each step, and no stored key is ever unreadable by a deployment holding the documented configuration", async () => {
+    const steps = documentedSteps();
+    const table = new Table();
+    table.saveOld(steps.before.current, "tenant-old");
+    const deployments: Config[] = [steps.before, steps.before, steps.before];
+    const checks: string[][] = [];
+
+    rollout(table, deployments, steps.stage, checks);
+    rollout(table, deployments, steps.swap, checks);
+
+    table.afterReplace = () => checks.push(unreadable(table, deployments));
+    table.beforeReplace = (tenantId) => {
+      table.beforeReplace = null;
+      table.save(deployments[1]!, tenantId);
+    };
+    const reports = await reencryptUntilSettled(table, steps.swap);
+    table.afterReplace = null;
+    expect(reports[0]!.conflicted).toBe(1);
+    expect(reports.at(-1)).toMatchObject({
+      changed: 0,
+      conflicted: 0,
+      unreadable: 0,
+    });
+    expect(
+      [...table.rows.values()].every((stored) =>
+        as(steps.after, () => isUnderCurrentResendKey(stored)),
+      ),
+    ).toBe(true);
+
+    rollout(table, deployments, steps.after, checks);
+
+    expect(checks.length).toBeGreaterThan(13);
+    expect(checks.flat()).toEqual([]);
+  });
+
+  it.each([
+    ["stage", 1],
+    ["swap", 2],
+    ["re-encryption", 3],
+    ["removal", 4],
+  ] as const)(
+    "rolls back after the %s step, part-way through, and loses no save",
+    async (_name, step) => {
+      const steps = documentedSteps();
+      const table = new Table();
+      table.saveOld(steps.before.current, "tenant-old");
+      const deployments: Config[] = [steps.before, steps.before, steps.before];
+      const checks: string[][] = [];
+      const forward = [steps.stage, steps.swap, null, steps.after];
+
+      for (let index = 0; index < step; index += 1) {
+        const target = forward[index];
+        const partial = index === step - 1 ? 2 : deployments.length;
+        if (target) rollout(table, deployments, target, checks, partial);
+        else await reencryptUntilSettled(table, steps.swap);
+      }
+
+      if (step >= 4) rollout(table, deployments, steps.swap, checks);
+      if (step >= 2) rollout(table, deployments, steps.stage, checks);
+      table.afterReplace = () => checks.push(unreadable(table, deployments));
+      await reencryptUntilSettled(table, steps.stage);
+      table.afterReplace = null;
+      rollout(table, deployments, steps.before, checks);
+
+      expect(checks.flat()).toEqual([]);
+      for (const [tenantId, plain] of table.saved) {
+        expect(
+          as(steps.before, () =>
+            decryptResendApiKey(table.rows.get(tenantId)!),
+          ),
+          tenantId,
+        ).toBe(plain);
+      }
+    },
+  );
+
+  it("still decrypts a value stored before the change (v1), under every configuration that holds the original key", () => {
+    const steps = documentedSteps();
+    const stored = v1Value(steps.before.current, "re_from_before");
+    for (const config of [steps.before, steps.stage, steps.swap]) {
+      expect(as(config, () => decryptResendApiKey(stored))).toBe(
+        "re_from_before",
+      );
+      expect(as(config, () => isUnderCurrentResendKey(stored))).toBe(false);
+    }
+    expect(() => as(steps.after, () => decryptResendApiKey(stored))).toThrow();
+  });
+
+  it("the re-encryption is idempotent and reports how many rows it changed, skipped, lost to a race or could not read", async () => {
+    const steps = documentedSteps();
+    const table = new Table();
+    table.saveOld(steps.before.current, "tenant-a");
+    table.save(steps.before, "tenant-b");
+    table.save(steps.swap, "tenant-c");
+    table.save({ current: newKey() }, "tenant-d");
+    const strangerRow = table.rows.get("tenant-d");
+
+    const first = await asAsync(steps.swap, () =>
+      reencryptStoredTenantEmailKeys(table),
+    );
+    expect(first).toEqual({
+      changed: 2,
+      skipped: 1,
+      conflicted: 0,
+      unreadable: 1,
+    });
+    const second = await asAsync(steps.swap, () =>
+      reencryptStoredTenantEmailKeys(table),
+    );
+    expect(second).toEqual({
+      changed: 0,
+      skipped: 3,
+      conflicted: 0,
+      unreadable: 1,
+    });
+    expect(table.rows.get("tenant-d")).toBe(strangerRow);
+    for (const tenantId of ["tenant-a", "tenant-b", "tenant-c"]) {
+      expect(
+        as(steps.after, () => decryptResendApiKey(table.rows.get(tenantId)!)),
+      ).toBe(table.saved.get(tenantId));
+    }
+  });
+
+  it("the script prints the counts and no key, and fails while a row cannot be read", async () => {
+    const steps = documentedSteps();
+    const table = new Table();
+    table.save(steps.before, "tenant-a");
+    const lines: string[] = [];
+    const exitCode = await asAsync(steps.swap, () =>
+      runReencryption({ store: table, write: (line) => lines.push(line) }),
+    );
+    expect(exitCode).toBe(0);
+    expect(lines).toHaveLength(1);
+    expect(JSON.parse(lines[0]!)).toEqual({
+      changed: 1,
+      skipped: 0,
+      conflicted: 0,
+      unreadable: 0,
+    });
+    for (const secret of [
+      steps.swap.current,
+      steps.swap.previous,
+      table.saved.get("tenant-a")!,
+    ])
+      expect(lines.join("\n")).not.toContain(secret);
+
+    table.save({ current: newKey() }, "tenant-b");
+    const failed = await asAsync(steps.swap, () =>
+      runReencryption({ store: table, write: (line) => lines.push(line) }),
+    );
+    expect(failed).toBe(1);
+    expect(JSON.parse(lines.at(-1)!)).toMatchObject({ unreadable: 1 });
+  });
+});
