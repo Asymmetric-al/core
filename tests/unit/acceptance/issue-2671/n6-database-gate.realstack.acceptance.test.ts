@@ -28,6 +28,14 @@ it("replaces guarded command bodies as their owner and releases schema creation 
   );
 });
 
+async function singlyGuardedCommandNames(db: pg.Client): Promise<string[]> {
+  const res =
+    await db.query(`select proname from pg_proc where pronamespace='tenant_guard'::regnamespace
+        and prosrc ~* 'BEGIN[[:space:]]+v_ctx[[:space:]]*:=[[:space:]]*tenant_guard[.]begin_human_command[(][^;]+;[[:space:]]*PERFORM[[:space:]]+private[.]require_fresh_staff_proof[(]'
+        order by proname`);
+  return res.rows.map((row) => row.proname);
+}
+
 describe.skipIf(!ADMIN_URL)("staff authority in the migrated database", () => {
   it.each([
     [
@@ -58,11 +66,7 @@ describe.skipIf(!ADMIN_URL)("staff authority in the migrated database", () => {
     const db = new pg.Client({ connectionString: ADMIN_URL });
     await db.connect();
     try {
-      const res =
-        await db.query(`select proname from pg_proc where pronamespace='tenant_guard'::regnamespace
-        and prosrc ~* 'BEGIN[[:space:]]+v_ctx[[:space:]]*:=[[:space:]]*tenant_guard[.]begin_human_command[(][^;]+;[[:space:]]*PERFORM[[:space:]]+private[.]require_fresh_staff_proof[(]'
-        order by proname`);
-      expect(res.rows.map((row) => row.proname)).toEqual([
+      expect(await singlyGuardedCommandNames(db)).toEqual([
         "activate_domain",
         "begin_payment_account_onboarding",
         "cancel_domain_verification",
@@ -80,6 +84,22 @@ describe.skipIf(!ADMIN_URL)("staff authority in the migrated database", () => {
         "touch_domain_verification_check",
       ]);
     } finally {
+      await db.end();
+    }
+  });
+
+  it("detects an additional overload of a guarded command", async () => {
+    expect(isLoopbackDatabaseUrl(ADMIN_URL)).toBe(true);
+    const db = new pg.Client({ connectionString: ADMIN_URL });
+    await db.connect();
+    try {
+      await db.query("BEGIN");
+      await db.query(
+        "CREATE FUNCTION tenant_guard.create_site() RETURNS boolean LANGUAGE sql AS 'SELECT false'",
+      );
+      expect(await singlyGuardedCommandNames(db)).not.toContain("create_site");
+    } finally {
+      await db.query("ROLLBACK");
       await db.end();
     }
   });
