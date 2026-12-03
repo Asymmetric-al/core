@@ -224,7 +224,7 @@ export function manifestProblems(manifest, { root = repoRoot } = {}) {
   return problems;
 }
 
-/** One catalog read: classified relations, their columns, reserved relations and the rows. */
+/** One catalog read: classified relations, their columns, reserved relations, the rows and every column anon may select. */
 export function catalogSql(manifest) {
   const names = Object.keys(manifest.record_types ?? {}).filter((name) =>
     IDENTIFIER.test(name),
@@ -270,7 +270,18 @@ select jsonb_build_object(
     where n.nspname = 'public' and c.relname = any(${list(absent)})), '[]'::jsonb),
   'rows', coalesce((
     select jsonb_agg(to_jsonb(p) order by p.record_type, p.field_key, p.surface)
-    from public.field_policies p), '[]'::jsonb)
+    from public.field_policies p), '[]'::jsonb),
+  'anon_readable', coalesce((
+    select jsonb_agg(jsonb_build_object(
+      'record_type', c.relname,
+      'field_key', a.attname
+    ) order by c.relname, a.attnum)
+    from pg_attribute a
+    join pg_class c on c.oid = a.attrelid
+    join pg_namespace n on n.oid = c.relnamespace
+    where n.nspname = 'public' and c.relkind in ('r', 'p', 'v', 'm', 'f')
+      and a.attnum > 0 and not a.attisdropped
+      and has_column_privilege(to_regrole('anon'), c.oid, a.attnum, 'SELECT')), '[]'::jsonb)
 )::text;`;
 }
 
@@ -376,6 +387,21 @@ export function catalogProblems(manifest, catalog) {
   for (const key of wantRows.keys())
     if (!gotRows.has(key))
       fail("ROW_MISSING", `${key} is not in public.field_policies`);
+
+  for (const column of catalog.anon_readable ?? []) {
+    const key = `${column.record_type}.${column.field_key}`;
+    const entry = expected.get(key);
+    if (!entry)
+      fail(
+        "ANON_READ",
+        `${key}: anon may select it, but ${MANIFEST_PATH} does not classify it; revoke the grant, or classify the column with the public surface visible and add its five field_policies rows`,
+      );
+    else if (!flagsOf(entry.public ?? "").visible)
+      fail(
+        "ANON_READ",
+        `${key}: anon may select it, but the manifest keeps it from the public surface (${JSON.stringify(entry.public)}); revoke the grant`,
+      );
+  }
   return problems;
 }
 
