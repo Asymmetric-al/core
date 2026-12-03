@@ -1,7 +1,7 @@
 import { markSharedOriginSessionChange } from "@asym/auth/clipboard-reset";
 import {
   isOrganizationNameRequest,
-  organizationNameRefusalResponse,
+  organizationNameRefusal,
 } from "@asym/auth/organization-name";
 import { PASSWORD_RECOVERY_PATHS } from "@asym/auth/password-recovery";
 import { createClient } from "@asym/database/supabase/server";
@@ -29,7 +29,7 @@ import { callbackRedirect } from "./callback";
  */
 export async function GET(request: Request) {
   if (isOrganizationNameRequest(request)) {
-    return organizationNameRefusalResponse();
+    return organizationNameRefusal();
   }
   const { searchParams } = new URL(request.url);
   const code = searchParams.get("code");

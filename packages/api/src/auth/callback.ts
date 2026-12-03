@@ -6,7 +6,7 @@ import {
 } from "@asym/auth/operator-area";
 import {
   isOrganizationNameRequest,
-  organizationNameRefusalResponse,
+  organizationNameRefusal,
 } from "@asym/auth/organization-name";
 import { createRpcAssignmentReader } from "@asym/auth/principal";
 import {
@@ -107,7 +107,7 @@ async function homeMembershipClass(
  */
 export async function GET(request: Request) {
   if (isOrganizationNameRequest(request)) {
-    return organizationNameRefusalResponse();
+    return organizationNameRefusal();
   }
   const { searchParams } = new URL(request.url);
   const code = searchParams.get("code");
