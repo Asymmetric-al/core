@@ -1,3 +1,4 @@
+import { fixtureSessionId } from "../shared/provider-session";
 import type { Caller, Outcome } from "../issue-2674/harness";
 import type pg from "pg";
 
@@ -71,13 +72,21 @@ export function caller(db: pg.Client, id: Record<string, string>) {
   ): Promise<Outcome> => {
     await db.query("savepoint site_call");
     try {
+      const sessionId = await fixtureSessionId(
+        db,
+        role,
+        who.sub ? id[who.sub] : null,
+        who.headers?.["x-asym-tenant"],
+      );
       await db.query(`set local role ${role}`);
       await db.query(
         `select set_config('request.jwt.claims', $1, true),
                 set_config('request.jwt.claim.sub', '', true),
                 set_config('request.headers', $2, true)`,
         [
-          who.sub ? JSON.stringify({ sub: id[who.sub], role }) : "",
+          who.sub
+            ? JSON.stringify({ session_id: sessionId, sub: id[who.sub], role })
+            : "",
           who.headers ? JSON.stringify(who.headers) : "",
         ],
       );

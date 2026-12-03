@@ -1,0 +1,33 @@
+{
+  "entries": [
+    {
+      "signature": "private.staff_request_session_id()",
+      "bodySha256": "335fcdf424addbc8f02a3a9526dc62249bfd3e1fe4c2f0c387eeef998684e5f3",
+      "reason": "The session ID can refuse staff authority for an ended session. Tenant, assignment and role still come from the request headers and a live membership.",
+      "review": "AL-2671 session claim ruling, 2026-12-03",
+      "pullRequest": 2956,
+      "callers": [
+        {
+          "signature": "authz.caller_assignment(p_tenant_id uuid, p_role authz.membership_role)",
+          "bodySha256": "a58609c8342a43804e446ed3098a754642ca8ac9e82629ae1f30b05f6e4ce2a5"
+        },
+        {
+          "signature": "authz.caller_tenant_ids()",
+          "bodySha256": "130aed249af92be44dc39874f342904807cfbf6fe544c1918921539854573b35"
+        },
+        {
+          "signature": "authz.request_assignment(OUT membership_id uuid, OUT tenant_id uuid, OUT role authz.membership_role, OUT staff_role authz.staff_role, OUT is_tenant_admin boolean)",
+          "bodySha256": "c6e5d5e2fb6e4ceb4cb01265cecabf5923055a840be53d2fe804983ccafb13a4"
+        },
+        {
+          "signature": "private.require_fresh_staff_proof(p_tenant_id uuid, p_user_id uuid)",
+          "bodySha256": "c4a7b5e42d1a4ff4d8b88e2bc2ec0169fcc085b03e72b8e05fd4420e8db88d07"
+        },
+        {
+          "signature": "tenant_guard.begin_human_command(p_tenant_id uuid, p_capability text)",
+          "bodySha256": "6579830cf30cd1ac7022b7b154f2002979381f56499b2f2caffe9f10d628ba94"
+        }
+      ]
+    }
+  ]
+}

@@ -1,3 +1,4 @@
+import { fixtureSessionId } from "../shared/provider-session";
 import { randomUUID } from "node:crypto";
 
 import pg from "pg";
@@ -298,13 +299,23 @@ describe.skipIf(!ADMIN_URL)(
     ): Promise<{ rows: Record<string, unknown>[]; code: string | null }> {
       await reader.query("begin");
       try {
+        const sessionId = await fixtureSessionId(
+          reader,
+          "authenticated",
+          id[who],
+        );
         await reader.query("set local role authenticated");
         await reader.query(
           `select set_config('request.jwt.claims', $1, true),
                   set_config('request.jwt.claim.sub', '', true),
                   set_config('request.headers', $2, true)`,
           [
-            JSON.stringify({ sub: id[who], role: "authenticated", aal }),
+            JSON.stringify({
+              session_id: sessionId,
+              sub: id[who],
+              role: "authenticated",
+              aal,
+            }),
             JSON.stringify(headers),
           ],
         );

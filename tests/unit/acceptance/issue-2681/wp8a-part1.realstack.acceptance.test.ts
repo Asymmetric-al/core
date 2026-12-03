@@ -1,3 +1,4 @@
+import { fixtureSessionId } from "../shared/provider-session";
 import { createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -9,6 +10,7 @@ import {
   ANON_DEFINER_ALLOWLIST_PATH,
   TENANT_POLICY_EXCEPTIONS_PATH,
   TENANT_RLS_CATALOG_SQL,
+  SESSION_CLAIM_REVIEW_PATH,
   TENANT_RLS_EXCEPTIONS_PATH,
   evaluateTenantRlsCatalog,
   runTenantRlsCatalogGate,
@@ -93,12 +95,22 @@ describe.skipIf(!ADMIN_URL)(
     ): Promise<T> {
       await client.query("BEGIN");
       try {
+        const sessionId = await fixtureSessionId(
+          client,
+          "authenticated",
+          userId,
+          tenantId,
+        );
         await client.query("SET LOCAL ROLE authenticated");
         await client.query(
           "SELECT set_config('request.jwt.claim.sub', $1, true), set_config('request.jwt.claims', $2, true), set_config('request.headers', $3, true)",
           [
             userId,
-            JSON.stringify({ sub: userId, role: "authenticated" }),
+            JSON.stringify({
+              session_id: sessionId,
+              sub: userId,
+              role: "authenticated",
+            }),
             JSON.stringify({
               "x-asym-tenant": tenantId,
               "x-asym-assignment": assignmentId,
@@ -178,6 +190,7 @@ describe.skipIf(!ADMIN_URL)(
         "public.mission_control_task_links",
         "public.mission_control_tasks",
         "public.audit_logs",
+        "private.staff_session_proofs",
         "public.stripe_connect_events",
         "public.workflow_dispatch_requests",
         "public.payment_account_bindings",
@@ -1783,6 +1796,11 @@ describe.skipIf(!ADMIN_URL)(
           readJson(TENANT_RLS_EXCEPTIONS_PATH),
           readJson(ANON_DEFINER_ALLOWLIST_PATH),
           readJson(TENANT_POLICY_EXCEPTIONS_PATH),
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          readJson(SESSION_CLAIM_REVIEW_PATH),
         );
         const planted = evaluated.failures
           .filter((f: { function?: string }) =>

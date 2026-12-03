@@ -14,6 +14,10 @@ const mocks = vi.hoisted(() => ({
   loadTenantStripeSecretKey: vi.fn(),
 }));
 
+vi.mock("../../../../../packages/api/src/identity/require-fresh-proof", () => ({
+  requireFreshProof: async () => null,
+}));
+
 vi.mock("@asym/auth/context", () => ({
   contextCapabilities: (auth: { capabilities?: string[] }) =>
     auth.capabilities ?? [],

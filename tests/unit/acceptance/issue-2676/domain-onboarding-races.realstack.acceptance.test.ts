@@ -1,3 +1,4 @@
+import { fixtureSessionId } from "../shared/provider-session";
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -225,6 +226,10 @@ describe.skipIf(!ADMIN_URL)(
         }
         if (tenants.length > 0) {
           await observer.query(
+            "delete from private.staff_session_proofs where tenant_id=any($1::uuid[])",
+            [tenants],
+          );
+          await observer.query(
             "delete from public.tenants where id = any($1::uuid[])",
             [tenants],
           );
@@ -251,9 +256,16 @@ describe.skipIf(!ADMIN_URL)(
         headers?: Record<string, string>;
       },
     ) {
+      const sessionId = await fixtureSessionId(
+        client,
+        role,
+        opts.sub,
+        opts.headers?.["x-asym-tenant"],
+      );
       await client.query(`set local role ${role}`);
       const claims = opts.sub
         ? JSON.stringify({
+            session_id: sessionId,
             sub: opts.sub,
             role,
             ...(opts.aal ? { aal: opts.aal } : {}),

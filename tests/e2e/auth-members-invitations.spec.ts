@@ -10,6 +10,7 @@ import {
   warmUpRoutes,
   type AuthMailEnv,
 } from "./helpers/auth-mail";
+import { proveStaffPassword } from "./helpers/staff-proof";
 import { withOwner } from "./helpers/request-scope-reads";
 
 const env = readAuthMailEnv();
@@ -245,6 +246,10 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
       await db.query("delete from public.audit_logs where tenant_id = $1", [
         tenantId,
       ]);
+      await db.query(
+        "delete from private.staff_session_proofs where tenant_id = $1",
+        [tenantId],
+      );
       await db.query("delete from public.tenants where id = $1", [tenantId]);
     });
     for (const person of people) {
@@ -298,6 +303,7 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
     await expect(page.getByText(adminUser!.email)).toBeVisible();
     await expect(page.getByText(regularStaff!.email)).toBeVisible();
 
+    await proveStaffPassword(page, adminUser!.password);
     const staffInvite = await createInviteFromMembersScreen(page, {
       email: staffInvitee!.email,
       role: "staff",

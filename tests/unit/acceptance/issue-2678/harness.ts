@@ -1,3 +1,4 @@
+import { fixtureSessionId } from "../shared/provider-session";
 import { randomUUID } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 
@@ -179,6 +180,12 @@ export function keepAs(db: pg.Client, id: Record<string, string>) {
   return async (role: string, who: Caller, sql: string): Promise<Outcome> => {
     await db.query("savepoint keep_as");
     try {
+      const sessionId = await fixtureSessionId(
+        db,
+        role,
+        who.sub ? id[who.sub] : null,
+        who.headers?.["x-asym-tenant"],
+      );
       await db.query(`set local role ${role}`);
       const sub = who.sub ? id[who.sub]! : "";
       await db.query(
@@ -188,6 +195,7 @@ export function keepAs(db: pg.Client, id: Record<string, string>) {
         [
           who.sub
             ? JSON.stringify({
+                session_id: sessionId,
                 sub,
                 role,
                 ...(who.aal ? { aal: who.aal } : {}),

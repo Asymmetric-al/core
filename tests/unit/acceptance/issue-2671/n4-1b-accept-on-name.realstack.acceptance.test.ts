@@ -1,3 +1,4 @@
+import { fixtureSessionId } from "../shared/provider-session";
 import { randomUUID } from "node:crypto";
 
 import pg from "pg";
@@ -74,9 +75,15 @@ describe.skipIf(!ADMIN_URL)(
       opened.add(c);
       await c.query(`begin isolation level ${isolation}`);
       await c.query("set local lock_timeout = '20s'");
+      const sessionId = await fixtureSessionId(
+        c,
+        "authenticated",
+        user,
+        headers?.["x-asym-tenant"],
+      );
       await c.query(
         `set local role authenticated;
-         select set_config('request.jwt.claims', '${JSON.stringify({ sub: user, role: "authenticated" })}', true),
+         select set_config('request.jwt.claims', '${JSON.stringify({ session_id: sessionId, sub: user, role: "authenticated" })}', true),
                 set_config('request.jwt.claim.sub', '', true),
                 set_config('request.headers', '${JSON.stringify(headers ?? {})}', true);`,
       );
@@ -215,6 +222,10 @@ describe.skipIf(!ADMIN_URL)(
         await admin.query(
           "delete from authz.memberships where tenant_id = $1 or user_id = any($2::uuid[])",
           [tenant, users],
+        );
+        await admin.query(
+          "delete from private.staff_session_proofs where tenant_id=$1",
+          [tenant],
         );
         await admin.query("delete from public.tenants where id = $1", [tenant]);
         await admin.query("delete from auth.users where id = any($1::uuid[])", [

@@ -1,3 +1,4 @@
+import { createProviderSession } from "../shared/provider-session";
 import { randomUUID } from "node:crypto";
 
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -143,6 +144,7 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
       );
       SESSION_SPECS.set("pub-a", {
         userId: publisherA.id,
+        sessionId: await createProviderSession(s.admin, publisherA.id),
         tenantId: A,
         assignmentId: publisherA.assignmentId,
       });

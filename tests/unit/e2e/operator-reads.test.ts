@@ -1,6 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { readFailedRequest } from "../../e2e/helpers/operator-reads";
+import {
+  operatorDocumentProblems,
+  readFailedRequest,
+  type Read,
+} from "../../e2e/helpers/operator-reads";
 
 import type { APIRequestContext, Request } from "@playwright/test";
 
@@ -26,6 +30,7 @@ function failedRequest(overrides: Partial<Shape> = {}): Request {
     ...overrides,
   };
   return {
+    response: async () => ({ status: () => 200 }),
     method: () => shape.method,
     url: () => shape.url,
     resourceType: () => shape.resourceType,
@@ -93,6 +98,28 @@ describe("AL-2675 WP2c part 2a, F9: an /operator request the browser dropped", (
     },
   );
 
+  it("distinguishes an aborted operator document with no response headers from a reply that still needs inspection", async () => {
+    const request = failedRequest({
+      navigation: true,
+      resourceType: "document",
+      headers: {},
+    });
+    const { api, get } = replayAnswering(200);
+    const empty = Object.assign(request, { response: async () => null });
+    expect(
+      await readFailedRequest(api, empty, "GET /operator", true),
+    ).toMatchObject({ named: true, text: null, noBrowserResponse: true });
+    const withHeaders = failedRequest({
+      navigation: true,
+      resourceType: "document",
+      headers: {},
+    });
+    expect(
+      await readFailedRequest(api, withHeaders, "GET /operator", true),
+    ).not.toHaveProperty("noBrowserResponse");
+    expect(get).not.toHaveBeenCalled();
+  });
+
   it.each([307, 404, 500])(
     "counts a re-read answering %i as unreadable, failing with its path",
     async (status) => {
@@ -119,5 +146,55 @@ describe("AL-2675 WP2c part 2a, F9: an /operator request the browser dropped", (
     );
     expect(read).toMatchObject({ named: false, text: null });
     expect(get).not.toHaveBeenCalled();
+  });
+});
+
+describe("operator document coverage", () => {
+  const replies: Read[] = (
+    ["enrolment", "challenge", "delisting"] as const
+  ).map((navigation) => ({
+    where: "GET /operator",
+    named: true,
+    text: "document",
+    reason: "",
+    navigation,
+    documentStatus: navigation === "delisting" ? 404 : 200,
+  }));
+  const canceled: Read = {
+    where: "GET /operator",
+    named: true,
+    text: null,
+    reason: "net::ERR_ABORTED",
+    noBrowserResponse: true,
+    navigation: "challenge",
+  };
+  it("permits one canceled document only alongside all three delivered documents", () => {
+    expect(operatorDocumentProblems([...replies, canceled])).toEqual([]);
+    expect(
+      operatorDocumentProblems([...replies, canceled, canceled]),
+    ).toHaveLength(1);
+  });
+  it("requires a delivered document for each navigation even if another navigation delivered twice", () => {
+    const routeData = {
+      ...replies[1]!,
+      navigation: undefined,
+      readAgain: true,
+    };
+    expect(
+      operatorDocumentProblems([
+        replies[0]!,
+        replies[0]!,
+        routeData,
+        replies[2]!,
+        canceled,
+      ]),
+    ).toEqual(["challenge: no delivered operator document"]);
+    expect(
+      operatorDocumentProblems([
+        replies[0]!,
+        replies[1]!,
+        { ...replies[2]!, documentStatus: 200 },
+      ]),
+    ).toEqual(["delisting: no delivered operator document"]);
   });
 });

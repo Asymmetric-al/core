@@ -1,3 +1,4 @@
+import { fixtureSessionId } from "../shared/provider-session";
 import { randomUUID } from "node:crypto";
 
 import pg from "pg";
@@ -168,8 +169,15 @@ describe.skipIf(!ADMIN_URL)(
     ): Promise<Outcome> {
       await db.query("savepoint acc2676p");
       try {
+        const sessionId = await fixtureSessionId(
+          db,
+          role,
+          who.sub ? id[who.sub] : null,
+          who.headers?.["x-asym-tenant"],
+        );
         await db.query(`set local role ${role}`);
         const claims = JSON.stringify({
+          session_id: sessionId,
           role,
           ...(who.sub ? { sub: id[who.sub] } : {}),
           ...(who.aal ? { aal: who.aal } : {}),

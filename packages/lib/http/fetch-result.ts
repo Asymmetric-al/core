@@ -79,10 +79,11 @@ export async function readJsonBody<T>(
 export async function fetchResult(
   input: string,
   init?: RequestInit,
+  transport = ownApiFetch,
 ): Promise<FetchResult> {
   let response: Response;
   try {
-    response = await ownApiFetch(input, init);
+    response = await transport(input, init);
   } catch (cause) {
     return {
       ok: false,
@@ -119,8 +120,9 @@ export async function fetchResult(
 export async function fetchJsonResult<T>(
   input: string,
   init?: RequestInit,
+  transport = ownApiFetch,
 ): Promise<FetchJsonResult<T>> {
-  const result = await fetchResult(input, init);
+  const result = await fetchResult(input, init, transport);
   if (!result.ok) {
     return result;
   }

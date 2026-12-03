@@ -31,6 +31,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import * as H from "./harness";
 import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
+import { fixtureSessionId } from "../shared/provider-session";
 
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
 
@@ -146,11 +147,21 @@ describe.skipIf(!ADMIN_URL)("#2258 current_user_assignments() (R)", () => {
   async function as(role: string, sub: string | null, sql: string) {
     await db.query("savepoint q");
     try {
+      const sessionId = sub
+        ? await fixtureSessionId(db, role, id[sub])
+        : undefined;
       await db.query(`set local role ${role}`);
       await db.query(
         "select set_config('request.jwt.claims', $1, true), set_config('request.jwt.claim.sub', $2, true)",
         sub
-          ? [JSON.stringify({ sub: id[sub], role: "authenticated" }), id[sub]]
+          ? [
+              JSON.stringify({
+                session_id: sessionId,
+                sub: id[sub],
+                role: "authenticated",
+              }),
+              id[sub],
+            ]
           : ["", ""],
       );
       const r = await db.query(sql);

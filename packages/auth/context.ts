@@ -11,6 +11,7 @@ import { cookies, headers } from "next/headers";
 import { unstable_rethrow } from "next/navigation";
 import { connection } from "next/server";
 
+import { getBearerToken } from "./bearer";
 import { resolveAssignmentCapabilities } from "./capabilities/effective-capabilities";
 import { CapabilityResolutionError } from "./capabilities/errors";
 import { DEMO_PROFILE_ID } from "./constants";
@@ -100,21 +101,6 @@ export interface AuthContextOptions {
   expectedTenantId?: string;
   nameTenant?: "ignore";
   allowAbsentScopeGeneration?: true;
-}
-
-function getBearerToken(request?: Request): string | null {
-  const authorizationHeader = request?.headers.get("authorization")?.trim();
-  if (!authorizationHeader) {
-    return null;
-  }
-
-  const [scheme, ...tokenParts] = authorizationHeader.split(" ");
-  if (scheme?.toLowerCase() !== "bearer") {
-    return null;
-  }
-
-  const token = tokenParts.join(" ").trim();
-  return token || null;
 }
 
 export function createBearerSupabaseClient(

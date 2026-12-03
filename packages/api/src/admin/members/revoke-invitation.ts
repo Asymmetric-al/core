@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
+import { databaseStaffRefusal } from "../../identity/staff-refusal";
 import { ApiHttpError, ensureJsonBody } from "../../shared/http-errors";
 import { withOperation } from "../../shared/with-operation";
 
@@ -77,6 +78,8 @@ export const POST = withOperation<RevokeInvitationRouteContext>(
     });
 
     if (error || !data) {
+      const staffRefusal = databaseStaffRefusal(error);
+      if (staffRefusal) return staffRefusal;
       const status =
         error?.code === "42501"
           ? 403
@@ -98,5 +101,5 @@ export const POST = withOperation<RevokeInvitationRouteContext>(
       { status: 200, headers: NO_STORE_HEADERS },
     );
   },
-  { capability: "people.manage_members" },
+  { freshProof: true, capability: "people.manage_members" },
 );

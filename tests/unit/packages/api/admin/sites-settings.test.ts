@@ -18,6 +18,15 @@ const h = vi.hoisted(() => ({
   auditLog: vi.fn(),
 }));
 
+vi.mock("@asym/auth/staff-session", () => ({
+  readStaffSession: async () => ({
+    state: "active",
+    userId: "00000000-0000-4000-9000-000000000001",
+    sessionId: "session",
+    proof: "password",
+  }),
+}));
+
 vi.mock("@asym/auth/context", async (importOriginal) => ({
   ...(await importOriginal<typeof AuthModule>()),
   getAuthContext: h.auth,
@@ -863,3 +872,24 @@ describe("AL-2679 WP6 rest: a created Site is handed to the CMS step", () => {
     await expect(read).rejects.toThrow();
   });
 });
+
+it.each([
+  ["SESSION_EXPIRED", 401, null],
+  ["FRESH_PROOF_REQUIRED", 403, "required"],
+] as const)(
+  "returns the same staff challenge if the command reports %s after admission",
+  async (hint, status, challenge) => {
+    h.auth.mockResolvedValue(makeAuth("staff", true));
+    sessionAnswering(() => ({
+      data: null,
+      error: { code: "42501", hint, message: "Staff verification required." },
+    }));
+    const response = await brandPOST(
+      postRequest("/api/admin/sites/brand", { displayName: "Fixture" }),
+    );
+    expect(response.status).toBe(status);
+    expect(await bodyOf(response)).toMatchObject({ code: hint });
+    expect(response.headers.get("x-asym-fresh-proof")).toBe(challenge);
+    expectNoStore(response, hint);
+  },
+);

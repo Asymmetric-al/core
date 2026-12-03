@@ -28,6 +28,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { createProviderSession } from "../shared/provider-session";
 import { preMembershipExceptions } from "../../../../scripts/verify/command-entry-boundaries.mjs";
 import {
   callsIntoCommandSchemas,
@@ -1000,28 +1001,74 @@ describe.skipIf(!ADMIN_URL)("AL-2674 command lane (real stack)", () => {
         }),
     );
 
-    it("a human command resolves the caller from either claims setting alone, as authenticated, with no grant on auth (D-18: AL-2676: human commands require x-asym-tenant)", () =>
+    it("a human command resolves the subject from either setting without a grant on auth (D-18: AL-2676: commands require x-asym-tenant; N6 part 2 companion, 3 December 2026: staff authority also requires that person's current session_id)", () =>
       tx(async () => {
-        await db.query("savepoint acc2674_lane");
-        try {
-          for (const [sub, claims] of [
-            ["", JSON.stringify({ sub: id.U1, role: "authenticated" })],
-            [id.U1!, ""],
-          ] as const) {
-            await db.query("set local role authenticated");
-            await setClaims(sub, claims);
-            await db.query("select set_config('request.headers', $1, true)", [
-              JSON.stringify({ "x-asym-tenant": id.TA! }),
-            ]);
-            const r = await db.query(
-              `select public.resolve_command_assignment('${id.TA}') r`,
-            );
-            expect((r.rows[0]!.r as { actor_id: string }).actor_id).toBe(id.U1);
-            await db.query("reset role");
-          }
-        } finally {
-          await db.query("rollback to savepoint acc2674_lane");
+        const staff = id.U1!;
+        const donor = id.U3!;
+        const session = await createProviderSession(db, staff);
+        const donorSession = await createProviderSession(db, donor);
+        const brands = () =>
+          db.query(
+            "select * from public.donor_account_brands where tenant_id=$1",
+            [id.TA],
+          );
+        const before = (await brands()).rows;
+        await db.query("set local role authenticated");
+        for (const [tenant, person, sub, claims] of [
+          [id.TB, donor, donor, ""],
+          [
+            id.TB,
+            donor,
+            "",
+            JSON.stringify({ sub: donor, role: "authenticated" }),
+          ],
+          [id.TA, staff, staff, JSON.stringify({ session_id: session })],
+          [
+            id.TA,
+            staff,
+            "",
+            JSON.stringify({
+              sub: staff,
+              role: "authenticated",
+              session_id: session,
+            }),
+          ],
+        ] as const) {
+          await db.query("savepoint subject_source");
+          await setClaims(sub, claims);
+          await db.query("select set_config('request.headers', $1, true)", [
+            JSON.stringify({ "x-asym-tenant": tenant }),
+          ]);
+          const result = await db.query(
+            "select public.resolve_command_assignment($1) r",
+            [tenant],
+          );
+          expect(result.rows[0]!.r.actor_id).toBe(person);
+          await db.query("rollback to savepoint subject_source");
         }
+        await db.query("select set_config('request.headers', $1, true)", [
+          JSON.stringify({ "x-asym-tenant": id.TA }),
+        ]);
+        for (const [sub, claims] of [
+          [staff, ""],
+          ["", JSON.stringify({ sub: staff, role: "authenticated" })],
+          [staff, JSON.stringify({ session_id: donorSession })],
+        ] as const) {
+          await setClaims(sub, claims);
+          for (const call of [
+            "select public.resolve_command_assignment($1)",
+            "select public.set_account_brand($1,'Fixture')",
+          ]) {
+            await db.query("savepoint refused_subject");
+            await expect(db.query(call, [id.TA])).rejects.toMatchObject({
+              code: "42501",
+              hint: "SESSION_EXPIRED",
+            });
+            await db.query("rollback to savepoint refused_subject");
+          }
+        }
+        await db.query("reset role");
+        expect((await brands()).rows).toEqual(before);
       }));
   });
 
