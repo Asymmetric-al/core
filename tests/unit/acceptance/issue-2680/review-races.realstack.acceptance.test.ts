@@ -172,23 +172,19 @@ describe.skipIf(!ADMIN_URL)(
       ).rows[0];
 
     const readers = async (f: Fixture, client: pg.Client, post: string) => {
-      const seen: boolean[] = [];
-      for (const signedIn of [false, true]) {
-        if (signedIn)
-          await signIn(client, f.donor, f.tenant, f.donorAssignment);
-        else await client.query("begin; set local role anon");
-        try {
-          const r = await client.query(
-            "select id from public.posts where id = $1",
-            [post],
-          );
-          seen.push(r.rows.length === 1);
-        } finally {
-          await client.query("rollback");
-        }
+      const byPost = "select id from public.posts where id = $1";
+      await client.query("begin; set local role anon");
+      const anon = await outcome(client.query(byPost, [post]));
+      await client.query("rollback");
+      await signIn(client, f.donor, f.tenant, f.donorAssignment);
+      try {
+        const r = await client.query(byPost, [post]);
+        return { anon, donorSees: r.rows.length === 1 };
+      } finally {
+        await client.query("rollback");
       }
-      return seen;
     };
+    const ANON_REFUSED = "42501 permission denied for table posts";
 
     const automatic = (f: Fixture, client: pg.Client) =>
       client.query(
@@ -196,7 +192,7 @@ describe.skipIf(!ADMIN_URL)(
         [f.tenant, f.ministry, f.admin, f.adminAssignment],
       );
 
-    it("S2: a submit under automatic waiting on a restriction of its worker ends withheld, absent from anon and a donor", () =>
+    it("S2: a submit under automatic waiting on a restriction of its worker ends withheld, absent from a donor, and anon is refused every post (42501, WP7 part 4b)", () =>
       withFixture(async (f, _post, [restrictor, submitter, observer]) => {
         await automatic(f, observer);
         const restrictorPid = await backendPid(restrictor);
@@ -216,10 +212,13 @@ describe.skipIf(!ADMIN_URL)(
           review_state: "approved",
           worker_withheld: true,
         });
-        expect(await readers(f, observer, post)).toEqual([false, false]);
+        expect(await readers(f, observer, post)).toEqual({
+          anon: ANON_REFUSED,
+          donorSees: false,
+        });
       }));
 
-    it("S2: a restriction waiting on a submit under automatic runs after it, so the update ends withheld, absent from anon and a donor", () =>
+    it("S2: a restriction waiting on a submit under automatic runs after it, so the update ends withheld, absent from a donor, and anon is refused every post (42501, WP7 part 4b)", () =>
       withFixture(async (f, _post, [submitter, restrictor, observer]) => {
         await automatic(f, observer);
         const submitterPid = await backendPid(submitter);
@@ -239,7 +238,10 @@ describe.skipIf(!ADMIN_URL)(
           review_state: "approved",
           worker_withheld: true,
         });
-        expect(await readers(f, observer, post)).toEqual([false, false]);
+        expect(await readers(f, observer, post)).toEqual({
+          anon: ANON_REFUSED,
+          donorSees: false,
+        });
       }));
 
     it("C1: an edit waiting on the revocation of its author's assignment is refused (42501) and the update keeps its words and its one audit row", () =>
@@ -318,7 +320,10 @@ describe.skipIf(!ADMIN_URL)(
           review_state: "withdrawn",
           worker_withheld: false,
         });
-        expect(await readers(f, observer, post)).toEqual([false, false]);
+        expect(await readers(f, observer, post)).toEqual({
+          anon: ANON_REFUSED,
+          donorSees: false,
+        });
       }));
 
     it("an approval waiting on a restriction of the worker ends refused, and the update stays submitted and withheld", () =>
@@ -359,7 +364,10 @@ describe.skipIf(!ADMIN_URL)(
           review_state: "approved",
           worker_withheld: true,
         });
-        expect(await readers(f, observer, post)).toEqual([false, false]);
+        expect(await readers(f, observer, post)).toEqual({
+          anon: ANON_REFUSED,
+          donorSees: false,
+        });
       }));
 
     it("a reviewer assignment revoked while the approval waits on its lock is refused (42501), and the update stays submitted", () =>

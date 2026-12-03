@@ -104,13 +104,18 @@ describe.skipIf(!ADMIN_URL)(
       await db.end();
     });
 
-    const read = (caller: Who | null, sql: string) =>
-      caller
-        ? queryAs("authenticated", caller as never, sql)
-        : queryAs("anon", {}, sql);
+    const read = (caller: Who, sql: string) =>
+      queryAs("authenticated", caller as never, sql);
+    const refusedToAnon = async (sql: string) => {
+      const r = await queryAs("anon", {}, sql);
+      expect(r.code, `${sql}: ${r.message}`).toBe("42501");
+      expect(r.message).toMatch(/^permission denied for table /);
+    };
+    const anonRefused = (post: string) =>
+      refusedToAnon(`select id from public.posts where id = ${lit(post)}`);
     const act = (caller: Who, sql: string) =>
       writeAs("authenticated", caller as never, sql);
-    const sees = async (caller: Who | null, post: string) => {
+    const sees = async (caller: Who, post: string) => {
       const r = await read(
         caller,
         `select id from public.posts where id = ${lit(post)}`,
@@ -215,7 +220,8 @@ describe.skipIf(!ADMIN_URL)(
           worker_withheld: true,
           author_user_id: id.UM2,
         });
-        for (const caller of [null, follower, nonFollower])
+        await anonRefused(post);
+        for (const caller of [follower, nonFollower])
           expect(await sees(caller, post)).toBe(false);
       }));
 
@@ -251,7 +257,8 @@ describe.skipIf(!ADMIN_URL)(
         const approved = await act(reviewer, approveSql(id.TA, post, current));
         expect(approved.code, approved.message).toBeNull();
         expect(await versionOf(db, post)).toBe(current);
-        expect(await sees(null, post)).toBe(true);
+        expect(await sees(follower, post)).toBe(true);
+        await anonRefused(post);
       }));
 
     it("S5: the service key writes no review column, author or version (42501); it writes only the columns its writers name, and a content write resubmits", () =>
@@ -294,33 +301,28 @@ describe.skipIf(!ADMIN_URL)(
         );
         expect(edit.code, edit.message).toBeNull();
         expect(await state(post)).toMatchObject({ review_state: "submitted" });
-        expect(await sees(null, post)).toBe(false);
+        expect(await sees(follower, post)).toBe(false);
+        await anonRefused(post);
       }));
 
-    it("S5: anon reads only the posts columns that existed before review (42501 on each new one) and still reads an approved update's words and counts", () =>
+    it("S5: anon reads no posts column since WP7 part 4b, neither a review column nor one that existed before review, so not an approved update's words and counts either (42501 on each)", () =>
       inSavepoint(async () => {
         const post = await submit(missionary, "Public words");
         await approve(post);
-        for (const column of REVIEW_COLUMNS) {
-          const r = await read(
-            null,
+        for (const column of [...REVIEW_COLUMNS, ...BASE_COLUMNS])
+          await refusedToAnon(
             `select ${column} from public.posts where id = ${lit(post)}`,
           );
-          expect(r.code, column).toBe("42501");
-        }
-        const words = await read(
-          null,
+        await refusedToAnon(
           `select id, content, like_count, prayer_count, fires_count, comment_count from public.posts where id = ${lit(post)}`,
         );
-        expect(words.code, words.message).toBeNull();
-        expect(words.rows).toHaveLength(1);
         const readable = await db.query(
           `select attname from pg_catalog.pg_attribute
             where attrelid = 'public.posts'::regclass and attnum > 0 and not attisdropped
               and has_column_privilege('anon', 'public.posts', attname, 'SELECT')
             order by attname`,
         );
-        expect(readable.rows.map((r) => r.attname)).toEqual(BASE_COLUMNS);
+        expect(readable.rows.map((r) => r.attname)).toEqual([]);
       }));
 
     it("S6: under automatic, an author's edit of an update a reviewer rejected or withdrew, or the author withdrew, waits again instead of being approved; an approved one stays approved", () =>
@@ -351,7 +353,8 @@ describe.skipIf(!ADMIN_URL)(
         for (const post of [rejected, pulled, own]) {
           await submit(missionary, "Edited after", { post });
           expect((await state(post)).review_state, post).toBe("submitted");
-          expect(await sees(null, post)).toBe(false);
+          expect(await sees(follower, post)).toBe(false);
+          await anonRefused(post);
         }
         const straight = await submit(missionary, "Approved under automatic");
         expect((await state(straight)).review_state).toBe("approved");
@@ -360,7 +363,8 @@ describe.skipIf(!ADMIN_URL)(
       }));
 
     const unread = async (post: string) => {
-      for (const caller of [null, follower, nonFollower])
+      await anonRefused(post);
+      for (const caller of [follower, nonFollower])
         expect(await sees(caller, post)).toBe(false);
     };
 
@@ -416,7 +420,8 @@ describe.skipIf(!ADMIN_URL)(
           review_state: "approved",
           review_reason: "automatic",
         });
-        expect(await sees(null, post)).toBe(true);
+        expect(await sees(follower, post)).toBe(true);
+        await anonRefused(post);
       }));
 
     it("G1 guard: under automatic, a new update is approved", () =>
@@ -427,7 +432,8 @@ describe.skipIf(!ADMIN_URL)(
           review_state: "approved",
           review_reason: "automatic",
         });
-        expect(await sees(null, post)).toBe(true);
+        expect(await sees(follower, post)).toBe(true);
+        await anonRefused(post);
       }));
 
     it("S6: a change of only the post's missionary keeps its review state and version and recomputes withheld from the derived key", () =>
@@ -446,7 +452,8 @@ describe.skipIf(!ADMIN_URL)(
           worker_withheld: true,
         });
         expect(await versionOf(db, post)).toBe(version);
-        expect(await sees(null, post)).toBe(false);
+        expect(await sees(follower, post)).toBe(false);
+        await anonRefused(post);
       }));
 
     const commentAuthors = (caller: Who, post: string) =>
@@ -573,7 +580,8 @@ describe.skipIf(!ADMIN_URL)(
             moderated,
           ]);
           expect(await sees(reviewer, moderated), status).toBe(true);
-          for (const caller of [null, follower, nonFollower])
+          await anonRefused(moderated);
+          for (const caller of [follower, nonFollower])
             expect(await sees(caller, moderated), status).toBe(false);
         }
       }));
@@ -583,7 +591,8 @@ describe.skipIf(!ADMIN_URL)(
         const post = await submit(secondMissionary, "High risk field");
         await approve(post);
         await restrict(id.pM2, "high_risk", "Oak", null);
-        for (const caller of [null, follower, nonFollower, missionary])
+        await anonRefused(post);
+        for (const caller of [follower, nonFollower, missionary])
           expect(await sees(caller, post)).toBe(false);
         expect(await sees(secondMissionary, post)).toBe(true);
         expect(await sees(reviewer, post)).toBe(true);
