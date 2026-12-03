@@ -1,6 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { readFailedRequest } from "../../e2e/helpers/operator-reads";
+import {
+  operatorDocumentProblems,
+  readFailedRequest,
+  type Read,
+} from "../../e2e/helpers/operator-reads";
 
 import type { APIRequestContext, Request } from "@playwright/test";
 
@@ -142,5 +146,55 @@ describe("AL-2675 WP2c part 2a, F9: an /operator request the browser dropped", (
     );
     expect(read).toMatchObject({ named: false, text: null });
     expect(get).not.toHaveBeenCalled();
+  });
+});
+
+describe("operator document coverage", () => {
+  const replies: Read[] = (
+    ["enrolment", "challenge", "delisting"] as const
+  ).map((navigation) => ({
+    where: "GET /operator",
+    named: true,
+    text: "document",
+    reason: "",
+    navigation,
+    documentStatus: navigation === "delisting" ? 404 : 200,
+  }));
+  const canceled: Read = {
+    where: "GET /operator",
+    named: true,
+    text: null,
+    reason: "net::ERR_ABORTED",
+    noBrowserResponse: true,
+    navigation: "challenge",
+  };
+  it("permits one canceled document only alongside all three delivered documents", () => {
+    expect(operatorDocumentProblems([...replies, canceled])).toEqual([]);
+    expect(
+      operatorDocumentProblems([...replies, canceled, canceled]),
+    ).toHaveLength(1);
+  });
+  it("requires a delivered document for each navigation even if another navigation delivered twice", () => {
+    const routeData = {
+      ...replies[1]!,
+      navigation: undefined,
+      readAgain: true,
+    };
+    expect(
+      operatorDocumentProblems([
+        replies[0]!,
+        replies[0]!,
+        routeData,
+        replies[2]!,
+        canceled,
+      ]),
+    ).toEqual(["challenge: no delivered operator document"]);
+    expect(
+      operatorDocumentProblems([
+        replies[0]!,
+        replies[1]!,
+        { ...replies[2]!, documentStatus: 200 },
+      ]),
+    ).toEqual(["delisting: no delivered operator document"]);
   });
 });
