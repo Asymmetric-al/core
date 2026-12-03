@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+
 import {
   fixturePerson,
   organizationLabel,
@@ -27,6 +29,7 @@ function stubAccessToken(userId: string, expiresAt: number) {
       exp: expiresAt,
       aud: "authenticated",
       role: "authenticated",
+      session_id: randomUUID(),
     },
   ]
     .map((part) => Buffer.from(JSON.stringify(part)).toString("base64url"))
