@@ -15,6 +15,7 @@ import {
   pay,
   pidOf,
   removeTwoTenants,
+  replica,
   role,
   said,
   seedTwoTenants,
@@ -332,6 +333,61 @@ describe.skipIf(!ADMIN_URL)(
         expect(await holdsOf(db, id)).toEqual([]);
         expect(await heldAuditOf(id)).toEqual([]);
         expect(await failuresOf(id)).toEqual([]);
+      }));
+
+    it("(F3) a hold a person has already resolved is not written again: a run whose post failed before an auto_post_failed hold was recorded and resolved ends held with nothing recorded", () =>
+      scenario(4500, async ({ fx, financeA, id, donation, w, s }) => {
+        await prepare(w, id, "40001", false);
+        expect(await finish(w, launch(w, AUTO_POST, [id]))).toMatchObject({
+          outcome: "failed",
+          failed_runs: 1,
+        });
+
+        const { worker, run } = await pausedRun(w, id);
+        const other = await pidOf(s);
+        await s.query("BEGIN");
+        const tenantLock = launch(
+          s,
+          "SELECT 1 FROM public.tenants WHERE id = $1 FOR NO KEY UPDATE",
+          [fx.A.tenant],
+        );
+        expect(await blockedBy(db, other)).toBe(true);
+        await db.query("SELECT pg_advisory_unlock($1)", [PAUSE_KEY]);
+        expect(said(await tenantLock)).toBe("committed");
+        expect(await blockedBy(db, worker)).toBe(true);
+
+        const hold = (
+          await replica(
+            s,
+            `INSERT INTO public.staged_gift_holds (tenant_id, staged_gift_id, donation_id, legal_entity_id, reason, details)
+             VALUES ($1, $2, $3, $4, 'auto_post_failed', '{"sqlstate": "P0001", "failed_runs": 1}'::jsonb)
+             RETURNING id`,
+            [fx.A.tenant, id, donation, fx.A.entity],
+          )
+        )[0]!.id as string;
+        outcomeOf(
+          await asCaller(
+            s,
+            financeA,
+            "SELECT public.resolve_gift_hold($1, $2, $3) AS r",
+            [fx.A.tenant, hold, "Checked by a person"],
+          ),
+        );
+        await s.query("COMMIT");
+
+        expect(await finish(w, run)).toMatchObject({
+          outcome: "held",
+          recorded: [],
+          failed_sqlstate: "P0001",
+          failed_runs: 2,
+        });
+        expect(await holdsOf(db, id)).toEqual([
+          expect.objectContaining({
+            id: hold,
+            reason: "auto_post_failed",
+            resolution_reason: "Checked by a person",
+          }),
+        ]);
       }));
   },
 );
