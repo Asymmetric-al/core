@@ -247,8 +247,13 @@ the trigger first, in one change: the `pull_request` path filter goes, a
 `workflow-paths.test.ts` asserts both instead of the filter's coverage. After
 that change merges, a repository admin adds `api-contract` to `develop`'s
 required status checks; adding it earlier would leave every pull request the
-old filter skipped waiting. Rollback reverses that order: remove the required
-check, then delete the workflow, harness and tests.
+old filter skipped waiting. Rollback of the promotion reverses that order:
+remove the live required check first, then revert the promotion changes
+together, restoring the previous advisory workflow and the previous
+required-check inventories, including the release guard in
+`scripts/verify/deployment-discipline.mjs` and the real-workflow test in
+`tests/unit/workflows/required-ci-checks.test.ts`. Retiring the check entirely
+would also need its other consumers removed.
 
 ## Open Questions
 

@@ -13,8 +13,9 @@ name: API Contract
 # missionary-portal reads for two tenants, the row cap, and every tenant table
 # probed as a user of each of two tenants and as anon (docs/ci.md, API
 # Contract workflow). The pure tests in tests/unit/api-contract also run in
-# the unit job. No repository secrets: the JWT secret and database passwords
-# are random per run.
+# the unit job. No repository secrets: the disposable service's bootstrap
+# superuser uses a fixed test password, and the authenticator password and
+# JWT signing secret are generated per run (scripts/api-contract/stack.mjs).
 #
 # Local run: node scripts/api-contract/stack.mjs up && node
 # scripts/api-contract/stack.mjs test; node scripts/api-contract/stack.mjs down

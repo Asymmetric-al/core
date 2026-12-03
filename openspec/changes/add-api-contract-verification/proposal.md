@@ -114,14 +114,22 @@ path-filtered, unchanged.
 
 ## Impact
 
-- New files only: the workflow, a harness script under `scripts/`, the tests
-  and their Vitest configuration under `tests/integration/api-contract/`, the
-  pure tests under `tests/unit/api-contract/`, and this change.
+- The original delivery added new files only: the workflow, a harness script
+  under `scripts/`, the tests and their Vitest configuration under
+  `tests/integration/api-contract/`, the pure tests under
+  `tests/unit/api-contract/`, and this change. The 2026-12-03 promotion also
+  edits existing files (see Non-goals).
 - CI cost: one hosted job per pull request, merge queue entry and `develop`
   push, about the `migrate` job's database build plus under a minute of tests
   (sampled jobs of 2026-12-02 and 2026-12-03 took 1m44s to 2m15s). The pure
   tests add a few seconds to the required unit run.
-- Rollback: remove `api-contract` from `develop`'s required checks first (a
-  required check that never reports blocks every pull request), then delete
-  the workflow file, the test directory and the harness script. No data,
-  schema or runtime state changes.
+- Rollback of the promotion: remove `api-contract` from `develop`'s required
+  checks first (a required check that never reports blocks every pull
+  request), then revert the promotion changes together. That restores the
+  previous advisory workflow and the previous required-check inventories,
+  including the release guard in `scripts/verify/deployment-discipline.mjs`
+  and the real-workflow test in
+  `tests/unit/workflows/required-ci-checks.test.ts`. Retiring the check
+  entirely would also need its other consumers removed: the tests, scripts
+  and documents that name the workflow or the harness. No data, schema or
+  runtime state changes.

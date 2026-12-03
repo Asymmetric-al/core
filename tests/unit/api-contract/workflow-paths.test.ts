@@ -3,19 +3,20 @@ import { describe, expect, it } from "vitest";
 import { loadWorkflowDocument } from "../helpers/workflow-yaml";
 
 const WORKFLOW = ".github/workflows/api-contract.yml";
-const PATH_FILTERS = ["paths", "paths-ignore"];
+const JOB = "api-contract";
 
-const triggers = loadWorkflowDocument(WORKFLOW).on as Record<string, unknown>;
+const workflow = loadWorkflowDocument(WORKFLOW);
+const triggers = workflow.on as Record<string, unknown>;
 
 describe("api-contract, a required check on develop, reports on every pull request and in the merge queue", () => {
-  it("runs on every pull request: the pull_request trigger has no path filter", () => {
+  it("runs on every pull request: the pull_request trigger has no filter", () => {
     expect(Object.keys(triggers)).toContain("pull_request");
     const filters = Object.keys(
       (triggers.pull_request ?? {}) as Record<string, unknown>,
-    ).filter((key) => PATH_FILTERS.includes(key));
+    );
     expect(
       filters,
-      `${WORKFLOW} on.pull_request filters by path; GitHub never reports a required check on the pull requests it skips, so they wait forever`,
+      `${WORKFLOW} on.pull_request filters by ${filters.join(", ")}; GitHub never reports a required check on the pull requests a branch, path or activity-type filter skips, so they wait forever`,
     ).toEqual([]);
   });
 
@@ -24,5 +25,14 @@ describe("api-contract, a required check on develop, reports on every pull reque
       Object.keys(triggers),
       `${WORKFLOW} has no merge_group trigger, so a merge queue entry waits for a required check that never runs`,
     ).toContain("merge_group");
+  });
+
+  it("fails fork pull requests instead of skipping them: the job has no if", () => {
+    const job = workflow.jobs?.[JOB];
+    expect(job, `${WORKFLOW} has no ${JOB} job`).toBeDefined();
+    expect(
+      job?.if,
+      `${WORKFLOW} jobs.${JOB} has an if; GitHub counts a job its own if skips as a passing required check, so a fork pull request would pass instead of failing at "Reject fork pull requests"`,
+    ).toBeUndefined();
   });
 });
