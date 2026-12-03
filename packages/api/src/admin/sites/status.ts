@@ -35,6 +35,6 @@ export const POST = withNoStore(
       if (!site) return sitesFailure("status", null, requestId);
       return NextResponse.json({ site }, { status: 200 });
     },
-    { capability: SITES_CAPABILITY },
+    { freshProof: true, capability: SITES_CAPABILITY },
   ),
 );

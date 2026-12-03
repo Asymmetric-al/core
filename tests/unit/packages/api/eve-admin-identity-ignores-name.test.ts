@@ -40,6 +40,15 @@ function sessionClient() {
   };
 }
 
+vi.mock("@asym/auth/staff-bearer-session", () => ({
+  readBearerStaffSession: async () => ({
+    state: "active",
+    userId: USER,
+    sessionId: "session",
+    proof: null,
+  }),
+}));
+
 vi.mock("next/server", () => ({ connection: async () => undefined }));
 vi.mock("next/headers", () => ({
   cookies: async () => {

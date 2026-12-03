@@ -1,3 +1,4 @@
+import { fixtureSessionId } from "../shared/provider-session";
 import { fixtureIds, fixtureSql } from "./harness";
 
 import type pg from "pg";
@@ -37,11 +38,20 @@ export function addPartnerHarness(db: pg.Client) {
   ) {
     await db.query("savepoint attempt");
     try {
+      const sessionId = await fixtureSessionId(
+        db,
+        "authenticated",
+        id[who.sub],
+      );
       await db.query("set local role authenticated");
       await db.query(
         "select set_config('request.jwt.claims', $1, true), set_config('request.jwt.claim.sub', '', true), set_config('request.headers', $2, true)",
         [
-          JSON.stringify({ sub: id[who.sub], role: "authenticated" }),
+          JSON.stringify({
+            session_id: sessionId,
+            sub: id[who.sub],
+            role: "authenticated",
+          }),
           JSON.stringify(who.headers),
         ],
       );

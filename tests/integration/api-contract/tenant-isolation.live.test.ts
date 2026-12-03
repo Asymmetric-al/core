@@ -40,7 +40,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-import { afterAll, beforeAll, expect, it } from "vitest";
+import { afterAll, beforeAll, expect, it, onTestFinished } from "vitest";
 
 import {
   createTenantFixture,
@@ -516,6 +516,39 @@ describeLive("tenant isolation through the Data API", (stack) => {
     ).toContain(`its own profiles row ${a.userId} is not visible`);
   });
 
+  it("requires the fixture staff token to identify its provider session", async () => {
+    expect(new URL(stack.postgrestUrl).hostname).toBe("127.0.0.1");
+    const installed = await db.query(
+      "select to_regprocedure('private.staff_request_session_id()') is not null as installed",
+    );
+    expect(installed.rows[0].installed).toBe(true);
+    const headers = {
+      "x-asym-tenant": b.tenantId,
+      "x-asym-assignment": bStaffMembershipId,
+    };
+    const login = await userClient(stack, db, b.userId, headers);
+    const read = await login.from("field_policies").select("visible").limit(1);
+    expect(read.error?.code).toBeUndefined();
+    expect(read.data).toHaveLength(1);
+    const subject = { sub: b.userId, role: "authenticated" };
+    for (const claims of [subject, { ...subject, session_id: "invalid" }]) {
+      const incomplete = claimsClient(stack, claims, headers);
+      const read = await incomplete
+        .from("field_policies")
+        .select("visible")
+        .limit(1);
+      expect(read.error?.code).toBeUndefined();
+      expect(read.data).toEqual([]);
+      const command = await incomplete.rpc("resolve_command_assignment", {
+        p_tenant_id: b.tenantId,
+      });
+      expect(command.error).toMatchObject({
+        code: "42501",
+        hint: "SESSION_EXPIRED",
+      });
+    }
+  });
+
   /** Tenant A's user's claims with `app_metadata.tenant_id` replaced or dropped. */
   async function claimsWithTenant(tenantId: string | undefined) {
     const claims = await claimsOfUser(db, a.userId);
@@ -570,7 +603,14 @@ describeLive("tenant isolation through the Data API", (stack) => {
    * sweeping the seed user again.
    */
   it("the seed tenant's claim does not resolve, so its user is not swept (known defect)", async () => {
-    const seed = await userClient(stack, db, SEED_USER_A);
+    const claims = await claimsOfUser(db, SEED_USER_A);
+    onTestFinished(async () => {
+      await db.query("delete from auth.sessions where id=$1 and user_id=$2", [
+        claims.session_id,
+        SEED_USER_A,
+      ]);
+    });
+    const seed = claimsClient(stack, claims);
     const problems = await identityProblems(seed, SEED_USER_A, TENANT_A);
     console.info(
       `API contract: known defect: the seed user's token fails the identity guard (${problems.join("; ")}); authz.current_tenant_id() rejects the seed tenant id ${TENANT_A}, which is not a version 1-5 UUID.`,

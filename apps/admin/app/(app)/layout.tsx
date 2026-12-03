@@ -1,8 +1,10 @@
+import { isCoreSessionHost } from "@asym/auth/staff-session";
 import { TenantDocument } from "@asym/auth/tenant-navigation";
 import { headers } from "next/headers";
 import { Suspense } from "react";
 
 import { MCShell } from "../mc-shell";
+import { StaffProofPrompt } from "../staff-proof-prompt";
 
 import { ShellSkeleton } from "@/features/mission-control/components/patterns/skeletons";
 import { getTenantShell } from "@/lib/admin-access";
@@ -32,11 +34,13 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
 }
 
 async function ProtectedShell({ children }: { children: React.ReactNode }) {
-  const pathname = (await headers()).get("x-asym-pathname") ?? "/";
+  const incoming = await headers();
+  const pathname = incoming.get("x-asym-pathname") ?? "/";
   const { scope, shellState } = await getTenantShell(pathname);
 
   return (
     <TenantDocument scope={scope}>
+      {isCoreSessionHost(incoming.get("host") ?? "") && <StaffProofPrompt />}
       <MCShell initialState={shellState}>{children}</MCShell>
     </TenantDocument>
   );

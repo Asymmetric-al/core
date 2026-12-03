@@ -1,11 +1,20 @@
+import { fixtureSessionId } from "../shared/provider-session";
 import { spawn } from "node:child_process";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import {
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+} from "vitest";
 
+import { Replay } from "../issue-2674/privileges-harness";
 import { psqlConnection } from "../../../../scripts/lib/psql.mjs";
 import {
   checkMigrationOrder,
@@ -183,9 +192,16 @@ describe.skipIf(!ADMIN_URL)(
     async function runAs(role: string, who: Caller, sql: string, keep = false) {
       await db.query("savepoint n5_call");
       try {
+        const sessionId = await fixtureSessionId(
+          db,
+          role,
+          who.sub ? id[who.sub] : null,
+          who.headers?.["x-asym-tenant"],
+        );
         await db.query(`set local role ${role}`);
         const claims = who.sub
           ? JSON.stringify({
+              session_id: sessionId,
               sub: id[who.sub],
               role,
               ...(who.aal ? { aal: who.aal } : {}),
@@ -2397,7 +2413,20 @@ describe.skipIf(!ADMIN_URL)(
         expect(accepted.code, accepted.message).toBeNull();
       }));
 
+    const sharedDomainCommands = async () =>
+      (
+        await db.query(
+          "select oid::regprocedure::text as signature, prosrc as body from pg_proc where pronamespace='tenant_guard'::regnamespace and (proname like '%domain%' or proname='designate_home') order by 1",
+        )
+      ).rows;
     it("G2: executable single-transaction way-back file refuses before changing anything on reserved-host/attempt/claim/later-version, removes both ledger versions, restores pre-N5 state and ACL sets, and lets both Ups reapply cleanly", async () => {
+      const originalCommands = await sharedDomainCommands();
+      const rehearsal = new Replay(ADMIN_URL, false);
+      onTestFinished(async () => {
+        await rehearsal.close();
+      });
+      await rehearsal.build();
+      const db = await rehearsal.db();
       const rollbackFile = path.resolve(
         process.cwd(),
         "supabase/migrations/rollback_20261201040000_n5_1_domain_onboarding.sql",
@@ -2439,7 +2468,7 @@ describe.skipIf(!ADMIN_URL)(
         withOnErrorStopFlag = true,
       ) =>
         runPsqlFileWithDeadline({
-          databaseUrl: ADMIN_URL,
+          databaseUrl: rehearsal.url,
           filePath,
           label,
           withOnErrorStopFlag,
@@ -2939,6 +2968,7 @@ describe.skipIf(!ADMIN_URL)(
           );
         }
       }
-    });
+      expect(await sharedDomainCommands()).toEqual(originalCommands);
+    }, 180_000);
   },
 );

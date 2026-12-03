@@ -27,6 +27,7 @@ import {
   ROLE_CLASS_HEADER,
   TENANT_REWRITE_HEADER,
 } from "./request-headers";
+import { isStaffExpiryRedirect } from "./staff-session";
 import { lookUpVerifiedName, verifiedNameUnavailable } from "./verified-name";
 
 export {
@@ -411,6 +412,7 @@ export function rebaseLocation<T extends Response>(
   ownOrigin: string,
   publicOrigin: string,
 ): T {
+  if (isStaffExpiryRedirect(response)) return response;
   const location = response.headers.get("location");
   if (!location) return response;
   let url: URL;

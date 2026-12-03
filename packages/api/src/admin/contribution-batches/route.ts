@@ -32,6 +32,7 @@ import {
   hasContributionPermission,
   resolveContributionCapabilities,
 } from "../contribution-operations/permissions";
+import { requireRefundProof } from "../contribution-operations/refund-proof";
 import { STRIPE_REPLAY_RETIRED_REASON } from "../contribution-operations/viewer-action-availability";
 import { createMissionControlTaskInSupabase } from "../mission-control-tasks/store";
 
@@ -173,6 +174,8 @@ export const POST = withPlatformOperation(
       if (body.actionType === "stripe_replay") {
         throw new ApiHttpError(410, STRIPE_REPLAY_RETIRED_REASON);
       }
+      const refusal = await requireRefundProof(body.actionType, request, auth);
+      if (refusal) return refusal;
       const executionMode = chooseContributionBatchExecutionMode({
         actionType: body.actionType,
         selectedCount: body.records.length,
@@ -443,8 +446,14 @@ export const POST = withPlatformOperation(
   { capability: "admin.gifts.manage" },
 );
 
+class RefundBatchRefusal extends Error {
+  constructor(readonly response: NextResponse) {
+    super("Staff verification required.");
+  }
+}
+
 export const POST_PROCESS_BATCH = withPlatformOperation(
-  async ({ auth, requestId, routeContext, supabaseAdmin }) => {
+  async ({ auth, request, requestId, routeContext, supabaseAdmin }) => {
     try {
       const batchId = await getBatchIdFromRouteContext(routeContext);
       if (!batchId) {
@@ -465,8 +474,11 @@ export const POST_PROCESS_BATCH = withPlatformOperation(
           ? ["finance:manage_contributions"]
           : [],
         actorCapabilities: resolveContributionCapabilities(auth),
-        assertActionPermission: (actionType) =>
-          assertContributionActionPermission(auth, actionType),
+        assertActionPermission: async (actionType) => {
+          assertContributionActionPermission(auth, actionType);
+          const refusal = await requireRefundProof(actionType, request, auth);
+          if (refusal) throw new RefundBatchRefusal(refusal);
+        },
         executeContributionAction: (actionInput) => {
           const { actionType, payload, ...rest } = actionInput;
           return executeContributionAction({
@@ -504,6 +516,7 @@ export const POST_PROCESS_BATCH = withPlatformOperation(
 
       return NextResponse.json({ batch, requestId });
     } catch (error) {
+      if (error instanceof RefundBatchRefusal) return error.response;
       return toErrorResponse(
         error,
         "Failed to process contribution batch.",

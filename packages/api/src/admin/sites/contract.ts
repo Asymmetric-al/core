@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
+import { databaseStaffRefusal } from "../../identity/staff-refusal";
 import {
   ApiHttpError,
   ensureJsonBody,
@@ -127,6 +128,8 @@ export async function commandRefusal(
   refusals: Readonly<Record<string, SiteErrorCode>>,
   requestId: string,
 ): Promise<NextResponse> {
+  const staffRefusal = databaseStaffRefusal(error);
+  if (staffRefusal) return staffRefusal;
   const code = typeof error.code === "string" ? error.code : null;
   if (code === "42501") return siteError("NOT_PERMITTED");
   const refusal = code === null ? undefined : refusals[code];

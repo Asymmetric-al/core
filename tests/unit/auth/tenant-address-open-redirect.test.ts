@@ -167,11 +167,13 @@ async function openChooser(
   try {
     const rendered = (await choices.type(choices.props)) as {
       props: {
-        organizations: Array<{ options: Array<{ href: string }> }>;
+        children: {
+          props: { organizations: Array<{ options: Array<{ href: string }> }> };
+        };
       };
     };
     return {
-      hrefs: rendered.props.organizations.flatMap((o) =>
+      hrefs: rendered.props.children.props.organizations.flatMap((o) =>
         o.options.map((option) => option.href),
       ),
     };

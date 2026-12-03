@@ -1,0 +1,1231 @@
+diff --git a/apps/admin/app/(app)/crm/giving-by-year-chart.tsx b/apps/admin/app/(app)/crm/giving-by-year-chart.tsx
+index 43bd69179..e9a3eca56 100644
+--- a/apps/admin/app/(app)/crm/giving-by-year-chart.tsx
++++ b/apps/admin/app/(app)/crm/giving-by-year-chart.tsx
+@@ -9,7 +9,7 @@ import {
+ } from "@asym/ui/components/shadcn/chart";
+ import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
+ import dynamic from "next/dynamic";
+-import { useId } from "react";
++import { useId, useState } from "react";
+ 
+ import { crmGivingByYear, type CrmGivingYear } from "./giving-by-year";
+ 
+@@ -151,6 +151,8 @@ export function GivingByYearChart({
+   isLoading: boolean;
+ }) {
+   const headingId = useId();
++  // Read once, when the chart opens, so a render stays pure.
++  const [currentYear] = useState(() => new Date().getFullYear());
+   if (!detail) {
+     return isLoading ? (
+       <div role="status" className="flex flex-col gap-2">
+@@ -161,7 +163,7 @@ export function GivingByYearChart({
+     ) : null;
+   }
+ 
+-  const giving = crmGivingByYear(detail, new Date().getFullYear());
++  const giving = crmGivingByYear(detail, currentYear);
+   if (giving.kind === "none") return null;
+ 
+   const heading = (
+diff --git a/apps/admin/features/support-hub/components/settings/automations/AutomationRuleForm.tsx b/apps/admin/features/support-hub/components/settings/automations/AutomationRuleForm.tsx
+index 22a095790..9dd726a22 100644
+--- a/apps/admin/features/support-hub/components/settings/automations/AutomationRuleForm.tsx
++++ b/apps/admin/features/support-hub/components/settings/automations/AutomationRuleForm.tsx
+@@ -114,6 +114,10 @@ export function AutomationRuleForm({
+     [actions, conditions, description, enabled, name, rule, trigger],
+   );
+ 
++  // The dry run reads no timestamps; the draft only needs valid ones, taken
++  // once when the form opens so a render stays pure.
++  const [draftedAt] = React.useState(() => new Date().toISOString());
++
+   const previewRule: SupportAutomationRule = React.useMemo(
+     () => ({
+       id: rule?.id ?? "draft",
+@@ -124,10 +128,10 @@ export function AutomationRuleForm({
+       trigger,
+       conditions,
+       actions,
+-      createdAt: rule?.createdAt ?? new Date().toISOString(),
+-      updatedAt: new Date().toISOString(),
++      createdAt: rule?.createdAt ?? draftedAt,
++      updatedAt: draftedAt,
+     }),
+-    [actions, conditions, description, enabled, name, rule, trigger],
++    [actions, conditions, description, draftedAt, enabled, name, rule, trigger],
+   );
+ 
+   const handleSave = async () => {
+diff --git a/apps/admin/features/support-hub/hooks/use-support-stats.ts b/apps/admin/features/support-hub/hooks/use-support-stats.ts
+index 5417948e9..baff3801c 100644
+--- a/apps/admin/features/support-hub/hooks/use-support-stats.ts
++++ b/apps/admin/features/support-hub/hooks/use-support-stats.ts
+@@ -3,6 +3,7 @@
+ import * as React from "react";
+ 
+ import { useSupportConversations } from "./use-support-conversations";
++import { useSupportNow } from "../lib/now";
+ import { computeInboxStats } from "../lib/selectors";
+ 
+ import type { SupportInboxStats } from "../types";
+@@ -22,17 +23,19 @@ interface UseSupportInboxStatsReturn {
+ 
+ /**
+  * Computes inbox stats from the conversations query, memoized on the rows,
+- * the inbox and `now`.
++ * the inbox and `now`. Without an explicit `now` it reads the inbox's shared
++ * clock (`SupportNowProvider`), as the SLA chips do.
+  */
+ export function useSupportInboxStats(
+   options: UseSupportInboxStatsOptions = {},
+ ): UseSupportInboxStatsReturn {
+   const query = useSupportConversations();
++  const inboxNow = useSupportNow();
+   const inboxId = options.inboxId ?? null;
+-  const now = options.now;
++  const now = options.now ?? inboxNow;
+ 
+   const data = React.useMemo<SupportInboxStats>(() => {
+-    return computeInboxStats(query.data ?? [], now ?? new Date(), inboxId);
++    return computeInboxStats(query.data ?? [], now, inboxId);
+   }, [inboxId, now, query.data]);
+ 
+   return {
+diff --git a/apps/admin/src/cms-ui/web-studio/collections/shared/list-workspace/relationship-filter-options.ts b/apps/admin/src/cms-ui/web-studio/collections/shared/list-workspace/relationship-filter-options.ts
+index 5fa9eff26..e3fc58ea0 100644
+--- a/apps/admin/src/cms-ui/web-studio/collections/shared/list-workspace/relationship-filter-options.ts
++++ b/apps/admin/src/cms-ui/web-studio/collections/shared/list-workspace/relationship-filter-options.ts
+@@ -2,7 +2,7 @@
+ 
+ import { useConfig } from "@payloadcms/ui";
+ import { isFieldDisabled } from "payload/shared";
+-import { useEffect, useMemo, useState } from "react";
++import { useEffect, useEffectEvent, useMemo, useState } from "react";
+ 
+ import type { RelationshipFilterOptions } from "./payload-where-filters";
+ import type { FilterOption } from "@asym/ui/components/shadcn/data-table";
+@@ -109,24 +109,29 @@ export function useRelationshipFilterOptions(
+   const apiURL = `${config?.serverURL ?? ""}${config?.routes?.api ?? "/api"}`;
+   const [options, setOptions] = useState<RelationshipFilterOptions>({});
+ 
+-  useEffect(() => {
+-    if (relationships.length === 0) return;
+-    const controller = new AbortController();
+-    void loadRelationshipFilterOptions({
++  // Reads this render's relationships and Payload config without making them
++  // dependencies: rebuilt `fields` or a rebuilt config with the same
++  // relationships (the same `key`) must not load the options again.
++  const loadOptions = useEffectEvent((url: string, signal: AbortSignal) =>
++    loadRelationshipFilterOptions({
+       relationships,
+-      apiURL,
++      apiURL: url,
+       titleFieldOf: (collectionSlug) => {
+         const entity = getEntityConfig?.({ collectionSlug }) as
+           { admin?: { useAsTitle?: string } } | undefined;
+         return entity?.admin?.useAsTitle ?? "id";
+       },
+-      signal: controller.signal,
+-    }).then((loaded) => {
++      signal,
++    }),
++  );
++
++  useEffect(() => {
++    if (key === "") return;
++    const controller = new AbortController();
++    void loadOptions(apiURL, controller.signal).then((loaded) => {
+       if (!controller.signal.aborted) setOptions(loaded);
+     });
+     return () => controller.abort();
+-    // `key` stands for `relationships`; getEntityConfig is stable per config.
+-    // eslint-disable-next-line react-hooks/exhaustive-deps -- TODO(payload-relationship-config-stability) Relationship keys represent stable config selections.
+   }, [key, apiURL]);
+ 
+   return options;
+diff --git a/apps/donor/app/(dashboard)/donor-dashboard/history/page-content.tsx b/apps/donor/app/(dashboard)/donor-dashboard/history/page-content.tsx
+index cb94a16ca..5abb9a6a9 100644
+--- a/apps/donor/app/(dashboard)/donor-dashboard/history/page-content.tsx
++++ b/apps/donor/app/(dashboard)/donor-dashboard/history/page-content.tsx
+@@ -37,7 +37,7 @@ import { useLoadRetry } from "@asym/ui/hooks";
+ import { cn } from "@asym/ui/lib/utils";
+ import { ChevronDown, Download, Search } from "lucide-react";
+ import dynamic from "next/dynamic";
+-import React, { useMemo, useReducer, useRef } from "react";
++import React, { useMemo, useReducer, useRef, useState } from "react";
+ 
+ import { columns, ReceiptLink } from "./columns";
+ import { getHistoryYearOptions } from "./history-year-options";
+@@ -275,6 +275,9 @@ function YearSummaryCard({
+   currentYear: string;
+   transactions: Transaction[];
+ }) {
++  // Read once, when the summary appears, so a render stays pure.
++  const [thisMonth] = useState(() => new Date().getMonth());
++
+   const paidTotal = transactions
+     .filter((t) => t.status === "Paid")
+     .reduce((sum, t) => sum + t.amount, 0);
+@@ -325,9 +328,7 @@ function YearSummaryCard({
+               <div aria-hidden="true" className="size-full">
+                 <MonthlyGivingChart
+                   data={series}
+-                  currentMonth={
+-                    year === currentYear ? new Date().getMonth() : 11
+-                  }
++                  currentMonth={year === currentYear ? thisMonth : 11}
+                 />
+               </div>
+               <MonthlyGivingTable
+diff --git a/apps/donor/app/(dashboard)/donor-dashboard/wallet/page-client.tsx b/apps/donor/app/(dashboard)/donor-dashboard/wallet/page-client.tsx
+index 139190d02..e381a67c7 100644
+--- a/apps/donor/app/(dashboard)/donor-dashboard/wallet/page-client.tsx
++++ b/apps/donor/app/(dashboard)/donor-dashboard/wallet/page-client.tsx
+@@ -159,7 +159,8 @@ export default function WalletPage() {
+   const portal = useCreateDonorBillingPortalSession();
+   const [portalError, setPortalError] = useState(false);
+   const withinRouteVt = useWithinViewTransitionRouteLayer();
+-  const now = new Date();
++  // Read once, when the page opens, so a render stays pure.
++  const [now] = useState(() => new Date());
+ 
+   const gifts = new Map(
+     (snapshot.data?.recurringGifts ?? []).map((gift) => [gift.id, gift]),
+diff --git a/apps/donor/app/(public)/(solid)/checkout/checkout-client.tsx b/apps/donor/app/(public)/(solid)/checkout/checkout-client.tsx
+index fe2b8ed3d..4e14fbf11 100644
+--- a/apps/donor/app/(public)/(solid)/checkout/checkout-client.tsx
++++ b/apps/donor/app/(public)/(solid)/checkout/checkout-client.tsx
+@@ -2337,36 +2337,40 @@ function useCheckoutModel({
+     else if (step === "payment") setStep("details");
+   };
+ 
+-  // This factory only captures refs; its returned async payment event handler reads them.
+-  // eslint-disable-next-line react-hooks/refs -- AL-1958: This pure factory captures refs; only its returned payment event handler reads or writes them.
+-  const { handlePayment } = createCheckoutPaymentSubmission({
+-    activePaymentAttemptRef,
+-    checkoutStateRef,
+-    hasGivingTarget,
+-    setCheckoutState,
+-    paymentMethod,
+-    stripeOverride,
+-    checkoutMode,
+-    mountedPublishableKey,
+-    setRuntimeConfig,
+-    currentRequestFingerprint,
+-    donorInfo,
+-    total,
+-    worker,
+-    paymentAttemptIdRef,
+-    checkoutState,
+-    currentRequestFingerprintRef,
+-    amount,
+-    coverFees,
+-    missionaryId,
+-    fundId,
+-    isPaymentAttemptActive,
+-    exitStalePaymentAttempt,
+-    postalCode,
+-    mountedPublishableKeyRef,
+-    commitPaymentAttemptState,
+-    commitSuccessfulOriginalPaymentAttempt,
+-  });
++  // The submission reads and writes the payment refs, so it is built when the
++  // donor confirms, from this render's values, never during render (AL-1958).
++  const handlePayment = (
++    stripe: Stripe | null,
++    elements: StripeElements | null,
++  ) =>
++    createCheckoutPaymentSubmission({
++      activePaymentAttemptRef,
++      checkoutStateRef,
++      hasGivingTarget,
++      setCheckoutState,
++      paymentMethod,
++      stripeOverride,
++      checkoutMode,
++      mountedPublishableKey,
++      setRuntimeConfig,
++      currentRequestFingerprint,
++      donorInfo,
++      total,
++      worker,
++      paymentAttemptIdRef,
++      checkoutState,
++      currentRequestFingerprintRef,
++      amount,
++      coverFees,
++      missionaryId,
++      fundId,
++      isPaymentAttemptActive,
++      exitStalePaymentAttempt,
++      postalCode,
++      mountedPublishableKeyRef,
++      commitPaymentAttemptState,
++      commitSuccessfulOriginalPaymentAttempt,
++    }).handlePayment(stripe, elements);
+ 
+   if (step !== "success" && !hasGivingTarget) {
+     return { view: "missing_target" as const };
+diff --git a/apps/donor/features/donor/components/donor-dashboard-main-body.tsx b/apps/donor/features/donor/components/donor-dashboard-main-body.tsx
+index c68ea922e..a523995e2 100644
+--- a/apps/donor/features/donor/components/donor-dashboard-main-body.tsx
++++ b/apps/donor/features/donor/components/donor-dashboard-main-body.tsx
+@@ -288,7 +288,10 @@ export function DonorDashboardMainBody() {
+   const portal = portalQuery.data;
+   const firstName = portal?.profile.displayName.split(" ")[0];
+   const alerts = overviewAlerts({ snapshot: portal, wallet: walletQuery.data });
+-  const year = givenThisYear(portal);
++  // Read once, when the overview opens, so a render stays pure; the heading
++  // and the total use the same year.
++  const [today] = React.useState(() => new Date());
++  const year = givenThisYear(portal, today);
+   const next = nextScheduledGift(portal);
+   const statementYear = statementPromptYear(portal);
+   const giveAgain = lastSupported(portal);
+@@ -405,7 +408,7 @@ export function DonorDashboardMainBody() {
+         // names a full row, so the latest update isn't pushed off screen.
+         <div className="grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-3">
+           <StatCard
+-            title={`Given in ${new Date().getFullYear()}`}
++            title={`Given in ${today.getFullYear()}`}
+             value={
+               year.complete
+                 ? formatCurrency(year.paid)
+diff --git a/apps/missionary/app/analytics/page-client.tsx b/apps/missionary/app/analytics/page-client.tsx
+index 80ea1cab8..e0f505697 100644
+--- a/apps/missionary/app/analytics/page-client.tsx
++++ b/apps/missionary/app/analytics/page-client.tsx
+@@ -155,7 +155,7 @@ function changeSentence(
+ }
+ 
+ function AnalyticsContent({ gifts }: { gifts: AnalyticsGift[] }) {
+-  const now = React.useMemo(() => new Date(), []);
++  const [now] = React.useState(() => new Date());
+   const year = givingYear(gifts, now);
+   const retention = partnerRetention(gifts, now);
+   const mix = givingMix(gifts, now);
+diff --git a/apps/missionary/app/tasks/page-client.tsx b/apps/missionary/app/tasks/page-client.tsx
+index 88afb40dc..9e5074840 100644
+--- a/apps/missionary/app/tasks/page-client.tsx
++++ b/apps/missionary/app/tasks/page-client.tsx
+@@ -861,9 +861,6 @@ function useTasksPageController() {
+       result = result.filter((t) => t.priority === priorityFilter);
+     }
+ 
+-    const now = new Date();
+-    now.setHours(0, 0, 0, 0);
+-
+     if (viewMode === "list") {
+       switch (viewFilter) {
+         case "active":
+diff --git a/packages/database/hooks/member-care.ts b/packages/database/hooks/member-care.ts
+index 5ca21cc8d..64ddedb54 100644
+--- a/packages/database/hooks/member-care.ts
++++ b/packages/database/hooks/member-care.ts
+@@ -5,6 +5,7 @@ import {
+   useQuery,
+   useQueryClient,
+   type QueryClient,
++  type UseQueryResult,
+ } from "@tanstack/react-query";
+ import * as React from "react";
+ 
+@@ -207,17 +208,104 @@ export function useMemberCareDetailQuery(personnelId: string | undefined) {
+   });
+ }
+ 
++/**
++ * The query's fields, in the query's order, with `data` replaced and `extra`
++ * added. Each query field is a getter, so TanStack Query still tracks, for each
++ * consumer, only the fields that consumer reads; spreading the result would
++ * read, and so observe, every field.
++ */
++function withQueryFields<TQueryData, TData, TExtra extends object>(
++  query: UseQueryResult<TQueryData>,
++  data: TData,
++  extra: TExtra,
++): Omit<UseQueryResult<TQueryData>, "data"> & { data: TData } & TExtra {
++  return {
++    get status() {
++      return query.status;
++    },
++    get fetchStatus() {
++      return query.fetchStatus;
++    },
++    get isPending() {
++      return query.isPending;
++    },
++    get isSuccess() {
++      return query.isSuccess;
++    },
++    get isError() {
++      return query.isError;
++    },
++    get isInitialLoading() {
++      return query.isInitialLoading;
++    },
++    get isLoading() {
++      return query.isLoading;
++    },
++    data,
++    get dataUpdatedAt() {
++      return query.dataUpdatedAt;
++    },
++    get error() {
++      return query.error;
++    },
++    get errorUpdatedAt() {
++      return query.errorUpdatedAt;
++    },
++    get failureCount() {
++      return query.failureCount;
++    },
++    get failureReason() {
++      return query.failureReason;
++    },
++    get errorUpdateCount() {
++      return query.errorUpdateCount;
++    },
++    get isFetched() {
++      return query.isFetched;
++    },
++    get isFetchedAfterMount() {
++      return query.isFetchedAfterMount;
++    },
++    get isFetching() {
++      return query.isFetching;
++    },
++    get isRefetching() {
++      return query.isRefetching;
++    },
++    get isLoadingError() {
++      return query.isLoadingError;
++    },
++    get isPaused() {
++      return query.isPaused;
++    },
++    get isPlaceholderData() {
++      return query.isPlaceholderData;
++    },
++    get isRefetchError() {
++      return query.isRefetchError;
++    },
++    get isStale() {
++      return query.isStale;
++    },
++    get refetch() {
++      return query.refetch;
++    },
++    get isEnabled() {
++      return query.isEnabled;
++    },
++    ...extra,
++  };
++}
++
+ export function useCarePersonnel() {
+   const query = useMemberCareDashboardQuery();
+ 
+-  return {
+-    ...query,
+-    data: query.data?.personnel ?? [],
++  return withQueryFields(query, query.data?.personnel ?? [], {
+     personnelTotal: query.data?.personnelTotal ?? 0,
+     activities: query.data?.activities ?? [],
+     requirements: query.data?.requirements ?? [],
+     lastContacts: query.data?.lastContacts,
+-  };
++  });
+ }
+ 
+ export function useCareActivity(personnelId?: string) {
+@@ -233,28 +321,19 @@ export function useCareActivity(personnelId?: string) {
+     );
+   }, [personnelId, query.data?.activities]);
+ 
+-  return {
+-    ...query,
+-    data,
+-  };
++  return withQueryFields(query, data, {});
+ }
+ 
+ export function useCareProfile(id: string) {
+   const query = useMemberCareDetailQuery(id);
+ 
+-  return {
+-    ...query,
+-    data: query.data?.personnel ?? null,
+-  };
++  return withQueryFields(query, query.data?.personnel ?? null, {});
+ }
+ 
+ export function useCarePrivateNotes(personnelId: string) {
+   const query = useMemberCareDetailQuery(personnelId);
+ 
+-  return {
+-    ...query,
+-    data: query.data?.privateNotes ?? [],
+-  };
++  return withQueryFields(query, query.data?.privateNotes ?? [], {});
+ }
+ 
+ export function useCreateCareThreadPost() {
+diff --git a/packages/ui/components/primitives/motion-preset.tsx b/packages/ui/components/primitives/motion-preset.tsx
+index 82a64f94d..f872e75c1 100644
+--- a/packages/ui/components/primitives/motion-preset.tsx
++++ b/packages/ui/components/primitives/motion-preset.tsx
+@@ -1,12 +1,12 @@
+ "use client";
+ 
+-import { useReducedMotion } from "@asym/lib/motion";
+ import {
+   AnimatePresence,
+   LazyMotion,
+   domAnimation,
+   motion as m,
+   useInView,
++  useReducedMotion,
+   type HTMLMotionProps,
+   type UseInViewOptions,
+   type Transition,
+diff --git a/packages/ui/components/primitives/ripple-button.tsx b/packages/ui/components/primitives/ripple-button.tsx
+index e01da716b..e75b28e9f 100644
+--- a/packages/ui/components/primitives/ripple-button.tsx
++++ b/packages/ui/components/primitives/ripple-button.tsx
+@@ -1,10 +1,10 @@
+ "use client";
+ 
+-import { useReducedMotion } from "@asym/lib/motion";
+ import {
+   LazyMotion,
+   domAnimation,
+   motion as m,
++  useReducedMotion,
+   type HTMLMotionProps,
+   type Transition,
+ } from "@asym/lib/motion";
+diff --git a/tests/unit/apps/admin/features/support-hub/use-support-stats.test.tsx b/tests/unit/apps/admin/features/support-hub/use-support-stats.test.tsx
+new file mode 100644
+index 000000000..1e091b6b4
+--- /dev/null
++++ b/tests/unit/apps/admin/features/support-hub/use-support-stats.test.tsx
+@@ -0,0 +1,136 @@
++// @vitest-environment jsdom
++
++import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
++import type { ReactNode } from "react";
++import { afterEach, beforeEach, expect, it, vi } from "vitest";
++
++import { useSupportInboxStats } from "../../../../../../apps/admin/features/support-hub/hooks/use-support-stats";
++import { SupportNowProvider } from "../../../../../../apps/admin/features/support-hub/lib/now";
++import { supportHubQueryKeys } from "../../../../../../apps/admin/features/support-hub/lib/query-keys";
++import type { SupportConversation } from "../../../../../../apps/admin/features/support-hub/types";
++import { getQueryClient } from "../../../../../../packages/database/providers/query-client";
++import { QueryProvider } from "../../../../../../packages/database/providers/query-provider";
++
++/**
++ * The inbox's "Past due" figure counts active conversations whose reply
++ * target has passed. It reads the inbox's shared clock, the one the SLA chips
++ * read, so the figure and the chips agree and a render reads no clock itself.
++ */
++
++const NOON = new Date("2026-04-16T12:00:00.000Z");
++
++function conversation(
++  id: string,
++  overrides: Partial<SupportConversation>,
++): SupportConversation {
++  return {
++    id,
++    tenantId: "tenant-give-hope",
++    inboxId: "support-inbox-default",
++    subject: `Conversation ${id}`,
++    status: "open",
++    priority: "normal",
++    channel: "email",
++    assignee: null,
++    team: null,
++    externalContactEmail: "donor@example.com",
++    externalContactName: "Donor Example",
++    contact: null,
++    labels: [],
++    unreadCount: 0,
++    messageCount: 1,
++    firstMessageAt: "2026-04-16T08:00:00.000Z",
++    lastMessageAt: "2026-04-16T08:00:00.000Z",
++    lastCustomerMessageAt: "2026-04-16T08:00:00.000Z",
++    lastMessageDirection: "inbound",
++    firstRespondedAt: null,
++    firstResponseDueAt: null,
++    nextResponseDueAt: null,
++    resolvedAt: null,
++    snoozedUntil: null,
++    escalatedAt: null,
++    boardOrder: 0,
++    slaPolicyId: null,
++    createdAt: "2026-04-16T08:00:00.000Z",
++    updatedAt: "2026-04-16T08:00:00.000Z",
++    ...overrides,
++  };
++}
++
++const rows = [
++  // Due an hour ago: past due.
++  conversation("late", { firstResponseDueAt: "2026-04-16T11:00:00.000Z" }),
++  // Due in an hour: not yet.
++  conversation("soon", { firstResponseDueAt: "2026-04-16T13:00:00.000Z" }),
++  // Resolved conversations are never past due.
++  conversation("done", {
++    status: "resolved",
++    firstResponseDueAt: "2026-04-16T10:00:00.000Z",
++    resolvedAt: "2026-04-16T10:30:00.000Z",
++  }),
++];
++
++function Wrapper({ children }: { children: ReactNode }) {
++  return (
++    <QueryProvider>
++      <SupportNowProvider>{children}</SupportNowProvider>
++    </QueryProvider>
++  );
++}
++
++beforeEach(() => {
++  vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
++  vi.setSystemTime(NOON);
++  getQueryClient().clear();
++  // The rows are already cached and fresh, so the hook never fetches.
++  vi.stubGlobal(
++    "fetch",
++    vi.fn(async (input: RequestInfo | URL) => {
++      throw new Error(`Unexpected request: ${String(input)}`);
++    }),
++  );
++  getQueryClient().setQueryData(supportHubQueryKeys.conversations, rows);
++});
++
++afterEach(() => {
++  cleanup();
++  getQueryClient().clear();
++  vi.unstubAllGlobals();
++  vi.useRealTimers();
++});
++
++it("counts the conversations past their reply target at the current time", async () => {
++  const { result } = renderHook(() => useSupportInboxStats(), {
++    wrapper: Wrapper,
++  });
++  await waitFor(() => expect(result.current.isReady).toBe(true));
++  expect(result.current.data.pastDueCount).toBe(1);
++  expect(result.current.data.generatedAt).toBe(NOON.toISOString());
++  expect(result.current.data.total).toBe(3);
++});
++
++it("uses a supplied time instead of the clock", async () => {
++  const { result } = renderHook(
++    () => useSupportInboxStats({ now: "2026-04-16T14:00:00.000Z" }),
++    { wrapper: Wrapper },
++  );
++  await waitFor(() => expect(result.current.isReady).toBe(true));
++  expect(result.current.data.pastDueCount).toBe(2);
++  expect(result.current.data.generatedAt).toBe("2026-04-16T14:00:00.000Z");
++});
++
++it("moves a conversation into Past due as the inbox clock passes its target", async () => {
++  const { result } = renderHook(() => useSupportInboxStats(), {
++    wrapper: Wrapper,
++  });
++  await waitFor(() => expect(result.current.isReady).toBe(true));
++  expect(result.current.data.pastDueCount).toBe(1);
++
++  // The rows do not change; only the inbox's minute clock moves past 13:00.
++  act(() => {
++    vi.setSystemTime(new Date("2026-04-16T13:29:30.000Z"));
++    vi.advanceTimersByTime(60_000);
++  });
++  expect(result.current.data.pastDueCount).toBe(2);
++  expect(result.current.data.generatedAt).toBe("2026-04-16T13:30:30.000Z");
++});
+diff --git a/tests/unit/apps/admin/web-studio-relationship-filter-options-hook.test.tsx b/tests/unit/apps/admin/web-studio-relationship-filter-options-hook.test.tsx
+new file mode 100644
+index 000000000..2b088d4b6
+--- /dev/null
++++ b/tests/unit/apps/admin/web-studio-relationship-filter-options-hook.test.tsx
+@@ -0,0 +1,169 @@
++// @vitest-environment jsdom
++
++import { cleanup, renderHook, waitFor } from "@testing-library/react";
++import { afterEach, beforeEach, expect, it, vi } from "vitest";
++
++type EntityLookup = (args: {
++  collectionSlug: string;
++}) => { admin?: { useAsTitle?: string } } | null;
++
++const payload = vi.hoisted(
++  (): {
++    config: { serverURL: string; routes: { api: string } };
++    getEntityConfig: EntityLookup;
++  } => ({
++    config: { serverURL: "", routes: { api: "/api" } },
++    getEntityConfig: () => null,
++  }),
++);
++
++// Payload's client config is the external boundary: its provider needs a full
++// sanitized config, so the hook reads this one instead.
++vi.mock(
++  "../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js",
++  () => ({
++    useConfig: () => ({
++      config: payload.config,
++      getEntityConfig: payload.getEntityConfig,
++    }),
++  }),
++);
++
++import { useRelationshipFilterOptions } from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/list-workspace/relationship-filter-options";
++
++/**
++ * Web Studio list filters load the documents each relationship can point at
++ * once per set of relationships and API route. Rebuilt fields or a rebuilt
++ * Payload config with the same relationships must not load them again.
++ */
++
++const titles: Record<string, string> = { tenants: "name", users: "email" };
++
++function lookupTitles(): EntityLookup {
++  return ({ collectionSlug }) => ({
++    admin: { useAsTitle: titles[collectionSlug] },
++  });
++}
++
++const tenantField = {
++  name: "tenant",
++  type: "relationship",
++  relationTo: "tenants",
++};
++const authorField = {
++  name: "author",
++  type: "relationship",
++  relationTo: "users",
++};
++
++const fetchMock = vi.fn(
++  async (input: RequestInfo | URL, _init?: RequestInit) => {
++    const url = String(input);
++    if (url.includes("/tenants?")) {
++      return Response.json({ docs: [{ id: 1, name: "E2E Tenant" }] });
++    }
++    if (url.includes("/users?")) {
++      return Response.json({
++        docs: [{ id: "u1", email: "editor@example.org" }],
++      });
++    }
++    throw new Error(`Unexpected request: ${url}`);
++  },
++);
++
++function requestedUrls() {
++  return fetchMock.mock.calls.map(([input]) => String(input));
++}
++
++beforeEach(() => {
++  payload.config = { serverURL: "", routes: { api: "/api" } };
++  payload.getEntityConfig = lookupTitles();
++  fetchMock.mockClear();
++  vi.stubGlobal("fetch", fetchMock);
++});
++
++afterEach(() => {
++  cleanup();
++  vi.unstubAllGlobals();
++});
++
++it("loads each relationship's documents once, named by the related collection's title field", async () => {
++  const { result } = renderHook(() =>
++    useRelationshipFilterOptions([tenantField]),
++  );
++  await waitFor(() =>
++    expect(result.current).toEqual({
++      tenant: [{ label: "E2E Tenant", value: "1" }],
++    }),
++  );
++  expect(requestedUrls()).toHaveLength(1);
++  const url = new URL(requestedUrls()[0] ?? "", "http://localhost");
++  expect(url.pathname).toBe("/api/tenants");
++  expect(url.searchParams.get("sort")).toBe("name");
++});
++
++it("does not load again when the fields or Payload's config are rebuilt with the same relationships", async () => {
++  const { result, rerender } = renderHook(
++    ({ fields }: { fields: readonly unknown[] }) =>
++      useRelationshipFilterOptions(fields),
++    { initialProps: { fields: [tenantField] } },
++  );
++  await waitFor(() => expect(result.current.tenant).toHaveLength(1));
++
++  payload.getEntityConfig = lookupTitles();
++  rerender({ fields: [{ ...tenantField }] });
++  rerender({ fields: [{ ...tenantField }] });
++
++  await Promise.resolve();
++  expect(requestedUrls()).toHaveLength(1);
++  expect(result.current.tenant).toEqual([{ label: "E2E Tenant", value: "1" }]);
++});
++
++it("loads again when the relationships change", async () => {
++  const { result, rerender } = renderHook(
++    ({ fields }: { fields: readonly unknown[] }) =>
++      useRelationshipFilterOptions(fields),
++    { initialProps: { fields: [tenantField] } },
++  );
++  await waitFor(() => expect(result.current.tenant).toHaveLength(1));
++
++  rerender({ fields: [tenantField, authorField] });
++  await waitFor(() =>
++    expect(result.current.author).toEqual([
++      { label: "editor@example.org", value: "u1" },
++    ]),
++  );
++  expect(requestedUrls()).toHaveLength(3);
++});
++
++it("loads again from a changed API route", async () => {
++  const { result, rerender } = renderHook(() =>
++    useRelationshipFilterOptions([tenantField]),
++  );
++  await waitFor(() => expect(result.current.tenant).toHaveLength(1));
++
++  payload.config = { serverURL: "", routes: { api: "/cms-api" } };
++  rerender();
++  await waitFor(() => expect(requestedUrls()).toHaveLength(2));
++  expect(requestedUrls()[1]?.startsWith("/cms-api/tenants?")).toBe(true);
++});
++
++it("requests nothing for a collection without relationships", async () => {
++  const { result } = renderHook(() =>
++    useRelationshipFilterOptions([{ name: "title", type: "text" }]),
++  );
++  await Promise.resolve();
++  expect(fetchMock).not.toHaveBeenCalled();
++  expect(result.current).toEqual({});
++});
++
++it("cancels an unfinished load when the list unmounts", async () => {
++  const { unmount } = renderHook(() =>
++    useRelationshipFilterOptions([tenantField]),
++  );
++  await waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
++  const signal = fetchMock.mock.calls[0]?.[1]?.signal;
++  expect(signal?.aborted).toBe(false);
++  unmount();
++  expect(signal?.aborted).toBe(true);
++});
+diff --git a/tests/unit/apps/donor/history-current-month.test.tsx b/tests/unit/apps/donor/history-current-month.test.tsx
+new file mode 100644
+index 000000000..ed32e3259
+--- /dev/null
++++ b/tests/unit/apps/donor/history-current-month.test.tsx
+@@ -0,0 +1,105 @@
++// @vitest-environment jsdom
++import {
++  cleanup,
++  fireEvent,
++  render,
++  screen,
++  waitFor,
++} from "@testing-library/react";
++import { afterEach, beforeEach, expect, it, vi } from "vitest";
++
++import type { Transaction } from "../../../../apps/donor/app/(dashboard)/donor-dashboard/history/types";
++
++/**
++ * The giving history chart counts phone labels back from the month in
++ * progress: this month for the current year, December for a past year.
++ */
++
++const fixture = vi.hoisted((): { data: Transaction[] } => ({ data: [] }));
++
++// The gift list comes from the donor's live collection; the page reads it
++// through this one hook.
++vi.mock("@asym/database/hooks", () => ({
++  useDonorHistoryTransactions: () => ({
++    data: fixture.data,
++    isLoading: false,
++    isError: false,
++  }),
++}));
++// The plotted chart loads on demand; the stand-in shows the month it was given.
++vi.mock("next/dynamic", () => ({
++  default: () =>
++    function MonthlyGivingChartStub({
++      currentMonth,
++    }: {
++      currentMonth: number;
++    }) {
++      return (
++        <svg
++          data-testid="monthly-giving-chart"
++          data-current-month={String(currentMonth)}
++        />
++      );
++    },
++}));
++
++import DonorHistoryPage from "../../../../apps/donor/app/(dashboard)/donor-dashboard/history/page-content";
++
++const paid = (id: string, date: string): Transaction => ({
++  id,
++  date,
++  amount: 50,
++  recipient: "Jordan Hale",
++  fund: null,
++  type: "One-Time",
++  method: "Card",
++  status: "Paid",
++  receiptUrl: `/api/donor/receipts/${id}`,
++});
++
++beforeEach(() => {
++  vi.useFakeTimers({ toFake: ["Date"] });
++  // 20 May 2026, local time.
++  vi.setSystemTime(new Date(2026, 4, 20, 12));
++  vi.stubGlobal(
++    "matchMedia",
++    vi.fn((query: string) => ({
++      matches: false,
++      media: query,
++      addEventListener: vi.fn(),
++      removeEventListener: vi.fn(),
++      addListener: vi.fn(),
++      removeListener: vi.fn(),
++    })),
++  );
++  fixture.data = [
++    paid("this-year", "2026-03-02T12:00:00"),
++    paid("last-year", "2025-07-14T12:00:00"),
++  ];
++});
++
++afterEach(() => {
++  cleanup();
++  vi.unstubAllGlobals();
++  vi.useRealTimers();
++});
++
++function chartMonth() {
++  return screen
++    .getByTestId("monthly-giving-chart")
++    .getAttribute("data-current-month");
++}
++
++it("counts the current year's chart back from the month in progress", () => {
++  render(<DonorHistoryPage />);
++  expect(chartMonth()).toBe("4");
++});
++
++it("counts a past year's chart back from December", async () => {
++  render(<DonorHistoryPage />);
++  fireEvent.click(screen.getByRole("combobox", { name: "Year" }));
++  const lastYear = await screen.findByRole("option", { name: "2025" });
++  fireEvent.pointerDown(lastYear, { pointerType: "mouse" });
++  fireEvent.click(lastYear);
++  await waitFor(() => expect(chartMonth()).toBe("11"));
++});
+diff --git a/tests/unit/packages/database/member-care-query-fields.test.tsx b/tests/unit/packages/database/member-care-query-fields.test.tsx
+new file mode 100644
+index 000000000..ce67ff7cc
+--- /dev/null
++++ b/tests/unit/packages/database/member-care-query-fields.test.tsx
+@@ -0,0 +1,288 @@
++/** @vitest-environment jsdom */
++
++import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
++import type { ReactNode } from "react";
++import { afterEach, beforeEach, expect, it, vi } from "vitest";
++
++import {
++  useCareActivity,
++  useCarePersonnel,
++  useCarePrivateNotes,
++  useCareProfile,
++  useMemberCareDashboardQuery,
++  useMemberCareDetailQuery,
++  type MemberCareActivity,
++  type MemberCarePersonnel,
++  type MemberCarePrivateNote,
++} from "../../../../packages/database/hooks/member-care";
++import { getQueryClient } from "../../../../packages/database/providers/query-client";
++import { QueryProvider } from "../../../../packages/database/providers/query-provider";
++import { getAdminSurfaceQueryKey } from "../../../../packages/database/query-keys";
++
++/**
++ * The care hooks return the whole query result with `data` replaced (and, for
++ * the directory, a few figures added). Each consumer observes only the fields
++ * it reads: a consumer of `data` does not re-render when only the fetch status
++ * changes.
++ */
++
++const person: MemberCarePersonnel = {
++  id: "member",
++  name: "Grace Mwangi",
++  nameMissing: false,
++  initials: "GM",
++  location: "Nairobi",
++  timezone: "Africa/Nairobi",
++  status: "Healthy",
++  lastCheckIn: null,
++  role: "Field nurse",
++  region: "Africa",
++  healthSignals: {
++    emotional: null,
++    spiritual: null,
++    physical: null,
++    financial: null,
++  },
++  careGaps: [],
++};
++
++const activity = (id: string, personnelId: string): MemberCareActivity => ({
++  id,
++  kind: "activity",
++  personnelId,
++  type: "Check-in",
++  content: "We discussed next steps.",
++  date: "2026-11-11T09:00:00.000Z",
++  authorId: "staff",
++  authorName: "Staff",
++  isPrivate: false,
++});
++
++const note: MemberCarePrivateNote = {
++  id: "note-1",
++  personnelId: "member",
++  content: "Prefers a call on Fridays.",
++  date: "2026-11-10T09:00:00.000Z",
++  authorId: "staff",
++  authorName: "Staff",
++};
++
++const dashboard = {
++  personnel: [person],
++  personnelTotal: 7,
++  activities: [activity("a-1", "member"), activity("a-2", "other")],
++  goals: [],
++  requirements: [],
++  lastContacts: { member: { "Check-in": "2026-11-11T09:00:00.000Z" } },
++};
++
++const detail = {
++  personnel: person,
++  activities: [],
++  privateNotes: [note],
++  goals: [],
++  requirements: [],
++};
++
++async function serveCare(input: RequestInfo | URL): Promise<Response> {
++  if (input === "/api/admin/member-care/dashboard") {
++    return Response.json(dashboard);
++  }
++  if (input === "/api/admin/member-care/directory/member") {
++    return Response.json(detail);
++  }
++  throw new Error(`Unexpected request: ${String(input)}`);
++}
++
++const fetchMock = vi.fn(serveCare);
++
++function Wrapper({ children }: { children: ReactNode }) {
++  return <QueryProvider>{children}</QueryProvider>;
++}
++
++beforeEach(() => {
++  getQueryClient().clear();
++  getQueryClient().setDefaultOptions({ queries: { retry: false } });
++  fetchMock.mockReset();
++  fetchMock.mockImplementation(serveCare);
++  vi.stubGlobal("fetch", fetchMock);
++});
++
++afterEach(() => {
++  cleanup();
++  getQueryClient().clear();
++  vi.unstubAllGlobals();
++});
++
++it("returns every query field, with the directory's data and figures, in the query's order", async () => {
++  const { result } = renderHook(
++    () => ({
++      query: Object.keys(useMemberCareDashboardQuery()),
++      personnel: useCarePersonnel(),
++    }),
++    { wrapper: Wrapper },
++  );
++  await waitFor(() => expect(result.current.personnel.isSuccess).toBe(true));
++
++  const { personnel } = result.current;
++  expect(Object.keys(personnel)).toEqual([
++    ...result.current.query,
++    "personnelTotal",
++    "activities",
++    "requirements",
++    "lastContacts",
++  ]);
++  expect(personnel.data).toEqual([person]);
++  expect(personnel.personnelTotal).toBe(7);
++  expect(personnel.activities).toEqual(dashboard.activities);
++  expect(personnel.requirements).toEqual([]);
++  expect(personnel.lastContacts).toEqual(dashboard.lastContacts);
++  expect(personnel.status).toBe("success");
++  expect(personnel.error).toBeNull();
++  expect(typeof personnel.refetch).toBe("function");
++});
++
++it("fills the directory with empty figures while it loads", () => {
++  fetchMock.mockImplementation(() => new Promise<Response>(() => {}));
++  const { result } = renderHook(() => useCarePersonnel(), {
++    wrapper: Wrapper,
++  });
++  expect(result.current.isLoading).toBe(true);
++  expect(result.current.data).toEqual([]);
++  expect(result.current.personnelTotal).toBe(0);
++  expect(result.current.activities).toEqual([]);
++  expect(result.current.requirements).toEqual([]);
++  expect(result.current.lastContacts).toBeUndefined();
++});
++
++it("keeps the query fields and replaces data for activity, profile and private notes", async () => {
++  const { result } = renderHook(
++    () => ({
++      dashboardKeys: Object.keys(useMemberCareDashboardQuery()),
++      detailKeys: Object.keys(useMemberCareDetailQuery("member")),
++      memberActivity: useCareActivity("member"),
++      allActivity: useCareActivity(),
++      profile: useCareProfile("member"),
++      notes: useCarePrivateNotes("member"),
++    }),
++    { wrapper: Wrapper },
++  );
++  await waitFor(() => {
++    expect(result.current.memberActivity.isSuccess).toBe(true);
++    expect(result.current.profile.isSuccess).toBe(true);
++    expect(result.current.notes.isSuccess).toBe(true);
++  });
++
++  const { dashboardKeys, detailKeys, memberActivity, allActivity } =
++    result.current;
++  expect(Object.keys(memberActivity)).toEqual(dashboardKeys);
++  expect(Object.keys(allActivity)).toEqual(dashboardKeys);
++  expect(Object.keys(result.current.profile)).toEqual(detailKeys);
++  expect(Object.keys(result.current.notes)).toEqual(detailKeys);
++  expect(memberActivity.data).toEqual([activity("a-1", "member")]);
++  expect(allActivity.data).toEqual(dashboard.activities);
++  expect(result.current.profile.data).toEqual(person);
++  expect(result.current.notes.data).toEqual([note]);
++});
++
++const dashboardKey = getAdminSurfaceQueryKey("memberCareDashboard");
++
++/** Holds the next request open until the returned function is called. */
++function holdNextFetch(): () => void {
++  let release: () => void = () => {};
++  const held = new Promise<void>((resolve) => {
++    release = resolve;
++  });
++  fetchMock.mockImplementationOnce(async (input) => {
++    await held;
++    return serveCare(input);
++  });
++  return () => release();
++}
++
++/** Lets TanStack Query deliver its batched notifications. */
++async function settle() {
++  await act(async () => {
++    await new Promise((resolve) => setTimeout(resolve, 20));
++  });
++}
++
++it("does not re-render a consumer of the directory's data when only the fetch status changes", async () => {
++  let renders = 0;
++  const { result } = renderHook(
++    () => {
++      renders += 1;
++      return useCarePersonnel().data;
++    },
++    { wrapper: Wrapper },
++  );
++  await waitFor(() => expect(result.current).toEqual([person]));
++  const settled = renders;
++
++  // A background refetch returns the same rows: only the fetch status moves.
++  const release = holdNextFetch();
++  let refetch: Promise<void> = Promise.resolve();
++  await act(async () => {
++    refetch = getQueryClient().refetchQueries({ queryKey: dashboardKey });
++  });
++  await settle();
++  expect(getQueryClient().isFetching({ queryKey: dashboardKey })).toBe(1);
++  expect(renders).toBe(settled);
++
++  await act(async () => {
++    release();
++    await refetch;
++  });
++  await settle();
++  expect(fetchMock).toHaveBeenCalledTimes(2);
++  expect(renders).toBe(settled);
++});
++
++it("re-renders a consumer that reads the fetch status when it changes", async () => {
++  const seen: boolean[] = [];
++  const { result } = renderHook(
++    () => {
++      const personnel = useCarePersonnel();
++      seen.push(personnel.isFetching);
++      return personnel.data;
++    },
++    { wrapper: Wrapper },
++  );
++  await waitFor(() => expect(result.current).toEqual([person]));
++  seen.length = 0;
++
++  const release = holdNextFetch();
++  let refetch: Promise<void> = Promise.resolve();
++  await act(async () => {
++    refetch = getQueryClient().refetchQueries({ queryKey: dashboardKey });
++  });
++  await settle();
++  expect(seen).toEqual([true]);
++
++  await act(async () => {
++    release();
++    await refetch;
++  });
++  await settle();
++  expect(seen).toEqual([true, false]);
++});
++
++it("re-renders a profile consumer when the profile changes", async () => {
++  const { result } = renderHook(() => useCareProfile("member").data, {
++    wrapper: Wrapper,
++  });
++  await waitFor(() => expect(result.current).toEqual(person));
++
++  fetchMock.mockImplementation(async () =>
++    Response.json({
++      ...detail,
++      personnel: { ...person, status: "Needs Attention" },
++    }),
++  );
++  await act(async () => {
++    await getQueryClient().refetchQueries({
++      queryKey: getAdminSurfaceQueryKey("memberCareDetail").concat("member"),
++    });
++  });
++  await waitFor(() => expect(result.current?.status).toBe("Needs Attention"));
++});

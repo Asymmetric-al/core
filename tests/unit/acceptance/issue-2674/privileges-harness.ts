@@ -10,6 +10,7 @@
  * read (`HOSTED_DEFAULTS`; WP1.6). Lock and statement timeouts make a lock wait fail fast;
  * DROP DATABASE ... WITH (FORCE) cleans up.
  */
+import { psqlConnection } from "../../../../scripts/lib/psql.mjs";
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
@@ -133,13 +134,14 @@ export const read = (file: string) =>
 type Row = Record<string, unknown>;
 
 function psql(url: string, args: string[]): Promise<number | null> {
+  const { connection, env } = psqlConnection(url);
   return new Promise((resolve, reject) => {
     const child = spawn(
       process.env.PSQL_BIN?.trim() || "psql",
-      [url, "-X", "-q", "-v", "ON_ERROR_STOP=1", ...args],
+      [connection, "-X", "-q", "-v", "ON_ERROR_STOP=1", ...args],
       {
         stdio: ["ignore", "ignore", "pipe"],
-        env: { ...process.env, PGCLIENTENCODING: "UTF8" },
+        env: { ...env, PGCLIENTENCODING: "UTF8" },
       },
     );
     let stderr = "";

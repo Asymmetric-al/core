@@ -1,3 +1,4 @@
+import { fixtureSessionId } from "../shared/provider-session";
 import { createHash, randomUUID } from "node:crypto";
 
 import {
@@ -364,13 +365,23 @@ export async function asCaller(
   },
 ): Promise<Attempt> {
   await role(db, null);
+  const sessionId = await fixtureSessionId(
+    db,
+    "authenticated",
+    who.user,
+    who.tenant,
+  );
   await db.query(
     `SELECT set_config('request.jwt.claims', $1, true),
             set_config('request.jwt.claim.sub', '', true),
             set_config('request.headers', $2, true),
             set_config('app.current_tenant_id', '', true)`,
     [
-      JSON.stringify({ sub: who.user, role: "authenticated" }),
+      JSON.stringify({
+        session_id: sessionId,
+        sub: who.user,
+        role: "authenticated",
+      }),
       headers ? JSON.stringify(headers) : "",
     ],
   );

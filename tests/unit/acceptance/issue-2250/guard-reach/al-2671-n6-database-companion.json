@@ -1,0 +1,11 @@
+{
+  "pullRequest": 2956,
+  "reasons": [
+    "The human command owner reads the provider session claim and requires the private session-bound proof at the start of guarded commands."
+  ],
+  "entries": [
+    "private.require_fresh_staff_proof(uuid,uuid) EXECUTE",
+    "private.staff_request_session_id() EXECUTE",
+    "private.staff_session_required(uuid,uuid) EXECUTE"
+  ]
+}

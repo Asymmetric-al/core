@@ -37,6 +37,7 @@ import type {
   Visibility,
   WorkerFeedUiState,
 } from "./feed-model";
+import type { ownApiFetch } from "@asym/database/own-api";
 import type { MediaItem } from "@asym/database/types";
 import type { FetchFailure } from "@asym/lib/http/fetch-result";
 import type { SetStateAction } from "react";
@@ -56,9 +57,11 @@ function publishedFeedErrorMessage(failure: FetchFailure): string {
   return failure.message;
 }
 
-function fetchFollowerRequests() {
+function fetchFollowerRequests(transport?: typeof ownApiFetch) {
   return fetchJsonResult<{ requests?: FollowerRequest[] }>(
     "/api/follower-requests?status=pending",
+    undefined,
+    transport,
   );
 }
 
@@ -523,7 +526,11 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
   // Initial loads stay declared inside the effect so react-hooks/set-state-in-effect
   // does not treat hook-level callbacks as synchronous setState.
   const loadPosts = useCallback(
-    async (status: PostStatus, takesFocus = true): Promise<boolean> => {
+    async (
+      status: PostStatus,
+      takesFocus = true,
+      transport?: typeof ownApiFetch,
+    ): Promise<boolean> => {
       const requestSequence =
         status === "published"
           ? ++publishedRequestSequenceRef.current
@@ -531,6 +538,8 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
       if (status === "published") setFeedError(null);
       const result = await fetchJsonResult<{ posts?: Post[] }>(
         `/api/posts?status=${status}`,
+        undefined,
+        transport,
       );
       const stale =
         !isCurrent() ||
@@ -750,11 +759,14 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
   );
 
   const loadFollowerRequests = useCallback(
-    async (source: "manual" | "recovery" = "manual") => {
+    async (
+      source: "manual" | "recovery" = "manual",
+      transport?: typeof ownApiFetch,
+    ) => {
       const sequence = ++followerRequestSequence.current;
       return receiveFollowerRequests(
         sequence,
-        await fetchFollowerRequests(),
+        await fetchFollowerRequests(transport),
         source,
       );
     },
@@ -766,31 +778,34 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
     await loadFollowerRequests();
   }, [loadFollowerRequests, setIsLoadingRequests]);
 
-  const askWhileNotSetUp = useCallback(async () => {
-    const asked = askedAfterRefusal();
-    const requests = loadFollowerRequests("recovery");
-    const sequence = followerRequestSequence.current;
-    const [requestsRead, draftsRead] = await Promise.all([
-      requests,
-      loadPosts("draft", false),
-    ]);
-    if (
-      !requestsRead ||
-      !draftsRead ||
-      !isCurrent() ||
-      sequence !== followerRequestSequence.current
-    )
-      return;
-    answeredAfterRefusal(asked);
-    if (!notSetUpRef.current && feedErrorRef.current !== null)
-      await loadPosts("published", false);
-  }, [
-    answeredAfterRefusal,
-    askedAfterRefusal,
-    isCurrent,
-    loadFollowerRequests,
-    loadPosts,
-  ]);
+  const askWhileNotSetUp = useCallback(
+    async (transport: typeof ownApiFetch) => {
+      const asked = askedAfterRefusal();
+      const requests = loadFollowerRequests("recovery", transport);
+      const sequence = followerRequestSequence.current;
+      const [requestsRead, draftsRead] = await Promise.all([
+        requests,
+        loadPosts("draft", false, transport),
+      ]);
+      if (
+        !requestsRead ||
+        !draftsRead ||
+        !isCurrent() ||
+        sequence !== followerRequestSequence.current
+      )
+        return;
+      answeredAfterRefusal(asked);
+      if (!notSetUpRef.current && feedErrorRef.current !== null)
+        await loadPosts("published", false, transport);
+    },
+    [
+      answeredAfterRefusal,
+      askedAfterRefusal,
+      isCurrent,
+      loadFollowerRequests,
+      loadPosts,
+    ],
+  );
 
   useAskAgainWhile(notSetUp, askWhileNotSetUp);
 
