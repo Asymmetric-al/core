@@ -7,6 +7,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const h = vi.hoisted(() => ({
   getAuthContext: vi.fn(),
   getAdminClient: vi.fn(),
+  resolveDonorPortalContext: vi.fn(),
+  resolveTenantStripe: vi.fn(),
   touched: [] as string[],
   drafts: [] as Array<[string, unknown]>,
 }));
@@ -22,6 +24,26 @@ vi.mock(import("@asym/auth/context"), async (importOriginal) => ({
 }));
 vi.mock("@asym/database/supabase/admin", () => ({
   getAdminClient: h.getAdminClient,
+}));
+vi.mock("../../../../packages/api/src/donor-portal/service", () => ({
+  resolveDonorPortalContext: h.resolveDonorPortalContext,
+  getOwnedDonation: async () => {
+    h.touched.push("receipt lookup");
+    return {
+      id: "gift-1",
+      status: "completed",
+      amount: 2500,
+      currency: "usd",
+      gift_date: "2025-01-01",
+    };
+  },
+  getOwnedStatementDonations: async () => {
+    h.touched.push("statement lookup");
+    return [];
+  },
+}));
+vi.mock("../../../../packages/api/src/stripe/tenant-client", () => ({
+  resolveTenantStripe: h.resolveTenantStripe,
 }));
 vi.mock(
   "../../../../packages/api/src/shared/request-session-client",
@@ -40,6 +62,12 @@ vi.mock("@asym/database/supabase/post-interactions", () => ({
 }));
 
 import { GET as donationsGET } from "../../../../packages/api/src/donations";
+import {
+  POST as billingPOST,
+  GET as billingGET,
+} from "../../../../packages/api/src/donor-portal/billing";
+import { GET as receiptGET } from "../../../../packages/api/src/donor-portal/receipts";
+import { GET as statementGET } from "../../../../packages/api/src/donor-portal/statements";
 import { GET as postsGET } from "../../../../packages/api/src/posts/index";
 
 import type * as SessionModule from "../../../../packages/api/src/shared/request-session-client";
@@ -145,6 +173,95 @@ beforeEach(() => {
 function reExports(path: string): string {
   return readFileSync(`${root}${path}`, "utf8").trim();
 }
+
+describe.each([
+  {
+    route: "receipt download",
+    call: () =>
+      receiptGET(
+        watchedRequest(
+          "https://donor.example.test/api/donor/receipts/gift-1",
+          "GET",
+        ),
+        {
+          params: Promise.resolve({ donationId: "gift-1" }),
+        },
+      ),
+    status: 200,
+    content: "Receipt ID: gift-1",
+  },
+  {
+    route: "statement download",
+    call: () =>
+      statementGET(
+        watchedRequest(
+          "https://donor.example.test/api/donor/statements/2025",
+          "GET",
+        ),
+        {
+          params: Promise.resolve({ year: "2025" }),
+        },
+      ),
+    status: 200,
+    content: "2025 Giving activity",
+  },
+  {
+    route: "billing GET",
+    call: () =>
+      billingGET(
+        watchedRequest(
+          "https://donor.example.test/api/donor/payment-methods",
+          "GET",
+        ),
+      ),
+    status: 200,
+    content: "not_linked",
+  },
+  {
+    route: "billing POST",
+    call: () =>
+      billingPOST(
+        watchedRequest("https://donor.example.test/api/donor/billing-portal"),
+      ),
+    status: 409,
+    content: "No Stripe customer is linked",
+  },
+])("$route", ({ route, call, status, content }) => {
+  beforeEach(() => {
+    h.resolveDonorPortalContext.mockResolvedValue({
+      profile: { id: PROFILE, display_name: "Donor" },
+      donor: { id: "donor-1", stripe_customer_id: null },
+    });
+    h.resolveTenantStripe.mockResolvedValue({ ok: true });
+  });
+
+  it.each(["staff", "missionary"] as const)(
+    "refuses a %s-only membership before donor data or billing access",
+    async (role) => {
+      h.getAuthContext.mockResolvedValue(context(role));
+      const response = await call();
+      expect(response.status, `${route} requires a donor membership`).toBe(403);
+      expect(await response.json()).toMatchObject({
+        error: expect.stringContaining("requires a donor membership"),
+      });
+      expect(h.resolveDonorPortalContext).not.toHaveBeenCalled();
+      expect(h.resolveTenantStripe).not.toHaveBeenCalled();
+      expect(h.touched).toEqual([]);
+    },
+  );
+
+  it("serves the donor after looking up their account", async () => {
+    h.getAuthContext.mockResolvedValue(context("donor"));
+    const response = await call();
+    expect(response.status, `donor reaches ${route}`).toBe(status);
+    expect(await response.text()).toContain(content);
+    expect(h.resolveDonorPortalContext).toHaveBeenCalledWith(
+      expect.anything(),
+      PROFILE,
+      TENANT,
+    );
+  });
+});
 
 describe("AL-2676 (record row WP2c, WP3): the donor app mounts only what a donor membership can pass (D-18, AL-2681 PR 2b: POST /api/donate is now the guest intake, which needs no membership; part C-2a: /api/donations serves GET only)", () => {
   it.each([
