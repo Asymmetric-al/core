@@ -1,3 +1,4 @@
+import { fixtureSessionId } from "../shared/provider-session";
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
@@ -1482,13 +1483,22 @@ describe.skipIf(!ADMIN_URL)(
 
     async function prepareCallerTx(client: pg.Client, who: Staff) {
       await client.query("BEGIN");
+      const sessionId = await fixtureSessionId(
+        client,
+        "authenticated",
+        who.user,
+      );
       await client.query(
         `SELECT set_config('request.jwt.claims', $1, true),
                 set_config('request.jwt.claim.sub', '', true),
                 set_config('request.headers', $2, true),
                 set_config('app.current_tenant_id', '', true)`,
         [
-          JSON.stringify({ sub: who.user, role: "authenticated" }),
+          JSON.stringify({
+            session_id: sessionId,
+            sub: who.user,
+            role: "authenticated",
+          }),
           JSON.stringify({
             "x-asym-tenant": who.tenant,
             "x-asym-assignment": who.assignment,
@@ -2413,13 +2423,22 @@ describe.skipIf(!ADMIN_URL)(
 
     async function beginStaffTx(client: pg.Client, caller: Staff) {
       await client.query("BEGIN");
+      const sessionId = await fixtureSessionId(
+        client,
+        "authenticated",
+        caller.user,
+      );
       await client.query(
         `SELECT pg_catalog.set_config('request.jwt.claims', $1, true),
                 pg_catalog.set_config('request.jwt.claim.sub', '', true),
                 pg_catalog.set_config('request.headers', $2, true),
                 pg_catalog.set_config('app.current_tenant_id', '', true)`,
         [
-          JSON.stringify({ sub: caller.user, role: "authenticated" }),
+          JSON.stringify({
+            session_id: sessionId,
+            sub: caller.user,
+            role: "authenticated",
+          }),
           JSON.stringify({
             "x-asym-tenant": caller.tenant,
             "x-asym-assignment": caller.assignment,

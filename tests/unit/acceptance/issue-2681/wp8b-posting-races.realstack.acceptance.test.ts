@@ -1,3 +1,4 @@
+import { fixtureSessionId } from "../shared/provider-session";
 import { createHash, randomUUID } from "node:crypto";
 
 import pg from "pg";
@@ -68,13 +69,22 @@ describe.skipIf(!ADMIN_URL)(
 
     async function prepareCallerTx(client: pg.Client, who: Staff) {
       await client.query("BEGIN");
+      const sessionId = await fixtureSessionId(
+        client,
+        "authenticated",
+        who.user,
+      );
       await client.query(
         `SELECT set_config('request.jwt.claims', $1, true),
                 set_config('request.jwt.claim.sub', '', true),
                 set_config('request.headers', $2, true),
                 set_config('app.current_tenant_id', '', true)`,
         [
-          JSON.stringify({ sub: who.user, role: "authenticated" }),
+          JSON.stringify({
+            session_id: sessionId,
+            sub: who.user,
+            role: "authenticated",
+          }),
           JSON.stringify({
             "x-asym-tenant": who.tenant,
             "x-asym-assignment": who.assignment,

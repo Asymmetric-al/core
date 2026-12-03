@@ -11,6 +11,7 @@
  *
  * Runs against TENANT_GUARD_IT_ADMIN_DATABASE_URL (see ./harness.ts).
  */
+import { fixtureSessionId } from "../shared/provider-session";
 import { randomUUID } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 
@@ -1067,11 +1068,21 @@ describe.skipIf(!ADMIN_URL)(
       ) {
         await db.query("savepoint claims");
         try {
+          const sessionId = await fixtureSessionId(
+            db,
+            "authenticated",
+            id[sub],
+          );
           await db.query("set local role authenticated");
           await db.query(
             "select set_config('request.jwt.claims', $1, true), set_config('request.jwt.claim.sub', '', true), set_config('request.headers', $2, true)",
             [
-              JSON.stringify({ sub: id[sub], role: "authenticated", ...extra }),
+              JSON.stringify({
+                session_id: sessionId,
+                sub: id[sub],
+                role: "authenticated",
+                ...extra,
+              }),
               headers ? JSON.stringify(headers) : "",
             ],
           );

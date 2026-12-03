@@ -1,3 +1,4 @@
+import { fixtureSessionId } from "../shared/provider-session";
 import { createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -93,12 +94,21 @@ describe.skipIf(!ADMIN_URL)(
     ): Promise<T> {
       await client.query("BEGIN");
       try {
+        const sessionId = await fixtureSessionId(
+          client,
+          "authenticated",
+          userId,
+        );
         await client.query("SET LOCAL ROLE authenticated");
         await client.query(
           "SELECT set_config('request.jwt.claim.sub', $1, true), set_config('request.jwt.claims', $2, true), set_config('request.headers', $3, true)",
           [
             userId,
-            JSON.stringify({ sub: userId, role: "authenticated" }),
+            JSON.stringify({
+              session_id: sessionId,
+              sub: userId,
+              role: "authenticated",
+            }),
             JSON.stringify({
               "x-asym-tenant": tenantId,
               "x-asym-assignment": assignmentId,

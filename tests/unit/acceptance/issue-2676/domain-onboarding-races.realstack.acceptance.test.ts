@@ -1,3 +1,4 @@
+import { fixtureSessionId } from "../shared/provider-session";
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -251,9 +252,16 @@ describe.skipIf(!ADMIN_URL)(
         headers?: Record<string, string>;
       },
     ) {
+      const sessionId = await fixtureSessionId(
+        client,
+        role,
+        opts.sub,
+        opts.headers?.["x-asym-tenant"],
+      );
       await client.query(`set local role ${role}`);
       const claims = opts.sub
         ? JSON.stringify({
+            session_id: sessionId,
             sub: opts.sub,
             role,
             ...(opts.aal ? { aal: opts.aal } : {}),

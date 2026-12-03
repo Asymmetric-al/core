@@ -1,3 +1,4 @@
+import { createProviderSession } from "../shared/provider-session";
 import { randomUUID } from "node:crypto";
 
 import pg from "pg";
@@ -620,7 +621,6 @@ describe.skipIf(!ADMIN_URL)("Site commands", () => {
     const observer = new pg.Client({ connectionString: ADMIN_URL });
     await observer.connect();
 
-    const claims = JSON.stringify({ sub: user, role: "authenticated" });
     const headers = JSON.stringify({
       "x-asym-tenant": tenant,
       "x-asym-assignment": assignment,
@@ -647,6 +647,12 @@ describe.skipIf(!ADMIN_URL)("Site commands", () => {
         "insert into public.donor_portal_hosts(id,tenant_id,primary_domain) values ($1,$2,null)",
         [home, tenant],
       );
+      const sessionId = await createProviderSession(db, user, tenant);
+      const claims = JSON.stringify({
+        sub: user,
+        role: "authenticated",
+        session_id: sessionId,
+      });
       await db.query("commit");
 
       const rawPid2: unknown = (

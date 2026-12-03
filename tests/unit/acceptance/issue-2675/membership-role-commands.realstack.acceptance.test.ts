@@ -29,6 +29,7 @@
  * always rolled back, except the race at the end, which commits a tenant of
  * its own on two connections and removes it afterwards.
  */
+import { fixtureSessionId } from "../shared/provider-session";
 import { randomUUID } from "node:crypto";
 
 import pg from "pg";
@@ -120,13 +121,26 @@ describe.skipIf(!ADMIN_URL)(
     ): Promise<Outcome> {
       await db.query("savepoint call");
       try {
+        const sessionId = await fixtureSessionId(
+          db,
+          role,
+          who ? id[who] : null,
+          headers?.["x-asym-tenant"],
+        );
         await db.query(`set local role ${role}`);
         await db.query(
           `select set_config('request.jwt.claims', $1, true),
                   set_config('request.jwt.claim.sub', '', true),
                   set_config('request.headers', $2, true)`,
           [
-            who ? JSON.stringify({ sub: id[who], role, aal: "aal1" }) : "",
+            who
+              ? JSON.stringify({
+                  session_id: sessionId,
+                  sub: id[who],
+                  role,
+                  aal: "aal1",
+                })
+              : "",
             headers ? JSON.stringify(headers) : "",
           ],
         );
@@ -1080,11 +1094,22 @@ describe.skipIf(!ADMIN_URL)(
 
     async function begin(client: pg.Client, user: string) {
       await client.query("begin");
+      const sessionId = await fixtureSessionId(
+        client,
+        "authenticated",
+        user,
+        t,
+      );
       await client.query("set local role authenticated");
       await client.query(
         "select set_config('request.jwt.claims', $1, true), set_config('request.jwt.claim.sub', '', true), set_config('request.headers', $2, true)",
         [
-          JSON.stringify({ sub: user, role: "authenticated", aal: "aal1" }),
+          JSON.stringify({
+            session_id: sessionId,
+            sub: user,
+            role: "authenticated",
+            aal: "aal1",
+          }),
           JSON.stringify({ "x-asym-tenant": t }),
         ],
       );

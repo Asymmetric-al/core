@@ -1,3 +1,4 @@
+import { fixtureSessionId } from "../shared/provider-session";
 import { createHash, randomUUID } from "node:crypto";
 
 import pg from "pg";
@@ -43,13 +44,19 @@ async function beginAsUser(
   tenant: string,
   assignment: string,
 ) {
-  await client.query("begin; set local role authenticated;");
+  await client.query("begin");
+  const sessionId = await fixtureSessionId(client, "authenticated", user);
+  await client.query("set local role authenticated;");
   await client.query(
     `select set_config('request.jwt.claims', $1, true),
             set_config('request.jwt.claim.sub', '', true),
             set_config('request.headers', $2, true);`,
     [
-      JSON.stringify({ sub: user, role: "authenticated" }),
+      JSON.stringify({
+        session_id: sessionId,
+        sub: user,
+        role: "authenticated",
+      }),
       JSON.stringify({
         "x-asym-tenant": tenant,
         "x-asym-assignment": assignment,

@@ -1,3 +1,4 @@
+import { fixtureSessionId } from "../shared/provider-session";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 
@@ -85,6 +86,11 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
   ) {
     await db.query("savepoint act");
     try {
+      const sessionId = await fixtureSessionId(
+        db,
+        role,
+        user ? id[user] : null,
+      );
       await db.query(`set local role ${role}`);
       const headers: Record<string, string> = {};
       if (tenant) headers["x-asym-tenant"] = tenant;
@@ -92,7 +98,9 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
       await db.query(
         "select set_config('request.jwt.claims', $1, true), set_config('request.jwt.claim.sub', '', true), set_config('request.headers', $2, true)",
         [
-          user ? JSON.stringify({ sub: id[user], role }) : "",
+          user
+            ? JSON.stringify({ session_id: sessionId, sub: id[user], role })
+            : "",
           JSON.stringify(headers),
         ],
       );
@@ -711,11 +719,20 @@ describe.skipIf(!ADMIN_URL)(
       person: { user: string; assignment: string },
     ) {
       await client.query("begin");
+      const sessionId = await fixtureSessionId(
+        client,
+        "authenticated",
+        person.user,
+      );
       await client.query("set local role authenticated");
       await client.query(
         "select set_config('request.jwt.claims', $1, true), set_config('request.jwt.claim.sub', '', true), set_config('request.headers', $2, true)",
         [
-          JSON.stringify({ sub: person.user, role: "authenticated" }),
+          JSON.stringify({
+            session_id: sessionId,
+            sub: person.user,
+            role: "authenticated",
+          }),
           JSON.stringify({
             "x-asym-tenant": tenant,
             "x-asym-assignment": person.assignment,

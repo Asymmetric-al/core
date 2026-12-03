@@ -1,3 +1,4 @@
+import { fixtureSessionId } from "../shared/provider-session";
 import { createHash, randomUUID } from "node:crypto";
 
 import pg from "pg";
@@ -159,7 +160,13 @@ describe.skipIf(!ADMIN_URL)(
     };
 
     const runAs = async (person: Who, sql: string): Promise<CallOutcome> => {
-      await db.query("begin; set local role authenticated;");
+      await db.query("begin");
+      const sessionId = await fixtureSessionId(
+        db,
+        "authenticated",
+        id[person.sub as keyof Ids],
+      );
+      await db.query("set local role authenticated;");
       try {
         await db.query(
           `select set_config('request.jwt.claims', $1, true),
@@ -167,6 +174,7 @@ describe.skipIf(!ADMIN_URL)(
                   set_config('request.headers', $2, true)`,
           [
             JSON.stringify({
+              session_id: sessionId,
               sub: id[person.sub as keyof Ids],
               role: "authenticated",
             }),
@@ -3140,14 +3148,20 @@ describe.skipIf(!ADMIN_URL)(
         headers: Record<string, string>,
         sql: string,
       ): Promise<CallOutcome> => {
-        await db.query("begin; set local role authenticated;");
+        await db.query("begin");
+        const sessionId = await fixtureSessionId(db, "authenticated", sub);
+        await db.query("set local role authenticated;");
         try {
           await db.query(
             `select set_config('request.jwt.claims', $1, true),
                     set_config('request.jwt.claim.sub', '', true),
                     set_config('request.headers', $2, true)`,
             [
-              JSON.stringify({ sub, role: "authenticated" }),
+              JSON.stringify({
+                session_id: sessionId,
+                sub,
+                role: "authenticated",
+              }),
               JSON.stringify(headers),
             ],
           );

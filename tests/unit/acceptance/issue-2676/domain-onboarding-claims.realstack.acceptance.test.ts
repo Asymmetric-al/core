@@ -1,3 +1,4 @@
+import { fixtureSessionId } from "../shared/provider-session";
 import { spawn } from "node:child_process";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
@@ -183,9 +184,16 @@ describe.skipIf(!ADMIN_URL)(
     async function runAs(role: string, who: Caller, sql: string, keep = false) {
       await db.query("savepoint n5_call");
       try {
+        const sessionId = await fixtureSessionId(
+          db,
+          role,
+          who.sub ? id[who.sub] : null,
+          who.headers?.["x-asym-tenant"],
+        );
         await db.query(`set local role ${role}`);
         const claims = who.sub
           ? JSON.stringify({
+              session_id: sessionId,
               sub: id[who.sub],
               role,
               ...(who.aal ? { aal: who.aal } : {}),
