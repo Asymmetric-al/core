@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 import { validateNodeVersion } from "../../../scripts/verify/node-version.mjs";
-import { parseWorkflowSource } from "../helpers/workflow-yaml";
+import { parseWorkflowSource, workflowJobs } from "../helpers/workflow-yaml";
 
 const approved = "24.22.3";
 
@@ -224,10 +224,10 @@ function readWorkflows() {
   const dir = ".github/workflows";
   return readdirSync(dir)
     .filter((file) => /\.ya?ml$/.test(file))
-    .map((file) => ({
-      file,
-      doc: parseWorkflowSource(readFileSync(`${dir}/${file}`, "utf8")),
-    }));
+    .map((file) => {
+      const doc = parseWorkflowSource(readFileSync(`${dir}/${file}`, "utf8"));
+      return { file, doc: { ...doc, jobs: workflowJobs(doc, file) } };
+    });
 }
 
 const jobsOf = (doc: Doc) =>
