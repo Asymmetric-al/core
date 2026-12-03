@@ -55,9 +55,18 @@ function stepNames(jobYaml: string): string[] {
 }
 
 function listPlaywrightTests(args: string[]): string {
+  const separator = args.indexOf("--");
+  const optionEnd = separator === -1 ? args.length : separator;
   const result = spawnSync(
     process.execPath,
-    [PLAYWRIGHT_CLI, "test", "--list", "--reporter=list", ...args],
+    [
+      PLAYWRIGHT_CLI,
+      "test",
+      "--list",
+      ...args.slice(0, optionEnd),
+      "--reporter=list",
+      ...args.slice(optionEnd),
+    ],
     {
       encoding: "utf8",
     },
@@ -684,6 +693,10 @@ describe("ci-integration workflow contract", () => {
       args,
       `${label} runs its tests rather than only listing them`,
     ).not.toContain("--list");
+    expect(
+      args.filter((arg) => /^--ui(?:-host|-port)?(?:=|$)/.test(arg)),
+      `${label} runs its tests without Playwright UI mode`,
+    ).toEqual([]);
     const cms = listPlaywrightTests([
       "--grep",
       "@cms",
