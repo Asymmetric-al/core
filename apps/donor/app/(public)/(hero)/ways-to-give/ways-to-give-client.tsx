@@ -13,7 +13,7 @@ import {
   TrendingUp,
 } from "lucide-react";
 import Link from "next/link";
-import React from "react";
+import React, { type ReactNode } from "react";
 
 // Giving methods this site doesn't take yet, listed so donors aren't left
 // looking for them.
@@ -25,7 +25,9 @@ const NOT_YET_ONLINE = [
   { Icon: Briefcase, label: "Employer matching" },
 ] as const;
 
-export function WaysToGiveClient() {
+export function WaysToGiveClient({
+  ministryFunds,
+}: { ministryFunds?: ReactNode } = {}) {
   return (
     <div className="relative bg-background min-h-dvh pt-20">
       <div
@@ -95,6 +97,8 @@ export function WaysToGiveClient() {
           </Card>
         </div>
       </section>
+
+      {ministryFunds}
 
       <section className="py-20 bg-card border-t border-border">
         <div className="container mx-auto px-6 text-center max-w-2xl">

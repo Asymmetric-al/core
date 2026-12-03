@@ -38,6 +38,10 @@ import { TileCard } from "./tile-card";
 import { WorkflowsPanel } from "./workflows-panel";
 import { GivingTrendCard, mixedCurrencyNotice } from "../giving-trend-card";
 import { getIcon } from "../icon-map";
+import {
+  ALL_TIME_PERIOD,
+  OrganizationFundShortcuts,
+} from "../organization-fund-shortcuts";
 import { NeedsAttentionSummary } from "./needs-attention-summary";
 import { WorkersReviewSummary } from "./workers-review-summary";
 
@@ -190,6 +194,13 @@ export function MissionControlHome({ stats = null }: MissionControlHomeProps) {
           </div>
           <QuickActionsRow />
         </section>
+
+        {capabilities.includes("admin.reports.view") ? (
+          <OrganizationFundShortcuts
+            period={ALL_TIME_PERIOD}
+            periodLabel="All time"
+          />
+        ) : null}
 
         {stats ? (
           <>

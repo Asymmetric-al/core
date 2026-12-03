@@ -1,5 +1,7 @@
 import { pageMetadata, BreadcrumbJsonLd } from "@asym/lib/seo";
+import { Suspense } from "react";
 
+import { SupportOurMinistry } from "../support-our-ministry";
 import { WorkersPageClient } from "./workers-client";
 
 import type { Metadata } from "next";
@@ -16,7 +18,13 @@ export default function WorkerListPage() {
         ]}
       />
       <div data-testid="workers-route-shell">
-        <WorkersPageClient />
+        <WorkersPageClient
+          ministryFunds={
+            <Suspense fallback={null}>
+              <SupportOurMinistry />
+            </Suspense>
+          }
+        />
       </div>
     </>
   );

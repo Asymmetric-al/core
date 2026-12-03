@@ -1,0 +1,9 @@
+{
+  "postgrest": "field",
+  "files": {
+    "crm-reads.postgrest.acceptance.test.ts": "crm",
+    "crm-directory.realstack.acceptance.test.ts": "crm",
+    "member-care.postgrest.acceptance.test.ts": "care",
+    "demo-care-person.postgrest.acceptance.test.ts": "demoCare"
+  }
+}

@@ -6,6 +6,7 @@ import {
   type NavSubItem,
   type Role,
 } from "@asym/config/navigation";
+import { useOrganizationFundsSummary } from "@asym/database/hooks";
 import {
   useShortcut,
   useShortcutHint,
@@ -20,10 +21,85 @@ import {
   CommandList,
 } from "@asym/ui/components/shadcn/command";
 import { Kbd } from "@asym/ui/components/shadcn/kbd";
-import { Search } from "lucide-react";
+import { Landmark, Search } from "lucide-react";
 import { useCallback, useRef, useState } from "react";
 
+import {
+  ALL_TIME_PERIOD,
+  RESTRICTION_CLASS_LABELS,
+  fundNetGivingText,
+  fundsGivingHref,
+  pinnedOrganizationFunds,
+} from "./organization-fund-shortcuts";
+
+import type { OrganizationFundSummary } from "@asym/database/types";
+
 const SEARCH_SHORTCUT = "mod+k";
+
+function OrganizationFundCommand({
+  fund,
+  onSelect,
+}: {
+  fund: OrganizationFundSummary;
+  onSelect: (href: string) => void;
+}) {
+  return (
+    <CommandItem
+      value={`${fund.name} organization fund ${fund.id}`}
+      keywords={["fund", "giving"]}
+      onSelect={() => onSelect(fundsGivingHref(fund.id))}
+    >
+      <Landmark aria-hidden />
+      <span className="flex min-w-0 flex-col">
+        <span className="truncate">{fund.name}</span>
+        <span className="text-xs text-muted-foreground tabular-nums">
+          {RESTRICTION_CLASS_LABELS[fund.restrictionClass]} ·{" "}
+          {fundNetGivingText(fund)} all time
+        </span>
+      </span>
+    </CommandItem>
+  );
+}
+
+function OrganizationFundCommands({
+  searching,
+  onSelect,
+}: {
+  searching: boolean;
+  onSelect: (href: string) => void;
+}) {
+  const { summary } = useOrganizationFundsSummary(ALL_TIME_PERIOD);
+  if (!summary) return null;
+  const pinned = pinnedOrganizationFunds(summary.funds);
+  const pinnedIds = new Set(pinned.map((fund) => fund.id));
+  const others = summary.funds.filter((fund) => !pinnedIds.has(fund.id));
+  return (
+    <>
+      {pinned.length > 0 ? (
+        <CommandGroup heading="Pinned organization funds">
+          {pinned.map((fund) => (
+            <OrganizationFundCommand
+              key={fund.id}
+              fund={fund}
+              onSelect={onSelect}
+            />
+          ))}
+        </CommandGroup>
+      ) : null}
+      {searching && others.length > 0 ? (
+        <CommandGroup heading="Organization funds">
+          {others.map((fund) => (
+            <OrganizationFundCommand
+              key={fund.id}
+              fund={fund}
+              onSelect={onSelect}
+            />
+          ))}
+        </CommandGroup>
+      ) : null}
+    </>
+  );
+}
 
 export function MissionControlNavigationSearch({
   role,
@@ -41,6 +117,7 @@ export function MissionControlNavigationSearch({
   const items: (NavItem & { keywords?: readonly string[] })[] =
     getNavItemsByRole(role, capabilities);
   const shortcut = useShortcutHint(SEARCH_SHORTCUT);
+  const canSeeFunds = capabilities?.includes("admin.reports.view") ?? false;
 
   const openSearch = useCallback((origin: HTMLElement | null) => {
     returnFocus.current = origin;
@@ -115,6 +192,15 @@ export function MissionControlNavigationSearch({
         />
         <CommandList>
           <CommandEmpty>No matching pages. Try another page name.</CommandEmpty>
+          {open && canSeeFunds ? (
+            <OrganizationFundCommands
+              searching={query.trim().length > 0}
+              onSelect={(href) => {
+                setOpen(false);
+                onNavigate(href);
+              }}
+            />
+          ) : null}
           <CommandGroup heading="Pages">
             {items.flatMap((item) => [
               <CommandItem

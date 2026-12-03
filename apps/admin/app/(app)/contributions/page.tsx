@@ -1,6 +1,7 @@
 import { hasContributionPermission } from "@asym/api/admin/contribution-operations";
 import {
   getAuthContext,
+  hasContextCapability,
   type AuthContext,
   type AuthenticatedContext,
 } from "@asym/auth/context";
@@ -42,13 +43,27 @@ function canManageOfflineContributions(auth: AuthContext): boolean {
   return hasContributionPermission(auth, "finance:manage_contributions");
 }
 
+function canChooseOrganizationFunds(auth: AuthContext): boolean {
+  if (!isAuthenticatedContext(auth)) {
+    return false;
+  }
+
+  return (
+    hasContextCapability(auth, "admin.reports.view") &&
+    hasContextCapability(auth, "admin.gifts.manage")
+  );
+}
+
 export default async function Page() {
   const auth = await getAuthContext();
   const canManageContributions = canManageOfflineContributions(auth);
 
   return (
     <Suspense fallback={<ContributionsPageFallback />}>
-      <PageClient canManageContributions={canManageContributions} />
+      <PageClient
+        canManageContributions={canManageContributions}
+        canChooseOrganizationFunds={canChooseOrganizationFunds(auth)}
+      />
     </Suspense>
   );
 }
