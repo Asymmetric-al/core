@@ -469,21 +469,49 @@ describe("e2e-dev-server.sh", () => {
       );
     });
 
-    it("tails and uploads every dev-server log started by test-e2e on failure or cancellation", () => {
+    it("tails and uploads every dev-server log started by test-e2e on failure or cancellation without shifting the Playwright report root", () => {
       const apps = startedAppsOf("test-e2e");
       expect(apps).toEqual(["donor", "admin", "missionary"]);
       const steps = jobOf("test-e2e").steps!;
       const show = steps.find((step) => step.name === STEP);
       expect(show?.if).toBe("${{ failure() || cancelled() }}");
       expect(tailProblems(show?.run ?? "", apps, source())).toEqual([]);
-      const upload = steps.find(
+      const reportUploadIndex = steps.findIndex(
         (step) => step.name === "Upload artifact on failure",
       );
-      expect(upload?.if).toBe("${{ failure() || cancelled() }}");
-      const artifactPath = String(upload?.with?.path ?? "");
-      for (const app of apps) {
-        expect(artifactPath).toContain(`\${{ runner.temp }}/${app}-dev.log`);
-      }
+      expect(reportUploadIndex).toBeGreaterThan(-1);
+      const reportUpload = steps[reportUploadIndex]!;
+      expect(reportUpload.if).toBe("${{ failure() || cancelled() }}");
+      const reportPaths = String(reportUpload.with?.path ?? "")
+        .trim()
+        .split("\n")
+        .map((line) => line.trim())
+        .filter(Boolean);
+      expect(
+        reportPaths,
+        "Playwright report upload paths stay unchanged at workspace root",
+      ).toEqual(["playwright-report/", "test-results/"]);
+      const logsUploadIndex = steps.findIndex(
+        (step) => step.name === "Upload dev server logs on failure",
+      );
+      expect(
+        logsUploadIndex,
+        "test-e2e uploads dev server logs in a separate step right after Upload artifact on failure",
+      ).toBe(reportUploadIndex + 1);
+      const logsUpload = steps[logsUploadIndex]!;
+      expect(logsUpload.if).toBe("${{ failure() || cancelled() }}");
+      expect(logsUpload.uses).toBe(reportUpload.uses);
+      expect(logsUpload.with?.name).toBe("test-e2e-dev-logs");
+      expect(logsUpload.with?.name).not.toBe(reportUpload.with?.name);
+      expect(logsUpload.with?.["if-no-files-found"]).toBe("ignore");
+      const logsPaths = String(logsUpload.with?.path ?? "")
+        .trim()
+        .split("\n")
+        .map((line) => line.trim())
+        .filter(Boolean);
+      expect(logsPaths).toEqual(
+        apps.map((app) => `\${{ runner.temp }}/${app}-dev.log`),
+      );
     });
 
     it.each([

@@ -409,7 +409,7 @@ jobs:
               local containers=""
               local docker_status=0
               if command -v timeout >/dev/null 2>&1; then
-                containers="$(timeout 5 docker ps -a --format '{{.ID}}\t{{.Names}}\t{{.Status}}\t{{.Ports}}' 2>/dev/null)" || docker_status=$?
+                containers="$(timeout -k 2 5 docker ps -a --format '{{.ID}}\t{{.Names}}\t{{.Status}}\t{{.Ports}}' 2>/dev/null)" || docker_status=$?
               else
                 containers="$(docker ps -a --format '{{.ID}}\t{{.Names}}\t{{.Status}}\t{{.Ports}}' 2>/dev/null)" || docker_status=$?
               fi

@@ -43,6 +43,7 @@ const SETUP_AND_TEARDOWN: Record<string, string | null> = {
     "${{ !cancelled() && steps.missionary-start.outcome == 'success' }}",
   "Show dev server logs on failure": "${{ failure() || cancelled() }}",
   "Upload artifact on failure": "${{ failure() || cancelled() }}",
+  "Upload dev server logs on failure": "${{ failure() || cancelled() }}",
 };
 
 const browser = steps.find((step) => step.id === "chromium")!;
