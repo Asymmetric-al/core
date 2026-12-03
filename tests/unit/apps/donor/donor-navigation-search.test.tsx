@@ -115,15 +115,13 @@ it("names every portal section once and marks the current one", () => {
   ).toBeNull();
 });
 
-it("keeps Give and the account menu in the header, with sign-out inside the menu", async () => {
+it("keeps the account menu in the header, with sign-out inside the menu and no link to a deleted page", async () => {
   let finish = () => {};
   navigation.signOut.mockImplementation(
     () => new Promise<void>((resolve) => (finish = resolve)),
   );
   render(<DonorPortalHeader />);
-  expect(screen.getByRole("link", { name: "Give" }).getAttribute("href")).toBe(
-    "/workers",
-  );
+  expect(screen.queryByRole("link", { name: "Give" })).toBeNull();
   // Sign-out is not a top-level control any more.
   expect(screen.queryByRole("button", { name: "Sign out" })).toBeNull();
 
@@ -132,6 +130,7 @@ it("keeps Give and the account menu in the header, with sign-out inside the menu
   );
   const menu = await screen.findByRole("menu");
   expect(within(menu).getByText("avery@example.test")).toBeTruthy();
+  expect(within(menu).queryByRole("menuitem", { name: /^Visit / })).toBeNull();
   // Settings is a header link of its own, so it can show when it's current.
   expect(within(menu).queryByRole("menuitem", { name: "Settings" })).toBeNull();
   expect(

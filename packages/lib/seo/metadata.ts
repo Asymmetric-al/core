@@ -122,44 +122,6 @@ export function createWorkerMetadata({
 }
 
 export const pageMetadata = {
-  home: createMetadata({
-    title: `${siteConfig.name} | ${siteConfig.tagline}`,
-    description: siteConfig.description,
-    path: "",
-  }),
-
-  about: createMetadata({
-    title: "About Our Mission",
-    description: `Learn how ${siteConfig.name} connects missionaries with the people who support their work.`,
-    path: "/about",
-  }),
-
-  workers: createMetadata({
-    title: "Missionary Directory - Support Field Workers",
-    description:
-      "Find missionaries by name, location or ministry and read about their work.",
-    path: "/workers",
-  }),
-
-  faq: createMetadata({
-    title: "Frequently Asked Questions",
-    description: `Find answers about giving through ${siteConfig.name}, gift receipts and donor accounts.`,
-    path: "/faq",
-  }),
-
-  financials: createMetadata({
-    title: "Financial information",
-    description: `Explore sample financial figures and reporting information for the ${siteConfig.name} demo organization.`,
-    path: "/financials",
-  }),
-
-  waysToGive: createMetadata({
-    title: "Ways to give",
-    description:
-      "Learn how to make a one-time gift by card to a missionary. Check which giving methods are available on this site.",
-    path: "/ways-to-give",
-  }),
-
   privacy: createMetadata({
     title: "Privacy Policy",
     description:

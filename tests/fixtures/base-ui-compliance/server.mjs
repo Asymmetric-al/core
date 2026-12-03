@@ -278,7 +278,6 @@ await build({
         supportComposer: resolve(fixtureDirectory, "support-composer.html"),
         workspace: resolve(fixtureDirectory, "workspace.html"),
         taskToolbar: resolve(fixtureDirectory, "task-toolbar.html"),
-        faq: resolve(fixtureDirectory, "faq.html"),
         adminAvailability: resolve(fixtureDirectory, "admin-availability.html"),
         adminShell: resolve(fixtureDirectory, "admin-shell.html"),
       },

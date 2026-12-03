@@ -75,16 +75,6 @@ export const siteConfigShared = {
     },
   },
 
-  nav: {
-    main: [
-      { label: "About", href: "/about" },
-      { label: "Missionaries", href: "/workers" },
-      { label: "Financials", href: "/financials" },
-      { label: "Ways to Give", href: "/ways-to-give" },
-    ],
-    cta: { label: "Give Now", href: "/workers" },
-  },
-
   footer: {
     sections: [
       {

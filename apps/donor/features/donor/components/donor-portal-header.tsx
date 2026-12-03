@@ -15,7 +15,7 @@ import {
   ShortcutHelp,
   ShortcutHelpMenuItem,
 } from "@asym/ui/components/primitives/shortcut-help";
-import { ButtonLink, buttonVariants } from "@asym/ui/components/shadcn/button";
+import { ButtonLink } from "@asym/ui/components/shadcn/button";
 import {
   Tooltip,
   TooltipContent,
@@ -24,8 +24,6 @@ import {
 import { cn } from "@asym/ui/lib/utils";
 import {
   CreditCard,
-  ExternalLink,
-  Heart,
   LayoutDashboard,
   Newspaper,
   ReceiptText,
@@ -179,10 +177,6 @@ export function DonorPortalHeader() {
               onNavigate={(href) => router.push(href)}
             />
             <ShortcutHelp />
-            <Link href="/workers" className={buttonVariants({ size: "sm" })}>
-              <Heart aria-hidden data-icon="inline-start" />
-              Give
-            </Link>
             <span
               className={cn(
                 "relative flex items-center self-stretch",
@@ -213,13 +207,7 @@ export function DonorPortalHeader() {
                 avatarUrl={avatarUrl}
                 onSignOut={signOut}
                 signingOut={signingOut}
-                links={[
-                  {
-                    label: `Visit ${siteConfig.name}`,
-                    href: "/",
-                    icon: ExternalLink,
-                  },
-                ]}
+                links={[]}
               >
                 <ShortcutHelpMenuItem />
               </AccountMenu>

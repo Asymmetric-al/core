@@ -17,21 +17,6 @@ function readRepo(...parts: string[]): string {
   return readFileSync(join(REPO_ROOT, ...parts), "utf8");
 }
 
-function openingTagBefore(source: string, marker: string): string {
-  const markerIndex = source.indexOf(marker);
-  expect(
-    markerIndex,
-    `missing marker ${JSON.stringify(marker)}`,
-  ).toBeGreaterThan(-1);
-  const tagStart = source.lastIndexOf("<", markerIndex);
-  expect(
-    tagStart,
-    `no opening tag before ${JSON.stringify(marker)}`,
-  ).toBeGreaterThan(-1);
-  const tagEnd = source.indexOf(">", tagStart);
-  return source.slice(tagStart, tagEnd + 1);
-}
-
 function matchPair(
   source: string,
   openIndex: number,
@@ -69,40 +54,6 @@ function extractFunction(source: string, name: string): string {
   const bodyEnd = matchPair(source, bodyStart, "{", "}");
   return source.slice(start, bodyEnd + 1);
 }
-
-function hasSafePresenceMode(tag: string): boolean {
-  return /mode=["'](?:popLayout|wait)["']/.test(tag);
-}
-
-describe("QuickGive width handoff", () => {
-  const source = readRepo(
-    "apps",
-    "donor",
-    "features",
-    "giving",
-    "components",
-    "QuickGiveInput.tsx",
-  );
-
-  it("does not claim that container layout owns a width morph", () => {
-    expect(source).not.toMatch(/layout owns the width morph/i);
-    expect(source).not.toMatch(/already owns the width morph/i);
-  });
-
-  it("hands width through the flex-1 amount row and safe presence", () => {
-    expect(source).toMatch(
-      /<motion\.(?:div|span)[^>]*\blayout\b[^>]*\bflex-1\b|<motion\.(?:div|span)[^>]*\bflex-1\b[^>]*\blayout\b/,
-    );
-    const presence = openingTagBefore(source, "{isExpanded &&");
-    expect(presence).toContain("AnimatePresence");
-    expect(hasSafePresenceMode(presence)).toBe(true);
-  });
-
-  it("does not translate the Give button on x inside overflow-hidden", () => {
-    const buttonBlock = source.slice(source.indexOf("{isExpanded &&"));
-    expect(buttonBlock).not.toMatch(/\bx:\s*20\b/);
-  });
-});
 
 describe("sibling strip exits", () => {
   // Admin Feed is motion-free (like the rest of Mission Control): its

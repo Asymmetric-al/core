@@ -1112,10 +1112,7 @@ function CheckoutGift(props: CheckoutPageClientProps) {
           {!link.target ? (
             <Alert role="status">
               <AlertDescription>
-                {CHECKOUT_WORDS.chooseDesignation}{" "}
-                <Link className="underline" href="/workers">
-                  See who you can support
-                </Link>
+                {CHECKOUT_WORDS.chooseDesignation}
               </AlertDescription>
             </Alert>
           ) : !onceChosen ? (

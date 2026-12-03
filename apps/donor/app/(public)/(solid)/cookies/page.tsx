@@ -11,12 +11,7 @@ export const metadata: Metadata = pageMetadata.cookies;
 export default function CookiePolicyPage() {
   return (
     <>
-      <BreadcrumbJsonLd
-        items={[
-          { name: "Home", href: "/" },
-          { name: "Cookie Policy", href: "/cookies" },
-        ]}
-      />
+      <BreadcrumbJsonLd items={[{ name: "Cookie Policy", href: "/cookies" }]} />
       <LegalPageShell
         currentRoute="cookies"
         effectiveDate={openPolicyConfig.cookie?.effectiveDate}

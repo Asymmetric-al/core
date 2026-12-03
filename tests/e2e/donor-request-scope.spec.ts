@@ -264,7 +264,7 @@ test("entering the portal from the public footer loads it as one new document", 
   const { ok, status } = await installDemoSessionInBrowser(page, "donor");
   expect(ok, `donor demo session failed with status ${status}`).toBeTruthy();
 
-  await page.goto("/about", {
+  await page.goto("/privacy", {
     waitUntil: "domcontentloaded",
     timeout: 120_000,
   });

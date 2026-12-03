@@ -66,14 +66,10 @@ export type PublicCmsReadCachePolicy = {
 };
 
 export const TRANSIENT_PUBLIC_PAGE_SEGMENTS = [
-  "about",
   "donate",
-  "faq",
-  "financials",
   "give",
   "help",
   "missionaries",
-  "ways-to-give",
   "where-we-work",
   "workers",
 ] as const;
