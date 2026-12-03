@@ -1,0 +1,364 @@
+import { randomUUID } from "node:crypto";
+
+import pg from "pg";
+
+import type {
+  MailDependencies,
+  MailSender,
+} from "../../../../packages/api/src/email/gateway";
+import type { SendEmailOptions } from "@asym/email";
+import type { EmailSendResult } from "@asym/email/types";
+
+export { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2674/harness";
+
+type Row = Record<string, unknown>;
+type Filter = { op: "eq" | "neq" | "ilike" | "is"; col: string; val: unknown };
+
+const IDENT = /^[a-z_][a-z0-9_]*$/;
+
+function ident(name: string) {
+  if (!IDENT.test(name)) throw new Error(`Unsupported identifier: ${name}`);
+  return name;
+}
+
+function errorOf(error: unknown) {
+  const e = error as { code?: string; message?: string; detail?: string };
+  return {
+    code: e?.code,
+    message: e?.message ?? String(error),
+    details: e?.detail,
+  };
+}
+
+export function serviceClient(url: string) {
+  const run = async <T>(fn: (c: pg.Client) => Promise<T>) => {
+    const c = new pg.Client({ connectionString: url });
+    await c.connect();
+    try {
+      await c.query("BEGIN");
+      await c.query("SET LOCAL ROLE service_role");
+      const out = await fn(c);
+      await c.query("COMMIT");
+      return out;
+    } catch (error) {
+      await c.query("ROLLBACK").catch(() => undefined);
+      throw error;
+    } finally {
+      await c.end().catch(() => undefined);
+    }
+  };
+
+  const from = (table: string) => {
+    const filters: Filter[] = [];
+    let cols = "*";
+    let limit: number | null = null;
+    let order: { col: string; ascending: boolean } | null = null;
+    const exec = async (mode: "many" | "single" | "maybeSingle") => {
+      try {
+        const rows = await run(async (c) => {
+          const values: unknown[] = [];
+          const where = filters.map((f) => {
+            if (f.op === "is") return `${ident(f.col)} IS NULL`;
+            values.push(f.val);
+            const op = f.op === "eq" ? "=" : f.op === "neq" ? "<>" : "ILIKE";
+            return `${ident(f.col)} ${op} $${values.length}`;
+          });
+          const sql = [
+            `SELECT ${cols} FROM public.${ident(table)}`,
+            where.length > 0 ? `WHERE ${where.join(" AND ")}` : "",
+            order
+              ? `ORDER BY ${ident(order.col)} ${order.ascending ? "ASC" : "DESC"}`
+              : "",
+            limit !== null ? `LIMIT ${limit}` : "",
+          ].join(" ");
+          return (await c.query(sql, values)).rows as Row[];
+        });
+        if (mode === "many") return { data: rows, error: null };
+        if (rows.length === 1) return { data: rows[0], error: null };
+        if (rows.length === 0 && mode === "maybeSingle")
+          return { data: null, error: null };
+        return {
+          data: null,
+          error: {
+            code: "PGRST116",
+            message: "JSON object requested, multiple (or no) rows returned",
+          },
+        };
+      } catch (error) {
+        return { data: null, error: errorOf(error) };
+      }
+    };
+    const chain = {
+      select(expr: string) {
+        cols =
+          expr.trim() === "*"
+            ? "*"
+            : expr
+                .split(",")
+                .map((part) => ident(part.trim()))
+                .join(", ");
+        return chain;
+      },
+      eq(col: string, val: unknown) {
+        filters.push({ op: "eq", col, val });
+        return chain;
+      },
+      neq(col: string, val: unknown) {
+        filters.push({ op: "neq", col, val });
+        return chain;
+      },
+      ilike(col: string, val: unknown) {
+        filters.push({ op: "ilike", col, val });
+        return chain;
+      },
+      is(col: string, val: null) {
+        filters.push({ op: "is", col, val });
+        return chain;
+      },
+      order(col: string, options?: { ascending?: boolean }) {
+        order = { col, ascending: options?.ascending ?? true };
+        return chain;
+      },
+      limit(n: number) {
+        limit = n;
+        return chain;
+      },
+      single: () => exec("single"),
+      maybeSingle: () => exec("maybeSingle"),
+      then<A, B>(
+        resolve: (value: { data: unknown; error: unknown }) => A,
+        reject?: (reason: unknown) => B,
+      ) {
+        return exec("many").then(resolve, reject);
+      },
+    };
+    return chain;
+  };
+
+  const rpc = async (name: string, params: Record<string, unknown> = {}) => {
+    const entries = Object.entries(params);
+    const args = entries
+      .map(([key], index) => `${ident(key)} => $${index + 1}`)
+      .join(", ");
+    const values = entries.map(([, value]) =>
+      value !== null && typeof value === "object"
+        ? JSON.stringify(value)
+        : value,
+    );
+    try {
+      const data = await run(
+        async (c) =>
+          (
+            await c.query(
+              `SELECT public.${ident(name)}(${args}) AS res`,
+              values,
+            )
+          ).rows[0]?.res ?? null,
+      );
+      return { data, error: null };
+    } catch (error) {
+      return { data: null, error: errorOf(error) };
+    }
+  };
+
+  return { from, rpc };
+}
+
+export type MailSide = {
+  tenant: string;
+  donor: string;
+  email: string;
+  donation: string;
+  gift: string;
+};
+
+export async function mailGift(
+  db: pg.Client,
+  side: { tenant: string; donor: string },
+  amount = 2500,
+) {
+  const donation = (
+    await db.query(
+      `INSERT INTO public.donations (tenant_id, donor_id, amount, currency, status)
+       VALUES ($1, $2, $3, 'usd', 'completed') RETURNING id`,
+      [side.tenant, side.donor, amount],
+    )
+  ).rows[0].id as string;
+  const gift = (
+    await db.query(
+      `INSERT INTO public.staged_gifts
+         (tenant_id, donation_id, donor_id, amount, currency, intake_format, status)
+       VALUES ($1, $2, $3, $4, 'usd', 'legacy_header', 'received') RETURNING id`,
+      [side.tenant, donation, side.donor, amount],
+    )
+  ).rows[0].id as string;
+  return { donation, gift };
+}
+
+export async function mailSide(
+  db: pg.Client,
+  label: string,
+): Promise<MailSide> {
+  const tenant = randomUUID();
+  const email = `p3-${label.toLowerCase()}-${tenant.slice(0, 8)}@example.test`;
+  await db.query(
+    "INSERT INTO public.tenants (id, name, slug) VALUES ($1::uuid, $2, $1::uuid::text)",
+    [tenant, `P3 mail ${label}`],
+  );
+  const party = randomUUID();
+  await db.query(
+    "INSERT INTO public.parties (id, tenant_id, display_name) VALUES ($1, $2, $3)",
+    [party, tenant, `Giver ${label}`],
+  );
+  const donor = (
+    await db.query(
+      `INSERT INTO public.donors (tenant_id, party_id, name, email)
+       VALUES ($1, $2, $3, $4) RETURNING id`,
+      [tenant, party, `Giver ${label}`, email],
+    )
+  ).rows[0].id as string;
+  return { tenant, donor, email, ...(await mailGift(db, { tenant, donor })) };
+}
+
+export async function removeMailSides(db: pg.Client, sides: MailSide[]) {
+  const tenants = sides.map((side) => side.tenant);
+  await db.query("BEGIN");
+  try {
+    await db.query("SET LOCAL session_replication_role = replica");
+    for (const table of [
+      "email_events",
+      "email_suppressions",
+      "staged_gifts",
+      "email_send_logs",
+      "audit_logs",
+      "contribution_receipt_snapshots",
+      "donations",
+      "donors",
+      "parties",
+    ]) {
+      await db.query(
+        `DELETE FROM public.${table} WHERE tenant_id = ANY($1::uuid[])`,
+        [tenants],
+      );
+    }
+    await db.query("DELETE FROM public.tenants WHERE id = ANY($1::uuid[])", [
+      tenants,
+    ]);
+    await db.query("COMMIT");
+  } catch (error) {
+    await db.query("ROLLBACK");
+    throw error;
+  }
+}
+
+export const SENDER: MailSender = {
+  apiKey: "fixture-not-a-key",
+  fromEmail: "receipts@example.test",
+  fromName: "Receipts",
+  replyToEmail: null,
+};
+
+export const accepted = (): EmailSendResult => ({
+  success: true,
+  messageId: `msg_${randomUUID()}`,
+  correlationId: randomUUID(),
+  recipientCount: 1,
+});
+
+export const refused = (status = 422): EmailSendResult => ({
+  success: false,
+  correlationId: randomUUID(),
+  recipientCount: 1,
+  providerStatus: status,
+  providerErrorName: "validation_error",
+  errors: [{ code: "validation_error", message: "The provider refused it." }],
+});
+
+export const noAnswer = (): EmailSendResult => ({
+  success: false,
+  correlationId: randomUUID(),
+  recipientCount: 1,
+  errors: [{ code: "unknown", message: "Resend request timed out" }],
+});
+
+type Step = EmailSendResult | Error | (() => Promise<EmailSendResult>);
+
+export function provider(steps: Step[] = []) {
+  const calls: Array<{ apiKey: string; options: SendEmailOptions }> = [];
+  const send = async (apiKey: string, options: SendEmailOptions) => {
+    calls.push({ apiKey, options });
+    const step = steps.shift() ?? accepted();
+    if (step instanceof Error) throw step;
+    return typeof step === "function" ? step() : step;
+  };
+  return { calls, send };
+}
+
+export function mailDeps(
+  url: string,
+  send: MailDependencies["sendEmail"],
+  options: {
+    sender?: MailSender | null;
+    now?: () => Date;
+    audits?: Row[];
+  } = {},
+): MailDependencies {
+  const client = serviceClient(url);
+  return {
+    sendEmail: send,
+    readSender: async () =>
+      options.sender === undefined ? SENDER : options.sender,
+    evaluateConsent: async (input) => {
+      const { evaluateEmailConsentRecord } =
+        await import("../../../../packages/api/src/email/consent");
+      return evaluateEmailConsentRecord({
+        supabaseAdmin: client as never,
+        tenantId: input.tenantId,
+        email: input.email,
+        donorId: input.donorId,
+        messageType: "transactional",
+      });
+    },
+    audit: async (event) => {
+      options.audits?.push(event as Row);
+    },
+    now: options.now,
+  };
+}
+
+export async function recordsOf(db: pg.Client, tenant: string) {
+  return (
+    await db.query(
+      `SELECT id, status, purpose, source_kind, source_id, staged_gift_id,
+              recipient_kind, recipient_id, consent, resend_of, request_digest,
+              idempotency_key, resend_message_id, error_code, error_message,
+              metadata, retry_count, requested_at
+         FROM public.email_send_logs
+        WHERE tenant_id = $1
+        ORDER BY requested_at, id`,
+      [tenant],
+    )
+  ).rows as Row[];
+}
+
+export async function giftReceipt(db: pg.Client, gift: string) {
+  return (
+    await db.query(
+      `SELECT receipt_status, receipt_send_log_id, last_error_code, last_error_message
+         FROM public.staged_gifts WHERE id = $1`,
+      [gift],
+    )
+  ).rows[0] as Row;
+}
+
+export async function setReceipt(
+  db: pg.Client,
+  gift: string,
+  status: string,
+  record: string | null = null,
+) {
+  await db.query(
+    "UPDATE public.staged_gifts SET receipt_status = $2, receipt_send_log_id = $3 WHERE id = $1",
+    [gift, status, record],
+  );
+}

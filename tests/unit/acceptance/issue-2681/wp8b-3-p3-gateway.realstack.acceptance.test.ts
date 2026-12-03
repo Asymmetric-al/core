@@ -1,0 +1,401 @@
+import pg from "pg";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+
+import { sendStagedGiftReceipt } from "../../../../packages/api/src/giving/receipts";
+import {
+  ADMIN_URL,
+  IN_MIGRATE_JOB,
+  SENDER,
+  accepted,
+  giftReceipt,
+  mailDeps,
+  mailGift,
+  mailSide,
+  noAnswer,
+  provider,
+  recordsOf,
+  refused,
+  removeMailSides,
+  serviceClient,
+  type MailSide,
+} from "./wp8b-3-p3-harness";
+
+import type { EmailSendResult } from "@asym/email/types";
+
+it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+  "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
+  () => expect(ADMIN_URL).not.toBe(""),
+);
+
+describe.skipIf(!ADMIN_URL)(
+  "AL-2681 WP8b 3 P3: one delivery record per submission, committed before the provider is called (real stack)",
+  () => {
+    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const sides: MailSide[] = [];
+    const side = async (label: string) => {
+      const made = await mailSide(db, label);
+      sides.push(made);
+      return made;
+    };
+    const send = (
+      s: { tenant: string; gift: string },
+      deps: ReturnType<typeof mailDeps>,
+    ) =>
+      sendStagedGiftReceipt({
+        supabaseAdmin: serviceClient(ADMIN_URL) as never,
+        tenantId: s.tenant,
+        stagedGiftId: s.gift,
+        mail: deps,
+      });
+    const noAddress = (value: unknown) =>
+      expect(JSON.stringify(value)).not.toMatch(/@/);
+
+    beforeAll(async () => {
+      vi.stubGlobal("fetch", () => {
+        throw new Error("Unexpected external fetch in realstack test");
+      });
+      await db.connect();
+    });
+
+    afterAll(async () => {
+      vi.unstubAllGlobals();
+      if (sides.length > 0) await removeMailSides(db, sides);
+      await db.end();
+    });
+
+    it("p3-failed-call (1180): a refused call leaves one failed record naming its recipient, its verdict and its template, and the gift reads failed", async () => {
+      const s = await side("Failed");
+      const p = provider([refused(422)]);
+      const answer = await send(s, mailDeps(ADMIN_URL, p.send));
+      expect(answer.status).toBe("failed");
+      expect(p.calls).toHaveLength(1);
+      const records = await recordsOf(db, s.tenant);
+      expect(records).toHaveLength(1);
+      const [r] = records;
+      expect(r).toMatchObject({
+        status: "failed",
+        purpose: "receipt",
+        source_kind: "staged_gift",
+        source_id: s.gift,
+        staged_gift_id: s.gift,
+        recipient_kind: "donor",
+        recipient_id: s.donor,
+        error_code: "validation_error",
+      });
+      expect(r.consent).toMatchObject({
+        allowed: true,
+        message_type: "transactional",
+      });
+      expect(r.request_digest).toMatch(/^[0-9a-f]{64}$/);
+      expect(answer.sendLogId).toBe(r.id);
+      expect(p.calls[0].options.idempotencyKey).toBe(r.idempotency_key);
+      expect(await giftReceipt(db, s.gift)).toMatchObject({
+        receipt_status: "failed",
+        receipt_send_log_id: r.id,
+      });
+    });
+
+    it("point D: a call with no answer never reads failed; the record stays submitting and the gift stays pending", async () => {
+      const s = await side("NoAnswer");
+      const p = provider([noAnswer()]);
+      const answer = await send(s, mailDeps(ADMIN_URL, p.send));
+      expect(answer.status).toBe("in_progress");
+      const [r] = await recordsOf(db, s.tenant);
+      expect(r.status).toBe("submitting");
+      expect(await giftReceipt(db, s.gift)).toMatchObject({
+        receipt_status: "pending",
+        receipt_send_log_id: null,
+      });
+      const thrown = await mailSide(db, "Thrown");
+      sides.push(thrown);
+      const q = provider([new Error("socket hang up")]);
+      await send(thrown, mailDeps(ADMIN_URL, q.send));
+      expect((await recordsOf(db, thrown.tenant))[0].status).toBe("submitting");
+    });
+
+    it("a key the provider says was used for another body makes the record unknown, and the gift stays pending", async () => {
+      const s = await side("Conflict");
+      const conflict: EmailSendResult = {
+        success: false,
+        correlationId: "c",
+        recipientCount: 1,
+        providerStatus: 409,
+        providerErrorName: "invalid_idempotent_request",
+        errors: [{ code: "conflict", message: "Same key, different body." }],
+      };
+      const answer = await send(
+        s,
+        mailDeps(ADMIN_URL, provider([conflict]).send),
+      );
+      expect(answer.status).toBe("unknown");
+      expect((await recordsOf(db, s.tenant))[0].status).toBe("unknown");
+      expect((await giftReceipt(db, s.gift)).receipt_status).toBe("pending");
+    });
+
+    it("p3-two-senders: two staff sends of one receipt at once make one record and one call", async () => {
+      const s = await side("Two");
+      let release: () => void = () => undefined;
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const p = provider([
+        async () => {
+          await held;
+          return accepted();
+        },
+      ]);
+      const deps = mailDeps(ADMIN_URL, p.send);
+      const first = send(s, deps);
+      await vi.waitFor(() => expect(p.calls).toHaveLength(1), {
+        timeout: 20000,
+      });
+      const second = await send(s, deps);
+      release();
+      const answers = [await first, second].map((a) => a.status).sort();
+      expect(answers).toEqual(["in_progress", "sent"]);
+      expect(p.calls).toHaveLength(1);
+      const records = await recordsOf(db, s.tenant);
+      expect(records).toHaveLength(1);
+      expect(records[0].status).toBe("sent");
+    });
+
+    it("p3-consent: do-not-contact and a bounce suppress with no call; a marketing opt-out does not stop a receipt", async () => {
+      const blocked = await side("Blocked");
+      await db.query(
+        "UPDATE public.donors SET do_not_contact = true WHERE id = $1",
+        [blocked.donor],
+      );
+      const p = provider();
+      const audits: Record<string, unknown>[] = [];
+      expect(
+        (await send(blocked, mailDeps(ADMIN_URL, p.send, { audits }))).status,
+      ).toBe("suppressed");
+      const [r] = await recordsOf(db, blocked.tenant);
+      expect(r).toMatchObject({
+        status: "suppressed",
+        error_code: "do_not_contact",
+      });
+      expect(r.consent).toMatchObject({
+        allowed: false,
+        reason: "do_not_contact",
+        flags: { do_not_contact: true, do_not_email: false },
+      });
+      expect(await giftReceipt(db, blocked.gift)).toMatchObject({
+        receipt_status: "suppressed",
+        last_error_code: "do_not_contact",
+      });
+      expect(audits).toHaveLength(1);
+      noAddress(audits);
+
+      const bounced = await side("Bounced");
+      const suppression = (
+        await db.query(
+          `INSERT INTO public.email_suppressions (tenant_id, email, suppression_type, source)
+           VALUES ($1, $2, 'bounce', 'resend') RETURNING id`,
+          [bounced.tenant, bounced.email],
+        )
+      ).rows[0].id as string;
+      expect((await send(bounced, mailDeps(ADMIN_URL, p.send))).status).toBe(
+        "suppressed",
+      );
+      expect((await recordsOf(db, bounced.tenant))[0].consent).toMatchObject({
+        allowed: false,
+        reason: "suppressed",
+        suppression_type: "bounce",
+        suppressions: [{ id: suppression, type: "bounce" }],
+      });
+
+      const optedOut = await side("OptedOut");
+      await db.query(
+        "UPDATE public.donors SET do_not_email = true WHERE id = $1",
+        [optedOut.donor],
+      );
+      expect((await send(optedOut, mailDeps(ADMIN_URL, p.send))).status).toBe(
+        "sent",
+      );
+      expect(p.calls).toHaveLength(1);
+      expect((await recordsOf(db, optedOut.tenant))[0].consent).toMatchObject({
+        allowed: true,
+        flags: { do_not_email: true },
+      });
+    });
+
+    it("p3-missing-sender: with no sender the record reads not_sent and nothing is called; once connected the next send follows it", async () => {
+      const s = await side("NoSender");
+      const p = provider();
+      await expect(
+        send(s, mailDeps(ADMIN_URL, p.send, { sender: null })),
+      ).rejects.toMatchObject({ status: 409 });
+      expect(p.calls).toHaveLength(0);
+      const [first] = await recordsOf(db, s.tenant);
+      expect(first).toMatchObject({
+        status: "not_sent",
+        error_code: "sender_missing",
+      });
+      expect((await send(s, mailDeps(ADMIN_URL, p.send))).status).toBe("sent");
+      const records = await recordsOf(db, s.tenant);
+      expect(records).toHaveLength(2);
+      expect(records[1]).toMatchObject({ status: "sent", resend_of: first.id });
+      expect(records[1].idempotency_key).toBe(
+        `${first.idempotency_key}/after/${first.id}`,
+      );
+    });
+
+    it("p3-other-org: one organization cannot open, claim or settle a record for another's gift, donor or record", async () => {
+      const a = await side("OrgA");
+      const b = await side("OrgB");
+      const client = serviceClient(ADMIN_URL);
+      const request = {
+        purpose: "receipt",
+        submission_key: `donation-receipt/${b.tenant}/${a.donation}/${a.gift}`,
+        source_kind: "staged_gift",
+        source_id: a.gift,
+        staged_gift_id: a.gift,
+        recipient_kind: "donor",
+        recipient_id: a.donor,
+        consent: { allowed: true },
+        sender_ready: true,
+        request_digest: "a".repeat(64),
+      };
+      expect(
+        (
+          await client.rpc("mail_delivery_open", {
+            p_tenant_id: b.tenant,
+            p_request: request,
+          })
+        ).error,
+      ).toMatchObject({ code: "42501" });
+      const ownGiftOtherDonor = {
+        ...request,
+        submission_key: `donation-receipt/${b.tenant}/${b.donation}/${b.gift}`,
+        source_id: b.gift,
+        staged_gift_id: b.gift,
+      };
+      expect(
+        (
+          await client.rpc("mail_delivery_open", {
+            p_tenant_id: b.tenant,
+            p_request: ownGiftOtherDonor,
+          })
+        ).error,
+      ).toMatchObject({ code: "42501" });
+      expect(await recordsOf(db, b.tenant)).toHaveLength(0);
+      await send(a, mailDeps(ADMIN_URL, provider([refused(422)]).send));
+      const [record] = await recordsOf(db, a.tenant);
+      expect(
+        (
+          await client.rpc("mail_delivery_claim", {
+            p_tenant_id: b.tenant,
+            p_id: record.id,
+            p_request_digest: record.request_digest,
+          })
+        ).error,
+      ).toMatchObject({ code: "42501" });
+      expect(
+        (
+          await client.rpc("mail_delivery_settle", {
+            p_tenant_id: b.tenant,
+            p_id: record.id,
+            p_outcome: "sent",
+            p_message_id: "msg_other",
+            p_error_code: null,
+            p_error_message: null,
+          })
+        ).error,
+      ).toMatchObject({ code: "42501" });
+      expect((await recordsOf(db, a.tenant))[0].status).toBe("failed");
+    });
+
+    it("p3-resend (40) and Q1 on a failed receipt: the staff send opens its own record with its own key, sends, and says so", async () => {
+      const s = await side("Resend");
+      const p = provider([refused(422), accepted()]);
+      expect((await send(s, mailDeps(ADMIN_URL, p.send))).status).toBe(
+        "failed",
+      );
+      const again = await send(s, mailDeps(ADMIN_URL, p.send));
+      expect(again.status).toBe("sent");
+      expect(p.calls).toHaveLength(2);
+      const [failed, resent] = await recordsOf(db, s.tenant);
+      expect(failed.status).toBe("failed");
+      expect(resent).toMatchObject({ status: "sent", resend_of: failed.id });
+      expect(p.calls[1].options.idempotencyKey).toBe(resent.idempotency_key);
+      expect(resent.idempotency_key).not.toBe(failed.idempotency_key);
+      expect(again.sendLogId).toBe(resent.id);
+      expect(await giftReceipt(db, s.gift)).toMatchObject({
+        receipt_status: "sent",
+        receipt_send_log_id: resent.id,
+      });
+    });
+
+    it("Q1 on a sent receipt: the staff send answers already sent and makes no call and no record", async () => {
+      const s = await side("Already");
+      const p = provider();
+      expect((await send(s, mailDeps(ADMIN_URL, p.send))).status).toBe("sent");
+      const again = await send(s, mailDeps(ADMIN_URL, p.send));
+      expect(again.status).toBe("already_sent");
+      expect(p.calls).toHaveLength(1);
+      const records = await recordsOf(db, s.tenant);
+      expect(records).toHaveLength(1);
+      expect(again.sendLogId).toBe(records[0].id);
+    });
+
+    it("Q2: the record, its verdict, its error text and the gateway's audit hold no address; the call carries only the record mark", async () => {
+      const s = await side("NoAddress");
+      const leaky: EmailSendResult = {
+        success: false,
+        correlationId: "c",
+        recipientCount: 1,
+        providerStatus: 422,
+        providerErrorName: "validation_error",
+        errors: [
+          { code: "validation_error", message: `Invalid to: ${s.email}` },
+        ],
+      };
+      const p = provider([leaky]);
+      await send(s, mailDeps(ADMIN_URL, p.send));
+      const raw = (
+        await db.query(
+          "SELECT row_to_json(l)::text AS row FROM public.email_send_logs AS l WHERE tenant_id = $1",
+          [s.tenant],
+        )
+      ).rows.map((row) => row.row as string);
+      expect(raw).toHaveLength(1);
+      expect(raw[0]).not.toContain("@");
+      expect((await giftReceipt(db, s.gift)).last_error_message).not.toContain(
+        "@",
+      );
+      expect(p.calls[0].options.to).toMatchObject({ email: s.email });
+      expect(p.calls[0].options.tags).toEqual([
+        { name: "asym_record", value: "1" },
+      ]);
+      expect(p.calls[0].options.customArgs).toBeUndefined();
+      expect(JSON.stringify(p.calls[0].options.tags)).not.toContain(s.tenant);
+      await expect(
+        db.query(
+          `INSERT INTO public.email_send_logs
+             (tenant_id, idempotency_key, correlation_id, status, purpose, source_kind, source_id,
+              staged_gift_id, recipient_kind, recipient_id, consent, request_digest, metadata)
+           VALUES ($1, 'k-address', 'c', 'pending', 'receipt', 'staged_gift', $2, $2, 'donor', $3,
+                   '{"allowed": true}', repeat('a', 64), jsonb_build_object('to', $4::text))`,
+          [s.tenant, s.gift, s.donor, s.email],
+        ),
+      ).rejects.toMatchObject({ code: "23514" });
+    });
+
+    it("a second gift of one donor gets its own record and key", async () => {
+      const s = await side("TwoGifts");
+      const other = await mailGift(db, { tenant: s.tenant, donor: s.donor });
+      const p = provider();
+      await send(s, mailDeps(ADMIN_URL, p.send));
+      await send(
+        { tenant: s.tenant, gift: other.gift },
+        mailDeps(ADMIN_URL, p.send),
+      );
+      expect(p.calls).toHaveLength(2);
+      expect(new Set(p.calls.map((c) => c.options.idempotencyKey)).size).toBe(
+        2,
+      );
+      expect(SENDER.fromEmail).toBe(p.calls[0].options.from.email);
+    });
+  },
+);
