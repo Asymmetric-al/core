@@ -29,7 +29,7 @@ vi.mock("@supabase/supabase-js", () => ({
   createClient: () => ({
     rpc: (fn: string, args: { p_host: string }) => {
       if (fn !== "resolve_verified_host") throw new Error(fn);
-      const data = ["one.example.test", "two.example.test"].includes(
+      const data = ["one.asymmetric.al", "two.asymmetric.al"].includes(
         args.p_host,
       )
         ? [
@@ -56,8 +56,8 @@ function freshKey(): string {
 
 const ADMIN_ORIGIN = "http://localhost:25051";
 const MISSIONARY_ORIGIN = "http://localhost:25052";
-const FRONT_ONE = "https://one.example.test";
-const FRONT_TWO = "https://two.example.test";
+const FRONT_ONE = "https://one.asymmetric.al";
+const FRONT_TWO = "https://two.asymmetric.al";
 
 let adminKey: string;
 let missionaryKey: string;
@@ -85,7 +85,7 @@ describe("front routing in apps/donor/proxy.ts when switch is ON", () => {
       `${FRONT_ONE}/admin/care/directory?tab=open&page=2`,
       {
         headers: {
-          host: "one.example.test",
+          host: "one.asymmetric.al",
           "x-forwarded-host": "evil.example.test",
           [FRONT_ORIGIN_HEADER]: "https://evil.example.test",
           [FRONT_STAMP_HEADER]: "v1.1.forged",
@@ -130,7 +130,7 @@ describe("front routing in apps/donor/proxy.ts when switch is ON", () => {
     ).resolves.toBe(false);
 
     const missReq = new NextRequest(`${FRONT_TWO}/missionary`, {
-      headers: { host: "two.example.test" },
+      headers: { host: "two.asymmetric.al" },
     });
     const missRes = await donorModule.proxy(missReq);
     expect(missRes.headers.get("x-middleware-rewrite")).toBe(
@@ -159,7 +159,7 @@ describe("front routing in apps/donor/proxy.ts when switch is ON", () => {
     const res = await donorModule.proxy(
       new NextRequest(`${FRONT_ONE}/admin/login`, {
         headers: {
-          host: "one.example.test",
+          host: "one.asymmetric.al",
           "x-forwarded-for": "198.51.100.7, 10.0.0.1",
           "x-asym-front-visitor": "203.0.113.66",
         },
@@ -181,19 +181,21 @@ describe("front routing in apps/donor/proxy.ts when switch is ON", () => {
     ).resolves.toBe(true);
   });
 
+  // N5 part 2 (AL-2671): `/` on Core's name is now its root redirect
+  // (donor-root.test.ts), so an ordinary page stands in for it.
   it.each([
-    "/",
+    "/about-us",
     "/workers",
     "/administration",
     "/missionary-stories",
     "/admin.json",
   ])(
-    "keeps non-dashboard path %s on the front and strips client x-asym-front-* and x-forwarded-host (D-18, WP3b part 1: on-mode donor paths look up the verified name, so this file doubles the lookup client)",
+    "keeps non-dashboard path %s on the front and strips client x-asym-front-* and x-forwarded-host on Core's name",
     async (path) => {
       const res = await donorModule.proxy(
         new NextRequest(`${FRONT_ONE}${path}`, {
           headers: {
-            host: "one.example.test",
+            host: "one.asymmetric.al",
             "x-forwarded-host": "evil.example.test",
             "x-asym-front-origin": FRONT_ONE,
             "x-asym-front-stamp": "v1.1.forged",
@@ -238,7 +240,7 @@ describe("front routing in apps/donor/proxy.ts when switch is ON", () => {
       vi.stubEnv(envVar, value);
       const res = await donorModule.proxy(
         new NextRequest(`${FRONT_ONE}/admin`, {
-          headers: { host: "one.example.test" },
+          headers: { host: "one.asymmetric.al" },
         }),
       );
       expect(res.status, envVar).toBe(404);
@@ -262,7 +264,7 @@ describe("front routing in apps/donor/proxy.ts when switch is ON", () => {
       vi.stubEnv("FRONT_ADMIN_ORIGIN", badUpstream);
       const res = await donorModule.proxy(
         new NextRequest(`${FRONT_ONE}/admin/donors`, {
-          headers: { host: "one.example.test" },
+          headers: { host: "one.asymmetric.al" },
         }),
       );
       expect(res.status, badUpstream).toBe(404);
@@ -279,7 +281,7 @@ describe("front routing in apps/donor/proxy.ts when switch is ON", () => {
       vi.stubEnv("FRONT_ADMIN_ORIGIN", loopbackUpstream);
       const res = await donorModule.proxy(
         new NextRequest(`${FRONT_ONE}/admin/donors`, {
-          headers: { host: "one.example.test" },
+          headers: { host: "one.asymmetric.al" },
         }),
       );
       expect(res.headers.get("x-middleware-rewrite"), loopbackUpstream).toBe(
@@ -300,7 +302,7 @@ describe("front routing in apps/donor/proxy.ts when switch is ON", () => {
 
     const req = () =>
       new NextRequest(`${FRONT_ONE}/admin/donors`, {
-        headers: { host: "one.example.test" },
+        headers: { host: "one.asymmetric.al" },
       });
 
     const first = await donorModule.proxy(req());
@@ -328,7 +330,7 @@ describe("front routing in apps/donor/proxy.ts when switch is OFF", () => {
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", "0");
 
     const forged = {
-      host: "one.example.test",
+      host: "one.asymmetric.al",
       "x-asym-front-origin": FRONT_ONE,
       "x-asym-front-stamp": "v1.1.forged",
       "x-asym-front-custom": "forged",

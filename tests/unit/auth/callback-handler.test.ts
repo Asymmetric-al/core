@@ -100,7 +100,7 @@ describe("Supabase auth callback redirects", () => {
     vi.stubGlobal("fetch", fakeAuthFetch());
 
     const response = await GET(
-      new Request("https://donor.example/auth/callback?code=fixture-code"),
+      new Request("https://give.asymmetric.al/auth/callback?code=fixture-code"),
     );
 
     expect(response.status).toBe(307);
@@ -126,7 +126,9 @@ describe("Supabase auth callback redirects", () => {
 
   it.each([
     ["%2Fprofile", "/profile"],
-    ["https%3A%2F%2Fother.example%2F", "/"],
+    // N5 part 2 (AL-2671): with no usable `next`, a person the donor app
+    // cannot serve lands on /no-access in one step, never on /.
+    ["https%3A%2F%2Fother.example%2F", "/no-access"],
   ])(
     "keeps the fallback destination safe and private for next=%s",
     async (next, destination) => {
@@ -134,7 +136,7 @@ describe("Supabase auth callback redirects", () => {
 
       const response = await GET(
         new Request(
-          `https://donor.example/auth/callback?code=fixture-code&next=${next}`,
+          `https://give.asymmetric.al/auth/callback?code=fixture-code&next=${next}`,
         ),
       );
 
@@ -149,9 +151,12 @@ describe("Supabase auth callback redirects", () => {
   it("lands on the app's own class when the person holds it, else the first by precedence (AL-2675)", async () => {
     vi.stubGlobal("fetch", fakeAuthFetch({ classes: ["staff", "donor"] }));
     const own = await GET(
-      new Request("https://donor.example/auth/callback?code=fixture-code", {
-        headers: { "x-asym-role-class": "donor" },
-      }),
+      new Request(
+        "https://give.asymmetric.al/auth/callback?code=fixture-code",
+        {
+          headers: { "x-asym-role-class": "donor" },
+        },
+      ),
     );
     expect(own.headers.get("location")).toBe("/donor-dashboard");
 
@@ -160,7 +165,7 @@ describe("Supabase auth callback redirects", () => {
       JSON.stringify("fixture-code-verifier"),
     );
     const fallback = await GET(
-      new Request("https://donor.example/auth/callback?code=fixture-code"),
+      new Request("https://give.asymmetric.al/auth/callback?code=fixture-code"),
     );
     expect(fallback.headers.get("location")).toBe("/");
   });
@@ -169,7 +174,7 @@ describe("Supabase auth callback redirects", () => {
     vi.stubGlobal("fetch", fakeAuthFetch({ rejectExchange: true }));
 
     const response = await GET(
-      new Request("https://donor.example/auth/callback?code=invalid-code"),
+      new Request("https://give.asymmetric.al/auth/callback?code=invalid-code"),
     );
 
     expect(response.status).toBe(307);
@@ -226,7 +231,7 @@ describe("Supabase auth callback redirects", () => {
     vi.stubGlobal("fetch", fetch);
 
     const response = await GET(
-      new Request("https://donor.example/auth/callback"),
+      new Request("https://give.asymmetric.al/auth/callback"),
     );
 
     expect(response.status).toBe(307);

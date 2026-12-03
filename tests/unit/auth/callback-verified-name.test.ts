@@ -187,9 +187,11 @@ describe("on: the staff callback picks the home among the name's organization's 
     },
   );
 
+  // N5 part 2 (AL-2671): a person the donor app cannot serve lands on
+  // /no-access in one step, never on /.
   it.each([
-    ["/admin/donors", "/"],
-    ["/missionary/profile", "/"],
+    ["/admin/donors", "/no-access"],
+    ["/missionary/profile", "/no-access"],
     ["/administration", "/administration"],
   ])(
     "on the donor app, a person with no class and next=%s lands on %s: next stays in the donor app",
@@ -246,10 +248,12 @@ describe("on: the callback on an operations address", () => {
     expect(response.headers.get("location")).toBe("/admin/donors");
   });
 
-  it("keeps next on another host, as today (guard)", async () => {
+  // N5 part 2 (AL-2671): the other host must be one of Core's names; an
+  // organization's name refuses the callback outright.
+  it("keeps next on another of Core's names, as today (guard)", async () => {
     fixture.rows = Q;
     const response = await operationsCallback("/donors", {
-      host: "other.test",
+      host: "give.asymmetric.al",
     });
     expect(response.headers.get("location")).toBe("/admin/donors");
     expect(fixture.rowReads).toBe(0);
@@ -263,10 +267,10 @@ describe("on: the callback on an operations address", () => {
     expect(fixture.rowReads).toBe(0);
   });
 
-  it("keeps next on another host when no user is read, as today (guard)", async () => {
+  it("keeps next on another of Core's names when no user is read, as today (guard)", async () => {
     vi.stubGlobal("fetch", fakeAuthFetch("no user"));
     const response = await operationsCallback("/donors", {
-      host: "other.test",
+      host: "give.asymmetric.al",
     });
     expect(response.headers.get("location")).toBe("/admin/donors");
   });

@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { isCoreName } from "../../../../packages/auth/core-names";
 
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -253,11 +254,14 @@ describe.each(MODES)(
       " ops.example:3130",
       "x.ops.example:3130",
     ])("refuses the unlisted host %j before any session read", async (host) => {
+      // N5 part 2 (AL-2671): a host that is not Core's name is an
+      // organization's name, refused with 404 before anything else runs.
+      const core = isCoreName(host.trim(), process.env);
       for (const path of ["/operator", "/operator/does-not-exist"]) {
         const response = await proxy(request(mode, path, { host }));
         await expectSameAs(
           response,
-          mode.name === "on" ? frontRefusal() : frontNotFound(),
+          mode.name === "on" && core ? frontRefusal() : frontNotFound(),
         );
       }
       expectNoSessionRead();
@@ -275,11 +279,14 @@ describe.each(MODES)(
       expectNoSessionRead();
     });
 
+    // N5 part 2 (AL-2671): with OPERATIONS_NAMES unset the operations host
+    // is no longer one of Core's names, so it is refused as an
+    // organization's name, 404, in both modes.
     it("refuses every host while OPERATIONS_NAMES is unset", async () => {
       vi.stubEnv("OPERATIONS_NAMES", "");
       await expectSameAs(
         await proxy(request(mode, "/operator")),
-        mode.name === "on" ? frontRefusal() : frontNotFound(),
+        frontNotFound(),
       );
       expectNoSessionRead();
     });
@@ -500,7 +507,7 @@ describe.each(MODES)(
         await proxy(
           request(mode, "/api/operator/domains", { host: "unlisted.example" }),
         ),
-        mode.name === "on" ? frontRefusal() : frontNotFound(),
+        frontNotFound(),
       );
       expectNoSessionRead();
     });
@@ -634,7 +641,7 @@ describe.each(MODES)(
       for (const path of ["/api/operator/mfa", "/api/operator/history"]) {
         await expectSameAs(
           await proxy(request(mode, path, { host: "unlisted.example" })),
-          mode.name === "on" ? frontRefusal() : frontNotFound(),
+          frontNotFound(),
         );
       }
       expectNoSessionRead();

@@ -153,7 +153,10 @@ describe("on: Next.js App Router transport paths", () => {
     expect(normalizeDonorPath(`/index${rscSuffix}`)).toBe("/");
   });
 
-  it("refuses account segment prefetch paths on site-a and second-a with 404 and zero session reads, and forwards them on home-a with A", async () => {
+  // N5 part 2 (AL-2671): every account path, in every transport form, is
+  // refused on every organization's name before the lookup; home-a no longer
+  // serves any of them.
+  it("refuses account segment prefetch paths on site-a, second-a and home-a with 404, zero lookups and zero session reads", async () => {
     const accountTargets = [
       "/login",
       "/register",
@@ -171,7 +174,7 @@ describe("on: Next.js App Router transport paths", () => {
 
     state.userId = USER_D;
     state.rows = [D_A, D_B];
-    for (const host of [SITE_A, SECOND_A]) {
+    for (const host of [SITE_A, SECOND_A, HOME_A]) {
       for (const p of segmentPaths) {
         state.lookups = [];
         state.sessionReads = 0;
@@ -180,23 +183,12 @@ describe("on: Next.js App Router transport paths", () => {
           `${host} ${p}`,
         );
         expect(state.sessionReads, `${host} ${p}`).toBe(0);
-        expect(state.lookups, `${host} ${p}`).toEqual([host]);
+        expect(state.lookups, `${host} ${p}`).toEqual([]);
       }
-    }
-
-    state.userId = null;
-    for (const p of segmentPaths) {
-      state.lookups = [];
-      const res = await donorModule.proxy(
-        donorRequest(HOME_A, p, { headers: { [NAME]: TB } }),
-      );
-      expect(res.headers.get("x-middleware-next"), p).toBe("1");
-      expect(forwarded(res, NAME), p).toBe(TA);
-      expect(state.lookups, p).toEqual([HOME_A]);
     }
   });
 
-  it("on bare-b refuses root and /workers segment prefetch paths and forwards /login segment prefetch with B", async () => {
+  it("on bare-b refuses root and /workers segment prefetch paths after the lookup and /login segment prefetch before it", async () => {
     state.userId = USER_D;
     state.rows = [D_A, D_B];
     for (const p of [
@@ -216,12 +208,13 @@ describe("on: Next.js App Router transport paths", () => {
 
     state.userId = null;
     state.lookups = [];
-    const loginSeg = await donorModule.proxy(
-      donorRequest(BARE_B, segPath("/login"), { headers: { [NAME]: TA } }),
+    await expectRefused(
+      await donorModule.proxy(
+        donorRequest(BARE_B, segPath("/login"), { headers: { [NAME]: TA } }),
+      ),
+      "bare-b /login segment",
     );
-    expect(loginSeg.headers.get("x-middleware-next")).toBe("1");
-    expect(forwarded(loginSeg, NAME)).toBe(TB);
-    expect(state.lookups).toEqual([BARE_B]);
+    expect(state.lookups).toEqual([]);
   });
 
   it("refuses malformed segment prefetch paths and dashboard segment prefetch paths with 404 and zero lookups", async () => {
@@ -269,12 +262,12 @@ describe("on: Next.js App Router transport paths", () => {
           `${host} ${p}`,
         );
         expect(state.sessionReads, `${host} ${p}`).toBe(0);
-        expect(state.lookups, `${host} ${p}`).toEqual([host]);
+        expect(state.lookups, `${host} ${p}`).toEqual([]);
       }
     }
   });
 
-  it("refuses /login carrying next-router-segment-prefetch header on site-a and forwards it on home-a", async () => {
+  it("refuses /login carrying next-router-segment-prefetch header on site-a and home-a", async () => {
     const headers = {
       rsc: "1",
       "next-router-prefetch": "1",
@@ -289,22 +282,23 @@ describe("on: Next.js App Router transport paths", () => {
       "site-a /login segment-prefetch header",
     );
     expect(state.sessionReads).toBe(0);
-    expect(state.lookups).toEqual([SITE_A]);
+    expect(state.lookups).toEqual([]);
 
     state.userId = null;
     state.lookups = [];
-    const admitted = await donorModule.proxy(
-      donorRequest(HOME_A, "/login", { headers: { ...headers, [NAME]: TB } }),
+    await expectRefused(
+      await donorModule.proxy(
+        donorRequest(HOME_A, "/login", { headers: { ...headers, [NAME]: TB } }),
+      ),
+      "home-a /login segment-prefetch header",
     );
-    expect(admitted.headers.get("x-middleware-next")).toBe("1");
-    expect(forwarded(admitted, NAME)).toBe(TA);
-    expect(state.lookups).toEqual([HOME_A]);
+    expect(state.lookups).toEqual([]);
   });
 
   it("maps leftover .rsc transport paths to their page class and refuses malformed .rsc forms with zero lookups", async () => {
     state.userId = USER_D;
     state.rows = [D_A, D_B];
-    for (const host of [SITE_A, SECOND_A]) {
+    for (const host of [SITE_A, SECOND_A, HOME_A]) {
       for (const p of [`/login${rscSuffix}`, `/donor-dashboard${rscSuffix}`]) {
         state.lookups = [];
         state.sessionReads = 0;
@@ -313,19 +307,10 @@ describe("on: Next.js App Router transport paths", () => {
           `${host} ${p}`,
         );
         expect(state.sessionReads, `${host} ${p}`).toBe(0);
-        expect(state.lookups, `${host} ${p}`).toEqual([host]);
+        expect(state.lookups, `${host} ${p}`).toEqual([]);
       }
     }
-
     state.userId = null;
-    for (const p of [`/login${rscSuffix}`, `/donor-dashboard${rscSuffix}`]) {
-      state.lookups = [];
-      const res = await donorModule.proxy(
-        donorRequest(HOME_A, p, { headers: { [NAME]: TB } }),
-      );
-      expect(res.headers.get("x-middleware-next"), p).toBe("1");
-      expect(forwarded(res, NAME), p).toBe(TA);
-    }
 
     state.lookups = [];
     state.sessionReads = 0;

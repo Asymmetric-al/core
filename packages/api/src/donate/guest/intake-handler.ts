@@ -1,3 +1,4 @@
+import { isOrganizationNameRequest } from "@asym/auth/organization-name";
 import { z } from "zod";
 
 import { quoteGiftProcessingFee } from "../fee-policy";
@@ -306,6 +307,11 @@ export function createGuestIntakeHandler(deps: GuestIntakeDeps) {
     const body = parsed.data;
 
     if (body.mode === "guest" && body.surface === "donor_account")
+      return invalid();
+    if (
+      (body.mode === "signed_in" || body.surface === "donor_account") &&
+      isOrganizationNameRequest(request)
+    )
       return invalid();
 
     if (!body.challengeToken?.trim())

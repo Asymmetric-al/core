@@ -305,7 +305,13 @@ describe.each(["off", "on"] as const)(
         ["/api/media/00000000-0000-4000-8000-000000000001", {}],
         ["/checkout?fund_id=00000000-0000-4000-8000-000000000002", {}],
         ["/api/checkout/config", {}],
-        ["/api/donate", JSON_POST],
+        [
+          "/api/donate",
+          {
+            ...JSON_POST,
+            headers: { ...JSON_POST.headers, origin: `http://${ACTIVE}` },
+          },
+        ],
       ] as Array<[string, Init]>) {
         state.sessionReads = 0;
         const response = await donor.proxy(

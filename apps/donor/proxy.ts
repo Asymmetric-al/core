@@ -1,4 +1,5 @@
 import {
+  ADMIN_DOMAIN_PROBE_PATH,
   answerDomainProbe,
   DOMAIN_PROBE_HEADER,
   DOMAIN_PROBE_PATH,
@@ -8,23 +9,25 @@ import {
   routeToDashboard,
   withoutFrontHeaders,
 } from "@asym/auth/front";
-import { lookUpHomeName } from "@asym/auth/home-name";
-import { createAuthMiddleware } from "@asym/auth/middleware";
+import {
+  anonymousPassThrough,
+  createAuthMiddleware,
+} from "@asym/auth/middleware";
+import {
+  isAnonymousDonorPath,
+  isOrganizationNameRequest,
+  organizationNameRefusal,
+} from "@asym/auth/organization-name";
 import { resolveUserRoleFromDatabase } from "@asym/auth/resolve-user-role";
 import {
-  lookUpVerifiedNameSurfaces,
-  refuseInactiveCustomHost,
+  lookUpVerifiedName,
   verifiedNameUnavailable,
 } from "@asym/auth/verified-name";
 import { isServeUnderPathsEnabled } from "@asym/database/document-reload";
 
-import { homeRedirect } from "./lib/home-redirect";
 import {
   carriesNameGeneration,
-  classifyDonorPath,
-  isDonorExemptPath,
   isGuestGivingOpen,
-  isHomeRedirectPath,
   isUnroutedReservedPath,
   resolveDonorPath,
 } from "./lib/route-policy";
@@ -37,16 +40,10 @@ const GIVING_OPEN = isGuestGivingOpen();
 const authOptions: AuthMiddlewareOptions = {
   publicRoutes: [
     "/",
-    "/about",
     "/auth/callback",
     "/auth/link",
-    "/faq",
-    "/financials",
     "/register",
     "/forgot-password",
-    "/ways-to-give",
-    "/workers",
-    "/sign",
     "/api/auth/demo-account",
     "/sitemap.xml",
     "/robots.txt",
@@ -61,7 +58,8 @@ const authOptions: AuthMiddlewareOptions = {
   ],
   loginPath: "/login",
   redirectAuthenticatedTo: "/donor-dashboard",
-  unauthorizedRedirectTo: "/",
+  unauthorizedRedirectTo: "/no-access",
+  rootRedirect: { signedOut: "/login" },
   // The donor portal acts on the donor row (plan 5.1). Until WP3 resolves the
   // portal host, the tenant is the one of the person's one live donor
   // membership; a person with donor memberships in two tenants is refused.
@@ -72,97 +70,93 @@ const authOptions: AuthMiddlewareOptions = {
 
 const authProxy = createAuthMiddleware(authOptions);
 
-const namedAuthProxy = createAuthMiddleware({
-  ...authOptions,
-  unauthorizedRedirectTo: "/no-access",
-});
-
-export async function proxy(request: NextRequest) {
-  if (!isServeUnderPathsEnabled()) {
-    if (request.nextUrl.pathname === DOMAIN_PROBE_PATH) {
-      return answerDomainProbe({
-        method: request.method,
-        host: request.headers.get("host"),
-        target: "front",
-        header: request.headers.get(DOMAIN_PROBE_HEADER),
-        keys: {
-          key: process.env.FRONT_STAMP_KEY_ADMIN ?? process.env.FRONT_STAMP_KEY,
-          previousKey: process.env.FRONT_STAMP_KEY_PREVIOUS,
-        },
-      });
-    }
-    const inactive = await refuseInactiveCustomHost(request, process.env);
-    if (inactive) return inactive;
-    if (isUnroutedReservedPath(request.nextUrl.pathname)) {
-      return frontNotFound();
-    }
-    return authProxy(withoutFrontHeaders(request));
-  }
-  const routed = await routeToDashboard(request, process.env);
-  if (routed) return routed;
-  if (request.nextUrl.pathname === DOMAIN_PROBE_PATH) {
-    return answerDomainProbe({
-      method: request.method,
-      host: request.headers.get("host"),
-      target: "front",
-      header: request.headers.get(DOMAIN_PROBE_HEADER),
-      keys: {
+function probeKeys() {
+  return isServeUnderPathsEnabled()
+    ? {
         key: process.env.FRONT_STAMP_KEY_ADMIN,
         previousKey: process.env.FRONT_STAMP_KEY_PREVIOUS,
-      },
-    });
-  }
+      }
+    : {
+        key: process.env.FRONT_STAMP_KEY_ADMIN ?? process.env.FRONT_STAMP_KEY,
+        previousKey: process.env.FRONT_STAMP_KEY_PREVIOUS,
+      };
+}
 
-  const cleaned = withoutFrontHeaders(request, { stripForwardedHost: true });
-  const resolved = resolveDonorPath(request.nextUrl.pathname);
-  if (resolved === null) return frontNotFound();
-  if (isUnroutedReservedPath(resolved.pathname)) return frontNotFound();
-  if (resolved.transport === "none" && isDonorExemptPath(resolved.pathname)) {
-    return namedAuthProxy(cleaned);
-  }
-
-  const host = request.headers.get("host")?.trim();
-  if (!host) return frontNotFound();
-
-  const lookup = await lookUpVerifiedNameSurfaces(host, [
-    "donor_account",
-    "website",
-  ]);
-  if (lookup.kind === "unavailable") return verifiedNameUnavailable();
-
-  const { donor_account: asked, website: site } = lookup.decisions;
-  if (
-    site.kind === "admitted" &&
-    asked.kind === "refused" &&
-    asked.reason === "not_home" &&
-    resolved.transport === "none" &&
-    (request.method === "GET" || request.method === "HEAD") &&
-    isHomeRedirectPath(resolved.pathname)
-  ) {
-    const home = await lookUpHomeName(host);
-    if (home.kind === "unavailable") return verifiedNameUnavailable();
-    if (home.kind === "none") return frontNotFound();
-    return homeRedirect(home.host, request.nextUrl, resolved.pathname);
-  }
-
-  const pathClass = classifyDonorPath(resolved.pathname, GIVING_OPEN);
-  const { donor_account: account, website } = lookup.decisions;
-  const admitted =
-    pathClass === "account"
-      ? account
-      : pathClass === "website"
-        ? website
-        : account.kind === "admitted"
-          ? account
-          : website;
-
-  if (admitted.kind !== "admitted") return frontNotFound();
-  return namedAuthProxy(cleaned, {
-    nameTenantId: admitted.tenantId,
-    ...(carriesNameGeneration(resolved.pathname)
-      ? { nameGeneration: admitted.generation }
-      : {}),
+function answerProbe(request: NextRequest) {
+  return answerDomainProbe({
+    method: request.method,
+    host: request.headers.get("host"),
+    target: "front",
+    header: request.headers.get(DOMAIN_PROBE_HEADER),
+    keys: probeKeys(),
   });
+}
+
+async function organizationName(request: NextRequest) {
+  if (request.nextUrl.pathname === DOMAIN_PROBE_PATH) {
+    return answerProbe(request);
+  }
+  if (
+    request.nextUrl.pathname === ADMIN_DOMAIN_PROBE_PATH &&
+    isServeUnderPathsEnabled()
+  ) {
+    return (await routeToDashboard(request, process.env)) ?? frontNotFound();
+  }
+  const resolved = resolveDonorPath(request.nextUrl.pathname);
+  if (resolved === null) return organizationNameRefusal();
+  const onPaths = isServeUnderPathsEnabled();
+  const cleaned = withoutFrontHeaders(request, { stripForwardedHost: onPaths });
+  if (
+    !isAnonymousDonorPath(resolved.pathname, GIVING_OPEN) ||
+    (resolved.transport !== "none" &&
+      (resolved.pathname === "/api" || resolved.pathname.startsWith("/api/")))
+  ) {
+    return organizationNameRefusal();
+  }
+  if (isUnroutedReservedPath(resolved.pathname)) return frontNotFound();
+  const host = request.headers.get("host")?.trim();
+  if (!host) return organizationNameRefusal();
+  const name = await lookUpVerifiedName(host, "website");
+  if (name.kind === "unavailable") return verifiedNameUnavailable();
+  if (name.kind !== "admitted") return frontNotFound();
+  return anonymousPassThrough(
+    cleaned,
+    resolved.pathname,
+    "donor",
+    onPaths
+      ? {
+          nameTenantId: name.tenantId,
+          ...(carriesNameGeneration(resolved.pathname)
+            ? { nameGeneration: name.generation }
+            : {}),
+        }
+      : {},
+  );
+}
+
+export async function proxy(request: NextRequest) {
+  if (isOrganizationNameRequest(request, process.env)) {
+    return organizationName(request);
+  }
+  const onPaths = isServeUnderPathsEnabled();
+  if (onPaths) {
+    const routed = await routeToDashboard(request, process.env);
+    if (routed) return routed;
+  }
+  if (request.nextUrl.pathname === DOMAIN_PROBE_PATH) {
+    return answerProbe(request);
+  }
+  const resolved = resolveDonorPath(request.nextUrl.pathname);
+  if (resolved === null) {
+    if (onPaths || isUnroutedReservedPath(request.nextUrl.pathname)) {
+      return frontNotFound();
+    }
+  } else if (isUnroutedReservedPath(resolved.pathname)) {
+    return frontNotFound();
+  }
+  return authProxy(
+    withoutFrontHeaders(request, { stripForwardedHost: onPaths }),
+  );
 }
 
 export const config = {

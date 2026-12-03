@@ -8,28 +8,32 @@ import { proxy as admin } from "../../../../apps/admin/proxy";
 import { proxy as donor } from "../../../../apps/donor/proxy";
 import { proxy as missionary } from "../../../../apps/missionary/proxy";
 
-const origin = "https://orchard-portal.example.test";
+// N5 part 2 (AL-2671): writes are admitted only on names Core controls, so
+// the shared origin is one of Core's names.
+const origin = "https://app.asymmetric.al";
 const request = (
   path: string,
   headers: Record<string, string>,
   body?: string,
 ) => new NextRequest(`${origin}${path}`, { method: "POST", headers, body });
 
-it.each([
-  "http://orchard.localhost:3030",
-  "http://orchard-portal.localhost:3030",
-])("honors the specific tenant host and port: %s", async (host) => {
-  const write = (source: string) =>
-    new NextRequest(`${host}/api/profile`, {
-      method: "PATCH",
-      headers: { origin: source, "content-type": "application/json" },
-      body: "{}",
-    });
-  expect((await donor(write(host))).headers.get("x-middleware-next")).toBe("1");
-  expect((await donor(write("http://another.localhost:3030"))).status).toBe(
-    403,
-  );
-});
+it.each(["http://localhost:3030", "http://give.asymmetric.al:3030"])(
+  "honors the specific Core host and port: %s",
+  async (host) => {
+    const write = (source: string) =>
+      new NextRequest(`${host}/api/profile`, {
+        method: "PATCH",
+        headers: { origin: source, "content-type": "application/json" },
+        body: "{}",
+      });
+    expect((await donor(write(host))).headers.get("x-middleware-next")).toBe(
+      "1",
+    );
+    expect((await donor(write("http://another.localhost:3030"))).status).toBe(
+      403,
+    );
+  },
+);
 
 it("admits multipart editor uploads only on the care editor's surface", async () => {
   const write = () =>

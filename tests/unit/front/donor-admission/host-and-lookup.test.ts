@@ -112,21 +112,32 @@ describe("on: host handling, lookup unavailability, dashboard handoff and no cro
     }
   });
 
-  it("returns 503 no-store with empty body on every path class when lookup is unavailable", async () => {
+  it("returns 503 no-store with empty body on public paths when lookup is unavailable", async () => {
     state.answer = () => ({ data: null, error: { message: "down" } });
-    for (const path of [
-      "/",
-      "/privacy",
-      "/login",
-      "/donor-dashboard",
-      "/api/profile",
-    ]) {
+    for (const path of ["/", "/privacy"]) {
       state.sessionReads = 0;
       await expectRefused(
         await donorModule.proxy(donorRequest(HOME_A, path)),
         path,
         503,
       );
+      expect(state.sessionReads, path).toBe(0);
+    }
+  });
+
+  // N5 part 2 (AL-2671): sign-in, session pages and the API are refused on
+  // an organization's name before the lookup, so its failure never reaches
+  // them.
+  it("refuses session paths with 404 before the lookup, even while it is unavailable", async () => {
+    state.answer = () => ({ data: null, error: { message: "down" } });
+    for (const path of ["/login", "/donor-dashboard", "/api/profile"]) {
+      state.lookups = [];
+      state.sessionReads = 0;
+      await expectRefused(
+        await donorModule.proxy(donorRequest(HOME_A, path)),
+        path,
+      );
+      expect(state.lookups, path).toEqual([]);
       expect(state.sessionReads, path).toBe(0);
     }
   });
@@ -145,17 +156,26 @@ describe("on: host handling, lookup unavailability, dashboard handoff and no cro
     expect(state.lookups).toEqual([HOME_A]);
   });
 
-  it("routes /admin/... and /missionary/... through routeToDashboard with one lookup of the name for its surface and no donor lookup (D-18, N3 PR 1: the front admits a dashboard by the verified-name lookup; FRONT_NAMES is gone)", async () => {
+  // N5 part 2 (AL-2671): the front routes /admin and /missionary only on
+  // Core's names; on an organization's name they are refused before any
+  // lookup or rewrite.
+  it("routes /admin/... and /missionary/... through routeToDashboard on Core's name, with no lookup", async () => {
     for (const [path, upstream] of [
       ["/admin/donors", "http://localhost:25161/admin/donors"],
       ["/missionary/donors", "http://localhost:25162/missionary/donors"],
     ] as const) {
       state.lookups = [];
       state.lookupClients = 0;
-      const res = await donorModule.proxy(donorRequest(HOME_A, path));
+      const res = await donorModule.proxy(
+        donorRequest("localhost:25160", path),
+      );
       expect(res.headers.get("x-middleware-rewrite"), path).toBe(upstream);
-      expect(state.lookups, path).toEqual([HOME_A]);
-      expect(state.lookupClients, path).toBe(1);
+      expect(state.lookups, path).toEqual([]);
+
+      const refused = await donorModule.proxy(donorRequest(HOME_A, path));
+      await expectRefused(refused, `${HOME_A} ${path}`);
+      expect(refused.headers.get("x-middleware-rewrite"), path).toBeNull();
+      expect(state.lookups, path).toEqual([]);
     }
   });
 

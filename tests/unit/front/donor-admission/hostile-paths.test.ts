@@ -193,7 +193,9 @@ describe("on: hostile paths", () => {
     },
   );
 
-  it("refuses percent-encoded and trailing-slash account paths on site-a, while admitting /LOGIN and /loginx as website", async () => {
+  // N5 part 2 (AL-2671): an account path, however it is spelled, is refused
+  // on an organization's name before the lookup.
+  it("refuses percent-encoded and trailing-slash account paths on site-a before the lookup, while admitting /LOGIN and /loginx as website", async () => {
     state.userId = USER_D;
     state.rows = [D_A, D_B];
     for (const path of [
@@ -210,7 +212,7 @@ describe("on: hostile paths", () => {
         path,
       );
       expect(state.sessionReads, path).toBe(0);
-      expect(state.lookups, path).toEqual([SITE_A]);
+      expect(state.lookups, path).toEqual([]);
     }
 
     for (const path of ["/LOGIN", "/loginx"]) {
@@ -220,7 +222,9 @@ describe("on: hostile paths", () => {
     }
   });
 
-  it("on bare-b refuses /%2fprivacy with zero lookups, refuses website bypasses, and forwards /privacy/", async () => {
+  // N5 part 2 (AL-2671): a name with no website surface serves nothing, so
+  // bare-b refuses /privacy/ after its lookup; site-a forwards it.
+  it("on bare-b refuses /%2fprivacy with zero lookups, refuses website bypasses and /privacy/, and site-a forwards /privacy/", async () => {
     state.lookups = [];
     state.sessionReads = 0;
     await expectRefused(
@@ -241,9 +245,13 @@ describe("on: hostile paths", () => {
       expect(state.sessionReads, path).toBe(0);
     }
 
-    const privacy = await donorModule.proxy(donorRequest(BARE_B, "/privacy/"));
+    await expectRefused(
+      await donorModule.proxy(donorRequest(BARE_B, "/privacy/")),
+      "bare-b /privacy/",
+    );
+    const privacy = await donorModule.proxy(donorRequest(SITE_A, "/privacy/"));
     expect(privacy.headers.get("x-middleware-next")).toBe("1");
-    expect(forwarded(privacy, NAME)).toBe(TB);
+    expect(forwarded(privacy, NAME)).toBe(TA);
   });
 
   it("refuses any encoded slash (%2F or %2f) anywhere in the raw path with 404 and zero lookups", async () => {
@@ -408,26 +416,22 @@ describe("on: hostile paths", () => {
         expect(state.lookups, hostilePath).toEqual([BARE_B]);
         expect(state.sessionReads, hostilePath).toBe(0);
       } else {
+        // N5 part 2 (AL-2671): an account form is refused on every
+        // organization's name before the lookup.
         state.userId = USER_D;
         state.rows = [D_A, D_B];
-        state.lookups = [];
-        state.sessionReads = 0;
-        await expectRefused(
-          await donorModule.proxy(donorRequest(SITE_A, hostilePath)),
-          `site-a ${hostilePath}: ${reason}`,
-        );
-        expect(state.lookups, hostilePath).toEqual([SITE_A]);
-        expect(state.sessionReads, hostilePath).toBe(0);
-
-        state.userId = null;
-        const onBareB = await donorModule.proxy(
-          donorRequest(BARE_B, hostilePath, { headers: { [NAME]: TA } }),
-        );
-        expect(
-          onBareB.headers.get("x-middleware-next"),
-          `${hostilePath}: ${reason}`,
-        ).toBe("1");
-        expect(forwarded(onBareB, NAME), hostilePath).toBe(TB);
+        for (const host of [SITE_A, BARE_B]) {
+          state.lookups = [];
+          state.sessionReads = 0;
+          await expectRefused(
+            await donorModule.proxy(
+              donorRequest(host, hostilePath, { headers: { [NAME]: TA } }),
+            ),
+            `${host} ${hostilePath}: ${reason}`,
+          );
+          expect(state.lookups, hostilePath).toEqual([]);
+          expect(state.sessionReads, hostilePath).toBe(0);
+        }
       }
     }
   });

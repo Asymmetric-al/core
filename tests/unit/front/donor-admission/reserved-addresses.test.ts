@@ -3,7 +3,7 @@ import path from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { donorRequest, expectRefused, HOME_A, resetOnMode } from "./fixtures";
+import { donorRequest, expectRefused, resetOnMode } from "./fixtures";
 
 import type { Answer, Init } from "./fixtures";
 
@@ -77,6 +77,10 @@ vi.mock("@supabase/supabase-js", () => ({
   },
 }));
 
+// N5 part 2: Core own donor name; an organization name refuses all of
+// these before this rule (organization-name-refusals.test.ts).
+const CORE_DONOR = "localhost:25160";
+
 const donorModule = await import("../../../../apps/donor/proxy");
 
 function routedFirstSegments(dir: string): string[] {
@@ -107,7 +111,7 @@ async function expectReservedMiss(path: string, init: Init = {}) {
   state.lookupClients = 0;
   const label = `${init.method ?? "GET"} ${path}`;
   await expectRefused(
-    await donorModule.proxy(donorRequest(HOME_A, path, init)),
+    await donorModule.proxy(donorRequest(CORE_DONOR, path, init)),
     label,
   );
   expect(state.sessionReads, `${label}: the auth proxy ran`).toBe(0);
@@ -116,7 +120,7 @@ async function expectReservedMiss(path: string, init: Init = {}) {
 }
 
 async function expectNotReservedMiss(path: string) {
-  const response = await donorModule.proxy(donorRequest(HOME_A, path));
+  const response = await donorModule.proxy(donorRequest(CORE_DONOR, path));
   expect(response.status, path).not.toBe(404);
 }
 
@@ -214,15 +218,13 @@ describe.each([
   },
 );
 
-const CORE_DONOR = "localhost:25160";
-
 async function expectCheckoutConfigPassed() {
   const response = await donorModule.proxy(
-    donorRequest(HOME_A, "/api/checkout/config", {
+    donorRequest(CORE_DONOR, "/api/checkout/config", {
       method: "POST",
       headers: {
         "content-type": "application/json",
-        origin: `http://${HOME_A}`,
+        origin: `http://${CORE_DONOR}`,
       },
       body: "{}",
     }),
@@ -251,7 +253,7 @@ describe("on: a reserved first segment no donor route serves answers 404 before 
       ["/admin/x", "http://localhost:25161/admin/x"],
       ["/missionary/x", "http://localhost:25162/missionary/x"],
     ] as const) {
-      const response = await donorModule.proxy(donorRequest(HOME_A, path));
+      const response = await donorModule.proxy(donorRequest(CORE_DONOR, path));
       expect(response.headers.get("x-middleware-rewrite"), path).toBe(origin);
     }
   });

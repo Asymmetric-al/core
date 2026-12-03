@@ -102,7 +102,11 @@ describe("on: refused names return 404 no-store with empty body, no Set-Cookie a
       const response = await donorModule.proxy(donorRequest(host, path, init));
       await expectRefused(response, `${host} ${label}`);
       expect(state.sessionReads).toBe(0);
-      expect(state.lookups).toEqual([host]);
+      // N5 part 2 (AL-2671): sign-in, session pages and the API are refused
+      // on an organization's name before the lookup.
+      expect(state.lookups).toEqual(
+        path === "/" || path === "/workers" ? [host] : [],
+      );
     });
   }
 });

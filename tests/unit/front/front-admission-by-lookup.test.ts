@@ -134,12 +134,18 @@ function expectRefused(response: Response, label: string, status = 404) {
   expect(rewrite(response), label).toBeNull();
 }
 
-describe("on: the front admits a dashboard by the verified-name lookup, with no list of names", () => {
-  it("routes a.test/admin/login to the staff app with a valid stamp, FRONT_NAMES unset (base: 404)", async () => {
-    const response = await atFront("a.test", "/admin/login");
+// N5 part 2 (AL-2671): the front admits a dashboard on Core's own names only,
+// by the one Core-name rule and with no lookup. An organization's name, ready
+// or active, home or not, reaches neither Mission Control nor the missionary
+// workspace, and the lookup's answer or failure never decides it.
+const CORE = "give.asymmetric.al";
+
+describe("on: the front admits a dashboard on Core's name only, with no lookup", () => {
+  it("routes give.asymmetric.al/admin/login to the staff app with a valid stamp and no lookup", async () => {
+    const response = await atFront(CORE, "/admin/login");
     expect(rewrite(response)).toBe(`${ADMIN_INTERNAL}/admin/login`);
     const origin = forwarded(response, FRONT_ORIGIN_HEADER);
-    expect(origin).toBe("http://a.test");
+    expect(origin).toBe(`http://${CORE}`);
     expect(
       await verifyFrontStamp(
         origin,
@@ -148,80 +154,40 @@ describe("on: the front admits a dashboard by the verified-name lookup, with no 
         { key: adminKey },
       ),
     ).toBe(true);
-  });
-
-  it("routes a ready home for staff and refuses it for the missionary workspace, which needs an active one (base: both routed when listed)", async () => {
-    vi.stubEnv("FRONT_NAMES", "r.test");
-    const admin = await atFront("r.test", "/admin/x");
-    expect(rewrite(admin)).toBe(`${ADMIN_INTERNAL}/admin/x`);
-    const missionary = await atFront("r.test", "/missionary/x");
-    expectRefused(missionary, "r.test /missionary/x");
-    expect(rewrite(missionary)).toBeNull();
+    expect(state.lookups).toEqual([]);
   });
 
   it.each([
+    ["a.test", "/admin/x", "an active home"],
+    ["a.test", "/missionary/x", "an active home"],
+    ["r.test", "/admin/x", "a ready home"],
     ["w.test", "/admin/x", "active but not home, website only"],
-    ["w.test", "/missionary/x", "active but not home, website only"],
-    ["u.test", "/admin/x", "no row"],
     ["u.test", "/missionary/x", "no row"],
   ])(
-    "refuses %s%s 404 no-store with no rewrite: %s, though FRONT_NAMES lists it (base: routed)",
+    "refuses %s%s 404 no-store with no rewrite and no lookup: %s, even listed in FRONT_NAMES",
     async (host, path) => {
       vi.stubEnv("FRONT_NAMES", host);
       expectRefused(await atFront(host, path), `${host}${path}`);
+      expect(state.lookups).toEqual([]);
     },
   );
 
-  it.each([
-    ["the lookup errs", { data: null, error: { message: "boom" } }],
-    ["the lookup returns two rows", { data: [{}, {}], error: null }],
-  ] as const)(
-    "answers /admin/x 503 no-store when %s, never as admitted (base: FRONT_NAMES decides)",
-    async (_label, answer) => {
-      vi.stubEnv("FRONT_NAMES", "a.test");
-      state.answer = () => answer;
-      expectRefused(await atFront("a.test", "/admin/x"), "/admin/x", 503);
-    },
-  );
-
-  it("makes one lookup for /admin/x (base: none)", async () => {
-    await atFront("a.test", "/admin/x");
-    expect(state.lookups).toEqual(["a.test"]);
+  it("never lets the lookup's failure decide /admin/x", async () => {
+    state.answer = () => ({ data: null, error: { message: "boom" } });
+    expectRefused(await atFront("a.test", "/admin/x"), "a.test /admin/x");
+    expect(rewrite(await atFront(CORE, "/admin/x"))).toBe(
+      `${ADMIN_INTERNAL}/admin/x`,
+    );
+    expect(state.lookups).toEqual([]);
   });
 
-  it("makes one lookup for /donor-dashboard (guard)", async () => {
-    await atFront("a.test", "/donor-dashboard");
-    expect(state.lookups).toHaveLength(1);
+  it("makes no lookup for /donor-dashboard on an organization's name (guard)", async () => {
+    expectRefused(await atFront("a.test", "/donor-dashboard"), "dashboard");
+    expect(state.lookups).toEqual([]);
   });
 
-  it.each(["A.TEST", "a.test."])(
-    "looks up, for Host %s, the same bytes the staff app's lookup reads from the stamp (base: the front looks nothing up)",
-    async (host) => {
-      vi.stubEnv("FRONT_NAMES", folded(host));
-      const routed = await atFront(host, "/admin/x");
-      const frontLookups = [...state.lookups];
-      expect(frontLookups).toHaveLength(1);
-      const origin = forwarded(routed, FRONT_ORIGIN_HEADER)!;
-      const stamp = forwarded(routed, FRONT_STAMP_HEADER)!;
-      vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
-      vi.stubEnv("FRONT_STAMP_KEY", adminKey);
-      state.lookups = [];
-      await adminModule.proxy(
-        new NextRequest(`${ADMIN_INTERNAL}/admin/x`, {
-          headers: {
-            host: ADMIN_INTERNAL.slice("http://".length),
-            [FRONT_ORIGIN_HEADER]: origin,
-            [FRONT_STAMP_HEADER]: stamp,
-          },
-          nextConfig: { basePath: "/admin" },
-        }),
-      );
-      expect(state.lookups).toEqual(frontLookups);
-    },
-  );
-
-  it("strips a client x-asym-name-generation from the front's rewrite (base: forwarded)", async () => {
-    const response = await atFront("a.test", "/admin/x", { [GENERATION]: "7" });
+  it("strips a client x-asym-name-generation from the front's rewrite", async () => {
+    const response = await atFront(CORE, "/admin/x", { [GENERATION]: "7" });
     expect(rewrite(response)).toBe(`${ADMIN_INTERNAL}/admin/x`);
     expect(forwarded(response, GENERATION)).toBeNull();
   });

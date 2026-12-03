@@ -107,70 +107,63 @@ beforeEach(() => {
   state.homeReads = [];
 });
 
-async function expectHomeRedirect(response: Response, path: string) {
-  expect(response.status, path).toBe(307);
-  expect(response.headers.get("location"), path).toBe(
-    `http://home-a.localhost:25160${path}`,
-  );
-  expect(response.headers.get("cache-control"), path).toBe("no-store");
-  expect(response.headers.get("referrer-policy"), path).toBe("no-referrer");
-  expect(await response.text(), path).toBe("");
-  expect(response.headers.get("set-cookie"), path).toBeNull();
-  expect(response.headers.get("x-middleware-next"), path).toBeNull();
-}
-
 afterEach(() => {
   vi.unstubAllEnvs();
 });
 
+// N5 part 2 (AL-2671): an organization's name serves its website and nothing
+// else. Sign-in, sign-up, recovery, the callbacks, the dashboard, the API and
+// every other account path are refused there before the lookup, with no home
+// read and no session read; there is no redirect to a home name any more.
+const ACCOUNT_PATHS = [
+  "/login",
+  "/register",
+  "/forgot-password",
+  "/forgot-password/callback",
+  "/auth/callback",
+  "/donor-dashboard",
+  "/donor-dashboard/settings",
+  "/checkout",
+  "/no-access",
+  "/api/profile",
+];
+
+async function expectAccountPathsRefused(host: string) {
+  state.userId = USER_D;
+  state.rows = [D_A, D_B];
+  for (const path of ACCOUNT_PATHS) {
+    state.lookups = [];
+    state.homeReads = [];
+    state.sessionReads = 0;
+    await expectRefused(
+      await donorModule.proxy(donorRequest(host, path)),
+      `${host} ${path}`,
+    );
+    expect(state.sessionReads, path).toBe(0);
+    expect(state.lookups, path).toEqual([]);
+    expect(state.homeReads, path).toEqual([]);
+  }
+  state.userId = null;
+}
+
 describe("on: per-surface path admission across bare-b, site-a, second-a and ready-b", () => {
-  it("bare-b refuses website paths and forwards account and both paths with B", async () => {
-    for (const path of ["/", "/workers"]) {
+  it("bare-b, with no website surface, refuses every path", async () => {
+    for (const path of ["/", "/workers", "/privacy", "/terms"]) {
       state.lookups = [];
       state.sessionReads = 0;
       await expectRefused(
-        await donorModule.proxy(donorRequest(BARE_B, path)),
+        await donorModule.proxy(
+          donorRequest(BARE_B, path, { headers: { [NAME]: TA } }),
+        ),
         path,
       );
       expect(state.sessionReads).toBe(0);
       expect(state.lookups).toEqual([BARE_B]);
     }
-
-    state.userId = USER_D;
-    state.rows = [D_A, D_B];
-    for (const path of ["/login", "/donor-dashboard", "/privacy"]) {
-      state.lookups = [];
-      const req = donorRequest(BARE_B, path, { headers: { [NAME]: TA } });
-      const res = await donorModule.proxy(req);
-      if (path === "/login") {
-        expect(res.status, path).toBe(307);
-        expect(new URL(res.headers.get("location")!).pathname).toBe(
-          "/donor-dashboard",
-        );
-      } else {
-        expect(res.headers.get("x-middleware-next"), path).toBe("1");
-        expect(forwarded(res, NAME), path).toBe(TB);
-      }
-      expect(state.lookups).toEqual([BARE_B]);
-    }
-
-    state.userId = null;
-    for (const path of [
-      "/login",
-      "/privacy",
-      "/terms",
-      "/cookies",
-      "/help/about",
-    ]) {
-      const res = await donorModule.proxy(
-        donorRequest(BARE_B, path, { headers: { [NAME]: TA } }),
-      );
-      expect(res.headers.get("x-middleware-next"), path).toBe("1");
-      expect(forwarded(res, NAME), path).toBe(TB);
-    }
+    await expectAccountPathsRefused(BARE_B);
   });
 
-  it("site-a forwards website and both paths with A, sends the four account roots home and refuses every other account path (D-18: AL-2676: WP3b part 2 redirects sign-up, recovery, the callback and the dashboard of a Site name to home)", async () => {
+  it("site-a forwards website and both paths with A and refuses every account path before the lookup", async () => {
     for (const path of [
       "/",
       "/workers",
@@ -185,80 +178,18 @@ describe("on: per-surface path admission across bare-b, site-a, second-a and rea
       expect(res.headers.get("x-middleware-next"), path).toBe("1");
       expect(forwarded(res, NAME), path).toBe(TA);
     }
-
-    const redirectedPaths = [
-      "/register",
-      "/forgot-password",
-      "/forgot-password/callback",
-      "/auth/callback",
-      "/donor-dashboard",
-      "/donor-dashboard/settings",
-    ];
-    const accountPaths = ["/login", "/checkout", "/no-access", "/api/profile"];
-    state.userId = USER_D;
-    state.rows = [D_A, D_B];
-    for (const path of redirectedPaths) {
-      state.lookups = [];
-      state.homeReads = [];
-      state.sessionReads = 0;
-      await expectHomeRedirect(
-        await donorModule.proxy(donorRequest(SITE_A, path)),
-        path,
-      );
-      expect(state.sessionReads).toBe(0);
-      expect(state.lookups).toEqual([SITE_A]);
-      expect(state.homeReads).toEqual([SITE_A]);
-    }
-    for (const path of accountPaths) {
-      state.lookups = [];
-      state.homeReads = [];
-      state.sessionReads = 0;
-      await expectRefused(
-        await donorModule.proxy(donorRequest(SITE_A, path)),
-        path,
-      );
-      expect(state.sessionReads).toBe(0);
-      expect(state.lookups).toEqual([SITE_A]);
-      expect(state.homeReads).toEqual([]);
-    }
+    await expectAccountPathsRefused(SITE_A);
   });
 
-  it("second-a forwards website paths with A, sends the four account roots home and refuses every other account path (D-18: AL-2676: WP3b part 2 redirects sign-up, recovery, the callback and the dashboard of a Site name to home)", async () => {
+  it("second-a forwards website paths with A and refuses every account path before the lookup", async () => {
     const home = await donorModule.proxy(donorRequest(SECOND_A, "/"));
     expect(home.headers.get("x-middleware-next")).toBe("1");
     expect(forwarded(home, NAME)).toBe(TA);
+    await expectAccountPathsRefused(SECOND_A);
+  });
 
-    state.userId = USER_D;
-    state.rows = [D_A, D_B];
-    for (const path of [
-      "/register",
-      "/forgot-password",
-      "/auth/callback",
-      "/donor-dashboard",
-    ]) {
-      state.lookups = [];
-      state.homeReads = [];
-      state.sessionReads = 0;
-      await expectHomeRedirect(
-        await donorModule.proxy(donorRequest(SECOND_A, path)),
-        path,
-      );
-      expect(state.sessionReads).toBe(0);
-      expect(state.lookups).toEqual([SECOND_A]);
-      expect(state.homeReads).toEqual([SECOND_A]);
-    }
-    for (const path of ["/login", "/checkout", "/no-access", "/api/profile"]) {
-      state.lookups = [];
-      state.homeReads = [];
-      state.sessionReads = 0;
-      await expectRefused(
-        await donorModule.proxy(donorRequest(SECOND_A, path)),
-        path,
-      );
-      expect(state.sessionReads).toBe(0);
-      expect(state.lookups).toEqual([SECOND_A]);
-      expect(state.homeReads).toEqual([]);
-    }
+  it("home-a, a home name, refuses every account path before the lookup too", async () => {
+    await expectAccountPathsRefused(HOME_A);
   });
 });
 
@@ -291,14 +222,16 @@ describe("AL-2681 PR 2b item zero 3: the giving routes on a website-only name, b
     }
   });
 
-  it("on, giving open: an account-only home forwards the checkout with its organization, signed out, for account mode", async () => {
+  // N5 part 2 (AL-2671): a name with no website surface serves no giving.
+  it("on, giving open: an account-only home refuses the checkout", async () => {
     openGiving();
     const proxy = await freshProxy();
-    const res = await proxy(
-      donorRequest(BARE_B, "/checkout", { headers: { [NAME]: TA } }),
+    await expectRefused(
+      await proxy(
+        donorRequest(BARE_B, "/checkout", { headers: { [NAME]: TA } }),
+      ),
+      "bare-b /checkout",
     );
-    expect(res.headers.get("x-middleware-next")).toBe("1");
-    expect(forwarded(res, NAME)).toBe(TB);
   });
 
   it.each([
@@ -320,19 +253,23 @@ describe("AL-2681 PR 2b item zero 3: the giving routes on a website-only name, b
   it("off, giving open: the checkout is not a protected path, so a signed-out visitor is not sent to sign-in", async () => {
     openGiving();
     const proxy = await freshProxy();
-    state.offMode = true;
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", "");
     const res = await proxy(donorRequest(SITE_A, "/checkout"));
     expect(res.status).not.toBe(307);
     expect(res.headers.get("x-middleware-next")).toBe("1");
   });
 
-  it("guard: off, giving closed: a signed-out visitor to the checkout is sent to sign-in with the gift kept", async () => {
-    state.offMode = true;
+  // N5 part 2 (AL-2671): signed-in giving lives on Core's name only; an
+  // organization's name refuses the closed checkout outright.
+  it("guard: off, giving closed: a signed-out visitor to the checkout on Core's name is sent to sign-in with the gift kept, and refused on an organization's name", async () => {
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", "");
     const proxy = await freshProxy();
+    await expectRefused(
+      await proxy(donorRequest(SITE_A, "/checkout?fund_id=f-1&amount=25")),
+      "site-a /checkout",
+    );
     const res = await proxy(
-      donorRequest(SITE_A, "/checkout?fund_id=f-1&amount=25"),
+      donorRequest("localhost:25160", "/checkout?fund_id=f-1&amount=25"),
     );
     expect(res.status).toBe(307);
     const location = new URL(res.headers.get("location")!);
@@ -344,8 +281,11 @@ describe("AL-2681 PR 2b item zero 3: the giving routes on a website-only name, b
 const GENERATION = "x-asym-name-generation";
 const DOORWAY = `/auth/link/${"a".repeat(43)}`;
 
-describe("AL-2671 N4 2a: the donor doorway and the recovery request carry the name's generation, no other donor path does", () => {
-  it("on a home, the doorway and the recovery request are forwarded with the name's organization and generation, signed out", async () => {
+// N5 part 2 (AL-2671): the doorway, recovery, registration and the change of
+// e-mail live on Core's names only. On an organization's name, a home among
+// them, they are refused before the lookup and carry nothing.
+describe("AL-2671 N4 2a: the donor doorway and the recovery request on an organization's name", () => {
+  it("on a home, the doorway and the recovery request are refused before the lookup", async () => {
     for (const [path, method] of [
       [DOORWAY, "GET"],
       [DOORWAY, "POST"],
@@ -367,14 +307,13 @@ describe("AL-2671 N4 2a: the donor doorway and the recovery request carry the na
           },
         }),
       );
-      expect(res.headers.get("x-middleware-next"), path).toBe("1");
-      expect(forwarded(res, NAME), path).toBe(TA);
-      expect(forwarded(res, GENERATION), path).toBe("3");
-      expect(state.lookups, path).toEqual([HOME_A]);
+      await expectRefused(res, path);
+      expect(forwarded(res, GENERATION), path).toBeNull();
+      expect(state.lookups, path).toEqual([]);
     }
   });
 
-  it("forwards a signed-in donor's change of e-mail request with the name's organization and generation (N4 2c, ruling D3)", async () => {
+  it("refuses a signed-in donor's change of e-mail request there (N4 2c, ruling D3)", async () => {
     state.userId = USER_D;
     state.rows = [D_A];
     const res = await donorModule.proxy(
@@ -387,9 +326,8 @@ describe("AL-2671 N4 2a: the donor doorway and the recovery request carry the na
         },
       }),
     );
-    expect(res.headers.get("x-middleware-next")).toBe("1");
-    expect(forwarded(res, NAME)).toBe(TA);
-    expect(forwarded(res, GENERATION)).toBe("3");
+    await expectRefused(res, "email-change");
+    expect(state.sessionReads).toBe(0);
   });
 
   it("guard: every other donor path keeps forwarding the organization alone, whatever the client sends", async () => {
