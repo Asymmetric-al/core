@@ -365,3 +365,18 @@ describe("AL-2681 part C item zero, item 58: the guest giving journeys start whe
     ).toBe(true);
   });
 });
+
+describe("AL-2671 N6 pull request 1: the session cookie journey starts the stack", () => {
+  it.each([
+    "packages/database/session-cookie.ts",
+    "packages/database/document-session.ts",
+    "packages/database/supabase/server.ts",
+    "packages/database/supabase/client.ts",
+    "packages/api/src/operator/**",
+    "apps/admin/app/api/operator/**",
+    "apps/*/app/api/auth/**",
+    "tests/e2e/auth-session-cookie.spec.ts",
+  ])("starts the journeys when %s changes", (file) => {
+    expect(paths).toContain(file);
+  });
+});

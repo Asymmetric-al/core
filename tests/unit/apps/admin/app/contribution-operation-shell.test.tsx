@@ -241,54 +241,53 @@ function makeStalePostingDetail(input: {
   };
 }
 
-const STALE_POSTING_CASES = (
-  ["approve_staged_gift", "retry_staged_gift"] as const
-).flatMap((actionType, actionIndex) =>
-  (["failed", "ready_to_post", "posted"] as const).flatMap(
-    (stagedGiftStatus, statusIndex) =>
-      (
-        [
-          { name: "no failed scope", failedScopes: [] },
-          {
-            name: "a parent failure",
-            failedScopes: [{ scope: "parent" as const }],
-          },
-          {
-            name: "a designation failure",
-            failedScopes: [
-              {
-                scope: "designation" as const,
-                allocationId: `00000000-0000-4000-8000-${String(
-                  actionIndex * 100 + statusIndex * 10 + 1,
-                ).padStart(12, "0")}`,
-              },
-            ],
-          },
-          {
-            name: "mixed parent and designation failures",
-            failedScopes: [
-              { scope: "parent" as const },
-              {
-                scope: "designation" as const,
-                allocationId: `00000000-0000-4000-8000-${String(
-                  actionIndex * 100 + statusIndex * 10 + 2,
-                ).padStart(12, "0")}`,
-              },
-            ],
-          },
-        ] satisfies Array<{
-          name: string;
-          failedScopes: CrmPostFailedScope[];
-        }>
-      ).map((scopeCase, scopeIndex) => ({
-        ...scopeCase,
-        actionType,
-        stagedGiftStatus,
-        donationId: `00000000-0000-4000-8000-${String(
-          actionIndex * 100 + statusIndex * 10 + scopeIndex + 1000,
-        ).padStart(12, "0")}`,
-      })),
-  ),
+const STALE_POSTING_CASES = (["retry_staged_gift"] as const).flatMap(
+  (actionType, actionIndex) =>
+    (["failed", "ready_to_post", "posted"] as const).flatMap(
+      (stagedGiftStatus, statusIndex) =>
+        (
+          [
+            { name: "no failed scope", failedScopes: [] },
+            {
+              name: "a parent failure",
+              failedScopes: [{ scope: "parent" as const }],
+            },
+            {
+              name: "a designation failure",
+              failedScopes: [
+                {
+                  scope: "designation" as const,
+                  allocationId: `00000000-0000-4000-8000-${String(
+                    actionIndex * 100 + statusIndex * 10 + 1,
+                  ).padStart(12, "0")}`,
+                },
+              ],
+            },
+            {
+              name: "mixed parent and designation failures",
+              failedScopes: [
+                { scope: "parent" as const },
+                {
+                  scope: "designation" as const,
+                  allocationId: `00000000-0000-4000-8000-${String(
+                    actionIndex * 100 + statusIndex * 10 + 2,
+                  ).padStart(12, "0")}`,
+                },
+              ],
+            },
+          ] satisfies Array<{
+            name: string;
+            failedScopes: CrmPostFailedScope[];
+          }>
+        ).map((scopeCase, scopeIndex) => ({
+          ...scopeCase,
+          actionType,
+          stagedGiftStatus,
+          donationId: `00000000-0000-4000-8000-${String(
+            actionIndex * 100 + statusIndex * 10 + scopeIndex + 1000,
+          ).padStart(12, "0")}`,
+        })),
+    ),
 );
 
 /**
@@ -908,6 +907,57 @@ describe("ContributionOperationShell", () => {
     const body = JSON.parse((actionCall![1] as RequestInit).body as string);
     expect(body.stagedGiftId).toBe("staged-1");
     expect(body.payload).toEqual({});
+  });
+
+  it("AL-2681 #2857 item 23: shows the superseded receipt message when a newer correction replaced this one", async () => {
+    const fetchMock = fetchMockForShell({
+      auditEventId: "audit-superseded-1",
+      approvalStatus: "applied",
+      receiptOutcome: {
+        status: "superseded",
+        reason:
+          "A newer correction has replaced this one; its receipt was sent, so this correction's receipt was not sent.",
+        snapshotId: null,
+        affectedFields: ["amount"],
+        requested: { choice: "email" },
+        confirmed: { choice: "email" },
+      },
+      taskIds: [],
+      canonicalContribution: {},
+    });
+    Object.defineProperty(globalThis, "fetch", {
+      configurable: true,
+      value: fetchMock,
+    });
+
+    const view = render(
+      <QueryProvider>
+        <ContributionOperationShell
+          open
+          onClose={vi.fn()}
+          operation={OPERATION_DEFINITIONS.resend_receipt!}
+          donationId={DONATION_ID}
+          sourceSurface="donor_crm_record"
+        />
+      </QueryProvider>,
+    );
+
+    await view.findByText("$250.00", {}, { timeout: 10_000 });
+    const sendReceipt = view.getByRole("button", { name: "Resend receipt" });
+    await waitFor(() =>
+      expect((sendReceipt as HTMLButtonElement).disabled).toBe(false),
+    );
+    fireEvent.click(sendReceipt);
+
+    await view.findByTestId("operation-result-panel");
+    expect(
+      view.getByText("Receipt: Superseded by a later correction"),
+    ).toBeTruthy();
+    expect(
+      view.getByText(
+        /A newer correction has replaced this one; its receipt was sent/i,
+      ),
+    ).toBeTruthy();
   });
 
   it.each(STALE_POSTING_CASES)(

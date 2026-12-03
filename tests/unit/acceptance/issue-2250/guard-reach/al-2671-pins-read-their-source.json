@@ -1,0 +1,5 @@
+{
+  "pullRequest": 2793,
+  "reasons": ["D-18: AL-2671: one item per line"],
+  "entries": ["private.share_lock_site_domain(uuid,text) EXECUTE"]
+}

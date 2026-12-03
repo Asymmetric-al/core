@@ -278,6 +278,89 @@ function createStub(state: StubState): AdminSupabaseClient {
     from(table: string) {
       return new QueryBuilder(table, state);
     },
+    async rpc(name: string, args: Record<string, unknown> = {}) {
+      if (name === "apply_contribution_adjustment_locked") {
+        const key = args.p_idempotency_key;
+        const existing =
+          typeof key === "string"
+            ? state.adjustments.find((row) => row.idempotency_key === key)
+            : undefined;
+        if (existing) {
+          return {
+            data: [
+              {
+                adjustment_id: existing.id,
+                reused: true,
+                existing_donation_id: existing.donation_id,
+                existing_adjustment_type: existing.adjustment_type,
+                existing_effective_values: existing.effective_values,
+                decision_recorded: Boolean(args.p_correction_request_id),
+              },
+            ],
+            error: null,
+          };
+        }
+        state.insertCount += 1;
+        const row = {
+          id: `adj-${state.insertCount}`,
+          tenant_id: args.p_tenant_id,
+          donation_id: args.p_donation_id,
+          adjustment_type: args.p_adjustment_type,
+          status: "applied",
+          effective_values: args.p_effective_values ?? {},
+          reason: args.p_reason,
+          actor_profile_id: args.p_actor_profile_id ?? null,
+          source_surface: args.p_source_surface,
+          base_revision: args.p_base_revision,
+          idempotency_key: args.p_idempotency_key ?? null,
+          created_at: `2026-06-0${state.insertCount}T00:00:00.000Z`,
+        };
+        state.adjustments.push(row);
+        return {
+          data: [
+            {
+              adjustment_id: row.id,
+              reused: false,
+              existing_donation_id: row.donation_id,
+              existing_adjustment_type: row.adjustment_type,
+              existing_effective_values: row.effective_values,
+              decision_recorded: Boolean(args.p_correction_request_id),
+            },
+          ],
+          error: null,
+        };
+      }
+      if (name === "check_correction_receipt_claim_current") {
+        return { data: true, error: null };
+      }
+      if (name !== "claim_correction_receipt_snapshot") {
+        return { data: null, error: null };
+      }
+      state.snapshots ??= [];
+      const row = {
+        id: `snap-${state.snapshots.length + 1}`,
+        tenant_id: args.p_tenant_id,
+        donation_id: args.p_donation_id,
+        adjustment_id: args.p_adjustment_id ?? null,
+        kind: args.p_kind,
+        content: args.p_content ?? {},
+        created_at: new Date().toISOString(),
+      };
+      state.snapshots.push(row);
+      return {
+        data: [
+          {
+            outcome: "proceed",
+            snapshot_id: row.id,
+            snapshot_created_at: row.created_at,
+            snapshot_content: row.content,
+            last_send_status: null,
+            is_superseded: false,
+          },
+        ],
+        error: null,
+      };
+    },
   } as unknown as AdminSupabaseClient;
 }
 

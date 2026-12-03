@@ -445,20 +445,27 @@ describe("admin/contribution-operations/inline-actions", () => {
     expect(actionTypes).not.toContain("refund");
     expect(actionTypes).not.toContain("stripe_replay");
 
-    const postingEntries = inline.entries.filter((entry) =>
-      ["approve_staged_gift", "retry_staged_gift"].includes(entry.actionType),
+    const approveEntry = inline.entries.find(
+      (entry) => entry.actionType === "approve_staged_gift",
     );
-    expect(postingEntries).toHaveLength(2);
-    for (const entry of postingEntries) {
-      expect(entry.available).toBe(false);
-      expect(entry.blockedReason).toMatch(
+    expect(approveEntry).toMatchObject({
+      available: false,
+      blockedReason: expect.stringMatching(/not awaiting finance review/i),
+    });
+
+    const retryEntry = inline.entries.find(
+      (entry) => entry.actionType === "retry_staged_gift",
+    );
+    expect(retryEntry).toMatchObject({
+      available: false,
+      blockedReason: expect.stringMatching(
         /no longer an active product workflow/i,
-      );
-      expect(entry.nextStep).toMatch(/historical evidence.*Asym/i);
-    }
+      ),
+      nextStep: expect.stringMatching(/historical evidence.*Asym/i),
+    });
   });
 
-  it("never promotes retired CRM posting actions and falls through to receipt", () => {
+  it("promotes approve_staged_gift when awaiting review and keeps retired CRM retry blocked", () => {
     const needsReview = buildInlineContributionActions({
       availability: availabilityFor({
         stagedGift: { ...postedStagedGift, status: "needs_review" },
@@ -466,7 +473,16 @@ describe("admin/contribution-operations/inline-actions", () => {
       providerPaymentIntentId: "pi_1",
       viewerCapabilities: ALL_CAPABILITIES,
     });
-    expect(needsReview.nextBestActionType).toBe("resend_receipt");
+    expect(needsReview.nextBestActionType).toBe("approve_staged_gift");
+    expect(
+      needsReview.entries.find(
+        (entry) => entry.actionType === "approve_staged_gift",
+      ),
+    ).toMatchObject({
+      available: true,
+      blockedReason: null,
+      nextStep: null,
+    });
 
     const failedPost = buildInlineContributionActions({
       availability: availabilityFor({
@@ -480,19 +496,26 @@ describe("admin/contribution-operations/inline-actions", () => {
       viewerCapabilities: ALL_CAPABILITIES,
     });
     expect(failedPost.nextBestActionType).toBe("resend_receipt");
+    expect(
+      failedPost.entries.find(
+        (entry) => entry.actionType === "approve_staged_gift",
+      ),
+    ).toMatchObject({
+      available: false,
+      blockedReason: expect.stringMatching(/not awaiting finance review/i),
+    });
 
     for (const inline of [needsReview, failedPost]) {
-      const postingEntries = inline.entries.filter((entry) =>
-        ["approve_staged_gift", "retry_staged_gift"].includes(entry.actionType),
+      const retryEntry = inline.entries.find(
+        (entry) => entry.actionType === "retry_staged_gift",
       );
-      expect(postingEntries).toHaveLength(2);
-      for (const entry of postingEntries) {
-        expect(entry.available).toBe(false);
-        expect(entry.blockedReason).toMatch(
+      expect(retryEntry).toMatchObject({
+        available: false,
+        blockedReason: expect.stringMatching(
           /no longer an active product workflow/i,
-        );
-        expect(entry.nextStep).toMatch(/historical evidence.*Asym/i);
-      }
+        ),
+        nextStep: expect.stringMatching(/historical evidence.*Asym/i),
+      });
     }
 
     const settled = buildInlineContributionActions({

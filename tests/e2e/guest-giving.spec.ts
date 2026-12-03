@@ -17,6 +17,7 @@ import {
   createGivingWorld,
   givingCounts,
   givingReadback,
+  JOURNEY_INTERNAL_FUND_NOTE,
   JOURNEY_WORKER_ALIAS,
   journeyAccounts,
   origin,
@@ -270,7 +271,9 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
     await page.goto(
       checkoutUrl(world.hosts.siteA, `fund_id=${world.funds.A1}&amount=25`),
     );
-    await expect(page.getByText(WORDS.oneEntity)).toBeVisible();
+    await expect(
+      page.getByText(WORDS.oneEntity).filter({ visible: true }),
+    ).toBeVisible();
     await expect(page.getByLabel("Email")).toBeVisible();
     await expect(page.getByLabel("First name")).toBeVisible();
     await expect(page.getByLabel("Last name")).toBeVisible();
@@ -313,7 +316,7 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
     await expectNoSeriousAxeViolations(page);
   });
 
-  test("item 48: before Give the page names the recipient the server admitted: a worker's public name, and the general line for a fund and for a worker who must not be published", async ({
+  test("item 48: before Give the page names the recipient the server admitted: a worker's public name, an active public fund's name without internal notes, the general line for an unpublished worker or unsafe fund name, and unavailable with no name for hidden/closed/fee-cover funds", async ({
     page,
   }) => {
     const posts = donatePosts(page);
@@ -339,8 +342,33 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
     await page.goto(
       checkoutUrl(world.hosts.siteA, `fund_id=${world.funds.A1}&amount=25`),
     );
+    await expect(
+      page.getByText("Your gift goes to Entity A1 fund."),
+    ).toBeVisible();
+    await expect(page.getByRole("button", { name: /^Give \$/ })).toBeVisible();
+    await expect(page.getByText(JOURNEY_INTERNAL_FUND_NOTE)).toHaveCount(0);
+    for (const [fundId, forbiddenName] of [
+      [world.funds.hidden, "Hidden Internal Fund"],
+      [world.funds.closed, "Closed Legacy Fund"],
+      [world.funds.feeCover, "Fee cover"],
+    ] as const) {
+      await page.goto(
+        checkoutUrl(world.hosts.siteA, `fund_id=${fundId}&amount=25`),
+      );
+      await expect(page.getByText(WORDS.configUnavailable)).toBeVisible();
+      await expect(page.getByRole("button", { name: /^Give \$/ })).toHaveCount(
+        0,
+      );
+      await expect(page.getByText(forbiddenName)).toHaveCount(0);
+    }
+    await page.goto(
+      checkoutUrl(
+        world.hosts.siteA,
+        `fund_id=${world.funds.unsafeName}&amount=25`,
+      ),
+    );
     await expect(page.getByText(WORDS.toFund)).toBeVisible();
-    await expect(page.getByText("Entity A1 fund")).toHaveCount(0);
+    await expect(page.getByText(/Unsafe/)).toHaveCount(0);
     expect(posts).toHaveLength(0);
   });
 
@@ -491,7 +519,9 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
         `fund_id=${world.funds.A1}&amount=20&frequency=monthly`,
       ),
     );
-    await expect(page.getByText(WORDS.monthly)).toBeVisible();
+    await expect(
+      page.getByText(WORDS.monthly).filter({ visible: true }),
+    ).toBeVisible();
     await expect(page.getByRole("button", { name: /^Give \$/ })).toHaveCount(0);
     await page.getByRole("button", { name: "Give once instead" }).click();
     await expect(page.getByRole("button", { name: /^Give \$/ })).toBeVisible();
@@ -878,7 +908,8 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
     await expect(thanks).toBeInViewport();
     await expect(thanks).toBeFocused();
     const nav = await page
-      .getByRole("navigation", { name: "Main navigation" })
+      .getByRole("banner")
+      .locator(":scope > :not(a)")
       .boundingBox();
     const box = await thanks.boundingBox();
     expect(box!.y).toBeGreaterThanOrEqual(nav!.y + nav!.height - 1);

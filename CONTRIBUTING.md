@@ -101,8 +101,7 @@ without repairing it. Setup does not start an issue trial.
   the [scanner runbook](.oss-scanner/README.md); keep demo, mocked-provider and
   local database evidence separate and triage findings privately.
 - **Production E2E:** `bun run test:e2e:production-gate` is the bounded
-  release gate required for `production`; broader `bun run test:e2e` remains useful
-  for local feature validation.
+  release gate required for `production`. For a screen change, run the spec that drives it by path as described in `docs/ci.md`.
 
 ## Code review and ownership
 
@@ -116,6 +115,6 @@ By contributing, you agree that we will release your contributions under the sam
 
 ## Development-phase build policy
 
-Routine `develop` PRs retain formatting, integrity, lint, type checking, unit tests, migration and smoke feedback. Dependency/build-configuration changes compile affected apps; ordinary source/docs changes may merge without a full release build. The one exception is the non-required `instant-nav` job, which builds donor once for the `instant()` navigation guards when a PR can affect them. Merges into `develop` do not automatically deploy. Request `qa:smoke` for a ready preview; GitHub builds and uploads prebuilt output. Use `bun run ci:preflight -- --full` for full QA. Production releases and production-targeting pushes always require full preflight. A push to `production` starts the Release workflow, which migrates the database and stages, checks and promotes the apps; Vercel's Git integration deploys nothing. A migration must be safe for the application release already running (expand first, contract in a later release). See [CI reference](docs/ci.md) and [the release job runbook](docs/ops/release-job.md).
+Routine `develop` PRs retain formatting, integrity, lint, type checking, unit tests, migration and smoke feedback. Dependency/build-configuration changes compile affected apps; ordinary source/docs changes may merge without a full release build. The one exception is the non-required `instant-nav` job, which builds donor once for the `instant()` navigation guards when a PR can affect them. Merges into `develop` do not automatically deploy. Request `qa:smoke` for a ready preview; GitHub builds and uploads prebuilt output. The QA operator runs `bun run ci:preflight -- --full` on a dedicated QA machine for release qualification. Production releases and production-targeting pushes always require full preflight. A push to `production` starts the Release workflow, which migrates the database and stages, checks and promotes the apps; Vercel's Git integration deploys nothing. A migration must be safe for the application release already running (expand first, contract in a later release). See [CI reference](docs/ci.md) and [the release job runbook](docs/ops/release-job.md).
 
 Imported PDF updates follow the [source and artifact refresh workflow](docs/maintenance/modernization/pdf-packages.md). `bun run verify:pdf-package-provenance` checks the frozen archives and extracted files offline and runs in normal preflight.

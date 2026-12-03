@@ -1,0 +1,15 @@
+{
+  "pullRequest": 2714,
+  "reasons": [
+    "PR #2714: fix(AL-2674): read the caller from the claims settings, not auth.",
+    "PR #2714: feat(AL-2674): add the human command lane and the platform schema."
+  ],
+  "entries": [
+    "authz.has_membership(uuid,authz.membership_role[]) EXECUTE",
+    "authz.has_staff_membership(uuid,authz.staff_role[]) EXECUTE",
+    "schema authz USAGE",
+    "tenant_guard.caller_id() EXECUTE",
+    "tenant_guard.request_assignment_id() EXECUTE",
+    "tenant_guard.request_claims() EXECUTE"
+  ]
+}

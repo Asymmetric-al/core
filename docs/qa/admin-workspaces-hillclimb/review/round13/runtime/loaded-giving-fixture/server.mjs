@@ -175,8 +175,10 @@ function dashboardRows(request, url, tables, asOf) {
     rows = rows.filter((row) => row.is_active && row.system_purpose === null);
   }
   if (table === "donations") {
-    add("or");
+    add("or", "intake_format");
     const start = monthStart(asOf, -12);
+    if (params.get("intake_format") !== "neq.line_based")
+      reject(400, "Legacy donations query must exclude line-based gifts.");
     if (
       params.get("or") !==
       `(gift_date.gte.${start.slice(0, 10)},and(gift_date.is.null,created_at.gte.${start}))`
@@ -239,6 +241,60 @@ function dashboardRows(request, url, tables, asOf) {
   };
 }
 
+const POSTED_LINES_RPC_PATH =
+  "/rest/v1/rpc/posted_gift_effective_lines_for_tenant";
+
+async function readJsonBody(request) {
+  const chunks = [];
+  let bytes = 0;
+  for await (const chunk of request) {
+    bytes += chunk.length;
+    if (bytes > 4096) reject(400, "RPC request body exceeds fixture limit.");
+    chunks.push(chunk);
+  }
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString("utf8"));
+  } catch {
+    reject(400, "Invalid JSON RPC body.");
+  }
+}
+
+function postedLinesRpcRows(url, payload, asOf) {
+  if (!payload || typeof payload !== "object" || Array.isArray(payload))
+    reject(400, "RPC payload must be a JSON object.");
+  const keys = Object.keys(payload);
+  if (
+    keys.some((key) => key !== "p_tenant_id" && key !== "p_date_from") ||
+    payload.p_tenant_id !== FIXTURE_TENANT_ID
+  )
+    reject(403, "An exact fixture tenant predicate is required.");
+  const expectedDateFrom = monthStart(asOf, -12).slice(0, 10);
+  if (payload.p_date_from !== expectedDateFrom)
+    reject(400, "The fixture requires the declared UTC dashboard window.");
+  const params = url.searchParams;
+  const offset = params.get("offset");
+  const limit = params.get("limit");
+  if (
+    !/^\d+$/.test(offset ?? "") ||
+    !/^\d+$/.test(limit ?? "") ||
+    Number(offset) > 10000 ||
+    Number(limit) < 1 ||
+    Number(limit) > 1000
+  )
+    reject(400, "An explicit bounded offset/limit is required.");
+  for (const key of params.keys()) {
+    if ((key !== "offset" && key !== "limit") || params.getAll(key).length !== 1)
+      reject(400, "Unsupported or repeated dashboard query parameter.");
+  }
+  return {
+    table: "rpc/posted_gift_effective_lines_for_tenant",
+    tenantId: FIXTURE_TENANT_ID,
+    total: 0,
+    offset: Number(offset),
+    rows: [],
+  };
+}
+
 export async function startDashboardHttpFixture({
   asOf = "",
   host = "127.0.0.1",
@@ -290,7 +346,7 @@ export async function startDashboardHttpFixture({
     maxRequests,
   };
   const requests = [];
-  const server = createServer({ maxHeaderSize: 16384 }, (request, response) => {
+  const server = createServer({ maxHeaderSize: 16384 }, async (request, response) => {
     response.setHeader("content-type", "application/json; charset=utf-8");
     response.setHeader("cache-control", "no-store");
     response.setHeader("x-content-type-options", "nosniff");
@@ -315,7 +371,20 @@ export async function startDashboardHttpFixture({
         )
       )
         reject(403, "Only direct loopback server requests are allowed.");
-      if (request.method !== "GET" && request.method !== "HEAD")
+      if (
+        (request.url?.length ?? 0) > 16384 ||
+        !request.url?.startsWith("/") ||
+        request.url.startsWith("//")
+      )
+        reject(400, "Unsupported dashboard request framing.");
+      url = new URL(request.url, "http://127.0.0.1");
+      const isPostedLinesRpc =
+        request.method === "POST" && url.pathname === POSTED_LINES_RPC_PATH;
+      if (
+        request.method !== "GET" &&
+        request.method !== "HEAD" &&
+        !isPostedLinesRpc
+      )
         reject(405, "The fixture is read-only.");
       if (
         request.headers.authorization !== `Bearer ${FIXTURE_SERVICE_KEY}` ||
@@ -340,16 +409,23 @@ export async function startDashboardHttpFixture({
         !["*/*", "application/json"].includes(request.headers.accept)
       )
         reject(406, "Only dashboard JSON array responses are supported.");
-      if (
-        request.headers["transfer-encoding"] ||
-        Number(request.headers["content-length"] ?? 0) !== 0 ||
-        (request.url?.length ?? 0) > 16384 ||
-        !request.url?.startsWith("/") ||
-        request.url.startsWith("//")
-      )
-        reject(400, "Unsupported dashboard request framing.");
-      url = new URL(request.url, "http://127.0.0.1");
-      result = dashboardRows(request, url, tables, asOf);
+      if (isPostedLinesRpc) {
+        if (
+          request.headers["transfer-encoding"] ||
+          Number(request.headers["content-length"] ?? 0) > 4096 ||
+          !(request.headers["content-type"] ?? "").startsWith("application/json")
+        )
+          reject(400, "Unsupported dashboard request framing.");
+        const payload = await readJsonBody(request);
+        result = postedLinesRpcRows(url, payload, asOf);
+      } else {
+        if (
+          request.headers["transfer-encoding"] ||
+          Number(request.headers["content-length"] ?? 0) !== 0
+        )
+          reject(400, "Unsupported dashboard request framing.");
+        result = dashboardRows(request, url, tables, asOf);
+      }
       if (
         scenario === "adjustments-unavailable" &&
         result.table === "contribution_adjustments"
@@ -384,9 +460,10 @@ export async function startDashboardHttpFixture({
             ? Object.fromEntries(url.searchParams)
             : null,
         tenantId:
-          url?.searchParams.get("tenant_id") === `eq.${FIXTURE_TENANT_ID}`
+          result?.tenantId ??
+          (url?.searchParams.get("tenant_id") === `eq.${FIXTURE_TENANT_ID}`
             ? FIXTURE_TENANT_ID
-            : null,
+            : null),
         status,
         rowCount: status === 200 ? (result?.rows.length ?? 0) : 0,
         total: status === 200 ? (result?.total ?? null) : null,

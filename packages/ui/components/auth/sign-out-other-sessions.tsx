@@ -1,7 +1,7 @@
 "use client";
 
 import { readDocumentScopeForSend } from "@asym/database/document-scope";
-import { createBrowserClient } from "@asym/database/supabase";
+import { ownApiFetch } from "@asym/database/own-api";
 import { CircleCheck } from "lucide-react";
 import * as React from "react";
 
@@ -28,10 +28,13 @@ export function SignOutOtherSessions() {
       return;
     }
     setState("working");
-    const { error } = await createBrowserClient().auth.signOut({
-      scope: "others",
-    });
-    setState(error ? "error" : "done");
+    const ended = await ownApiFetch("/api/auth/other-sessions", {
+      method: "POST",
+    }).then(
+      (response) => response.ok,
+      () => false,
+    );
+    setState(ended ? "done" : "error");
   };
 
   return (

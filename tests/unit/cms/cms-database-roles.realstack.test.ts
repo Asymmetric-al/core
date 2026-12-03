@@ -22,10 +22,9 @@ import {
   requireDisposableAdmin,
   setDisposableRolePassword,
 } from "../acceptance/issue-2679/disposable-cluster";
+import { IN_MIGRATE_JOB } from "../helpers/migrate-jobs";
 
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
-const IN_MIGRATE_JOB =
-  process.env.GITHUB_ACTIONS === "true" && process.env.GITHUB_JOB === "migrate";
 const MIGRATIONS_DIR = path.join(process.cwd(), "supabase", "migrations");
 const ROLE_MIGRATION = readdirSync(MIGRATIONS_DIR).find((name) =>
   /^\d{14}_cms_database_roles\.sql$/.test(name),

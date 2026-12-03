@@ -8,6 +8,10 @@ import {
   type RequestScope,
   requestScopeHeaders,
 } from "@asym/database/request-scope-headers";
+import {
+  sessionCookieClient,
+  sessionCookiePolicyForRequest,
+} from "@asym/database/session-cookie";
 import { getAdminClient } from "@asym/database/supabase/admin";
 import { serverEnv } from "@asym/env";
 import { createServerClient } from "@supabase/ssr";
@@ -20,6 +24,11 @@ import {
 import { isAnonymousToRecipient } from "../missionary-portal/redaction";
 import { SETTLED_DONATION_STATUS_SET } from "../reads/settled-donation-statuses";
 import { toApiHttpError } from "../shared/http-errors";
+import {
+  loadPostedEffectiveLinesForStaff,
+  loadPostedEffectiveLinesForTenant,
+  loadPostedGiftAnonymityForStaff,
+} from "../shared/line-based-gifts";
 import { resolveWorkspaceWorker } from "../shared/missionary-authority";
 import { createBearerSessionClient } from "../shared/request-session-client";
 
@@ -190,31 +199,31 @@ function createSessionReader(
   pendingHeaders: Headers,
 ) {
   const requestCookies = parseCookieHeader(request.headers.get("cookie"));
+  const policy = sessionCookiePolicyForRequest(request, {
+    url: connection.url,
+  });
+  if (!policy) {
+    throw new Error("Supabase URL names no project.");
+  }
+  const session = sessionCookieClient(policy, {
+    getAll: () => requestCookies,
+    setAll(cookiesToSet, cacheHeaders) {
+      Object.entries(cacheHeaders).forEach(([name, value]) => {
+        pendingHeaders.set(name, value);
+      });
+      cookiesToSet.forEach((cookie) => {
+        pendingCookies.push({
+          name: cookie.name,
+          value: cookie.value,
+          options: cookie.options,
+        });
+      });
+    },
+  });
 
   return createServerClient(connection.url, connection.anonKey, {
+    ...session.options,
     global: { headers: requestScopeHeaders(scope) },
-    cookies: {
-      getAll() {
-        return requestCookies;
-      },
-      setAll(
-        cookiesToSet: Array<{ name: string; value: string; options?: unknown }>,
-        cacheHeaders: Record<string, string> = {},
-      ) {
-        Object.entries(cacheHeaders).forEach(([name, value]) => {
-          pendingHeaders.set(name, value);
-        });
-        cookiesToSet.forEach(
-          (cookie: { name: string; value: string; options?: unknown }) => {
-            pendingCookies.push({
-              name: cookie.name,
-              value: cookie.value,
-              options: cookie.options as PendingCookie["options"],
-            });
-          },
-        );
-      },
-    },
   });
 }
 
@@ -294,6 +303,7 @@ export async function readMissionaryGiftHistory(
   reader: MetricsReader,
   missionaryId: string,
   windowStartIso: string,
+  options?: { tenantId?: string; useStaffReader?: boolean },
 ) {
   const gifts = [];
   for (let from = 0; ;) {
@@ -303,16 +313,126 @@ export async function readMissionaryGiftHistory(
         "id, amount, refund_amount, currency, donation_type, created_at, gift_date, status, donor_id",
       )
       .eq("missionary_id", missionaryId)
+      .neq("intake_format", "line_based")
       .gte("created_at", windowStartIso)
       .order("created_at", { ascending: true })
       .order("id", { ascending: true })
       .range(from, from + GIFT_HISTORY_PAGE_SIZE - 1);
     if (error) return { data: null, error };
     const page = data ?? [];
-    if (page.length === 0) return { data: gifts, error: null };
+    if (page.length === 0) break;
     gifts.push(...page);
     from += page.length;
   }
+
+  let tenantId = options?.tenantId;
+  if (
+    !options?.useStaffReader &&
+    !tenantId &&
+    typeof (reader as { rpc?: unknown }).rpc === "function"
+  ) {
+    const workerRow = await reader
+      .from("missionaries")
+      .select("tenant_id")
+      .eq("id", missionaryId)
+      .maybeSingle();
+    if (workerRow.error) return { data: null, error: workerRow.error };
+    const row = workerRow.data as { tenant_id?: string | null } | null;
+    if (row?.tenant_id) tenantId = row.tenant_id;
+  }
+
+  if (options?.useStaffReader || tenantId) {
+    try {
+      const dateFrom = windowStartIso.slice(0, 10);
+      const postedLines = options?.useStaffReader
+        ? await loadPostedEffectiveLinesForStaff(reader, {
+            missionaryId,
+            dateFrom,
+          })
+        : await loadPostedEffectiveLinesForTenant(reader, {
+            tenantId: tenantId!,
+            missionaryId,
+            dateFrom,
+          });
+      const postedAnonymity =
+        options?.useStaffReader && postedLines.length > 0
+          ? await loadPostedGiftAnonymityForStaff(
+              reader,
+              postedLines.map((line) => line.posted_gift_id),
+            )
+          : null;
+      const byGift = new Map<
+        string,
+        {
+          id: string;
+          amount: number;
+          refund_amount: number;
+          currency: string;
+          donation_type: string;
+          created_at: string;
+          gift_date: string;
+          status: string;
+          donor_id: string | null;
+        }
+      >();
+      for (const line of postedLines) {
+        const isAnonymous = options?.useStaffReader
+          ? postedAnonymity?.get(line.posted_gift_id) !== false
+          : "is_anonymous" in line
+            ? line.is_anonymous !== false
+            : true;
+        const postedAt =
+          "posted_at" in line &&
+          typeof line.posted_at === "string" &&
+          line.posted_at.length > 0
+            ? line.posted_at
+            : `${line.gift_date}T00:00:00.000Z`;
+        const existing = byGift.get(line.posted_gift_id);
+        if (existing) {
+          existing.amount += Math.max(0, line.effective_amount_cents);
+          if (isAnonymous) existing.donor_id = null;
+        } else {
+          byGift.set(line.posted_gift_id, {
+            id: line.posted_gift_id,
+            amount: Math.max(0, line.effective_amount_cents),
+            refund_amount: 0,
+            currency: line.currency,
+            donation_type: "one_time",
+            created_at: postedAt,
+            gift_date: line.gift_date,
+            status: "completed",
+            donor_id: isAnonymous ? null : line.donor_id,
+          });
+        }
+      }
+      const postedGifts = [...byGift.values()].filter(
+        (gift) => gift.amount > 0,
+      );
+      if (postedGifts.length > 0) {
+        gifts.push(...(postedGifts as typeof gifts));
+        gifts.sort((left, right) => {
+          const byDate = String(left.created_at ?? "").localeCompare(
+            String(right.created_at ?? ""),
+          );
+          return byDate !== 0
+            ? byDate
+            : String(left.id).localeCompare(String(right.id));
+        });
+      }
+    } catch (postedError) {
+      return {
+        data: null,
+        error: {
+          message:
+            postedError instanceof Error
+              ? postedError.message
+              : "Failed to load posted missionary gifts",
+        },
+      };
+    }
+  }
+
+  return { data: gifts, error: null };
 }
 
 export async function GET(
@@ -437,6 +557,8 @@ export async function GET(
         request,
         serviceClient,
         workerId,
+        auth.tenantId,
+        false,
         pendingCookies,
         pendingHeaders,
       );
@@ -480,6 +602,8 @@ export async function GET(
       request,
       dataReader,
       missionary.id,
+      auth.tenantId,
+      !serviceClient,
       pendingCookies,
       pendingHeaders,
     );
@@ -498,6 +622,8 @@ async function giftHistoryAnswer(
   request: NextRequest,
   dataReader: MetricsReader,
   workerId: string,
+  tenantId: string,
+  useStaffReader: boolean,
   pendingCookies: PendingCookie[],
   pendingHeaders: Headers,
 ) {
@@ -513,6 +639,7 @@ async function giftHistoryAnswer(
       dataReader,
       workerId,
       windowStart.toISOString(),
+      { tenantId, useStaffReader },
     );
 
     if (error) {

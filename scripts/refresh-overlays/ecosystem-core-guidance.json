@@ -54,7 +54,7 @@
     {
       "path": "typescript-expert/SKILL.md",
       "upstream": "   npm run -s typecheck || npx tsc --noEmit\n   npm test -s || npx vitest run --reporter=basic --no-watch\n   # Only if needed and build affects outputs/config\n   npm run -s build",
-      "core": "   bun run typecheck\n   bun run test:unit\n   # Select the relevant build script only when the change requires a build."
+      "core": "   bun run typecheck\n   node scripts/verify/tests-naming-changes.mjs --run\n   # Select the relevant build script only when the change requires a build."
     },
     {
       "path": "lint-and-validate/SKILL.md",

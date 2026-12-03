@@ -1,5 +1,3 @@
-import { getClientSessionSupabase } from "./client-session";
-
 export interface OperatorMfaError {
   code?: string;
   status?: number;
@@ -111,10 +109,6 @@ export interface Enrolment {
   secret: string;
 }
 
-function defaultClient(): OperatorMfaClient {
-  return getClientSessionSupabase() as unknown as OperatorMfaClient;
-}
-
 export function operatorMfaFailure(
   error: OperatorMfaError | null | undefined,
 ): OperatorMfaFailure {
@@ -176,7 +170,7 @@ async function readSnapshot(client: OperatorMfaClient): Promise<Snapshot> {
 }
 
 export async function confirmOperatorSession(
-  client: OperatorMfaClient = defaultClient(),
+  client: OperatorMfaClient,
 ): Promise<boolean> {
   try {
     const {
@@ -243,7 +237,7 @@ function historyRow(value: unknown): PlatformHistoryRow | null {
 }
 
 export async function readPlatformHistory(
-  client: Pick<OperatorMfaClient, "rpc"> = defaultClient(),
+  client: Pick<OperatorMfaClient, "rpc">,
   limit = 50,
 ): Promise<PlatformHistory> {
   try {
@@ -267,7 +261,7 @@ export async function readPlatformHistory(
 }
 
 export async function readFactorState(
-  client: OperatorMfaClient = defaultClient(),
+  client: OperatorMfaClient,
 ): Promise<FactorState> {
   try {
     let current = await readSnapshot(client);
@@ -306,20 +300,11 @@ function enrol(client: OperatorMfaClient, friendlyName: string) {
   });
 }
 
-export async function startEnrolment(
-  client: OperatorMfaClient = defaultClient(),
+export async function enrolFactor(
+  client: OperatorMfaClient,
   now: Date = new Date(),
 ): Promise<Enrolment | OperatorMfaFailure> {
   try {
-    const listed = await client.auth.mfa.listFactors();
-    if (listed.error || !listed.data) return operatorMfaFailure(listed.error);
-    for (const factor of listed.data.all) {
-      if (factor.factor_type !== "totp" || factor.status !== "unverified") {
-        continue;
-      }
-      const removed = await client.auth.mfa.unenroll({ factorId: factor.id });
-      if (removed.error) return operatorMfaFailure(removed.error);
-    }
     const friendlyName = `Authenticator ${utcStamp(now)} UTC`;
     let enrolled = await enrol(client, friendlyName);
     if (enrolled.error?.code === "mfa_factor_name_conflict") {
@@ -342,16 +327,33 @@ export async function startEnrolment(
 export async function verifyCode(
   factorId: string,
   code: string,
-  client: OperatorMfaClient = defaultClient(),
+  client: OperatorMfaClient,
 ): Promise<{ ok: true } | OperatorMfaFailure> {
+  return (await judgeCode(factorId, code, client)).outcome;
+}
+
+export interface JudgedCode {
+  outcome: { ok: true } | OperatorMfaFailure;
+  judged: boolean;
+}
+
+export async function judgeCode(
+  factorId: string,
+  code: string,
+  client: OperatorMfaClient,
+): Promise<JudgedCode> {
   try {
     const { error } = await client.auth.mfa.challengeAndVerify({
       factorId,
       code,
     });
-    return error ? operatorMfaFailure(error) : { ok: true };
+    if (!error) return { outcome: { ok: true }, judged: true };
+    const status = error.status;
+    const unjudged =
+      typeof status === "number" && (status === 0 || status >= 500);
+    return { outcome: operatorMfaFailure(error), judged: !unjudged };
   } catch {
-    return operatorMfaFailure(null);
+    return { outcome: operatorMfaFailure(null), judged: false };
   }
 }
 
@@ -364,7 +366,7 @@ const REMOVED_BUT_NOT_REFRESHED: OperatorMfaFailure = {
 
 export async function removeFactor(
   factorId: string,
-  client: OperatorMfaClient = defaultClient(),
+  client: OperatorMfaClient,
 ): Promise<{ ok: true } | OperatorMfaFailure> {
   let deleted = false;
   try {

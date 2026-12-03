@@ -6,10 +6,9 @@ import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { loadManifest } from "../../../../scripts/verify/field-policy-census.mjs";
+import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
 
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
-const IN_MIGRATE_JOB =
-  process.env.GITHUB_ACTIONS === "true" && process.env.GITHUB_JOB === "migrate";
 
 const MAX_MEDIA_BYTES = 15_728_640;
 const MIN_PURGE_DELAY_SECONDS = 30 * 24 * 60 * 60;
@@ -1454,6 +1453,7 @@ describe.skipIf(!ADMIN_URL)(
         "public.resolve_signed_in_media_tenant",
         "public.resolve_staff_media_access",
         "tenant_guard.admit_own_media_finalize",
+        "tenant_guard.contain_media_asset",
         "tenant_guard.delete_media_asset",
         "tenant_guard.start_media_upload",
         "tenant_guard.start_own_media_upload",

@@ -4,6 +4,7 @@ import { NextResponse } from "next/server";
 import { knownCurrency } from "./currency";
 import { isAnonymousToRecipient, type GivingPreferences } from "./redaction";
 import { toApiHttpError } from "../shared/http-errors";
+import { loadPostedEffectiveLinesForTenant } from "../shared/line-based-gifts";
 import {
   missionaryScope,
   resolveWorkspaceWorker,
@@ -363,6 +364,7 @@ export function buildMissionaryDonorRows(input: {
   donors: MissionaryDonorSourceRow[];
   activities: DonorActivitySourceRow[];
   pledges: DonorPledgeSourceRow[];
+  postedGiftDatesByDonor?: ReadonlyMap<string, readonly string[]>;
 }): MissionaryDonorRow[] {
   const activitiesByDonor = new Map<string, MissionaryDonorActivity[]>();
   for (const activity of input.activities) {
@@ -381,6 +383,13 @@ export function buildMissionaryDonorRows(input: {
     const list = giftDatesByDonor.get(activity.donor_id) ?? [];
     list.push(activity.date ?? activity.created_at);
     giftDatesByDonor.set(activity.donor_id, list);
+  }
+  if (input.postedGiftDatesByDonor) {
+    for (const [donorId, dates] of input.postedGiftDatesByDonor.entries()) {
+      const list = giftDatesByDonor.get(donorId) ?? [];
+      list.push(...dates);
+      giftDatesByDonor.set(donorId, list);
+    }
   }
 
   const pledgesByDonor = new Map<string, MissionaryRecurringDonation[]>();
@@ -582,7 +591,7 @@ export async function getMissionaryDonorRows(input: {
     };
   }
 
-  const [activitiesRes, pledgesRes] = await Promise.all([
+  const [activitiesRes, pledgesRes, postedLines] = await Promise.all([
     input.supabaseAdmin
       .rpc("missionary_workspace_activities", {
         ...workspaceArgs(input),
@@ -606,6 +615,10 @@ export async function getMissionaryDonorRows(input: {
       // monthly total counts (matching the dashboard).
       .order("created_at", { ascending: false })
       .limit(RELATED_ROWS_LIMIT),
+    loadPostedEffectiveLinesForTenant(input.supabaseAdmin, {
+      tenantId: input.tenantId,
+      missionaryId: workerId,
+    }),
   ]);
 
   if (activitiesRes.error) {
@@ -622,12 +635,58 @@ export async function getMissionaryDonorRows(input: {
     );
   }
 
+  const postedGifts = new Map<
+    string,
+    { donorId: string | null; amountCents: number; giftDate: string | null }
+  >();
+  for (const line of postedLines) {
+    const existing = postedGifts.get(line.posted_gift_id);
+    if (existing) {
+      existing.amountCents += Math.max(0, line.effective_amount_cents);
+      if (line.is_anonymous) existing.donorId = null;
+    } else {
+      postedGifts.set(line.posted_gift_id, {
+        donorId: line.is_anonymous ? null : line.donor_id,
+        amountCents: Math.max(0, line.effective_amount_cents),
+        giftDate: line.gift_date || line.posted_at || null,
+      });
+    }
+  }
+
+  const postedGiftDatesByDonor = new Map<string, string[]>();
+  const latestPostedDateByDonor = new Map<string, string>();
+  for (const gift of postedGifts.values()) {
+    if (!gift.donorId || gift.amountCents <= 0 || !gift.giftDate) continue;
+    const dates = postedGiftDatesByDonor.get(gift.donorId) ?? [];
+    dates.push(gift.giftDate);
+    postedGiftDatesByDonor.set(gift.donorId, dates);
+    const prev = latestPostedDateByDonor.get(gift.donorId);
+    if (!prev || gift.giftDate.localeCompare(prev) > 0) {
+      latestPostedDateByDonor.set(gift.donorId, gift.giftDate);
+    }
+  }
+
+  const enrichedDonors = pageDonors.map((donor) => {
+    const latestPosted = latestPostedDateByDonor.get(donor.id);
+    if (!latestPosted) return donor;
+    const latestDate =
+      !donor.last_gift_date ||
+      latestPosted.localeCompare(donor.last_gift_date) > 0
+        ? latestPosted
+        : donor.last_gift_date;
+    return {
+      ...donor,
+      last_gift_date: latestDate,
+    };
+  });
+
   const donors = buildMissionaryDonorRows({
     workerId,
-    donors: pageDonors,
+    donors: enrichedDonors,
     activities: (activitiesRes.data ??
       []) as unknown as DonorActivitySourceRow[],
     pledges: (pledgesRes.data ?? []) as unknown as DonorPledgeSourceRow[],
+    postedGiftDatesByDonor,
   });
 
   return {

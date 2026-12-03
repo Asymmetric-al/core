@@ -165,7 +165,7 @@ describe("a tenant address: the membership decision before the page shell", () =
     );
   });
 
-  it("keeps refreshed session cookies on the rewrite", async () => {
+  it("keeps refreshed session cookies on the rewrite (D-18, AL-2671 N6 PR 1: every session write sends the cookie module's one cache policy)", async () => {
     state.rows = [row(TA, "staff", "finance")];
     state.refreshCookie = true;
 
@@ -173,7 +173,9 @@ describe("a tenant address: the membership decision before the page shell", () =
 
     expect(rewriteTarget(response)).toBe("/care");
     expect(response.headers.get("set-cookie")).toContain("sb-refreshed=fresh");
-    expect(response.headers.get("cache-control")).toBe("private, no-store");
+    expect(response.headers.get("cache-control")).toBe(
+      "private, no-cache, no-store, must-revalidate, max-age=0",
+    );
   });
 
   it("refuses a deep link to a tenant the person does not belong to, and switches nothing", async () => {

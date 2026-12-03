@@ -2,6 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
 
+import { MIGRATION_JOBS } from "../helpers/migrate-jobs";
 import {
   PINNED_SERVICE_CREDENTIALS,
   parseWorkflowSource,
@@ -217,10 +218,10 @@ describe("CI pulls its pinned images only from the organization's mirror (ruling
     ).toEqual(pullReferences.slice().reverse());
   });
 
-  it("the eight service containers that pull an image are the eight known jobs", () => {
+  it("service containers pull images in exactly the known jobs", () => {
     expect(pulls.map(({ where }) => where).sort()).toEqual([
       "api-contract.yml api-contract",
-      "ci-integration.yml migrate",
+      ...MIGRATION_JOBS.map((id) => `ci-integration.yml ${id}`).sort(),
       "ci-integration.yml smoke",
       "ci-integration.yml test-e2e",
       "ci-integration.yml test-e2e-smoke",
@@ -287,7 +288,7 @@ describe("API contract: the registry token is gone before any code of the pull r
       editStep((steps) => {
         const [login] = steps.splice(1, 1);
         const canvas = steps.findIndex((step) =>
-          /install-canvas-deps/.test(step.run ?? ""),
+          /canvas-prebuild/.test(step.run ?? ""),
         );
         steps.splice(canvas + 1, 0, login!);
       }),
@@ -360,8 +361,8 @@ describe("the image pins fail when an image comes from anywhere else", () => {
     [
       "a docker:// step",
       ci.replace(
-        "      - name: Install system dependencies (canvas)\n",
-        "      - uses: docker://alpine:3.20\n      - name: Install system dependencies (canvas)\n",
+        "      - name: Stage verified canvas prebuild\n",
+        "      - uses: docker://alpine:3.20\n      - name: Stage verified canvas prebuild\n",
       ),
     ],
   ])("a workflow with %s", (_, text) => {

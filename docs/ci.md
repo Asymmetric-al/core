@@ -16,14 +16,14 @@ Current workflow semantics:
 - `ci.yml` is the always-on correctness gate for all PRs, including automation-created stacked PRs. `compilation-plan` selects affected apps only for dependency/build-configuration changes on PRs to `develop`; ordinary source/docs changes skip compilation. Missing diff context, production PRs/pushes, other PR bases, and explicit manual CI request full compilation.
 - `develop` pushes retain correctness feedback but do not repeat full compilation or trigger Vercel deployments. Superseded PR runs are canceled; production push runs are not canceled.
 - `ci-gate` accepts `build: skipped` only after a successful plan explicitly requests no build and all correctness prerequisites pass. A failed/canceled requested build or failed plan still blocks merging.
-- `acceptance-tests` runs `bun run test:acceptance` on a GitHub-hosted runner for every event, with no `if:` or `needs`, so it never reports `skipped`. `ci-gate` fails unless it succeeded. It is the only job in `ci.yml` that runs `tests/unit/acceptance/`: `bun run test:unit` excludes that directory unless it is given test filters, in which case Vitest's own filter matching decides which files run. Real-database acceptance files also run in `migrate`.
+- `acceptance-tests` runs `bun run test:acceptance` on a GitHub-hosted runner for every event, with no `if:` or `needs`, so it never reports `skipped`. `ci-gate` fails unless it succeeded. It is the only job in `ci.yml` that runs `tests/unit/acceptance/`: `bun run test:unit` excludes that directory unless it is given test filters, in which case Vitest's own filter matching decides which files run. The database jobs also run the real-database acceptance files.
 - `test-unit` runs every non-acceptance unit test on each eligible event (fork PRs are excluded), as three matrix shards (`bun run test:unit --shard=<i>/3`) with `fail-fast: false`. Nothing is skipped by what a PR changes; sharding only cuts wall time. `ci-gate` reads the matrix result, which is `success` only when every shard succeeded.
 - `instant-nav` compiles donor for production PRs/pushes, explicit manual integration QA, and same-repository PRs into `develop` whose changes can affect donor or the `instant()` guards. On `develop` it is a visible, non-required check that no gate needs; on `production`, `e2e-gate` requires it. Required migration, smoke, and development smoke gates continue running.
 - Explicit `qa:smoke` previews compile on the standard GitHub runner, then use `vercel deploy --prebuilt --target=preview`; Vercel does not compile the source again. Preview serving and fixed subscription costs still apply.
 - `ci-integration.yml` runs on all PR bases. Pushes still run only on `develop` and `production`.
 - `shadscan-report` calls the reusable `.github/workflows/shadscan.yml`, which runs the locked workspace Shadscan audit once on the submitted head commit, uploads the raw report and its JSON summary from a read-only job, then publishes advisory scores from a separate job. It is not required: `ci-gate` does not need it, and no score, finding or scan failure blocks a merge. See [Shadscan](guides/development/shadscan.md) for reading and triaging the report.
-- `e2e-smoke-gate` needs `migrate`, `smoke`, and `test-e2e-smoke` and passes
-  only when all three succeeded; `integration-gate` summarizes `migrate`,
+- `e2e-smoke-gate` needs all five database jobs, `smoke`, and `test-e2e-smoke` and passes
+  only when all seven succeeded; `integration-gate` summarizes `migrate`,
   `smoke`, and that gate. A skipped need never passes either gate (fail closed).
   On failure each gate logs one `Root cause: <job> (<result>)` line naming the
   first non-success need in dependency order, so an upstream `migrate` or
@@ -46,7 +46,7 @@ Current workflow semantics:
   false there, independently of `test-e2e`: with `always()`, a skipped
   `test-e2e` alone would not skip it. Required checks `ci-gate`,
   `migrate`, `smoke`, and `e2e-smoke-gate` still run and report on
-  merge-group commits; `e2e-smoke-gate` still needs `migrate`, `smoke`, and
+  merge-group commits; `e2e-smoke-gate` still needs all five database jobs, `smoke`, and
   `test-e2e-smoke` to succeed (fails closed).
 - The canonical repository has no `main` branch. Legacy deny-only configuration
   may still mention it.
@@ -92,6 +92,10 @@ The local preflight has two profiles in one script
 | `bun run ci:preflight`                      | full                            | The factory's publish step (`ASYM_PRE_PUSH_PROFILE=full`); you, on a machine you do not share |
 | `bun run ci:preflight -- --full`            | full, every app compiled        | The release command and any authorized push to `production`                                   |
 | `bun run ci:preflight -- [--fast] --only X` | one stage of the chosen profile | You, to repeat one stage alone (a failed stage prints its own re-run command)                 |
+
+### Measure the verification workflow
+
+Run `python3 scripts/ci/plan-measures.py --since YYYY-MM-DD --runs 120` in a current checkout with Git and an authenticated GitHub CLI. It reads first-attempt PR gate results, opening-to-merge time, job start delays, completed browser rounds and catch-up merges. `--runs` sizes the job sample. Supply `--evidence-dir PATH` to also count builder handoffs in `handoffs/*.md` and recorded push waits in `tmp/push-logs/`, `tmp/pr*/` or `logs/`. Missing observations are reported separately. Git catch-up replays use temporary objects; only counts are printed.
 
 ### Local checks before a handback
 
@@ -182,7 +186,7 @@ git grep -n 'cms-web-studio-tenant.spec' -- package.json 'playwright*.config.ts'
 git grep -n 'test:e2e:web-studio-tenant' -- .github/workflows
 ```
 
-Run the spec with that script on servers started the way that CI step starts
+Use the owning CI script’s runner, project, workers and filters. The Support Hub spec is one file of `test:e2e:smoke`; run `node scripts/run-with-ci-env.mjs -- node node_modules/@playwright/test/cli.js test tests/e2e/support-hub.smoke.spec.ts --project=chromium --workers=1` for the Support Hub route. Run the spec on servers started the way its CI step starts
 them (`tests/e2e/README.md`; `docs/ai/rules/testing.md`, "Working in parallel
 checkouts"). Run the spec files that drive what you changed, not the whole
 browser suite, and say in the handback which you ran. The full browser job
@@ -506,6 +510,12 @@ Optional focused CMS unit coverage (not a `ci.yml` job today): `bun run test:uni
 - _Stale guard:_ Before writing, it reads the PR's current head. If the head moved since the run started, it logs a notice and writes nothing.
 - _Failure tolerance:_ Any `gh` or API error (a 403 from a read-only token, a rate limit, a 5xx, or no `gh`) emits a `::warning::` and the job stays green. The step is also `continue-on-error`. `ci-gate` does not depend on this job.
 
+### Review class on a pull request
+
+Run `node scripts/ci/review-class.mjs --base origin/develop --head HEAD` from the repository root. It prints the class and deciding paths, including deletions. It uses the working tree’s classifier, so a branch that edits it judges itself locally. Only plain guide prose and recognized product illustrations qualify automatically for Light or Standard.
+
+For same-repository pull requests into `develop`, the Shadscan report job compares GitHub’s test merge with its first parent, the `develop` commit for that run’s event. Re-running an older run repeats its answer even if `develop` has advanced, so use the class printed on the head that merges after the catch-up required by branch protection. The classifier, policy and workflow dependencies come from that parent. The step checks that the merge’s second parent is the PR head and reports High if it cannot verify the merge or run the classifier. Other target branches receive High. Record the class and reason in the PR body. The review rule in `docs/ai/rules/general.md` decides the class and may assign a lower one.
+
 ### Unit feedback report
 
 Run this when you want a structured, actionable unit-test triage report:
@@ -534,7 +544,14 @@ Coverage uses `@vitest/coverage-v8` matching the exact Vitest release and runs u
 - The SQL verifier runs the field-policy classification gate (`scripts/verify/field-policy-census.mjs`) after all forward migrations and before reporting success. Its record is the manifest `docs/security/field-policies/manifest.json` (AL-2674), which lists every column of each classified record type with its type, nullability, category and flags on the five surfaces. It replaced the AL-491 census, a checksummed capture of the hosted schema that let no classified column be added or dropped; the census files stay in that folder as history that no gate reads. The gate fails, naming every problem, when the manifest is malformed, a column of a classified table has no entry, an entry names a column that no longer exists, a column's type, nullability, generation or pinned default differs from its entry, a classified record type has no relation, `public.receipts` exists, or `public.field_policies` does not equal the manifest's rows. A change that adds or drops a column of a classified table updates its manifest entry and its `public.field_policies` rows in the same change (`docs/security/field-policies/README.md`). Unsupported nonlocal targets are refused before any SQL runs; the old nonlocal override no longer applies. The gate reads no Git history.
 - _Why it matters:_ Catches migration ordering conflicts across both SQL + Payload migration systems, plus FK/seed incompatibilities, before they reach a hosted Supabase project.
 - _Debug locally:_ Run `bun run db:migrate:local` (applies migrations without seed) or `bun run seed:demo:local` (migrate + seed via helper script).
-- _Real-stack steps:_ after the seed, the job runs real-stack suites against the migrated database, each step pinned in `tests/unit/helpers/workflow-yaml.ts`. The last three are AL-2674's. `Verify AL-2671 program suites, issues 2670-2689 (real stack)` runs every `tests/unit/acceptance/issue-26[78][0-9]/*.realstack.acceptance.test.ts` suite (`TENANT_GUARD_IT_ADMIN_DATABASE_URL`): one glob over the AL-2671 program's issue numbers, so a package adds a real-stack suite under its own issue without a workflow change, and the step fails, never passes empty, when the glob matches nothing. It runs them one file at a time (`bun x vitest run --no-file-parallelism`): some suites commit their own tenants, users and rows for other connections to see, and other suites assert over whole tables, so files run side by side on the one database fail at random. `tests/unit/acceptance/shared/realstack-step.test.ts` fails if the flag is dropped. `Verify release job database steps, schema fingerprint and CMS roles (real stack)` runs the release job's database steps against a stub of the platform contract, checks that two fresh replays fingerprint identically (`RELEASE_IT_ADMIN_DATABASE_URL`) and runs Payload's database-role suite (`TENANT_GUARD_IT_ADMIN_DATABASE_URL`). `Qualify the pinned Payload release (cms:qualify)` runs the Payload qualification of plan 6.7, fourteen checks on a database of its own on the same server (`PAYLOAD_QUALIFICATION_ADMIN_URL`), and drops that database.
+- `migrate` checks seed counts, replays donation fees and runs the core real-database suites, including tenant isolation and the RLS catalog gate.
+
+### Parallel database jobs
+
+All five jobs start independently. Each rejects forks, builds the same Postgres service, applies SQL and Payload migrations, verifies their status and seeds its own database. After a successful seed every verification step runs even if an earlier proof failed. A failed proof fails its job. A failed setup or cancellation skips subsequent proofs.
+
+- `migrate-release` runs the release database, schema fingerprint and CMS roles suites. It also runs `cms:qualify` on a disposable database on the same server.
+- `migrate-program-2670-2674`, `migrate-program-2675-2679` and `migrate-program-2680-2689` each discover every `*.realstack.acceptance.test.ts` in their issue range. A new file in the range joins automatically. Files sharing one database run serially. The disk inventory test checks that every real-database file belongs to exactly one blocking step.
 
 ### `smoke` (needs: `migrate`)
 
@@ -550,11 +567,10 @@ Coverage uses `@vitest/coverage-v8` matching the exact Vitest release and runs u
   them makes the required path its own length (about five minutes) instead of
   all three in series (about ten). When `migrate` fails it still runs, and the
   gate still blames `migrate` first.
-- _Branch behavior:_ Produces `e2e-smoke-gate`, which also needs `migrate` and
+- _Branch behavior:_ Produces `e2e-smoke-gate`, which also needs all five database jobs and
   `smoke`; `integration-gate` summarizes that gate. Both gates fail when any
   need is skipped, failed, or cancelled, and log one `Root cause:` line for
-  the first non-success (`migrate`, then `smoke`, then `test-e2e-smoke` or
-  `e2e-smoke-gate`). See § Branch protection for which contexts GitHub
+  the first non-success in the order of their dependencies. See § Branch protection for which contexts GitHub
   currently requires.
 - _Debug locally:_ Run `bun run test:e2e:smoke` after `bun run test:e2e:auth-preflight` with donor on port 3005.
 - _Coverage note:_ This bounded smoke gate is not the a11y, hydration, perf, or full auth signal. Run `bun run test:a11y`, `bun run test:perf`, or the broader `bun run test:e2e` when a change affects those contracts.
@@ -615,7 +631,7 @@ Coverage uses `@vitest/coverage-v8` matching the exact Vitest release and runs u
   after the browser install is listed by name with its condition in
   `tests/unit/workflows/full-browser-job-every-failure.test.ts`: a new step,
   however it is spelled, fails that pin until it is listed.
-- _Debug locally:_ Run `bun run test:e2e:auth-preflight` first, then `bun run test:e2e:production-gate` for the required production gate, `bun run test:e2e` for the broader local suite, `bun run test:e2e:cms` for portable CMS/admin coverage, `bun run test:e2e:cms:local` for the local seed-dependent CMS proof, `bun run test:e2e:strict` (core strict env), `bun run test:e2e:cms:strict` (CMS strict env), `bun run test:perf` (perf-only suites), or `bun run test:e2e --project=chromium` (Chromium only). Use `bun run test:e2e:ui` for interactive debugging.
+- _Debug locally:_ For local diagnosis, run the spec by path as shown under “Local checks before a handback”. A release PR runs `bun run test:e2e:production-gate`. Other test entry points include `bun run test:e2e:cms` for portable CMS/admin coverage, `bun run test:e2e:cms:local` for the local seed-dependent CMS proof, `bun run test:e2e:strict` (core strict env), `bun run test:e2e:cms:strict` (CMS strict env), `bun run test:perf` (perf-only suites), or `bun run test:e2e --project=chromium` (Chromium only). Use `bun run test:e2e:ui` for interactive debugging.
 
 ### `instant-nav`
 
@@ -626,7 +642,7 @@ Coverage uses `@vitest/coverage-v8` matching the exact Vitest release and runs u
 
 ### Service container images
 
-- Eight jobs run one `postgres` service: `migrate`, `smoke`, `test-e2e-smoke`
+- Twelve jobs run one `postgres` service each: the five database jobs, `smoke`, `test-e2e-smoke`
   and `test-e2e` here, `api-contract` (`api-contract.yml`), `local-supabase`
   (`local-supabase.yml`), `preview-database` (`qa-smoke-preview-deploy.yml`)
   and `release-database` (`release.yml`). Each pulls
@@ -652,8 +668,8 @@ Coverage uses `@vitest/coverage-v8` matching the exact Vitest release and runs u
   runs the image with `--pull never` and stops if it is missing.
   `tests/unit/workflows/ci-image-pulls.test.ts` fails if that order or the
   logout changes, or if `stack.mjs` pulls.
-- _Fork pull requests:_ a job's services start before its first step. Four of
-  the eight jobs can start for a fork's pull request: `migrate`, `smoke`,
+- _Fork pull requests:_ a job's services start before its first step. Eight of
+  the twelve jobs can start for a fork's pull request: the five database jobs, `smoke`,
   `local-supabase` and `api-contract`. Each pulls its service image and then
   fails at its first step, "Reject fork pull requests". `test-e2e-smoke` and
   `test-e2e` skip forks in their job condition; `preview-database` needs the
@@ -733,18 +749,9 @@ the secrets it needs by name and the owner's steps to switch it on, is
 
 ## Local Supabase stack workflow (`local-supabase.yml`)
 
-Starts a local Supabase stack from source and runs the Supabase Auth email
-round trips against it. A workflow of its own, so `ci.yml` and
-`ci-integration.yml` do not change. This optional job checks the following
-contracts.
+Three jobs start in parallel on independent stacks. `local-supabase` runs the release replay, fingerprint comparison, database proofs and guest giving. `local-supabase-auth-mail-a` and `local-supabase-auth-mail-b` each run seven files from the auth-mail Playwright config with one worker and zero retries. A failed job records its own artifacts.
 
-- _The migration chain and the seed on the real Supabase image._ It is the
-  only job that applies them with Supabase's roles and grants and a `postgres`
-  that is not a superuser. Every other job applies them to plain Postgres as a
-  superuser, which hid two stage 1 migrations that the real image refuses
-  (council round 2). So every pull request that changes
-  `supabase/migrations/**`, `supabase/seed.sql`, `supabase/config.toml` or the
-  CLI pin in `scripts/supabase-cli.mjs` starts the stack.
+- _The migration chain and the seed on the real Supabase image._ Each stack applies them with Supabase's roles and grants. Pull requests that change `supabase/migrations/**`, `supabase/seed.sql`, `supabase/config.toml` or the CLI pin in `scripts/supabase-cli.mjs` start all three jobs.
 - _The email round trips of WP0b and WP1.4:_ a password recovery email in each
   app, and a sign-up confirmation that lands signed in on the host it was asked
   from, on two hosts of the donor portal. Pull requests that change the auth
@@ -769,40 +776,17 @@ contracts.
 - _Mission Control CRM reads (WP4a)._ Signed-in staff call each CRM read
   through Auth and PostgREST. The suite checks tenant isolation, personal
   preference ownership, worker names, and the governed export's anonymous
-  donors and audit rows. The auth-mail browser job signs in to search CRM
-  records in each organization, read relationships, and create and read a note.
+  donors and audit rows. In `local-supabase-auth-mail-b`, the CRM journey signs in to search records
+  in each organization, read relationships, and create and read a note.
 - _Platform operator second factor (WP2c):_ `node scripts/e2e/run-operator-mfa.mjs`
   tests TOTP enrolment and challenge against local Auth, the caller's operator
   check through PostgREST, and the operator CLI against the same database.
-  After a successful stack start it runs even if the auth-mail journeys fail,
-  unless the job was cancelled. Missing stack values fail the proof.
-- _Job:_ installs the Supabase CLI at the version `scripts/supabase-cli.mjs`
-  pins, starts the stack with `bun run supabase -- start` (every migration and
-  the seed, then Auth, PostgREST and Mailpit), then runs
-  `bun run test:e2e:auth-mail` with Playwright's dev servers. A chain or seed
-  the real image refuses fails the "Start the local Supabase stack" step.
-- _Every failure in one run (AL-2671):_ after the replay's comparison, every
-  test step (each PostgREST and local-stack suite, the browser install, the
-  browser journeys and the second-factor proofs) carries
-  `if: ${{ !cancelled() && steps.stack.outcome == 'success' && steps.psql.outcome == 'success' }}`,
-  and a browser journey also requires `steps.chromium.outcome == 'success'`.
-  A failed suite therefore no longer hides the suites after it: one run
-  reports every failure. The job is still red when any step failed, because
-  no step and not the job sets `continue-on-error`. A step runs after an
-  earlier TEST failed, never after the setup it needs failed: when the stack
-  did not start, a step before it failed, or the PostgreSQL client that
-  follows it did not install (`id: psql`; the operator proofs call `psql`),
-  every test step is skipped and the job fails at once, so nothing waits out
-  a time limit against a stack that is not there; a stack that stops mid-run
-  fails each later step in seconds, where it reads the stack's status. Every
-  step after the stack start carries that condition, whatever command it
-  runs, unless `tests/unit/helpers/local-supabase-steps.ts` lists it by name:
-  the client install, the replay and its comparison (no condition), the two
-  failure-only steps (`failure()`) and the two browser journeys. A new step
-  therefore fails
-  `tests/unit/workflows/local-supabase-every-failure.test.ts` until it has
-  the condition or is listed; that test also runs the job's steps through
-  these cases.
+  Once the stack starts and the PostgreSQL client is installed, the proof runs
+  even if a preceding suite fails, unless the job is cancelled. Missing stack values fail the proof.
+- Each job uses the repository's pinned Supabase CLI and the same three-attempt stack start. The first job compares the seeded stack with plain Postgres before any suite writes. The mail jobs install Chromium and pass their file lists to `bun run test:e2e:auth-mail`.
+- `scripts/github/run-local-stack-suites.mjs` finds `*.postgrest.acceptance.test.ts` and `*.localstack.test.ts` in the acceptance tree. Each issue’s `local-stack.json` selects its existing environment profile by suffix, with filename overrides for exceptions and extra plain-database suites that also run on the stack. A new file using an existing profile is picked up automatically. An unmapped fixture fails discovery. The operator MFA suite retains its own launcher. Issue 2269's separately provisioned PostgREST sign-off remains manual.
+- _Auth-mail case limit:_ Each case gets four minutes and one attempt. Across 20 green Local Supabase Stack runs sampled on 2 December 2026, including seven with #2927 merged, the longest passing case took about 108 seconds (Playwright displayed 1.8 minutes). Twice that duration rounds up to four minutes. The job summary names each failed case and gives the command to rerun it against a running local Supabase stack. If a healthy case times out twice in a week, use the new timings to raise the limit.
+- After setup, proofs run when the stack and PostgreSQL client succeeded and the job is still active. Browser journeys also require a successful Chromium install. The suite runner uses one Vitest worker and continues after a failed invocation, then returns failure if any suite failed. Each job keeps its failure logs and uploads its own artifact.
 - _Run it locally:_ `tests/e2e/README.md`, "Auth email round trips".
 
 ## Mirror CI images workflow (`mirror-ci-images.yml`)

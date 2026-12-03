@@ -79,6 +79,20 @@ export const baseConfig = [
     },
   },
   {
+    files: [
+      "src/cms/publish-endpoints.ts",
+      "**/apps/admin/src/cms/publish-endpoints.ts",
+      "tests/**",
+      "**/*.test.ts",
+      "**/*.test.tsx",
+    ],
+    rules: {
+      "no-restricted-imports": restrictedImports({
+        exclude: ["fulfilPublish"],
+      }),
+    },
+  },
+  {
     // Exception zones for the motion/react import restriction:
     // - packages/lib/motion.ts IS the re-export module, and
     //   packages/lib/motion-provider.tsx mounts LazyMotion/MotionConfig.

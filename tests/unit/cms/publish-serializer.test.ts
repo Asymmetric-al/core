@@ -1,0 +1,987 @@
+import { readFileSync } from "node:fs";
+
+import { sanitizePublicCmsHref } from "@asym/lib/cms/public-page";
+import {
+  CORE_SHARED_HOSTS,
+  extractCoreAddressReferences,
+} from "@asym/lib/payments/checkout-designations";
+import { describe, expect, it } from "vitest";
+
+import { CORE_LINK_CASES } from "../acceptance/issue-2680/core-link-cases";
+import { readCheckoutLink } from "../../../apps/donor/app/(public)/(solid)/checkout/checkout-targets";
+import {
+  computePublishDigest,
+  normalizeSitePagePath,
+  serializeNavigationForPublish,
+  serializePageForPublish,
+} from "../../../apps/admin/src/cms/publish-serializer";
+
+const MEDIA_HERO = "11111111-1111-4111-8111-111111111111";
+const MEDIA_FEATURE = "22222222-2222-4222-8222-222222222222";
+const MEDIA_LEXICAL = "33333333-3333-4333-8333-333333333333";
+const PAGE_ABOUT = "44444444-4444-4444-8444-444444444444";
+const PAGE_HOME = "55555555-5555-4555-8555-555555555555";
+const WORKER_REF = "66666666-6666-4666-8666-666666666666";
+const FUND_REF = "77777777-7777-4777-8777-777777777777";
+
+describe("AL-2680 publish serializer", () => {
+  it("never imports isomorphic-dompurify, jsdom, or html/sanitize", () => {
+    const source = readFileSync(
+      "apps/admin/src/cms/publish-serializer.ts",
+      "utf8",
+    );
+    expect(source).not.toMatch(/isomorphic-dompurify|jsdom|html\/sanitize/);
+  });
+
+  it("normalizes bare home to / and single slugs to /<slug>, refusing reserved and non-normalized slugs", () => {
+    expect(normalizeSitePagePath("home")).toBe("/");
+    expect(normalizeSitePagePath("about-us")).toBe("/about-us");
+    expect(normalizeSitePagePath("give")).toBe("/give");
+
+    for (const bad of [
+      "",
+      "   ",
+      "About",
+      "a/b",
+      "lang",
+      "give/monthly",
+      "admin",
+      "checkout",
+      "web-studio",
+      "api",
+      "foo bar",
+    ]) {
+      expect(() => normalizeSitePagePath(bad), bad).toThrow();
+    }
+  });
+
+  it("serializes all 7 frozen blocks, drops unknown blocks, extracts media and worker/fund refs, and sanitizes links", () => {
+    const mediaAltById = new Map<string, string>([
+      [MEDIA_HERO, "Sunrise over hills"],
+      [MEDIA_FEATURE, "Community well"],
+      [MEDIA_LEXICAL, "Inline photo"],
+    ]);
+    const sitePagePaths = new Map<string, string>([
+      [PAGE_HOME, "/"],
+      [PAGE_ABOUT, "/about-us"],
+    ]);
+
+    const serialized = serializePageForPublish(
+      {
+        id: PAGE_ABOUT,
+        family: "standard",
+        title: "About Our Work",
+        slug: "about-us",
+        summary: "Stories from the field",
+        seoDescription: "Read about our work",
+        legacyContentFallback: false,
+        layout: [
+          {
+            blockType: "hero",
+            eyebrow: "Welcome",
+            headline: "Serving Together",
+            subheading: "In every season",
+            backgroundImage: MEDIA_HERO.toUpperCase(),
+            primaryCtaLabel: "Give now",
+            primaryCtaHref: `/checkout?missionary_id=${WORKER_REF.toUpperCase()}`,
+            secretExtra: "dropped",
+          },
+          {
+            blockType: "rich-text",
+            heading: "Our story",
+            body: {
+              root: {
+                type: "root",
+                version: 1,
+                children: [
+                  {
+                    type: "paragraph",
+                    version: 1,
+                    children: [
+                      {
+                        type: "text",
+                        text: "Support our project ",
+                        format: 0,
+                        version: 1,
+                      },
+                      {
+                        type: "link",
+                        version: 1,
+                        fields: {
+                          linkType: "custom",
+                          url: `/checkout?fund_id=${FUND_REF.toUpperCase()}`,
+                          newTab: false,
+                        },
+                        children: [
+                          { type: "text", text: "here", format: 1, version: 1 },
+                        ],
+                      },
+                      {
+                        type: "link",
+                        version: 1,
+                        fields: {
+                          linkType: "custom",
+                          url: "javascript:alert(1)",
+                          newTab: false,
+                        },
+                        children: [
+                          { type: "text", text: "bad", format: 0, version: 1 },
+                        ],
+                      },
+                      {
+                        type: "link",
+                        version: 1,
+                        fields: {
+                          linkType: "internal",
+                          doc: { relationTo: "pages", value: PAGE_HOME },
+                        },
+                        children: [
+                          { type: "text", text: "home", format: 0, version: 1 },
+                        ],
+                      },
+                    ],
+                  },
+                  {
+                    type: "upload",
+                    version: 1,
+                    relationTo: "media",
+                    value: MEDIA_LEXICAL.toUpperCase(),
+                  },
+                ],
+              },
+            },
+          },
+          {
+            blockType: "media-feature",
+            title: "Clean Water",
+            body: "Building wells",
+            media: { id: MEDIA_FEATURE.toUpperCase() },
+            mediaCaption: "Well opening",
+          },
+          {
+            blockType: "call-to-action",
+            headline: "Partner",
+            copy: "Join monthly",
+            buttonLabel: "Start",
+            buttonHref: "https://example.org/give",
+            openInNewTab: true,
+          },
+          {
+            blockType: "faq",
+            heading: "Questions",
+            items: [{ question: "How?", answer: "Directly." }],
+          },
+          {
+            blockType: "impact-stats",
+            heading: "Numbers",
+            items: [{ label: "Wells", value: "12", description: "Completed" }],
+          },
+          {
+            blockType: "testimonial",
+            quote: "Grateful for the partnership.",
+            attribution: "J. Doe",
+            role: "Partner",
+          },
+          {
+            blockType: "unknown-future-block",
+            secret: "must-be-dropped",
+          },
+        ],
+      },
+      { mediaAltById, sitePagePaths },
+    );
+
+    expect(serialized.path).toBe("/about-us");
+    expect(serialized.subjectKind).toBe("standard");
+    expect(serialized.ministryAssignmentId).toBeNull();
+    expect(serialized.fundId).toBeNull();
+    expect(serialized.mediaAssetIds).toEqual([
+      MEDIA_HERO,
+      MEDIA_FEATURE,
+      MEDIA_LEXICAL,
+    ]);
+    expect(serialized.referencedWorkerIds).toEqual([WORKER_REF]);
+    expect(serialized.referencedFundIds).toEqual([FUND_REF]);
+
+    const blocks = serialized.body.blocks as Array<Record<string, unknown>>;
+    expect(blocks.map((b) => b.blockType)).toEqual([
+      "hero",
+      "rich-text",
+      "media-feature",
+      "call-to-action",
+      "faq",
+      "impact-stats",
+      "testimonial",
+    ]);
+    expect(blocks[0]).toEqual({
+      blockType: "hero",
+      eyebrow: "Welcome",
+      headline: "Serving Together",
+      subheading: "In every season",
+      backgroundImageId: MEDIA_HERO,
+      backgroundImageAlt: "Sunrise over hills",
+      primaryCtaLabel: "Give now",
+      primaryCtaHref: `/checkout?missionary_id=${WORKER_REF.toUpperCase()}`,
+    });
+    expect(blocks[2]).toEqual({
+      blockType: "media-feature",
+      title: "Clean Water",
+      body: "Building wells",
+      mediaId: MEDIA_FEATURE,
+      mediaAlt: "Community well",
+      mediaCaption: "Well opening",
+    });
+    expect(blocks[6]).toEqual({
+      blockType: "testimonial",
+      quote: "Grateful for the partnership.",
+      attribution: "J. Doe",
+      role: "Partner",
+    });
+    const richBody = JSON.stringify(blocks[1]);
+    expect(richBody).not.toContain("javascript:");
+    expect(richBody).toContain('"/');
+  });
+
+  it("serializes navigation resolving internal page references and rejecting unknown pages or unsafe external hrefs", () => {
+    const sitePagePaths = new Map<string, string>([
+      [PAGE_HOME, "/"],
+      [PAGE_ABOUT, "/about-us"],
+    ]);
+    const nav = serializeNavigationForPublish(
+      {
+        label: "Main Menu",
+        items: [
+          { label: "Home", page: PAGE_HOME.toUpperCase(), openInNewTab: false },
+          { label: "About", page: { id: PAGE_ABOUT }, openInNewTab: false },
+          {
+            label: "Blog",
+            href: "https://example.org/blog",
+            openInNewTab: true,
+          },
+        ],
+      },
+      sitePagePaths,
+    );
+    expect(nav.body).toEqual({
+      label: "Main Menu",
+      items: [
+        { label: "Home", href: "/", openInNewTab: false },
+        { label: "About", href: "/about-us", openInNewTab: false },
+        {
+          label: "Blog",
+          href: "https://example.org/blog",
+          openInNewTab: true,
+        },
+      ],
+    });
+
+    expect(() =>
+      serializeNavigationForPublish(
+        {
+          label: "Broken",
+          items: [{ label: "Bad", href: "javascript:alert(1)" }],
+        },
+        sitePagePaths,
+      ),
+    ).toThrow();
+  });
+
+  it("computes deterministic canonical SHA-256 publish digest regardless of key order", () => {
+    const d1 = computePublishDigest({
+      pageSlug: "about-us",
+      pageBody: { title: "About", summary: "Hi", blocks: [{ b: 2, a: 1 }] },
+      navigationBody: { label: "Nav", items: [] },
+      locale: "en",
+      reach: "listed",
+    });
+    const d2 = computePublishDigest({
+      reach: "listed",
+      locale: "en",
+      navigationBody: { items: [], label: "Nav" },
+      pageBody: { blocks: [{ a: 1, b: 2 }], summary: "Hi", title: "About" },
+      pageSlug: "about-us",
+    });
+    expect(d1).toMatch(/^[0-9a-f]{64}$/);
+    expect(d1).toBe(d2);
+  });
+
+  it("R1: extracts worker and fund references with item labels from navigation items across query aliases, padded ids, paths, absolute URLs, and linked subject pages", () => {
+    const workerA = "31111111-1111-4111-8111-111111111111";
+    const workerB = "32222222-2222-4222-8222-222222222222";
+    const workerC = "33333333-3333-4333-8333-333333333333";
+    const workerD = "34444444-4444-4444-8444-444444444444";
+    const fundA = "41111111-1111-4111-8111-111111111111";
+    const pageLee = "51111111-1111-4111-8111-111111111111";
+
+    const sitePagePaths = new Map<string, string>([
+      [PAGE_HOME, "/"],
+      [pageLee, "/meet-the-lees"],
+    ]);
+    const sitePageSubjects = new Map<
+      string,
+      { missionaryId: string | null; fundId: string | null }
+    >([[pageLee, { missionaryId: workerD, fundId: null }]]);
+
+    const nav = serializeNavigationForPublish(
+      {
+        label: "Main Menu",
+        items: [
+          {
+            label: "Support the Lees",
+            href: `https://hope.example/checkout?missionary_id=${workerA.toUpperCase()}`,
+            openInNewTab: false,
+          },
+          {
+            label: "Give to Worker B",
+            href: `https://hope.example/checkout?workerId=+${workerB}`,
+            openInNewTab: false,
+          },
+          {
+            label: "Worker C Profile",
+            href: `https://hope.example/workers/${workerC}`,
+            openInNewTab: false,
+          },
+          {
+            label: "Clean Water Fund",
+            href: `https://hope.example/checkout?fund_id=%20${fundA}%20`,
+            openInNewTab: false,
+          },
+          {
+            label: "Meet Worker D",
+            page: pageLee,
+            openInNewTab: false,
+          },
+          {
+            label: "External News",
+            href: "https://example.org/news",
+            openInNewTab: true,
+          },
+        ],
+      },
+      sitePagePaths,
+      sitePageSubjects,
+      new Set(["hope.example"]),
+    ) as unknown as {
+      body: { label: string; items: unknown[] };
+      referencedWorkerIds: string[];
+      referencedFundIds: string[];
+      referenceSources: {
+        workers: ReadonlyMap<string, string[]>;
+        funds: ReadonlyMap<string, string[]>;
+      };
+    };
+
+    expect(nav.body.label).toBe("Main Menu");
+    expect(nav.referencedWorkerIds).toEqual(
+      [workerA, workerB, workerC, workerD].sort(),
+    );
+    expect(nav.referencedFundIds).toEqual([fundA]);
+    expect(nav.referenceSources.workers.get(workerA)).toContain(
+      'Navigation item "Support the Lees"',
+    );
+    expect(nav.referenceSources.workers.get(workerB)).toContain(
+      'Navigation item "Give to Worker B"',
+    );
+    expect(nav.referenceSources.workers.get(workerC)).toContain(
+      'Navigation item "Worker C Profile"',
+    );
+    expect(nav.referenceSources.workers.get(workerD)).toContain(
+      'Navigation item "Meet Worker D"',
+    );
+    expect(nav.referenceSources.funds.get(fundA)).toContain(
+      'Navigation item "Clean Water Fund"',
+    );
+  });
+
+  it("R1: extracts worker and fund references from block links for workerId, padded ids, path shapes, absolute URLs, and agrees with checkout", () => {
+    const workerAlias = "61111111-1111-4111-8111-111111111111";
+    const workerPadded = "62222222-2222-4222-8222-222222222222";
+    const workerPath = "63333333-3333-4333-8333-333333333333";
+    const workerAbsolute = "64444444-4444-4444-8444-444444444444";
+    const fundPath = "71111111-1111-4111-8111-111111111111";
+
+    const serialized = serializePageForPublish(
+      {
+        title: "Giving Links",
+        slug: "giving-links",
+        family: "standard",
+        layout: [
+          {
+            blockType: "hero",
+            headline: "Hero",
+            primaryCtaLabel: "Alias",
+            primaryCtaHref: `/checkout?workerId=${workerAlias}`,
+          },
+          {
+            blockType: "call-to-action",
+            headline: "Padded",
+            buttonLabel: "Support Padded",
+            buttonHref: `/checkout?missionary_id=+${workerPadded}`,
+          },
+          {
+            blockType: "call-to-action",
+            headline: "By Path",
+            buttonLabel: "View Worker",
+            buttonHref: `/workers/${workerPath}`,
+          },
+          {
+            blockType: "call-to-action",
+            headline: "Absolute",
+            buttonLabel: "Give Online",
+            buttonHref: `https://hope.example/checkout?missionary_id=${workerAbsolute}`,
+          },
+          {
+            blockType: "call-to-action",
+            headline: "Fund Path",
+            buttonLabel: "Support Project",
+            buttonHref: `/funds/${fundPath}`,
+          },
+        ],
+      },
+      {
+        mediaAltById: new Map(),
+        sitePagePaths: new Map(),
+        ownHosts: new Set(["hope.example"]),
+      },
+    );
+
+    expect(serialized.referencedWorkerIds).toEqual(
+      [workerAlias, workerPadded, workerPath, workerAbsolute].sort(),
+    );
+    expect(serialized.referencedFundIds).toEqual([fundPath]);
+
+    const checkoutCases: Array<{
+      href: string;
+      params: Record<string, string>;
+      expectedKind: "missionary" | "fund";
+      expectedId: string;
+    }> = [
+      {
+        href: `/checkout?workerId=${workerAlias}`,
+        params: { workerId: workerAlias },
+        expectedKind: "missionary",
+        expectedId: workerAlias,
+      },
+      {
+        href: `/checkout?missionary_id=+${workerPadded}`,
+        params: { missionary_id: ` ${workerPadded}` },
+        expectedKind: "missionary",
+        expectedId: workerPadded,
+      },
+      {
+        href: `/checkout?fund_id=%20${fundPath}%20`,
+        params: { fund_id: ` ${fundPath} ` },
+        expectedKind: "fund",
+        expectedId: fundPath,
+      },
+    ];
+    for (const c of checkoutCases) {
+      expect(readCheckoutLink(c.params).target).toEqual({
+        kind: c.expectedKind,
+        id: c.expectedId,
+      });
+    }
+  });
+
+  it("A6: ignores external hosts like partner.example while resolving relative links, org verified hosts, and Core shared hosts", () => {
+    const partnerFund = "72222222-2222-4222-8222-222222222222";
+    const partnerWorker = "65555555-5555-4555-8555-555555555555";
+    const ownHosts = new Set(["org-a.example", "donor.asymmetric.al"]);
+
+    expect(
+      extractCoreAddressReferences(
+        `https://partner.example/projects/${partnerFund}`,
+      ),
+    ).toEqual({ workerIds: [], fundIds: [] });
+    expect(
+      extractCoreAddressReferences(
+        `https://partner.example/workers/${partnerWorker}`,
+      ),
+    ).toEqual({ workerIds: [], fundIds: [] });
+    expect(
+      extractCoreAddressReferences(
+        `//partner.example/checkout?workerId=${partnerWorker}`,
+      ),
+    ).toEqual({ workerIds: [], fundIds: [] });
+
+    const serialized = serializePageForPublish(
+      {
+        title: "Partners",
+        slug: "partners",
+        family: "standard",
+        layout: [
+          {
+            blockType: "call-to-action",
+            headline: "Partner Org",
+            buttonLabel: "Visit Partner",
+            buttonHref: `https://partner.example/projects/${partnerFund}`,
+          },
+          {
+            blockType: "call-to-action",
+            headline: "Give via Core",
+            buttonLabel: "Give via Core",
+            buttonHref: `https://donor.asymmetric.al/checkout?workerId=${partnerWorker}`,
+          },
+        ],
+      },
+      {
+        mediaAltById: new Map(),
+        sitePagePaths: new Map(),
+        ownHosts,
+      },
+    );
+
+    expect(serialized.referencedFundIds).toEqual([]);
+    expect(serialized.referencedWorkerIds).toEqual([partnerWorker]);
+  });
+
+  it("A1: treats relative and own-host typed page addresses (with or without locale or trailing slash) as page and subject references, and parses path-carried ids with and without app prefixes", () => {
+    const janeWorker = "67777777-7777-4777-8777-777777777777";
+    const waterFund = "78888888-8888-4888-8888-888888888888";
+    const careWorker = "68888888-8888-4888-8888-888888888888";
+    const adminPrefixedWorker = "69999999-9999-4999-8999-999999999999";
+    const missionaryPrefixedWorker = "6aaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+    const pageJane = "52222222-2222-4222-8222-222222222222";
+    const pageWater = "53333333-3333-4333-8333-333333333333";
+
+    const sitePagePaths = new Map<string, string>([
+      [PAGE_HOME, "/"],
+      [pageJane, "/jane-lee-3a1b2c3d"],
+      [pageWater, "/clean-water-9b8c7d6e"],
+    ]);
+    const sitePageSubjects = new Map<
+      string,
+      { missionaryId: string | null; fundId: string | null }
+    >([
+      [pageJane, { missionaryId: janeWorker, fundId: null }],
+      [pageWater, { missionaryId: null, fundId: waterFund }],
+    ]);
+    const ownHosts = new Set(["org-a.example"]);
+
+    expect(
+      extractCoreAddressReferences(
+        `/api/admin/member-care/directory/${careWorker}`,
+      ).workerIds,
+    ).toEqual([careWorker]);
+    expect(
+      extractCoreAddressReferences(
+        `/admin/api/admin/member-care/directory/${careWorker}`,
+      ).workerIds,
+    ).toEqual([careWorker]);
+    expect(
+      extractCoreAddressReferences(
+        `/admin/care/directory/${adminPrefixedWorker}`,
+      ).workerIds,
+    ).toEqual([adminPrefixedWorker]);
+    expect(
+      extractCoreAddressReferences(
+        `/en/admin/api/admin/workers/${adminPrefixedWorker}`,
+      ).workerIds,
+    ).toEqual([adminPrefixedWorker]);
+    expect(
+      extractCoreAddressReferences(
+        `/missionary/workers/${missionaryPrefixedWorker}`,
+      ).workerIds,
+    ).toEqual([missionaryPrefixedWorker]);
+
+    const page = serializePageForPublish(
+      {
+        title: "Home",
+        slug: "home",
+        family: "standard",
+        layout: [
+          {
+            blockType: "hero",
+            headline: "Meet Our Team",
+            primaryCtaLabel: "Meet Jane",
+            primaryCtaHref: "/jane-lee-3a1b2c3d/",
+          },
+          {
+            blockType: "call-to-action",
+            headline: "Water Project",
+            buttonLabel: "See Project",
+            buttonHref: "/en/clean-water-9b8c7d6e",
+          },
+          {
+            blockType: "rich-text",
+            heading: "Stories",
+            body: {
+              root: {
+                type: "root",
+                version: 1,
+                children: [
+                  {
+                    type: "paragraph",
+                    version: 1,
+                    children: [
+                      {
+                        type: "link",
+                        version: 1,
+                        fields: {
+                          linkType: "custom",
+                          url: "https://org-a.example/en-us/jane-lee-3a1b2c3d/?utm_source=web",
+                          newTab: false,
+                        },
+                        children: [
+                          { type: "text", text: "Read", format: 0, version: 1 },
+                        ],
+                      },
+                    ],
+                  },
+                ],
+              },
+            },
+          },
+        ],
+      },
+      {
+        mediaAltById: new Map(),
+        sitePagePaths,
+        sitePageSubjects,
+        ownHosts,
+      },
+    );
+
+    expect(page.referencedWorkerIds).toEqual([janeWorker]);
+    expect(page.referencedFundIds).toEqual([waterFund]);
+    expect(page.referencedPagePaths).toEqual([
+      "/clean-water-9b8c7d6e",
+      "/en-us/jane-lee-3a1b2c3d",
+      "/en/clean-water-9b8c7d6e",
+      "/jane-lee-3a1b2c3d",
+    ]);
+
+    const nav = serializeNavigationForPublish(
+      {
+        label: "Main",
+        items: [
+          {
+            label: "Jane Typed URL",
+            href: "https://org-a.example/jane-lee-3a1b2c3d/",
+            openInNewTab: false,
+          },
+          {
+            label: "Partner Site",
+            href: "https://partner.example/jane-lee-3a1b2c3d",
+            openInNewTab: true,
+          },
+        ],
+      },
+      sitePagePaths,
+      sitePageSubjects,
+      ownHosts,
+    );
+
+    expect(nav.referencedWorkerIds).toEqual([janeWorker]);
+    expect(nav.referencedPagePaths).toEqual(["/jane-lee-3a1b2c3d"]);
+  });
+
+  it("3b items 12 and 17: a link whose first segment looks like a language code reads as written and without it, and https:/x opens on the same site", () => {
+    const jlWorker = "6bbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+    const teamWorker = "6ccccccc-cccc-4ccc-8ccc-cccccccccccc";
+    const asiaWorker = "6ddddddd-dddd-4ddd-8ddd-dddddddddddd";
+    const pageJl = "54444444-4444-4444-8444-444444444444";
+    const pageTeam = "56666666-6666-4666-8666-666666666666";
+    const pageAsia = "57777777-7777-4777-8777-777777777777";
+    const sitePagePaths = new Map<string, string>([
+      [pageJl, "/jl"],
+      [pageTeam, "/team"],
+      [pageAsia, "/in-asia/jl"],
+    ]);
+    const sitePageSubjects = new Map<
+      string,
+      { missionaryId: string | null; fundId: string | null }
+    >([
+      [pageJl, { missionaryId: jlWorker, fundId: null }],
+      [pageTeam, { missionaryId: teamWorker, fundId: null }],
+      [pageAsia, { missionaryId: asiaWorker, fundId: null }],
+    ]);
+    const ownHosts = new Set(["org-a.example"]);
+
+    const nav = (page: string) =>
+      serializeNavigationForPublish(
+        {
+          label: "Main",
+          items: [{ label: "Visit", page, openInNewTab: false }],
+        },
+        sitePagePaths,
+        sitePageSubjects,
+        ownHosts,
+      );
+
+    expect(nav(pageJl).referencedPagePaths).toEqual(["/", "/jl"]);
+    expect(nav(pageJl).referencedWorkerIds).toEqual([jlWorker]);
+    expect(nav(pageAsia).referencedPagePaths).toEqual(["/in-asia/jl", "/jl"]);
+    expect(nav(pageAsia).referencedWorkerIds).toEqual(
+      [asiaWorker, jlWorker].sort(),
+    );
+
+    const linking = (buttonHref: string) =>
+      serializePageForPublish(
+        {
+          title: "Visit",
+          slug: "visit",
+          family: "standard",
+          layout: [
+            {
+              blockType: "call-to-action",
+              headline: "Visit",
+              buttonLabel: "Visit",
+              buttonHref,
+            },
+          ],
+        },
+        { mediaAltById: new Map(), sitePagePaths, sitePageSubjects, ownHosts },
+      );
+    expect(linking("https:/team").referencedPagePaths).toEqual(["/team"]);
+    expect(linking("https:/team").referencedWorkerIds).toEqual([teamWorker]);
+    expect(linking("https:team").referencedWorkerIds).toEqual([teamWorker]);
+    expect(linking("http:/partner.example/team").referencedWorkerIds).toEqual(
+      [],
+    );
+    expect(linking("https:/in-asia/jl").referencedPagePaths).toEqual([
+      "/in-asia/jl",
+      "/jl",
+    ]);
+    expect(linking("https:/in-asia/jl").referencedWorkerIds).toEqual(
+      [asiaWorker, jlWorker].sort(),
+    );
+  });
+
+  it("3b fix round item 1: a link whose host is not in the one plain form is refused naming the link, and an upper-case or backslashed own-site link reads as the worker it names", () => {
+    const ownHosts = new Set(["org-a.example"]);
+    const sitePagePaths = new Map<string, string>([[PAGE_ABOUT, "/about"]]);
+    const page = (buttonHref: string) =>
+      serializePageForPublish(
+        {
+          title: "Visit",
+          slug: "visit",
+          family: "standard",
+          layout: [
+            {
+              blockType: "call-to-action",
+              headline: "Visit",
+              buttonLabel: "Visit",
+              buttonHref,
+            },
+          ],
+        },
+        { mediaAltById: new Map(), sitePagePaths, ownHosts },
+      );
+    const menu = (href: string) =>
+      serializeNavigationForPublish(
+        {
+          label: "Main",
+          items: [{ label: "Visit", href, openInNewTab: false }],
+        },
+        sitePagePaths,
+        undefined,
+        ownHosts,
+      );
+
+    for (const href of [
+      `https://asymmetric.al:/workers/${WORKER_REF}`,
+      "https://org-a.example.:/about",
+      `https://asymmetric%2eal/workers/${WORKER_REF}`,
+      `https://user@asymmetric.al/workers/${WORKER_REF}`,
+      "https://partner.example:/team",
+    ]) {
+      expect(() => page(href), href).toThrow(
+        new RegExp(
+          `Call-to-action block "Visit" links to ${href.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}, an address Web Studio cannot read`,
+        ),
+      );
+      expect(() => menu(href), href).toThrow(
+        /Navigation item "Visit" links to .*, an address Web Studio cannot read/,
+      );
+    }
+
+    expect(
+      page(`https://ORG-A.EXAMPLE/workers/${WORKER_REF}`).referencedWorkerIds,
+    ).toEqual([WORKER_REF]);
+    expect(
+      page(`https:\\\\org-a.example\\workers\\${WORKER_REF}`)
+        .referencedWorkerIds,
+    ).toEqual([WORKER_REF]);
+    expect(
+      menu(`https://org-a.example:443/workers/${WORKER_REF}`)
+        .referencedWorkerIds,
+    ).toEqual([WORKER_REF]);
+  });
+
+  it.each(CORE_LINK_CASES)(
+    "3b fix round item 9: a call-to-action to $href publishes the targets of the shared link table, or is refused when the table says the link cannot be read",
+    ({ href, pagePaths, workerIds, fundIds, unreadable }) => {
+      const buttonHref = sanitizePublicCmsHref(href);
+      if (buttonHref === null) return;
+      const publish = () =>
+        serializePageForPublish(
+          {
+            title: "Visit",
+            slug: "visit",
+            family: "standard",
+            layout: [
+              {
+                blockType: "call-to-action",
+                headline: "Visit",
+                buttonLabel: "Visit",
+                buttonHref,
+              },
+            ],
+          },
+          {
+            mediaAltById: new Map(),
+            sitePagePaths: new Map(),
+            ownHosts: new Set(CORE_SHARED_HOSTS),
+          },
+        );
+      if (unreadable) {
+        expect(publish).toThrow(/an address Web Studio cannot read/);
+        return;
+      }
+      const serialized = publish();
+      expect({
+        pagePaths: serialized.referencedPagePaths,
+        workerIds: serialized.referencedWorkerIds,
+        fundIds: serialized.referencedFundIds,
+      }).toEqual({ pagePaths, workerIds, fundIds });
+    },
+  );
+
+  it("B1 and B10(T10): refuses rich-text and navigation links to non-live pages naming the link, and keeps dropped unsafe custom link text inline without nesting paragraphs", () => {
+    const unpublishedPageId = "54444444-4444-4444-8444-444444444444";
+    const livePaths = new Map<string, string>([[PAGE_HOME, "/"]]);
+
+    expect(() =>
+      serializeNavigationForPublish(
+        {
+          label: "Main",
+          items: [
+            {
+              label: "Draft Only Page",
+              page: unpublishedPageId,
+              openInNewTab: false,
+            },
+          ],
+        },
+        livePaths,
+      ),
+    ).toThrow(/Navigation item "Draft Only Page".*not live/i);
+
+    expect(() =>
+      serializePageForPublish(
+        {
+          title: "Home",
+          slug: "home",
+          family: "standard",
+          layout: [
+            {
+              blockType: "rich-text",
+              heading: "Intro",
+              body: {
+                root: {
+                  type: "root",
+                  version: 1,
+                  children: [
+                    {
+                      type: "paragraph",
+                      version: 1,
+                      children: [
+                        {
+                          type: "link",
+                          version: 1,
+                          fields: {
+                            linkType: "internal",
+                            doc: {
+                              relationTo: "pages",
+                              value: unpublishedPageId,
+                            },
+                          },
+                          children: [
+                            {
+                              type: "text",
+                              text: "draft",
+                              format: 0,
+                              version: 1,
+                            },
+                          ],
+                        },
+                      ],
+                    },
+                  ],
+                },
+              },
+            },
+          ],
+        },
+        { mediaAltById: new Map(), sitePagePaths: livePaths },
+      ),
+    ).toThrow(/Rich-text block "Intro".*not live/i);
+
+    const inlineDropped = serializePageForPublish(
+      {
+        title: "Home",
+        slug: "home",
+        family: "standard",
+        layout: [
+          {
+            blockType: "rich-text",
+            heading: "Safety",
+            body: {
+              root: {
+                type: "root",
+                version: 1,
+                children: [
+                  {
+                    type: "paragraph",
+                    version: 1,
+                    children: [
+                      { type: "text", text: "Read ", format: 0, version: 1 },
+                      {
+                        type: "link",
+                        version: 1,
+                        fields: {
+                          linkType: "custom",
+                          url: "javascript:alert(1)",
+                        },
+                        children: [
+                          {
+                            type: "text",
+                            text: "our team",
+                            format: 1,
+                            version: 1,
+                          },
+                        ],
+                      },
+                      { type: "text", text: " here.", format: 0, version: 1 },
+                    ],
+                  },
+                ],
+              },
+            },
+          },
+        ],
+      },
+      { mediaAltById: new Map(), sitePagePaths: livePaths },
+    );
+    const blocks = inlineDropped.body.blocks as Array<{
+      body: {
+        root: {
+          children: Array<{
+            type: string;
+            children: Array<{ type: string; text?: string }>;
+          }>;
+        };
+      };
+    }>;
+    const paragraphChildren = blocks[0]!.body.root.children[0]!.children;
+    expect(paragraphChildren.map((node) => node.type)).toEqual([
+      "text",
+      "text",
+      "text",
+    ]);
+    expect(paragraphChildren.map((node) => node.text).join("")).toBe(
+      "Read our team here.",
+    );
+  });
+});

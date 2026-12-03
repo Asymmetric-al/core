@@ -1,6 +1,6 @@
 # Fresh reset/rebuild procedure — Phase 18 document cutover
 
-**Procedure version:** 4
+**Procedure version:** 5
 **Owner:** Phase 18 Generated Documents (`docs/prds/sitestacker-parity/phase-18-receipt-pdf-template-system.md`, D17)
 **Consumed by:** `scripts/document-cutover/assess-document-cutover.ts` (presence + digest verified; never executed by the gate)
 
@@ -48,7 +48,7 @@ the document; it never executes it.
 2. Re-seed demo data with `bun run seed:demo:local`. The hosted seed is
    retired and always refuses; a hosted database is seeded only by the release
    job's one-off first rebuild (`docs/ops/release-job.md`).
-3. Run `bun run check` and the supabase migration verify gate
+3. The cutover operator runs `bun run check` on the dedicated rebuild machine and the supabase migration verify gate
    (`scripts/verify/supabase-migrations.mjs`) before reopening deployments.
 
 ## Verification

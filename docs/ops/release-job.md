@@ -111,6 +111,24 @@ file applied and not recorded, and the next run applies it again (see
    (such as `public.audit_logs` where `action = 'donor_preferred_contact_corrected'`,
    `public.posts` approval/author counts, or `public.funds` fee-cover rows),
    as release 7 did.
+   **Name re-screen count.** After the ledger check the step prints one line,
+   `Name re-screen (migration 20261204010000): N live release(s) withdrawn.`
+   It reads the committed audit rows (`public.audit_logs` where
+   `action = 'site_release.withdrawn_on_rescreen'`), so the release that
+   applies `20261204010000` prints the number that migration withdrew, zero
+   included. The number is a running total, not the count of this release:
+   the audit rows are kept, so a page that staff corrected and published
+   again is still counted, and a Down followed by a reapply of the migration
+   adds its rows to the earlier ones. The line holds no name, address or
+   content; a failed read stops the step with its reason. A number above
+   zero, or one that rose since the last release, asks the operator to read
+   the new audit rows (`tenant_id`, `resource_id` is the head, `details`
+   holds the cause, document kind and Site) and the current heads in
+   `public.site_release_heads` before telling any organization's staff that
+   a page or menu is no longer public: a head that is live again was
+   published again and needs no message. Then tell each organization which
+   of its pages or menus are withdrawn now and why, so they can change and
+   publish them again.
 4. **Gates.** The tenant RLS catalog gate, the cross-schema name-collision
    gate (no recorded exception since WP6 part 2b dropped `cms.tenants`) and the schema
    fingerprint, which must equal the replay's exactly, access lists included.
@@ -397,6 +415,10 @@ own-profile response; both then carry the care fields again.
 ### If a CI check fails at "Initialize containers"
 
 When a CI or CI Integration job on the release source pull request (`migrate`, `smoke`, `test-e2e-smoke` or `test-e2e`; the required checks `e2e-smoke-gate` and `e2e-gate` only summarize them) fails at **Initialize containers**, check the failed step's log. These jobs pull their Postgres image from the organization's mirror, `ghcr.io/asymmetric-al/core-ci-postgres`, with the workflow's own token, not from a public registry. `manifest unknown` means the mirror does not hold that digest: dispatch **Mirror CI images** from `develop` (see `docs/ci.md`, "Mirror CI images workflow"), then re-run. `denied` means the repository has lost read access to the package; an organization owner restores it under the package's settings, "Manage Actions access". For a transient registry error, re-run the failed jobs (`gh run rerun <run-id> --failed`), and never treat a failed or skipped check as passed. This applies to CI runs on the source pull request or `develop`; do not use **Re-run failed jobs** on a failed `Release` workflow run (dispatch **Release** anew as above).
+
+### If the Release canvas install fails
+
+**Stage verified canvas prebuild** downloads the pinned Linux archive with two bounded retries for transient errors. **Verify installed canvas prebuild** checks its checksum, compares the complete staged build tree with the installed files and renders a PNG. Investigate the reported fetch, checksum or file difference. Dispatch Release anew after correcting the cause.
 
 ### If "Install system dependencies" fails
 

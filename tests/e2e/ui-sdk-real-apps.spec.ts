@@ -13,6 +13,8 @@ import {
   type TestInfo,
 } from "@playwright/test";
 
+import { waitForOverlayOpen } from "./helpers/overlay";
+
 import { adminBaseURL, donorBaseURL } from "./base-urls";
 import { getDemoRoleMap } from "./helpers/demo-auth";
 import {
@@ -417,6 +419,7 @@ async function checkPattern(page: Page, selector: string, pattern: string) {
 }
 
 async function expectNoAxeViolations(page: Page, selector: string) {
+  await waitForOverlayOpen(page.locator(selector));
   const results = await new AxeBuilder({ page })
     .include(selector)
     .withTags(["wcag2a", "wcag2aa", "wcag21aa"])

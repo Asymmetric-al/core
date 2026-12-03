@@ -1,0 +1,34 @@
+name: Set up migration database
+description: Install verified dependencies, apply SQL and Payload migrations, and verify their status
+runs:
+  using: composite
+  steps:
+    - name: Stage verified canvas prebuild
+      shell: bash
+      run: bash scripts/github/canvas-prebuild.sh stage
+    - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      with:
+        node-version: ${{ env.NODE_VERSION }}
+    - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      with:
+        bun-version: ${{ env.BUN_VERSION }}
+    - name: Install dependencies
+      shell: bash
+      run: |
+        bun ci --no-cache --backend=copyfile
+        bash scripts/github/canvas-prebuild.sh verify
+    - name: Install PostgreSQL client
+      shell: bash
+      run: bash scripts/github/install-postgresql-client.sh
+    - name: Apply migrations
+      shell: bash
+      run: node scripts/verify/supabase-migrations.mjs
+    - name: Verify disposable Supabase Auth compatibility
+      shell: bash
+      run: psql "$DATABASE_URL" -f tests/integration/supabase/bootstrap-auth-compat-verification.sql -v ON_ERROR_STOP=1
+    - name: Apply Payload migrations
+      shell: bash
+      run: bun run cms:migrate
+    - name: Verify Payload migration status
+      shell: bash
+      run: bun run cms:migrate:status

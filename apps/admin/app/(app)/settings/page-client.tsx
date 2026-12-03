@@ -15,6 +15,7 @@ import {
   Bot,
   ChevronRight,
   CreditCard,
+  Landmark,
   LayoutTemplate,
   Mail,
   Users,
@@ -71,6 +72,19 @@ const SECTIONS: Array<{ title: string; items: AdminDestination[] }> = [
         icon: Bot,
         // The Eve page admits admins only (eve/workspace-access.ts).
         roles: ["admin"],
+      },
+    ],
+  },
+  {
+    title: "Giving",
+    items: [
+      {
+        title: "Funds",
+        description:
+          "Your organization's own funds, what donors see about each, and the shortcuts staff use.",
+        href: "/settings/funds",
+        icon: Landmark,
+        requiredCapability: "contributions.manage_settings",
       },
     ],
   },

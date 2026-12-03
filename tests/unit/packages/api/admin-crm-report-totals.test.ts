@@ -65,6 +65,11 @@ class QueryBuilder implements PromiseLike<{ data: Row[]; error: null }> {
     return this;
   }
 
+  neq(column: string, value: unknown) {
+    this.filters.push((row) => row[column] !== value);
+    return this;
+  }
+
   in(column: string, values: unknown[]) {
     if (values.length > 150)
       throw new Error("Report lookup exceeded its 150-ID budget");
@@ -152,16 +157,23 @@ class QueryBuilder implements PromiseLike<{ data: Row[]; error: null }> {
 
 function createSupabaseFixture(tables: Record<string, Row[]>) {
   return {
-    async rpc(name: string, args: { p_ids: string[]; p_tenant_id: string }) {
-      if (name !== "crm_missionary_labels" || args.p_ids.length > 150)
+    rpc(name: string, args: { p_ids?: string[]; p_tenant_id?: string }) {
+      if (name === "posted_gift_effective_lines_for_staff") {
+        return new QueryBuilder(tables.posted_gift_effective_lines ?? []);
+      }
+      if (
+        name !== "crm_missionary_labels" ||
+        !args.p_ids ||
+        args.p_ids.length > 150
+      )
         throw new Error("Unexpected worker label request");
-      return {
+      return Promise.resolve({
         error: null,
         data: (tables.missionaries ?? [])
           .filter(
             (row) =>
               row.tenant_id === args.p_tenant_id &&
-              args.p_ids.includes(String(row.id)),
+              args.p_ids?.includes(String(row.id)),
           )
           .map((row) => ({
             id: row.id,
@@ -169,7 +181,7 @@ function createSupabaseFixture(tables: Record<string, Row[]>) {
             member_profile_id: row.id,
             ...(row.profile as Row),
           })),
-      };
+      });
     },
     from(table: string) {
       return new QueryBuilder(tables[table] ?? []);

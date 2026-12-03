@@ -113,8 +113,7 @@ Choose the smallest useful commands for the task. Examples:
 - `bun run format:check`
 - `bun run lint`
 - `bun run typecheck`
-- `bun run test:unit`
-- `bun run check`
+- Run the relevant tests by path and follow `docs/ci.md` (“Local checks before a handback”).
 - `bun run build`
 - `bun run verify`
 - App-scoped commands such as `bun run lint:admin`, `bun run typecheck:donor`, or `bun run build:missionary`

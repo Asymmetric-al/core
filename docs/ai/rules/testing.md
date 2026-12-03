@@ -13,7 +13,7 @@ Use this when adding tests, modifying critical flows, or verifying changes.
 - **Unit tests:** Vitest (`vitest.config.mts` collects `tests/unit/**/*.test.ts(x)`, `packages/api/tests/unit/**`, `packages/auth/**/*.test.ts` and `apps/factory-console/tests/**`).
 - **Unit-test skill:** Use `docs/ai/skills/vitest/SKILL.md` for Core-specific
   Vitest 5 test placement, filtering, mocking, environments, isolation, and
-  measured coverage scope. Use `bun run test:unit` for the full gate; do not use
+  measured coverage scope. Required CI runs `bun run test:unit` for the full gate; do not use
   `bun test`, which selects Bun's test runner. Without test filters,
   `test:unit` leaves `tests/unit/acceptance/` to `bun run test:acceptance` (CI
   runs it once, in the `acceptance-tests` job). With filters
@@ -91,10 +91,10 @@ breaks, never because a file's bytes changed. The owner retired byte pins on
 - Do not assert that a merged change touched nothing else. Diff scope
   (`git diff`, `git merge-base`, declared-edit lists) is checked in review of
   the pull request, not in a permanent test.
-- Assert the meaning instead. For a CI step: it exists in the required job, is
-  not `continue-on-error` or conditional, and runs the named command or files
+- Assert the meaning instead. For a CI step: it exists in the required job, blocks on failure,
+  and runs the named command or files
   (`tests/unit/acceptance/shared/realstack-step.ts`). For a document: the
-  section exists and says what the criterion requires.
+  section exists and says what the criterion requires. Verification steps run unconditionally except for database proofs after the seed. Their one condition is `${{ !cancelled() && steps.seed.outcome == 'success' }}`.
 - A hash is fine when the hash is the behavior under test, for example a
   provenance chain or an applied migration that must never change.
 
@@ -239,16 +239,18 @@ already reachable from `develop`.
 
 ## Minimal examples
 
-### Run all E2E tests
+### Run the browser spec for a changed screen
+
+Use the lookup in [Local checks before a handback](../../ci.md#local-checks-before-a-handback) to find the spec and its owning CI step. For a Chromium smoke spec, substitute its path for `<spec>`.
 
 ```bash
-bun run test:e2e
+node scripts/run-with-ci-env.mjs -- node node_modules/@playwright/test/cli.js test <spec> --project=chromium --workers=1
 ```
 
-### Run unit tests
+### Run affected unit tests
 
 ```bash
-bun run test:unit
+node scripts/verify/tests-naming-changes.mjs --run
 ```
 
 ### Run a11y checks

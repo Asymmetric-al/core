@@ -540,6 +540,7 @@ describe.skipIf(!ADMIN_URL)(
           "invitation",
           "legal_entity_id",
           "site_id",
+          "starter_fund_id",
           "tenant_id",
         ]);
         expect(out.created).toBe(true);
@@ -592,15 +593,32 @@ describe.skipIf(!ADMIN_URL)(
             tax_id: null,
           }),
         ]);
-        expect(rows["public.funds"]).toEqual([
-          expect.objectContaining({
-            id: out.fund_id,
-            tenant_id: tenant,
-            legal_entity_id: out.legal_entity_id,
-            name: "Fee cover",
-            system_purpose: "fee_cover",
-          }),
-        ]);
+        expect(rows["public.funds"]).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({
+              id: out.fund_id,
+              tenant_id: tenant,
+              legal_entity_id: out.legal_entity_id,
+              name: "Fee cover",
+              system_purpose: "fee_cover",
+              fund_kind: "system",
+              public_visibility: "hidden",
+              restriction_class: "unrestricted",
+            }),
+            expect.objectContaining({
+              id: out.starter_fund_id,
+              tenant_id: tenant,
+              legal_entity_id: out.legal_entity_id,
+              name: "General Fund",
+              system_purpose: null,
+              fund_kind: "organization",
+              public_visibility: "hidden",
+              restriction_class: "unrestricted",
+              is_active: true,
+            }),
+          ]),
+        );
+        expect(rows["public.funds"]).toHaveLength(2);
         expect(rows["public.contribution_approval_policies"]).toEqual([
           expect.objectContaining({
             tenant_id: tenant,
@@ -667,6 +685,7 @@ describe.skipIf(!ADMIN_URL)(
           home_id: out.home_id,
           legal_entity_id: out.legal_entity_id,
           fund_id: out.fund_id,
+          starter_fund_id: out.starter_fund_id,
           invitation_id: invitation.invitation_id,
         });
         const details = JSON.stringify(audit.details);

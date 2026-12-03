@@ -1,3 +1,4 @@
+import { failureSummaryReporters } from "./scripts/verify/failure-summary-reporter.cjs";
 import { defineConfig, devices } from "@playwright/test";
 
 import {
@@ -61,7 +62,10 @@ export default defineConfig({
   maxFailures: LEVEL_2 ? 0 : 50,
   timeout: LEVEL_2 ? 900_000 : 300_000,
   expect: { timeout: LEVEL_2 ? 120_000 : 30_000 },
-  reporter: [["list"]],
+  reporter: [
+    ["list"],
+    ...failureSummaryReporters(__dirname).map((file): [string] => [file]),
+  ],
   use: {
     trace: "off",
     screenshot: "only-on-failure",

@@ -545,8 +545,10 @@ SELECT md5(id::text||':legal')::uuid,id,name,'US','usd',name FROM public.tenants
 UPDATE public.legal_entities
    SET tax_id = '00-0000001'
  WHERE tenant_id = '00000000-0000-0000-0000-000000000001';
-INSERT INTO public.funds(id,tenant_id,legal_entity_id,name,system_purpose)
-SELECT md5(tenant_id::text||':fee')::uuid,tenant_id,id,'Fee cover','fee_cover' FROM public.legal_entities;
+INSERT INTO public.funds(id,tenant_id,legal_entity_id,name,currency,system_purpose,fund_kind,public_visibility,restriction_class,is_active)
+SELECT md5(tenant_id::text||':fee')::uuid,tenant_id,id,'Fee cover',currency,'fee_cover','system','hidden','unrestricted',true FROM public.legal_entities;
+INSERT INTO public.funds(id,tenant_id,legal_entity_id,name,currency,fund_kind,public_visibility,restriction_class,is_active)
+SELECT md5(id::text||':starter_org_fund')::uuid,tenant_id,id,'General Fund',currency,'organization','hidden','unrestricted',true FROM public.legal_entities;
 INSERT INTO public.contribution_approval_policies(tenant_id,ownership_mode) SELECT id,'no_approval_required' FROM public.tenants;
 
 -- Parties (AL-2678, WP5): one per person or organisation in a tenant. The six
@@ -934,6 +936,9 @@ INSERT INTO public.funds (
   currency,
   missionary_id,
   is_active,
+  fund_kind,
+  public_visibility,
+  restriction_class,
   start_date,
   end_date,
   created_at,
@@ -955,6 +960,9 @@ SELECT
   'usd',
   ('20000000-0000-0000-0000-' || lpad((((gs - 1) % 6) + 1)::text, 12, '0'))::uuid,
   (gs <> 2),
+  'missionary',
+  'direct_link_only',
+  'unrestricted',
   (date '2025-11-01' + ((gs - 1) * interval '7 days'))::date,
   CASE WHEN gs IN (2, 8) THEN NULL ELSE (date '2026-07-01' + ((gs - 1) * interval '10 days'))::date END,
   ('2025-11-01T11:00:00Z'::timestamptz + ((gs - 1) * interval '1 day')),

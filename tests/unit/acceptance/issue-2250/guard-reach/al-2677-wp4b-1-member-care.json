@@ -1,0 +1,11 @@
+{
+  "pullRequest": 2785,
+  "reasons": [
+    "PR #2785: feat(AL-2677): narrow member care RLS, add directory reader and care commands."
+  ],
+  "entries": [
+    "authz.request_tenant_id() EXECUTE",
+    "private.profile_display_name(uuid) EXECUTE",
+    "private.share_lock_tenant(uuid) EXECUTE"
+  ]
+}

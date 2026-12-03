@@ -44,14 +44,23 @@ function context(
   outcomes: Record<string, string>,
   pullRequest = true,
   scan = "success",
+  baseRef = "develop",
 ) {
   return {
     contexts: {
       github: {
         sha: MERGE,
+        repository: "example/core",
         token: "test-token",
         event_name: pullRequest ? "pull_request" : "push",
-        event: { pull_request: pullRequest ? { head: { sha: HEAD } } : null },
+        event: {
+          pull_request: pullRequest
+            ? {
+                base: { ref: baseRef },
+                head: { sha: HEAD, repo: { full_name: "example/core" } },
+              }
+            : null,
+        },
       },
       steps: Object.fromEntries(
         Object.entries(outcomes).map(([id, outcome]) => [
@@ -139,6 +148,46 @@ const publishUnavailable = (step: WorkflowStep) =>
   /node scripts\/shadscan-publish\.mjs --unavailable/.test(run(step));
 
 describe("Shadscan reporting workflow", () => {
+  it.each(["develop", "stack"])(
+    "reports the class using the event's target branch %s",
+    (baseRef) => {
+      const step = stepWith((candidate) => candidate.id === "review-class");
+      const event = context({}, true, "success", baseRef);
+      expect(
+        truthy(evaluateExpression(parseExpression(String(step.if)), event)),
+      ).toBe(true);
+      expect(
+        evaluateExpression(
+          parseExpression(unwrapExpression(text(step.env?.BASE_REF))),
+          event,
+        ),
+      ).toBe(baseRef);
+    },
+  );
+
+  it("checks develop, fetches the event merge, verifies both parents and then reads the classifier", () => {
+    const step = stepWith((candidate) => candidate.id === "review-class");
+    expect(evaluate(text(step.env?.MERGE_SHA), {})).toBe(MERGE);
+    expect(evaluate(text(step.env?.HEAD_SHA), {})).toBe(HEAD);
+    expect(step.env?.BASE_SHA).toBeUndefined();
+    const shell = run(step);
+    expect(shell).not.toMatch(/merge-base|--depth=32|BASE_SHA/);
+    const checks = [
+      /BASE_REF[^\n]*!= develop/,
+      /git [^\n]*fetch [^\n]*--depth=2\s+origin "\$MERGE_SHA"/,
+      /git show [^\n]*%P[^\n]*"\$MERGE_SHA"/,
+      /"\$second" != "\$HEAD_SHA"/,
+      /git show "\$first:scripts\/ci\/review-class.mjs"/,
+      /--base "\$first" --head "\$MERGE_SHA"/,
+    ];
+    let previous = -1;
+    for (const check of checks) {
+      const index = shell.search(check);
+      expect(index, String(check)).toBeGreaterThan(previous);
+      previous = index;
+    }
+  });
+
   it("isolates dependency installation and the audit from write permissions", () => {
     const { jobs = {} } = loadWorkflowDocument(
       ".github/workflows/shadscan.yml",

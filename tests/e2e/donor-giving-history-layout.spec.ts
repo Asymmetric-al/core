@@ -32,7 +32,7 @@ for (const viewport of [
   test.describe(`giving history at ${viewport.width}px`, () => {
     test.use({ isMobile: viewport.mobile, hasTouch: viewport.mobile });
 
-    test(`giving history controls stay put through loading and filtering at ${viewport.width}px`, async ({
+    test(`giving history keeps controls in place and excludes in-review and refunded gifts from the paid total at ${viewport.width}px`, async ({
       page,
       storageState,
     }) => {
@@ -93,8 +93,15 @@ for (const viewport of [
             name: `Download ${year} giving activity`,
           }),
         ).toBeVisible();
-        await expect(page.getByText(/Counted: 1 received/)).toBeVisible();
-        await expect(page.getByText(/Not counted: 1 processing/)).toBeVisible();
+        await expect(
+          page.getByText("Paid in " + year).locator(".."),
+        ).toContainText("$1,234.56");
+        await expect(
+          page.getByText(
+            "Not counted: 1 received, awaiting review · 1 processing · 1 failed · 1 refunded.",
+            { exact: true },
+          ),
+        ).toBeVisible();
         expect(await positions()).toEqual(before);
 
         await type.click();
@@ -104,11 +111,11 @@ for (const viewport of [
 
         await status.click();
         await page
-          .getByRole("menuitemradio", { name: "Received, not yet receipted" })
+          .getByRole("menuitemradio", { name: "Received, awaiting review" })
           .click();
         await page.keyboard.press("Escape");
         await expect(status).toHaveAccessibleName(
-          "Status: Received, not yet receipted",
+          "Status: Received, awaiting review",
         );
         expect(await positions()).toEqual(before);
 

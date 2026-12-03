@@ -343,4 +343,24 @@ describe("planBulkReceipt", () => {
     expect(plan.skipped).toEqual([]);
     expect(plan.skippedCount).toBe(0);
   });
+
+  it("A6: skips paid unposted line-based gifts and includes posted line-based gifts in bulk receipt plans", () => {
+    const unposted = makeMobileContribution({
+      id: "line-unposted",
+      isLineBasedGift: true,
+      stagedGiftStatus: "needs_review",
+      status: "completed",
+    } as Partial<ReturnType<typeof makeMobileContribution>>);
+    const posted = makeMobileContribution({
+      id: "line-posted",
+      isLineBasedGift: true,
+      stagedGiftStatus: "posted",
+      status: "completed",
+    } as Partial<ReturnType<typeof makeMobileContribution>>);
+
+    const plan = planBulkReceipt([unposted, posted]);
+    expect(plan.ready.map((row) => row.id)).toEqual(["line-posted"]);
+    expect(plan.skippedCount).toBe(1);
+    expect(plan.skipped[0]?.reason).toMatch(/approved and posted/i);
+  });
 });

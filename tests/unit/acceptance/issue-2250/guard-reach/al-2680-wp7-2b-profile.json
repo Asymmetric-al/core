@@ -1,0 +1,10 @@
+{
+  "pullRequest": 2903,
+  "reasons": [
+    "PR #2903: test(profile): reconcile integration, schema and runtime-map pins."
+  ],
+  "entries": [
+    "private.approve_profile_revision(uuid,uuid,uuid,uuid) EXECUTE",
+    "private.lock_profile_party(uuid,uuid) EXECUTE"
+  ]
+}

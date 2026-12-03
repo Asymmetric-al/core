@@ -12,6 +12,7 @@ vi.mock("@asym/database/supabase/config", () => ({
   }),
 }));
 vi.mock("next/headers", () => ({
+  headers: async () => new Headers({ host: "localhost:3000" }),
   cookies: async () => ({
     getAll: () => Array.from(jar, ([name, value]) => ({ name, value })),
     set: (name: string, value: string) => {

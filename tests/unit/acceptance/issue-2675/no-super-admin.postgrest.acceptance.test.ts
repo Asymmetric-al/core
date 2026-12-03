@@ -240,6 +240,7 @@ describe.skipIf(!ready)(
             id: q(k),
             tenant_id: q(tenant),
             system_purpose: purpose ? `'${purpose}'` : "null",
+            fund_kind: purpose ? "'system'" : "'other'",
           });
         for (const [k, who] of [
           ["agAdm", "ADM"],

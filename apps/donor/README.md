@@ -14,16 +14,14 @@ Donor dashboard and public website for Asymmetric.al.
 
 ### Public Website
 
-- Homepage with mission information
-- About page
-- Workers directory
+- Worker profiles (`/workers/[id]`, sample content)
 - Where we work (map)
-- Ways to give
-- FAQ
-- Financials
 - Checkout flow (signed-in donors; card payments)
-- Document signing (`/sign/[token]`, a placeholder UI with sample content)
-- Published CMS pages and legal pages (privacy, terms, cookies)
+- Published CMS pages, legal pages (privacy, terms, cookies) and `/help/about`
+
+The sample home, About, FAQ, Financials, Ways to give and directory pages and
+the sample signing preview are gone; until organization sites are served,
+`/` answers not found and giving starts from a direct checkout link.
 
 ## Development
 

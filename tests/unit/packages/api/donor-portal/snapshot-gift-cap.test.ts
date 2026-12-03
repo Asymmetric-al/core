@@ -5,12 +5,25 @@ import { getDonorPortalSnapshot } from "../../../../../packages/api/src/donor-po
 type Row = Record<string, unknown>;
 
 /** Answers each table's query, honoring `.limit()` like PostgREST. */
-function fakeAdmin(donations: Row[], pledges: Row[] = []) {
+function fakeAdmin(
+  donations: Row[],
+  pledges: Row[] = [],
+  postedLines: Row[] = [],
+) {
   const limits: number[] = [];
   const rpcs: Array<{ fn: string; args: Row }> = [];
   const client = {
     rpc: (fn: string, args: Row) => {
       rpcs.push({ fn, args });
+      if (fn === "posted_gift_effective_lines_for_tenant") {
+        return {
+          range: (from: number, to: number) =>
+            Promise.resolve({
+              data: postedLines.slice(from, to + 1),
+              error: null,
+            }),
+        };
+      }
       return Promise.resolve({
         data:
           fn === "donor_portal_lifetime" || fn === "donor_portal_login_lifetime"
@@ -174,5 +187,264 @@ describe("AL-2681 PR 2b, issue 2857 item 36: the lifetime figures are read by lo
         args: { p_tenant_id: "t-1", p_donor_id: "d-1", p_login_id: "u-1" },
       },
     ]);
+  });
+});
+
+describe("AL-2681 WP8b PR 2b Addendum 1 A4: gift held for attribution review is hidden from all donors until settled", () => {
+  it("hides a provisionally matched line-based gift with an open name_mismatch hold before review and shows it to the settled owner after review", async () => {
+    let giftDonorId = "donor-holder";
+    let holdResolvedAt: string | null = null;
+
+    const makeClient = (caller: {
+      profileId: string;
+      userId: string;
+      partyId: string;
+      donorId: string;
+    }) => {
+      const client = {
+        rpc: (fn: string) => {
+          if (fn === "posted_gift_effective_lines_for_tenant") {
+            return { range: () => Promise.resolve({ data: [], error: null }) };
+          }
+          if (fn === "line_based_gift_lines") {
+            const chain = {
+              order: () => chain,
+              range: () =>
+                Promise.resolve({
+                  data: [
+                    {
+                      donation_id: "gift-held-1",
+                      line_number: 1,
+                      fund_id: "fund-1",
+                      fund_name: "General Fund",
+                      missionary_id: null,
+                      worker_public_name: null,
+                      is_fee_cover: false,
+                      amount: 6500,
+                    },
+                  ],
+                  error: null,
+                }),
+            };
+            return chain;
+          }
+          return Promise.resolve({
+            data:
+              fn === "donor_portal_login_lifetime"
+                ? [{ given_cents: 0, gift_count: 0 }]
+                : [],
+            error: null,
+          });
+        },
+        from(table: string) {
+          let isNullFilter: string | null = null;
+          const answer = () => {
+            if (table === "profiles") {
+              return {
+                data: {
+                  id: caller.profileId,
+                  display_name: caller.donorId,
+                  user_id: caller.userId,
+                },
+                error: null,
+              };
+            }
+            if (table === "account_links") {
+              return { data: { party_id: caller.partyId }, error: null };
+            }
+            if (table === "donors") {
+              return {
+                data: [{ id: caller.donorId, tenant_id: "t-1" }],
+                error: null,
+              };
+            }
+            if (table === "donations") {
+              return {
+                data:
+                  giftDonorId === caller.donorId
+                    ? [
+                        {
+                          id: "gift-held-1",
+                          amount: 6500,
+                          currency: "usd",
+                          status: "completed",
+                          intake_format: "line_based",
+                          gift_date: "2026-12-01",
+                          created_at: "2026-12-01T00:00:00.000Z",
+                        },
+                      ]
+                    : [],
+                error: null,
+              };
+            }
+            if (table === "staged_gifts") {
+              return {
+                data: [{ donation_id: "gift-held-1", status: "needs_review" }],
+                error: null,
+              };
+            }
+            if (table === "staged_gift_holds") {
+              const open = holdResolvedAt === null;
+              return {
+                data:
+                  isNullFilter === "resolved_at" && !open
+                    ? []
+                    : [
+                        {
+                          donation_id: "gift-held-1",
+                          reason: "name_mismatch",
+                          resolved_at: holdResolvedAt,
+                        },
+                      ],
+                error: null,
+              };
+            }
+            if (table === "donor_pledges") {
+              return { data: [], error: null };
+            }
+            return { data: null, error: null };
+          };
+          const query: Row = {
+            select: () => query,
+            eq: () => query,
+            in: () => query,
+            is: (col: string) => {
+              isNullFilter = col;
+              return query;
+            },
+            or: () => query,
+            order: () => query,
+            limit: () => query,
+            single: () => Promise.resolve(answer()),
+            maybeSingle: () => Promise.resolve(answer()),
+            then: (ok: (value: unknown) => unknown) =>
+              Promise.resolve(answer()).then(ok),
+          };
+          return query;
+        },
+      };
+      return client as never;
+    };
+
+    const holder = {
+      profileId: "p-holder",
+      userId: "u-holder",
+      partyId: "party-holder",
+      donorId: "donor-holder",
+    };
+    const guest = {
+      profileId: "p-guest",
+      userId: "u-guest",
+      partyId: "party-guest",
+      donorId: "donor-guest",
+    };
+
+    const holderBefore = await getDonorPortalSnapshot({
+      supabaseAdmin: makeClient(holder),
+      profileId: holder.profileId,
+      tenantId: "t-1",
+    });
+    const guestBefore = await getDonorPortalSnapshot({
+      supabaseAdmin: makeClient(guest),
+      profileId: guest.profileId,
+      tenantId: "t-1",
+    });
+    expect(holderBefore.donations).toEqual([]);
+    expect(guestBefore.donations).toEqual([]);
+
+    giftDonorId = guest.donorId;
+    holdResolvedAt = "2026-12-01T01:00:00.000Z";
+
+    const holderAfter = await getDonorPortalSnapshot({
+      supabaseAdmin: makeClient(holder),
+      profileId: holder.profileId,
+      tenantId: "t-1",
+    });
+    const guestAfter = await getDonorPortalSnapshot({
+      supabaseAdmin: makeClient(guest),
+      profileId: guest.profileId,
+      tenantId: "t-1",
+    });
+    expect(holderAfter.donations).toEqual([]);
+    expect(guestAfter.donations.map((d) => d.id)).toEqual(["gift-held-1"]);
+  });
+});
+
+describe("AL-2681 WP8b PR 2b Addendum 1 A8(a): capped history never appends older posted gifts past the cutoff", () => {
+  it("251 legacy 2026 gifts plus an older 2025 posted gift keeps donationsComplete false and omits the 2025 posted gift so YTD never claims complete", async () => {
+    const legacy251 = Array.from({ length: 251 }, (_, index) => ({
+      id: `g-2026-${index}`,
+      amount: 100,
+      currency: "usd",
+      status: "completed",
+      intake_format: "legacy_header",
+      gift_date: "2026-03-01",
+      created_at: "2026-03-01T00:00:00.000Z",
+    }));
+    const olderPosted2025 = [
+      {
+        tenant_id: "t-1",
+        posted_gift_id: "pg-2025-old",
+        donation_id: null,
+        fund_id: null,
+        missionary_id: null,
+        legal_entity_id: "le-1",
+        donor_id: "d-1",
+        is_anonymous: false,
+        gift_date: "2025-12-15",
+        currency: "usd",
+        effective_amount_cents: 5000,
+        fee_cover_amount_cents: 0,
+        recorded_outside_asym: true,
+        posted_at: "2025-12-15T12:00:00.000Z",
+      },
+    ];
+    const { client } = fakeAdmin(legacy251, [], olderPosted2025);
+
+    const snapshot = await getDonorPortalSnapshot({
+      supabaseAdmin: client,
+      profileId: "p-1",
+      tenantId: "t-1",
+    });
+
+    expect(snapshot.donationsComplete).toBe(false);
+    expect(snapshot.donations).toHaveLength(250);
+    expect(
+      snapshot.donations.some(
+        (gift) => new Date(gift.date).getUTCFullYear() < 2026,
+      ),
+    ).toBe(false);
+  });
+
+  it("includes older posted gifts when the history list is complete", async () => {
+    const legacy5 = gifts(5);
+    const olderPosted2025 = [
+      {
+        tenant_id: "t-1",
+        posted_gift_id: "pg-2025-old",
+        donation_id: null,
+        fund_id: null,
+        missionary_id: null,
+        legal_entity_id: "le-1",
+        donor_id: "d-1",
+        is_anonymous: false,
+        gift_date: "2025-12-15",
+        currency: "usd",
+        effective_amount_cents: 5000,
+        fee_cover_amount_cents: 0,
+        recorded_outside_asym: true,
+        posted_at: "2025-12-15T12:00:00.000Z",
+      },
+    ];
+    const { client } = fakeAdmin(legacy5, [], olderPosted2025);
+
+    const snapshot = await getDonorPortalSnapshot({
+      supabaseAdmin: client,
+      profileId: "p-1",
+      tenantId: "t-1",
+    });
+
+    expect(snapshot.donationsComplete).toBe(true);
+    expect(snapshot.donations.map((gift) => gift.id)).toContain("pg-2025-old");
   });
 });

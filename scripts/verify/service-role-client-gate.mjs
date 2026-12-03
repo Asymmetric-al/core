@@ -85,7 +85,6 @@ packages/api/src/admin/contributions/index.ts admin_client 1
 packages/api/src/admin/contributions/offline-route.ts operation_admin_context 1
 packages/api/src/admin/contributions/reconcile.ts operation_admin_context 1
 packages/api/src/admin/contributions/replay.ts operation_admin_context 1
-packages/api/src/admin/contributions/staged-gifts.ts operation_admin_context 4
 packages/api/src/admin/contributions/summary.ts admin_client 1
 packages/api/src/admin/fund-directory.ts operation_admin_context 1
 packages/api/src/admin/locations/index.ts admin_client 1
@@ -108,6 +107,7 @@ packages/api/src/admin/workflows/notification-policy.ts operation_admin_context 
 packages/api/src/admin/workflows/summaries.ts operation_admin_context 1
 packages/api/src/auth/auth-links.ts service_role_key 1 ruling:D-266-Q2
 packages/api/src/auth/cleanup-demo-users.ts admin_client 1
+packages/api/src/cms/publish/fulfil.ts admin_client 1 ruling:W7-R1
 packages/api/src/donate/guest/intake-route.ts admin_client 1 ruling:W8-R17
 packages/api/src/donations/index.ts admin_client 1
 packages/api/src/donor-portal/billing.ts operation_admin_context 1
@@ -150,7 +150,6 @@ packages/api/src/posts/post.ts admin_client 1
 packages/api/src/posts/reaction-route-handlers.ts admin_client 1
 packages/api/src/profile/index.ts admin_client 2
 packages/api/src/reads/dashboard-stats.ts admin_client 1
-packages/api/src/reads/donor-history.ts admin_client 2
 packages/api/src/shared/with-operation.ts admin_client 1
 packages/api/src/storage/media-store.ts admin_client 1
 packages/api/src/stripe/connect-webhook.ts admin_client 1

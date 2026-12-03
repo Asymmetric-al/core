@@ -66,7 +66,7 @@ Before any launch:
 2. apply the migration to a disposable local Supabase database and prove a
    session-bound service consultation writes one allowed decision and audit;
 3. run `bun run --filter @asym/eve-runtime info`, `build`, and `eval`;
-4. run strict OpenSpec validation and `bun run ci:preflight`;
+4. run strict OpenSpec validation and the local checks in `docs/ci.md`;
 5. confirm anon/authenticated cannot call the runtime RPC or read the tables;
 6. confirm `release_enabled` remains false and no deployment was performed.
 

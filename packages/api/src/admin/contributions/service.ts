@@ -52,6 +52,7 @@ type DonationRow = {
   refunded_at: string | null;
   refund_amount: number;
   source: string | null;
+  intake_format?: string | null;
   created_at: string;
   updated_at: string;
 };
@@ -421,7 +422,7 @@ async function fetchFilteredDonationRows(
   let query = supabaseAdmin
     .from("donations")
     .select(
-      "id, tenant_id, donor_id, missionary_id, fund_id, amount, currency, status, donation_type, payment_method, is_recurring, recurring_interval, notes, stripe_payment_intent_id, gift_date, campaign_id, pledge_id, processed_at, completed_at, failed_at, error_code, error_message, stripe_charge_id, refunded_at, refund_amount, source, created_at, updated_at",
+      "id, tenant_id, donor_id, missionary_id, fund_id, amount, currency, status, donation_type, payment_method, is_recurring, recurring_interval, notes, stripe_payment_intent_id, gift_date, campaign_id, pledge_id, processed_at, completed_at, failed_at, error_code, error_message, stripe_charge_id, refunded_at, refund_amount, source, intake_format, created_at, updated_at",
     )
     .eq("tenant_id", tenantId)
     .or(COUNTED_INTAKE_FILTER);

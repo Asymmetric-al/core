@@ -18,6 +18,7 @@ import { readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
 
+import { SMOKE_GATE_NEEDS } from "../../helpers/migrate-jobs";
 import * as W from "../../helpers/workflow-yaml";
 
 const CII = ".github/workflows/ci-integration.yml";
@@ -70,12 +71,8 @@ const coveredJobs = (gate: string) =>
   subBullets(gate).map((l) => /^ {2}- `([^`]+)`/.exec(l)?.[1] ?? l.trim());
 
 describe("#2233 C1: the e2e-smoke-gate bullet lists every need of the gate", () => {
-  it("lists `migrate`, `smoke` and `test-e2e-smoke`, in that order", () => {
-    expect(coveredJobs("e2e-smoke-gate")).toEqual([
-      "migrate",
-      "smoke",
-      "test-e2e-smoke",
-    ]);
+  it("lists every database job, smoke and browser smoke in gate order", () => {
+    expect(coveredJobs("e2e-smoke-gate")).toEqual(SMOKE_GATE_NEEDS);
   });
   it("matches the e2e-smoke-gate `needs` in ci-integration.yml", () => {
     expect(coveredJobs("e2e-smoke-gate")).toEqual(

@@ -63,7 +63,7 @@ async function measureWebVitals(page: Page) {
 }
 
 test.describe("@perf Performance Budgets", () => {
-  test("Homepage LCP should be under 2.5s", async ({ page }) => {
+  test("Public page LCP should be under 2.5s", async ({ page }) => {
     const staticAssetRequests: { url: string; cacheControl: string | null }[] =
       [];
 
@@ -77,7 +77,7 @@ test.describe("@perf Performance Budgets", () => {
       }
     });
 
-    await page.goto("/");
+    await page.goto("/privacy");
     await page.waitForLoadState("networkidle");
 
     for (const asset of staticAssetRequests) {
@@ -86,7 +86,7 @@ test.describe("@perf Performance Budgets", () => {
 
     const vitals = await measureWebVitals(page);
 
-    console.log("Homepage Web Vitals:", vitals);
+    console.log("Public page Web Vitals:", vitals);
 
     expect(vitals.lcp).not.toBeNull();
     expect(vitals.ttfb).not.toBeNull();
@@ -120,8 +120,8 @@ test.describe("@perf Performance Budgets", () => {
 });
 
 test.describe("@perf SSR Integrity", () => {
-  test("Homepage renders valid HTML", async ({ page }) => {
-    const response = await page.goto("/");
+  test("Public page renders valid HTML", async ({ page }) => {
+    const response = await page.goto("/privacy");
 
     expect(response?.status()).toBe(200);
     expect(response?.headers()["content-type"]).toContain("text/html");

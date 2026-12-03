@@ -9,23 +9,18 @@ import {
 } from "@asym/lib/cms/public-page";
 
 export const DONOR_ROUTED_FIRST_SEGMENTS = [
-  "about",
   "api",
   "auth",
   "checkout",
   "cookies",
   "donor-dashboard",
-  "faq",
-  "financials",
   "forgot-password",
   "help",
   "login",
   "no-access",
   "privacy",
   "register",
-  "sign",
   "terms",
-  "ways-to-give",
   "where-we-work",
   "workers",
 ] as const;

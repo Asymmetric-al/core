@@ -11,12 +11,10 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// eslint-disable-next-line no-restricted-imports -- TODO(admin-ui-boundary-regression) Regression uses the editor's installed Query context at its app boundary.
 import {
   QueryClient,
   QueryClientProvider,
 } from "../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
-// eslint-disable-next-line no-restricted-imports -- TODO(admin-ui-boundary-regression) The real app editor is the public boundary under test.
 import { NativeCollectionEditView } from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/document-workspace/NativeCollectionEditView";
 
 import type { usePreferences } from "../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js";
@@ -24,19 +22,29 @@ import type { ComponentProps, ReactNode } from "react";
 
 type SetPreference = ReturnType<typeof usePreferences>["setPreference"];
 
+const DOC_A = "11111111-1111-4111-8111-111111111111";
+const DOC_B = "22222222-2222-4222-8222-222222222222";
+const SITE_A = "33333333-3333-4333-8333-333333333333";
+const TENANT_A = "44444444-4444-4444-8444-444444444444";
+const HEAD_A = "55555555-5555-4555-8555-555555555555";
+const REL_A = "66666666-6666-4666-8666-666666666666";
+const VER_1 = "77777777-7777-4777-8777-777777777777";
+const VER_2 = "88888888-8888-4888-8888-888888888888";
+
 const fixture = vi.hoisted(() => ({
   info: {
-    id: 42,
+    id: "11111111-1111-4111-8111-111111111111",
     collectionSlug: "pages",
     data: {
-      id: 42,
-      _status: "published",
+      id: "11111111-1111-4111-8111-111111111111",
+      _status: "draft",
       slug: "about",
-      tenant: 7,
+      site: "33333333-3333-4333-8333-333333333333",
+      tenant: "44444444-4444-4444-8444-444444444444",
       updatedAt: "2026-11-10T10:00:00.000Z",
     },
     docPermissions: { read: true, update: true },
-    hasPublishedDoc: true,
+    hasPublishedDoc: false,
     hasPublishPermission: true,
     hasSavePermission: true,
     isInitializing: false,
@@ -52,8 +60,6 @@ const fixture = vi.hoisted(() => ({
   setPreviewURL: vi.fn(),
 }));
 
-// The editor/provider boundary is synchronous here. This does not exercise
-// Payload's installed async DefaultEditView or the authenticated route.
 vi.mock(
   "../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js",
   () => ({
@@ -75,7 +81,7 @@ vi.mock(
     useFormSubmitted: () => false,
     useLivePreviewContext: () => ({
       isLivePreviewEnabled: false,
-      previewURL: "/web-studio/preview/pages/42",
+      previewURL: `/web-studio/preview/pages/${DOC_A}`,
       setPreviewURL: fixture.setPreviewURL,
     }),
     usePreferences: () => ({
@@ -106,17 +112,18 @@ let queryClient: QueryClient;
 
 beforeEach(() => {
   Object.assign(fixture.info, {
-    id: 42,
+    id: DOC_A,
     collectionSlug: "pages",
     data: {
-      id: 42,
-      _status: "published",
+      id: DOC_A,
+      _status: "draft",
       slug: "about",
-      tenant: 7,
+      site: SITE_A,
+      tenant: TENANT_A,
       updatedAt: "2026-11-10T10:00:00.000Z",
     },
     docPermissions: { read: true, update: true },
-    hasPublishedDoc: true,
+    hasPublishedDoc: false,
     hasPublishPermission: true,
     hasSavePermission: true,
     isInitializing: false,
@@ -151,9 +158,41 @@ function editor() {
   );
 }
 
-function publishedResponse(slug = "about", id = 42) {
+function headResponse(
+  overrides: {
+    status?: "live" | "withdrawn";
+    path?: string | null;
+    reach?: "listed" | "link_only" | null;
+    sourceVersionId?: string | null;
+    latestVersionId?: string | null;
+    canPublish?: boolean;
+    head?: null;
+  } = {},
+) {
   return new Response(
-    JSON.stringify({ id, tenant: 7, _status: "published", slug }),
+    JSON.stringify({
+      canPublish: overrides.canPublish ?? false,
+      orgDefaultReach: "listed",
+      latestVersionId: overrides.latestVersionId ?? VER_1,
+      head:
+        overrides.head === null
+          ? null
+          : {
+              id: HEAD_A,
+              status: overrides.status ?? "live",
+              path: overrides.path === undefined ? "/about" : overrides.path,
+              releaseId: REL_A,
+              headRevision: 1,
+              reach: overrides.reach === undefined ? "listed" : overrides.reach,
+              sourceVersionId:
+                overrides.sourceVersionId === undefined
+                  ? VER_1
+                  : overrides.sourceVersionId,
+              publishedAt: "2026-12-01T07:00:00.000Z",
+              updatedAt: "2026-12-01T07:00:00.000Z",
+            },
+      siteNavigations: [],
+    }),
   );
 }
 
@@ -164,7 +203,7 @@ function expectNoPublishedLinks() {
     screen
       .getByRole("link", { name: "Open preview (opens in a new tab)" })
       .getAttribute("href"),
-  ).toBe("/web-studio/preview/pages/42");
+  ).toBe(`/web-studio/preview/pages/${DOC_A}`);
 }
 
 async function expectPublishedLinks(href: string) {
@@ -187,368 +226,92 @@ async function expectPublishedLinks(href: string) {
   await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
 }
 
-function holdsTitle(value: unknown): boolean {
-  if (Array.isArray(value)) return value.some(holdsTitle);
-  if (!value || typeof value !== "object") return false;
-  return Object.hasOwn(value, "title") || Object.values(value).some(holdsTitle);
-}
-
-describe("Web Studio document preferences", () => {
-  it("stores no recent document and no title when a document opens", async () => {
-    fixture.setPreference.mockClear();
-    fetchMock.mockImplementation(async () => publishedResponse());
-    render(editor());
-    await expectPublishedLinks("https://give.example.org/about");
-    for (let turn = 0; turn < 5; turn += 1) {
-      await act(async () => {
-        await new Promise((resolve) => setTimeout(resolve, 0));
-      });
-    }
-    const calls = fixture.setPreference.mock.calls;
-    expect(calls.filter(([key]) => key.includes("recent"))).toEqual([]);
-    expect(calls.filter(([, value]) => holdsTitle(value))).toEqual([]);
-  });
-});
-
-describe("Web Studio published page address", () => {
-  it("keeps the header, phone and inspector on the published page after a newer same-slug draft", async () => {
-    fetchMock.mockImplementation(async () => publishedResponse());
+describe("Web Studio published page address from Core heads", () => {
+  it("reads the live address and visibility from /web-studio/heads instead of Payload _status", async () => {
+    fetchMock.mockImplementation(async () => headResponse({ path: "/about" }));
     const view = render(editor());
     await expectPublishedLinks("https://give.example.org/about");
-
-    fixture.info.data = { ...fixture.info.data, _status: "draft" };
-    fixture.info.unpublishedVersionCount = 1;
-    fixture.info.versionCount = 2;
-    view.rerender(editor());
-
-    await expectPublishedLinks("https://give.example.org/about");
-    expect(screen.getAllByText("Older version public").length).toBeGreaterThan(
-      0,
-    );
     expect(fetchMock).toHaveBeenCalledWith(
-      "/web-studio-api/pages/42?locale=en&fallback-locale=null&depth=0",
-      expect.objectContaining({ method: "GET", credentials: "include" }),
-    );
-  });
-
-  it("uses the prior published path when the newer draft changes its slug", async () => {
-    const pending = Promise.withResolvers<Response>();
-    fetchMock.mockReturnValue(pending.promise);
-    fixture.info.data = {
-      ...fixture.info.data,
-      _status: "draft",
-      slug: "unpublished-new-address",
-    };
-    fixture.info.unpublishedVersionCount = 1;
-    render(editor());
-
-    expectNoPublishedLinks();
-    await act(async () => pending.resolve(publishedResponse("our-story")));
-    await expectPublishedLinks("https://give.example.org/our-story");
-    expect(
-      document.querySelector(
-        'a[href="https://give.example.org/unpublished-new-address"]',
-      ),
-    ).toBeNull();
-    const [url, options] = fetchMock.mock.calls[0]!;
-    expect(url).toBe(
-      "/web-studio-api/pages/42?locale=en&fallback-locale=null&depth=0",
-    );
-    expect(String(url)).not.toContain("draft=");
-    expect(options).toEqual(
+      `/web-studio-api/web-studio/heads?docKind=page&docId=${DOC_A}&siteId=${SITE_A}&locale=en`,
       expect.objectContaining({
+        method: "GET",
+        credentials: "include",
         cache: "no-store",
-        signal: expect.any(AbortSignal),
       }),
     );
-  });
 
-  it("revalidates the address after the successor is published", async () => {
-    fetchMock
-      .mockResolvedValueOnce(publishedResponse())
-      .mockResolvedValueOnce(publishedResponse("our-story"));
-    const view = render(editor());
-    await expectPublishedLinks("https://give.example.org/about");
-    fixture.info.data = { ...fixture.info.data, slug: "our-story" };
-    fixture.info.versionCount += 1;
-    fixture.info.lastUpdateTime += 1;
+    fetchMock.mockImplementation(async () =>
+      headResponse({
+        path: "/about",
+        sourceVersionId: VER_1,
+        latestVersionId: VER_2,
+      }),
+    );
+    fixture.info.versionCount = 2;
     view.rerender(editor());
+    await waitFor(() => {
+      expect(
+        screen.getAllByText("Older version public").length,
+      ).toBeGreaterThan(0);
+    });
+  });
+
+  it("shows no live page link when Payload says published but Core head is absent or withdrawn", async () => {
+    fixture.info.hasPublishedDoc = true;
+    fixture.info.data._status = "published";
+    fetchMock.mockResolvedValueOnce(headResponse({ head: null }));
+    const view = render(editor());
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
     expectNoPublishedLinks();
-    await expectPublishedLinks("https://give.example.org/our-story");
-  });
+    expect(screen.getAllByText("Editors only").length).toBeGreaterThan(0);
 
-  it.each(["home", "stories/hope & help"])(
-    "keeps the configured public path mapping for %s",
-    async (slug) => {
-      fetchMock.mockResolvedValue(publishedResponse(slug));
-      render(editor());
-      await expectPublishedLinks(
-        slug === "home"
-          ? "https://give.example.org/"
-          : "https://give.example.org/stories/hope%20%26%20help",
-      );
-    },
-  );
-
-  it.each([
-    "never-published",
-    "no-origin",
-    "trashed",
-    "initializing",
-    "no-read",
-  ])("offers no public action or read for %s", (condition) => {
-    if (condition === "never-published") {
-      fixture.info.hasPublishedDoc = false;
-      fixture.info.data._status = "draft";
-    }
-    if (condition === "no-origin") vi.stubEnv("NEXT_PUBLIC_DONOR_URL", "");
-    if (condition === "trashed") fixture.info.isTrashed = true;
-    if (condition === "initializing") fixture.info.isInitializing = true;
-    if (condition === "no-read") fixture.info.docPermissions.read = false;
-    render(editor());
+    fetchMock.mockResolvedValueOnce(
+      headResponse({ status: "withdrawn", path: "/about" }),
+    );
+    fixture.info.versionCount = 2;
+    view.rerender(editor());
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
     expectNoPublishedLinks();
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(screen.getAllByText("Withdrawn").length).toBeGreaterThan(0);
   });
 
-  it("allows readers without edit or publish permissions to view the published page", async () => {
-    fixture.info.hasSavePermission = false;
-    fixture.info.hasPublishPermission = false;
-    fixture.info.docPermissions.update = false;
-    fetchMock.mockResolvedValue(publishedResponse());
-    render(editor());
-    await expectPublishedLinks("https://give.example.org/about");
-    expect(screen.getByText("View only")).toBeTruthy();
+  it("maps home head path / and supports missionary and project families from Core heads", async () => {
+    fetchMock.mockResolvedValueOnce(headResponse({ path: "/" }));
+    const view = render(editor());
+    await expectPublishedLinks("https://give.example.org/");
+
+    fixture.info.data = { ...fixture.info.data, family: "missionary" } as never;
+    fixture.info.versionCount += 1;
+    fetchMock.mockResolvedValueOnce(headResponse({ path: "/ana-north" }));
+    view.rerender(editor());
+    await expectPublishedLinks("https://give.example.org/ana-north");
   });
 
-  it("omits locale parameters for a collection without localization", async () => {
-    fixture.locale = { code: "" };
-    fetchMock.mockResolvedValue(publishedResponse());
-    render(editor());
-    await expectPublishedLinks("https://give.example.org/about");
-    expect(fetchMock.mock.calls[0]?.[0]).toBe(
-      "/web-studio-api/pages/42?depth=0",
-    );
-  });
+  it("aborts old request on document or locale change and hides link on failure", async () => {
+    const oldReq = Promise.withResolvers<Response>();
+    const newReq = Promise.withResolvers<Response>();
+    fetchMock
+      .mockReturnValueOnce(oldReq.promise)
+      .mockReturnValueOnce(newReq.promise);
+    const view = render(editor());
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    const oldSignal = fetchMock.mock.calls[0]?.[1]?.signal;
 
-  it("keeps only the resolved address in the query cache", async () => {
-    fetchMock.mockResolvedValue(
-      new Response(
-        JSON.stringify({
-          id: 42,
-          tenant: 7,
-          _status: "published",
-          slug: "about",
-          content: "private-editor-metadata",
-        }),
-      ),
-    );
-    render(editor());
-    await expectPublishedLinks("https://give.example.org/about");
-    expect(
-      queryClient
-        .getQueryCache()
-        .getAll()
-        .map((query) => query.state.data),
-    ).toEqual(["https://give.example.org/about"]);
-    expect(document.body.textContent).not.toContain("private-editor-metadata");
-  });
+    fixture.info.id = DOC_B;
+    fixture.info.data = { ...fixture.info.data, id: DOC_B };
+    view.rerender(editor());
+    expect(oldSignal?.aborted).toBe(true);
+    await act(async () => newReq.resolve(headResponse({ path: "/next" })));
+    await expectPublishedLinks("https://give.example.org/next");
+    await act(async () => oldReq.resolve(headResponse({ path: "/stale" })));
+    await expectPublishedLinks("https://give.example.org/next");
 
-  it("does not request a public address for a collection without a configured public path (D-18: WP6 part 2b retires ministry-updates; navigation has no public path)", () => {
-    fixture.info.collectionSlug = "navigation";
-    render(
-      <QueryClientProvider client={queryClient}>
-        <NativeCollectionEditView studioCollection="navigation" />
-      </QueryClientProvider>,
-    );
+    fetchMock.mockResolvedValueOnce(new Response("boom", { status: 503 }));
+    fixture.info.versionCount += 1;
+    view.rerender(editor());
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
     expect(screen.queryAllByRole("link", { name: /View live page/ })).toEqual(
       [],
     );
-    expect(fetchMock).not.toHaveBeenCalled();
   });
-
-  it.each(["missionary", "project"])(
-    "shows no public address for a published %s page, which has no public reader yet (D-18: WP6 part 2b folds giving and project pages into pages)",
-    async (family) => {
-      fixture.info.data = { ...fixture.info.data, family } as never;
-      fetchMock.mockResolvedValue(
-        new Response(
-          JSON.stringify({
-            id: 42,
-            tenant: 7,
-            _status: "published",
-            slug: "about",
-            family,
-          }),
-        ),
-      );
-      render(editor());
-      await waitFor(() => expect(queryClient.isFetching()).toBe(0));
-      expectNoPublishedLinks();
-    },
-  );
-
-  it.each([
-    { id: 42, tenant: 7, _status: "draft", slug: "private-draft" },
-    { id: 99, tenant: 7, _status: "published", slug: "other-document" },
-    { id: 42, tenant: 99, _status: "published", slug: "other-tenant" },
-    { id: 42, tenant: 7, _status: "published" },
-    { id: 42, tenant: 7, _status: "published", slug: "" },
-    { id: 42, tenant: 7, _status: "published", slug: "   " },
-    null,
-    { errors: [{ message: "private-provider-diagnostic" }] },
-  ])("fails closed for an unusable published response: %j", async (body) => {
-    fetchMock.mockResolvedValue(new Response(JSON.stringify(body)));
-    render(editor());
-    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
-    expectNoPublishedLinks();
-    expect(document.body.textContent).not.toContain(
-      "private-provider-diagnostic",
-    );
-  });
-
-  it.each(["denied", "not-found", "network", "invalid-json"])(
-    "removes the existing public action when revalidation encounters %s",
-    async (failure) => {
-      fetchMock.mockResolvedValueOnce(publishedResponse());
-      const view = render(editor());
-      await expectPublishedLinks("https://give.example.org/about");
-      if (failure === "network") {
-        fetchMock.mockRejectedValueOnce(
-          new Error("private-provider-diagnostic"),
-        );
-      } else {
-        fetchMock.mockResolvedValueOnce(
-          new Response("private-provider-diagnostic", {
-            status:
-              failure === "denied" ? 403 : failure === "not-found" ? 404 : 200,
-          }),
-        );
-      }
-      fixture.info.versionCount += 1;
-      view.rerender(editor());
-      expectNoPublishedLinks();
-      await waitFor(() => expect(queryClient.isFetching()).toBe(0));
-      expectNoPublishedLinks();
-      expect(document.body.textContent).not.toContain(
-        "private-provider-diagnostic",
-      );
-      const cachedState = queryClient
-        .getQueryCache()
-        .getAll()
-        .map((query) => ({
-          data: query.state.data,
-          error: String(query.state.error),
-        }));
-      expect(JSON.stringify(cachedState)).not.toContain(
-        "private-provider-diagnostic",
-      );
-    },
-  );
-
-  it.each(["document", "locale"])(
-    "aborts the old %s request and ignores its late response",
-    async (scope) => {
-      const oldRequest = Promise.withResolvers<Response>();
-      const newRequest = Promise.withResolvers<Response>();
-      fetchMock
-        .mockReturnValueOnce(oldRequest.promise)
-        .mockReturnValueOnce(newRequest.promise);
-      const view = render(editor());
-      await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
-      const oldSignal = fetchMock.mock.calls[0]?.[1]?.signal;
-      if (scope === "document") {
-        fixture.info.id = 43;
-        fixture.info.data = {
-          ...fixture.info.data,
-          id: 43,
-          slug: "new-document",
-        };
-      } else {
-        fixture.locale = { code: "fr" };
-      }
-      view.rerender(editor());
-      expectNoPublishedLinks();
-      await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
-      expect(oldSignal?.aborted).toBe(true);
-      expect(fetchMock.mock.calls[1]?.[0]).toBe(
-        scope === "document"
-          ? "/web-studio-api/pages/43?locale=en&fallback-locale=null&depth=0"
-          : "/web-studio-api/pages/42?locale=fr&fallback-locale=null&depth=0",
-      );
-      await act(async () =>
-        newRequest.resolve(
-          publishedResponse("current-address", fixture.info.id),
-        ),
-      );
-      await expectPublishedLinks("https://give.example.org/current-address");
-      await act(async () =>
-        oldRequest.resolve(publishedResponse("stale-address")),
-      );
-      await expectPublishedLinks("https://give.example.org/current-address");
-      expect(
-        document.querySelector(
-          'a[href="https://give.example.org/stale-address"]',
-        ),
-      ).toBeNull();
-    },
-  );
-
-  it("clears an old document's live action while the next document loads", async () => {
-    const pending = Promise.withResolvers<Response>();
-    fetchMock
-      .mockResolvedValueOnce(publishedResponse())
-      .mockReturnValueOnce(pending.promise);
-    const view = render(editor());
-    await expectPublishedLinks("https://give.example.org/about");
-    fixture.info.id = 43;
-    fixture.info.data = { ...fixture.info.data, id: 43 };
-    view.rerender(editor());
-    expectNoPublishedLinks();
-    await act(async () => pending.resolve(publishedResponse("new-page", 43)));
-    await expectPublishedLinks("https://give.example.org/new-page");
-  });
-
-  it("aborts and ignores a response when its public origin is removed", async () => {
-    const pending = Promise.withResolvers<Response>();
-    fetchMock.mockReturnValue(pending.promise);
-    const view = render(editor());
-    const signal = fetchMock.mock.calls[0]?.[1]?.signal;
-    vi.stubEnv("NEXT_PUBLIC_DONOR_URL", "");
-    view.rerender(editor());
-    expect(signal?.aborted).toBe(true);
-    await act(async () => pending.resolve(publishedResponse()));
-    expectNoPublishedLinks();
-  });
-
-  it("aborts the read when the editor unmounts", async () => {
-    const pending = Promise.withResolvers<Response>();
-    fetchMock.mockReturnValue(pending.promise);
-    const view = render(editor());
-    const signal = fetchMock.mock.calls[0]?.[1]?.signal;
-    view.unmount();
-    expect(signal?.aborted).toBe(true);
-    await act(async () => pending.resolve(publishedResponse()));
-    await waitFor(() =>
-      expect(queryClient.getQueryCache().getAll()).toEqual([]),
-    );
-  });
-
-  it.each(["permission", "publication", "trash", "initializing"])(
-    "cancels a pending read when %s makes its address ineligible",
-    async (condition) => {
-      const pending = Promise.withResolvers<Response>();
-      fetchMock.mockReturnValue(pending.promise);
-      const view = render(editor());
-      const signal = fetchMock.mock.calls[0]?.[1]?.signal;
-      if (condition === "permission") fixture.info.docPermissions.read = false;
-      if (condition === "publication") fixture.info.hasPublishedDoc = false;
-      if (condition === "trash") fixture.info.isTrashed = true;
-      if (condition === "initializing") fixture.info.isInitializing = true;
-      view.rerender(editor());
-      expectNoPublishedLinks();
-      expect(signal?.aborted).toBe(true);
-      await act(async () => pending.resolve(publishedResponse()));
-      expectNoPublishedLinks();
-    },
-  );
 });

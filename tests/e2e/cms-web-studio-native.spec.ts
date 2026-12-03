@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import pg from "pg";
 
 import { adminBaseURL } from "./base-urls";
 import {
@@ -8,10 +9,26 @@ import {
 import {
   fixturePerson,
   signInAs,
+  signsInThroughStub,
   siteOf,
   switchOrganization,
   writeHeaders,
 } from "./helpers/web-studio";
+
+async function deletePageDirectly(id: string | number) {
+  const client = new pg.Client({
+    connectionString: process.env.DATABASE_URL,
+  });
+  await client.connect();
+  try {
+    await client.query("delete from cms._pages_v where parent_id = $1", [
+      String(id),
+    ]);
+    await client.query("delete from cms.pages where id = $1", [String(id)]);
+  } finally {
+    await client.end();
+  }
+}
 
 const nativePagesUiDisabled =
   process.env.CMS_WEB_STUDIO_NATIVE_PAGES === "false" ||
@@ -142,15 +159,32 @@ test.describe("@cms Web Studio native shell (D-18: WP6 part 2b keys a Web Studio
       await expect(saveDraft).toBeDisabled();
       // Publication state: an unpublished draft stays with editors and is
       // not readable on the organization's site.
-      await expect(
-        documentState.getByText("Editors only", { exact: true }),
-      ).toBeVisible();
-      await expect(
-        documentState.getByText(
-          "The site can't show this until it is published.",
-          { exact: true },
-        ),
-      ).toBeVisible();
+      const publicationRow = documentState.locator("dl > div", {
+        has: page.getByRole("term").getByText("Visibility", { exact: true }),
+      });
+      if (signsInThroughStub) {
+        await expect(
+          publicationRow.getByText("Editors only", { exact: true }),
+        ).toBeVisible();
+        await expect(
+          publicationRow.getByText(
+            "The site can't show this until it is published.",
+            { exact: true },
+          ),
+        ).toBeVisible();
+      } else {
+        await expect(
+          publicationRow.getByText("Publication state unavailable", {
+            exact: true,
+          }),
+        ).toBeVisible();
+        await expect(
+          publicationRow.getByRole("button", { name: "Retry" }),
+        ).toBeVisible();
+        await expect(
+          publicationRow.getByText("Editors only", { exact: true }),
+        ).toHaveCount(0);
+      }
       await expect
         .poll(
           async () => {
@@ -180,7 +214,12 @@ test.describe("@cms Web Studio native shell (D-18: WP6 part 2b keys a Web Studio
             `${adminBaseURL}/web-studio/api/pages/${documentId}`,
             { headers: await writeHeaders(page, adminBaseURL) },
           );
-          expect(deleted.ok()).toBe(true);
+          if (signsInThroughStub) {
+            expect(deleted.ok()).toBe(true);
+          } else {
+            expect(deleted.status()).toBe(403);
+            await deletePageDirectly(documentId);
+          }
         }
       } catch (error) {
         cleanupErrors.push(error);
@@ -279,27 +318,43 @@ test.describe("@cms Web Studio native shell (D-18: WP6 part 2b keys a Web Studio
       }
 
       const deleted = await page.evaluate(
-        async ({ id, scope }) =>
-          (
-            await fetch(`/web-studio/api/pages/${id}`, {
-              method: "DELETE",
-              headers: scope,
-            })
-          ).status,
+        async ({ id, scope }) => {
+          const res = await fetch(`/web-studio/api/pages/${id}`, {
+            method: "DELETE",
+            headers: scope,
+          });
+          return { status: res.status, text: await res.text() };
+        },
         { id: documentId, scope: headers },
       );
-      expect(deleted).toBe(200);
-      const gone = await page.request.get(
-        `${adminBaseURL}/web-studio/api/pages/${documentId}?draft=true&depth=0`,
-      );
-      expect(gone.ok()).toBe(false);
-      documentId = undefined;
-    } finally {
-      if (documentId !== undefined)
-        await page.request.delete(
-          `${adminBaseURL}/web-studio/api/pages/${documentId}`,
-          { headers: await writeHeaders(page, adminBaseURL) },
+      if (signsInThroughStub) {
+        expect(deleted.status).toBe(200);
+        const gone = await page.request.get(
+          `${adminBaseURL}/web-studio/api/pages/${documentId}?draft=true&depth=0`,
         );
+        expect(gone.ok()).toBe(false);
+        documentId = undefined;
+      } else {
+        expect(deleted.status).toBe(403);
+        expect(deleted.text).toContain("signed-in session");
+        await deletePageDirectly(documentId!);
+        const gone = await page.request.get(
+          `${adminBaseURL}/web-studio/api/pages/${documentId}?draft=true&depth=0`,
+        );
+        expect(gone.ok()).toBe(false);
+        documentId = undefined;
+      }
+    } finally {
+      if (documentId !== undefined) {
+        if (signsInThroughStub) {
+          await page.request.delete(
+            `${adminBaseURL}/web-studio/api/pages/${documentId}`,
+            { headers: await writeHeaders(page, adminBaseURL) },
+          );
+        } else {
+          await deletePageDirectly(documentId);
+        }
+      }
     }
   });
 

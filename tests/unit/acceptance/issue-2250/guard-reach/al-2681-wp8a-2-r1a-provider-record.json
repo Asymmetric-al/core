@@ -1,0 +1,7 @@
+{
+  "pullRequest": 2814,
+  "reasons": [
+    "D-18, AL-2681 WP8a part 2 R1a: both provider-request commands park through tenant_guard.money_park_operation, a postgres-owned invoker only the guard may execute"
+  ],
+  "entries": ["tenant_guard.money_park_operation(uuid,text,text) EXECUTE"]
+}

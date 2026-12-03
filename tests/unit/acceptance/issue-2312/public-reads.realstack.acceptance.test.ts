@@ -25,6 +25,7 @@ import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import * as H from "./harness";
+import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
 
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
 // #2364 §7/OQ2 supersedes only missionaries' post-state expectations. Keep
@@ -34,8 +35,6 @@ const serverOnlyMissionaries = (t: string) =>
   existsSync(
     "supabase/migrations/20261026105000_missionaries_server_only_reads.sql",
   );
-const IN_MIGRATE_JOB =
-  process.env.GITHUB_ACTIONS === "true" && process.env.GITHUB_JOB === "migrate";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "the migrate job sets TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -351,10 +350,11 @@ describe.skipIf(!ADMIN_URL)(
                     ? [
                         {
                           name: "tenant_guard_isolation",
-                          cmd: "SELECT",
+                          cmd: "ALL",
                           role: "tenant_guard",
                           qual: "tenant_id = (SELECT tenant_guard.current_tenant_id())",
-                          withCheck: null,
+                          withCheck:
+                            "tenant_id = (SELECT tenant_guard.current_tenant_id())",
                         },
                       ]
                     : []),

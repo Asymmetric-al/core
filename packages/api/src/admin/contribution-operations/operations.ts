@@ -1,4 +1,8 @@
-import { stableSerialize } from "./action-runtime";
+import {
+  POSTED_GIFT_MUTATION_UNAVAILABLE_REASON,
+  UNPOSTED_LINE_BASED_CORRECTION_UNAVAILABLE_REASON,
+} from "./action-availability";
+import { isCorrectionAction, stableSerialize } from "./action-runtime";
 import { correctionEffectiveValues } from "./correction-effective-values";
 import {
   correctionRequestReferenceIds,
@@ -14,6 +18,7 @@ import {
   resolveTenantReceiptDeliveryPolicy,
   validateReceiptDeliverySelection,
 } from "./receipt-delivery";
+import { loadLineBasedRefundApprovalBlock } from "./store";
 import { loadWorkerPublicNames } from "./worker-public-names";
 import {
   receiptRecipientDonorId,
@@ -40,6 +45,7 @@ import type {
 import type {
   ContributionActionType,
   ContributionSourceSurface,
+  CorrectionRequestApprovalContext,
 } from "./types";
 import type {
   DesignationAllocationInput,
@@ -117,9 +123,86 @@ function normalizeDonation(row: JsonRecord) {
     refundedAt: asString(row.refunded_at),
     refundAmount: asNumber(row.refund_amount),
     source: asString(row.source),
+    intakeFormat: asString(row.intake_format),
     createdAt: asString(row.created_at) ?? new Date(0).toISOString(),
     updatedAt: asString(row.updated_at) ?? new Date(0).toISOString(),
   };
+}
+
+export function isActionBlockedOnPostedLineBasedGift(
+  actionType: ContributionActionType,
+): boolean {
+  return (
+    actionType === "refund" ||
+    (isCorrectionAction(actionType) && actionType !== "stripe_replay")
+  );
+}
+
+async function hasPostedGiftRecord(input: {
+  supabaseAdmin: SupabaseAdmin;
+  tenantId: string;
+  contributionId: string;
+}): Promise<boolean> {
+  const { data, error } = await input.supabaseAdmin
+    .from("posted_gifts")
+    .select("id")
+    .eq("tenant_id", input.tenantId)
+    .eq("donation_id", input.contributionId)
+    .maybeSingle();
+
+  assertNoError(error, "Failed to verify posted gift status.");
+  return isRecord(data) && Boolean(asString(data.id));
+}
+
+export async function assertNotPostedLineBasedGift(input: {
+  supabaseAdmin: SupabaseAdmin;
+  tenantId: string;
+  contributionId: string;
+  actionType?: ContributionActionType;
+}): Promise<void> {
+  const donationResult = await input.supabaseAdmin
+    .from("donations")
+    .select("intake_format")
+    .eq("tenant_id", input.tenantId)
+    .eq("id", input.contributionId)
+    .maybeSingle();
+
+  if (donationResult.error || !isRecord(donationResult.data)) {
+    return;
+  }
+  if (asString(donationResult.data.intake_format) !== "line_based") {
+    return;
+  }
+
+  const stagedResult = await input.supabaseAdmin
+    .from("staged_gifts")
+    .select("status")
+    .eq("tenant_id", input.tenantId)
+    .eq("donation_id", input.contributionId)
+    .maybeSingle();
+
+  assertNoError(stagedResult.error, "Failed to verify staged gift status.");
+  if (
+    isRecord(stagedResult.data) &&
+    asString(stagedResult.data.status) === "posted"
+  ) {
+    throw new ApiHttpError(409, POSTED_GIFT_MUTATION_UNAVAILABLE_REASON);
+  }
+
+  if (await hasPostedGiftRecord(input)) {
+    throw new ApiHttpError(409, POSTED_GIFT_MUTATION_UNAVAILABLE_REASON);
+  }
+
+  if (
+    input.actionType &&
+    isCorrectionAction(input.actionType) &&
+    input.actionType !== "stripe_replay"
+  ) {
+    throw new ApiHttpError(
+      409,
+      UNPOSTED_LINE_BASED_CORRECTION_UNAVAILABLE_REASON,
+    );
+  }
 }
 
 async function loadContributionAdjustments(input: {
@@ -221,7 +304,7 @@ export async function loadDesignationSetData(input: {
       ? input.supabaseAdmin
           .from("funds")
           .select(
-            "id, name, missionary_id, goal_amount, start_date, end_date, system_purpose",
+            "id, name, missionary_id, goal_amount, start_date, end_date, system_purpose, fund_kind",
           )
           .eq("tenant_id", input.tenantId)
           .in("id", queryableFundIds)
@@ -254,6 +337,7 @@ export async function loadDesignationSetData(input: {
     start_date: asString(row.start_date),
     end_date: asString(row.end_date),
     system_purpose: asString(row.system_purpose),
+    fund_kind: asString(row.fund_kind),
   }));
 
   const missionaries = ((missionariesResult.data ?? []) as JsonRecord[]).map(
@@ -388,14 +472,16 @@ async function loadContributionOperationDetail(input: {
     input.supabaseAdmin
       .from("staged_gifts")
       .select(
-        "id, donation_id, status, review_reason, receipt_status, crm_post_status, twenty_record_id",
+        "id, donation_id, status, review_reason, receipt_status, crm_post_status, twenty_record_id, updated_at",
       )
       .eq("tenant_id", input.tenantId)
       .eq("donation_id", input.contributionId)
       .maybeSingle(),
     input.supabaseAdmin
       .from("contribution_operation_audit_events")
-      .select("id, operation, source_surface, reason, created_at")
+      .select(
+        "id, operation, source_surface, reason, downstream_effects, created_at",
+      )
       .eq("tenant_id", input.tenantId)
       .eq("donation_id", input.contributionId)
       .order("created_at", { ascending: false })
@@ -535,6 +621,7 @@ async function loadContributionOperationDetail(input: {
         crmPostStatus: asString(stagedGiftResult.data.crm_post_status),
         reviewReason: asString(stagedGiftResult.data.review_reason),
         twentyRecordId: asString(stagedGiftResult.data.twenty_record_id),
+        updatedAt: asString(stagedGiftResult.data.updated_at),
         holds:
           input.withHolds === false
             ? []
@@ -545,6 +632,20 @@ async function loadContributionOperationDetail(input: {
               ),
       }
     : null;
+
+  const isLineBasedGift = donation.intakeFormat === "line_based";
+  const isPostedLineBasedGift =
+    isLineBasedGift &&
+    (stagedGift?.status === "posted" || (await hasPostedGiftRecord(input)));
+  const lineBasedRefundApprovalBlock =
+    isLineBasedGift && !isPostedLineBasedGift
+      ? await loadLineBasedRefundApprovalBlock({
+          recentAuditEvents: auditResult.data ?? [],
+          supabaseAdmin: input.supabaseAdmin,
+          tenantId: input.tenantId,
+          donationId: input.contributionId,
+        })
+      : null;
 
   const pledgeFundId = pledgeRow ? asString(pledgeRow.fund_id) : null;
   const pledgeMissionaryId = pledgeRow
@@ -776,6 +877,9 @@ async function loadContributionOperationDetail(input: {
           lastLinkedGiftAt: pledgeLastLinkedGiftAt,
         }
       : null,
+    isLineBasedGift,
+    isPostedLineBasedGift,
+    lineBasedRefundApprovalBlock,
   });
 }
 
@@ -850,10 +954,40 @@ async function findMissingReferenceIds(input: {
   return input.ids.filter((id) => !found.has(id));
 }
 
+async function findUnavailableNewFundIds(input: {
+  supabaseAdmin: SupabaseAdmin;
+  tenantId: string;
+  ids: string[];
+}): Promise<string[]> {
+  const ids = input.ids.filter(isUuid);
+  if (ids.length === 0) return [];
+  const { data, error } = await input.supabaseAdmin
+    .from("funds")
+    .select("id, is_active, public_visibility")
+    .eq("tenant_id", input.tenantId)
+    .in("id", ids);
+  if (error) {
+    throw new Error(error.message);
+  }
+  return (
+    (data ?? []) as Array<{
+      id: string;
+      is_active: boolean | null;
+      public_visibility: string | null;
+    }>
+  )
+    .filter(
+      (fund) => fund.is_active === false || fund.public_visibility === "hidden",
+    )
+    .map((fund) => fund.id);
+}
+
 async function assertCorrectionReferencesExist(input: {
   supabaseAdmin: SupabaseAdmin;
   tenantId: string;
   effectiveValues: ContributionAdjustmentEffectiveValues;
+  keptFundIds: ReadonlySet<string>;
+  fundWhenNoLines: string | null;
 }): Promise<void> {
   const { fundIds, missionaryIds } = collectCorrectionReferenceIds(
     input.effectiveValues,
@@ -872,6 +1006,20 @@ async function assertCorrectionReferencesExist(input: {
         `Unknown fund for this organization: ${missing.join(", ")}.`,
       );
     }
+  }
+
+  const unavailable = await findUnavailableNewFundIds({
+    supabaseAdmin: input.supabaseAdmin,
+    tenantId: input.tenantId,
+    ids: uniqueReferenceIds([...fundIds, input.fundWhenNoLines]).filter(
+      (id) => !input.keptFundIds.has(id),
+    ),
+  });
+  if (unavailable.length > 0) {
+    throw new ApiHttpError(
+      400,
+      `A closed or hidden fund can't be chosen as a new destination: ${unavailable.join(", ")}. Keep the gift's own fund or choose an open one.`,
+    );
   }
 
   if (missionaryIds.length > 0) {
@@ -1015,77 +1163,17 @@ async function findReceiptSnapshot(input: {
     : null;
 }
 
-async function lastReceiptSend(input: {
-  supabaseAdmin: SupabaseAdmin;
-  tenantId: string;
-  snapshotId: string;
-}): Promise<string | null> {
-  const { data, error } = await input.supabaseAdmin
-    .from("email_send_logs")
-    .select("status, requested_at")
-    .eq("tenant_id", input.tenantId)
-    .eq("metadata->>receiptSnapshotId", input.snapshotId)
-    .order("requested_at", { ascending: false })
-    .limit(1);
-  if (error) {
-    throw new Error(error.message);
-  }
-  const row = (Array.isArray(data) ? data[0] : null) as
-    Record<string, unknown> | null | undefined;
-  return row && typeof row.status === "string" ? row.status : null;
-}
-
-async function insertReceiptSnapshot(input: {
-  supabaseAdmin: SupabaseAdmin;
-  tenantId: string;
-  contributionId: string;
-  adjustmentId: string | null;
-  kind: "email" | "pdf";
-  content: ReceiptSnapshotContentV1;
-}): Promise<{ snapshot: ReceiptSnapshotRef | null; existing: boolean }> {
-  const { data, error } = await input.supabaseAdmin
-    .from("contribution_receipt_snapshots")
-    .insert({
-      tenant_id: input.tenantId,
-      donation_id: input.contributionId,
-      adjustment_id: input.adjustmentId,
-      kind: input.kind,
-      content: input.content,
-    })
-    .select("id")
-    .single();
-
-  if (error?.code === "23505" && input.adjustmentId) {
-    const existing = await findReceiptSnapshot({
-      supabaseAdmin: input.supabaseAdmin,
-      tenantId: input.tenantId,
-      adjustmentId: input.adjustmentId,
-      kind: input.kind,
-    });
-    if (!existing) {
-      throw new Error(error.message);
-    }
-    return { snapshot: existing, existing: true };
-  }
-  if (error) {
-    throw new Error(error.message);
-  }
-
-  const id = (data as Record<string, unknown> | null)?.id;
-  return {
-    snapshot:
-      typeof id === "string"
-        ? { id, createdAt: null, content: input.content }
-        : null,
-    existing: false,
-  };
-}
-
 const RECEIPT_NOT_DELIVERED =
   "The updated receipt email was not delivered: it bounced, was reported as spam, or the mail provider is blocking this address. Check the donor's email address.";
 
 const RECEIPT_STATE_UNRECOGNIZED =
   "This receipt's delivery is recorded in a state this screen does not know, so this action sent nothing. Check the email send log for this correction before you try again.";
+
+const NO_STAGED_GIFT_RECEIPT_REASON =
+  "This gift has no staged gift workflow record, so an updated receipt email cannot be sent.";
+
+const SUPERSEDED_RECEIPT_REASON =
+  "A newer correction has replaced this one; its receipt was sent, so this correction's receipt was not sent.";
 
 function emailReceiptOutcome(
   base: Pick<
@@ -1095,6 +1183,14 @@ function emailReceiptOutcome(
   status: string,
   snapshotId: string,
 ): ReceiptDeliveryOutcome {
+  if (status === "superseded") {
+    return {
+      ...base,
+      status: "superseded",
+      reason: SUPERSEDED_RECEIPT_REASON,
+      snapshotId: null,
+    };
+  }
   if (status === "bounced") {
     return {
       ...base,
@@ -1124,95 +1220,218 @@ function emailReceiptOutcome(
   return { ...base, status: "emailed", reason: null, snapshotId };
 }
 
-type ReceiptReplayStop = {
-  status: "superseded" | "blocked";
-  reason: string;
+type ReceiptClaimOutcome =
+  | "proceed"
+  | "superseded"
+  | "existing_pdf"
+  | "existing_terminal"
+  | "existing_in_flight"
+  | "existing_unrecognized"
+  | "existing_not_sent";
+
+type ReceiptClaimResult = {
+  outcome: ReceiptClaimOutcome;
+  snapshot: ReceiptSnapshotRef | null;
+  lastSendStatus: string | null;
+  isSuperseded: boolean;
 };
 
-async function sendExistingEmailReceipt(input: {
+async function claimCorrectionReceiptSnapshot(input: {
   supabaseAdmin: SupabaseAdmin;
   tenantId: string;
+  contributionId: string;
+  adjustmentId: string | null;
+  kind: "email" | "pdf";
+  content: ReceiptSnapshotContentV1;
+  allowResend: boolean;
+}): Promise<ReceiptClaimResult> {
+  const { data, error } = await (
+    input.supabaseAdmin as unknown as {
+      rpc: (
+        fn: "claim_correction_receipt_snapshot",
+        args: Record<string, unknown>,
+      ) => PromiseLike<{ data: unknown; error: { message: string } | null }>;
+    }
+  ).rpc("claim_correction_receipt_snapshot", {
+    p_tenant_id: input.tenantId,
+    p_donation_id: input.contributionId,
+    p_adjustment_id: input.adjustmentId,
+    p_kind: input.kind,
+    p_content: input.content,
+    p_allow_resend: input.allowResend,
+    p_in_flight_ms: RECEIPT_SEND_IN_FLIGHT_MS,
+  });
+  if (error) {
+    throw new Error(error.message);
+  }
+  const row = (Array.isArray(data) ? data[0] : data) as
+    Record<string, unknown> | null | undefined;
+  if (!row || typeof row.outcome !== "string") {
+    throw new Error("Updated receipt snapshot claim returned no outcome.");
+  }
+  const snapshotId =
+    typeof row.snapshot_id === "string" ? row.snapshot_id : null;
+  return {
+    outcome: row.outcome as ReceiptClaimOutcome,
+    snapshot: snapshotId
+      ? {
+          id: snapshotId,
+          createdAt:
+            typeof row.snapshot_created_at === "string"
+              ? row.snapshot_created_at
+              : null,
+          content: parseReceiptSnapshotContent(row.snapshot_content),
+        }
+      : null,
+    lastSendStatus:
+      typeof row.last_send_status === "string" ? row.last_send_status : null,
+    isSuperseded: row.is_superseded === true,
+  };
+}
+
+async function checkCorrectionReceiptClaimCurrent(input: {
+  supabaseAdmin: SupabaseAdmin;
+  tenantId: string;
+  contributionId: string;
+  adjustmentId: string | null;
+  snapshotId: string;
+}): Promise<boolean> {
+  const { data, error } = await (
+    input.supabaseAdmin as unknown as {
+      rpc: (
+        fn: "check_correction_receipt_claim_current",
+        args: Record<string, unknown>,
+      ) => PromiseLike<{ data: unknown; error: { message: string } | null }>;
+    }
+  ).rpc("check_correction_receipt_claim_current", {
+    p_tenant_id: input.tenantId,
+    p_donation_id: input.contributionId,
+    p_adjustment_id: input.adjustmentId,
+    p_snapshot_id: input.snapshotId,
+  });
+  if (error) {
+    throw new Error(error.message);
+  }
+  return data === true;
+}
+
+async function deliverClaimedEmailReceipt(input: {
+  supabaseAdmin: SupabaseAdmin;
+  tenantId: string;
+  contributionId: string;
+  adjustmentId: string | null;
   stagedGiftId: string | null;
-  snapshot: ReceiptSnapshotRef;
   base: Pick<
     ReceiptDeliveryOutcome,
     "affectedFields" | "requested" | "confirmed"
   >;
+  claim: ReceiptClaimResult;
   mayResend: boolean;
-  gate?: () => Promise<ReceiptReplayStop | null>;
+  blockedReason: string | null;
 }): Promise<ReceiptDeliveryOutcome> {
-  const last = await lastReceiptSend({
-    supabaseAdmin: input.supabaseAdmin,
-    tenantId: input.tenantId,
-    snapshotId: input.snapshot.id,
-  });
-  if (last === "sent" || last === "suppressed") {
-    return emailReceiptOutcome(input.base, last, input.snapshot.id);
-  }
-  if (last === "bounced" || last === "complained") {
-    return emailReceiptOutcome(input.base, "bounced", input.snapshot.id);
-  }
-  if (last !== null && last !== "pending" && last !== "failed") {
+  const { claim, base } = input;
+  if (claim.outcome === "superseded") {
     return {
-      ...input.base,
-      status: "unrecognized",
-      reason: RECEIPT_STATE_UNRECOGNIZED,
-      snapshotId: input.snapshot.id,
-    };
-  }
-  const createdAt = input.snapshot.createdAt
-    ? Date.parse(input.snapshot.createdAt)
-    : Number.NaN;
-  const inFlight =
-    (last === null || last === "pending") &&
-    (Number.isNaN(createdAt) ||
-      Date.now() - createdAt < RECEIPT_SEND_IN_FLIGHT_MS);
-  if (inFlight) {
-    return {
-      ...input.base,
-      status: "pending",
-      reason:
-        "The updated receipt email for this correction is being sent; reload to see whether it went out.",
-      snapshotId: input.snapshot.id,
-    };
-  }
-  if (!input.mayResend) {
-    return last === "failed"
-      ? emailReceiptOutcome(input.base, "failed", input.snapshot.id)
-      : {
-          ...input.base,
-          status: "failed",
-          reason:
-            "The updated receipt email for this correction was not sent. Retry with email to send it.",
-          snapshotId: input.snapshot.id,
-        };
-  }
-  const stop = await input.gate?.();
-  if (stop) {
-    return { ...input.base, ...stop, snapshotId: null };
-  }
-  if (!input.stagedGiftId) {
-    return {
-      ...input.base,
-      status: "blocked",
-      reason:
-        "This gift has no staged gift workflow record, so an updated receipt email cannot be sent.",
+      ...base,
+      status: "superseded",
+      reason: SUPERSEDED_RECEIPT_REASON,
       snapshotId: null,
     };
   }
-  if (!input.snapshot.content) {
+  if (claim.outcome === "existing_terminal" && claim.snapshot) {
+    const status =
+      claim.lastSendStatus === "complained"
+        ? "bounced"
+        : (claim.lastSendStatus ?? "sent");
+    return emailReceiptOutcome(base, status, claim.snapshot.id);
+  }
+  if (claim.outcome === "existing_unrecognized" && claim.snapshot) {
+    return {
+      ...base,
+      status: "unrecognized",
+      reason: RECEIPT_STATE_UNRECOGNIZED,
+      snapshotId: claim.snapshot.id,
+    };
+  }
+  if (claim.outcome === "existing_in_flight" && claim.snapshot) {
+    return {
+      ...base,
+      status: "pending",
+      reason:
+        "The updated receipt email for this correction is being sent; reload to see whether it went out.",
+      snapshotId: claim.snapshot.id,
+    };
+  }
+  if (claim.outcome === "existing_not_sent" && claim.snapshot) {
+    if (input.mayResend) {
+      if (claim.isSuperseded) {
+        return {
+          ...base,
+          status: "superseded",
+          reason: SUPERSEDED_RECEIPT_REASON,
+          snapshotId: null,
+        };
+      }
+      if (input.blockedReason) {
+        return {
+          ...base,
+          status: "blocked",
+          reason: input.blockedReason,
+          snapshotId: null,
+        };
+      }
+      if (!input.stagedGiftId) {
+        return {
+          ...base,
+          status: "blocked",
+          reason: NO_STAGED_GIFT_RECEIPT_REASON,
+          snapshotId: null,
+        };
+      }
+    }
+    return claim.lastSendStatus === "failed"
+      ? emailReceiptOutcome(base, "failed", claim.snapshot.id)
+      : {
+          ...base,
+          status: "failed",
+          reason:
+            "The updated receipt email for this correction was not sent. Retry with email to send it.",
+          snapshotId: claim.snapshot.id,
+        };
+  }
+  if (!claim.snapshot) {
+    throw new Error("Updated receipt email snapshot was not created.");
+  }
+  if (!input.stagedGiftId) {
+    return {
+      ...base,
+      status: "blocked",
+      reason: NO_STAGED_GIFT_RECEIPT_REASON,
+      snapshotId: null,
+    };
+  }
+  if (!claim.snapshot.content) {
     throw new Error(
       "The stored receipt snapshot of this correction cannot be read, so it was not sent again.",
     );
   }
+  const snapshotId = claim.snapshot.id;
   const receipt = await sendUpdatedReceiptSnapshotEmail({
     supabaseAdmin: input.supabaseAdmin,
     tenantId: input.tenantId,
     stagedGiftId: input.stagedGiftId,
-    snapshotId: input.snapshot.id,
-    content: input.snapshot.content,
+    snapshotId,
+    content: claim.snapshot.content,
+    beforeSend: () =>
+      checkCorrectionReceiptClaimCurrent({
+        supabaseAdmin: input.supabaseAdmin,
+        tenantId: input.tenantId,
+        contributionId: input.contributionId,
+        adjustmentId: input.adjustmentId,
+        snapshotId,
+      }),
   });
-  return emailReceiptOutcome(input.base, receipt.status, input.snapshot.id);
+  return emailReceiptOutcome(base, receipt.status, snapshotId);
 }
 
 async function runReceiptDelivery(input: {
@@ -1242,19 +1461,28 @@ async function runReceiptDelivery(input: {
   }
 
   if (input.selection.choice === "pdf") {
-    const inserted = await insertReceiptSnapshot({
+    const claim = await claimCorrectionReceiptSnapshot({
       supabaseAdmin: input.supabaseAdmin,
       tenantId: input.tenantId,
       contributionId: input.contributionId,
       adjustmentId: input.adjustmentId,
       kind: "pdf",
       content: input.snapshotContent,
+      allowResend: false,
     });
+    if (claim.outcome === "superseded") {
+      return {
+        ...base,
+        status: "superseded",
+        reason: SUPERSEDED_RECEIPT_REASON,
+        snapshotId: null,
+      };
+    }
     return {
       ...base,
       status: "pdf_generated",
       reason: null,
-      snapshotId: inserted.snapshot?.id ?? null,
+      snapshotId: claim.snapshot?.id ?? null,
     };
   }
 
@@ -1262,45 +1490,32 @@ async function runReceiptDelivery(input: {
     return {
       ...base,
       status: "blocked",
-      reason:
-        "This gift has no staged gift workflow record, so an updated receipt email cannot be sent.",
+      reason: NO_STAGED_GIFT_RECEIPT_REASON,
       snapshotId: null,
     };
   }
 
-  const inserted = await insertReceiptSnapshot({
+  const claim = await claimCorrectionReceiptSnapshot({
     supabaseAdmin: input.supabaseAdmin,
     tenantId: input.tenantId,
     contributionId: input.contributionId,
     adjustmentId: input.adjustmentId,
     kind: "email",
     content: input.snapshotContent,
+    allowResend: true,
   });
 
-  if (!inserted.snapshot) {
-    throw new Error("Updated receipt email snapshot was not created.");
-  }
-
-  if (inserted.existing) {
-    return sendExistingEmailReceipt({
-      supabaseAdmin: input.supabaseAdmin,
-      tenantId: input.tenantId,
-      stagedGiftId: input.stagedGiftId,
-      snapshot: inserted.snapshot,
-      base,
-      mayResend: true,
-    });
-  }
-
-  const receipt = await sendUpdatedReceiptSnapshotEmail({
+  return deliverClaimedEmailReceipt({
     supabaseAdmin: input.supabaseAdmin,
     tenantId: input.tenantId,
+    contributionId: input.contributionId,
+    adjustmentId: input.adjustmentId,
     stagedGiftId: input.stagedGiftId,
-    snapshotId: inserted.snapshot.id,
-    content: input.snapshotContent,
+    base,
+    claim,
+    mayResend: true,
+    blockedReason: null,
   });
-
-  return emailReceiptOutcome(base, receipt.status, inserted.snapshot.id);
 }
 
 type StoredCorrection = {
@@ -1379,7 +1594,6 @@ async function replayReceipt(input: {
   tenantId: string;
   contributionId: string;
   adjustmentId: string;
-  detail: ContributionDetail;
   stagedGiftId: string | null;
   selection: ReceiptDeliverySelection | null;
   receiptAffected: boolean;
@@ -1393,22 +1607,6 @@ async function replayReceipt(input: {
     requested: input.requested,
     confirmed: input.selection,
   };
-  const own = input.detail.adjustments.find(
-    (adjustment) => adjustment.id === input.adjustmentId,
-  );
-  const ownAt = own ? Date.parse(own.createdAt) : Number.NaN;
-  const superseded = input.detail.adjustments.some(
-    (adjustment) =>
-      adjustment.id !== input.adjustmentId &&
-      adjustment.status === "applied" &&
-      !Number.isNaN(ownAt) &&
-      Date.parse(adjustment.createdAt) > ownAt,
-  );
-  const supersededStop: ReceiptReplayStop = {
-    status: "superseded",
-    reason:
-      "A later correction changed this gift, so this correction's receipt was not sent; the later correction's receipt carries the gift as it stands.",
-  };
   const snapshots = await findCorrectionSnapshots({
     supabaseAdmin: input.supabaseAdmin,
     tenantId: input.tenantId,
@@ -1416,18 +1614,28 @@ async function replayReceipt(input: {
   });
   if (snapshots.email) {
     const selection = input.selection;
-    return sendExistingEmailReceipt({
+    const mayResend = selection?.choice === "email";
+    const blockedReason =
+      mayResend && selection ? await input.check(selection) : null;
+    const claim = await claimCorrectionReceiptSnapshot({
       supabaseAdmin: input.supabaseAdmin,
       tenantId: input.tenantId,
+      contributionId: input.contributionId,
+      adjustmentId: input.adjustmentId,
+      kind: "email",
+      content: input.snapshotContent,
+      allowResend: Boolean(mayResend && !blockedReason && input.stagedGiftId),
+    });
+    return deliverClaimedEmailReceipt({
+      supabaseAdmin: input.supabaseAdmin,
+      tenantId: input.tenantId,
+      contributionId: input.contributionId,
+      adjustmentId: input.adjustmentId,
       stagedGiftId: input.stagedGiftId,
-      snapshot: snapshots.email,
       base,
-      mayResend: selection?.choice === "email",
-      gate: async () => {
-        if (superseded) return supersededStop;
-        const blocked = selection ? await input.check(selection) : null;
-        return blocked ? { status: "blocked", reason: blocked } : null;
-      },
+      claim,
+      mayResend,
+      blockedReason,
     });
   }
   if (snapshots.pdf) {
@@ -1451,15 +1659,45 @@ async function replayReceipt(input: {
   if (input.selection.choice === "defer") {
     return runReceiptDelivery({ ...input, selection: input.selection });
   }
-  if (superseded) {
-    return { ...base, ...supersededStop, snapshotId: null };
-  }
   const blocked = await input.check(input.selection);
   if (blocked) {
     return { ...base, status: "blocked", reason: blocked, snapshotId: null };
   }
   return runReceiptDelivery({ ...input, selection: input.selection });
 }
+
+type ApplyAdjustmentLockedRow = {
+  adjustment_id: string;
+  reused: boolean;
+  existing_donation_id: string;
+  existing_adjustment_type: string;
+  existing_effective_values: unknown;
+  decision_recorded: boolean;
+};
+
+type LockedAdjustmentRpcClient = {
+  rpc(
+    fn: "apply_contribution_adjustment_locked",
+    args: {
+      p_tenant_id: string;
+      p_donation_id: string;
+      p_adjustment_type: string;
+      p_effective_values: unknown;
+      p_reason: string;
+      p_actor_profile_id: string | null;
+      p_source_surface: string;
+      p_base_revision: string;
+      p_idempotency_key: string | null;
+      p_correction_request_id: string | null;
+      p_decider_profile_id: string | null;
+      p_decision_reason: string | null;
+      p_confirmed_receipt_delivery: ReceiptDeliverySelection | null;
+    },
+  ): PromiseLike<{
+    data: unknown;
+    error: { code?: string; message?: string } | null;
+  }>;
+};
 
 export async function applyContributionCorrection(input: {
   supabaseAdmin: SupabaseAdmin;
@@ -1473,6 +1711,7 @@ export async function applyContributionCorrection(input: {
   actorCapabilities?: string[];
   expectedRevision?: string | null;
   idempotencyKey?: string | null;
+  correctionRequestApproval?: CorrectionRequestApprovalContext | null;
 }) {
   const detailInput = {
     supabaseAdmin: input.supabaseAdmin,
@@ -1491,6 +1730,16 @@ export async function applyContributionCorrection(input: {
     refuseKeyOfAnotherGift();
   }
   const before = await loadContributionOperationDetail(detailInput);
+
+  if (before.isPostedLineBasedGift) {
+    throw new ApiHttpError(409, POSTED_GIFT_MUTATION_UNAVAILABLE_REASON);
+  }
+  if (before.isLineBasedGift) {
+    throw new ApiHttpError(
+      409,
+      UNPOSTED_LINE_BASED_CORRECTION_UNAVAILABLE_REASON,
+    );
+  }
 
   if (
     !keyed &&
@@ -1528,6 +1777,17 @@ export async function applyContributionCorrection(input: {
     supabaseAdmin: input.supabaseAdmin,
     tenantId: input.tenantId,
     effectiveValues,
+    keptFundIds: new Set(
+      uniqueReferenceIds(
+        before.designations.lines.length > 0
+          ? before.designations.lines.map((line) => line.fundId)
+          : [before.effective.fundId],
+      ),
+    ),
+    fundWhenNoLines:
+      effectiveValues.designationLines?.length === 0
+        ? before.effective.fundId
+        : null,
   });
 
   const affectedFields = computeReceiptAffectedFields(effectiveValues);
@@ -1645,7 +1905,6 @@ export async function applyContributionCorrection(input: {
               tenantId: input.tenantId,
               contributionId: input.contributionId,
               adjustmentId,
-              detail,
               stagedGiftId: detail.stagedGift?.id ?? null,
               selection: deliverySelection,
               receiptAffected,
@@ -1664,44 +1923,83 @@ export async function applyContributionCorrection(input: {
     };
   };
 
-  if (keyed) {
+  if (keyed && !input.correctionRequestApproval) {
     return replay(keyed.id);
   }
 
-  const insertResult = await input.supabaseAdmin
-    .from("contribution_adjustments")
-    .insert({
-      tenant_id: input.tenantId,
-      donation_id: input.contributionId,
-      adjustment_type: input.actionType,
-      status: "applied",
-      effective_values: effectiveValues,
-      reason: input.reason,
-      actor_profile_id: input.actorProfileId,
-      source_surface: input.sourceSurface,
-      base_revision: before.revision,
-      idempotency_key: input.idempotencyKey ?? null,
-    })
-    .select("id")
-    .single();
+  const rpcResult = await (
+    input.supabaseAdmin as unknown as LockedAdjustmentRpcClient
+  ).rpc("apply_contribution_adjustment_locked", {
+    p_tenant_id: input.tenantId,
+    p_donation_id: input.contributionId,
+    p_adjustment_type: input.actionType,
+    p_effective_values: effectiveValues,
+    p_reason: input.reason,
+    p_actor_profile_id: input.actorProfileId,
+    p_source_surface: input.sourceSurface,
+    p_base_revision: before.revision,
+    p_idempotency_key: input.idempotencyKey ?? null,
+    p_correction_request_id: input.correctionRequestApproval?.requestId ?? null,
+    p_decider_profile_id:
+      input.correctionRequestApproval?.deciderProfileId ?? null,
+    p_decision_reason: input.correctionRequestApproval?.decisionReason ?? null,
+    p_confirmed_receipt_delivery: deliverySelection,
+  });
 
-  if (insertResult.error) {
-    const isDuplicateKey =
-      insertResult.error.code === "23505" && Boolean(input.idempotencyKey);
-    if (!isDuplicateKey) {
-      throw new Error(insertResult.error.message);
+  if (rpcResult.error) {
+    const raw = (rpcResult.error.message ?? "").trim();
+    if (raw === "posted_gift_mutation_refused") {
+      throw new ApiHttpError(409, POSTED_GIFT_MUTATION_UNAVAILABLE_REASON);
     }
-
-    const raced = await findCorrectionByKey({
-      supabaseAdmin: input.supabaseAdmin,
-      tenantId: input.tenantId,
-      idempotencyKey: input.idempotencyKey!,
-    });
-    if (!raced) {
-      throw new Error(
-        "Adjustment already exists but could not be loaded for replay.",
+    if (raw === "line_based_unposted_correction_refused") {
+      throw new ApiHttpError(
+        409,
+        UNPOSTED_LINE_BASED_CORRECTION_UNAVAILABLE_REASON,
       );
     }
+    if (raw === "correction_request_already_decided") {
+      throw new ApiHttpError(
+        409,
+        "This correction request was decided concurrently. Reload to see the outcome.",
+      );
+    }
+    if (raw === "correction_request_mismatch") {
+      throw new ApiHttpError(
+        409,
+        "Approved correction request does not match this contribution action.",
+      );
+    }
+    if (raw === "correction_request_not_found") {
+      throw new ApiHttpError(404, "Correction request not found.");
+    }
+    if (raw === "contribution_not_found") {
+      throw new ApiHttpError(404, "Contribution not found.");
+    }
+    throw new Error(
+      rpcResult.error.message ?? "Failed to apply contribution adjustment.",
+    );
+  }
+
+  const lockedRow = (
+    Array.isArray(rpcResult.data) ? rpcResult.data[0] : rpcResult.data
+  ) as ApplyAdjustmentLockedRow | null | undefined;
+  if (
+    !lockedRow ||
+    !isRecord(lockedRow) ||
+    typeof lockedRow.adjustment_id !== "string"
+  ) {
+    throw new Error("Failed to apply contribution adjustment.");
+  }
+
+  const decisionRecorded = lockedRow.decision_recorded === true;
+
+  if (lockedRow.reused) {
+    const raced: StoredCorrection = {
+      id: lockedRow.adjustment_id,
+      donationId: String(lockedRow.existing_donation_id ?? ""),
+      actionType: String(lockedRow.existing_adjustment_type ?? ""),
+      effectiveValues: lockedRow.existing_effective_values ?? null,
+    };
     if (raced.donationId !== input.contributionId) {
       refuseKeyOfAnotherGift();
     }
@@ -1718,12 +2016,14 @@ export async function applyContributionCorrection(input: {
             effectiveValues,
           })
         : workerPublicNames;
-    return replay(raced.id, current, currentNames);
+    const replayed = await replay(raced.id, current, currentNames);
+    return {
+      ...replayed,
+      ...(decisionRecorded ? { decisionRecorded: true } : {}),
+    };
   }
 
-  const adjustmentId = String(
-    ((insertResult.data ?? {}) as Record<string, unknown>).id ?? "",
-  );
+  const adjustmentId = lockedRow.adjustment_id;
   const after = await loadContributionOperationDetail(detailInput);
 
   let receiptOutcome: ReceiptDeliveryOutcome | null = null;
@@ -1764,6 +2064,7 @@ export async function applyContributionCorrection(input: {
     status: "applied" as const,
     adjustmentId,
     idempotentReplay: false,
+    ...(decisionRecorded ? { decisionRecorded: true } : {}),
     receiptOutcome,
   };
 }

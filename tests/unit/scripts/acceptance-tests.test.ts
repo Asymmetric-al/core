@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import {
   ACCEPTANCE_DIR,
@@ -77,6 +77,8 @@ function run(
 
 describe("acceptance-tests runner invocation", () => {
   it("runs the Vitest CLI with the JSON reporter over the acceptance suite", () => {
+    vi.stubEnv("GITHUB_ACTIONS", undefined);
+    onTestFinished(() => vi.unstubAllEnvs());
     const invocation = buildVitestInvocation("/r/report.json", "/x/vitest.mjs");
     expect(invocation).toEqual({
       command: process.execPath,

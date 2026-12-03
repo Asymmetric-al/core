@@ -12,6 +12,7 @@ import {
 import {
   readServerNameGeneration,
   readServerNameTenantState,
+  readServerSessionSignal,
   redirectInTenant,
 } from "@asym/auth/tenant-server";
 import {
@@ -176,6 +177,7 @@ export async function requireWebStudioAccess(
       assignmentId: assignment.assignmentId,
       addressPrefix: "",
       ...(generation === null ? {} : { generation }),
+      sessionSignal: await readServerSessionSignal(),
     },
     organization: {
       name:

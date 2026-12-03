@@ -11,6 +11,7 @@ import { dirname, join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
+import { SMOKE_GATE_NEEDS } from "../helpers/migrate-jobs";
 import {
   BUILD_APPS,
   COMPILATION_APPS,
@@ -542,7 +543,7 @@ describe("required CI gate rejects a non-success unit result (#2158 criterion 12
 describe("ci-integration hosted gates require success from each heavy need (#2158 criterion 12)", () => {
   const jobs = loadWorkflowJobs(".github/workflows/ci-integration.yml");
   const GATES = {
-    "e2e-smoke-gate": ["migrate", "smoke", "test-e2e-smoke"],
+    "e2e-smoke-gate": SMOKE_GATE_NEEDS,
     "integration-gate": ["migrate", "smoke", "e2e-smoke-gate"],
   } as const;
 

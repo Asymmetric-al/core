@@ -655,4 +655,358 @@ describe("decideContributionCorrectionRequest", () => {
       }),
     );
   });
+
+  it("A3: reject records the decision before creating any follow-up task and creates nothing when a concurrent reviewer already decided", async () => {
+    const state: StubState = { request: pendingRequest(), auditInserts: [] };
+    const order: string[] = [];
+    const base = createStub(state);
+    let updateCalls = 0;
+    const racingClient = {
+      from(table: string) {
+        const builder = base.from(table) as unknown as Record<string, unknown>;
+        if (table === "contribution_correction_requests") {
+          const origUpdate = builder.update as (...args: unknown[]) => unknown;
+          builder.update = (...args: unknown[]) => {
+            updateCalls += 1;
+            order.push(`update:${updateCalls}`);
+            if (updateCalls === 1) {
+              state.request.status = "approved";
+            }
+            return origUpdate.apply(builder, args);
+          };
+        }
+        return builder;
+      },
+    } as unknown as AdminSupabaseClient;
+    const createFollowUpTask = vi.fn(async () => {
+      order.push("followUpTask");
+      return "task-should-not-exist";
+    });
+
+    await expect(
+      decideContributionCorrectionRequest({
+        supabaseAdmin: racingClient,
+        tenantId: TENANT_ID,
+        requestId: REQUEST_ID,
+        decision: "reject",
+        reason: "Concurrent reject loser",
+        deciderProfileId: "approver-2",
+        deciderCapabilities: ["contributions.approve_corrections"],
+        dependencies: approverDependencies(state),
+        createFollowUpTask,
+      }),
+    ).rejects.toMatchObject({ status: 409 });
+
+    expect(createFollowUpTask).not.toHaveBeenCalled();
+    expect(order).toEqual(["update:1"]);
+    expect(state.auditInserts).toHaveLength(0);
+  });
+
+  it("A3: approve forwards correctionRequestApproval to applyCorrection so the request decision and adjustment commit in one transaction", async () => {
+    const state: StubState = { request: pendingRequest(), auditInserts: [] };
+    const dependencies = approverDependencies(state);
+    dependencies.applyCorrection.mockResolvedValueOnce({
+      before: { amount: 25_000 },
+      after: { amount: 20_000 },
+      status: "applied" as const,
+      adjustmentId: "adj-atomic-1",
+      idempotentReplay: false,
+      decisionRecorded: true,
+    } as Awaited<ReturnType<typeof dependencies.applyCorrection>>);
+
+    let separateDecisionUpdates = 0;
+    const base = createStub(state);
+    const trackingClient = {
+      from(table: string) {
+        const builder = base.from(table) as unknown as Record<string, unknown>;
+        if (table === "contribution_correction_requests") {
+          const origUpdate = builder.update as (...args: unknown[]) => unknown;
+          builder.update = (...args: unknown[]) => {
+            separateDecisionUpdates += 1;
+            return origUpdate.apply(builder, args);
+          };
+        }
+        return builder;
+      },
+    } as unknown as AdminSupabaseClient;
+
+    await decideContributionCorrectionRequest({
+      supabaseAdmin: trackingClient,
+      tenantId: TENANT_ID,
+      requestId: REQUEST_ID,
+      decision: "approve",
+      reason: "Verified against bank deposit",
+      deciderProfileId: "approver-1",
+      deciderCapabilities: [
+        "contributions.approve_corrections",
+        "contributions.apply_corrections",
+      ],
+      dependencies,
+    });
+
+    expect(dependencies.applyCorrection).toHaveBeenCalledWith(
+      expect.objectContaining({
+        correctionRequestApproval: {
+          requestId: REQUEST_ID,
+          deciderProfileId: "approver-1",
+          decisionReason: "Verified against bank deposit",
+        },
+      }),
+    );
+    expect(separateDecisionUpdates).toBe(0);
+  });
+
+  it("K2: approval replay reports the live refund without executing it, then returns its completed decision", async () => {
+    const state: StubState = { request: pendingRequest(), auditInserts: [] };
+    state.request.action_type = "refund";
+    state.request.payload = { amount: 5000 };
+    state.request.status = "approved";
+    state.request.decided_by_profile_id = "approver-1";
+    const key = `correction-request-apply/${TENANT_ID}/${REQUEST_ID}`;
+    let attemptState: "claimed" | "finalized" = "claimed";
+
+    const base = createStub(state);
+    const clientWithAttempts = {
+      from(table: string) {
+        if (table === "contribution_refund_attempts") {
+          return {
+            select() {
+              return this;
+            },
+            eq() {
+              return this;
+            },
+            maybeSingle: async () => ({
+              data: {
+                id: "attempt-k2",
+                tenant_id: TENANT_ID,
+                donation_id: "donation-1",
+                idempotency_key: key,
+                requested_amount: 5000,
+                state: attemptState,
+                provider_outcome:
+                  attemptState === "finalized"
+                    ? {
+                        provider: "stripe",
+                        status: "succeeded",
+                        referenceId: "re_k2",
+                      }
+                    : null,
+                provider_reference_id:
+                  attemptState === "finalized" ? "re_k2" : null,
+                correction_id: null,
+                claimed_at: "2026-12-01T00:00:00.000Z",
+                finalized_at:
+                  attemptState === "finalized"
+                    ? "2026-12-01T00:01:00.000Z"
+                    : null,
+                created_at: "2026-12-01T00:00:00.000Z",
+                updated_at: "2026-12-01T00:00:00.000Z",
+              },
+              error: null,
+            }),
+          };
+        }
+        return base.from(table);
+      },
+    } as unknown as AdminSupabaseClient;
+
+    const refundContribution = vi.fn();
+    const dependencies = {
+      ...approverDependencies(state),
+      refundContribution,
+    };
+
+    await expect(
+      decideContributionCorrectionRequest({
+        supabaseAdmin: clientWithAttempts,
+        tenantId: TENANT_ID,
+        requestId: REQUEST_ID,
+        decision: "approve",
+        deciderProfileId: "approver-1",
+        deciderCapabilities: [
+          "contributions.approve_corrections",
+          "contributions.run_refunds",
+        ],
+        dependencies,
+      }),
+    ).rejects.toMatchObject({
+      status: 409,
+      message: expect.stringMatching(/in progress/i),
+    });
+    expect(refundContribution).not.toHaveBeenCalled();
+    expect(state.auditInserts).toEqual([]);
+    attemptState = "finalized";
+
+    const secondReplay = await decideContributionCorrectionRequest({
+      supabaseAdmin: clientWithAttempts,
+      tenantId: TENANT_ID,
+      requestId: REQUEST_ID,
+      decision: "approve",
+      deciderProfileId: "approver-1",
+      deciderCapabilities: [
+        "contributions.approve_corrections",
+        "contributions.run_refunds",
+      ],
+      dependencies,
+    });
+    expect(refundContribution).not.toHaveBeenCalled();
+    expect(secondReplay.idempotentReplay).toBe(true);
+  });
+
+  it("K4: refuses approving a donor_relink correction request with 501 without mutating status or calling relinkDonor, while rejection still works", async () => {
+    const state: StubState = { request: pendingRequest(), auditInserts: [] };
+    state.request.action_type = "donor_relink";
+    state.request.payload = { donorId: "donor-2" };
+    const relinkDonor = vi.fn().mockResolvedValue({
+      before: { donorId: "donor-1" },
+      after: { donorId: "donor-2" },
+    });
+    const dependencies = {
+      ...approverDependencies(state),
+      relinkDonor,
+    };
+
+    await expect(
+      decideContributionCorrectionRequest({
+        supabaseAdmin: createStub(state),
+        tenantId: TENANT_ID,
+        requestId: REQUEST_ID,
+        decision: "approve",
+        deciderProfileId: "approver-1",
+        deciderCapabilities: [
+          "contributions.approve_corrections",
+          "contributions.apply_corrections",
+        ],
+        dependencies,
+      }),
+    ).rejects.toMatchObject({ status: 501 });
+
+    expect(relinkDonor).not.toHaveBeenCalled();
+    expect(state.request.status).toBe("pending");
+
+    const rejected = await decideContributionCorrectionRequest({
+      supabaseAdmin: createStub(state),
+      tenantId: TENANT_ID,
+      requestId: REQUEST_ID,
+      decision: "reject",
+      reason: "Relink directly instead",
+      deciderProfileId: "approver-1",
+      deciderCapabilities: ["contributions.approve_corrections"],
+      dependencies,
+    });
+    expect(rejected.request.status).toBe("rejected");
+  });
+
+  it("K7: replaying approval of an approved adjustment whose receipt was not sent completes receipt delivery exactly once", async () => {
+    const state: StubState = { request: pendingRequest(), auditInserts: [] };
+    state.request.status = "approved";
+    state.request.applied_adjustment_id = "adj-k7";
+    state.request.payload.confirmedReceiptDelivery = { choice: "email" };
+    state.request.decided_by_profile_id = "approver-1";
+    state.request.receipt_delivery_proposal = { choice: "defer" };
+    let receiptSent = false;
+
+    const base = createStub(state);
+    const clientWithReceipts = {
+      from(table: string) {
+        if (table === "contribution_receipt_snapshots") {
+          return {
+            select() {
+              return this;
+            },
+            eq() {
+              return this;
+            },
+            order() {
+              return this;
+            },
+            limit() {
+              return this;
+            },
+            maybeSingle: async () => ({
+              data: receiptSent ? { id: "snap-k7", kind: "email" } : null,
+              error: null,
+            }),
+          };
+        }
+        if (table === "email_send_logs") {
+          return {
+            select() {
+              return this;
+            },
+            eq() {
+              return this;
+            },
+            order() {
+              return this;
+            },
+            limit() {
+              return this;
+            },
+            maybeSingle: async () => ({
+              data: receiptSent ? { status: "sent" } : null,
+              error: null,
+            }),
+          };
+        }
+        return base.from(table);
+      },
+    } as unknown as AdminSupabaseClient;
+
+    const dependencies = approverDependencies(state);
+    dependencies.applyCorrection.mockImplementation(async () => {
+      receiptSent = true;
+      return {
+        before: { amount: 25_000 },
+        after: { amount: 20_000 },
+        status: "applied" as const,
+        adjustmentId: "adj-k7",
+        idempotentReplay: true,
+        receiptOutcome: {
+          status: "emailed" as const,
+          reason: null,
+          snapshotId: "snap-k7",
+          affectedFields: ["amount"],
+          requested: { choice: "email" as const },
+          confirmed: { choice: "email" as const },
+        },
+      };
+    });
+
+    const firstReplay = await decideContributionCorrectionRequest({
+      supabaseAdmin: clientWithReceipts,
+      tenantId: TENANT_ID,
+      requestId: REQUEST_ID,
+      decision: "approve",
+      deciderProfileId: "approver-1",
+      deciderCapabilities: [
+        "contributions.approve_corrections",
+        "contributions.apply_corrections",
+      ],
+      dependencies,
+    });
+
+    expect(dependencies.applyCorrection).toHaveBeenCalledTimes(1);
+    expect(firstReplay.result?.receiptOutcome).toMatchObject({
+      status: "emailed",
+      snapshotId: "snap-k7",
+    });
+
+    const secondReplay = await decideContributionCorrectionRequest({
+      supabaseAdmin: clientWithReceipts,
+      tenantId: TENANT_ID,
+      requestId: REQUEST_ID,
+      decision: "approve",
+      deciderProfileId: "approver-1",
+      deciderCapabilities: [
+        "contributions.approve_corrections",
+        "contributions.apply_corrections",
+      ],
+      dependencies,
+    });
+
+    expect(dependencies.applyCorrection).toHaveBeenCalledTimes(1);
+    expect(secondReplay.idempotentReplay).toBe(true);
+  });
 });

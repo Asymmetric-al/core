@@ -117,7 +117,7 @@ The Base UI browser fixture explicitly dispatches the pinned native alias.
 
 ## Change verification
 
-To roll back the beta, return the workspace pins, root native alias, lockfile and verifier's expected native version to `7.0.2` together. Retain the Admin type annotations, explicit `lib` entries, route generation and compiler-family tests. Reinstall with `bun install --frozen-lockfile`, then run the verifier and full typecheck. Do not roll back the classic API or change the lint backend.
+To roll back the beta, return the workspace pins, root native alias, lockfile and verifier's expected native version to `7.0.2` together. Retain the Admin type annotations, explicit `lib` entries, route generation and compiler-family tests. Reinstall with `bun install --frozen-lockfile`, then run the verifier and typecheck the affected workspaces. Do not roll back the classic API or change the lint backend.
 
 For a new app, extend the existing Next preset, retain `@/*` paths and generated
 Next type includes, declare the same native compiler, and run the app typecheck
@@ -130,13 +130,11 @@ After shared preset/compiler changes run:
 bun run verify:typescript-toolchain
 bun run verify:workspace-contract
 bun run verify:cms-public-sole-entry
-bun run typecheck
-bun run lint
-bun run test:unit
-bun run build
+node scripts/verify/tests-naming-changes.mjs --run
+bun run ci:preflight -- --fast
 ```
 
-Use focused checks while iterating. The optional `tsconfig:future-audit` script
+Run each changed test, affected workspace builds and the scoped local checks in `docs/ai/rules/general.md` (CI gate). The optional `tsconfig:future-audit` script
 is an inventory aid and does not establish release qualification.
 
 Official references: [Next TypeScript configuration](https://nextjs.org/docs/app/api-reference/config/typescript),

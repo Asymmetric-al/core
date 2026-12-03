@@ -36,6 +36,9 @@ export interface ActionAvailabilityStagedGiftInput {
   crmPostStatus: string | null;
 }
 
+export type LineBasedRefundApprovalBlock =
+  "reserved_or_pending" | "refunded" | { recoveryReason: string } | null;
+
 export interface BuildContributionActionAvailabilityInput {
   stagedGift: ActionAvailabilityStagedGiftInput | null;
   paymentStatus: string | null;
@@ -46,6 +49,9 @@ export interface BuildContributionActionAvailabilityInput {
    * aggregate flag so unsupported designation-only retries stay unavailable.
    */
   crmPostFailedScopes?: CrmPostFailedScope[];
+  isLineBasedGift?: boolean;
+  isPostedLineBasedGift?: boolean;
+  lineBasedRefundApprovalBlock?: LineBasedRefundApprovalBlock;
   /** Refund context: original amount, refunded so far, provider charge. */
   refund?: {
     amountCents: number;
@@ -62,6 +68,21 @@ const NO_STAGED_GIFT_REASON =
   "This gift has no staged gift workflow record, so finance workflow actions are unavailable.";
 const NO_STAGED_GIFT_NEXT_STEP =
   "The donation is valid and shown read-only. Import or create a staged gift to run finance workflow actions for it.";
+
+export const POSTED_GIFT_MUTATION_UNAVAILABLE_REASON =
+  "Refunds and corrections for posted gifts are not available yet. They arrive with the posted-gift corrections release.";
+export const POSTED_GIFT_MUTATION_UNAVAILABLE_NEXT_STEP =
+  "Wait for posted-gift corrections before refunding or correcting a posted gift.";
+export const UNPOSTED_LINE_BASED_CORRECTION_UNAVAILABLE_REASON =
+  "Corrections are not available for a line-based gift before it is posted. Use allocation review to change this gift's lines before approving and posting.";
+export const UNPOSTED_LINE_BASED_CORRECTION_UNAVAILABLE_NEXT_STEP =
+  "Open allocation review to edit this gift's lines before approving and posting.";
+export const LINE_BASED_REFUND_APPROVAL_BLOCKED_RESERVED_REASON =
+  "A refund has been reserved or is in progress for this gift, so it cannot be approved or posted. It remains received and not counted.";
+export const LINE_BASED_REFUND_APPROVAL_BLOCKED_DONE_REASON =
+  "This gift has already been refunded, voided, or closed, so it cannot be approved or posted. It remains received and not counted.";
+export const LINE_BASED_REFUND_APPROVAL_BLOCKED_NEXT_STEP =
+  "Reconcile the refund attempt or wait for posted-gift refund handling; the gift remains received and not counted.";
 
 function entry(
   actionType: ContributionActionType,
@@ -90,15 +111,13 @@ function blockedWithoutStagedGift(
 
 function approveAvailability(
   stagedGift: ActionAvailabilityStagedGiftInput | null,
+  lineBasedRefundApprovalBlock: LineBasedRefundApprovalBlock = null,
 ): ContributionActionAvailability {
-  if (
-    !isContributionCrmPostingSupported() ||
-    !isContributionRouteActionSupported("approve_staged_gift")
-  ) {
+  if (!isContributionRouteActionSupported("approve_staged_gift")) {
     return entry("approve_staged_gift", {
       available: false,
-      blockedReason: CRM_POSTING_UNAVAILABLE_REASON,
-      nextStep: CRM_POSTING_UNAVAILABLE_NEXT_STEP,
+      blockedReason: "Gift approval is not available on this route.",
+      nextStep: "Refresh the gift detail or contact finance support.",
     });
   }
 
@@ -110,6 +129,26 @@ function approveAvailability(
     stagedGift.status === "received" ||
     stagedGift.status === "needs_review"
   ) {
+    if (
+      lineBasedRefundApprovalBlock &&
+      lineBasedRefundApprovalBlock !== "refunded"
+    ) {
+      return entry("approve_staged_gift", {
+        available: false,
+        blockedReason:
+          typeof lineBasedRefundApprovalBlock === "object"
+            ? lineBasedRefundApprovalBlock.recoveryReason
+            : LINE_BASED_REFUND_APPROVAL_BLOCKED_RESERVED_REASON,
+        nextStep: LINE_BASED_REFUND_APPROVAL_BLOCKED_NEXT_STEP,
+      });
+    }
+    if (lineBasedRefundApprovalBlock === "refunded") {
+      return entry("approve_staged_gift", {
+        available: false,
+        blockedReason: LINE_BASED_REFUND_APPROVAL_BLOCKED_DONE_REASON,
+        nextStep: LINE_BASED_REFUND_APPROVAL_BLOCKED_NEXT_STEP,
+      });
+    }
     return entry("approve_staged_gift", { available: true });
   }
 
@@ -181,11 +220,14 @@ function retryAvailability(
 function receiptAvailability(
   stagedGift: ActionAvailabilityStagedGiftInput,
   paymentStatus: string | null,
+  isLineBasedGift: boolean,
 ): ContributionActionAvailability {
   // Shared with the Hub's bulk receipt dialog so its counts match this rule.
   const block = getContributionReceiptSendBlock({
     receiptStatus: stagedGift.receiptStatus,
     paymentStatus,
+    isLineBasedGift,
+    stagedGiftStatus: stagedGift.status,
   });
   if (block) {
     return entry("resend_receipt", { available: false, ...block });
@@ -197,7 +239,16 @@ function receiptAvailability(
 function refundAvailability(
   paymentStatus: string | null,
   refund: NonNullable<BuildContributionActionAvailabilityInput["refund"]>,
+  isPostedLineBasedGift: boolean,
 ): ContributionActionAvailability {
+  if (isPostedLineBasedGift) {
+    return entry("refund", {
+      available: false,
+      blockedReason: POSTED_GIFT_MUTATION_UNAVAILABLE_REASON,
+      nextStep: POSTED_GIFT_MUTATION_UNAVAILABLE_NEXT_STEP,
+    });
+  }
+
   if (!isContributionRouteActionSupported("refund")) {
     return entry("refund", {
       available: false,
@@ -259,9 +310,14 @@ export function buildContributionActionAvailability(
     hasProviderCharge: false,
   };
 
+  const isLineBasedGift = input.isLineBasedGift === true;
+  const isPostedLineBasedGift = input.isPostedLineBasedGift === true;
+  const lineBasedRefundApprovalBlock =
+    input.lineBasedRefundApprovalBlock ?? null;
+
   if (!stagedGift) {
     return [
-      approveAvailability(null),
+      approveAvailability(null, lineBasedRefundApprovalBlock),
       retryAvailability(
         null,
         hasCrmPostFailure,
@@ -269,19 +325,19 @@ export function buildContributionActionAvailability(
         crmPostFailedScopes !== undefined,
       ),
       blockedWithoutStagedGift("resend_receipt"),
-      refundAvailability(paymentStatus, refund),
+      refundAvailability(paymentStatus, refund, isPostedLineBasedGift),
     ];
   }
 
   return [
-    approveAvailability(stagedGift),
+    approveAvailability(stagedGift, lineBasedRefundApprovalBlock),
     retryAvailability(
       stagedGift,
       hasCrmPostFailure,
       hasRetryableCrmPostFailure,
       crmPostFailedScopes !== undefined,
     ),
-    receiptAvailability(stagedGift, paymentStatus),
-    refundAvailability(paymentStatus, refund),
+    receiptAvailability(stagedGift, paymentStatus, isLineBasedGift),
+    refundAvailability(paymentStatus, refund, isPostedLineBasedGift),
   ];
 }

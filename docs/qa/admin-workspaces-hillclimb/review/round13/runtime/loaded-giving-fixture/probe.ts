@@ -34,10 +34,13 @@ globalThis.fetch = async (input, options) => {
   const url = new URL(input instanceof Request ? input.url : String(input));
   const method =
     options?.method ?? (input instanceof Request ? input.method : "GET");
+  const isPostedLinesRpc =
+    method === "POST" &&
+    url.pathname === "/rest/v1/rpc/posted_gift_effective_lines_for_tenant";
   if (
     url.origin !== baseUrl ||
     !url.pathname.startsWith("/rest/v1/") ||
-    !["GET", "HEAD"].includes(method)
+    (!["GET", "HEAD"].includes(method) && !isPostedLinesRpc)
   ) {
     throw new Error(
       "The probe refuses non-fixture URLs, writes and auth requests.",
@@ -92,7 +95,7 @@ if (
   stats.revenueThisMonthCents !== 25000 ||
   stats.givingTrend.currency !== "USD" ||
   stats.givingTrend.months.length !== 13 ||
-  transport.length !== 7 ||
+  transport.length !== 8 ||
   transport.some((entry) => entry.status !== 200)
 ) {
   throw new Error(

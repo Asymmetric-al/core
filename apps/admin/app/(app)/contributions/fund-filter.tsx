@@ -1,0 +1,200 @@
+"use client";
+
+import { formatMoney } from "@asym/api/money";
+import {
+  useOrganizationFundGifts,
+  type OrganizationFundGiftsSelection,
+} from "@asym/database/hooks";
+import { Button } from "@asym/ui/components/shadcn/button";
+
+import type { Contribution } from "./types";
+import type { OrganizationFundGiftsResponse } from "@asym/database/types";
+
+import { mixedCurrencyNotice } from "@/features/mission-control/components/giving-trend-card";
+import { RESTRICTION_CLASS_LABELS } from "@/features/mission-control/components/organization-fund-shortcuts";
+
+export function readContributionFundSelection(
+  searchParams: URLSearchParams,
+): OrganizationFundGiftsSelection | null {
+  const fundId = searchParams.get("fundId");
+  if (fundId) return { fundId };
+  return searchParams.get("funds") === "organization" ? { fundId: null } : null;
+}
+
+export function contributionFundHref(
+  pathname: string,
+  searchParams: URLSearchParams,
+  selection: OrganizationFundGiftsSelection | null,
+) {
+  const params = new URLSearchParams(searchParams.toString());
+  params.delete("fundId");
+  params.delete("funds");
+  if (selection?.fundId) params.set("fundId", selection.fundId);
+  else if (selection) params.set("funds", "organization");
+  const query = params.toString();
+  return query ? `${pathname}?${query}` : pathname;
+}
+
+export function useContributionFundScope(searchParams: URLSearchParams) {
+  const selection = readContributionFundSelection(searchParams);
+  return { selection, ...useOrganizationFundGifts(selection) };
+}
+
+export type ContributionFundScope = ReturnType<typeof useContributionFundScope>;
+
+export function scopeContributionsToFund(
+  rows: Contribution[],
+  scope: Pick<ContributionFundScope, "selection" | "gifts">,
+): Contribution[] {
+  if (!scope.selection) return rows;
+  if (!scope.gifts) return [];
+  const donationIds = new Set(scope.gifts.donationIds);
+  return rows.filter((row) => donationIds.has(row.id));
+}
+
+function giftWord(count: number) {
+  return `${count.toLocaleString("en-US")} ${count === 1 ? "gift" : "gifts"}`;
+}
+
+function fundFigures(gifts: OrganizationFundGiftsResponse) {
+  if (gifts.netGivingCents === null) {
+    return `${giftWord(gifts.giftCount)}, all time. ${
+      mixedCurrencyNotice(
+        {
+          currency: null,
+          currencies: gifts.currencies.map((code) => code.toUpperCase()),
+        },
+        "net giving",
+      ) ?? ""
+    }`;
+  }
+  const money = formatMoney(
+    gifts.netGivingCents,
+    (gifts.currencies[0] ?? "usd").toUpperCase(),
+    "en-US",
+  );
+  return `${money} net giving in ${giftWord(gifts.giftCount)}, all time, as in Reports.`;
+}
+
+function failureText(status: number | null) {
+  if (status === 404) {
+    return "This fund isn’t one of your organization’s funds, so no gifts are shown.";
+  }
+  if (status === 400)
+    return "That fund link isn’t valid, so no gifts are shown.";
+  return "Couldn’t load this fund’s gifts, so none are shown.";
+}
+
+function FundFilterStatus({
+  scope,
+  shownCount,
+}: {
+  scope: ContributionFundScope;
+  shownCount: number;
+}) {
+  const { gifts } = scope;
+  if (scope.isError) {
+    return (
+      <div role="alert" className="flex flex-wrap items-center gap-2 text-sm">
+        <span>{failureText(scope.errorStatus)}</span>
+        {scope.errorStatus === null || scope.errorStatus >= 500 ? (
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => void scope.onRefresh()}
+          >
+            Try again
+          </Button>
+        ) : null}
+      </div>
+    );
+  }
+  if (!gifts) {
+    return (
+      <p role="status" className="text-sm text-muted-foreground">
+        Loading the fund’s gifts…
+      </p>
+    );
+  }
+  return (
+    <div className="flex flex-col gap-1 text-sm text-muted-foreground">
+      <p>
+        {gifts.fund
+          ? `${RESTRICTION_CLASS_LABELS[gifts.fund.restrictionClass]} · `
+          : null}
+        {fundFigures(gifts)}
+      </p>
+      <p>
+        Each row shows the whole gift; the total counts only the{" "}
+        {gifts.fund ? "fund’s" : "organization funds’"} share.
+      </p>
+      {shownCount < gifts.giftCount ? (
+        <p>
+          Showing {shownCount.toLocaleString("en-US")} of{" "}
+          {giftWord(gifts.giftCount)}. The rest are older than the list has
+          loaded.
+        </p>
+      ) : null}
+      {gifts.completeness.complete ? null : (
+        <p>Some gifts couldn’t be matched, so this list may be short.</p>
+      )}
+    </div>
+  );
+}
+
+export function ContributionsFundFilterBar({
+  scope,
+  shownCount,
+  canChooseOrganizationFunds = false,
+  onChange,
+}: {
+  scope: ContributionFundScope;
+  shownCount: number;
+  canChooseOrganizationFunds?: boolean;
+  onChange: (selection: OrganizationFundGiftsSelection | null) => void;
+}) {
+  if (!scope.selection) {
+    return canChooseOrganizationFunds ? (
+      <div className="flex">
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => onChange({ fundId: null })}
+        >
+          Organization funds
+        </Button>
+      </div>
+    ) : null;
+  }
+  const fund = scope.gifts?.fund;
+  const title = scope.selection.fundId
+    ? fund
+      ? `Fund: ${fund.name}${fund.isActive ? "" : " (closed)"}`
+      : "Fund"
+    : "Organization funds";
+  return (
+    <section
+      aria-label="Fund filter"
+      className="flex flex-col gap-3 rounded-lg border bg-card p-3 sm:flex-row sm:items-start sm:justify-between"
+    >
+      <div className="flex min-w-0 flex-col gap-1">
+        <p className="text-sm font-medium break-words">{title}</p>
+        <FundFilterStatus scope={scope} shownCount={shownCount} />
+      </div>
+      <div className="flex flex-wrap gap-2">
+        {scope.selection.fundId ? (
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => onChange({ fundId: null })}
+          >
+            All organization funds
+          </Button>
+        ) : null}
+        <Button variant="ghost" size="sm" onClick={() => onChange(null)}>
+          Clear fund filter
+        </Button>
+      </div>
+    </section>
+  );
+}

@@ -79,7 +79,7 @@ function createRequest(method = "GET", body?: unknown): NextRequest {
   return new Request("https://admin.example.test/api/admin/eve/governance", {
     body: body === undefined ? undefined : JSON.stringify(body),
     headers: {
-      cookie: "sb-127-auth-token=session",
+      cookie: "__Host-sb-127-auth-token=session",
       ...(body === undefined ? {} : { "content-type": "application/json" }),
     },
     method,

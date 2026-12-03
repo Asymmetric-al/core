@@ -292,7 +292,7 @@ describe("ContributionDetailSheet read-only gifts without staged gifts", () => {
       />,
     );
 
-    expect(view.queryByRole("button", { name: /approve/i })).toBeNull();
+    expect(view.getByRole("button", { name: /approve/i })).toBeTruthy();
     expect(view.getByRole("button", { name: /send receipt/i })).toBeTruthy();
     expect(view.queryByRole("button", { name: /retry posting/i })).toBeNull();
     expect(
@@ -446,9 +446,7 @@ describe("ContributionDetailSheet honest presentation", () => {
     expect(
       view.getAllByText(/no longer an active product workflow/i),
     ).toHaveLength(1);
-    expect(
-      view.getByText("CRM approval/posting · CRM posting retry"),
-    ).toBeTruthy();
+    expect(view.getByText("CRM posting retry")).toBeTruthy();
   });
 
   it("folds the retired CRM posting reasons into a one-line disclosure after the working actions", () => {
@@ -509,9 +507,7 @@ describe("ContributionDetailSheet honest presentation", () => {
     );
     expect(disclosure!.contains(reason)).toBe(true);
     expect(
-      disclosure!.contains(
-        within(actions).getByText("CRM approval/posting · CRM posting retry"),
-      ),
+      disclosure!.contains(within(actions).getByText("CRM posting retry")),
     ).toBe(true);
     expect(
       disclosure!.contains(

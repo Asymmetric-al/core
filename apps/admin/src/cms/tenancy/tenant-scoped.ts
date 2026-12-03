@@ -1,3 +1,6 @@
+import { APIError } from "payload";
+
+import { hasLiveSiteHead, openCoreSession } from "./core-session";
 import {
   CANONICAL_UUID,
   checkReferences,
@@ -11,7 +14,10 @@ import { isServicePortRequest } from "../ports/service-port";
 
 import type {
   Access,
+  CollectionAfterDeleteHook,
+  CollectionAfterOperationHook,
   CollectionBeforeChangeHook,
+  CollectionBeforeDeleteHook,
   CollectionBeforeOperationHook,
   CollectionBeforeValidateHook,
   CollectionConfig,
@@ -170,10 +176,109 @@ function firstRefusalPerPath(refusals: FieldRefusal[]): FieldRefusal[] {
   });
 }
 
+async function assertDeleteAllowed(
+  docKind: "page" | "navigation",
+  id: string | number,
+  req: PayloadRequest,
+): Promise<void> {
+  if (isServicePortRequest(req)) return;
+  if (!readEditingActor(req)) {
+    throw new APIError(NO_ACTOR, 403);
+  }
+  const session = await openCoreSession(req);
+  if (!session) {
+    throw new APIError(
+      "Web Studio needs your signed-in session to check whether this document is published.",
+      403,
+    );
+  }
+  const state = await hasLiveSiteHead(session, docKind, String(id));
+  if (state === "live") {
+    throw new APIError(
+      "Withdraw the live published version before deleting this document.",
+      409,
+    );
+  }
+  if (state === "publishing") {
+    throw new APIError(
+      "A publish is in progress for this document. Wait for it to finish before deleting.",
+      409,
+    );
+  }
+  if (state === "unreadable") {
+    throw new APIError(
+      "Could not verify whether this document is published. Try again.",
+      503,
+    );
+  }
+}
+
+function guardLiveSiteHeadDelete(
+  docKind: "page" | "navigation",
+): CollectionBeforeDeleteHook {
+  return async ({ id, req }) => {
+    await assertDeleteAllowed(docKind, id, req);
+  };
+}
+
+const liveHeadDeleteAborts = new WeakMap<PayloadRequest, unknown>();
+
+const clearLiveHeadDeleteAbort: CollectionBeforeOperationHook = ({
+  args,
+  operation,
+  req,
+}) => {
+  if (operation === "delete") {
+    liveHeadDeleteAborts.delete(req);
+  }
+  return args;
+};
+
+function guardLiveSiteHeadAfterDelete(
+  docKind: "page" | "navigation",
+): CollectionAfterDeleteHook {
+  return async ({ id, doc, req }) => {
+    try {
+      await assertDeleteAllowed(docKind, id, req);
+    } catch (error) {
+      liveHeadDeleteAborts.set(req, error);
+      throw error;
+    }
+    return doc;
+  };
+}
+
+const guardLiveSiteHeadAfterDeleteOperation: CollectionAfterOperationHook = ({
+  operation,
+  req,
+  result,
+}) => {
+  if (operation === "delete" && liveHeadDeleteAborts.has(req)) {
+    const error = liveHeadDeleteAborts.get(req);
+    liveHeadDeleteAborts.delete(req);
+    throw error;
+  }
+  return result;
+};
+
 export function tenantScoped(
   config: CollectionConfig,
   options: TenantScopedOptions,
 ): CollectionConfig {
+  const liveHeadBeforeGuard =
+    config.slug === "pages"
+      ? [guardLiveSiteHeadDelete("page")]
+      : config.slug === "navigation"
+        ? [guardLiveSiteHeadDelete("navigation")]
+        : [];
+  const hasLiveHeadGuard =
+    config.slug === "pages" || config.slug === "navigation";
+  const liveHeadAfterGuard =
+    config.slug === "pages"
+      ? [guardLiveSiteHeadAfterDelete("page")]
+      : config.slug === "navigation"
+        ? [guardLiveSiteHeadAfterDelete("navigation")]
+        : [];
   return {
     ...config,
     access: {
@@ -186,6 +291,7 @@ export function tenantScoped(
     hooks: {
       ...config.hooks,
       beforeOperation: [
+        ...(hasLiveHeadGuard ? [clearLiveHeadDeleteAbort] : []),
         discardSuppliedId(options.keepsServiceId),
         ...(config.hooks?.beforeOperation ?? []),
       ],
@@ -194,8 +300,20 @@ export function tenantScoped(
         guardReferences(options.rules),
         ...(config.hooks?.beforeChange ?? []),
       ],
+      beforeDelete: [
+        ...liveHeadBeforeGuard,
+        ...(config.hooks?.beforeDelete ?? []),
+      ],
       afterChange: [...(config.hooks?.afterChange ?? []), logCmsChangeAudit],
-      afterDelete: [...(config.hooks?.afterDelete ?? []), logCmsDeleteAudit],
+      afterDelete: [
+        ...liveHeadAfterGuard,
+        ...(config.hooks?.afterDelete ?? []),
+        logCmsDeleteAudit,
+      ],
+      afterOperation: [
+        ...(config.hooks?.afterOperation ?? []),
+        ...(hasLiveHeadGuard ? [guardLiveSiteHeadAfterDeleteOperation] : []),
+      ],
     },
     fields: [tenantField(), ...config.fields],
   };

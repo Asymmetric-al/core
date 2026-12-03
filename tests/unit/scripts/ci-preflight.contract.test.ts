@@ -165,7 +165,7 @@ const STAGE_INPUT_SAMPLES: Record<string, string[]> = {
   ],
   "verify-cms-public-sole-entry": [
     "apps/admin/src/cms/preview/serialize-published-page.ts",
-    "apps/donor/app/(public)/(hero)/about/page.tsx",
+    "apps/donor/app/(public)/(solid)/privacy/page.tsx",
     "packages/database/collections/admin-locations.ts",
   ],
   "verify-workspace-contract": [

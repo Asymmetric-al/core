@@ -51,8 +51,24 @@ const twentyClientPatterns = [
   },
 ];
 
+const fulfilPublishPatterns = [
+  {
+    group: [
+      "@asym/api/cms/publish/fulfil",
+      "@asym/api/src/cms/publish/fulfil",
+      "**/cms/publish/fulfil",
+      "**/cms/publish/fulfil.*",
+      "./fulfil",
+      "../publish/fulfil",
+    ],
+    message:
+      "fulfilSitePublish may be imported only by apps/admin/src/cms/publish-endpoints.ts.",
+  },
+];
+
 const GROUPS = {
   crossApp: crossAppPatterns,
+  fulfilPublish: fulfilPublishPatterns,
   motion: motionPatterns,
   twentyClient: twentyClientPatterns,
 };
@@ -76,7 +92,7 @@ function buildRule(groupNames, options = {}) {
  * @param {{ exclude?: Array<"crossApp"|"motion">, extraPatterns?: object[], extraPaths?: object[] }} [options]
  */
 export function restrictedImports(options) {
-  return buildRule(["crossApp", "motion"], options);
+  return buildRule(["crossApp", "fulfilPublish", "motion"], options);
 }
 
 /**
@@ -85,5 +101,8 @@ export function restrictedImports(options) {
  * @param {{ exclude?: Array<"crossApp"|"motion"|"twentyClient">, extraPatterns?: object[], extraPaths?: object[] }} [options]
  */
 export function appRestrictedImports(options) {
-  return buildRule(["crossApp", "twentyClient", "motion"], options);
+  return buildRule(
+    ["crossApp", "fulfilPublish", "twentyClient", "motion"],
+    options,
+  );
 }

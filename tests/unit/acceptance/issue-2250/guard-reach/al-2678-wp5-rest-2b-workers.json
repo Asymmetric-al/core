@@ -1,0 +1,11 @@
+{
+  "pullRequest": 2869,
+  "reasons": [
+    "D-18, AL-2678 WP5 rest part B: create_worker writes the worker's Party and worker row through private.insert_worker, a postgres-owned definer only the guard may execute",
+    "D-18, AL-2678 WP5 rest part B: a worker invitation's acceptance sets the worker's login and link through private.accept_worker_invitation, a postgres-owned definer only the guard may execute"
+  ],
+  "entries": [
+    "private.accept_worker_invitation(uuid,uuid,uuid) EXECUTE",
+    "private.insert_worker(uuid,text,uuid) EXECUTE"
+  ]
+}

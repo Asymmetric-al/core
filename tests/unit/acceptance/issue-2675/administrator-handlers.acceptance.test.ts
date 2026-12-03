@@ -13,6 +13,9 @@
  * the action is the tenant administrator's, or the membership classes an
  * endpoint serves). Each is refused, before any data access and naming the
  * gate, under a membership without it, and admitted under one with it.
+ *
+ * D-18 (AL-2671 N6 PR 1, invariant 2): the session cookie fixture is the
+ * active project's name only, with __Host- over HTTPS, as a browser sends it.
  */
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -103,8 +106,8 @@ vi.mock("@asym/lib/audit/logger", () => ({
 }));
 
 import { GET as contributionsGET } from "../../../../packages/api/src/admin/contributions";
+import { approvePOST as stagedGiftApprove } from "../../../../packages/api/src/admin/contributions/posting-commands";
 import { POST as replayPOST } from "../../../../packages/api/src/admin/contributions/replay";
-import { POST_APPROVE as stagedGiftApprove } from "../../../../packages/api/src/admin/contributions/staged-gifts";
 import { GET as commentsGET } from "../../../../packages/api/src/admin/comments";
 import { GET as crmGET } from "../../../../packages/api/src/admin/crm";
 import { GET as crmReportsGET } from "../../../../packages/api/src/admin/crm/reports";
@@ -249,15 +252,17 @@ function member(
 }
 const url = (path: string) =>
   new NextRequest(`https://app.example.test${path}`, {
-    headers: { cookie: "sb-local-auth-token=session" },
+    headers: { cookie: "__Host-sb-127-auth-token=session" },
   });
 const post = (path: string, body: unknown) =>
   new NextRequest(`https://app.example.test${path}`, {
     method: "POST",
     body: JSON.stringify(body),
-    headers: { "content-type": "application/json" },
+    headers: {
+      "content-type": "application/json",
+      cookie: "__Host-sb-127-auth-token=session",
+    },
   });
-const GIFT = "00000000-0000-4000-8000-00000000d001";
 
 type Family = [
   family: string,
@@ -322,10 +327,7 @@ const FAMILIES: Family[] = [
   [
     "staged gift approval (plan 5.4: approving posts the gift)",
     "requires contributions.apply_corrections",
-    () =>
-      stagedGiftApprove(
-        post(`/api/admin/contributions/staged-gifts/${GIFT}/approve`, {}),
-      ),
+    () => stagedGiftApprove(post("/api/admin/contributions/approve", {})),
     member("staff", "mobilizer"),
     member("staff", "finance"),
   ],

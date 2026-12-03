@@ -1,0 +1,13 @@
+{
+  "pullRequest": 2906,
+  "reasons": [
+    "N4 2c adds four definers only the guard may execute: private.bound_invitation_admits_link (an invitation link's own invitation, live or accepted by its recipient since the link was issued) and, for a change of a login's address, private.open_address_change, private.record_address_change_side and private.finish_address_change_request (the request's private record), and its fix round one definer, private.address_change_admits (whether the surface admits the login's change, in an active organization)"
+  ],
+  "entries": [
+    "private.address_change_admits(uuid,uuid,text) EXECUTE",
+    "private.bound_invitation_admits_link(uuid,uuid,text,text,uuid,timestamp with time zone) EXECUTE",
+    "private.finish_address_change_request(uuid,uuid,uuid,boolean,timestamp with time zone) EXECUTE",
+    "private.open_address_change(uuid,uuid,text,text,bigint,uuid,uuid) EXECUTE",
+    "private.record_address_change_side(uuid,text,uuid,bigint,timestamp with time zone) EXECUTE"
+  ]
+}

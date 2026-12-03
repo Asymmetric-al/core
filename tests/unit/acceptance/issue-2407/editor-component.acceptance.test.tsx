@@ -6,6 +6,11 @@
  * storage.from(...) (M20); without the prop (and without onImageClick) no
  * upload button renders (OQ19). Mount checks are static reads of the four
  * mount files. Seams: @asym/database/supabase createBrowserClient and fetch.
+ *
+ * D-18 (AL-2671 N6 PR 1, invariant 3): no page script holds a session token,
+ * so criterion 15's post carries the session in the HttpOnly cookie of a
+ * same-origin request, with no Authorization header, and the editor reads no
+ * session in the page, where it checked the bearer.
  */
 import { readFileSync } from "node:fs";
 
@@ -45,7 +50,7 @@ afterEach(() => {
 });
 
 describe("#2407a criterion 15 [A] editor component", () => {
-  it("#2407a criterion 15 (WP7 2a: care purposes only): with imagePurpose it posts { file, purpose } with the session bearer to /api/upload/editor-image, inserts the returned url and never calls storage.from (M20)", async () => {
+  it("#2407a criterion 15 (WP7 2a: care purposes only): with imagePurpose it posts { file, purpose } with the session bearer to /api/upload/editor-image, inserts the returned url and never calls storage.from (M20; D-18, AL-2671 N6 PR 1: the session rides in the cookie, never as a bearer)", async () => {
     h.getSession.mockResolvedValue({
       data: { session: { access_token: TOKEN } },
       error: null,
@@ -72,9 +77,9 @@ describe("#2407a criterion 15 [A] editor component", () => {
       /(^|\/)api\/upload\/editor-image$/,
     );
     expect(init.method).toBe("POST");
-    expect(new Headers(init.headers).get("authorization")).toBe(
-      `Bearer ${TOKEN}`,
-    );
+    expect(new Headers(init.headers).has("authorization")).toBe(false);
+    expect(init.credentials).toBe("same-origin");
+    expect(h.getSession).not.toHaveBeenCalled();
     expect(init.body).toBeInstanceOf(FormData);
     const body = init.body as FormData;
     expect(body.get("purpose")).toBe("care-thread");

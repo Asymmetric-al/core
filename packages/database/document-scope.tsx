@@ -13,7 +13,7 @@ import {
   forgetDocumentReload,
   requestDocumentReload,
 } from "./document-reload-claim";
-import { readBrowserSessionUserId } from "./document-session";
+import { readBrowserSessionSignal } from "./document-session";
 import { ScopeReloadNotice } from "./scope-reload-notice";
 
 import type { ReactNode } from "react";
@@ -123,6 +123,7 @@ export interface DocumentScope {
    */
   readonly addressPrefix: string;
   readonly generation?: number;
+  readonly sessionSignal?: string | null;
 }
 
 /**
@@ -166,7 +167,7 @@ let fixedSegment: DocumentSegment | null = null;
 
 /**
  * Browser only: who the browser was signed in as when the scope was fixed
- * (`readBrowserSessionUserId`), the baseline a change of person is judged
+ * (`readBrowserSessionSignal`), the baseline a change of person is judged
  * against (JB1).
  */
 let fixedSessionUser: string | null | undefined;
@@ -180,6 +181,7 @@ let fixedSessionUser: string | null | undefined;
  */
 let retired = false;
 const retiredListeners = new Set<() => void>();
+const fixedScopeListeners = new Set<() => void>();
 
 /**
  * Whether the browser's signed-in person differs from the scope's baseline.
@@ -189,7 +191,7 @@ const retiredListeners = new Set<() => void>();
  * read of the first release, L2).
  */
 function sessionChanged(): boolean {
-  const now = readBrowserSessionUserId();
+  const now = readBrowserSessionSignal();
   if (now === undefined || fixedScope === null) return false;
   if (fixedSessionUser === undefined) {
     fixedSessionUser = sessionBaseline(fixedScope, now);
@@ -198,16 +200,25 @@ function sessionChanged(): boolean {
 }
 
 /**
- * The person a scope's document is judged against: the scope's own person
- * whenever the browser can see a session (so a sign-in between the server's
- * render and hydration is a change too; JR1), and what the browser saw
- * otherwise (no session cookie, as for the E2E bypass's identity).
+ * The session a scope's document is judged against: the signal the server
+ * read for the session it rendered for (`sessionSignal`), so a sign-out or
+ * another sign-in between the server's render and hydration is a change too
+ * (JR1); what the browser saw only for a scope that names none.
  */
 function sessionBaseline(
   scope: DocumentScope,
   seen: string | null | undefined,
 ): string | null | undefined {
-  return typeof seen === "string" ? scope.userId : seen;
+  return scope.sessionSignal === undefined ? seen : scope.sessionSignal;
+}
+
+function notifyScopeRetired(): void {
+  fixedScopeListeners.forEach((listener) => listener());
+  if (retiredListeners.size === 0) {
+    requestDocumentReload("refused");
+    return;
+  }
+  retiredListeners.forEach((listener) => listener());
 }
 
 /**
@@ -221,11 +232,7 @@ function sessionBaseline(
 export function retireDocumentScope(): void {
   if (typeof window === "undefined" || fixedScope === null || retired) return;
   retired = true;
-  if (retiredListeners.size === 0) {
-    requestDocumentReload("refused");
-    return;
-  }
-  retiredListeners.forEach((listener) => listener());
+  notifyScopeRetired();
 }
 
 /** Retires the scope if the browser's signed-in person changed (JB1). */
@@ -233,6 +240,16 @@ function checkSessionPerson(): void {
   if (fixedScope !== null && !retired && sessionChanged()) {
     retireDocumentScope();
   }
+}
+
+function sessionChangedSinceFixed(): boolean {
+  const now = readBrowserSessionSignal();
+  if (now === undefined || fixedScope === null) return false;
+  const baseline =
+    fixedSessionUser === undefined
+      ? sessionBaseline(fixedScope, now)
+      : fixedSessionUser;
+  return now !== baseline;
 }
 
 let sessionWatchInstalled = false;
@@ -282,7 +299,7 @@ function fixDocumentScope(
     fixedSegment = segment;
     // The baseline (JR1); a cookie that cannot be read leaves it to the
     // next check (L2).
-    fixedSessionUser = sessionBaseline(fixedScope, readBrowserSessionUserId());
+    fixedSessionUser = sessionBaseline(fixedScope, readBrowserSessionSignal());
     watchSessionPerson();
     return true;
   }
@@ -386,6 +403,9 @@ export function DocumentScopeProvider({
   useLayoutEffect(() => {
     if (fixed) fixedScopeListeners.forEach((listener) => listener());
   }, [fixed]);
+  useEffect(() => {
+    if (fixed) checkSessionPerson();
+  }, [fixed]);
   // Leaving the segment softly loads the new address as a document (BR1),
   // through the bounded reload (JB2).
   useEffect(() => {
@@ -413,22 +433,34 @@ export function DocumentScopeProvider({
   );
 }
 
-/** The document's scope, or `null` on a page outside its segment. */
+/** The live scope inside its provider, or `null` outside it or after retirement. */
 export function useDocumentScope(): DocumentScope | null {
-  return useContext(DocumentScopeContext);
+  const scope = useContext(DocumentScopeContext);
+  return retired ? null : scope;
 }
 
 /**
- * The document's scope for code outside React, such as the browser client
- * and the fetch wrapper. Browser only: always `null` on the server, `null`
- * until a signed-in page has rendered its provider, and `null` while the
- * address is outside that scope's segment, so a page outside it never acts
- * in the document's tenant, even before the crossing's document load. The
- * address only withholds the scope; it never supplies one.
+ * A render (a query key hash or storage key) can read the document's scope.
+ * An observed session change permanently withholds it. Listeners are notified
+ * in a microtask so the read cannot update a component during render. Browser only:
+ * always `null` on the server, `null` until a signed-in page has rendered its
+ * provider, and `null` while the address is outside that scope's segment, so
+ * a page outside it never acts in the document's tenant, even before the
+ * crossing's document load. The address only withholds the scope; it never
+ * supplies one.
  */
 export function getDocumentScope(): DocumentScope | null {
-  const state = readDocumentScopeForSend();
-  return state.kind === "scoped" ? state.scope : null;
+  if (typeof window === "undefined" || fixedScope === null || retired) {
+    return null;
+  }
+  if (sessionChangedSinceFixed()) {
+    retired = true;
+    queueMicrotask(notifyScopeRetired);
+    return null;
+  }
+  return fixedSegment?.contains(appPathname(window.location.pathname))
+    ? fixedScope
+    : null;
 }
 
 /**
@@ -468,8 +500,6 @@ export function isDocumentScopeFixed(): boolean {
   return typeof window !== "undefined" && fixedScope !== null;
 }
 
-const fixedScopeListeners = new Set<() => void>();
-
 function subscribeFixedScope(listener: () => void) {
   fixedScopeListeners.add(listener);
   return () => {
@@ -478,13 +508,13 @@ function subscribeFixedScope(listener: () => void) {
 }
 
 const readFixedScope = () =>
-  typeof window === "undefined" ? null : fixedScope;
+  typeof window === "undefined" || retired ? null : fixedScope;
 const readNoScope = () => null;
 
 /**
  * The scope this document fixed, for React code above the provider that
  * fixed it, such as retained drafts in the root layout (council round 1,
- * A13); `null` on the server and until a signed-in page has rendered.
+ * A13); `null` on the server, before the scope is fixed, or after retirement.
  */
 export function useFixedDocumentScope(): DocumentScope | null {
   return useSyncExternalStore(subscribeFixedScope, readFixedScope, readNoScope);

@@ -375,14 +375,10 @@ describe("Recurring gifts", () => {
     }
   });
 
-  it("points a donor with no recurring gifts to someone to support", () => {
+  it("tells a donor with no recurring gifts what one is, with no link to a deleted page", () => {
     render(<RecurringGiftsPage />);
     expect(screen.getByText("No recurring gifts yet")).toBeTruthy();
-    expect(
-      screen
-        .getByRole("link", { name: "Find a missionary" })
-        .getAttribute("href"),
-    ).toBe("/workers");
+    expect(screen.queryAllByRole("link")).toEqual([]);
     expect(
       screen.queryByRole("button", { name: "Change or stop a gift" }),
     ).toBeNull();
