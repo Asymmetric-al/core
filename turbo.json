@@ -40,6 +40,7 @@
         "RESEND_API_KEY",
         "RESEND_WEBHOOK_SECRET",
         "RESEND_ENCRYPTION_KEY",
+        "RESEND_ENCRYPTION_KEY_PREVIOUS",
         "SENTRY_AUTH_TOKEN",
         "SENTRY_DSN",
         "SENTRY_ORG",
