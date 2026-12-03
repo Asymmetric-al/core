@@ -5,15 +5,7 @@
  */
 import { describe, expect, it, vi } from "vitest";
 
-import {
-  HUB,
-  asserted,
-  block,
-  loadSpec,
-  read,
-  runOne,
-  sha256,
-} from "./harness";
+import { HUB, asserted, loadSpec, read, runOne, type Step } from "./harness";
 import { SUPPORT_CONVERSATIONS_FIXTURE } from "../../../../packages/api/src/admin/support-hub/adapter/fixtures";
 import { DEMO_TENANT_ID } from "../../../../packages/auth/constants";
 
@@ -31,12 +23,6 @@ const runHub = (
   test: RegExp | number,
   options: Omit<NonNullable<Parameters<typeof runOne>[2]>, "modules"> = {},
 ) => runOne(HUB, test, { ...options, ...HUB_OPTIONS });
-
-const KEPT = [
-  "loads /support inside the Mission Control shell",
-  "nested /support/reports/overview loads",
-  "nested /support/settings/inbox loads",
-];
 
 describe("#2225 C3 Support Hub smoke", () => {
   it("criterion 1: no assertion accepts the John Anderson success state", () => {
@@ -177,10 +163,46 @@ describe("#2225 C3 Support Hub smoke", () => {
     }
   });
 
-  it("criterion 9 (guard): shell, reports and settings tests are byte-identical", () => {
-    const kept = KEPT.map((title) => block(read(HUB), title)).join("");
-    expect(sha256(kept)).toBe(
-      "6072b8b214114b18b1d16a3ae4bdd7ff56dd08ed1e73c772dba7a097f942a566",
-    );
-  });
+  it.each([
+    ["/support", /Mission Control/i],
+    ["/support/reports/overview", null],
+    ["/support/settings/inbox", null],
+  ] as const)(
+    "criterion 9 (guard; the byte pin is retired per #2706): a passing smoke case loads %s, asserts a named visible heading and fails when the route crashes",
+    async (pathname, chrome) => {
+      const spec = loadSpec(HUB, HUB_OPTIONS);
+      const shown = (steps: Step[], locator: RegExp) =>
+        asserted(steps, locator, /toBeVisible/).some((step) => !step.not);
+      const candidates: { title: string; problems: string[] }[] = [];
+      for (const [index, testCase] of spec.tests.entries()) {
+        const healthy = await spec.run(testCase);
+        const visits = healthy.steps.some(
+          (step) =>
+            step.kind === "goto" &&
+            new URL(step.path, "http://app.test").pathname === pathname,
+        );
+        if (!visits) continue;
+        const crashed = await runHub(index, { world: { crashed: true } });
+        const problems = [
+          healthy.outcome === "passed" ? "" : `does not pass: ${healthy.error}`,
+          shown(healthy.steps, /getByRole\(\["heading",\{[^}]*"name":/)
+            ? ""
+            : "asserts no visible heading by name",
+          !chrome || shown(healthy.steps, chrome)
+            ? ""
+            : `asserts no visible ${chrome} shell chrome`,
+          crashed.outcome === "failed" && /#__next_error__/.test(crashed.error)
+            ? ""
+            : "does not fail when #__next_error__ renders",
+        ].filter(Boolean);
+        candidates.push({ title: testCase.title, problems });
+      }
+      expect(
+        candidates
+          .filter(({ problems }) => problems.length === 0)
+          .map(({ title }) => title),
+        `Support Hub smoke must keep a passing case for ${pathname} that asserts a visible heading by name${chrome ? ` and the ${chrome} shell chrome` : ""} and fails when #__next_error__ renders. Cases that load it: ${JSON.stringify(candidates)}`,
+      ).not.toEqual([]);
+    },
+  );
 });
