@@ -268,6 +268,7 @@ on:
       - tests/e2e/helpers/operator-reads.ts
       - tests/e2e/helpers/secret-pages.ts
       - tests/e2e/playwright-shared.ts
+      - scripts/verify/failure-summary-reporter.cjs
       # Media custody, Storage refusal and signed-in delivery (AL-2679, WP6 part 1).
       - packages/api/src/storage/**
       - packages/api/src/media/**
