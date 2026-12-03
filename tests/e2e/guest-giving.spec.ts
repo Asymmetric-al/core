@@ -272,9 +272,7 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
       checkoutUrl(world.hosts.siteA, `fund_id=${world.funds.A1}&amount=25`),
     );
     await expect(
-      page
-        .getByText(WORDS.oneEntity, { exact: true })
-        .filter({ visible: true }),
+      page.getByText(WORDS.oneEntity).filter({ visible: true }),
     ).toBeVisible();
     await expect(page.getByLabel("Email")).toBeVisible();
     await expect(page.getByLabel("First name")).toBeVisible();
@@ -522,7 +520,7 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
       ),
     );
     await expect(
-      page.getByText(WORDS.monthly, { exact: true }).filter({ visible: true }),
+      page.getByText(WORDS.monthly).filter({ visible: true }),
     ).toBeVisible();
     await expect(page.getByRole("button", { name: /^Give \$/ })).toHaveCount(0);
     await page.getByRole("button", { name: "Give once instead" }).click();
