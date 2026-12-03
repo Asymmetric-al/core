@@ -24,3 +24,5 @@
 | `tenant_guard.touch_domain_verification_check(uuid,uuid)`                           | DEFINER  | `tenant_guard` (owner), `authenticated`             |
 
 Migration `20261205010100_n6_staff_database_gate.sql` checks the provider session for commands from people with live staff membership or a recorded staff session, and for reads through a staff assignment. Fifteen commands also check the proof for their organization and session before executing their business logic. The added helpers read the request session ID and enforce the existing private proof predicate.
+
+The public wrappers `create_care_thread_post`, `create_care_private_note`, `upsert_care_goal`, `log_care_activity`, `upsert_care_requirement` and `set_manual_attention_flag` resolve the active tenant first, so an expired staff session receives their existing `42501` without a hint before the inner command runs.
