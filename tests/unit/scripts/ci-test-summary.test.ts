@@ -160,6 +160,35 @@ it("names a browser case that passed only on retry in a passing run", () => {
   expect(text).not.toContain("### Failed tests");
 }, 120_000);
 
+it("does not call a browser case that failed and then skipped itself on retry a retry pass", () => {
+  const { status, text } = runBrowserFixture(
+    "core-browser-skip-on-retry-",
+    "retries: 1",
+    'test("fails, then skips itself on retry", ({}, info) => { test.skip(info.retry > 0, "session unavailable"); throw new Error("first attempt"); });',
+  );
+  expect(status).toBe(0);
+  expect(text).not.toContain("passed on retry");
+  expect(text).toMatch(
+    /Flaky — the final attempt did not pass:\n {2}sample\.spec\.cjs:2 \[sample project\] fails, then skips itself on retry\n {4}attempt 1 failed in [\d.]+ s; attempt 2 skipped in/,
+  );
+  expect(text).toContain("Run complete (passed): 1 flaky, 0 passed.");
+}, 120_000);
+
+it("counts a browser case declared to fail apart from passing cases", () => {
+  const { status, text } = runBrowserFixture(
+    "core-browser-expected-failure-",
+    "retries: 1",
+    [
+      'test("passes", () => {});',
+      'test("known defect", () => { test.fail(); throw new Error("known defect"); });',
+    ].join("\n"),
+  );
+  expect(status).toBe(0);
+  expect(text).toContain(
+    "Run complete (passed): 0 flaky, 1 passed, 1 failed as expected.",
+  );
+}, 120_000);
+
 it("reports a browser run cut off by its global timeout as incomplete", () => {
   const { status, text } = runBrowserFixture(
     "core-browser-timedout-",

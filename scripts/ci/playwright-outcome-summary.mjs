@@ -12,6 +12,19 @@ function seconds(milliseconds) {
     : "an unknown time";
 }
 
+function finalStatus(test) {
+  return (test.results ?? []).at(-1)?.status;
+}
+
+function passedOnRetry(test) {
+  return (
+    finalStatus(test) === "passed" &&
+    (test.results ?? [])
+      .slice(0, -1)
+      .some((result) => ["failed", "timedOut"].includes(result.status))
+  );
+}
+
 export function classifyTest(test) {
   switch (test.outcome()) {
     case "flaky":
@@ -19,7 +32,7 @@ export function classifyTest(test) {
     case "unexpected":
       return "failed";
     case "expected":
-      return "passed";
+      return finalStatus(test) === "passed" ? "passed" : "failedAsExpected";
     default:
       return test.expectedStatus === "skipped" ? "skipped" : "notFinished";
   }
@@ -85,6 +98,7 @@ export function summarizeRun(tests, status) {
     passed: [],
     flaky: [],
     failed: [],
+    failedAsExpected: [],
     skipped: [],
     notFinished: [],
   };
@@ -104,6 +118,7 @@ export function summarizeRun(tests, status) {
       [by.failed.length, "failed"],
       [by.flaky.length, "flaky"],
       [by.passed.length, "passed"],
+      [by.failedAsExpected.length, "failed as expected"],
       [by.skipped.length, "skipped"],
     ]);
     headline =
@@ -125,6 +140,9 @@ export function summarizeRun(tests, status) {
       " flaky, " +
       by.passed.length +
       " passed" +
+      (by.failedAsExpected.length
+        ? ", " + by.failedAsExpected.length + " failed as expected"
+        : "") +
       (by.skipped.length ? ", " + by.skipped.length + " skipped" : "") +
       ".";
     if (status === "failed" && !by.failed.length)
@@ -139,7 +157,16 @@ export function summarizeRun(tests, status) {
     attemptsOf(test).some((attempt) => attempt.timings.length),
   );
   const details = [
-    ...section("Flaky — failed, then passed on retry:", by.flaky, attempts),
+    ...section(
+      "Flaky — failed, then passed on retry:",
+      by.flaky.filter(passedOnRetry),
+      attempts,
+    ),
+    ...section(
+      "Flaky — the final attempt did not pass:",
+      by.flaky.filter((test) => !passedOnRetry(test)),
+      attempts,
+    ),
     ...section("Failed on every attempt:", by.failed, attempts),
     ...section("Did not finish:", by.notFinished, attempts),
     ...section(
