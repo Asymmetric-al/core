@@ -356,9 +356,10 @@ the step before. Call the value in use `old` and the new one `new`.
    `new`, and a deployment of step 1 or step 2 reads both.
 3. **Re-encrypt.** With step 2's values, run
    `bun scripts/email/reencrypt-tenant-email-keys.ts` with the environment of a
-   deployment that reads the database (for example
-   `bun --env-file=<the scope's pulled environment> scripts/email/reencrypt-tenant-email-keys.ts`).
-   Run it first as it is: it only reads, and prints one line of the counts it
+   deployment that reads the database. The operator supplies
+   `RESEND_ENCRYPTION_KEY` and `RESEND_ENCRYPTION_KEY_PREVIOUS` from where they
+   are kept: a pulled environment does not contain them for Production. Run it
+   first as it is: it only reads, and prints one line of the counts it
    would produce,
    `{"mode":"scan","changed":…,"skipped":…,"conflicted":…,"unreadable":…}`.
    Then run it with `--write`: it rewrites each stored key that is not under
