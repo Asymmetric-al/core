@@ -103,9 +103,9 @@ Run `python3 scripts/ci/plan-measures.py --since YYYY-MM-DD --runs 120` in a cur
 
 Required CI runs the whole unit suite, the whole acceptance suite, the
 `migrate` job, the browser smoke and the API contract check on every push to a
-same-repository pull request, and the build of the apps a change calls for (every app on a pull
-request into `production`), so a handback or a push needs only the checks the
-change itself calls for. The rule and its six items are in
+same-repository pull request, and the build of the apps a change calls for
+(every app on a pull request into `production`), so a handback or a push needs
+only the checks the change itself calls for. The rule and its six items are in
 `docs/ai/rules/general.md` (CI gate). Two of the items are searches.
 
 **Every test file that names a file the branch changed.** A helper changed
@@ -704,8 +704,8 @@ Its job, `api-contract`, is a required check on `develop` (owner ruling of
 on every pull request, with no path filter, in the merge queue
 (`merge_group`), on pushes to `develop` and on manual dispatch: a required
 check that a path filter skips never reports, and the pull request waits for
-it. It starts PostgREST on a fresh
-Postgres service after applying the same migrations and demo seed as `migrate`.
+it. It starts PostgREST on a fresh Postgres service after applying the same
+migrations and demo seed as `migrate`.
 The tests exercise statically resolvable `packages/api` selects, real missionary
 portal reads, the configured row cap, and tenant isolation. The isolation sweep
 verifies each fixture caller's subject and tenant claim, then reports which

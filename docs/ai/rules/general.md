@@ -36,11 +36,11 @@ Use this as the default rulebook for any repo change or AL-### issue workflow.
 - **Required CI is the whole-suite gate.** Every push to a same-repository
   pull request runs the whole unit suite, the whole acceptance suite, the
   `migrate` job, the browser smoke and the API contract check on clean
-  machines, and the build of the
-  apps the change calls for (every app on a pull request into `production`),
-  and `develop` merges only when the required checks are green on the exact
-  head. PR readiness is that state, read from GitHub, not a local run. Routine
-  develop merges do not trigger Vercel deployments.
+  machines, and the build of the apps the change calls for (every app on a
+  pull request into `production`), and `develop` merges only when the
+  required checks are green on the exact head. PR readiness is that state,
+  read from GitHub, not a local run. Routine develop merges do not trigger
+  Vercel deployments.
 - **Local checks before a handback or a push are sized by the change**
   (owner's decision, 2 December 2026). Run all of these, and no whole suite:
   1. the tests you added or changed. Red before green stays the rule
