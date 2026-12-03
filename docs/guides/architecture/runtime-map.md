@@ -207,7 +207,9 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | admin      | `/api/admin/organization-funds/[fundId]`                       | Node.js (no `runtime` segment export) | Caller-token organization fund edit (`withOperation`)                   |
 | admin      | `/api/admin/organization-funds/[fundId]/close`                 | Node.js (no `runtime` segment export) | Caller-token organization fund close (`withOperation`)                  |
 | admin      | `/api/admin/organization-funds/[fundId]/visibility`            | Node.js (no `runtime` segment export) | Caller-token organization fund visibility (`withOperation`)             |
+| admin      | `/api/admin/organization-funds/gifts`                          | Node.js (no `runtime` segment export) | Caller-token organization fund gift set (`withOperation`)               |
 | admin      | `/api/admin/organization-funds/shortcuts`                      | Node.js (no `runtime` segment export) | Caller-token organization fund shortcuts (`withOperation`)              |
+| admin      | `/api/admin/organization-funds/summary`                        | Node.js (no `runtime` segment export) | Caller-token organization fund figures (`withOperation`)                |
 | admin      | `/api/admin/payment-accounts`                                  | Node.js (no `runtime` segment export) | Caller-token Stripe Connect onboarding (`withOperation`)                |
 | admin      | `/api/admin/payment-accounts/tax-id`                           | Node.js (no `runtime` segment export) | Caller-token legal entity tax ID (`withOperation`)                      |
 | admin      | `/api/admin/posts`                                             | Node.js (no `runtime` segment export) | Request-scoped reads; admin client names authors                        |

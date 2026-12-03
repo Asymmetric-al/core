@@ -35,6 +35,7 @@ interface ReportsChartsProps {
   isLoading?: boolean;
   isError?: boolean;
   isIncomplete?: boolean;
+  currencyNotice?: string | null;
   onRetry?: () => void;
 }
 
@@ -179,6 +180,7 @@ export function ReportsCharts({
   isLoading = false,
   isError = false,
   isIncomplete = false,
+  currencyNotice = null,
   onRetry,
   group = { singular: "fund", plural: "funds", title: "Funds" },
 }: ReportsChartsProps) {
@@ -204,14 +206,18 @@ export function ReportsCharts({
     giving: {
       title: `Giving by ${group.singular}`,
       description: `Net giving, largest first. Period: ${period}.`,
-      summary: `Net giving after refunds and corrections. Period: ${period}. ${giving.map((point) => `${point.label}: ${EXACT_CURRENCY.format(point.amount)}`).join("; ")}.`,
-      emptyMessage: "No settled giving yet.",
+      summary:
+        currencyNotice ??
+        `Net giving after refunds and corrections. Period: ${period}. ${giving.map((point) => `${point.label}: ${EXACT_CURRENCY.format(point.amount)}`).join("; ")}.`,
+      isEmpty: isEmpty || currencyNotice !== null,
+      emptyMessage: currencyNotice ?? "No settled giving yet.",
       body: <GivingChart data={giving} />,
     },
     donors: {
       title: `Donors by ${group.singular}`,
       description: `Different donors giving to each ${group.singular}, in the same order. Period: ${period}.`,
       summary: `Distinct donors per ${group.singular}, not an additive total. Period: ${period}. ${donors.map((point) => `${point.label}: ${point.donors.toLocaleString("en-US")} ${point.donors === 1 ? "donor" : "donors"}`).join("; ")}.`,
+      isEmpty,
       emptyMessage: "No donors yet.",
       body: <DonorsChart data={donors} />,
     },
@@ -221,6 +227,7 @@ export function ReportsCharts({
       title: string;
       description: string;
       summary: string;
+      isEmpty: boolean;
       emptyMessage: string;
       body: ReactNode;
     }
@@ -237,6 +244,7 @@ export function ReportsCharts({
         description={chart.description}
         summary={chart.summary}
         note={coverage}
+        isEmpty={chart.isEmpty}
         emptyMessage={chart.emptyMessage}
         actions={
           <ToggleGroup
@@ -269,6 +277,7 @@ export function ReportsCharts({
         description={charts.giving.description}
         summary={charts.giving.summary}
         note={coverage}
+        isEmpty={charts.giving.isEmpty}
         emptyMessage={charts.giving.emptyMessage}
       >
         {charts.giving.body}
