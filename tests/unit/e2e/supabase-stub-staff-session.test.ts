@@ -1,0 +1,215 @@
+import { spawn, type ChildProcess } from "node:child_process";
+import { once } from "node:events";
+import { readFileSync } from "node:fs";
+import { createServer, type AddressInfo } from "node:net";
+import { fileURLToPath } from "node:url";
+
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+
+import type { BrowserContext, Page } from "@playwright/test";
+
+const STUB = fileURLToPath(
+  new URL("../../e2e/fixtures/supabase-stub.mjs", import.meta.url),
+);
+const fixtures = JSON.parse(
+  readFileSync(
+    new URL("../../e2e/fixtures/tenant-people.json", import.meta.url),
+    "utf8",
+  ),
+) as {
+  tenants: Record<"demo" | "second" | "foreign", string>;
+  people: Record<string, { userId: string }>;
+};
+const { demo: DEMO, foreign: FOREIGN } = fixtures.tenants;
+const TWO_TENANTS = fixtures.people.twoTenants!.userId;
+const MISSIONARY = fixtures.people.missionary!.userId;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+let stub: ChildProcess | undefined;
+let base = "";
+
+async function freePort(): Promise<number> {
+  const server = createServer();
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const { port } = server.address() as AddressInfo;
+  await new Promise<void>((resolve) => server.close(() => resolve()));
+  return port;
+}
+
+beforeAll(async () => {
+  const port = await freePort();
+  const child = spawn(process.execPath, [STUB], {
+    env: { ...process.env, SUPABASE_STUB_PORT: String(port) },
+    stdio: ["ignore", "pipe", "inherit"],
+  });
+  stub = child;
+  await new Promise<void>((resolve, reject) => {
+    child.stdout!.on("data", (chunk: Buffer) => {
+      if (String(chunk).includes("listening")) resolve();
+    });
+    child.once("exit", (code) => reject(new Error(`stub exited ${code}`)));
+  });
+  base = `http://127.0.0.1:${port}`;
+});
+
+afterAll(async () => {
+  if (stub && stub.exitCode === null) {
+    stub.kill("SIGTERM");
+    await once(stub, "exit");
+  }
+});
+
+function claimsOf(token: string): Record<string, unknown> {
+  return JSON.parse(
+    Buffer.from(token.split(".")[1]!, "base64url").toString("utf8"),
+  ) as Record<string, unknown>;
+}
+
+function unsignedToken(claims: Record<string, unknown>): string {
+  return [{ alg: "HS256", typ: "JWT" }, claims]
+    .map((part) => Buffer.from(JSON.stringify(part)).toString("base64url"))
+    .concat("stub-not-a-real-signature")
+    .join(".");
+}
+
+async function checkStaffSession(token: string, tenant: string | null) {
+  const response = await fetch(`${base}/rest/v1/rpc/check_staff_session`, {
+    method: "POST",
+    headers: {
+      authorization: `Bearer ${token}`,
+      "content-type": "application/json",
+    },
+    body: JSON.stringify({ p_tenant_id: tenant }),
+  });
+  return { status: response.status, body: (await response.json()) as unknown };
+}
+
+async function token(grant: "password" | "refresh_token", body: object) {
+  const response = await fetch(`${base}/auth/v1/token?grant_type=${grant}`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  expect(response.status).toBe(200);
+  return (await response.json()) as {
+    access_token: string;
+    refresh_token: string;
+  };
+}
+
+function recordingPage() {
+  const cookies: { name: string; value: string }[] = [];
+  const context = {
+    clearCookies: async () => {
+      cookies.length = 0;
+    },
+    addCookies: async (added: { name: string; value: string }[]) => {
+      cookies.push(...added);
+    },
+  };
+  return {
+    page: { context: () => context } as unknown as Page,
+    context: context as unknown as BrowserContext,
+    session: () => {
+      const cookie = cookies.find((c) => /^sb-.+-auth-token$/.test(c.name));
+      if (!cookie) throw new Error("no stub session cookie");
+      return JSON.parse(
+        Buffer.from(cookie.value.replace(/^base64-/, ""), "base64url").toString(
+          "utf8",
+        ),
+      ) as { access_token: string; refresh_token: string };
+    },
+  };
+}
+
+describe("the Supabase stub answers the staff session check as the database does", () => {
+  it("a staff person signed in at the stub holds a current session, forbidden only where they are not staff", async () => {
+    const session = await token("password", {
+      email: `${TWO_TENANTS}@example.test`,
+      password: "any",
+    });
+    const sessionId = claimsOf(session.access_token).session_id;
+    expect(sessionId).toMatch(UUID);
+    const active = {
+      status: 200,
+      body: {
+        state: "active",
+        user_id: TWO_TENANTS,
+        session_id: sessionId,
+        proof: null,
+      },
+    };
+    expect(await checkStaffSession(session.access_token, null)).toEqual(active);
+    expect(await checkStaffSession(session.access_token, DEMO)).toEqual(active);
+    expect(await checkStaffSession(session.access_token, FOREIGN)).toEqual({
+      status: 200,
+      body: { state: "forbidden" },
+    });
+  });
+
+  it("a person who is staff nowhere is unrestricted, and forbidden when an organization is named", async () => {
+    const session = await token("password", {
+      email: `${MISSIONARY}@example.test`,
+      password: "any",
+    });
+    expect(await checkStaffSession(session.access_token, null)).toEqual({
+      status: 200,
+      body: { state: "unrestricted" },
+    });
+    expect(await checkStaffSession(session.access_token, DEMO)).toEqual({
+      status: 200,
+      body: { state: "forbidden" },
+    });
+  });
+
+  it("a token without a session id is expired, as public.check_staff_session answers a null session", async () => {
+    const bare = unsignedToken({
+      sub: TWO_TENANTS,
+      exp: Math.floor(Date.now() / 1000) + 3600,
+      aud: "authenticated",
+      role: "authenticated",
+    });
+    expect(await checkStaffSession(bare, null)).toEqual({
+      status: 200,
+      body: { state: "expired" },
+    });
+  });
+
+  it("the sessions the e2e helpers mint, and the stub's refresh of an expired one, are current", async () => {
+    vi.stubEnv("E2E_SUPABASE_STUB_URL", base);
+    vi.resetModules();
+    try {
+      const helpers = await import("../../e2e/helpers/web-studio");
+
+      const signedIn = recordingPage();
+      await helpers.signInAs(signedIn.page, "admin", "twoTenants", base);
+      const minted = signedIn.session().access_token;
+      expect(claimsOf(minted).session_id).toMatch(UUID);
+      expect(await checkStaffSession(minted, null)).toEqual({
+        status: 200,
+        body: {
+          state: "active",
+          user_id: TWO_TENANTS,
+          session_id: claimsOf(minted).session_id,
+          proof: null,
+        },
+      });
+
+      const expired = recordingPage();
+      await helpers.addExpiredStubSession(expired.context, base, "twoTenants", {
+        refreshable: true,
+      });
+      expect(claimsOf(expired.session().access_token).session_id).toMatch(UUID);
+      const refreshed = await token("refresh_token", {
+        refresh_token: expired.session().refresh_token,
+      });
+      expect(
+        (await checkStaffSession(refreshed.access_token, null)).body,
+      ).toMatchObject({ state: "active", user_id: TWO_TENANTS });
+    } finally {
+      vi.unstubAllEnvs();
+      vi.resetModules();
+    }
+  });
+});
