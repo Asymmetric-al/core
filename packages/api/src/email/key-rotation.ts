@@ -39,15 +39,15 @@ export async function reencryptStoredTenantEmailKeys(
   for (;;) {
     const page = await store.list(after, pageSize);
     for (const row of page) {
-      if (isUnderCurrentResendKey(row.encryptedApiKey)) {
-        report.skipped += 1;
-        continue;
-      }
       let plain: string;
       try {
         plain = decryptResendApiKey(row.encryptedApiKey);
       } catch {
         report.unreadable += 1;
+        continue;
+      }
+      if (isUnderCurrentResendKey(row.encryptedApiKey)) {
+        report.skipped += 1;
         continue;
       }
       const replaced = await store.replace(
