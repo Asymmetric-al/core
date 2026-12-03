@@ -42,6 +42,7 @@ type Catalog = {
   columns: Record<string, unknown>[];
   reserved_present: string[];
   rows: Record<string, unknown>[];
+  anon_readable?: unknown;
 };
 type Gate = {
   SURFACES: string[];
@@ -573,6 +574,66 @@ describe("AL-2674 manifest: the gate fails on each kind of drift", () => {
       "",
     ])
       expect(gate.isLocalDatabaseUrl(url), url).toBe(false);
+  });
+});
+
+describe("AL-2680 WP7 part 4b: the ANON_READ check fails closed", () => {
+  const anonProblems = (m: Manifest, c: Catalog) =>
+    gate.catalogProblems(m, c).filter((p) => p.startsWith("ANON_READ "));
+  const currencyColumns = (m: Manifest) =>
+    Object.keys(m.record_types.currency_metadata ?? {}).map((field_key) => ({
+      record_type: "currency_metadata",
+      field_key,
+    }));
+
+  it("passes when anon reads only currency_metadata, each column exactly v-- on the public surface", () => {
+    const m = manifest();
+    const anon = currencyColumns(m);
+    expect(anon).toHaveLength(6);
+    expect(anonProblems(m, { ...catalogOf(m), anon_readable: anon })).toEqual(
+      [],
+    );
+  });
+
+  it.each<[string, unknown]>([
+    ["missing", undefined],
+    ["null", null],
+    ["a string", "currency_metadata.code"],
+    ["an object", { record_type: "currency_metadata", field_key: "code" }],
+    ["a number", 0],
+  ])("fails a catalog read whose anon_readable is %s", (_name, value) => {
+    const m = manifest();
+    const c: Catalog = { ...catalogOf(m), anon_readable: value };
+    if (value === undefined) delete c.anon_readable;
+    expect(anonProblems(m, c)).toEqual([
+      expect.stringMatching(
+        /^ANON_READ the catalog read gives no anon_readable list /,
+      ),
+    ]);
+  });
+
+  it.each(["v-x", "ve-", "vex"])(
+    "fails a column anon may read whose public flags are %s, not exactly v--",
+    (flags) => {
+      const m = manifest();
+      m.record_types.currency_metadata!.code!.public = flags;
+      expect(
+        anonProblems(m, { ...catalogOf(m), anon_readable: currencyColumns(m) }),
+      ).toEqual([
+        expect.stringMatching(/^ANON_READ currency_metadata\.code: /),
+      ]);
+    },
+  );
+
+  it("fails a grant of a committed column the manifest shows on the public surface but exports (missionaries.bio, v-x)", () => {
+    const m = manifest();
+    expect(m.record_types.missionaries!.bio!.public).toBe("v-x");
+    expect(
+      anonProblems(m, {
+        ...catalogOf(m),
+        anon_readable: [{ record_type: "missionaries", field_key: "bio" }],
+      }),
+    ).toEqual([expect.stringMatching(/^ANON_READ missionaries\.bio: /)]);
   });
 });
 
