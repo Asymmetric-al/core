@@ -17,10 +17,21 @@
 --     docs/security/field-policies/manifest.json classifies them: category
 --     public, visible to mission_control and public, nothing editable or
 --     exportable;
---   - ends with assertions that raise: anon holds nothing on the six tables
---     and no policy on them reaches anon, and the 30 rows stand with exactly
---     those flags, so ON CONFLICT DO NOTHING cannot hide a row already there
---     with other flags (no other check runs on a hosted database).
+--   - ends with assertions that raise (no other check runs on a hosted
+--     database):
+--       - anon holds no privilege on the six tables, directly, through PUBLIC
+--         or through a role it is a member of: no table privilege of SELECT,
+--         INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER and MAINTAIN
+--         (PostgreSQL 17, supabase/config.toml major_version) and no column
+--         privilege;
+--       - no policy on the six tables reaches anon, directly, through PUBLIC
+--         or through a role anon is a member of;
+--       - the 30 rows stand with exactly those flags, so ON CONFLICT DO
+--         NOTHING cannot hide a row already there with other flags.
+--     They read the database as it stands at the commit: a grant or a policy
+--     made after it is outside them. No sequence and no partition belongs to
+--     the six tables (none has a serial or identity column, none is
+--     partitioned, inherits or is inherited), so there is none to revoke.
 -- currency_metadata keeps its grant and its policy "currency_metadata_read":
 -- after this file anon reads one relation, currency_metadata, six columns.
 --
@@ -38,8 +49,11 @@
 -- This file has committed when this read-only check returns true (false
 -- before it, never an error):
 -- Check begins
---   SELECT NOT has_any_column_privilege('anon', 'public.posts', 'SELECT')
---      AND NOT has_table_privilege('anon', 'public.locations', 'SELECT')
+--   SELECT NOT EXISTS (
+--            SELECT 1
+--              FROM unnest(ARRAY['posts', 'locations', 'post_comments',
+--                     'post_fires', 'post_likes', 'post_prayers']) AS t(name)
+--             WHERE has_any_column_privilege('anon', 'public.' || t.name, 'SELECT'))
 --      AND (SELECT count(*) FROM public.field_policies
 --            WHERE record_type = 'currency_metadata' AND tenant_id IS NULL) = 30 AS committed;
 -- Check ends
@@ -151,38 +165,64 @@ DECLARE
     'posts', 'locations', 'post_comments', 'post_fires', 'post_likes',
     'post_prayers'
   ];
+  table_privileges constant text[] := ARRAY[
+    'SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE', 'REFERENCES',
+    'TRIGGER', 'MAINTAIN'
+  ];
+  shut record;
   held text;
   matching integer;
   baseline integer;
 BEGIN
-  SELECT string_agg(c.relname || coalesce('.' || a.attname, ''), ', ')
-    INTO held
-    FROM pg_class c
-    LEFT JOIN pg_attribute a
-      ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
-   WHERE c.relnamespace = 'public'::regnamespace
-     AND c.relname = ANY (closed)
-     AND (
-       (a.attnum IS NULL AND (
-          has_table_privilege('anon', c.oid, 'SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER')))
-       OR (a.attnum IS NOT NULL AND (
-          has_column_privilege('anon', c.oid, a.attnum, 'SELECT, INSERT, UPDATE, REFERENCES')))
-     );
-  IF held IS NOT NULL THEN
-    RAISE EXCEPTION 'AL-2680 4b: anon still holds a privilege on %', held
-      USING ERRCODE = '23514';
-  END IF;
+  FOR shut IN
+    SELECT 'anon'::text AS role, closed AS tables
+  LOOP
+    SELECT string_agg(c.relname || ' ' || p.privilege, ', '
+                      ORDER BY c.relname, p.privilege)
+      INTO held
+      FROM pg_class c
+     CROSS JOIN unnest(table_privileges) AS p(privilege)
+     WHERE c.relnamespace = 'public'::regnamespace
+       AND c.relname = ANY (shut.tables)
+       AND has_table_privilege(shut.role, c.oid, p.privilege);
+    IF held IS NOT NULL THEN
+      RAISE EXCEPTION 'AL-2680 4b: % still holds a privilege on %', shut.role, held
+        USING ERRCODE = '23514';
+    END IF;
 
-  SELECT string_agg(p.tablename || ' "' || p.policyname || '"', ', ')
-    INTO held
-    FROM pg_policies p
-   WHERE p.schemaname = 'public'
-     AND p.tablename = ANY (closed)
-     AND ('anon' = ANY (p.roles) OR 'public' = ANY (p.roles));
-  IF held IS NOT NULL THEN
-    RAISE EXCEPTION 'AL-2680 4b: a policy still reaches anon: %', held
-      USING ERRCODE = '23514';
-  END IF;
+    SELECT string_agg(c.relname || '.' || a.attname, ', '
+                      ORDER BY c.relname, a.attnum)
+      INTO held
+      FROM pg_class c
+      JOIN pg_attribute a
+        ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
+     WHERE c.relnamespace = 'public'::regnamespace
+       AND c.relname = ANY (shut.tables)
+       AND has_column_privilege(shut.role, c.oid, a.attnum,
+             'SELECT, INSERT, UPDATE, REFERENCES');
+    IF held IS NOT NULL THEN
+      RAISE EXCEPTION 'AL-2680 4b: % still holds a privilege on %', shut.role, held
+        USING ERRCODE = '23514';
+    END IF;
+
+    SELECT string_agg(c.relname || ' "' || pol.polname || '"', ', '
+                      ORDER BY c.relname, pol.polname)
+      INTO held
+      FROM pg_policy pol
+      JOIN pg_class c ON c.oid = pol.polrelid
+     WHERE c.relnamespace = 'public'::regnamespace
+       AND c.relname = ANY (shut.tables)
+       AND EXISTS (
+         SELECT 1
+           FROM unnest(pol.polroles) AS r(role_oid)
+          WHERE r.role_oid = 0
+             OR pg_has_role(shut.role, r.role_oid, 'MEMBER')
+       );
+    IF held IS NOT NULL THEN
+      RAISE EXCEPTION 'AL-2680 4b: a policy still reaches %: %', shut.role, held
+        USING ERRCODE = '23514';
+    END IF;
+  END LOOP;
 
   SELECT count(*) FILTER (
            WHERE visible = (surface IN ('mission_control', 'public'))
