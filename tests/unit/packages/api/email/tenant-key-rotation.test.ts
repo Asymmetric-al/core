@@ -432,6 +432,48 @@ describe("issue 2760: tenant email keys read with a current and a previous key",
     expect(table.rows.get("tenant-a")).not.toBe(before.get("tenant-a"));
   });
 
+  it("when a read or write fails, the script prints a fixed sentence with the error's code or status and never its message", async () => {
+    const steps = documentedSteps();
+    const table = new Table();
+    table.save(steps.swap, "tenant-a");
+    const stored = table.rows.get("tenant-a")!;
+    const lines: string[] = [];
+    const failWith = (error: unknown) =>
+      runReencryption({
+        argv: ["--write"],
+        reencrypt: async () => {
+          throw error;
+        },
+        write: (line) => lines.push(line),
+      });
+
+    expect(
+      await failWith(
+        Object.assign(
+          new Error(
+            `canceling statement due to statement timeout: resend_api_key_encrypted=eq.${stored}`,
+          ),
+          { code: "57014" },
+        ),
+      ),
+    ).toBe(1);
+    expect(
+      await failWith(
+        Object.assign(new Error(`write refused for ${stored}`), {
+          status: 503,
+        }),
+      ),
+    ).toBe(1);
+    expect(await failWith(`thrown ${stored}`)).toBe(1);
+
+    expect(lines).toEqual([
+      "Re-encryption stopped: a read or write failed (code 57014).",
+      "Re-encryption stopped: a read or write failed (status 503).",
+      "Re-encryption stopped: a read or write failed (no code).",
+    ]);
+    expect(lines.join(" ")).not.toContain(stored);
+  });
+
   it("the script prints the counts and no key, and fails while a row cannot be read", async () => {
     const steps = documentedSteps();
     const table = new Table();

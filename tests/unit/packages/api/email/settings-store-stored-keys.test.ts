@@ -86,12 +86,19 @@ describe("issue 2760: the settings store's reads and compare-and-set writes of s
     ).resolves.toBe(false);
   });
 
-  it("throws a database error, naming no stored value", async () => {
-    const { client } = fakeClient({ data: null, error: { message: "boom" } });
+  it("throws a database error with its code, naming no stored value", async () => {
+    const { client } = fakeClient({
+      data: null,
+      error: { message: "boom", code: "57014" },
+    });
     getAdminClientMock.mockReturnValue({ client, error: null });
 
     await expect(
       storedTenantEmailKeys.replace("t-1", "v1:old", "v2:new"),
-    ).rejects.toThrow(/^boom$/);
+    ).rejects.toMatchObject({ status: 500, code: "57014", message: "boom" });
+    await expect(storedTenantEmailKeys.list(null, 10)).rejects.toMatchObject({
+      status: 500,
+      code: "57014",
+    });
   });
 });
