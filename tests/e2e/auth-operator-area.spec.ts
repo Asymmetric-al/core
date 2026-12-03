@@ -24,7 +24,12 @@ import {
   type AuthMailEnv,
 } from "./helpers/auth-mail";
 import { readBrowserStores } from "./helpers/browser-stores";
-import { readFailedRequest, type Read } from "./helpers/operator-reads";
+import {
+  operatorDocumentProblems,
+  type OperatorNavigation,
+  readFailedRequest,
+  type Read,
+} from "./helpers/operator-reads";
 import { withOwner } from "./helpers/request-scope-reads";
 import { closePagesAfterFailure } from "./helpers/secret-pages";
 import { totp, totpStep } from "./helpers/totp";
@@ -459,6 +464,8 @@ test.describe("AL-2675 WP2c part 2a, T6: the operator area in the browser", () =
     let enrolQr = "";
     let enrolCacheControl = "";
 
+    let navigation: OperatorNavigation = "enrolment";
+    const documents = new WeakMap<Request, OperatorNavigation>();
     const openAdminRequests = new Map<Request, string>();
     page.on("console", (message) => consoleLines.push(message.text()));
     page.context().on("request", (request: Request) => {
@@ -466,6 +473,14 @@ test.describe("AL-2675 WP2c part 2a, T6: the operator area in the browser", () =
       if (url.origin !== ADMIN_ORIGIN) return;
       const where = `${request.method()} ${url.pathname}`;
       openAdminRequests.set(request, where);
+      if (
+        url.pathname === "/operator" &&
+        request.method() === "GET" &&
+        request.isNavigationRequest() &&
+        request.resourceType() === "document" &&
+        request.frame() === page.mainFrame()
+      )
+        documents.set(request, navigation);
       outgoing.push({
         where,
         text: [
@@ -485,7 +500,7 @@ test.describe("AL-2675 WP2c part 2a, T6: the operator area in the browser", () =
           request,
           where,
           isOperatorRoute(new URL(request.url())),
-        ),
+        ).then((read) => ({ ...read, navigation: documents.get(request) })),
       );
     });
     page.context().on("requestfinished", (request: Request) => {
@@ -500,7 +515,14 @@ test.describe("AL-2675 WP2c part 2a, T6: the operator area in the browser", () =
           try {
             const headers = JSON.stringify(await response.allHeaders());
             const body = (await response.body()).toString("utf8");
-            return { where, named, text: `${headers}\n${body}`, reason: "" };
+            return {
+              where,
+              named,
+              navigation: documents.get(request),
+              documentStatus: response.status(),
+              text: `${headers}\n${body}`,
+              reason: "",
+            };
           } catch (error) {
             const reason =
               error instanceof Error ? error.message.split("\n")[0]! : "";
@@ -545,6 +567,8 @@ test.describe("AL-2675 WP2c part 2a, T6: the operator area in the browser", () =
     await expect(
       page.getByRole("heading", { level: 1, name: "Operator area" }),
     ).toBeVisible();
+    expect((await page.reload())?.status()).toBe(200);
+    await waitForHydratedForm(page);
     await page.getByRole("button", { name: "Set up an authenticator" }).click();
     const qrImage = page.getByRole("img", {
       name: "QR code for your authenticator app",
@@ -597,9 +621,12 @@ test.describe("AL-2675 WP2c part 2a, T6: the operator area in the browser", () =
     await page.getByRole("button", { name: "Sign out" }).click();
     await page.waitForURL((url) => url.pathname === "/login");
 
+    navigation = "challenge";
     await signIn(page, operator!);
     await page.waitForURL(`${ADMIN_ORIGIN}/operator`);
     await waitForHydratedForm(page);
+    await expect(page.getByText("Enter your code")).toBeVisible();
+    expect((await page.reload())?.status()).toBe(200);
     await expect(page.getByText("Enter your code")).toBeVisible();
     expect(await seriousViolations(page), "axe on the challenge").toEqual([]);
     await expect
@@ -627,6 +654,7 @@ test.describe("AL-2675 WP2c part 2a, T6: the operator area in the browser", () =
     }
 
     operatorScript(stack, "remove", operator!, "WP2c part 2a journey: J4");
+    navigation = "delisting";
     const afterRemoval = await page.reload();
     expect(afterRemoval?.status()).toBe(404);
     const refused = await operatorSessionCheck(stack, token);
@@ -642,6 +670,7 @@ test.describe("AL-2675 WP2c part 2a, T6: the operator area in the browser", () =
       ([request, where]) => ({ request, where }),
     );
     const namedUnread = [
+      ...operatorDocumentProblems(seen),
       ...seen
         .filter(
           (read) => read.named && read.text === null && !read.noBrowserResponse,
@@ -661,7 +690,12 @@ test.describe("AL-2675 WP2c part 2a, T6: the operator area in the browser", () =
       return !isExcludedByName(new URL(path, ADMIN_ORIGIN));
     });
     console.log(
-      `[J6] ${seen.length} admin-origin responses (${seen.filter((read) => read.named).length} of /operator, ${seen.filter((read) => read.readAgain).length} of them aborted by the browser and read again; ${seen.filter((read) => read.noBrowserResponse).length} document navigations canceled before any response), ${outgoing.length} admin-origin requests; unread outside the named exclusions: ${otherUnread.join(", ") || "none"}`,
+      `[J6] ${seen.length} admin-origin responses (${seen.filter((read) => read.named).length} of /operator, ${seen.filter((read) => read.readAgain).length} of them aborted by the browser and read again; ${seen.filter((read) => read.noBrowserResponse).length} document navigations canceled before any response in ${
+        seen
+          .filter((read) => read.noBrowserResponse)
+          .map((read) => read.navigation)
+          .join(",") || "none"
+      }), ${outgoing.length} admin-origin requests; unread outside the named exclusions: ${otherUnread.join(", ") || "none"}`,
     );
     expect(namedUnread, "operator responses that could not be read").toEqual(
       [],

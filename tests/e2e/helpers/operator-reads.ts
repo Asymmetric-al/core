@@ -1,6 +1,10 @@
 import type { APIRequestContext, Request } from "@playwright/test";
 
+export type OperatorNavigation = "enrolment" | "challenge" | "delisting";
+
 export type Read = {
+  navigation?: OperatorNavigation;
+  documentStatus?: number;
   where: string;
   named: boolean;
   text: string | null;
@@ -8,6 +12,28 @@ export type Read = {
   readAgain?: boolean;
   noBrowserResponse?: true;
 };
+
+export function operatorDocumentProblems(reads: Read[]) {
+  const problems: string[] = [];
+  const canceled = reads.filter((read) => read.noBrowserResponse);
+  if (canceled.length > 1)
+    problems.push("multiple operator documents canceled before any response");
+  for (const navigation of ["enrolment", "challenge", "delisting"] as const) {
+    const status = navigation === "delisting" ? 404 : 200;
+    if (
+      !reads.some(
+        (read) =>
+          read.navigation === navigation &&
+          read.documentStatus === status &&
+          read.text !== null &&
+          !read.readAgain,
+      )
+    ) {
+      problems.push(navigation + ": no delivered operator document");
+    }
+  }
+  return problems;
+}
 
 const NOT_REPLAYED = new Set([
   "accept-encoding",
