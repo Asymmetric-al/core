@@ -68,11 +68,26 @@ share:
    `packages/api/tests/unit`, or `packages/auth` conventions from
    `vitest.config.mts`; do not invent a disconnected test root.
 3. **Control the environment.** The default is `node`. Add
-   `// @vitest-environment jsdom` only to files that need DOM APIs, and clean up
-   rendered components and mutated globals.
+   `// @vitest-environment jsdom` only to files that need DOM APIs, and restore
+   globals you change. `tests/setup/unit-env.ts` unmounts renders and clears
+   its in-memory `localStorage` after each test, and defaults
+   `Element.prototype.getAnimations` to `[]` and `PointerEvent` to
+   `MouseEvent`. A component that comes to depend on one of those passes on the
+   default instead of failing, so a test whose behavior depends on it sets it
+   itself (`vi.spyOn(Element.prototype, "getAnimations")`, `vi.stubGlobal`).
+   jsdom has no `matchMedia`; stub it in the tests that need it.
 4. **Mock boundaries, not the unit's internals.** Remember that `vi.mock` is
    hoisted. Use `vi.hoisted` for shared mock state, dynamic imports when a module
    must load after mocks, and `vi.importActual` for intentional partial mocks.
+   Return a partial mock as `{ ...actual, name: vi.fn() } satisfies typeof actual`,
+   or `vi.spyOn` the real export, so a renamed export fails instead of passing
+   vacuously (`69c742a2a`). The root `tests/` tree has no CI typecheck yet
+   (#2732), so there `satisfies` fails only in the editor and `vi.spyOn` at run
+   time. Do not mock pure libraries such as `zod`: a stubbed `parse` accepts
+   what the real schema refuses (`08f3e8765`). Component tests render the real
+   `@asym/ui` primitives and assert roles and states; mock only heavy editors
+   or previews (`tests/unit/apps/admin/email/email-studio-page-client.test.tsx`).
+   A mocked dialog passed while the real one never opened.
 5. **Reset all changed state.** `clearMocks: true` clears call history but does
    not restore globals, timers, dates, env values, or spy implementations. Undo
    those changes in hooks.
@@ -94,9 +109,12 @@ share:
   placeholders and intentionally clear the Supabase service-role key.
 - Assert behavior and durable contracts, not incidental class strings or
   implementation order unless that order is itself the contract.
-- Prefer explicit test data builders/helpers over large untyped fixture blobs.
-- Avoid `.only`; use `.skip`/`.todo` only with a documented reason and no hidden
-  loss of required coverage.
+- Prefer explicit test data builders/helpers over large untyped fixture blobs,
+  with two tenants and exact cents where they matter
+  (`docs/ai/rules/testing.md`, "What a check proves").
+- Avoid `.only`; use `.skip`/`.todo` only with the reason in its title and no
+  hidden loss of required coverage. A test's reason goes in its title or
+  assertion message, never a comment (`core/no-comments`).
 - Coverage runs under Node with exact-version `@vitest/coverage-v8` and produces
   measured line, statement, branch and function reports. The default denominator
   is imported source under the configured filters, not all repository files.

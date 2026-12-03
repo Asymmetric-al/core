@@ -24,10 +24,10 @@
  * when the caller could query it and the database holds rows that caller
  * must not read. Core tables must be evidenced in both directions
  * (REQUIRED_EVIDENCE). The run lists evidenced, readable-but-unevidenced and
- * refused tables by name. On the plain-Postgres replay `authenticated` and
- * `anon` lack the table grants hosted Supabase gives by default, so a refused
- * table here proves nothing about its row policy on a hosted project until
- * those defaults are closed (AL-2674's in-flight default-privilege migration).
+ * refused tables by name. A refused table proves only that the role holds no
+ * privilege on it, not what its row policy admits. Hosted Supabase's default
+ * grants to `authenticated` and `anon`, which this plain-Postgres replay
+ * lacks, were closed by 20261117034926 (AL-2674).
  *
  * Vacuity guard: each signed-in caller must read its own profiles row by id
  * (its subject reached the database) and some row of its own tenant in a table
@@ -96,8 +96,7 @@ const REQUIRED_EVIDENCE = {
  * Tables whose only SELECT policy for `authenticated` is "tenant scoped read",
  * `tenant_id IS NOT NULL AND tenant_id = authz.current_tenant_id()`
  * (20261025120800_close_public_reads_tenant_scope.sql), so a row of a tenant
- * is visible only to a token whose `app_metadata.tenant_id` names it (and
- * that authz.current_tenant_id() accepts: a version 1-5 UUID). Each fixture
+ * is visible only to a token whose `app_metadata.tenant_id` names it. Each fixture
  * tenant holds a fund there. The identity guard's negative tests (another
  * tenant's claim, no claim) fail if a policy here stops depending on the
  * claim; then choose tables that still do.
@@ -583,17 +582,15 @@ describeLive("tenant isolation through the Data API", (stack) => {
   });
 
   /**
-   * Known defect, reported and not fixed here (supabase/** belongs to the
-   * in-flight database work): the seed's demo tenant id
-   * 00000000-0000-0000-0000-000000000001 is not a version 1-5 UUID, so
-   * authz.current_tenant_id() (20260226113000_authz_memberships_foundation.sql)
-   * returns NULL for its users' claims and every policy keyed on the claim
-   * admits none of its rows to the demo user. Its token passes the subject
-   * check and fails the claim check, so the sweep cannot use it as a caller.
-   * When this test fails, the claim resolves: delete this test and consider
-   * sweeping the seed user again.
+   * The seed user's client sends no x-asym-tenant or x-asym-assignment
+   * header, and since 20261119135300_request_tenant_policies.sql
+   * authz.current_tenant_id() reads no token claim, so no tenant resolves and
+   * the claim-gated tables admit none of the seed tenant's rows. Its token
+   * passes the subject check and fails the tenant check, so the sweep does not
+   * use it as a caller. When this test fails, the seed user resolves a
+   * tenant: delete this test and consider sweeping the seed user again.
    */
-  it("the seed tenant's claim does not resolve, so its user is not swept (known defect)", async () => {
+  it("the seed user's requests name no tenant, so its user is not swept", async () => {
     const claims = await claimsOfUser(db, SEED_USER_A);
     onTestFinished(async () => {
       await db.query("delete from auth.sessions where id=$1 and user_id=$2", [
@@ -604,7 +601,7 @@ describeLive("tenant isolation through the Data API", (stack) => {
     const seed = claimsClient(stack, claims);
     const problems = await identityProblems(seed, SEED_USER_A, TENANT_A);
     console.info(
-      `API contract: known defect: the seed user's token fails the identity guard (${problems.join("; ")}); authz.current_tenant_id() rejects the seed tenant id ${TENANT_A}, which is not a version 1-5 UUID.`,
+      `API contract: the seed user's token fails the identity guard (${problems.join("; ")}); its requests send no x-asym-tenant header, so authz.current_tenant_id() resolves no tenant for ${TENANT_A}.`,
     );
     expect(
       problems,

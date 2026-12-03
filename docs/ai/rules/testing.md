@@ -63,31 +63,61 @@ tier is not evidence for a higher one.
 
 Two examples of reading a green check correctly:
 
-- `tests/e2e/donate.spec.ts` stubs `GET /api/donate` and stops at the payment
-  step. It proves the public checkout form reaches payment. It does not prove
-  that a gift is recorded or appears in the donor portal, Mission Control or
-  the missionary workspace. Gift and refund continuity is covered by API-level
-  unit suites (`tests/unit/packages/api/**`), and donation fee replay by the
-  SQL check in `.github/workflows/ci-integration.yml`, not by a single browser
-  journey.
+- `tests/e2e/donate.spec.ts` proves that a signed-out checkout goes to sign-in
+  and that a signed-in one with giving off offers no payment. It records no
+  gift. `bun run test:e2e:guest-giving` (CI's local Supabase job) stubs
+  Stripe.js at the network; only its opt-in Level 2
+  (`GIVING_STRIPE_TEST_PROOF=1`, Stripe test accounts) takes a real payment.
+  No browser journey follows a gift across surfaces: gift, refund and posting
+  continuity rest on the API unit suites and the `issue-2681/wp8b-*`
+  real-stack suites.
 - The default `@cms` smoke proves reachability and unauthenticated redirects.
-  `tests/e2e/cms-local-happy-path.spec.ts` (`bun run test:e2e:cms:local`) is
-  the spec that follows published content from admin to the donor app.
+  `tests/e2e/cms-local-happy-path.spec.ts` (`bun run test:e2e:cms:local`)
+  proves seeded Web Studio reads and editing, and CI's publish-flow spec stubs
+  the publish call. No spec follows a published update to the donor app.
 
 When a change touches a fact that more than one surface shows (a gift, a
 refund, a published update), name the acceptance criteria or journey it belongs
 to and the surfaces you observed. An isolated local edit does not need all
 three apps.
 
+A test proves something only when a wrong answer fails it:
+
+- Seed a second tenant, and another donor or worker in the same tenant, and
+  assert their rows stay out. With one tenant, a dropped tenant filter passes.
+- Give each row and field its own value, with money in exact cents (`1050`,
+  not `1000`), so a swapped field, a lost cent or a wrong sum fails.
+- Assert at the contract boundary: the response, the persisted row's
+  meaningful fields (tenant, owner, cents, status) or the rendered role and
+  state. An exact sentence or an incidental call shape breaks on harmless
+  changes and still misses wrong data.
+
 ## Acceptance tests assert behavior, not bytes
 
 An acceptance or regression test fails when behavior or a structural invariant
 breaks, never because a file's bytes changed. The owner retired byte pins on
-2026-11-18 (#2706).
+2026-11-18 (#2706), and a value another file owns is read from that file, not
+restated (`tests/docs/adr/0005-pins-read-their-source.md`).
 
 - Do not hash or fingerprint a whole file, compare a file byte for byte with a
   stored copy or prefix, keep a list of "reviewed" fingerprints, or pin line
   numbers or step positions.
+- Do not scan the repository with `git grep` or `readFileSync` against a list
+  of files and match counts when an import, an export or a database catalog
+  query can prove the invariant: such lists break on refactors and unrelated
+  additions. Assert security, tenant and route-mount wiring by import
+  identity, `Object.keys` of the imported route or `existsSync`.
+- Do not add a `readFileSync` test of JSX shape or class names when a render or
+  browser test can observe the behavior. A negative check (a retired route or
+  a demo model stays gone) is fine.
+- When a test must read files, list them with `git ls-files` and a narrow
+  pathspec, or name them. Reading every file under `tests/` or the repository
+  times out under load (`tests/unit/helpers/migrate-jobs.test.ts`).
+- Do not add a test that reads a merged migration's SQL text: CI replays the
+  chain and the real-stack suites test the result. Checks that only the text
+  can make (`lock_timeout`, `NOT VALID` before `VALIDATE`, rollback order) are
+  fine. Before deleting a `tests/unit/supabase/*-migration.test.ts`, keep its
+  assertions about other files.
 - Do not assert that a merged change touched nothing else. Diff scope
   (`git diff`, `git merge-base`, declared-edit lists) is checked in review of
   the pull request, not in a permanent test.
@@ -96,7 +126,18 @@ breaks, never because a file's bytes changed. The owner retired byte pins on
   (`tests/unit/acceptance/shared/realstack-step.ts`). For a document: the
   section exists and says what the criterion requires. Verification steps run unconditionally except for database proofs after the seed. Their one condition is `${{ !cancelled() && steps.seed.outcome == 'success' }}`.
 - A hash is fine when the hash is the behavior under test, for example a
-  provenance chain or an applied migration that must never change.
+  provenance chain, an applied migration that must never change, or a security
+  gate's reviewed function-body digests
+  (`tests/unit/scripts/tenant-rls-catalog.test.ts`): without that independent
+  copy, a body changed together with its verifier's digest would pass.
+- Put a test's reason in its `describe` or `it` title and its assertion
+  messages, never in a comment (`core/no-comments` covers `tests/`).
+- An acceptance expectation changes only in a factory round, when Ezra
+  corrects it on the `oracle` route (`scripts/archon-factory/pack/README.md`),
+  or in a change the plan authorizes to replace the seam it pins
+  (implementation record D-18), with the reason in the test and an assertion
+  as strong as the one it replaces. Never change one to make your own pull
+  request pass.
 
 ## The tenant-address specs on production builds
 
@@ -223,7 +264,8 @@ already reachable from `develop`.
 
 ### Implementation checklist
 
-- [ ] New pages added to `tests/e2e/accessibility.spec.ts`
+- [ ] New pages added to `tests/e2e/accessibility.spec.ts` and checked with
+      `bun run test:a11y` (no CI job runs it)
 - [ ] Performance thresholds are preserved
 - [ ] Critical user flows have Playwright coverage
 - [ ] Unit tests added for new logic/utils where applicable
@@ -300,7 +342,8 @@ npx playwright show-report
   slow CI without improving signal.
 - After an assertion already polls for readiness, do not add a redundant sleep.
 - CI enables Playwright retries (`retries: 2` when `CI=1`); keep specs
-  idempotent so retries remain meaningful.
+  idempotent so retries remain meaningful. Each Playwright step's job summary
+  names the tests that passed only on retry, and an incomplete run says so.
 - `tests/unit/e2e/e2e-flake-guards.test.ts` fails if `waitForTimeout` re-enters
   `tests/e2e/**/*.spec.ts`.
 
@@ -321,9 +364,11 @@ npx playwright show-report
   on pull requests but is skipped on pushes passes. It checks job conditions
   only on `migrate`, `smoke` and `api-contract`; the gates have the `always()`
   rule instead.
-  A workflow that needs more than this gets its own assertion, and the exact
-  `migrate` pins in `tests/unit/helpers/workflow-yaml.ts`
-  (`PINNED_STEP_BODIES`, `PINNED_JOB_IFS`) remain the backstop.
+  A workflow that needs more than this gets its own assertion that reads the
+  workflow (`tests/docs/adr/0005-pins-read-their-source.md`). The step
+  positions, commands and job conditions that
+  `tests/unit/helpers/workflow-yaml.ts` still pins (`PINNED_STEP_BODIES`,
+  `PINNED_JOB_IFS`) predate that rule; do not add to them.
 - `tests/unit/scripts/ci-preflight.contract.test.ts` locks the stage order of
   both `ci:preflight` profiles against `docs/ci.md`, the fast profile's scoping,
   the failure output and the pass lines, and ensures deployment discipline
