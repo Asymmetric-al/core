@@ -541,6 +541,13 @@ describe("reviewed staff session claim reader", () => {
       [{ ...entry, bodySha256: "bad" }],
       [{ ...entry, signature: "private.other_reader()" }],
       [{ ...entry, pullRequest: -1 }],
+      [
+        {
+          ...entry,
+          pullRequest: null,
+          review: "AL-2671 session claim ruling, 2026-12-03",
+        },
+      ],
       [entry, entry],
     ]) {
       expect(
