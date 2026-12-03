@@ -35,8 +35,8 @@
 --    - public.mail_delivery_claim(tenant, record, digest): one caller moves
 --      pending to submitting, or takes back a submitting record left for
 --      ten minutes within 23 hours of its request. A digest that is not the
---      record's makes no call: pending becomes not_sent, submitting
---      unknown.
+--      record's makes no call, and the record becomes unknown: a changed
+--      address is never sent under the verdict of the old one.
 --    - public.mail_delivery_settle(tenant, record, outcome, ...): sent
 --      (the provider accepted), failed (the provider answered and refused),
 --      uncertain (no answer: the record stays submitting) or unknown (the
@@ -48,9 +48,10 @@
 --      bounced and complained never change), a suppression for the event's
 --      own recipient in the record's organization (only when the record and
 --      the event each name exactly one recipient), and the gift into sent.
---    - public.mail_delivery_sweep(limit): records left submitting for 23
---      hours become unknown and are never called again; the records the
---      mail part may take up are listed.
+--    - public.mail_delivery_sweep(limit): records left pending or
+--      submitting for 23 hours become unknown and are never called again
+--      (the provider keeps a key for 24 hours); the records the mail
+--      schedule may take up are listed, oldest first.
 --    - public.mail_delivery_repair(tenant, purpose, source kind, source):
 --      a gift whose latest sent record it does not read as sent is set to
 --      sent, and nothing is sent.
@@ -431,7 +432,7 @@ BEGIN
 
   IF p_request_digest IS DISTINCT FROM v_row.request_digest THEN
     UPDATE public.email_send_logs AS l
-       SET status = CASE WHEN v_repeat THEN 'unknown' ELSE 'not_sent' END,
+       SET status = 'unknown',
            error_code = 'request_changed',
            error_message = NULL
      WHERE l.id = v_row.id
@@ -729,10 +730,13 @@ DECLARE
 BEGIN
   UPDATE public.email_send_logs AS l
      SET status = 'unknown',
-         error_code = 'outcome_unknown',
+         error_code = CASE l.status
+           WHEN 'submitting' THEN 'outcome_unknown'
+           ELSE 'not_taken_up'
+         END,
          error_message = NULL
    WHERE l.purpose IS NOT NULL
-     AND l.status = 'submitting'
+     AND l.status IN ('pending', 'submitting')
      AND l.requested_at <= v_now - INTERVAL '23 hours';
   GET DIAGNOSTICS v_expired = ROW_COUNT;
 

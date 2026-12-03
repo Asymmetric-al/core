@@ -336,6 +336,20 @@ to the record only when the call returns. Each send carries one constant tag,
   so about 27 hours in all.
 - An unmarked event whose message has no record takes the path above.
 
+A send that ended part way is taken up by the mail schedule
+(`packages/api/src/workflows/functions/mail-schedule.ts`, every 30 minutes),
+which in P3 takes up receipts only. It rebuilds the request from the gift and
+the donor and calls with the record's own key; if the rebuilt request is not
+the one the record stored (a changed address, another donor), it calls nothing
+and the record reads `unknown`. Resend keeps an idempotency key for 24 hours
+([idempotency keys](https://resend.com/docs/dashboard/emails/idempotency-keys)),
+so a record is called again only within 23 hours of its request. After that it
+reads `unknown` and nothing calls for it again: its gift stays `pending`, and a
+person decides. A record that ends `unknown` after a call never learns Resend's
+id for its message, so the events Resend sends for that message find no record
+and are lost once their retries run out: they cannot show whether that receipt
+went out.
+
 ## Key Rotation Runbooks
 
 ### Rotate `RESEND_API_KEY`

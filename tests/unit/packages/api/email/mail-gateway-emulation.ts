@@ -238,7 +238,7 @@ async function claim(world: MailWorld, args: Row): Promise<Answer> {
   const repeat = row.status === "submitting";
   if (args.p_request_digest !== row.request_digest) {
     await writeLog(world, row, {
-      status: repeat ? "unknown" : "not_sent",
+      status: "unknown",
       error_code: "request_changed",
       error_message: null,
     });

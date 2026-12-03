@@ -1,0 +1,130 @@
+import {
+  abandonMail,
+  deliverMail,
+  mailClient,
+  withoutAddress,
+  type MailDependencies,
+} from "./gateway";
+import { rebuildStagedGiftReceipt } from "../giving/receipts";
+import { asString, isRecord } from "../shared/json-coerce";
+
+export const MAIL_PART_LIMIT = 25;
+
+export interface MailPartResult {
+  expired: number;
+  listed: number;
+  called: number;
+  sent: number;
+  abandoned: number;
+  skipped: number;
+  failures: number;
+  error?: string;
+}
+
+interface SweptRecord {
+  id: string;
+  tenantId: string;
+  purpose: string;
+  sourceKind: string;
+  sourceId: string;
+  recipientKind: string;
+  recipientId: string;
+  submissionKey: string;
+}
+
+function sweptRecord(value: unknown): SweptRecord | null {
+  if (!isRecord(value)) return null;
+  const record = {
+    id: asString(value.id),
+    tenantId: asString(value.tenant_id),
+    purpose: asString(value.purpose),
+    sourceKind: asString(value.source_kind),
+    sourceId: asString(value.source_id),
+    recipientKind: asString(value.recipient_kind),
+    recipientId: asString(value.recipient_id),
+    submissionKey: asString(value.submission_key),
+  };
+  return Object.values(record).every((field) => field !== null)
+    ? (record as SweptRecord)
+    : null;
+}
+
+export async function runMailPart(input: {
+  supabaseAdmin: unknown;
+  deps: MailDependencies;
+  limit?: number;
+}): Promise<MailPartResult> {
+  const client = mailClient(input.supabaseAdmin);
+  const result: MailPartResult = {
+    expired: 0,
+    listed: 0,
+    called: 0,
+    sent: 0,
+    abandoned: 0,
+    skipped: 0,
+    failures: 0,
+  };
+  const { data, error } = await client.rpc("mail_delivery_sweep", {
+    p_limit: input.limit ?? MAIL_PART_LIMIT,
+  });
+  if (error || !isRecord(data)) {
+    return {
+      ...result,
+      error: `mail_delivery_sweep: ${error?.message ?? "no answer"}`,
+    };
+  }
+  result.expired = typeof data.expired === "number" ? data.expired : 0;
+  const rows = Array.isArray(data.rows) ? data.rows : [];
+  result.listed = rows.length;
+
+  for (const value of rows) {
+    const row = sweptRecord(value);
+    if (!row || row.purpose !== "receipt" || row.sourceKind !== "staged_gift") {
+      result.skipped += 1;
+      continue;
+    }
+    try {
+      const rebuilt = await rebuildStagedGiftReceipt({
+        supabaseAdmin: input.supabaseAdmin as never,
+        tenantId: row.tenantId,
+        stagedGiftId: row.sourceId,
+      });
+      if (
+        rebuilt.recipient.kind !== row.recipientKind ||
+        rebuilt.recipient.id !== row.recipientId
+      ) {
+        await abandonMail(client, { tenantId: row.tenantId, id: row.id });
+        result.abandoned += 1;
+        continue;
+      }
+      const outcome = await deliverMail(
+        client,
+        {
+          ...rebuilt,
+          submissionKey: row.submissionKey,
+          followUp: false,
+          resendOf: null,
+        },
+        input.deps,
+      );
+      if (outcome.called) result.called += 1;
+      if (outcome.status === "sent") result.sent += 1;
+      if (outcome.status === "unknown" && !outcome.called) {
+        result.abandoned += 1;
+      }
+    } catch (failure) {
+      result.failures += 1;
+      console.warn(
+        "The mail schedule left a delivery record for its next run",
+        {
+          recordId: row.id,
+          tenantId: row.tenantId,
+          error: withoutAddress(
+            failure instanceof Error ? failure.message : String(failure),
+          ),
+        },
+      );
+    }
+  }
+  return result;
+}

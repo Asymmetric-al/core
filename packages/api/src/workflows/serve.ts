@@ -3,6 +3,7 @@ import { NextRequest } from "next/server";
 
 import { dispatchRecoveryScan } from "./functions/dispatch-recovery-scan";
 import { inboundEmailProcessing } from "./functions/inbound-email-processing";
+import { mailSchedule } from "./functions/mail-schedule";
 import { moneySchedule } from "./functions/money-schedule";
 import { workflowSmoke } from "./functions/workflow-smoke";
 import { inngest } from "./inngest/client";
@@ -23,6 +24,7 @@ const functions = [
   dispatchRecoveryScan,
   inboundEmailProcessing,
   moneySchedule,
+  mailSchedule,
 ];
 
 const servePath = jobServePath();

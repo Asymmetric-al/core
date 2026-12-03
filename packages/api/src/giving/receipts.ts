@@ -6,6 +6,7 @@ import {
   mailClient,
   type MailDependencies,
   type MailOutcome,
+  type MailSubmission,
 } from "../email/gateway";
 import { ApiHttpError } from "../shared/http-errors";
 import { asString, isRecord } from "../shared/json-coerce";
@@ -304,6 +305,8 @@ export async function receiptRecipientDonorId(input: {
   return gift.donorId;
 }
 
+type ReceiptGift = Awaited<ReturnType<typeof loadStagedGiftById>>;
+
 async function receiptRecipient(
   supabaseAdmin: SupabaseAdminClient,
   gift: { tenantId: string; donorId: string | null },
@@ -325,20 +328,10 @@ async function receiptRecipient(
   };
 }
 
-export async function sendStagedGiftReceipt(input: {
-  supabaseAdmin: SupabaseAdminClient;
-  tenantId: string;
-  stagedGiftId: string;
-  mail?: MailDependencies;
-}): Promise<ReceiptSendResult> {
-  const gift = await loadStagedGiftById(input);
-  if (gift.intakeFormat === "line_based" && gift.status !== "posted") {
-    throw new ApiHttpError(409, UNPOSTED_LINE_BASED_RECEIPT_REASON);
-  }
-  const { donor, recipient } = await receiptRecipient(
-    input.supabaseAdmin,
-    gift,
-  );
+function receiptSubmission(
+  gift: ReceiptGift,
+  { donor, recipient }: Awaited<ReturnType<typeof receiptRecipient>>,
+): MailSubmission {
   const receiptAt = (requestedAt: Date) =>
     buildDonationReceiptEmail({
       tenantId: gift.tenantId,
@@ -349,28 +342,52 @@ export async function sendStagedGiftReceipt(input: {
       currency: gift.currency,
       receiptDate: requestedAt,
     });
+  return {
+    tenantId: gift.tenantId,
+    purpose: "receipt",
+    source: { kind: "staged_gift", id: gift.id },
+    stagedGiftId: gift.id,
+    recipient,
+    submissionKey: receiptAt(new Date()).idempotencyKey,
+    followUp: true,
+    metadata: {
+      donationId: gift.donationId,
+      source: "donation_receipt",
+      stagedGiftId: gift.id,
+    },
+    refusalMessage: (consent) => consentSkipMessage(consent.reason),
+    content: (requestedAt) => contentOf(receiptAt(requestedAt)),
+  };
+}
 
+export async function sendStagedGiftReceipt(input: {
+  supabaseAdmin: SupabaseAdminClient;
+  tenantId: string;
+  stagedGiftId: string;
+  mail?: MailDependencies;
+}): Promise<ReceiptSendResult> {
+  const gift = await loadStagedGiftById(input);
+  if (gift.intakeFormat === "line_based" && gift.status !== "posted") {
+    throw new ApiHttpError(409, UNPOSTED_LINE_BASED_RECEIPT_REASON);
+  }
   const outcome = await deliverMail(
     mailClient(input.supabaseAdmin),
-    {
-      tenantId: gift.tenantId,
-      purpose: "receipt",
-      source: { kind: "staged_gift", id: gift.id },
-      stagedGiftId: gift.id,
-      recipient,
-      submissionKey: receiptAt(new Date()).idempotencyKey,
-      followUp: true,
-      metadata: {
-        donationId: gift.donationId,
-        source: "donation_receipt",
-        stagedGiftId: gift.id,
-      },
-      refusalMessage: (consent) => consentSkipMessage(consent.reason),
-      content: (requestedAt) => contentOf(receiptAt(requestedAt)),
-    },
+    receiptSubmission(gift, await receiptRecipient(input.supabaseAdmin, gift)),
     input.mail ?? defaultMailDependencies(input.supabaseAdmin),
   );
   return receiptAnswer(outcome, "attempt");
+}
+
+export async function rebuildStagedGiftReceipt(input: {
+  supabaseAdmin: SupabaseAdminClient;
+  tenantId: string;
+  stagedGiftId: string;
+}): Promise<MailSubmission> {
+  const gift = await loadStagedGiftById(input);
+  return receiptSubmission(
+    gift,
+    await receiptRecipient(input.supabaseAdmin, gift),
+  );
 }
 
 export async function sendUpdatedReceiptSnapshotEmail(input: {

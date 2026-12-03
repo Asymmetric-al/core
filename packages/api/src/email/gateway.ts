@@ -395,6 +395,21 @@ export async function deliverMail(
   return outcomeOf(settled, consent, { created, called: true });
 }
 
+export async function abandonMail(
+  client: MailRpcClient,
+  input: { tenantId: string; id: string },
+) {
+  const row = await call(client, "mail_delivery_claim", {
+    p_tenant_id: input.tenantId,
+    p_id: input.id,
+    p_request_digest: "",
+  });
+  return {
+    claimed: row.claimed === true,
+    status: (asString(row.status) ?? "unknown") as MailRecordStatus,
+  };
+}
+
 export async function repairMailGift(
   client: MailRpcClient,
   input: {
