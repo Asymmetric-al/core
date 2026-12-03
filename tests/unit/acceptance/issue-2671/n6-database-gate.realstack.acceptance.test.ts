@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { expect, it, describe } from "vitest";
 import pg from "pg";
 
@@ -13,6 +14,19 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
     expect(ADMIN_URL).not.toBe("");
   },
 );
+
+it("replaces guarded command bodies as their owner and releases schema creation before commit", () => {
+  const migration = readFileSync(
+    "supabase/migrations/20261205010100_n6_staff_database_gate.sql",
+    "utf8",
+  );
+  expect(migration).toMatch(
+    /GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;\s*SET LOCAL ROLE tenant_guard;\s*DO \$guarded_commands\$/i,
+  );
+  expect(migration).toMatch(
+    /END \$guarded_commands\$;\s*RESET ROLE;\s*REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;\s*COMMIT;/i,
+  );
+});
 
 describe.skipIf(!ADMIN_URL)("staff authority in the migrated database", () => {
   it.each([
