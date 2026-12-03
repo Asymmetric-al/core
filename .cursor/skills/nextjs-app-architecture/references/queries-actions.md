@@ -25,7 +25,7 @@ export { GET } from "@asym/api/posts";
 
 ## Cache keys are the arguments
 
-A `'use cache'` function's arguments and captured values participate in its cache key (installed: `node_modules/next/dist/docs/01-app/03-api-reference/01-directives/use-cache.md`), so shape them deliberately.
+A `'use cache'` function's arguments and captured values participate in its cache key (installed: `node_modules/next/dist/docs/app/api-reference/directives/use-cache.md`), so shape them deliberately.
 
 Take normalized primitives, not the params object:
 
@@ -69,7 +69,7 @@ export { POST, DELETE } from "@asym/api/posts/like";
 
 The client calls `/api/posts/<postId>/like` through its approved mutation hook or fetcher. When this example uses `fetch` directly, inspect `response.ok` before treating the write as applied. The API handler resolves current actor, Tenant and post scope, applies the owning RPC and invalidates API-owned tags after an applied write. Do not import `POST` or `DELETE` into a Client Component. API subpaths publish different contracts: inspect the actual export rather than inventing a `posts.create` namespace.
 
-`refresh()` (installed: `node_modules/next/dist/docs/01-app/03-api-reference/04-functions/refresh.md`) re-renders the current route for the current user. Use it when the affected read is deliberately dynamic and has no tag. With Cache Components enabled, reusable reads should have matching `cacheTag()` calls, so server actions normally call `updateTag()` for read-your-own-writes. See `references/cache-components.md`.
+`refresh()` (installed: `node_modules/next/dist/docs/app/api-reference/functions/refresh.md`) re-renders the current route for the current user. Use it when the affected read is deliberately dynamic and has no tag. With Cache Components enabled, reusable reads should have matching `cacheTag()` calls, so server actions normally call `updateTag()` for read-your-own-writes. See `references/cache-components.md`.
 
 ### Shared and seeded records
 
@@ -178,7 +178,7 @@ export type ActionResult<T = void> =
 
 Toast on `ok: false` from the client. Skip success toasts when an optimistic UI already shows the result.
 
-`redirect()` (installed: `node_modules/next/dist/docs/01-app/03-api-reference/04-functions/redirect.md`) is fine inside a `<form action>` / `useActionState` action. For actions called from a click or a dialog, this skill returns `{ ok: true }` and navigates on the client so the caller can finish its local feedback — see `references/ux-patterns.md`.
+`redirect()` (installed: `node_modules/next/dist/docs/app/api-reference/functions/redirect.md`) is fine inside a `<form action>` / `useActionState` action. For actions called from a click or a dialog, this skill returns `{ ok: true }` and navigates on the client so the caller can finish its local feedback — see `references/ux-patterns.md`.
 
 A shared `ActionResult<T>` is optional — a per-action inline union is just as good, and often clearer when the payload has a natural name: `return { ok: true as const, playlist }` reads better than a generic `data`. What matters is that fallible actions return a discriminated union the client can narrow on, not that every action shares one type.
 

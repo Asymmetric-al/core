@@ -39,7 +39,9 @@ Allowed-tools metadata includes `Bash(bun:*)` so the local wrapper can run.
    or active change.
 2. Invoke `bun run openspec --` with the explicit change ID for mutating work.
 3. Keep Core TDD, UI, data-boundary, and Guardian rules in force.
-4. Leave the change active until implementation has merged.
+4. For an assigned slice, verify its named task IDs, necessary dependencies and
+   affected consumers. Identify remaining tasks outside the slice. Report the
+   slice verdict separately from whole-change verification and archive readiness.
 
 ### Checklist
 
@@ -65,7 +67,7 @@ Verify that an implementation matches the change artifacts (specs, tasks, design
    If a name is provided, use it. Otherwise:
    - Infer from conversation context if the user mentioned a change
    - Auto-select if only one active change exists
-   - If ambiguous, run `openspec list --json` to get available changes and ask the user to select one
+   - If ambiguous, run `bun run openspec -- list --json` to get available changes and ask the user to select one
 
    When prompting, show all active changes returned by the list, including changes with `status: "no-tasks"`.
    Include the schema used for each change if available.
@@ -76,7 +78,7 @@ Verify that an implementation matches the change artifacts (specs, tasks, design
 2. **Check status to understand the schema**
 
    ```bash
-   openspec status --change "<name>" --json
+   bun run openspec -- status --change "<name>" --json
    ```
 
    Parse the JSON to understand:
@@ -87,14 +89,16 @@ Verify that an implementation matches the change artifacts (specs, tasks, design
 3. **Get planning context and load artifacts**
 
    ```bash
-   openspec instructions apply --change "<name>" --json
+   bun run openspec -- instructions apply --change "<name>" --json
    ```
 
    This returns the change directory, `contextFiles` (artifact ID -> array of concrete file paths), `taskTrackingConfigured`, and top-level `tasks` and `progress` aggregated from every concrete file matched by the schema's `apply.tracks` configuration that could be read. Read all available artifacts from `contextFiles`.
 
-   Treat apply `state` and `instruction` as context, not a verification verdict. Do not implement tasks or archive the change during verification.
+   Treat apply `state` and `instruction` as context, not a verification verdict. Do not implement tasks or archive the change during verification. Ignore `lifecycle` and `lifecycleError` in this response. Verify does not run Apply lifecycle actions.
 
 4. **Initialize verification report structure**
+
+   Define the verification scope before scoring. For an assigned slice, include only the named task IDs and their necessary dependencies. Read the full governing context and map those tasks to the effective requirements, binding contract clauses, scenarios, design decisions and consumers they affect. Identify unrelated work separately. Missing or ambiguous scope mappings are not verified. For a whole-change review, include every task and effective requirement.
 
    Create a report structure with three dimensions:
    - **Completeness**: Track tasks and spec coverage
@@ -116,18 +120,15 @@ Verify that an implementation matches the change artifacts (specs, tasks, design
    **Task Completion**:
    - If `taskTrackingConfigured` is false, report **Task Completion** as not applicable. Do not treat empty `tasks` as missing evidence.
    - Otherwise, use the top-level `tasks` and `progress` fields. They already aggregate every readable concrete file matched by `apply.tracks`, regardless of the tracked artifact's ID; do not infer tracking from a `contextFiles` key.
-   - If `unavailableTrackingFiles` is nonempty, mark **Task Completion** as not verified and include every unavailable path and reason. Continue using any readable task evidence, but do not infer completion from the partial `tasks` and `progress` fields.
+   - If `unavailableTrackingFiles` is nonempty, list every unavailable path and reason. Mark whole-change Task Completion not verified. In a slice, mark Task Completion not verified if an unavailable file could affect any selected task or dependency. Continue using any readable task evidence, but do not infer completion from the partial `tasks` and `progress` fields.
    - If `taskTrackingConfigured` is true and `tasks` is empty, mark **Task Completion** as not verified and record the reason from apply `state` and `instruction`. Nonzero totals alone do not establish evaluable task descriptions.
-   - Report complete vs total tasks from `progress`.
-   - If `progress.remaining` is greater than 0:
-     - Add CRITICAL issue for each listed incomplete task. If the remaining count exceeds the listed incomplete tasks, also report the incomplete checkboxes without descriptions and recommend adding descriptions and completing them. Do not infer completion from the listed tasks alone.
-     - Recommendation: "Complete task: <description>" or "Mark as done if already implemented"
+   - For a whole-change review, every remaining task is CRITICAL. Report `progress` totals and incomplete checkboxes without descriptions. For an assigned slice, count selected tasks and dependencies, mark each incomplete in-scope task CRITICAL, and list unrelated unchecked tasks as remaining parent work. Show the parent's `progress` separately. If a selected task cannot be located or an unidentified checkbox could belong to it, mark the slice check not verified.
 
    **Spec Coverage**:
    - If status marks the spec artifact skipped by `skip_specs: true`, or the schema defines no spec artifact (no artifact whose `artifactPaths.<id>.outputPath` is under `specs/`), report the spec-dependent checks as not applicable.
    - Otherwise, `contextFiles` is keyed by artifact id, and artifact ids come from the active schema, so do not assume an id such as `specs`. The spec artifacts are those whose `artifactPaths.<id>.outputPath` is under `specs/`; read their files from `contextFiles.<id>`. If those spec files are absent or empty, mark **Spec Coverage**, **Requirement Implementation Mapping**, and **Scenario Coverage** as not verified; do not treat any of them as clean.
    - If delta specs exist in those spec files:
-     - Extract all requirements (marked with "### Requirement:", or listed as `FROM:`/`TO:` pairs under `## RENAMED Requirements`) and note the delta section each one sits under: `## ADDED`, `## MODIFIED`, `## REMOVED`, or `## RENAMED Requirements`. The section decides what the check looks for.
+     - Extract all requirements (marked with "### Requirement:", or listed as `FROM:`/`TO:` pairs under `## RENAMED Requirements`) and note the delta section each one sits under: `## ADDED`, `## MODIFIED`, `## REMOVED`, or `## RENAMED Requirements`. Retain only the requirements and scenarios mapped to the verification scope for all subsequent checks and counts. Identify uncovered or ambiguous obligations explicitly. A partially covered requirement can support only a scoped verdict. The section decides what the check looks for.
      - For each ADDED or MODIFIED requirement (for MODIFIED, check the text in the delta, not the old wording):
        - Search codebase for keywords related to the requirement
        - Assess if implementation likely exists
@@ -158,7 +159,7 @@ Verify that an implementation matches the change artifacts (specs, tasks, design
    If the delta specs are readable and contain at least one REMOVED or RENAMED requirement but no ADDED or MODIFIED requirements (the change only removes or renames requirements), report **Requirement Implementation Mapping** and **Scenario Coverage** as **Not applicable**. The REMOVED and RENAMED checks under Spec Coverage are the evidence for such a change (each REMOVED and RENAMED entry with a usable baseline is checked there against its baseline behavior, and an entry already marked not verified there stays not verified), so do not mark these two checks as not verified. A delta spec with no parseable requirements at all is unusable evidence, not a removal-only change: mark these checks as not verified.
 
    **Requirement Implementation Mapping**:
-   - For each ADDED or MODIFIED requirement from delta specs (REMOVED entries, and RENAMED entries without a MODIFIED block, were settled under Spec Coverage):
+   - For each in-scope ADDED or MODIFIED requirement from delta specs (REMOVED entries, and RENAMED entries without a MODIFIED block, were settled under Spec Coverage):
      - Search codebase for implementation evidence
      - If found, note file paths and line ranges
      - Assess if implementation matches requirement intent
@@ -167,7 +168,7 @@ Verify that an implementation matches the change artifacts (specs, tasks, design
        - Recommendation: "Review <file>:<lines> against requirement X"
 
    **Scenario Coverage**:
-   - For each scenario under an ADDED or MODIFIED requirement in delta specs (marked with "#### Scenario:"):
+   - For each in-scope scenario under an ADDED or MODIFIED requirement in delta specs (marked with "#### Scenario:"):
      - Check if conditions are handled in code
      - Check if tests exist covering the scenario
      - If scenario appears uncovered:
@@ -180,7 +181,7 @@ Verify that an implementation matches the change artifacts (specs, tasks, design
    **Design Adherence**:
    - If the schema defines no design artifact (no artifact with id `design`, and none whose `artifactPaths.<id>.outputPath` is or ends in `design.md`), report **Design Adherence** as not applicable.
    - If the design artifact's `contextFiles.<id>` file exists:
-     - Extract key decisions (look for sections like "Decision:", "Approach:", "Architecture:")
+     - Extract the in-scope decisions (look for sections like "Decision:", "Approach:", "Architecture:")
      - Verify implementation follows those decisions
      - If contradiction detected:
        - Add WARNING: "Design decision not followed: <decision>"
@@ -216,7 +217,7 @@ Verify that an implementation matches the change artifacts (specs, tasks, design
    **Issues by Priority**:
 
    1. **CRITICAL** (Must fix before archive):
-      - Incomplete tasks
+      - Incomplete in-scope tasks
       - Missing requirement implementations
       - Removed requirements still implemented
       - Renamed requirements whose behavior is no longer implemented
@@ -233,12 +234,8 @@ Verify that an implementation matches the change artifacts (specs, tasks, design
       - Each with specific recommendation
 
    **Final Assessment**:
-   - If CRITICAL issues: "X critical issue(s) found. Fix before archiving." If any check was skipped, also name every skipped check and its reason.
-   - If no CRITICAL issues, one or more warnings, and no checks were skipped: "No critical issues. Y warning(s) to consider. Ready for archive (with noted improvements)."
-   - If only suggestions and no checks were skipped: "No critical issues or warnings. Z suggestion(s) to consider. Ready for archive (with noted improvements)."
-   - If no issues and no checks were skipped: "All checks passed. Ready for archive."
-   - If any check was skipped and there are no CRITICAL issues: do not claim readiness. Say "No critical issues found in the checks that ran. <check(s)> not verified: <reason>." Include the warning count when nonzero.
-   - Include the suggestion count when nonzero in every final assessment.
+   - Report critical findings, warnings and suggestions with their counts. For every missing or skipped applicable check, name the check and its reason and limit the verdict to the checks that ran.
+   - When all applicable checks passed, report `Technical verification passed for the assigned slice` with its task IDs, or `Technical verification passed for the whole change` for a whole-change review. List any accepted warnings or follow-ups. Neither verdict authorizes synchronization or archiving. Archive evaluates merge and acceptance separately on the accepted target branch.
 
 **Verification Heuristics**
 

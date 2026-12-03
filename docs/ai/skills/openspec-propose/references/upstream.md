@@ -1,10 +1,10 @@
 ---
 source_name: Fission-AI/OpenSpec (openspec-propose)
-source_url: https://github.com/Fission-AI/OpenSpec/tree/v2.2.0/skills/openspec-propose
+source_url: https://github.com/Fission-AI/OpenSpec/tree/1cd87c4e811dbfe6f3bd380fe111aafa2fee017e/skills/openspec-propose
 source_type: github
 upstream_path: skills/openspec-propose/
-skills_lock_hash: d443ecb16e4d964fb9fe4fbca8e5a50320279c81d0539ac50d8edb2304da9bbe
-last_reviewed: 2026-11-25
+skills_lock_hash: f393ab60e8b9f7d1395ee56539d231008ea24241ed693cd08ea1ade144cf8b46
+last_reviewed: 2026-12-03
 ---
 
 # Upstream: openspec-propose
@@ -12,16 +12,16 @@ last_reviewed: 2026-11-25
 Canonical copy in this repo: `docs/ai/skills/openspec-propose/` (mirrored to `.agents/skills/`, `.cursor/skills/`, and `.claude/skills/` via `bun run skills:sync`).
 
 - **Repository:** https://github.com/Fission-AI/OpenSpec
-- **Ref:** `v2.2.0`
-- **Commit reviewed:** `f1cd852f4edce22b8df9548a4df889172ca8ff25`
+- **Ref:** `@fission-ai/openspec@2.3.0`
+- **Commit reviewed:** `1cd87c4e811dbfe6f3bd380fe111aafa2fee017e`
 - **Upstream path:** `skills/openspec-propose/`
 - **Lock skillPath:** `skills/openspec-propose/SKILL.md`
-- **Computed hash:** `d443ecb16e4d964fb9fe4fbca8e5a50320279c81d0539ac50d8edb2304da9bbe`
+- **Computed hash:** `f393ab60e8b9f7d1395ee56539d231008ea24241ed693cd08ea1ade144cf8b46`
 
 ## Refresh from upstream
 
-1. Run `bun run skills:refresh-upstream`.
-2. The script clones `https://github.com/Fission-AI/OpenSpec.git` at `v2.2.0`, verifies the upstream skill directory exists, copies the full skill directory into `docs/ai/skills/openspec-propose/`, and updates this metadata.
+1. Run `node scripts/refresh-upstream-skills.mjs --only=Fission-AI/OpenSpec`.
+2. The script clones `https://github.com/Fission-AI/OpenSpec.git` at `@fission-ai/openspec@2.3.0`, verifies the upstream skill directory exists, copies the full skill directory into `docs/ai/skills/openspec-propose/`, and updates this metadata.
 3. Run `bun run skills:sync` and `bun run skills:verify` to refresh runtime mirrors.
 
 ## Notes for maintainers

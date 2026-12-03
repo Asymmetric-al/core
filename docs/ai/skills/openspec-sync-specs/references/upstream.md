@@ -1,10 +1,10 @@
 ---
 source_name: Fission-AI/OpenSpec (openspec-sync-specs)
-source_url: https://github.com/Fission-AI/OpenSpec/tree/v2.2.0/skills/openspec-sync-specs
+source_url: https://github.com/Fission-AI/OpenSpec/tree/1cd87c4e811dbfe6f3bd380fe111aafa2fee017e/skills/openspec-sync-specs
 source_type: github
 upstream_path: skills/openspec-sync-specs/
-skills_lock_hash: abad850be1b643b3306de032ff352b02cdc138df932653e24bc3251716a49933
-last_reviewed: 2026-11-25
+skills_lock_hash: 2d35e2a3c190d3defd3eaa7a7524525cefde117b3f714fa83545358c08d8771b
+last_reviewed: 2026-12-03
 ---
 
 # Upstream: openspec-sync-specs
@@ -12,16 +12,16 @@ last_reviewed: 2026-11-25
 Canonical copy in this repo: `docs/ai/skills/openspec-sync-specs/` (mirrored to `.agents/skills/`, `.cursor/skills/`, and `.claude/skills/` via `bun run skills:sync`).
 
 - **Repository:** https://github.com/Fission-AI/OpenSpec
-- **Ref:** `v2.2.0`
-- **Commit reviewed:** `f1cd852f4edce22b8df9548a4df889172ca8ff25`
+- **Ref:** `@fission-ai/openspec@2.3.0`
+- **Commit reviewed:** `1cd87c4e811dbfe6f3bd380fe111aafa2fee017e`
 - **Upstream path:** `skills/openspec-sync-specs/`
 - **Lock skillPath:** `skills/openspec-sync-specs/SKILL.md`
-- **Computed hash:** `abad850be1b643b3306de032ff352b02cdc138df932653e24bc3251716a49933`
+- **Computed hash:** `2d35e2a3c190d3defd3eaa7a7524525cefde117b3f714fa83545358c08d8771b`
 
 ## Refresh from upstream
 
-1. Run `bun run skills:refresh-upstream`.
-2. The script clones `https://github.com/Fission-AI/OpenSpec.git` at `v2.2.0`, verifies the upstream skill directory exists, copies the full skill directory into `docs/ai/skills/openspec-sync-specs/`, and updates this metadata.
+1. Run `node scripts/refresh-upstream-skills.mjs --only=Fission-AI/OpenSpec`.
+2. The script clones `https://github.com/Fission-AI/OpenSpec.git` at `@fission-ai/openspec@2.3.0`, verifies the upstream skill directory exists, copies the full skill directory into `docs/ai/skills/openspec-sync-specs/`, and updates this metadata.
 3. Run `bun run skills:sync` and `bun run skills:verify` to refresh runtime mirrors.
 
 ## Notes for maintainers

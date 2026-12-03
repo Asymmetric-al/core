@@ -1,6 +1,34 @@
 # Agent Skills Maintenance Log
 
-Last updated: 2026-12-01
+Last updated: 2026-12-03
+
+## OpenSpec skills for 2.3.0 — 2026-12-03
+
+Refreshed the router and seven workflows from the published package's source
+commit `1cd87c4e811dbfe6f3bd380fe111aafa2fee017e`. The annotated
+`@fission-ai/openspec@2.3.0` tag and npm build provenance resolve to that
+commit. The router's former `without-skills.md` fallback was removed upstream.
+Core's adaptations preserve the local CLI and spec-driven schema, scope Apply
+and Verify to assigned tasks, and require a merged implementation and accepted
+deltas before archiving. [Release changelog](https://github.com/Fission-AI/OpenSpec/blob/1cd87c4e811dbfe6f3bd380fe111aafa2fee017e/CHANGELOG.md)
+
+## Next.js skills for 16.5.0 — 2026-12-03
+
+Refreshed the six installed Next.js skills from the [release tag](https://github.com/vercel/next.js/tree/v16.5.0/skills)
+at `62f94d4a9a8fc30e79a6295413cfeba462ab75ac`. Each file staged by
+`skills@1.5.7` matched its Git blob before applying Core's overlays. The
+bundle optimizer now traces server-owned modules in browser outputs using its
+new client-dependencies reference. The navigation skills cover preserved
+routes, redirects and separately suspended regions. The dev loop distinguishes
+production-test servers from dev when checking readiness.
+
+The bundle overlay uses Core's product build command with `--analyze` to
+capture the actual production compilation. The six skills retain their Bun,
+test-rig and review guidance. The new upstream `next-performance` dispatcher
+points to bundle analysis and experimental request insights. Core already
+routes bundle work to the installed optimizer. For a slow server request,
+the bundled [request insights guide](../../.next-docs/app/guides/request-insights.mdx)
+covers a local dev-server trial.
 
 ## Catalog expansion, upstream refresh, and prompt-injection audit - 2026-12-01
 
