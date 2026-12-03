@@ -5,6 +5,17 @@ export interface ReencryptionReport {
   unreadable: number;
 }
 
+function failureDetail(error: unknown): string {
+  if (typeof error === "object" && error !== null) {
+    const { code, status } = error as { code?: unknown; status?: unknown };
+    if (typeof code === "string" && /^[A-Za-z0-9_]{1,32}$/.test(code))
+      return `code ${code}`;
+    if (typeof status === "number" && Number.isInteger(status))
+      return `status ${status}`;
+  }
+  return "no code";
+}
+
 export async function runReencryption(input: {
   argv: readonly string[];
   reencrypt: (options: { write: boolean }) => Promise<ReencryptionReport>;
@@ -25,7 +36,7 @@ export async function runReencryption(input: {
     return report.unreadable > 0 ? 1 : 0;
   } catch (error) {
     input.write(
-      `Re-encryption stopped: ${error instanceof Error ? error.message : "unknown error"}`,
+      `Re-encryption stopped: a read or write failed (${failureDetail(error)}).`,
     );
     return 1;
   }

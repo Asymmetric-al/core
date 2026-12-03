@@ -282,7 +282,8 @@ export const storedTenantEmailKeys: StoredTenantEmailKeys = {
     )
       .order("tenant_id", { ascending: true })
       .limit(limit);
-    if (error) throw new ApiHttpError(500, error.message);
+    if (error)
+      throw new ApiHttpError(500, error.message, undefined, error.code);
     return (
       (data ?? []) as Array<{
         tenant_id: string;
@@ -301,7 +302,8 @@ export const storedTenantEmailKeys: StoredTenantEmailKeys = {
       .eq("tenant_id", tenantId)
       .eq("resend_api_key_encrypted", expected)
       .select("tenant_id");
-    if (error) throw new ApiHttpError(500, error.message);
+    if (error)
+      throw new ApiHttpError(500, error.message, undefined, error.code);
     return (data ?? []).length > 0;
   },
 };
