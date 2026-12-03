@@ -633,7 +633,7 @@ describe("ci-integration workflow contract", () => {
     );
     expect(
       cmsSteps.map(({ jobId }) => jobId),
-      `steps that run test:e2e:cms: ${cmsSteps.map(({ label }) => label).join(", ")}`,
+      `steps that run "bun run test:e2e:cms": ${cmsSteps.map(({ label }) => label).join(", ") || "none"}`,
     ).toEqual(["test-e2e"]);
     const cms = cmsSteps[0]!;
     expect(
@@ -672,8 +672,9 @@ describe("ci-integration workflow contract", () => {
   it("gives the CMS step the chromium project alone and no --list, and leaves the Web Studio tenant spec out of its selection, by listing", () => {
     const steps = W.allSteps(W.loadWorkflowJobs(WORKFLOW_PATH)["test-e2e"]!);
     const index = steps.findIndex((step) => scriptArgs(step, "test:e2e:cms"));
-    const label = `test-e2e / step ${index + 1} (${steps[index]?.name})`;
-    const args = scriptArgs(steps[index] ?? {}, "test:e2e:cms") ?? [];
+    expect(index, 'a test-e2e step runs "bun run test:e2e:cms"').not.toBe(-1);
+    const label = `test-e2e / step ${index + 1} (${steps[index]!.name})`;
+    const args = scriptArgs(steps[index]!, "test:e2e:cms")!;
     expect(
       [...args.join(" ").matchAll(/--project[= ](\S+)/g)].map((m) => m[1]),
       `Playwright projects that ${label} runs`,
