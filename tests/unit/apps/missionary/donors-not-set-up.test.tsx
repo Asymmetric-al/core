@@ -134,7 +134,6 @@ beforeEach(() => {
   fixture.refetch.mockReset().mockImplementation(async () => {});
   fixture.invalidate.mockReset().mockImplementation(async () => {});
   for (const fn of Object.values(fixture.toast)) fn.mockReset();
-  vi.spyOn(console, "error").mockImplementation(() => {});
   vi.stubGlobal("matchMedia", (query: string) => ({
     matches: query.includes("max-width"),
     media: query,
@@ -180,6 +179,7 @@ describe("a write on Partners that meets the not-set-up answer (WP7 1d, issue 28
   });
 
   it("Add partner's refusal shows the notice in place of the page, with focus, and keeps the page and its typed partner mounted under it (red: a toast saying the form was already used)", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
     render(page(<DonorsPageContent />));
     fireEvent.click(screen.getByRole("button", { name: "Add partner" }));
     const dialog = await screen.findByRole("dialog", { name: "Add partner" });
@@ -203,6 +203,8 @@ describe("a write on Partners that meets the not-set-up answer (WP7 1d, issue 28
       screen.getByRole("button", { name: "Add partner", hidden: true }),
     ).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Add partner" })).toBeNull();
+    expect(logged).toHaveBeenCalledOnce();
+    expect(logged).toHaveBeenCalledWith(expect.any(String), expect.any(Error));
   });
 
   it("a Try again that meets the not-set-up answer gives the notice focus (red: focus is left on nothing)", async () => {
