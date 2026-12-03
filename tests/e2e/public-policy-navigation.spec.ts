@@ -22,7 +22,8 @@ test("policy navigation keeps the current document and its heading in view", asy
     await expect
       .poll(async () => {
         const nav = await page
-          .getByRole("navigation", { name: "Main navigation" })
+          .getByRole("banner")
+          .locator(":scope > :not(a)")
           .boundingBox();
         const box = await heading.boundingBox();
         return Boolean(nav && box && box.y >= nav.y + nav.height);

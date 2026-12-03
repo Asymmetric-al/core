@@ -34,12 +34,17 @@ export interface AdminCrmReportParams {
 export function parseAdminCrmReportParams(
   searchParams: URLSearchParams,
 ): AdminCrmReportParams {
+  const slice = reportSliceSchema.parse(searchParams.get("slice") ?? undefined);
   return {
     filters: {
       dateFrom: cleanDate(searchParams.get("dateFrom")),
       dateTo: cleanDate(searchParams.get("dateTo")),
       search: searchParams.get("q")?.trim() || null,
+      fundKind:
+        slice === "funds" && searchParams.get("fundKind") === "organization"
+          ? "organization"
+          : null,
     },
-    slice: reportSliceSchema.parse(searchParams.get("slice") ?? undefined),
+    slice,
   };
 }

@@ -427,21 +427,16 @@ export function DonorDashboardMainBody() {
           <div className="grid w-44 min-w-0 grid-cols-1 sm:w-52">
             {portalLoading ? (
               <Skeleton className="h-9 w-full pointer-coarse:h-11" />
-            ) : (
-              <Link
-                href={giveAgain ? giveHref(giveAgain.id) : "/workers"}
-                className={buttonVariants()}
-              >
+            ) : giveAgain ? (
+              <Link href={giveHref(giveAgain.id)} className={buttonVariants()}>
                 <span
                   className="line-clamp-2 whitespace-normal text-xs leading-tight sm:line-clamp-1 sm:text-sm"
-                  title={giveAgain?.name}
+                  title={giveAgain.name}
                 >
-                  {giveAgain
-                    ? `Give to ${giveAgain.name} again`
-                    : "Find a missionary"}
+                  {`Give to ${giveAgain.name} again`}
                 </span>
               </Link>
-            )}
+            ) : null}
           </div>
           <div className="grid min-h-9 w-40 shrink-0 sm:w-64 pointer-coarse:min-h-11">
             {showStatementSlot && portalLoading ? (

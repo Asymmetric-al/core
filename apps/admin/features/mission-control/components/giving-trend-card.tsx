@@ -136,7 +136,7 @@ const TrendChart = dynamic<{ data: TrendPoint[]; compact: Intl.NumberFormat }>(
  * comes from the same gifts, so it uses the same notice.
  */
 export function mixedCurrencyNotice(
-  trend: GivingTrend,
+  trend: Pick<GivingTrend, "currency" | "currencies">,
   totals: string,
 ): string | null {
   if (trend.currency || trend.currencies.length === 0) return null;

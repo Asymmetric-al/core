@@ -1,7 +1,6 @@
 "use client";
 
 import { formatMoney, isSupportedCurrency } from "@asym/api/money";
-import { TenantLink as Link } from "@asym/auth/tenant-navigation";
 import {
   useCreateDonorBillingPortalSession,
   useDonorPortalSnapshot,
@@ -12,7 +11,7 @@ import {
 import { useWithinViewTransitionRouteLayer } from "@asym/lib/view-transitions";
 import { PageHeader } from "@asym/ui/components/page-header";
 import { Badge } from "@asym/ui/components/shadcn/badge";
-import { Button, buttonVariants } from "@asym/ui/components/shadcn/button";
+import { Button } from "@asym/ui/components/shadcn/button";
 import { Card, CardContent } from "@asym/ui/components/shadcn/card";
 import {
   Empty,
@@ -302,8 +301,8 @@ export default function WalletPage() {
                 : "When you give, you can save a card for next time."}
             </EmptyDescription>
           </EmptyHeader>
-          <EmptyContent>
-            {showLinked ? (
+          {showLinked ? (
+            <EmptyContent>
               <Button
                 variant="outline"
                 onClick={() => void openPortal()}
@@ -315,12 +314,8 @@ export default function WalletPage() {
                 ) : null}
                 View payment methods in Stripe
               </Button>
-            ) : (
-              <Link href="/workers" className={buttonVariants()}>
-                Find a missionary
-              </Link>
-            )}
-          </EmptyContent>
+            </EmptyContent>
+          ) : null}
         </Empty>
       ) : (
         <ul className="space-y-3" aria-label="Saved payment methods">

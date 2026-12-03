@@ -954,10 +954,40 @@ async function findMissingReferenceIds(input: {
   return input.ids.filter((id) => !found.has(id));
 }
 
+async function findUnavailableNewFundIds(input: {
+  supabaseAdmin: SupabaseAdmin;
+  tenantId: string;
+  ids: string[];
+}): Promise<string[]> {
+  const ids = input.ids.filter(isUuid);
+  if (ids.length === 0) return [];
+  const { data, error } = await input.supabaseAdmin
+    .from("funds")
+    .select("id, is_active, public_visibility")
+    .eq("tenant_id", input.tenantId)
+    .in("id", ids);
+  if (error) {
+    throw new Error(error.message);
+  }
+  return (
+    (data ?? []) as Array<{
+      id: string;
+      is_active: boolean | null;
+      public_visibility: string | null;
+    }>
+  )
+    .filter(
+      (fund) => fund.is_active === false || fund.public_visibility === "hidden",
+    )
+    .map((fund) => fund.id);
+}
+
 async function assertCorrectionReferencesExist(input: {
   supabaseAdmin: SupabaseAdmin;
   tenantId: string;
   effectiveValues: ContributionAdjustmentEffectiveValues;
+  keptFundIds: ReadonlySet<string>;
+  fundWhenNoLines: string | null;
 }): Promise<void> {
   const { fundIds, missionaryIds } = collectCorrectionReferenceIds(
     input.effectiveValues,
@@ -976,6 +1006,20 @@ async function assertCorrectionReferencesExist(input: {
         `Unknown fund for this organization: ${missing.join(", ")}.`,
       );
     }
+  }
+
+  const unavailable = await findUnavailableNewFundIds({
+    supabaseAdmin: input.supabaseAdmin,
+    tenantId: input.tenantId,
+    ids: uniqueReferenceIds([...fundIds, input.fundWhenNoLines]).filter(
+      (id) => !input.keptFundIds.has(id),
+    ),
+  });
+  if (unavailable.length > 0) {
+    throw new ApiHttpError(
+      400,
+      `A closed or hidden fund can't be chosen as a new destination: ${unavailable.join(", ")}. Keep the gift's own fund or choose an open one.`,
+    );
   }
 
   if (missionaryIds.length > 0) {
@@ -1733,6 +1777,17 @@ export async function applyContributionCorrection(input: {
     supabaseAdmin: input.supabaseAdmin,
     tenantId: input.tenantId,
     effectiveValues,
+    keptFundIds: new Set(
+      uniqueReferenceIds(
+        before.designations.lines.length > 0
+          ? before.designations.lines.map((line) => line.fundId)
+          : [before.effective.fundId],
+      ),
+    ),
+    fundWhenNoLines:
+      effectiveValues.designationLines?.length === 0
+        ? before.effective.fundId
+        : null,
   });
 
   const affectedFields = computeReceiptAffectedFields(effectiveValues);

@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 
 import { PERF, loadSpec, read, runOne, sha256 } from "./harness";
 
-const [HOME, LOGIN] = [/^Homepage LCP/, /^Login page LCP/];
+const [HOME, LOGIN] = [/^Public page LCP/, /^Login page LCP/];
 const url = "http://app.test/_next/static/chunks/main-abc.js";
 const HEAD = "0672b47ea6fdacbaf71d37d896409e08a872536987c7968ab6c3c67bea47929a";
 const ASSET = { url, cacheControl: "public, max-age=31536000, immutable" };
@@ -34,7 +34,7 @@ describe("#2225 C4 perf budgets", () => {
     }
   });
 
-  it("criterion 6: the homepage test listens first and records assets; no cache test", async () => {
+  it("criterion 6: the public page test listens first and records assets; no cache test", async () => {
     expect(read(PERF)).not.toMatch(
       /Static assets should have cache headers|Edge Caching/,
     );

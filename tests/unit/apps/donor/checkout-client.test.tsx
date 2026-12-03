@@ -627,6 +627,7 @@ describe("AL-2681 PR 2b: the guest checkout page", () => {
         "Choose a missionary or project to give to, then come back to give.",
       ),
     ).toBeTruthy();
+    expect(screen.queryAllByRole("link")).toEqual([]);
     expect(screen.queryByTestId("payment-element")).toBeNull();
     expect(calls).toEqual([]);
   });

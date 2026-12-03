@@ -1,0 +1,359 @@
+/** @vitest-environment jsdom */
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import FundsPage from "../../../../../apps/admin/app/(app)/settings/funds/page-client";
+import {
+  QueryClient,
+  QueryClientProvider,
+} from "../../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
+
+const h = vi.hoisted(() => ({
+  capabilities: ["contributions.manage_settings"] as string[] | undefined,
+  fetch: vi.fn(),
+  listStatus: 200,
+}));
+
+vi.mock("@asym/lib/mission-control/context", () => ({
+  useMC: () => ({ role: "admin", capabilities: h.capabilities }),
+}));
+
+vi.mock("@asym/database/own-api", () => ({
+  ownApiFetch: h.fetch,
+}));
+
+vi.mock("sonner", () => ({
+  toast: { success: vi.fn(), error: vi.fn() },
+}));
+
+const GENERAL = "aaaaaaaa-0000-4000-8000-00000000000a";
+const BUILDING = "aaaaaaaa-0000-4000-8000-00000000000b";
+const STARTER = "aaaaaaaa-0000-4000-8000-00000000000c";
+const OLD = "aaaaaaaa-0000-4000-8000-00000000000d";
+
+function fund(id: string, name: string, overrides: Record<string, unknown>) {
+  return {
+    id,
+    tenant_id: "11111111-1111-4111-8111-111111111111",
+    legal_entity_id: null,
+    name,
+    currency: "usd",
+    fund_kind: "organization",
+    public_visibility: "hidden",
+    restriction_class: "unrestricted",
+    public_note: null,
+    is_active: true,
+    shortcut_rank: null,
+    created_at: "2026-12-01T00:00:00.000Z",
+    updated_at: "2026-12-01T00:00:00.000Z",
+    ...overrides,
+  };
+}
+
+let funds = [] as Array<ReturnType<typeof fund>>;
+
+function defaultFunds() {
+  return [
+    fund(GENERAL, "General Fund", {
+      public_visibility: "listed",
+      public_note: "Where the need is greatest",
+      shortcut_rank: 1,
+    }),
+    fund(BUILDING, "Building Fund", {
+      public_visibility: "direct_link_only",
+      restriction_class: "purpose_restricted",
+      shortcut_rank: 2,
+    }),
+    fund(STARTER, "Organization fund", {}),
+    fund(OLD, "Old Appeal", { is_active: false }),
+  ];
+}
+
+function respond(status: number, body: unknown) {
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    json: async () => body,
+  };
+}
+
+function writes(method: string, path?: string) {
+  return h.fetch.mock.calls.filter(
+    ([url, init]) =>
+      (init as RequestInit | undefined)?.method === method &&
+      (path === undefined || url === path),
+  );
+}
+
+function bodyOf(call: unknown[] | undefined) {
+  return JSON.parse(String((call?.[1] as RequestInit).body));
+}
+
+let client: QueryClient;
+
+beforeEach(() => {
+  h.capabilities = ["contributions.manage_settings"];
+  h.listStatus = 200;
+  funds = defaultFunds();
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  h.fetch
+    .mockReset()
+    .mockImplementation(async (url: string, init?: RequestInit) => {
+      const method = init?.method ?? "GET";
+      if (method === "GET" && url === "/api/admin/organization-funds") {
+        return h.listStatus === 200
+          ? respond(200, { funds })
+          : respond(h.listStatus, { error: "Forbidden" });
+      }
+      return respond(method === "POST" ? 201 : 200, { fund: funds[0] });
+    });
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+  vi.stubGlobal("matchMedia", (media: string) => ({
+    media,
+    matches: false,
+    addEventListener() {},
+    removeEventListener() {},
+  }));
+});
+
+afterEach(() => {
+  cleanup();
+  client.clear();
+  vi.unstubAllGlobals();
+});
+
+function show() {
+  return render(
+    <QueryClientProvider client={client}>
+      <FundsPage />
+    </QueryClientProvider>,
+  );
+}
+
+async function loaded() {
+  const view = show();
+  await view.findByRole("list", { name: "Organization funds" });
+  return view;
+}
+
+function itemOf(view: ReturnType<typeof show>, name: string) {
+  const list = view.getByRole("list", { name: "Organization funds" });
+  return within(list)
+    .getAllByRole("listitem")
+    .find((item) => item.textContent?.includes(name))!;
+}
+
+describe("AL-2681 WP8d PR 2: /settings/funds, for the organization's administrator", () => {
+  it("shows the no-access note and asks nothing without contributions.manage_settings", async () => {
+    h.capabilities = ["admin.reports.view", "admin.gifts.manage"];
+    const view = show();
+    expect(view.getByRole("heading", { level: 1, name: "Funds" })).toBeTruthy();
+    expect(view.getByText("No access to Funds")).toBeTruthy();
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(h.fetch).not.toHaveBeenCalled();
+  });
+
+  it("shows the no-access note when the server refuses with 403", async () => {
+    h.listStatus = 403;
+    const view = show();
+    expect(await view.findByText("No access to Funds")).toBeTruthy();
+  });
+
+  it("lists every organization fund, the hidden starter and the closed one included, with its class and visibility", async () => {
+    const view = await loaded();
+    expect(itemOf(view, "General Fund").textContent).toContain(
+      "Listed publicly",
+    );
+    expect(itemOf(view, "General Fund").textContent).toContain(
+      "Where the need is greatest",
+    );
+    expect(itemOf(view, "Building Fund").textContent).toContain(
+      "Purpose-restricted",
+    );
+    expect(itemOf(view, "Building Fund").textContent).toContain(
+      "Direct link only",
+    );
+    expect(itemOf(view, "Organization fund").textContent).toContain("Hidden");
+    expect(itemOf(view, "Old Appeal").textContent).toContain("Closed");
+    expect(
+      within(itemOf(view, "Old Appeal")).queryByRole("button", {
+        name: /^Pin /,
+      }),
+    ).toBeNull();
+
+    const pinned = view.getByRole("list", { name: "Pinned funds" });
+    expect(
+      within(pinned)
+        .getAllByRole("listitem")
+        .map((item) => item.textContent),
+    ).toEqual([
+      expect.stringContaining("General Fund"),
+      expect.stringContaining("Building Fund"),
+    ]);
+  });
+
+  it("pins, reorders and unpins with the whole order each time", async () => {
+    const view = await loaded();
+    const path = "/api/admin/organization-funds/shortcuts";
+
+    fireEvent.click(
+      view.getByRole("button", { name: "Pin Organization fund" }),
+    );
+    await waitFor(() => expect(writes("PUT", path)).toHaveLength(1));
+    expect(bodyOf(writes("PUT", path)[0])).toEqual({
+      fundIds: [GENERAL, BUILDING, STARTER],
+    });
+
+    fireEvent.click(
+      view.getByRole("button", { name: "Move Building Fund up" }),
+    );
+    await waitFor(() => expect(writes("PUT", path)).toHaveLength(2));
+    expect(bodyOf(writes("PUT", path)[1])).toEqual({
+      fundIds: [BUILDING, GENERAL],
+    });
+
+    fireEvent.click(view.getByRole("button", { name: "Unpin General Fund" }));
+    await waitFor(() => expect(writes("PUT", path)).toHaveLength(3));
+    expect(bodyOf(writes("PUT", path)[2])).toEqual({ fundIds: [BUILDING] });
+  });
+
+  it("offers no seventh pin", async () => {
+    funds = [
+      ...Array.from({ length: 6 }, (_, index) =>
+        fund(
+          `bbbbbbbb-0000-4000-8000-00000000000${index}`,
+          `Pinned ${index + 1}`,
+          { shortcut_rank: index + 1 },
+        ),
+      ),
+      fund(STARTER, "Organization fund", {}),
+    ];
+    const view = await loaded();
+    const pin = view.getByRole("button", { name: "Pin Organization fund" });
+    expect(pin.hasAttribute("disabled")).toBe(true);
+    expect(view.getByText(/Six funds are pinned/)).toBeTruthy();
+  });
+
+  it("needs a reason to hide a listed fund, and warns about Web Studio", async () => {
+    const view = await loaded();
+    fireEvent.click(
+      view.getByRole("button", { name: "Change visibility of General Fund" }),
+    );
+    const dialog = await view.findByRole("dialog");
+    fireEvent.click(within(dialog).getByRole("radio", { name: "Hidden" }));
+    expect(dialog.textContent).toMatch(/Web Studio/);
+    expect(dialog.textContent).toMatch(
+      /Pages already public that give to this fund stay public, and\s+their Give link stops working until the page is published\s+again without it\./,
+    );
+
+    const save = within(dialog).getByRole("button", {
+      name: "Save visibility",
+    });
+    fireEvent.click(save);
+    expect(writes("POST")).toHaveLength(0);
+    expect(within(dialog).getByText(/Give a reason/)).toBeTruthy();
+
+    fireEvent.change(within(dialog).getByRole("textbox", { name: "Reason" }), {
+      target: { value: "Campaign ended" },
+    });
+    fireEvent.click(save);
+    const path = `/api/admin/organization-funds/${GENERAL}/visibility`;
+    await waitFor(() => expect(writes("POST", path)).toHaveLength(1));
+    expect(bodyOf(writes("POST", path)[0])).toEqual({
+      publicVisibility: "hidden",
+      reason: "Campaign ended",
+    });
+  });
+
+  it("needs a reason to close a fund, and warns about public giving, shortcuts and Web Studio", async () => {
+    const view = await loaded();
+    fireEvent.click(view.getByRole("button", { name: "Close Building Fund" }));
+    const dialog = await view.findByRole("alertdialog");
+    expect(dialog.textContent).toMatch(/Web Studio/);
+    expect(dialog.textContent).toMatch(/shortcut/i);
+    expect(dialog.textContent).toMatch(
+      /Pages already public that give to this fund stay public,\s+and their Give link stops working until the page is published\s+again without it\./,
+    );
+
+    const close = within(dialog).getByRole("button", { name: "Close fund" });
+    fireEvent.click(close);
+    expect(writes("POST")).toHaveLength(0);
+
+    fireEvent.change(within(dialog).getByRole("textbox", { name: "Reason" }), {
+      target: { value: "Building finished" },
+    });
+    fireEvent.click(close);
+    const path = `/api/admin/organization-funds/${BUILDING}/close`;
+    await waitFor(() => expect(writes("POST", path)).toHaveLength(1));
+    expect(bodyOf(writes("POST", path)[0])).toEqual({
+      reason: "Building finished",
+    });
+  });
+
+  it("creates a fund with its class, visibility and public note", async () => {
+    const view = await loaded();
+    fireEvent.click(view.getByRole("button", { name: "New fund" }));
+    const dialog = await view.findByRole("dialog");
+    fireEvent.change(within(dialog).getByRole("textbox", { name: "Name" }), {
+      target: { value: "Mercy Fund" },
+    });
+    fireEvent.click(
+      within(dialog).getByRole("radio", { name: "Purpose-restricted" }),
+    );
+    fireEvent.click(
+      within(dialog).getByRole("radio", { name: "Listed publicly" }),
+    );
+    fireEvent.change(
+      within(dialog).getByRole("textbox", { name: "Public note" }),
+      { target: { value: "Help in hard times" } },
+    );
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Create fund" }),
+    );
+
+    const path = "/api/admin/organization-funds";
+    await waitFor(() => expect(writes("POST", path)).toHaveLength(1));
+    expect(bodyOf(writes("POST", path)[0])).toEqual({
+      name: "Mercy Fund",
+      restrictionClass: "purpose_restricted",
+      publicVisibility: "listed",
+      publicNote: "Help in hard times",
+    });
+  });
+
+  it("edits a fund's name, class and public note", async () => {
+    const view = await loaded();
+    fireEvent.click(view.getByRole("button", { name: "Edit General Fund" }));
+    const dialog = await view.findByRole("dialog");
+    const name = within(dialog).getByRole("textbox", { name: "Name" });
+    expect((name as HTMLInputElement).value).toBe("General Fund");
+    fireEvent.change(name, { target: { value: "General Ministry Fund" } });
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Save changes" }),
+    );
+
+    const path = `/api/admin/organization-funds/${GENERAL}`;
+    await waitFor(() => expect(writes("PATCH", path)).toHaveLength(1));
+    expect(bodyOf(writes("PATCH", path)[0])).toEqual({
+      name: "General Ministry Fund",
+      restrictionClass: "unrestricted",
+      publicNote: "Where the need is greatest",
+    });
+  });
+});

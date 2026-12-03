@@ -12,10 +12,7 @@ export default function PrivacyPolicyPage() {
   return (
     <>
       <BreadcrumbJsonLd
-        items={[
-          { name: "Home", href: "/" },
-          { name: "Privacy Policy", href: "/privacy" },
-        ]}
+        items={[{ name: "Privacy Policy", href: "/privacy" }]}
       />
       <LegalPageShell
         currentRoute="privacy"

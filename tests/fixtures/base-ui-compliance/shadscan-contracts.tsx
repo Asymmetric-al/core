@@ -109,8 +109,7 @@ export function ShadscanContracts() {
           siteName="GiveHope"
           shortName="GH"
           navLinks={[{ label: "Workers", href: "#main-content" }]}
-          ctaLabel="Give"
-          ctaHref="#main-content"
+          cta={{ label: "Give", href: "#main-content" }}
         />
       ) : mode === "map" ? (
         <WhereWeWorkMap />
