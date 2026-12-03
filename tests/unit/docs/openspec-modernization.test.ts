@@ -243,6 +243,51 @@ describe("OpenSpec skill provenance", () => {
     ).toContain("bun run openspec -- lifecycle actions");
   });
 
+  it("advertises only the seven curated workflow destinations", () => {
+    const router = readRepoFile("docs/ai/skills/openspec/SKILL.md");
+    expect(router).not.toContain("verify (optional)");
+    expect(router).toContain("independent whole-change verification");
+    const operative = router
+      .split("**Pick the skill**")[1]
+      .split("**Several steps at once**")[0];
+    const routes = [
+      ...operative.matchAll(/^\|[^\n]*?`(openspec-[a-z-]+)`\s*\|$/gm),
+    ].map((row) => row[1]);
+    expect(routes.sort()).toEqual(
+      SELECTED_OPENSPEC_SKILLS.filter((name) => name !== "openspec").sort(),
+    );
+    expect(operative).toContain("one artifact at a time");
+    expect(operative).toContain("archive one named, accepted change at a time");
+    expect(operative).toContain(
+      "only if a skill listed in the table is missing",
+    );
+  });
+
+  it("requires a valid current Apply read before handling an already-complete or newly-completed change", () => {
+    const apply = readRepoFile("docs/ai/skills/openspec-apply-change/SKILL.md");
+    const states = apply
+      .split("**Handle states:**")[1]
+      .split("Treat `context`")[0];
+    expect(states.indexOf("`lifecycleError`")).toBeGreaterThanOrEqual(0);
+    expect(states.indexOf("`lifecycleError`")).toBeLessThan(
+      states.indexOf('`state: "all_done"`'),
+    );
+    expect(states).toContain("stop before any lifecycle action");
+    expect(apply).not.toContain(
+      "Ignore `lifecycle` and `lifecycleError` on these reruns",
+    );
+    const final = apply
+      .split("**On completion or pause, show status**")[1]
+      .split("**Output During Implementation**")[0];
+    expect(final).toContain("fresh Apply instructions for the same change");
+    expect(
+      final.indexOf("stop without handling completed actions"),
+    ).toBeGreaterThanOrEqual(0);
+    expect(
+      final.indexOf("stop without handling completed actions"),
+    ).toBeLessThan(final.indexOf("handle `lifecycle.completed`"));
+  });
+
   it("preserves lifecycle boundaries and Core's merge and task-scope rules", () => {
     const apply = readRepoFile("docs/ai/skills/openspec-apply-change/SKILL.md");
     const verify = readRepoFile(

@@ -102,10 +102,11 @@ Implement tasks from an OpenSpec change.
    - Optional `lifecycle` (`before`, `completed`, `handling`) or `lifecycleError`: project lifecycle actions for this run. Older CLIs omit both. When both are absent, skip every lifecycle step below.
 
    **Handle states:**
+   - On every Apply instructions read, including resume and final status, require a successful command and valid Apply JSON for the selected change. If the read fails, required state or progress is missing, or `lifecycleError` is present, stop before any lifecycle action, edit or completion claim. Report the failure (including `issues` and `fix` when provided). Resume from Step 3 with fresh valid instructions after correction.
    - If `state: "blocked"`: show the message and pause implementation. Skip lifecycle actions.
      - If `missingArtifacts` is non-empty: show the missing artifacts and the recovery step from the CLI’s `instruction` field.
      - Otherwise, follow the CLI instruction to create or repair the schema-configured tracking file from existing planning artifacts. Do not assume another artifact is ready or start implementation while blocked.
-   - If `state: "all_done"`: report that all tracked tasks are complete and suggest review or verification as appropriate before archiving. Skip `lifecycle.before`. If `lifecycle.completed` is present, read every `contextFiles` path first, then handle it following `lifecycle.handling`. If `lifecycleError` is present, report it and finish.
+   - If `state: "all_done"` after the checks above, read every `contextFiles` path first. If any is unavailable, stop and report it. Report the tracked completion and suggest review or verification. Skip `lifecycle.before`, handle `lifecycle.completed` once when configured and end this Apply run here.
    - Otherwise: proceed to implementation
 
    Treat `context` as a required prompt-level input. Read and consider it, and
@@ -156,7 +157,7 @@ Implement tasks from an OpenSpec change.
    - Rerun the apply instructions and confirm that task is now done and progress changed
    - Continue to the next in-scope task. When the assigned slice is finished, report its evidence and the remaining task IDs.
 
-   Ignore `lifecycle` and `lifecycleError` on these reruns. Lifecycle actions come only from the Step 3 read.
+   Apply the Step 3 validity and error checks on every rerun, before further edits or actions. Keep the run’s lifecycle actions from Step 3. If the current lifecycle instructions differ, stop and resume from a fresh Step 3 read; report any actions already handled.
 
    **Pause if:**
    - Task is unclear → ask for clarification
@@ -170,7 +171,7 @@ Implement tasks from an OpenSpec change.
    Display:
    - Tasks completed this session
    - Overall progress: "N/M tasks complete"
-   - If all done (the latest apply response has `state: "all_done"` on tracked schemas, or implementation finished without pausing on schemas without task tracking): report completion and suggest review or verification as appropriate before archiving. Then, if `lifecycle.completed` from Step 3 is present, handle it once following `lifecycle.handling`. If `lifecycleError` is present, report it and finish.
+   - Before reporting completion, read fresh Apply instructions for the same change. If the read fails, the JSON or required data is invalid, `lifecycleError` is present, or the lifecycle instructions differ from Step 3, stop without handling completed actions. Report the error and obtain fresh valid instructions on resume. For Core’s tracked schema, require `state: "all_done"`. A remaining task means the whole change is still active. Only after verifying completion, handle `lifecycle.completed` once using the Step 3 instructions and suggest review or verification.
    - If paused: explain why and wait for guidance. Do not handle `lifecycle.completed`.
 
 **Output During Implementation**

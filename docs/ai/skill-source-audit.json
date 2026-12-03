@@ -6711,9 +6711,9 @@
       "examinedRef": "1cd87c4e811dbfe6f3bd380fe111aafa2fee017e",
       "sourcePath": "skills/openspec/SKILL.md",
       "rawSkillHash": "1a4ca74d2376103246dfedab0cfa0d852a59d1a9a62d8964c75a59301fbbc4ac",
-      "lockHash": "0a425b2aad68e5403c77680092d581489ed15ef92a7395e58977b20ba5d42177",
-      "entrypointHash": "0a425b2aad68e5403c77680092d581489ed15ef92a7395e58977b20ba5d42177",
-      "treeHash": "3d3061a01c78fb8517128a1ced595e4a23d750a3cb017a798f154dd6dddbb897",
+      "lockHash": "d19ea9860dbbcc9322c872dd9a68d69183791e94875151a3a945cc611aaf206c",
+      "entrypointHash": "d19ea9860dbbcc9322c872dd9a68d69183791e94875151a3a945cc611aaf206c",
+      "treeHash": "0812d5f75c920cbe619e956d3ca4085c67b0ff29f103e6f3653b7d4700eb1bf5",
       "license": {
         "identifier": null,
         "status": "notice-preserved",
@@ -6725,7 +6725,7 @@
         ]
       },
       "adaptations": [
-        "OpenSpec @fission-ai/openspec@2.3.0 source, Core overlay and pinned CLI. Local-only router and references, with the obsolete fallback removed."
+        "OpenSpec @fission-ai/openspec@2.3.0 source, Core overlay and pinned CLI. Router documents whole-change acceptance, seven installed skill destinations, supported alternatives and refresh only for a missing curated skill."
       ],
       "evidence": "docs/ai/skills/openspec/references/upstream.md",
       "reviewEvidence": [
@@ -6741,7 +6741,7 @@
           ],
           "omittedOptionalFiles": [],
           "proof": [
-            "OpenSpec @fission-ai/openspec@2.3.0 source, Core overlay and pinned CLI. Local-only router and references, with the obsolete fallback removed."
+            "OpenSpec @fission-ai/openspec@2.3.0 source, Core overlay and pinned CLI. Router documents whole-change acceptance, seven installed skill destinations, supported alternatives and refresh only for a missing curated skill."
           ],
           "method": "Trusted repository formatter and explicit Core compatibility review; no imported scripts executed."
         }
@@ -6757,9 +6757,9 @@
       "examinedRef": "1cd87c4e811dbfe6f3bd380fe111aafa2fee017e",
       "sourcePath": "skills/openspec-apply-change/SKILL.md",
       "rawSkillHash": "02e0e203f76635d6bd382b6500908ab5ab319eac08dd55c1b5892c58278be5f8",
-      "lockHash": "0a710b58a9ee0033a717dedd6ea9f6c6c80d3d40046719bd61a306cdc5d28fac",
-      "entrypointHash": "0a710b58a9ee0033a717dedd6ea9f6c6c80d3d40046719bd61a306cdc5d28fac",
-      "treeHash": "64e9e102b56c9e44de8c4d0bc0dce60e3b1ab7a39b657f8ff574cb2cbc47d460",
+      "lockHash": "7bd51feadaaa6df89d001898177306547ef4eccf02f69c70eb50c9247c92d232",
+      "entrypointHash": "7bd51feadaaa6df89d001898177306547ef4eccf02f69c70eb50c9247c92d232",
+      "treeHash": "f4239c4a84c5cdb4b72ff9686b985a922d661c5ef86d6a2caae35d9a188e81d0",
       "license": {
         "identifier": null,
         "status": "notice-preserved",
@@ -6771,7 +6771,7 @@
         ]
       },
       "adaptations": [
-        "OpenSpec @fission-ai/openspec@2.3.0 source, Core overlay and pinned CLI. Assigned task scope and independent slice handoff; whole-change actions retain CLI completion semantics."
+        "OpenSpec @fission-ai/openspec@2.3.0 source, Core overlay and pinned CLI. Assigned task scope and independent slice handoff. Check every Apply response for failure; completed actions require current valid instructions and whole-change completion."
       ],
       "evidence": "docs/ai/skills/openspec-apply-change/references/upstream.md",
       "reviewEvidence": [
@@ -6783,7 +6783,7 @@
           "normalizedDifferences": ["SKILL.md"],
           "omittedOptionalFiles": [],
           "proof": [
-            "OpenSpec @fission-ai/openspec@2.3.0 source, Core overlay and pinned CLI. Assigned task scope and independent slice handoff; whole-change actions retain CLI completion semantics."
+            "OpenSpec @fission-ai/openspec@2.3.0 source, Core overlay and pinned CLI. Assigned task scope and independent slice handoff. Check every Apply response for failure; completed actions require current valid instructions and whole-change completion."
           ],
           "method": "Trusted repository formatter and explicit Core compatibility review; no imported scripts executed."
         }

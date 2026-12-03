@@ -3,7 +3,7 @@ source_name: Fission-AI/OpenSpec (openspec)
 source_url: https://github.com/Fission-AI/OpenSpec/tree/1cd87c4e811dbfe6f3bd380fe111aafa2fee017e/skills/openspec
 source_type: github
 upstream_path: skills/openspec/
-skills_lock_hash: 0a425b2aad68e5403c77680092d581489ed15ef92a7395e58977b20ba5d42177
+skills_lock_hash: d19ea9860dbbcc9322c872dd9a68d69183791e94875151a3a945cc611aaf206c
 last_reviewed: 2026-12-03
 ---
 
@@ -16,7 +16,7 @@ Canonical copy in this repo: `docs/ai/skills/openspec/` (mirrored to `.agents/sk
 - **Commit reviewed:** `1cd87c4e811dbfe6f3bd380fe111aafa2fee017e`
 - **Upstream path:** `skills/openspec/`
 - **Lock skillPath:** `skills/openspec/SKILL.md`
-- **Computed hash:** `0a425b2aad68e5403c77680092d581489ed15ef92a7395e58977b20ba5d42177`
+- **Computed hash:** `d19ea9860dbbcc9322c872dd9a68d69183791e94875151a3a945cc611aaf206c`
 
 ## Refresh from upstream
 

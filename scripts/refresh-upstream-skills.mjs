@@ -2094,6 +2094,22 @@ async function ensureOpenSpecRepositoryScope(skillName, targetRoot) {
   if (skillName === "openspec-apply-change") {
     content = content
       .replace(
+        "   **Handle states:**",
+        "   **Handle states:**\n   - On every Apply instructions read, including resume and final status, require a successful command and valid Apply JSON for the selected change. If the read fails, required state or progress is missing, or `lifecycleError` is present, stop before any lifecycle action, edit or completion claim. Report the failure (including `issues` and `fix` when provided). Resume from Step 3 with fresh valid instructions after correction.",
+      )
+      .replace(
+        /^   - If `state: "all_done"`:.*$/m,
+        '   - If `state: "all_done"` after the checks above, read every `contextFiles` path first. If any is unavailable, stop and report it. Report the tracked completion and suggest review or verification. Skip `lifecycle.before`, handle `lifecycle.completed` once when configured and end this Apply run here.',
+      )
+      .replace(
+        "Ignore `lifecycle` and `lifecycleError` on these reruns. Lifecycle actions come only from the Step 3 read.",
+        "Apply the Step 3 validity and error checks on every rerun, before further edits or actions. Keep the run’s lifecycle actions from Step 3. If the current lifecycle instructions differ, stop and resume from a fresh Step 3 read; report any actions already handled.",
+      )
+      .replace(
+        /^   - If all done \(the latest apply response[^\n]+$/m,
+        '   - Before reporting completion, read fresh Apply instructions for the same change. If the read fails, the JSON or required data is invalid, `lifecycleError` is present, or the lifecycle instructions differ from Step 3, stop without handling completed actions. Report the error and obtain fresh valid instructions on resume. For Core’s tracked schema, require `state: "all_done"`. A remaining task means the whole change is still active. Only after verifying completion, handle `lifecycle.completed` once using the Step 3 instructions and suggest review or verification.',
+      )
+      .replace(
         "For each pending task:",
         "For each pending task in the authorized scope:",
       )
@@ -2150,8 +2166,17 @@ async function ensureOpenSpecRepositoryScope(skillName, targetRoot) {
       );
   }
   if (skillName === "openspec") {
+    content = content.replace(
+      /^\|[^\n]*?`(openspec-[a-z-]+)`\s*\|[^\S\n]*\n/gm,
+      (row, destination) =>
+        openspecSkillNames.includes(destination) ? row : "",
+    );
+    content = content.replace(
+      /^- A change usually goes:.*$/m,
+      "- Explore as needed, propose the change, then apply the assigned work. Before synchronizing or archiving, confirm the full implementation has merged, independent whole-change verification and required checks passed, and the change is accepted. Use the Archive workflow to reconcile the durable specs and move the accepted change into `openspec/changes/archive/`.",
+    );
     const missingSkillReplacement =
-      "- If a matching active change already exists under `openspec/changes/`, resume or update it rather than recreating it.\n- If the required skill is unavailable, stop at that step and explain which workflow is missing. Follow Core's curated skill refresh process. Close merged, accepted changes through `openspec-archive-change`.";
+      "- If a matching active change already exists under `openspec/changes/`, resume or update it rather than recreating it.\n- For planning one artifact at a time or a guided first run, explain the supported workflow and offer `openspec-explore` for guidance or `openspec-propose` for a complete proposal. To fast-forward a new plan, use `openspec-propose`; to revise an existing plan, use `openspec-update-change`. For a bulk archive request, explain that Core can archive one named, accepted change at a time through `openspec-archive-change`. Confirm the alternative if it changes the requested scope.\n- Use the curated refresh process only if a skill listed in the table is missing from its canonical or runtime tree. In that case stop at the missing step and report the installation drift.";
     const missingSkillPattern =
       /^- If the required skill is unavailable, stop at that step and tell the user which skill to add using `openspec config profile`, then `openspec update`\. Do not substitute another workflow unless the user explicitly requests an alternative\.$/m;
     if (!missingSkillPattern.test(content)) {

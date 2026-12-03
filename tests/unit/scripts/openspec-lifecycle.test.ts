@@ -123,6 +123,41 @@ it("exposes configuration errors even when the operation read succeeds, and relo
   });
 });
 
+it("exposes a lifecycle error on the completion read and again on resume until repaired", () => {
+  const { tasksFile, configFile, instructions } = setup();
+  expect(instructions("apply").data.lifecycle.completed[0].id).toBe(
+    "review-handoff",
+  );
+  writeFileSync(
+    tasksFile,
+    "- [x] 1.1 First slice\n- [x] 1.2 Remaining slice\n",
+  );
+  writeFileSync(
+    configFile,
+    config.replace("on: change.apply.before", "on: unknown.hook"),
+  );
+  for (const checkpoint of ["final read", "resumed read"]) {
+    expect(instructions("apply"), checkpoint).toMatchObject({
+      status: 0,
+      data: {
+        state: "all_done",
+        progress: { total: 2, complete: 2, remaining: 0 },
+        lifecycleError: { issues: [expect.stringContaining("unknown.hook")] },
+      },
+    });
+  }
+  writeFileSync(configFile, config);
+  const repaired = instructions("apply");
+  expect(repaired.data.lifecycleError).toBeUndefined();
+  expect(repaired.data).toMatchObject({
+    state: "all_done",
+    progress: { total: 2, complete: 2, remaining: 0 },
+    lifecycle: {
+      completed: [expect.objectContaining({ id: "review-handoff" })],
+    },
+  });
+});
+
 it("distinguishes a prose-only tracking file from completed tracked work", () => {
   const { tasksFile, run, instructions } = setup();
   const change = path.dirname(tasksFile);

@@ -75,7 +75,7 @@ You are the starting point for anything OpenSpec in this project. Work out what 
 
 - `openspec/specs/` says how the system behaves today.
 - `openspec/changes/<name>/` holds one planned change: its proposal, spec updates, design and tasks.
-- A change usually goes: explore (optional), propose, apply, verify (optional), archive. Archiving updates the specs and moves the change to `openspec/changes/archive/`.
+- Explore as needed, propose the change, then apply the assigned work. Before synchronizing or archiving, confirm the full implementation has merged, independent whole-change verification and required checks passed, and the change is accepted. Use the Archive workflow to reconcile the durable specs and move the accepted change into `openspec/changes/archive/`.
 
 **When the user is unsure**
 
@@ -87,24 +87,20 @@ If they ask how OpenSpec works or how to set something up, read `references/answ
 
 When the user asks for work, find the row that matches, then use that skill and follow its steps.
 
-| The user wants to                                                             | Use                            |
-| ----------------------------------------------------------------------------- | ------------------------------ |
-| think an idea or problem through before deciding what to build                | `openspec-explore`             |
-| describe what to build and get the whole plan: proposal, specs, design, tasks | `openspec-propose`             |
-| start a change and write its plan one artifact at a time                      | `openspec-new-change`          |
-| write the next artifact of a change                                           | `openspec-continue-change`     |
-| write every remaining artifact of a change at once                            | `openspec-ff-change`           |
-| revise the plan of an existing change                                         | `openspec-update-change`       |
-| implement the tasks of a change                                               | `openspec-apply-change`        |
-| check the code against a change before archiving it                           | `openspec-verify-change`       |
-| update the main specs from a change and keep the change open                  | `openspec-sync-specs`          |
-| finish a change and archive it                                                | `openspec-archive-change`      |
-| archive several finished changes at once                                      | `openspec-bulk-archive-change` |
-| take a guided first run through OpenSpec                                      | `openspec-onboard`             |
+| The user wants to                                                             | Use                       |
+| ----------------------------------------------------------------------------- | ------------------------- |
+| think an idea or problem through before deciding what to build                | `openspec-explore`        |
+| describe what to build and get the whole plan: proposal, specs, design, tasks | `openspec-propose`        |
+| revise the plan of an existing change                                         | `openspec-update-change`  |
+| implement the tasks of a change                                               | `openspec-apply-change`   |
+| check the code against a change before archiving it                           | `openspec-verify-change`  |
+| update the main specs from a change and keep the change open                  | `openspec-sync-specs`     |
+| finish a change and archive it                                                | `openspec-archive-change` |
 
 - If the request could mean more than one row, ask which, naming the choices.
 - If a matching active change already exists under `openspec/changes/`, resume or update it rather than recreating it.
-- If the required skill is unavailable, stop at that step and explain which workflow is missing. Follow Core's curated skill refresh process. Close merged, accepted changes through `openspec-archive-change`.
+- For planning one artifact at a time or a guided first run, explain the supported workflow and offer `openspec-explore` for guidance or `openspec-propose` for a complete proposal. To fast-forward a new plan, use `openspec-propose`; to revise an existing plan, use `openspec-update-change`. For a bulk archive request, explain that Core can archive one named, accepted change at a time through `openspec-archive-change`. Confirm the alternative if it changes the requested scope.
+- Use the curated refresh process only if a skill listed in the table is missing from its canonical or runtime tree. In that case stop at the missing step and report the installation drift.
 
 **Several steps at once**
 

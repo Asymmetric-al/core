@@ -710,15 +710,15 @@
       "source": "Fission-AI/OpenSpec",
       "sourceType": "github",
       "skillPath": "skills/openspec/SKILL.md",
-      "computedHash": "0a425b2aad68e5403c77680092d581489ed15ef92a7395e58977b20ba5d42177",
-      "treeHash": "94c8922360fa22f23eddd8ac2c790b57cf40103b5ccdb68d80756821b45e5ea2"
+      "computedHash": "d19ea9860dbbcc9322c872dd9a68d69183791e94875151a3a945cc611aaf206c",
+      "treeHash": "e6e86d86ccb0773937b7d6b25d4910f60e3bb2285824be05320570a5f2f598d6"
     },
     "openspec-apply-change": {
       "source": "Fission-AI/OpenSpec",
       "sourceType": "github",
       "skillPath": "skills/openspec-apply-change/SKILL.md",
-      "computedHash": "0a710b58a9ee0033a717dedd6ea9f6c6c80d3d40046719bd61a306cdc5d28fac",
-      "treeHash": "08056a68999ef1f2eedeb070913802ba17417165e26b719c8aa4b9ef0b1b5373"
+      "computedHash": "7bd51feadaaa6df89d001898177306547ef4eccf02f69c70eb50c9247c92d232",
+      "treeHash": "60692c44fd645dcaae21c706c97434dacb9c1c837be6a0f46fcd34ef44ec97b6"
     },
     "openspec-archive-change": {
       "source": "Fission-AI/OpenSpec",

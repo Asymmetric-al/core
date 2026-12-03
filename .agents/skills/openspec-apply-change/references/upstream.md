@@ -3,7 +3,7 @@ source_name: Fission-AI/OpenSpec (openspec-apply-change)
 source_url: https://github.com/Fission-AI/OpenSpec/tree/1cd87c4e811dbfe6f3bd380fe111aafa2fee017e/skills/openspec-apply-change
 source_type: github
 upstream_path: skills/openspec-apply-change/
-skills_lock_hash: 0a710b58a9ee0033a717dedd6ea9f6c6c80d3d40046719bd61a306cdc5d28fac
+skills_lock_hash: 7bd51feadaaa6df89d001898177306547ef4eccf02f69c70eb50c9247c92d232
 last_reviewed: 2026-12-03
 ---
 
@@ -16,7 +16,7 @@ Canonical copy in this repo: `docs/ai/skills/openspec-apply-change/` (mirrored t
 - **Commit reviewed:** `1cd87c4e811dbfe6f3bd380fe111aafa2fee017e`
 - **Upstream path:** `skills/openspec-apply-change/`
 - **Lock skillPath:** `skills/openspec-apply-change/SKILL.md`
-- **Computed hash:** `0a710b58a9ee0033a717dedd6ea9f6c6c80d3d40046719bd61a306cdc5d28fac`
+- **Computed hash:** `7bd51feadaaa6df89d001898177306547ef4eccf02f69c70eb50c9247c92d232`
 
 ## Refresh from upstream
 

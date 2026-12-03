@@ -68,6 +68,12 @@ Upstream workflow prose without a title.
 
 Keep the upstream workflow body.
 
+| The user wants to | Use |
+| --- | --- |
+| Plan a change | \`openspec-propose\` |
+| Start one artifact | \`openspec-new-change\` |
+| Bulk archive | \`openspec-bulk-archive-change\` |
+
 - If the required skill is unavailable, stop at that step and tell the user which skill to add using \`openspec config profile\`, then \`openspec update\`. Do not substitute another workflow unless the user explicitly requests an alternative.
 
 **If this project does not use OpenSpec**
@@ -267,6 +273,13 @@ describe("OpenSpec skill refresh", () => {
       expect(content).not.toContain("openspec store list");
       if (name === "openspec") {
         expect(content).toContain("resume or update it rather than recreating");
+        expect(content).toMatch(/^\| Plan a change\s*\| `openspec-propose`/m);
+        expect(content).not.toMatch(
+          /^\|.*`openspec-(?:new-change|bulk-archive-change)`/m,
+        );
+        expect(content).toContain(
+          "only if a skill listed in the table is missing",
+        );
         expect(content).not.toContain(
           "install it with `openspec config profile`",
         );
