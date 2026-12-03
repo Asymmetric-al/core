@@ -251,6 +251,17 @@ function runVerifier(
           };
         }),
       ),
+    session_reader_callers: JSON.parse(
+      readFileSync(
+        path.join(root, "docs/security/staff-session-claim-review.json"),
+        "utf8",
+      ),
+    ).entries[0].callers.map(
+      (c: { signature: string; bodySha256: string }) => ({
+        function: c.signature,
+        bodySha256: c.bodySha256,
+      }),
+    ),
     tenant_helpers: [
       ...[
         "current_tenant_id",
@@ -268,6 +279,9 @@ function runVerifier(
       })),
       {
         function: "private.staff_request_session_id()",
+        owner: "postgres",
+        security_definer: false,
+        execute_grants: ["postgres", "tenant_guard"],
         root: false,
         search_path: '""',
         body: readFileSync(

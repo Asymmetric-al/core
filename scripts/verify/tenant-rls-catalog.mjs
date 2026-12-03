@@ -542,10 +542,24 @@ select jsonb_build_object(
       'function', ${SIGNATURE},
       'body', ${BODY},
       'search_path', ${SEARCH_PATH},
+      'owner', pg_get_userbyid(p.proowner),
+      'security_definer', p.prosecdef,
+      'execute_grants', case when p.oid = to_regprocedure('private.staff_request_session_id()') then
+        (select jsonb_agg((case when a.grantee=0 then 'PUBLIC' else pg_get_userbyid(a.grantee) end ||
+                           case when a.is_grantable then ' WITH GRANT OPTION' else '' end) order by 1)
+         from aclexplode(coalesce(p.proacl, acldefault('f',p.proowner))) a where a.privilege_type='EXECUTE') end,
       'root', r.root) order by ${SIGNATURE})
     from (select oid, bool_or(root) as root from reach group by oid) r
     join pg_proc p on p.oid = r.oid
     join pg_namespace n on n.oid = p.pronamespace), '[]'::jsonb),
+  'session_reader_callers', coalesce((
+    select jsonb_agg(jsonb_build_object('function', ${SIGNATURE},
+      'bodySha256', encode(sha256(convert_to(${BODY}, 'UTF8')), 'hex')) order by ${SIGNATURE})
+    from pg_proc p join pg_namespace n on n.oid=p.pronamespace
+    where n.nspname not in ('pg_catalog','information_schema') and p.prokind in ('f','p')
+      and (p.prosrc ~* '(^|[^a-z0-9_$])staff_request_session_id"?${CALL_GAP}[(]'
+        or exists (select from pg_depend d where d.classid='pg_proc'::regclass and d.objid=p.oid
+          and d.refclassid='pg_proc'::regclass and d.refobjid=to_regprocedure('private.staff_request_session_id()')))), '[]'::jsonb),
   'published', coalesce((
     select jsonb_agg(t.tablename::text order by t.tablename)
     from pg_publication_tables t
@@ -1054,7 +1068,7 @@ function readsClaimBeyondSubject(text) {
   );
 }
 
-function reviewedSessionReader(review, helpers, failFn) {
+function reviewedSessionReader(review, helpers, catalogCallers, failFn) {
   if (review === undefined) return null;
   const entry =
     Array.isArray(review?.entries) && review.entries.length === 1
@@ -1068,6 +1082,16 @@ function reviewedSessionReader(review, helpers, failFn) {
     !entry.reason.trim() ||
     typeof entry.review !== "string" ||
     !entry.review.trim() ||
+    !Array.isArray(entry.callers) ||
+    entry.callers.length === 0 ||
+    entry.callers.some(
+      (c) =>
+        typeof c?.signature !== "string" ||
+        !c.signature.trim() ||
+        !/^[a-f0-9]{64}$/.test(c.bodySha256),
+    ) ||
+    new Set(entry.callers.map((c) => c.signature)).size !==
+      entry.callers.length ||
     !(Number.isSafeInteger(entry.pullRequest) && entry.pullRequest > 0)
   ) {
     failFn(
@@ -1089,13 +1113,59 @@ function reviewedSessionReader(review, helpers, failFn) {
     return null;
   }
   if (
+    reader.owner !== "postgres" ||
+    reader.security_definer !== false ||
+    !Array.isArray(reader.execute_grants) ||
+    reader.execute_grants.length !== 2 ||
+    !reader.execute_grants.includes("postgres") ||
+    !reader.execute_grants.includes("tenant_guard") ||
     createHash("sha256").update(reader.body).digest("hex") !== entry.bodySha256
   ) {
     failFn(
       "SESSION_CLAIM_READER_CHANGED",
       SESSION_READER,
-      "the catalog body differs from its reviewed digest",
+      "the reader body, owner, security mode or EXECUTE grants differ from review",
     );
+  }
+  const expected = new Map(
+    entry.callers.map((c) => [c.signature, c.bodySha256]),
+  );
+  const observed = new Set();
+  const checked = new Set();
+  const helperCallers = helpers
+    .filter((h) =>
+      /\bstaff_request_session_id"?\s*\(/i.test(stripComments(h.body)),
+    )
+    .map((h) => ({
+      function: h.function,
+      bodySha256: createHash("sha256").update(h.body).digest("hex"),
+    }));
+  for (const caller of [...(catalogCallers ?? []), ...helperCallers]) {
+    const identity = JSON.stringify([caller.function, caller.bodySha256]);
+    if (checked.has(identity)) continue;
+    checked.add(identity);
+    observed.add(caller.function);
+    if (!expected.has(caller.function)) {
+      failFn(
+        "SESSION_CLAIM_CALLER_UNREVIEWED",
+        caller.function,
+        "a caller of the session reader needs its own review",
+      );
+    } else if (expected.get(caller.function) !== caller.bodySha256) {
+      failFn(
+        "SESSION_CLAIM_CALLER_CHANGED",
+        caller.function,
+        "the caller body differs from its reviewed digest",
+      );
+    }
+  }
+  for (const signature of expected.keys()) {
+    if (!observed.has(signature))
+      failFn(
+        "SESSION_CLAIM_CALLER_STALE",
+        signature,
+        "the reviewed function no longer calls the reader",
+      );
   }
   return reader;
 }
@@ -1937,6 +2007,7 @@ export function evaluateTenantRlsCatalog(
     const sessionReader = reviewedSessionReader(
       sessionClaimReview,
       snapshot.tenant_helpers,
+      snapshot.session_reader_callers,
       failFn,
     );
     for (const h of snapshot.tenant_helpers) {
