@@ -358,16 +358,20 @@ the step before. Call the value in use `old` and the new one `new`.
    `bun scripts/email/reencrypt-tenant-email-keys.ts` with the environment of a
    deployment that reads the database. The operator supplies
    `RESEND_ENCRYPTION_KEY` and `RESEND_ENCRYPTION_KEY_PREVIOUS` from where they
-   are kept: a pulled environment does not contain them for Production. Run it
-   first as it is: it only reads, and prints one line of the counts it
-   would produce,
+   are kept: a pulled environment does not contain them for Production. Every
+   run first prints `Database host: <host>`, the host of
+   `NEXT_PUBLIC_SUPABASE_URL` and nothing else. Run it first as it is: it only
+   reads, and prints one line of the counts it would produce,
    `{"mode":"scan","changed":…,"skipped":…,"conflicted":…,"unreadable":…}`.
-   Then run it with `--write`: it rewrites each stored key that is not under
-   `new`, only where the stored value has not changed since it read it, and
-   prints the same line with `"mode":"write"`. It prints no key. Run it with
-   `--write` again until it reports `changed`, `conflicted` and `unreadable`
-   all 0. It exits 1 while a stored key does not decrypt under either value:
-   find out why before step 4.
+   Then run it with `--write --project-ref <ref>`, where `<ref>` is the
+   project reference of the database the scope reads (`local` for a local
+   database): it stops before any read unless the host is `<ref>.supabase.co`,
+   or a loopback host for `local`. It rewrites each stored key that is not
+   under `new`, only where the stored value has not changed since it read it,
+   and prints the same line with `"mode":"write"`. It prints no key. Run it
+   with `--write --project-ref <ref>` again until it reports `changed`,
+   `conflicted` and `unreadable` all 0. It exits 1 while a stored key does not
+   decrypt under either value: find out why before step 4.
 4. **Remove.** Unset `RESEND_ENCRYPTION_KEY_PREVIOUS` and redeploy.
 5. **Check.** With step 4's values, run the script once more without
    `--write`. `unreadable` must be 0. If it is not, a deployment of step 1
@@ -384,9 +388,8 @@ Rollback is a change of settings and loses no save:
 - During or after step 1: unset `RESEND_ENCRYPTION_KEY_PREVIOUS` again. Nothing
   has been written with `new`.
 - During or after steps 2 and 3: put step 1's values back. To leave `new`
-  entirely, run the script with `--write` and those values until it reports
-  `changed`,
-  `conflicted` and `unreadable` all 0, then unset
+  entirely, run the script with `--write --project-ref <ref>` and those values
+  until it reports `changed`, `conflicted` and `unreadable` all 0, then unset
   `RESEND_ENCRYPTION_KEY_PREVIOUS`.
 - During or after step 4: put step 2's values back.
 

@@ -16,12 +16,81 @@ function failureDetail(error: unknown): string {
   return "no code";
 }
 
+const STOPPED = "Re-encryption stopped before any read:";
+const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+interface ScriptArguments {
+  write: boolean;
+  projectRef: string | null;
+}
+
+function parseArguments(argv: readonly string[]): ScriptArguments | null {
+  const parsed: ScriptArguments = { write: false, projectRef: null };
+  for (let index = 0; index < argv.length; index += 1) {
+    const argument = argv[index];
+    const value = argv[index + 1] ?? "";
+    if (argument === "--write" && !parsed.write) {
+      parsed.write = true;
+    } else if (
+      argument === "--project-ref" &&
+      parsed.projectRef === null &&
+      /^[a-z0-9]{1,64}$/.test(value)
+    ) {
+      parsed.projectRef = value;
+      index += 1;
+    } else {
+      return null;
+    }
+  }
+  return parsed;
+}
+
+function databaseHost(databaseUrl: string | undefined): string | null {
+  if (!databaseUrl || !URL.canParse(databaseUrl)) return null;
+  return new URL(databaseUrl).hostname || null;
+}
+
+function hostOfProject(host: string, projectRef: string): boolean {
+  return projectRef === "local"
+    ? LOOPBACK_HOSTS.has(host)
+    : host === `${projectRef}.supabase.co`;
+}
+
+function targetRefusal(parsed: ScriptArguments, host: string): string | null {
+  if (parsed.write && parsed.projectRef === null)
+    return `${STOPPED} --write needs --project-ref <ref>.`;
+  if (parsed.projectRef !== null && !hostOfProject(host, parsed.projectRef))
+    return `${STOPPED} the database host is not the one --project-ref names.`;
+  return null;
+}
+
 export async function runReencryption(input: {
   argv: readonly string[];
+  databaseUrl: string | undefined;
   reencrypt: (options: { write: boolean }) => Promise<ReencryptionReport>;
   write: (line: string) => void;
 }): Promise<number> {
-  const write = input.argv.includes("--write");
+  const parsed = parseArguments(input.argv);
+  if (parsed === null) {
+    input.write(
+      `${STOPPED} run with no argument to scan, or with --write --project-ref <ref> to write.`,
+    );
+    return 1;
+  }
+  const host = databaseHost(input.databaseUrl);
+  if (host === null) {
+    input.write(
+      `${STOPPED} NEXT_PUBLIC_SUPABASE_URL is missing or is not an address.`,
+    );
+    return 1;
+  }
+  input.write(`Database host: ${host}`);
+  const refusal = targetRefusal(parsed, host);
+  if (refusal !== null) {
+    input.write(refusal);
+    return 1;
+  }
+  const write = parsed.write;
   try {
     const report = await input.reencrypt({ write });
     input.write(
@@ -56,6 +125,7 @@ if (import.meta.main) {
   };
   process.exitCode = await runReencryption({
     argv: process.argv.slice(2),
+    databaseUrl: process.env.NEXT_PUBLIC_SUPABASE_URL,
     reencrypt: (options) =>
       rotation.reencryptStoredTenantEmailKeys(
         settings.storedTenantEmailKeys,
