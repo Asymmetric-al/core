@@ -9,6 +9,8 @@ import { ApiHttpError } from "../shared/http-errors";
 
 const ENCRYPTION_ALGORITHM = "aes-256-gcm";
 const KEY_ID_LABEL = "asym:resend-encryption-key-id:v2:";
+const IV_BYTES = 12;
+const AUTH_TAG_BYTES = 16;
 
 interface HeldKey {
   id: string;
@@ -43,8 +45,10 @@ function heldKeys(): HeldKey[] {
 
 export function encryptResendApiKey(plainApiKey: string): string {
   const [current] = heldKeys();
-  const iv = randomBytes(12);
-  const cipher = createCipheriv(ENCRYPTION_ALGORITHM, current!.key, iv);
+  const iv = randomBytes(IV_BYTES);
+  const cipher = createCipheriv(ENCRYPTION_ALGORITHM, current!.key, iv, {
+    authTagLength: AUTH_TAG_BYTES,
+  });
 
   const encrypted = Buffer.concat([
     cipher.update(plainApiKey, "utf8"),
@@ -63,42 +67,51 @@ export function encryptResendApiKey(plainApiKey: string): string {
 
 interface StoredParts {
   keyId: string | null;
-  iv: string;
-  authTag: string;
-  payload: string;
+  iv: Buffer;
+  authTag: Buffer;
+  payload: Buffer;
+}
+
+function formatInvalid(): ApiHttpError {
+  return new ApiHttpError(500, "Stored tenant API key format is invalid.");
+}
+
+function checkedParts(
+  keyId: string | null,
+  iv: string,
+  authTag: string,
+  payload: string,
+): StoredParts {
+  const parts = {
+    keyId,
+    iv: Buffer.from(iv, "base64url"),
+    authTag: Buffer.from(authTag, "base64url"),
+    payload: Buffer.from(payload, "base64url"),
+  };
+  if (parts.iv.length !== IV_BYTES || parts.authTag.length !== AUTH_TAG_BYTES)
+    throw formatInvalid();
+  return parts;
 }
 
 function storedParts(encryptedApiKey: string): StoredParts {
   const parts = encryptedApiKey.split(":");
   if (parts[0] === "v1" && parts.length === 4 && parts.every(Boolean)) {
-    return {
-      keyId: null,
-      iv: parts[1]!,
-      authTag: parts[2]!,
-      payload: parts[3]!,
-    };
+    return checkedParts(null, parts[1]!, parts[2]!, parts[3]!);
   }
   if (parts[0] === "v2" && parts.length === 5 && parts.every(Boolean)) {
-    return {
-      keyId: parts[1]!,
-      iv: parts[2]!,
-      authTag: parts[3]!,
-      payload: parts[4]!,
-    };
+    return checkedParts(parts[1]!, parts[2]!, parts[3]!, parts[4]!);
   }
-  throw new ApiHttpError(500, "Stored tenant API key format is invalid.");
+  throw formatInvalid();
 }
 
 function decryptWith(key: Buffer, parts: StoredParts): string | null {
-  const decipher = createDecipheriv(
-    ENCRYPTION_ALGORITHM,
-    key,
-    Buffer.from(parts.iv, "base64url"),
-  );
-  decipher.setAuthTag(Buffer.from(parts.authTag, "base64url"));
+  const decipher = createDecipheriv(ENCRYPTION_ALGORITHM, key, parts.iv, {
+    authTagLength: AUTH_TAG_BYTES,
+  });
+  decipher.setAuthTag(parts.authTag);
   try {
     return Buffer.concat([
-      decipher.update(Buffer.from(parts.payload, "base64url")),
+      decipher.update(parts.payload),
       decipher.final(),
     ]).toString("utf8");
   } catch {
