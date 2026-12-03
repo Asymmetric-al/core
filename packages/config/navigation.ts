@@ -405,6 +405,13 @@ export const navigation: NavItem[] = [
         roles: ["admin"],
         keywords: ["stripe", "connect", "onboarding", "payouts", "giving"],
       },
+      {
+        id: "admin-funds",
+        title: "Funds",
+        href: "/settings/funds",
+        requiredCapability: "contributions.manage_settings",
+        keywords: ["organization funds", "fund shortcuts", "restricted funds"],
+      },
       // The Eve page admits admins only (eve/workspace-access.ts).
       {
         id: "admin-eve",

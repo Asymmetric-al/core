@@ -3,15 +3,19 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ReactElement, ReactNode } from "react";
 
-const { getAuthContextMock, hasContributionPermissionMock } = vi.hoisted(
-  () => ({
-    getAuthContextMock: vi.fn(),
-    hasContributionPermissionMock: vi.fn(),
-  }),
-);
+const {
+  getAuthContextMock,
+  hasContextCapabilityMock,
+  hasContributionPermissionMock,
+} = vi.hoisted(() => ({
+  getAuthContextMock: vi.fn(),
+  hasContextCapabilityMock: vi.fn(),
+  hasContributionPermissionMock: vi.fn(),
+}));
 
 type PageClientProps = {
   canManageContributions?: boolean;
+  canChooseOrganizationFunds?: boolean;
 };
 
 type PageComponent = () => Promise<ReactElement>;
@@ -70,13 +74,16 @@ describe("apps/admin/app/(app)/contributions/page auth gate", () => {
   beforeEach(async () => {
     vi.resetModules();
     getAuthContextMock.mockReset();
+    hasContextCapabilityMock.mockReset();
     hasContributionPermissionMock.mockReset();
 
     vi.doMock("@asym/auth/context", () => ({
       getAuthContext: getAuthContextMock,
+      hasContextCapability: hasContextCapabilityMock,
     }));
     vi.doMock("../../../../../packages/auth/context", () => ({
       getAuthContext: getAuthContextMock,
+      hasContextCapability: hasContextCapabilityMock,
     }));
     vi.doMock("@asym/api/admin/contribution-operations", () => ({
       hasContributionPermission: hasContributionPermissionMock,
@@ -144,5 +151,36 @@ describe("apps/admin/app/(app)/contributions/page auth gate", () => {
       "finance:manage_contributions",
     );
     expect(props.canManageContributions).toBe(true);
+  });
+
+  it.each([
+    [["admin.reports.view", "admin.gifts.manage"], true],
+    [["admin.reports.view"], false],
+    [["admin.gifts.manage"], false],
+    [[], false],
+  ] as const)(
+    "offers the organization-funds choice only to a holder of both admin.reports.view and admin.gifts.manage (holding %j: %s)",
+    async (held, offered) => {
+      const auth = authenticatedContext();
+      getAuthContextMock.mockResolvedValue(auth);
+      hasContributionPermissionMock.mockReturnValue(false);
+      hasContextCapabilityMock.mockImplementation(
+        (_context: unknown, capability: string) =>
+          (held as readonly string[]).includes(capability),
+      );
+
+      const props = await renderPageClientProps();
+
+      expect(props.canChooseOrganizationFunds).toBe(offered);
+    },
+  );
+
+  it("offers no organization-funds choice to an unauthenticated visitor", async () => {
+    getAuthContextMock.mockResolvedValue(unauthenticatedContext());
+    hasContextCapabilityMock.mockReturnValue(true);
+
+    const props = await renderPageClientProps();
+
+    expect(props.canChooseOrganizationFunds).toBe(false);
   });
 });

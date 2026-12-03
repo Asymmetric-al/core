@@ -42,7 +42,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { useRef, useState, useMemo } from "react";
 
-import type { Dispatch, RefObject, SetStateAction } from "react";
+import type { Dispatch, ReactNode, RefObject, SetStateAction } from "react";
 
 import { QuickGiveInput } from "@/features/giving/components/QuickGiveInput";
 import { getFieldWorkers, type FieldWorker } from "@/lib/mock-data";
@@ -144,7 +144,9 @@ function WorkerCard({
   );
 }
 
-export function WorkersPageClient() {
+export function WorkersPageClient({
+  ministryFunds,
+}: { ministryFunds?: ReactNode } = {}) {
   const [searchTerm, setSearchTerm] = useState("");
   const searchRef = useRef<HTMLInputElement>(null);
   // Route VT owns the entrance when active (incl. hero/title share morphs);
@@ -222,6 +224,8 @@ export function WorkersPageClient() {
         withinRouteVt={withinRouteVt}
         clearFilters={clearFilters}
       />
+
+      {ministryFunds}
     </div>
   );
 }

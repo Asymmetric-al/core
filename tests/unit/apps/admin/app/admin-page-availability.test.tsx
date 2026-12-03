@@ -124,3 +124,26 @@ it("sets the sections side by side on wide screens instead of one narrow column"
   // Narrower screens keep a readable single column.
   expect(layout).toContain("max-xl:max-w-3xl");
 });
+
+it("lists Funds under Giving only for an assignment that holds contributions.manage_settings (AL-2681)", () => {
+  workspace.capabilities = [
+    "admin.dashboard.access",
+    "contributions.manage_settings",
+  ];
+  render(<AdminPage />);
+  const giving = screen.getByRole("region", { name: "Giving" });
+  const link = within(giving).getByRole("link", { name: /^funds/i });
+  expect(link.getAttribute("href")).toBe("/settings/funds");
+  expect(routeExists("/settings/funds")).toBe(true);
+  cleanup();
+
+  workspace.role = "finance";
+  workspace.capabilities = [
+    "admin.dashboard.access",
+    "admin.reports.view",
+    "admin.gifts.manage",
+  ];
+  render(<AdminPage />);
+  expect(screen.queryByRole("region", { name: "Giving" })).toBeNull();
+  expect(screen.queryByRole("link", { name: /^funds/i })).toBeNull();
+});
