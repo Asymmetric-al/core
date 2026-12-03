@@ -57,6 +57,25 @@ async function capture(page: Page, testInfo: TestInfo, name: string) {
  * chrome at the ordinary timeout (council round 1, A17).
  */
 const WORKSPACE_READY_MS = 90_000;
+const LOGIN_AND_WORKSPACE_FIRST_COMPILES_MS = 2 * WORKSPACE_READY_MS;
+test.describe.configure({ timeout: LOGIN_AND_WORKSPACE_FIRST_COMPILES_MS });
+
+async function timePhase(phase: string, run: () => Promise<unknown>) {
+  const timing = {
+    type: "timing",
+    description: `${phase} started, not finished`,
+  };
+  test.info().annotations.push(timing);
+  const startedAt = Date.now();
+  let verb = "stopped after";
+  try {
+    await run();
+    verb = "took";
+  } finally {
+    timing.description = `${phase} ${verb} ${((Date.now() - startedAt) / 1000).toFixed(1)} s`;
+  }
+}
+
 async function expectWorkspaceReady(page: Page) {
   await expect(page.locator("[data-tenant-scope]")).toHaveCount(1, {
     timeout: WORKSPACE_READY_MS,
@@ -88,17 +107,23 @@ async function expectWorkspaceReady(page: Page) {
 }
 
 async function enterDemoWorkspace(page: Page, next = "/") {
-  await page.goto(`/login?next=${encodeURIComponent(next)}`);
-  await expect(page.getByRole("heading", { name: "Sign In" })).toBeVisible();
-  await page.getByRole("button", { name: "Demo Access" }).click();
-  // Signed-in pages live under the demo organization's address (plan 5.2).
-  await page.waitForURL(
-    (url) =>
-      url.pathname.startsWith(DEMO_TENANT_PREFIX) &&
-      `${routePathname(url)}${url.search}` === next,
-    { timeout: WORKSPACE_READY_MS },
+  await timePhase("sign-in: login page", async () => {
+    await page.goto(`/login?next=${encodeURIComponent(next)}`);
+    await expect(page.getByRole("heading", { name: "Sign In" })).toBeVisible();
+  });
+  await timePhase("sign-in: Demo Access click", () =>
+    page.getByRole("button", { name: "Demo Access" }).click(),
   );
-  await expectWorkspaceReady(page);
+  await timePhase("sign-in: workspace ready", async () => {
+    // Signed-in pages live under the demo organization's address (plan 5.2).
+    await page.waitForURL(
+      (url) =>
+        url.pathname.startsWith(DEMO_TENANT_PREFIX) &&
+        `${routePathname(url)}${url.search}` === next,
+      { timeout: WORKSPACE_READY_MS },
+    );
+    await expectWorkspaceReady(page);
+  });
   await expect(
     page.getByRole("button", { name: "Search missionary pages" }),
   ).toBeVisible();
@@ -256,11 +281,15 @@ test("protected deep links retain their validated destination through the author
   await expect(page).toHaveURL(/\/login\?next=/);
   expect(new URL(page.url()).searchParams.get("next")).toBe(destination);
   await expectStandaloneAccountFrame(page);
-  await page.getByRole("button", { name: "Demo Access" }).click();
-  await expect(page).toHaveURL(/\/settings\?tab=account$/, {
-    timeout: WORKSPACE_READY_MS,
+  await timePhase("deep-link sign-in: Demo Access click", () =>
+    page.getByRole("button", { name: "Demo Access" }).click(),
+  );
+  await timePhase("deep-link sign-in: workspace ready", async () => {
+    await expect(page).toHaveURL(/\/settings\?tab=account$/, {
+      timeout: WORKSPACE_READY_MS,
+    });
+    await expectWorkspaceReady(page);
   });
-  await expectWorkspaceReady(page);
   await expect(page.getByTestId("account-menu")).toBeVisible();
   await expect(page.locator('[data-slot="sidebar"]')).toBeVisible();
   await expect(
@@ -303,10 +332,14 @@ test("mobile workspace sign-out removes sidebar portals and shortcuts and demo s
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await page.keyboard.press("Control+b");
   await expect(page.locator('[data-slot="sidebar"]')).toHaveCount(0);
-  await page.getByRole("button", { name: "Demo Access" }).click();
-  await expect(page).toHaveURL(new RegExp(`${DEMO_TENANT_PREFIX}$`));
-  // A new document: wait until it can take the shortcut (AR12).
-  await expectWorkspaceReady(page);
+  await timePhase("sign-back: Demo Access click", () =>
+    page.getByRole("button", { name: "Demo Access" }).click(),
+  );
+  await timePhase("sign-back: workspace ready", async () => {
+    await expect(page).toHaveURL(new RegExp(`${DEMO_TENANT_PREFIX}$`));
+    // A new document: wait until it can take the shortcut (AR12).
+    await expectWorkspaceReady(page);
+  });
   await page.keyboard.press("Control+k");
   await expect(
     page.getByRole("dialog", { name: "Missionary navigation" }),
