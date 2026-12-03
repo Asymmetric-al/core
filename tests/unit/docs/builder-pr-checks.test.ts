@@ -13,13 +13,19 @@ const wholeSuite = new RegExp(wholeSuiteRun);
 const whole = new RegExp(
   String.raw`\bbun run ci:preflight(?!\s+--\s+--fast)(?![\w:-])|${wholeSuiteRun}|\b(?:[Ff]ull (?:local )?(?:profile|preflight)|[Ww]hole (?:unit |acceptance )?suite)\b`,
 );
-const beforePr =
-  /\b(?:(?:before|prior to) (?:opening |submitting |marking )?(?:(?:the|a|your|each|every) )?(?:PR|pull request|handback)|pre-PR|PR[- ]read(?:y|iness)|pull.request readiness|for (?:a |each )?pull request)\b/i;
+const beforePrPhrase =
+  /(before|prior to) (opening |submitting |marking )?((the|a|your|each|every) )?(PR|pull request|handback)|pre-PR|PR[- ]read(y|iness)|pull.request readiness|for (a |each )?pull request/;
+const beforePr = new RegExp(String.raw`\b(${beforePrPhrase.source})\b`, "i");
+const beforePrPrefilter = beforePrPhrase.source.replace(
+  "pull.request",
+  "pull.{1,4}request",
+);
 const leftToCiOrAnUnsharedMachine =
   /required CI|CI (?:runs|job)|(?:cutover|release|QA) operator|dedicated (?:release|QA) machine|machine you do not\s+share|\b(?:do not|never) (?:run|use)\b/i;
 const fullProfileDirective =
   /\brun (?:full typecheck|`bun run ci:preflight -- --full`)|\buse `bun run ci:preflight -- --full` for full QA/i;
 const localItem = /^[-*+] _(?:Debug locally|Coverage note):_/;
+const markdownBlockStart = /^(?:(?:[-*+]|\d+[.)]|#{1,6})(?:\s|$)|\|)/;
 
 function unscopedWholeSuiteRuns(contents: string) {
   const lines = contents.split(/\r?\n/).map((line) => line.trim());
@@ -42,7 +48,8 @@ function unscopedWholeSuiteRuns(contents: string) {
       comment = "";
     } else if (line) {
       introduction = line;
-      const nearby = `${prior} ${line} ${lines[index + 1] ?? ""}`;
+      const next = lines[index + 1] ?? "";
+      const nearby = `${markdownBlockStart.test(line) ? "" : prior} ${line} ${markdownBlockStart.test(next) ? "" : next}`;
       const directed = [...line.matchAll(/`([^`]+)`/g)].some((span) => {
         const before =
           line.slice(0, span.index).replace(/`[^`]*`/g, "") || prior;
@@ -107,7 +114,7 @@ describe("local checks before a pull request", () => {
   it("keeps builder instructions aligned with required CI", () => {
     const grep = spawnSync(
       "git",
-      ["grep", "-lziP", "--untracked", "-e", beforePr.source],
+      ["grep", "-lziEw", "--untracked", "-e", beforePrPrefilter],
       { encoding: "utf8" },
     );
     expect([0, 1], grep.stderr).toContain(grep.status);
@@ -135,6 +142,15 @@ describe("local checks before a pull request", () => {
     ["Run `bun run test:e2e`.\nRun `bun run test:e2e:strict`.", [1, 2]],
     ["Run `bun run test:unit -- tests/unit/docs/example.test.ts`.", []],
     ["Required CI runs `bun run test:unit` on every push.", []],
+    [
+      "- Required CI runs `bun run test:unit` in three shards.\n- _Debug locally:_ Run `bun run test:acceptance`.",
+      [2],
+    ],
+    [
+      "- _Debug locally:_ Run `bun run test:unit`.\n- _Note:_ Required CI runs `bun run test:acceptance`.",
+      [1],
+    ],
+    ["- Run `bun run test:e2e` only on a\n  machine you do not share.", []],
     ["On a machine you do not share:\n\n```bash\nbun run test:unit\n```", []],
     ["Use Vitest through the committed scripts or `bunx vitest`.", []],
   ])("reports the lines of unscoped whole-suite runs in %s", (doc, lines) => {
