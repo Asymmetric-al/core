@@ -1,0 +1,217 @@
+import pg from "pg";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import {
+  ADMIN_URL,
+  IN_MIGRATE_JOB,
+  claim,
+  enqueue,
+  eventRow,
+  inTx,
+  lineIntake,
+  moneyRows,
+  paymentIntent,
+  recordReference,
+  report,
+  seedTwoTenants,
+  storeEvent,
+  windowEndsIn,
+  work,
+} from "./wp8a-p2r2a-harness";
+
+const paths = [
+  { name: "linked intent", match: "linked", effect: "succeeded" },
+  { name: "parked request", match: "parked", effect: "succeeded" },
+  {
+    name: "sent request waiting to retry",
+    match: "retry_wait",
+    effect: "succeeded",
+  },
+  { name: "canceled linked intent", match: "linked", effect: "canceled" },
+] as const;
+
+async function paymentState(db: pg.Client, tenant: string) {
+  const { tasks, intakes: _intakes, ...payment } = await moneyRows(db, tenant);
+  const { rows } = await db.query(
+    `SELECT
+       ARRAY(SELECT to_jsonb(d) FROM public.donations AS d
+             WHERE d.tenant_id = $1 ORDER BY d.id) AS intakes,
+       ARRAY(SELECT to_jsonb(r) FROM public.donation_saga_outbox AS r
+             WHERE r.tenant_id = $1 ORDER BY r.id) AS requests,
+       ARRAY(SELECT to_jsonb(g) FROM public.posted_gifts AS g
+             WHERE g.tenant_id = $1 ORDER BY g.id) AS posted_gifts,
+       ARRAY(SELECT to_jsonb(l) FROM public.posted_gift_lines AS l
+             WHERE l.tenant_id = $1 ORDER BY l.id) AS posted_lines,
+       ARRAY(SELECT to_jsonb(e) FROM public.posted_gift_entries AS e
+             WHERE e.tenant_id = $1 ORDER BY e.id) AS ledger_entries,
+       ARRAY(SELECT to_jsonb(balance) FROM (
+               SELECT fund_id, missionary_id, currency, sum(effective_amount_cents) AS cents
+                 FROM public.posted_gift_effective_lines
+                WHERE tenant_id = $1
+                GROUP BY fund_id, missionary_id, currency
+                ORDER BY fund_id, missionary_id, currency
+             ) AS balance) AS balances`,
+    [tenant],
+  );
+  return { tasks, money: { ...payment, accounting: rows[0] } };
+}
+
+it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+  "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
+  () => expect(ADMIN_URL).not.toBe(""),
+);
+
+describe.skipIf(!ADMIN_URL)(
+  "AL-2681 payment event amount refusal (real stack)",
+  () => {
+    const db = new pg.Client({ connectionString: ADMIN_URL });
+    beforeAll(() => db.connect());
+    afterAll(() => db.end());
+
+    async function prepareEvent(
+      path: (typeof paths)[number],
+      extraCents: number,
+    ) {
+      const { A: side } = await seedTwoTenants(db);
+      const intake = await lineIntake(db, side);
+      const pi = paymentIntent();
+      let expectedAmount = intake.amount;
+      let metadata: { asym_operation: string; asym_intake: string } | undefined;
+      let repairCaseId: unknown;
+
+      if (path.match === "linked") {
+        await recordReference(db, intake.donationId, pi);
+      } else {
+        const request = await enqueue(db, side, intake.donationId);
+        if (!request.ok) {
+          throw new Error(
+            `enqueue refused: ${request.code} ${request.message}`,
+          );
+        }
+        const operationId = request.rows[0]!.id as string;
+        metadata = {
+          asym_operation: operationId,
+          asym_intake: intake.donationId,
+        };
+        expect(await claim(db, operationId)).toMatchObject({
+          outcome: "claimed",
+          attempt: 1,
+        });
+        await report(db, operationId, 1, {
+          result: "unknown",
+          retry_delay_seconds: 30,
+          error_code: "stripe_timeout",
+        });
+        if (path.match === "parked") {
+          await windowEndsIn(db, operationId, 60);
+          const parked = await claim(db, operationId);
+          expect(parked.outcome).toBe("parked");
+          repairCaseId = parked.case_id;
+          expect(typeof repairCaseId).toBe("string");
+        }
+        const { rows } = await db.query<{ amount: string; status: string }>(
+          "SELECT amount, status FROM public.donation_saga_outbox WHERE id = $1",
+          [operationId],
+        );
+        expect(rows[0]?.status).toBe(path.match);
+        if (path.match === "retry_wait")
+          expectedAmount = Number(rows[0]?.amount);
+      }
+
+      const event = await storeEvent(db, side, {
+        type: `payment_intent.${path.effect}`,
+        pi,
+        amount: expectedAmount + extraCents,
+        received: path.effect === "succeeded" ? intake.amount : 0,
+        currency: "usd",
+        metadata,
+      });
+      return { intake, event, repairCaseId };
+    }
+
+    describe.each(paths)("$name", (path) => {
+      it("refuses one cent above the expected amount and leaves money unchanged", () =>
+        inTx(db, async () => {
+          const { intake, event } = await prepareEvent(path, 1);
+          const before = await paymentState(db, intake.side.tenant);
+          const contradiction = {
+            outcome: "contradiction",
+            reason: "amount_mismatch",
+          };
+
+          expect(
+            await work(db, event.id),
+            "one cent above the expected amount must be refused as amount_mismatch",
+          ).toMatchObject(contradiction);
+          expect(await eventRow(db, event.id)).toMatchObject({
+            processing_status: "processed",
+            processing_outcome: contradiction,
+          });
+
+          const after = await paymentState(db, intake.side.tenant);
+          expect(
+            after.money,
+            "amount_mismatch must refuse the event without changing money or linking the payment intent",
+          ).toEqual(before.money);
+          const links = after.tasks.filter(
+            (link) =>
+              link.record_id === event.id &&
+              link.relationship === "payment_contradiction",
+          );
+          expect(links).toHaveLength(1);
+          expect(links[0]).toMatchObject({
+            issue_type: "payment_contradiction",
+            record_type: "stripe_connect_event",
+            metadata: {
+              reason: "amount_mismatch",
+              donation_id: intake.donationId,
+              payment_object_id: event.pi,
+            },
+          });
+        }));
+
+      it("accepts the exact expected amount on the matching path", () =>
+        inTx(db, async () => {
+          const { intake, event, repairCaseId } = await prepareEvent(path, 0);
+          const result = await work(db, event.id);
+          expect(result).toMatchObject({
+            donation_id: intake.donationId,
+            payment_object_id: event.pi,
+            effect: path.effect,
+          });
+          const { gifts, observations } = await moneyRows(
+            db,
+            intake.side.tenant,
+          );
+
+          if (path.match === "parked") {
+            expect(result).toMatchObject({
+              outcome: "case_evidence",
+              case_id: repairCaseId,
+            });
+            expect(observations).toEqual([]);
+          } else {
+            expect(result).toMatchObject({
+              outcome: "applied",
+              status: path.effect === "succeeded" ? "completed" : "failed",
+            });
+            expect(observations).toHaveLength(1);
+            expect(observations[0]).toMatchObject({
+              event_id: event.id,
+              effect_kind: path.effect,
+            });
+          }
+
+          if (path.effect === "succeeded" && path.match !== "parked") {
+            expect(gifts).toHaveLength(1);
+            expect(gifts[0]).toMatchObject({
+              donation_id: intake.donationId,
+              amount: String(intake.amount),
+            });
+          } else {
+            expect(gifts).toEqual([]);
+          }
+        }));
+    });
+  },
+);
