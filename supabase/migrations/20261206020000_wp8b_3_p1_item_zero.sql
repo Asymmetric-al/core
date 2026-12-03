@@ -34,14 +34,32 @@
 --    through private.line_worker_id; its facts lines are
 --    private.receipt_fact_lines; and everything after its first read of the
 --    gift runs in one block whose failure (any SQLSTATE, query_canceled
---    included) rolls back the post and is counted. A failure that is not
---    transient, or a third counted run of a transient one (40001, 40P01,
---    55P03, 57014), takes the locks again in the same order, records the
---    hold 'auto_post_failed' (details: the SQLSTATE and the count), marks the
---    gift held and writes the audit row, and answers outcome 'held'; a
---    first or second transient one answers outcome 'failed' and leaves the
---    gift due. The body inside the block is indented by two spaces; compare
---    it with 20261206010000 ignoring whitespace.
+--    included) rolls back the post. The body inside the block is indented
+--    by two spaces; compare it with 20261206010000 ignoring whitespace.
+--    After a failure, with the count of failed runs read before the block:
+--    a. A transient failure (40001, 40P01, 55P03, 57014) of a run that saw
+--       fewer than two counted runs is counted and answers outcome
+--       'failed', leaving the gift due.
+--    b. Any other failure leads to a hold. The handler first takes the
+--       locks again in approval's order (the organization FOR SHARE, the
+--       setting FOR SHARE, the donation, the gift) and only then counts, so
+--       it never holds the gift (as the count's foreign key does) while it
+--       waits for the donation. An organization no longer active then
+--       answers outcome 'refused', refusal 'organization_inactive', as the
+--       entry does, with nothing counted or written. Otherwise the run is
+--       counted; a gift posted meanwhile answers 'already_posted'; one with
+--       an open 'auto_post_failed' hold answers 'held' with nothing
+--       recorded; else the hold 'auto_post_failed' is recorded (details:
+--       the SQLSTATE and the count), the gift is marked held, the audit row
+--       is written, and the answer is 'held'.
+--    c. A statement deadline or a cancel request fires once: once the block
+--       has caught it (57014), the rest of the call runs with no deadline.
+--       So the handler sets lock_timeout to 3s for itself, transaction-local,
+--       and puts the caller's value back before it answers. Each of its lock
+--       waits then ends within 3 seconds; one that reaches the bound raises
+--       55P03. Nothing in the handler is caught: an error there rolls the
+--       whole call back, the run is not counted, and the next run tries
+--       again.
 -- 7. tenant_guard.approve_and_post_staged_gift is replaced as its owner, as
 --    20261203010100 wrote it, with two changes: its facts lines are
 --    private.receipt_fact_lines; and after its gift and its lines' balance
@@ -1648,6 +1666,8 @@ DECLARE
   v_seen INTEGER;
   v_failed_sqlstate TEXT;
   v_failed_runs INTEGER;
+  v_lock_timeout TEXT;
+  v_answer JSONB;
 BEGIN
   PERFORM tenant_guard.enter(p_tenant_id);
 
@@ -2233,135 +2253,151 @@ BEGIN
       GET STACKED DIAGNOSTICS v_failed_sqlstate = RETURNED_SQLSTATE;
   END;
 
-  v_failed_runs := private.count_auto_post_failure(
-    p_tenant_id, p_staged_gift_id, v_seen, v_failed_sqlstate);
+  v_lock_timeout := pg_catalog.current_setting('lock_timeout');
+  PERFORM pg_catalog.set_config('lock_timeout', '3s', true);
 
-  IF v_failed_sqlstate IN ('40001', '40P01', '55P03', '57014') AND v_failed_runs < 3 THEN
-    RETURN pg_catalog.jsonb_build_object(
+  IF v_failed_sqlstate IN ('40001', '40P01', '55P03', '57014') AND v_seen < 2 THEN
+    v_failed_runs := private.count_auto_post_failure(
+      p_tenant_id, p_staged_gift_id, v_seen, v_failed_sqlstate);
+
+    v_answer := pg_catalog.jsonb_build_object(
       'outcome', 'failed',
       'failed_sqlstate', v_failed_sqlstate,
       'failed_runs', v_failed_runs,
       'tenant_id', tenant_guard.current_tenant_id(),
       'staged_gift_id', p_staged_gift_id
     );
+  ELSE
+    v_tenant_status := private.share_lock_tenant(p_tenant_id);
+
+    IF (v_tenant_status = 'active') IS NOT TRUE THEN
+      v_answer := pg_catalog.jsonb_build_object(
+        'outcome', 'refused',
+        'refusal', 'organization_inactive',
+        'tenant_id', tenant_guard.current_tenant_id(),
+        'staged_gift_id', p_staged_gift_id
+      );
+    ELSE
+      SELECT cp.auto_posting_enabled,
+             cp.auto_posting_version,
+             cp.large_gift_threshold_cents
+        INTO v_policy
+        FROM public.contribution_approval_policies AS cp
+       WHERE cp.tenant_id = p_tenant_id
+         FOR SHARE;
+
+      PERFORM 1
+         FROM public.donations AS d
+        WHERE d.tenant_id = p_tenant_id
+          AND d.id = v_donation_id
+          FOR NO KEY UPDATE;
+
+      SELECT g.id,
+             g.legal_entity_id,
+             g.status
+        INTO v_gift
+        FROM public.staged_gifts AS g
+       WHERE g.tenant_id = p_tenant_id
+         AND g.id = p_staged_gift_id
+         FOR UPDATE;
+
+      v_failed_runs := private.count_auto_post_failure(
+        p_tenant_id, p_staged_gift_id, v_seen, v_failed_sqlstate);
+
+      IF v_gift.status = 'posted'
+         OR EXISTS (
+           SELECT 1
+             FROM public.posted_gifts AS pg
+            WHERE pg.tenant_id = p_tenant_id
+              AND (pg.staged_gift_id = p_staged_gift_id OR pg.donation_id = v_donation_id)
+         ) THEN
+        v_answer := pg_catalog.jsonb_build_object(
+          'outcome', 'already_posted',
+          'tenant_id', tenant_guard.current_tenant_id(),
+          'staged_gift_id', p_staged_gift_id
+        );
+      ELSIF EXISTS (
+        SELECT 1
+          FROM public.staged_gift_holds AS h
+         WHERE h.tenant_id = p_tenant_id
+           AND h.staged_gift_id = p_staged_gift_id
+           AND h.reason = 'auto_post_failed'
+           AND h.resolved_at IS NULL
+      ) THEN
+        v_answer := pg_catalog.jsonb_build_object(
+          'outcome', 'held',
+          'recorded', '[]'::JSONB,
+          'failed_sqlstate', v_failed_sqlstate,
+          'failed_runs', v_failed_runs,
+          'tenant_id', tenant_guard.current_tenant_id(),
+          'staged_gift_id', p_staged_gift_id
+        );
+      ELSE
+        INSERT INTO public.staged_gift_holds (
+          tenant_id,
+          staged_gift_id,
+          donation_id,
+          legal_entity_id,
+          reason,
+          details
+        )
+        VALUES (
+          p_tenant_id,
+          p_staged_gift_id,
+          v_donation_id,
+          v_gift.legal_entity_id,
+          'auto_post_failed',
+          pg_catalog.jsonb_build_object(
+            'sqlstate', v_failed_sqlstate,
+            'failed_runs', v_failed_runs
+          )
+        );
+
+        v_now := pg_catalog.clock_timestamp();
+
+        UPDATE public.staged_gifts AS g
+           SET review_reason = 'held',
+               updated_at = v_now
+         WHERE g.tenant_id = p_tenant_id
+           AND g.id = p_staged_gift_id;
+
+        INSERT INTO public.audit_logs (
+          tenant_id,
+          user_id,
+          action,
+          resource_type,
+          resource_id,
+          details
+        )
+        VALUES (
+          p_tenant_id,
+          NULL,
+          'staged_gift_held',
+          'staged_gift',
+          p_staged_gift_id::TEXT,
+          pg_catalog.jsonb_build_object(
+            'held_by_mode', 'auto',
+            'auto_posting_policy_version', v_policy.auto_posting_version,
+            'reasons', pg_catalog.jsonb_build_array('auto_post_failed'),
+            'failed_sqlstate', v_failed_sqlstate,
+            'failed_runs', v_failed_runs
+          )
+        );
+
+        v_answer := pg_catalog.jsonb_build_object(
+          'outcome', 'held',
+          'recorded', pg_catalog.jsonb_build_array('auto_post_failed'),
+          'failed_sqlstate', v_failed_sqlstate,
+          'failed_runs', v_failed_runs,
+          'tenant_id', tenant_guard.current_tenant_id(),
+          'staged_gift_id', p_staged_gift_id
+        );
+      END IF;
+    END IF;
   END IF;
 
-  v_tenant_status := private.share_lock_tenant(p_tenant_id);
-
-  SELECT cp.auto_posting_enabled,
-         cp.auto_posting_version,
-         cp.large_gift_threshold_cents
-    INTO v_policy
-    FROM public.contribution_approval_policies AS cp
-   WHERE cp.tenant_id = p_tenant_id
-     FOR SHARE;
-
-  PERFORM 1
-     FROM public.donations AS d
-    WHERE d.tenant_id = p_tenant_id
-      AND d.id = v_donation_id
-      FOR NO KEY UPDATE;
-
-  SELECT g.id,
-         g.legal_entity_id,
-         g.status
-    INTO v_gift
-    FROM public.staged_gifts AS g
-   WHERE g.tenant_id = p_tenant_id
-     AND g.id = p_staged_gift_id
-     FOR UPDATE;
-
-  IF v_gift.status = 'posted'
-     OR EXISTS (
-       SELECT 1
-         FROM public.posted_gifts AS pg
-        WHERE pg.tenant_id = p_tenant_id
-          AND (pg.staged_gift_id = p_staged_gift_id OR pg.donation_id = v_donation_id)
-     ) THEN
-    RETURN pg_catalog.jsonb_build_object(
-      'outcome', 'already_posted',
-      'tenant_id', tenant_guard.current_tenant_id(),
-      'staged_gift_id', p_staged_gift_id
-    );
-  END IF;
-
-  IF EXISTS (
-    SELECT 1
-      FROM public.staged_gift_holds AS h
-     WHERE h.tenant_id = p_tenant_id
-       AND h.staged_gift_id = p_staged_gift_id
-       AND h.reason = 'auto_post_failed'
-       AND h.resolved_at IS NULL
-  ) THEN
-    RETURN pg_catalog.jsonb_build_object(
-      'outcome', 'held',
-      'recorded', '[]'::JSONB,
-      'failed_sqlstate', v_failed_sqlstate,
-      'failed_runs', v_failed_runs,
-      'tenant_id', tenant_guard.current_tenant_id(),
-      'staged_gift_id', p_staged_gift_id
-    );
-  END IF;
-
-  INSERT INTO public.staged_gift_holds (
-    tenant_id,
-    staged_gift_id,
-    donation_id,
-    legal_entity_id,
-    reason,
-    details
-  )
-  VALUES (
-    p_tenant_id,
-    p_staged_gift_id,
-    v_donation_id,
-    v_gift.legal_entity_id,
-    'auto_post_failed',
-    pg_catalog.jsonb_build_object(
-      'sqlstate', v_failed_sqlstate,
-      'failed_runs', v_failed_runs
-    )
-  );
-
-  v_now := pg_catalog.clock_timestamp();
-
-  UPDATE public.staged_gifts AS g
-     SET review_reason = 'held',
-         updated_at = v_now
-   WHERE g.tenant_id = p_tenant_id
-     AND g.id = p_staged_gift_id;
-
-  INSERT INTO public.audit_logs (
-    tenant_id,
-    user_id,
-    action,
-    resource_type,
-    resource_id,
-    details
-  )
-  VALUES (
-    p_tenant_id,
-    NULL,
-    'staged_gift_held',
-    'staged_gift',
-    p_staged_gift_id::TEXT,
-    pg_catalog.jsonb_build_object(
-      'held_by_mode', 'auto',
-      'auto_posting_policy_version', v_policy.auto_posting_version,
-      'reasons', pg_catalog.jsonb_build_array('auto_post_failed'),
-      'failed_sqlstate', v_failed_sqlstate,
-      'failed_runs', v_failed_runs
-    )
-  );
-
-  RETURN pg_catalog.jsonb_build_object(
-    'outcome', 'held',
-    'recorded', pg_catalog.jsonb_build_array('auto_post_failed'),
-    'failed_sqlstate', v_failed_sqlstate,
-    'failed_runs', v_failed_runs,
-    'tenant_id', tenant_guard.current_tenant_id(),
-    'staged_gift_id', p_staged_gift_id
-  );
+  PERFORM pg_catalog.set_config('lock_timeout', v_lock_timeout, true);
+  RETURN v_answer;
 END;
 $$;
 
