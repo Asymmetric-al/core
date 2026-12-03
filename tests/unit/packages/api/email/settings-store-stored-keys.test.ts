@@ -52,9 +52,9 @@ describe("issue 2760: the settings store's reads and compare-and-set writes of s
       ["from", "tenant_email_settings"],
       ["select", "tenant_id, resend_api_key_encrypted"],
       ["not", "resend_api_key_encrypted", "is", null],
+      ["gt", "tenant_id", "t-1"],
       ["order", "tenant_id", { ascending: true }],
       ["limit", 50],
-      ["gt", "tenant_id", "t-1"],
     ]);
   });
 

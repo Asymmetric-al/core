@@ -51,6 +51,11 @@ Asym Postgres owns CRM truth. Do not add `TWENTY_*`, `CRM_SYNC_*`, or
 `NEXT_PUBLIC_TWENTY_*` variables. Mission Control CRM reads and writes go
 through `@asym/api` against tenant-owned Postgres tables.
 
+`RESEND_ENCRYPTION_KEY_PREVIOUS` is optional and server-only. It is set only
+while `RESEND_ENCRYPTION_KEY` rotates: tenant email keys are read with it but
+never written with it, and it must be at least 32 characters
+(`docs/guides/features/resend-integration.md`).
+
 `DOCRAPTOR_API_KEY` is optional and server-only. DocRaptor examples authenticate with the API key as `user_credentials` or Basic Auth username, so keep it out of `NEXT_PUBLIC_*` variables.
 
 ## Migration Policy

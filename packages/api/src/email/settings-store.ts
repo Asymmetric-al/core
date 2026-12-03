@@ -3,6 +3,8 @@ import { type ResendValidationSnapshot } from "@asym/email/types";
 
 import { ApiHttpError } from "../shared/http-errors";
 
+import type { StoredTenantEmailKeys } from "./key-rotation";
+
 const TENANT_EMAIL_SETTINGS_TABLE = "tenant_email_settings";
 
 /**
@@ -266,3 +268,40 @@ export async function disconnectTenantEmailSettings(
 
   return (data as TenantEmailSettingsRow | null) ?? null;
 }
+
+export const storedTenantEmailKeys: StoredTenantEmailKeys = {
+  async list(afterTenantId, limit) {
+    const holdingKey = getAdminSupabaseClient()
+      .from(TENANT_EMAIL_SETTINGS_TABLE)
+      .select("tenant_id, resend_api_key_encrypted")
+      .not("resend_api_key_encrypted", "is", null);
+    const { data, error } = await (
+      afterTenantId === null
+        ? holdingKey
+        : holdingKey.gt("tenant_id", afterTenantId)
+    )
+      .order("tenant_id", { ascending: true })
+      .limit(limit);
+    if (error) throw new ApiHttpError(500, error.message);
+    return (
+      (data ?? []) as Array<{
+        tenant_id: string;
+        resend_api_key_encrypted: string;
+      }>
+    ).map((row) => ({
+      tenantId: row.tenant_id,
+      encryptedApiKey: row.resend_api_key_encrypted,
+    }));
+  },
+
+  async replace(tenantId, expected, next) {
+    const { data, error } = await getAdminSupabaseClient()
+      .from(TENANT_EMAIL_SETTINGS_TABLE)
+      .update({ resend_api_key_encrypted: next })
+      .eq("tenant_id", tenantId)
+      .eq("resend_api_key_encrypted", expected)
+      .select("tenant_id");
+    if (error) throw new ApiHttpError(500, error.message);
+    return (data ?? []).length > 0;
+  },
+};

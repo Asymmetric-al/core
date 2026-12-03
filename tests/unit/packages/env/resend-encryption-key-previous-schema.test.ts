@@ -52,10 +52,13 @@ describe("issue 2760: the optional previous tenant email encryption key", () => 
   });
 
   it("a short previous key stops the module at start-up, naming the variable", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
     await expect(
       loadWith({ RESEND_ENCRYPTION_KEY_PREVIOUS: "p".repeat(31) }),
-    ).rejects.toThrow(
-      /RESEND_ENCRYPTION_KEY_PREVIOUS must be at least 32 characters/,
+    ).rejects.toThrow(/Invalid environment variables/);
+    expect(JSON.stringify(logged.mock.calls)).toContain(
+      "RESEND_ENCRYPTION_KEY_PREVIOUS must be at least 32 characters",
     );
+    logged.mockRestore();
   });
 });

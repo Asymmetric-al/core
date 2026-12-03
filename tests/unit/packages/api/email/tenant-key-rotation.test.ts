@@ -1,54 +1,54 @@
 import { createCipheriv, createHash, randomBytes } from "node:crypto";
 
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
 import {
   decryptResendApiKey,
   encryptResendApiKey,
   isUnderCurrentResendKey,
 } from "../../../../../packages/api/src/email/crypto";
-import type { StoredTenantEmailKeys } from "../../../../../packages/api/src/email/key-rotation";
-
-const reencryptStoredTenantEmailKeys = async (
-  ...args: Parameters<
-    typeof import("../../../../../packages/api/src/email/key-rotation").reencryptStoredTenantEmailKeys
-  >
-) =>
-  (
-    await import("../../../../../packages/api/src/email/key-rotation")
-  ).reencryptStoredTenantEmailKeys(...args);
-
-const runReencryption = async (
-  ...args: Parameters<
-    typeof import("../../../../../scripts/email/reencrypt-tenant-email-keys").runReencryption
-  >
-) =>
-  (
-    await import("../../../../../scripts/email/reencrypt-tenant-email-keys")
-  ).runReencryption(...args);
+import {
+  reencryptStoredTenantEmailKeys,
+  type StoredTenantEmailKeys,
+} from "../../../../../packages/api/src/email/key-rotation";
+import { runReencryption } from "../../../../../scripts/email/reencrypt-tenant-email-keys";
 
 type Config = { current: string; previous?: string };
 
 const newKey = () => randomBytes(32).toString("base64url");
 const newApiKey = () => `re_${randomBytes(12).toString("hex")}`;
 
+const NAMES = [
+  "RESEND_ENCRYPTION_KEY",
+  "RESEND_ENCRYPTION_KEY_PREVIOUS",
+] as const;
+
+function hold(config: Config): () => void {
+  const before = NAMES.map((name) => process.env[name]);
+  process.env.RESEND_ENCRYPTION_KEY = config.current;
+  process.env.RESEND_ENCRYPTION_KEY_PREVIOUS = config.previous ?? "";
+  return () =>
+    NAMES.forEach((name, index) => {
+      if (before[index] === undefined) delete process.env[name];
+      else process.env[name] = before[index];
+    });
+}
+
 function as<T>(config: Config, fn: () => T): T {
-  vi.stubEnv("RESEND_ENCRYPTION_KEY", config.current);
-  vi.stubEnv("RESEND_ENCRYPTION_KEY_PREVIOUS", config.previous ?? "");
+  const restore = hold(config);
   try {
     return fn();
   } finally {
-    vi.unstubAllEnvs();
+    restore();
   }
 }
 
 async function asAsync<T>(config: Config, fn: () => Promise<T>): Promise<T> {
-  vi.stubEnv("RESEND_ENCRYPTION_KEY", config.current);
-  vi.stubEnv("RESEND_ENCRYPTION_KEY_PREVIOUS", config.previous ?? "");
+  const restore = hold(config);
   try {
     return await fn();
   } finally {
-    vi.unstubAllEnvs();
+    restore();
   }
 }
 
@@ -170,7 +170,7 @@ function documentedSteps() {
 
 describe("issue 2760: tenant email keys read with a current and a previous key", () => {
   afterEach(() => {
-    vi.unstubAllEnvs();
+    for (const name of NAMES) delete process.env[name];
   });
 
   it("writes the v2 format with a key ID and never the key, and reads it back", () => {
@@ -257,6 +257,17 @@ describe("issue 2760: tenant email keys read with a current and a previous key",
 
     expect(checks.length).toBeGreaterThan(13);
     expect(checks.flat()).toEqual([]);
+  });
+
+  it("without the stage step, a deployment not yet redeployed cannot read a key saved by one already redeployed", () => {
+    const steps = documentedSteps();
+    const table = new Table();
+    const deployments: Config[] = [steps.before, steps.before, steps.before];
+    const checks: string[][] = [];
+
+    rollout(table, deployments, steps.swap, checks);
+
+    expect(checks.flat().length).toBeGreaterThan(0);
   });
 
   it.each([
@@ -353,7 +364,10 @@ describe("issue 2760: tenant email keys read with a current and a previous key",
     table.save(steps.before, "tenant-a");
     const lines: string[] = [];
     const exitCode = await asAsync(steps.swap, () =>
-      runReencryption({ store: table, write: (line) => lines.push(line) }),
+      runReencryption({
+        reencrypt: () => reencryptStoredTenantEmailKeys(table),
+        write: (line) => lines.push(line),
+      }),
     );
     expect(exitCode).toBe(0);
     expect(lines).toHaveLength(1);
@@ -372,7 +386,10 @@ describe("issue 2760: tenant email keys read with a current and a previous key",
 
     table.save({ current: newKey() }, "tenant-b");
     const failed = await asAsync(steps.swap, () =>
-      runReencryption({ store: table, write: (line) => lines.push(line) }),
+      runReencryption({
+        reencrypt: () => reencryptStoredTenantEmailKeys(table),
+        write: (line) => lines.push(line),
+      }),
     );
     expect(failed).toBe(1);
     expect(JSON.parse(lines.at(-1)!)).toMatchObject({ unreadable: 1 });
