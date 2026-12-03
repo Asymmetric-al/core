@@ -193,7 +193,6 @@ console.log(JSON.stringify(await m.runTenantRlsCatalogGate({ databaseUrl: proces
           policy !== undefined && alteredByWp2cB.has(`${f.table}|${policy}`)
         );
       };
-      // The reviewed staff-session reader is introduced after this replay's cutoff.
       const sessionReaderAddedLater = (f: {
         code: string;
         function?: string;

@@ -10,8 +10,6 @@ async function prepareProviderSession(
   tenant?: string,
 ) {
   const session = randomUUID();
-  // Set up the test's session before switching role. A command's concurrency
-  // tests must acquire their own membership locks, after both callers are ready.
   const result = await admin.query<{ recorded: boolean }>(
     `with provider as (
        insert into auth.sessions(id,user_id,created_at)
@@ -47,14 +45,12 @@ export async function createProviderSession(
   return session;
 }
 
-/** Keep anonymous, service and intentionally missing callers as the fixture supplied them. */
 export async function fixtureSessionId(
   admin: pg.Client,
   role: string,
   userId?: string | null,
   proofTenant?: string,
 ) {
-  // Some suites call the human preamble under its invoker role with the person's subject.
   if (
     (role !== "authenticated" && role !== "tenant_guard") ||
     !userId ||
@@ -64,7 +60,6 @@ export async function fixtureSessionId(
   return (await prepareProviderSession(admin, userId, proofTenant)).session;
 }
 
-/** These provider-backed fixtures create one real sign-in per account. */
 export async function proveOnlyProviderSession(
   admin: pg.Client,
   user: string,

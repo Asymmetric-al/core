@@ -74,7 +74,6 @@ function hasUnmarkedQuery(tree: ts.SourceFile, checker?: ts.TypeChecker) {
   function check(expression: ts.Expression) {
     const fields = properties(expression);
     if (!fields) return true;
-    // In an object literal the last property wins, including properties from spreads.
     const effective = new Map(fields.map((p) => [field(p), p]));
     const interval = effective.get("refetchInterval");
     if (
