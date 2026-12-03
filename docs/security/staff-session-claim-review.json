@@ -5,7 +5,7 @@
       "bodySha256": "335fcdf424addbc8f02a3a9526dc62249bfd3e1fe4c2f0c387eeef998684e5f3",
       "reason": "The session ID can refuse staff authority for an ended session. Tenant, assignment and role still come from the request headers and a live membership.",
       "review": "AL-2671 session claim ruling, 2026-12-03",
-      "pullRequest": null
+      "pullRequest": 2956
     }
   ]
 }

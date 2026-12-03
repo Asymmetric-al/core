@@ -1068,11 +1068,7 @@ function reviewedSessionReader(review, helpers, failFn) {
     !entry.reason.trim() ||
     typeof entry.review !== "string" ||
     !entry.review.trim() ||
-    !(
-      (entry.pullRequest === null &&
-        entry.review === "AL-2671 session claim ruling, 2026-12-03") ||
-      (Number.isSafeInteger(entry.pullRequest) && entry.pullRequest > 0)
-    )
+    !(Number.isSafeInteger(entry.pullRequest) && entry.pullRequest > 0)
   ) {
     failFn(
       "SESSION_CLAIM_REVIEW_MALFORMED",
