@@ -643,7 +643,9 @@ test.describe("AL-2675 WP2c part 2a, T6: the operator area in the browser", () =
     );
     const namedUnread = [
       ...seen
-        .filter((read) => read.named && read.text === null)
+        .filter(
+          (read) => read.named && read.text === null && !read.noBrowserResponse,
+        )
         .map((read) => `${read.where} (${read.reason})`),
       ...stillOpen
         .filter(({ request }) => isOperatorRoute(new URL(request.url())))
@@ -659,7 +661,7 @@ test.describe("AL-2675 WP2c part 2a, T6: the operator area in the browser", () =
       return !isExcludedByName(new URL(path, ADMIN_ORIGIN));
     });
     console.log(
-      `[J6] ${seen.length} admin-origin responses (${seen.filter((read) => read.named).length} of /operator, ${seen.filter((read) => read.readAgain).length} of them aborted by the browser and read again), ${outgoing.length} admin-origin requests; unread outside the named exclusions: ${otherUnread.join(", ") || "none"}`,
+      `[J6] ${seen.length} admin-origin responses (${seen.filter((read) => read.named).length} of /operator, ${seen.filter((read) => read.readAgain).length} of them aborted by the browser and read again; ${seen.filter((read) => read.noBrowserResponse).length} document navigations canceled before any response), ${outgoing.length} admin-origin requests; unread outside the named exclusions: ${otherUnread.join(", ") || "none"}`,
     );
     expect(namedUnread, "operator responses that could not be read").toEqual(
       [],

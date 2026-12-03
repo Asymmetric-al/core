@@ -6,6 +6,7 @@ export type Read = {
   text: string | null;
   reason: string;
   readAgain?: boolean;
+  noBrowserResponse?: true;
 };
 
 const NOT_REPLAYED = new Set([
@@ -35,6 +36,22 @@ export async function readFailedRequest(
   named: boolean,
 ): Promise<Read> {
   const failure = request.failure()?.errorText ?? "failed";
+  if (
+    named &&
+    failure === "net::ERR_ABORTED" &&
+    request.method() === "GET" &&
+    request.isNavigationRequest() &&
+    request.resourceType() === "document" &&
+    (await request.response()) === null
+  ) {
+    return {
+      where,
+      named,
+      text: null,
+      reason: failure,
+      noBrowserResponse: true,
+    };
+  }
   if (!named || !isRouteDataTheRouterAborted(request, failure)) {
     return { where, named, text: null, reason: failure };
   }
