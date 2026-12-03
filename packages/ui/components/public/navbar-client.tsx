@@ -68,6 +68,7 @@ export function NavbarClient({
 }: NavbarClientProps) {
   const isHeroPage = variant === "hero";
   const hasMenu = navLinks.length > 0 || cta !== undefined;
+  const Bar = hasMenu || homeHref !== undefined ? "nav" : "div";
 
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [isScrolled, setIsScrolled] = useState(false);
@@ -152,14 +153,14 @@ export function NavbarClient({
         >
           Skip to main content
         </a>
-        <nav
+        <Bar
           className={cn(
             "fixed top-0 z-50 w-full transition-colors duration-[var(--duration-standard)] ease-[var(--ease-out-soft)]",
             showScrolledStyles
               ? "bg-background/95 backdrop-blur-md border-b border-border py-2 sm:py-3"
               : "bg-transparent py-4 sm:py-6",
           )}
-          aria-label="Main navigation"
+          aria-label={Bar === "nav" ? "Main navigation" : undefined}
         >
           <div className="container-responsive flex items-center justify-between">
             {homeHref === undefined ? (
@@ -268,7 +269,7 @@ export function NavbarClient({
               </div>
             </SheetContent>
           ) : null}
-        </nav>
+        </Bar>
       </header>
     </Sheet>
   );

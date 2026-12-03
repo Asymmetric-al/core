@@ -86,12 +86,11 @@ it("removes closed mobile links from keyboard navigation and owns dismissal with
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 });
 
-it("shows the name alone, with no link and no menu, when it has no home, links or call to action", () => {
+it("shows the name alone, with no link, no menu and no navigation landmark, when it has no home, links or call to action", () => {
   render(<NavbarClient siteName="Give Hope" shortName="GH" variant="solid" />);
 
-  const nav = screen.getByRole("navigation", { name: "Main navigation" });
-  expect(nav.textContent).toContain("GIVE");
-  expect(within(nav).queryAllByRole("link")).toEqual([]);
+  expect(screen.queryAllByRole("navigation")).toEqual([]);
+  expect(screen.getByRole("banner").textContent).toContain("GIVE");
   expect(screen.queryByRole("button", { name: "Open menu" })).toBeNull();
   expect(
     screen.getAllByRole("link").map((link) => link.getAttribute("href")),
