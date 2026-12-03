@@ -369,7 +369,11 @@ the step before. Call the value in use `old` and the new one `new`.
    all 0. It exits 1 while a stored key does not decrypt under either value:
    find out why before step 4.
 4. **Remove.** Unset `RESEND_ENCRYPTION_KEY_PREVIOUS` and redeploy.
-5. Verify tenants can still hydrate integration state and send test email.
+5. **Check.** With step 4's values, run the script once more without
+   `--write`. `unreadable` must be 0. If it is not, a deployment of step 1
+   saved a key with `old` after step 3's last clean run: put step 2's values
+   back and repeat step 3.
+6. Verify tenants can still hydrate integration state and send test email.
 
 Step 1 is not optional: a deployment that still holds `old` alone cannot read a
 key that a deployment already holding `new` has saved, so `new` must be readable
