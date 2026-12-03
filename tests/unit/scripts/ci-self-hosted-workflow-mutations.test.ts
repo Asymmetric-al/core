@@ -12,9 +12,11 @@
  */
 
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   MIGRATION_JOBS,
@@ -2754,6 +2756,28 @@ describe("repair 8 (MAJOR-11): env key names and runner-faithful execution", () 
     const result = executeRunScript({}, "echo hi", {});
     expect(result.status, result.stderr).toBe(0);
     expect(result.stdout.trim()).toBe("hi");
+  });
+
+  it("a shell that cannot start is reported, not read as a gate verdict", () => {
+    const gate = jobsOf(source(CI_INTEGRATION), CI_INTEGRATION)[
+      "e2e-smoke-gate"
+    ]!;
+    const results = Object.fromEntries(
+      needsList(gate).map((id) => [id, "success"]),
+    );
+    const emptyDir = mkdtempSync(path.join(tmpdir(), "no-shell-"));
+    vi.stubEnv("PATH", emptyDir);
+    try {
+      expect(executeRunScript({}, "echo hi", {}).error).toMatchObject({
+        code: "ENOENT",
+      });
+      expect(() =>
+        executeGateJob(gate, { results }, EVENT_SCENARIOS[0]!),
+      ).toThrow(/^Fail if E2E smoke failed: spawnSync bash ENOENT/);
+    } finally {
+      vi.unstubAllEnvs();
+      rmSync(emptyDir, { recursive: true, force: true });
+    }
   });
 
   it("GITHUB_ACTIONS=true and CI=true are modelled in the scrubbed env", () => {
