@@ -43,8 +43,14 @@
 --    gift due. The body inside the block is indented by two spaces; compare
 --    it with 20261206010000 ignoring whitespace.
 -- 7. tenant_guard.approve_and_post_staged_gift is replaced as its owner, as
---    20261203010100 wrote it, with one change: its facts lines are
---    private.receipt_fact_lines.
+--    20261203010100 wrote it, with two changes: its facts lines are
+--    private.receipt_fact_lines; and after its gift and its lines' balance
+--    it takes FOR SHARE, by Party id, the Party of every line's worker
+--    (found through private.line_worker_id), as the worker does in the same
+--    place of the same order. A restriction, which locks the Party FOR
+--    UPDATE, therefore waits for an approval that has read the worker's
+--    name, and an approval waits for an open restriction and then reads
+--    the name it leaves.
 --
 -- Locks: ACCESS EXCLUSIVE on public.staged_gift_holds from the reason check's
 -- swap until COMMIT (the table is small; VALIDATE reads it once).
@@ -2402,6 +2408,7 @@ DECLARE
   v_posted_gift_id UUID;
   v_receipt_fact_id UUID;
   v_receipt_number BIGINT;
+  v_workers UUID[];
 BEGIN
   v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'contributions.apply_corrections');
 
@@ -2671,6 +2678,28 @@ BEGIN
     RAISE EXCEPTION 'staged_gift_allocations_unbalanced'
       USING ERRCODE = '23514';
   END IF;
+
+  SELECT COALESCE(pg_catalog.array_agg(DISTINCT w.missionary_id), ARRAY[]::UUID[])
+    INTO v_workers
+    FROM (
+      SELECT private.line_worker_id(a.tenant_id, a.missionary_id, a.fund_id) AS missionary_id
+        FROM public.staged_gift_allocations AS a
+       WHERE a.tenant_id = v_ctx.tenant_id
+         AND a.staged_gift_id = p_staged_gift_id
+    ) AS w
+   WHERE w.missionary_id IS NOT NULL;
+
+  PERFORM 1
+     FROM public.parties AS p
+    WHERE p.tenant_id = v_ctx.tenant_id
+      AND p.id IN (
+        SELECT m.party_id
+          FROM public.missionaries AS m
+         WHERE m.tenant_id = v_ctx.tenant_id
+           AND m.id = ANY (v_workers)
+      )
+    ORDER BY p.id
+      FOR SHARE OF p;
 
   SELECT le.legal_name, le.country_code, le.tax_id
     INTO v_entity
