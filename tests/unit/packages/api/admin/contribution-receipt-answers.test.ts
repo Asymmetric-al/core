@@ -624,6 +624,11 @@ function filled(table: string, key: string[], value: string): Row {
         : `${column}-x`;
   }
   for (const column of key) row[column] = `${column}-${value}`;
+  for (const other of rules.unique) {
+    const last = other[other.length - 1]!;
+    if (!key.includes(last) && other.every((column) => row[column] != null))
+      row[last] = `${last}-${value}`;
+  }
   return row;
 }
 

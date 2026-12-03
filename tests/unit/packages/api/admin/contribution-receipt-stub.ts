@@ -174,7 +174,7 @@ export const TABLE_RULES: Record<
       "retry_count",
       "metadata",
     ],
-    unique: [["tenant_id", "idempotency_key"]],
+    unique: [["tenant_id", "idempotency_key"], ["resend_message_id"]],
   },
   staged_gifts: {
     required: ["tenant_id", "donation_id", "amount", "intake_format"],
