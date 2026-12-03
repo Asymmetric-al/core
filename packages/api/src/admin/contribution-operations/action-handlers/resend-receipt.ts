@@ -15,6 +15,13 @@ import type {
   ExecuteContributionActionInput,
 } from "../types";
 
+const NOTHING_SENT: Readonly<Record<string, string>> = {
+  unknown:
+    "The earlier send of this receipt ended without an answer from the provider, so whether it reached the donor is not known. This action sent nothing; check the email send log for this gift.",
+  in_progress:
+    "This receipt is being sent now, so this action sent nothing. Reload to see whether it went out.",
+};
+
 export async function executeResendReceipt<TContribution>(
   input: ExecuteContributionActionInput<TContribution>,
 ): Promise<ContributionActionResult<TContribution>> {
@@ -50,6 +57,10 @@ export async function executeResendReceipt<TContribution>(
     contributionId: input.contributionId,
     stagedGiftId,
   });
+  const nothingSent = NOTHING_SENT[receipt.status];
+  if (nothingSent) {
+    throw new ApiHttpError(409, nothingSent);
+  }
   const providerOutcome = {
     provider: "resend" as const,
     status: receipt.status,
