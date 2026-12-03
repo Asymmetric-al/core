@@ -340,7 +340,8 @@ Each stored value names the key that wrote it (`v2:<key ID>:...`); a `v1` value,
 written before key IDs, was written with the key in use when the feature
 shipped. A deployment writes with `RESEND_ENCRYPTION_KEY` and reads with it and
 with the optional `RESEND_ENCRYPTION_KEY_PREVIOUS`, so no step below leaves a
-stored key unreadable, and a rollback is a change of settings.
+stored key unreadable, provided step 4 waits as it says, and a rollback is a
+change of settings.
 
 The stored keys sit in one database that ordinary Preview, `core-development`
 and, until WP11, Production all read
@@ -372,11 +373,23 @@ the step before. Call the value in use `old` and the new one `new`.
    with `--write --project-ref <ref>` again until it reports `changed`,
    `conflicted` and `unreadable` all 0. It exits 1 while a stored key does not
    decrypt under either value: find out why before step 4.
-4. **Remove.** Unset `RESEND_ENCRYPTION_KEY_PREVIOUS` and redeploy.
+4. **Remove.** First make sure that no deployment built before step 2, which
+   writes with `old`, can still take a save. A deployment keeps answering at
+   its own address after a newer one is promoted, and a browser that loaded it
+   can stay bound to it for as long as the project's
+   [Skew Protection](https://vercel.com/docs/skew-protection) setting allows.
+   So wait that long after step 2's deployments are live in every scope, or
+   remove the deployments built before step 2. Then run step 3's scan once
+   more, and go on only if it reports `changed`, `conflicted` and `unreadable`
+   all 0; otherwise repeat step 3. Then unset `RESEND_ENCRYPTION_KEY_PREVIOUS`
+   and redeploy.
 5. **Check.** With step 4's values, run the script once more without
    `--write`. `unreadable` must be 0. If it is not, a deployment of step 1
    saved a key with `old` after step 3's last clean run: put step 2's values
-   back and repeat step 3.
+   back and repeat step 3. Keep `old` where it is kept until this check has
+   been clean after that same wait. A key saved late under `old` can be
+   recovered (step 2's values back, step 3 again) only while `old` is still
+   held. After `old` is destroyed, that organization connects its mail again.
 6. Verify tenants can still hydrate integration state and send test email.
 
 Step 1 is not optional: a deployment that still holds `old` alone cannot read a
