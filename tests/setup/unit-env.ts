@@ -69,9 +69,12 @@ beforeEach(() => {
 const hasDocument = typeof window !== "undefined";
 
 afterEach(async () => {
-  if (hasDocument) {
-    const { cleanup } = await import("@testing-library/react");
-    cleanup();
+  try {
+    if (hasDocument) {
+      const { cleanup } = await import("@testing-library/react");
+      cleanup();
+    }
+  } finally {
+    storage.clear();
   }
-  storage.clear();
 });
