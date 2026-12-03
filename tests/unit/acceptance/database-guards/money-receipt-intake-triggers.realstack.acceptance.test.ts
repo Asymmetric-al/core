@@ -4,19 +4,20 @@ import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
-  ADMIN_URL,
-  IN_MIGRATE_JOB,
-  attempt,
-  attemptSteps,
-  inTx,
   insertPostedGift,
-  outcome,
-  role,
   seedTenant,
-  type Attempt,
   type GiftLine,
   type Tenant,
 } from "./harness";
+import {
+  ADMIN_URL,
+  IN_MIGRATE_JOB,
+  attempt,
+  inTx,
+  refusal,
+  role,
+  type Attempt,
+} from "../issue-2681/wp8a-p2r1a-harness";
 
 const hex64 = () => randomUUID().replaceAll("-", "").repeat(2);
 
@@ -39,15 +40,15 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     const refused = (a: Attempt, code: string, message: string) => {
-      expect(a.ok, `expected ${message} (${code}), got ${outcome(a)}`).toBe(
-        false,
-      );
+      expect(a.ok, `expected ${message} (${code}), got accepted`).toBe(false);
       expect(a.code, a.message).toBe(code);
       expect(a.message).toBe(message);
     };
 
-    const accepted = (a: Attempt, why: string) =>
-      expect(a.ok, `${why}: ${outcome(a)}`).toBe(true);
+    const accepted = (a: Attempt, why: string) => {
+      expect(a.ok, `${why}: ${refusal(a)}`).toBe(true);
+      expect(a.rows, `${why} must write exactly one row`).toHaveLength(1);
+    };
 
     async function legacyDonation(side: Tenant) {
       await role(db, null);
@@ -73,16 +74,24 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     describe("private.posted_gift_lines_balance_check (posted_gifts_lines_balance and posted_gift_lines_balance)", () => {
-      const post = (
+      const post = async (
         side: Tenant,
         amount: number,
         feeCoverCents: number,
         lines: GiftLine[],
-      ) =>
-        attemptSteps(db, async () => {
-          await insertPostedGift(db, side, { amount, feeCoverCents, lines });
-          await db.query("SET CONSTRAINTS ALL IMMEDIATE");
+      ) => {
+        const gift = await insertPostedGift(db, side, {
+          amount,
+          feeCoverCents,
+          lines,
         });
+        const checked = await attempt(db, "SET CONSTRAINTS ALL IMMEDIATE");
+        return checked.ok
+          ? attempt(db, "SELECT id FROM public.posted_gifts WHERE id = $1", [
+              gift,
+            ])
+          : checked;
+      };
 
       it.each([
         ["no lines", 1000, 0, []],
@@ -144,7 +153,7 @@ describe.skipIf(!ADMIN_URL)(
             const side = await seedTenant(db, "balance");
             accepted(
               await post(side, amount, fee, [...lines]),
-              "a balanced posted gift must post",
+              "control: a balanced posted gift",
             );
           }),
       );
@@ -152,21 +161,15 @@ describe.skipIf(!ADMIN_URL)(
       it("refuses a line added to a posted gift after it balanced (posted_gift_lines_balance on posted_gift_lines)", () =>
         inTx(db, async () => {
           const side = await seedTenant(db, "balance");
-          const gift = await insertPostedGift(db, side, {
-            amount: 1000,
-            lines: [{ amount: 1000 }],
-          });
-          accepted(
-            await attempt(db, "SET CONSTRAINTS ALL IMMEDIATE"),
-            "control: the one-line gift balances",
-          );
+          const posted = await post(side, 1000, 0, [{ amount: 1000 }]);
+          accepted(posted, "control: the one-line gift balances");
           refused(
             await attempt(
               db,
               `INSERT INTO public.posted_gift_lines
                  (tenant_id, posted_gift_id, legal_entity_id, currency, line_number, fund_id, is_fee_cover, amount)
                VALUES ($1, $2, $3, 'usd', 2, $4, false, 100)`,
-              [side.tenant, gift, side.entity, side.fund],
+              [side.tenant, posted.rows[0]!.id, side.entity, side.fund],
             ),
             "23514",
             "posted_gift_lines_unbalanced",
@@ -238,7 +241,7 @@ describe.skipIf(!ADMIN_URL)(
           const update = (set: string, value: string) =>
             attempt(
               db,
-              `UPDATE public.contribution_refund_attempts SET ${set} = $2 WHERE id = $1`,
+              `UPDATE public.contribution_refund_attempts SET ${set} = $2 WHERE id = $1 RETURNING id`,
               [id, value],
             );
 
@@ -290,7 +293,7 @@ describe.skipIf(!ADMIN_URL)(
 
           accepted(
             await write(
-              `UPDATE public.legal_entity_receipt_sequences SET next_number = 6 ${where}`,
+              `UPDATE public.legal_entity_receipt_sequences SET next_number = 6 ${where} RETURNING next_number`,
             ),
             "control: advancing the receipt number",
           );
@@ -354,7 +357,8 @@ describe.skipIf(!ADMIN_URL)(
               fact_reason, donor_legal_name, issuer_legal_name, issuer_country_code, issuer_tax_id,
               currency, gift_date, total_amount_cents, tax_deductible_amount_cents, lines_snapshot)
            VALUES ($1, $2, $3, $4, $5, 1, $6, 'Pat Donor', 'Guard Entity Inc.', 'US', '12-3456789',
-                   'usd', current_date, 2500, 2500, $7::jsonb)`,
+                   'usd', current_date, 2500, 2500, $7::jsonb)
+           RETURNING id`,
           [
             side.tenant,
             gift,
@@ -424,7 +428,7 @@ describe.skipIf(!ADMIN_URL)(
             await attempt(
               db,
               `INSERT INTO public.donation_intake_requests (tenant_id, key_digest, request_digest, donation_id)
-               VALUES ($1, $2, $3, $4)`,
+               VALUES ($1, $2, $3, $4) RETURNING key_digest`,
               [side.tenant, key, hex64(), donation],
             ),
             "control: recording a new intake request key",
@@ -474,7 +478,7 @@ describe.skipIf(!ADMIN_URL)(
           const setAttempts = (n: number) =>
             attempt(
               db,
-              "UPDATE public.stripe_connect_events SET process_attempts = $2 WHERE id = $1",
+              "UPDATE public.stripe_connect_events SET process_attempts = $2 WHERE id = $1 RETURNING process_attempts",
               [id, n],
             );
 

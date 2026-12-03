@@ -3,19 +3,18 @@ import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { insertPostedGift, seedTenant, type Tenant } from "./harness";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
   asCaller,
   inTx,
-  insertPostedGift,
-  outcome,
+  refusal,
   role,
-  seedTenant,
-  staffCaller,
-  type Caller,
-  type Tenant,
-} from "./harness";
+  staff,
+  type Side,
+  type Staff,
+} from "../issue-2681/wp8a-rest1-harness";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -38,9 +37,17 @@ describe.skipIf(!ADMIN_URL)(
     type World = {
       A: Tenant;
       B: Tenant;
-      callerA: Caller;
-      callerB: Caller;
+      callerA: Staff;
+      callerB: Staff;
     };
+
+    const staffOf = (side: Tenant) =>
+      staff(db, { tenant: side.tenant } as Side, "finance");
+
+    const claiming = (who: Staff, tenant: string) => ({
+      "x-asym-tenant": tenant,
+      "x-asym-assignment": who.assignment,
+    });
 
     async function twoOrganizations(): Promise<World> {
       const A = await seedTenant(db, "A");
@@ -48,8 +55,8 @@ describe.skipIf(!ADMIN_URL)(
       return {
         A,
         B,
-        callerA: await staffCaller(db, A.tenant),
-        callerB: await staffCaller(db, B.tenant),
+        callerA: await staffOf(A),
+        callerB: await staffOf(B),
       };
     }
 
@@ -76,7 +83,7 @@ describe.skipIf(!ADMIN_URL)(
       return host;
     }
 
-    async function livePage(side: Tenant, editor: Caller, label: string) {
+    async function livePage(side: Tenant, editor: Staff, label: string) {
       const site = await createSite(side, label);
       const doc = randomUUID();
       const path = `/guard-${label.toLowerCase()}`;
@@ -107,7 +114,11 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     describe("public.posted_gift_anonymity_for_staff(uuid[])", () => {
-      const read = (who: Caller, ids: string[], headerTenant?: string) =>
+      const read = (
+        who: Staff,
+        ids: string[],
+        headers?: Record<string, string>,
+      ) =>
         asCaller(
           db,
           who,
@@ -115,7 +126,7 @@ describe.skipIf(!ADMIN_URL)(
              FROM public.posted_gift_anonymity_for_staff($1::uuid[])
             ORDER BY posted_gift_id`,
           [ids],
-          headerTenant,
+          headers,
         );
 
       it("returns tenant A's gift to tenant A staff, and nothing of it to tenant B staff who name its id", () =>
@@ -132,28 +143,32 @@ describe.skipIf(!ADMIN_URL)(
           });
 
           const ownA = await read(w.callerA, [giftA]);
-          expect(ownA.ok, outcome(ownA)).toBe(true);
+          expect(ownA.ok, refusal(ownA)).toBe(true);
           expect(
             ownA.rows,
             "positive control: A's staff read A's gift",
           ).toEqual([{ posted_gift_id: giftA, is_anonymous: true }]);
 
           const ownB = await read(w.callerB, [giftB]);
-          expect(ownB.ok, outcome(ownB)).toBe(true);
+          expect(ownB.ok, refusal(ownB)).toBe(true);
           expect(
             ownB.rows,
             "the B caller is a valid staff caller in its own organization",
           ).toEqual([{ posted_gift_id: giftB, is_anonymous: false }]);
 
           const crossed = await read(w.callerB, [giftA, giftB]);
-          expect(crossed.ok, outcome(crossed)).toBe(true);
+          expect(crossed.ok, refusal(crossed)).toBe(true);
           expect(
             crossed.rows,
             "B's staff naming A's gift id must not learn that it exists or whether it is anonymous",
           ).toEqual([{ posted_gift_id: giftB, is_anonymous: false }]);
 
-          const spoofed = await read(w.callerB, [giftA], w.A.tenant);
-          expect(spoofed.ok, outcome(spoofed)).toBe(true);
+          const spoofed = await read(
+            w.callerB,
+            [giftA],
+            claiming(w.callerB, w.A.tenant),
+          );
+          expect(spoofed.ok, refusal(spoofed)).toBe(true);
           expect(
             spoofed.rows,
             "B's staff naming tenant A in the request header still read nothing of A",
@@ -162,13 +177,17 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     describe("public.web_studio_publish_hosts(uuid)", () => {
-      const read = (who: Caller, tenant: string, headerTenant?: string) =>
+      const read = (
+        who: Staff,
+        tenant: string,
+        headers?: Record<string, string>,
+      ) =>
         asCaller(
           db,
           who,
           "SELECT host FROM public.web_studio_publish_hosts($1::uuid) ORDER BY host",
           [tenant],
-          headerTenant,
+          headers,
         );
       const hosts = (rows: Record<string, unknown>[]) =>
         rows.map((r) => r.host as string);
@@ -180,7 +199,7 @@ describe.skipIf(!ADMIN_URL)(
           const hostB = await verifiedHost(w.B, "B");
 
           const ownA = await read(w.callerA, w.A.tenant);
-          expect(ownA.ok, outcome(ownA)).toBe(true);
+          expect(ownA.ok, refusal(ownA)).toBe(true);
           expect(
             hosts(ownA.rows),
             "positive control: A's staff see A's verified host",
@@ -191,14 +210,14 @@ describe.skipIf(!ADMIN_URL)(
           ).not.toContain(hostB);
 
           const crossed = await read(w.callerB, w.A.tenant);
-          expect(crossed.ok, outcome(crossed)).toBe(true);
+          expect(crossed.ok, refusal(crossed)).toBe(true);
           expect(
             hosts(crossed.rows),
             "B's staff asking for tenant A's publish hosts get nothing",
           ).toEqual([]);
 
           const ownB = await read(w.callerB, w.B.tenant);
-          expect(ownB.ok, outcome(ownB)).toBe(true);
+          expect(ownB.ok, refusal(ownB)).toBe(true);
           expect(
             hosts(ownB.rows),
             "positive control: B's staff see B's verified host",
@@ -208,8 +227,12 @@ describe.skipIf(!ADMIN_URL)(
             "B's own host list excludes A's host",
           ).not.toContain(hostA);
 
-          const spoofed = await read(w.callerB, w.A.tenant, w.A.tenant);
-          expect(spoofed.ok, outcome(spoofed)).toBe(true);
+          const spoofed = await read(
+            w.callerB,
+            w.A.tenant,
+            claiming(w.callerB, w.A.tenant),
+          );
+          expect(spoofed.ok, refusal(spoofed)).toBe(true);
           expect(
             hosts(spoofed.rows),
             "B's staff naming tenant A in the request header get nothing",
@@ -219,10 +242,10 @@ describe.skipIf(!ADMIN_URL)(
 
     describe("public.web_studio_live_site_pages(uuid, uuid, text)", () => {
       const read = (
-        who: Caller,
+        who: Staff,
         tenant: string,
         site: string,
-        headerTenant?: string,
+        headers?: Record<string, string>,
       ) =>
         asCaller(
           db,
@@ -230,7 +253,7 @@ describe.skipIf(!ADMIN_URL)(
           `SELECT doc_id, path FROM public.web_studio_live_site_pages($1::uuid, $2::uuid, 'en')
             ORDER BY path`,
           [tenant, site],
-          headerTenant,
+          headers,
         );
 
       it("lists tenant A's live page to tenant A staff, and nothing of A's site to tenant B staff", () =>
@@ -240,21 +263,21 @@ describe.skipIf(!ADMIN_URL)(
           const b = await livePage(w.B, w.callerB, "B");
 
           const ownA = await read(w.callerA, w.A.tenant, a.site);
-          expect(ownA.ok, outcome(ownA)).toBe(true);
+          expect(ownA.ok, refusal(ownA)).toBe(true);
           expect(
             ownA.rows,
             "positive control: A's staff see A's live page",
           ).toEqual([{ doc_id: a.doc, path: a.path }]);
 
           const ownB = await read(w.callerB, w.B.tenant, b.site);
-          expect(ownB.ok, outcome(ownB)).toBe(true);
+          expect(ownB.ok, refusal(ownB)).toBe(true);
           expect(
             ownB.rows,
             "the B caller is a valid Web Studio editor in its own organization",
           ).toEqual([{ doc_id: b.doc, path: b.path }]);
 
           const crossed = await read(w.callerB, w.A.tenant, a.site);
-          expect(crossed.ok, outcome(crossed)).toBe(true);
+          expect(crossed.ok, refusal(crossed)).toBe(true);
           expect(
             crossed.rows,
             "B's staff naming tenant A and A's site get nothing",
@@ -265,7 +288,7 @@ describe.skipIf(!ADMIN_URL)(
             w.B.tenant,
             a.site,
           );
-          expect(ownTenantForeignSite.ok, outcome(ownTenantForeignSite)).toBe(
+          expect(ownTenantForeignSite.ok, refusal(ownTenantForeignSite)).toBe(
             true,
           );
           expect(
@@ -273,8 +296,13 @@ describe.skipIf(!ADMIN_URL)(
             "B's staff naming their own tenant with A's site id get nothing of A's site",
           ).toEqual([]);
 
-          const spoofed = await read(w.callerB, w.A.tenant, a.site, w.A.tenant);
-          expect(spoofed.ok, outcome(spoofed)).toBe(true);
+          const spoofed = await read(
+            w.callerB,
+            w.A.tenant,
+            a.site,
+            claiming(w.callerB, w.A.tenant),
+          );
+          expect(spoofed.ok, refusal(spoofed)).toBe(true);
           expect(
             spoofed.rows,
             "B's staff naming tenant A in the request header get nothing",

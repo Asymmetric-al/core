@@ -1,19 +1,8 @@
 import { randomUUID } from "node:crypto";
 
+import { role } from "../issue-2681/wp8a-p2r1a-harness";
+
 import type pg from "pg";
-
-export { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
-
-export const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
-
-export type Row = Record<string, unknown>;
-
-export type Attempt = {
-  ok: boolean;
-  rows: Row[];
-  code?: string;
-  message?: string;
-};
 
 export type Tenant = {
   tenant: string;
@@ -21,49 +10,6 @@ export type Tenant = {
   fund: string;
   donor: string;
 };
-
-export type Caller = { user: string; assignment: string; tenant: string };
-
-export async function inTx<T>(db: pg.Client, fn: () => Promise<T>) {
-  await db.query("BEGIN");
-  try {
-    return await fn();
-  } finally {
-    await db.query("ROLLBACK");
-  }
-}
-
-export async function role(db: pg.Client, name: "authenticated" | null) {
-  await db.query(name ? `SET LOCAL ROLE ${name}` : "RESET ROLE");
-}
-
-export function attempt(
-  db: pg.Client,
-  sql: string,
-  params: unknown[] = [],
-): Promise<Attempt> {
-  return attemptSteps(db, () => db.query(sql, params));
-}
-
-export async function attemptSteps(
-  db: pg.Client,
-  steps: () => Promise<pg.QueryResult | void>,
-): Promise<Attempt> {
-  await db.query("SAVEPOINT database_guard_steps");
-  try {
-    const result = await steps();
-    return { ok: true, rows: result?.rows ?? [] };
-  } catch (error) {
-    await db.query("ROLLBACK TO SAVEPOINT database_guard_steps");
-    const e = error as { code?: string; message?: string };
-    return { ok: false, rows: [], code: e.code, message: e.message };
-  } finally {
-    await db.query("RELEASE SAVEPOINT database_guard_steps");
-  }
-}
-
-export const outcome = (a: Attempt) =>
-  a.ok ? "accepted" : `${a.code} ${a.message}`;
 
 export async function seedTenant(
   db: pg.Client,
@@ -173,55 +119,4 @@ export async function insertPostedGift(
     );
   }
   return id;
-}
-
-export async function staffCaller(
-  db: pg.Client,
-  tenant: string,
-  staffRole: "finance" | "development" = "finance",
-): Promise<Caller> {
-  await role(db, null);
-  const user = randomUUID();
-  await db.query(
-    "INSERT INTO auth.users (id, email, email_confirmed_at) VALUES ($1, $2, now())",
-    [user, `guard-${user}@example.test`],
-  );
-  const assignment = (
-    await db.query(
-      `INSERT INTO authz.memberships (user_id, tenant_id, role, staff_role, is_active)
-       VALUES ($1, $2, 'staff', $3, true) RETURNING id`,
-      [user, tenant, staffRole],
-    )
-  ).rows[0].id as string;
-  return { user, assignment, tenant };
-}
-
-export async function asCaller(
-  db: pg.Client,
-  who: Caller,
-  sql: string,
-  params: unknown[] = [],
-  headerTenant: string = who.tenant,
-): Promise<Attempt> {
-  await role(db, null);
-  await db.query(
-    `SELECT set_config('request.jwt.claims', $1, true),
-            set_config('request.jwt.claim.sub', '', true),
-            set_config('request.headers', $2, true),
-            set_config('app.current_tenant_id', '', true)`,
-    [
-      JSON.stringify({ sub: who.user, role: "authenticated" }),
-      JSON.stringify({
-        "x-asym-tenant": headerTenant,
-        "x-asym-assignment": who.assignment,
-      }),
-    ],
-  );
-  await role(db, "authenticated");
-  const result = await attempt(db, sql, params);
-  await role(db, null);
-  await db.query(
-    "SELECT set_config('request.jwt.claims', '', true), set_config('request.headers', '', true), set_config('app.current_tenant_id', '', true)",
-  );
-  return result;
 }
