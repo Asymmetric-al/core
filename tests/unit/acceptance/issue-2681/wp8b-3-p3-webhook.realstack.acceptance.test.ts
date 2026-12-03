@@ -27,7 +27,9 @@ import {
   accepted,
   giftReceipt,
   mailDeps,
+  mailGift,
   mailSide,
+  noAnswer,
   provider,
   recordsOf,
   removeMailSides,
@@ -35,6 +37,7 @@ import {
   setReceipt,
   type MailSide,
 } from "./wp8b-3-p3-harness";
+import { runMailPart } from "../../../../packages/api/src/email/mail-part";
 import { POST } from "../../../../packages/api/src/email/webhooks/resend";
 import { sendStagedGiftReceipt } from "../../../../packages/api/src/giving/receipts";
 
@@ -188,6 +191,74 @@ describe.skipIf(!ADMIN_URL)(
       });
       expect(await eventsOf(s.tenant)).toBe(2);
       noAddress([delivered.body, bounced.body]);
+    });
+
+    it("W8-R42 (item 1): a suppression written by a bounce after a second gift's record was opened is decided afresh at the take-up: no call, that record becomes suppressed, its gift reads suppressed, and the bounced gift stays sent", async () => {
+      const s = await sent("BounceThenTakeUp");
+      const second = await mailGift(db, s);
+      const ended = provider([noAnswer()]);
+      await sendStagedGiftReceipt({
+        supabaseAdmin: serviceClient(ADMIN_URL) as never,
+        tenantId: s.tenant,
+        stagedGiftId: second.gift,
+        mail: mailDeps(ADMIN_URL, ended.send),
+      });
+      const opened = (await recordsOf(db, s.tenant)).find(
+        (r) => r.source_id === second.gift,
+      )!;
+      expect(opened.status).toBe("submitting");
+      await db.query(
+        `UPDATE public.email_send_logs
+            SET status = 'pending', claimed_at = NULL,
+                requested_at = pg_catalog.clock_timestamp() - INTERVAL '5 minutes'
+          WHERE id = $1`,
+        [opened.id],
+      );
+      const bounced = await deliver(
+        outbound("email.bounced", s.messageId, {
+          to: [s.email],
+          tags: MARK,
+          bounce: { type: "Permanent", message: "Mailbox unavailable." },
+        }),
+      );
+      expect(bounced.status).toBe(200);
+      expect(await suppressionsOf(s.tenant)).toEqual([
+        { email: s.email, suppression_type: "bounce" },
+      ]);
+      const p = provider();
+      await runMailPart({
+        supabaseAdmin: serviceClient(ADMIN_URL) as never,
+        deps: mailDeps(ADMIN_URL, p.send),
+        limit: 200,
+      });
+      expect(
+        p.calls.filter((c) =>
+          String(c.options.idempotencyKey ?? "").includes(s.tenant),
+        ),
+      ).toHaveLength(0);
+      const after = (await recordsOf(db, s.tenant)).find(
+        (r) => r.id === opened.id,
+      )!;
+      expect(after).toMatchObject({
+        status: "suppressed",
+        error_code: "suppressed",
+        idempotency_key: opened.idempotency_key,
+      });
+      expect(after.consent).toMatchObject({
+        allowed: false,
+        reason: "suppressed",
+        suppression_type: "bounce",
+      });
+      noAddress(after);
+      expect(await giftReceipt(db, second.gift)).toMatchObject({
+        receipt_status: "suppressed",
+        receipt_send_log_id: null,
+        last_error_code: "suppressed",
+      });
+      expect(await giftReceipt(db, s.gift)).toMatchObject({
+        receipt_status: "sent",
+        receipt_send_log_id: s.record.id,
+      });
     });
 
     it("p3-webhook: the record names the organization; a tag naming another is ignored and the difference is logged without the address", async () => {

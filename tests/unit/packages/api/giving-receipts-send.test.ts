@@ -287,6 +287,71 @@ describe("sendStagedGiftReceipt consent gate", () => {
     expect(result).toEqual({ sendLogId: "mail-1", status: "sent" });
   });
 
+  it("W8-R42 (item 1): a record left pending is decided afresh when it is taken up: a do-not-contact set since makes no call, and the record and the gift read suppressed", async () => {
+    loadStagedGiftByIdMock.mockResolvedValue(gift);
+    readTenantEmailSettingsMock.mockResolvedValue(connectedSettings);
+    sendEmailMock.mockResolvedValue({
+      success: true,
+      messageId: "msg-2",
+      correlationId: "corr-2",
+      recipientCount: 1,
+    });
+    sendEmailMock.mockResolvedValueOnce({
+      success: false,
+      correlationId: "corr-1",
+      recipientCount: 1,
+      errors: [{ code: "unknown", message: "Resend request timed out" }],
+    });
+    const donor = { ...cleanDonor };
+    const admin = buildAdmin({ donor });
+    const input = {
+      supabaseAdmin: admin.client,
+      tenantId: "tenant-1",
+      stagedGiftId: "staged-gift-1",
+    };
+    await expect(sendStagedGiftReceipt(input)).resolves.toEqual({
+      sendLogId: "mail-1",
+      status: "in_progress",
+    });
+    admin.logs[0]!.status = "pending";
+    donor.do_not_contact = true;
+    logSystemAuditEventMock.mockClear();
+
+    const result = await sendStagedGiftReceipt(input);
+
+    expect(sendEmailMock).toHaveBeenCalledTimes(1);
+    expect(admin.logs).toEqual([
+      expect.objectContaining({
+        id: "mail-1",
+        status: "suppressed",
+        error_code: "do_not_contact",
+        consent: expect.objectContaining({
+          allowed: false,
+          reason: "do_not_contact",
+        }),
+      }),
+    ]);
+    expect(admin.gift).toMatchObject({
+      receipt_status: "suppressed",
+      receipt_send_log_id: null,
+      last_error_code: "do_not_contact",
+      last_error_message:
+        "Recipient has opted out of all outbound contact (do_not_contact).",
+    });
+    expect(logSystemAuditEventMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "email_send_suppressed",
+        resourceId: "mail-1",
+        details: expect.objectContaining({
+          reason: "do_not_contact",
+          recordId: "mail-1",
+        }),
+      }),
+    );
+    expect(JSON.stringify(admin.logs)).not.toContain("ada@example.com");
+    expect(result).toEqual({ sendLogId: "mail-1", status: "suppressed" });
+  });
+
   it("sends updated receipt snapshots with corrected content and a snapshot idempotency key", async () => {
     loadStagedGiftByIdMock.mockResolvedValue({
       ...gift,

@@ -279,6 +279,100 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
+    it("W8-R42 (item 1): a do-not-contact set after open and before the take-up is decided afresh: no call, the record becomes suppressed by the road a refusal at open takes, and the gift reads as a refused first send leaves it; an unchanged recipient beside it is sent once under its stored key", async () => {
+      const s = await side("RefusedLater");
+      const record = await ended(s);
+      await age(record.id, "pending", 5, null);
+      const kept = await side("KeptLater");
+      const keptRecord = await ended(kept);
+      await age(keptRecord.id, "pending", 5, null);
+      const first = await side("RefusedFirst");
+      await db.query(
+        "UPDATE public.donors SET do_not_contact = true WHERE id = ANY($1::uuid[])",
+        [[s.donor, first.donor]],
+      );
+      await send(first, mailDeps(ADMIN_URL, provider().send));
+      const audits: Record<string, unknown>[] = [];
+      const p = provider([accepted()]);
+      await mailPart(mailDeps(ADMIN_URL, p.send, { audits }));
+      expect(callsFor(p, s)).toHaveLength(0);
+      const [after] = await recordsOf(db, s.tenant);
+      expect(after).toMatchObject({
+        id: record.id,
+        status: "suppressed",
+        error_code: "do_not_contact",
+        error_message: null,
+        idempotency_key: record.idempotency_key,
+        request_digest: record.request_digest,
+      });
+      expect(after!.consent).toMatchObject({
+        allowed: false,
+        reason: "do_not_contact",
+        flags: { do_not_contact: true },
+      });
+      expect(JSON.stringify(after)).not.toMatch(/@/);
+      expect(await giftReceipt(db, s.gift)).toEqual(
+        await giftReceipt(db, first.gift),
+      );
+      expect(await giftReceipt(db, s.gift)).toMatchObject({
+        receipt_status: "suppressed",
+        receipt_send_log_id: null,
+        last_error_code: "do_not_contact",
+      });
+      expect(audits.filter((a) => a.resourceId === record.id)).toMatchObject([
+        {
+          tenantId: s.tenant,
+          action: "email_send_suppressed",
+          details: { reason: "do_not_contact", recordId: record.id },
+        },
+      ]);
+      expect(JSON.stringify(audits)).not.toMatch(/@/);
+      const keptCalls = callsFor(p, kept);
+      expect(keptCalls).toHaveLength(1);
+      expect(keptCalls[0]!.options.idempotencyKey).toBe(
+        keptRecord.idempotency_key,
+      );
+      expect((await recordsOf(db, kept.tenant))[0]).toMatchObject({
+        id: keptRecord.id,
+        status: "sent",
+      });
+      expect(await recordsOf(db, s.tenant)).toHaveLength(1);
+      const again = provider();
+      await mailPart(mailDeps(ADMIN_URL, again.send));
+      expect(callsFor(again, s)).toHaveLength(0);
+      expect(callsFor(again, kept)).toHaveLength(0);
+    });
+
+    it("W8-R42 (item 1): a refusal decided afresh for a send that may already have reached the provider (submitting, left for ten minutes) makes no call; the record becomes unknown, not suppressed, the gift stays pending, and a staff send calls nothing", async () => {
+      const s = await side("RefusedAfterCall");
+      const record = await ended(s);
+      await age(record.id, "submitting", 60, 30);
+      await db.query(
+        "UPDATE public.donors SET do_not_contact = true WHERE id = $1",
+        [s.donor],
+      );
+      const p = provider();
+      await mailPart(mailDeps(ADMIN_URL, p.send));
+      expect(callsFor(p, s)).toHaveLength(0);
+      const [after] = await recordsOf(db, s.tenant);
+      expect(after).toMatchObject({
+        id: record.id,
+        status: "unknown",
+        error_code: "refused_after_call",
+        error_message: null,
+      });
+      expect(after!.consent).toMatchObject({
+        allowed: false,
+        reason: "do_not_contact",
+      });
+      expect((await giftReceipt(db, s.gift)).receipt_status).toBe("pending");
+      const staff = provider();
+      const answer = await send(s, mailDeps(ADMIN_URL, staff.send));
+      expect(answer.status).toBe("unknown");
+      expect(staff.calls).toHaveLength(0);
+      expect(await recordsOf(db, s.tenant)).toHaveLength(1);
+    });
+
     it("W8-R42: a record of one organization whose source is another organization's gift is not rebuilt from that gift, its donor or its profile; nothing is sent, the record is left, and past 23 hours it becomes unknown", async () => {
       const a = await side("OwnOrganization");
       const b = await side("OtherOrganization");
