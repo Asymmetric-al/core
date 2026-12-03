@@ -405,14 +405,17 @@ export class QueryBuilder {
     }
     if (store && this.operation === "update" && this.payload) {
       const targets = store.filter((row) => this.matches(row));
+      const updated: Row[] = [];
       for (const row of targets) {
+        const candidate = { ...row, ...this.payload };
         const refused = uniqueRefusal(
           this.table,
-          { ...row, ...this.payload },
-          store,
+          candidate,
+          [...store, ...updated],
           new Set(targets),
         );
         if (refused) return { data: null, error: refused };
+        updated.push(candidate);
       }
     }
     state.ops?.push(
