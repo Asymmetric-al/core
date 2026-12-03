@@ -161,5 +161,66 @@ describe.skipIf(!ADMIN_URL)(
         );
       });
     });
+
+    const bodyRefusal = async () =>
+      db.query(BODY).then(
+        () => null,
+        (caught: { code?: string; message?: string }) => caught,
+      );
+
+    it.each([
+      ["TRUNCATE", "posts"],
+      ["DELETE", "post_likes"],
+      ["TRIGGER", "post_fires"],
+      ["MAINTAIN", "post_comments"],
+    ])(
+      "the file raises 23514 when PUBLIC holds %s on %s, which anon holds through PUBLIC",
+      async (privilege, table) => {
+        await rolledBack(async () => {
+          await db.query(
+            `grant ${privilege} on table public.${table} to public`,
+          );
+          const error = await bodyRefusal();
+          expect(error?.code).toBe("23514");
+          expect(error?.message).toMatch(
+            new RegExp(
+              `anon still holds a privilege on .*${table} ${privilege}`,
+            ),
+          );
+        });
+      },
+    );
+
+    it.each([
+      ["PUBLIC", "public", "post_prayers"],
+      ["a role anon is a member of", "al2680_4b_probe", "post_likes"],
+    ])(
+      "the file raises 23514 when a policy reaches anon through %s",
+      async (_through, grantee, table) => {
+        await rolledBack(async () => {
+          await db.query("create role al2680_4b_probe nologin");
+          await db.query("grant al2680_4b_probe to anon");
+          await db.query(
+            `create policy "probe" on public.${table} for select to ${grantee} using (false)`,
+          );
+          const error = await bodyRefusal();
+          expect(error?.code).toBe("23514");
+          expect(error?.message).toMatch(
+            new RegExp(`a policy still reaches anon: .*${table} "probe"`),
+          );
+        });
+      },
+    );
+
+    it.each(CLOSED)(
+      "the check answers false while anon still reads %s",
+      async (table) => {
+        await rolledBack(async () => {
+          expect(await committed()).toBe(true);
+          await db.query(`grant select on table public.${table} to anon`);
+          expect(await committed()).toBe(false);
+        });
+      },
+    );
   },
 );
