@@ -358,6 +358,36 @@ describe("issue 2760: tenant email keys read with a current and a previous key",
     }
   });
 
+  it("a damaged row that names the current key counts as unreadable, fails the script and is not rewritten", async () => {
+    const steps = documentedSteps();
+    const table = new Table();
+    table.save(steps.swap, "tenant-a");
+    const parts = table.rows.get("tenant-a")!.split(":");
+    const payload = Buffer.from(parts[4]!, "base64url");
+    payload[0] = payload[0]! ^ 0xff;
+    parts[4] = payload.toString("base64url");
+    const damaged = parts.join(":");
+    table.rows.set("tenant-a", damaged);
+    expect(as(steps.swap, () => isUnderCurrentResendKey(damaged))).toBe(true);
+
+    const lines: string[] = [];
+    const exitCode = await asAsync(steps.swap, () =>
+      runReencryption({
+        reencrypt: () => reencryptStoredTenantEmailKeys(table),
+        write: (line) => lines.push(line),
+      }),
+    );
+
+    expect(exitCode).toBe(1);
+    expect(JSON.parse(lines.at(-1)!)).toMatchObject({
+      changed: 0,
+      skipped: 0,
+      conflicted: 0,
+      unreadable: 1,
+    });
+    expect(table.rows.get("tenant-a")).toBe(damaged);
+  });
+
   it("the script prints the counts and no key, and fails while a row cannot be read", async () => {
     const steps = documentedSteps();
     const table = new Table();
