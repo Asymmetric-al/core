@@ -165,7 +165,7 @@ Use these variables when wiring server-side defaults/webhooks:
 - `RESEND_ENCRYPTION_KEY_PREVIOUS` (optional; set only during a rotation: read,
   never written)
 
-All three variables are server-only and are validated by `packages/env` for
+All four variables are server-only and are validated by `packages/env` for
 protected deployments:
 
 - `RESEND_API_KEY` must start with `re_`.
