@@ -29,7 +29,7 @@ describe("strict table fake", () => {
     );
   });
 
-  it("refuses a dotted column, which reaches an embedded resource, in a filter or an order", () => {
+  it("refuses a dotted column, which reaches an embedded resource, or a JSON path in a filter or an order", () => {
     const from = () => strictTableClient({ gifts }).from("gifts");
     expect(() => from().select("id").eq("post.tenant_id", "tenant-a")).toThrow(
       'eq("post.tenant_id") on "gifts" is not modelled',
@@ -37,22 +37,64 @@ describe("strict table fake", () => {
     expect(() => from().select("id").order("funds.name")).toThrow(
       'order("funds.name") on "gifts" is not modelled',
     );
+    expect(() => from().select("id").neq("meta->>source", "stripe")).toThrow(
+      'neq("meta->>source") on "gifts" is not modelled',
+    );
   });
 
-  it("orders by every key in turn, numbers as numbers and nulls as Postgres does", async () => {
+  it("refuses null compared by eq, neq or in, and is with anything but null, true or false", () => {
+    const from = () => strictTableClient({ gifts }).from("gifts");
+    expect(() => from().select("id").eq("gift_date", null)).toThrow(
+      'eq("gift_date", null) on "gifts" is not modelled',
+    );
+    expect(() => from().select("id").neq("gift_date", null)).toThrow(
+      'neq("gift_date", null) on "gifts" is not modelled',
+    );
+    expect(() => from().select("id").in("gift_date", ["x", null])).toThrow(
+      'in("gift_date", ["x",null]) on "gifts" is not modelled',
+    );
+    expect(() => from().select("id").is("gift_date", "x")).toThrow(
+      'is("gift_date", "x") on "gifts" is not modelled',
+    );
+  });
+
+  it("never matches a NULL cell with neq, as SQL does", async () => {
+    const notNewYear = await strictTableClient({ gifts })
+      .from("gifts")
+      .select("id")
+      .neq("gift_date", "2026-01-01");
+    expect(notNewYear.data).toEqual([{ id: "g2" }]);
+  });
+
+  it("orders by every key in turn, numbers as numbers and nulls as Postgres does, then returns the selected columns", async () => {
     const ascending = await strictTableClient({ gifts })
       .from("gifts")
       .select("id")
       .order("tenant_id")
       .order("amount");
-    expect(ascending.data).toEqual([gifts[2], gifts[1], gifts[3], gifts[0]]);
+    expect(ascending.data).toEqual(
+      ["g3", "g2", "g4", "g1"].map((id) => ({ id })),
+    );
 
     const latestFirst = await strictTableClient({ gifts })
       .from("gifts")
-      .select("id")
+      .select("*")
       .order("gift_date", { ascending: false })
       .order("id");
     expect(latestFirst.data).toEqual([gifts[0], gifts[2], gifts[1], gifts[3]]);
+  });
+
+  it("returns a single row with only its selected columns, an unseeded one as null", async () => {
+    expect(
+      await strictTableClient({ gifts })
+        .from("gifts")
+        .select("id, amount, refunded_at")
+        .eq("id", "g2")
+        .single(),
+    ).toEqual({
+      data: { id: "g2", amount: 10, refunded_at: null },
+      error: null,
+    });
   });
 
   it("answers single and maybeSingle as PostgREST does, and a seeded failure as an error", async () => {

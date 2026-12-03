@@ -100,6 +100,11 @@ describe("resolveTenantStripe", () => {
       publishableKey: "pk_test_tenant",
       stripeClient: true,
     });
+    const tenant2 = { supabaseAdmin: tenants as never, tenantId: "tenant-2" };
+    expect(
+      await resolveTenantStripe(tenant2),
+      "tenant-2 must get its own Stripe keys, never tenant-1's",
+    ).toMatchObject({ ok: true, secretKey: "sk_test_tenant_2" });
   });
 
   it("AL-2681 part C-3: a tenant with no stored key is stripe_unconfigured, though the platform's STRIPE_SECRET_KEY is set", async () => {

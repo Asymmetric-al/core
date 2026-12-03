@@ -1,10 +1,12 @@
 /**
  * Strict flat-row Supabase reads for both test trees (a `packages/api` test
- * cannot import root `tests/fixtures`: TS6059). Throws, naming the syntax, on
- * an unknown table, an embed, alias, cast or JSON path, select options and a
- * dotted column (an embedded resource); embeds and `or()` belong to
- * query-shape tests and the real stack. Missing methods (`gte`, `or`) are
- * TypeErrors.
+ * cannot import root `tests/fixtures`: TS6059). Rows hold only the selected
+ * columns (an unseeded one is null), and a NULL cell never matches `eq`, `neq`
+ * or `in`. Throws, naming the syntax, on an unknown table, an embed, alias,
+ * cast or JSON path, select options, a dotted column (an embedded resource),
+ * null given to `eq`, `neq` or `in` (use `is`) and `is` with anything but
+ * null, true or false; embeds and `or()` belong to query-shape tests and the
+ * real stack. Missing methods (`gte`, `or`) are TypeErrors.
  */
 type Row = Record<string, unknown>;
 type Failure = { code?: string; message: string };
@@ -31,6 +33,7 @@ export class StrictTableQuery implements PromiseLike<Result> {
   private bounds: [number, number] = [0, Infinity];
   private max = Infinity;
   private mode: "many" | "single" | "maybe" = "many";
+  private columns: string[] | null = null;
 
   constructor(
     private readonly table: string,
@@ -39,7 +42,7 @@ export class StrictTableQuery implements PromiseLike<Result> {
   ) {}
 
   private column(method: string, column: string) {
-    if (column.includes(".")) refuse(this.table, `${method}("${column}")`);
+    if (/\.|->/.test(column)) refuse(this.table, `${method}("${column}")`);
     return column;
   }
   private where(method: string, column: string, keep: (v: unknown) => boolean) {
@@ -47,23 +50,37 @@ export class StrictTableQuery implements PromiseLike<Result> {
     this.filters.push((row) => keep(row[key] ?? null));
     return this;
   }
+  private compare(
+    method: string,
+    column: string,
+    value: unknown,
+    keep: (v: unknown) => boolean,
+  ) {
+    if ([value].flat().includes(null))
+      refuse(this.table, `${method}("${column}", ${JSON.stringify(value)})`);
+    return this.where(method, column, (cell) => cell !== null && keep(cell));
+  }
 
   select(columns = "*", options?: object) {
     if (options) refuse(this.table, `select(…, ${JSON.stringify(options)})`);
-    for (const part of columns.split(/,(?![^(]*\))/).map((name) => name.trim()))
+    const parts = columns.split(/,(?![^(]*\))/).map((name) => name.trim());
+    for (const part of parts)
       if (/[().!:]|->/.test(part)) refuse(this.table, `select "${part}"`);
+    this.columns = parts.includes("*") ? null : parts.filter(Boolean);
     return this;
   }
   eq(column: string, value: unknown) {
-    return this.where("eq", column, (cell) => cell === value);
+    return this.compare("eq", column, value, (cell) => cell === value);
   }
   neq(column: string, value: unknown) {
-    return this.where("neq", column, (cell) => cell !== value);
+    return this.compare("neq", column, value, (cell) => cell !== value);
   }
   in(column: string, values: readonly unknown[]) {
-    return this.where("in", column, (cell) => values.includes(cell));
+    return this.compare("in", column, values, (cell) => values.includes(cell));
   }
   is(column: string, value: unknown) {
+    if (value !== null && typeof value !== "boolean")
+      refuse(this.table, `is("${column}", ${JSON.stringify(value)})`);
     return this.where("is", column, (cell) => cell === value);
   }
   not(column: string, operator: string, value: unknown) {
@@ -115,7 +132,12 @@ export class StrictTableQuery implements PromiseLike<Result> {
       .filter((row) => this.filters.every((keep) => keep(row)))
       .sort((a, b) => this.compareRows(a, b))
       .slice(...this.bounds)
-      .slice(0, Math.min(this.max, this.options.cap ?? Infinity));
+      .slice(0, Math.min(this.max, this.options.cap ?? Infinity))
+      .map((row) =>
+        this.columns
+          ? Object.fromEntries(this.columns.map((c) => [c, row[c] ?? null]))
+          : row,
+      );
     if (this.mode === "many") return { data: rows, error: null };
     if (rows.length === 1) return { data: rows[0], error: null };
     if (this.mode === "maybe" && !rows.length)
