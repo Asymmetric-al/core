@@ -32,8 +32,10 @@ verdict (no prefetching, unreliable lock).
   `installDemoSessionInBrowser(page, "donor")` from
   `tests/e2e/helpers/install-demo-session.ts`.
 - DRIFT: E2E auth bypass vs real Supabase sessions; placeholder Supabase env
-  (`run-with-ci-env.mjs`) vs hosted data; seeded demo/mock data on public
-  pages; no feature flags on the donor public site today.
+  (`run-with-ci-env.mjs`) vs hosted data; no feature flags on the donor public
+  site today. The guard opens sign-in on the way to a gift
+  (`/login?next=` a checkout link): its loading shell is static and the
+  sign-in screen, which reads `next`, is request-time.
 - SCOPE: donor public site only. Admin and missionary run the same
   `cacheComponents` + `partialPrefetching` config but have no `instant()`
   coverage yet — both need an authenticated production rig — so instant
