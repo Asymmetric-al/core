@@ -1,6 +1,3 @@
-import { buttonVariants } from "@asym/ui/components/shadcn/button";
-import Link from "next/link";
-
 import { WhereWeWorkContent } from "./where-we-work-client";
 
 import type { Metadata } from "next";
@@ -17,9 +14,6 @@ export default function WhereWeWorkPage() {
         <h1 className="text-2xl font-semibold tracking-tight text-foreground">
           Where we work
         </h1>
-        <Link href="/workers" className={buttonVariants({ variant: "link" })}>
-          Missionary directory
-        </Link>
       </header>
       <WhereWeWorkContent />
     </div>

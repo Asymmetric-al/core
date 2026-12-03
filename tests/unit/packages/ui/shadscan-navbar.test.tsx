@@ -52,8 +52,8 @@ function publicNavbar() {
         { label: "Mission", href: "/about" },
         { label: "Deployments", href: "/workers" },
       ]}
-      ctaLabel="Give Now"
-      ctaHref="/workers"
+      cta={{ label: "Give Now", href: "/workers" }}
+      homeHref="/"
       siteName="Give Hope"
       shortName="GH"
       variant="solid"
@@ -70,8 +70,7 @@ it("removes closed mobile links from keyboard navigation and owns dismissal with
   render(
     <NavbarClient
       navLinks={[{ label: "Workers", href: "/workers" }]}
-      ctaLabel="Give"
-      ctaHref="/give"
+      cta={{ label: "Give", href: "/give" }}
       siteName="Give Hope"
       shortName="GH"
       variant="solid"
@@ -85,6 +84,28 @@ it("removes closed mobile links from keyboard navigation and owns dismissal with
   ).toBeTruthy();
   fireEvent.keyDown(document, { key: "Escape", code: "Escape" });
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+});
+
+it("shows the name alone, with no link and no menu, when it has no home, links or call to action", () => {
+  render(<NavbarClient siteName="Give Hope" shortName="GH" variant="solid" />);
+
+  const nav = screen.getByRole("navigation", { name: "Main navigation" });
+  expect(nav.textContent).toContain("GIVE");
+  expect(within(nav).queryAllByRole("link")).toEqual([]);
+  expect(screen.queryByRole("button", { name: "Open menu" })).toBeNull();
+  expect(
+    screen.getAllByRole("link").map((link) => link.getAttribute("href")),
+  ).toEqual(["#main-content"]);
+});
+
+it("links the name home only when it is given a home address", () => {
+  render(publicNavbar());
+  const nav = screen.getByRole("navigation", { name: "Main navigation" });
+  expect(
+    within(nav)
+      .getAllByRole("link")
+      .map((link) => link.getAttribute("href")),
+  ).toEqual(["/", "/about", "/workers", "/workers"]);
 });
 
 it("marks the open section in the desktop links and the phone menu", async () => {

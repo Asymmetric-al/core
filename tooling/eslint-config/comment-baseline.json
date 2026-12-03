@@ -1777,7 +1777,6 @@
   "tests/unit/apps/donor/overview-updates-retry.test.tsx": 17,
   "tests/unit/apps/donor/pledges-loading-retry.test.tsx": 12,
   "tests/unit/apps/donor/portal-crossing.test.tsx": 7,
-  "tests/unit/apps/donor/public-dead-ctas.test.tsx": 1,
   "tests/unit/apps/donor/recurring-gifts-page.test.tsx": 1,
   "tests/unit/apps/donor/settings-email-privacy-race.test.tsx": 3,
   "tests/unit/apps/donor/settings-field-rhythm.test.tsx": 5,

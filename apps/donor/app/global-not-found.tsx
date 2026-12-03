@@ -24,8 +24,11 @@ export default function GlobalNotFound() {
             <p className="m-0 text-sm text-muted-foreground">
               The page you are looking for does not exist or has moved.
             </p>
-            <Link href="/" className={cn(buttonVariants(), "mt-6")}>
-              Return home
+            <Link
+              href="/donor-dashboard"
+              className={cn(buttonVariants(), "mt-6")}
+            >
+              Go to the donor portal
             </Link>
           </section>
         </main>

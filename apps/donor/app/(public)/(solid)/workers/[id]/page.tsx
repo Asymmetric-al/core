@@ -11,9 +11,8 @@ import {
 } from "@asym/ui/components/shadcn/alert";
 import { Badge } from "@asym/ui/components/shadcn/badge";
 import { Card, CardContent } from "@asym/ui/components/shadcn/card";
-import { ArrowLeft, Heart, Info, MessageCircle } from "lucide-react";
+import { Heart, Info, MessageCircle } from "lucide-react";
 import Image from "next/image";
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { Suspense } from "react";
@@ -259,10 +258,10 @@ async function GivingWidgetSection({ id }: { id: string }) {
  * `generateStaticParams` above prerenders each worker as its own static page,
  * so the navigation pulls a static file rather than waiting on a render, and
  * `instant()` only withholds per-request data. The instant-nav rig asserts
- * exactly that (`tests/e2e/instant-navigation.spec.ts`, the worker-card test).
+ * exactly that (`tests/e2e/instant-navigation.spec.ts`, the worker-profile test).
  *
  * A runtime prefetch would buy nothing here and cost one server render per visible
- * card on the `/workers` grid. Revisit if workers ever outgrow
+ * link to a profile. Revisit if workers ever outgrow
  * `generateStaticParams` — at that point the content stops being static and the
  * trade flips.
  */
@@ -285,29 +284,13 @@ export default async function WorkerProfilePage({ params }: PageProps) {
         category={worker.category}
       />
       <BreadcrumbJsonLd
-        items={[
-          { name: "Home", href: "/" },
-          { name: "Missionary Directory", href: "/workers" },
-          { name: worker.title, href: `/workers/${worker.id}` },
-        ]}
+        items={[{ name: worker.title, href: `/workers/${worker.id}` }]}
       />
 
       <div
         className="min-h-dvh bg-background font-sans pt-16"
         data-testid="worker-profile-route-shell"
       >
-        <div className="bg-card border-b border-border">
-          <div className="container mx-auto px-4 h-12 flex items-center">
-            <Link
-              href="/workers"
-              className="inline-flex items-center text-sm font-medium text-muted-foreground hover:text-foreground transition-colors"
-            >
-              <ArrowLeft className="size-4 mr-2" aria-hidden="true" />{" "}
-              Missionary directory
-            </Link>
-          </div>
-        </div>
-
         <div className="container mx-auto px-4 md:px-6 lg:px-8 py-8 lg:py-12">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-16 items-start">
             <article className="lg:col-span-7 xl:col-span-8 space-y-10">

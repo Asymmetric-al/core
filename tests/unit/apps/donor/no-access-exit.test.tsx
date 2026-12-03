@@ -12,8 +12,8 @@ afterEach(() => cleanup());
  * WP2b, AL-2675 (council round 1 on slice B, minor). The donor portal sends a
  * person it refuses here: a non-donor, or a donor with live memberships in two
  * tenants, whom the portal refuses until WP3 resolves its host. A link back to
- * `/donor-dashboard` would send them straight back here, so the page's way out
- * is the public home page, as in the missionary workspace.
+ * `/donor-dashboard` would send them straight back here. The public home page
+ * was the other way out until WP7 part 4a took the sample pages down.
  *
  * Council round 2, BR8: the other way out, "Switch account", was a link to
  * `/login`, which sends a signed-in person straight on and so led back here.
@@ -25,13 +25,12 @@ it("offers a way out that does not lead back to the portal that refused the pers
 
   expect(screen.getByRole("heading", { name: "No access" })).toBeTruthy();
   const hrefs = screen
-    .getAllByRole("link")
+    .queryAllByRole("link")
     .map((link) => link.getAttribute("href"));
   expect(hrefs).not.toContain("/donor-dashboard");
   expect(hrefs).not.toContain("/login");
-  expect(
-    screen.getByRole("link", { name: "Go to home" }).getAttribute("href"),
-  ).toBe("/");
+  expect(hrefs).not.toContain("/");
+  expect(screen.queryByRole("link", { name: "Go to home" })).toBeNull();
   expect(
     screen.getByRole("button", { name: "Switch account" }).getAttribute("type"),
   ).toBe("button");

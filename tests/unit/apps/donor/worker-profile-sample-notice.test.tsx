@@ -28,3 +28,24 @@ it("labels the public worker profile as sample content", async () => {
   expect(note?.textContent).toContain("updates on this profile are examples");
   expect(root.textContent).not.toContain("Verified");
 });
+
+it("links to no deleted sample page, in the page or its breadcrumb", async () => {
+  const worker = getFieldWorkers()[0]!;
+  const html = renderToStaticMarkup(
+    await WorkerProfilePage({ params: Promise.resolve({ id: worker.id }) }),
+  );
+  const root = document.createElement("div");
+  root.innerHTML = html;
+  const hrefs = Array.from(root.querySelectorAll("a[href]"), (link) =>
+    link.getAttribute("href"),
+  );
+  expect(hrefs).not.toContain("/");
+  expect(hrefs).not.toContain("/workers");
+  const breadcrumb = Array.from(
+    root.querySelectorAll('script[type="application/ld+json"]'),
+    (script) => JSON.parse(script.textContent ?? "{}"),
+  ).find((data) => data["@type"] === "BreadcrumbList");
+  expect(
+    breadcrumb.itemListElement.map((item: { name: string }) => item.name),
+  ).toEqual([worker.title]);
+});
