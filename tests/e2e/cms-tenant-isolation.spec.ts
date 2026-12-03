@@ -28,10 +28,7 @@ test.describe("@cms CMS tenant isolation", () => {
       main.getByRole("article", { includeHidden: true }),
     ).toHaveCount(0);
     await expect(
-      main.getByRole("link", { name: "Return home" }),
-    ).toHaveAttribute("href", "/");
-    await expect(
-      main.getByRole("link", { name: "Missionary directory" }),
-    ).toHaveAttribute("href", "/workers");
+      main.getByRole("link", { name: "Go to the donor portal" }),
+    ).toHaveAttribute("href", "/donor-dashboard");
   });
 });

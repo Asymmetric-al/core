@@ -1306,7 +1306,7 @@
   "tests/e2e/helpers/request-scope-reads.ts": 28,
   "tests/e2e/helpers/tenant-address.ts": 19,
   "tests/e2e/helpers/web-studio.ts": 10,
-  "tests/e2e/instant-navigation.spec.ts": 16,
+  "tests/e2e/instant-navigation.spec.ts": 2,
   "tests/e2e/lib/payload-db-failure.ts": 1,
   "tests/e2e/mc-contributions-live-query.spec.ts": 5,
   "tests/e2e/missionary-account-frame.spec.ts": 25,
