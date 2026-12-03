@@ -1,6 +1,9 @@
 import { domainToASCII, domainToUnicode } from "node:url";
 
-import { isLegacyPlatformHost } from "@asym/auth/verified-name";
+import {
+  isLegacyPlatformHost,
+  LEGACY_PLATFORM_SUFFIXES,
+} from "@asym/auth/verified-name";
 import { parseOperationsNames } from "@asym/env/operations-names";
 
 export const EXPECTED_PROJECT_IDS = Object.freeze({
@@ -210,6 +213,9 @@ export function isReservedDomainHost(
 ): boolean {
   if (isLegacyPlatformHost(canonicalHost, env)) {
     return true;
+  }
+  for (const suffix of LEGACY_PLATFORM_SUFFIXES) {
+    if (matchesSuffix(canonicalHost, suffix)) return true;
   }
   if (PUBLIC_SUFFIX_ONLY_SET.has(canonicalHost)) {
     return true;

@@ -16,6 +16,7 @@
     "./client-signout": "./client-signout.ts",
     "./session-document": "./session-document.tsx",
     "./staff-bearer-session": "./staff-bearer-session.ts",
+    "./core-names": "./core-names.ts",
     "./staff-session": "./staff-session.ts",
     "./mutation-admission": "./mutation-admission.ts",
     "./middleware": "./middleware.ts",
