@@ -47,6 +47,7 @@ interface DonationRow {
   amount: number | string | null;
   refund_amount: number | string | null;
   status: string | null;
+  currency?: string | null;
   is_anonymous?: boolean | null;
   gift_date?: string | null;
   created_at: string | null;
@@ -65,11 +66,24 @@ interface LabelRow {
   name?: string | null;
 }
 
+interface FundLabelRow extends LabelRow {
+  fund_kind?: string | null;
+  restriction_class?: string | null;
+  system_purpose?: string | null;
+}
+
+export function isOrganizationFund(
+  fund: Pick<FundLabelRow, "fund_kind" | "system_purpose"> | null | undefined,
+): boolean {
+  return fund?.fund_kind === "organization" && fund.system_purpose == null;
+}
+
 /** One designation of a settled gift, net of refunds, after corrections. */
 interface ReportGiftLine {
   amountCents: number;
   fundId: string | null;
   missionaryId: string | null;
+  currency: string | null;
 }
 
 /** A settled gift as the report counts it. */
@@ -155,7 +169,7 @@ async function fetchDonations(
     let query = sessionClient
       .from("donations")
       .select(
-        "id, donor_id, missionary_id, fund_id, amount, refund_amount, status, is_anonymous, gift_date, created_at",
+        "id, donor_id, missionary_id, fund_id, amount, refund_amount, status, currency, is_anonymous, gift_date, created_at",
       )
       .eq("tenant_id", tenantId)
       .neq("intake_format", "line_based");
@@ -250,18 +264,22 @@ async function fetchFundLabels(
   sessionClient: RequestSessionClient,
   tenantId: string,
   ids: string[],
-): Promise<Map<string, LabelRow>> {
+): Promise<Map<string, FundLabelRow>> {
   if (ids.length === 0) {
     return new Map();
   }
 
   const { data, error } = await sessionClient
     .from("funds")
-    .select("id, name")
+    .select("id, name, fund_kind, restriction_class, system_purpose")
     .eq("tenant_id", tenantId)
     .in("id", ids);
   assertNoError(error, "Failed to load fund labels.");
-  return new Map(((data ?? []) as LabelRow[]).map((row) => [row.id, row]));
+  return new Map(((data ?? []) as FundLabelRow[]).map((row) => [row.id, row]));
+}
+
+function lineCurrency(value: string | null | undefined): string | null {
+  return value ? value.toLowerCase() : null;
 }
 
 async function fetchDonors(
@@ -363,6 +381,7 @@ function toReportGifts(
       isAnonymous: donation.is_anonymous === true,
       lines: designations.map((line, index) => ({
         amountCents: shares[index] ?? 0,
+        currency: lineCurrency(donation.currency),
         fundId: line.fundId,
         missionaryId: line.missionaryId,
       })),
@@ -373,8 +392,14 @@ function toReportGifts(
   return gifts;
 }
 
+export interface ReportGiftSets {
+  byRow: Map<string, Set<string>>;
+  posted: Set<string>;
+}
+
 interface ReportAggregate {
   rows: CrmReportRow[];
+  giftIdsByRow: Map<string, Set<string>>;
   /** Distinct donors across the visible rows (anonymous gifts left out). */
   distinctDonorCount: number;
   /** Distinct gifts across the visible rows (a split gift counts once). */
@@ -385,22 +410,31 @@ function aggregateGifts(input: {
   gifts: ReportGift[];
   /** Groups per designation line, or per gift when omitted. */
   getLineGroupId?: (line: ReportGiftLine) => string | null;
+  includeLine?: (line: ReportGiftLine) => boolean;
+  getLineMetadata?: (id: string | null) => Record<string, unknown>;
   getGiftGroupId?: (gift: ReportGift) => string | null;
   getLabel: (id: string | null) => string;
   getStatus?: (id: string | null) => string | null;
   search: string | null;
 }): ReportAggregate {
   type Accumulator = CrmReportRow & {
+    currencies: Set<string>;
     donorIds: Set<string>;
     giftIds: Set<string>;
   };
   const rows = new Map<string, Accumulator>();
 
-  const add = (gift: ReportGift, rawGroupId: string | null, cents: number) => {
+  const add = (
+    gift: ReportGift,
+    rawGroupId: string | null,
+    cents: number,
+    currency?: string | null,
+  ) => {
     const groupId = rawGroupId ?? "unassigned";
     const id = groupId === "unassigned" ? null : groupId;
     const row = rows.get(groupId) ?? {
       amountCents: 0,
+      currencies: new Set<string>(),
       donorCount: 0,
       donorIds: new Set<string>(),
       giftCount: 0,
@@ -408,11 +442,12 @@ function aggregateGifts(input: {
       id: groupId,
       label: input.getLabel(id),
       lastGiftAt: null,
-      metadata: {},
+      metadata: input.getLineMetadata?.(id) ?? {},
       status: input.getStatus?.(id) ?? null,
     };
 
     row.amountCents += cents;
+    if (currency) row.currencies.add(currency);
     row.giftIds.add(gift.id);
     if (gift.donorId) {
       row.donorIds.add(gift.donorId);
@@ -432,7 +467,9 @@ function aggregateGifts(input: {
   for (const gift of input.gifts) {
     if (input.getLineGroupId) {
       for (const line of gift.lines) {
-        add(gift, input.getLineGroupId(line), line.amountCents);
+        if (line.amountCents <= 0) continue;
+        if (input.includeLine && !input.includeLine(line)) continue;
+        add(gift, input.getLineGroupId(line), line.amountCents, line.currency);
       }
     } else {
       add(gift, input.getGiftGroupId?.(gift) ?? null, gift.netAmountCents);
@@ -448,8 +485,16 @@ function aggregateGifts(input: {
   return {
     distinctDonorCount: donorIds.size,
     distinctGiftCount: giftIds.size,
+    giftIdsByRow: new Map(visible.map((row) => [row.id, row.giftIds])),
     rows: visible
-      .map(({ donorIds: _donorIds, giftIds: _giftIds, ...row }) => row)
+      .map(({ currencies, donorIds: _donorIds, giftIds: _giftIds, ...row }) =>
+        input.getLineMetadata
+          ? {
+              ...row,
+              metadata: { ...row.metadata, currencies: [...currencies].sort() },
+            }
+          : row,
+      )
       .sort((left, right) => right.amountCents - left.amountCents),
   };
 }
@@ -501,6 +546,12 @@ interface ReportInput {
 
 export function buildAdminCrmReport(input: ReportInput) {
   return buildReport(input);
+}
+
+export async function buildAdminCrmReportGiftSets(input: ReportInput) {
+  const giftSets: ReportGiftSets = { byRow: new Map(), posted: new Set() };
+  const report = await buildReport(input, undefined, giftSets);
+  return { giftSets, report };
 }
 
 export async function buildAdminCrmExportGroups(input: ReportInput) {
@@ -587,6 +638,7 @@ async function fetchPostedReportGifts(
       existing.netAmountCents += cents;
       existing.lines.push({
         amountCents: cents,
+        currency: lineCurrency(line.currency),
         fundId: line.fund_id,
         missionaryId: line.missionary_id,
       });
@@ -599,6 +651,7 @@ async function fetchPostedReportGifts(
         lines: [
           {
             amountCents: cents,
+            currency: lineCurrency(line.currency),
             fundId: line.fund_id,
             missionaryId: line.missionary_id,
           },
@@ -612,6 +665,7 @@ async function fetchPostedReportGifts(
 async function buildReport(
   input: ReportInput,
   anonymousDonors?: Set<string>,
+  giftSets?: ReportGiftSets,
 ): Promise<AdminCrmReportResponse> {
   if (input.params.slice === "sync-failures") {
     const rows = await buildSyncFailureRows(
@@ -640,6 +694,7 @@ async function buildReport(
   );
   const remainingLimit = Math.max(0, donationLimit - donations.length);
   const postedGifts = allPostedGifts.slice(0, remainingLimit);
+  for (const gift of postedGifts) giftSets?.posted.add(gift.id);
   const complete = legacyComplete && allPostedGifts.length <= remainingLimit;
   const gifts = [...toReportGifts(donations, adjustments), ...postedGifts];
   const completeness: AdminCrmReportCompleteness = {
@@ -647,12 +702,16 @@ async function buildReport(
     donationLimit,
     includedGiftCount: donations.length + postedGifts.length,
   };
-  const respond = (aggregate: ReportAggregate) =>
-    buildReportResponse(input.params, aggregate.rows, {
+  const respond = (aggregate: ReportAggregate) => {
+    for (const [rowId, ids] of aggregate.giftIdsByRow) {
+      giftSets?.byRow.set(rowId, ids);
+    }
+    return buildReportResponse(input.params, aggregate.rows, {
       completeness,
       distinctDonorCount: aggregate.distinctDonorCount,
       distinctGiftCount: aggregate.distinctGiftCount,
     });
+  };
   const lines = gifts.flatMap((gift) => gift.lines);
 
   function recordLookupCompleteness(
@@ -673,11 +732,26 @@ async function buildReport(
       fetchFundLabels(input.sessionClient, input.tenantId, chunk),
     );
     recordLookupCompleteness(ids, labels);
+    const organizationOnly = input.params.filters.fundKind === "organization";
     return respond(
       aggregateGifts({
         getLabel: (id) =>
           id ? (labels.get(id)?.name ?? "Unnamed fund") : "Unassigned fund",
         getLineGroupId: (line) => line.fundId,
+        getLineMetadata: (id) => {
+          const fund = id ? labels.get(id) : undefined;
+          return isOrganizationFund(fund)
+            ? {
+                fundKind: "organization",
+                restrictionClass: fund?.restriction_class ?? null,
+              }
+            : {};
+        },
+        includeLine: organizationOnly
+          ? (line) =>
+              line.fundId !== null &&
+              isOrganizationFund(labels.get(line.fundId))
+          : undefined,
         gifts,
         search: input.params.filters.search,
       }),

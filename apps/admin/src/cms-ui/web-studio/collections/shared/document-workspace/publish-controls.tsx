@@ -47,6 +47,7 @@ export type DocumentPublishControlsProps = {
   navigationUpdatedAt: string | null;
   modified: boolean;
   headState: DocumentReleaseHeadPayload;
+  headAvailable: boolean;
   onChanged: () => void;
 };
 
@@ -80,6 +81,7 @@ export function DocumentPublishControls({
   navigationUpdatedAt,
   modified,
   headState,
+  headAvailable,
   onChanged,
 }: DocumentPublishControlsProps) {
   const [publishOpen, setPublishOpen] = useState(false);
@@ -92,6 +94,9 @@ export function DocumentPublishControls({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [withdrawError, setWithdrawError] = useState<string | null>(null);
+  const [confirmedReleaseId, setConfirmedReleaseId] = useState<string | null>(
+    null,
+  );
   const [reasonError, setReasonError] = useState<string | null>(null);
 
   const defaultRadioId = useId();
@@ -100,12 +105,18 @@ export function DocumentPublishControls({
   const navSelectId = useId();
   const reasonId = useId();
   const reasonErrorId = useId();
+  const nameCheckHelpId = useId();
 
   if (!headState.canPublish) {
     return null;
   }
 
   const isLive = headState.head?.status === "live";
+  const liveReleaseId = isLive ? (headState.head?.releaseId ?? null) : null;
+  const liveReleaseMoved =
+    withdrawOpen &&
+    confirmedReleaseId !== null &&
+    liveReleaseId !== confirmedReleaseId;
   const missingTarget =
     (docKind === "page" && !latestVersionId) ||
     (docKind === "navigation" && !navigationUpdatedAt);
@@ -219,12 +230,14 @@ export function DocumentPublishControls({
           docId,
           locale,
           reason: trimmed,
+          expectedReleaseId: confirmedReleaseId,
         }),
       });
       if (!response.ok) {
         setWithdrawError(
           await readErrorMessage(response, "Could not withdraw this document."),
         );
+        if (response.status === 409) onChanged();
         return;
       }
       setWithdrawOpen(false);
@@ -371,6 +384,16 @@ export function DocumentPublishControls({
                 </Select>
               </div>
             ) : null}
+            <p id={nameCheckHelpId} className="text-xs text-muted-foreground">
+              Name check: publishing is refused, naming the field to change,
+              when this contains the name (two words or more) of a worker who
+              must not be shown. It does not catch a one-word name, a name split
+              across two blocks, nicknames, initials, misspellings or other
+              spellings, photos, video, text inside images or files,
+              descriptions of a person, pages two links away, other websites, or
+              copies already kept by browsers and search engines. Check these
+              yourself.
+            </p>
             {error ? (
               <Alert variant="destructive">
                 <AlertTitle>Publishing could not finish</AlertTitle>
@@ -386,6 +409,7 @@ export function DocumentPublishControls({
               </DialogClose>
               <Button
                 type="submit"
+                aria-describedby={nameCheckHelpId}
                 disabled={busy || modified || missingTarget}
               >
                 {busy ? <Spinner aria-hidden="true" /> : null}
@@ -396,12 +420,13 @@ export function DocumentPublishControls({
         </DialogContent>
       </Dialog>
 
-      {isLive ? (
+      {(isLive && headAvailable) || withdrawOpen ? (
         <Dialog
           open={withdrawOpen}
           onOpenChange={(next) => {
             if (busy) return;
             if (!next) resetWithdraw();
+            setConfirmedReleaseId(next ? liveReleaseId : null);
             setWithdrawOpen(next);
           }}
         >
@@ -446,6 +471,20 @@ export function DocumentPublishControls({
                   </p>
                 ) : null}
               </div>
+              {liveReleaseMoved ? (
+                <Alert>
+                  <AlertTitle>
+                    {liveReleaseId
+                      ? "A newer version went live while this was open"
+                      : "This release is no longer live"}
+                  </AlertTitle>
+                  <AlertDescription>
+                    Withdraw names the release you opened this on, so it will
+                    not withdraw a different one. Close this and review the
+                    current release first.
+                  </AlertDescription>
+                </Alert>
+              ) : null}
               {withdrawError ? (
                 <Alert variant="destructive">
                   <AlertTitle>Withdrawal could not finish</AlertTitle>

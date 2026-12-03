@@ -22,6 +22,7 @@ const NOT_A_TENANT_READER = new Set([
   "accept_worker_invitation true",
   "posts_review_on_write true",
   "withheld_folded_names_for_parties true",
+  "withdraw_site_releases_for_parties true",
 ]);
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
@@ -357,6 +358,12 @@ describe.skipIf(!ADMIN_URL)("#2256 person anchor on the real stack", () => {
         "SELECT prosrc FROM pg_proc WHERE oid = 'private.withheld_folded_names_for_parties(uuid,uuid[])'::regprocedure",
       );
       expect(String(withheldNamesSrc)).not.toMatch(
+        /\b(?:prof|profiles)\.tenant_id\b/,
+      );
+      const withdrawReleasesSrc = await one(
+        "SELECT prosrc FROM pg_proc WHERE oid = 'private.withdraw_site_releases_for_parties(uuid,uuid[],boolean)'::regprocedure",
+      );
+      expect(String(withdrawReleasesSrc)).not.toMatch(
         /\b(?:prof|profiles)\.tenant_id\b/,
       );
     },

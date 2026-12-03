@@ -111,6 +111,24 @@ file applied and not recorded, and the next run applies it again (see
    (such as `public.audit_logs` where `action = 'donor_preferred_contact_corrected'`,
    `public.posts` approval/author counts, or `public.funds` fee-cover rows),
    as release 7 did.
+   **Name re-screen count.** After the ledger check the step prints one line,
+   `Name re-screen (migration 20261204010000): N live release(s) withdrawn.`
+   It reads the committed audit rows (`public.audit_logs` where
+   `action = 'site_release.withdrawn_on_rescreen'`), so the release that
+   applies `20261204010000` prints the number that migration withdrew, zero
+   included. The number is a running total, not the count of this release:
+   the audit rows are kept, so a page that staff corrected and published
+   again is still counted, and a Down followed by a reapply of the migration
+   adds its rows to the earlier ones. The line holds no name, address or
+   content; a failed read stops the step with its reason. A number above
+   zero, or one that rose since the last release, asks the operator to read
+   the new audit rows (`tenant_id`, `resource_id` is the head, `details`
+   holds the cause, document kind and Site) and the current heads in
+   `public.site_release_heads` before telling any organization's staff that
+   a page or menu is no longer public: a head that is live again was
+   published again and needs no message. Then tell each organization which
+   of its pages or menus are withdrawn now and why, so they can change and
+   publish them again.
 4. **Gates.** The tenant RLS catalog gate, the cross-schema name-collision
    gate (no recorded exception since WP6 part 2b dropped `cms.tenants`) and the schema
    fingerprint, which must equal the replay's exactly, access lists included.

@@ -1,8 +1,13 @@
 import { readFileSync } from "node:fs";
 
-import { extractCoreAddressReferences } from "@asym/lib/payments/checkout-designations";
+import { sanitizePublicCmsHref } from "@asym/lib/cms/public-page";
+import {
+  CORE_SHARED_HOSTS,
+  extractCoreAddressReferences,
+} from "@asym/lib/payments/checkout-designations";
 import { describe, expect, it } from "vitest";
 
+import { CORE_LINK_CASES } from "../acceptance/issue-2680/core-link-cases";
 import { readCheckoutLink } from "../../../apps/donor/app/(public)/(solid)/checkout/checkout-targets";
 import {
   computePublishDigest,
@@ -641,6 +646,8 @@ describe("AL-2680 publish serializer", () => {
     expect(page.referencedFundIds).toEqual([waterFund]);
     expect(page.referencedPagePaths).toEqual([
       "/clean-water-9b8c7d6e",
+      "/en-us/jane-lee-3a1b2c3d",
+      "/en/clean-water-9b8c7d6e",
       "/jane-lee-3a1b2c3d",
     ]);
 
@@ -668,6 +675,178 @@ describe("AL-2680 publish serializer", () => {
     expect(nav.referencedWorkerIds).toEqual([janeWorker]);
     expect(nav.referencedPagePaths).toEqual(["/jane-lee-3a1b2c3d"]);
   });
+
+  it("3b items 12 and 17: a link whose first segment looks like a language code reads as written and without it, and https:/x opens on the same site", () => {
+    const jlWorker = "6bbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+    const teamWorker = "6ccccccc-cccc-4ccc-8ccc-cccccccccccc";
+    const asiaWorker = "6ddddddd-dddd-4ddd-8ddd-dddddddddddd";
+    const pageJl = "54444444-4444-4444-8444-444444444444";
+    const pageTeam = "56666666-6666-4666-8666-666666666666";
+    const pageAsia = "57777777-7777-4777-8777-777777777777";
+    const sitePagePaths = new Map<string, string>([
+      [pageJl, "/jl"],
+      [pageTeam, "/team"],
+      [pageAsia, "/in-asia/jl"],
+    ]);
+    const sitePageSubjects = new Map<
+      string,
+      { missionaryId: string | null; fundId: string | null }
+    >([
+      [pageJl, { missionaryId: jlWorker, fundId: null }],
+      [pageTeam, { missionaryId: teamWorker, fundId: null }],
+      [pageAsia, { missionaryId: asiaWorker, fundId: null }],
+    ]);
+    const ownHosts = new Set(["org-a.example"]);
+
+    const nav = (page: string) =>
+      serializeNavigationForPublish(
+        {
+          label: "Main",
+          items: [{ label: "Visit", page, openInNewTab: false }],
+        },
+        sitePagePaths,
+        sitePageSubjects,
+        ownHosts,
+      );
+
+    expect(nav(pageJl).referencedPagePaths).toEqual(["/", "/jl"]);
+    expect(nav(pageJl).referencedWorkerIds).toEqual([jlWorker]);
+    expect(nav(pageAsia).referencedPagePaths).toEqual(["/in-asia/jl", "/jl"]);
+    expect(nav(pageAsia).referencedWorkerIds).toEqual(
+      [asiaWorker, jlWorker].sort(),
+    );
+
+    const linking = (buttonHref: string) =>
+      serializePageForPublish(
+        {
+          title: "Visit",
+          slug: "visit",
+          family: "standard",
+          layout: [
+            {
+              blockType: "call-to-action",
+              headline: "Visit",
+              buttonLabel: "Visit",
+              buttonHref,
+            },
+          ],
+        },
+        { mediaAltById: new Map(), sitePagePaths, sitePageSubjects, ownHosts },
+      );
+    expect(linking("https:/team").referencedPagePaths).toEqual(["/team"]);
+    expect(linking("https:/team").referencedWorkerIds).toEqual([teamWorker]);
+    expect(linking("https:team").referencedWorkerIds).toEqual([teamWorker]);
+    expect(linking("http:/partner.example/team").referencedWorkerIds).toEqual(
+      [],
+    );
+    expect(linking("https:/in-asia/jl").referencedPagePaths).toEqual([
+      "/in-asia/jl",
+      "/jl",
+    ]);
+    expect(linking("https:/in-asia/jl").referencedWorkerIds).toEqual(
+      [asiaWorker, jlWorker].sort(),
+    );
+  });
+
+  it("3b fix round item 1: a link whose host is not in the one plain form is refused naming the link, and an upper-case or backslashed own-site link reads as the worker it names", () => {
+    const ownHosts = new Set(["org-a.example"]);
+    const sitePagePaths = new Map<string, string>([[PAGE_ABOUT, "/about"]]);
+    const page = (buttonHref: string) =>
+      serializePageForPublish(
+        {
+          title: "Visit",
+          slug: "visit",
+          family: "standard",
+          layout: [
+            {
+              blockType: "call-to-action",
+              headline: "Visit",
+              buttonLabel: "Visit",
+              buttonHref,
+            },
+          ],
+        },
+        { mediaAltById: new Map(), sitePagePaths, ownHosts },
+      );
+    const menu = (href: string) =>
+      serializeNavigationForPublish(
+        {
+          label: "Main",
+          items: [{ label: "Visit", href, openInNewTab: false }],
+        },
+        sitePagePaths,
+        undefined,
+        ownHosts,
+      );
+
+    for (const href of [
+      `https://asymmetric.al:/workers/${WORKER_REF}`,
+      "https://org-a.example.:/about",
+      `https://asymmetric%2eal/workers/${WORKER_REF}`,
+      `https://user@asymmetric.al/workers/${WORKER_REF}`,
+      "https://partner.example:/team",
+    ]) {
+      expect(() => page(href), href).toThrow(
+        new RegExp(
+          `Call-to-action block "Visit" links to ${href.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}, an address Web Studio cannot read`,
+        ),
+      );
+      expect(() => menu(href), href).toThrow(
+        /Navigation item "Visit" links to .*, an address Web Studio cannot read/,
+      );
+    }
+
+    expect(
+      page(`https://ORG-A.EXAMPLE/workers/${WORKER_REF}`).referencedWorkerIds,
+    ).toEqual([WORKER_REF]);
+    expect(
+      page(`https:\\\\org-a.example\\workers\\${WORKER_REF}`)
+        .referencedWorkerIds,
+    ).toEqual([WORKER_REF]);
+    expect(
+      menu(`https://org-a.example:443/workers/${WORKER_REF}`)
+        .referencedWorkerIds,
+    ).toEqual([WORKER_REF]);
+  });
+
+  it.each(CORE_LINK_CASES)(
+    "3b fix round item 9: a call-to-action to $href publishes the targets of the shared link table, or is refused when the table says the link cannot be read",
+    ({ href, pagePaths, workerIds, fundIds, unreadable }) => {
+      const buttonHref = sanitizePublicCmsHref(href);
+      if (buttonHref === null) return;
+      const publish = () =>
+        serializePageForPublish(
+          {
+            title: "Visit",
+            slug: "visit",
+            family: "standard",
+            layout: [
+              {
+                blockType: "call-to-action",
+                headline: "Visit",
+                buttonLabel: "Visit",
+                buttonHref,
+              },
+            ],
+          },
+          {
+            mediaAltById: new Map(),
+            sitePagePaths: new Map(),
+            ownHosts: new Set(CORE_SHARED_HOSTS),
+          },
+        );
+      if (unreadable) {
+        expect(publish).toThrow(/an address Web Studio cannot read/);
+        return;
+      }
+      const serialized = publish();
+      expect({
+        pagePaths: serialized.referencedPagePaths,
+        workerIds: serialized.referencedWorkerIds,
+        fundIds: serialized.referencedFundIds,
+      }).toEqual({ pagePaths, workerIds, fundIds });
+    },
+  );
 
   it("B1 and B10(T10): refuses rich-text and navigation links to non-live pages naming the link, and keeps dropped unsafe custom link text inline without nesting paragraphs", () => {
     const unpublishedPageId = "54444444-4444-4444-8444-444444444444";

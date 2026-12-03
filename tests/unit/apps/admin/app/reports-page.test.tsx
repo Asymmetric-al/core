@@ -40,6 +40,11 @@ vi.mock("@asym/database/hooks", async () => ({
     "../../../../../packages/database/hooks/admin-crm-report",
   )),
   useAdminCrmReport: useAdminCrmReportMock,
+  useOrganizationFundsSummary: () => ({
+    summary: null,
+    isError: false,
+    isLoading: false,
+  }),
 }));
 
 const repoRoot = process.cwd();

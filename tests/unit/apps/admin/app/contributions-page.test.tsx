@@ -47,6 +47,7 @@ const repoRoot = new NodeURL("../../../../../", import.meta.url);
 
 const useAdminContributionsMock = vi.fn();
 const useMissionControlNeedsAttentionMock = vi.fn();
+const useOrganizationFundGiftsMock = vi.fn();
 const ADMIN_CONTRIBUTIONS_QUERY_KEY_VALUE = ["admin", "contributions"] as const;
 const MISSION_CONTROL_NEEDS_ATTENTION_QUERY_KEY_VALUE = [
   "admin",
@@ -67,6 +68,7 @@ vi.mock("@asym/database/hooks", () => ({
   MISSION_CONTROL_NEEDS_ATTENTION_QUERY_KEY:
     MISSION_CONTROL_NEEDS_ATTENTION_QUERY_KEY_VALUE,
   useMissionControlNeedsAttention: useMissionControlNeedsAttentionMock,
+  useOrganizationFundGifts: useOrganizationFundGiftsMock,
 }));
 
 const routerPushMock = vi.fn();
@@ -426,10 +428,23 @@ function mockQuery(partial: Record<string, unknown>) {
   };
 }
 
-function renderContributionsPage() {
+function fundGiftsState(partial: Record<string, unknown>) {
+  return {
+    gifts: null,
+    isError: false,
+    isLoading: false,
+    errorStatus: null,
+    onRefresh: vi.fn(),
+    ...partial,
+  };
+}
+
+function renderContributionsPage(
+  props: { canChooseOrganizationFunds?: boolean } = {},
+) {
   return render(
     <QueryProvider>
-      <ContributionsPage />
+      <ContributionsPage {...props} />
     </QueryProvider>,
   );
 }
@@ -544,6 +559,8 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
         isPending: false,
       }),
     );
+    useOrganizationFundGiftsMock.mockReset();
+    useOrganizationFundGiftsMock.mockReturnValue(fundGiftsState({}));
   }, 90_000);
 
   it("exports a client component (function) that renders the contributions UI", () => {
@@ -1945,5 +1962,205 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
         updatedAt: "2026-04-16T12:00:00.000Z",
       },
     ]);
+  });
+
+  describe("AL-2681 WP8d PR 2: a fund's gifts (/contributions?fundId=)", () => {
+    const FUND = "aaaaaaaa-0000-4000-8000-00000000000a";
+    const GINA = "00000000-0000-4000-8000-0000000000f1";
+    const PAUL = "00000000-0000-4000-8000-0000000000f2";
+    const MINA = "00000000-0000-4000-8000-0000000000f3";
+    const hubRows = () => [
+      makeHubContribution({ id: GINA, donorName: "Gina General" }),
+      makeHubContribution({ id: PAUL, donorName: "Paul Posted" }),
+      makeHubContribution({ id: MINA, donorName: "Mina Missionary" }),
+    ];
+    const generalGifts = {
+      fund: {
+        id: FUND,
+        name: "General Fund",
+        restrictionClass: "unrestricted",
+        isActive: true,
+      },
+      donationIds: [GINA, PAUL],
+      giftCount: 2,
+      netGivingCents: 8500,
+      currencies: ["usd"],
+      completeness: {
+        complete: true,
+        donationLimit: 50000,
+        includedGiftCount: 6,
+      },
+    };
+
+    beforeEach(() => {
+      useAdminContributionsMock.mockReturnValue(mockQuery({ data: hubRows() }));
+    });
+
+    it("asks for nothing and shows every gift without a fund filter", async () => {
+      const view = renderContributionsPage();
+      await waitFor(() => {
+        expect(view.getByText("Mina Missionary")).toBeTruthy();
+      });
+      expect(useOrganizationFundGiftsMock).toHaveBeenLastCalledWith(null);
+      expect(view.queryByRole("region", { name: "Fund filter" })).toBeNull();
+      expect(
+        view.queryByRole("button", { name: "Organization funds" }),
+      ).toBeNull();
+    });
+
+    it("offers Organization funds with no fund filter to a holder of both capabilities, asks nothing until it is chosen, and the control sets funds=organization", async () => {
+      const view = renderContributionsPage({
+        canChooseOrganizationFunds: true,
+      });
+      await waitFor(() => {
+        expect(view.getByText("Mina Missionary")).toBeTruthy();
+      });
+      expect(useOrganizationFundGiftsMock).toHaveBeenLastCalledWith(null);
+
+      const control = view.getByRole("button", { name: "Organization funds" });
+      control.focus();
+      expect(document.activeElement).toBe(control);
+      fireEvent.click(control);
+
+      expect(routerReplaceMock).toHaveBeenLastCalledWith(
+        "/contributions?funds=organization",
+        { scroll: false },
+      );
+      await waitFor(() => {
+        expect(useOrganizationFundGiftsMock).toHaveBeenLastCalledWith({
+          fundId: null,
+        });
+      });
+    });
+
+    it("shows only the fund's gifts, with its Reports figures, and clears back to every gift", async () => {
+      mockSearch = `fundId=${FUND}`;
+      useOrganizationFundGiftsMock.mockReturnValue(
+        fundGiftsState({ gifts: generalGifts }),
+      );
+
+      const view = renderContributionsPage();
+      await waitFor(() => {
+        expect(view.getByText("Gina General")).toBeTruthy();
+      });
+      expect(view.getByText("Paul Posted")).toBeTruthy();
+      expect(view.queryByText("Mina Missionary")).toBeNull();
+      expect(useOrganizationFundGiftsMock).toHaveBeenLastCalledWith({
+        fundId: FUND,
+      });
+
+      const filter = view.getByRole("region", { name: "Fund filter" });
+      expect(filter.textContent).toContain("General Fund");
+      expect(filter.textContent).toContain("Unrestricted");
+      expect(filter.textContent).toContain("$85.00");
+      expect(filter.textContent).toContain("2 gifts");
+
+      fireEvent.click(
+        within(filter).getByRole("button", { name: "Clear fund filter" }),
+      );
+      expect(routerReplaceMock).toHaveBeenLastCalledWith("/contributions", {
+        scroll: false,
+      });
+      await waitFor(() => {
+        expect(view.getByText("Mina Missionary")).toBeTruthy();
+      });
+      expect(view.queryByRole("region", { name: "Fund filter" })).toBeNull();
+    });
+
+    it("widens to every organization fund with the Organization funds chip", async () => {
+      mockSearch = `fundId=${FUND}&status=completed`;
+      useOrganizationFundGiftsMock.mockReturnValue(
+        fundGiftsState({ gifts: generalGifts }),
+      );
+
+      const view = renderContributionsPage();
+      const filter = await view.findByRole("region", { name: "Fund filter" });
+      fireEvent.click(
+        within(filter).getByRole("button", { name: "All organization funds" }),
+      );
+      expect(routerReplaceMock).toHaveBeenLastCalledWith(
+        "/contributions?status=completed&funds=organization",
+        { scroll: false },
+      );
+      await waitFor(() => {
+        expect(useOrganizationFundGiftsMock).toHaveBeenLastCalledWith({
+          fundId: null,
+        });
+      });
+    });
+
+    it("never adds currencies together for the Organization funds chip", async () => {
+      mockSearch = "funds=organization";
+      useOrganizationFundGiftsMock.mockReturnValue(
+        fundGiftsState({
+          gifts: {
+            ...generalGifts,
+            fund: null,
+            donationIds: [GINA, PAUL, MINA],
+            giftCount: 3,
+            netGivingCents: null,
+            currencies: ["eur", "usd"],
+          },
+        }),
+      );
+
+      const view = renderContributionsPage();
+      const filter = await view.findByRole("region", { name: "Fund filter" });
+      expect(filter.textContent).toContain("Organization funds");
+      expect(filter.textContent).toContain("can't be added together");
+      expect(filter.textContent).not.toContain("$");
+      expect(
+        within(filter).queryByRole("button", {
+          name: "All organization funds",
+        }),
+      ).toBeNull();
+      await waitFor(() => {
+        expect(view.getByText("Mina Missionary")).toBeTruthy();
+      });
+    });
+
+    it("says how many of the fund's gifts the list holds when it holds fewer", async () => {
+      mockSearch = `fundId=${FUND}`;
+      useOrganizationFundGiftsMock.mockReturnValue(
+        fundGiftsState({
+          gifts: {
+            ...generalGifts,
+            donationIds: [GINA, PAUL, "00000000-0000-4000-8000-0000000000f9"],
+            giftCount: 3,
+          },
+        }),
+      );
+
+      const view = renderContributionsPage();
+      const filter = await view.findByRole("region", { name: "Fund filter" });
+      expect(filter.textContent).toContain("Showing 2 of 3 gifts");
+    });
+
+    it("shows no gift at all when the fund's gifts can't be read", async () => {
+      mockSearch = `fundId=${FUND}`;
+      useOrganizationFundGiftsMock.mockReturnValue(
+        fundGiftsState({ isError: true, errorStatus: 500 }),
+      );
+
+      const view = renderContributionsPage();
+      const filter = await view.findByRole("region", { name: "Fund filter" });
+      expect(filter.textContent).toMatch(/Couldn.t load this fund.s gifts/);
+      expect(view.queryByText("Gina General")).toBeNull();
+      expect(view.queryByText("Mina Missionary")).toBeNull();
+    });
+
+    it("says a fund outside the organization's own funds isn't one", async () => {
+      mockSearch = "fundId=aaaaaaaa-0000-4000-8000-000000000011";
+      useOrganizationFundGiftsMock.mockReturnValue(
+        fundGiftsState({ isError: true, errorStatus: 404 }),
+      );
+
+      const view = renderContributionsPage();
+      const filter = await view.findByRole("region", { name: "Fund filter" });
+      expect(filter.textContent).toMatch(
+        /isn.t one of your organization.s funds/,
+      );
+      expect(view.queryByText("Mina Missionary")).toBeNull();
+    });
   });
 });

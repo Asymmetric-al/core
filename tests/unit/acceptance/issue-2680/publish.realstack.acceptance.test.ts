@@ -35,6 +35,11 @@ const uuidArray = (values: string[]) =>
     ? "'{}'::uuid[]"
     : `array[${values.map((v) => `'${v}'::uuid`).join(",")}]`;
 
+const textArray = (values: string[]) =>
+  values.length === 0
+    ? "'{}'::text[]"
+    : `array[${values.map((v) => lit(v)).join(",")}]::text[]`;
+
 function requestPublishSql(params: {
   tenant: string;
   site: string;
@@ -52,6 +57,10 @@ function requestPublishSql(params: {
   navRefFunds?: string[];
   reach?: string | null;
   locale?: string | null;
+  pageRefPaths?: string[];
+  navRefPaths?: string[];
+  pageBody?: Record<string, unknown> | null;
+  navBody?: Record<string, unknown> | null;
 }) {
   const navRefSuffix =
     (params.navRefWorkers && params.navRefWorkers.length > 0) ||
@@ -60,6 +69,23 @@ function requestPublishSql(params: {
     ${uuidArray(params.navRefWorkers ?? [])},
     ${uuidArray(params.navRefFunds ?? [])}`
       : "";
+  const namedSuffix = [
+    params.pageRefPaths
+      ? `p_page_referenced_page_paths => ${textArray(params.pageRefPaths)}`
+      : null,
+    params.navRefPaths
+      ? `p_navigation_referenced_page_paths => ${textArray(params.navRefPaths)}`
+      : null,
+    params.pageBody
+      ? `p_page_body => ${lit(JSON.stringify(params.pageBody))}::jsonb`
+      : null,
+    params.navBody
+      ? `p_navigation_body => ${lit(JSON.stringify(params.navBody))}::jsonb`
+      : null,
+  ]
+    .filter(Boolean)
+    .map((arg) => `,\n    ${arg}`)
+    .join("");
   return `select public.request_site_publish(
     ${lit(params.tenant)}::uuid,
     ${lit(params.site)}::uuid,
@@ -74,7 +100,7 @@ function requestPublishSql(params: {
     ${params.navDoc ? `${lit(params.navDoc)}::uuid` : "null::uuid"},
     ${params.navUpdatedAt ? `${lit(params.navUpdatedAt)}::timestamptz` : "null::timestamptz"},
     ${lit(params.reach ?? null)},
-    ${lit(params.locale ?? "en")}${navRefSuffix}
+    ${lit(params.locale ?? "en")}${navRefSuffix}${namedSuffix}
   ) as res`;
 }
 
@@ -92,6 +118,8 @@ function fulfilPublishSql(params: {
   navBody?: Record<string, unknown> | null;
   navRefWorkers?: string[];
   navRefFunds?: string[];
+  pageRefPaths?: string[];
+  navRefPaths?: string[];
   digest: string;
 }) {
   const navRefSuffix =
@@ -101,6 +129,17 @@ function fulfilPublishSql(params: {
     ${uuidArray(params.navRefWorkers ?? [])},
     ${uuidArray(params.navRefFunds ?? [])}`
       : "";
+  const namedSuffix = [
+    params.pageRefPaths
+      ? `p_page_referenced_page_paths => ${textArray(params.pageRefPaths)}`
+      : null,
+    params.navRefPaths
+      ? `p_navigation_referenced_page_paths => ${textArray(params.navRefPaths)}`
+      : null,
+  ]
+    .filter(Boolean)
+    .map((arg) => `,\n    ${arg}`)
+    .join("");
   return `select public.fulfil_site_publish(
     ${lit(params.intentId)}::uuid,
     ${params.pageDoc ? `${lit(params.pageDoc)}::uuid` : "null::uuid"},
@@ -113,7 +152,7 @@ function fulfilPublishSql(params: {
     ${params.navDoc ? `${lit(params.navDoc)}::uuid` : "null::uuid"},
     ${params.navUpdatedAt ? `${lit(params.navUpdatedAt)}::timestamptz` : "null::timestamptz"},
     ${params.navBody ? `${lit(JSON.stringify(params.navBody))}::jsonb` : "null::jsonb"},
-    ${lit(params.digest)}${navRefSuffix}
+    ${lit(params.digest)}${navRefSuffix}${namedSuffix}
   ) as res`;
 }
 
@@ -1169,21 +1208,25 @@ describe.skipIf(!ADMIN_URL)(
 
       const noCapWithdraw = await runAs(
         finance,
-        `select public.withdraw_site_release(${lit(id.TA)}, ${lit(siteA)}, 'page', ${lit(restrictedPageDoc)}, 'en', 'No cap')`,
+        `select public.withdraw_site_release(${lit(id.TA)}, ${lit(siteA)}, 'page', ${lit(restrictedPageDoc)}, 'en', 'No cap', gen_random_uuid())`,
       );
       expect(noCapWithdraw.ok).toBe(false);
       expect(noCapWithdraw.code).toBe("42501");
 
       const blankWithdraw = await runAs(
         dev,
-        `select public.withdraw_site_release(${lit(id.TA)}, ${lit(siteA)}, 'page', ${lit(restrictedPageDoc)}, 'en', '   ')`,
+        `select public.withdraw_site_release(${lit(id.TA)}, ${lit(siteA)}, 'page', ${lit(restrictedPageDoc)}, 'en', '   ', gen_random_uuid())`,
       );
       expect(blankWithdraw.ok).toBe(false);
       expect(blankWithdraw.code).toBe("22023");
 
+      const confirmedRelease = (await scalar<{ release_id: string }>(
+        "select release_id::text from public.site_release_heads where tenant_id = $1 and doc_kind = 'page' and doc_id = $2",
+        [id.TA, restrictedPageDoc],
+      ))!.release_id;
       const okWithdraw = await runAs(
         dev,
-        `select public.withdraw_site_release(${lit(id.TA)}, ${lit(siteA)}, 'page', ${lit(restrictedPageDoc)}, 'en', 'Taking down temporarily')`,
+        `select public.withdraw_site_release(${lit(id.TA)}, ${lit(siteA)}, 'page', ${lit(restrictedPageDoc)}, 'en', 'Taking down temporarily', ${lit(confirmedRelease)})`,
       );
       expect(okWithdraw.ok, okWithdraw.message).toBe(true);
       const afterWithdraw = await scalar<string>(
@@ -1823,9 +1866,11 @@ describe.skipIf(!ADMIN_URL)(
         refWorkers?: string[];
         refFunds?: string[];
         reach?: "listed" | "link_only";
+        blocks?: Record<string, unknown>[];
       }) => {
         const docId = randomUUID();
         const verId = randomUUID();
+        const body = { title: opts.slug, blocks: opts.blocks ?? [] };
         const req = await runAs(
           dev,
           requestPublishSql({
@@ -1840,6 +1885,7 @@ describe.skipIf(!ADMIN_URL)(
             refWorkers: opts.refWorkers ?? [],
             refFunds: opts.refFunds ?? [],
             reach: opts.reach ?? "listed",
+            pageBody: body,
           }),
         );
         expect(req.ok, `${opts.slug}: ${req.message}`).toBe(true);
@@ -1850,7 +1896,7 @@ describe.skipIf(!ADMIN_URL)(
             pageDoc: docId,
             pageVersion: verId,
             pageSlug: opts.slug,
-            pageBody: { title: opts.slug, blocks: [] },
+            pageBody: body,
             refWorkers: opts.refWorkers ?? [],
             refFunds: opts.refFunds ?? [],
             digest: sha256(`r3-${opts.slug}-${docId}`),
@@ -1960,6 +2006,12 @@ describe.skipIf(!ADMIN_URL)(
         slug: "r3-block-only-page",
         subjectKind: "standard",
         refWorkers: [blockWorker.workerId],
+        blocks: [
+          {
+            blockType: "callToAction",
+            buttonHref: `/workers/${blockWorker.workerId}`,
+          },
+        ],
       });
       await assertRemainsLiveOnNegatives(
         blockWorker.partyId,
@@ -3260,9 +3312,13 @@ describe.skipIf(!ADMIN_URL)(
         }),
       );
       expect(fulManual.ok, fulManual.message).toBe(true);
+      const manualRelease = (await scalar<{ release_id: string }>(
+        "select release_id::text from public.site_release_heads where tenant_id = $1 and doc_kind = 'page' and doc_id = $2",
+        [id.TA, manualDoc],
+      ))!.release_id;
       const manualWithdraw = await runAs(
         dev,
-        `select public.withdraw_site_release(${lit(id.TA)}::uuid, ${lit(siteA4)}::uuid, 'page', ${lit(manualDoc)}::uuid, 'en', 'Paused before restriction') as res`,
+        `select public.withdraw_site_release(${lit(id.TA)}::uuid, ${lit(siteA4)}::uuid, 'page', ${lit(manualDoc)}::uuid, 'en', 'Paused before restriction', ${lit(manualRelease)}::uuid) as res`,
       );
       expect(manualWithdraw.ok, manualWithdraw.message).toBe(true);
 
@@ -3573,6 +3629,10 @@ describe.skipIf(!ADMIN_URL)(
       );
       const fnDef = fnDefRow!.def;
       expect(fnDef).not.toMatch(/with\s+recursive/i);
+      const refDefRow = await scalar<string>(
+        "select pg_get_functiondef('private.site_release_reference_workers(uuid,uuid)'::regprocedure) as def",
+      );
+      const refDef = refDefRow!.def;
 
       const trigDefRow = await scalar<string>(
         `select pg_get_triggerdef(oid) as def
@@ -3617,6 +3677,7 @@ describe.skipIf(!ADMIN_URL)(
           missionary?: string | null;
           workers?: string[];
           refPaths?: string[];
+          reach?: "listed" | "link_only";
           body: Record<string, unknown>;
         },
       ) => {
@@ -3633,7 +3694,7 @@ describe.skipIf(!ADMIN_URL)(
             missionary: opts.missionary ?? null,
             refWorkers: opts.workers ?? [],
             pageRefPaths: opts.refPaths ?? [],
-            reach: "listed",
+            reach: opts.reach ?? "listed",
             pageBody: opts.body,
           }),
         );
@@ -3669,6 +3730,7 @@ describe.skipIf(!ADMIN_URL)(
       await pubOne(refDoc, refSlug, {
         subjectKind: "missionary",
         missionary: workerId,
+        reach: "link_only",
         body: { title: "Team Member Profile", blocks: [] },
       });
       await pubOne(textDoc, textSlug, {
@@ -3771,8 +3833,8 @@ describe.skipIf(!ADMIN_URL)(
 
         await tx.query("savepoint m_body_workers");
         const fnNoWorkers = fnDef.replace(
-          "r.referenced_worker_ids && v_workers",
-          "false",
+          "OR (p_include_structural AND l.refs && v_workers)",
+          "",
         );
         expect(fnNoWorkers).not.toBe(fnDef);
         await tx.query(fnNoWorkers);
@@ -3785,8 +3847,8 @@ describe.skipIf(!ADMIN_URL)(
 
         await tx.query("savepoint m_body_screened");
         const fnNoScreened = fnDef.replace(
-          "pg_catalog.strpos(r.screened_text, wn.pat) > 0",
-          "false",
+          "private.screen_publish_withheld_names(p_tenant_id, l.page_path, l.body, NULL)",
+          "'{}'::TEXT[]",
         );
         expect(fnNoScreened).not.toBe(fnDef);
         await tx.query(fnNoScreened);
@@ -3798,11 +3860,11 @@ describe.skipIf(!ADMIN_URL)(
         await tx.query("rollback to savepoint m_body_screened");
 
         await tx.query("savepoint m_body_recursive");
-        const fnNoRecursive = fnDef.replace(
-          "ltp.path = ANY (r2.referenced_page_paths)",
-          "false",
+        const fnNoRecursive = refDef.replace(
+          "SELECT u.w FROM targets CROSS JOIN LATERAL pg_catalog.unnest(targets.worker_ids) AS u(w)",
+          "SELECT NULL::UUID",
         );
-        expect(fnNoRecursive).not.toBe(fnDef);
+        expect(fnNoRecursive).not.toBe(refDef);
         await tx.query(fnNoRecursive);
         await tx.query(
           "update public.parties set security_level = 'restricted' where tenant_id = $1 and id = $2",
@@ -3817,6 +3879,96 @@ describe.skipIf(!ADMIN_URL)(
         await tx.query("rollback").catch(() => undefined);
         await tx.end().catch(() => undefined);
       }
+    });
+
+    it("3b item 18: an explicit page-path list reaches request and fulfil, so a listed page that names a restricted worker's live page only in that list is refused at either step", async () => {
+      const site18 = randomUUID();
+      await db.query(
+        "insert into public.sites (id, tenant_id, name, is_default, status) values ($1, $2, '3b item 18 Site', false, 'active')",
+        [site18, id.TA],
+      );
+      const cedarSlug = `cedar-18-${site18.slice(0, 8)}`;
+      const cedarDoc = randomUUID();
+      const cedarVer = randomUUID();
+      const cedarReq = await runAs(
+        dev,
+        requestPublishSql({
+          tenant: id.TA,
+          site: site18,
+          pageDoc: cedarDoc,
+          pageVersion: cedarVer,
+          pageSlug: cedarSlug,
+          subjectKind: "missionary",
+          missionary: workerRestricted,
+          reach: "link_only",
+        }),
+      );
+      expect(cedarReq.ok, cedarReq.message).toBe(true);
+      const cedarFul = await runService(
+        fulfilPublishSql({
+          intentId: (cedarReq.row!.res as { intent_id: string }).intent_id,
+          pageDoc: cedarDoc,
+          pageVersion: cedarVer,
+          pageSlug: cedarSlug,
+          pageBody: { title: "Cedar Hope", blocks: [] },
+          digest: sha256(`3b-18-${cedarDoc}`),
+        }),
+      );
+      expect(cedarFul.ok, cedarFul.message).toBe(true);
+
+      const refused = await runAs(
+        dev,
+        requestPublishSql({
+          tenant: id.TA,
+          site: site18,
+          pageDoc: randomUUID(),
+          pageVersion: randomUUID(),
+          pageSlug: `list-18-${site18.slice(0, 8)}`,
+          subjectKind: "standard",
+          reach: "listed",
+          pageRefPaths: [`/${cedarSlug}`],
+        }),
+      );
+      expect(refused.ok, "the explicit list must reach request").toBe(false);
+      expect(refused.message).toMatch(/cannot be published as listed/);
+
+      const laterDoc = randomUUID();
+      const laterVer = randomUUID();
+      const laterSlug = `later-18-${site18.slice(0, 8)}`;
+      const laterReq = await runAs(
+        dev,
+        requestPublishSql({
+          tenant: id.TA,
+          site: site18,
+          pageDoc: laterDoc,
+          pageVersion: laterVer,
+          pageSlug: laterSlug,
+          subjectKind: "standard",
+          reach: "listed",
+        }),
+      );
+      expect(laterReq.ok, laterReq.message).toBe(true);
+      const laterFul = await runService(
+        fulfilPublishSql({
+          intentId: (laterReq.row!.res as { intent_id: string }).intent_id,
+          pageDoc: laterDoc,
+          pageVersion: laterVer,
+          pageSlug: laterSlug,
+          pageBody: { title: "Updates", blocks: [] },
+          pageRefPaths: [`/${cedarSlug}`],
+          digest: sha256(`3b-18-${laterDoc}`),
+        }),
+      );
+      expect(laterFul.ok, "the explicit list must reach fulfil").toBe(false);
+      expect(laterFul.message).toMatch(/cannot be published as listed/);
+      expect(
+        (
+          await rows<{ doc_id: string }>(
+            "select doc_id from public.site_release_heads where tenant_id = $1 and site_id = $2 and status = 'live'",
+            [id.TA, site18],
+          )
+        ).map((r) => r.doc_id),
+      ).toEqual([cedarDoc]);
     });
 
     it("N1: a one-word name from any source is never matched alone at publish or on restriction", async () => {

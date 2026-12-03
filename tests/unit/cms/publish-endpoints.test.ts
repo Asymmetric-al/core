@@ -314,6 +314,7 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
         docKind: "page",
         docId: PAGE_DOC,
         reason: "Event ended",
+        expectedReleaseId: PAGE_REL,
       }) as never,
     );
     expect(ok.status).toBe(200);
@@ -325,7 +326,50 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
       p_doc_id: PAGE_DOC,
       p_locale: "en",
       p_reason: "Event ended",
+      p_expected_release_id: PAGE_REL,
     });
+  });
+
+  it("3b item 11: withdraw requires the live release the person confirmed, passes only that value to the command, and answers a newer release with 409", async () => {
+    const send = (body: Record<string, unknown>) =>
+      webStudioWithdrawEndpoint.handler(
+        makeReq(
+          "https://admin.test/web-studio/api/web-studio/withdraw",
+          "POST",
+          body,
+        ) as never,
+      );
+    const base = {
+      siteId: SITE,
+      docKind: "page",
+      docId: PAGE_DOC,
+      reason: "Event ended",
+    };
+
+    for (const expectedReleaseId of [undefined, null, "", "not-a-release"]) {
+      const res = await send(
+        expectedReleaseId === undefined ? base : { ...base, expectedReleaseId },
+      );
+      expect(res.status, String(expectedReleaseId)).toBe(400);
+    }
+    expect(mocks.rpc).not.toHaveBeenCalled();
+    expect(mocks.from).not.toHaveBeenCalled();
+
+    const message =
+      "This document was published again since you looked. Review the newer version before withdrawing it.";
+    mocks.rpc.mockResolvedValueOnce({
+      data: null,
+      error: { code: "40001", message, hint: "release_changed" },
+    });
+    const stale = await send({ ...base, expectedReleaseId: PAGE_REL });
+    expect(stale.status).toBe(409);
+    expect(await stale.json()).toEqual({ error: message });
+    expect(mocks.rpc).toHaveBeenCalledTimes(1);
+    expect(mocks.rpc).toHaveBeenCalledWith(
+      "withdraw_site_release",
+      expect.objectContaining({ p_expected_release_id: PAGE_REL }),
+    );
+    expect(mocks.from).not.toHaveBeenCalled();
   });
 
   it("heads endpoint returns live head, org default reach, canPublish flag and same-site navigations", async () => {
@@ -492,6 +536,7 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
   it("R1: sends navigation worker/fund references to request_site_publish and names the offending item identically for unknown and foreign workers", async () => {
     const unknownWorker = randomUUID();
     const foreignWorker = randomUUID();
+    const navFund = randomUUID();
     const navUpdatedAt = "2026-12-01T07:30:00.000Z";
 
     const runRefusal = async (workerId: string) => {
@@ -508,6 +553,11 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
             {
               label: "Support the Lees",
               href: `https://hope.example/checkout?workerId=+${workerId}`,
+              openInNewTab: false,
+            },
+            {
+              label: "Clean water",
+              href: `https://hope.example/checkout?fund_id=${navFund}`,
               openInNewTab: false,
             },
           ],
@@ -545,7 +595,7 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
       "request_site_publish",
       expect.objectContaining({
         p_navigation_referenced_worker_ids: [unknownWorker],
-        p_navigation_referenced_fund_ids: [],
+        p_navigation_referenced_fund_ids: [navFund],
       }),
     );
     expect(resUnknown.status).toBe(403);
