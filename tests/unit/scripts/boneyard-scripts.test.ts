@@ -46,8 +46,8 @@ describe("boneyard maintenance contract", () => {
     expect(scripts["test:e2e:boneyard:missionary"].split(/\s+/)).toContain(
       "tests/e2e/missionary-account-frame.spec.ts",
     );
-    expect(readRepoFile(".github/workflows/ci-integration.yml")).toContain(
-      "run: bun run test:e2e:boneyard:missionary --max-failures=1",
+    expect(readRepoFile(".github/workflows/ci-integration.yml")).toMatch(
+      /^\s*run: bun run test:e2e:boneyard:missionary --max-failures=1\s*$/m,
     );
   });
 

@@ -217,6 +217,26 @@ describe("the Playwright step summary", () => {
     },
   );
 
+  it("keeps a native flaky result when its serial retry was interrupted", () => {
+    const text = report(
+      [
+        browserTest({
+          title: "interrupted after recovery",
+          line: 20,
+          outcome: "flaky",
+          results: [
+            { status: "failed" },
+            { status: "passed" },
+            { status: "interrupted" },
+          ],
+        }),
+      ],
+      "interrupted",
+    );
+
+    expect(text).toContain("Finished: 1 flaky.");
+  });
+
   it("counts a test whose retry was interrupted as not finished, with each attempt", () => {
     const text = report(
       [
