@@ -175,7 +175,7 @@ describe.each([
         "/auth/callback",
         "/api/nope",
         "/auth/nope",
-        "/workers/x",
+        "/about-us/x",
         "/about-us",
         "/administration",
         "/privacy/x",
@@ -239,7 +239,7 @@ describe("on: a reserved first segment no donor route serves answers 404 before 
       "/",
       "/api/health",
       "/auth/callback",
-      "/workers/x",
+      "/about-us/x",
       "/about-us",
       "/privacy/x",
     ]) {
