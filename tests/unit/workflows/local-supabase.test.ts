@@ -22,7 +22,6 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { discoverSuites } from "../../../scripts/github/run-local-stack-suites.mjs";
-
 import {
   SETUP_AND_BROWSER_READY,
   SETUP_READY,
@@ -674,6 +673,7 @@ describe("Local Supabase Stack workflow: bounded cleanup retry on transient stac
       const res = runStartScript([0]);
       expect(res.status, res.stderr).toBe(0);
       expect(res.calls).toEqual([startCommand]);
+      expect(res.stderr).not.toContain("port 54322/54324");
     },
   );
 
@@ -688,6 +688,12 @@ describe("Local Supabase Stack workflow: bounded cleanup retry on transient stac
         "sleep 15",
         startCommand,
       ]);
+      expect(res.stderr).toContain(
+        "port 54322/54324 owners (after cleanup following attempt 1/3)",
+      );
+      expect(res.stderr).toContain(
+        "port 54322/54324 owners (before attempt 2/3)",
+      );
     },
   );
 

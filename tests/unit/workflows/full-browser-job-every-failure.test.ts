@@ -41,6 +41,7 @@ const SETUP_AND_TEARDOWN: Record<string, string | null> = {
     "${{ !cancelled() && steps.chromium.outcome == 'success' }}",
   "Wait for missionary health endpoint":
     "${{ !cancelled() && steps.missionary-start.outcome == 'success' }}",
+  "Show dev server logs on failure": "${{ failure() || cancelled() }}",
   "Upload artifact on failure": "${{ failure() || cancelled() }}",
 };
 
