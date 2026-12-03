@@ -57,7 +57,7 @@ function stepNames(jobYaml: string): string[] {
 function listPlaywrightTests(args: string[]): string {
   const result = spawnSync(
     process.execPath,
-    [PLAYWRIGHT_CLI, "test", ...args, "--reporter=list"],
+    [PLAYWRIGHT_CLI, "test", "--list", "--reporter=list", ...args],
     {
       encoding: "utf8",
     },
@@ -73,7 +73,8 @@ function listPlaywrightTests(args: string[]): string {
 function scriptArgs(step: W.WorkflowStep, script: string) {
   for (const line of (step.run ?? "").split("\n")) {
     const [runner, run, name, ...args] = line.trim().split(/\s+/);
-    if (runner === "bun" && run === "run" && name === script) return args;
+    if (runner === "bun" && run === "run" && name === script)
+      return args[0] === "--" ? args.slice(1) : args;
   }
   return undefined;
 }
@@ -689,8 +690,15 @@ describe("ci-integration workflow contract", () => {
       "--grep-invert",
       "@manual|@cms-local|cms-web-studio-tenant\.spec",
       ...args,
-      "--list",
     ]);
+    expect(
+      [
+        ...new Set(
+          [...cms.matchAll(/^\s+\[([^\]]+)\]\s+[›>]/gm)].map((m) => m[1]),
+        ),
+      ],
+      `Playwright projects listed for ${label}`,
+    ).toEqual(["chromium"]);
     expect(cms).toContain("@cms");
     expect(cms).not.toContain("cms-web-studio-tenant.spec.ts");
     const own = listPlaywrightTests([
@@ -700,7 +708,6 @@ describe("ci-integration workflow contract", () => {
       "@cms",
       "--grep-invert",
       "@manual|@cms-local",
-      "--list",
     ]);
     expect(own).toContain("cms-web-studio-tenant.spec.ts");
   }, 60_000);

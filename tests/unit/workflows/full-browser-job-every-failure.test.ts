@@ -129,6 +129,7 @@ describe("the full browser job: one run reports every failure (AL-2671)", () => 
   });
 
   it.each([
+    "Apply Payload migrations",
     "Apply demo seed",
     "Seed CMS fixtures (loopback)",
     "Install Playwright Chromium",
