@@ -78,7 +78,7 @@ const CATALOG_SQL = `
         ) AS fs
     ),
     'triggers', (
-      SELECT json_agg(pg_catalog.pg_get_triggerdef(t.oid) ORDER BY 1)
+      SELECT json_agg(pg_catalog.pg_get_triggerdef(t.oid) ORDER BY pg_catalog.pg_get_triggerdef(t.oid))
         FROM pg_catalog.pg_trigger AS t
         JOIN pg_catalog.pg_class AS c ON c.oid = t.tgrelid
         JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace
