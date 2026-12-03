@@ -1,6 +1,6 @@
 -- WP8b pull request 3, piece P1 (AL-2681), item zero: a line's worker is
--- found one way everywhere, and a worker's own fund line is a line that names
--- that worker.
+-- found one way everywhere, a worker's own fund line is a line that names
+-- that worker, and a post that keeps failing goes to a person.
 --
 -- 1. private.line_worker_id(tenant, missionary, fund) answers a line's
 --    worker: the line's own missionary_id, or else the missionary_id of the
@@ -15,23 +15,44 @@
 --    fund's name, and an organization fund's line that is not a fee cover
 --    also its restriction class, as before. Same tenant check; only
 --    tenant_guard may execute it.
--- 3. tenant_guard.money_apply_payment_event is replaced as 20261201000100
+-- 3. private.staged_gift_auto_post_failures counts, per gift, the runs of the
+--    posting worker that failed, with the last failure's SQLSTATE (never its
+--    message). RLS on and forced, no grant: only
+--    private.auto_post_failed_runs (read) and private.count_auto_post_failure
+--    (count) reach it, each with the same tenant check and executable by
+--    tenant_guard alone. A count is a compare-and-set on the runs the
+--    caller saw before it tried: two runs of one gift at once count once.
+-- 4. public.staged_gift_holds accepts the reason 'auto_post_failed'; its
+--    reason check is replaced (NOT VALID, then VALIDATE).
+-- 5. tenant_guard.money_apply_payment_event is replaced as 20261201000100
 --    wrote it, with one change: the restricted_worker hold at staging finds
 --    each line's worker through private.line_worker_id, so a line to a
 --    restricted worker's own fund is held as a line naming that worker is,
 --    and approval by hand meets that hold.
--- 4. tenant_guard.auto_post_staged_gift is replaced as its owner, as
---    20261206010000 wrote it, with two changes: it finds the lines' workers
---    through private.line_worker_id, and its facts lines are
---    private.receipt_fact_lines.
--- 5. tenant_guard.approve_and_post_staged_gift is replaced as its owner, as
+-- 6. tenant_guard.auto_post_staged_gift is replaced as its owner, as
+--    20261206010000 wrote it, with three changes: it finds the lines' workers
+--    through private.line_worker_id; its facts lines are
+--    private.receipt_fact_lines; and everything after its first read of the
+--    gift runs in one block whose failure (any SQLSTATE, query_canceled
+--    included) rolls back the post and is counted. A failure that is not
+--    transient, or a third counted run of a transient one (40001, 40P01,
+--    55P03, 57014), takes the locks again in the same order, records the
+--    hold 'auto_post_failed' (details: the SQLSTATE and the count), marks the
+--    gift held and writes the audit row, and answers outcome 'held'; a
+--    first or second transient one answers outcome 'failed' and leaves the
+--    gift due. The body inside the block is indented by two spaces; compare
+--    it with 20261206010000 ignoring whitespace.
+-- 7. tenant_guard.approve_and_post_staged_gift is replaced as its owner, as
 --    20261203010100 wrote it, with one change: its facts lines are
 --    private.receipt_fact_lines.
 --
--- Locks: none on any table. CREATE FUNCTION and each CREATE OR REPLACE take
--- the function's object lock; GRANT and REVOKE take the schema's and the
+-- Locks: ACCESS EXCLUSIVE on public.staged_gift_holds from the reason check's
+-- swap until COMMIT (the table is small; VALIDATE reads it once).
+-- staged_gifts and tenants take a SHARE ROW EXCLUSIVE lock for the new
+-- table's foreign keys. CREATE FUNCTION and each CREATE OR REPLACE take the
+-- function's object lock; GRANT and REVOKE take the schema's and the
 -- functions' catalog rows. lock_timeout = '5s' stops a run rather than let it
--- queue behind a running apply or post.
+-- queue behind a running apply, post or hold.
 --
 -- Recovery. A run lost between its COMMIT and its ledger row stops on the next
 -- run at CREATE FUNCTION private.line_worker_id (42723, function already
@@ -43,9 +64,10 @@
 -- 20261206020000.
 --
 -- Down, an operator's last resort, only after the build that relies on these
--- holds and labels is rolled back. Holds already recorded stay; they are
--- ordinary holds a person resolves. Receipt facts already written stay as
--- written. The full Down:
+-- holds, labels and counts is rolled back. Holds already recorded stay; they
+-- are ordinary holds a person resolves, and an 'auto_post_failed' hold keeps
+-- its reason, so the old reason check comes back NOT VALID. Receipt facts
+-- already written stay as written. The full Down:
 --   BEGIN;
 --   SET LOCAL lock_timeout = '5s';
 --   re-run, verbatim, the CREATE OR REPLACE of
@@ -56,6 +78,14 @@
 --   re-run, verbatim, the CREATE OR REPLACE of
 --     tenant_guard.approve_and_post_staged_gift from 20261203010100;
 --   RESET ROLE; REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
+--   ALTER TABLE public.staged_gift_holds
+--     DROP CONSTRAINT staged_gift_holds_reason_check,
+--     ADD CONSTRAINT staged_gift_holds_reason_check
+--       CHECK (reason IN ('name_mismatch', 'possible_duplicate', 'restricted_worker',
+--                         'large_gift', 'threshold_currency_unknown')) NOT VALID;
+--   DROP FUNCTION private.count_auto_post_failure(uuid, uuid, integer, text);
+--   DROP FUNCTION private.auto_post_failed_runs(uuid, uuid);
+--   DROP TABLE private.staged_gift_auto_post_failures;
 --   DROP FUNCTION private.receipt_fact_lines(uuid, uuid);
 --   DROP FUNCTION private.line_worker_id(uuid, uuid, uuid);
 --   COMMIT;
@@ -171,6 +201,129 @@ ALTER FUNCTION private.receipt_fact_lines(UUID, UUID) OWNER TO postgres;
 REVOKE ALL ON FUNCTION private.receipt_fact_lines(UUID, UUID)
   FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
 GRANT EXECUTE ON FUNCTION private.receipt_fact_lines(UUID, UUID) TO tenant_guard;
+
+CREATE TABLE private.staged_gift_auto_post_failures (
+  tenant_id UUID NOT NULL,
+  staged_gift_id UUID NOT NULL,
+  failed_runs INTEGER NOT NULL
+    CONSTRAINT staged_gift_auto_post_failures_runs_check CHECK (failed_runs > 0),
+  last_sqlstate TEXT NOT NULL
+    CONSTRAINT staged_gift_auto_post_failures_sqlstate_check CHECK (last_sqlstate ~ '^[0-9A-Z]{5}$'),
+  last_failed_at TIMESTAMPTZ NOT NULL,
+  CONSTRAINT staged_gift_auto_post_failures_pkey PRIMARY KEY (tenant_id, staged_gift_id),
+  CONSTRAINT staged_gift_auto_post_failures_gift_fk
+    FOREIGN KEY (staged_gift_id)
+    REFERENCES public.staged_gifts (id)
+    ON DELETE RESTRICT,
+  CONSTRAINT staged_gift_auto_post_failures_tenant_fk
+    FOREIGN KEY (tenant_id)
+    REFERENCES public.tenants (id)
+    ON DELETE RESTRICT
+);
+ALTER TABLE private.staged_gift_auto_post_failures OWNER TO postgres;
+ALTER TABLE private.staged_gift_auto_post_failures ENABLE ROW LEVEL SECURITY;
+ALTER TABLE private.staged_gift_auto_post_failures FORCE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE private.staged_gift_auto_post_failures
+  FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
+
+CREATE FUNCTION private.auto_post_failed_runs(
+  p_tenant_id UUID,
+  p_staged_gift_id UUID
+)
+RETURNS INTEGER
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+BEGIN
+  IF (pg_catalog.current_setting('app.current_tenant_id', true) = p_tenant_id::TEXT) IS NOT TRUE THEN
+    RAISE EXCEPTION 'tenant_guard: tenant mismatch'
+      USING ERRCODE = '42501';
+  END IF;
+
+  RETURN COALESCE((
+    SELECT f.failed_runs
+      FROM private.staged_gift_auto_post_failures AS f
+     WHERE f.tenant_id = p_tenant_id
+       AND f.staged_gift_id = p_staged_gift_id
+  ), 0);
+END;
+$$;
+
+CREATE FUNCTION private.count_auto_post_failure(
+  p_tenant_id UUID,
+  p_staged_gift_id UUID,
+  p_seen INTEGER,
+  p_sqlstate TEXT
+)
+RETURNS INTEGER
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_runs INTEGER;
+BEGIN
+  IF (pg_catalog.current_setting('app.current_tenant_id', true) = p_tenant_id::TEXT) IS NOT TRUE THEN
+    RAISE EXCEPTION 'tenant_guard: tenant mismatch'
+      USING ERRCODE = '42501';
+  END IF;
+
+  INSERT INTO private.staged_gift_auto_post_failures AS f (
+    tenant_id,
+    staged_gift_id,
+    failed_runs,
+    last_sqlstate,
+    last_failed_at
+  )
+  SELECT g.tenant_id,
+         g.id,
+         1,
+         p_sqlstate,
+         pg_catalog.clock_timestamp()
+    FROM public.staged_gifts AS g
+   WHERE g.tenant_id = p_tenant_id
+     AND g.id = p_staged_gift_id
+  ON CONFLICT (tenant_id, staged_gift_id) DO UPDATE
+     SET failed_runs = f.failed_runs + 1,
+         last_sqlstate = EXCLUDED.last_sqlstate,
+         last_failed_at = EXCLUDED.last_failed_at
+   WHERE f.failed_runs = p_seen
+  RETURNING f.failed_runs INTO v_runs;
+
+  IF v_runs IS NULL THEN
+    SELECT f.failed_runs
+      INTO v_runs
+      FROM private.staged_gift_auto_post_failures AS f
+     WHERE f.tenant_id = p_tenant_id
+       AND f.staged_gift_id = p_staged_gift_id;
+  END IF;
+
+  RETURN v_runs;
+END;
+$$;
+
+ALTER FUNCTION private.auto_post_failed_runs(UUID, UUID) OWNER TO postgres;
+ALTER FUNCTION private.count_auto_post_failure(UUID, UUID, INTEGER, TEXT) OWNER TO postgres;
+REVOKE ALL ON FUNCTION
+  private.auto_post_failed_runs(UUID, UUID),
+  private.count_auto_post_failure(UUID, UUID, INTEGER, TEXT)
+  FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
+GRANT EXECUTE ON FUNCTION
+  private.auto_post_failed_runs(UUID, UUID),
+  private.count_auto_post_failure(UUID, UUID, INTEGER, TEXT)
+  TO tenant_guard;
+
+ALTER TABLE public.staged_gift_holds
+  DROP CONSTRAINT staged_gift_holds_reason_check,
+  ADD CONSTRAINT staged_gift_holds_reason_check
+    CHECK (reason IN ('name_mismatch', 'possible_duplicate', 'restricted_worker',
+                      'large_gift', 'threshold_currency_unknown', 'auto_post_failed'))
+    NOT VALID;
+ALTER TABLE public.staged_gift_holds
+  VALIDATE CONSTRAINT staged_gift_holds_reason_check;
 
 CREATE OR REPLACE FUNCTION tenant_guard.money_apply_payment_event(p_event_id UUID)
 RETURNS JSONB
@@ -1486,6 +1639,9 @@ DECLARE
   v_posted_gift_id UUID;
   v_receipt_fact_id UUID;
   v_receipt_number BIGINT;
+  v_seen INTEGER;
+  v_failed_sqlstate TEXT;
+  v_failed_runs INTEGER;
 BEGIN
   PERFORM tenant_guard.enter(p_tenant_id);
 
@@ -1506,299 +1662,531 @@ BEGIN
       USING ERRCODE = '42501';
   END IF;
 
-  v_tenant_status := private.share_lock_tenant(p_tenant_id);
+  v_seen := private.auto_post_failed_runs(p_tenant_id, p_staged_gift_id);
 
-  IF (v_tenant_status = 'active') IS NOT TRUE THEN
-    RETURN pg_catalog.jsonb_build_object(
-      'outcome', 'refused',
-      'refusal', 'organization_inactive',
-      'tenant_id', tenant_guard.current_tenant_id(),
-      'staged_gift_id', p_staged_gift_id
-    );
-  END IF;
+  BEGIN
+    v_tenant_status := private.share_lock_tenant(p_tenant_id);
 
-  SELECT cp.auto_posting_enabled,
-         cp.auto_posting_version,
-         cp.large_gift_threshold_cents
-    INTO v_policy
-    FROM public.contribution_approval_policies AS cp
-   WHERE cp.tenant_id = p_tenant_id
-     FOR SHARE;
+    IF (v_tenant_status = 'active') IS NOT TRUE THEN
+      RETURN pg_catalog.jsonb_build_object(
+        'outcome', 'refused',
+        'refusal', 'organization_inactive',
+        'tenant_id', tenant_guard.current_tenant_id(),
+        'staged_gift_id', p_staged_gift_id
+      );
+    END IF;
 
-  IF NOT FOUND OR v_policy.auto_posting_enabled IS NOT TRUE THEN
-    RETURN pg_catalog.jsonb_build_object(
-      'outcome', 'auto_posting_off',
-      'tenant_id', tenant_guard.current_tenant_id(),
-      'staged_gift_id', p_staged_gift_id
-    );
-  END IF;
+    SELECT cp.auto_posting_enabled,
+           cp.auto_posting_version,
+           cp.large_gift_threshold_cents
+      INTO v_policy
+      FROM public.contribution_approval_policies AS cp
+     WHERE cp.tenant_id = p_tenant_id
+       FOR SHARE;
 
-  SELECT d.id,
-         d.status,
-         d.legal_entity_id,
-         d.payment_account_binding_id,
-         d.provider_account_ref,
-         d.livemode,
-         d.stripe_payment_intent_id,
-         d.is_anonymous,
-         d.gift_date,
-         d.created_at,
-         d.refund_amount,
-         d.site_id,
-         d.entry_surface,
-         d.source_code_id
-    INTO v_donation
-    FROM public.donations AS d
-   WHERE d.tenant_id = p_tenant_id
-     AND d.id = v_donation_id
-     FOR NO KEY UPDATE;
+    IF NOT FOUND OR v_policy.auto_posting_enabled IS NOT TRUE THEN
+      RETURN pg_catalog.jsonb_build_object(
+        'outcome', 'auto_posting_off',
+        'tenant_id', tenant_guard.current_tenant_id(),
+        'staged_gift_id', p_staged_gift_id
+      );
+    END IF;
 
-  IF NOT FOUND THEN
-    RAISE EXCEPTION 'not_found'
-      USING ERRCODE = '42501';
-  END IF;
+    SELECT d.id,
+           d.status,
+           d.legal_entity_id,
+           d.payment_account_binding_id,
+           d.provider_account_ref,
+           d.livemode,
+           d.stripe_payment_intent_id,
+           d.is_anonymous,
+           d.gift_date,
+           d.created_at,
+           d.refund_amount,
+           d.site_id,
+           d.entry_surface,
+           d.source_code_id
+      INTO v_donation
+      FROM public.donations AS d
+     WHERE d.tenant_id = p_tenant_id
+       AND d.id = v_donation_id
+       FOR NO KEY UPDATE;
 
-  SELECT g.id,
-         g.donor_id,
-         g.legal_entity_id,
-         g.amount,
-         g.currency,
-         g.status
-    INTO v_gift
-    FROM public.staged_gifts AS g
-   WHERE g.tenant_id = p_tenant_id
-     AND g.id = p_staged_gift_id
-     FOR UPDATE;
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'not_found'
+        USING ERRCODE = '42501';
+    END IF;
 
-  IF NOT FOUND THEN
-    RAISE EXCEPTION 'not_found'
-      USING ERRCODE = '42501';
-  END IF;
+    SELECT g.id,
+           g.donor_id,
+           g.legal_entity_id,
+           g.amount,
+           g.currency,
+           g.status
+      INTO v_gift
+      FROM public.staged_gifts AS g
+     WHERE g.tenant_id = p_tenant_id
+       AND g.id = p_staged_gift_id
+       FOR UPDATE;
 
-  IF v_gift.status = 'posted'
-     OR EXISTS (
-       SELECT 1
-         FROM public.posted_gifts AS pg
-        WHERE pg.tenant_id = p_tenant_id
-          AND (pg.staged_gift_id = p_staged_gift_id OR pg.donation_id = v_donation.id)
-     ) THEN
-    RETURN pg_catalog.jsonb_build_object(
-      'outcome', 'already_posted',
-      'tenant_id', tenant_guard.current_tenant_id(),
-      'staged_gift_id', p_staged_gift_id
-    );
-  END IF;
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'not_found'
+        USING ERRCODE = '42501';
+    END IF;
 
-  IF v_gift.status IN ('refunded', 'voided', 'failed')
-     OR v_donation.status = 'refunded'
-     OR COALESCE(v_donation.refund_amount, 0) > 0 THEN
-    RETURN pg_catalog.jsonb_build_object(
-      'outcome', 'refused',
-      'refusal', 'staged_gift_refunded_or_closed',
-      'tenant_id', tenant_guard.current_tenant_id(),
-      'staged_gift_id', p_staged_gift_id
-    );
-  END IF;
+    IF v_gift.status = 'posted'
+       OR EXISTS (
+         SELECT 1
+           FROM public.posted_gifts AS pg
+          WHERE pg.tenant_id = p_tenant_id
+            AND (pg.staged_gift_id = p_staged_gift_id OR pg.donation_id = v_donation.id)
+       ) THEN
+      RETURN pg_catalog.jsonb_build_object(
+        'outcome', 'already_posted',
+        'tenant_id', tenant_guard.current_tenant_id(),
+        'staged_gift_id', p_staged_gift_id
+      );
+    END IF;
 
-  IF v_donation.status IS DISTINCT FROM 'completed' THEN
-    RETURN pg_catalog.jsonb_build_object(
-      'outcome', 'waiting',
-      'waiting_on', 'payment_not_final',
-      'tenant_id', tenant_guard.current_tenant_id(),
-      'staged_gift_id', p_staged_gift_id
-    );
-  END IF;
+    IF v_gift.status IN ('refunded', 'voided', 'failed')
+       OR v_donation.status = 'refunded'
+       OR COALESCE(v_donation.refund_amount, 0) > 0 THEN
+      RETURN pg_catalog.jsonb_build_object(
+        'outcome', 'refused',
+        'refusal', 'staged_gift_refunded_or_closed',
+        'tenant_id', tenant_guard.current_tenant_id(),
+        'staged_gift_id', p_staged_gift_id
+      );
+    END IF;
 
-  IF v_gift.donor_id IS NULL THEN
-    RETURN pg_catalog.jsonb_build_object(
-      'outcome', 'refused',
-      'refusal', 'staged_gift_donor_required',
-      'tenant_id', tenant_guard.current_tenant_id(),
-      'staged_gift_id', p_staged_gift_id
-    );
-  END IF;
+    IF v_donation.status IS DISTINCT FROM 'completed' THEN
+      RETURN pg_catalog.jsonb_build_object(
+        'outcome', 'waiting',
+        'waiting_on', 'payment_not_final',
+        'tenant_id', tenant_guard.current_tenant_id(),
+        'staged_gift_id', p_staged_gift_id
+      );
+    END IF;
 
-  IF EXISTS (
-    SELECT 1
-      FROM public.staged_gift_holds AS h
-     WHERE h.tenant_id = p_tenant_id
-       AND h.staged_gift_id = p_staged_gift_id
-  ) THEN
-    RETURN pg_catalog.jsonb_build_object(
-      'outcome', 'held',
-      'recorded', '[]'::JSONB,
-      'tenant_id', tenant_guard.current_tenant_id(),
-      'staged_gift_id', p_staged_gift_id
-    );
-  END IF;
+    IF v_gift.donor_id IS NULL THEN
+      RETURN pg_catalog.jsonb_build_object(
+        'outcome', 'refused',
+        'refusal', 'staged_gift_donor_required',
+        'tenant_id', tenant_guard.current_tenant_id(),
+        'staged_gift_id', p_staged_gift_id
+      );
+    END IF;
 
-  IF EXISTS (
-    SELECT 1
-      FROM public.contribution_refund_attempts AS r
-     WHERE r.tenant_id = p_tenant_id
-       AND r.donation_id = v_donation.id
-       AND (
-         r.state = 'claimed'
-         OR (
-           r.state = 'finalized'
-           AND COALESCE(r.provider_outcome ->> 'status', '') IN ('pending', 'requires_action')
-         )
-       )
-  ) THEN
-    RETURN pg_catalog.jsonb_build_object(
-      'outcome', 'waiting',
-      'waiting_on', 'refund_reserved',
-      'tenant_id', tenant_guard.current_tenant_id(),
-      'staged_gift_id', p_staged_gift_id
-    );
-  END IF;
-
-  IF EXISTS (
-    SELECT 1
-      FROM public.contribution_refund_attempts AS r
-     WHERE r.tenant_id = p_tenant_id
-       AND r.donation_id = v_donation.id
-       AND r.state = 'finalized'
-       AND COALESCE(r.provider_outcome ->> 'status', '') NOT IN ('failed', 'canceled', 'pending', 'requires_action')
-  ) THEN
-    RETURN pg_catalog.jsonb_build_object(
-      'outcome', 'refused',
-      'refusal', 'staged_gift_refunded_or_closed',
-      'tenant_id', tenant_guard.current_tenant_id(),
-      'staged_gift_id', p_staged_gift_id
-    );
-  END IF;
-
-  IF (
-    v_donation.stripe_payment_intent_id IS NOT NULL
-    AND EXISTS (
+    IF EXISTS (
       SELECT 1
-        FROM public.stripe_connect_events AS e
-       WHERE e.tenant_id = p_tenant_id
-         AND e.processing_status NOT IN ('processed', 'ignored')
-         AND e.provider_account_id = v_donation.provider_account_ref
-         AND e.livemode = v_donation.livemode
+        FROM public.staged_gift_holds AS h
+       WHERE h.tenant_id = p_tenant_id
+         AND h.staged_gift_id = p_staged_gift_id
+    ) THEN
+      RETURN pg_catalog.jsonb_build_object(
+        'outcome', 'held',
+        'recorded', '[]'::JSONB,
+        'tenant_id', tenant_guard.current_tenant_id(),
+        'staged_gift_id', p_staged_gift_id
+      );
+    END IF;
+
+    IF EXISTS (
+      SELECT 1
+        FROM public.contribution_refund_attempts AS r
+       WHERE r.tenant_id = p_tenant_id
+         AND r.donation_id = v_donation.id
          AND (
-           e.event_type LIKE 'charge.refund%'
-           OR e.event_type LIKE 'refund.%'
-           OR e.event_type LIKE 'charge.dispute.%'
+           r.state = 'claimed'
+           OR (
+             r.state = 'finalized'
+             AND COALESCE(r.provider_outcome ->> 'status', '') IN ('pending', 'requires_action')
+           )
          )
-         AND e.raw_payload -> 'data' -> 'object' ->> 'payment_intent' = v_donation.stripe_payment_intent_id
-    )
-  ) OR EXISTS (
-    SELECT 1
-      FROM public.mission_control_task_links AS l
-      JOIN public.mission_control_tasks AS t
-        ON t.id = l.task_id
-       AND t.tenant_id = p_tenant_id
-     WHERE l.tenant_id = p_tenant_id
-       AND l.record_type = 'donation'
-       AND l.record_id = v_donation.id::TEXT
-       AND t.issue_type = 'payment_event_deferred'
-       AND t.status NOT IN ('resolved', 'closed', 'completed')
-  ) THEN
-    RETURN pg_catalog.jsonb_build_object(
-      'outcome', 'waiting',
-      'waiting_on', 'deferred_event',
-      'tenant_id', tenant_guard.current_tenant_id(),
-      'staged_gift_id', p_staged_gift_id
-    );
-  END IF;
+    ) THEN
+      RETURN pg_catalog.jsonb_build_object(
+        'outcome', 'waiting',
+        'waiting_on', 'refund_reserved',
+        'tenant_id', tenant_guard.current_tenant_id(),
+        'staged_gift_id', p_staged_gift_id
+      );
+    END IF;
 
-  SELECT pg_catalog.sum(a.amount),
-         COALESCE(pg_catalog.sum(a.amount) FILTER (WHERE a.is_fee_cover), 0)
-    INTO v_line_total, v_fee_total
-    FROM public.staged_gift_allocations AS a
-   WHERE a.tenant_id = p_tenant_id
-     AND a.staged_gift_id = p_staged_gift_id;
+    IF EXISTS (
+      SELECT 1
+        FROM public.contribution_refund_attempts AS r
+       WHERE r.tenant_id = p_tenant_id
+         AND r.donation_id = v_donation.id
+         AND r.state = 'finalized'
+         AND COALESCE(r.provider_outcome ->> 'status', '') NOT IN ('failed', 'canceled', 'pending', 'requires_action')
+    ) THEN
+      RETURN pg_catalog.jsonb_build_object(
+        'outcome', 'refused',
+        'refusal', 'staged_gift_refunded_or_closed',
+        'tenant_id', tenant_guard.current_tenant_id(),
+        'staged_gift_id', p_staged_gift_id
+      );
+    END IF;
 
-  IF v_line_total IS NULL OR v_line_total <> v_gift.amount THEN
-    RETURN pg_catalog.jsonb_build_object(
-      'outcome', 'refused',
-      'refusal', 'staged_gift_allocations_unbalanced',
-      'tenant_id', tenant_guard.current_tenant_id(),
-      'staged_gift_id', p_staged_gift_id
-    );
-  END IF;
-
-  SELECT COALESCE(pg_catalog.array_agg(DISTINCT w.missionary_id), ARRAY[]::UUID[])
-    INTO v_workers
-    FROM public.staged_gift_allocations AS a
-   CROSS JOIN LATERAL (
-     SELECT private.line_worker_id(a.tenant_id, a.missionary_id, a.fund_id) AS missionary_id
-   ) AS w
-   WHERE a.tenant_id = p_tenant_id
-     AND a.staged_gift_id = p_staged_gift_id
-     AND w.missionary_id IS NOT NULL;
-
-  PERFORM 1
-     FROM public.parties AS p
-    WHERE p.tenant_id = p_tenant_id
-      AND p.id IN (
-        SELECT m.party_id
-          FROM public.missionaries AS m
-         WHERE m.tenant_id = p_tenant_id
-           AND m.id = ANY (v_workers)
+    IF (
+      v_donation.stripe_payment_intent_id IS NOT NULL
+      AND EXISTS (
+        SELECT 1
+          FROM public.stripe_connect_events AS e
+         WHERE e.tenant_id = p_tenant_id
+           AND e.processing_status NOT IN ('processed', 'ignored')
+           AND e.provider_account_id = v_donation.provider_account_ref
+           AND e.livemode = v_donation.livemode
+           AND (
+             e.event_type LIKE 'charge.refund%'
+             OR e.event_type LIKE 'refund.%'
+             OR e.event_type LIKE 'charge.dispute.%'
+           )
+           AND e.raw_payload -> 'data' -> 'object' ->> 'payment_intent' = v_donation.stripe_payment_intent_id
       )
-    ORDER BY p.id
-      FOR SHARE OF p;
+    ) OR EXISTS (
+      SELECT 1
+        FROM public.mission_control_task_links AS l
+        JOIN public.mission_control_tasks AS t
+          ON t.id = l.task_id
+         AND t.tenant_id = p_tenant_id
+       WHERE l.tenant_id = p_tenant_id
+         AND l.record_type = 'donation'
+         AND l.record_id = v_donation.id::TEXT
+         AND t.issue_type = 'payment_event_deferred'
+         AND t.status NOT IN ('resolved', 'closed', 'completed')
+    ) THEN
+      RETURN pg_catalog.jsonb_build_object(
+        'outcome', 'waiting',
+        'waiting_on', 'deferred_event',
+        'tenant_id', tenant_guard.current_tenant_id(),
+        'staged_gift_id', p_staged_gift_id
+      );
+    END IF;
 
-  SELECT COALESCE(pg_catalog.array_agg(w.missionary_id ORDER BY w.missionary_id), ARRAY[]::UUID[])
-    INTO v_restricted
-    FROM pg_catalog.unnest(v_workers) AS w(missionary_id)
-    LEFT JOIN public.missionaries AS m
-      ON m.tenant_id = p_tenant_id
-     AND m.id = w.missionary_id
-    LEFT JOIN public.parties AS p
-      ON p.tenant_id = m.tenant_id
-     AND p.id = m.party_id
-   WHERE (p.security_level IN ('standard', 'sensitive')) IS NOT TRUE;
+    SELECT pg_catalog.sum(a.amount),
+           COALESCE(pg_catalog.sum(a.amount) FILTER (WHERE a.is_fee_cover), 0)
+      INTO v_line_total, v_fee_total
+      FROM public.staged_gift_allocations AS a
+     WHERE a.tenant_id = p_tenant_id
+       AND a.staged_gift_id = p_staged_gift_id;
 
-  v_holds := '[]'::JSONB;
-  IF pg_catalog.cardinality(v_restricted) > 0 THEN
-    v_holds := v_holds || pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object(
-      'reason', 'restricted_worker',
-      'details', pg_catalog.jsonb_build_object('missionary_ids', pg_catalog.to_jsonb(v_restricted))));
-  END IF;
+    IF v_line_total IS NULL OR v_line_total <> v_gift.amount THEN
+      RETURN pg_catalog.jsonb_build_object(
+        'outcome', 'refused',
+        'refusal', 'staged_gift_allocations_unbalanced',
+        'tenant_id', tenant_guard.current_tenant_id(),
+        'staged_gift_id', p_staged_gift_id
+      );
+    END IF;
 
-  v_large := private.money_large_gift_hold(v_gift.amount, v_gift.currency, v_policy.large_gift_threshold_cents);
-  IF v_large IS NOT NULL THEN
-    v_holds := v_holds || pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object(
-      'reason', v_large,
-      'details', pg_catalog.jsonb_build_object(
-        'amount', v_gift.amount,
-        'currency', v_gift.currency,
-        'threshold_cents', v_policy.large_gift_threshold_cents)));
-  END IF;
+    SELECT COALESCE(pg_catalog.array_agg(DISTINCT w.missionary_id), ARRAY[]::UUID[])
+      INTO v_workers
+      FROM public.staged_gift_allocations AS a
+     CROSS JOIN LATERAL (
+       SELECT private.line_worker_id(a.tenant_id, a.missionary_id, a.fund_id) AS missionary_id
+     ) AS w
+     WHERE a.tenant_id = p_tenant_id
+       AND a.staged_gift_id = p_staged_gift_id
+       AND w.missionary_id IS NOT NULL;
 
-  v_now := pg_catalog.clock_timestamp();
+    PERFORM 1
+       FROM public.parties AS p
+      WHERE p.tenant_id = p_tenant_id
+        AND p.id IN (
+          SELECT m.party_id
+            FROM public.missionaries AS m
+           WHERE m.tenant_id = p_tenant_id
+             AND m.id = ANY (v_workers)
+        )
+      ORDER BY p.id
+        FOR SHARE OF p;
 
-  IF pg_catalog.jsonb_array_length(v_holds) > 0 THEN
-    INSERT INTO public.staged_gift_holds (
+    SELECT COALESCE(pg_catalog.array_agg(w.missionary_id ORDER BY w.missionary_id), ARRAY[]::UUID[])
+      INTO v_restricted
+      FROM pg_catalog.unnest(v_workers) AS w(missionary_id)
+      LEFT JOIN public.missionaries AS m
+        ON m.tenant_id = p_tenant_id
+       AND m.id = w.missionary_id
+      LEFT JOIN public.parties AS p
+        ON p.tenant_id = m.tenant_id
+       AND p.id = m.party_id
+     WHERE (p.security_level IN ('standard', 'sensitive')) IS NOT TRUE;
+
+    v_holds := '[]'::JSONB;
+    IF pg_catalog.cardinality(v_restricted) > 0 THEN
+      v_holds := v_holds || pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object(
+        'reason', 'restricted_worker',
+        'details', pg_catalog.jsonb_build_object('missionary_ids', pg_catalog.to_jsonb(v_restricted))));
+    END IF;
+
+    v_large := private.money_large_gift_hold(v_gift.amount, v_gift.currency, v_policy.large_gift_threshold_cents);
+    IF v_large IS NOT NULL THEN
+      v_holds := v_holds || pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object(
+        'reason', v_large,
+        'details', pg_catalog.jsonb_build_object(
+          'amount', v_gift.amount,
+          'currency', v_gift.currency,
+          'threshold_cents', v_policy.large_gift_threshold_cents)));
+    END IF;
+
+    v_now := pg_catalog.clock_timestamp();
+
+    IF pg_catalog.jsonb_array_length(v_holds) > 0 THEN
+      INSERT INTO public.staged_gift_holds (
+        tenant_id,
+        staged_gift_id,
+        donation_id,
+        legal_entity_id,
+        reason,
+        details
+      )
+      SELECT p_tenant_id,
+             p_staged_gift_id,
+             v_donation.id,
+             v_gift.legal_entity_id,
+             h.value ->> 'reason',
+             h.value -> 'details'
+        FROM pg_catalog.jsonb_array_elements(v_holds) AS h;
+
+      UPDATE public.staged_gifts AS g
+         SET review_reason = 'held',
+             updated_at = v_now
+       WHERE g.tenant_id = p_tenant_id
+         AND g.id = p_staged_gift_id;
+
+      SELECT pg_catalog.jsonb_agg(h.value -> 'reason')
+        INTO v_recorded
+        FROM pg_catalog.jsonb_array_elements(v_holds) AS h;
+
+      INSERT INTO public.audit_logs (
+        tenant_id,
+        user_id,
+        action,
+        resource_type,
+        resource_id,
+        details
+      )
+      VALUES (
+        p_tenant_id,
+        NULL,
+        'staged_gift_held',
+        'staged_gift',
+        p_staged_gift_id::TEXT,
+        pg_catalog.jsonb_build_object(
+          'held_by_mode', 'auto',
+          'auto_posting_policy_version', v_policy.auto_posting_version,
+          'reasons', v_recorded
+        )
+      );
+
+      RETURN pg_catalog.jsonb_build_object(
+        'outcome', 'held',
+        'recorded', v_recorded,
+        'tenant_id', tenant_guard.current_tenant_id(),
+        'staged_gift_id', p_staged_gift_id
+      );
+    END IF;
+
+    SELECT le.legal_name, le.country_code, le.tax_id
+      INTO v_entity
+      FROM public.legal_entities AS le
+     WHERE le.tenant_id = p_tenant_id
+       AND le.id = v_gift.legal_entity_id;
+
+    IF NOT FOUND THEN
+      RETURN pg_catalog.jsonb_build_object(
+        'outcome', 'refused',
+        'refusal', 'legal_entity_not_found',
+        'tenant_id', tenant_guard.current_tenant_id(),
+        'staged_gift_id', p_staged_gift_id
+      );
+    END IF;
+
+    SELECT dn.name, dn.address
+      INTO v_donor
+      FROM public.donors AS dn
+     WHERE dn.tenant_id = p_tenant_id
+       AND dn.id = v_gift.donor_id;
+
+    IF NOT FOUND THEN
+      RETURN pg_catalog.jsonb_build_object(
+        'outcome', 'refused',
+        'refusal', 'donor_not_found',
+        'tenant_id', tenant_guard.current_tenant_id(),
+        'staged_gift_id', p_staged_gift_id
+      );
+    END IF;
+
+    IF v_entity.country_code IS DISTINCT FROM 'US' THEN
+      v_eligibility := 'issuer_not_supported';
+      v_ineligibility := 'issuer_not_supported';
+    ELSIF v_entity.tax_id IS NULL OR pg_catalog.btrim(v_entity.tax_id) = '' THEN
+      v_eligibility := 'issuer_tax_id_missing';
+      v_ineligibility := 'issuer_tax_id_missing';
+    ELSIF v_donor.name IS NULL OR pg_catalog.btrim(v_donor.name) = '' THEN
+      v_eligibility := 'donor_legal_name_missing';
+      v_ineligibility := 'donor_legal_name_missing';
+    ELSE
+      v_eligibility := 'eligible';
+      v_ineligibility := NULL;
+    END IF;
+
+    v_gift_date := COALESCE(v_donation.gift_date, (v_donation.created_at AT TIME ZONE 'UTC')::DATE);
+
+    INSERT INTO public.posted_gifts (
       tenant_id,
-      staged_gift_id,
       donation_id,
+      staged_gift_id,
+      source_occurrence_key,
+      posting_kind,
+      donor_id,
       legal_entity_id,
-      reason,
-      details
+      payment_account_binding_id,
+      is_anonymous,
+      amount,
+      fee_cover_amount_cents,
+      currency,
+      gift_date,
+      site_id,
+      entry_surface,
+      source_code_id,
+      recorded_outside_asym,
+      import_batch_id,
+      receipt_eligibility,
+      receipt_ineligibility_reason,
+      posted_by_mode,
+      posted_by_user_id,
+      posted_by_assignment_id,
+      auto_posting_policy_version,
+      posted_at
+    )
+    VALUES (
+      p_tenant_id,
+      v_donation.id,
+      p_staged_gift_id,
+      'donation:' || v_donation.id::TEXT,
+      'online_intake',
+      v_gift.donor_id,
+      v_gift.legal_entity_id,
+      v_donation.payment_account_binding_id,
+      COALESCE(v_donation.is_anonymous, false),
+      v_gift.amount,
+      v_fee_total,
+      v_gift.currency,
+      v_gift_date,
+      v_donation.site_id,
+      v_donation.entry_surface,
+      v_donation.source_code_id,
+      false,
+      NULL,
+      v_eligibility,
+      v_ineligibility,
+      'auto',
+      NULL,
+      NULL,
+      v_policy.auto_posting_version,
+      v_now
+    )
+    RETURNING id INTO v_posted_gift_id;
+
+    INSERT INTO public.posted_gift_lines (
+      tenant_id,
+      posted_gift_id,
+      legal_entity_id,
+      currency,
+      line_number,
+      fund_id,
+      missionary_id,
+      is_fee_cover,
+      amount
     )
     SELECT p_tenant_id,
-           p_staged_gift_id,
-           v_donation.id,
+           v_posted_gift_id,
            v_gift.legal_entity_id,
-           h.value ->> 'reason',
-           h.value -> 'details'
-      FROM pg_catalog.jsonb_array_elements(v_holds) AS h;
+           v_gift.currency,
+           a.line_number,
+           a.fund_id,
+           a.missionary_id,
+           a.is_fee_cover,
+           a.amount
+      FROM public.staged_gift_allocations AS a
+     WHERE a.tenant_id = p_tenant_id
+       AND a.staged_gift_id = p_staged_gift_id
+     ORDER BY a.line_number;
+
+    v_receipt_fact_id := NULL;
+    v_receipt_number := NULL;
+
+    IF v_eligibility = 'eligible' THEN
+      v_lines_snapshot := private.receipt_fact_lines(p_tenant_id, p_staged_gift_id);
+
+      INSERT INTO public.legal_entity_receipt_sequences (
+        tenant_id,
+        legal_entity_id,
+        next_number,
+        updated_at
+      )
+      VALUES (
+        p_tenant_id,
+        v_gift.legal_entity_id,
+        2,
+        v_now
+      )
+      ON CONFLICT (tenant_id, legal_entity_id) DO UPDATE
+        SET next_number = public.legal_entity_receipt_sequences.next_number + 1,
+            updated_at = v_now
+      RETURNING next_number - 1 INTO v_receipt_number;
+
+      INSERT INTO public.gift_receipt_facts (
+        tenant_id,
+        posted_gift_id,
+        legal_entity_id,
+        donor_id,
+        receipt_number,
+        facts_version,
+        fact_reason,
+        donor_legal_name,
+        donor_address,
+        issuer_legal_name,
+        issuer_country_code,
+        issuer_tax_id,
+        currency,
+        gift_date,
+        total_amount_cents,
+        tax_deductible_amount_cents,
+        lines_snapshot,
+        issued_at
+      )
+      VALUES (
+        p_tenant_id,
+        v_posted_gift_id,
+        v_gift.legal_entity_id,
+        v_gift.donor_id,
+        v_receipt_number,
+        1,
+        'initial',
+        pg_catalog.btrim(v_donor.name),
+        v_donor.address,
+        v_entity.legal_name,
+        v_entity.country_code,
+        v_entity.tax_id,
+        v_gift.currency,
+        v_gift_date,
+        v_gift.amount,
+        v_gift.amount,
+        v_lines_snapshot,
+        v_now
+      )
+      RETURNING id INTO v_receipt_fact_id;
+    END IF;
 
     UPDATE public.staged_gifts AS g
-       SET review_reason = 'held',
+       SET status = 'posted',
+           posted_at = v_now,
            updated_at = v_now
      WHERE g.tenant_id = p_tenant_id
        AND g.id = p_staged_gift_id;
-
-    SELECT pg_catalog.jsonb_agg(h.value -> 'reason')
-      INTO v_recorded
-      FROM pg_catalog.jsonb_array_elements(v_holds) AS h;
 
     INSERT INTO public.audit_logs (
       tenant_id,
@@ -1811,220 +2199,128 @@ BEGIN
     VALUES (
       p_tenant_id,
       NULL,
-      'staged_gift_held',
-      'staged_gift',
-      p_staged_gift_id::TEXT,
+      'staged_gift_posted',
+      'posted_gift',
+      v_posted_gift_id::TEXT,
       pg_catalog.jsonb_build_object(
-        'held_by_mode', 'auto',
+        'posted_by_mode', 'auto',
         'auto_posting_policy_version', v_policy.auto_posting_version,
-        'reasons', v_recorded
+        'staged_gift_id', p_staged_gift_id,
+        'receipt_eligibility', v_eligibility,
+        'receipt_fact_id', v_receipt_fact_id,
+        'receipt_number', v_receipt_number
       )
     );
 
     RETURN pg_catalog.jsonb_build_object(
+      'outcome', 'posted',
+      'tenant_id', tenant_guard.current_tenant_id(),
+      'staged_gift_id', p_staged_gift_id,
+      'posted_gift_id', v_posted_gift_id,
+      'auto_posting_policy_version', v_policy.auto_posting_version,
+      'receipt_eligibility', v_eligibility,
+      'receipt_fact_id', v_receipt_fact_id,
+      'receipt_number', v_receipt_number
+    );
+  EXCEPTION
+    WHEN query_canceled OR OTHERS THEN
+      GET STACKED DIAGNOSTICS v_failed_sqlstate = RETURNED_SQLSTATE;
+  END;
+
+  v_failed_runs := private.count_auto_post_failure(
+    p_tenant_id, p_staged_gift_id, v_seen, v_failed_sqlstate);
+
+  IF v_failed_sqlstate IN ('40001', '40P01', '55P03', '57014') AND v_failed_runs < 3 THEN
+    RETURN pg_catalog.jsonb_build_object(
+      'outcome', 'failed',
+      'failed_sqlstate', v_failed_sqlstate,
+      'failed_runs', v_failed_runs,
+      'tenant_id', tenant_guard.current_tenant_id(),
+      'staged_gift_id', p_staged_gift_id
+    );
+  END IF;
+
+  v_tenant_status := private.share_lock_tenant(p_tenant_id);
+
+  SELECT cp.auto_posting_enabled,
+         cp.auto_posting_version,
+         cp.large_gift_threshold_cents
+    INTO v_policy
+    FROM public.contribution_approval_policies AS cp
+   WHERE cp.tenant_id = p_tenant_id
+     FOR SHARE;
+
+  PERFORM 1
+     FROM public.donations AS d
+    WHERE d.tenant_id = p_tenant_id
+      AND d.id = v_donation_id
+      FOR NO KEY UPDATE;
+
+  SELECT g.id,
+         g.legal_entity_id,
+         g.status
+    INTO v_gift
+    FROM public.staged_gifts AS g
+   WHERE g.tenant_id = p_tenant_id
+     AND g.id = p_staged_gift_id
+     FOR UPDATE;
+
+  IF v_gift.status = 'posted'
+     OR EXISTS (
+       SELECT 1
+         FROM public.posted_gifts AS pg
+        WHERE pg.tenant_id = p_tenant_id
+          AND (pg.staged_gift_id = p_staged_gift_id OR pg.donation_id = v_donation_id)
+     ) THEN
+    RETURN pg_catalog.jsonb_build_object(
+      'outcome', 'already_posted',
+      'tenant_id', tenant_guard.current_tenant_id(),
+      'staged_gift_id', p_staged_gift_id
+    );
+  END IF;
+
+  IF EXISTS (
+    SELECT 1
+      FROM public.staged_gift_holds AS h
+     WHERE h.tenant_id = p_tenant_id
+       AND h.staged_gift_id = p_staged_gift_id
+       AND h.reason = 'auto_post_failed'
+       AND h.resolved_at IS NULL
+  ) THEN
+    RETURN pg_catalog.jsonb_build_object(
       'outcome', 'held',
-      'recorded', v_recorded,
+      'recorded', '[]'::JSONB,
+      'failed_sqlstate', v_failed_sqlstate,
+      'failed_runs', v_failed_runs,
       'tenant_id', tenant_guard.current_tenant_id(),
       'staged_gift_id', p_staged_gift_id
     );
   END IF;
 
-  SELECT le.legal_name, le.country_code, le.tax_id
-    INTO v_entity
-    FROM public.legal_entities AS le
-   WHERE le.tenant_id = p_tenant_id
-     AND le.id = v_gift.legal_entity_id;
-
-  IF NOT FOUND THEN
-    RETURN pg_catalog.jsonb_build_object(
-      'outcome', 'refused',
-      'refusal', 'legal_entity_not_found',
-      'tenant_id', tenant_guard.current_tenant_id(),
-      'staged_gift_id', p_staged_gift_id
-    );
-  END IF;
-
-  SELECT dn.name, dn.address
-    INTO v_donor
-    FROM public.donors AS dn
-   WHERE dn.tenant_id = p_tenant_id
-     AND dn.id = v_gift.donor_id;
-
-  IF NOT FOUND THEN
-    RETURN pg_catalog.jsonb_build_object(
-      'outcome', 'refused',
-      'refusal', 'donor_not_found',
-      'tenant_id', tenant_guard.current_tenant_id(),
-      'staged_gift_id', p_staged_gift_id
-    );
-  END IF;
-
-  IF v_entity.country_code IS DISTINCT FROM 'US' THEN
-    v_eligibility := 'issuer_not_supported';
-    v_ineligibility := 'issuer_not_supported';
-  ELSIF v_entity.tax_id IS NULL OR pg_catalog.btrim(v_entity.tax_id) = '' THEN
-    v_eligibility := 'issuer_tax_id_missing';
-    v_ineligibility := 'issuer_tax_id_missing';
-  ELSIF v_donor.name IS NULL OR pg_catalog.btrim(v_donor.name) = '' THEN
-    v_eligibility := 'donor_legal_name_missing';
-    v_ineligibility := 'donor_legal_name_missing';
-  ELSE
-    v_eligibility := 'eligible';
-    v_ineligibility := NULL;
-  END IF;
-
-  v_gift_date := COALESCE(v_donation.gift_date, (v_donation.created_at AT TIME ZONE 'UTC')::DATE);
-
-  INSERT INTO public.posted_gifts (
+  INSERT INTO public.staged_gift_holds (
     tenant_id,
-    donation_id,
     staged_gift_id,
-    source_occurrence_key,
-    posting_kind,
-    donor_id,
+    donation_id,
     legal_entity_id,
-    payment_account_binding_id,
-    is_anonymous,
-    amount,
-    fee_cover_amount_cents,
-    currency,
-    gift_date,
-    site_id,
-    entry_surface,
-    source_code_id,
-    recorded_outside_asym,
-    import_batch_id,
-    receipt_eligibility,
-    receipt_ineligibility_reason,
-    posted_by_mode,
-    posted_by_user_id,
-    posted_by_assignment_id,
-    auto_posting_policy_version,
-    posted_at
+    reason,
+    details
   )
   VALUES (
     p_tenant_id,
-    v_donation.id,
     p_staged_gift_id,
-    'donation:' || v_donation.id::TEXT,
-    'online_intake',
-    v_gift.donor_id,
+    v_donation_id,
     v_gift.legal_entity_id,
-    v_donation.payment_account_binding_id,
-    COALESCE(v_donation.is_anonymous, false),
-    v_gift.amount,
-    v_fee_total,
-    v_gift.currency,
-    v_gift_date,
-    v_donation.site_id,
-    v_donation.entry_surface,
-    v_donation.source_code_id,
-    false,
-    NULL,
-    v_eligibility,
-    v_ineligibility,
-    'auto',
-    NULL,
-    NULL,
-    v_policy.auto_posting_version,
-    v_now
-  )
-  RETURNING id INTO v_posted_gift_id;
-
-  INSERT INTO public.posted_gift_lines (
-    tenant_id,
-    posted_gift_id,
-    legal_entity_id,
-    currency,
-    line_number,
-    fund_id,
-    missionary_id,
-    is_fee_cover,
-    amount
-  )
-  SELECT p_tenant_id,
-         v_posted_gift_id,
-         v_gift.legal_entity_id,
-         v_gift.currency,
-         a.line_number,
-         a.fund_id,
-         a.missionary_id,
-         a.is_fee_cover,
-         a.amount
-    FROM public.staged_gift_allocations AS a
-   WHERE a.tenant_id = p_tenant_id
-     AND a.staged_gift_id = p_staged_gift_id
-   ORDER BY a.line_number;
-
-  v_receipt_fact_id := NULL;
-  v_receipt_number := NULL;
-
-  IF v_eligibility = 'eligible' THEN
-    v_lines_snapshot := private.receipt_fact_lines(p_tenant_id, p_staged_gift_id);
-
-    INSERT INTO public.legal_entity_receipt_sequences (
-      tenant_id,
-      legal_entity_id,
-      next_number,
-      updated_at
+    'auto_post_failed',
+    pg_catalog.jsonb_build_object(
+      'sqlstate', v_failed_sqlstate,
+      'failed_runs', v_failed_runs
     )
-    VALUES (
-      p_tenant_id,
-      v_gift.legal_entity_id,
-      2,
-      v_now
-    )
-    ON CONFLICT (tenant_id, legal_entity_id) DO UPDATE
-      SET next_number = public.legal_entity_receipt_sequences.next_number + 1,
-          updated_at = v_now
-    RETURNING next_number - 1 INTO v_receipt_number;
+  );
 
-    INSERT INTO public.gift_receipt_facts (
-      tenant_id,
-      posted_gift_id,
-      legal_entity_id,
-      donor_id,
-      receipt_number,
-      facts_version,
-      fact_reason,
-      donor_legal_name,
-      donor_address,
-      issuer_legal_name,
-      issuer_country_code,
-      issuer_tax_id,
-      currency,
-      gift_date,
-      total_amount_cents,
-      tax_deductible_amount_cents,
-      lines_snapshot,
-      issued_at
-    )
-    VALUES (
-      p_tenant_id,
-      v_posted_gift_id,
-      v_gift.legal_entity_id,
-      v_gift.donor_id,
-      v_receipt_number,
-      1,
-      'initial',
-      pg_catalog.btrim(v_donor.name),
-      v_donor.address,
-      v_entity.legal_name,
-      v_entity.country_code,
-      v_entity.tax_id,
-      v_gift.currency,
-      v_gift_date,
-      v_gift.amount,
-      v_gift.amount,
-      v_lines_snapshot,
-      v_now
-    )
-    RETURNING id INTO v_receipt_fact_id;
-  END IF;
+  v_now := pg_catalog.clock_timestamp();
 
   UPDATE public.staged_gifts AS g
-     SET status = 'posted',
-         posted_at = v_now,
+     SET review_reason = 'held',
          updated_at = v_now
    WHERE g.tenant_id = p_tenant_id
      AND g.id = p_staged_gift_id;
@@ -2040,28 +2336,25 @@ BEGIN
   VALUES (
     p_tenant_id,
     NULL,
-    'staged_gift_posted',
-    'posted_gift',
-    v_posted_gift_id::TEXT,
+    'staged_gift_held',
+    'staged_gift',
+    p_staged_gift_id::TEXT,
     pg_catalog.jsonb_build_object(
-      'posted_by_mode', 'auto',
+      'held_by_mode', 'auto',
       'auto_posting_policy_version', v_policy.auto_posting_version,
-      'staged_gift_id', p_staged_gift_id,
-      'receipt_eligibility', v_eligibility,
-      'receipt_fact_id', v_receipt_fact_id,
-      'receipt_number', v_receipt_number
+      'reasons', pg_catalog.jsonb_build_array('auto_post_failed'),
+      'failed_sqlstate', v_failed_sqlstate,
+      'failed_runs', v_failed_runs
     )
   );
 
   RETURN pg_catalog.jsonb_build_object(
-    'outcome', 'posted',
+    'outcome', 'held',
+    'recorded', pg_catalog.jsonb_build_array('auto_post_failed'),
+    'failed_sqlstate', v_failed_sqlstate,
+    'failed_runs', v_failed_runs,
     'tenant_id', tenant_guard.current_tenant_id(),
-    'staged_gift_id', p_staged_gift_id,
-    'posted_gift_id', v_posted_gift_id,
-    'auto_posting_policy_version', v_policy.auto_posting_version,
-    'receipt_eligibility', v_eligibility,
-    'receipt_fact_id', v_receipt_fact_id,
-    'receipt_number', v_receipt_number
+    'staged_gift_id', p_staged_gift_id
   );
 END;
 $$;
