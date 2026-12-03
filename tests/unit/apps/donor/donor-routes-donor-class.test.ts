@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { resolve } from "node:path";
 
 import { NextRequest } from "next/server";
@@ -273,6 +273,12 @@ describe.each([
       ]),
       "the account lookup uses the caller's profile and tenant",
     ).toEqual([[PROFILE, TENANT]]);
+    expect(
+      h.resolveDonorPortalContext.mock.calls.every(
+        ([client]) => client !== undefined && client !== null,
+      ),
+      "the account lookup receives a database client",
+    ).toBe(true);
   });
 });
 
@@ -308,16 +314,21 @@ describe("AL-2676 (record row WP2c, WP3): the donor app mounts only what a donor
     );
   });
 
-  it("the donor app mounts no /api/posts/[postId] route", () => {
-    const routes = ["ts", "tsx", "js", "jsx"]
-      .map((extension) =>
-        resolve(
-          import.meta.dirname,
-          `../../../../apps/donor/app/api/posts/[postId]/route.${extension}`,
+  it("the donor app mounts no /api/posts item route under any segment name", () => {
+    const root = resolve(import.meta.dirname, "../../../..");
+    const posts = "apps/donor/app/api/posts";
+    const routes = readdirSync(resolve(root, posts), { withFileTypes: true })
+      .filter((entry) => entry.isDirectory() && entry.name.startsWith("["))
+      .flatMap((segment) =>
+        ["ts", "tsx", "js", "jsx"].map(
+          (extension) => `${posts}/${segment.name}/route.${extension}`,
         ),
       )
-      .filter((route) => existsSync(route));
-    expect(routes, "Donor /api/posts/[postId] must be absent").toEqual([]);
+      .filter((route) => existsSync(resolve(root, route)));
+    expect(
+      routes,
+      "Donor /api/posts/[segment] item routes must be absent",
+    ).toEqual([]);
   });
 
   it("the missionary app mounts the shared list, create, update and delete handlers", async () => {
