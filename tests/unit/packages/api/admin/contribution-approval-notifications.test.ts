@@ -1,8 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { memberRow } from "../../../../fixtures/fake-service-client";
-import { mailRpc } from "../email/mail-gateway-emulation";
-
 import {
   buildApprovalEmailContent,
   deliverApprovalEmailNotifications,
@@ -16,6 +13,8 @@ import {
   resolveApprovalNotificationSettings,
   resolveApproverNotificationPreference,
 } from "../../../../../packages/api/src/admin/contribution-operations/approval-notifications";
+import { memberRow } from "../../../../fixtures/fake-service-client";
+import { mailRpc } from "../email/mail-gateway-emulation";
 
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 

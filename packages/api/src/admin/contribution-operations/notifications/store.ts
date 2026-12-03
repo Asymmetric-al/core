@@ -3,8 +3,9 @@ import { serverEnv } from "@asym/env";
 
 import { sendContributionCorrectionNotification } from "./send";
 import { resolveContributionCorrectionTemplateVariant } from "./templates";
-import { evaluateEmailConsent } from "../../../email/consent";
+import { evaluateEmailConsentRecord } from "../../../email/consent";
 import { decryptResendApiKey } from "../../../email/crypto";
+import { mailClient } from "../../../email/gateway";
 import { readTenantEmailSettings } from "../../../email/settings-store";
 import {
   listEmailTemplateVersions,
@@ -260,9 +261,7 @@ export async function logContributionNotificationEvent(input: {
     suppression_reason: input.event.suppressionReason ?? null,
     personal_note_present: input.event.personalNotePresent,
     recipient_donor_id: input.event.recipientDonorId,
-    recipient_email: input.event.recipientEmail,
-    provider_status: input.event.providerStatus ?? null,
-    provider_message_id: input.event.providerMessageId ?? null,
+    email_send_log_id: input.event.emailSendLogId ?? null,
     error_code: input.event.errorCode ?? null,
     error_message: input.event.errorMessage ?? null,
     task_ids: input.event.taskIds ?? [],
@@ -465,14 +464,17 @@ export async function sendContributionCorrectionNotificationFromSupabase(input: 
         : null,
     settings: sendingSettings,
     dependencies: {
-      evaluateEmailConsent: ({ email, donorId }) =>
-        evaluateEmailConsent({
-          supabaseAdmin: input.supabaseAdmin,
-          tenantId: input.tenantId,
-          email,
-          donorId,
-          messageType: "transactional",
-        }),
+      mail: {
+        client: mailClient(input.supabaseAdmin),
+        evaluateConsent: ({ tenantId, email, donorId }) =>
+          evaluateEmailConsentRecord({
+            supabaseAdmin: input.supabaseAdmin,
+            tenantId,
+            email,
+            donorId,
+            messageType: "transactional",
+          }),
+      },
       logNotificationEvent: (event) =>
         logContributionNotificationEvent({
           supabaseAdmin: input.supabaseAdmin,
