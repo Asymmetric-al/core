@@ -1,6 +1,4 @@
 import { SwitchAccountButton } from "@asym/ui/components/auth/SwitchAccountButton";
-import { buttonVariants } from "@asym/ui/components/shadcn/button";
-import Link from "next/link";
 
 import type { Metadata } from "next";
 
@@ -19,13 +17,10 @@ export default function NoAccessPage() {
         </p>
         <div className="mt-6 flex flex-wrap gap-3">
           {/* The portal sends the people it refuses here, so the way out is
-              the public site, never back to the portal (AL-2675); or another
-              account, which needs this one signed out first: the sign-in
-              screen sends a signed-in person straight on (BR8). */}
-          <Link href="/" className={buttonVariants()}>
-            Go to home
-          </Link>
-          <SwitchAccountButton variant="outline" />
+              never back to the portal (AL-2675) but another account, which
+              needs this one signed out first: the sign-in screen sends a
+              signed-in person straight on (BR8). */}
+          <SwitchAccountButton />
         </div>
       </div>
     </main>

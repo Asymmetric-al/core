@@ -12,10 +12,7 @@ export default function TermsOfServicePage() {
   return (
     <>
       <BreadcrumbJsonLd
-        items={[
-          { name: "Home", href: "/" },
-          { name: "Terms of Service", href: "/terms" },
-        ]}
+        items={[{ name: "Terms of Service", href: "/terms" }]}
       />
       <LegalPageShell
         currentRoute="terms"

@@ -15,14 +15,8 @@ export default function PublicPageNotFound() {
           </p>
         </EmptyHeader>
         <div className="flex flex-wrap justify-center gap-2">
-          <Link href="/" className={buttonVariants()}>
-            Return home
-          </Link>
-          <Link
-            href="/workers"
-            className={buttonVariants({ variant: "outline" })}
-          >
-            Missionary directory
+          <Link href="/donor-dashboard" className={buttonVariants()}>
+            Go to the donor portal
           </Link>
         </div>
       </Empty>

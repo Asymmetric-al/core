@@ -38,9 +38,9 @@ interface NavLink {
 export type NavbarVariant = "hero" | "solid";
 
 interface NavbarClientProps {
-  navLinks: readonly NavLink[];
-  ctaLabel: string;
-  ctaHref: string;
+  navLinks?: readonly NavLink[];
+  cta?: NavLink;
+  homeHref?: string;
   siteName: string;
   shortName: string;
   variant: NavbarVariant;
@@ -59,14 +59,16 @@ function CurrentPathname({
 }
 
 export function NavbarClient({
-  navLinks,
-  ctaLabel,
-  ctaHref,
+  navLinks = [],
+  cta,
+  homeHref,
   siteName,
   shortName,
   variant,
 }: NavbarClientProps) {
   const isHeroPage = variant === "hero";
+  const hasMenu = navLinks.length > 0 || cta !== undefined;
+  const Bar = hasMenu || homeHref !== undefined ? "nav" : "div";
 
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [isScrolled, setIsScrolled] = useState(false);
@@ -109,6 +111,32 @@ export function NavbarClient({
 
   const displayName = siteName.toUpperCase();
   const showScrolledStyles = !isHeroPage || isScrolled;
+  const brand = (
+    <>
+      <div
+        className={cn(
+          // Logo: gate hover-scale for hover devices only.
+          "size-8 rounded-lg flex items-center justify-center font-bold text-sm shadow-sm transition-colors duration-[var(--duration-micro)] ease-[var(--ease-out-soft)] [@media(hover:hover)_and_(pointer:fine)]:group-hover:scale-105",
+          showScrolledStyles
+            ? "bg-primary text-primary-foreground"
+            : "bg-invert-foreground text-invert",
+        )}
+      >
+        {shortName}
+      </div>
+      <span
+        className={cn(
+          "font-bold text-lg tracking-tight transition-colors",
+          showScrolledStyles || isMobileMenuOpen
+            ? "text-foreground"
+            : "text-media-foreground",
+        )}
+      >
+        {displayName.slice(0, 4)}
+        <span className="font-light opacity-60">{displayName.slice(4)}</span>
+      </span>
+    </>
+  );
 
   return (
     <Sheet open={isMobileMenuOpen} onOpenChange={setIsMobileMenuOpen}>
@@ -117,7 +145,7 @@ export function NavbarClient({
       {isHydrated ? <CurrentPathname onChange={setPathname} /> : null}
       <header>
         {/* The target is a <main id="main-content"> in every live Navbar
-          consumer: public (hero)/(solid) layouts and the donor dashboard. */}
+          consumer: the public (solid) layout and the donor dashboard. */}
         {/* react-doctor-disable-next-line react-doctor/anchor-target-exists */}
         <a
           href="#main-content"
@@ -125,130 +153,123 @@ export function NavbarClient({
         >
           Skip to main content
         </a>
-        <nav
+        <Bar
           className={cn(
             "fixed top-0 z-50 w-full transition-colors duration-[var(--duration-standard)] ease-[var(--ease-out-soft)]",
             showScrolledStyles
               ? "bg-background/95 backdrop-blur-md border-b border-border py-2 sm:py-3"
               : "bg-transparent py-4 sm:py-6",
           )}
-          aria-label="Main navigation"
+          aria-label={Bar === "nav" ? "Main navigation" : undefined}
         >
           <div className="container-responsive flex items-center justify-between">
-            <Link
-              href="/"
-              className="flex items-center gap-2 group relative z-50"
-            >
-              <div
-                className={cn(
-                  // Logo: gate hover-scale for hover devices only.
-                  "size-8 rounded-lg flex items-center justify-center font-bold text-sm shadow-sm transition-colors duration-[var(--duration-micro)] ease-[var(--ease-out-soft)] [@media(hover:hover)_and_(pointer:fine)]:group-hover:scale-105",
-                  showScrolledStyles
-                    ? "bg-primary text-primary-foreground"
-                    : "bg-invert-foreground text-invert",
-                )}
-              >
-                {shortName}
+            {homeHref === undefined ? (
+              <div className="relative z-50 flex items-center gap-2">
+                {brand}
               </div>
-              <span
-                className={cn(
-                  "font-bold text-lg tracking-tight transition-colors",
-                  showScrolledStyles || isMobileMenuOpen
-                    ? "text-foreground"
-                    : "text-media-foreground",
-                )}
+            ) : (
+              <Link
+                href={homeHref}
+                className="flex items-center gap-2 group relative z-50"
               >
-                {displayName.slice(0, 4)}
-                <span className="font-light opacity-60">
-                  {displayName.slice(4)}
-                </span>
-              </span>
-            </Link>
+                {brand}
+              </Link>
+            )}
 
-            <div className="hidden items-center gap-2 md:flex lg:gap-4">
-              {navLinks.map((link) => (
-                <Link
-                  key={link.href}
-                  href={link.href}
-                  aria-current={currentPage(link.href)}
-                  className={cn(
-                    "touch-target flex w-24 items-center justify-center text-center text-sm font-semibold tracking-tight transition-opacity hover:opacity-70 lg:w-28",
-                    showScrolledStyles
-                      ? "text-muted-foreground hover:text-foreground"
-                      : "text-media-foreground",
-                  )}
-                >
-                  {link.label}
-                </Link>
-              ))}
-              <div className="grid w-30">
-                <Link
-                  href={ctaHref}
-                  className={buttonVariants({
-                    variant: showScrolledStyles ? "default" : "inverse",
-                    size: "lg",
-                  })}
-                >
-                  {ctaLabel}
-                </Link>
-              </div>
-            </div>
+            {hasMenu ? (
+              <>
+                <div className="hidden items-center gap-2 md:flex lg:gap-4">
+                  {navLinks.map((link) => (
+                    <Link
+                      key={link.href}
+                      href={link.href}
+                      aria-current={currentPage(link.href)}
+                      className={cn(
+                        "touch-target flex w-24 items-center justify-center text-center text-sm font-semibold tracking-tight transition-opacity hover:opacity-70 lg:w-28",
+                        showScrolledStyles
+                          ? "text-muted-foreground hover:text-foreground"
+                          : "text-media-foreground",
+                      )}
+                    >
+                      {link.label}
+                    </Link>
+                  ))}
+                  {cta ? (
+                    <div className="grid w-30">
+                      <Link
+                        href={cta.href}
+                        className={buttonVariants({
+                          variant: showScrolledStyles ? "default" : "inverse",
+                          size: "lg",
+                        })}
+                      >
+                        {cta.label}
+                      </Link>
+                    </div>
+                  ) : null}
+                </div>
 
-            <SheetTrigger
-              render={
-                <Button
-                  variant={showScrolledStyles ? "ghost" : "ghost-inverse"}
-                  size="icon-lg"
-                >
-                  <Menu aria-hidden="true" />
-                </Button>
-              }
-              className="md:hidden"
-              aria-label="Open menu"
-            />
+                <SheetTrigger
+                  render={
+                    <Button
+                      variant={showScrolledStyles ? "ghost" : "ghost-inverse"}
+                      size="icon-lg"
+                    >
+                      <Menu aria-hidden="true" />
+                    </Button>
+                  }
+                  className="md:hidden"
+                  aria-label="Open menu"
+                />
+              </>
+            ) : null}
           </div>
 
-          <SheetContent
-            id="mobile-menu"
-            side="left"
-            className="w-full sm:max-w-none"
-          >
-            <SheetHeader className="sr-only">
-              <SheetTitle>Main navigation</SheetTitle>
-              <SheetDescription>
-                Browse {siteName} and find ways to give.
-              </SheetDescription>
-            </SheetHeader>
-            <div className="container-responsive pt-20 pb-8 flex flex-col h-full">
-              <div className="flex flex-col gap-2 flex-1">
-                {navLinks.map((link) => (
-                  <Link
-                    key={link.href}
-                    href={link.href}
-                    aria-current={currentPage(link.href)}
-                    onClick={() => setIsMobileMenuOpen(false)}
-                    className="text-xl font-bold text-foreground py-4 border-b border-border touch-target flex items-center focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
-                  >
-                    {link.label}
-                  </Link>
-                ))}
-              </div>
+          {hasMenu ? (
+            <SheetContent
+              id="mobile-menu"
+              side="left"
+              className="w-full sm:max-w-none"
+            >
+              <SheetHeader className="sr-only">
+                <SheetTitle>Main navigation</SheetTitle>
+                <SheetDescription>
+                  Browse {siteName} and find ways to give.
+                </SheetDescription>
+              </SheetHeader>
+              <div className="container-responsive pt-20 pb-8 flex flex-col h-full">
+                <div className="flex flex-col gap-2 flex-1">
+                  {navLinks.map((link) => (
+                    <Link
+                      key={link.href}
+                      href={link.href}
+                      aria-current={currentPage(link.href)}
+                      onClick={() => setIsMobileMenuOpen(false)}
+                      className="text-xl font-bold text-foreground py-4 border-b border-border touch-target flex items-center focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      {link.label}
+                    </Link>
+                  ))}
+                </div>
 
-              <div className="pt-6 safe-area-bottom">
-                <Link
-                  href={ctaHref}
-                  onClick={() => setIsMobileMenuOpen(false)}
-                  className={cn(
-                    buttonVariants({ variant: "default", size: "lg" }),
-                    "w-full",
-                  )}
-                >
-                  {ctaLabel}
-                </Link>
+                {cta ? (
+                  <div className="pt-6 safe-area-bottom">
+                    <Link
+                      href={cta.href}
+                      onClick={() => setIsMobileMenuOpen(false)}
+                      className={cn(
+                        buttonVariants({ variant: "default", size: "lg" }),
+                        "w-full",
+                      )}
+                    >
+                      {cta.label}
+                    </Link>
+                  </div>
+                ) : null}
               </div>
-            </div>
-          </SheetContent>
-        </nav>
+            </SheetContent>
+          ) : null}
+        </Bar>
       </header>
     </Sheet>
   );

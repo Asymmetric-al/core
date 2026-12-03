@@ -1,22 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { test, expect, type Page } from "@playwright/test";
 
-import { waitForOverlayOpen } from "./helpers/overlay";
-
 import { installDemoSessionInBrowser } from "./helpers/install-demo-session";
-
-async function gotoHealthyHomepage(page: Page) {
-  await page.goto("/");
-  await page.waitForLoadState("domcontentloaded");
-  await page.waitForLoadState("networkidle");
-  await page.evaluate(async () => {
-    if ("fonts" in document) {
-      await document.fonts.ready;
-    }
-  });
-  await expect(page.locator("#__next_error__")).toHaveCount(0);
-  await expect(page.locator("#hero-heading")).toBeVisible();
-}
 
 async function gotoStableRoute(page: Page, path: string) {
   await page.goto(path);
@@ -39,10 +24,13 @@ async function gotoStableRoute(page: Page, path: string) {
 }
 
 test.describe("Accessibility Tests", () => {
-  test("Homepage should have no critical accessibility violations", async ({
+  test("A public page should have no critical accessibility violations", async ({
     page,
   }) => {
-    await gotoHealthyHomepage(page);
+    await gotoStableRoute(page, "/privacy");
+    await expect(
+      page.getByRole("heading", { level: 1, name: "Privacy Policy" }),
+    ).toBeVisible();
 
     const accessibilityScanResults = await new AxeBuilder({ page })
       .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
@@ -140,7 +128,7 @@ test.describe("Accessibility Tests", () => {
   });
 
   test("Color contrast should meet WCAG AA standards", async ({ page }) => {
-    await gotoHealthyHomepage(page);
+    await gotoStableRoute(page, "/privacy");
 
     const accessibilityScanResults = await new AxeBuilder({ page })
       .withTags(["wcag2aa"])
@@ -158,27 +146,5 @@ test.describe("Accessibility Tests", () => {
     }
 
     expect(contrastViolations).toHaveLength(0);
-  });
-
-  test("Mobile navigation should use plain navigation semantics", async ({
-    page,
-  }) => {
-    await page.setViewportSize({ width: 390, height: 844 });
-    await gotoHealthyHomepage(page);
-
-    await page.getByRole("button", { name: "Open menu" }).click();
-    await waitForOverlayOpen(page.locator("#mobile-menu"));
-    await expect(page.locator('#mobile-menu [role="menu"]')).toHaveCount(0);
-    await expect(page.locator('#mobile-menu [role="menuitem"]')).toHaveCount(0);
-
-    const accessibilityScanResults = await new AxeBuilder({ page })
-      .withTags(["wcag2a", "wcag2aa"])
-      .analyze();
-
-    const criticalViolations = accessibilityScanResults.violations.filter(
-      (v) => v.impact === "critical" || v.impact === "serious",
-    );
-
-    expect(criticalViolations).toHaveLength(0);
   });
 });

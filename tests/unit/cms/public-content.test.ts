@@ -26,12 +26,9 @@ vi.mock("next/navigation", () => ({
 type DonorCmsClientModule = typeof import("../../../apps/donor/lib/cms/client");
 type CmsPublicPageModule =
   typeof import("../../../apps/donor/app/(public)/(solid)/[...cmsSlug]/page");
-type LatestMinistryUpdatesModule =
-  typeof import("../../../apps/donor/app/(public)/(hero)/latest-ministry-updates");
 
 let client: DonorCmsClientModule;
 let cmsPublicPage: CmsPublicPageModule;
-let latestMinistryUpdates: LatestMinistryUpdatesModule;
 
 const RETIRED_RESULT = {
   status: "not-found",
@@ -40,10 +37,9 @@ const RETIRED_RESULT = {
 } as const;
 
 beforeAll(async () => {
-  [client, cmsPublicPage, latestMinistryUpdates] = await Promise.all([
+  [client, cmsPublicPage] = await Promise.all([
     import("../../../apps/donor/lib/cms/client"),
     import("../../../apps/donor/app/(public)/(solid)/[...cmsSlug]/page"),
-    import("../../../apps/donor/app/(public)/(hero)/latest-ministry-updates"),
   ]);
 });
 
@@ -157,15 +153,6 @@ describe("donor CMS empty reader after WP6 part 2a retires prototype public CMS 
     ).rejects.toThrow("NEXT_NOT_FOUND");
 
     expect(notFoundMock).toHaveBeenCalledTimes(1);
-    expect(fetchMock).not.toHaveBeenCalled();
-    expect(headersMock).not.toHaveBeenCalled();
-  });
-
-  it("renders the home latest-ministry-updates section as null without fetch or headers", async () => {
-    await expect(latestMinistryUpdates.LatestMinistryUpdates()).resolves.toBe(
-      null,
-    );
-
     expect(fetchMock).not.toHaveBeenCalled();
     expect(headersMock).not.toHaveBeenCalled();
   });

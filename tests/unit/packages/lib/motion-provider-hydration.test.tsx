@@ -7,12 +7,13 @@ import { hydrateRoot, type Root } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { MotionProvider } from "../../../../packages/lib/motion-provider";
-// eslint-disable-next-line no-restricted-imports -- AL-1931 Real donor page SSR/hydration at its public seam; no app imports another app.
-import { FAQPageClient } from "../../../../apps/donor/app/(public)/(hero)/faq/faq-client";
+import { MotionPreset } from "../../../../packages/ui/components/primitives/motion-preset";
 
 (
   globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
+
+const ANSWER = "Every gift is received and receipted.";
 
 let root: Root | undefined;
 afterEach(async () => {
@@ -22,10 +23,8 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-it("hydrates the initially expanded answer without a motion-preference markup mismatch", async () => {
+it("hydrates server-rendered motion markup under reduced motion with no recoverable error and no hydration warning", async () => {
   const container = document.createElement("div");
-  // Motion caches its browser environment at module load. A DOM-free process
-  // models real SSR rather than deleting jsdom globals after importing it.
   container.innerHTML = execFileSync(
     "bun",
     [
@@ -34,14 +33,17 @@ it("hydrates the initially expanded answer without a motion-preference markup mi
     import React from "react";
     import { renderToString } from "react-dom/server";
     import { MotionProvider } from "./packages/lib/motion-provider.tsx";
-    import { FAQPageClient } from "./apps/donor/app/(public)/(hero)/faq/faq-client.tsx";
-    console.log(renderToString(React.createElement(MotionProvider, null, React.createElement(FAQPageClient))));
+    import { MotionPreset } from "./packages/ui/components/primitives/motion-preset.tsx";
+    console.log(renderToString(React.createElement(MotionProvider, null, React.createElement(MotionPreset, { className: "answer", fade: true, slide: { direction: "up", offset: 8 }, inView: false }, ${JSON.stringify(ANSWER)}))));
   `,
     ],
     { cwd: process.cwd(), encoding: "utf8" },
   ).trim();
-  const serverAnswer = container.querySelector('[role="region"]');
-  expect(serverAnswer?.textContent).toContain("85%");
+  const serverAnswer = container.querySelector(".answer");
+  expect(serverAnswer?.textContent).toBe(ANSWER);
+  expect(serverAnswer?.getAttribute("style")).toMatch(/opacity:\s*0/);
+  expect(serverAnswer?.getAttribute("style")).toMatch(/transform/);
+
   vi.stubGlobal("matchMedia", (query: string) => ({
     matches: query === "(prefers-reduced-motion)",
     media: query,
@@ -50,13 +52,31 @@ it("hydrates the initially expanded answer without a motion-preference markup mi
     addEventListener: vi.fn(),
     removeEventListener: vi.fn(),
   }));
+  vi.stubGlobal(
+    "IntersectionObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+      takeRecords() {
+        return [];
+      }
+    },
+  );
   const errors: unknown[] = [];
   const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
   await act(async () => {
     root = hydrateRoot(
       container,
       <MotionProvider>
-        <FAQPageClient />
+        <MotionPreset
+          className="answer"
+          fade
+          slide={{ direction: "up", offset: 8 }}
+          inView={false}
+        >
+          {ANSWER}
+        </MotionPreset>
       </MotionProvider>,
       {
         onRecoverableError: (error) => errors.push(error),
@@ -71,5 +91,5 @@ it("hydrates the initially expanded answer without a motion-preference markup mi
         /hydrated|hydration|server rendered|didn't match/i.test(message),
       ),
   ).toEqual([]);
-  expect(container.querySelector('[role="region"]')).toBe(serverAnswer);
+  expect(container.querySelector(".answer")).toBe(serverAnswer);
 });

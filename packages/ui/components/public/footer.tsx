@@ -13,22 +13,11 @@ interface FooterSection {
 const footerSections: FooterSection[] = [
   {
     title: "Organization",
-    links: [
-      { label: "Our Mission", href: "/about" },
-      { label: "Where We Work", href: "/where-we-work" },
-      { label: "Financial Integrity", href: "/financials" },
-      { label: "FAQ", href: "/faq" },
-    ],
+    links: [{ label: "Where We Work", href: "/where-we-work" }],
   },
   {
     title: "Giving",
-    links: [
-      { label: "Missionary Directory", href: "/workers" },
-      { label: "Ways to Give", href: "/ways-to-give" },
-      // Every gift has a recipient, so giving starts from the directory.
-      { label: "Make a Donation", href: "/workers" },
-      { label: "Donor Portal", href: "/donor-dashboard" },
-    ],
+    links: [{ label: "Donor Portal", href: "/donor-dashboard" }],
   },
 ];
 
@@ -151,14 +140,14 @@ export function Footer() {
       <div className="container-responsive">
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-8 sm:gap-10 lg:gap-12 mb-12 lg:mb-16">
           <div className="sm:col-span-2 lg:col-span-1 space-y-4 sm:space-y-6">
-            <Link href="/" className="flex items-center gap-2">
+            <div className="flex items-center gap-2">
               <div className="size-8 bg-invert-foreground text-invert rounded-lg flex items-center justify-center font-semibold text-sm">
                 GH
               </div>
               <span className="font-semibold text-lg tracking-tight">
                 GIVE<span className="font-light opacity-60">HOPE</span>
               </span>
-            </Link>
+            </div>
             <p className="text-invert-foreground/75 text-sm leading-relaxed max-w-xs">
               Explore missionary profiles, follow ministry updates and manage
               your giving.

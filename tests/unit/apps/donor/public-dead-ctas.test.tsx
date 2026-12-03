@@ -1,49 +1,21 @@
 /** @vitest-environment jsdom */
 
 import { cleanup, render, screen } from "@testing-library/react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { WaysToGiveClient } from "../../../../apps/donor/app/(public)/(hero)/ways-to-give/ways-to-give-client";
+import GlobalNotFound from "../../../../apps/donor/app/global-not-found";
+import PublicPageNotFound from "../../../../apps/donor/app/(public)/(solid)/not-found";
 import { Footer } from "../../../../packages/ui/components/public/footer";
 
 afterEach(cleanup);
 
-// The demo organization has no contact page, support inbox, phone line,
-// stock-transfer desk or legacy team. A public call to action either leads
-// somewhere real or isn't shown.
-describe("Ways to Give", () => {
-  it("only offers actions that lead somewhere", () => {
-    render(<WaysToGiveClient />);
-    expect(screen.queryAllByRole("button")).toEqual([]);
-    const hrefs = screen
-      .getAllByRole("link")
-      .map((link) => link.getAttribute("href"));
-    expect(hrefs).toEqual(["/workers", "/faq"]);
-    expect(
-      screen.getByRole("link", { name: /find a missionary/i }),
-    ).toBeTruthy();
-  });
-
-  it("describes online giving as it works today", () => {
-    render(<WaysToGiveClient />);
-    expect(
-      screen.getByText(
-        "Give a one-time gift by card to the missionary you choose.",
-      ),
-    ).toBeTruthy();
-    expect(
-      screen.getByRole("heading", { name: "Not available online yet" }),
-    ).toBeTruthy();
-  });
-
-  it("makes no claims the site can't back", () => {
-    const { container } = render(<WaysToGiveClient />);
-    const text = container.textContent ?? "";
-    expect(text).not.toMatch(/\(555\)/);
-    expect(text).not.toMatch(/crypto portal|with our tool|physical card/i);
-    expect(text).not.toMatch(/recurring monthly partnership/i);
-  });
-});
+function hrefsOf(html: string) {
+  const document = new DOMParser().parseFromString(html, "text/html");
+  return Array.from(document.querySelectorAll("a[href]"), (link) =>
+    link.getAttribute("href"),
+  );
+}
 
 describe("public footer", () => {
   it("links only to pages that exist, once each", () => {
@@ -51,11 +23,28 @@ describe("public footer", () => {
     const hrefs = screen
       .getAllByRole("link")
       .map((link) => link.getAttribute("href"));
-    expect(hrefs).not.toContain("/about#contact");
-    // A bare /checkout has no recipient; giving starts from the directory.
-    expect(hrefs).not.toContain("/checkout");
-    expect(screen.getAllByRole("link", { name: /donor portal/i })).toHaveLength(
-      1,
-    );
+    expect(hrefs).toEqual([
+      "/where-we-work",
+      "/donor-dashboard",
+      "https://asymmetric.al/",
+      "/privacy",
+      "/terms",
+      "/cookies",
+      "/help/about",
+    ]);
   });
+});
+
+describe("the donor not-found pages", () => {
+  it.each([
+    ["the app's not-found page", GlobalNotFound],
+    ["the public not-found page", PublicPageNotFound],
+  ] as const)(
+    "%s offers the donor portal, not a deleted page",
+    (_name, Page) => {
+      expect(hrefsOf(renderToStaticMarkup(<Page />))).toEqual([
+        "/donor-dashboard",
+      ]);
+    },
+  );
 });
