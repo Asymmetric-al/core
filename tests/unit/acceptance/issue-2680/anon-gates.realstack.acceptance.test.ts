@@ -10,6 +10,7 @@ import {
 } from "../../../../scripts/verify/field-policy-census.mjs";
 import {
   ANON_DEFINER_ALLOWLIST_PATH,
+  SESSION_CLAIM_REVIEW_PATH,
   TENANT_POLICY_EXCEPTIONS_PATH,
   TENANT_RLS_CATALOG_SQL,
   TENANT_RLS_EXCEPTIONS_PATH,
@@ -80,6 +81,11 @@ describe.skipIf(!ADMIN_URL)(
         json(TENANT_RLS_EXCEPTIONS_PATH),
         json(ANON_DEFINER_ALLOWLIST_PATH),
         json(TENANT_POLICY_EXCEPTIONS_PATH),
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        json(SESSION_CLAIM_REVIEW_PATH),
       ).failures;
     };
 
