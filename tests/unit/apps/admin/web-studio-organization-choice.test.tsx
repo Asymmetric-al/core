@@ -39,6 +39,9 @@ vi.mock("@asym/auth/context", () => ({
 vi.mock("@asym/api/auth/organization-choices", () => ({
   loadWebStudioOrganizationChoices: async () => state.choices,
 }));
+vi.mock("@asym/database/supabase/server", () => ({
+  readSessionSignal: async () => null,
+}));
 vi.mock("next/server", () => ({ connection: async () => undefined }));
 vi.mock("next/headers", () => ({
   cookies: async () => ({

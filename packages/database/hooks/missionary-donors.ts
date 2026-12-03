@@ -1,6 +1,10 @@
 "use client";
 
-import { useInfiniteQuery } from "@tanstack/react-query";
+import {
+  infiniteQueryOptions,
+  useInfiniteQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 
 import { ownApiFetch } from "@asym/database/own-api";
 
@@ -113,13 +117,14 @@ const MISSIONARY_DONOR_PAGE_SIZE = 50;
 
 async function fetchMissionaryDonorRowsPage(
   offset: number,
+  transport = ownApiFetch,
 ): Promise<MissionaryDonorRowsPage> {
   const searchParams = new URLSearchParams({
     limit: String(MISSIONARY_DONOR_PAGE_SIZE),
     offset: String(offset),
   });
 
-  const response = await ownApiFetch(`/api/missionary/donors?${searchParams}`, {
+  const response = await transport(`/api/missionary/donors?${searchParams}`, {
     headers: { accept: "application/json" },
   });
 
@@ -152,7 +157,8 @@ async function fetchMissionaryDonorRowsPage(
 export function useMissionaryDonorRows(
   missionaryId: string | null | undefined,
 ) {
-  const query = useInfiniteQuery({
+  const client = useQueryClient();
+  const options = infiniteQueryOptions({
     queryKey: ["donors", "missionary", missionaryId ?? null, "redacted"],
     queryFn: ({ pageParam }) => fetchMissionaryDonorRowsPage(pageParam),
     initialPageParam: 0,
@@ -160,6 +166,15 @@ export function useMissionaryDonorRows(
     enabled: Boolean(missionaryId),
     staleTime: 30_000,
   });
+
+  const query = useInfiniteQuery(options);
+  const refetchInBackground = (transport: typeof ownApiFetch) =>
+    client.fetchInfiniteQuery({
+      ...options,
+      staleTime: 0,
+      queryFn: ({ pageParam }) =>
+        fetchMissionaryDonorRowsPage(pageParam, transport),
+    });
 
   const data = query.data?.pages.flatMap((page) => page.donors) ?? [];
 
@@ -184,5 +199,6 @@ export function useMissionaryDonorRows(
     error: (query.error as Error | null) ?? null,
     dataUpdatedAt: query.dataUpdatedAt,
     refetch: query.refetch,
+    refetchInBackground,
   };
 }

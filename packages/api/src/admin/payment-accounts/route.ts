@@ -2,6 +2,7 @@ import { serverEnv } from "@asym/env";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
+import { databaseStaffRefusal } from "../../identity/staff-refusal";
 import { ensureJsonBody, toErrorResponse } from "../../shared/http-errors";
 import { withOperation } from "../../shared/with-operation";
 import { createStripeClient } from "../../stripe/client";
@@ -190,6 +191,8 @@ export function createPaymentAccountsHandlers(
 
         for (const res of [entitiesRes, bindingsRes, intentsRes]) {
           if (res.error) {
+            const staffRefusal = databaseStaffRefusal(res.error);
+            if (staffRefusal) return staffRefusal;
             return NextResponse.json(
               { error: res.error.message, requestId },
               { status: mapDatabaseErrorStatus(res.error.code) },
@@ -302,6 +305,8 @@ export function createPaymentAccountsHandlers(
         );
 
         if (intentRes.error || !intentRes.data) {
+          const staffRefusal = databaseStaffRefusal(intentRes.error);
+          if (staffRefusal) return staffRefusal;
           const status = mapDatabaseErrorStatus(intentRes.error?.code);
           return NextResponse.json(
             {
@@ -355,6 +360,8 @@ export function createPaymentAccountsHandlers(
           (row) => row.id === intent.legal_entity_id,
         );
         if (entitiesRes.error || !entity) {
+          const staffRefusal = databaseStaffRefusal(entitiesRes.error);
+          if (staffRefusal) return staffRefusal;
           return NextResponse.json(
             {
               error: "No legal entity with that id in this organization.",
@@ -417,7 +424,7 @@ export function createPaymentAccountsHandlers(
         );
       }
     },
-    { capability: "payments.manage_account" },
+    { freshProof: true, capability: "payments.manage_account" },
   );
 
   return { GET, POST };

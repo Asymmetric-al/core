@@ -1435,3 +1435,36 @@ ports them; it records each as an unexpected gap. The same merge raised the type
 rule on from 93,883 to 98,639: 3,419 more in tests, 976 in product code and 361 in scripts. Twelve pending entries
 were added for rule and workspace pairs that had no finding before, and one entry was dropped as clean (833 to
 844). Both effects follow from the new policy not gating lint yet: develop is written to ESLint's rules alone.
+
+## E83. Re-measurement on develop after the pause [X]
+
+On 1 December 2026, on Ubuntu, at develop `6cf20a1ea` after a frozen install, the pinned toolchain was unchanged
+and `bun run verify:typescript-toolchain` passed. With every policy rule on, typed lint reported 146,691 findings:
+34,641 in product code, 101,483 in tests and 10,567 in scripts and tooling, against 98,639 at the pause (E82) and
+103,251 at `eba558d56`. `anti-slop/require-readable-spacing` alone rose by 21,748, to 65,667. With the pending list
+applied, typed lint reported 136 findings: 7 from rules ESLint enforces today (five `react/purity` sites of LC-0 and
+two new `import/no-duplicates` in `packages/api/src/follower-requests`) and 129 in 50 rule and workspace pairs that
+have no pending entry. `lint-pending.mts` refuses such entries now that #2731 is on develop, so they are repaired, not
+recorded. The verifier also reported eight clean entries. `bun run lint:query` reported the four `no-rest-destructuring`
+findings in `packages/database/hooks/member-care.ts`. `typescript-programs.mts --check` and `eslint-parity.mts --check`
+both reported stale records. `oxfmt --check` listed 261 files to change (223 at FM-1). `bun run verify:comments` passed
+with 19,776 comments in 2,473 files. Typed lint took 25 s of wall time and 1.9 GB of peak memory.
+
+## E84. Upstream releases and defects on 1 December 2026 [X]
+
+Read from the npm registry, the published tarballs and the projects' GitHub releases and pull requests:
+
+- **Releases:** Ultracite 8.3.2, Oxlint 1.96.0 and Oxfmt 0.81.0 (30 November), TSRS 7.1.0-beta.tsrs7 (1 December) and
+  `oxlint-tsgolint` 7.0.2009. TypeScript's npm tags were `latest` 7.0.2 and `beta` 7.1.0-beta, with no 7.1 release
+  candidate yet.
+- **The anti-slop crash:** the plugin in Ultracite 8.3.2 is byte-identical to 8.3.0's (both tarballs hashed), so the
+  crash of TC-2 is not fixed upstream. One reading also found 8.3.1 identical and anti-slop#60 still open; that was not
+  re-checked.
+- **Landmines:** Ultracite 8.3.2's Landmines preset adds `SAFETY` to its comment allow-list.
+- **Coupling:**
+  - Ultracite 8.3.2 requires Oxlint 1.95 or later and changes four rules of its core preset.
+  - Oxlint 1.95 and later require `oxlint-tsgolint` 7.0.2008 or later.
+  - Oxlint 1.96.0 renames the type-aware backend's error messages (oxc#30198), which the launcher's crash check
+    matches today.
+- **No change:** Oxlint still has no `react/no-deprecated`; oxc#1022 names `typescript/no-deprecated` as its
+  equivalent. Its import patterns still match one depth (E81). JS plugins remain alpha and run no typed rules.

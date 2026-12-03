@@ -1,3 +1,4 @@
+import { fixtureSessionId } from "../shared/provider-session";
 import { randomUUID } from "node:crypto";
 
 import pg from "pg";
@@ -299,13 +300,19 @@ describe.skipIf(!ADMIN_URL)(
     ): Promise<Outcome> {
       await db.query("savepoint cmdorg_call");
       try {
+        const sessionId = await fixtureSessionId(
+          db,
+          "authenticated",
+          sub,
+          headers?.["x-asym-tenant"],
+        );
         await db.query(`set local role ${role}`);
         await db.query(
           `select set_config('request.jwt.claims', $1, true),
                   set_config('request.jwt.claim.sub', '', true),
                   set_config('request.headers', $2, true)`,
           [
-            JSON.stringify({ sub, role }),
+            JSON.stringify({ session_id: sessionId, sub, role }),
             Object.keys(headers).length > 0 ? JSON.stringify(headers) : "",
           ],
         );

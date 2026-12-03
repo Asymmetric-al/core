@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./bearer": "./bearer.ts",
     ".": "./index.ts",
     "./context": "./context.ts",
     "./permissions": "./permissions.ts",
@@ -13,6 +14,10 @@
     "./client-session": "./client-session.ts",
     "./session-profile": "./session-profile.ts",
     "./client-signout": "./client-signout.ts",
+    "./session-document": "./session-document.tsx",
+    "./staff-bearer-session": "./staff-bearer-session.ts",
+    "./staff-session": "./staff-session.ts",
+    "./mutation-admission": "./mutation-admission.ts",
     "./middleware": "./middleware.ts",
     "./resolve-user-role": "./resolve-user-role.ts",
     "./e2e-auth": "./e2e-auth.ts",

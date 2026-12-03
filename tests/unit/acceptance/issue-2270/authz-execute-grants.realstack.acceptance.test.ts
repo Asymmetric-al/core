@@ -17,6 +17,7 @@
  * those two rows; PUBLIC and anon stay excluded and every other set is the
  * spec's §1.2 set unchanged.
  */
+import { fixtureSessionId } from "../shared/provider-session";
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 
@@ -163,9 +164,10 @@ describe.skipIf(!ADMIN_URL)("#2270 authz EXECUTE grants (R)", () => {
   ) {
     await db.query("savepoint q");
     try {
+      const sessionId = await fixtureSessionId(db, role, sub);
       await db.query(`set local role ${role}`);
       await db.query(
-        "select set_config('request.jwt.claim.sub', $1, true), set_config('request.headers', $2, true)",
+        "select set_config('request.jwt.claims', $3, true), set_config('request.jwt.claim.sub', $1, true), set_config('request.headers', $2, true)",
         [
           sub ?? "",
           role === "authenticated" && sub
@@ -174,6 +176,7 @@ describe.skipIf(!ADMIN_URL)("#2270 authz EXECUTE grants (R)", () => {
                 "x-asym-assignment": staffRow,
               })
             : "",
+          sessionId ? JSON.stringify({ session_id: sessionId }) : "",
         ],
       );
       const r = await db.query(sql, sql.includes("$1") ? args : []);

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
+import { databaseStaffRefusal } from "../../identity/staff-refusal";
 import { ApiHttpError, ensureJsonBody } from "../../shared/http-errors";
 import { withOperation } from "../../shared/with-operation";
 
@@ -88,6 +89,8 @@ export const POST = withOperation(
     });
 
     if (error || !data) {
+      const staffRefusal = databaseStaffRefusal(error);
+      if (staffRefusal) return staffRefusal;
       if (error?.code === "40001") {
         return NextResponse.json(
           {
@@ -129,5 +132,5 @@ export const POST = withOperation(
       { status: 200, headers: NO_STORE_HEADERS },
     );
   },
-  { capability: "people.manage_members" },
+  { freshProof: true, capability: "people.manage_members" },
 );

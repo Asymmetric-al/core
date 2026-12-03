@@ -1,3 +1,4 @@
+import { fixtureSessionId } from "../shared/provider-session";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -212,9 +213,10 @@ describe.skipIf(!ADMIN_URL)(
       await db.query("savepoint wp6_sp");
       let succeeded = false;
       try {
+        const sessionId = await fixtureSessionId(db, role, caller.sub);
         await db.query(`set local role ${role}`);
         const claims = caller.sub
-          ? JSON.stringify({ sub: caller.sub, role })
+          ? JSON.stringify({ session_id: sessionId, sub: caller.sub, role })
           : "";
         await db.query(
           `select set_config('request.jwt.claims', $1, true),
@@ -1116,13 +1118,22 @@ describe.skipIf(!ADMIN_URL)(
             await blocker.query(params.blockerSql, params.blockerArgs);
 
             await caller.query("begin");
+            const sessionId = await fixtureSessionId(
+              caller,
+              "authenticated",
+              params.userId,
+            );
             await caller.query("set local role authenticated");
             await caller.query(
               `select set_config('request.jwt.claims', $1, true),
                       set_config('request.jwt.claim.sub', '', true),
                       set_config('request.headers', $2, true)`,
               [
-                JSON.stringify({ sub: params.userId, role: "authenticated" }),
+                JSON.stringify({
+                  session_id: sessionId,
+                  sub: params.userId,
+                  role: "authenticated",
+                }),
                 JSON.stringify({
                   "x-asym-tenant": params.tenantId,
                   "x-asym-assignment": params.membershipId,

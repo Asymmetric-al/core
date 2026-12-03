@@ -1,3 +1,4 @@
+import { fixtureSessionId } from "../shared/provider-session";
 import { randomUUID } from "node:crypto";
 
 import pg from "pg";
@@ -25,7 +26,14 @@ async function runAs(
 ): Promise<RawOutcome> {
   await client.query("savepoint sp_run_as");
   try {
+    const sessionId = await fixtureSessionId(
+      client,
+      role,
+      sub,
+      opts?.headers?.["x-asym-tenant"] ?? opts?.tenant,
+    );
     const claims: Record<string, unknown> = {
+      session_id: sessionId,
       role,
       ...(sub ? { sub } : {}),
       ...(opts?.aal ? { aal: opts.aal } : {}),
@@ -78,7 +86,14 @@ async function runCommittedAs(
 ): Promise<RawOutcome> {
   await client.query("begin");
   try {
+    const sessionId = await fixtureSessionId(
+      client,
+      role,
+      sub,
+      opts?.headers?.["x-asym-tenant"] ?? opts?.tenant,
+    );
     const claims: Record<string, unknown> = {
+      session_id: sessionId,
       role,
       ...(sub ? { sub } : {}),
       ...(opts?.aal ? { aal: opts.aal } : {}),

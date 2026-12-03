@@ -8,6 +8,7 @@
  * request.jwt.claim.sub, which current PostgREST no longer sets, stays empty,
  * so the guard resolves the caller from the JSON claims setting (AL-2674 A9).
  */
+import { fixtureSessionId } from "../shared/provider-session";
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 
@@ -103,10 +104,17 @@ export function asRole(db: pg.Client, id: Record<string, string>) {
   ): Promise<Outcome> => {
     await db.query("savepoint acc2674");
     try {
+      const sessionId = await fixtureSessionId(
+        db,
+        role,
+        caller.sub ? id[caller.sub] : null,
+        caller.headers?.["x-asym-tenant"],
+      );
       await db.query(`set local role ${role}`);
       const sub = caller.sub ? id[caller.sub]! : "";
       const claims = caller.sub
         ? JSON.stringify({
+            session_id: sessionId,
             sub,
             role,
             ...(caller.aal ? { aal: caller.aal } : {}),

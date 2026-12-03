@@ -6,7 +6,7 @@ import {
   type EveKillSwitchKey,
   type EveKillSwitchMutationResult,
 } from "@asym/api/eve/governance/types";
-import { ownApiFetch } from "@asym/database/own-api";
+import { backgroundApiFetch, ownApiFetch } from "@asym/database/own-api";
 import { useLocaleFormat } from "@asym/lib/hooks/use-locale-format";
 import {
   MetricCard,
@@ -127,8 +127,10 @@ const KILL_SWITCH_COPY: Record<
   },
 };
 
-async function loadEveGovernance(): Promise<EveGovernanceResponse> {
-  const response = await ownApiFetch("/api/admin/eve/governance", {
+async function loadEveGovernance(
+  fetcher = ownApiFetch,
+): Promise<EveGovernanceResponse> {
+  const response = await fetcher("/api/admin/eve/governance", {
     credentials: "same-origin",
     headers: { accept: "application/json" },
   });
@@ -831,7 +833,7 @@ export default function EveGovernancePage() {
   const queryClient = useQueryClient();
   const query = useQuery({
     queryKey: EVE_GOVERNANCE_QUERY_KEY,
-    queryFn: loadEveGovernance,
+    queryFn: () => loadEveGovernance(backgroundApiFetch),
     staleTime: 15_000,
     gcTime: 5 * 60_000,
     refetchInterval: 15_000,

@@ -10,6 +10,7 @@ import {
   warmUpRoutes,
   type AuthMailMembership,
 } from "./helpers/auth-mail";
+import { withOwner } from "./helpers/request-scope-reads";
 import { buildTenantPrefix } from "../../packages/auth/tenant-address";
 
 const TENANT_HOME = buildTenantPrefix(AUTH_MAIL_TENANT_ID, null);
@@ -274,10 +275,111 @@ test("Sign out other devices ends the other sessions through Core's route and ke
 
     await page.reload();
     await expect(page).toHaveURL(new URL(surface.settings, baseURL).toString());
-    await other.goto(surface.homePath);
+    await other.goto(surface.homePath).catch((error: Error) => {
+      if (!error.message.includes("net::ERR_ABORTED")) throw error;
+    });
     await expect(other).toHaveURL(/\/login(?:\?|$)/);
   } finally {
     await elsewhere.close();
     await deleteUser(env, userId);
+  }
+});
+
+test("a thirteen-hour session ends for staff and remains usable for a donor-only login", async ({
+  page,
+  baseURL,
+}, testInfo) => {
+  const surface = surfaceOf(testInfo.project.name);
+  test.skip(
+    surface?.membership.role === "missionary",
+    "The control in this case is donor-only.",
+  );
+  if (!surface || !env || !baseURL) return;
+  const email = uniqueTestEmail("n6-age-" + surface.membership.role);
+  const user = await createConfirmedUser(env, {
+    email,
+    password: PASSWORD,
+    membership: surface.membership,
+  });
+  try {
+    await signIn(page, email);
+    await expect(page).toHaveURL(new URL(surface.homePath, baseURL).href);
+    await withOwner(env, async (db) => {
+      const result = await db.query(
+        "update auth.sessions set created_at = clock_timestamp() - interval '13 hours' where user_id=$1",
+        [user],
+      );
+      expect(result.rowCount).toBe(1);
+    });
+    const res = await page.request.get(surface.homePath, { maxRedirects: 0 });
+    if (surface.membership.role === "staff") {
+      expect(res.status()).toBe(307);
+      expect(res.headers()["cache-control"]).toContain("no-store");
+      expect(new URL(res.headers().location!, baseURL).origin).toBe(
+        new URL(baseURL).origin,
+      );
+      expect(new URL(res.headers().location!, baseURL).pathname).toBe("/login");
+      const cookies = await page.context().cookies();
+      expect(
+        cookies.some((c) => SESSION.test(c.name) || c.name === "asym-session"),
+      ).toBe(false);
+    } else expect(res.status()).toBe(200);
+  } finally {
+    await deleteUser(env, user);
+  }
+});
+
+test("a background Eve poll expires an unattended staff session", async ({
+  page,
+  baseURL,
+}, testInfo) => {
+  test.skip(
+    testInfo.project.name !== "auth-mail-admin",
+    "Mission Control only.",
+  );
+  if (!baseURL || !env) return;
+  const email = uniqueTestEmail("idle-poll");
+  const user = await createConfirmedUser(env, {
+    email,
+    password: PASSWORD,
+    membership: {
+      role: "staff",
+      staffRole: "finance",
+      tenantId: AUTH_MAIL_TENANT_ID,
+    },
+  });
+  try {
+    await withOwner(env, (db) =>
+      db.query(
+        "update authz.memberships set is_tenant_admin=true where user_id=$1 and tenant_id=$2 and role='staff'",
+        [user, AUTH_MAIL_TENANT_ID],
+      ),
+    );
+    await signIn(page, email);
+    await expect(page).toHaveURL(new URL(TENANT_HOME, baseURL).href);
+    const marked = page.waitForRequest(
+      (req) =>
+        new URL(req.url()).pathname.endsWith("/api/admin/eve/governance") &&
+        req.headers()["x-asym-background"] === "1",
+    );
+    await page.goto(TENANT_HOME + "/settings/eve");
+    await marked;
+    await page.waitForLoadState("networkidle");
+    const expired = page.waitForResponse(
+      (res) =>
+        new URL(res.url()).pathname.includes("/api/admin/eve/") &&
+        res.request().headers()["x-asym-background"] === "1" &&
+        res.status() === 401,
+    );
+    await withOwner(env, async (db) => {
+      const aged = await db.query(
+        "update private.staff_sessions set last_seen_at=clock_timestamp()-interval '61 minutes' where session_id in (select id from auth.sessions where user_id=$1)",
+        [user],
+      );
+      expect(aged.rowCount).toBe(1);
+    });
+    expect((await expired).headers()["cache-control"]).toContain("no-store");
+  } finally {
+    await deleteUser(env, user);
   }
 });

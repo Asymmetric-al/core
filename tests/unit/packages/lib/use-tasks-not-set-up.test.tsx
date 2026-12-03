@@ -120,6 +120,13 @@ it("WP7 1e, issue 2835 point 2: under the notice the page asks again by itself w
     window.dispatchEvent(new Event("focus"));
     await new Promise((resolve) => setTimeout(resolve, 0));
   });
+  const calls = vi.mocked(globalThis.fetch).mock.calls;
+  expect(
+    new Headers(calls[0]?.[1]?.headers).get("x-asym-background"),
+  ).toBeNull();
+  expect(new Headers(calls.at(-1)?.[1]?.headers).get("x-asym-background")).toBe(
+    "1",
+  );
   await waitFor(() => expect(result.current.notSetUp).toBe(false));
   expect(result.current.tasks).toHaveLength(1);
 });

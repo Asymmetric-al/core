@@ -1,3 +1,4 @@
+import { createProviderSession } from "../shared/provider-session";
 import { createHash, randomUUID } from "node:crypto";
 
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -169,6 +170,7 @@ describe("AL-2680 WP7 PR 3: restore-as-draft (#2839 #2) and real-session RLS liv
       );
       SESSION_SPECS.set(token, {
         userId: person.id,
+        sessionId: await createProviderSession(s.admin, person.id),
         tenantId,
         assignmentId: person.assignmentId,
       });

@@ -17,6 +17,7 @@
  *
  * Owned by Acceptance. Implementers must not edit this file to satisfy their PR.
  */
+import { fixtureSessionId } from "../shared/provider-session";
 import { spawnSync } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
 import { existsSync, readdirSync } from "node:fs";
@@ -166,11 +167,17 @@ describe.skipIf(!ADMIN_URL)(
     async function as(who: Who, sql: string) {
       await db.query("savepoint q");
       try {
+        const sessionId = await fixtureSessionId(
+          db,
+          who.role,
+          who.user ? id[who.user] : null,
+        );
         await db.query(`set local role ${who.role}`);
         const t =
           who.tenant === undefined ? undefined : (id[who.tenant] ?? who.tenant);
         const claims = who.user
           ? JSON.stringify({
+              session_id: sessionId,
               sub: id[who.user],
               role: "authenticated",
               app_metadata: t === undefined ? {} : { tenant_id: t },

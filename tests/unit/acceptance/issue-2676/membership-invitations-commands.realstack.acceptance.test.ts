@@ -1,3 +1,4 @@
+import { fixtureSessionId } from "../shared/provider-session";
 import { randomUUID } from "node:crypto";
 
 import pg from "pg";
@@ -33,7 +34,14 @@ async function runAs(
         `set local lock_timeout = '${Math.floor(opts.lockTimeoutMs)}ms'`,
       );
     }
+    const sessionId = await fixtureSessionId(
+      client,
+      role,
+      sub,
+      opts?.headers?.["x-asym-tenant"] ?? opts?.tenant,
+    );
     const claims: Record<string, unknown> = {
+      session_id: sessionId,
       role,
       ...(sub ? { sub } : {}),
       ...(opts?.aal ? { aal: opts.aal } : {}),
@@ -92,7 +100,14 @@ async function runCommittedAs(
         `set local lock_timeout = '${Math.floor(opts.lockTimeoutMs)}ms'`,
       );
     }
+    const sessionId = await fixtureSessionId(
+      client,
+      role,
+      sub,
+      opts?.headers?.["x-asym-tenant"] ?? opts?.tenant,
+    );
     const claims: Record<string, unknown> = {
+      session_id: sessionId,
       role,
       ...(sub ? { sub } : {}),
       ...(opts?.aal ? { aal: opts.aal } : {}),

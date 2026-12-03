@@ -1,3 +1,4 @@
+import { getBearerToken } from "@asym/auth/bearer";
 import {
   getAuthContext,
   requestScopeOf,
@@ -34,19 +35,6 @@ const PRIVATE_NO_CACHE_HEADERS = {
   "Cache-Control": "private, no-cache",
   "X-Content-Type-Options": "nosniff",
 } as const;
-
-function getBearerToken(request: Request): string | null {
-  const authorizationHeader = request.headers.get("authorization")?.trim();
-  if (!authorizationHeader) {
-    return null;
-  }
-  const [scheme, ...tokenParts] = authorizationHeader.split(" ");
-  if (scheme?.toLowerCase() !== "bearer") {
-    return null;
-  }
-  const token = tokenParts.join(" ").trim();
-  return token || null;
-}
 
 function emptyResponse(status: 401 | 404 | 503): NextResponse {
   return new NextResponse(null, {
