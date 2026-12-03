@@ -20,6 +20,8 @@ const NOTHING_SENT: Readonly<Record<string, string>> = {
     "The earlier send of this receipt ended without an answer from the provider, so whether it reached the donor is not known. This action sent nothing; check the email send log for this gift.",
   in_progress:
     "This receipt is being sent now, so this action sent nothing. Reload to see whether it went out.",
+  bounced:
+    "This receipt bounced or was reported as spam, so this action sent nothing. Check the email send log for this gift.",
 };
 
 export async function executeResendReceipt<TContribution>(
