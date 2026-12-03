@@ -311,6 +311,49 @@ describe("issue 2760: tenant email keys read with a current and a previous key",
     },
   );
 
+  it("refuses as a format error a value whose IV is not 12 bytes or whose tag is not 16 bytes, and still reads a value the base build wrote", () => {
+    const key = newKey();
+    const plain = newApiKey();
+    const fromBase = v1Value(key, plain);
+    const current = as({ current: key }, () => encryptResendApiKey(plain));
+    const cut = (value: string, index: number, bytes: number) => {
+      const parts = value.split(":");
+      parts[index] = Buffer.from(parts[index]!, "base64url")
+        .subarray(0, bytes)
+        .toString("base64url");
+      return parts.join(":");
+    };
+
+    expect(as({ current: key }, () => decryptResendApiKey(fromBase))).toBe(
+      plain,
+    );
+    expect(as({ current: key }, () => decryptResendApiKey(current))).toBe(
+      plain,
+    );
+    for (const [label, value] of [
+      ["v2, 12-byte tag", cut(current, 3, 12)],
+      ["v2, 4-byte tag", cut(current, 3, 4)],
+      ["v1, 12-byte tag", cut(fromBase, 2, 12)],
+      ["v1, 4-byte tag", cut(fromBase, 2, 4)],
+      ["v2, 8-byte IV", cut(current, 2, 8)],
+      ["v1, 8-byte IV", cut(fromBase, 1, 8)],
+    ] as const) {
+      let refusal: unknown = null;
+      try {
+        as({ current: key }, () => decryptResendApiKey(value));
+      } catch (error) {
+        refusal = error;
+      }
+      expect({ label, refusal }).toMatchObject({
+        label,
+        refusal: {
+          status: 500,
+          message: "Stored tenant API key format is invalid.",
+        },
+      });
+    }
+  });
+
   it("still decrypts a value stored before the change (v1), under every configuration that holds the original key", () => {
     const steps = documentedSteps();
     const stored = v1Value(steps.before.current, "re_from_before");
