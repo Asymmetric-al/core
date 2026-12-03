@@ -1,0 +1,151 @@
+/**
+ * Strict flat-row Supabase reads for both test trees (a `packages/api` test
+ * cannot import root `tests/fixtures`: TS6059). Throws, naming the syntax, on
+ * an unknown table, an embed, alias, cast or JSON path, select options and a
+ * dotted column (an embedded resource); embeds and `or()` belong to
+ * query-shape tests and the real stack. Missing methods (`gte`, `or`) are
+ * TypeErrors.
+ */
+type Row = Record<string, unknown>;
+type Failure = { code?: string; message: string };
+type Result = { data: unknown; error: Failure | null };
+type Sort = { column: string; ascending: boolean; nullsFirst: boolean };
+type OrderOptions = { ascending?: boolean; nullsFirst?: boolean };
+
+const NOT_ONE_ROW = { code: "PGRST116", message: "not exactly one row" };
+const ELSEWHERE =
+  "is not modelled: assert the query shape or use the real stack";
+
+function refuse(table: string, what: string): never {
+  throw new Error(`strict table fake: ${what} on "${table}" ${ELSEWHERE}`);
+}
+
+const compareValues = (a: unknown, b: unknown) =>
+  typeof a === "number" && typeof b === "number"
+    ? a - b
+    : String(a).localeCompare(String(b));
+
+export class StrictTableQuery implements PromiseLike<Result> {
+  private readonly filters: Array<(row: Row) => boolean> = [];
+  private readonly sorts: Sort[] = [];
+  private bounds: [number, number] = [0, Infinity];
+  private max = Infinity;
+  private mode: "many" | "single" | "maybe" = "many";
+
+  constructor(
+    private readonly table: string,
+    private readonly rows: readonly Row[],
+    private readonly options: { cap?: number | null; failure?: Failure } = {},
+  ) {}
+
+  private column(method: string, column: string) {
+    if (column.includes(".")) refuse(this.table, `${method}("${column}")`);
+    return column;
+  }
+  private where(method: string, column: string, keep: (v: unknown) => boolean) {
+    const key = this.column(method, column);
+    this.filters.push((row) => keep(row[key] ?? null));
+    return this;
+  }
+
+  select(columns = "*", options?: object) {
+    if (options) refuse(this.table, `select(…, ${JSON.stringify(options)})`);
+    for (const part of columns.split(/,(?![^(]*\))/).map((name) => name.trim()))
+      if (/[().!:]|->/.test(part)) refuse(this.table, `select "${part}"`);
+    return this;
+  }
+  eq(column: string, value: unknown) {
+    return this.where("eq", column, (cell) => cell === value);
+  }
+  neq(column: string, value: unknown) {
+    return this.where("neq", column, (cell) => cell !== value);
+  }
+  in(column: string, values: readonly unknown[]) {
+    return this.where("in", column, (cell) => values.includes(cell));
+  }
+  is(column: string, value: unknown) {
+    return this.where("is", column, (cell) => cell === value);
+  }
+  not(column: string, operator: string, value: unknown) {
+    if (operator !== "is" || value !== null)
+      refuse(this.table, `not("${column}", "${operator}", …)`);
+    return this.where("not", column, (cell) => cell !== null);
+  }
+  order(column: string, options: OrderOptions = {}) {
+    const key = this.column("order", column);
+    const ascending = options.ascending ?? true;
+    const nullsFirst = options.nullsFirst ?? !ascending;
+    this.sorts.push({ column: key, ascending, nullsFirst });
+    return this;
+  }
+  range(from: number, to: number) {
+    this.bounds = [from, to + 1];
+    return this;
+  }
+  limit(count: number) {
+    this.max = count;
+    return this;
+  }
+  single() {
+    this.mode = "single";
+    return this;
+  }
+  maybeSingle() {
+    this.mode = "maybe";
+    return this;
+  }
+
+  private compareRows(a: Row, b: Row) {
+    for (const { column, ascending, nullsFirst } of this.sorts) {
+      const left = a[column] ?? null;
+      const right = b[column] ?? null;
+      if (left === right) continue;
+      if (left === null || right === null)
+        return (left === null) === nullsFirst ? -1 : 1;
+      const order = compareValues(left, right) * (ascending ? 1 : -1);
+      if (order !== 0) return order;
+    }
+    return 0;
+  }
+
+  private result(): Result {
+    if (this.options.failure)
+      return { data: null, error: this.options.failure };
+    const rows = this.rows
+      .filter((row) => this.filters.every((keep) => keep(row)))
+      .sort((a, b) => this.compareRows(a, b))
+      .slice(...this.bounds)
+      .slice(0, Math.min(this.max, this.options.cap ?? Infinity));
+    if (this.mode === "many") return { data: rows, error: null };
+    if (rows.length === 1) return { data: rows[0], error: null };
+    if (this.mode === "maybe" && !rows.length)
+      return { data: null, error: null };
+    return { data: null, error: NOT_ONE_ROW };
+  }
+
+  then<A = Result, B = never>(
+    resolve?: ((value: Result) => A | PromiseLike<A>) | null,
+    reject?: ((reason: unknown) => B | PromiseLike<B>) | null,
+  ): PromiseLike<A | B> {
+    return Promise.resolve(this.result()).then(resolve, reject);
+  }
+}
+
+/** `cap` cuts every response; a table in `failures` answers with its error. */
+export function strictTableClient(
+  tables: Record<string, readonly Row[]>,
+  options: { cap?: number | null; failures?: Record<string, Failure> } = {},
+) {
+  const calls: string[] = [];
+  return {
+    calls,
+    from(table: string) {
+      calls.push(`from:${table}`);
+      const failure = options.failures?.[table];
+      if (!tables[table] && !failure)
+        throw new Error(`strict table fake: unknown table "${table}"; seed it`);
+      const query = { cap: options.cap ?? null, ...(failure && { failure }) };
+      return new StrictTableQuery(table, tables[table] ?? [], query);
+    },
+  };
+}

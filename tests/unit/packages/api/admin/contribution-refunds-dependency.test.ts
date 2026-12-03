@@ -977,9 +977,18 @@ describe("contribution refundContribution dependency", () => {
       });
       expect(isFailedProviderOutcomeStatus(outcome.status)).toBe(false);
       expect(
-        stagedGift.status,
-        "a full refund must persist the retained staged gift as refunded",
-      ).toBe("refunded");
+        stagedGift,
+        "a full refund must persist the retained staged gift as refunded and record a full refund",
+      ).toMatchObject({
+        status: "refunded",
+        metadata: { latestRefund: { fullRefund: true } },
+      });
+      expect(
+        stub.stagedGiftAuditEvents,
+        "the retained staged gift audit must classify a full refund as full",
+      ).toMatchObject([
+        { staged_gift_id: stagedGift.id, action: "staged_gift_refunded" },
+      ]);
     });
 
     it("unions the created refund id with stored and charge-reported refund ids", async () => {

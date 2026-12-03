@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { listDonorWallet } from "../../../../../packages/api/src/donor-portal/wallet";
+import { strictTableClient } from "../../../../../packages/api/tests/fixtures/strict-table-client";
 
 const card = (
   id: string,
@@ -64,14 +65,22 @@ function fakeStripe(options: {
 }
 
 function fakeDb(
-  pledges: Array<{ id: string; stripe_payment_method_id: string | null }>,
+  pledges: Array<{
+    id: string;
+    stripe_payment_method_id: string | null;
+    donor_id?: string;
+    tenant_id?: string;
+    status?: string;
+  }>,
 ) {
-  const chain = {
-    select: () => chain,
-    eq: () => chain,
-    in: async () => ({ data: pledges, error: null }),
-  };
-  return { from: vi.fn(() => chain) } as never;
+  return strictTableClient({
+    donor_pledges: pledges.map((pledge) => ({
+      donor_id: "donor-1",
+      tenant_id: "tenant-1",
+      status: "active",
+      ...pledge,
+    })),
+  }) as never;
 }
 
 const donor = { id: "donor-1", stripe_customer_id: "cus_1" };
@@ -160,6 +169,44 @@ describe("listDonorWallet", () => {
       tenantId: "tenant-1",
     });
     expect(wallet.methods[0].recurringGiftIds).toEqual([]);
+  });
+
+  it("links a card only to this donor's active or paused recurring gifts in this organization", async () => {
+    const wallet = await listDonorWallet({
+      stripe: fakeStripe({
+        methods: [card("pm_shared", "visa", "4242", [12, 2028])],
+        defaultId: "pm_shared",
+      }),
+      supabaseAdmin: fakeDb([
+        { id: "pledge-active", stripe_payment_method_id: "pm_shared" },
+        {
+          id: "pledge-paused",
+          stripe_payment_method_id: "pm_shared",
+          status: "paused",
+        },
+        {
+          id: "pledge-cancelled",
+          stripe_payment_method_id: "pm_shared",
+          status: "cancelled",
+        },
+        {
+          id: "pledge-of-donor-2",
+          stripe_payment_method_id: "pm_shared",
+          donor_id: "donor-2",
+        },
+        {
+          id: "pledge-in-tenant-2",
+          stripe_payment_method_id: "pm_shared",
+          tenant_id: "tenant-2",
+        },
+      ]),
+      donor,
+      tenantId: "tenant-1",
+    });
+    expect(
+      wallet.methods.map((method) => method.recurringGiftIds),
+      "donor-1's card in tenant-1 lists only donor-1's live recurring gifts there, never donor-2's, tenant-2's or a cancelled one",
+    ).toEqual([["pledge-active", "pledge-paused"]]);
   });
 
   it("says there is nothing to show when no Stripe customer is linked", async () => {
