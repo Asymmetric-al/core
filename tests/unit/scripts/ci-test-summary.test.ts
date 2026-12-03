@@ -113,6 +113,69 @@ it("reports an unexpected browser case with its project, config and line", () =>
   expect(text).not.toContain("expected pass");
 }, 30_000);
 
+function runBrowserFixture(name: string, config: string, spec: string) {
+  const root = mkdtempSync(path.join(tmpdir(), name));
+  roots.push(root);
+  const summary = path.join(root, "summary.md");
+  const runner = path.resolve("node_modules/@playwright/test");
+  writeFileSync(
+    path.join(root, "playwright.config.cjs"),
+    `module.exports = { reporter: [["list"], [${JSON.stringify(path.resolve("scripts/ci/guarded-failure-summary.cjs"))}]], projects: [{name: "sample project"}], ${config} }`,
+  );
+  writeFileSync(
+    path.join(root, "sample.spec.cjs"),
+    `const { test } = require(${JSON.stringify(runner)});\n${spec}`,
+  );
+  const result = spawnSync(
+    process.execPath,
+    [path.join(runner, "cli.js"), "test", "-c", "playwright.config.cjs"],
+    {
+      cwd: root,
+      env: { ...process.env, GITHUB_STEP_SUMMARY: summary },
+      encoding: "utf8",
+    },
+  );
+  return {
+    status: result.status,
+    text: existsSync(summary) ? readFileSync(summary, "utf8") : "",
+  };
+}
+
+it("names a browser case that passed only on retry in a passing run", () => {
+  const { status, text } = runBrowserFixture(
+    "core-browser-flaky-",
+    "retries: 1",
+    [
+      'test("passes first time", () => {});',
+      'test("fails once", ({}, info) => { if (info.retry === 0) throw new Error("first attempt"); });',
+      'test.skip("skipped on purpose", () => {});',
+    ].join("\n"),
+  );
+  expect(status).toBe(0);
+  expect(text).toContain(
+    "Run complete (passed): 1 flaky, 1 passed, 1 skipped.",
+  );
+  expect(text).toContain("sample.spec.cjs:3 [sample project] fails once");
+  expect(text).toMatch(/attempt 1 failed in [\d.]+ s; attempt 2 passed in/);
+  expect(text).not.toContain("### Failed tests");
+}, 120_000);
+
+it("reports a browser run cut off by its global timeout as incomplete", () => {
+  const { status, text } = runBrowserFixture(
+    "core-browser-timedout-",
+    "globalTimeout: 2000",
+    [
+      'test("quick", () => {});',
+      'test("outlives the run", () => new Promise((resolve) => setTimeout(resolve, 20000)));',
+      'test("never reached", () => {});',
+    ].join("\n"),
+  );
+  expect(status).toBe(1);
+  expect(text).toContain("Run incomplete (timedout)");
+  expect(text).toContain("outlives the run");
+  expect(text).not.toMatch(/\b0 flaky/);
+}, 120_000);
+
 function reporterFixture() {
   const root = mkdtempSync(path.join(tmpdir(), "optional-summary-"));
   roots.push(root);
