@@ -1,0 +1,170 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import {
+  D_A,
+  donorRequest,
+  hostRow,
+  resetOnMode,
+  TA,
+  USER_D,
+} from "./donor-admission/fixtures";
+
+import type { Answer } from "./donor-admission/fixtures";
+
+// N5 part 2 invariant 3 (decision of 2 December) and WP7 4a's additions 2
+// and 5 (AL-2671): `/` on Core's donor name never renders. It answers a
+// same-origin, root-relative, no-store redirect: `/login` signed out,
+// `/donor-dashboard` for a donor and `/no-access` for anyone else, in one
+// step. An organization's active name keeps WP7's own answer for `/`.
+
+const state = vi.hoisted(() => ({
+  userId: null as string | null,
+  rows: [] as unknown[],
+  refreshCookie: false,
+  sessionReads: 0,
+  lookups: [] as string[],
+  lookupClients: 0,
+  offMode: false,
+  answer: (() => ({ data: [], error: null })) as (
+    host: string,
+    callIndex: number,
+  ) => Answer,
+}));
+
+vi.mock("@asym/database/supabase/config", () => ({
+  getSupabasePublicConfig: () => ({
+    url: "https://example.supabase.co",
+    key: "anon-key",
+    keyType: "anon",
+  }),
+}));
+
+vi.mock("@supabase/ssr", () => ({
+  createServerClient: () => ({
+    auth: {
+      getUser: async () => {
+        state.sessionReads += 1;
+        return { data: { user: state.userId ? { id: state.userId } : null } };
+      },
+      signOut: async () => ({ error: null }),
+    },
+    rpc: async (fn: string) => {
+      if (fn === "current_user_assignments") {
+        return { data: state.rows, error: null };
+      }
+      if (fn === "check_staff_session") {
+        return { data: { state: "unrestricted" }, error: null };
+      }
+      throw new Error(fn);
+    },
+  }),
+}));
+
+vi.mock("@supabase/supabase-js", () => ({
+  createClient: () => ({
+    rpc: (fn: string, args: { p_host: string }) => {
+      if (fn !== "resolve_verified_host") throw new Error(fn);
+      state.lookups.push(args.p_host);
+      return {
+        abortSignal: () => Promise.resolve(state.answer(args.p_host, 1)),
+      };
+    },
+  }),
+}));
+
+const donor = await import("../../../apps/donor/proxy");
+
+const STAFF_A = {
+  ...D_A,
+  id: "00000000-0000-4000-8000-000000000999",
+  role: "staff",
+  staff_role: "admin",
+};
+const SESSION = { headers: { cookie: "sb-example-auth-token=x" } };
+const ACTIVE = "active.hope-mission.org";
+
+function reset(mode: "off" | "on") {
+  if (mode === "on") resetOnMode(state);
+  else vi.stubEnv("CORE_SERVE_UNDER_PATHS", "");
+  state.userId = null;
+  state.rows = [];
+  state.refreshCookie = false;
+  state.sessionReads = 0;
+  state.lookups = [];
+  state.answer = (host) =>
+    host === ACTIVE ? hostRow(TA) : { data: [], error: null };
+}
+
+function expectRootRedirect(response: Response, location: string) {
+  expect(response.status).toBe(307);
+  expect(response.headers.get("location")).toBe(location);
+  expect(response.headers.get("cache-control")).toBe("no-store");
+  expect(response.headers.get("x-middleware-rewrite")).toBeNull();
+  expect(response.headers.get("x-middleware-next")).toBeNull();
+}
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
+describe.each(["off", "on"] as const)("routing mode %s", (mode) => {
+  beforeEach(() => reset(mode));
+
+  it.each(["localhost:25160", "give.asymmetric.al"])(
+    "Core's donor root on %s sends a signed-out visitor to /login",
+    async (host) => {
+      for (const method of ["GET", "HEAD"]) {
+        expectRootRedirect(
+          await donor.proxy(donorRequest(host, "/", { method })),
+          "/login",
+        );
+      }
+      expectRootRedirect(
+        await donor.proxy(donorRequest(host, "/?next=%2F%2Fevil.example")),
+        "/login",
+      );
+      expect(state.lookups).toEqual([]);
+    },
+  );
+
+  it("sends a signed-in donor to /donor-dashboard", async () => {
+    state.userId = USER_D;
+    state.rows = [D_A];
+    expectRootRedirect(
+      await donor.proxy(donorRequest("give.asymmetric.al", "/", SESSION)),
+      "/donor-dashboard",
+    );
+  });
+
+  it("sends a signed-in person with no donor row to /no-access in one step", async () => {
+    for (const rows of [[], [STAFF_A]]) {
+      state.userId = USER_D;
+      state.rows = rows;
+      expectRootRedirect(
+        await donor.proxy(donorRequest("give.asymmetric.al", "/", SESSION)),
+        "/no-access",
+      );
+    }
+  });
+
+  it("a signed-in person refused the donor area lands on /no-access, never back on /", async () => {
+    state.userId = USER_D;
+    state.rows = [STAFF_A];
+    const response = await donor.proxy(
+      donorRequest("give.asymmetric.al", "/donor-dashboard", SESSION),
+    );
+    expect(response.status).toBe(307);
+    expect(new URL(response.headers.get("location")!).pathname).toBe(
+      "/no-access",
+    );
+  });
+
+  it("an organization's active name keeps its own answer for / without a session read or a Core redirect", async () => {
+    state.userId = USER_D;
+    state.rows = [D_A];
+    const response = await donor.proxy(donorRequest(ACTIVE, "/", SESSION));
+    expect(response.headers.get("location")).toBeNull();
+    expect(response.headers.get("x-middleware-next")).toBe("1");
+    expect(state.sessionReads).toBe(0);
+  });
+});
