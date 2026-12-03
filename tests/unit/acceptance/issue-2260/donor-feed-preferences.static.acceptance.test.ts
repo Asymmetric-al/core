@@ -59,10 +59,8 @@ describe("#2260 static (17-20)", () => {
   // reads the token claim"): the route took its tenant from the token's
   // app_metadata claim; it now takes the request's resolved donor
   // assignment's, and reads no claim at all.
-  it(`19: ${H.ROUTE}: no default/literal tenant, email lookup or admin client; tenant from the resolved assignment, no claim (D-18: AL-2671 ruling-pin-tax Q2)`, () => {
+  it(`19: ${H.ROUTE}: no default/literal tenant, email lookup or admin client, no claim (D-18: AL-2671 ruling-pin-tax Q2); the tenant from the resolved assignment is proven by the two-tenant handler cases in tests/unit/packages/api/feed-preferences.test.ts, not by a source-expression matcher (#2706)`, () => {
     const src = H.read(H.ROUTE);
-    expect(src).toMatch(/\bgetAuthContext\(request\)/);
-    expect(src).toMatch(/auth\.isAuthenticated \? auth\.tenantId : null/);
     expect(src).not.toMatch(/app_metadata|user_metadata|getClaims\(/);
     expect(src).not.toMatch(
       /DEFAULT_TENANT_ID|00000000-0000-0000-0000-000000000001|\.eq\(\s*["'`]email["'`]|\b(get|create)AdminClient\s*\(/,

@@ -128,18 +128,11 @@ describe("#2254 migration text", () => {
     );
     expect(hits).toEqual([]);
   });
-  it("criterion 11 + Q7: no receipt table, no donations trigger, no merged_into_donor_id", () => {
+  it("criterion 11 + Q7: no receipt table, no donations trigger, no merged_into_donor_id (merge-candidates test byte pin retired per #2706)", () => {
     expect(migrationSql(), migrationFile()).not.toMatch(
       /CREATE\s+TABLE|\breceipt|\bdonations\b|merged_into_donor_id/i,
     );
     expect(migrationSql()).not.toMatch(/donor_merge_(?:redirects|candidates)/i);
-    expect(
-      sha256(
-        readFileSync(
-          "tests/unit/supabase/donor-matching-merge-candidates-migration.test.ts",
-        ),
-      ),
-    ).toBe("fa3fb727381f37e5462026b0a0881e78fa7b67f88423ea291953dd14290ec83f");
   });
   it("criterion 12: grep gate, no lower(email)/toLowerCase email normalization in new identity code", () => {
     const files = [
