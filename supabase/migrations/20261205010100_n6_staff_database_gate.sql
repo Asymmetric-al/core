@@ -51,6 +51,68 @@ BEGIN
 END;
 $function$;
 
+CREATE OR REPLACE FUNCTION authz.caller_assignment(
+  p_tenant_id UUID,
+  p_role authz.membership_role
+)
+RETURNS UUID
+LANGUAGE plpgsql
+STABLE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+DECLARE
+  v_user UUID := auth.uid();
+  v_tenant UUID := authz.request_tenant_id();
+  v_named UUID := tenant_guard.request_assignment_id();
+  v_id UUID;
+  v_role authz.membership_role;
+  v_rows BIGINT;
+BEGIN
+  IF v_user IS NULL OR p_tenant_id IS NULL OR p_role IS NULL THEN
+    RETURN NULL;
+  END IF;
+  IF v_tenant IS NULL OR v_tenant <> p_tenant_id THEN
+    RETURN NULL;
+  END IF;
+
+  SELECT m.id, m.role, pg_catalog.count(*) OVER ()
+    INTO v_id, v_role, v_rows
+    FROM authz.memberships AS m
+    JOIN public.tenants AS t ON t.id = m.tenant_id AND t.status = 'active'
+   WHERE m.user_id = v_user
+     AND m.tenant_id = p_tenant_id
+     AND m.is_active
+     AND m.revoked_at IS NULL
+     AND (v_named IS NULL OR m.id = v_named)
+   LIMIT 1;
+
+  IF v_rows IS DISTINCT FROM 1 OR v_role IS DISTINCT FROM p_role OR (
+    v_role = 'staff' AND NOT private.staff_session_is_current(v_user, private.staff_request_session_id())
+  ) THEN
+    RETURN NULL;
+  END IF;
+  RETURN v_id;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION authz.caller_tenant_ids()
+RETURNS SETOF UUID
+LANGUAGE sql
+STABLE
+PARALLEL SAFE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+  SELECT DISTINCT m.tenant_id
+    FROM authz.memberships AS m
+    JOIN public.tenants AS t ON t.id = m.tenant_id AND t.status = 'active'
+   WHERE m.user_id = auth.uid()
+     AND m.is_active
+     AND m.revoked_at IS NULL
+     AND (m.role <> 'staff' OR (SELECT private.staff_session_is_current(auth.uid(), private.staff_request_session_id())));
+$$;
+
 -- Command callers can select a donor assignment while holding a staff role elsewhere.
 CREATE FUNCTION private.staff_session_required(p_user uuid, p_session uuid)
 RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
