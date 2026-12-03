@@ -26,6 +26,7 @@ function failedRequest(overrides: Partial<Shape> = {}): Request {
     ...overrides,
   };
   return {
+    response: async () => ({ status: () => 200 }),
     method: () => shape.method,
     url: () => shape.url,
     resourceType: () => shape.resourceType,
@@ -92,6 +93,28 @@ describe("AL-2675 WP2c part 2a, F9: an /operator request the browser dropped", (
       expect(get).not.toHaveBeenCalled();
     },
   );
+
+  it("distinguishes an aborted operator document with no response headers from a reply that still needs inspection", async () => {
+    const request = failedRequest({
+      navigation: true,
+      resourceType: "document",
+      headers: {},
+    });
+    const { api, get } = replayAnswering(200);
+    const empty = Object.assign(request, { response: async () => null });
+    expect(
+      await readFailedRequest(api, empty, "GET /operator", true),
+    ).toMatchObject({ named: true, text: null, noBrowserResponse: true });
+    const withHeaders = failedRequest({
+      navigation: true,
+      resourceType: "document",
+      headers: {},
+    });
+    expect(
+      await readFailedRequest(api, withHeaders, "GET /operator", true),
+    ).not.toHaveProperty("noBrowserResponse");
+    expect(get).not.toHaveBeenCalled();
+  });
 
   it.each([307, 404, 500])(
     "counts a re-read answering %i as unreadable, failing with its path",
