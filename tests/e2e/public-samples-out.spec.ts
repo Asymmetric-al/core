@@ -9,6 +9,8 @@ const SAMPLE_ADDRESSES = [
   "/financials",
   "/ways-to-give",
   "/workers",
+  "/where-we-work",
+  "/workers/miss-001",
 ] as const;
 
 const DELETED = new Set<string>(SAMPLE_ADDRESSES);
@@ -34,8 +36,6 @@ const PUBLIC_PAGES_LEFT = [
   "/terms",
   "/cookies",
   "/help/about",
-  "/where-we-work",
-  "/workers/miss-001",
   "/missing-public-page-fixture",
   ...SAMPLE_ADDRESSES,
 ] as const;
@@ -54,7 +54,12 @@ function isDeletedPath(pathname: string): boolean {
     pathname.length > 1 && pathname.endsWith("/")
       ? pathname.slice(0, -1)
       : pathname;
-  return DELETED.has(path) || path === "/sign" || path.startsWith("/sign/");
+  return (
+    DELETED.has(path) ||
+    path.startsWith("/workers/") ||
+    path === "/sign" ||
+    path.startsWith("/sign/")
+  );
 }
 
 async function linksToDeletedAddresses(page: Page): Promise<string[]> {
@@ -79,7 +84,7 @@ async function settle(page: Page) {
   await expect(page.locator("#__next_error__")).toHaveCount(0);
 }
 
-test.describe("the six sample addresses answer not found", () => {
+test.describe("the sample addresses answer not found", () => {
   for (const address of SAMPLE_ADDRESSES) {
     test(`${address} answers the app's own not-found page, with no redirect and no error page`, async ({
       page,
