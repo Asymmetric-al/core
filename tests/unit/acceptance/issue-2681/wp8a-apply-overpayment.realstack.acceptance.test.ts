@@ -30,6 +30,23 @@ const paths = [
   { name: "canceled linked intent", match: "linked", effect: "canceled" },
 ] as const;
 
+type EventTerms = {
+  extraCents: number;
+  currency?: string;
+  receivedDelta?: number;
+};
+
+const overpayment = {
+  name: "one cent above the expected amount",
+  extraCents: 1,
+};
+
+const linkedPaymentRefusals: (EventTerms & { name: string })[] = [
+  overpayment,
+  { name: "currency eur for a usd intake", extraCents: 0, currency: "eur" },
+  { name: "amount_received one cent short", extraCents: 0, receivedDelta: -1 },
+];
+
 async function paymentState(db: pg.Client, tenant: string) {
   const { tasks, intakes: _intakes, ...payment } = await moneyRows(db, tenant);
   const { rows } = await db.query(
@@ -70,7 +87,7 @@ describe.skipIf(!ADMIN_URL)(
 
     async function prepareEvent(
       path: (typeof paths)[number],
-      extraCents: number,
+      { extraCents, currency = "usd", receivedDelta = 0 }: EventTerms,
     ) {
       const { A: side } = await seedTwoTenants(db);
       const intake = await lineIntake(db, side);
@@ -122,17 +139,23 @@ describe.skipIf(!ADMIN_URL)(
         type: `payment_intent.${path.effect}`,
         pi,
         amount: expectedAmount + extraCents,
-        received: path.effect === "succeeded" ? intake.amount : 0,
-        currency: "usd",
+        received:
+          path.effect === "succeeded" ? intake.amount + receivedDelta : 0,
+        currency,
         metadata,
       });
       return { intake, event, repairCaseId };
     }
 
     describe.each(paths)("$name", (path) => {
-      it("refuses one cent above the expected amount and leaves money unchanged", () =>
+      const refusals =
+        path.match === "linked" && path.effect === "succeeded"
+          ? linkedPaymentRefusals
+          : [overpayment];
+
+      it.each(refusals)("refuses $name and leaves money unchanged", (refusal) =>
         inTx(db, async () => {
-          const { intake, event } = await prepareEvent(path, 1);
+          const { intake, event } = await prepareEvent(path, refusal);
           const before = await paymentState(db, intake.side.tenant);
           const contradiction = {
             outcome: "contradiction",
@@ -141,7 +164,7 @@ describe.skipIf(!ADMIN_URL)(
 
           expect(
             await work(db, event.id),
-            "one cent above the expected amount must be refused as amount_mismatch",
+            `${refusal.name} must be refused as amount_mismatch`,
           ).toMatchObject(contradiction);
           expect(await eventRow(db, event.id)).toMatchObject({
             processing_status: "processed",
@@ -168,11 +191,14 @@ describe.skipIf(!ADMIN_URL)(
               payment_object_id: event.pi,
             },
           });
-        }));
+        }),
+      );
 
       it("accepts the exact expected amount on the matching path", () =>
         inTx(db, async () => {
-          const { intake, event, repairCaseId } = await prepareEvent(path, 0);
+          const { intake, event, repairCaseId } = await prepareEvent(path, {
+            extraCents: 0,
+          });
           const result = await work(db, event.id);
           expect(result).toMatchObject({
             donation_id: intake.donationId,
