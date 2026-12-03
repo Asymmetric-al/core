@@ -1,0 +1,360 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+// N5 part 2 invariant 6, section 4 test 6 (AL-2671). Invitations, both
+// change-of-e-mail links and the doorway work on Core's names only, in both
+// routing modes. Each link is anchored to a stored row of its organization
+// (the invitation, the signed-in assignment) and carries Core's link
+// generation, never a name generation. The doorway takes the organization
+// and host from the stored link and refuses a request on any other host; its
+// surface comes from the app that serves it, not from the address prefix.
+// An organization's name mails nothing and serves no doorway.
+
+const h = vi.hoisted(() => ({
+  after: [] as Array<() => Promise<void> | void>,
+  sender: vi.fn(),
+  send: vi.fn(),
+  token: vi.fn(),
+  admit: vi.fn(),
+  invite: vi.fn(),
+  change: vi.fn(),
+  epoch: vi.fn(),
+  take: vi.fn(),
+  suppressed: vi.fn(),
+  lease: vi.fn(),
+  extend: vi.fn(),
+  release: vi.fn(),
+  press: vi.fn(),
+  landing: vi.fn(),
+  origin: vi.fn(),
+  context: vi.fn(),
+  user: vi.fn(),
+  password: vi.fn(),
+}));
+
+vi.mock("next/server", async (importActual) => ({
+  ...(await importActual<Record<string, unknown>>()),
+  after: (task: () => Promise<void>) => {
+    h.after.push(task);
+  },
+}));
+vi.mock("../../../packages/api/src/auth/auth-mail", async (importActual) => ({
+  ...(await importActual<Record<string, unknown>>()),
+  readAuthSender: h.sender,
+  sendAuthMail: h.send,
+}));
+vi.mock("../../../packages/api/src/auth/auth-links", () => ({
+  generateProviderToken: h.token,
+}));
+vi.mock("../../../packages/api/src/auth/password", () => ({
+  checkCurrentPassword: h.password,
+}));
+vi.mock("../../../packages/api/src/identity/protected-links", () => ({
+  admitLinkRecipient: h.admit,
+  issueInvitationLink: h.invite,
+  issueAddressChange: h.change,
+  readLoginLinkEpoch: h.epoch,
+  takeLinkIssuance: h.take,
+  takeLinkIssuanceLease: h.lease,
+  extendLinkIssuanceLease: h.extend,
+  releaseLinkIssuanceLease: h.release,
+  pressProtectedLink: h.press,
+  readProtectedLanding: h.landing,
+  readProtectedLinkOrigin: h.origin,
+}));
+vi.mock("../../../packages/api/src/identity/auth-mail-store", () => ({
+  hasHardSuppression: h.suppressed,
+}));
+vi.mock("@asym/auth/context", () => ({ getAuthContext: h.context }));
+vi.mock("@asym/database/supabase/server", () => ({
+  createClient: async () => ({ auth: { getUser: h.user } }),
+}));
+
+import { CSRF_COOKIE } from "../../../packages/api/src/auth/doorway-page";
+import * as doorway from "../../../packages/api/src/auth/doorway";
+import { POST as changeEmail } from "../../../packages/api/src/auth/email-change-request";
+import {
+  mailInvitationLink,
+  readyToInvite,
+} from "../../../packages/api/src/auth/invitation-link";
+
+const TENANT = "00000000-0000-4000-8000-00000000000a";
+const ASSIGNMENT = "a5a5a5a5-0000-4000-8000-0000000000a5";
+const USER = "6b2a1c0d-9e8f-4a7b-8c6d-5e4f3a2b1c0d";
+const HASH = "pkce_5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b";
+const LEASE = "6f1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
+const SENDER = {
+  apiKey: "re_fixture",
+  fromEmail: "care@a.example.test",
+  fromName: "Organization A",
+  replyTo: null,
+};
+const ORG_NAME = "www.hope-mission.org";
+const SELECTOR = "S".repeat(43);
+const VERIFIER = "V".repeat(43);
+const CSRF = "C".repeat(43);
+
+function request(
+  host: string,
+  path: string,
+  init: {
+    method?: string;
+    headers?: Record<string, string>;
+    body?: string;
+  } = {},
+) {
+  return new Request(`https://${host}${path}`, {
+    method: init.method ?? "GET",
+    headers: { host, ...init.headers },
+    ...(init.body !== undefined ? { body: init.body } : {}),
+  });
+}
+
+async function settle() {
+  while (h.after.length) await h.after.shift()!();
+}
+
+describe.each([
+  ["unset", ""],
+  ["set", "1"],
+])("with CORE_SERVE_UNDER_PATHS %s", (_mode, paths) => {
+  beforeEach(() => {
+    vi.stubEnv("CORE_SERVE_UNDER_PATHS", paths);
+    h.after.length = 0;
+    for (const fn of Object.values(h))
+      if (typeof fn === "function" && "mockReset" in fn) fn.mockReset();
+    h.sender.mockResolvedValue(SENDER);
+    h.send.mockResolvedValue(true);
+    h.token.mockResolvedValue({
+      userId: USER,
+      email: "person@example.test",
+      tokenHash: HASH,
+    });
+    h.admit.mockResolvedValue(true);
+    h.invite.mockResolvedValue({ host: "app.asymmetric.al", expiresAt: "x" });
+    h.change.mockResolvedValue({
+      host: "app.asymmetric.al",
+      expiresAt: "x",
+      deliverNew: true,
+    });
+    h.epoch.mockResolvedValue(1);
+    h.take.mockResolvedValue(true);
+    h.suppressed.mockResolvedValue(false);
+    h.lease.mockResolvedValue(LEASE);
+    h.extend.mockResolvedValue(true);
+    h.release.mockResolvedValue(undefined);
+    h.press.mockResolvedValue({ status: "refused" });
+    h.password.mockResolvedValue(null);
+    h.user.mockResolvedValue({
+      data: { user: { id: USER, email: "person@example.test" } },
+      error: null,
+    });
+    h.context.mockResolvedValue({
+      userId: USER,
+      tenantId: TENANT,
+      isAuthenticated: true,
+      assignment: {
+        assignmentId: ASSIGNMENT,
+        userId: USER,
+        tenantId: TENANT,
+        membershipRole: "staff",
+      },
+    });
+    vi.spyOn(console, "error").mockImplementation(() => {});
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+  });
+
+  describe("invitations", () => {
+    it("are refused on an organization's name before the sender is read", async () => {
+      const ready = await readyToInvite(
+        request(ORG_NAME, "/admin/api/members/invitations", { method: "POST" }),
+        TENANT,
+        "staff",
+      );
+      expect(ready).toMatchObject({ refusal: { status: 404 } });
+      expect(h.sender).not.toHaveBeenCalled();
+    });
+
+    it("are ready on Core's name with the organization's sender and no name generation", async () => {
+      const ready = await readyToInvite(
+        request("app.asymmetric.al", "/api/members/invitations", {
+          method: "POST",
+        }),
+        TENANT,
+        "staff",
+      );
+      expect(ready).toEqual({ sender: SENDER });
+      expect(h.sender).toHaveBeenCalledWith(TENANT);
+    });
+
+    it("anchor the link to the stored invitation and prefix the address only when paths are on", async () => {
+      const outcome = await mailInvitationLink({
+        tenantId: TENANT,
+        email: "person@example.test",
+        role: "staff",
+        invitation: {
+          selector: "invite-selector",
+          verifier: "invite-verifier",
+          expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
+        },
+        visitor: null,
+        sender: SENDER,
+      });
+      expect(outcome).toBe("sent");
+      expect(h.admit).toHaveBeenCalledWith(
+        { invitation: "invite-selector" },
+        "staff",
+        "invitation",
+        "person@example.test",
+      );
+      const issued = h.invite.mock.calls[0]![0] as Record<string, unknown>;
+      expect(issued).toMatchObject({
+        invitationSelector: "invite-selector",
+        surface: "staff",
+      });
+      expect(issued).not.toHaveProperty("nameGeneration");
+      const mail = h.send.mock.calls[0]![2] as { text: string };
+      expect(mail.text).toContain(
+        `https://app.asymmetric.al${paths ? "/admin" : ""}/auth/link/`,
+      );
+    });
+  });
+
+  describe("change of sign-in e-mail", () => {
+    function ask(host: string, role = "staff") {
+      return changeEmail(
+        request(host, "/api/auth/email-change", {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            "x-asym-role-class": role,
+            "x-asym-front-visitor": "198.51.100.23",
+          },
+          body: JSON.stringify({
+            currentPassword: "a long enough password",
+            newEmail: "new@example.test",
+          }),
+        }),
+      );
+    }
+
+    it("mails nothing on an organization's name", async () => {
+      const response = await ask(ORG_NAME);
+      expect(response.status).toBe(404);
+      expect(response.headers.get("cache-control")).toBe("no-store");
+      await settle();
+      expect(h.context).not.toHaveBeenCalled();
+      expect(h.send).not.toHaveBeenCalled();
+    });
+
+    it("anchors both links to the signed-in assignment on Core's name", async () => {
+      vi.stubEnv("CORE_APP_BASE_PATH", paths ? "/admin" : "");
+      const response = await ask("app.asymmetric.al");
+      expect(response.status).toBe(200);
+      await settle();
+      expect(h.admit).toHaveBeenCalledWith(
+        { membership: ASSIGNMENT },
+        "staff",
+        "address_change_current",
+        "person@example.test",
+      );
+      expect(h.sender).toHaveBeenCalledWith(TENANT);
+      const issued = h.change.mock.calls[0]![0] as Record<string, unknown>;
+      expect(issued).toMatchObject({
+        membershipId: ASSIGNMENT,
+        surface: "staff",
+      });
+      expect(issued).not.toHaveProperty("nameGeneration");
+      expect(h.send).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  describe("the doorway", () => {
+    const path = (base: string) => `${base}/auth/link/${SELECTOR}`;
+
+    it("serves its inert page on Core's name and nothing on an organization's name", async () => {
+      const route = { params: Promise.resolve({ selector: SELECTOR }) };
+      const core = await doorway.GET(
+        request("app.asymmetric.al", path(""), {
+          headers: { "x-asym-role-class": "staff" },
+        }),
+        route,
+      );
+      expect(core.status).toBe(200);
+      const head = await doorway.HEAD(
+        request("app.asymmetric.al", path(""), {
+          headers: { "x-asym-role-class": "staff" },
+        }),
+      );
+      expect(head.status).toBe(200);
+      const org = await doorway.GET(request(ORG_NAME, path("")), route);
+      expect(org.status).toBe(404);
+      expect(h.press).not.toHaveBeenCalled();
+      expect(h.origin).not.toHaveBeenCalled();
+    });
+
+    function press(host: string, role: string, base: string) {
+      vi.stubEnv("CORE_APP_BASE_PATH", base);
+      return doorway.POST(
+        request(host, path(base), {
+          method: "POST",
+          headers: {
+            "x-asym-role-class": role,
+            "content-type": "application/x-www-form-urlencoded",
+            origin: `https://${host}`,
+            "sec-fetch-site": "same-origin",
+            cookie: `${CSRF_COOKIE}=${CSRF}`,
+          },
+          body: new URLSearchParams({
+            csrf: CSRF,
+            step: "redeem",
+            verifier: VERIFIER,
+          }).toString(),
+        }),
+        { params: Promise.resolve({ selector: SELECTOR }) },
+      );
+    }
+
+    it("presses on the stored link's Core host with Core's generation and the serving app's surface", async () => {
+      h.origin.mockResolvedValue({
+        tenantId: TENANT,
+        host: "app.asymmetric.al",
+        surface: "staff",
+      });
+      await press("app.asymmetric.al", "staff", paths ? "/admin" : "");
+      expect(h.origin).toHaveBeenCalledWith(SELECTOR);
+      expect(h.press).toHaveBeenCalledWith(
+        expect.objectContaining({
+          selector: SELECTOR,
+          surface: "staff",
+          nameGeneration: 0,
+        }),
+      );
+    });
+
+    it.each([
+      ["another Core host", "give.asymmetric.al", "staff"],
+      ["an unknown selector", null, "staff"],
+    ])("refuses %s before any press", async (_label, stored, surface) => {
+      h.origin.mockResolvedValue(
+        stored === null ? null : { tenantId: TENANT, host: stored, surface },
+      );
+      const response = await press(
+        "app.asymmetric.al",
+        "staff",
+        paths ? "/admin" : "",
+      );
+      expect(response.status).toBe(410);
+      expect(h.press).not.toHaveBeenCalled();
+    });
+
+    it("refuses a press on an organization's name before reading the link", async () => {
+      const response = await press(ORG_NAME, "staff", "");
+      expect(response.status).toBe(404);
+      expect(h.origin).not.toHaveBeenCalled();
+      expect(h.press).not.toHaveBeenCalled();
+    });
+  });
+});
