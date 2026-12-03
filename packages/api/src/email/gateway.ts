@@ -279,6 +279,32 @@ function outcomeOf(
   };
 }
 
+async function auditSuppressed(
+  deps: MailDependencies,
+  submission: MailSubmission,
+  consent: EmailConsentRecord,
+  recordId: string | null,
+) {
+  await deps.audit?.({
+    tenantId: submission.tenantId,
+    action: "email_send_suppressed",
+    resourceType: "email_send",
+    resourceId: recordId ?? undefined,
+    details: {
+      source: submission.purpose,
+      channel: "email",
+      reason: consent.reason,
+      suppressionType: consent.suppression_type,
+      recipientKind: submission.recipient.kind,
+      recipientId: submission.recipient.id,
+      stagedGiftId: submission.stagedGiftId,
+      sourceKind: submission.source.kind,
+      sourceId: submission.source.id,
+      recordId,
+    },
+  });
+}
+
 export async function deliverMail(
   client: MailRpcClient,
   submission: MailSubmission,
@@ -291,6 +317,9 @@ export async function deliverMail(
     email: submission.recipient.email,
     donorId: submission.recipient.donorId,
   });
+  const refusalMessage = consent.allowed
+    ? null
+    : withoutAddress(submission.refusalMessage?.(consent) ?? null);
   const first = submission.content(now);
   const digest = requestDigest(submission, sender, first);
   const opened = await call(client, "mail_delivery_open", {
@@ -314,33 +343,14 @@ export async function deliverMail(
       template_id: submission.templateId ?? null,
       template_version_id: submission.templateVersionId ?? null,
       artifact_id: submission.artifactId ?? null,
-      refusal_message: consent.allowed
-        ? null
-        : withoutAddress(submission.refusalMessage?.(consent) ?? null),
+      refusal_message: refusalMessage,
     },
   });
   const created = opened.created === true;
   const status = asString(opened.status);
 
   if (created && status === "suppressed") {
-    await deps.audit?.({
-      tenantId: submission.tenantId,
-      action: "email_send_suppressed",
-      resourceType: "email_send",
-      resourceId: asString(opened.id) ?? undefined,
-      details: {
-        source: submission.purpose,
-        channel: "email",
-        reason: consent.reason,
-        suppressionType: consent.suppression_type,
-        recipientKind: submission.recipient.kind,
-        recipientId: submission.recipient.id,
-        stagedGiftId: submission.stagedGiftId,
-        sourceKind: submission.source.kind,
-        sourceId: submission.source.id,
-        recordId: asString(opened.id),
-      },
-    });
+    await auditSuppressed(deps, submission, consent, asString(opened.id));
   }
 
   if (status !== "pending" && status !== "submitting") {
@@ -357,7 +367,12 @@ export async function deliverMail(
     p_tenant_id: submission.tenantId,
     p_id: opened.id,
     p_request_digest: claimDigest,
+    p_consent: consent,
+    p_refusal_message: refusalMessage,
   });
+  if (claim.refused === true) {
+    await auditSuppressed(deps, submission, consent, asString(claim.id));
+  }
   if (claim.claimed !== true || sender === null) {
     return outcomeOf(claim, consent, { created, called: false });
   }

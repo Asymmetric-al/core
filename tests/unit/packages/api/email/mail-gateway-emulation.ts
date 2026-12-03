@@ -216,6 +216,13 @@ function recordOf(world: MailWorld, args: Row) {
 }
 
 async function claim(world: MailWorld, args: Row): Promise<Answer> {
+  const consent = args.p_consent as Row | null | undefined;
+  if (
+    consent !== undefined &&
+    consent !== null &&
+    (typeof consent !== "object" || typeof consent.allowed !== "boolean")
+  )
+    return refuse("22023", "mail_request_invalid");
   const row = recordOf(world, args);
   if (!row) return refuse("42501", "mail_record_not_found");
   const now = (world.now?.() ?? new Date()).getTime();
@@ -243,6 +250,31 @@ async function claim(world: MailWorld, args: Row): Promise<Answer> {
       error_message: null,
     });
     return unclaimed();
+  }
+  if (consent?.allowed === false) {
+    const errorCode = repeat
+      ? "refused_after_call"
+      : String(consent.reason ?? "consent_refused");
+    await writeLog(world, row, {
+      status: repeat ? "unknown" : "suppressed",
+      error_code: errorCode,
+      error_message: null,
+      consent: { ...consent, at_open: row.consent },
+    });
+    if (!repeat && row.staged_gift_id)
+      await writeGift(
+        world,
+        row,
+        {
+          receipt_status: "suppressed",
+          receipt_send_log_id: null,
+          last_error_code: errorCode,
+          last_error_message: args.p_refusal_message ?? null,
+        },
+        true,
+      );
+    const answer = unclaimed();
+    return { ...answer, data: { ...answer.data, refused: true } };
   }
   await writeLog(world, row, {
     status: "submitting",
