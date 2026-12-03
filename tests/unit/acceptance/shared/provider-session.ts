@@ -54,7 +54,26 @@ export async function fixtureSessionId(
   userId?: string | null,
   proofTenant?: string,
 ) {
-  if (role !== "authenticated" || !userId || !uuid.test(userId))
+  // Some suites call the human preamble under its invoker role with the person's subject.
+  if (
+    (role !== "authenticated" && role !== "tenant_guard") ||
+    !userId ||
+    !uuid.test(userId)
+  )
     return undefined;
   return (await prepareProviderSession(admin, userId, proofTenant)).session;
+}
+
+/** These provider-backed fixtures create one real sign-in per account. */
+export async function proveOnlyProviderSession(
+  admin: pg.Client,
+  user: string,
+  tenant: string,
+) {
+  const result = await admin.query<{ recorded: boolean }>(
+    "select public.record_staff_proof($1,(select id from auth.sessions where user_id=$1),$2,'password') as recorded",
+    [user, tenant],
+  );
+  if (!result.rows[0]?.recorded)
+    throw Error("Could not prove the fixture login");
 }

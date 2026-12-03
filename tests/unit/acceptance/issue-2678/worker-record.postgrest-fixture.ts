@@ -1,3 +1,4 @@
+import { proveOnlyProviderSession } from "../shared/provider-session";
 import { randomUUID } from "node:crypto";
 
 import pg from "pg";
@@ -405,6 +406,7 @@ export async function provisionWorkerRecordStack(): Promise<pg.Client> {
         }),
       ],
     );
+    await proveOnlyProviderSession(db, user.A, TA);
     await db.query("commit");
   } catch (error) {
     await db.query("rollback");
@@ -462,6 +464,7 @@ export async function cleanupWorkerRecordStack() {
             "delete from public.parties where tenant_id = any($1::uuid[])",
             "delete from public.legal_entities where tenant_id = any($1::uuid[])",
             "delete from authz.memberships where tenant_id = any($1::uuid[])",
+            "delete from private.staff_session_proofs where tenant_id = any($1::uuid[])",
             "delete from public.tenants where id = any($1::uuid[])",
           ])
             await db.query(statement, [[TA, TB]]);
