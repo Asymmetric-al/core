@@ -98,6 +98,7 @@ export const HOST_PROJECTION_FLOORS = Object.freeze({
     category: "public",
     floor: "internal",
   },
+  "currency_metadata.code": { category: "public", floor: "internal" },
 });
 
 /** Problems found in the manifest alone, without a database. */

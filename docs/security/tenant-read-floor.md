@@ -92,13 +92,13 @@ Signed-in reads follow `authz.current_tenant_id()`. Since the second release of 
 
 **Realtime:** since the second release of WP2b no tenant table is in `supabase_realtime`, `funds` included (plan 5.2): a subscription would need a read policy that ignores the active tenant. The catalog gate fails a published tenant table.
 
-## `posts`: the columns an anonymous caller reads (AL-2680)
+## `posts`, the post tables and `locations`: no anonymous read (AL-2680)
 
-`posts` is not one of the five tables, but it is the tenant table the public ministry website reads without a login. Since WP7 pull request 1 (`supabase/migrations/20261127070000_wp7_1_review.sql:404-429`) `anon` holds no table-wide `SELECT` on `public.posts`, only `SELECT` on these eighteen columns, the ones that existed before that file:
+Since WP7 part 4b (`supabase/migrations/20261208010000_wp7_4b_anon_reads_closed.sql`, audit NA-06) `anon` holds no privilege on `posts`, `post_comments`, `post_fires`, `post_likes`, `post_prayers` or `locations`, on the tables or on their columns, and no policy on them reaches `anon`: a read or a write is refused with `42501`, not answered empty. Signed-in readers keep what they read before; `tanstack browser read` on `locations` is `TO authenticated` and stays a reviewed exception in `docs/security/tenant-policy-exceptions.json`.
 
-`id`, `tenant_id`, `missionary_id`, `ministry_assignment_id`, `title`, `content`, `media`, `image_url`, `type`, `post_type`, `status`, `visibility`, `like_count`, `prayer_count`, `fires_count`, `comment_count`, `created_at`, `updated_at`.
+Before it, WP7 pull request 1 (`supabase/migrations/20261127070000_wp7_1_review.sql`) had given `anon` eighteen columns of `posts` under `posts anonymous approved read`, and the four post tables an anonymous read of the rows of such a post. The migration's header holds the Down that restores them.
 
-Its one policy, `posts anonymous approved read` (`TO anon`), admits a row only when `review_state = 'approved' AND status = 'published' AND visibility = 'public' AND NOT worker_withheld`. It names no tenant, so an approved public update of any organization is readable. `anon` cannot read the eight review columns (`review_state`, `author_user_id`, `reviewed_by`, `reviewed_by_assignment_id`, `reviewed_at`, `review_reason`, `worker_withheld`, `content_version`), and a `select *` from `anon` is refused (`42501`). A column added later reaches `anon` only through a migration that grants it by name.
+`anon` reads one relation in `public`, `currency_metadata`, which holds no tenant: its six columns, each classified `public` with the public surface visible in `docs/security/field-policies/manifest.json`. The field-policy census fails any column `anon` may select that the manifest does not classify so (`ANON_READ`).
 
 ## Live names and the pre-assert
 

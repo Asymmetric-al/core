@@ -197,16 +197,30 @@ describe.skipIf(!ADMIN_URL)(
       });
 
       it.each(KINDS)(
-        "%s replay: the reads the apps rely on still work",
+        "%s replay: the reads the apps rely on still work, and anon reads currency_metadata alone (AL-2680, WP7 part 4b)",
         async (kind) => {
           const r = replays()[kind];
-          for (const sql of [
-            "select count(*) from public.currency_metadata",
-            "select count(*) from public.posts",
-            "select count(*) from public.post_comments",
-            "select count(*) from public.locations",
+          expect(
+            (
+              await r.as(
+                "anon",
+                "select count(*) from public.currency_metadata",
+              )
+            ).code,
+          ).toBeNull();
+          for (const table of [
+            "posts",
+            "post_comments",
+            "post_fires",
+            "post_likes",
+            "post_prayers",
+            "locations",
           ])
-            expect((await r.as("anon", sql)).code, `anon: ${sql}`).toBeNull();
+            expect(
+              (await r.as("anon", `select id from public.${table} limit 1`))
+                .code,
+              `anon: ${table}`,
+            ).toBe("42501");
           for (const sql of [
             "select count(*) from public.profiles",
             "select count(*) from public.donors",

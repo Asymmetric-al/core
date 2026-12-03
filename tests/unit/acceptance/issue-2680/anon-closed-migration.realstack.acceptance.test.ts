@@ -1,0 +1,165 @@
+import { readFileSync } from "node:fs";
+
+import pg from "pg";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import { ADMIN_URL, IN_MIGRATE_JOB } from "./harness";
+
+it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
+  expect(ADMIN_URL).toBeTruthy(),
+);
+
+const FILE = "supabase/migrations/20261208010000_wp7_4b_anon_reads_closed.sql";
+const text = readFileSync(FILE, "utf8");
+const lines = text.split("\n");
+
+function headerBetween(first: string, last: string) {
+  const start = lines.indexOf(first);
+  const end = lines.indexOf(last);
+  if (start < 0 || end < start) throw new Error(`no ${first} in ${FILE}`);
+  return lines
+    .slice(start + 1, end)
+    .map((line) => line.replace(/^-- ?/, ""))
+    .join("\n");
+}
+
+const CHECK = headerBetween("-- Check begins", "-- Check ends");
+const DOWN = headerBetween("--   BEGIN;", "--   COMMIT;");
+const BODY = lines.filter((line) => !/^(BEGIN|COMMIT);$/.test(line)).join("\n");
+
+const CLOSED = [
+  "locations",
+  "post_comments",
+  "post_fires",
+  "post_likes",
+  "post_prayers",
+  "posts",
+];
+
+describe.skipIf(!ADMIN_URL)(
+  "AL-2680 WP7 4b NA-06: the migration, its check and the Down its header holds",
+  () => {
+    let db: pg.Client;
+
+    beforeAll(async () => {
+      db = new pg.Client({ connectionString: ADMIN_URL });
+      await db.connect();
+    });
+
+    afterAll(async () => {
+      await db?.end();
+    });
+
+    async function rolledBack(work: () => Promise<void>) {
+      await db.query("begin");
+      try {
+        await work();
+      } finally {
+        await db.query("rollback");
+      }
+    }
+
+    const committed = async () =>
+      (await db.query<{ committed: boolean }>(CHECK)).rows[0]!.committed;
+
+    const anonReads = async () =>
+      (
+        await db.query<{ relation: string; columns: number }>(
+          `select c.relname as relation, count(*)::int as columns
+             from pg_attribute a
+             join pg_class c on c.oid = a.attrelid
+            where c.relnamespace = 'public'::regnamespace
+              and c.relkind in ('r', 'p', 'v', 'm', 'f')
+              and a.attnum > 0 and not a.attisdropped
+              and has_column_privilege('anon', c.oid, a.attnum, 'SELECT')
+            group by c.relname order by c.relname`,
+        )
+      ).rows;
+
+    const anonPolicies = async () =>
+      (
+        await db.query<{ policy: string }>(
+          `select tablename || ' ' || policyname as policy
+             from pg_policies
+            where schemaname = 'public' and tablename = any($1)
+              and ('anon' = any(roles) or 'public' = any(roles))
+            order by 1`,
+          [CLOSED],
+        )
+      ).rows.map((row) => row.policy);
+
+    const currencyRows = async () =>
+      (
+        await db.query<{ n: number }>(
+          "select count(*)::int as n from public.field_policies where record_type = 'currency_metadata' and tenant_id is null",
+        )
+      ).rows[0]!.n;
+
+    it("the Down and the file each run twice, and the check answers false under the Down and true after the file", async () => {
+      await rolledBack(async () => {
+        expect(await committed()).toBe(true);
+        await db.query(DOWN);
+        await db.query(DOWN);
+        expect(await committed()).toBe(false);
+        expect(await anonReads()).toEqual([
+          { relation: "currency_metadata", columns: 6 },
+          ...CLOSED.filter((table) => table !== "posts").map((relation) => ({
+            relation,
+            columns: expect.any(Number),
+          })),
+          { relation: "posts", columns: 18 },
+        ]);
+        expect(await anonPolicies()).toEqual([
+          "locations tanstack browser read",
+          "post_comments post_comments anonymous read",
+          "post_fires post_fires anonymous read",
+          "post_likes post_likes anonymous read",
+          "post_prayers post_prayers anonymous read",
+          "posts posts anonymous approved read",
+        ]);
+        expect(await currencyRows()).toBe(0);
+
+        await db.query(BODY);
+        await db.query(BODY);
+        expect(await committed()).toBe(true);
+        expect(await anonReads()).toEqual([
+          { relation: "currency_metadata", columns: 6 },
+        ]);
+        expect(await anonPolicies()).toEqual([]);
+        expect(await currencyRows()).toBe(30);
+      });
+    });
+
+    it("the file raises 23514 when a baseline row of currency_metadata stands with other flags", async () => {
+      await rolledBack(async () => {
+        await db.query(
+          "update public.field_policies set editable = true where record_type = 'currency_metadata' and field_key = 'code' and surface = 'public' and tenant_id is null",
+        );
+        const error = await db.query(BODY).then(
+          () => null,
+          (caught: { code?: string; message?: string }) => caught,
+        );
+        expect(error?.code).toBe("23514");
+        expect(error?.message).toMatch(
+          /currency_metadata has 30 baseline field_policies rows, 29 of them as classified/,
+        );
+      });
+    });
+
+    it("the file raises 23514 when a policy on the six tables still reaches anon", async () => {
+      await rolledBack(async () => {
+        await db.query(
+          `create policy "probe" on public.locations for select to anon using (false)`,
+        );
+        const error = await db.query(BODY).then(
+          () => null,
+          (caught: { code?: string; message?: string }) => caught,
+        );
+        expect(error?.code).toBe("23514");
+        expect(error?.message).toMatch(
+          /a policy still reaches anon: locations "probe"/,
+        );
+      });
+    });
+  },
+);
