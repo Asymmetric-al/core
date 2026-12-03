@@ -102,11 +102,12 @@ function deps(
 }
 
 describe("AL-2681 PR 2a: the money schedule, one step-free function on the */30 cadence (D-18, AL-2681 PR 2b: every tick first purges the limit's expired attempts)", () => {
-  it("has four parts in a fixed order", () => {
+  it("has five parts in a fixed order, posting after the events and before the reconciliation (AL-2681 WP8b 2a-worker)", () => {
     expect(MONEY_SCHEDULE_PARTS).toEqual([
       "worker",
       "sweep",
       "events",
+      "posting",
       "reconciliation",
     ]);
   });
@@ -123,6 +124,7 @@ describe("AL-2681 PR 2a: the money schedule, one step-free function on the */30 
       ["worker", "idle", 0],
       ["sweep", "idle", 0],
       ["events", "idle", 0],
+      ["posting", "idle", 0],
       ["reconciliation", "idle", 0],
     ]);
     expect(d.paymentAdapter).not.toHaveBeenCalled();
@@ -1762,5 +1764,147 @@ describe("AL-2681 issue 2857 item 61: the repeat check's provider reading", () =
       ),
     ).rejects.toThrow();
     expect(createStripeClientMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("AL-2681 WP8b 2a-worker: the schedule posts an organization's clean gifts through the worker's own entry, in the same run", () => {
+  const GIFTS = [
+    "a1a1a1a1-a1a1-4a1a-8a1a-a1a1a1a1a1a1",
+    "b2b2b2b2-b2b2-4b2b-8b2b-b2b2b2b2b2b2",
+    "c3c3c3c3-c3c3-4c3c-8c3c-c3c3c3c3c3c3",
+    "d4d4d4d4-d4d4-4d4d-8d4d-d4d4d4d4d4d4",
+    "e5e5e5e5-e5e5-4e5e-8e5e-e5e5e5e5e5e5",
+    "f6f6f6f6-f6f6-4f6f-8f6f-f6f6f6f6f6f6",
+    "a7a7a7a7-a7a7-4a7a-8a7a-a7a7a7a7a7a7",
+    "b8b8b8b8-b8b8-4b8b-8b8b-b8b8b8b8b8b8",
+    "c9c9c9c9-c9c9-4c9c-8c9c-c9c9c9c9c9c9",
+  ];
+
+  function postingRpc(
+    answers: Array<
+      | { data: unknown; error: null }
+      | { data: null; error: { code?: string; message: string } }
+      | Error
+    >,
+  ) {
+    const calls: Array<{ fn: string; args: Record<string, unknown> }> = [];
+    const due = answers.map((_, i) => ({
+      kind: "auto_post",
+      id: GIFTS[i]!,
+      tenant_id: TENANT,
+      detail: null,
+    }));
+    const rpc = vi.fn(async (fn: string, args: Record<string, unknown>) => {
+      calls.push({ fn, args });
+      if (fn === "money_due_work") return { data: due, error: null };
+      if (fn === "auto_post_staged_gift") {
+        const answer = answers[GIFTS.indexOf(String(args.p_staged_gift_id))]!;
+        if (answer instanceof Error) throw answer;
+        return answer;
+      }
+      return { data: { outcome: "ok" }, error: null };
+    });
+    return { rpc, calls };
+  }
+
+  it("each due gift goes to public.auto_post_staged_gift by its id alone, never with an organization, and no provider or account client is made", async () => {
+    const { rpc, calls } = postingRpc([
+      { data: { outcome: "posted" }, error: null },
+    ]);
+    const d = deps({}, rpc);
+    const result = await runMoneySchedule(d);
+    expect(calls.map((c) => c.fn)).toEqual([
+      "purge_intake_attempts",
+      "money_due_work",
+      "auto_post_staged_gift",
+    ]);
+    expect(calls[2]!.args).toEqual({ p_staged_gift_id: GIFTS[0] });
+    expect(result.parts.find((p) => p.part === "posting")).toMatchObject({
+      status: "done",
+      handled: 1,
+      failures: 0,
+      deferred: 0,
+    });
+    expect(d.paymentAdapter).not.toHaveBeenCalled();
+    expect(d.accountReader).not.toHaveBeenCalled();
+  });
+
+  it("a gift posted, already posted, sent to a person or refused is handled; one that waits or whose setting went off is deferred; unknown_anchor, an RPC error or an answer with no outcome is a failure", async () => {
+    const { rpc } = postingRpc([
+      { data: { outcome: "posted" }, error: null },
+      { data: { outcome: "already_posted" }, error: null },
+      { data: { outcome: "held" }, error: null },
+      { data: { outcome: "refused" }, error: null },
+      { data: { outcome: "waiting" }, error: null },
+      { data: { outcome: "auto_posting_off" }, error: null },
+      { data: { outcome: "unknown_anchor" }, error: null },
+      { data: null, error: { code: "42501", message: "not_found" } },
+      { data: null, error: null },
+    ]);
+    const result = await runMoneySchedule(deps({}, rpc));
+    expect(result.parts.find((p) => p.part === "posting")).toMatchObject({
+      status: "done",
+      handled: 4,
+      deferred: 2,
+      failures: 3,
+    });
+  });
+
+  it("a failed post of one gift does not stop the next, in the order money_due_work listed them", async () => {
+    const { rpc, calls } = postingRpc([
+      new Error("connection reset"),
+      { data: null, error: { code: "40P01", message: "deadlock detected" } },
+      { data: { outcome: "posted" }, error: null },
+    ]);
+    const result = await runMoneySchedule(deps({}, rpc));
+    expect(
+      calls
+        .filter((c) => c.fn === "auto_post_staged_gift")
+        .map((c) => c.args.p_staged_gift_id),
+    ).toEqual([GIFTS[0], GIFTS[1], GIFTS[2]]);
+    expect(result.parts.find((p) => p.part === "posting")).toMatchObject({
+      status: "done",
+      handled: 1,
+      failures: 2,
+      error: "connection reset",
+    });
+  });
+
+  it("once the run's time is spent no further gift is posted; the rest are deferred to the next run", async () => {
+    let now = 0;
+    const { rpc, calls } = postingRpc([
+      { data: { outcome: "posted" }, error: null },
+      { data: { outcome: "posted" }, error: null },
+      { data: { outcome: "posted" }, error: null },
+    ]);
+    const timed = vi.fn(async (fn: string, args: Record<string, unknown>) => {
+      const answer = await rpc(fn, args);
+      if (fn === "auto_post_staged_gift") now += 30_000;
+      return answer;
+    });
+    const result = await runMoneySchedule(
+      deps({ clock: () => now, budgetMs: 45_000 }, timed),
+    );
+    expect(calls.filter((c) => c.fn === "auto_post_staged_gift")).toHaveLength(
+      2,
+    );
+    expect(result.parts.find((p) => p.part === "posting")).toMatchObject({
+      handled: 2,
+      deferred: 1,
+    });
+  });
+
+  it("the batch is money_due_work's own limit: the schedule asks for the same bounded number as before and posts only what it was given", async () => {
+    const { rpc, calls } = postingRpc([
+      { data: { outcome: "posted" }, error: null },
+      { data: { outcome: "posted" }, error: null },
+    ]);
+    await runMoneySchedule(deps({ limit: 2 }, rpc));
+    expect(calls.find((c) => c.fn === "money_due_work")!.args).toEqual({
+      p_limit: 2,
+    });
+    expect(calls.filter((c) => c.fn === "auto_post_staged_gift")).toHaveLength(
+      2,
+    );
   });
 });

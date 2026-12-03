@@ -14,6 +14,7 @@ export const MONEY_SCHEDULE_PARTS = [
   "worker",
   "sweep",
   "events",
+  "posting",
   "reconciliation",
 ] as const;
 
@@ -124,6 +125,15 @@ const OPERATION_ID =
 const REFUSED_CLAIMS = new Set(["organization_inactive", "binding_inactive"]);
 
 const LINKED = new Set(["linked", "already_linked"]);
+
+const POSTING_SETTLED = new Set([
+  "posted",
+  "already_posted",
+  "held",
+  "refused",
+]);
+
+const POSTING_LATER = new Set(["waiting", "auto_posting_off"]);
 
 type StepResult = boolean | "deferred";
 
@@ -423,6 +433,18 @@ export async function runMoneySchedule(
       undefined,
       (row) => (row.kind === "account_event" ? readerReserve : 0),
     ),
+  );
+
+  parts.push(
+    await part("posting", ["auto_post"], async (row) => {
+      const posted = await deps.rpc("auto_post_staged_gift", {
+        p_staged_gift_id: row.id,
+      });
+      if (posted.error || !isRecord(posted.data)) return false;
+      const outcome = String(posted.data.outcome);
+      if (POSTING_SETTLED.has(outcome)) return true;
+      return POSTING_LATER.has(outcome) ? "deferred" : false;
+    }),
   );
 
   parts.push(
