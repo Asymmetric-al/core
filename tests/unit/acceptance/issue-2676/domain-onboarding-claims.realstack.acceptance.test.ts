@@ -5,8 +5,16 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import {
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+} from "vitest";
 
+import { Replay } from "../issue-2674/privileges-harness";
 import { psqlConnection } from "../../../../scripts/lib/psql.mjs";
 import {
   checkMigrationOrder,
@@ -2413,6 +2421,12 @@ describe.skipIf(!ADMIN_URL)(
       ).rows;
     it("G2: executable single-transaction way-back file refuses before changing anything on reserved-host/attempt/claim/later-version, removes both ledger versions, restores pre-N5 state and ACL sets, and lets both Ups reapply cleanly", async () => {
       const originalCommands = await sharedDomainCommands();
+      const rehearsal = new Replay(ADMIN_URL, false);
+      onTestFinished(async () => {
+        await rehearsal.close();
+      });
+      await rehearsal.build();
+      const db = await rehearsal.db();
       const rollbackFile = path.resolve(
         process.cwd(),
         "supabase/migrations/rollback_20261201040000_n5_1_domain_onboarding.sql",
@@ -2454,7 +2468,7 @@ describe.skipIf(!ADMIN_URL)(
         withOnErrorStopFlag = true,
       ) =>
         runPsqlFileWithDeadline({
-          databaseUrl: ADMIN_URL,
+          databaseUrl: rehearsal.url,
           filePath,
           label,
           withOnErrorStopFlag,
@@ -2955,6 +2969,6 @@ describe.skipIf(!ADMIN_URL)(
         }
       }
       expect(await sharedDomainCommands()).toEqual(originalCommands);
-    });
+    }, 180_000);
   },
 );
