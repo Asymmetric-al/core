@@ -1,0 +1,413 @@
+import { createHash } from "node:crypto";
+
+import { sendEmail } from "@asym/email";
+import { RESEND_ERROR_CODES } from "@asym/email/constants";
+import { logSystemAuditEvent } from "@asym/lib/audit/logger";
+
+import { evaluateEmailConsentRecord, type EmailConsentRecord } from "./consent";
+import { decryptResendApiKey } from "./crypto";
+import { readTenantEmailSettings } from "./settings-store";
+import { asString, isRecord } from "../shared/json-coerce";
+
+import type { SendEmailOptions } from "@asym/email";
+import type { EmailSendResult } from "@asym/email/types";
+import type { SystemAuditLogEntry } from "@asym/lib/audit/logger";
+
+export const MAIL_RECORD_MARK = { name: "asym_record", value: "1" } as const;
+
+export type MailPurpose =
+  "receipt" | "updated_receipt" | "correction_notice" | "approval_notice";
+
+export type MailSourceKind =
+  | "staged_gift"
+  | "receipt_snapshot"
+  | "operation_audit_event"
+  | "correction_request";
+
+export type MailRecipientKind = "donor" | "profile";
+
+export type MailRecordStatus =
+  | "pending"
+  | "submitting"
+  | "sent"
+  | "failed"
+  | "unknown"
+  | "suppressed"
+  | "not_sent"
+  | "bounced"
+  | "complained";
+
+export interface MailRpcClient {
+  rpc: (
+    fn: string,
+    args: Record<string, unknown>,
+  ) => PromiseLike<{
+    data: unknown;
+    error: { code?: string; message?: string } | null;
+  }>;
+}
+
+export interface MailSender {
+  apiKey: string;
+  fromEmail: string;
+  fromName: string;
+  replyToEmail: string | null;
+}
+
+export interface MailAttachment {
+  filename: string;
+  contentType: "application/pdf";
+  content: Uint8Array;
+}
+
+export interface MailContent {
+  subject: string;
+  html: string;
+  text: string;
+  attachments?: MailAttachment[];
+}
+
+export interface MailRecipient {
+  kind: MailRecipientKind;
+  id: string;
+  email: string;
+  name: string | null;
+  donorId: string | null;
+}
+
+export interface MailSubmission {
+  tenantId: string;
+  purpose: MailPurpose;
+  source: { kind: MailSourceKind; id: string };
+  stagedGiftId: string | null;
+  recipient: MailRecipient;
+  submissionKey: string;
+  followUp: boolean;
+  resendOf?: string | null;
+  templateId?: string | null;
+  templateVersionId?: string | null;
+  artifactId?: string | null;
+  metadata: Record<string, string | null>;
+  refusalMessage?: (consent: EmailConsentRecord) => string | null;
+  content: (requestedAt: Date) => MailContent;
+}
+
+export interface MailDependencies {
+  sendEmail: (
+    apiKey: string,
+    options: SendEmailOptions,
+  ) => Promise<EmailSendResult>;
+  readSender: (tenantId: string) => Promise<MailSender | null>;
+  evaluateConsent: (input: {
+    tenantId: string;
+    email: string;
+    donorId: string | null;
+  }) => Promise<EmailConsentRecord>;
+  audit?: (entry: SystemAuditLogEntry) => Promise<void>;
+  now?: () => Date;
+}
+
+export interface MailOutcome {
+  recordId: string;
+  status: MailRecordStatus;
+  created: boolean;
+  called: boolean;
+  repaired: boolean;
+  messageId: string | null;
+  errorCode: string | null;
+  errorMessage: string | null;
+  consent: EmailConsentRecord;
+}
+
+type Verdict = "sent" | "failed" | "uncertain" | "unknown";
+
+const ADDRESS = /[^\s<>"'(),;:[\]]+@[^\s<>"'(),;:[\]]+/g;
+
+export function withoutAddress(text: string | null | undefined) {
+  return typeof text === "string" ? text.replace(ADDRESS, "[address]") : null;
+}
+
+export function mailClient(client: unknown): MailRpcClient {
+  return client as MailRpcClient;
+}
+
+export function defaultMailDependencies(
+  supabaseAdmin: unknown,
+): MailDependencies {
+  return {
+    sendEmail,
+    readSender: async (tenantId) => {
+      const settings = await readTenantEmailSettings(tenantId);
+      if (
+        !settings?.is_connected ||
+        !settings.resend_api_key_encrypted ||
+        !settings.default_from_email ||
+        !settings.default_from_name
+      ) {
+        return null;
+      }
+      return {
+        apiKey: decryptResendApiKey(settings.resend_api_key_encrypted),
+        fromEmail: settings.default_from_email,
+        fromName: settings.default_from_name,
+        replyToEmail: settings.reply_to_email ?? null,
+      };
+    },
+    evaluateConsent: (input) =>
+      evaluateEmailConsentRecord({
+        supabaseAdmin: supabaseAdmin as Parameters<
+          typeof evaluateEmailConsentRecord
+        >[0]["supabaseAdmin"],
+        tenantId: input.tenantId,
+        email: input.email,
+        donorId: input.donorId,
+        messageType: "transactional",
+      }),
+    audit: logSystemAuditEvent,
+  };
+}
+
+function canonical(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
+  if (value !== null && typeof value === "object") {
+    return `{${Object.keys(value)
+      .sort()
+      .map(
+        (key) =>
+          `${JSON.stringify(key)}:${canonical((value as Record<string, unknown>)[key])}`,
+      )
+      .join(",")}}`;
+  }
+  return JSON.stringify(value ?? null);
+}
+
+function sha256(value: string | Uint8Array) {
+  return createHash("sha256").update(value).digest("hex");
+}
+
+function requestOf(
+  submission: MailSubmission,
+  sender: MailSender | null,
+  content: MailContent,
+): Omit<SendEmailOptions, "idempotencyKey"> & {
+  from: { email: string; name?: string };
+} {
+  return {
+    to: {
+      email: submission.recipient.email,
+      name: submission.recipient.name ?? undefined,
+    },
+    from: { email: sender?.fromEmail ?? "", name: sender?.fromName },
+    replyTo: sender?.replyToEmail ? { email: sender.replyToEmail } : undefined,
+    subject: content.subject,
+    html: content.html,
+    text: content.text,
+    tags: [{ ...MAIL_RECORD_MARK }],
+    attachments: content.attachments,
+  };
+}
+
+export function requestDigest(
+  submission: MailSubmission,
+  sender: MailSender | null,
+  content: MailContent,
+) {
+  const request = requestOf(submission, sender, content);
+  return sha256(
+    canonical({
+      ...request,
+      sender: sender !== null,
+      attachments: (content.attachments ?? []).map((a) => ({
+        filename: a.filename,
+        contentType: a.contentType,
+        sha256: sha256(a.content),
+      })),
+    }),
+  );
+}
+
+function verdictOf(result: EmailSendResult): Verdict {
+  if (result.success) return "sent";
+  if (result.refusedLocally) return "failed";
+  const status = result.providerStatus;
+  if (
+    status === 409 &&
+    result.providerErrorName === "invalid_idempotent_request"
+  )
+    return "unknown";
+  if (
+    typeof status === "number" &&
+    status >= 400 &&
+    status < 500 &&
+    status !== 409 &&
+    status !== 429
+  )
+    return "failed";
+  return "uncertain";
+}
+
+async function call(
+  client: MailRpcClient,
+  fn: string,
+  args: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+  const { data, error } = await client.rpc(fn, args);
+  if (error) {
+    throw Object.assign(new Error(error.message ?? `${fn} failed`), {
+      code: error.code,
+    });
+  }
+  if (!isRecord(data)) throw new Error(`${fn} returned no record`);
+  return data;
+}
+
+function outcomeOf(
+  row: Record<string, unknown>,
+  consent: EmailConsentRecord,
+  extra: { created: boolean; called: boolean; repaired?: boolean },
+): MailOutcome {
+  return {
+    recordId: asString(row.id) ?? "",
+    status: (asString(row.status) ?? "unknown") as MailRecordStatus,
+    created: extra.created,
+    called: extra.called,
+    repaired: extra.repaired ?? row.repaired === true,
+    messageId: asString(row.message_id),
+    errorCode: asString(row.error_code),
+    errorMessage: asString(row.error_message),
+    consent,
+  };
+}
+
+export async function deliverMail(
+  client: MailRpcClient,
+  submission: MailSubmission,
+  deps: MailDependencies,
+): Promise<MailOutcome> {
+  const now = deps.now?.() ?? new Date();
+  const sender = await deps.readSender(submission.tenantId);
+  const consent = await deps.evaluateConsent({
+    tenantId: submission.tenantId,
+    email: submission.recipient.email,
+    donorId: submission.recipient.donorId,
+  });
+  const first = submission.content(now);
+  const digest = requestDigest(submission, sender, first);
+  const opened = await call(client, "mail_delivery_open", {
+    p_tenant_id: submission.tenantId,
+    p_request: {
+      purpose: submission.purpose,
+      submission_key: submission.submissionKey,
+      source_kind: submission.source.kind,
+      source_id: submission.source.id,
+      staged_gift_id: submission.stagedGiftId,
+      recipient_kind: submission.recipient.kind,
+      recipient_id: submission.recipient.id,
+      follow_up: submission.followUp,
+      resend_of: submission.resendOf ?? null,
+      consent,
+      sender_ready: sender !== null,
+      requested_at: now.toISOString(),
+      request_digest: digest,
+      metadata: submission.metadata,
+      message_type: "transactional",
+      template_id: submission.templateId ?? null,
+      template_version_id: submission.templateVersionId ?? null,
+      artifact_id: submission.artifactId ?? null,
+      refusal_message: consent.allowed
+        ? null
+        : withoutAddress(submission.refusalMessage?.(consent) ?? null),
+    },
+  });
+  const created = opened.created === true;
+  const status = asString(opened.status);
+
+  if (created && status === "suppressed") {
+    await deps.audit?.({
+      tenantId: submission.tenantId,
+      action: "email_send_suppressed",
+      resourceType: "email_send",
+      resourceId: asString(opened.id) ?? undefined,
+      details: {
+        source: submission.purpose,
+        channel: "email",
+        reason: consent.reason,
+        suppressionType: consent.suppression_type,
+        recipientKind: submission.recipient.kind,
+        recipientId: submission.recipient.id,
+        stagedGiftId: submission.stagedGiftId,
+        sourceKind: submission.source.kind,
+        sourceId: submission.source.id,
+        recordId: asString(opened.id),
+      },
+    });
+  }
+
+  if (status !== "pending" && status !== "submitting") {
+    return outcomeOf(opened, consent, { created, called: false });
+  }
+
+  const requestedAt = asString(opened.requested_at);
+  const content =
+    created || !requestedAt ? first : submission.content(new Date(requestedAt));
+  const claimDigest = created
+    ? digest
+    : requestDigest(submission, sender, content);
+  const claim = await call(client, "mail_delivery_claim", {
+    p_tenant_id: submission.tenantId,
+    p_id: opened.id,
+    p_request_digest: claimDigest,
+  });
+  if (claim.claimed !== true || sender === null) {
+    return outcomeOf(claim, consent, { created, called: false });
+  }
+
+  const key = asString(claim.submission_key) ?? submission.submissionKey;
+  let result: EmailSendResult;
+  try {
+    result = await deps.sendEmail(sender.apiKey, {
+      ...requestOf(submission, sender, content),
+      idempotencyKey: key,
+    });
+  } catch (error) {
+    result = {
+      success: false,
+      correlationId: "",
+      recipientCount: 1,
+      errors: [
+        {
+          code: RESEND_ERROR_CODES.UNKNOWN,
+          message: error instanceof Error ? error.message : String(error),
+        },
+      ],
+    };
+  }
+  const verdict = verdictOf(result);
+  const error = result.errors?.[0];
+  const settled = await call(client, "mail_delivery_settle", {
+    p_tenant_id: submission.tenantId,
+    p_id: opened.id,
+    p_outcome: verdict,
+    p_message_id: result.messageId ?? null,
+    p_error_code: verdict === "sent" ? null : (error?.code ?? "unknown"),
+    p_error_message: verdict === "sent" ? null : withoutAddress(error?.message),
+  });
+  return outcomeOf(settled, consent, { created, called: true });
+}
+
+export async function repairMailGift(
+  client: MailRpcClient,
+  input: {
+    tenantId: string;
+    purpose: MailPurpose;
+    source: { kind: MailSourceKind; id: string };
+  },
+) {
+  const row = await call(client, "mail_delivery_repair", {
+    p_tenant_id: input.tenantId,
+    p_purpose: input.purpose,
+    p_source_kind: input.source.kind,
+    p_source_id: input.source.id,
+  });
+  return { repaired: row.repaired === true, recordId: asString(row.id) };
+}

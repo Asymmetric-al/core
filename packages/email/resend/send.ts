@@ -86,6 +86,27 @@ function buildTags(
   return normalized;
 }
 
+const MAX_ATTACHMENTS = 3;
+const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
+
+function attachmentProblem(options: SendEmailOptions): string | null {
+  const attachments = options.attachments ?? [];
+  if (attachments.length > MAX_ATTACHMENTS) {
+    return `At most ${MAX_ATTACHMENTS} attachments are allowed.`;
+  }
+  if (attachments.some((a) => a.contentType !== "application/pdf")) {
+    return "Only PDF attachments are allowed.";
+  }
+  if (attachments.some((a) => a.filename.trim().length === 0)) {
+    return "Every attachment needs a file name.";
+  }
+  const total = attachments.reduce((sum, a) => sum + a.content.byteLength, 0);
+  if (total > MAX_ATTACHMENT_BYTES) {
+    return "Attachments may hold at most 10 MB in all.";
+  }
+  return null;
+}
+
 function validationFailure(
   correlationId: string,
   recipientCount: number,
@@ -96,6 +117,7 @@ function validationFailure(
     correlationId,
     recipientCount,
     retryCount: 0,
+    refusedLocally: true,
     errors: [
       {
         code: RESEND_ERROR_CODES.VALIDATION_ERROR,
@@ -182,6 +204,14 @@ export function validateSendEmailOptions(
     };
   }
 
+  const problem = attachmentProblem(options);
+  if (problem) {
+    return {
+      idempotencyKey,
+      error: validationFailure(correlationId, recipientCount, problem),
+    };
+  }
+
   return { error: null, idempotencyKey };
 }
 
@@ -199,6 +229,8 @@ function sendFailure(
     retryCount,
     rateLimited: errorCode === RESEND_ERROR_CODES.RATE_LIMITED,
     retryAfter: details.retryAfter,
+    providerStatus: details.statusCode,
+    providerErrorName: details.name,
     errors: [
       {
         code: errorCode,
@@ -238,6 +270,11 @@ export async function sendEmail(
     html: options.html,
     text: options.text ?? stripHtml(options.html),
     tags,
+    attachments: options.attachments?.map((attachment) => ({
+      filename: attachment.filename,
+      contentType: attachment.contentType,
+      content: Buffer.from(attachment.content),
+    })),
   };
 
   let lastError: ResendErrorDetails | null = null;

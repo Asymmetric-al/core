@@ -1,7 +1,6 @@
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
-import { sendStagedGiftReceipt } from "../../../../packages/api/src/giving/receipts";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
@@ -19,6 +18,7 @@ import {
   serviceClient,
   type MailSide,
 } from "./wp8b-3-p3-harness";
+import { sendStagedGiftReceipt } from "../../../../packages/api/src/giving/receipts";
 
 import type { EmailSendResult } from "@asym/email/types";
 

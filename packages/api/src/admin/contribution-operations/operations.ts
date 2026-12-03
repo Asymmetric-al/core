@@ -20,6 +20,7 @@ import {
 } from "./receipt-delivery";
 import { loadLineBasedRefundApprovalBlock } from "./store";
 import { loadWorkerPublicNames } from "./worker-public-names";
+import { mailClient, repairMailGift } from "../../email/gateway";
 import {
   receiptRecipientDonorId,
   sendUpdatedReceiptSnapshotEmail,
@@ -1217,6 +1218,32 @@ function emailReceiptOutcome(
       snapshotId,
     };
   }
+  if (status === "in_progress") {
+    return {
+      ...base,
+      status: "pending",
+      reason:
+        "The updated receipt email for this correction is being sent; reload to see whether it went out.",
+      snapshotId,
+    };
+  }
+  if (status === "unknown") {
+    return {
+      ...base,
+      status: "unrecognized",
+      reason: RECEIPT_STATE_UNRECOGNIZED,
+      snapshotId,
+    };
+  }
+  if (status === "not_sent") {
+    return {
+      ...base,
+      status: "failed",
+      reason:
+        "The updated receipt email for this correction was not sent. Retry with email to send it.",
+      snapshotId,
+    };
+  }
   return { ...base, status: "emailed", reason: null, snapshotId };
 }
 
@@ -1343,9 +1370,20 @@ async function deliverClaimedEmailReceipt(input: {
       claim.lastSendStatus === "complained"
         ? "bounced"
         : (claim.lastSendStatus ?? "sent");
+    if (status === "sent" || status === "bounced") {
+      await repairMailGift(mailClient(input.supabaseAdmin), {
+        tenantId: input.tenantId,
+        purpose: "updated_receipt",
+        source: { kind: "receipt_snapshot", id: claim.snapshot.id },
+      });
+    }
     return emailReceiptOutcome(base, status, claim.snapshot.id);
   }
-  if (claim.outcome === "existing_unrecognized" && claim.snapshot) {
+  if (
+    claim.outcome === "existing_unrecognized" &&
+    claim.snapshot &&
+    claim.lastSendStatus !== "submitting"
+  ) {
     return {
       ...base,
       status: "unrecognized",
@@ -1353,7 +1391,11 @@ async function deliverClaimedEmailReceipt(input: {
       snapshotId: claim.snapshot.id,
     };
   }
-  if (claim.outcome === "existing_in_flight" && claim.snapshot) {
+  if (
+    (claim.outcome === "existing_in_flight" ||
+      claim.outcome === "existing_unrecognized") &&
+    claim.snapshot
+  ) {
     return {
       ...base,
       status: "pending",

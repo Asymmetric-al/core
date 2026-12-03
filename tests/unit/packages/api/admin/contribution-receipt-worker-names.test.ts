@@ -368,9 +368,10 @@ describe("AL-2681 issue 2857 items 3 to 7: a correction's retry belongs to its g
     expect(sendEmailMock).not.toHaveBeenCalled();
   });
 
-  it("item 7: a receipt whose send failed is not delivered: the replay sends it again and reports what happened (D-18, AL-2681 PR 2b A fix round F2: one send-log row for the snapshot, which the re-send writes onto)", async () => {
+  it("item 7: a receipt whose send failed is not delivered: the replay sends it again under its own record and reports what happened; the failed record stays (D-18, F2, AL-2681 P3)", async () => {
     sendEmailMock.mockResolvedValueOnce({
       success: false,
+      providerStatus: 422,
       messageId: null,
       correlationId: "corr-failed",
       recipientCount: 0,
@@ -386,7 +387,11 @@ describe("AL-2681 issue 2857 items 3 to 7: a correction's retry belongs to its g
       snapshotId: state.snapshots[0]!.id,
     });
     expect(state.snapshots).toHaveLength(1);
-    expect(state.emailSendLogs.map((log) => log.status)).toEqual(["sent"]);
+    expect(state.emailSendLogs.map((log) => log.status)).toEqual([
+      "failed",
+      "sent",
+    ]);
+    expect(state.emailSendLogs[1]!.resend_of).toBe(state.emailSendLogs[0]!.id);
   });
 });
 
@@ -412,6 +417,7 @@ describe("AL-2681 part 2a fix round F1: the receipt a correction's retry seals a
   it("a retry after a failed send mails the snapshot it stored, though a worker's public name changed in between", async () => {
     sendEmailMock.mockResolvedValueOnce({
       success: false,
+      providerStatus: 422,
       messageId: null,
       correlationId: "corr-failed",
       recipientCount: 0,

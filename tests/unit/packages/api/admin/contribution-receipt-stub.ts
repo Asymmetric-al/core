@@ -1,4 +1,5 @@
 import { applyContributionCorrection } from "../../../../../packages/api/src/admin/contribution-operations/operations";
+import { mailRpc } from "../email/mail-gateway-emulation";
 
 import type { ReceiptSnapshotContentV1 } from "../../../../../packages/api/src/admin/contribution-operations/receipt-delivery";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
@@ -993,6 +994,21 @@ export function stub(state: State): AdminSupabaseClient {
   return {
     from: (table: string) => new QueryBuilder(table, state),
     rpc: async (name: string, args: Record<string, unknown> = {}) => {
+      const mail = await mailRpc(
+        {
+          logs: state.emailSendLogs,
+          gift: (tenantId, giftId) =>
+            state.stagedGift.tenant_id === tenantId &&
+            state.stagedGift.id === giftId
+              ? state.stagedGift
+              : undefined,
+          gate: state.writeGate,
+          ops: state.ops,
+        },
+        name,
+        args,
+      );
+      if (mail) return mail;
       if (name === "apply_contribution_adjustment_locked") {
         const key = args.p_idempotency_key;
         if (state.winnerRow && state.winnerRow.idempotency_key === key) {

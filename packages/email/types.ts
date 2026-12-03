@@ -572,6 +572,9 @@ export interface EmailSendResult {
   errors?: EmailError[];
   rateLimited?: boolean;
   retryAfter?: number;
+  providerStatus?: number;
+  providerErrorName?: string;
+  refusedLocally?: boolean;
 }
 
 export interface DeliverabilityCheck {
