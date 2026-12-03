@@ -4,7 +4,10 @@ import path from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { CMS_FIXTURE_CONTRACT } from "../../e2e/helpers/fixture-contract";
+import {
+  CMS_FIXTURE_CONTRACT,
+  fixturePromised,
+} from "../../e2e/helpers/fixture-contract";
 import { SMOKE_GATE_NEEDS } from "../helpers/migrate-jobs";
 import * as W from "../helpers/workflow-yaml";
 
@@ -603,38 +606,40 @@ describe("ci-integration workflow contract", () => {
     expect(stepBlock("Web Studio tenant (admin app)")).toContain(BOTH_READY);
   });
 
+  it("sets the CMS fixture flag, from any env level, for the CMS step of test-e2e alone, after that job seeds the CMS fixtures", () => {
+    const runs = (step: W.WorkflowStep, script: string) =>
+      (step.run ?? "").split(/\s+/).includes(script);
+    const steps = Object.entries(W.loadWorkflowJobs(WORKFLOW_PATH)).flatMap(
+      ([jobId, job]) => {
+        const { workflowEnv, jobEnv } = W.stepEnvContextOf(job);
+        return W.allSteps(job).map((step, index, all) => ({
+          jobId,
+          label: `${jobId} / ${step.name ?? step.uses}`,
+          step,
+          earlier: all.slice(0, index),
+          promised: fixturePromised(
+            CMS_FIXTURE_CONTRACT,
+            W.effectiveStepEnv(workflowEnv, jobEnv, step.env),
+          ),
+        }));
+      },
+    );
+    const cms = steps.filter(({ step }) => runs(step, "test:e2e:cms"));
+
+    expect(cms.map(({ jobId }) => jobId)).toEqual(["test-e2e"]);
+    expect(
+      steps.filter(({ promised }) => promised).map(({ label }) => label),
+      `steps that run with ${CMS_FIXTURE_CONTRACT.flag} set`,
+    ).toEqual([cms[0]!.label]);
+    expect(
+      cms[0]!.earlier.some((step) => runs(step, "cms:fixtures")),
+      `${cms[0]!.label} runs after a step that runs cms:fixtures`,
+    ).toBe(true);
+  });
+
   // JR12: the CMS step's selection leaves the Web Studio spec out, shown by
   // listing what it runs, not by reading its pattern; the Web Studio step's
   // own selection lists it.
-  it("sets the CMS fixture flag only on steps of jobs that migrate Payload and seed the CMS fixtures first, and the CMS step sets it", () => {
-    const jobs = W.loadWorkflowJobs(WORKFLOW_PATH);
-    const flagged = Object.entries(jobs).flatMap(([jobId, job]) =>
-      W.allSteps(job)
-        .map((step, index) => ({ jobId, job, step, index }))
-        .filter(
-          ({ step }) => step.env?.[CMS_FIXTURE_CONTRACT.flag] !== undefined,
-        ),
-    );
-
-    expect(flagged.map(({ step }) => step.name)).toContain(
-      "Run Playwright CMS E2E",
-    );
-    for (const { jobId, job, step, index } of flagged) {
-      const label = `${jobId} / ${step.name}`;
-      expect(step.env?.[CMS_FIXTURE_CONTRACT.flag], label).toBe("1");
-      const earlier = W.allSteps(job)
-        .slice(0, index)
-        .map((before) => before.run ?? "");
-      expect(earlier, label).toContain("bun run cms:migrate");
-      expect(earlier, label).toContain("bun run cms:fixtures");
-      expect(job.env, label).toHaveProperty("PAYLOAD_DATABASE_URI");
-    }
-    const cmsStep = flagged.find(
-      ({ step }) => step.name === "Run Playwright CMS E2E",
-    )!.step;
-    expect(cmsStep.run).toBe("bun run test:e2e:cms --project=chromium");
-  });
-
   it("leaves the Web Studio tenant spec out of the CMS step, by listing", () => {
     const cms = listPlaywrightTests([
       "--grep",
