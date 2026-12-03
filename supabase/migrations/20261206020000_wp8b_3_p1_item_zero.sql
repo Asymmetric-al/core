@@ -33,9 +33,11 @@
 --    20261206010000 wrote it, with three changes: it finds the lines' workers
 --    through private.line_worker_id; its facts lines are
 --    private.receipt_fact_lines; and everything after its first read of the
---    gift runs in one block whose failure (any SQLSTATE, query_canceled
---    included) rolls back the post. The body inside the block is indented
---    by two spaces; compare it with 20261206010000 ignoring whitespace.
+--    gift runs in one block whose failure rolls back the post. The block
+--    catches OTHERS and query_canceled, that is every SQLSTATE but
+--    assert_failure (P0004): that one is not caught, and rolls the whole
+--    call back uncounted. The body inside the block is indented by two
+--    spaces; compare it with 20261206010000 ignoring whitespace.
 --    After a failure, with the count of failed runs read before the block:
 --    a. A transient failure (40001, 40P01, 55P03, 57014) of a run that saw
 --       fewer than two counted runs is counted and answers outcome
@@ -90,9 +92,11 @@
 --
 -- Down, an operator's last resort, only after the build that relies on these
 -- holds, labels and counts is rolled back. Holds already recorded stay; they
--- are ordinary holds a person resolves, and an 'auto_post_failed' hold keeps
--- its reason, so the old reason check comes back NOT VALID. Receipt facts
--- already written stay as written. The full Down:
+-- are ordinary holds a person resolves. The reason check stays as this file
+-- made it: a NOT VALID check is still applied to every later update of a
+-- row, so the old five-reason check would refuse the update that resolves an
+-- 'auto_post_failed' hold. Receipt facts already written stay as written.
+-- The full Down:
 --   BEGIN;
 --   SET LOCAL lock_timeout = '5s';
 --   re-run, verbatim, the CREATE OR REPLACE of
@@ -103,11 +107,6 @@
 --   re-run, verbatim, the CREATE OR REPLACE of
 --     tenant_guard.approve_and_post_staged_gift from 20261203010100;
 --   RESET ROLE; REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
---   ALTER TABLE public.staged_gift_holds
---     DROP CONSTRAINT staged_gift_holds_reason_check,
---     ADD CONSTRAINT staged_gift_holds_reason_check
---       CHECK (reason IN ('name_mismatch', 'possible_duplicate', 'restricted_worker',
---                         'large_gift', 'threshold_currency_unknown')) NOT VALID;
 --   DROP FUNCTION private.count_auto_post_failure(uuid, uuid, integer, text);
 --   DROP FUNCTION private.auto_post_failed_runs(uuid, uuid);
 --   DROP TABLE private.staged_gift_auto_post_failures;

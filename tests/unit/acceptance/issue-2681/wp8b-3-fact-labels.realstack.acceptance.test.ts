@@ -76,6 +76,23 @@ describe.skipIf(!ADMIN_URL)(
       ).rows[0].id as string;
     }
 
+    async function unnamedWorker(side: Side) {
+      await role(db, null);
+      const party = randomUUID();
+      await db.query(
+        `INSERT INTO public.parties (id, tenant_id, display_name, public_alias, security_level, security_level_source, do_not_publish)
+           VALUES ($1, $2, 'Unpublished worker', NULL, 'standard', 'manual', true)`,
+        [party, side.tenant],
+      );
+      return (
+        await db.query(
+          `INSERT INTO public.missionaries (tenant_id, legal_entity_id, party_id)
+             VALUES ($1, $2, $3) RETURNING id`,
+          [side.tenant, side.entity, party],
+        )
+      ).rows[0].id as string;
+    }
+
     async function orgFund(admin: Staff, side: Side, name: string) {
       return outcomeOf(
         await asCaller(
@@ -213,6 +230,32 @@ describe.skipIf(!ADMIN_URL)(
         const facts = await factLines(id);
         expect(facts).toEqual(expected(w, own, general));
         expect(JSON.stringify(facts)).not.toContain(FREE_TEXT);
+      }));
+
+    it("a worker with no public name (do-not-publish, no alias): the facts line still names the worker and keeps its Fund ID, and its label is JSON null, never the fund's free-text name or the worker's legal name", () =>
+      inTx(db, async () => {
+        const { fx, financeA } = await world();
+        const unnamed = await unnamedWorker(fx.A);
+        const fund = await workerFund(fx.A, unnamed);
+        const id = await paidGift(fx.A, { lines: [{ fund, amount: 2500 }] });
+
+        expect(outcomeOf(await approve(financeA, id))).toMatchObject({
+          duplicate: false,
+          receipt_eligibility: "eligible",
+        });
+        const facts = await factLines(id);
+        expect(facts).toEqual([
+          {
+            line_number: 1,
+            amount_cents: 2500,
+            is_fee_cover: false,
+            fund_id: fund,
+            missionary_id: unnamed,
+            label: null,
+          },
+        ]);
+        expect(JSON.stringify(facts)).not.toContain(FREE_TEXT);
+        expect(JSON.stringify(facts)).not.toContain("Unpublished worker");
       }));
 
     it("one helper: approval and the worker both build their facts lines with private.receipt_fact_lines, which only tenant_guard may execute and which refuses another organization", () =>
