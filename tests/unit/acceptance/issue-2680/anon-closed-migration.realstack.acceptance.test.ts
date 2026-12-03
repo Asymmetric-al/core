@@ -95,6 +95,34 @@ describe.skipIf(!ADMIN_URL)(
         )
       ).rows[0]!.n;
 
+    const signedInOnLocations = async () =>
+      (
+        await db.query<{
+          privileges: string[];
+          columns: boolean;
+          policies: string[];
+        }>(
+          `select array(
+                    select p
+                      from unnest(array['SELECT', 'INSERT', 'UPDATE', 'DELETE',
+                                        'TRUNCATE', 'REFERENCES', 'TRIGGER', 'MAINTAIN']) as p
+                     where has_table_privilege('authenticated', 'public.locations', p)
+                     order by 1
+                  ) as privileges,
+                  has_any_column_privilege('authenticated', 'public.locations',
+                    'SELECT, INSERT, UPDATE, REFERENCES') as columns,
+                  array(
+                    select polname || ' ' || array_to_string(array(
+                             select case r when 0 then 'public' else r::regrole::text end
+                               from unnest(polroles) as r
+                              order by 1), ',')
+                      from pg_policy
+                     where polrelid = 'public.locations'::regclass
+                     order by 1
+                  ) as policies`,
+        )
+      ).rows[0]!;
+
     it("the Down and the file each run twice, and the check answers false under the Down and true after the file", async () => {
       await rolledBack(async () => {
         expect(await committed()).toBe(true);
@@ -118,6 +146,11 @@ describe.skipIf(!ADMIN_URL)(
           "posts posts anonymous approved read",
         ]);
         expect(await currencyRows()).toBe(0);
+        expect(await signedInOnLocations()).toEqual({
+          privileges: ["SELECT"],
+          columns: true,
+          policies: ["tanstack browser read anon,authenticated"],
+        });
 
         await db.query(BODY);
         await db.query(BODY);
@@ -127,6 +160,38 @@ describe.skipIf(!ADMIN_URL)(
         ]);
         expect(await anonPolicies()).toEqual([]);
         expect(await currencyRows()).toBe(30);
+        expect(await signedInOnLocations()).toEqual({
+          privileges: [],
+          columns: false,
+          policies: [],
+        });
+      });
+    });
+
+    it("the file raises 23514 when a policy on locations still reaches a signed-in reader", async () => {
+      await rolledBack(async () => {
+        await db.query(
+          `create policy "probe" on public.locations for select to authenticated using (false)`,
+        );
+        const error = await db.query(BODY).then(
+          () => null,
+          (caught: { code?: string; message?: string }) => caught,
+        );
+        expect(error?.code).toBe("23514");
+        expect(error?.message).toMatch(
+          /a policy still reaches authenticated: locations "probe"/,
+        );
+      });
+    });
+
+    it("the check answers false while a signed-in reader still reads locations", async () => {
+      await rolledBack(async () => {
+        await db.query(BODY);
+        expect(await committed()).toBe(true);
+        await db.query(
+          "grant select on table public.locations to authenticated",
+        );
+        expect(await committed()).toBe(false);
       });
     });
 
@@ -216,6 +281,7 @@ describe.skipIf(!ADMIN_URL)(
       "the check answers false while anon still reads %s",
       async (table) => {
         await rolledBack(async () => {
+          await db.query(BODY);
           expect(await committed()).toBe(true);
           await db.query(`grant select on table public.${table} to anon`);
           expect(await committed()).toBe(false);
