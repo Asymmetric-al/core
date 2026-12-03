@@ -1,4 +1,4 @@
-## AL-2671 staff database companion
+## AL-2671 N6 staff database companion
 
 | Function                                                                            | Security | EXECUTE grantees (exact)                            |
 | ----------------------------------------------------------------------------------- | -------- | --------------------------------------------------- |
