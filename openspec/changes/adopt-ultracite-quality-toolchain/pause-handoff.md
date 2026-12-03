@@ -56,7 +56,7 @@ runs typed lint on TSRS, and moved the native compiler to TypeScript 7.1.0-beta.
 | #2730 | Merged 20 November as `b821d5a37`: the plan, the pinned tools (inactive), the first lint config, the launcher, the TSRS proof |
 | #2731 | Merged 21 November as `1021bd0fa`: the compiler move, the program checks, and the formatter and linter preparation (inactive). Its branch was refreshed by two merges on 22 November (local time) that regenerated `lint-counts.json`, `program-inventory.json` and `pending.json` |
 | #2738 | Merged 21 November as `c90e090d1`: eight LC-0 repairs (section 4.2) |
-| This pull request | Branch `chore/AL-2728-resume-handoff`: this file, `records/`, `lint-counts.json` re-measured, evidence E83 and E84, `tasks.md` state. It changes no code, config or test. Left open on purpose as the pickup point: the next agent does step 0 of section 7 on it, then merges it |
+| This pull request | Branch `chore/AL-2728-resume-handoff`: this file, `records/`, `lint-counts.json` re-measured, evidence E83 and E84, `tasks.md` state. It changes no code, config or test. The pickup point is on develop; start step 0 of section 7 on a new branch from develop |
 | Follow-up issue | #2732, open: compile the central tests (not part of this change). The owner added two comments on 25 November |
 | Plan and records | This directory: `design.md` (plan v11), `tasks.md`, `implementation-guide.md`, `evidence.md` (E1 to E84), `council-record.md`, `requirement-map.md`, `program-inventory.json`, `lint-counts.json`, and `records/` (delegate briefs, reports and the LC-0 patch; its `README.md` is the index) |
 
@@ -380,9 +380,9 @@ reading the committed record. The old decision "`ci.yml` was not edited" no long
 Each numbered step is its own pull request unless noted (design L13). Every pull request follows the
 implementation guide sections 3 to 4a, adds no comments, and refreshes the records of section 8.2 that it stales.
 
-**0. Take over, on this pull request's branch.**
+**0. Take over on a new branch from develop.**
 
-- Merge develop into `chore/AL-2728-resume-handoff`, install, and regenerate the records of section 8.2 in one commit.
+- Install and regenerate the records of section 8.2 in one commit.
 - Make the decisions of section 6 that the next steps need, asking the owner early for theirs.
 - Record the decisions in one `openspec` update. It covers every edit that sections 5 and 6 call for:
   - **`design.md` and the spec delta:**
@@ -504,6 +504,9 @@ the 20 November version:
 2. **CI.** Everything goes in the existing `lint` job; add no job.
    - **The gate.** On every event, run `node tooling/quality/lint.mts --typed` over the repository with the pending
      list applied. Today's pull-request step covers affected workspaces only.
+   - **Central tests.** Where the E41 imports listed in `records/reports/ts-3.md` resolve as `any`, the gate can miss
+     findings that need the declared type, such as an unhandled promise returned by one of those imports. The VR-7
+     controls cover other imports. TS-3 defers the missing declaration paths to #2732.
    - **Then** run `bun run lint:query` (the Query bridge per workspace), `bun run lint:ui` (the shadcn bridge) and
      `bun run verify:lint-pending -- --base "$PENDING_BASE"`. The last is a new package script; it checks the list
      itself, not the findings outside it.
@@ -602,8 +605,7 @@ verifier and its test, a rehearsed rollback, and the matching TSRS.
 2. Check what merged since this file's revision. `git log --oneline 6cf20a1ea..origin/develop` filtered to
    `scripts/`, `tooling/`, `package.json`, `.github/`, `.husky/`, `oxlint.config.mts` and this directory shows the
    drift.
-3. Check out this pull request's branch, merge develop into it, run `bun install --frozen-lockfile`, and regenerate
-   the records of section 8.2. If this pull request has already merged, branch from develop instead.
+3. Start a new branch from develop, run `bun install --frozen-lockfile`, and regenerate the records of section 8.2.
 4. Run the checks of section 8.3. Fix what the drift broke before starting new work.
 5. Continue with section 7 from step 0.
 
