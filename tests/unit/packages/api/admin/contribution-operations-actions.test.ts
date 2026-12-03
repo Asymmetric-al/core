@@ -324,6 +324,11 @@ describe("contribution operations action executor", () => {
       message:
         "This receipt is being sent now, so this action sent nothing. Reload to see whether it went out.",
     },
+    {
+      status: "bounced",
+      message:
+        "This receipt bounced or was reported as spam, so this action sent nothing. Check the email send log for this gift.",
+    },
   ])(
     "AL-2681 P3 Q1: a receipt answered $status is refused 409 with what happened, and writes no audit",
     async ({ status, message }) => {
