@@ -84,6 +84,21 @@ describe.skipIf(!ADMIN_URL)("staff authority in the migrated database", () => {
     }
   });
 
+  it("expires staff access to the directory, invitations and Storage while preserving donor folders", () => {
+    expect(isLoopbackDatabaseUrl(ADMIN_URL)).toBe(true);
+    const result = spawnPsql({
+      databaseUrl: ADMIN_URL,
+      args: [
+        "-Xq",
+        "-v",
+        "ON_ERROR_STOP=1",
+        "-f",
+        "tests/integration/supabase/staff-membership-reads.sql",
+      ],
+    });
+    expect(result.status, result.stderr?.toString()).toBe(0);
+  });
+
   it("enforces lifetime, idle time, provider sign-out and organization/session-bound proof", () => {
     expect(isLoopbackDatabaseUrl(ADMIN_URL)).toBe(true);
     const result = spawnPsql({
