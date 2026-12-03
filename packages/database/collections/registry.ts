@@ -142,7 +142,7 @@ export const collectionRegistry = [
     rls: "demo-review-required",
     mutationPolicy: "read-only",
     notes:
-      "Published location rows are browser-visible map data; admin upserts remain server-command owned until policies are explicit.",
+      "No browser screen reads location rows since the public map went (AL-2680); admin upserts remain server-command owned until policies are explicit.",
   }),
   supabaseEntry("assetsCollection", assetsCollection, {
     rls: "demo-review-required",

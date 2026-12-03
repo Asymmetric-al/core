@@ -6,11 +6,6 @@ type CheckoutHrefInput = {
   workerId?: string | null;
 };
 
-type WorkerCheckoutHrefInput = Omit<CheckoutHrefInput, "missionaryId"> & {
-  missionaryId: string;
-  workerId: string;
-};
-
 export type CheckoutSearchParams = Record<
   string,
   string | string[] | undefined
@@ -452,10 +447,4 @@ export function buildCheckoutHref({
 
   const queryString = params.toString();
   return queryString ? `/checkout?${queryString}` : "/checkout";
-}
-
-export function buildWorkerCheckoutHref(
-  input: WorkerCheckoutHrefInput,
-): string {
-  return buildCheckoutHref(input);
 }

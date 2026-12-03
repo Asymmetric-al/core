@@ -21,8 +21,6 @@ export const DONOR_ROUTED_FIRST_SEGMENTS = [
   "privacy",
   "register",
   "terms",
-  "where-we-work",
-  "workers",
 ] as const;
 
 export const DONOR_EXEMPT_PATHS = [

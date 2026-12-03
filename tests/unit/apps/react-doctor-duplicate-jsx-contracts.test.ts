@@ -65,26 +65,6 @@ describe("duplicate JSX extraction contracts", () => {
     ]);
   });
 
-  it("shares worker story copy between the server page and the client profile", () => {
-    const page = readRepoFile(
-      "apps/donor/app/(public)/(solid)/workers/[id]/page.tsx",
-    );
-    const client = readRepoFile(
-      "apps/donor/app/(public)/(solid)/workers/[id]/worker-profile-client.tsx",
-    );
-    const story = readRepoFile(
-      "apps/donor/app/(public)/(solid)/workers/[id]/worker-story.tsx",
-    );
-
-    expect(story).toContain("export function WorkerStory");
-    expect(page).toContain('from "./worker-story"');
-    expect(client).toContain('from "./worker-story"');
-    expect(page).toContain("<WorkerStory");
-    expect(client).toContain("<WorkerStory");
-    expect(page).not.toContain("Direct Impact");
-    expect(client).not.toContain("Direct Impact");
-  });
-
   it("shares metric tiles and highlights across missionary and sales metrics cards", () => {
     const missionary = readRepoFile(
       "packages/ui/components/shadcn-studio/blocks/chart-missionary-metrics.tsx",

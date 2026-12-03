@@ -162,7 +162,7 @@ describe.each([
 
     it("never refuses a first segment a donor route serves, nor an ordinary page (guard)", async () => {
       expect(ROUTED).toEqual(
-        expect.arrayContaining(["api", "auth", "workers", "login"]),
+        expect.arrayContaining(["api", "auth", "checkout", "login"]),
       );
       for (const segment of ROUTED) {
         await expectNotReservedMiss(`/${segment}`);

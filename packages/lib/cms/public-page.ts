@@ -70,8 +70,6 @@ export const TRANSIENT_PUBLIC_PAGE_SEGMENTS = [
   "give",
   "help",
   "missionaries",
-  "where-we-work",
-  "workers",
 ] as const;
 
 const reservedPublicPageSegments = new Set<string>([

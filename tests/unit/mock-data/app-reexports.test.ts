@@ -7,7 +7,6 @@ const repoRoot = fileURLToPath(new URL("../../../", import.meta.url));
 
 const appMockDataDirs = [
   "apps/admin/lib/mock-data",
-  "apps/donor/lib/mock-data",
   "apps/missionary/lib/mock-data",
 ] as const;
 
@@ -33,7 +32,7 @@ describe("app mock-data re-exports", () => {
     }
   });
 
-  it("uses identical app wrappers across admin, donor, and missionary", () => {
+  it("uses identical app wrappers across admin and missionary", () => {
     const sources = appMockDataDirs.map((relativeDir) =>
       readFileSync(join(repoRoot, relativeDir, "index.ts"), "utf8"),
     );
