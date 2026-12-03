@@ -66,7 +66,9 @@ describe("AL-2681 part C item zero, item 57: the checkout page streams its reque
 
   it("inside the boundary the reads happen, and the checkout gets the link the address carried", async () => {
     const rendered = (await resolveAsyncElement(
-      CheckoutPage({ searchParams: Promise.resolve({ fund_id: FUND }) }),
+      suspenseIn(
+        CheckoutPage({ searchParams: Promise.resolve({ fund_id: FUND }) }),
+      ),
     )) as ReactElement<{ link: { target: unknown } }>;
     expect(rendered.type).toBe(CheckoutPageClient);
     expect(rendered.props.link.target).toEqual({ kind: "fund", id: FUND });

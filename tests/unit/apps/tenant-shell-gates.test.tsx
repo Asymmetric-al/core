@@ -118,7 +118,10 @@ describe("Mission Control's tenant shell", () => {
 });
 
 /** Finds the first element in a rendered tree whose component is `type`. */
-function findElement(node: unknown, type: unknown): ReactElement | null {
+function findElement(
+  node: unknown,
+  type: unknown,
+): ReactElement<Record<string, unknown>> | null {
   if (!node || typeof node !== "object") return null;
   if (Array.isArray(node)) {
     for (const child of node) {
