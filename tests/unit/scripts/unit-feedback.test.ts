@@ -24,7 +24,7 @@ describe("unit feedback report helpers", () => {
   it("parses a passing Vitest summary", () => {
     const summary = parseVitestSummary(
       `
- RUN  v4.1.4 C:/Users/Conrad/Documents/GitHub/core
+ RUN  v4.1.4 C:/Users/x/Documents/GitHub/core
 
  Test Files  100 passed (100)
       Tests  421 passed | 2 skipped (423)
