@@ -1,10 +1,6 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 
-import {
-  ADMIN_DOMAIN_PROBE_PATH,
-  DOMAIN_PROBE_PATH,
-  signDomainProbe,
-} from "@asym/auth/domain-probe";
+import { DOMAIN_PROBE_PATH, signDomainProbe } from "@asym/auth/domain-probe";
 import { hasValidStampKey } from "@asym/auth/front-stamp";
 
 import { EXPECTED_PROJECT_IDS } from "./host-validator";
@@ -16,7 +12,7 @@ import {
 } from "../identity/domains";
 
 import type { DomainAttemptRecord, DomainRecord } from "./contract";
-import type { DomainOnboardingPorts } from "./ports";
+import type { DomainOnboardingPorts, RefusalProbeAnswer } from "./ports";
 
 export interface HostingProviderVerificationPrompt {
   label: "Verify with the hosting provider";
@@ -29,17 +25,14 @@ export type DomainCheckOutcome =
       ok: true;
       phase: "claimed" | "ready";
       domain: Record<string, unknown>;
-      staffLoginChecked: boolean;
     }
   | {
       ok: false;
       status: number;
       code: string;
       attemptStatus?: "pending";
-      missingProof:
-        "control" | "attachment" | "routing" | "https" | "sign_in_ready";
+      missingProof: "control" | "attachment" | "routing" | "https" | "refusals";
       message: string;
-      staffLoginChecked: boolean;
       hostingProviderVerification?: HostingProviderVerificationPrompt;
     };
 
@@ -86,13 +79,29 @@ function txtMatchesChallenge(
 
 function resolveProbeKey(
   env: Record<string, string | undefined>,
-  target: "front" | "admin",
 ): string | null {
-  const primary =
-    target === "front"
-      ? (env.FRONT_STAMP_KEY_ADMIN ?? env.FRONT_STAMP_KEY)
-      : (env.FRONT_STAMP_KEY ?? env.FRONT_STAMP_KEY_ADMIN);
+  const primary = env.FRONT_STAMP_KEY_ADMIN ?? env.FRONT_STAMP_KEY;
   return hasValidStampKey(primary) ? primary : null;
+}
+
+export const REFUSAL_PROBES = [
+  { method: "GET", path: "/login" },
+  { method: "GET", path: "/auth/callback" },
+  { method: "POST", path: "/api/auth/sign-in" },
+  { method: "GET", path: "/donor-dashboard" },
+] as const;
+
+function isRefused(answer: RefusalProbeAnswer): boolean {
+  return (
+    answer.kind === "answered" &&
+    answer.status === 404 &&
+    answer.location === null &&
+    answer.setCookieCount === 0 &&
+    (answer.cacheControl ?? "")
+      .toLowerCase()
+      .split(",")
+      .some((directive) => directive.trim() === "no-store")
+  );
 }
 
 export async function verifyAndClaimAttempt(input: {
@@ -112,7 +121,6 @@ export async function verifyAndClaimAttempt(input: {
       code: "CHALLENGE_NOT_PENDING",
       missingProof: "control",
       message: "This domain verification challenge is no longer pending.",
-      staffLoginChecked: false,
     };
   }
   const expiresMs = Date.parse(attempt.expires_at);
@@ -123,7 +131,6 @@ export async function verifyAndClaimAttempt(input: {
       code: "CHALLENGE_EXPIRED",
       missingProof: "control",
       message: "This verification challenge has expired. Start a new one.",
-      staffLoginChecked: false,
     };
   }
   if (!attempt.challenge_token) {
@@ -135,7 +142,6 @@ export async function verifyAndClaimAttempt(input: {
       missingProof: "control",
       message:
         "This verification challenge is still pending, but its TXT value is hidden from platform operators.",
-      staffLoginChecked: false,
     };
   }
 
@@ -149,7 +155,6 @@ export async function verifyAndClaimAttempt(input: {
       code: "DNS_LOOKUP_FAILED",
       missingProof: "control",
       message: "Could not reach DNS right now. Please try again.",
-      staffLoginChecked: false,
     };
   }
   if (!txtMatchesChallenge(txtRecords, attempt.challenge_token)) {
@@ -159,7 +164,6 @@ export async function verifyAndClaimAttempt(input: {
       code: "CONTROL_PROOF_MISSING",
       missingProof: "control",
       message: "The verification TXT record was not found yet.",
-      staffLoginChecked: false,
     };
   }
 
@@ -172,7 +176,6 @@ export async function verifyAndClaimAttempt(input: {
         code: touched.code,
         missingProof: "control",
         message: touched.message,
-        staffLoginChecked: false,
       };
     }
   }
@@ -193,14 +196,12 @@ export async function verifyAndClaimAttempt(input: {
         code: "HOST_UNAVAILABLE",
         missingProof: "control",
         message: "This domain could not be claimed right now.",
-        staffLoginChecked: false,
       };
     }
     return {
       ok: true,
       phase: "claimed",
       domain: claimed.domain,
-      staffLoginChecked: false,
     };
   } catch (error) {
     const code =
@@ -214,7 +215,6 @@ export async function verifyAndClaimAttempt(input: {
         code: "HOST_UNAVAILABLE",
         missingProof: "control",
         message: "This domain could not be claimed right now.",
-        staffLoginChecked: false,
       };
     }
     if (code === "42501") {
@@ -224,7 +224,6 @@ export async function verifyAndClaimAttempt(input: {
         code: "FORBIDDEN",
         missingProof: "control",
         message: "Authority to claim this domain is no longer active.",
-        staffLoginChecked: false,
       };
     }
     return {
@@ -233,7 +232,6 @@ export async function verifyAndClaimAttempt(input: {
       code: "CLAIM_REFUSED",
       missingProof: "control",
       message: "This domain could not be claimed right now.",
-      staffLoginChecked: false,
     };
   }
 }
@@ -247,13 +245,13 @@ export async function verifyAndRecordLiveProofs(input: {
   };
   ports: DomainOnboardingPorts;
   recheckControl?: boolean;
-  checkStaffLogin?: boolean;
   env?: Record<string, string | undefined>;
   now?: number;
   workerClient?: DomainWorkerRpcClient;
 }): Promise<DomainCheckOutcome> {
   const { domain, actor, ports } = input;
   const env = input.env ?? process.env;
+  const observedAt = new Date(input.now ?? Date.now()).toISOString();
 
   if (!domain.attached_at) {
     return {
@@ -262,7 +260,6 @@ export async function verifyAndRecordLiveProofs(input: {
       code: "ATTACHMENT_PENDING",
       missingProof: "attachment",
       message: "This domain is awaiting attachment to the hosting project.",
-      staffLoginChecked: false,
     };
   }
 
@@ -278,7 +275,6 @@ export async function verifyAndRecordLiveProofs(input: {
       code: "HOSTING_CHECK_UNAVAILABLE",
       missingProof: "routing",
       message: "Hosting provider verification is temporarily unavailable.",
-      staffLoginChecked: false,
     };
   }
   if (attachment.kind === "not_attached") {
@@ -288,7 +284,6 @@ export async function verifyAndRecordLiveProofs(input: {
       code: "NOT_ATTACHED",
       missingProof: "routing",
       message: "This domain is not attached to the expected hosting project.",
-      staffLoginChecked: false,
     };
   }
   if (attachment.kind === "attached") {
@@ -299,7 +294,6 @@ export async function verifyAndRecordLiveProofs(input: {
         code: "WRONG_PROJECT",
         missingProof: "routing",
         message: "This domain is attached to a different hosting project.",
-        staffLoginChecked: false,
       };
     }
     if (attachment.verificationTxt !== null) {
@@ -309,7 +303,6 @@ export async function verifyAndRecordLiveProofs(input: {
         code: "HOSTING_PROVIDER_TXT_REQUIRED",
         missingProof: "routing",
         message: "Hosting provider verification TXT is still required.",
-        staffLoginChecked: false,
         hostingProviderVerification: {
           label: "Verify with the hosting provider",
           recordName: attachment.verificationTxt.name,
@@ -321,7 +314,7 @@ export async function verifyAndRecordLiveProofs(input: {
 
   const persistObservations = async (
     observations: readonly DomainCheckObservationInput[],
-    failedStep: "control" | "routing" | "https" | "sign_in_ready",
+    failedStep: "control" | "routing" | "https" | "refusals",
   ): Promise<
     | { ok: true; domain: Record<string, unknown> }
     | { ok: false; outcome: DomainCheckOutcome }
@@ -329,7 +322,7 @@ export async function verifyAndRecordLiveProofs(input: {
     try {
       const payload = {
         generation: domain.generation,
-        observedAt: null,
+        observedAt,
         observedByKind: actor.kind,
         observedBy: actor.userId,
         observedAssignmentId: actor.assignmentId,
@@ -347,7 +340,6 @@ export async function verifyAndRecordLiveProofs(input: {
             code: "PROOF_RECORD_FAILED",
             missingProof: failedStep,
             message: "Proof verification could not be recorded.",
-            staffLoginChecked: false,
           },
         };
       }
@@ -365,7 +357,6 @@ export async function verifyAndRecordLiveProofs(input: {
           code: code === "42501" ? "FORBIDDEN" : "PROOF_RECORD_FAILED",
           missingProof: failedStep,
           message: "Proof verification could not be recorded.",
-          staffLoginChecked: false,
         },
       };
     }
@@ -384,7 +375,6 @@ export async function verifyAndRecordLiveProofs(input: {
         missingProof: "control",
         message:
           "Domain control proof cannot be re-verified for this attempt. Start a new verification before activating.",
-        staffLoginChecked: false,
       };
     }
     let controlTxt: string[];
@@ -397,7 +387,6 @@ export async function verifyAndRecordLiveProofs(input: {
         code: "DNS_LOOKUP_FAILED",
         missingProof: "control",
         message: "Could not reach DNS right now. Please try again.",
-        staffLoginChecked: false,
       };
     }
     if (!txtMatchesDigestHex(controlTxt, challengeSha)) {
@@ -419,7 +408,6 @@ export async function verifyAndRecordLiveProofs(input: {
         missingProof: "control",
         message:
           "The verification TXT record for this domain was not found. Keep it published or start a new verification before activating.",
-        staffLoginChecked: false,
       };
     }
     observations.push({
@@ -444,7 +432,6 @@ export async function verifyAndRecordLiveProofs(input: {
       code: "DNS_LOOKUP_FAILED",
       missingProof: "routing",
       message: "Could not reach DNS right now. Please try again.",
-      staffLoginChecked: false,
     };
   }
   const hasDnsPointing =
@@ -470,7 +457,6 @@ export async function verifyAndRecordLiveProofs(input: {
       code: "DNS_NOT_POINTING",
       missingProof: "routing",
       message: "DNS pointing records for this domain were not found yet.",
-      staffLoginChecked: false,
     };
   }
 
@@ -497,16 +483,14 @@ export async function verifyAndRecordLiveProofs(input: {
     evidence: routingEvidence,
   });
 
-  const frontKey = resolveProbeKey(env, "front");
-  const adminKey = resolveProbeKey(env, "admin");
-  if (!frontKey || !adminKey) {
+  const frontKey = resolveProbeKey(env);
+  if (!frontKey) {
     return {
       ok: false,
       status: 200,
       code: "PROBE_UNAVAILABLE",
       missingProof: "https",
       message: "Domain verification probe signing key is unavailable.",
-      staffLoginChecked: false,
     };
   }
 
@@ -522,6 +506,15 @@ export async function verifyAndRecordLiveProofs(input: {
     host: domain.host,
     probeHeader: frontProbe.header,
   });
+  if (!frontAnswer.ok && frontAnswer.outage) {
+    return {
+      ok: false,
+      status: 503,
+      code: "DNS_LOOKUP_FAILED",
+      missingProof: "https",
+      message: "Could not reach DNS right now. Please try again.",
+    };
+  }
   if (
     !frontAnswer.ok ||
     !frontAnswer.tlsValid ||
@@ -549,7 +542,6 @@ export async function verifyAndRecordLiveProofs(input: {
       code: "HTTPS_PROOF_MISSING",
       missingProof: "https",
       message: reason,
-      staffLoginChecked: false,
     };
   }
   observations.push({
@@ -562,95 +554,68 @@ export async function verifyAndRecordLiveProofs(input: {
     },
   });
 
-  const adminProbe = await signDomainProbe({
-    host: domain.host,
-    target: "admin",
-    generation: domain.generation,
-    key: adminKey,
-    now: input.now ?? Date.now(),
-  });
-  const adminAnswer = await ports.probeTransport.fetchSignedProbe({
-    url: `https://${domain.host}${ADMIN_DOMAIN_PROBE_PATH}`,
-    host: domain.host,
-    probeHeader: adminProbe.header,
-  });
-  if (
-    !adminAnswer.ok ||
-    !adminAnswer.tlsValid ||
-    !adminAnswer.tlsHostMatched ||
-    adminAnswer.status !== 200 ||
-    adminAnswer.digest !== adminProbe.expectedDigest
-  ) {
-    const reason = !adminAnswer.ok
-      ? adminAnswer.reason
-      : "Sign-in route probe did not verify yet.";
-    observations.push({
-      proofStep: "sign_in_ready",
-      passed: false,
-      evidence: {
-        code: "SIGN_IN_READY_PROOF_MISSING",
-        probePath: ADMIN_DOMAIN_PROBE_PATH,
-        reason,
-      },
-    });
-    const saved = await persistObservations(observations, "sign_in_ready");
-    if (!saved.ok) return saved.outcome;
-    return {
-      ok: false,
-      status: 200,
-      code: "SIGN_IN_READY_PROOF_MISSING",
-      missingProof: "sign_in_ready",
-      message: reason,
-      staffLoginChecked: false,
-    };
-  }
-
-  let staffLoginChecked = false;
-  if (input.checkStaffLogin) {
-    const loginAnswer = await ports.probeTransport.checkStaffSignInPage({
-      url: `https://${domain.host}/admin/login`,
+  const requests: Array<Record<string, unknown>> = [];
+  let refused = true;
+  for (const probe of REFUSAL_PROBES) {
+    const answer = await ports.probeTransport.probeRefusal({
+      url: `https://${domain.host}${probe.path}`,
       host: domain.host,
+      method: probe.method,
     });
-    if (!loginAnswer.ok) {
-      observations.push({
-        proofStep: "sign_in_ready",
-        passed: false,
-        evidence: {
-          code: "STAFF_LOGIN_UNAVAILABLE",
-          probePath: ADMIN_DOMAIN_PROBE_PATH,
-          staffLoginStatus: loginAnswer.status,
-        },
-      });
-      const saved = await persistObservations(observations, "sign_in_ready");
-      if (!saved.ok) return saved.outcome;
+    if (answer.kind === "lookup_outage") {
       return {
         ok: false,
-        status: 200,
-        code: "STAFF_LOGIN_UNAVAILABLE",
-        missingProof: "sign_in_ready",
-        message: "Staff sign-in page did not answer 200 yet.",
-        staffLoginChecked: false,
+        status: 503,
+        code: "DNS_LOOKUP_FAILED",
+        missingProof: "refusals",
+        message: "Could not reach DNS right now. Please try again.",
       };
     }
-    staffLoginChecked = true;
+    const passed = isRefused(answer);
+    refused &&= passed;
+    requests.push(
+      answer.kind === "answered"
+        ? {
+            method: probe.method,
+            path: probe.path,
+            passed,
+            status: answer.status,
+            cacheControl: answer.cacheControl,
+            setCookieCount: answer.setCookieCount,
+            redirected: answer.location !== null,
+          }
+        : {
+            method: probe.method,
+            path: probe.path,
+            passed,
+            reason: answer.reason,
+          },
+    );
   }
 
   observations.push({
-    proofStep: "sign_in_ready",
-    passed: true,
-    evidence: {
-      probePath: ADMIN_DOMAIN_PROBE_PATH,
-      staffLoginChecked,
-    },
+    proofStep: "refusals",
+    passed: refused,
+    evidence: refused
+      ? { requests }
+      : { code: "REFUSALS_PROOF_MISSING", requests },
   });
-
-  const saved = await persistObservations(observations, "sign_in_ready");
+  const saved = await persistObservations(observations, "refusals");
   if (!saved.ok) return saved.outcome;
+  if (!refused) {
+    return {
+      ok: false,
+      status: 200,
+      code: "REFUSALS_PROOF_MISSING",
+      missingProof: "refusals",
+      message:
+        "The website name must answer 404 with no-store and no session cookie on every sign-in and account path.",
+    };
+  }
 
   return {
     ok: true,
     phase: "ready",
     domain: saved.domain,
-    staffLoginChecked,
   };
 }

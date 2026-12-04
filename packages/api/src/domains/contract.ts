@@ -257,7 +257,6 @@ export const operatorCheckBodySchema = z.object({
   host: z.string().min(1).max(300).optional(),
   attemptId: uuidSchema.optional(),
   generation: z.coerce.number().int().positive().optional(),
-  checkStaffLogin: z.boolean().optional().default(false),
 });
 
 export const operatorFirstHomeBodySchema = z.object({

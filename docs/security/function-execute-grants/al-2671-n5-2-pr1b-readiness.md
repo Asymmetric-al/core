@@ -1,0 +1,8 @@
+## Functions replaced by AL-2671 (N5 part 2, pull request 1b, a website name is proved ready by its tested refusals)
+
+| Function                                                                               | Security | EXECUTE grantees (exact)           |
+| -------------------------------------------------------------------------------------- | -------- | ---------------------------------- |
+| `private.record_site_domain_check(uuid, bigint, timestamptz, text, uuid, uuid, jsonb)` | DEFINER  | `postgres` (owner), `tenant_guard` |
+| `private.activate_site_domain(uuid, text, uuid, uuid)`                                 | DEFINER  | `postgres` (owner), `tenant_guard` |
+
+Migration `20261214010000_n5_2_readiness_refusals.sql` replaces both functions with CREATE OR REPLACE, keeping their owner, signature and grants. It revokes `PUBLIC`, `anon`, `authenticated`, `service_role` and `tenant_guard` by name before granting `tenant_guard` again. `private.record_site_domain_check` takes the new proof step `refusals` in place of `sign_in_ready`, refuses an observation time more than 5 seconds ahead or more than 2 minutes behind the database's time, and stores a time up to 5 seconds ahead as the database's time. `private.activate_site_domain` reads the latest `refusals` observation and never `sign_in_ready`. The `tenant_guard` commands that call them (`record_domain_check`, `activate_domain`) are unchanged.

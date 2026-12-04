@@ -52,7 +52,18 @@ export type SignedProbeResponse =
       tlsValid: boolean;
       tlsHostMatched: boolean;
     }
-  | { ok: false; reason: string };
+  | { ok: false; reason: string; outage?: true };
+
+export type RefusalProbeAnswer =
+  | {
+      kind: "answered";
+      status: number;
+      cacheControl: string | null;
+      setCookieCount: number;
+      location: string | null;
+    }
+  | { kind: "failed"; reason: string }
+  | { kind: "lookup_outage" };
 
 export interface DomainProbeTransportPort {
   fetchSignedProbe(input: {
@@ -60,10 +71,11 @@ export interface DomainProbeTransportPort {
     host: string;
     probeHeader: string;
   }): Promise<SignedProbeResponse>;
-  checkStaffSignInPage(input: {
+  probeRefusal(input: {
     url: string;
     host: string;
-  }): Promise<{ ok: boolean; status: number }>;
+    method: "GET" | "POST";
+  }): Promise<RefusalProbeAnswer>;
 }
 
 export interface DomainAuthMailPort {
@@ -100,19 +112,6 @@ export interface ProbeTransportOptions {
 
 export const PROBE_TIMEOUT_MS = 8_000;
 export const MAX_PROBE_BODY_BYTES = 4_096;
-export const MAX_STAFF_LOGIN_BODY_BYTES = 65_536;
-
-const STAFF_LOGIN_SURFACE_META_PATTERN =
-  /<meta\b[^>]*(?:name=["']asym-surface["'][^>]*content=["']admin-login["']|content=["']admin-login["'][^>]*name=["']asym-surface["'])[^>]*>/i;
-const STAFF_LOGIN_DESCRIPTION_MARKER = "Sign in to the admin portal.";
-
-function hasCoreAdminLoginMarker(html: string): boolean {
-  return (
-    STAFF_LOGIN_SURFACE_META_PATTERN.test(html) &&
-    html.includes(STAFF_LOGIN_DESCRIPTION_MARKER)
-  );
-}
-
 function ipv4ToUint32(a: number, b: number, c: number, d: number): number {
   return ((a << 24) | (b << 16) | (c << 8) | d) >>> 0;
 }
@@ -358,7 +357,8 @@ async function resolvePinnedPublicAddress(
   host: string,
   lookup: ProbeLookupFn,
 ): Promise<
-  { ok: true; target: ResolvedAddress } | { ok: false; reason: string }
+  | { ok: true; target: ResolvedAddress }
+  | { ok: false; reason: string; outage?: true }
 > {
   let addresses: ReadonlyArray<ResolvedAddress>;
   try {
@@ -366,7 +366,8 @@ async function resolvePinnedPublicAddress(
   } catch {
     return {
       ok: false,
-      reason: "Domain name could not be resolved to a public IP address.",
+      reason: "The address lookup did not answer.",
+      outage: true,
     };
   }
   if (!addresses || addresses.length === 0) {
@@ -573,25 +574,27 @@ export function createDefaultProbeTransportPort(
       });
     },
 
-    async checkStaffSignInPage({ url, host }) {
+    async probeRefusal({ url, host, method }) {
       let parsedUrl: URL;
       try {
         parsedUrl = new URL(url);
       } catch {
-        return { ok: false, status: 0 };
+        return { kind: "failed", reason: "Refusal URL is invalid." };
       }
       if (parsedUrl.protocol !== "https:") {
-        return { ok: false, status: 0 };
+        return { kind: "failed", reason: "Refusal URL must use HTTPS." };
       }
 
       const resolved = await resolvePinnedPublicAddress(host, lookup);
       if (!resolved.ok) {
-        return { ok: false, status: 0 };
+        return resolved.outage
+          ? { kind: "lookup_outage" }
+          : { kind: "failed", reason: resolved.reason };
       }
 
-      return new Promise<{ ok: boolean; status: number }>((resolve) => {
+      return new Promise<RefusalProbeAnswer>((resolve) => {
         let settled = false;
-        const finish = (answer: { ok: boolean; status: number }) => {
+        const finish = (answer: RefusalProbeAnswer) => {
           if (settled) return;
           settled = true;
           clearTimeout(timer);
@@ -604,14 +607,22 @@ export function createDefaultProbeTransportPort(
             hostname: host,
             port: parsedUrl.port ? Number(parsedUrl.port) : 443,
             path: `${parsedUrl.pathname}${parsedUrl.search}`,
-            method: "GET",
+            method,
             agent: false,
             lookup: makePinnedLookup(resolved.target),
             servername: host,
             rejectUnauthorized: true,
             checkServerIdentity: (_hostname, cert) =>
               tls.checkServerIdentity(host, cert),
-            headers: { host, accept: "text/html" },
+            headers:
+              method === "POST"
+                ? {
+                    host,
+                    accept: "application/json",
+                    "content-type": "application/json",
+                    "content-length": "2",
+                  }
+                : { host, accept: "text/html" },
           },
           (res) => {
             const socket = res.socket as TLSSocket | undefined;
@@ -622,64 +633,44 @@ export function createDefaultProbeTransportPort(
               cert !== undefined &&
               Object.keys(cert).length > 0 &&
               tls.checkServerIdentity(host, cert) === undefined;
-
-            const status = res.statusCode ?? 0;
-            const contentType =
-              readHeaderString(res.headers, "content-type")?.toLowerCase() ??
-              "";
-            if (
-              !tlsValid ||
-              !tlsHostMatched ||
-              status !== 200 ||
-              !contentType.startsWith("text/html")
-            ) {
-              res.resume();
-              res.destroy();
-              req.destroy();
-              finish({ ok: false, status });
-              return;
-            }
-
-            const chunks: Buffer[] = [];
-            let totalBytes = 0;
-
-            res.on("data", (chunk: Buffer | string) => {
-              const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
-              const remaining = MAX_STAFF_LOGIN_BODY_BYTES - totalBytes;
-              if (remaining > 0) {
-                chunks.push(
-                  buf.byteLength > remaining ? buf.subarray(0, remaining) : buf,
-                );
-                totalBytes += Math.min(buf.byteLength, remaining);
-              }
-              if (totalBytes >= MAX_STAFF_LOGIN_BODY_BYTES) {
-                const body = Buffer.concat(chunks).toString("utf8");
-                res.destroy();
-                req.destroy();
-                finish({ ok: hasCoreAdminLoginMarker(body), status });
-              }
-            });
-
-            res.on("end", () => {
-              const body = Buffer.concat(chunks).toString("utf8");
-              finish({ ok: hasCoreAdminLoginMarker(body), status });
-            });
-
-            res.on("error", () => {
-              finish({ ok: false, status });
-            });
+            const setCookie = res.headers["set-cookie"];
+            const answer: RefusalProbeAnswer =
+              tlsValid && tlsHostMatched
+                ? {
+                    kind: "answered",
+                    status: res.statusCode ?? 0,
+                    cacheControl: readHeaderString(
+                      res.headers,
+                      "cache-control",
+                    ),
+                    setCookieCount: Array.isArray(setCookie)
+                      ? setCookie.length
+                      : setCookie
+                        ? 1
+                        : 0,
+                    location: readHeaderString(res.headers, "location"),
+                  }
+                : {
+                    kind: "failed",
+                    reason: "TLS certificate is not valid for this host.",
+                  };
+            res.resume();
+            res.destroy();
+            req.destroy();
+            finish(answer);
           },
         );
 
         const timer = setTimeout(() => {
           req.destroy();
-          finish({ ok: false, status: 0 });
+          finish({ kind: "failed", reason: "Refusal request timed out." });
         }, timeoutMs);
 
         req.on("error", () => {
-          finish({ ok: false, status: 0 });
+          finish({ kind: "failed", reason: "Refusal request failed." });
         });
 
+        if (method === "POST") req.write("{}");
         req.end();
       });
     },

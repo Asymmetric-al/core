@@ -1,10 +1,10 @@
-import { fixtureSessionId } from "../shared/provider-session";
 import { randomUUID } from "node:crypto";
 
 import pg from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2675/harness";
+import { fixtureSessionId } from "../shared/provider-session";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),

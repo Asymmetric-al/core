@@ -397,7 +397,6 @@ export function createOperatorDomainRouteHandlers(options?: {
           assignmentId: null,
         },
         ports,
-        checkStaffLogin: body.data.checkStaffLogin,
         env: getEnv(),
       });
       return NextResponse.json(outcome, {

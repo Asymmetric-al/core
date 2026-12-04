@@ -444,9 +444,6 @@ export function OperatorDomainsPanel() {
                                 tenantId: loadedTenantId,
                                 host: domain.host,
                                 generation: domain.generation,
-                                checkStaffLogin:
-                                  domain.is_home &&
-                                  domain.surfaces.includes("staff"),
                               },
                               `Verified proofs for ${domain.host}.`,
                             )

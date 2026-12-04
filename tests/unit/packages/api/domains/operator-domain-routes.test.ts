@@ -34,7 +34,7 @@ vi.mock("../../../../../packages/api/src/identity/domains", () => ({
 import { createOperatorDomainRouteHandlers } from "../../../../../packages/api/src/domains/operator-routes";
 import { EXPECTED_PROJECT_IDS } from "../../../../../packages/api/src/domains/host-validator";
 import {
-  ADMIN_DOMAIN_PROBE_PATH,
+  DOMAIN_PROBE_PATH,
   verifyDomainProbe,
 } from "../../../../../packages/auth/domain-probe";
 
@@ -75,7 +75,7 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
   let dnsResolveAddress: ReturnType<typeof vi.fn>;
   let readAttachment: ReturnType<typeof vi.fn>;
   let fetchSignedProbe: ReturnType<typeof vi.fn>;
-  let checkStaffSignInPage: ReturnType<typeof vi.fn>;
+  let probeRefusal: ReturnType<typeof vi.fn>;
 
   beforeEach(() => {
     probeKey = randomBytes(32).toString("hex").slice(0, 32);
@@ -105,9 +105,8 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
         host: string;
         probeHeader: string;
       }) => {
-        const target = url.endsWith(ADMIN_DOMAIN_PROBE_PATH)
-          ? "admin"
-          : "front";
+        expect(url.endsWith(DOMAIN_PROBE_PATH)).toBe(true);
+        const target = "front";
         const verified = await verifyDomainProbe({
           host,
           target,
@@ -123,7 +122,13 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
         };
       },
     );
-    checkStaffSignInPage = vi.fn(async () => ({ ok: true, status: 200 }));
+    probeRefusal = vi.fn(async () => ({
+      kind: "answered" as const,
+      status: 404,
+      cacheControl: "no-store",
+      setCookieCount: 0,
+      location: null,
+    }));
 
     ports = {
       dns: {
@@ -135,7 +140,7 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
       },
       probeTransport: {
         fetchSignedProbe,
-        checkStaffSignInPage,
+        probeRefusal,
       },
       authMail: {
         isTenantMailReady: vi.fn(async () => false),
@@ -195,7 +200,7 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
     expect(h.sessionClient).toHaveBeenCalledWith(expect.anything(), null);
   });
 
-  it("admits AAL2 operator on OPERATIONS_NAMES to start first TXT, record manual attachment, check proofs + /admin/login, and designate first home", async () => {
+  it("admits AAL2 operator on OPERATIONS_NAMES to start first TXT, record manual attachment, check proofs with the website name refusing sign-in rather than serving /admin/login, and designate first home", async () => {
     const rpc = vi.fn(async (fn: string) => {
       if (fn === "platform_operator_session") {
         return { data: { operator_id: OP_USER }, error: null };
@@ -342,21 +347,20 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
         body: {
           tenantId: TENANT_A,
           host: "first.hope-missions.org",
-          checkStaffLogin: true,
         },
       }),
     );
     expect(checked.status).toBe(200);
-    const checkedBody = (await checked.json()) as {
-      ok: boolean;
-      staffLoginChecked: boolean;
-    };
+    const checkedBody = (await checked.json()) as { ok: boolean };
     expect(checkedBody.ok).toBe(true);
-    expect(checkedBody.staffLoginChecked).toBe(true);
-    expect(checkStaffSignInPage).toHaveBeenCalledWith({
-      url: "https://first.hope-missions.org/admin/login",
-      host: "first.hope-missions.org",
-    });
+    expect(
+      probeRefusal.mock.calls.map(([input]) => [input.method, input.url]),
+    ).toEqual([
+      ["GET", "https://first.hope-missions.org/login"],
+      ["GET", "https://first.hope-missions.org/auth/callback"],
+      ["POST", "https://first.hope-missions.org/api/auth/sign-in"],
+      ["GET", "https://first.hope-missions.org/donor-dashboard"],
+    ]);
   });
 
   it("R4: operator checkPOST re-validates attempt host against OPERATIONS_NAMES before DNS lookup or claim", async () => {

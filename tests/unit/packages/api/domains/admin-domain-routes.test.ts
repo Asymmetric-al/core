@@ -64,7 +64,6 @@ import { createAdminDomainRouteHandlers } from "../../../../../packages/api/src/
 import { EXPECTED_PROJECT_IDS } from "../../../../../packages/api/src/domains/host-validator";
 import {
   DOMAIN_PROBE_PATH,
-  ADMIN_DOMAIN_PROBE_PATH,
   verifyDomainProbe,
 } from "../../../../../packages/auth/domain-probe";
 
@@ -130,7 +129,7 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
   let dnsResolveAddress: ReturnType<typeof vi.fn>;
   let readAttachment: ReturnType<typeof vi.fn>;
   let fetchSignedProbe: ReturnType<typeof vi.fn>;
-  let checkStaffSignInPage: ReturnType<typeof vi.fn>;
+  let probeRefusal: ReturnType<typeof vi.fn>;
   let isTenantMailReady: ReturnType<typeof vi.fn>;
 
   beforeEach(() => {
@@ -155,9 +154,8 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
         host: string;
         probeHeader: string;
       }) => {
-        const target = url.endsWith(ADMIN_DOMAIN_PROBE_PATH)
-          ? "admin"
-          : "front";
+        expect(url.endsWith(DOMAIN_PROBE_PATH)).toBe(true);
+        const target = "front";
         const verified = await verifyDomainProbe({
           host,
           target,
@@ -182,7 +180,13 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
         };
       },
     );
-    checkStaffSignInPage = vi.fn(async () => ({ ok: true, status: 200 }));
+    probeRefusal = vi.fn(async () => ({
+      kind: "answered" as const,
+      status: 404,
+      cacheControl: "no-store",
+      setCookieCount: 0,
+      location: null,
+    }));
     isTenantMailReady = vi.fn(async () => true);
 
     ports = {
@@ -195,7 +199,7 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
       },
       probeTransport: {
         fetchSignedProbe,
-        checkStaffSignInPage,
+        probeRefusal,
       },
       authMail: {
         isTenantMailReady,
@@ -519,7 +523,7 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
       observations: [
         expect.objectContaining({ proofStep: "routing", passed: true }),
         expect.objectContaining({ proofStep: "https", passed: true }),
-        expect.objectContaining({ proofStep: "sign_in_ready", passed: true }),
+        expect.objectContaining({ proofStep: "refusals", passed: true }),
       ],
     });
   });
@@ -819,7 +823,7 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
     expect(h.workerClaim).not.toHaveBeenCalled();
   });
 
-  it("R6: records claim and proofs at the database clock (observedAt: null) and bases proof 3 on the operator's attachment without a fabricated projectId", async () => {
+  it("R6: records the claim at the database clock (observedAt: null) and the proofs at the time the check began, so a newer observed failure outranks an older success, and bases proof 3 on the operator's attachment without a fabricated projectId", async () => {
     const token = `asym-verify=${"c".repeat(64)}`;
     const opUserId = "00000000-0000-4000-9000-0000000000f9";
     const rpc = vi.fn(async (fn: string) => {
@@ -912,14 +916,14 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
     expect(proofRes.status).toBe(200);
     expect(h.workerRecordCheck).toHaveBeenCalledTimes(1);
     const checkArg = h.workerRecordCheck.mock.calls[0]![0] as {
-      observedAt: null;
+      observedAt: string;
       observations: Array<{
         proofStep: string;
         passed: boolean;
         evidence: Record<string, unknown>;
       }>;
     };
-    expect(checkArg.observedAt).toBeNull();
+    expect(Number.isNaN(Date.parse(checkArg.observedAt))).toBe(false);
     const routingObs = checkArg.observations.find(
       (obs) => obs.proofStep === "routing",
     );
@@ -1117,7 +1121,7 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
     expect(body.omitted_rows).toEqual({ domains: 1, attempts: 1 });
   });
 
-  it("A6: checkPOST records failed observations atomically and records a full passing check in one recordDomainCheck call", async () => {
+  it("A6: checkPOST records failed observations atomically, stamped with the time the check began, and records a full passing check in one recordDomainCheck call", async () => {
     const rpc = vi.fn(async () => ({
       data: {
         onboarding_enabled: true,
@@ -1167,7 +1171,7 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
     expect(h.workerRecordCheck).toHaveBeenLastCalledWith(
       expect.objectContaining({
         generation: 55,
-        observedAt: null,
+        observedAt: expect.any(String),
         observations: [
           expect.objectContaining({
             proofStep: "routing",
@@ -1215,9 +1219,8 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
         host: string;
         probeHeader: string;
       }) => {
-        const target = url.endsWith(ADMIN_DOMAIN_PROBE_PATH)
-          ? "admin"
-          : "front";
+        expect(url.endsWith(DOMAIN_PROBE_PATH)).toBe(true);
+        const target = "front";
         const verified = await verifyDomainProbe({
           host,
           target,
@@ -1245,7 +1248,7 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
         observations: [
           expect.objectContaining({ proofStep: "routing", passed: true }),
           expect.objectContaining({ proofStep: "https", passed: true }),
-          expect.objectContaining({ proofStep: "sign_in_ready", passed: true }),
+          expect.objectContaining({ proofStep: "refusals", passed: true }),
         ],
       }),
     );
@@ -1336,7 +1339,7 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
     expect(h.workerRecordCheck).not.toHaveBeenCalled();
   });
 
-  it("B6(T7): signs each probe at the moment it is sent instead of reusing one timestamp across both probes", async () => {
+  it("B6(T7): signs the front probe at the moment it is sent, not when the check began; the admin probe it once compared with is gone, as a website name is proved by its refusals", async () => {
     const rpc = vi.fn(async () => ({
       data: {
         onboarding_enabled: true,
@@ -1380,11 +1383,15 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
     });
 
     let currentMs = Date.parse("2026-12-02T00:00:00Z");
+    const began = currentMs;
     const nowSpy = vi.spyOn(Date, "now").mockImplementation(() => currentMs);
-    const seenIssuedAt: Record<string, number> = {};
+    dnsResolveAddress.mockImplementation(async () => {
+      currentMs += 45_000;
+      return { a: ["76.76.21.21"], aaaa: [], cname: [] };
+    });
+    const seenIssuedAt: number[] = [];
     fetchSignedProbe.mockImplementation(
       async ({
-        url,
         host,
         probeHeader,
       }: {
@@ -1392,20 +1399,14 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
         host: string;
         probeHeader: string;
       }) => {
-        const target = url.includes(ADMIN_DOMAIN_PROBE_PATH)
-          ? "admin"
-          : "front";
-        seenIssuedAt[target] = Number(probeHeader.split(".")[1]);
+        seenIssuedAt.push(Number(probeHeader.split(".")[1]));
         const verified = await verifyDomainProbe({
           header: probeHeader,
           host,
-          target,
+          target: "front",
           keys: { key: probeKey },
           now: currentMs,
         });
-        if (target === "front") {
-          currentMs += 45_000;
-        }
         return {
           ok: true,
           status: 200,
@@ -1424,9 +1425,10 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
         }),
       );
       expect(res.status).toBe(200);
-      expect(seenIssuedAt.front).toBeDefined();
-      expect(seenIssuedAt.admin).toBeDefined();
-      expect(seenIssuedAt.admin!).toBeGreaterThan(seenIssuedAt.front!);
+      expect(seenIssuedAt).toEqual([Math.floor((began + 45_000) / 1000)]);
+      expect(h.workerRecordCheck.mock.calls[0]![0].observedAt).toBe(
+        new Date(began).toISOString(),
+      );
     } finally {
       nowSpy.mockRestore();
     }

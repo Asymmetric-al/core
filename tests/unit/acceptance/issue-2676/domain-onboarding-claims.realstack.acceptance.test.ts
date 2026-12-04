@@ -21,10 +21,7 @@ import {
   listSourceMigrations,
 } from "../../../../scripts/release/migration-heads.mjs";
 
-import {
-  ADMIN_DOMAIN_PROBE_PATH,
-  verifyDomainProbe,
-} from "../../../../packages/auth/domain-probe";
+import { verifyDomainProbe } from "../../../../packages/auth/domain-probe";
 import {
   lookUpVerifiedNameSurfaces,
   type VerifiedNameClient,
@@ -731,7 +728,7 @@ describe.skipIf(!ADMIN_URL)(
         const p5 = await runAs(
           "service_role",
           {},
-          `select public.record_domain_check(${gen1},null,'operator','${id.UOP}',null,'[{"proof_step":"sign_in_ready","passed":true,"evidence":{"probe":"ok"}}]'::jsonb) as result`,
+          `select public.record_domain_check(${gen1},null,'operator','${id.UOP}',null,'[{"proof_step":"refusals","passed":true,"evidence":{"probe":"ok"}}]'::jsonb) as result`,
           true,
         );
         expect(p5.code, p5.message).toBeNull();
@@ -919,13 +916,10 @@ describe.skipIf(!ADMIN_URL)(
             }),
           },
           probeTransport: {
-            fetchSignedProbe: async ({ url, host, probeHeader }) => {
-              const target = url.endsWith(ADMIN_DOMAIN_PROBE_PATH)
-                ? "admin"
-                : "front";
+            fetchSignedProbe: async ({ host, probeHeader }) => {
               const verified = await verifyDomainProbe({
                 host,
-                target,
+                target: "front",
                 header: probeHeader,
                 keys: { key: journeyProbeKey },
               });
@@ -937,7 +931,13 @@ describe.skipIf(!ADMIN_URL)(
                 tlsHostMatched: true,
               };
             },
-            checkStaffSignInPage: async () => ({ ok: true, status: 200 }),
+            probeRefusal: async () => ({
+              kind: "answered",
+              status: 404,
+              cacheControl: "no-store",
+              setCookieCount: 0,
+              location: null,
+            }),
           },
           authMail: {
             isTenantMailReady: async (tenantId) => {
@@ -1083,7 +1083,7 @@ describe.skipIf(!ADMIN_URL)(
         const rec2 = await runAs(
           "service_role",
           {},
-          `select public.record_domain_check(${gen2},null,'human','${freshAdmin}','${freshAdminMembership}','[{"proof_step":"routing","passed":true,"evidence":{}},{"proof_step":"https","passed":true,"evidence":{}},{"proof_step":"sign_in_ready","passed":true,"evidence":{}}]'::jsonb)`,
+          `select public.record_domain_check(${gen2},null,'human','${freshAdmin}','${freshAdminMembership}','[{"proof_step":"routing","passed":true,"evidence":{}},{"proof_step":"https","passed":true,"evidence":{}},{"proof_step":"refusals","passed":true,"evidence":{}}]'::jsonb)`,
           true,
         );
         expect(rec2.code, rec2.message).toBeNull();
@@ -1120,11 +1120,11 @@ describe.skipIf(!ADMIN_URL)(
           "attachment",
           "routing",
           "https",
-          "sign_in_ready",
+          "refusals",
           "control",
           "routing",
           "https",
-          "sign_in_ready",
+          "refusals",
           "activation",
         ]);
         expect(
@@ -1403,7 +1403,7 @@ describe.skipIf(!ADMIN_URL)(
         const initialRec = await runAs(
           "service_role",
           {},
-          `select public.record_domain_check(${gen}, null,'human','${id.UADM}','${id.mAdm}','[{"proof_step":"routing","passed":true,"evidence":{"step":"routing"}},{"proof_step":"https","passed":true,"evidence":{"step":"https"}},{"proof_step":"sign_in_ready","passed":true,"evidence":{"step":"sign_in_ready"}}]'::jsonb) as result`,
+          `select public.record_domain_check(${gen}, null,'human','${id.UADM}','${id.mAdm}','[{"proof_step":"routing","passed":true,"evidence":{"step":"routing"}},{"proof_step":"https","passed":true,"evidence":{"step":"https"}},{"proof_step":"refusals","passed":true,"evidence":{"step":"refusals"}}]'::jsonb) as result`,
           true,
         );
         expect(initialRec.code, initialRec.message).toBeNull();
@@ -1456,7 +1456,7 @@ describe.skipIf(!ADMIN_URL)(
         const recheckRec = await runAs(
           "service_role",
           {},
-          `select public.record_domain_check(${gen}, null,'human','${id.UADM}','${id.mAdm}','[{"proof_step":"routing","passed":true,"evidence":{"rechecked":true}},{"proof_step":"https","passed":true,"evidence":{"rechecked":true}},{"proof_step":"sign_in_ready","passed":true,"evidence":{"rechecked":true}}]'::jsonb) as result`,
+          `select public.record_domain_check(${gen}, null,'human','${id.UADM}','${id.mAdm}','[{"proof_step":"routing","passed":true,"evidence":{"rechecked":true}},{"proof_step":"https","passed":true,"evidence":{"rechecked":true}},{"proof_step":"refusals","passed":true,"evidence":{"rechecked":true}}]'::jsonb) as result`,
           true,
         );
         expect(recheckRec.code, recheckRec.message).toBeNull();
@@ -1779,7 +1779,7 @@ describe.skipIf(!ADMIN_URL)(
           "service_role",
           {},
           `select public.record_domain_check(${gen}, null, 'human', '${id.UADM}', '${id.mAdm}',
-             '[{"proof_step":"routing","passed":true,"evidence":{"aCount":1}},{"proof_step":"https","passed":true,"evidence":{"tlsValid":true}},{"proof_step":"sign_in_ready","passed":true,"evidence":{"staffLoginChecked":false}}]'::jsonb) as result`,
+             '[{"proof_step":"routing","passed":true,"evidence":{"aCount":1}},{"proof_step":"https","passed":true,"evidence":{"tlsValid":true}},{"proof_step":"refusals","passed":true,"evidence":{"requests":4}}]'::jsonb) as result`,
           true,
         );
         expect(initialCheck.code, initialCheck.message).toBeNull();
@@ -1834,7 +1834,7 @@ describe.skipIf(!ADMIN_URL)(
           "service_role",
           {},
           `select public.record_domain_check(${gen}, null, 'human', '${id.UADM}', '${id.mAdm}',
-             '[{"proof_step":"control","passed":true,"evidence":{"matched":true}},{"proof_step":"routing","passed":true,"evidence":{"aCount":1}},{"proof_step":"https","passed":true,"evidence":{"tlsValid":true}},{"proof_step":"sign_in_ready","passed":true,"evidence":{"staffLoginChecked":false}}]'::jsonb) as result`,
+             '[{"proof_step":"control","passed":true,"evidence":{"matched":true}},{"proof_step":"routing","passed":true,"evidence":{"aCount":1}},{"proof_step":"https","passed":true,"evidence":{"tlsValid":true}},{"proof_step":"refusals","passed":true,"evidence":{"requests":4}}]'::jsonb) as result`,
           true,
         );
         expect(freshControlCheck.code, freshControlCheck.message).toBeNull();
@@ -2212,7 +2212,7 @@ describe.skipIf(!ADMIN_URL)(
           "service_role",
           {},
           `select public.record_domain_check(${gen}, null, 'human', '${id.UADM}', '${id.mAdm}',
-             '[{"proof_step":"routing","passed":true,"evidence":{"aCount":1}},{"proof_step":"https","passed":true,"evidence":{"tlsValid":true}},{"proof_step":"sign_in_ready","passed":true,"evidence":{"staffLoginChecked":false}}]'::jsonb) as result`,
+             '[{"proof_step":"routing","passed":true,"evidence":{"aCount":1}},{"proof_step":"https","passed":true,"evidence":{"tlsValid":true}},{"proof_step":"refusals","passed":true,"evidence":{"requests":4}}]'::jsonb) as result`,
           true,
         );
         expect(passBatch.code, passBatch.message).toBeNull();
@@ -2274,7 +2274,7 @@ describe.skipIf(!ADMIN_URL)(
           "service_role",
           {},
           `select public.record_domain_check(${gen}, null, 'human', '${id.UADM}', '${id.mAdm}',
-             '[{"proof_step":"control","passed":true,"evidence":{"matched":true}},{"proof_step":"routing","passed":true,"evidence":{"aCount":1}},{"proof_step":"https","passed":true,"evidence":{"tlsValid":true}},{"proof_step":"sign_in_ready","passed":true,"evidence":{"staffLoginChecked":false}}]'::jsonb) as result`,
+             '[{"proof_step":"control","passed":true,"evidence":{"matched":true}},{"proof_step":"routing","passed":true,"evidence":{"aCount":1}},{"proof_step":"https","passed":true,"evidence":{"tlsValid":true}},{"proof_step":"refusals","passed":true,"evidence":{"requests":4}}]'::jsonb) as result`,
           true,
         );
         expect(recoverBatch.code, recoverBatch.message).toBeNull();

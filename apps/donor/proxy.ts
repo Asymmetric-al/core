@@ -1,5 +1,4 @@
 import {
-  ADMIN_DOMAIN_PROBE_PATH,
   answerDomainProbe,
   DOMAIN_PROBE_HEADER,
   DOMAIN_PROBE_PATH,
@@ -96,12 +95,6 @@ function answerProbe(request: NextRequest) {
 async function organizationName(request: NextRequest) {
   if (request.nextUrl.pathname === DOMAIN_PROBE_PATH) {
     return answerProbe(request);
-  }
-  if (
-    request.nextUrl.pathname === ADMIN_DOMAIN_PROBE_PATH &&
-    isServeUnderPathsEnabled()
-  ) {
-    return (await routeToDashboard(request, process.env)) ?? frontNotFound();
   }
   const resolved = resolveDonorPath(request.nextUrl.pathname);
   if (resolved === null) return organizationNameRefusal();

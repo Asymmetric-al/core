@@ -1177,7 +1177,7 @@ describe.skipIf(!ADMIN_URL)(
         await setCallerSession(s1, "service_role", {});
         await s1.query(
           `select public.record_domain_check(${gen}, null, 'human', '${org.userId}', '${org.membershipId}',
-             '[{"proof_step":"control","passed":true,"evidence":{"matched":true}},{"proof_step":"routing","passed":true,"evidence":{"aCount":1}},{"proof_step":"https","passed":true,"evidence":{"tlsValid":true}},{"proof_step":"sign_in_ready","passed":true,"evidence":{"staffLoginChecked":false}}]'::jsonb)`,
+             '[{"proof_step":"control","passed":true,"evidence":{"matched":true}},{"proof_step":"routing","passed":true,"evidence":{"aCount":1}},{"proof_step":"https","passed":true,"evidence":{"tlsValid":true}},{"proof_step":"refusals","passed":true,"evidence":{"requests":4}}]'::jsonb)`,
         );
         await s1.query("commit");
 

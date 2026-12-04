@@ -56,13 +56,13 @@ import { createAdminDomainRouteHandlers } from "../../../../../packages/api/src/
 import { EXPECTED_PROJECT_IDS } from "../../../../../packages/api/src/domains/host-validator";
 import * as domainProbe from "../../../../../packages/auth/domain-probe";
 
-import type * as RequestSessionClientModule from "../../../../../packages/api/src/shared/request-session-client";
-import type * as AuthModule from "../../../../../packages/auth/context";
-import type { AuthContext } from "../../../../../packages/auth/context";
 import type {
   DomainOnboardingPorts,
   RefusalProbeAnswer,
 } from "../../../../../packages/api/src/domains/ports";
+import type * as RequestSessionClientModule from "../../../../../packages/api/src/shared/request-session-client";
+import type * as AuthModule from "../../../../../packages/auth/context";
+import type { AuthContext } from "../../../../../packages/auth/context";
 
 const REFUSAL_PROBES = [
   { method: "GET", path: "/login" },
