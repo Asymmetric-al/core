@@ -237,7 +237,7 @@ export const POST = withOperation(
           staff_role: data.staff_role,
           is_tenant_admin: data.is_tenant_admin,
         },
-        delivery: deliveryOf(outcome).delivery,
+        ...deliveryOf(outcome),
       },
       { status: 201, headers: INVITATION_RESPONSE_HEADERS },
     );

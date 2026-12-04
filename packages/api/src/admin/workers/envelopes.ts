@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { INVITATION_MAIL_REASONS } from "../../auth/invitation-delivery";
+
 export const SECURITY_LEVELS = [
   "standard",
   "sensitive",
@@ -61,6 +63,7 @@ const workerInvitationSchema = z.strictObject({
 export const inviteEnvelopeSchema = z.strictObject({
   invitation: workerInvitationSchema,
   delivery: z.enum(["mailed", "not-mailed"]),
+  reason: z.enum(INVITATION_MAIL_REASONS).optional(),
 });
 
 export type WorkerInvitation = z.infer<typeof inviteEnvelopeSchema>;

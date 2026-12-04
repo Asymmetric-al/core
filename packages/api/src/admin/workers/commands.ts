@@ -357,7 +357,7 @@ export const POST_INVITE = withWorkersWrite(
         sender: ready.sender,
       });
       return NextResponse.json(
-        { invitation, delivery: deliveryOf(outcome).delivery },
+        { invitation, ...deliveryOf(outcome) },
         { status: 201, headers: INVITATION_HEADERS },
       );
     },
