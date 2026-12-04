@@ -21,7 +21,7 @@ Current workflow semantics:
 - `instant-nav` compiles donor for production PRs/pushes, explicit manual integration QA, and same-repository PRs into `develop` whose changes can affect donor or the `instant()` guards. On `develop` it is a visible, non-required check that no gate needs; on `production`, `e2e-gate` requires it. Required migration, smoke, and development smoke gates continue running.
 - Explicit `qa:smoke` previews compile on the standard GitHub runner, then use `vercel deploy --prebuilt --target=preview`; Vercel does not compile the source again. Preview serving and fixed subscription costs still apply.
 - `ci-integration.yml` runs on all PR bases. Pushes still run only on `develop` and `production`.
-- `api-contract.yml` runs on all PR bases with no path filter, on pushes to `develop` and on `merge_group`. Its one job, `api-contract`, is a required check on `develop` in its own right, not through a gate; see [API Contract workflow](#api-contract-workflow-api-contractyml).
+- `api-contract.yml` runs on all PR bases with no path filter, on pushes to `develop` and on `merge_group`. Its one job, `api-contract`, is a planned required check on `develop` in its own right, not through a gate; see [API Contract workflow](#api-contract-workflow-api-contractyml).
 - `shadscan-report` calls the reusable `.github/workflows/shadscan.yml`, which runs the locked workspace Shadscan audit once on the submitted head commit, uploads the raw report and its JSON summary from a read-only job, then publishes advisory scores from a separate job. It is not required: `ci-gate` does not need it, and no score, finding or scan failure blocks a merge. See [Shadscan](guides/development/shadscan.md) for reading and triaging the report.
 - `e2e-smoke-gate` needs all five database jobs, `smoke`, and `test-e2e-smoke` and passes
   only when all seven succeeded; `integration-gate` summarizes `migrate`,
@@ -48,7 +48,7 @@ Current workflow semantics:
   `test-e2e` alone would not skip it. Required checks `ci-gate`,
   `migrate`, `smoke`, and `e2e-smoke-gate` still run and report on
   merge-group commits; `e2e-smoke-gate` still needs all five database jobs, `smoke`, and
-  `test-e2e-smoke` to succeed (fails closed). The required `api-contract`
+  `test-e2e-smoke` to succeed (fails closed). The planned required `api-contract`
   check, from its own workflow, also runs and reports there.
 - The canonical repository has no `main` branch. Legacy deny-only configuration
   may still mention it.
@@ -703,8 +703,12 @@ All five jobs start independently. Each rejects forks, builds the same Postgres 
 
 ## API Contract workflow (`api-contract.yml`)
 
-Its job, `api-contract`, is a required check on `develop` (owner ruling of
-2026-12-03; see [Branch protection](#branch-protection)). So the workflow runs
+Its job, `api-contract`, is a planned required check on `develop` (owner
+ruling of 2026-12-03). A repository admin adds it to branch protection once
+the change that makes this workflow report on every pull request and in the
+merge queue has merged; until then it reports but is not required (see
+[Branch protection](#branch-protection)). Because it will be required, the
+workflow runs
 on every pull request, with no path filter, in the merge queue
 (`merge_group`), on pushes to `develop` and on manual dispatch: a required
 check that a path filter skips never reports, and the pull request waits for
