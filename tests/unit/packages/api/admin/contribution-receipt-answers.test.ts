@@ -39,6 +39,7 @@ const RECEIPT_KEY = `donation-receipt/${TENANT_ID}/${DONATION_ID}/staged-1`;
 
 const providerDown = {
   success: false,
+  providerStatus: 422,
   messageId: null,
   correlationId: "corr-failed",
   recipientCount: 0,
@@ -69,6 +70,23 @@ const sentRow = (key: string, metadata: Row = {}): Row => ({
   error_message: null,
   retry_count: 0,
   metadata,
+  ...(typeof metadata.receiptSnapshotId === "string"
+    ? {
+        purpose: "updated_receipt",
+        source_kind: "receipt_snapshot",
+        source_id: metadata.receiptSnapshotId,
+      }
+    : {
+        purpose: "receipt",
+        source_kind: "staged_gift",
+        source_id: "staged-1",
+      }),
+  staged_gift_id: "staged-1",
+  recipient_kind: "donor",
+  recipient_id: "donor-1",
+  consent: { allowed: true },
+  resend_of: null,
+  request_digest: "0".repeat(64),
 });
 
 async function correctWith(
@@ -147,7 +165,7 @@ beforeEach(() => {
 });
 
 describe("AL-2681 issue 2857 item 41: the re-send action answers this attempt's own result", () => {
-  it("a re-send the provider refuses, on a gift whose row reads sent: the answer and the audit say failed; the row and the gift still read sent", async () => {
+  it("P3 Q1: a re-send on a gift whose record reads sent answers already sent; nothing is called and the record and the gift still read sent", async () => {
     const state = freshState(false);
     state.emailSendLogs = [sentRow(RECEIPT_KEY)];
     state.stagedGift.receipt_send_log_id = "send-log-1";
@@ -177,11 +195,15 @@ describe("AL-2681 issue 2857 item 41: the re-send action answers this attempt's 
         }),
       },
     });
-    expect(result.providerOutcome).toMatchObject({ status: "failed" });
+    expect(result.providerOutcome).toMatchObject({
+      status: "already_sent",
+      referenceId: "send-log-1",
+    });
+    expect(sendEmailMock).not.toHaveBeenCalled();
     expect(appendAuditEvent).toHaveBeenCalledTimes(1);
     expect(appendAuditEvent.mock.calls[0]![0]).toMatchObject({
-      providerOutcome: { status: "failed" },
-      downstreamEffects: { receiptStatus: "failed" },
+      providerOutcome: { status: "already_sent" },
+      downstreamEffects: { receiptStatus: "already_sent" },
     });
     expect(state.emailSendLogs).toEqual([sentRow(RECEIPT_KEY)]);
     expect(state.stagedGift).toMatchObject({
@@ -190,7 +212,7 @@ describe("AL-2681 issue 2857 item 41: the re-send action answers this attempt's 
     });
   });
 
-  it("a re-send that goes through on a gift whose earlier attempt failed answers sent and moves the row and the gift to sent (guard)", async () => {
+  it("P3 Q1: a re-send on a gift whose earlier attempt failed opens its own record with its own key, answers sent, and the gift reads sent (guard)", async () => {
     const state = freshState(false);
     state.emailSendLogs = [
       { ...sentRow(RECEIPT_KEY), status: "failed", sent_at: null },
@@ -201,50 +223,69 @@ describe("AL-2681 issue 2857 item 41: the re-send action answers this attempt's 
       tenantId: TENANT_ID,
       stagedGiftId: "staged-1",
     });
-    expect(answer).toEqual({ sendLogId: "send-log-1", status: "sent" });
-    expect(state.emailSendLogs[0]).toMatchObject({ status: "sent" });
-    expect(state.stagedGift.receipt_status).toBe("sent");
+    expect(answer).toEqual({ sendLogId: "mail-2", status: "sent" });
+    expect(state.emailSendLogs.map((row) => row.status)).toEqual([
+      "failed",
+      "sent",
+    ]);
+    expect(state.emailSendLogs[1]).toMatchObject({
+      resend_of: "send-log-1",
+      idempotency_key: `${RECEIPT_KEY}/after/send-log-1`,
+    });
+    expect(sendEmailMock.mock.calls[0]![1]).toMatchObject({
+      idempotencyKey: `${RECEIPT_KEY}/after/send-log-1`,
+    });
+    expect(state.stagedGift).toMatchObject({
+      receipt_status: "sent",
+      receipt_send_log_id: "mail-2",
+    });
   });
 });
 
 describe("AL-2681 issue 2857 item 42: the gift's receipt status never moves back from a row that reads sent", () => {
-  it("two same-key retries after a failed send, the failing one writing the gift last: the gift reads sent and that requester is told emailed", async () => {
+  it("two same-key retries after a failed send: while one is being sent the other is told so and sends nothing; the one the provider refuses leaves the gift reading sent (AL-2681 P3)", async () => {
     const state = freshState(true);
     await failedFirstSend(state, "key-42-fail-last");
-    const gate = gateOnce(state, "staged_gifts", "failed");
+    const gate = gateOnce(state, "email_send_logs", "failed");
     sendEmailMock.mockResolvedValueOnce(providerDown);
     const losing = correctWith(state, { key: "key-42-fail-last" });
     await gate.atGate;
-    const winning = await correctWith(state, { key: "key-42-fail-last" });
+    const waiting = await correctWith(state, { key: "key-42-fail-last" });
     gate.release();
     const lost = await losing;
-    expect(winning.receiptOutcome).toMatchObject({ status: "emailed" });
-    expect(lost.receiptOutcome).toMatchObject({ status: "emailed" });
-    expect(state.emailSendLogs.map((row) => row.status)).toEqual(["sent"]);
-    expect(state.stagedGift).toMatchObject({
-      receipt_status: "sent",
-      receipt_send_log_id: state.emailSendLogs[0]!.id,
-    });
-  });
-
-  it("two same-key retries, the failing one writing its row after the other's mail went: the row and the gift read sent and that requester is told emailed (guard)", async () => {
-    const state = freshState(true);
-    await failedFirstSend(state, "key-42-fail-row-after");
-    const gate = gateOnce(state, "email_send_logs", "failed");
-    sendEmailMock.mockResolvedValueOnce(providerDown);
-    const losing = correctWith(state, { key: "key-42-fail-row-after" });
-    await gate.atGate;
-    state.snapshots[0]!.created_at = "2026-01-01T00:00:00.000Z";
-    const winning = await correctWith(state, { key: "key-42-fail-row-after" });
-    gate.release();
-    const lost = await losing;
-    expect(winning.receiptOutcome).toMatchObject({ status: "emailed" });
-    expect(lost.receiptOutcome).toMatchObject({ status: "emailed" });
-    expect(state.emailSendLogs.map((row) => row.status)).toEqual(["sent"]);
+    expect(waiting.receiptOutcome).toMatchObject({ status: "pending" });
+    expect(lost.receiptOutcome).toMatchObject({ status: "failed" });
+    expect(sendEmailMock).toHaveBeenCalledTimes(2);
+    expect(state.emailSendLogs.map((row) => row.status)).toEqual([
+      "failed",
+      "failed",
+    ]);
     expect(state.stagedGift.receipt_status).toBe("sent");
   });
 
-  it("two same-key retries, the one the consent gate refuses writing the gift last: the gift reads sent and that requester is told emailed", async () => {
+  it("a same-key retry while another's mail is being recorded sent: it is told the receipt is being sent and sends nothing; the gift then reads sent with the delivered record (guard, AL-2681 P3)", async () => {
+    const state = freshState(true);
+    await failedFirstSend(state, "key-42-fail-row-after");
+    const gate = gateOnce(state, "email_send_logs", "sent");
+    const winningRun = correctWith(state, { key: "key-42-fail-row-after" });
+    await gate.atGate;
+    const waiting = await correctWith(state, { key: "key-42-fail-row-after" });
+    gate.release();
+    const winning = await winningRun;
+    expect(winning.receiptOutcome).toMatchObject({ status: "emailed" });
+    expect(waiting.receiptOutcome).toMatchObject({ status: "pending" });
+    expect(sendEmailMock).toHaveBeenCalledTimes(2);
+    expect(state.emailSendLogs.map((row) => row.status)).toEqual([
+      "failed",
+      "sent",
+    ]);
+    expect(state.stagedGift).toMatchObject({
+      receipt_status: "sent",
+      receipt_send_log_id: state.emailSendLogs[1]!.id,
+    });
+  });
+
+  it("a same-key retry the consent gate would refuse while another's mail is in flight: it is told the receipt is being sent and opens no record; the gift reads sent with the delivered record (AL-2681 P3)", async () => {
     const state = freshState(true);
     await failedFirstSend(state, "key-42-refuse-last");
     let releaseSend!: () => void;
@@ -262,25 +303,26 @@ describe("AL-2681 issue 2857 item 42: the gift's receipt status never moves back
     });
     const winningRun = correctWith(state, { key: "key-42-refuse-last" });
     await atSend;
-    state.snapshots[0]!.created_at = "2026-01-01T00:00:00.000Z";
-    const gate = gateOnce(state, "staged_gifts", "suppressed");
     state.suppressionTypes = ["bounce"];
-    const losing = correctWith(state, { key: "key-42-refuse-last" });
-    await gate.atGate;
+    const waiting = await correctWith(state, { key: "key-42-refuse-last" });
     releaseSend();
     const winning = await winningRun;
-    gate.release();
-    const lost = await losing;
     expect(winning.receiptOutcome).toMatchObject({ status: "emailed" });
-    expect(lost.receiptOutcome).toMatchObject({ status: "emailed" });
-    expect(state.emailSendLogs.map((row) => row.status)).toEqual(["sent"]);
+    expect(waiting.receiptOutcome).toMatchObject({ status: "pending" });
+    expect(state.emailSendLogs.map((row) => row.status)).toEqual([
+      "failed",
+      "sent",
+    ]);
+    expect(auditMock).not.toHaveBeenCalledWith(
+      expect.objectContaining({ action: "email_send_suppressed" }),
+    );
     expect(state.stagedGift).toMatchObject({
       receipt_status: "sent",
-      receipt_send_log_id: state.emailSendLogs[0]!.id,
+      receipt_send_log_id: state.emailSendLogs[1]!.id,
     });
   });
 
-  it("two same-key retries, the refused one writing its row after the other's mail went: the gift keeps sent and its send-log link, and that requester is told emailed", async () => {
+  it("two same-key retries, the refused one writing its record after the other's mail went: it finds the delivered record under the same key, opens none of its own, and that requester is told emailed; the gift reads sent with the delivered record (AL-2681 P3)", async () => {
     const state = freshState(true);
     await failedFirstSend(state, "key-42-refuse-row-after");
     const gate = gateOnce(state, "email_send_logs", "suppressed");
@@ -296,10 +338,16 @@ describe("AL-2681 issue 2857 item 42: the gift's receipt status never moves back
     const lost = await losing;
     expect(winning.receiptOutcome).toMatchObject({ status: "emailed" });
     expect(lost.receiptOutcome).toMatchObject({ status: "emailed" });
-    expect(state.emailSendLogs.map((row) => row.status)).toEqual(["sent"]);
+    expect(state.emailSendLogs.map((row) => row.status)).toEqual([
+      "failed",
+      "sent",
+    ]);
+    expect(auditMock).not.toHaveBeenCalledWith(
+      expect.objectContaining({ action: "email_send_suppressed" }),
+    );
     expect(state.stagedGift).toMatchObject({
       receipt_status: "sent",
-      receipt_send_log_id: state.emailSendLogs[0]!.id,
+      receipt_send_log_id: state.emailSendLogs[1]!.id,
     });
   });
 });
@@ -576,6 +624,11 @@ function filled(table: string, key: string[], value: string): Row {
         : `${column}-x`;
   }
   for (const column of key) row[column] = `${column}-${value}`;
+  for (const other of rules.unique) {
+    const last = other[other.length - 1]!;
+    if (!key.includes(last) && other.every((column) => row[column] != null))
+      row[last] = `${last}-${value}`;
+  }
   return row;
 }
 
@@ -617,6 +670,31 @@ describe("AL-2681 A2 fix round Z6: the stub refuses what the tables refuse, from
         .eq(key[0]!, `${key[0]}-b`);
       expect(moved.error?.code).toBe("23505");
       expect(STORED[table]!(state)).toHaveLength(2);
+    },
+  );
+
+  it.each(cases)(
+    "%s (item 47): one update that gives two rows the same unique key %j is refused 23505 and changes neither",
+    async (table, key) => {
+      const state = freshState(false);
+      const db = stub(state);
+      for (const value of ["a", "b"])
+        expect(
+          (await db.from(table).insert(filled(table, key, value))).error,
+        ).toBeNull();
+      const shared = TABLE_RULES[table]!.required.find(
+        (column) => !key.includes(column),
+      )!;
+      const both = await db
+        .from(table)
+        .update(
+          Object.fromEntries(key.map((column) => [column, `${column}-c`])),
+        )
+        .eq(shared, `${shared}-x`);
+      expect(both.error?.code).toBe("23505");
+      expect(
+        STORED[table]!(state).map((row) => row[key[key.length - 1]!]),
+      ).toEqual([`${key[key.length - 1]}-a`, `${key[key.length - 1]}-b`]);
     },
   );
 
@@ -669,68 +747,71 @@ function giftReceiptHistory(state: State) {
 }
 
 describe("AL-2681 A2 fix round Z1: a row that reads bounced or complained is as final as one that reads sent", () => {
-  it("a retry that read failed fails while the webhook writes bounced: the row keeps the bounce, the gift follows the row, the replay answers bounced, and a later replay sends nothing", async () => {
+  it("a retry after a failed send goes out and the webhook then marks its record bounced: the record keeps the bounce, the gift reads sent with it, the replay answers bounced, and a later replay sends nothing (AL-2681 P3 Q5)", async () => {
     const state = freshState(true);
     await failedFirstSend(state, "key-z1-fail");
-    sendEmailMock.mockImplementationOnce(async () => {
-      Object.assign(state.emailSendLogs[0]!, {
-        status: "bounced",
-        resend_message_id: "msg-bounced",
-        error_code: "email.bounced",
-      });
-      return providerDown;
+    const retry = await correctWith(state, { key: "key-z1-fail" });
+    expect(retry.receiptOutcome).toMatchObject({ status: "emailed" });
+    Object.assign(state.emailSendLogs[1]!, {
+      status: "bounced",
+      error_code: "email.bounced",
     });
+    sendEmailMock.mockClear();
     const replay = await correctWith(state, { key: "key-z1-fail" });
     expect(replay.receiptOutcome).toMatchObject({
       status: "bounced",
       reason: BOUNCED,
     });
-    expect(state.emailSendLogs).toHaveLength(1);
-    expect(state.emailSendLogs[0]).toMatchObject({
+    expect(state.emailSendLogs).toHaveLength(2);
+    expect(state.emailSendLogs[1]).toMatchObject({
       status: "bounced",
-      resend_message_id: "msg-bounced",
+      resend_message_id: "msg-updated",
       error_code: "email.bounced",
     });
     expect(state.stagedGift).toMatchObject({
       receipt_status: "sent",
-      receipt_send_log_id: state.emailSendLogs[0]!.id,
+      receipt_send_log_id: state.emailSendLogs[1]!.id,
     });
-    sendEmailMock.mockClear();
     const again = await correctWith(state, { key: "key-z1-fail" });
     expect(again.receiptOutcome).toMatchObject({ status: "bounced" });
     expect(sendEmailMock).not.toHaveBeenCalled();
   });
 
-  it("a retry that read failed is refused while the webhook writes complained: the row keeps it, the gift follows the row, the answer is bounced, and the refusal is audited", async () => {
-    const state = freshState(true);
-    await failedFirstSend(state, "key-z1-refuse");
-    state.suppressionTypes = ["bounce"];
-    state.writeGate = (table, _operation, payload) => {
-      if (table === "email_send_logs" && payload.status === "suppressed")
-        Object.assign(state.emailSendLogs[0]!, {
-          status: "complained",
-          error_code: "email.complained",
-        });
-    };
-    const replay = await correctWith(state, { key: "key-z1-refuse" });
-    expect(replay.receiptOutcome).toMatchObject({
-      status: "bounced",
-      reason: BOUNCED,
+  it("a re-send the consent gate refuses on a gift whose record reads complained: no record is opened, the record keeps the complaint, the gift reads sent with it, and the answer is bounced (AL-2681 P3 Q1, Q5)", async () => {
+    const state = freshState(false);
+    state.emailSendLogs = [
+      {
+        ...sentRow(RECEIPT_KEY),
+        status: "complained",
+        error_code: "email.complained",
+      },
+    ];
+    state.stagedGift.receipt_status = "failed";
+    state.suppressionTypes = ["spam"];
+    const answer = await sendStagedGiftReceipt({
+      supabaseAdmin: stub(state),
+      tenantId: TENANT_ID,
+      stagedGiftId: "staged-1",
     });
-    expect(state.emailSendLogs[0]).toMatchObject({
-      status: "complained",
-      error_code: "email.complained",
-    });
+    expect(answer).toEqual({ sendLogId: "send-log-1", status: "bounced" });
+    expect(sendEmailMock).not.toHaveBeenCalled();
+    expect(state.emailSendLogs).toEqual([
+      {
+        ...sentRow(RECEIPT_KEY),
+        status: "complained",
+        error_code: "email.complained",
+      },
+    ]);
     expect(state.stagedGift).toMatchObject({
       receipt_status: "sent",
-      receipt_send_log_id: state.emailSendLogs[0]!.id,
+      receipt_send_log_id: "send-log-1",
     });
-    expect(auditMock).toHaveBeenCalledWith(
+    expect(auditMock).not.toHaveBeenCalledWith(
       expect.objectContaining({ action: "email_send_suppressed" }),
     );
   });
 
-  it("a failed re-send of the original receipt on a row that reads bounced: the row keeps the bounce and the provider's id, the gift follows the row, the answer is failed and names no row", async () => {
+  it("a re-send of the original receipt on a record that reads bounced: nothing is called, the record keeps the bounce and the provider's id, the gift reads sent with it, and the answer is bounced (AL-2681 P3 Q1, Q5)", async () => {
     const state = freshState(false);
     state.emailSendLogs = [
       {
@@ -746,7 +827,8 @@ describe("AL-2681 A2 fix round Z1: a row that reads bounced or complained is as 
       tenantId: TENANT_ID,
       stagedGiftId: "staged-1",
     });
-    expect(answer).toEqual({ sendLogId: null, status: "failed" });
+    expect(answer).toEqual({ sendLogId: "send-log-1", status: "bounced" });
+    expect(sendEmailMock).not.toHaveBeenCalled();
     expect(state.emailSendLogs).toEqual([
       {
         ...sentRow(RECEIPT_KEY),
@@ -825,9 +907,12 @@ describe("AL-2681 A2 fix round Z3: the delivery check looks at the donor the mai
 });
 
 describe("AL-2681 A2 fix round Z4: a failed attempt's answer names no other attempt's log row", () => {
-  it("a re-send the provider refuses on a gift whose row reads sent: the action's reference is no row", async () => {
+  it("a re-send the provider refuses after an earlier failed attempt: the action's reference is this attempt's own record, never the earlier attempt's (AL-2681 P3 Q1)", async () => {
     const state = freshState(false);
-    state.emailSendLogs = [sentRow(RECEIPT_KEY)];
+    state.emailSendLogs = [
+      { ...sentRow(RECEIPT_KEY), status: "failed", sent_at: null },
+    ];
+    state.stagedGift.receipt_status = "failed";
     state.stagedGift.receipt_send_log_id = "send-log-1";
     sendEmailMock.mockResolvedValueOnce(providerDown);
     const appendAuditEvent = vi.fn().mockResolvedValue("audit-1");
@@ -857,16 +942,24 @@ describe("AL-2681 A2 fix round Z4: a failed attempt's answer names no other atte
     });
     expect(result.providerOutcome).toMatchObject({
       status: "failed",
-      referenceId: null,
+      referenceId: "mail-2",
     });
     expect(appendAuditEvent.mock.calls[0]![0]).toMatchObject({
-      providerOutcome: { status: "failed", referenceId: null },
+      providerOutcome: { status: "failed", referenceId: "mail-2" },
+    });
+    expect(state.emailSendLogs.map((row) => row.status)).toEqual([
+      "failed",
+      "failed",
+    ]);
+    expect(state.stagedGift).toMatchObject({
+      receipt_status: "failed",
+      receipt_send_log_id: "mail-2",
     });
   });
 });
 
 describe("AL-2681 A2 fix round Z5: where the row reads sent, the gift reads sent before anything is returned", () => {
-  it("a refused original receipt whose row already reads sent, on a gift a half-finished write left failed: the gift reads sent with the row, the answer names no row, and the refusal is audited", async () => {
+  it("a re-send the consent gate would refuse, whose record already reads sent, on a gift a half-finished write left failed: the gift reads sent with the record, nothing is opened or called, and the answer is already sent (AL-2681 P3 Q1)", async () => {
     const state = freshState(false);
     state.emailSendLogs = [sentRow(RECEIPT_KEY)];
     state.stagedGift.receipt_status = "failed";
@@ -877,33 +970,110 @@ describe("AL-2681 A2 fix round Z5: where the row reads sent, the gift reads sent
       tenantId: TENANT_ID,
       stagedGiftId: "staged-1",
     });
-    expect(answer).toEqual({ sendLogId: null, status: "suppressed" });
+    expect(answer).toEqual({ sendLogId: "send-log-1", status: "already_sent" });
     expect(state.stagedGift).toMatchObject({
       receipt_status: "sent",
       receipt_send_log_id: "send-log-1",
     });
-    expect(auditMock).toHaveBeenCalledWith(
+    expect(state.emailSendLogs).toEqual([sentRow(RECEIPT_KEY)]);
+    expect(sendEmailMock).not.toHaveBeenCalled();
+    expect(auditMock).not.toHaveBeenCalledWith(
       expect.objectContaining({ action: "email_send_suppressed" }),
     );
   });
 
-  it("the losing retry does not write failed over a gift that already reads sent with this row: the gift never reads failed", async () => {
+  it("retries the provider refuses never write failed over a gift that reads sent: the gift never reads failed (AL-2681 P3)", async () => {
     const state = freshState(true);
-    await failedFirstSend(state, "key-z5-fail-last");
     const history = giftReceiptHistory(state);
-    const gate = gateOnce(state, "staged_gifts", "failed");
+    await failedFirstSend(state, "key-z5-fail-last");
     sendEmailMock.mockResolvedValueOnce(providerDown);
-    const losing = correctWith(state, { key: "key-z5-fail-last" });
-    await gate.atGate;
-    const winning = await correctWith(state, { key: "key-z5-fail-last" });
-    gate.release();
-    const lost = await losing;
-    expect(winning.receiptOutcome).toMatchObject({ status: "emailed" });
-    expect(lost.receiptOutcome).toMatchObject({ status: "emailed" });
+    const again = await correctWith(state, { key: "key-z5-fail-last" });
+    expect(again.receiptOutcome).toMatchObject({ status: "failed" });
     expect(history).not.toContain("failed");
-    expect(history.at(-1)).toBe("sent");
-    expect(state.stagedGift.receipt_send_log_id).toBe(
-      state.emailSendLogs[0]!.id,
-    );
+    expect(state.stagedGift.receipt_status).toBe("sent");
+    expect(state.emailSendLogs.map((row) => row.status)).toEqual([
+      "failed",
+      "failed",
+    ]);
+    expect(state.emailSendLogs[1]!.resend_of).toBe(state.emailSendLogs[0]!.id);
+  });
+});
+
+describe("AL-2681 P3 F8: an explicit retry of an updated receipt whose record is submitting goes to the gateway", () => {
+  const unanswered = {
+    success: false,
+    messageId: null,
+    correlationId: "corr-unanswered",
+    recipientCount: 1,
+    retryCount: 0,
+    errors: [{ code: "unknown", message: "Resend request timed out" }],
+  };
+
+  async function endedUnanswered(state: State, key: string) {
+    sendEmailMock.mockResolvedValueOnce(unanswered);
+    const first = await correctWith(state, { key });
+    expect(first.receiptOutcome).toMatchObject({ status: "pending" });
+    expect(state.emailSendLogs).toHaveLength(1);
+    expect(state.emailSendLogs[0]).toMatchObject({ status: "submitting" });
+    return state.emailSendLogs[0]!;
+  }
+
+  function aged(record: Row, claimedMinutesAgo: number) {
+    const now = Date.now();
+    record.requested_at = new Date(now - 60 * 60_000).toISOString();
+    record.claimed_at = new Date(
+      now - claimedMinutesAgo * 60_000,
+    ).toISOString();
+  }
+
+  it("older than the ten-minute wait: one call with the record's own key, the record reads sent and the answer is emailed", async () => {
+    const state = freshState(true);
+    const record = await endedUnanswered(state, "key-f8-old");
+    aged(record, 30);
+    sendEmailMock.mockClear();
+    const retry = await correctWith(state, { key: "key-f8-old" });
+    expect(sendEmailMock).toHaveBeenCalledTimes(1);
+    expect(sendEmailMock.mock.calls[0]![1]).toMatchObject({
+      idempotencyKey: record.idempotency_key,
+    });
+    expect(retry.receiptOutcome).toMatchObject({
+      status: "emailed",
+      snapshotId: state.snapshots[0]!.id,
+    });
+    expect(state.emailSendLogs).toHaveLength(1);
+    expect(state.emailSendLogs[0]).toMatchObject({
+      id: record.id,
+      status: "sent",
+      retry_count: 1,
+    });
+  });
+
+  it("inside the ten-minute wait: no call, and the answer stays pending", async () => {
+    const state = freshState(true);
+    const record = await endedUnanswered(state, "key-f8-young");
+    aged(record, 2);
+    sendEmailMock.mockClear();
+    const retry = await correctWith(state, { key: "key-f8-young" });
+    expect(sendEmailMock).not.toHaveBeenCalled();
+    expect(retry.receiptOutcome).toMatchObject({ status: "pending" });
+    expect(state.emailSendLogs).toHaveLength(1);
+    expect(state.emailSendLogs[0]).toMatchObject({
+      id: record.id,
+      status: "submitting",
+    });
+  });
+
+  it("a replay that does not choose email again sends nothing and still answers pending", async () => {
+    const state = freshState(true);
+    const record = await endedUnanswered(state, "key-f8-none");
+    aged(record, 30);
+    sendEmailMock.mockClear();
+    const replay = await correctWith(state, {
+      key: "key-f8-none",
+      choice: "none",
+    });
+    expect(sendEmailMock).not.toHaveBeenCalled();
+    expect(replay.receiptOutcome).toMatchObject({ status: "pending" });
+    expect(state.emailSendLogs[0]).toMatchObject({ status: "submitting" });
   });
 });

@@ -14,14 +14,13 @@ Donor dashboard and public website for Asymmetric.al.
 
 ### Public Website
 
-- Worker profiles (`/workers/[id]`, sample content)
-- Where we work (map)
 - Checkout flow (signed-in donors; card payments)
 - Published CMS pages, legal pages (privacy, terms, cookies) and `/help/about`
 
-The sample home, About, FAQ, Financials, Ways to give and directory pages and
-the sample signing preview are gone; until organization sites are served,
-`/` answers not found and giving starts from a direct checkout link.
+The sample home, About, FAQ, Financials, Ways to give, directory, worker
+profile and Where we work pages and the sample signing preview are gone;
+until organization sites are served, `/` answers not found and giving starts
+from a direct checkout link.
 
 ## Development
 
@@ -62,5 +61,4 @@ This app depends on the following shared packages:
 - `@asym/env` - Environment validation
 - `@asym/graphql` - Handler for the `/api/graphql` route
 - `@asym/lib` - Shared utilities
-- `@asym/mock-data` - Demo field-worker data (workers directory, worker profiles and the checkout recipient)
 - `@asym/ui` - UI components and theme

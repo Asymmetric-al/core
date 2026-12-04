@@ -144,7 +144,7 @@ async function expectAccountPathsRefused(host: string) {
 
 describe("on: per-surface path admission across bare-b, site-a, second-a and ready-b", () => {
   it("bare-b, with no website surface, refuses every path", async () => {
-    for (const path of ["/", "/workers", "/privacy", "/terms"]) {
+    for (const path of ["/", "/about-us", "/privacy", "/terms"]) {
       state.lookups = [];
       state.sessionReads = 0;
       await expectRefused(
@@ -162,7 +162,7 @@ describe("on: per-surface path admission across bare-b, site-a, second-a and rea
   it("site-a forwards website and both paths with A and refuses every account path before the lookup", async () => {
     for (const path of [
       "/",
-      "/workers",
+      "/about-us",
       "/privacy",
       "/terms",
       "/cookies",

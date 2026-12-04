@@ -230,7 +230,7 @@ describe("on: hostile paths", () => {
     expect(state.lookups).toEqual([]);
     expect(state.sessionReads).toBe(0);
 
-    for (const path of ["/%77orkers", "/workers/"]) {
+    for (const path of ["/%61bout-us", "/about-us/"]) {
       state.lookups = [];
       state.sessionReads = 0;
       await expectRefused(

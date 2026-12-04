@@ -58,6 +58,13 @@ export interface SendEmailOptions {
   idempotencyKey: string;
   tags?: Array<{ name: string; value: string }>;
   customArgs?: Record<string, string>;
+  attachments?: EmailAttachment[];
+}
+
+export interface EmailAttachment {
+  filename: string;
+  contentType: "application/pdf";
+  content: Uint8Array;
 }
 
 export interface SendTestEmailOptions {

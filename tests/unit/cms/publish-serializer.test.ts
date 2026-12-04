@@ -813,7 +813,6 @@ describe("AL-2680 publish serializer", () => {
     "3b fix round item 9: a call-to-action to $href publishes the targets of the shared link table, or is refused when the table says the link cannot be read",
     ({ href, pagePaths, workerIds, fundIds, unreadable }) => {
       const buttonHref = sanitizePublicCmsHref(href);
-      if (buttonHref === null) return;
       const publish = () =>
         serializePageForPublish(
           {
@@ -825,7 +824,7 @@ describe("AL-2680 publish serializer", () => {
                 blockType: "call-to-action",
                 headline: "Visit",
                 buttonLabel: "Visit",
-                buttonHref,
+                buttonHref: buttonHref ?? href,
               },
             ],
           },
@@ -835,6 +834,16 @@ describe("AL-2680 publish serializer", () => {
             ownHosts: new Set(CORE_SHARED_HOSTS),
           },
         );
+      if (buttonHref === null) {
+        const dropped = publish();
+        expect({
+          blocks: dropped.body.blocks,
+          pagePaths: dropped.referencedPagePaths,
+          workerIds: dropped.referencedWorkerIds,
+          fundIds: dropped.referencedFundIds,
+        }).toEqual({ blocks: [], pagePaths: [], workerIds: [], fundIds: [] });
+        return;
+      }
       if (unreadable) {
         expect(publish).toThrow(/an address Web Studio cannot read/);
         return;

@@ -183,7 +183,7 @@ describe("front routing in apps/donor/proxy.ts when switch is ON", () => {
 
   it.each([
     "/about-us",
-    "/workers",
+    "/privacy",
     "/administration",
     "/missionary-stories",
     "/admin.json",

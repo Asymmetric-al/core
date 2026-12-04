@@ -47,12 +47,6 @@ export {
 } from "./organization-funds";
 export { useDonorHistoryTransactions } from "./donor-history";
 export {
-  usePublicLocations,
-  type LocationStatus as PublicLocationStatus,
-  type LocationType as PublicLocationType,
-  type PublicLocation,
-} from "./public-locations";
-export {
   DONOR_FEED_POSTS_QUERY_KEY,
   fetchDonorFeedPosts,
   formatPostRelativeTime,

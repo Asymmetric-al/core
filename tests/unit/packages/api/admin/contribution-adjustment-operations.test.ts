@@ -19,6 +19,7 @@ vi.mock("@asym/lib/audit/logger", () => ({
 }));
 
 import { applyContributionCorrection } from "../../../../../packages/api/src/admin/contribution-operations/operations";
+import { mailRpc } from "../email/mail-gateway-emulation";
 
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 
@@ -279,6 +280,25 @@ function createStub(state: StubState): AdminSupabaseClient {
       return new QueryBuilder(table, state);
     },
     async rpc(name: string, args: Record<string, unknown> = {}) {
+      const mail = await mailRpc(
+        {
+          logs: (state.emailSendLogs ??= []),
+          gift: (tenantId, giftId) =>
+            state.stagedGift &&
+            state.stagedGift.tenant_id === tenantId &&
+            state.stagedGift.id === giftId
+              ? state.stagedGift
+              : undefined,
+          gate: (table, _operation, payload) => {
+            if (table === "staged_gifts") {
+              (state.stagedGiftUpdates ??= []).push(payload);
+            }
+          },
+        },
+        name,
+        args,
+      );
+      if (mail) return mail;
       if (name === "apply_contribution_adjustment_locked") {
         const key = args.p_idempotency_key;
         const existing =
@@ -805,10 +825,18 @@ describe("applyContributionCorrection", () => {
       originalReceiptKey,
       updatedReceiptKey,
     ]);
+    expect(state.emailSendLogs![1]).toMatchObject({
+      id: "mail-2",
+      status: "sent",
+      purpose: "updated_receipt",
+      source_kind: "receipt_snapshot",
+      source_id: "snap-1",
+      resend_message_id: "msg-updated",
+    });
     expect(state.stagedGiftUpdates).toEqual([
       expect.objectContaining({
         receipt_status: "sent",
-        receipt_send_log_id: "send-log-2",
+        receipt_send_log_id: "mail-2",
       }),
     ]);
   });
@@ -817,6 +845,7 @@ describe("applyContributionCorrection", () => {
     sendEmailMock.mockReset();
     sendEmailMock.mockResolvedValue({
       success: false,
+      providerStatus: 422,
       messageId: null,
       correlationId: "corr-failed",
       recipientCount: 0,
@@ -901,21 +930,15 @@ describe("applyContributionCorrection", () => {
     });
     expect(state.emailSendLogs).toEqual([
       expect.objectContaining({
+        id: "mail-1",
         idempotency_key: "contribution-receipt-snapshot/tenant-1/snap-1/email",
-        correlation_id: "corr-failed",
         status: "failed",
         error_code: "provider_rejected",
         error_message: "Provider rejected the updated receipt",
       }),
     ]);
-    expect(state.stagedGiftUpdates).toEqual([
-      expect.objectContaining({
-        receipt_status: "failed",
-        receipt_send_log_id: "send-log-1",
-        last_error_code: "provider_rejected",
-        last_error_message: "Provider rejected the updated receipt",
-      }),
-    ]);
+    expect(state.stagedGiftUpdates).toBeUndefined();
+    expect(state.stagedGift).toMatchObject({ receipt_status: "sent" });
     expect(result.receiptOutcome).toMatchObject({
       status: "failed",
       snapshotId: "snap-1",

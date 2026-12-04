@@ -1,0 +1,631 @@
+import pg from "pg";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+
+import {
+  ADMIN_URL,
+  IN_MIGRATE_JOB,
+  MAIL_PART_WAIT_MS,
+  accepted,
+  giftReceipt,
+  holdMailPart,
+  mailDeps,
+  mailSide,
+  noAnswer,
+  provider,
+  recordsOf,
+  refused,
+  releaseMailPart,
+  removeMailSides,
+  serviceClient,
+  type MailSide,
+} from "./wp8b-3-p3-harness";
+import { runMailPart } from "../../../../packages/api/src/email/mail-part";
+import { sendStagedGiftReceipt } from "../../../../packages/api/src/giving/receipts";
+it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+  "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
+  () => expect(ADMIN_URL).not.toBe(""),
+);
+
+describe.skipIf(!ADMIN_URL)(
+  "AL-2681 WP8b 3 P3: a send that ended part way is taken up by the mail part, with its own key, or left to a person (real stack)",
+  () => {
+    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const sides: MailSide[] = [];
+    const side = async (label: string) => {
+      const made = await mailSide(db, label);
+      sides.push(made);
+      return made;
+    };
+    const send = (
+      s: { tenant: string; gift: string },
+      deps: ReturnType<typeof mailDeps>,
+    ) =>
+      sendStagedGiftReceipt({
+        supabaseAdmin: serviceClient(ADMIN_URL) as never,
+        tenantId: s.tenant,
+        stagedGiftId: s.gift,
+        mail: deps,
+      });
+    const mailPart = (deps: ReturnType<typeof mailDeps>) =>
+      runMailPart({
+        supabaseAdmin: serviceClient(ADMIN_URL) as never,
+        deps,
+        limit: 200,
+      });
+    const callsFor = (p: ReturnType<typeof provider>, s: { tenant: string }) =>
+      p.calls.filter((c) =>
+        String(c.options.idempotencyKey ?? "").includes(s.tenant),
+      );
+    const ended = async (s: MailSide) => {
+      await send(s, mailDeps(ADMIN_URL, provider([noAnswer()]).send));
+      const [record] = await recordsOf(db, s.tenant);
+      expect(record?.status).toBe("submitting");
+      return record!;
+    };
+    const age = async (
+      id: unknown,
+      status: "pending" | "submitting",
+      requestedMinutes: number,
+      claimedMinutes: number | null,
+    ) => {
+      await db.query(
+        `UPDATE public.email_send_logs
+            SET status = $2,
+                requested_at = pg_catalog.clock_timestamp() - pg_catalog.make_interval(mins => $3),
+                claimed_at = CASE WHEN $4::INTEGER IS NULL THEN NULL
+                                  ELSE pg_catalog.clock_timestamp() - pg_catalog.make_interval(mins => $4::INTEGER) END
+          WHERE id = $1`,
+        [id, status, requestedMinutes, claimedMinutes],
+      );
+    };
+
+    beforeAll(async () => {
+      vi.stubGlobal("fetch", () => {
+        throw new Error("Unexpected external fetch in realstack test");
+      });
+      await db.connect();
+      await holdMailPart(db);
+    }, MAIL_PART_WAIT_MS);
+
+    afterAll(async () => {
+      vi.unstubAllGlobals();
+      if (sides.length > 0) await removeMailSides(db, sides);
+      await releaseMailPart(db);
+      await db.end();
+    });
+
+    it("point B, ended before open: a gift whose receipt reads pending and has no record is not sent by the mail part; the staff send opens its record and sends it", async () => {
+      const s = await side("BeforeOpen");
+      expect(await recordsOf(db, s.tenant)).toHaveLength(0);
+      expect(await giftReceipt(db, s.gift)).toMatchObject({
+        receipt_status: "pending",
+        receipt_send_log_id: null,
+      });
+      const p = provider();
+      await mailPart(mailDeps(ADMIN_URL, p.send));
+      expect(callsFor(p, s)).toHaveLength(0);
+      expect(await recordsOf(db, s.tenant)).toHaveLength(0);
+      expect((await giftReceipt(db, s.gift)).receipt_status).toBe("pending");
+      const staff = provider([accepted()]);
+      const answer = await send(s, mailDeps(ADMIN_URL, staff.send));
+      expect(answer.status).toBe("sent");
+      expect(staff.calls).toHaveLength(1);
+      const [record] = await recordsOf(db, s.tenant);
+      expect(record).toMatchObject({ status: "sent" });
+      expect(await giftReceipt(db, s.gift)).toMatchObject({
+        receipt_status: "sent",
+        receipt_send_log_id: record!.id,
+      });
+    });
+
+    it("p3-crash, ended after open and before the call: the mail part sends the pending record once, with the record's key, and the gift reads sent", async () => {
+      const s = await side("BeforeCall");
+      const record = await ended(s);
+      await age(record.id, "pending", 5, null);
+      const p = provider([accepted()]);
+      const result = await mailPart(mailDeps(ADMIN_URL, p.send));
+      expect(result.failures).toBe(0);
+      const calls = callsFor(p, s);
+      expect(calls).toHaveLength(1);
+      expect(calls[0]!.options.idempotencyKey).toBe(record.idempotency_key);
+      expect(JSON.stringify(calls[0]!.options.tags)).toBe(
+        JSON.stringify([{ name: "asym_record", value: "1" }]),
+      );
+      const [after] = await recordsOf(db, s.tenant);
+      expect(after).toMatchObject({ id: record.id, status: "sent" });
+      expect(await recordsOf(db, s.tenant)).toHaveLength(1);
+      expect(await giftReceipt(db, s.gift)).toMatchObject({
+        receipt_status: "sent",
+        receipt_send_log_id: record.id,
+      });
+      const again = provider();
+      await mailPart(mailDeps(ADMIN_URL, again.send));
+      expect(callsFor(again, s)).toHaveLength(0);
+    });
+
+    it("p3-crash, ended after the call within 24 hours: the mail part repeats the identical request with the same key, and a record claimed a moment ago is left to its sender", async () => {
+      const s = await side("AfterCall");
+      const record = await ended(s);
+      await age(record.id, "submitting", 3, 1);
+      const early = provider();
+      await mailPart(mailDeps(ADMIN_URL, early.send));
+      expect(callsFor(early, s)).toHaveLength(0);
+      expect((await recordsOf(db, s.tenant))[0]).toMatchObject({
+        status: "submitting",
+      });
+      await age(record.id, "submitting", 60, 30);
+      const p = provider([accepted()]);
+      await mailPart(mailDeps(ADMIN_URL, p.send));
+      const calls = callsFor(p, s);
+      expect(calls).toHaveLength(1);
+      expect(calls[0]!.options.idempotencyKey).toBe(record.idempotency_key);
+      const [after] = await recordsOf(db, s.tenant);
+      expect(after).toMatchObject({
+        id: record.id,
+        status: "sent",
+        request_digest: record.request_digest,
+      });
+      expect(Number(after!.retry_count)).toBe(1);
+      expect((await giftReceipt(db, s.gift)).receipt_status).toBe("sent");
+    });
+
+    it("p3-crash (Q3), past 24 hours: the record becomes unknown with no call, the gift stays pending, and neither the mail part nor a staff send calls again", async () => {
+      const s = await side("PastDay");
+      const record = await ended(s);
+      await age(record.id, "submitting", 23 * 60 + 30, 23 * 60 + 30);
+      const p = provider();
+      const result = await mailPart(mailDeps(ADMIN_URL, p.send));
+      expect(result.expired).toBeGreaterThanOrEqual(1);
+      expect(callsFor(p, s)).toHaveLength(0);
+      expect((await recordsOf(db, s.tenant))[0]).toMatchObject({
+        id: record.id,
+        status: "unknown",
+        error_code: "outcome_unknown",
+      });
+      expect(await giftReceipt(db, s.gift)).toMatchObject({
+        receipt_status: "pending",
+      });
+      const later = provider();
+      await mailPart(mailDeps(ADMIN_URL, later.send));
+      expect(callsFor(later, s)).toHaveLength(0);
+      const staff = provider();
+      const answer = await send(s, mailDeps(ADMIN_URL, staff.send));
+      expect(answer.status).toBe("unknown");
+      expect(staff.calls).toHaveLength(0);
+      expect(await recordsOf(db, s.tenant)).toHaveLength(1);
+      expect((await giftReceipt(db, s.gift)).receipt_status).toBe("pending");
+    });
+
+    it("p3-crash, a pending record past 23 hours is not taken up either: it becomes unknown with no call, and the gift stays pending", async () => {
+      const s = await side("PendingDay");
+      const record = await ended(s);
+      await age(record.id, "pending", 23 * 60 + 30, null);
+      const p = provider();
+      await mailPart(mailDeps(ADMIN_URL, p.send));
+      expect(callsFor(p, s)).toHaveLength(0);
+      expect((await recordsOf(db, s.tenant))[0]).toMatchObject({
+        id: record.id,
+        status: "unknown",
+        error_code: "not_taken_up",
+      });
+      expect((await giftReceipt(db, s.gift)).receipt_status).toBe("pending");
+    });
+
+    it("F2: a receipt opened, then its gift refunded in full, is not called at take-up; a pending record leaves the sweep as not_sent and a submitting one as unknown, both gift_refunded; the gift keeps its own status, and the staff send keeps its rule", async () => {
+      const s = await side("RefundedPending");
+      const record = await ended(s);
+      await age(record.id, "pending", 5, null);
+      const t = await side("RefundedSubmitting");
+      const second = await ended(t);
+      await age(second.id, "submitting", 60, 30);
+      await db.query(
+        "UPDATE public.staged_gifts SET status = 'refunded' WHERE id = ANY($1::uuid[])",
+        [[s.gift, t.gift]],
+      );
+      const receipts = [
+        await giftReceipt(db, s.gift),
+        await giftReceipt(db, t.gift),
+      ];
+      const p = provider();
+      await mailPart(mailDeps(ADMIN_URL, p.send));
+      expect(callsFor(p, s)).toHaveLength(0);
+      expect(callsFor(p, t)).toHaveLength(0);
+      expect(await recordsOf(db, s.tenant)).toMatchObject([
+        {
+          id: record.id,
+          status: "not_sent",
+          error_code: "gift_refunded",
+          idempotency_key: record.idempotency_key,
+        },
+      ]);
+      expect(await recordsOf(db, t.tenant)).toMatchObject([
+        { id: second.id, status: "unknown", error_code: "gift_refunded" },
+      ]);
+      const gifts = await db.query(
+        "SELECT status FROM public.staged_gifts WHERE id = ANY($1::uuid[])",
+        [[s.gift, t.gift]],
+      );
+      expect(gifts.rows).toEqual([
+        { status: "refunded" },
+        { status: "refunded" },
+      ]);
+      expect([
+        await giftReceipt(db, s.gift),
+        await giftReceipt(db, t.gift),
+      ]).toEqual(receipts);
+      const again = provider();
+      await mailPart(mailDeps(ADMIN_URL, again.send));
+      expect(callsFor(again, s)).toHaveLength(0);
+      expect(callsFor(again, t)).toHaveLength(0);
+      const staffAfterUnknown = provider();
+      const unknown = await send(
+        t,
+        mailDeps(ADMIN_URL, staffAfterUnknown.send),
+      );
+      expect(unknown.status).toBe("unknown");
+      expect(staffAfterUnknown.calls).toHaveLength(0);
+      const staff = provider([accepted()]);
+      const answer = await send(s, mailDeps(ADMIN_URL, staff.send));
+      expect(answer.status).toBe("sent");
+      expect(staff.calls).toHaveLength(1);
+      expect(staff.calls[0]!.options.idempotencyKey).toBe(
+        `${record.idempotency_key}/after/${record.id}`,
+      );
+    });
+
+    it("F3: a refusal on a repeat never reads failed: a record taken back after a call that had no answer gets 401, reads unknown (refused_after_unanswered) under its own key, the gift stays pending, and a staff send answers unknown with no call", async () => {
+      const s = await side("RefusedOnRepeat");
+      const record = await ended(s);
+      await age(record.id, "submitting", 60, 30);
+      const p = provider([refused(401)]);
+      await mailPart(mailDeps(ADMIN_URL, p.send));
+      const calls = callsFor(p, s);
+      expect(calls).toHaveLength(1);
+      expect(calls[0]!.options.idempotencyKey).toBe(record.idempotency_key);
+      expect(await recordsOf(db, s.tenant)).toMatchObject([
+        {
+          id: record.id,
+          status: "unknown",
+          error_code: "refused_after_unanswered",
+        },
+      ]);
+      expect((await giftReceipt(db, s.gift)).receipt_status).toBe("pending");
+      const staff = provider();
+      const answer = await send(s, mailDeps(ADMIN_URL, staff.send));
+      expect(answer.status).toBe("unknown");
+      expect(staff.calls).toHaveLength(0);
+      expect(await recordsOf(db, s.tenant)).toHaveLength(1);
+    });
+
+    it("F3: a local refusal on a repeat reads unknown too, and so does a first call's refusal after an attempt the transport reports unanswered; a refusal whose every attempt was answered still reads failed", async () => {
+      const local = await side("LocalOnRepeat");
+      const localRecord = await ended(local);
+      await age(localRecord.id, "submitting", 60, 30);
+      const p = provider([
+        {
+          ...refused(422),
+          providerStatus: undefined,
+          providerErrorName: undefined,
+          refusedLocally: true,
+        },
+      ]);
+      await mailPart(mailDeps(ADMIN_URL, p.send));
+      expect(callsFor(p, local)).toHaveLength(1);
+      expect((await recordsOf(db, local.tenant))[0]).toMatchObject({
+        id: localRecord.id,
+        status: "unknown",
+        error_code: "refused_after_unanswered",
+      });
+
+      const timedOut = await side("TimedOutThenRefused");
+      const first = await send(
+        timedOut,
+        mailDeps(
+          ADMIN_URL,
+          provider([{ ...refused(401), retryCount: 1, unansweredAttempts: 1 }])
+            .send,
+        ),
+      );
+      expect(first.status).toBe("unknown");
+      expect((await recordsOf(db, timedOut.tenant))[0]).toMatchObject({
+        status: "unknown",
+        error_code: "refused_after_unanswered",
+      });
+      expect((await giftReceipt(db, timedOut.gift)).receipt_status).toBe(
+        "pending",
+      );
+
+      const answered = await side("AnsweredThenRefused");
+      const second = await send(
+        answered,
+        mailDeps(
+          ADMIN_URL,
+          provider([{ ...refused(422), retryCount: 1, unansweredAttempts: 0 }])
+            .send,
+        ),
+      );
+      expect(second.status).toBe("failed");
+      expect((await recordsOf(db, answered.tenant))[0]).toMatchObject({
+        status: "failed",
+      });
+    });
+
+    it("F5: the sweep's limit counts only what the schedule can take up: behind 25 older open notices a pending receipt is listed and sent, and a notice past 23 hours still becomes unknown", async () => {
+      const s = await side("BehindNotices");
+      const record = await ended(s);
+      await age(record.id, "pending", 5, null);
+      await db.query(
+        `INSERT INTO public.email_send_logs
+           (tenant_id, idempotency_key, correlation_id, status, recipient_count,
+            message_type, requested_at, retry_count, metadata, purpose,
+            source_kind, source_id, recipient_kind, recipient_id, consent,
+            request_digest)
+         SELECT $1::UUID, 'p3-notice/' || $1::TEXT || '/' || n, pg_catalog.gen_random_uuid()::TEXT,
+                'pending', 1, 'transactional',
+                pg_catalog.clock_timestamp() - pg_catalog.make_interval(mins => 60 + n),
+                0, '{}'::JSONB, 'correction_notice', 'operation_audit_event',
+                pg_catalog.gen_random_uuid(), 'profile', pg_catalog.gen_random_uuid(),
+                '{"allowed": true}'::JSONB, pg_catalog.repeat('a', 64)
+           FROM pg_catalog.generate_series(0, 25) AS n`,
+        [s.tenant],
+      );
+      await db.query(
+        `UPDATE public.email_send_logs
+            SET requested_at = pg_catalog.clock_timestamp() - INTERVAL '23 hours 30 minutes'
+          WHERE tenant_id = $1::UUID AND idempotency_key = 'p3-notice/' || $1::TEXT || '/0'`,
+        [s.tenant],
+      );
+      const p = provider([accepted()]);
+      await runMailPart({
+        supabaseAdmin: serviceClient(ADMIN_URL) as never,
+        deps: mailDeps(ADMIN_URL, p.send),
+      });
+      const calls = callsFor(p, s);
+      expect(calls).toHaveLength(1);
+      expect(calls[0]!.options.idempotencyKey).toBe(record.idempotency_key);
+      const records = await recordsOf(db, s.tenant);
+      expect(records.filter((r) => r.purpose === "receipt")).toMatchObject([
+        { id: record.id, status: "sent" },
+      ]);
+      const notices = records.filter((r) => r.purpose === "correction_notice");
+      expect(notices).toHaveLength(26);
+      expect(
+        notices.filter((r) => r.status === "pending").map((r) => r.status),
+      ).toHaveLength(25);
+      expect(
+        notices.filter((r) => r.status === "unknown").map((r) => r.error_code),
+      ).toEqual(["not_taken_up"]);
+    });
+
+    it("F7: a pending record past 23 hours is not claimed by a staff send that comes before the sweep: no call, and the sweep then makes it unknown", async () => {
+      const s = await side("PendingDayStaff");
+      const past = new Date(Date.now() - (23 * 60 + 30) * 60_000);
+      await send(
+        s,
+        mailDeps(ADMIN_URL, provider([noAnswer()]).send, { now: () => past }),
+      );
+      const [record] = await recordsOf(db, s.tenant);
+      const id = record!.id;
+      await age(id, "pending", 23 * 60 + 30, null);
+      const staff = provider([accepted()]);
+      const answer = await send(s, mailDeps(ADMIN_URL, staff.send));
+      expect(staff.calls).toHaveLength(0);
+      expect(answer.status).toBe("in_progress");
+      expect(await recordsOf(db, s.tenant)).toMatchObject([
+        { id, status: "pending" },
+      ]);
+      const p = provider();
+      await mailPart(mailDeps(ADMIN_URL, p.send));
+      expect(callsFor(p, s)).toHaveLength(0);
+      expect(await recordsOf(db, s.tenant)).toMatchObject([
+        { id, status: "unknown", error_code: "not_taken_up" },
+      ]);
+    });
+
+    it("p3-crash (Q2), a changed address: the rebuilt request is not the stored one, so nothing is called, the record becomes unknown and the gift stays pending", async () => {
+      const s = await side("Moved");
+      const record = await ended(s);
+      await age(record.id, "pending", 5, null);
+      await db.query("UPDATE public.donors SET email = $2 WHERE id = $1", [
+        s.donor,
+        `moved-${s.tenant.slice(0, 8)}@example.test`,
+      ]);
+      const p = provider();
+      await mailPart(mailDeps(ADMIN_URL, p.send));
+      expect(callsFor(p, s)).toHaveLength(0);
+      const [after] = await recordsOf(db, s.tenant);
+      expect(after).toMatchObject({
+        id: record.id,
+        status: "unknown",
+        error_code: "request_changed",
+        request_digest: record.request_digest,
+      });
+      expect(JSON.stringify(after)).not.toMatch(/@/);
+      expect(await giftReceipt(db, s.gift)).toMatchObject({
+        receipt_status: "pending",
+      });
+      const moved = await side("MovedSubmitting");
+      const second = await ended(moved);
+      await age(second.id, "submitting", 60, 30);
+      await db.query("UPDATE public.donors SET email = $2 WHERE id = $1", [
+        moved.donor,
+        `moved-${moved.tenant.slice(0, 8)}@example.test`,
+      ]);
+      const q = provider();
+      await mailPart(mailDeps(ADMIN_URL, q.send));
+      expect(callsFor(q, moved)).toHaveLength(0);
+      expect((await recordsOf(db, moved.tenant))[0]).toMatchObject({
+        status: "unknown",
+        error_code: "request_changed",
+      });
+    });
+
+    it("p3-crash: a gift moved to another donor after its record was opened is not sent, even to the same name and address; the record becomes unknown", async () => {
+      const s = await side("Rematched");
+      const record = await ended(s);
+      await age(record.id, "pending", 5, null);
+      await db.query("UPDATE public.donors SET email = $2 WHERE id = $1", [
+        s.donor,
+        `p3-former-${s.tenant.slice(0, 8)}@example.test`,
+      ]);
+      const party = (
+        await db.query(
+          "INSERT INTO public.parties (tenant_id, display_name) VALUES ($1, 'Giver Rematched') RETURNING id",
+          [s.tenant],
+        )
+      ).rows[0].id as string;
+      const donor = (
+        await db.query(
+          `INSERT INTO public.donors (tenant_id, party_id, name, email)
+           VALUES ($1, $2, $3, $4) RETURNING id`,
+          [s.tenant, party, "Giver Rematched", s.email],
+        )
+      ).rows[0].id as string;
+      await db.query(
+        "UPDATE public.staged_gifts SET donor_id = $2 WHERE id = $1",
+        [s.gift, donor],
+      );
+      const p = provider();
+      await mailPart(mailDeps(ADMIN_URL, p.send));
+      expect(callsFor(p, s)).toHaveLength(0);
+      expect((await recordsOf(db, s.tenant))[0]).toMatchObject({
+        id: record.id,
+        status: "unknown",
+        recipient_id: s.donor,
+      });
+    });
+
+    it("W8-R42 (item 1): a do-not-contact set after open and before the take-up is decided afresh: no call, the record becomes suppressed by the road a refusal at open takes, and the gift reads as a refused first send leaves it; an unchanged recipient beside it is sent once under its stored key", async () => {
+      const s = await side("RefusedLater");
+      const record = await ended(s);
+      await age(record.id, "pending", 5, null);
+      const kept = await side("KeptLater");
+      const keptRecord = await ended(kept);
+      await age(keptRecord.id, "pending", 5, null);
+      const first = await side("RefusedFirst");
+      await db.query(
+        "UPDATE public.donors SET do_not_contact = true WHERE id = ANY($1::uuid[])",
+        [[s.donor, first.donor]],
+      );
+      await send(first, mailDeps(ADMIN_URL, provider().send));
+      const audits: Record<string, unknown>[] = [];
+      const p = provider([accepted()]);
+      await mailPart(mailDeps(ADMIN_URL, p.send, { audits }));
+      expect(callsFor(p, s)).toHaveLength(0);
+      const [after] = await recordsOf(db, s.tenant);
+      expect(after).toMatchObject({
+        id: record.id,
+        status: "suppressed",
+        error_code: "do_not_contact",
+        error_message: null,
+        idempotency_key: record.idempotency_key,
+        request_digest: record.request_digest,
+      });
+      expect(after!.consent).toMatchObject({
+        allowed: false,
+        reason: "do_not_contact",
+        flags: { do_not_contact: true },
+      });
+      expect(JSON.stringify(after)).not.toMatch(/@/);
+      expect(await giftReceipt(db, s.gift)).toEqual(
+        await giftReceipt(db, first.gift),
+      );
+      expect(await giftReceipt(db, s.gift)).toMatchObject({
+        receipt_status: "suppressed",
+        receipt_send_log_id: null,
+        last_error_code: "do_not_contact",
+      });
+      expect(audits.filter((a) => a.resourceId === record.id)).toMatchObject([
+        {
+          tenantId: s.tenant,
+          action: "email_send_suppressed",
+          details: { reason: "do_not_contact", recordId: record.id },
+        },
+      ]);
+      expect(JSON.stringify(audits)).not.toMatch(/@/);
+      const keptCalls = callsFor(p, kept);
+      expect(keptCalls).toHaveLength(1);
+      expect(keptCalls[0]!.options.idempotencyKey).toBe(
+        keptRecord.idempotency_key,
+      );
+      expect((await recordsOf(db, kept.tenant))[0]).toMatchObject({
+        id: keptRecord.id,
+        status: "sent",
+      });
+      expect(await recordsOf(db, s.tenant)).toHaveLength(1);
+      const again = provider();
+      await mailPart(mailDeps(ADMIN_URL, again.send));
+      expect(callsFor(again, s)).toHaveLength(0);
+      expect(callsFor(again, kept)).toHaveLength(0);
+    });
+
+    it("W8-R42 (item 1): a refusal decided afresh for a send that may already have reached the provider (submitting, left for ten minutes) makes no call; the record becomes unknown, not suppressed, the gift stays pending, and a staff send calls nothing", async () => {
+      const s = await side("RefusedAfterCall");
+      const record = await ended(s);
+      await age(record.id, "submitting", 60, 30);
+      await db.query(
+        "UPDATE public.donors SET do_not_contact = true WHERE id = $1",
+        [s.donor],
+      );
+      const p = provider();
+      await mailPart(mailDeps(ADMIN_URL, p.send));
+      expect(callsFor(p, s)).toHaveLength(0);
+      const [after] = await recordsOf(db, s.tenant);
+      expect(after).toMatchObject({
+        id: record.id,
+        status: "unknown",
+        error_code: "refused_after_call",
+        error_message: null,
+      });
+      expect(after!.consent).toMatchObject({
+        allowed: false,
+        reason: "do_not_contact",
+      });
+      expect((await giftReceipt(db, s.gift)).receipt_status).toBe("pending");
+      const staff = provider();
+      const answer = await send(s, mailDeps(ADMIN_URL, staff.send));
+      expect(answer.status).toBe("unknown");
+      expect(staff.calls).toHaveLength(0);
+      expect(await recordsOf(db, s.tenant)).toHaveLength(1);
+    });
+
+    it("W8-R42: a record of one organization whose source is another organization's gift is not rebuilt from that gift, its donor or its profile; nothing is sent, the record is left, and past 23 hours it becomes unknown", async () => {
+      const a = await side("OwnOrganization");
+      const b = await side("OtherOrganization");
+      const record = await ended(a);
+      await db.query(
+        `UPDATE public.email_send_logs
+            SET source_id = $2, staged_gift_id = $2, recipient_id = $3
+          WHERE id = $1`,
+        [record.id, b.gift, b.donor],
+      );
+      await age(record.id, "pending", 5, null);
+      const otherGift = await giftReceipt(db, b.gift);
+      const p = provider();
+      const result = await mailPart(mailDeps(ADMIN_URL, p.send));
+      expect(result.failures).toBeGreaterThanOrEqual(1);
+      expect(callsFor(p, a)).toHaveLength(0);
+      expect(callsFor(p, b)).toHaveLength(0);
+      expect(JSON.stringify(p.calls)).not.toContain(b.email);
+      expect((await recordsOf(db, a.tenant))[0]).toMatchObject({
+        id: record.id,
+        status: "pending",
+        source_id: b.gift,
+        request_digest: record.request_digest,
+      });
+      expect(await recordsOf(db, b.tenant)).toHaveLength(0);
+      expect(await giftReceipt(db, b.gift)).toEqual(otherGift);
+      await age(record.id, "pending", 23 * 60 + 30, null);
+      const later = provider();
+      await mailPart(mailDeps(ADMIN_URL, later.send));
+      expect(callsFor(later, a)).toHaveLength(0);
+      expect(JSON.stringify(later.calls)).not.toContain(b.email);
+      expect((await recordsOf(db, a.tenant))[0]).toMatchObject({
+        id: record.id,
+        status: "unknown",
+        error_code: "not_taken_up",
+      });
+      expect(await giftReceipt(db, b.gift)).toEqual(otherGift);
+    });
+  },
+);

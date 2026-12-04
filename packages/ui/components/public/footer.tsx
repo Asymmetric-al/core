@@ -12,13 +12,6 @@ interface FooterSection {
   links: FooterLink[];
 }
 
-const footerSections: FooterSection[] = [
-  {
-    title: "Organization",
-    links: [{ label: "Where We Work", href: "/where-we-work" }],
-  },
-];
-
 function FacebookIcon({ className }: { className?: string }) {
   return (
     <svg
@@ -180,9 +173,6 @@ export function Footer({ giving }: { giving?: ReactNode }) {
             </p>
           </div>
 
-          {footerSections.map((section) => (
-            <FooterLinkSection key={section.title} {...section} />
-          ))}
           {giving}
 
           <div>

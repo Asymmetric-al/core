@@ -6,11 +6,6 @@ type CheckoutHrefInput = {
   workerId?: string | null;
 };
 
-type WorkerCheckoutHrefInput = Omit<CheckoutHrefInput, "missionaryId"> & {
-  missionaryId: string;
-  workerId: string;
-};
-
 export type CheckoutSearchParams = Record<
   string,
   string | string[] | undefined
@@ -77,7 +72,7 @@ const FUND_PARAM_SET = new Set(
 const LOCALE_SEGMENT_RE = /^[a-z]{2}(?:-[a-z0-9]{2,8})?$/i;
 const APP_BASE_PREFIX_SET = new Set(["admin", "missionary"]);
 const SAFE_PAGE_SEGMENT_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
-const NON_PAGE_FIRST_SEGMENTS = new Set([
+export const NON_PAGE_FIRST_SEGMENTS: ReadonlySet<string> = new Set([
   "_next",
   "admin",
   "api",
@@ -452,10 +447,4 @@ export function buildCheckoutHref({
 
   const queryString = params.toString();
   return queryString ? `/checkout?${queryString}` : "/checkout";
-}
-
-export function buildWorkerCheckoutHref(
-  input: WorkerCheckoutHrefInput,
-): string {
-  return buildCheckoutHref(input);
 }

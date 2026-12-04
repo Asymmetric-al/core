@@ -51,6 +51,7 @@ type Catalog = {
   columns: Row[];
   reserved_present: string[];
   rows: Row[];
+  anon_readable: Row[];
 };
 type Gate = {
   loadManifest(root?: string): Manifest;
@@ -147,6 +148,7 @@ function oracle(): Catalog {
     columns,
     reserved_present: [],
     rows,
+    anon_readable: [],
   };
 }
 

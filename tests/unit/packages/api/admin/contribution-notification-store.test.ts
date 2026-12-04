@@ -124,14 +124,12 @@ const baseEvent = {
   templateVariant: "refund_completed",
   templateVersion: 3,
   recipientDonorId: "donor_1",
-  recipientEmail: "donor@example.com",
+  emailSendLogId: "mail-1",
   policySnapshot: {
     mode: "auto_notify",
     suppressionReasonRequired: true,
   },
   personalNotePresent: false,
-  providerStatus: "sent",
-  providerMessageId: "msg_1",
   taskIds: [],
 };
 
@@ -152,8 +150,12 @@ describe("logContributionNotificationEvent", () => {
         policy_snapshot: baseEvent.policySnapshot,
         decision: "sent",
         sent_at: expect.any(String),
+        email_send_log_id: "mail-1",
       }),
     );
+    expect(inserted[0]).not.toHaveProperty("recipient_email");
+    expect(inserted[0]).not.toHaveProperty("provider_status");
+    expect(inserted[0]).not.toHaveProperty("provider_message_id");
   });
 
   it("returns existing task ids when idempotent logging is replayed", async () => {

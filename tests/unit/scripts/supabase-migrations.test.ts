@@ -123,6 +123,7 @@ function runVerifier(
         };
       }),
     ),
+    anon_readable: [],
   };
   const listed = JSON.parse(
     readFileSync(

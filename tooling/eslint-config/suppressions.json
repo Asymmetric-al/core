@@ -70,56 +70,6 @@
       "count": 4
     }
   },
-  "apps/donor/app/(public)/(solid)/where-we-work/map-wrapper.tsx": {
-    "shadcn/no-arbitrary-values": {
-      "count": 4
-    },
-    "shadcn/no-restyle": {
-      "count": 10
-    }
-  },
-  "apps/donor/app/(public)/(solid)/where-we-work/where-we-work-client.tsx": {
-    "shadcn/no-arbitrary-values": {
-      "count": 1
-    }
-  },
-  "apps/donor/app/(public)/(solid)/workers/[id]/giving-widget.tsx": {
-    "shadcn/no-restyle": {
-      "count": 5
-    }
-  },
-  "apps/donor/app/(public)/(solid)/workers/[id]/page.tsx": {
-    "shadcn/no-arbitrary-values": {
-      "count": 2
-    },
-    "shadcn/no-restyle": {
-      "count": 4
-    }
-  },
-  "apps/donor/app/(public)/(solid)/workers/[id]/profile-hero-view-transitions.tsx": {
-    "shadcn/no-arbitrary-values": {
-      "count": 1
-    },
-    "shadcn/no-restyle": {
-      "count": 15
-    }
-  },
-  "apps/donor/app/(public)/(solid)/workers/[id]/tabs-client.tsx": {
-    "shadcn/no-restyle": {
-      "count": 87
-    }
-  },
-  "apps/donor/app/(public)/(solid)/workers/[id]/worker-profile-client.tsx": {
-    "shadcn/no-arbitrary-values": {
-      "count": 7
-    },
-    "shadcn/no-raw-colors": {
-      "count": 78
-    },
-    "shadcn/no-restyle": {
-      "count": 88
-    }
-  },
   "apps/donor/components/openpolicy/legal-page-shell.tsx": {
     "shadcn/no-restyle": {
       "count": 1
@@ -128,14 +78,6 @@
   "apps/donor/components/openpolicy/policy-components.tsx": {
     "shadcn/no-restyle": {
       "count": 4
-    }
-  },
-  "apps/donor/features/donor/components/ImpactTile.tsx": {
-    "shadcn/no-arbitrary-values": {
-      "count": 1
-    },
-    "shadcn/no-restyle": {
-      "count": 1
     }
   },
   "apps/donor/features/donor/components/MissionBriefing.tsx": {
@@ -147,11 +89,6 @@
     },
     "shadcn/no-restyle": {
       "count": 8
-    }
-  },
-  "apps/donor/features/donor/components/dashboard-footer.tsx": {
-    "shadcn/no-restyle": {
-      "count": 5
     }
   },
   "apps/missionary/app/donors/donors-page-columns.tsx": {

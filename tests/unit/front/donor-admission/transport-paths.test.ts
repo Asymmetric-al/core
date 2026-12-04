@@ -185,13 +185,13 @@ describe("on: Next.js App Router transport paths", () => {
     }
   });
 
-  it("on bare-b refuses root and /workers segment prefetch paths after the lookup and /login segment prefetch before it", async () => {
+  it("on bare-b refuses root and /about-us segment prefetch paths after the lookup and /login segment prefetch before it", async () => {
     state.userId = USER_D;
     state.rows = [D_A, D_B];
     for (const p of [
       segPath("/index"),
       segPath("/index", "!KHB1YmxpYyk/!KGhlcm8p/__PAGE__"),
-      segPath("/workers"),
+      segPath("/about-us"),
     ]) {
       state.lookups = [];
       state.sessionReads = 0;

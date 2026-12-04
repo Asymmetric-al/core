@@ -24,7 +24,6 @@ describe("public footer", () => {
       .getAllByRole("link")
       .map((link) => link.getAttribute("href"));
     expect(hrefs).toEqual([
-      "/where-we-work",
       "/slot",
       "https://asymmetric.al/",
       "/privacy",

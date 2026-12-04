@@ -233,10 +233,9 @@ read of a tenant table only for the tenant and the assignment the request
 names: the `x-asym-tenant` and `x-asym-assignment` headers, which the shared
 own-API wrapper, the browser client and the server's session clients send. A
 read on the caller's token that names no tenant returns nothing from a tenant
-table. The reads in `public` that need no tenant (the caller's own profile,
-the published public posts and locations, the comments and reactions of a
-public post, a claimant's own claims, and the global field-policy rows) are
-the reviewed exceptions of `docs/security/tenant-policy-exceptions.json`,
+table. The reads in `public` that need no tenant (the caller's own profile
+and the global field-policy rows) are the reviewed exceptions of
+`docs/security/tenant-policy-exceptions.json`,
 which holds `public` policies only. The caller's own assignments come from
 `authz.memberships`, outside `public`; Auth and Storage keep their own
 policies, Storage's testing live membership in the tenant the object path

@@ -463,7 +463,7 @@ or Support Binding grants no financial access.
 
 ## Phase 22 D20-D21 Public Ministry catalog and reader transition
 
-The current generic Payload blocks, mock `/workers` data, published-only public
+The current generic Payload blocks, published-only public
 handlers, duplicated serializers, and donor fetch caches are prototype and
 migration seams. D20 requires one immutable family-qualified semantic catalog
 generation for each Page family and an exact-generation-pinned D2 release; D21
