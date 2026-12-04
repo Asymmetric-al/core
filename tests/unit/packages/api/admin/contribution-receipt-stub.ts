@@ -1,4 +1,5 @@
 import { applyContributionCorrection } from "../../../../../packages/api/src/admin/contribution-operations/operations";
+import { mailRpc } from "../email/mail-gateway-emulation";
 
 import type { ReceiptSnapshotContentV1 } from "../../../../../packages/api/src/admin/contribution-operations/receipt-delivery";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
@@ -173,7 +174,7 @@ export const TABLE_RULES: Record<
       "retry_count",
       "metadata",
     ],
-    unique: [["tenant_id", "idempotency_key"]],
+    unique: [["tenant_id", "idempotency_key"], ["resend_message_id"]],
   },
   staged_gifts: {
     required: ["tenant_id", "donation_id", "amount", "intake_format"],
@@ -404,14 +405,17 @@ export class QueryBuilder {
     }
     if (store && this.operation === "update" && this.payload) {
       const targets = store.filter((row) => this.matches(row));
+      const updated: Row[] = [];
       for (const row of targets) {
+        const candidate = { ...row, ...this.payload };
         const refused = uniqueRefusal(
           this.table,
-          { ...row, ...this.payload },
-          store,
+          candidate,
+          [...store, ...updated],
           new Set(targets),
         );
         if (refused) return { data: null, error: refused };
+        updated.push(candidate);
       }
     }
     state.ops?.push(
@@ -993,6 +997,21 @@ export function stub(state: State): AdminSupabaseClient {
   return {
     from: (table: string) => new QueryBuilder(table, state),
     rpc: async (name: string, args: Record<string, unknown> = {}) => {
+      const mail = await mailRpc(
+        {
+          logs: state.emailSendLogs,
+          gift: (tenantId, giftId) =>
+            state.stagedGift.tenant_id === tenantId &&
+            state.stagedGift.id === giftId
+              ? state.stagedGift
+              : undefined,
+          gate: state.writeGate,
+          ops: state.ops,
+        },
+        name,
+        args,
+      );
+      if (mail) return mail;
       if (name === "apply_contribution_adjustment_locked") {
         const key = args.p_idempotency_key;
         if (state.winnerRow && state.winnerRow.idempotency_key === key) {

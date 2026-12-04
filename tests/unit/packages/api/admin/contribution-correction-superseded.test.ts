@@ -51,6 +51,7 @@ function makeSessionClient(
     ) => Promise<void> | void;
     onBeforeReceiptClaim?: () => Promise<void> | void;
     onAfterReceiptClaim?: () => Promise<void> | void;
+    onConsentRead?: () => Promise<void> | void;
   } = {},
 ): AdminSupabaseClient {
   let adjustmentSelects = 0;
@@ -122,6 +123,9 @@ function makeSessionClient(
               const createdAt = hooks.timestamps.shift()!;
               const inserted = state.adjustments.at(-1);
               if (inserted) inserted.created_at = createdAt;
+            }
+            if (table === "email_suppressions" && op === "select") {
+              await hooks.onConsentRead?.();
             }
             if (
               table === "contribution_adjustments" &&
@@ -600,6 +604,92 @@ describe("AL-2681 #2857 item 23: superseded correction sends no stale receipt", 
     );
     expect(sendEmailMock).toHaveBeenCalledTimes(1);
     expect(JSON.stringify(sendEmailMock.mock.calls[0])).not.toContain("200.00");
+  });
+
+  it("F4: S2 commits and sends $180 while S1 reads consent for $200: S1 opens no delivery record, answers superseded and never mails $200", async () => {
+    const state = freshState(true);
+    const s1InConsent = deferred();
+    const s2Sent = deferred();
+
+    const timestamps = [
+      "2026-06-01T10:00:00.000100+00:00",
+      "2026-06-01T10:00:00.000200+00:00",
+    ];
+    let pausedInConsent = false;
+    const client1 = makeSessionClient(state, {
+      timestamps,
+      onConsentRead: async () => {
+        if (!pausedInConsent) {
+          pausedInConsent = true;
+          s1InConsent.resolve();
+          await s2Sent.promise;
+        }
+      },
+    });
+    const client2 = makeSessionClient(state, { timestamps });
+
+    const { revision: rev0 } = await loadContributionDetailFromSupabase({
+      supabaseAdmin: client1,
+      tenantId: TENANT_ID,
+      contributionId: DONATION_ID,
+    });
+
+    const s1Promise = applyContributionCorrection({
+      supabaseAdmin: client1,
+      tenantId: TENANT_ID,
+      contributionId: DONATION_ID,
+      actionType: "amount_correction",
+      payload: {
+        amount: 20_000,
+        receiptDelivery: { choice: "email" },
+      },
+      reason: "first correction",
+      actorProfileId: "profile-1",
+      sourceSurface: "contribution_hub",
+      actorCapabilities: ["contributions.manage_receipts"],
+      expectedRevision: rev0,
+      idempotencyKey: "key-f4-s1",
+    });
+
+    await s1InConsent.promise;
+    expect(state.emailSendLogs).toHaveLength(0);
+
+    const { revision: rev1 } = await loadContributionDetailFromSupabase({
+      supabaseAdmin: client2,
+      tenantId: TENANT_ID,
+      contributionId: DONATION_ID,
+    });
+    const s2Result = await applyContributionCorrection({
+      supabaseAdmin: client2,
+      tenantId: TENANT_ID,
+      contributionId: DONATION_ID,
+      actionType: "amount_correction",
+      payload: {
+        amount: 18_000,
+        receiptDelivery: { choice: "email" },
+      },
+      reason: "second correction",
+      actorProfileId: "profile-2",
+      sourceSurface: "contribution_hub",
+      actorCapabilities: ["contributions.manage_receipts"],
+      expectedRevision: rev1,
+      idempotencyKey: "key-f4-s2",
+    });
+    expect(s2Result.receiptOutcome).toMatchObject({ status: "emailed" });
+    expect(sendEmailMock).toHaveBeenCalledTimes(1);
+    expect(state.emailSendLogs).toHaveLength(1);
+
+    s2Sent.resolve();
+    const s1Result = await s1Promise;
+
+    expect(s1Result.receiptOutcome).toMatchObject({
+      status: "superseded",
+      snapshotId: null,
+    });
+    expect(sendEmailMock).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(sendEmailMock.mock.calls[0])).toContain("180.00");
+    expect(JSON.stringify(sendEmailMock.mock.calls)).not.toContain("200.00");
+    expect(state.emailSendLogs).toHaveLength(1);
   });
 
   it("K7: when send-time receipt recheck throws before mail dispatch, replay keeps the original receipt snapshot and provider key", async () => {

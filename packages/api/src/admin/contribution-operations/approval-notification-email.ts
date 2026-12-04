@@ -1,6 +1,13 @@
 import { sendEmail } from "@asym/email";
+import { logSystemAuditEvent } from "@asym/lib/audit/logger";
 
+import { evaluateEmailConsentRecord } from "../../email/consent";
 import { decryptResendApiKey } from "../../email/crypto";
+import {
+  deliverMail,
+  mailClient,
+  type MailDependencies,
+} from "../../email/gateway";
 import { readTenantEmailSettings } from "../../email/settings-store";
 import { tenantMemberProfileIds } from "../../shared/tenant-members";
 
@@ -47,6 +54,7 @@ export type ApprovalEmailSender = typeof sendEmail;
 
 export interface ApprovalEmailDependencies {
   sendEmail?: ApprovalEmailSender;
+  evaluateConsent?: MailDependencies["evaluateConsent"];
   resolveSendingSettings?: (
     tenantId: string,
   ) => Promise<ApprovalEmailSendingSettings | null>;
@@ -223,7 +231,23 @@ export async function deliverApprovalEmailNotifications(input: {
     };
   }
 
-  const sender = input.dependencies?.sendEmail ?? sendEmail;
+  const sending = settings;
+  const deps: MailDependencies = {
+    sendEmail: input.dependencies?.sendEmail ?? sendEmail,
+    readSender: async () => sending,
+    evaluateConsent:
+      input.dependencies?.evaluateConsent ??
+      ((consentInput) =>
+        evaluateEmailConsentRecord({
+          supabaseAdmin: input.supabaseAdmin,
+          tenantId: consentInput.tenantId,
+          email: consentInput.email,
+          donorId: consentInput.donorId,
+          messageType: "transactional",
+        })),
+    audit: logSystemAuditEvent,
+  };
+  const client = mailClient(input.supabaseAdmin);
   const result: ApprovalEmailDeliveryResult = {
     attempted: 0,
     sent: 0,
@@ -242,33 +266,43 @@ export async function deliverApprovalEmailNotifications(input: {
     const content = buildApprovalEmailContent(notification.kind, input.context);
     result.attempted += 1;
     try {
-      // sendEmail resolves { success: false } for validation and provider
-      // failures instead of throwing, so the resolved result must be checked
-      // or failed sends would be reported as delivered.
-      const sendResult = await sender(settings.apiKey, {
-        to: { email: recipientEmail, name: profileDisplayName(profile) },
-        from: { email: settings.fromEmail, name: settings.fromName },
-        replyTo: settings.replyToEmail
-          ? { email: settings.replyToEmail }
-          : undefined,
-        subject: content.subject,
-        text: content.text,
-        html: `<p>${escapeHtml(content.text).replace(/\n/g, "<br />")}</p>`,
-        idempotencyKey: `approval-notification/${input.tenantId}/${notification.dedupeKey}`,
-        customArgs: {
-          source: "contribution_approval_notification",
-          correctionRequestId: input.context.requestId,
-          kind: notification.kind,
+      const outcome = await deliverMail(
+        client,
+        {
+          tenantId: input.tenantId,
+          purpose: "approval_notice",
+          source: { kind: "correction_request", id: input.context.requestId },
+          stagedGiftId: null,
+          recipient: {
+            kind: "profile",
+            id: profile.id,
+            email: recipientEmail,
+            name: profileDisplayName(profile) ?? null,
+            donorId: null,
+          },
+          submissionKey: `approval-notification/${input.tenantId}/${notification.dedupeKey}`,
+          followUp: false,
+          metadata: {
+            source: "contribution_approval_notification",
+            correctionRequestId: input.context.requestId,
+            kind: notification.kind,
+          },
+          content: () => ({
+            subject: content.subject,
+            text: content.text,
+            html: `<p>${escapeHtml(content.text).replace(/\n/g, "<br />")}</p>`,
+          }),
         },
-      });
-      if (sendResult.success) {
+        deps,
+      );
+      if (outcome.status === "sent") {
         result.sent += 1;
+      } else if (outcome.status === "suppressed") {
+        result.skipped += 1;
       } else {
         result.failed += 1;
       }
     } catch {
-      // Best-effort channel: the durable notification row, approval task,
-      // and in-app feed remain the record when the provider send fails.
       result.failed += 1;
     }
   }

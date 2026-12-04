@@ -28,6 +28,7 @@ vi.mock("../../../../packages/api/src/email/crypto", () => ({
   decryptResendApiKey: decryptResendApiKeyMock,
 }));
 
+import { mailRpc } from "./email/mail-gateway-emulation";
 import {
   sendStagedGiftReceipt,
   sendUpdatedReceiptSnapshotEmail,
@@ -69,7 +70,6 @@ const cleanDonor = {
 function buildAdmin(options?: {
   donor?: Record<string, unknown> | null;
   suppressions?: Array<{ suppression_type: string }>;
-  sendLog?: Record<string, unknown> | null;
 }) {
   const donor = options?.donor === undefined ? cleanDonor : options.donor;
   const suppressions = options?.suppressions ?? [];
@@ -84,14 +84,24 @@ function buildAdmin(options?: {
     };
   };
 
-  const stagedGiftsUpdateEq = vi.fn().mockResolvedValue({ error: null });
-  const stagedGiftsUpdate = vi.fn(() => ({ eq: stagedGiftsUpdateEq }));
-
-  const sendLogSingle = vi
-    .fn()
-    .mockResolvedValue({ data: { id: "log-1" }, error: null });
-  const sendLogSelect = vi.fn(() => ({ single: sendLogSingle }));
-  const sendLogInsert = vi.fn(() => ({ select: sendLogSelect }));
+  const logs: Array<Record<string, unknown>> = [];
+  const giftRow: Record<string, unknown> = {
+    tenant_id: "tenant-1",
+    id: "staged-gift-1",
+    receipt_status: "pending",
+    receipt_send_log_id: null,
+  };
+  const world = {
+    logs,
+    gift: (tenantId: unknown, giftId: unknown) =>
+      tenantId === giftRow.tenant_id && giftId === giftRow.id
+        ? giftRow
+        : undefined,
+  };
+  const rpc = vi.fn(async (name: string, args: Record<string, unknown>) => {
+    const answer = await mailRpc(world, name, args);
+    return answer ?? { data: null, error: { code: "42883", message: name } };
+  });
 
   const from = vi.fn((table: string) => {
     if (table === "donors") {
@@ -124,22 +134,13 @@ function buildAdmin(options?: {
       chain.limit = vi.fn(() => settle({ data: suppressions, error: null }));
       return chain;
     }
-    if (table === "staged_gifts") return { update: stagedGiftsUpdate };
-    if (table === "email_send_logs") {
-      const read: Record<string, unknown> = {};
-      read.eq = vi.fn(() => read);
-      read.maybeSingle = vi.fn(() =>
-        Promise.resolve({ data: options?.sendLog ?? null, error: null }),
-      );
-      return { insert: sendLogInsert, select: vi.fn(() => read) };
-    }
     throw new Error(`Unexpected table: ${table}`);
   });
 
   return {
-    client: { from } as never,
-    stagedGiftsUpdate,
-    sendLogInsert,
+    client: { from, rpc } as never,
+    logs,
+    gift: giftRow,
   };
 }
 
@@ -180,30 +181,42 @@ describe("sendStagedGiftReceipt consent gate", () => {
     });
 
     expect(sendEmailMock).not.toHaveBeenCalled();
-    expect(admin.sendLogInsert).not.toHaveBeenCalled();
+    expect(admin.logs).toEqual([
+      expect.objectContaining({
+        id: "mail-1",
+        status: "suppressed",
+        error_code: "do_not_contact",
+        purpose: "receipt",
+        staged_gift_id: "staged-gift-1",
+        recipient_kind: "donor",
+        recipient_id: "donor-1",
+      }),
+    ]);
     expect(logSystemAuditEventMock).toHaveBeenCalledWith(
       expect.objectContaining({
         action: "email_send_suppressed",
         resourceType: "email_send",
-        resourceId: "donation-1",
+        resourceId: "mail-1",
         details: expect.objectContaining({
-          source: "donation_receipt",
+          source: "receipt",
           channel: "email",
           reason: "do_not_contact",
-          donorId: "donor-1",
+          recipientKind: "donor",
+          recipientId: "donor-1",
           stagedGiftId: "staged-gift-1",
-          recipientEmail: "ada@example.com",
         }),
       }),
     );
-    expect(admin.stagedGiftsUpdate).toHaveBeenCalledWith(
-      expect.objectContaining({
-        receipt_status: "suppressed",
-        receipt_send_log_id: null,
-        last_error_code: "do_not_contact",
-      }),
+    expect(JSON.stringify(logSystemAuditEventMock.mock.calls)).not.toContain(
+      "ada@example.com",
     );
-    expect(result).toEqual({ sendLogId: null, status: "suppressed" });
+    expect(JSON.stringify(admin.logs)).not.toContain("ada@example.com");
+    expect(admin.gift).toMatchObject({
+      receipt_status: "suppressed",
+      receipt_send_log_id: null,
+      last_error_code: "do_not_contact",
+    });
+    expect(result).toEqual({ sendLogId: "mail-1", status: "suppressed" });
   });
 
   it("skips the send for a suppressed address and records the suppression type", async () => {
@@ -229,7 +242,7 @@ describe("sendStagedGiftReceipt consent gate", () => {
         }),
       }),
     );
-    expect(result).toEqual({ sendLogId: null, status: "suppressed" });
+    expect(result).toEqual({ sendLogId: "mail-1", status: "suppressed" });
   });
 
   it("proceeds with a normal send when consent allows it", async () => {
@@ -255,16 +268,88 @@ describe("sendStagedGiftReceipt consent gate", () => {
       expect.objectContaining({
         to: { email: "ada@example.com", name: "Ada Lovelace" },
         idempotencyKey: "donation-receipt/tenant-1/donation-1/staged-gift-1",
+        tags: [{ name: "asym_record", value: "1" }],
       }),
     );
+    expect(sendEmailMock.mock.calls[0]?.[1]).not.toHaveProperty("customArgs");
     expect(logSystemAuditEventMock).not.toHaveBeenCalled();
-    expect(admin.sendLogInsert).toHaveBeenCalledWith(
-      expect.objectContaining({ status: "sent", tenant_id: "tenant-1" }),
+    expect(admin.logs).toEqual([
+      expect.objectContaining({
+        status: "sent",
+        tenant_id: "tenant-1",
+        resend_message_id: "msg-1",
+      }),
+    ]);
+    expect(admin.gift).toMatchObject({
+      receipt_status: "sent",
+      receipt_send_log_id: "mail-1",
+    });
+    expect(result).toEqual({ sendLogId: "mail-1", status: "sent" });
+  });
+
+  it("W8-R42 (item 1): a record left pending is decided afresh when it is taken up: a do-not-contact set since makes no call, and the record and the gift read suppressed", async () => {
+    loadStagedGiftByIdMock.mockResolvedValue(gift);
+    readTenantEmailSettingsMock.mockResolvedValue(connectedSettings);
+    sendEmailMock.mockResolvedValue({
+      success: true,
+      messageId: "msg-2",
+      correlationId: "corr-2",
+      recipientCount: 1,
+    });
+    sendEmailMock.mockResolvedValueOnce({
+      success: false,
+      correlationId: "corr-1",
+      recipientCount: 1,
+      errors: [{ code: "unknown", message: "Resend request timed out" }],
+    });
+    const donor = { ...cleanDonor };
+    const admin = buildAdmin({ donor });
+    const input = {
+      supabaseAdmin: admin.client,
+      tenantId: "tenant-1",
+      stagedGiftId: "staged-gift-1",
+    };
+    await expect(sendStagedGiftReceipt(input)).resolves.toEqual({
+      sendLogId: "mail-1",
+      status: "in_progress",
+    });
+    admin.logs[0]!.status = "pending";
+    donor.do_not_contact = true;
+    logSystemAuditEventMock.mockClear();
+
+    const result = await sendStagedGiftReceipt(input);
+
+    expect(sendEmailMock).toHaveBeenCalledTimes(1);
+    expect(admin.logs).toEqual([
+      expect.objectContaining({
+        id: "mail-1",
+        status: "suppressed",
+        error_code: "do_not_contact",
+        consent: expect.objectContaining({
+          allowed: false,
+          reason: "do_not_contact",
+        }),
+      }),
+    ]);
+    expect(admin.gift).toMatchObject({
+      receipt_status: "suppressed",
+      receipt_send_log_id: null,
+      last_error_code: "do_not_contact",
+      last_error_message:
+        "Recipient has opted out of all outbound contact (do_not_contact).",
+    });
+    expect(logSystemAuditEventMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "email_send_suppressed",
+        resourceId: "mail-1",
+        details: expect.objectContaining({
+          reason: "do_not_contact",
+          recordId: "mail-1",
+        }),
+      }),
     );
-    expect(admin.stagedGiftsUpdate).toHaveBeenCalledWith(
-      expect.objectContaining({ receipt_status: "sent" }),
-    );
-    expect(result).toEqual({ sendLogId: "log-1", status: "sent" });
+    expect(JSON.stringify(admin.logs)).not.toContain("ada@example.com");
+    expect(result).toEqual({ sendLogId: "mail-1", status: "suppressed" });
   });
 
   it("sends updated receipt snapshots with corrected content and a snapshot idempotency key", async () => {
@@ -324,29 +409,30 @@ describe("sendStagedGiftReceipt consent gate", () => {
         text: expect.stringContaining("updated receipt amount is $20.00"),
         idempotencyKey:
           "contribution-receipt-snapshot/tenant-1/snapshot-1/email",
-        customArgs: expect.objectContaining({
+        tags: [{ name: "asym_record", value: "1" }],
+      }),
+    );
+    expect(sendEmailMock.mock.calls[0]?.[1]).not.toHaveProperty("customArgs");
+    expect(sendEmailMock.mock.calls[0]?.[1].idempotencyKey).not.toBe(
+      "donation-receipt/tenant-1/donation-1/staged-gift-1",
+    );
+    expect(admin.logs).toEqual([
+      expect.objectContaining({
+        idempotency_key:
+          "contribution-receipt-snapshot/tenant-1/snapshot-1/email",
+        purpose: "updated_receipt",
+        source_kind: "receipt_snapshot",
+        source_id: "snapshot-1",
+        metadata: expect.objectContaining({
           source: "updated_donation_receipt",
           receiptSnapshotId: "snapshot-1",
           adjustmentId: "adjustment-1",
         }),
-      }),
-    );
-    expect(sendEmailMock.mock.calls[0]?.[1].idempotencyKey).not.toBe(
-      "donation-receipt/tenant-1/donation-1/staged-gift-1",
-    );
-    expect(admin.sendLogInsert).toHaveBeenCalledWith(
-      expect.objectContaining({
-        idempotency_key:
-          "contribution-receipt-snapshot/tenant-1/snapshot-1/email",
-        metadata: expect.objectContaining({
-          source: "updated_donation_receipt",
-          receiptSnapshotId: "snapshot-1",
-        }),
         status: "sent",
         tenant_id: "tenant-1",
       }),
-    );
-    expect(result).toEqual({ sendLogId: "log-1", status: "sent" });
+    ]);
+    expect(result).toEqual({ sendLogId: "mail-1", status: "sent" });
   });
 });
 

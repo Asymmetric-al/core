@@ -250,11 +250,11 @@ describe("AL-2681 issue 2857 item 32: a retry whose key commits between the key 
 });
 
 describe("AL-2681 issue 2857 item 33: on a replay, a receipt the consent gate suppressed reads blocked, not pending", () => {
-  it("the donor's address is on the suppression list: the first answer is blocked, and the same-key replay is blocked too and sends nothing (D-18, AL-2681 PR 2b A fix round F4: the snapshot's one send-log row records the suppression)", async () => {
+  it("the donor's address is on the suppression list: the first answer is blocked, and the same-key replay is blocked too and sends nothing; the snapshot's one record reads suppressed and the gift keeps sent from its original receipt (D-18, F4, AL-2681 P3)", async () => {
     const state: State = { ...freshState(true), suppressionTypes: ["bounce"] };
     const first = await correctWith(state, { key: "key-33" });
     expect(first.receiptOutcome).toMatchObject({ status: "blocked" });
-    expect(state.stagedGift.receipt_status).toBe("suppressed");
+    expect(state.stagedGift.receipt_status).toBe("sent");
     const replay = await correctWith(state, { key: "key-33" });
     expect(replay).toMatchObject({
       idempotentReplay: true,
@@ -317,6 +317,7 @@ describe("AL-2681 issue 2857 item 31: the direct correction's replay answer carr
 
 const providerDown = {
   success: false,
+  providerStatus: 422,
   messageId: null,
   correlationId: "corr-failed",
   recipientCount: 0,
@@ -362,7 +363,7 @@ describe("AL-2681 PR 2b A fix round, F1: a replay that sends passes the checks o
 });
 
 describe("AL-2681 PR 2b A fix round, F2: one send-log row for each snapshot", () => {
-  it("a failed send, then the same key: the stored snapshot is mailed once and answers emailed; one row reading sent; the gift reads sent; a third retry mails nothing", async () => {
+  it("a failed send, then the same key: the stored snapshot is mailed once more under its own record and key and answers emailed; the failed record stays; the gift reads sent with the new record; a third retry mails nothing (AL-2681 P3)", async () => {
     const state = freshState(true);
     await failedFirstSend(state, "key-f2");
     const second = await correctWith(state, { key: "key-f2" });
@@ -371,10 +372,14 @@ describe("AL-2681 PR 2b A fix round, F2: one send-log row for each snapshot", ()
       snapshotId: state.snapshots[0]!.id,
     });
     expect(sendEmailMock).toHaveBeenCalledTimes(2);
-    expect(state.emailSendLogs.map((row) => row.status)).toEqual(["sent"]);
+    expect(state.emailSendLogs.map((row) => row.status)).toEqual([
+      "failed",
+      "sent",
+    ]);
+    expect(state.emailSendLogs[1]!.resend_of).toBe(state.emailSendLogs[0]!.id);
     expect(state.stagedGift.receipt_status).toBe("sent");
     expect(state.stagedGift.receipt_send_log_id).toBe(
-      state.emailSendLogs[0]!.id,
+      state.emailSendLogs[1]!.id,
     );
     const third = await correctWith(state, { key: "key-f2" });
     expect(third.receiptOutcome).toMatchObject({ status: "emailed" });
@@ -382,7 +387,10 @@ describe("AL-2681 PR 2b A fix round, F2: one send-log row for each snapshot", ()
     const keys = sendEmailMock.mock.calls.map(
       (call) => (call[1] as { idempotencyKey: string }).idempotencyKey,
     );
-    expect(new Set(keys).size).toBe(1);
+    expect(keys).toEqual([
+      state.emailSendLogs[0]!.idempotency_key,
+      `${String(state.emailSendLogs[0]!.idempotency_key)}/after/${String(state.emailSendLogs[0]!.id)}`,
+    ]);
   });
 });
 

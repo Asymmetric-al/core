@@ -13,6 +13,7 @@ import { type NextRequest, NextResponse } from "next/server";
 import { EMAIL_INBOUND_PROCESS_EVENT } from "../../workflows/events";
 import { requestWorkflowDispatch } from "../../workflows/ledger";
 import { extractEmailAddress } from "../address";
+import { MAIL_RECORD_MARK, mailClient, withoutAddress } from "../gateway";
 
 type JsonRecord = Record<string, unknown>;
 type AdminSupabaseClient = NonNullable<
@@ -108,6 +109,28 @@ async function insertEmailEvent(
     message: error.message,
   });
   throw new WebhookPersistenceError("email_events.insert", context, error);
+}
+
+function unexpectedFailureResponse(
+  eventType: string,
+  messageId: string | null,
+  error: unknown,
+) {
+  console.error("Unexpected Resend webhook handling failure", {
+    eventType,
+    messageId,
+    error: error instanceof Error ? error.message : String(error),
+  });
+  return NextResponse.json(
+    {
+      accepted: false,
+      eventType,
+      messageId,
+      code: "webhook_processing_failed",
+      error: "Failed to process Resend webhook event.",
+    },
+    { status: 503 },
+  );
 }
 
 function toWebhookPersistenceResponse(error: WebhookPersistenceError) {
@@ -289,6 +312,125 @@ function extractTenantId(event: ResendWebhookEnvelope): string | null {
   }
 
   return null;
+}
+
+function tagValue(eventData: JsonRecord, name: string): string | null {
+  const tags = eventData.tags;
+  if (Array.isArray(tags)) {
+    for (const tag of tags) {
+      if (isJsonRecord(tag) && asString(tag.name) === name) {
+        return asString(tag.value);
+      }
+    }
+    return null;
+  }
+  return isJsonRecord(tags) ? asString(tags[name]) : null;
+}
+
+function isRecordMarked(eventData: JsonRecord): boolean {
+  return tagValue(eventData, MAIL_RECORD_MARK.name) === MAIL_RECORD_MARK.value;
+}
+
+function eventRecipients(eventData: JsonRecord): string[] {
+  const listed = asStringArray(eventData.to);
+  const named = listed.length > 0 ? listed : asStringArray([eventData.email]);
+  return Array.from(
+    new Set(
+      named
+        .map((value) => extractEmailAddress(value))
+        .filter((value): value is string => Boolean(value)),
+    ),
+  );
+}
+
+async function applyRecordEvent(
+  supabaseAdmin: AdminSupabaseClient,
+  input: {
+    event: ResendWebhookEnvelope;
+    eventData: JsonRecord;
+    messageId: string;
+    eventId: string;
+    occurredAt: string;
+  },
+): Promise<NextResponse | null> {
+  const { event, eventData, messageId } = input;
+  const bounce = isJsonRecord(eventData.bounce) ? eventData.bounce : {};
+  const { data, error } = await mailClient(supabaseAdmin).rpc(
+    "mail_delivery_apply_event",
+    {
+      p_event: {
+        message_id: messageId,
+        type: event.type,
+        occurred_at: input.occurredAt,
+        event_id: input.eventId,
+        recipients: eventRecipients(eventData),
+        bounce_type: asString(bounce.type) ?? asString(eventData.type),
+        reason: withoutAddress(
+          asString(bounce.message) ?? asString(eventData.reason),
+        ),
+        click_url: asString(eventData.url),
+        user_agent: asString(eventData.useragent),
+        ip_address: asString(eventData.ip),
+        raw: eventData,
+      },
+    },
+  );
+  if (error) {
+    throw new WebhookPersistenceError(
+      "mail_delivery_apply_event",
+      { eventType: event.type, messageId },
+      { code: error.code, message: error.message },
+    );
+  }
+  const answer = isJsonRecord(data) ? data : {};
+  if (answer.attached !== true) {
+    if (!isRecordMarked(eventData)) {
+      return null;
+    }
+    console.warn("Resend webhook event names no delivery record yet", {
+      eventType: event.type,
+      messageId,
+    });
+    return NextResponse.json(
+      {
+        accepted: false,
+        eventType: event.type,
+        messageId,
+        code: "mail_record_not_found",
+        error: "No delivery record carries this message yet.",
+      },
+      { status: 503 },
+    );
+  }
+
+  const tenantId = asString(answer.tenant_id);
+  const recordId = asString(answer.id);
+  const namedTenant =
+    extractTenantId(event) ?? tagValue(eventData, "tenant_id");
+  if (namedTenant && namedTenant !== tenantId) {
+    console.warn(
+      "Resend webhook event names another organization than its record",
+      { eventType: event.type, messageId, recordId },
+    );
+  }
+  if (answer.suppression === "skipped_recipients") {
+    console.warn(
+      "Resend webhook suppression skipped: the record or the event does not name exactly one recipient",
+      { eventType: event.type, messageId, recordId },
+    );
+  }
+  return NextResponse.json(
+    {
+      accepted: true,
+      eventType: event.type,
+      tenantId,
+      messageId,
+      recordId,
+      duplicate: answer.duplicate === true,
+      resolutionSource: "record",
+    },
+    { status: 200 },
+  );
 }
 
 function extractMessageId(event: ResendWebhookEnvelope): string | null {
@@ -644,6 +786,27 @@ export async function POST(request: NextRequest) {
     eventId ?? buildSyntheticEventId(event, messageId, recipientEmail);
   const campaignId = extractCampaignId(event);
   const occurredAt = extractOccurredAt(event);
+  const isInboundEvent = event.type === "email.received";
+
+  if (!isInboundEvent && messageId) {
+    try {
+      const recorded = await applyRecordEvent(supabaseAdmin, {
+        event,
+        eventData,
+        messageId,
+        eventId: resolvedEventId,
+        occurredAt,
+      });
+      if (recorded) {
+        return recorded;
+      }
+    } catch (error) {
+      return error instanceof WebhookPersistenceError
+        ? toWebhookPersistenceResponse(error)
+        : unexpectedFailureResponse(event.type, messageId, error);
+    }
+  }
+
   const tenantResolution = await resolveTenantId(
     event,
     eventData,
@@ -651,7 +814,6 @@ export async function POST(request: NextRequest) {
     supabaseAdmin,
   );
   const tenantId = tenantResolution.tenantId;
-  const isInboundEvent = event.type === "email.received";
 
   try {
     if (!tenantId && !isInboundEvent) {
@@ -748,7 +910,8 @@ export async function POST(request: NextRequest) {
                 sendLogStatus === "bounced" ? asString(eventData.reason) : null,
             })
             .eq("tenant_id", tenantId)
-            .eq("resend_message_id", messageId),
+            .eq("resend_message_id", messageId)
+            .is("purpose", null),
           {
             eventType: event.type,
             messageId,
@@ -901,20 +1064,6 @@ export async function POST(request: NextRequest) {
       return toWebhookPersistenceResponse(error);
     }
 
-    console.error("Unexpected Resend webhook handling failure", {
-      eventType: event.type,
-      messageId,
-      error: error instanceof Error ? error.message : String(error),
-    });
-    return NextResponse.json(
-      {
-        accepted: false,
-        eventType: event.type,
-        messageId,
-        code: "webhook_processing_failed",
-        error: "Failed to process Resend webhook event.",
-      },
-      { status: 503 },
-    );
+    return unexpectedFailureResponse(event.type, messageId, error);
   }
 }
