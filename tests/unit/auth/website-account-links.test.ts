@@ -107,7 +107,7 @@ describe("N5 part 2 invariant 4 (AL-2671): one helper builds every account link 
   });
 
   it("adds the page's address as the return only when publicReturnUrl accepts it", () => {
-    const page = `https://${ORGANIZATION_NAME}/workers/ada?tab=story`;
+    const page = `https://${ORGANIZATION_NAME}/about-us?tab=story`;
     expect(
       websiteAccountHref({
         host: ORGANIZATION_NAME,

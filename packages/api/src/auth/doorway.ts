@@ -2,6 +2,7 @@ import { randomBytes, timingSafeEqual } from "node:crypto";
 
 import {
   isOrganizationNameRequest,
+  organizationNameRefusalResponse,
   requestHost,
 } from "@asym/auth/organization-name";
 import { requestOrigin } from "@asym/auth/request-headers";
@@ -76,7 +77,7 @@ type Selector = { params: Promise<{ selector: string }> };
 
 export async function GET(request: Request, route: Selector) {
   const { selector } = await route.params;
-  if (served(request) === null) return new Response(null, { status: 404 });
+  if (served(request) === null) return organizationNameRefusalResponse();
   const { path } = paths(isLinkSecret(selector) ? selector : "invalid");
   const csrf = randomBytes(32).toString("base64url");
   return doorwayResponse(
@@ -98,7 +99,7 @@ export async function GET(request: Request, route: Selector) {
 }
 
 export async function HEAD(request: Request) {
-  if (served(request) === null) return new Response(null, { status: 404 });
+  if (served(request) === null) return organizationNameRefusalResponse();
   return doorwayResponse(null);
 }
 
@@ -130,7 +131,7 @@ function trustedPost(request: Request, form: URLSearchParams): boolean {
 export async function POST(request: Request, route: Selector) {
   const { selector } = await route.params;
   const surface = served(request);
-  if (surface === null) return new Response(null, { status: 404 });
+  if (surface === null) return organizationNameRefusalResponse();
   const { path, recoveryPath } = paths(selector);
   const form = await readForm(request);
   if (!form || !isLinkSecret(selector) || !trustedPost(request, form))

@@ -9,6 +9,10 @@ import {
   organizationNameRefusalResponse,
 } from "@asym/auth/organization-name";
 import { createAnonymousClient } from "@asym/database/supabase/server";
+import {
+  isReservedPublicPageSlug,
+  publicPageFirstSegment,
+} from "@asym/lib/cms/public-page";
 
 export const ENTRY_SITE_COOKIE = "asym-entry-site";
 
@@ -21,6 +25,13 @@ const VISIBLE_ASCII = /^[\x21-\x7e]+$/;
 const DNS_NAME =
   /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 const FALLBACK = "/";
+const WEBSITE_PAGES: ReadonlySet<string> = new Set([
+  "checkout",
+  "cookies",
+  "help",
+  "privacy",
+  "terms",
+]);
 const DESTINATIONS: Readonly<Record<string, string>> = {
   login: "/login",
   portal: "/donor-dashboard",
@@ -46,6 +57,14 @@ function isRefusedPublicPath(pathname: string): boolean {
   if (isSessionRootPath(pathname)) return true;
   if (pathname === "/api" || pathname.startsWith("/api/")) return true;
   if (pathname === "/_next" || pathname.startsWith("/_next/")) return true;
+  const slug = pathname.slice(1);
+  if (
+    slug !== "" &&
+    isReservedPublicPageSlug(slug) &&
+    !WEBSITE_PAGES.has(publicPageFirstSegment(slug))
+  ) {
+    return true;
+  }
   return /\.(?:rsc|segments?)(?:\/|$)/.test(pathname);
 }
 
