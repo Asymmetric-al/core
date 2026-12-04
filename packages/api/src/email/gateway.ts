@@ -16,15 +16,22 @@ import type { SystemAuditLogEntry } from "@asym/lib/audit/logger";
 export const MAIL_RECORD_MARK = { name: "asym_record", value: "1" } as const;
 
 export type MailPurpose =
-  "receipt" | "updated_receipt" | "correction_notice" | "approval_notice";
+  | "receipt"
+  | "updated_receipt"
+  | "correction_notice"
+  | "approval_notice"
+  | "test_send"
+  | "operator_notification";
 
 export type MailSourceKind =
   | "staged_gift"
   | "receipt_snapshot"
   | "operation_audit_event"
-  | "correction_request";
+  | "correction_request"
+  | "test_request"
+  | "operator_notification";
 
-export type MailRecipientKind = "donor" | "profile";
+export type MailRecipientKind = "donor" | "profile" | "typed";
 
 export type MailRecordStatus =
   | "pending"
@@ -88,7 +95,7 @@ export interface MailSubmission {
   templateId?: string | null;
   templateVersionId?: string | null;
   artifactId?: string | null;
-  metadata: Record<string, string | null>;
+  metadata: Record<string, string | number | string[] | null>;
   refusalMessage?: (consent: EmailConsentRecord) => string | null;
   beforeOpen?: () => Promise<boolean>;
   content: (requestedAt: Date) => MailContent;

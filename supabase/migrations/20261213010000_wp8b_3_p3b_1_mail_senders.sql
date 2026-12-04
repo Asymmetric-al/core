@@ -1,6 +1,7 @@
 -- WP8b pull request 3, P3b-1 (AL-2681): the claim of a delivery record knows
 -- when a gift's first receipt was replaced by its corrected receipt, and
--- when the gift was refunded after the receipt was checked.
+-- when the gift was refunded after the receipt was checked; a test send and
+-- an operator notification each have a kind of delivery record.
 --
 -- 1. public.mail_delivery_claim(tenant, record, digest, consent, refusal
 --    message, withhold) is dropped and replaced by the same function with a
@@ -30,12 +31,27 @@
 --    key, cannot end the record with its late answer. A settle with no
 --    claimed_at changes nothing but a sent. Sent is kept from any caller, as
 --    before: the provider accepted the key's one mail.
+-- 3. The checks email_send_logs_purpose_check and
+--    email_send_logs_gateway_record_check are dropped and added again,
+--    each allowing what it allowed before and two more kinds of record.
+--    A test send (purpose test_send) comes from a test request (source
+--    kind test_request) and names the asking staff member as a typed
+--    recipient (recipient kind typed): the address was typed for the one
+--    send and is never stored. Only a test send has a typed recipient, and
+--    the mail schedule never takes one up, since it asks only for receipts;
+--    an unanswered test send expires unknown like any other record. An
+--    operator notification (purpose operator_notification) comes from the
+--    assistant's notification record (source kind operator_notification)
+--    and names the recipient's profile.
 --
 -- Locks: CREATE OR REPLACE FUNCTION and DROP FUNCTION take no table lock.
--- lock_timeout = '5s'. A build from before this file calls the claim and the
--- settle with named arguments only, which reach the new functions with
--- take_up false and claimed_at NULL: its claims behave as before, its sent
--- is kept, and its other outcomes leave the record to the take-up.
+-- The two ALTER TABLE statements take ACCESS EXCLUSIVE on email_send_logs
+-- until COMMIT, through one scan of its rows against the added checks,
+-- which every row already meets. lock_timeout = '5s'. A build from before
+-- this file calls the claim and the settle with named arguments only, which
+-- reach the new functions with take_up false and claimed_at NULL: its
+-- claims behave as before, its sent is kept, and its other outcomes leave
+-- the record to the take-up. It opens neither of the two new kinds.
 --
 -- Recovery. Every statement can run again. This file has committed when this
 -- read-only check is true (false, never an error, before it has):
@@ -45,16 +61,23 @@
 -- 20261213010000.
 --
 -- Down, an operator's last resort, only after the build that reads
--- receipt_superseded and passes take_up and claimed_at is rolled back:
+-- receipt_superseded, passes take_up and claimed_at, and opens test sends
+-- and operator notifications is rolled back:
 --   BEGIN;
 --   SET LOCAL lock_timeout = '5s';
 --   DROP FUNCTION public.mail_delivery_settle(uuid, uuid, text, text, text, text, timestamptz);
 --   DROP FUNCTION public.mail_delivery_claim(uuid, uuid, text, jsonb, text, text, boolean);
+--   ALTER TABLE public.email_send_logs
+--     DROP CONSTRAINT email_send_logs_purpose_check,
+--     DROP CONSTRAINT email_send_logs_gateway_record_check;
 -- then the CREATE FUNCTION public.mail_delivery_claim and CREATE FUNCTION
 -- public.mail_delivery_settle statements of
 -- 20261211010000_wp8b_3_p3_mail_gateway.sql and their REVOKE and GRANT
--- statements, each unchanged, then COMMIT. Records already withheld keep
--- their status and code.
+-- statements, each unchanged, then its two ADD CONSTRAINT clauses for
+-- email_send_logs_purpose_check and email_send_logs_gateway_record_check,
+-- each with NOT VALID added, then COMMIT. Records already withheld keep
+-- their status and code; records of the two new kinds stay as they are,
+-- and no new one can be opened.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -344,6 +367,39 @@ $$;
 
 REVOKE ALL ON FUNCTION public.mail_delivery_settle(UUID, UUID, TEXT, TEXT, TEXT, TEXT, TIMESTAMPTZ) FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.mail_delivery_settle(UUID, UUID, TEXT, TEXT, TEXT, TEXT, TIMESTAMPTZ) TO service_role;
+
+ALTER TABLE public.email_send_logs
+  DROP CONSTRAINT IF EXISTS email_send_logs_purpose_check,
+  DROP CONSTRAINT IF EXISTS email_send_logs_gateway_record_check;
+
+ALTER TABLE public.email_send_logs
+  ADD CONSTRAINT email_send_logs_purpose_check
+    CHECK (purpose IS NULL OR purpose IN (
+      'receipt', 'updated_receipt', 'correction_notice', 'approval_notice',
+      'test_send', 'operator_notification'
+    )),
+  ADD CONSTRAINT email_send_logs_gateway_record_check
+    CHECK (
+      purpose IS NULL
+      OR (
+        source_kind IN (
+          'staged_gift', 'receipt_snapshot', 'operation_audit_event',
+          'correction_request', 'test_request', 'operator_notification'
+        )
+        AND source_id IS NOT NULL
+        AND recipient_kind IN ('donor', 'profile', 'typed')
+        AND recipient_id IS NOT NULL
+        AND (purpose = 'test_send') = (recipient_kind = 'typed')
+        AND (purpose = 'test_send') = (source_kind = 'test_request')
+        AND (purpose = 'operator_notification') = (source_kind = 'operator_notification')
+        AND (purpose <> 'operator_notification' OR recipient_kind = 'profile')
+        AND pg_catalog.jsonb_typeof(consent) = 'object'
+        AND request_digest ~ '^[0-9a-f]{64}$'
+        AND (purpose NOT IN ('receipt', 'updated_receipt') OR staged_gift_id IS NOT NULL)
+        AND pg_catalog.strpos(metadata::TEXT, '@') = 0
+        AND pg_catalog.strpos(consent::TEXT, '@') = 0
+      )
+    );
 
 COMMIT;
 

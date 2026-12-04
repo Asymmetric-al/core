@@ -76,10 +76,24 @@ name, and reply-to email for the next reconnect flow.
 
 `POST /api/email/test-send` can use either the explicit key sent by the client
 or the tenant's stored encrypted key. It also re-checks that the chosen sender
-address still matches a verified domain before attempting the provider send. If
-delivery succeeds but `email_send_logs` cannot be written, the route now returns
-success with an explicit audit warning instead of silently dropping the audit
-trail.
+address still matches a verified domain before attempting the provider send.
+Every test send then goes through the mail gateway
+(`packages/api/src/email/gateway.ts`): it opens one `email_send_logs` record of
+purpose `test_send` before the provider is called, so a test email is never
+sent without its record. The record names the asking staff member as a `typed`
+recipient and never holds the typed address, which lives only for the send.
+When no record can be kept the route answers 503 and sends nothing.
+
+Test sends take the transactional consent rule, do-not-contact included: an address whose donor asked for no contact, or that is hard
+suppressed in the organization (bounce, spam complaint, or a manual block), is
+not mailed, and the route answers 422 with the reason (`consent_do_not_contact`
+or `consent_suppressed`) so staff see why nothing was mailed. Marketing
+opt-outs do not stop a test send, even of a campaign template. The mail
+schedule never takes up a `typed` record, since it cannot be rebuilt: a test
+send the provider did not answer is reported as one that may still arrive,
+its record stays open until it expires `unknown`, and the person sends again.
+The assistant's operator notifications by email (`operator_notification`) take
+the same transactional rule.
 
 `POST /api/email/webhooks/resend` verifies Svix signatures before branching by
 event type and persisting event/suppression/inbound metadata.
@@ -101,8 +115,9 @@ email_templates/email_template_versions
 `POST /api/email/test-send` remains the generic Resend connection test.
 Template-specific testing uses `POST /api/email/templates/test-send` for current
 draft editor output or `POST /api/email/templates/[templateId]/test-send` for a
-stored template. These routes send the actual edited HTML/text, write
-`email_send_logs.metadata.source = "email_studio_template_test_send"`, and never
+stored template. These routes send the actual edited HTML/text through the
+same gateway as the connection test, open a `test_send` record with
+`metadata.source = "email_studio_template_test_send"` before the call, and never
 expose decrypted API keys to the client.
 
 ## Where to Change What

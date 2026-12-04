@@ -1,8 +1,6 @@
 import { type NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { mailRpc } from "./mail-gateway-emulation";
-
 const {
   getAuthContextMock,
   requireRoleMock,
@@ -150,6 +148,7 @@ vi.mock("../../../../../packages/api/src/email/template-store", () => ({
   listEmailTemplateVersions: vi.fn(),
 }));
 
+import { mailRpc } from "./mail-gateway-emulation";
 import { POST } from "../../../../../packages/api/src/email/template-test-send";
 
 function createRequest(body: unknown): NextRequest {
