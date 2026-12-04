@@ -7,8 +7,9 @@
 // nothing outside it, and postgres owns every definer in `platform`. Every
 // SECURITY DEFINER function in the app schemas has a fixed search path (empty
 // in the command schemas, never naming "$user" elsewhere) and no PUBLIC
-// EXECUTE, and anon may execute one only when it is on the reviewed allowlist
-// of public read functions (plan 5.4). In the command schemas, a function
+// EXECUTE; anon may execute one only from the reviewed allowlist of public
+// reads (plan 5.4), and authenticated one outside the command schemas only
+// from that list or AUTHENTICATED_DEFINERS. In the command schemas, a function
 // signed-in users can execute is a human entry point (tenant_guard) whose
 // first statement is the human preamble, or a platform command (platform)
 // whose DECLARE section runs the operator check; no function there is
@@ -17,14 +18,13 @@
 // INVOKER wrapper with a fixed search path, closed to PUBLIC and anon, and
 // open to signed-in users only when it calls human entry points or platform
 // commands; no function outside the command schemas has one on its search
-// path, and no function in them names the auth schema. Function text includes
-// a SQL-standard body. In `public`, no table or column grant goes to PUBLIC,
-// none of TRUNCATE, REFERENCES, TRIGGER or MAINTAIN is held by anon,
-// authenticated or service_role, anon and authenticated hold nothing on a view,
-// and their SELECT, INSERT, UPDATE and DELETE grants are each admitted by a
-// policy (the end state of 20261117034926, widened to views and columns);
-// service_role holds CREATE on no schema of the chain (issue 2841). Run by
-// supabase-migrations.mjs after the census; #516 reuses it. See tenant-guard.md.
+// path, and none in them names the auth schema (SQL-standard bodies included).
+// In `public`, PUBLIC holds no table or column grant, anon, authenticated and
+// service_role none of TRUNCATE, REFERENCES, TRIGGER or MAINTAIN, and nothing
+// anon or authenticated holds, itself or through a role it uses or can SET ROLE
+// to, is on a view or lacks a policy reaching it (20261117034926, widened to
+// views and columns); service_role holds CREATE on no schema of the chain
+// (issue 2841). Run by supabase-migrations.mjs; #516 reuses it. See tenant-guard.md.
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
@@ -122,6 +122,43 @@ export const COMMAND_PREAMBLES = {
   platform: "platform.require_operator(",
 };
 const COMMAND_SCHEMAS = Object.keys(COMMAND_PREAMBLES);
+export const AUTHENTICATED_DEFINERS = Object.freeze([
+  "authz.approved_profile_photo_uses(p_asset_id uuid)",
+  "authz.assignment_holds(p_capability text)",
+  "authz.caller_missionary_ids()",
+  "authz.caller_tenant_ids()",
+  "authz.has_membership(target_tenant uuid, required_roles authz.membership_role[])",
+  "authz.has_staff_membership(target_tenant uuid, required_staff_roles authz.staff_role[])",
+  "authz.media_asset_candidates(p_asset_id uuid)",
+  "authz.post_comment_author_names(p_post_id uuid)",
+  "authz.request_assignment(OUT membership_id uuid, OUT tenant_id uuid, OUT role authz.membership_role, OUT staff_role authz.staff_role, OUT is_tenant_admin boolean)",
+  "public.account_claim_status(p_tenant_id uuid)",
+  "public.caller_is_platform_operator()",
+  "public.check_staff_session(p_tenant_id uuid, p_touch boolean)",
+  "public.create_crm_table_named_view(p_tenant_id uuid, p_table_id text, p_name text, p_is_default boolean, p_schema_version integer, p_pinned_action_id text, p_settings jsonb)",
+  "public.crm_donor_posted_summaries(p_tenant_id uuid, p_donor_ids uuid[])",
+  "public.current_user_memberships(target_tenant uuid)",
+  "public.current_user_organizations()",
+  "public.delete_crm_table_named_view(p_tenant_id uuid, p_table_id text, p_view_id text, p_next_default_view_id text)",
+  "public.member_care_directory_rows(p_tenant_id uuid, p_personnel_id uuid, p_limit integer)",
+  "public.posted_gift_anonymity_for_staff(p_posted_gift_ids uuid[])",
+  "public.posted_gift_effective_lines_for_staff(p_donor_id uuid, p_fund_id uuid, p_missionary_id uuid, p_date_from date, p_date_to date)",
+  "public.resolve_signed_in_media_tenant(p_asset_id uuid)",
+  "public.resolve_staff_media_access(p_asset_id uuid)",
+  "public.save_crm_tenant_table_default(p_tenant_id uuid, p_table_id text, p_pinned_action_id text, p_pinned_action_id_is_set boolean, p_schema_version integer, p_settings_patch jsonb)",
+  "public.save_crm_user_table_preference(p_tenant_id uuid, p_table_id text, p_pinned_action_id text, p_pinned_action_id_is_set boolean, p_schema_version integer, p_settings_patch jsonb)",
+  "public.tenant_member_directory(p_tenant_id uuid)",
+  "public.tenant_member_directory(p_tenant_id uuid, p_profile_ids uuid[])",
+  "public.tenant_membership_invitations(p_tenant_id uuid)",
+  "public.unreviewed_worker_security_levels()",
+  "public.update_crm_table_named_view(p_tenant_id uuid, p_table_id text, p_view_id text, p_name text, p_name_is_set boolean, p_is_default boolean, p_is_default_is_set boolean, p_schema_version integer, p_pinned_action_id text, p_pinned_action_id_is_set boolean, p_settings jsonb, p_settings_is_set boolean)",
+  "public.web_studio_fund_subject(p_tenant_id uuid, p_fund_id uuid)",
+  "public.web_studio_live_site_pages(p_tenant_id uuid, p_site_id uuid, p_locale text)",
+  "public.web_studio_missionary_subject(p_tenant_id uuid, p_missionary_id uuid)",
+  "public.web_studio_publish_hold(p_tenant_id uuid, p_doc_kind text, p_doc_id uuid)",
+  "public.web_studio_publish_hosts(p_tenant_id uuid)",
+  "public.worker_records(p_assignment_id uuid)",
+]);
 /** Table privileges no Data API role may hold in `public`. */
 const UNSAFE_TABLE_PRIVILEGES = [
   "TRUNCATE",
@@ -223,15 +260,32 @@ const POLICY_ADMITS = `exists (
             and p.polcmd in ('*', case a.privilege_type
               when 'SELECT' then 'r' when 'INSERT' then 'a'
               when 'UPDATE' then 'w' when 'DELETE' then 'd' end::"char")
-            and (p.polroles @> array[0::oid] or p.polroles @> array[a.grantee]))`;
-/** The grant rule shared by table and column grants of PUBLIC, anon and authenticated. */
-const UNADMITTED = `a.grantee in (0, 'anon'::regrole, 'authenticated'::regrole)
-     and (
+            and ${POLICY_REACHES})`;
+/** The grant rule shared by table and column grants, for PUBLIC and each role anon or authenticated reaches. */
+const UNADMITTED = `(
        a.privilege_type in (${quoted(UNSAFE_TABLE_PRIVILEGES)})
        or a.grantee = 0
        or c.relkind not in ('r', 'p')
        or not ${POLICY_ADMITS}
      )`;
+const API_GRANTEES = `with recursive chain(r, oid, path, settable) as (
+      select rolname::text, oid, rolname::text, true
+        from pg_roles
+       where rolname in ('authenticated', 'anon')
+      union
+      select chain.r, m.roleid, chain.path || ' > ' || m.roleid::regrole::text,
+             chain.settable and m.set_option
+        from chain
+        join pg_auth_members m on m.member = chain.oid
+       where m.inherit_option or (chain.settable and m.set_option)
+    ),
+    grantee(r, oid, path) as (
+      select null::text, 0::oid, 'PUBLIC'::text
+      union all
+      (select distinct on (r, oid) r, oid, path
+         from chain
+        order by r, oid, length(path))
+    )`;
 
 /**
  * Grants in `public` that no use admits, on a relation or on one of its
@@ -239,28 +293,32 @@ const UNADMITTED = `a.grantee in (0, 'anon'::regrole, 'authenticated'::regrole)
  * authenticated; any of their privileges on a view, materialized view or
  * foreign table, which row security does not bind (a view runs with its
  * owner's rights); and their SELECT, INSERT, UPDATE or DELETE on a table where
- * no row-security policy admits that role for that command. The table-level
- * part is the post-assert of migration
+ * no row-security policy admits that role for that command. A privilege counts
+ * for anon or authenticated when it is held by the role itself or by a role it
+ * reaches by SET ROLE hops then inherited ones, as Postgres honours them, the
+ * owner's included, and only a policy that reaches anon or authenticated
+ * admits it; `grantee` names the chain of memberships, as `authenticated > r`.
+ * The table-level part is the post-assert of migration
  * 20261117034926_close_default_privileges_and_demo_grants.sql, which closed
  * those grants once; council round 2 (A3d) added views and column grants.
  */
-export const UNADMITTED_TABLE_GRANTS_SQL = `select c.relname as relation, null::text as "column", c.relkind::text as kind,
-         case a.grantee when 0 then 'PUBLIC' else a.grantee::regrole::text end as grantee,
-         a.privilege_type as privilege
+export const UNADMITTED_TABLE_GRANTS_SQL = `${API_GRANTEES}
+  select c.relname as relation, null::text as "column", c.relkind::text as kind,
+         g.path as grantee, a.privilege_type as privilege
     from pg_class c
     join pg_namespace n on n.oid = c.relnamespace
-    cross join lateral aclexplode(c.relacl) a
+    cross join lateral aclexplode(coalesce(c.relacl, acldefault('r', c.relowner))) a
+    join grantee g on g.oid = a.grantee
    where n.nspname = 'public'
      and c.relkind in ('r', 'p', 'v', 'm', 'f')
      and ${UNADMITTED}
   union all
-  select c.relname, att.attname::text, c.relkind::text,
-         case a.grantee when 0 then 'PUBLIC' else a.grantee::regrole::text end,
-         a.privilege_type
+  select c.relname, att.attname::text, c.relkind::text, g.path, a.privilege_type
     from pg_class c
     join pg_namespace n on n.oid = c.relnamespace
     join pg_attribute att on att.attrelid = c.oid and att.attnum > 0 and not att.attisdropped
     cross join lateral aclexplode(att.attacl) a
+    join grantee g on g.oid = a.grantee
    where n.nspname = 'public'
      and c.relkind in ('r', 'p', 'v', 'm', 'f')
      and ${UNADMITTED}`;
@@ -412,7 +470,8 @@ select jsonb_build_object(
       'search_path', ${SEARCH_PATH},
       'volatility', p.provolatile,
       'public_execute', ${PUBLIC_EXECUTE},
-      'anon_execute', has_function_privilege('anon', p.oid, 'EXECUTE')) order by n.nspname, p.proname, p.oid)
+      'anon_execute', has_function_privilege('anon', p.oid, 'EXECUTE'),
+      'authenticated_execute', has_function_privilege('authenticated', p.oid, 'EXECUTE')) order by n.nspname, p.proname, p.oid)
     from pg_proc p
     join pg_namespace n on n.oid = p.pronamespace
     join pg_roles r on r.oid = p.proowner
@@ -1352,6 +1411,7 @@ export function evaluateTenantRlsCatalog(
   keptReadList = KEPT_READS,
   ownMinistryList = undefined,
   sessionClaimReview = undefined,
+  authenticatedDefiners = undefined,
 ) {
   const { listed, failures, usable } = readExceptions(exceptions);
   const fail = (code, table, detail) => failures.push({ code, table, detail });
@@ -2230,6 +2290,32 @@ export function evaluateTenantRlsCatalog(
       `${g.grantee} holds ${g.privilege}${on}: posted immutable tables grant no UPDATE, DELETE or TRUNCATE`,
     );
   }
+  if (authenticatedDefiners !== undefined) {
+    const failing = new Set(failures.map((f) => f.function));
+    const unseen = new Set(authenticatedDefiners);
+    const inventory = `AUTHENTICATED_DEFINERS (${CATALOG_GATE_PATH})`;
+    for (const d of snapshot.definers) {
+      if (
+        !d.authenticated_execute ||
+        COMMAND_SCHEMAS.includes(d.schema) ||
+        anon.allowed.has(d.function) ||
+        unseen.delete(d.function) ||
+        failing.has(d.function)
+      )
+        continue;
+      failFn(
+        "DEFINER_AUTHENTICATED_UNREVIEWED",
+        d.function,
+        `authenticated may execute a SECURITY DEFINER function outside the command schemas, which runs past row security with its owner's rights, and ${inventory} does not list it: make it a tenant_guard human entry point, or review how it confines the caller to the request's tenant and list it`,
+      );
+    }
+    for (const fn of unseen)
+      failFn(
+        "AUTHENTICATED_DEFINER_STALE",
+        fn,
+        `no SECURITY DEFINER function outside the command schemas that authenticated may execute has this signature: remove it from ${inventory}`,
+      );
+  }
 
   const counts = {
     tenantPolicies,
@@ -2302,6 +2388,7 @@ function assertSnapshotShape(snapshot) {
     if (
       !isBool(d?.public_execute) ||
       !isBool(d?.anon_execute) ||
+      !isBool(d?.authenticated_execute) ||
       !("search_path" in d)
     )
       throw incomplete("definer", d);
@@ -2855,6 +2942,7 @@ export function runTenantRlsCatalogGate({
   databaseUrl,
   psqlBin = "psql",
   root = repoRoot,
+  authenticatedDefiners = undefined,
 }) {
   const exceptions = readJson(root, TENANT_RLS_EXCEPTIONS_PATH);
   const anonAllowlist = readJson(root, ANON_DEFINER_ALLOWLIST_PATH);
@@ -2885,6 +2973,7 @@ export function runTenantRlsCatalogGate({
     undefined,
     undefined,
     readJson(root, SESSION_CLAIM_REVIEW_PATH),
+    authenticatedDefiners,
   );
   const migrationsDir = path.join(root, "supabase", "migrations");
   if (existsSync(migrationsDir)) {

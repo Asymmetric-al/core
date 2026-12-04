@@ -13,6 +13,7 @@ import path from "node:path";
 
 import { describe, expect, it } from "vitest";
 
+import { runJobSteps } from "../helpers/step-outcomes";
 import { loadWorkflowJobs } from "../helpers/workflow-yaml";
 
 const SCRIPT = path.join("scripts", "github", "e2e-dev-server.sh");
@@ -442,15 +443,17 @@ describe("e2e-dev-server.sh", () => {
       return problems;
     }
 
-    const realJob = () => loadWorkflowJobs(WORKFLOW)["test-e2e-smoke"]!;
-    const realRun = () =>
-      realJob().steps!.find((step) => step.name === STEP)!.run!;
-    const startedApps = () =>
-      realJob()
+    const jobOf = (id: string) => loadWorkflowJobs(WORKFLOW)[id]!;
+    const startedAppsOf = (id: string) =>
+      jobOf(id)
         .steps!.map(
           (step) => /e2e-dev-server\.sh (\w+) start/.exec(step.run ?? "")?.[1],
         )
         .filter((app): app is string => app !== undefined);
+    const realJob = () => jobOf("test-e2e-smoke");
+    const realRun = () =>
+      realJob().steps!.find((step) => step.name === STEP)!.run!;
+    const startedApps = () => startedAppsOf("test-e2e-smoke");
     const source = () => readFileSync(SCRIPT, "utf8");
 
     it("each tail is exactly where e2e-dev-server.sh writes that app's log", () => {
@@ -465,6 +468,63 @@ describe("e2e-dev-server.sh", () => {
       expect(realRun()).toContain(
         'tail -n 150 "${RUNNER_TEMP:-/tmp}/admin-dev.log" || true',
       );
+    });
+
+    it("tails and uploads every dev-server log started by test-e2e on failure or cancellation without shifting the Playwright report root", () => {
+      const apps = startedAppsOf("test-e2e");
+      expect(apps).toEqual(["donor", "admin", "missionary"]);
+      const steps = jobOf("test-e2e").steps!;
+      const show = steps.find((step) => step.name === STEP);
+      expect(show?.if).toBe("${{ failure() || cancelled() }}");
+      expect(tailProblems(show?.run ?? "", apps, source())).toEqual([]);
+      const reportUploadIndex = steps.findIndex(
+        (step) => step.name === "Upload artifact on failure",
+      );
+      expect(reportUploadIndex).toBeGreaterThan(-1);
+      const reportUpload = steps[reportUploadIndex]!;
+      expect(reportUpload.if).toBe("${{ failure() || cancelled() }}");
+      const reportPaths = String(reportUpload.with?.path ?? "")
+        .trim()
+        .split("\n")
+        .map((line) => line.trim())
+        .filter(Boolean);
+      expect(
+        reportPaths,
+        "Playwright report upload paths stay unchanged at workspace root",
+      ).toEqual(["playwright-report/", "test-results/"]);
+      const logsUploadIndex = steps.findIndex(
+        (step) => step.name === "Upload dev server logs on failure",
+      );
+      expect(
+        logsUploadIndex,
+        "test-e2e has an Upload dev server logs on failure step",
+      ).toBeGreaterThan(-1);
+      const logsUpload = steps[logsUploadIndex]!;
+      expect(logsUpload.if).toBe("${{ failure() || cancelled() }}");
+      expect(logsUpload.uses).toBe(reportUpload.uses);
+      expect(logsUpload.with?.name).toBe("test-e2e-dev-logs");
+      expect(logsUpload.with?.name).not.toBe(reportUpload.with?.name);
+      expect(logsUpload.with?.["if-no-files-found"]).toBe("ignore");
+      const logsPaths = String(logsUpload.with?.path ?? "")
+        .trim()
+        .split("\n")
+        .map((line) => line.trim())
+        .filter(Boolean);
+      expect(logsPaths).toEqual(
+        apps.map((app) => `\${{ runner.temp }}/${app}-dev.log`),
+      );
+      const green = runJobSteps(steps);
+      const lastTest = steps.findLast(
+        (step) =>
+          step.run !== undefined && green.outcomes.get(step) === "success",
+      )!;
+      const failedLast = runJobSteps(steps, { failing: [lastTest] });
+      expect(
+        [show!, reportUpload, logsUpload]
+          .filter((step) => failedLast.outcomes.get(step) !== "success")
+          .map((step) => step.name),
+        `failure steps that do not run after ${lastTest.name} fails`,
+      ).toEqual([]);
     });
 
     it.each([

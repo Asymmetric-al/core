@@ -83,14 +83,16 @@ is unset).
 
 ## CI behavior
 
-- `test-e2e-smoke` runs `bun run test:e2e:smoke` and is **blocking** on `develop` through `e2e-smoke-gate`, which the required `integration-gate` check depends on.
+- `test-e2e-smoke` runs `bun run test:e2e:smoke` and is **blocking** through `e2e-smoke-gate`, a required check on `develop` and `production`; `integration-gate` only summarizes it.
 - Smoke starts donor and admin, then runs a bounded inventory: donor auth
   preflight/usability/donate, admin Support Hub, and upload-crop under the
-  donor-auth Playwright project. It is not a substitute for `bun run test:a11y`,
-  `bun run test:perf`, or the broader `bun run test:e2e` when those contracts
-  are touched.
-- `test-e2e` runs with `continue-on-error` for `develop` pull requests and pushes, so the full broad suite is informational there. On `production`, `e2e-gate` makes the bounded production-release path required.
-- On failure, CI uploads the `playwright-smoke-report` artifact (smoke job) or the `playwright-report` artifact (full job) for debugging.
+  donor-auth Playwright project. It does not cover accessibility, performance
+  or the broader browser contracts: when a change touches them, run the specs
+  that cover it by path (see "Running E2E tests locally"), `bun run test:a11y`
+  or `bun run test:perf`, and run the broad `bun run test:e2e` inventory only
+  on a machine you do not share.
+- `test-e2e` runs a bounded list of suites (`docs/ci.md`, "`test-e2e`"), not the broad inventory, with `continue-on-error` for `develop` pull requests and pushes, so it is informational there. On `production`, `e2e-gate` makes it required.
+- On failure, CI uploads the `playwright-smoke-report` artifact (smoke job), or the `playwright-report` and `test-e2e-dev-logs` artifacts (full job, also on cancellation).
 
 ## Deterministic waits
 

@@ -1,6 +1,8 @@
 import { isValidElement, Suspense, type ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
 
+import { resolveAsyncElement } from "../../helpers/resolve-async-element";
+
 const reads = vi.hoisted(() => ({ headers: 0, host: 0, user: 0 }));
 const answers = vi.hoisted(() => ({ rows: [] as unknown[] }));
 
@@ -49,6 +51,7 @@ function suspenseIn(node: unknown): Element | null {
   return suspenseIn(element.props.children);
 }
 
+const BOUNDARY_MESSAGE = "CheckoutPage must render its own Suspense boundary";
 const FUND = "11111111-1111-4111-8111-111111111111";
 const SITE = "22222222-2222-4222-8222-222222222222";
 
@@ -59,7 +62,7 @@ describe("AL-2681 part C item zero, item 57: the checkout page streams its reque
     });
     expect(page).not.toBeInstanceOf(Promise);
     const boundary = suspenseIn(page);
-    expect(boundary).not.toBeNull();
+    expect(boundary, BOUNDARY_MESSAGE).not.toBeNull();
     expect(boundary!.props.fallback).toBeTruthy();
     expect(reads).toEqual({ headers: 0, host: 0, user: 0 });
   });
@@ -67,10 +70,9 @@ describe("AL-2681 part C item zero, item 57: the checkout page streams its reque
   it("inside the boundary the reads happen, and the checkout gets the link the address carried", async () => {
     const boundary = suspenseIn(
       CheckoutPage({ searchParams: Promise.resolve({ fund_id: FUND }) }),
-    )!;
-    const body = boundary.props.children as ReactElement<object>;
-    const render = body.type as (props: object) => Promise<unknown>;
-    const rendered = (await render(body.props)) as ReactElement<{
+    );
+    expect(boundary, BOUNDARY_MESSAGE).not.toBeNull();
+    const rendered = (await resolveAsyncElement(boundary)) as ReactElement<{
       link: { target: unknown };
     }>;
     expect(rendered.type).toBe(CheckoutPageClient);

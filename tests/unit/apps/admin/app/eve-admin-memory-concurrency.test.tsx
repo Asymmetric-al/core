@@ -7,6 +7,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import * as React from "react";
 import {
@@ -30,99 +31,6 @@ beforeAll(async () => {
     await import("../../../../../apps/admin/app/(app)/settings/eve/admin-memory-panel");
   EveAdminMemoryPanel = module.EveAdminMemoryPanel;
 });
-
-vi.mock("@asym/ui/components/shadcn/alert", () => ({
-  Alert: ({ children }: React.PropsWithChildren) => (
-    <div role="alert">{children}</div>
-  ),
-  AlertDescription: ({ children }: React.PropsWithChildren) => (
-    <p>{children}</p>
-  ),
-  AlertTitle: ({ children }: React.PropsWithChildren) => <h3>{children}</h3>,
-}));
-
-vi.mock("@asym/ui/components/shadcn/alert-dialog", () => ({
-  AlertDialog: ({ children }: React.PropsWithChildren) => <div>{children}</div>,
-  AlertDialogAction: (props: React.ButtonHTMLAttributes<HTMLButtonElement>) => (
-    <button type="button" {...props} />
-  ),
-  AlertDialogCancel: (props: React.ButtonHTMLAttributes<HTMLButtonElement>) => (
-    <button type="button" {...props} />
-  ),
-  AlertDialogContent: ({ children }: React.PropsWithChildren) => (
-    <div>{children}</div>
-  ),
-  AlertDialogDescription: ({ children }: React.PropsWithChildren) => (
-    <p>{children}</p>
-  ),
-  AlertDialogFooter: ({ children }: React.PropsWithChildren) => (
-    <footer>{children}</footer>
-  ),
-  AlertDialogHeader: ({ children }: React.PropsWithChildren) => (
-    <header>{children}</header>
-  ),
-  AlertDialogTitle: ({ children }: React.PropsWithChildren) => (
-    <h2>{children}</h2>
-  ),
-  AlertDialogTrigger: ({
-    onClick,
-    disabled,
-    render: trigger,
-  }: {
-    onClick?: React.MouseEventHandler<HTMLButtonElement>;
-    disabled?: boolean;
-    render: React.ReactElement<React.ButtonHTMLAttributes<HTMLButtonElement>>;
-  }) => React.cloneElement(trigger, { onClick, disabled }),
-}));
-
-vi.mock("@asym/ui/components/shadcn/badge", () => ({
-  Badge: ({ children }: React.PropsWithChildren) => <span>{children}</span>,
-}));
-
-vi.mock("@asym/ui/components/shadcn/button", () => ({
-  Button: ({
-    focusableWhenDisabled: _focusableWhenDisabled,
-    ...props
-  }: React.ButtonHTMLAttributes<HTMLButtonElement> & {
-    focusableWhenDisabled?: boolean;
-  }) => <button type="button" {...props} />,
-}));
-
-vi.mock("@asym/ui/components/shadcn/card", () => ({
-  Card: ({ children }: React.PropsWithChildren) => (
-    <section>{children}</section>
-  ),
-  CardContent: ({ children }: React.PropsWithChildren) => <div>{children}</div>,
-  CardDescription: ({ children }: React.PropsWithChildren) => <p>{children}</p>,
-  CardHeader: ({ children }: React.PropsWithChildren) => (
-    <header>{children}</header>
-  ),
-  CardTitle: ({ children, ...props }: React.PropsWithChildren) => (
-    <h2 {...props}>{children}</h2>
-  ),
-}));
-
-vi.mock("@asym/ui/components/shadcn/input", () => ({
-  Input: (props: React.InputHTMLAttributes<HTMLInputElement>) => (
-    <input {...props} />
-  ),
-}));
-
-vi.mock("@asym/ui/components/shadcn/label", () => ({
-  Label: (props: React.LabelHTMLAttributes<HTMLLabelElement>) => (
-    <label {...props} />
-  ),
-}));
-
-vi.mock("@asym/ui/components/shadcn/skeleton", () => ({
-  Skeleton: () => <div />,
-}));
-
-vi.mock("@asym/ui/components/shadcn/textarea", () => ({
-  Textarea: (props: React.TextareaHTMLAttributes<HTMLTextAreaElement>) => (
-    <textarea {...props} />
-  ),
-}));
 
 const queryKey = ["admin", "eve", "admin-memory"] as const;
 const timestamp = "2026-07-19T12:00:00.000Z";
@@ -259,9 +167,12 @@ describe("Eve admin-memory concurrency intents", () => {
     renderPanel();
 
     fireEvent.click(await screen.findByRole("button", { name: /^Delete: / }));
+    const firstDialog = await screen.findByRole("alertdialog");
     currentView = createView(2);
     act(() => getQueryClient().setQueryData(queryKey, currentView));
-    fireEvent.click(screen.getByRole("button", { name: "Confirm delete" }));
+    fireEvent.click(
+      within(firstDialog).getByRole("button", { name: "Confirm delete" }),
+    );
 
     await waitFor(() => {
       expect(getMutationBodies(fetchMock)).toContainEqual({
@@ -269,13 +180,26 @@ describe("Eve admin-memory concurrency intents", () => {
         expectedVersion: 1,
       });
     });
+    await waitFor(() => {
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+    });
 
     fireEvent.click(await screen.findByRole("button", { name: /^Delete: / }));
+    const canceledDialog = await screen.findByRole("alertdialog");
     currentView = createView(3);
     act(() => getQueryClient().setQueryData(queryKey, currentView));
-    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    fireEvent.click(
+      within(canceledDialog).getByRole("button", { name: "Cancel" }),
+    );
+    await waitFor(() => {
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+    });
+
     fireEvent.click(screen.getByRole("button", { name: /^Delete: / }));
-    fireEvent.click(screen.getByRole("button", { name: "Confirm delete" }));
+    const secondDialog = await screen.findByRole("alertdialog");
+    fireEvent.click(
+      within(secondDialog).getByRole("button", { name: "Confirm delete" }),
+    );
 
     await waitFor(() => {
       expect(getMutationBodies(fetchMock).at(-1)).toEqual({
@@ -379,11 +303,13 @@ it.each(["success", "failure"] as const)(
       target: { value: "Use the shared design system." },
     });
     const add = screen.getByRole("button", { name: "Add private memory" });
+    add.focus();
     fireEvent.click(add);
     const status = await screen.findByText("Saving private memory change…");
     expect(status.closest('[aria-busy="true"]')).toBeNull();
     expect(status.getAttribute("aria-live")).toBe("polite");
-    expect(add.hasAttribute("disabled")).toBe(true);
+    expect(add.getAttribute("aria-disabled")).toBe("true");
+    expect(add.hasAttribute("disabled")).toBe(false);
     fireEvent.click(add);
     expect(getMutationBodies(fetchMock)).toHaveLength(1);
     await act(async () =>
@@ -405,6 +331,7 @@ it.each(["success", "failure"] as const)(
       expect((screen.getByLabelText("Title") as HTMLInputElement).value).toBe(
         "Project convention",
       );
+      expect(add.getAttribute("aria-disabled")).toBeNull();
       expect(add.hasAttribute("disabled")).toBe(false);
     }
   },
@@ -423,13 +350,19 @@ it("blocks duplicate delete requests while preserving the captured version", asy
   renderPanel();
   const trigger = await screen.findByRole("button", { name: /^Delete: / });
   fireEvent.click(trigger);
-  const confirm = screen.getByRole("button", { name: "Confirm delete" });
+  const dialog = await screen.findByRole("alertdialog");
+  const confirm = within(dialog).getByRole("button", {
+    name: "Confirm delete",
+  });
   fireEvent.click(confirm);
   await screen.findByText("Saving private memory change…");
-  expect(confirm.hasAttribute("disabled")).toBe(true);
-  expect(trigger.hasAttribute("disabled")).toBe(true);
-  fireEvent.click(confirm);
+  await waitFor(() => {
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+  expect(trigger.getAttribute("aria-disabled")).toBe("true");
+  expect(trigger.hasAttribute("disabled")).toBe(false);
   fireEvent.click(trigger);
+  expect(screen.queryByRole("alertdialog")).toBeNull();
   expect(getMutationBodies(fetchMock)).toEqual([
     { entryId: "entry-1", expectedVersion: 1 },
   ]);

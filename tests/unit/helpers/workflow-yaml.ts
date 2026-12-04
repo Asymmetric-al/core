@@ -542,7 +542,7 @@ export const PINNED_STEP_BODIES: Record<
     },
     "name:Verify tenant isolation (real stack)": {
       index: 16,
-      run: "bun x vitest run --no-file-parallelism tests/unit/acceptance/issue-2250/tenant-guard.realstack.acceptance.test.ts tests/unit/acceptance/issue-2269/donations-embed.realstack.acceptance.test.ts tests/unit/acceptance/issue-2256/person-anchor.realstack.acceptance.test.ts tests/unit/acceptance/issue-2260/donor-feed-preferences.realstack.acceptance.test.ts tests/unit/acceptance/issue-2258/current-user-assignments.realstack.acceptance.test.ts tests/unit/acceptance/issue-2312/public-reads.realstack.acceptance.test.ts tests/unit/acceptance/issue-2402/crm-table-preferences.realstack.acceptance.test.ts tests/unit/acceptance/issue-2364/missionaries-reads.realstack.acceptance.test.ts tests/unit/acceptance/issue-2406/profiles-storage.realstack.acceptance.test.ts tests/unit/acceptance/issue-2407/editor-images.realstack.acceptance.test.ts",
+      run: "bun x vitest run --no-file-parallelism tests/unit/acceptance/issue-2250/tenant-guard.realstack.acceptance.test.ts tests/unit/acceptance/issue-2269/donations-embed.realstack.acceptance.test.ts tests/unit/acceptance/issue-2256/person-anchor.realstack.acceptance.test.ts tests/unit/acceptance/issue-2260/donor-feed-preferences.realstack.acceptance.test.ts tests/unit/acceptance/issue-2258/current-user-assignments.realstack.acceptance.test.ts tests/unit/acceptance/issue-2312/public-reads.realstack.acceptance.test.ts tests/unit/acceptance/issue-2402/crm-table-preferences.realstack.acceptance.test.ts tests/unit/acceptance/issue-2364/missionaries-reads.realstack.acceptance.test.ts tests/unit/acceptance/issue-2406/profiles-storage.realstack.acceptance.test.ts tests/unit/acceptance/issue-2407/editor-images.realstack.acceptance.test.ts tests/unit/acceptance/database-guards/definer-tenant-scope.realstack.acceptance.test.ts tests/unit/acceptance/database-guards/money-receipt-intake-triggers.realstack.acceptance.test.ts",
       env: { TENANT_GUARD_IT_ADMIN_DATABASE_URL: "${{ env.DATABASE_URL }}" },
     },
     "name:Verify authz EXECUTE grants (real stack)": {
@@ -1611,6 +1611,7 @@ export function isForkRejectStep(
     if (neutralized) return false;
     const result = executeRunScript(step, run, env, owner);
     return (
+      !result.error &&
       result.status !== 0 &&
       `${result.stdout}\n${result.stderr}`.includes(FORK_FAIL_MESSAGE)
     );
@@ -1991,7 +1992,12 @@ export function findCiGateResultsStep(
   return allSteps(job).find((step) => typeof step.env?.CI_RESULTS === "string");
 }
 
-export type GateExecution = { status: number; stdout: string; stderr: string };
+export type GateExecution = {
+  status: number;
+  stdout: string;
+  stderr: string;
+  error?: Error;
+};
 
 /**
  * Argv (before the script file) for a reject/gate `run:` step. Only an unset
@@ -2692,12 +2698,15 @@ export function executeRunScript(
   const key = JSON.stringify([command, args, script, spawnEnv, process.cwd()]);
   const cached = scriptExecutionCache.get(key);
   if (cached) return cached;
+  const startMarker =
+    process.platform === "win32" ? "workflow-script-started\n" : "";
+  const body = startMarker ? `printf '%s' '${startMarker}'\n${script}` : script;
   // As the runner does: the body goes to a temp file that bash runs.
   const dir = mkdtempSync(path.join(tmpdir(), "workflow-run-"));
   let proc: ReturnType<typeof spawnSync>;
   try {
     const file = path.join(dir, "run.sh");
-    writeFileSync(file, script);
+    writeFileSync(file, body);
     proc = spawnSync(command, [...args, file], {
       encoding: "utf8",
       cwd: process.cwd(),
@@ -2706,11 +2715,24 @@ export function executeRunScript(
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
-  const result = {
+  const stdout = String(proc.stdout ?? "");
+  const started = stdout.startsWith(startMarker);
+  const result: GateExecution = {
     status: proc.status ?? 1,
-    stdout: String(proc.stdout ?? ""),
+    stdout: started ? stdout.slice(startMarker.length) : stdout,
     stderr: String(proc.stderr ?? ""),
   };
+  if (proc.error) {
+    result.error = proc.error;
+  } else if (!started) {
+    result.error = new Error(
+      `${command} launcher exited before starting the workflow script (status ${proc.status ?? proc.signal})`,
+    );
+  } else if (proc.status === null) {
+    result.error = new Error(
+      `${command} exited without a status (${proc.signal})`,
+    );
+  }
   scriptExecutionCache.set(key, result);
   return result;
 }
@@ -2827,6 +2849,15 @@ export function executeGateJob(
         env,
         job,
       );
+      if (result.error) {
+        const diagnostic = result.stderr.trim() || result.stdout.trim();
+        const details = [result.error.message, diagnostic]
+          .filter(Boolean)
+          .join("\n");
+        throw new Error(`${step.name ?? `Step ${index}`}: ${details}`, {
+          cause: result.error,
+        });
+      }
     }
     steps.push({ ...base, ran: true, continueOnError, ...result });
     if (result.status !== 0 && !continueOnError) failed = true;

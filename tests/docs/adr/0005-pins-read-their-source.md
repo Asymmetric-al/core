@@ -90,6 +90,17 @@ Record D-18 lets the change update the frozen suites in the same change.
    the tracked file, on changed counts and on broken files instead of matching
    literal text.
 
+10. **Workflow values are read from the parsed workflow (#2965).** In
+    `tests/unit/scripts/ci-integration-workflow.contract.test.ts` the
+    `test-e2e` job's 45-minute literal becomes a check that each step with its
+    own `timeout-minutes` is at most half the job's, and the text `needs:` pins
+    on `test-e2e`, `integration-gate` and `e2e-gate` are deleted; the parsed
+    checks in `ci-build-policy.test.ts` and
+    `ci-self-hosted-workflow-mutations.test.ts` own those edges, and the
+    45-minute deadline stays in the #2158 acceptance and
+    `deployment-discipline.test.ts`. A workflow check finds a step by its
+    command or action when its display name can change.
+
 ## What stays
 
 The ceiling's rows and counts, the allowlist, the exception list and the
