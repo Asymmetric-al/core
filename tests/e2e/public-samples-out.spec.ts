@@ -79,8 +79,6 @@ async function settle(page: Page) {
   await expect(page.locator("#__next_error__")).toHaveCount(0);
 }
 
-// N5 part 2 (AL-2671): `/` on Core's donor name is no longer a page. It
-// answers a root-relative, no-store redirect: `/login` signed out.
 test("Core's donor root sends a signed-out visitor to sign-in", async ({
   page,
 }) => {

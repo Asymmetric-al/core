@@ -4,10 +4,6 @@ import { isCoreName } from "../../../packages/auth/core-names";
 import { isCoreSessionHost } from "../../../packages/auth/staff-session";
 import { isLegacyPlatformHost } from "../../../packages/auth/verified-name";
 
-// N5 part 2 invariant 1 (AL-2671): one rule says which names Core controls.
-// "Same" means: ASCII only (any other byte is never a Core name), lower-cased
-// by ASCII rules, one port and one trailing DNS dot removed, then compared
-// byte for byte, as SQL `COLLATE "C"` compares.
 const env: Record<string, string | undefined> = {
   OPERATIONS_NAMES: "ops-custom.example.org,ops-port.example.net:443",
   VERCEL_URL: "core-admin-git-x.vercel.app",
@@ -29,7 +25,6 @@ const CASES: ReadonlyArray<readonly [string, boolean]> = [
   ["core-admin-git-x.vercel.app", true],
   ["core-admin-branch.vercel.app", true],
   ["core-admin.vercel.app", true],
-  // A foreign preview: another project's name on the same provider.
   ["someone-else.vercel.app", false],
   ["vercel.app", false],
   ["localhost", true],
@@ -44,7 +39,6 @@ const CASES: ReadonlyArray<readonly [string, boolean]> = [
   ["[::1]:3000", true],
   ["::1", true],
   ["0:0:0:0:0:0:0:1", true],
-  // Seeded organization names in development are organization names.
   ["home-a.localhost:25160", false],
   ["hope.localhost", false],
   ["app.test", false],
@@ -57,7 +51,6 @@ const CASES: ReadonlyArray<readonly [string, boolean]> = [
   ["128.0.0.1", false],
   ["", false],
   ["   ", false],
-  // Unicode never matches an ASCII Core name (no folding, no IDNA).
   ["аsymmetric.al", false],
   ["admin.asymmetric.al ", false],
   ["admin.asymmetric.al​", false],

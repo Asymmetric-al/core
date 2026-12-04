@@ -302,11 +302,6 @@ const REFUSED_NAMES: Array<[string, () => Answer]> = [
   ],
 ];
 
-// N5 part 2 (AL-2671) retired the on-mode half of this file: Mission Control
-// and the missionary workspace no longer serve an organization's name, so a
-// stamp naming one is refused before any lookup or session read
-// (organization-name-refusals.test.ts). What stays is the off-mode guard.
-
 describe.each([
   ["unset", undefined],
   ["0", "0"],

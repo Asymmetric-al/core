@@ -153,9 +153,6 @@ describe("on: Next.js App Router transport paths", () => {
     expect(normalizeDonorPath(`/index${rscSuffix}`)).toBe("/");
   });
 
-  // N5 part 2 (AL-2671): every account path, in every transport form, is
-  // refused on every organization's name before the lookup; home-a no longer
-  // serves any of them.
   it("refuses account segment prefetch paths on site-a, second-a and home-a with 404, zero lookups and zero session reads", async () => {
     const accountTargets = [
       "/login",

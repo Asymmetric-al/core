@@ -181,8 +181,6 @@ describe("front routing in apps/donor/proxy.ts when switch is ON", () => {
     ).resolves.toBe(true);
   });
 
-  // N5 part 2 (AL-2671): `/` on Core's name is now its root redirect
-  // (donor-root.test.ts), so an ordinary page stands in for it.
   it.each([
     "/about-us",
     "/workers",

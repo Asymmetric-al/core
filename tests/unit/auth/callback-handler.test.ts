@@ -126,8 +126,6 @@ describe("Supabase auth callback redirects", () => {
 
   it.each([
     ["%2Fprofile", "/profile"],
-    // N5 part 2 (AL-2671): with no usable `next`, a person the donor app
-    // cannot serve lands on /no-access in one step, never on /.
     ["https%3A%2F%2Fother.example%2F", "/no-access"],
   ])(
     "keeps the fallback destination safe and private for next=%s",

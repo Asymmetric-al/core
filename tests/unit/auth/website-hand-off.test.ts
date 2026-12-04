@@ -1,12 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// N5 part 2 invariant 4 and section 4 test 5 (AL-2671): an organization's
-// website hands sign-in off to Core's donor name. The entry Site binds the
-// organization, whatever the return URL says; the return URL is checked raw,
-// before any parsing, and again at redirect time against the bound, active
-// organization. Every refusal or outage falls back on Core without changing
-// the binding.
-
 const state = vi.hoisted(() => ({
   calls: [] as Array<{ fn: string; args: Record<string, unknown> }>,
   answer: (() => ({ data: [], error: null })) as (args: {

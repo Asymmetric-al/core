@@ -1,7 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// WP7 4a's addition 5 for N5 part 2 (AL-2671): with no `next`, a person the
-// donor app cannot serve lands on `/no-access` in one step, never on `/`.
 const held = vi.hoisted(() => ({ roles: [] as string[] }));
 
 vi.mock("@asym/database/supabase/server", () => ({

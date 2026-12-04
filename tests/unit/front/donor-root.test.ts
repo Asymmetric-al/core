@@ -11,12 +11,6 @@ import {
 
 import type { Answer } from "./donor-admission/fixtures";
 
-// N5 part 2 invariant 3 (decision of 2 December) and WP7 4a's additions 2
-// and 5 (AL-2671): `/` on Core's donor name never renders. It answers a
-// same-origin, root-relative, no-store redirect: `/login` signed out,
-// `/donor-dashboard` for a donor and `/no-access` for anyone else, in one
-// step. An organization's active name keeps WP7's own answer for `/`.
-
 const state = vi.hoisted(() => ({
   userId: null as string | null,
   rows: [] as unknown[],

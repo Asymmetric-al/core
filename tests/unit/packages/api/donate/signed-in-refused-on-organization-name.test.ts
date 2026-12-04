@@ -3,10 +3,6 @@ import { describe, expect, it, vi } from "vitest";
 import { createGivingConfigHandler } from "../../../../../packages/api/src/donate/guest/config-handler";
 import { createGuestIntakeHandler } from "../../../../../packages/api/src/donate/guest/intake-handler";
 
-// N5 part 2 invariant 2 and section 4 test 2 (AL-2671): on an organization's
-// name, giving is guest giving only. An explicit signed-in mode or the donor
-// account surface is refused before any session is read or any row written.
-
 const ORGANIZATION = "www.hope-mission.org";
 const CORE_DONOR = "give.asymmetric.al";
 

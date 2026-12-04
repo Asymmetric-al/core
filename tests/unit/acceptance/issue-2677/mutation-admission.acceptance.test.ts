@@ -8,8 +8,6 @@ import { proxy as admin } from "../../../../apps/admin/proxy";
 import { proxy as donor } from "../../../../apps/donor/proxy";
 import { proxy as missionary } from "../../../../apps/missionary/proxy";
 
-// N5 part 2 (AL-2671): writes are admitted only on names Core controls, so
-// the shared origin is one of Core's names.
 const origin = "https://app.asymmetric.al";
 const request = (
   path: string,

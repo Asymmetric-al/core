@@ -120,8 +120,6 @@ describe.each([
       const homeWithout = await donorModule.proxy(
         donorRequest("localhost:3000", "/", { headers: withoutHeaders }),
       );
-      // N5 part 2 (AL-2671): Core's donor root sends a signed-out visitor
-      // to sign-in.
       expect(homeWith.status).toBe(307);
       expect(new URL(homeWith.headers.get("location")!).pathname).toBe(
         "/login",
@@ -184,8 +182,6 @@ describe.each([
       );
       expect(dWith.status).toBe(307);
       expect(dWithout.status).toBe(307);
-      // N5 part 2 (AL-2671): a person the donor app cannot serve lands on
-      // /no-access in one step, never on /.
       expect(new URL(dWith.headers.get("location")!).pathname).toBe(
         "/no-access",
       );
@@ -244,8 +240,6 @@ describe.each([
       expect(state.sessionReads).toBe(0);
       expect(state.lookupClients).toBe(0);
 
-      // N5 part 2 (AL-2671): a request with no host names no Core name, so
-      // it is refused like an organization's name.
       for (const path of ["/", "/donor-dashboard"]) {
         await expectRefused(
           await donorModule.proxy(donorRequest(null, path)),

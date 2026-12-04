@@ -193,8 +193,6 @@ describe("on: hostile paths", () => {
     },
   );
 
-  // N5 part 2 (AL-2671): an account path, however it is spelled, is refused
-  // on an organization's name before the lookup.
   it("refuses percent-encoded and trailing-slash account paths on site-a before the lookup, while admitting /LOGIN and /loginx as website", async () => {
     state.userId = USER_D;
     state.rows = [D_A, D_B];
@@ -222,8 +220,6 @@ describe("on: hostile paths", () => {
     }
   });
 
-  // N5 part 2 (AL-2671): a name with no website surface serves nothing, so
-  // bare-b refuses /privacy/ after its lookup; site-a forwards it.
   it("on bare-b refuses /%2fprivacy with zero lookups, refuses website bypasses and /privacy/, and site-a forwards /privacy/", async () => {
     state.lookups = [];
     state.sessionReads = 0;
@@ -416,8 +412,6 @@ describe("on: hostile paths", () => {
         expect(state.lookups, hostilePath).toEqual([BARE_B]);
         expect(state.sessionReads, hostilePath).toBe(0);
       } else {
-        // N5 part 2 (AL-2671): an account form is refused on every
-        // organization's name before the lookup.
         state.userId = USER_D;
         state.rows = [D_A, D_B];
         for (const host of [SITE_A, BARE_B]) {

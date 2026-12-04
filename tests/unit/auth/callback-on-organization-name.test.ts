@@ -1,7 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// N5 part 2 invariant 2 (AL-2671): both callbacks refuse an organization's
-// name before `exchangeCodeForSession`, behind the proxies' own refusal.
 const exchanges = vi.hoisted(() => ({ count: 0 }));
 
 vi.mock("@asym/database/supabase/server", () => ({

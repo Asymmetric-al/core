@@ -254,8 +254,6 @@ describe.each(MODES)(
       " ops.example:3130",
       "x.ops.example:3130",
     ])("refuses the unlisted host %j before any session read", async (host) => {
-      // N5 part 2 (AL-2671): a host that is not Core's name is an
-      // organization's name, refused with 404 before anything else runs.
       const core = isCoreName(host.trim(), process.env);
       for (const path of ["/operator", "/operator/does-not-exist"]) {
         const response = await proxy(request(mode, path, { host }));
@@ -279,9 +277,6 @@ describe.each(MODES)(
       expectNoSessionRead();
     });
 
-    // N5 part 2 (AL-2671): with OPERATIONS_NAMES unset the operations host
-    // is no longer one of Core's names, so it is refused as an
-    // organization's name, 404, in both modes.
     it("refuses every host while OPERATIONS_NAMES is unset", async () => {
       vi.stubEnv("OPERATIONS_NAMES", "");
       await expectSameAs(

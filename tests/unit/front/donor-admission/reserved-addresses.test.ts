@@ -77,8 +77,6 @@ vi.mock("@supabase/supabase-js", () => ({
   },
 }));
 
-// N5 part 2: Core own donor name; an organization name refuses all of
-// these before this rule (organization-name-refusals.test.ts).
 const CORE_DONOR = "localhost:25160";
 
 const donorModule = await import("../../../../apps/donor/proxy");
@@ -192,8 +190,6 @@ describe.each([
       await expectCheckoutConfigPassed();
     });
 
-    // 2960's follow-up, item 4 (N5 part 2, change 8): off mode tested the
-    // raw pathname, so a reserved name's transport spelling was forwarded.
     it.each([
       "/give.segments/_tree.segment",
       "/give.segments/_tree.segment.rsc",

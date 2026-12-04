@@ -263,8 +263,6 @@ describe("on: an operations address admits sign-in, and nothing else, unstamped"
       ),
       "forwarded elsewhere",
     );
-    // N5 part 2 (AL-2671): a name that is not Core's is an organization's
-    // name, refused with 404 before any session read.
     const unlisted = await proxy(
       onRequest("/login", { host: "unlisted.test" }),
     );

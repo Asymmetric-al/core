@@ -189,7 +189,6 @@ function runVerifier(
         public_execute: false,
         anon_execute: true,
       },
-      // AL-2671, N5 part 2 PR 1: the website hand-off's anonymous read.
       {
         function: "public.check_website_hand_off(p_site_id uuid, p_host text)",
         schema: "public",

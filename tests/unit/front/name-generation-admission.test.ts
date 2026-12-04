@@ -308,12 +308,6 @@ afterAll(() => {
 
 const CLIENT = { [NAME_GEN]: "6", [CLAIM]: "6" };
 
-// N5 part 2 (AL-2671) retired the on-mode half of this file: Mission Control
-// and the missionary workspace are admitted on Core's own names only, which no
-// lookup answers, so they carry no name generation and no stale-tab check.
-// An organization's stamp is refused before any lookup or session read
-// (organization-name-refusals.test.ts). What stays is the off-mode guard.
-
 describe.each([
   ["unset", undefined],
   ["0", "0"],

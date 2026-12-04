@@ -234,12 +234,6 @@ afterAll(() => {
   vi.unstubAllGlobals();
 });
 
-// N5 part 2 (AL-2671) retired the on-mode half of this file: an address
-// without the organization's ID was served only on an organization's name,
-// which Mission Control and the missionary workspace no longer serve. On
-// Core's names the address names the organization (dashboard-admission.test.ts).
-// What stays is the off-mode guard.
-
 describe("off: every case above is as today (guards)", () => {
   async function plain(path: string) {
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", "0");

@@ -111,10 +111,6 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-// N5 part 2 (AL-2671): an organization's name serves its website and nothing
-// else. Sign-in, sign-up, recovery, the callbacks, the dashboard, the API and
-// every other account path are refused there before the lookup, with no home
-// read and no session read; there is no redirect to a home name any more.
 const ACCOUNT_PATHS = [
   "/login",
   "/register",
@@ -222,7 +218,6 @@ describe("AL-2681 PR 2b item zero 3: the giving routes on a website-only name, b
     }
   });
 
-  // N5 part 2 (AL-2671): a name with no website surface serves no giving.
   it("on, giving open: an account-only home refuses the checkout", async () => {
     openGiving();
     const proxy = await freshProxy();
@@ -259,8 +254,6 @@ describe("AL-2681 PR 2b item zero 3: the giving routes on a website-only name, b
     expect(res.headers.get("x-middleware-next")).toBe("1");
   });
 
-  // N5 part 2 (AL-2671): signed-in giving lives on Core's name only; an
-  // organization's name refuses the closed checkout outright.
   it("guard: off, giving closed: a signed-out visitor to the checkout on Core's name is sent to sign-in with the gift kept, and refused on an organization's name", async () => {
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", "");
     const proxy = await freshProxy();
@@ -281,9 +274,6 @@ describe("AL-2681 PR 2b item zero 3: the giving routes on a website-only name, b
 const GENERATION = "x-asym-name-generation";
 const DOORWAY = `/auth/link/${"a".repeat(43)}`;
 
-// N5 part 2 (AL-2671): the doorway, recovery, registration and the change of
-// e-mail live on Core's names only. On an organization's name, a home among
-// them, they are refused before the lookup and carry nothing.
 describe("AL-2671 N4 2a: the donor doorway and the recovery request on an organization's name", () => {
   it("on a home, the doorway and the recovery request are refused before the lookup", async () => {
     for (const [path, method] of [

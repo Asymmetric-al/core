@@ -385,8 +385,6 @@ describe("dashboard admission when switch is ON (N5 part 2: the stamp names Core
     expect(changed.status).toBe(403);
   });
 
-  // N5 part 2 (AL-2671): the front's origin is Core's own name, which names
-  // no organization, so the address names it: /<A>~finance.
   it("admits <A>~<sub-role> under /admin with document scope /<A>~finance on Core's name", async () => {
     state.userId = USER;
     state.rows = [

@@ -12,13 +12,7 @@ import { signFrontStamp } from "../../../packages/auth/front";
 
 import type { Answer, Init } from "./donor-admission/fixtures";
 
-// N5 part 2 invariant 2 and section 4 tests 1-2 (AL-2671): every name that
-// is not Core's own refuses sign-in, callbacks, session routes and signed-in
-// pages with 404, no-store and no cookie, before any rewrite, redirect,
-// lookup or session read; public pages stay anonymous.
-
 vi.hoisted(() => {
-  // Guest giving open, as on a live website (read when the proxy loads).
   process.env.GUEST_GIVING_ENABLED = "true";
   process.env.TURNSTILE_SECRET_KEY = "1x0000000000000000000000000000000AA";
   process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY = "1x00000000000000000000AA";
@@ -141,8 +135,6 @@ const JSON_POST: Init = {
   body: "{}",
 };
 
-// Every protected class of section 3, invariant 2, with the forms a browser
-// or the framework can send.
 const DONOR_PROTECTED: Array<[string, Init]> = [
   ["/login", {}],
   ["/login?next=%2Fdonor-dashboard", {}],
@@ -357,8 +349,6 @@ describe.each(["off", "on"] as const)(
           if (mode === "on") {
             await expectRefusedFirst(response, `${mode} ${name} ${origin}`);
           } else {
-            // With the switch off the stamp means nothing and the app's own
-            // name (Core development here) decides.
             expect(response.status, `${name} ${origin}`).not.toBe(500);
           }
         }

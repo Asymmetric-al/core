@@ -134,10 +134,6 @@ function expectRefused(response: Response, label: string, status = 404) {
   expect(rewrite(response), label).toBeNull();
 }
 
-// N5 part 2 (AL-2671): the front admits a dashboard on Core's own names only,
-// by the one Core-name rule and with no lookup. An organization's name, ready
-// or active, home or not, reaches neither Mission Control nor the missionary
-// workspace, and the lookup's answer or failure never decides it.
 const CORE = "give.asymmetric.al";
 
 describe("on: the front admits a dashboard on Core's name only, with no lookup", () => {

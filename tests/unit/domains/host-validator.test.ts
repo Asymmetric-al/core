@@ -363,8 +363,6 @@ describe("N5 PR 1 domain host, TXT, reason and reserved-host validation", () => 
       "prod-core.custom-core.org",
     ];
 
-    // N5 part 2: only Core's own names are Core names. The special-use
-    // suffixes and foreign previews are not, and stay unclaimable.
     const NOT_CORE = new Set([
       "demo.localhost",
       "vercel.app",

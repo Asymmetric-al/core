@@ -125,9 +125,6 @@ describe("on: host handling, lookup unavailability, dashboard handoff and no cro
     }
   });
 
-  // N5 part 2 (AL-2671): sign-in, session pages and the API are refused on
-  // an organization's name before the lookup, so its failure never reaches
-  // them.
   it("refuses session paths with 404 before the lookup, even while it is unavailable", async () => {
     state.answer = () => ({ data: null, error: { message: "down" } });
     for (const path of ["/login", "/donor-dashboard", "/api/profile"]) {
@@ -156,9 +153,6 @@ describe("on: host handling, lookup unavailability, dashboard handoff and no cro
     expect(state.lookups).toEqual([HOME_A]);
   });
 
-  // N5 part 2 (AL-2671): the front routes /admin and /missionary only on
-  // Core's names; on an organization's name they are refused before any
-  // lookup or rewrite.
   it("routes /admin/... and /missionary/... through routeToDashboard on Core's name, with no lookup", async () => {
     for (const [path, upstream] of [
       ["/admin/donors", "http://localhost:25161/admin/donors"],
