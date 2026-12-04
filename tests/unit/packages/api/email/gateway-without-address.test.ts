@@ -26,6 +26,15 @@ describe("AL-2681 P3 F6: withoutAddress takes every address out of an error text
     ).toBe("Giver <[address]> bounced; also [address]");
   });
 
+  it("removes an address whose domain is a bracketed literal", () => {
+    expect(withoutAddress("Refused giver@[192.0.2.10] for this send")).toBe(
+      "Refused [address] for this send",
+    );
+    expect(
+      withoutAddress("Refused <giver@[IPv6:2001:db8::1]>; and a@[10.0.0.1]."),
+    ).toBe("Refused <[address]>; and [address].");
+  });
+
   it("leaves a text with no address as it is, and passes no text through", () => {
     expect(withoutAddress("The provider did not answer")).toBe(
       "The provider did not answer",
