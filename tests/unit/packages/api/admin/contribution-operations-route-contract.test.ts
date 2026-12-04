@@ -315,6 +315,35 @@ describe("admin/contribution-operations GET payload projections", () => {
     },
   );
 
+  it("lists the receipt corrections a viewer with no delivery option can only request, whose approver chooses; none for a viewer with an option (AL-2681)", () => {
+    const view = (viewerCapabilities: string[]) =>
+      buildContributionReceiptDeliveryView({
+        policy: resolveTenantReceiptDeliveryPolicy(null),
+        donor: { email: "donor@example.com", doNotEmail: false },
+        viewerCapabilities,
+        receiptStatus: "pending",
+        approvalPolicy: resolveCorrectionApprovalPolicy({
+          suppressed_gates: ["fund_correction"],
+        }),
+      });
+
+    const requester = view([
+      "contributions.view_detail",
+      "contributions.request_corrections",
+    ]);
+    expect(requester.options.some((option) => option.available)).toBe(false);
+    expect(requester).toMatchObject({
+      requireDeliveryAction: true,
+      approverChoosesFor: ["amount_correction"],
+    });
+    expect(
+      view([
+        "contributions.request_corrections",
+        "contributions.manage_receipts",
+      ]).approverChoosesFor,
+    ).toEqual([]);
+  });
+
   it("keeps the concurrency revision stable when display-only receipt fields change", () => {
     const baseline = buildContributionDetail(
       detailInputWithCorrectionRequests([pendingRequest]),
