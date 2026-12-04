@@ -1,6 +1,8 @@
 import { type NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { mailRpc } from "./mail-gateway-emulation";
+
 const {
   getAuthContextMock,
   requireRoleMock,
@@ -159,12 +161,16 @@ function createRequest(body: unknown): NextRequest {
 }
 
 describe("api/email/templates/test-send", () => {
+  let logs: Array<Record<string, unknown>>;
+
   beforeEach(() => {
     vi.clearAllMocks();
     // Default: recipient is not a donor and not suppressed -> gate allows.
     consentState.donor = null;
     consentState.suppressions = [];
-    vi.spyOn(globalThis.crypto, "randomUUID").mockReturnValue("uuid-1234");
+    vi.spyOn(globalThis.crypto, "randomUUID").mockReturnValue(
+      "00000000-0000-4000-8000-000000001234",
+    );
     getAuthContextMock.mockResolvedValue({
       tenantId: "tenant_1",
       profileId: "profile_1",
@@ -187,8 +193,17 @@ describe("api/email/templates/test-send", () => {
       messageId: "msg_1",
       correlationId: "corr_1",
     });
+    logs = [];
+    const world = { logs, gift: () => undefined };
     getAdminClientMock.mockReturnValue({
-      client: { from: fromMock },
+      client: {
+        from: fromMock,
+        rpc: async (name: string, args: Record<string, unknown>) =>
+          (await mailRpc(world, name, args)) ?? {
+            data: null,
+            error: { code: "42883", message: name },
+          },
+      },
       error: null,
     });
   });
@@ -216,23 +231,69 @@ describe("api/email/templates/test-send", () => {
         subject: "Hello {{first_name}}",
         html: "<p>Hello Jordan</p>",
         text: "Hello Jordan",
-        idempotencyKey: "template-test-send/tenant_1/draft/uuid-1234",
-        customArgs: expect.objectContaining({
-          source: "email_studio_template_test_send",
-          builder: "react_email",
-        }),
+        idempotencyKey:
+          "template-test-send/tenant_1/draft/00000000-0000-4000-8000-000000001234",
       }),
     );
-    expect(insertMock).toHaveBeenCalledWith(
+    expect(insertMock).not.toHaveBeenCalled();
+    expect(logs).toEqual([
       expect.objectContaining({
         tenant_id: "tenant_1",
-        template_builder: "react_email",
+        purpose: "test_send",
+        source_kind: "test_request",
+        recipient_kind: "typed",
+        recipient_id: "profile_1",
+        status: "sent",
         metadata: expect.objectContaining({
           source: "email_studio_template_test_send",
+          builder: "react_email",
           mergeTags: ["first_name"],
         }),
       }),
+    ]);
+    expect(JSON.stringify(logs)).not.toContain("recipient@example.com");
+  });
+
+  it("takes the transactional rule for a campaign test: an address that opted out of marketing email still gets it", async () => {
+    consentState.donor = { do_not_email: true, do_not_contact: false };
+
+    const response = await POST(
+      createRequest({
+        toEmail: "recipient@example.com",
+        subject: "Hello",
+        html: '<p>Hello</p><a href="{{unsubscribe_link}}">Unsubscribe</a>',
+        text: "Hello. Unsubscribe: {{unsubscribe_link}}",
+        messageType: "marketing",
+      }),
     );
+
+    expect(response.status).toBe(200);
+    expect(sendEmailMock).toHaveBeenCalledOnce();
+  });
+
+  it("refuses an address whose donor asked for no contact, and says why", async () => {
+    consentState.donor = { do_not_email: false, do_not_contact: true };
+
+    const response = await POST(
+      createRequest({
+        toEmail: "recipient@example.com",
+        subject: "Hello",
+        html: "<p>Hello</p>",
+        text: "Hello",
+      }),
+    );
+    const body = await response.json();
+
+    expect(response.status).toBe(422);
+    expect(body.code).toBe("consent_do_not_contact");
+    expect(sendEmailMock).not.toHaveBeenCalled();
+    expect(logs).toEqual([
+      expect.objectContaining({
+        purpose: "test_send",
+        status: "suppressed",
+        error_code: "do_not_contact",
+      }),
+    ]);
   });
 
   it("refuses to test-send to a suppressed address without calling Resend", async () => {
@@ -254,5 +315,8 @@ describe("api/email/templates/test-send", () => {
     expect(body.code).toBe("consent_suppressed");
     expect(sendEmailMock).not.toHaveBeenCalled();
     expect(insertMock).not.toHaveBeenCalled();
+    expect(logs).toEqual([
+      expect.objectContaining({ purpose: "test_send", status: "suppressed" }),
+    ]);
   });
 });

@@ -1,0 +1,213 @@
+import { randomUUID } from "node:crypto";
+
+import pg from "pg";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+
+import {
+  ADMIN_URL,
+  IN_MIGRATE_JOB,
+  MAIL_PART_WAIT_MS,
+  accepted,
+  holdMailPart,
+  mailDeps,
+  mailSide,
+  noAnswer,
+  provider,
+  recordsOf,
+  releaseMailPart,
+  removeMailSides,
+  serviceClient,
+  type MailSide,
+} from "./wp8b-3-p3-harness";
+import {
+  deliverMail,
+  mailClient,
+  type MailSubmission,
+} from "../../../../packages/api/src/email/gateway";
+import { runMailPart } from "../../../../packages/api/src/email/mail-part";
+
+it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+  "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
+  () => expect(ADMIN_URL).not.toBe(""),
+);
+
+describe.skipIf(!ADMIN_URL)(
+  "AL-2681 WP8b 3 P3b: a test send and an operator notification each have one delivery record (real stack)",
+  () => {
+    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const sides: MailSide[] = [];
+    const side = async (label: string) => {
+      const made = await mailSide(db, label);
+      sides.push(made);
+      return made;
+    };
+    const mailPart = (deps: ReturnType<typeof mailDeps>) =>
+      runMailPart({
+        supabaseAdmin: serviceClient(ADMIN_URL) as never,
+        deps,
+        limit: 200,
+      });
+    const callsFor = (p: ReturnType<typeof provider>, s: MailSide) =>
+      p.calls.filter((c) =>
+        String(c.options.idempotencyKey ?? "").includes(s.tenant),
+      );
+    const testSend = (s: MailSide, asker: string): MailSubmission => {
+      const request = randomUUID();
+      return {
+        tenantId: s.tenant,
+        purpose: "test_send",
+        source: { kind: "test_request", id: request },
+        stagedGiftId: null,
+        recipient: {
+          kind: "typed",
+          id: asker,
+          email: s.email,
+          name: null,
+          donorId: null,
+        },
+        submissionKey: `test-send/${s.tenant}/${request}`,
+        followUp: false,
+        metadata: { source: "admin_test_send" },
+        content: () => ({
+          subject: "Resend connection test",
+          html: "<p>Resend integration is active</p>",
+          text: "Resend integration is active",
+        }),
+      };
+    };
+
+    beforeAll(async () => {
+      vi.stubGlobal("fetch", () => {
+        throw new Error("Unexpected external fetch in realstack test");
+      });
+      await db.connect();
+      await holdMailPart(db);
+    }, MAIL_PART_WAIT_MS);
+
+    afterAll(async () => {
+      vi.unstubAllGlobals();
+      try {
+        if (sides.length > 0) await removeMailSides(db, sides);
+      } finally {
+        try {
+          await releaseMailPart(db);
+        } finally {
+          await db.end();
+        }
+      }
+    });
+
+    it("a test send's record names the asker as a typed recipient and holds no address; left unanswered, the mail schedule never takes it up, and it expires unknown", async () => {
+      const s = await side("TestSend");
+      const asker = randomUUID();
+      const first = provider([noAnswer()]);
+      const outcome = await deliverMail(
+        mailClient(serviceClient(ADMIN_URL)),
+        testSend(s, asker),
+        mailDeps(ADMIN_URL, first.send),
+      );
+      expect(outcome).toMatchObject({ called: true, status: "submitting" });
+      const [record] = await recordsOf(db, s.tenant);
+      expect(record).toMatchObject({
+        purpose: "test_send",
+        source_kind: "test_request",
+        recipient_kind: "typed",
+        recipient_id: asker,
+        staged_gift_id: null,
+      });
+      expect(JSON.stringify(record)).not.toContain(s.email);
+      await db.query(
+        "UPDATE public.email_send_logs SET claimed_at = pg_catalog.clock_timestamp() - INTERVAL '30 minutes' WHERE id = $1",
+        [record!.id],
+      );
+      const part = provider();
+      await mailPart(mailDeps(ADMIN_URL, part.send));
+      expect(callsFor(part, s)).toHaveLength(0);
+      expect((await recordsOf(db, s.tenant))[0]).toMatchObject({
+        status: "submitting",
+      });
+      await db.query(
+        "UPDATE public.email_send_logs SET requested_at = pg_catalog.clock_timestamp() - INTERVAL '24 hours' WHERE id = $1",
+        [record!.id],
+      );
+      const later = provider();
+      await mailPart(mailDeps(ADMIN_URL, later.send));
+      expect(callsFor(later, s)).toHaveLength(0);
+      expect((await recordsOf(db, s.tenant))[0]).toMatchObject({
+        status: "unknown",
+      });
+    });
+
+    it("a test send to an address whose donor asked for no contact makes no call and leaves a suppressed record", async () => {
+      const s = await side("TestSendRefused");
+      await db.query(
+        "UPDATE public.donors SET do_not_contact = true WHERE id = $1",
+        [s.donor],
+      );
+      const p = provider();
+      const outcome = await deliverMail(
+        mailClient(serviceClient(ADMIN_URL)),
+        testSend(s, randomUUID()),
+        mailDeps(ADMIN_URL, p.send),
+      );
+      expect(p.calls).toHaveLength(0);
+      expect(outcome).toMatchObject({
+        called: false,
+        status: "suppressed",
+        errorCode: "do_not_contact",
+      });
+      expect(await recordsOf(db, s.tenant)).toEqual([
+        expect.objectContaining({ purpose: "test_send", status: "suppressed" }),
+      ]);
+    });
+
+    it("an operator notification's record names the notification and the recipient's profile, and its key is the notification's", async () => {
+      const s = await side("Notice");
+      const notification = randomUUID();
+      const profile = randomUUID();
+      const p = provider([accepted()]);
+      const outcome = await deliverMail(
+        mailClient(serviceClient(ADMIN_URL)),
+        {
+          tenantId: s.tenant,
+          purpose: "operator_notification",
+          source: { kind: "operator_notification", id: notification },
+          stagedGiftId: null,
+          recipient: {
+            kind: "profile",
+            id: profile,
+            email: s.email,
+            name: null,
+            donorId: null,
+          },
+          submissionKey: `eve-notification/${s.tenant}/${notification}`,
+          followUp: false,
+          metadata: {
+            source: "eve_operator_notification",
+            notificationId: notification,
+          },
+          content: () => ({
+            subject: "Eve operator notification",
+            html: "<p>Finding</p>",
+            text: "Finding",
+          }),
+        },
+        mailDeps(ADMIN_URL, p.send),
+      );
+      expect(outcome).toMatchObject({ called: true, status: "sent" });
+      expect(p.calls[0]!.options.idempotencyKey).toBe(
+        `eve-notification/${s.tenant}/${notification}`,
+      );
+      expect(await recordsOf(db, s.tenant)).toEqual([
+        expect.objectContaining({
+          purpose: "operator_notification",
+          source_kind: "operator_notification",
+          source_id: notification,
+          recipient_kind: "profile",
+          recipient_id: profile,
+          status: "sent",
+        }),
+      ]);
+    });
+  },
+);
