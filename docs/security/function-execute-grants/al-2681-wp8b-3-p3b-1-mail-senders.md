@@ -6,9 +6,10 @@
 
 `20261213010000_wp8b_3_p3b_1_mail_senders.sql` replaces the claim of the mail
 gateway with the same signature, mode and grants. For a gift's first receipt
-it takes the gift's row FOR KEY SHARE, so a correction and a claim of the same
-gift never pass each other, and it withholds the receipt (`receipt_superseded`)
-once the gift has an applied correction that changes what a receipt shows: the
-corrected receipt replaces it. The migration revokes `PUBLIC`, `anon`,
-`authenticated` and `service_role` by name before granting. No grant on any
-table changes.
+it reads the gift's row FOR KEY SHARE, so a correction and a claim of the same
+gift never pass each other. It withholds the receipt (`gift_refunded`) when
+the gift reads refunded, however late the refund came after the caller's own
+check, and (`receipt_superseded`) once the gift has an applied correction that
+changes what a receipt shows: the corrected receipt replaces it. The
+migration revokes `PUBLIC`, `anon`, `authenticated` and `service_role` by name
+before granting. No grant on any table changes.

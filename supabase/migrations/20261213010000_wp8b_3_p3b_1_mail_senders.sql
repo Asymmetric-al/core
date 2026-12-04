@@ -1,19 +1,22 @@
 -- WP8b pull request 3, P3b-1 (AL-2681): the claim of a delivery record knows
--- when a gift's first receipt was replaced by its corrected receipt.
+-- when a gift's first receipt was replaced by its corrected receipt, and
+-- when the gift was refunded after the receipt was checked.
 --
 -- 1. public.mail_delivery_claim(tenant, record, digest, consent, refusal
 --    message, withhold) is replaced, with the same signature and grants.
---    For a record of purpose receipt it first takes the gift's row FOR KEY
+--    For a record of purpose receipt it first reads the gift's row FOR KEY
 --    SHARE, after the record's own row lock and before its clock: a
 --    correction holds that row FOR UPDATE until it commits, so a claim and a
---    correction of the same gift never pass each other. Once the gift's
---    donation has an applied correction that changes what a receipt shows
---    (its effective values name amountCents, fundId, missionaryId,
---    designationLines or paymentStatus, as computeReceiptAffectedFields
---    reads them), the first receipt is never sent: the claim withholds it
---    under receipt_superseded, as it withholds a refunded gift (pending
---    becomes not_sent, submitting becomes unknown), and the gift is left as
---    it is. The corrected receipt is the donor's mail.
+--    correction of the same gift never pass each other. A gift that reads
+--    refunded is withheld under gift_refunded, however late the refund came
+--    after the caller's own check. Once the gift's donation has an applied
+--    correction that changes what a receipt shows (its effective values name
+--    amountCents, fundId, missionaryId, designationLines or paymentStatus,
+--    as computeReceiptAffectedFields reads them), the first receipt is never
+--    sent: the claim withholds it under receipt_superseded. A withheld
+--    record that was pending becomes not_sent and one left submitting
+--    becomes unknown; the gift is left as it is. The corrected receipt is
+--    the donor's mail.
 --
 -- Locks: CREATE OR REPLACE FUNCTION takes no table lock. lock_timeout = '5s'.
 --
@@ -57,6 +60,7 @@ DECLARE
   v_error TEXT;
   v_withhold TEXT := p_withhold;
   v_donation UUID;
+  v_gift_status TEXT;
 BEGIN
   IF (p_consent IS NOT NULL AND (
     pg_catalog.jsonb_typeof(p_consent) IS DISTINCT FROM 'object'
@@ -80,7 +84,7 @@ BEGIN
   END IF;
 
   IF v_row.purpose = 'receipt' AND v_row.staged_gift_id IS NOT NULL THEN
-    SELECT g.donation_id INTO v_donation
+    SELECT g.donation_id, g.status INTO v_donation, v_gift_status
       FROM public.staged_gifts AS g
      WHERE g.tenant_id = p_tenant_id
        AND g.id = v_row.staged_gift_id
@@ -106,6 +110,10 @@ BEGIN
   END IF;
 
   v_repeat := v_row.status = 'submitting';
+
+  IF v_withhold IS NULL AND v_gift_status = 'refunded' THEN
+    v_withhold := 'gift_refunded';
+  END IF;
 
   IF v_withhold IS NULL AND v_donation IS NOT NULL AND EXISTS (
     SELECT 1

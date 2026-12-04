@@ -243,10 +243,20 @@ async function claim(world: MailWorld, args: Row): Promise<Answer> {
   });
   if (!claimable) return unclaimed();
   const repeat = row.status === "submitting";
-  if (typeof args.p_withhold === "string") {
+  const refunded =
+    row.purpose === "receipt" &&
+    Boolean(row.staged_gift_id) &&
+    world.gift(row.tenant_id, row.staged_gift_id)?.status === "refunded";
+  const withhold =
+    typeof args.p_withhold === "string"
+      ? args.p_withhold
+      : refunded
+        ? "gift_refunded"
+        : null;
+  if (withhold !== null) {
     await writeLog(world, row, {
       status: repeat ? "unknown" : "not_sent",
-      error_code: args.p_withhold,
+      error_code: withhold,
       error_message: null,
     });
     const answer = unclaimed();
