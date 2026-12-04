@@ -51,9 +51,9 @@ import { postAuthorName } from "../../../../packages/database/hooks/donor-feed-p
 import { createGraphQLHandler } from "../../../../packages/graphql/handler";
 
 import type { Person } from "./worker-record.postgrest-fixture";
+import type * as InvitationLinkModule from "../../../../packages/api/src/auth/invitation-link";
 import type * as AuthModule from "../../../../packages/auth/context";
 import type * as EnvModule from "../../../../packages/env";
-import type * as InvitationLinkModule from "../../../../packages/api/src/auth/invitation-link";
 import type { DocRaptorClient } from "@asym/docraptor-client";
 import type pg from "pg";
 
