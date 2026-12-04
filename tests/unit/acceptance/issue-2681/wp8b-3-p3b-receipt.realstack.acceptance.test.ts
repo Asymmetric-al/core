@@ -412,5 +412,33 @@ describe.skipIf(!ADMIN_URL)(
         error_code: "receipt_superseded",
       });
     });
+
+    describe("the claim and the settle", () => {
+      it("a refund that lands after the take-up's check and before its claim is seen in the claim: no call, and the record reads not_sent under gift_refunded", async () => {
+        const s = await side("RefundLate");
+        const first = await ended(s);
+        await age(first.id, "pending", null);
+        const part = provider();
+        const deps = mailDeps(ADMIN_URL, part.send);
+        await mailPart({
+          ...deps,
+          evaluateConsent: async (input) => {
+            if (input.tenantId === s.tenant) {
+              await db.query(
+                "UPDATE public.staged_gifts SET status = 'refunded' WHERE id = $1",
+                [s.gift],
+              );
+            }
+            return deps.evaluateConsent(input);
+          },
+        });
+        expect(callsFor(part, s)).toHaveLength(0);
+        expect((await firstReceipts(s))[0]).toMatchObject({
+          id: first.id,
+          status: "not_sent",
+          error_code: "gift_refunded",
+        });
+      });
+    });
   },
 );
