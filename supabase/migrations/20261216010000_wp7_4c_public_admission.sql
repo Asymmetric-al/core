@@ -22,12 +22,23 @@
 --    returns no Site, generation, status or name. The donor proxy reads it
 --    with the anonymous key, so it is on docs/security/anon-definer-allowlist
 --    .json; anon holds no grant on the tables beneath it.
+-- 3. private.normalize_site_page_path also reserves care, funds, projects
+--    and workers, the first segments both link parsers never read as a page,
+--    so a publish refuses a page there as it refuses one under any other
+--    reserved name, and admission (2.) never admits one. Live page heads
+--    already under those names are counted in a NOTICE and left in place:
+--    a migration that stopped on them would stop a release half way, and
+--    staff can withdraw them. The count query is in the step.
 --
--- Locks: CREATE FUNCTION only; no table lock.
+-- Locks: CREATE FUNCTION and CREATE OR REPLACE FUNCTION; the count reads
+-- public.site_release_heads once (ACCESS SHARE).
 -- The way back (no rollback file ships; turn PUBLIC_RELEASES_ENABLED off
 -- first, then run by hand):
 --   DROP FUNCTION public.admit_public_request(text, text);
 --   DROP FUNCTION private.site_release_servable(uuid, uuid[], uuid[], text);
+--   then re-create private.normalize_site_page_path(TEXT) as
+--   20261202011100_wp7_3_publish_commands.sql defines it, with CREATE OR
+--   REPLACE FUNCTION.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
@@ -142,5 +153,75 @@ REVOKE ALL ON FUNCTION public.admit_public_request(text, text)
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.admit_public_request(text, text)
   TO anon, authenticated, service_role;
+
+CREATE OR REPLACE FUNCTION private.normalize_site_page_path(p_slug TEXT)
+RETURNS TEXT
+LANGUAGE plpgsql
+IMMUTABLE
+PARALLEL SAFE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+DECLARE
+  v_segments TEXT[];
+  v_seg TEXT;
+  v_first TEXT;
+  v_deeper BOOLEAN;
+BEGIN
+  IF p_slug IS NULL
+     OR p_slug = ''
+     OR pg_catalog.octet_length(p_slug) > 200 THEN
+    RETURN NULL;
+  END IF;
+  IF p_slug = 'home' THEN
+    RETURN '/' COLLATE "C";
+  END IF;
+  IF pg_catalog.left(p_slug, 1) = '/' OR pg_catalog.right(p_slug, 1) = '/' THEN
+    RETURN NULL;
+  END IF;
+  v_segments := pg_catalog.string_to_array(p_slug, '/');
+  IF pg_catalog.cardinality(v_segments) < 1 OR pg_catalog.cardinality(v_segments) > 10 THEN
+    RETURN NULL;
+  END IF;
+  FOREACH v_seg IN ARRAY v_segments LOOP
+    IF v_seg IS NULL
+       OR pg_catalog.char_length(v_seg) < 1
+       OR pg_catalog.char_length(v_seg) > 80
+       OR (v_seg COLLATE "C") !~ '^[a-z0-9]+(-[a-z0-9]+)*$' THEN
+      RETURN NULL;
+    END IF;
+  END LOOP;
+  v_first := v_segments[1];
+  v_deeper := pg_catalog.cardinality(v_segments) > 1;
+  IF v_first = ANY (ARRAY[
+       '_next', 'admin', 'api', 'auth', 'care', 'checkout', 'cookies',
+       'donor-dashboard', 'forgot-password', 'funds', 'help', 'home',
+       'invite', 'lang', 'login', 'maplibre', 'missionary', 'no-access',
+       'privacy', 'projects', 'register', 'sign', 'terms', 'web-studio',
+       'workers'
+     ])
+     OR (v_first = 'give' AND v_deeper) THEN
+    RETURN NULL;
+  END IF;
+  RETURN ('/' || p_slug) COLLATE "C";
+END;
+$$;
+ALTER FUNCTION private.normalize_site_page_path(TEXT) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.normalize_site_page_path(TEXT) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION private.normalize_site_page_path(TEXT) TO tenant_guard;
+
+DO $count$
+DECLARE
+  v_heads integer;
+BEGIN
+  SELECT pg_catalog.count(*)::integer
+    INTO v_heads
+    FROM public.site_release_heads AS h
+   WHERE h.status = 'live'
+     AND h.doc_kind = 'page'
+     AND pg_catalog.split_part(h.path, '/', 2) IN ('care', 'funds', 'projects', 'workers');
+  RAISE NOTICE '% live page heads sit under care, funds, projects or workers: left in place, never admitted.', v_heads;
+END
+$count$;
 
 COMMIT;
