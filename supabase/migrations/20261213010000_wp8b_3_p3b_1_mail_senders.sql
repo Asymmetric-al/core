@@ -13,14 +13,16 @@
 --    schedule's take-up (take_up true) a gift that reads refunded is
 --    withheld under gift_refunded, however late the refund came after the
 --    take-up's own check; a staff send keeps its own rule and may still send
---    it. Once the gift's donation has an applied
---    correction that changes what a receipt shows (its effective values name
---    amountCents, fundId, missionaryId, designationLines or paymentStatus,
---    as computeReceiptAffectedFields reads them), the first receipt is never
---    sent: the claim withholds it under receipt_superseded. A withheld
---    record that was pending becomes not_sent and one left submitting
---    becomes unknown; the gift is left as it is. The corrected receipt is
---    the donor's mail. A claim that is granted also answers its claimed_at.
+--    it. Once the gift's donation has a corrected receipt (a row of
+--    contribution_receipt_snapshots, e-mail or PDF, made for an applied
+--    correction of that donation), the first receipt is never sent: the
+--    claim withholds it under receipt_superseded. A correction that made no
+--    corrected receipt (one from a build before this file, or one that
+--    needed none) withholds nothing, and the first receipt goes when it
+--    falls due. A withheld record that was pending becomes not_sent and one
+--    left submitting becomes unknown; the gift is left as it is. The
+--    corrected receipt is the donor's mail. A claim that is granted also
+--    answers its claimed_at.
 -- 2. public.mail_delivery_settle(tenant, record, outcome, message id, error
 --    code, error message) is dropped and replaced by the same function with
 --    a seventh argument, claimed_at (default NULL), with the same mode and
@@ -163,14 +165,14 @@ BEGIN
 
   IF v_withhold IS NULL AND v_donation IS NOT NULL AND EXISTS (
     SELECT 1
-      FROM public.contribution_adjustments AS a
-     WHERE a.tenant_id = p_tenant_id
+      FROM public.contribution_receipt_snapshots AS s
+      JOIN public.contribution_adjustments AS a
+        ON a.tenant_id = s.tenant_id
+       AND a.id = s.adjustment_id
+     WHERE s.tenant_id = p_tenant_id
+       AND s.donation_id = v_donation
        AND a.donation_id = v_donation
        AND a.status = 'applied'
-       AND pg_catalog.jsonb_exists_any(
-         a.effective_values,
-         ARRAY['amountCents', 'fundId', 'missionaryId', 'designationLines', 'paymentStatus']
-       )
   ) THEN
     v_withhold := 'receipt_superseded';
   END IF;

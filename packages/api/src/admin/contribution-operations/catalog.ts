@@ -280,13 +280,17 @@ export function correctionReplacesReceipt(
   return receiptStatus === "sent" || firstReceiptNotGone(receiptStatus);
 }
 
-export function giftTakesCorrectedReceipt(gift: {
-  stagedGift?: unknown;
-  shared: { receiptStatus?: string | null; paymentStatus?: string | null };
-}): boolean {
-  return (
-    gift.shared.receiptStatus === "sent" ||
-    (Boolean(gift.stagedGift) && gift.shared.paymentStatus !== "refunded")
+export function giftTakesCorrectedReceipt(
+  gift: {
+    stagedGift?: { status?: string | null } | null;
+    shared: { receiptStatus?: string | null; paymentStatus?: string | null };
+  },
+  after: { paymentStatus?: string } = {},
+): boolean {
+  if (gift.shared.receiptStatus === "sent") return true;
+  if (!gift.stagedGift || gift.stagedGift.status === "refunded") return false;
+  return isCompletedContributionPaymentStatus(
+    after.paymentStatus ?? gift.shared.paymentStatus ?? null,
   );
 }
 

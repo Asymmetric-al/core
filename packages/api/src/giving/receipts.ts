@@ -1,6 +1,11 @@
 import { loadStagedGiftById } from "./staged-gifts";
 import { UNPOSTED_LINE_BASED_RECEIPT_REASON } from "../admin/contribution-operations/catalog";
 import {
+  deriveEffectiveContribution,
+  mapContributionAdjustmentRow,
+  type ContributionAdjustmentRecord,
+} from "../admin/contribution-shared/effective-values";
+import {
   defaultMailDependencies,
   deliverMail,
   mailClient,
@@ -311,7 +316,50 @@ export async function receiptRecipientDonorId(input: {
   return gift.donorId;
 }
 
-type ReceiptGift = Awaited<ReturnType<typeof loadStagedGiftById>>;
+type ReceiptGift = Awaited<ReturnType<typeof loadStagedGiftById>> & {
+  corrections?: ContributionAdjustmentRecord[];
+  correctedPaymentStatus?: string | null;
+};
+
+function correctedAt(gift: ReceiptGift, at: Date | null) {
+  return deriveEffectiveContribution({
+    original: {
+      amountCents: gift.amount,
+      fundId: gift.fundId,
+      missionaryId: gift.missionaryId,
+      paymentStatus: "",
+    },
+    adjustments: (gift.corrections ?? []).filter(
+      (correction) =>
+        at === null || new Date(correction.createdAt).getTime() <= at.getTime(),
+    ),
+  }).effective;
+}
+
+async function loadReceiptGift(input: {
+  supabaseAdmin: SupabaseAdminClient;
+  tenantId: string;
+  stagedGiftId: string;
+}): Promise<ReceiptGift> {
+  const gift = await loadStagedGiftById(input);
+  const { data, error } = await input.supabaseAdmin
+    .from("contribution_adjustments")
+    .select("status, effective_values, created_at")
+    .eq("tenant_id", gift.tenantId)
+    .eq("donation_id", gift.donationId)
+    .eq("status", "applied")
+    .order("created_at", { ascending: true });
+  if (error) throw new Error(error.message);
+  const corrections = (Array.isArray(data) ? data : [])
+    .filter(isRecord)
+    .map(mapContributionAdjustmentRow);
+  if (corrections.length === 0) return gift;
+  const corrected = { ...gift, corrections };
+  return {
+    ...corrected,
+    correctedPaymentStatus: correctedAt(corrected, null).paymentStatus || null,
+  };
+}
 
 async function receiptRecipient(
   supabaseAdmin: SupabaseAdminClient,
@@ -344,7 +392,7 @@ function receiptSubmission(
       donationId: gift.donationId,
       stagedGiftId: gift.id,
       donorName: donor.name,
-      amount: gift.amount,
+      amount: correctedAt(gift, requestedAt).amountCents,
       currency: gift.currency,
       receiptDate: requestedAt,
     });
@@ -371,8 +419,14 @@ export type ReceiptWithheld = "gift_refunded" | "gift_not_posted";
 export function receiptWithheld(gift: {
   intakeFormat?: string | null;
   status: string;
+  correctedPaymentStatus?: string | null;
 }): ReceiptWithheld | null {
-  if (gift.status === "refunded") return "gift_refunded";
+  if (
+    gift.status === "refunded" ||
+    gift.correctedPaymentStatus === "refunded"
+  ) {
+    return "gift_refunded";
+  }
   if (gift.intakeFormat === "line_based" && gift.status !== "posted") {
     return "gift_not_posted";
   }
@@ -385,7 +439,7 @@ export async function sendStagedGiftReceipt(input: {
   stagedGiftId: string;
   mail?: MailDependencies;
 }): Promise<ReceiptSendResult> {
-  const gift = await loadStagedGiftById(input);
+  const gift = await loadReceiptGift(input);
   if (gift.intakeFormat === "line_based" && receiptWithheld(gift) !== null) {
     throw new ApiHttpError(409, UNPOSTED_LINE_BASED_RECEIPT_REASON);
   }
@@ -405,7 +459,7 @@ export async function rebuildStagedGiftReceipt(input: {
   | { withheld: ReceiptWithheld; submission: null }
   | { withheld: null; submission: MailSubmission }
 > {
-  const gift = await loadStagedGiftById(input);
+  const gift = await loadReceiptGift(input);
   const withheld = receiptWithheld(gift);
   if (withheld !== null) return { withheld, submission: null };
   return {

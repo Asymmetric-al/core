@@ -1688,6 +1688,7 @@ async function replayReceipt(input: {
   requested: ReceiptDeliverySelection | null;
   snapshotContent: ReceiptSnapshotContentV1;
   check: (selection: ReceiptDeliverySelection) => Promise<string | null>;
+  missingChoice: () => Promise<string | null>;
 }): Promise<ReceiptDeliveryOutcome | null> {
   const base = {
     affectedFields: input.affectedFields,
@@ -1735,6 +1736,8 @@ async function replayReceipt(input: {
   }
   if (!input.receiptAffected) return null;
   if (!input.selection) {
+    const refusal = await input.missingChoice();
+    if (refusal) throw new ApiHttpError(400, refusal);
     return {
       ...base,
       status: "deferred",
@@ -1751,6 +1754,21 @@ async function replayReceipt(input: {
     return { ...base, status: "blocked", reason: blocked, snapshotId: null };
   }
   return runReceiptDelivery({ ...input, selection: input.selection });
+}
+
+function missingChoiceRefusal(input: {
+  affectedFields: string[];
+  receiptNotGone: boolean;
+  policyRequires: boolean;
+}): string | null {
+  const fields = input.affectedFields.join(", ");
+  if (input.receiptNotGone) {
+    return `This correction changes receipt fields (${fields}). ${FIRST_RECEIPT_NOT_GONE_REASON}`;
+  }
+  if (input.policyRequires) {
+    return `This correction changes receipt fields (${fields}) and your organization requires choosing an updated receipt action (email or PDF) before completing it.`;
+  }
+  return null;
 }
 
 type ApplyAdjustmentLockedRow = {
@@ -1880,7 +1898,7 @@ export async function applyContributionCorrection(input: {
   const affectedFields = computeReceiptAffectedFields(effectiveValues);
   const receiptAffected =
     correctionReplacesReceipt(before.shared.receiptStatus) &&
-    giftTakesCorrectedReceipt(before) &&
+    giftTakesCorrectedReceipt(before, effectiveValues) &&
     affectedFields.length > 0;
   const receiptNotGone =
     receiptAffected && firstReceiptNotGone(before.shared.receiptStatus);
@@ -1905,19 +1923,14 @@ export async function applyContributionCorrection(input: {
       }),
     });
 
-    if (!deliverySelection && receiptNotGone) {
-      throw new ApiHttpError(
-        400,
-        `This correction changes receipt fields (${affectedFields.join(", ")}). ${FIRST_RECEIPT_NOT_GONE_REASON}`,
-      );
-    }
-
-    if (!deliverySelection && receiptContext.policy.requireDeliveryAction) {
-      throw new ApiHttpError(
-        400,
-        `This correction changes receipt fields (${affectedFields.join(", ")}) and your organization requires choosing an updated receipt action (email or PDF) before completing it.`,
-      );
-    }
+    const refusal = deliverySelection
+      ? null
+      : missingChoiceRefusal({
+          affectedFields,
+          receiptNotGone,
+          policyRequires: receiptContext.policy.requireDeliveryAction,
+        });
+    if (refusal) throw new ApiHttpError(400, refusal);
 
     if (deliverySelection) {
       validateReceiptDeliverySelection({
@@ -2017,6 +2030,22 @@ export async function applyContributionCorrection(input: {
               }),
               check: (selection) =>
                 deliveryBlock(selection, detail.stagedGift?.id ?? null),
+              missingChoice: async () =>
+                missingChoiceRefusal({
+                  affectedFields,
+                  receiptNotGone,
+                  policyRequires: (
+                    await loadReceiptDeliveryContext({
+                      supabaseAdmin: input.supabaseAdmin,
+                      tenantId: input.tenantId,
+                      donorId: await receiptRecipientDonorId({
+                        supabaseAdmin: input.supabaseAdmin,
+                        tenantId: input.tenantId,
+                        stagedGiftId: detail.stagedGift?.id ?? null,
+                      }),
+                    })
+                  ).policy.requireDeliveryAction,
+                }),
             })
           : null,
     };
