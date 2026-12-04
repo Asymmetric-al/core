@@ -12,7 +12,6 @@ import {
   refusal,
   role,
   staff,
-  type Side,
   type Staff,
 } from "../issue-2681/wp8a-rest1-harness";
 
@@ -41,8 +40,7 @@ describe.skipIf(!ADMIN_URL)(
       callerB: Staff;
     };
 
-    const staffOf = (side: Tenant) =>
-      staff(db, { tenant: side.tenant } as Side, "finance");
+    const staffOf = (side: Tenant) => staff(db, side, "finance");
 
     const claiming = (who: Staff, tenant: string) => ({
       "x-asym-tenant": tenant,

@@ -9,9 +9,11 @@ const historical =
   /^docs\/ops\/(?:phase-(?:evidence|assessments|handoffs)|deployment-reports)\//;
 const chosenFiles = String.raw`\s+(?:--\s+)?(?!-)(?:<[^>\s]+>|[\w.@-]*\/\S*|\S+\.(?:test|spec)\.[cm]?[jt]sx?)`;
 const wholeSuiteRun = String.raw`\bbun run (?:test:unit:feedback|test:acceptance|check|(?:test:unit|test:e2e(?::strict)?)(?!${chosenFiles}))(?![\w:-])|(?<![\w./@-])(?:bunx )?vitest(?:\s+run)?(?!\s+run\b)(?![\w.:/-])(?!${chosenFiles})`;
+const fullPreflight = String.raw`\bbun run ci:preflight(?!\s+--\s+--fast)(?![\w:-])`;
 const wholeSuite = new RegExp(wholeSuiteRun);
+const wholeRunCommand = new RegExp(`${fullPreflight}|${wholeSuiteRun}`);
 const whole = new RegExp(
-  String.raw`\bbun run ci:preflight(?!\s+--\s+--fast)(?![\w:-])|${wholeSuiteRun}|\b(?:[Ff]ull (?:local )?(?:profile|preflight)|[Ww]hole (?:unit |acceptance )?suite)\b`,
+  String.raw`${fullPreflight}|${wholeSuiteRun}|\b(?:[Ff]ull (?:local )?(?:profile|preflight)|[Ww]hole (?:unit |acceptance )?suite)\b`,
 );
 const beforePrPhrase =
   /(before|prior to) (opening |submitting |marking )?((the|a|your|each|every) )?(PR|pull request|handback)|pre-PR|PR[- ]read(y|iness)|pull.request readiness|for (a |each )?pull request/;
@@ -43,7 +45,10 @@ function unscopedWholeSuiteRuns(contents: string) {
       comment = line && `${comment} ${line}`;
     } else if (fenced || /^`[^`]+`$/.test(line)) {
       const context = `${introduction} ${comment} ${line}`;
-      if (wholeSuite.test(line) && !leftToCiOrAnUnsharedMachine.test(context))
+      if (
+        wholeRunCommand.test(line) &&
+        !leftToCiOrAnUnsharedMachine.test(context)
+      )
         hits.push(index + 1);
       comment = "";
     } else if (line) {
@@ -153,6 +158,12 @@ describe("local checks before a pull request", () => {
     ["- Run `bun run test:e2e` only on a\n  machine you do not share.", []],
     ["On a machine you do not share:\n\n```bash\nbun run test:unit\n```", []],
     ["Use Vitest through the committed scripts or `bunx vitest`.", []],
+    [
+      "Run the local checks:\n\n```sh\nbun run ci:preflight -- --full\n```",
+      [4],
+    ],
+    ["Run the local checks:\n\n```sh\nbun run ci:preflight\n```", [4]],
+    ["Run the local checks:\n\n```sh\nbun run ci:preflight -- --fast\n```", []],
   ])("reports the lines of unscoped whole-suite runs in %s", (doc, lines) => {
     expect(unscopedWholeSuiteRuns(doc)).toEqual(lines);
   });
