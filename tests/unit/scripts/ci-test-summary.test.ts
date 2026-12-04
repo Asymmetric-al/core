@@ -208,7 +208,7 @@ it("counts a serial case that passed and was skipped when its group was retried 
 it("reports a browser run cut off by its global timeout as incomplete", () => {
   const { status, text } = runBrowserFixture(
     "core-browser-timedout-",
-    "globalTimeout: 2000",
+    "globalTimeout: 4000",
     [
       'test("quick", () => {});',
       'test("outlives the run", () => new Promise((resolve) => setTimeout(resolve, 20000)));',

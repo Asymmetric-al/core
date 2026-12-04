@@ -318,11 +318,14 @@ describe("AL-2676 (record row WP2c, WP3): the donor app mounts only what a donor
 
   it("the donor app mounts no /api/posts item route under any segment name", () => {
     const app = "apps/donor/app";
-    const routes = globSync("**/route.{ts,tsx,js,jsx}", {
+    const scanned = globSync("**/route.{ts,tsx,js,jsx}", {
       cwd: resolve(import.meta.dirname, "../../../..", app),
       followSymlinks: true,
-    })
-      .map((route) => route.split(sep).join("/"))
+    }).map((route) => route.split(sep).join("/"));
+    expect(scanned, "the scan must find the donor posts list route").toContain(
+      "api/posts/route.ts",
+    );
+    const routes = scanned
       .filter((route) => {
         const segments = route.split("/").slice(0, -1);
         const pathname = segments

@@ -2,7 +2,15 @@ import { createAuthMiddleware } from "@asym/auth/middleware";
 import { resolveUserRoleFromDatabase } from "@asym/auth/resolve-user-role";
 import { describe, expect, it, vi } from "vitest";
 
-vi.mock("@asym/auth/middleware", () => ({ createAuthMiddleware: vi.fn() }));
+import type * as AuthMiddleware from "@asym/auth/middleware";
+
+vi.mock("@asym/auth/middleware", async (importOriginal) => {
+  const actual = await importOriginal<typeof AuthMiddleware>();
+  return {
+    ...actual,
+    createAuthMiddleware: vi.fn(actual.createAuthMiddleware),
+  };
+});
 
 const { isMissionaryRoleGatePublicPath, MISSIONARY_PUBLIC_ROUTES } =
   await import("../../../../apps/missionary/lib/route-policy");
