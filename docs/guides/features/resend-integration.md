@@ -99,7 +99,12 @@ complaint, or a manual block). A donor record that shares the address does not
 stop them, whether it asked for no contact or opted out of email, and neither
 does a marketing opt-out. A consent read that fails makes no call and opens no
 record; the notification records `consent_read_failed` and is retried on its
-usual schedule.
+usual schedule. A notification whose call had no answer is retried as its
+record's take-up under the same key: the next attempt is due eleven minutes
+after the outcome, past the claim's ten minutes. An attempt that the claim
+refuses because the earlier call is still inside those ten minutes makes no
+call, and the notification is put back, due eleven minutes later, without
+counting an attempt.
 
 `POST /api/email/webhooks/resend` verifies Svix signatures before branching by
 event type and persisting event/suppression/inbound metadata.

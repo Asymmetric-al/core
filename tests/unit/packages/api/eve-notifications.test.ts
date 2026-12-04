@@ -1,3 +1,5 @@
+import { randomBytes } from "node:crypto";
+
 import { createServiceEveAuditIdentity } from "@asym/api/eve/audit";
 import {
   createEveNotificationChannelDefaults,
@@ -9,12 +11,10 @@ import {
   resolveEveNotificationAttemptState,
   sendEveNotificationEmail,
 } from "@asym/api/eve/notifications";
-import { randomBytes } from "node:crypto";
-
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { encryptResendApiKey } from "../../../../packages/api/src/email/crypto";
 import { mailRpc } from "./email/mail-gateway-emulation";
+import { encryptResendApiKey } from "../../../../packages/api/src/email/crypto";
 
 import type { EveEngineeringFinding } from "@asym/api/eve/engineering-monitors";
 import type { EveGovernanceSnapshot } from "@asym/api/eve/governance";

@@ -45,6 +45,18 @@
 --    operator notification (purpose operator_notification) comes from the
 --    assistant's notification record (source kind operator_notification)
 --    and names the recipient's profile.
+-- 4. public.defer_eve_notification_attempt(tenant, notification, lease
+--    token, next attempt, response class) is new, SECURITY INVOKER, and
+--    executable by service_role only. It puts a notification that the
+--    current sweep leased back as it was before the lease (pending when it
+--    has made no attempt yet, retryable_failed otherwise), due at the time
+--    given, without counting an attempt and without an attempt row. The
+--    delivery calls it only when the mail claim refused the notification's
+--    record because the earlier call is still inside the claim's ten
+--    minutes: nothing was called, and the next attempt is the record's
+--    take-up under the same key. It changes only a row still leased under
+--    that token, and raises stale_eve_notification_lease otherwise, as
+--    public.complete_eve_notification_attempt does.
 --
 -- Locks: CREATE OR REPLACE FUNCTION and DROP FUNCTION take no table lock.
 -- The two ALTER TABLE statements take ACCESS EXCLUSIVE on email_send_logs
@@ -53,7 +65,8 @@
 -- this file calls the claim and the settle with named arguments only, which
 -- reach the new functions with take_up false and claimed_at NULL: its
 -- claims behave as before, its sent is kept, and its other outcomes leave
--- the record to the take-up. It opens neither of the two new kinds.
+-- the record to the take-up. It opens neither of the two new kinds and
+-- never calls the deferral.
 --
 -- Recovery. Every statement can run again. This file has committed when this
 -- read-only check is true (false, never an error, before it has):
@@ -67,6 +80,7 @@
 -- and operator notifications is rolled back:
 --   BEGIN;
 --   SET LOCAL lock_timeout = '5s';
+--   DROP FUNCTION public.defer_eve_notification_attempt(uuid, uuid, uuid, timestamptz, text);
 --   DROP FUNCTION public.mail_delivery_settle(uuid, uuid, text, text, text, text, timestamptz);
 --   DROP FUNCTION public.mail_delivery_claim(uuid, uuid, text, jsonb, text, text, boolean);
 --   ALTER TABLE public.email_send_logs
@@ -79,7 +93,8 @@
 -- email_send_logs_purpose_check and email_send_logs_gateway_record_check,
 -- each with NOT VALID added, then COMMIT. Records already withheld keep
 -- their status and code; records of the two new kinds stay as they are,
--- and no new one can be opened.
+-- and no new one can be opened. A notification put back by the deferral
+-- is an ordinary pending or retryable_failed notification.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -402,6 +417,42 @@ ALTER TABLE public.email_send_logs
         AND pg_catalog.strpos(consent::TEXT, '@') = 0
       )
     );
+
+CREATE OR REPLACE FUNCTION public.defer_eve_notification_attempt(
+  p_tenant_id UUID,
+  p_notification_id UUID,
+  p_lease_token UUID,
+  p_next_attempt_at TIMESTAMPTZ,
+  p_provider_response_class TEXT
+) RETURNS VOID
+LANGUAGE plpgsql
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+BEGIN
+  IF p_tenant_id IS NULL OR p_notification_id IS NULL OR p_lease_token IS NULL
+     OR p_next_attempt_at IS NULL THEN
+    RAISE EXCEPTION 'invalid_eve_notification_deferral' USING ERRCODE = '22023';
+  END IF;
+  UPDATE public.eve_notification_records AS r
+     SET status = CASE WHEN r.attempt_count = 0 THEN 'pending' ELSE 'retryable_failed' END,
+         next_attempt_at = p_next_attempt_at,
+         provider_response_class = pg_catalog.left(p_provider_response_class, 100),
+         lease_token = NULL,
+         lease_expires_at = NULL,
+         updated_at = pg_catalog.now()
+   WHERE r.tenant_id = p_tenant_id
+     AND r.id = p_notification_id
+     AND r.status = 'sending'
+     AND r.lease_token = p_lease_token;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'stale_eve_notification_lease';
+  END IF;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.defer_eve_notification_attempt(UUID, UUID, UUID, TIMESTAMPTZ, TEXT) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.defer_eve_notification_attempt(UUID, UUID, UUID, TIMESTAMPTZ, TEXT) TO service_role;
 
 COMMIT;
 

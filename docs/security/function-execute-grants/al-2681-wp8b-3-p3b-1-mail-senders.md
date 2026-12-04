@@ -6,6 +6,7 @@
 | `public.mail_delivery_claim(uuid, uuid, text, jsonb, text, text, boolean)`     | INVOKER  | `postgres` (owner), `service_role` |
 | `public.mail_delivery_settle(uuid, uuid, text, text, text, text)`              | INVOKER  | none (dropped)                     |
 | `public.mail_delivery_settle(uuid, uuid, text, text, text, text, timestamptz)` | INVOKER  | `postgres` (owner), `service_role` |
+| `public.defer_eve_notification_attempt(uuid, uuid, uuid, timestamptz, text)`   | INVOKER  | `postgres` (owner), `service_role` |
 
 `20261213010000_wp8b_3_p3b_1_mail_senders.sql` drops the six-argument claim of
 the mail gateway and creates it again with a seventh argument, `take_up`
@@ -20,6 +21,11 @@ it. A granted claim also answers its `claimed_at`. The same file drops the
 six-argument settle and creates it again with a seventh argument,
 `claimed_at` (default NULL), with the same mode and grantees: failed, unknown
 and uncertain change a record only while it is submitting under that claim,
-and sent is kept from any caller. The migration revokes `PUBLIC`, `anon`,
-`authenticated` and `service_role` by name before granting. No grant on any
-table changes.
+and sent is kept from any caller. It creates
+`public.defer_eve_notification_attempt`, which puts a notification the
+current sweep leased back as it was before the lease, due at the given time,
+without counting an attempt: the delivery calls it only when the mail claim
+refused the notification's record because the earlier call is still inside
+the claim's ten minutes. It changes only a row still leased under the given
+token. The migration revokes `PUBLIC`, `anon`, `authenticated` and
+`service_role` by name before granting. No grant on any table changes.

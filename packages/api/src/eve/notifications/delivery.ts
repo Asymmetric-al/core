@@ -25,6 +25,7 @@ import { createEveNotificationChannelDefaults } from "./registry";
 import {
   completeEveNotificationAttempt,
   createEveNotificationRecord,
+  deferEveNotificationAttempt,
   ensureEveNotificationChannelConfigs,
   listEveNotificationRecipients,
   loadEveNotificationChannels,
@@ -48,6 +49,7 @@ interface ProviderOutcome {
   messageId?: string;
   errorCode?: string;
   suppressed?: true;
+  deferred?: true;
   waitSeconds?: number;
 }
 
@@ -89,6 +91,7 @@ export function resolveEveNotificationAttemptState(input: {
 export interface EveNotificationDeliveryDependencies {
   sendEmail?: typeof sendEmail;
   fetchDiscord?: typeof fetch;
+  now?: () => Date;
 }
 
 function notificationIdentity(input: {
@@ -354,6 +357,15 @@ function providerOutcomeOf(outcome: MailOutcome): ProviderOutcome {
       };
     case "pending":
     case "submitting":
+      if (outcome.status === "submitting" && !outcome.called)
+        return {
+          success: false,
+          retryable: true,
+          deferred: true,
+          responseClass: "provider_call_in_window",
+          errorCode: "provider_call_in_window",
+          waitSeconds: MAIL_TAKE_UP_WAIT_SECONDS,
+        };
       return {
         success: false,
         retryable: true,
@@ -461,6 +473,7 @@ async function sendEmailProvider(input: {
   recipient: EveNotificationRecipient;
   send: typeof sendEmail;
   supabaseAdmin: AdminSupabaseClient;
+  now: () => Date;
 }): Promise<ProviderOutcome> {
   const { data: settings, error } = await input.supabaseAdmin
     .from("tenant_email_settings")
@@ -493,6 +506,7 @@ async function sendEmailProvider(input: {
       replyToEmail: settings.reply_to_email ?? null,
     },
     supabaseAdmin: input.supabaseAdmin,
+    now: input.now,
   });
 }
 
@@ -506,6 +520,7 @@ export async function deliverEveNotificationRecord(input: {
   supabaseAdmin: AdminSupabaseClient;
   dependencies?: EveNotificationDeliveryDependencies;
 }): Promise<void> {
+  const clock = input.dependencies?.now ?? (() => new Date());
   const gate = evaluateEveNotificationGate({
     config: input.config,
     expiresAt: input.record.deliveryExpiresAt,
@@ -594,6 +609,7 @@ export async function deliverEveNotificationRecord(input: {
             recipient: recipient!,
             send: input.dependencies?.sendEmail ?? sendEmail,
             supabaseAdmin: input.supabaseAdmin,
+            now: clock,
           });
   } catch {
     outcome = {
@@ -628,11 +644,35 @@ export async function deliverEveNotificationRecord(input: {
     });
     return;
   }
+  const outcomeAt = clock();
+  if (outcome.deferred) {
+    await deferEveNotificationAttempt({
+      nextAttemptAt: new Date(
+        outcomeAt.getTime() + (outcome.waitSeconds ?? 0) * 1_000,
+      ).toISOString(),
+      providerResponseClass: outcome.responseClass,
+      record: input.record,
+      supabaseAdmin: input.supabaseAdmin,
+    });
+    await auditNotification({
+      action: "notification.delivery_deferred",
+      evidence: {
+        attempt: input.record.attemptCount + 1,
+        channel: input.record.channel,
+        providerResponseClass: outcome.responseClass,
+      },
+      identity: input.identity,
+      recordId: input.record.id,
+      result: "skipped",
+      supabaseAdmin: input.supabaseAdmin,
+    });
+    return;
+  }
   const attemptsAfter = input.record.attemptCount + 1;
   const attempt = resolveEveNotificationAttemptState({
     attemptCount: input.record.attemptCount,
     maxAttempts: input.config.maxAttempts,
-    now: input.now,
+    now: outcomeAt,
     outcome,
     retryBaseSeconds: input.config.retryBaseSeconds,
   });
