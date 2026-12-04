@@ -238,6 +238,80 @@ describe("N5 PR 1 signed domain probe (R1)", () => {
     expect(adminRes.headers.get(DOMAIN_PROBE_DIGEST_HEADER)).toBeNull();
   });
 
+  it("with paths on, a ready home name answers 404 no-store on every staff and missionary path before its name is looked up or a session read (issue 2877 item 75)", async () => {
+    state.resolveRows = [
+      {
+        tenant_id: "00000000-0000-4000-8000-0000000000a1",
+        site_id: "00000000-0000-4000-8000-00000000c0c1",
+        generation: 42,
+        surfaces: ["website"],
+        state: "active",
+        is_home: true,
+      },
+    ];
+    for (const pathname of [
+      "/admin",
+      "/admin/login",
+      "/admin/auth/callback",
+      "/admin/api/admin/domains",
+      `/admin${DOMAIN_PROBE_PATH}`,
+      "/missionary",
+      "/missionary/login",
+      "/api/auth/sign-in",
+      "/donor-dashboard",
+    ]) {
+      const res = await donorProxy(
+        new NextRequest(`https://${HOST}${pathname}`, {
+          method: "GET",
+          headers: { host: HOST },
+        }),
+      );
+      expect(res.status, pathname).toBe(404);
+      expect(res.headers.get("cache-control"), pathname).toBe("no-store");
+      expect(res.headers.get("set-cookie"), pathname).toBeNull();
+      expect(res.headers.get("x-middleware-rewrite"), pathname).toBeNull();
+    }
+    expect(state.resolveCalls).toBe(0);
+    expect(state.sessionReads).toBe(0);
+  });
+
+  it.each([undefined, "1"] as const)(
+    "a routed path in another case, such as /Login, on an organization's name answers 404 no-store before its name is looked up, paths=%s (issue 2671 carry item 10)",
+    async (mode) => {
+      vi.stubEnv("CORE_SERVE_UNDER_PATHS", mode);
+      state.resolveRows = [
+        {
+          tenant_id: "00000000-0000-4000-8000-0000000000a1",
+          site_id: "00000000-0000-4000-8000-00000000c0c1",
+          generation: 42,
+          surfaces: ["website"],
+          state: "active",
+          is_home: true,
+        },
+      ];
+      for (const pathname of [
+        "/Login",
+        "/LOGIN",
+        "/Register",
+        "/Auth/callback",
+        "/Donor-Dashboard",
+        "/Checkout",
+      ]) {
+        const res = await donorProxy(
+          new NextRequest(`https://${HOST}${pathname}`, {
+            method: "GET",
+            headers: { host: HOST },
+          }),
+        );
+        expect(res.status, pathname).toBe(404);
+        expect(res.headers.get("cache-control"), pathname).toBe("no-store");
+        expect(res.headers.get("set-cookie"), pathname).toBeNull();
+      }
+      expect(state.resolveCalls).toBe(0);
+      expect(state.sessionReads).toBe(0);
+    },
+  );
+
   it("refuses a generation mismatch when verifying the response digest and supports key rotation via previousKey", async () => {
     const now = Date.now();
     const probeA = await signDomainProbe({
