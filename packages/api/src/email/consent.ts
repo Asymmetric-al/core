@@ -178,12 +178,11 @@ async function loadEveryDonorAtAddress(
       : [],
     ...loginIds.map((loginId) => ownDonorOf(input, loginId)),
   ]);
-  const found = new Map(reads.flat().map((row) => [asString(row.id), row]));
-  if (found.size === 0) return null;
-  const donors = [...found.values()];
+  const rows = reads.flat();
+  if (rows.length === 0) return null;
   return {
-    doNotEmail: donors.some((row) => asBooleanFlag(row.do_not_email)),
-    doNotContact: donors.some((row) => asBooleanFlag(row.do_not_contact)),
+    doNotEmail: rows.some((row) => asBooleanFlag(row.do_not_email)),
+    doNotContact: rows.some((row) => asBooleanFlag(row.do_not_contact)),
   };
 }
 
