@@ -1,0 +1,734 @@
+import pg from "pg";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+
+import {
+  ADMIN_URL,
+  IN_MIGRATE_JOB,
+  MAIL_PART_WAIT_MS,
+  accepted,
+  giftReceipt,
+  holdMailPart,
+  mailDeps,
+  mailSide,
+  noAnswer,
+  provider,
+  recordsOf,
+  refused,
+  releaseMailPart,
+  removeMailSides,
+  serviceClient,
+  type MailSide,
+} from "./wp8b-3-p3-harness";
+import { runMailPart } from "../../../../packages/api/src/email/mail-part";
+import {
+  sendStagedGiftReceipt,
+  sendUpdatedReceiptSnapshotEmail,
+} from "../../../../packages/api/src/giving/receipts";
+
+import type { ReceiptSnapshotContentV1 } from "../../../../packages/api/src/admin/contribution-operations/receipt-delivery";
+
+it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+  "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
+  () => expect(ADMIN_URL).not.toBe(""),
+);
+
+describe.skipIf(!ADMIN_URL)(
+  "AL-2681 WP8b 3 P3b: a correction made before the first receipt went replaces it, and the donor gets one mail with the corrected amount (real stack)",
+  () => {
+    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const sides: MailSide[] = [];
+    const side = async (label: string) => {
+      await db.query("BEGIN");
+      let made: MailSide;
+      try {
+        made = await mailSide(db, label);
+        await db.query("COMMIT");
+      } catch (error) {
+        await db.query("ROLLBACK");
+        throw error;
+      }
+      sides.push(made);
+      return made;
+    };
+    const staffSend = (s: MailSide, deps: ReturnType<typeof mailDeps>) =>
+      sendStagedGiftReceipt({
+        supabaseAdmin: serviceClient(ADMIN_URL) as never,
+        tenantId: s.tenant,
+        stagedGiftId: s.gift,
+        mail: deps,
+      });
+    const mailPart = (deps: ReturnType<typeof mailDeps>) =>
+      runMailPart({
+        supabaseAdmin: serviceClient(ADMIN_URL) as never,
+        deps,
+        limit: 200,
+      });
+    const callsFor = (p: ReturnType<typeof provider>, s: MailSide) =>
+      p.calls.filter((c) =>
+        String(c.options.idempotencyKey ?? "").includes(s.tenant),
+      );
+    const firstReceipts = async (s: MailSide) =>
+      (await recordsOf(db, s.tenant)).filter((r) => r.purpose === "receipt");
+    const ended = async (s: MailSide) => {
+      await staffSend(s, mailDeps(ADMIN_URL, provider([noAnswer()]).send));
+      const [record] = await firstReceipts(s);
+      expect(record?.status).toBe("submitting");
+      return record!;
+    };
+    const age = async (
+      id: unknown,
+      status: "pending" | "submitting",
+      claimedMinutes: number | null,
+      requestedMinutes = 40,
+    ) => {
+      await db.query(
+        `UPDATE public.email_send_logs
+            SET status = $2,
+                requested_at = pg_catalog.clock_timestamp() - pg_catalog.make_interval(mins => $4::INTEGER),
+                claimed_at = CASE WHEN $3::INTEGER IS NULL THEN NULL
+                                  ELSE pg_catalog.clock_timestamp() - pg_catalog.make_interval(mins => $3::INTEGER) END
+          WHERE id = $1`,
+        [id, status, claimedMinutes, requestedMinutes],
+      );
+    };
+    const serviceSession = async () => {
+      const c = new pg.Client({ connectionString: ADMIN_URL });
+      try {
+        await c.connect();
+        await c.query("BEGIN");
+        await c.query("SET LOCAL ROLE service_role");
+      } catch (error) {
+        await c.end().catch(() => undefined);
+        throw error;
+      }
+      return c;
+    };
+    const rpcIn = async (
+      c: pg.Client,
+      name: string,
+      params: Record<string, unknown>,
+    ) => {
+      const entries = Object.entries(params);
+      const args = entries
+        .map(([key], index) => `${key} => $${index + 1}`)
+        .join(", ");
+      const values = entries.map(([, value]) =>
+        value !== null && typeof value === "object"
+          ? JSON.stringify(value)
+          : value,
+      );
+      return (
+        (await c.query(`SELECT public.${name}(${args}) AS res`, values)).rows[0]
+          ?.res ?? null
+      );
+    };
+    const correctIn = async (c: pg.Client, s: MailSide, cents: number) =>
+      (
+        await c.query(
+          `SELECT adjustment_id FROM public.apply_contribution_adjustment_locked(
+             $1::uuid, $2::uuid, 'amount_correction', $3::jsonb,
+             'Corrected amount', NULL, 'contribution_hub', 'rev', NULL
+           )`,
+          [s.tenant, s.donation, JSON.stringify({ amountCents: cents })],
+        )
+      ).rows[0].adjustment_id as string;
+    const correct = async (s: MailSide, cents: number) => {
+      const c = await serviceSession();
+      try {
+        const id = await correctIn(c, s, cents);
+        await c.query("COMMIT");
+        return id;
+      } finally {
+        await c.end();
+      }
+    };
+    const correctedAmount = async (adjustmentId: string) =>
+      Number(
+        (
+          await db.query(
+            "SELECT effective_values->>'amountCents' AS cents FROM public.contribution_adjustments WHERE id = $1",
+            [adjustmentId],
+          )
+        ).rows[0].cents,
+      );
+    const contentOf = (
+      s: MailSide,
+      adjustmentId: string,
+      cents: number,
+    ): ReceiptSnapshotContentV1 => ({
+      version: 1,
+      donationId: s.donation,
+      donorName: "Giver",
+      giftDate: "2026-12-01",
+      currencyCode: "USD",
+      effective: {
+        amountCents: cents,
+        fundId: null,
+        missionaryId: null,
+        paymentStatus: "completed",
+      },
+      designationLines: [],
+      affectedFields: ["amount"],
+      adjustmentId,
+      generatedAt: new Date().toISOString(),
+    });
+    const snapshot = async (
+      s: MailSide,
+      adjustmentId: string,
+      kind: "email" | "pdf",
+    ) => {
+      const cents = await correctedAmount(adjustmentId);
+      const c = await serviceSession();
+      try {
+        const row = (
+          await c.query(
+            `SELECT outcome, snapshot_id
+               FROM public.claim_correction_receipt_snapshot($1::uuid, $2::uuid, $3::uuid, $4::text, $5::jsonb, true, 300000)`,
+            [
+              s.tenant,
+              s.donation,
+              adjustmentId,
+              kind,
+              JSON.stringify(contentOf(s, adjustmentId, cents)),
+            ],
+          )
+        ).rows[0] as { outcome: string; snapshot_id: string | null };
+        await c.query("COMMIT");
+        return row;
+      } finally {
+        await c.end();
+      }
+    };
+    const storedContent = async (snapshotId: string) =>
+      (
+        await db.query(
+          "SELECT content FROM public.contribution_receipt_snapshots WHERE id = $1",
+          [snapshotId],
+        )
+      ).rows[0].content as ReceiptSnapshotContentV1;
+    const sendCorrected = async (
+      s: MailSide,
+      adjustmentId: string,
+      snapshotId: string,
+      deps: ReturnType<typeof mailDeps>,
+    ) =>
+      sendUpdatedReceiptSnapshotEmail({
+        supabaseAdmin: serviceClient(ADMIN_URL) as never,
+        tenantId: s.tenant,
+        stagedGiftId: s.gift,
+        snapshotId,
+        content: await storedContent(snapshotId),
+        mail: deps,
+        beforeSend: async () => {
+          const { data } = await serviceClient(ADMIN_URL).rpc(
+            "check_correction_receipt_claim_current",
+            {
+              p_tenant_id: s.tenant,
+              p_donation_id: s.donation,
+              p_adjustment_id: adjustmentId,
+              p_snapshot_id: snapshotId,
+            },
+          );
+          return data === true;
+        },
+      });
+    const correctWithReceipt = async (s: MailSide, cents: number) => {
+      const adjustment = await correct(s, cents);
+      const made = await snapshot(s, adjustment, "email");
+      expect(made.outcome).toBe("proceed");
+      return { adjustment, snapshotId: made.snapshot_id! };
+    };
+    const correctedMail = async (
+      s: MailSide,
+      corrected: { adjustment: string; snapshotId: string },
+    ) => {
+      const p = provider([accepted()]);
+      const answer = await sendCorrected(
+        s,
+        corrected.adjustment,
+        corrected.snapshotId,
+        mailDeps(ADMIN_URL, p.send),
+      );
+      return { answer, calls: callsFor(p, s) };
+    };
+    const waitersOn = async (c: pg.Client) => {
+      const pid = (await c.query("SELECT pg_backend_pid() AS p")).rows[0]
+        .p as number;
+      for (let i = 0; i < 100; i += 1) {
+        const n = (
+          await db.query(
+            "SELECT count(*)::int AS n FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid))",
+            [pid],
+          )
+        ).rows[0].n as number;
+        if (n > 0) return n;
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      return 0;
+    };
+
+    beforeAll(async () => {
+      vi.stubGlobal("fetch", () => {
+        throw new Error("Unexpected external fetch in realstack test");
+      });
+      await db.connect();
+      await holdMailPart(db);
+    }, MAIL_PART_WAIT_MS);
+
+    afterAll(async () => {
+      vi.unstubAllGlobals();
+      try {
+        if (sides.length > 0) await removeMailSides(db, sides);
+      } finally {
+        try {
+          await releaseMailPart(db);
+        } finally {
+          await db.end();
+        }
+      }
+    });
+
+    it("pending: after a correction the mail part makes no call for the first receipt, which reads receipt_superseded, and the donor's one mail carries the corrected amount", async () => {
+      const s = await side("Pending");
+      const first = await ended(s);
+      await age(first.id, "pending", null);
+      const corrected = await correctWithReceipt(s, 2000);
+      const part = provider();
+      await mailPart(mailDeps(ADMIN_URL, part.send));
+      expect(callsFor(part, s)).toHaveLength(0);
+      expect((await firstReceipts(s))[0]).toMatchObject({
+        id: first.id,
+        status: "not_sent",
+        error_code: "receipt_superseded",
+      });
+      const { answer, calls } = await correctedMail(s, corrected);
+      expect(answer.status).toBe("sent");
+      expect(calls).toHaveLength(1);
+      expect(calls[0]!.options.text).toContain("$20.00");
+      expect(calls[0]!.options.text).toContain(
+        "This updated receipt replaces any earlier receipt for this gift.",
+      );
+      expect(calls[0]!.options.html).toContain(
+        "This updated receipt replaces any earlier receipt for this gift.",
+      );
+      expect((await giftReceipt(db, s.gift)).receipt_status).toBe("sent");
+      const later = provider();
+      await mailPart(mailDeps(ADMIN_URL, later.send));
+      expect(callsFor(later, s)).toHaveLength(0);
+    });
+
+    it("submitting: a first receipt left submitting is not sent again after a correction; it reads unknown under receipt_superseded, and the corrected receipt goes once", async () => {
+      const s = await side("Submitting");
+      const first = await ended(s);
+      await age(first.id, "submitting", 30);
+      const corrected = await correctWithReceipt(s, 1800);
+      const part = provider();
+      await mailPart(mailDeps(ADMIN_URL, part.send));
+      expect(callsFor(part, s)).toHaveLength(0);
+      expect((await firstReceipts(s))[0]).toMatchObject({
+        id: first.id,
+        status: "unknown",
+        error_code: "receipt_superseded",
+      });
+      const { calls } = await correctedMail(s, corrected);
+      expect(calls).toHaveLength(1);
+      expect(calls[0]!.options.text).toContain("$18.00");
+    });
+
+    it("no record yet: after a correction the staff send of the first receipt answers 409 with no call, and the corrected receipt is the donor's one mail", async () => {
+      const s = await side("NoRecord");
+      expect(await recordsOf(db, s.tenant)).toHaveLength(0);
+      const corrected = await correctWithReceipt(s, 2200);
+      const staff = provider();
+      await expect(
+        staffSend(s, mailDeps(ADMIN_URL, staff.send)),
+      ).rejects.toMatchObject({
+        status: 409,
+        message: expect.stringMatching(/corrected receipt/i),
+      });
+      expect(staff.calls).toHaveLength(0);
+      expect(await firstReceipts(s)).toEqual([
+        expect.objectContaining({
+          status: "not_sent",
+          error_code: "receipt_superseded",
+        }),
+      ]);
+      expect((await giftReceipt(db, s.gift)).receipt_status).toBe("pending");
+      const again = provider();
+      await expect(
+        staffSend(s, mailDeps(ADMIN_URL, again.send)),
+      ).rejects.toMatchObject({ status: 409 });
+      expect(again.calls).toHaveLength(0);
+      const { calls } = await correctedMail(s, corrected);
+      expect(calls).toHaveLength(1);
+      expect(calls[0]!.options.text).toContain("$22.00");
+    });
+
+    it("a correction that holds the gift while the first receipt is claimed: the claim waits for it and, with no corrected receipt made yet, sends the first receipt once", async () => {
+      const s = await side("CorrectionFirst");
+      const correction = await serviceSession();
+      let settled = false;
+      const staff = provider();
+      let sending: Promise<unknown> | undefined;
+      try {
+        await correctIn(correction, s, 1700);
+        sending = staffSend(s, mailDeps(ADMIN_URL, staff.send)).finally(() => {
+          settled = true;
+        });
+        sending.catch(() => undefined);
+        expect(await waitersOn(correction)).toBeGreaterThan(0);
+        expect(settled).toBe(false);
+        expect(staff.calls).toHaveLength(0);
+        await correction.query("COMMIT");
+        await expect(sending).resolves.toMatchObject({ status: "sent" });
+      } finally {
+        await correction.query("ROLLBACK").catch(() => undefined);
+        await correction.end();
+        await sending?.catch(() => undefined);
+      }
+      expect(staff.calls).toHaveLength(1);
+      expect(await firstReceipts(s)).toEqual([
+        expect.objectContaining({ status: "sent", error_code: null }),
+      ]);
+    });
+
+    it("a correction with no corrected receipt, as the previous build leaves one, does not withhold the first receipt: the mail part sends it once, with the request its record was opened with", async () => {
+      const s = await side("NoCorrectedReceipt");
+      const first = await ended(s);
+      await age(first.id, "pending", null, 3);
+      await correct(s, 2000);
+      const part = provider();
+      await mailPart(mailDeps(ADMIN_URL, part.send));
+      expect(callsFor(part, s)).toHaveLength(1);
+      expect(callsFor(part, s)[0]!.options.subject).toBe(
+        "Your donation receipt for $25.00",
+      );
+      expect((await firstReceipts(s))[0]).toMatchObject({
+        id: first.id,
+        status: "sent",
+        error_code: null,
+      });
+      expect((await giftReceipt(db, s.gift)).receipt_status).toBe("sent");
+    });
+
+    it("a correction made while the payment is processing, which makes no corrected receipt, mails nothing; once the payment completes the first receipt goes once, with the corrected amount", async () => {
+      const s = await side("Processing");
+      await db.query(
+        "UPDATE public.donations SET status = 'processing' WHERE id = $1",
+        [s.donation],
+      );
+      await correct(s, 1900);
+      const part = provider();
+      await mailPart(mailDeps(ADMIN_URL, part.send));
+      expect(callsFor(part, s)).toHaveLength(0);
+      expect(await recordsOf(db, s.tenant)).toHaveLength(0);
+      await db.query(
+        "UPDATE public.donations SET status = 'completed' WHERE id = $1",
+        [s.donation],
+      );
+      const staff = provider();
+      const answer = await staffSend(s, mailDeps(ADMIN_URL, staff.send));
+      expect(answer.status).toBe("sent");
+      const calls = callsFor(staff, s);
+      expect(calls).toHaveLength(1);
+      expect(calls[0]!.options.text).toContain("$19.00");
+      expect(calls[0]!.options.text).not.toContain("$25.00");
+      expect(calls[0]!.options.subject).toBe(
+        "Your donation receipt for $19.00",
+      );
+    });
+
+    it("a claim that holds the gift while a correction arrives: the correction waits for the claim; once the claim's lock is released its call goes once, with the amount the record was opened with, and its settle waits for the correction to commit before the gift reads sent", async () => {
+      const s = await side("ClaimFirst");
+      const first = await ended(s);
+      await age(first.id, "pending", null);
+      const p = provider();
+      let release = () => undefined as void;
+      const released = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      let held = () => undefined as void;
+      const claimHeld = new Promise<void>((resolve) => {
+        held = resolve;
+      });
+      const claim = await serviceSession();
+      try {
+        const correction = await serviceSession();
+        let sending: Promise<unknown> | undefined;
+        try {
+          const base = serviceClient(ADMIN_URL);
+          const client = {
+            from: base.from,
+            rpc: async (name: string, params: Record<string, unknown> = {}) => {
+              if (name !== "mail_delivery_claim") return base.rpc(name, params);
+              const res = await rpcIn(claim, name, params);
+              held();
+              await released;
+              await claim.query("COMMIT");
+              return { data: res, error: null };
+            },
+          };
+          sending = sendStagedGiftReceipt({
+            supabaseAdmin: client as never,
+            tenantId: s.tenant,
+            stagedGiftId: s.gift,
+            mail: mailDeps(ADMIN_URL, p.send),
+          });
+          sending.catch(() => undefined);
+          await claimHeld;
+          let applied = false;
+          const correcting = correctIn(correction, s, 1600).then((id) => {
+            applied = true;
+            return id;
+          });
+          correcting.catch(() => undefined);
+          expect(await waitersOn(claim)).toBeGreaterThan(0);
+          expect(applied).toBe(false);
+          expect(callsFor(p, s)).toHaveLength(0);
+          release();
+          await correcting;
+          expect(await waitersOn(correction)).toBeGreaterThan(0);
+          expect(callsFor(p, s)).toHaveLength(1);
+          expect(callsFor(p, s)[0]!.options.subject).toBe(
+            "Your donation receipt for $25.00",
+          );
+          expect((await giftReceipt(db, s.gift)).receipt_status).toBe(
+            "pending",
+          );
+          await correction.query("COMMIT");
+          await expect(sending).resolves.toMatchObject({ status: "sent" });
+        } finally {
+          release();
+          await correction.query("ROLLBACK").catch(() => undefined);
+          await correction.end();
+          await sending?.catch(() => undefined);
+        }
+      } finally {
+        await claim.query("ROLLBACK").catch(() => undefined);
+        await claim.end();
+      }
+      expect(callsFor(p, s)).toHaveLength(1);
+      expect((await firstReceipts(s))[0]).toMatchObject({
+        id: first.id,
+        status: "sent",
+      });
+      expect((await giftReceipt(db, s.gift)).receipt_status).toBe("sent");
+    });
+
+    it.each(["submitting", "pending"] as const)(
+      "two corrections by email before any mail went, the first one's mail left %s: the provider double accepts one mail, the second correction's, and the amount it shows is the one the database holds for that correction",
+      async (left) => {
+        const s = await side(`TwoEmails${left}`);
+        const first = await ended(s);
+        await age(first.id, "pending", null);
+        const older = await correctWithReceipt(s, 2100);
+        const unanswered = provider([noAnswer()]);
+        await sendCorrected(
+          s,
+          older.adjustment,
+          older.snapshotId,
+          mailDeps(ADMIN_URL, unanswered.send),
+        );
+        const [olderMail] = (await recordsOf(db, s.tenant)).filter(
+          (r) => r.purpose === "updated_receipt",
+        );
+        expect(olderMail).toMatchObject({ status: "submitting" });
+        if (left === "pending") await age(olderMail!.id, "pending", null);
+        const newer = await correctWithReceipt(s, 1500);
+        const sent = provider([accepted()]);
+        const answer = await sendCorrected(
+          s,
+          newer.adjustment,
+          newer.snapshotId,
+          mailDeps(ADMIN_URL, sent.send),
+        );
+        const retry = provider();
+        await sendCorrected(
+          s,
+          older.adjustment,
+          older.snapshotId,
+          mailDeps(ADMIN_URL, retry.send),
+        );
+        const part = provider();
+        await mailPart(mailDeps(ADMIN_URL, part.send));
+        const staff = provider();
+        await expect(
+          staffSend(s, mailDeps(ADMIN_URL, staff.send)),
+        ).rejects.toMatchObject({ status: 409 });
+
+        expect(answer.status).toBe("sent");
+        expect(callsFor(unanswered, s)).toHaveLength(1);
+        const acceptedMails = [
+          ...callsFor(sent, s),
+          ...callsFor(retry, s),
+          ...callsFor(part, s),
+          ...callsFor(staff, s),
+        ];
+        expect(acceptedMails).toHaveLength(1);
+        const shown = /\$(\d+\.\d{2})/.exec(
+          String(acceptedMails[0]!.options.subject),
+        )?.[1];
+        const shownCents = Math.round(Number(shown) * 100);
+        expect(shownCents).toBe(await correctedAmount(newer.adjustment));
+        expect(shownCents).not.toBe(await correctedAmount(older.adjustment));
+        expect(acceptedMails[0]!.options.text).toContain(
+          "This updated receipt replaces any earlier receipt for this gift.",
+        );
+        expect((await firstReceipts(s))[0]).toMatchObject({
+          id: first.id,
+          status: "not_sent",
+          error_code: "receipt_superseded",
+        });
+      },
+    );
+
+    it("two corrections before any mail has gone, the first by PDF and the second by email, still end in one mail, with the last amount", async () => {
+      const s = await side("TwoCorrections");
+      const first = await ended(s);
+      await age(first.id, "pending", null);
+      const older = await correct(s, 2100);
+      const pdf = await snapshot(s, older, "pdf");
+      expect(pdf.outcome).toBe("proceed");
+      const newer = await correct(s, 1500);
+      const stale = await snapshot(s, older, "email");
+      expect(stale.outcome).toBe("superseded");
+      const part = provider();
+      await mailPart(mailDeps(ADMIN_URL, part.send));
+      expect(callsFor(part, s)).toHaveLength(0);
+      const made = await snapshot(s, newer, "email");
+      expect(made.outcome).toBe("proceed");
+      const { calls } = await correctedMail(s, {
+        adjustment: newer,
+        snapshotId: made.snapshot_id!,
+      });
+      const staff = provider();
+      await expect(
+        staffSend(s, mailDeps(ADMIN_URL, staff.send)),
+      ).rejects.toMatchObject({ status: 409 });
+      const later = provider();
+      await mailPart(mailDeps(ADMIN_URL, later.send));
+      const all = [...callsFor(part, s), ...calls, ...staff.calls];
+      expect([...all, ...callsFor(later, s)]).toHaveLength(1);
+      expect(calls[0]!.options.text).toContain("$15.00");
+      expect(calls[0]!.options.text).not.toContain("$21.00");
+      expect((await firstReceipts(s))[0]).toMatchObject({
+        id: first.id,
+        status: "not_sent",
+        error_code: "receipt_superseded",
+      });
+    });
+
+    describe("a refund before the corrected receipt is sent", () => {
+      it("a refund committed between the choice and the send, while the first receipt has not gone: the corrected receipt makes no call and opens no record", async () => {
+        const s = await side("RefundBeforeCorrected");
+        const first = await ended(s);
+        await age(first.id, "pending", null, 3);
+        const corrected = await correctWithReceipt(s, 2000);
+        await db.query(
+          "UPDATE public.staged_gifts SET status = 'refunded' WHERE id = $1",
+          [s.gift],
+        );
+        const { answer, calls } = await correctedMail(s, corrected);
+        expect(answer.status).toBe("withheld");
+        expect(calls).toHaveLength(0);
+        expect(
+          (await recordsOf(db, s.tenant)).filter(
+            (r) => r.purpose === "updated_receipt",
+          ),
+        ).toHaveLength(0);
+      });
+
+      it("a gift whose first receipt was sent keeps the corrected receipt: a refund before its send does not stop it", async () => {
+        const s = await side("RefundAfterSent");
+        const sent = await staffSend(
+          s,
+          mailDeps(ADMIN_URL, provider([accepted()]).send),
+        );
+        expect(sent.status).toBe("sent");
+        const corrected = await correctWithReceipt(s, 2000);
+        await db.query(
+          "UPDATE public.staged_gifts SET status = 'refunded' WHERE id = $1",
+          [s.gift],
+        );
+        const { answer, calls } = await correctedMail(s, corrected);
+        expect(answer.status).toBe("sent");
+        expect(calls).toHaveLength(1);
+        expect(calls[0]!.options.text).toContain("$20.00");
+      });
+    });
+
+    describe("the claim and the settle", () => {
+      it("a refund that lands after the take-up's check and before its claim is seen in the claim: no call, and the record reads not_sent under gift_refunded", async () => {
+        const s = await side("RefundLate");
+        const first = await ended(s);
+        await age(first.id, "pending", null);
+        const part = provider();
+        const deps = mailDeps(ADMIN_URL, part.send);
+        await mailPart({
+          ...deps,
+          evaluateConsent: async (input) => {
+            if (input.tenantId === s.tenant) {
+              await db.query(
+                "UPDATE public.staged_gifts SET status = 'refunded' WHERE id = $1",
+                [s.gift],
+              );
+            }
+            return deps.evaluateConsent(input);
+          },
+        });
+        expect(callsFor(part, s)).toHaveLength(0);
+        expect((await firstReceipts(s))[0]).toMatchObject({
+          id: first.id,
+          status: "not_sent",
+          error_code: "gift_refunded",
+        });
+      });
+
+      it("a settle answers only for the claim that made its call: a refusal that comes back after the take-up called again does not end the record", async () => {
+        const s = await side("Bound");
+        const taken = provider([noAnswer()]);
+        const late = provider([
+          async () => {
+            const [record] = await firstReceipts(s);
+            await db.query(
+              "UPDATE public.email_send_logs SET claimed_at = pg_catalog.clock_timestamp() - INTERVAL '30 minutes' WHERE id = $1",
+              [record!.id],
+            );
+            await mailPart(mailDeps(ADMIN_URL, taken.send));
+            return refused(422);
+          },
+        ]);
+        const answer = await staffSend(s, mailDeps(ADMIN_URL, late.send));
+        expect(callsFor(late, s)).toHaveLength(1);
+        expect(callsFor(taken, s)).toHaveLength(1);
+        expect(answer.status).toBe("in_progress");
+        expect(await firstReceipts(s)).toEqual([
+          expect.objectContaining({ status: "submitting", retry_count: 1 }),
+        ]);
+        expect((await giftReceipt(db, s.gift)).receipt_status).toBe("pending");
+      });
+
+      it("a settle that reports the mail sent is kept even after a take-up claimed the record again", async () => {
+        const s = await side("BoundSent");
+        const taken = provider([noAnswer()]);
+        const late = provider([
+          async () => {
+            const [record] = await firstReceipts(s);
+            await db.query(
+              "UPDATE public.email_send_logs SET claimed_at = pg_catalog.clock_timestamp() - INTERVAL '30 minutes' WHERE id = $1",
+              [record!.id],
+            );
+            await mailPart(mailDeps(ADMIN_URL, taken.send));
+            return accepted();
+          },
+        ]);
+        const answer = await staffSend(s, mailDeps(ADMIN_URL, late.send));
+        expect(answer.status).toBe("sent");
+        expect(await firstReceipts(s)).toEqual([
+          expect.objectContaining({ status: "sent", retry_count: 1 }),
+        ]);
+        expect((await giftReceipt(db, s.gift)).receipt_status).toBe("sent");
+      });
+    });
+  },
+);

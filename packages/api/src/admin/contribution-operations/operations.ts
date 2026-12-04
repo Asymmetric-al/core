@@ -3,6 +3,12 @@ import {
   UNPOSTED_LINE_BASED_CORRECTION_UNAVAILABLE_REASON,
 } from "./action-availability";
 import { isCorrectionAction, stableSerialize } from "./action-runtime";
+import {
+  FIRST_RECEIPT_NOT_GONE_REASON,
+  correctionReplacesReceipt,
+  firstReceiptNotGone,
+  giftTakesCorrectedReceipt,
+} from "./catalog";
 import { correctionEffectiveValues } from "./correction-effective-values";
 import {
   correctionRequestReferenceIds,
@@ -19,7 +25,10 @@ import {
   validateReceiptDeliverySelection,
 } from "./receipt-delivery";
 import { loadLineBasedRefundApprovalBlock } from "./store";
-import { loadWorkerPublicNames } from "./worker-public-names";
+import {
+  loadFundPublicNames,
+  loadWorkerPublicNames,
+} from "./worker-public-names";
 import { mailClient, repairMailGift } from "../../email/gateway";
 import {
   receiptRecipientDonorId,
@@ -40,6 +49,7 @@ import type { ContributionDetail } from "./detail-read-model";
 import type {
   ReceiptDeliveryOutcome,
   ReceiptDeliverySelection,
+  ReceiptPublicNames,
   ReceiptSnapshotContentV1,
   TenantReceiptDeliveryPolicyRow,
 } from "./receipt-delivery";
@@ -1044,7 +1054,7 @@ async function loadReceiptWorkerPublicNames(input: {
   tenantId: string;
   before: ContributionDetail;
   effectiveValues: ContributionAdjustmentEffectiveValues;
-}): Promise<ReadonlyMap<string, string | null>> {
+}): Promise<ReceiptPublicNames> {
   const corrected = input.effectiveValues.designationLines ?? [];
   const fundIds = uniqueReferenceIds([
     input.before.effective.fundId,
@@ -1056,7 +1066,7 @@ async function loadReceiptWorkerPublicNames(input: {
     fundIds.length > 0
       ? await input.supabaseAdmin
           .from("funds")
-          .select("id, missionary_id")
+          .select("id, name, system_purpose, missionary_id")
           .eq("tenant_id", input.tenantId)
           .in("id", fundIds)
       : { data: [], error: null };
@@ -1064,17 +1074,46 @@ async function loadReceiptWorkerPublicNames(input: {
     fundsResult.error,
     "Failed to load the funds an updated receipt can name.",
   );
+  const funds = ((fundsResult.data ?? []) as JsonRecord[]).flatMap((row) => {
+    const id = asString(row.id);
+    return id
+      ? [
+          {
+            id,
+            name: asString(row.name),
+            systemPurpose: asString(row.system_purpose),
+            missionaryId: asString(row.missionary_id),
+          },
+        ]
+      : [];
+  });
 
-  return loadWorkerPublicNames(input.supabaseAdmin, input.tenantId, [
-    input.before.effective.missionaryId,
-    ...input.before.designations.lines.map((line) => line.missionaryId),
-    input.effectiveValues.missionaryId,
-    ...corrected.map((line) => line.missionaryId),
-    ...((fundsResult.data ?? []) as JsonRecord[]).map((row) =>
-      asString(row.missionary_id),
+  const workers = await loadWorkerPublicNames(
+    input.supabaseAdmin,
+    input.tenantId,
+    [
+      input.before.effective.missionaryId,
+      ...input.before.designations.lines.map((line) => line.missionaryId),
+      input.effectiveValues.missionaryId,
+      ...corrected.map((line) => line.missionaryId),
+      ...funds.map((fund) => fund.missionaryId),
+    ],
+  );
+  return {
+    workers,
+    funds: await loadFundPublicNames(
+      input.supabaseAdmin,
+      input.tenantId,
+      funds,
+      workers,
     ),
-  ]);
+  };
 }
+
+const NO_PUBLIC_NAMES: ReceiptPublicNames = {
+  workers: new Map(),
+  funds: new Map(),
+};
 
 function summarizeEffectiveDetail(detail: ContributionDetail) {
   return {
@@ -1241,6 +1280,15 @@ function emailReceiptOutcome(
       status: "failed",
       reason:
         "The updated receipt email for this correction was not sent. Retry with email to send it.",
+      snapshotId,
+    };
+  }
+  if (status === "withheld") {
+    return {
+      ...base,
+      status: "not_required",
+      reason:
+        "The gift was refunded before its first receipt went out, so no receipt is sent for it.",
       snapshotId,
     };
   }
@@ -1649,6 +1697,7 @@ async function replayReceipt(input: {
   requested: ReceiptDeliverySelection | null;
   snapshotContent: ReceiptSnapshotContentV1;
   check: (selection: ReceiptDeliverySelection) => Promise<string | null>;
+  missingChoice: () => Promise<string | null>;
 }): Promise<ReceiptDeliveryOutcome | null> {
   const base = {
     affectedFields: input.affectedFields,
@@ -1696,6 +1745,8 @@ async function replayReceipt(input: {
   }
   if (!input.receiptAffected) return null;
   if (!input.selection) {
+    const refusal = await input.missingChoice();
+    if (refusal) throw new ApiHttpError(400, refusal);
     return {
       ...base,
       status: "deferred",
@@ -1712,6 +1763,21 @@ async function replayReceipt(input: {
     return { ...base, status: "blocked", reason: blocked, snapshotId: null };
   }
   return runReceiptDelivery({ ...input, selection: input.selection });
+}
+
+function missingChoiceRefusal(input: {
+  affectedFields: string[];
+  receiptNotGone: boolean;
+  policyRequires: boolean;
+}): string | null {
+  const fields = input.affectedFields.join(", ");
+  if (input.receiptNotGone) {
+    return `This correction changes receipt fields (${fields}). ${FIRST_RECEIPT_NOT_GONE_REASON}`;
+  }
+  if (input.policyRequires) {
+    return `This correction changes receipt fields (${fields}) and your organization requires choosing an updated receipt action (email or PDF) before completing it.`;
+  }
+  return null;
 }
 
 type ApplyAdjustmentLockedRow = {
@@ -1840,7 +1906,11 @@ export async function applyContributionCorrection(input: {
 
   const affectedFields = computeReceiptAffectedFields(effectiveValues);
   const receiptAffected =
-    before.shared.receiptStatus === "sent" && affectedFields.length > 0;
+    correctionReplacesReceipt(before.shared.receiptStatus) &&
+    giftTakesCorrectedReceipt(before, effectiveValues) &&
+    affectedFields.length > 0;
+  const receiptNotGone =
+    receiptAffected && firstReceiptNotGone(before.shared.receiptStatus);
   const deliverySelection = parseReceiptDeliverySelection(
     input.payload.receiptDelivery,
   );
@@ -1862,12 +1932,14 @@ export async function applyContributionCorrection(input: {
       }),
     });
 
-    if (!deliverySelection && receiptContext.policy.requireDeliveryAction) {
-      throw new ApiHttpError(
-        400,
-        `This correction changes receipt fields (${affectedFields.join(", ")}) and your organization requires choosing an updated receipt action (email or PDF) before completing it.`,
-      );
-    }
+    const refusal = deliverySelection
+      ? null
+      : missingChoiceRefusal({
+          affectedFields,
+          receiptNotGone,
+          policyRequires: receiptContext.policy.requireDeliveryAction,
+        });
+    if (refusal) throw new ApiHttpError(400, refusal);
 
     if (deliverySelection) {
       validateReceiptDeliverySelection({
@@ -1875,11 +1947,12 @@ export async function applyContributionCorrection(input: {
         donor: receiptContext.donor,
         actorCapabilities: input.actorCapabilities ?? [],
         selection: deliverySelection,
+        firstReceiptNotGone: receiptNotGone,
       });
     }
   }
 
-  const workerPublicNames =
+  const publicNames =
     receiptAffected && deliverySelection && deliverySelection.choice !== "defer"
       ? await loadReceiptWorkerPublicNames({
           supabaseAdmin: input.supabaseAdmin,
@@ -1887,7 +1960,7 @@ export async function applyContributionCorrection(input: {
           before,
           effectiveValues,
         })
-      : new Map<string, string | null>();
+      : NO_PUBLIC_NAMES;
 
   const deliveryBlock = async (
     selection: ReceiptDeliverySelection,
@@ -1919,7 +1992,7 @@ export async function applyContributionCorrection(input: {
   const replay = async (
     adjustmentId: string,
     current: ContributionDetail = before,
-    names: ReadonlyMap<string, string | null> = workerPublicNames,
+    names: ReceiptPublicNames = publicNames,
   ) => {
     let detail = current;
     let detailNames = names;
@@ -1960,12 +2033,28 @@ export async function applyContributionCorrection(input: {
               requested: requestedDelivery ?? deliverySelection,
               snapshotContent: buildReceiptSnapshotContent({
                 detail,
-                workerPublicNames: detailNames,
+                publicNames: detailNames,
                 affectedFields,
                 adjustmentId,
               }),
               check: (selection) =>
                 deliveryBlock(selection, detail.stagedGift?.id ?? null),
+              missingChoice: async () =>
+                missingChoiceRefusal({
+                  affectedFields,
+                  receiptNotGone,
+                  policyRequires: (
+                    await loadReceiptDeliveryContext({
+                      supabaseAdmin: input.supabaseAdmin,
+                      tenantId: input.tenantId,
+                      donorId: await receiptRecipientDonorId({
+                        supabaseAdmin: input.supabaseAdmin,
+                        tenantId: input.tenantId,
+                        stagedGiftId: detail.stagedGift?.id ?? null,
+                      }),
+                    })
+                  ).policy.requireDeliveryAction,
+                }),
             })
           : null,
     };
@@ -2063,7 +2152,7 @@ export async function applyContributionCorrection(input: {
             before: current,
             effectiveValues,
           })
-        : workerPublicNames;
+        : publicNames;
     const replayed = await replay(raced.id, current, currentNames);
     return {
       ...replayed,
@@ -2088,7 +2177,7 @@ export async function applyContributionCorrection(input: {
         requested: requestedDelivery ?? deliverySelection,
         snapshotContent: buildReceiptSnapshotContent({
           detail: after,
-          workerPublicNames,
+          publicNames,
           affectedFields,
           adjustmentId,
         }),

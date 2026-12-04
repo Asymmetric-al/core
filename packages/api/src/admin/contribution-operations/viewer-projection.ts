@@ -2,6 +2,7 @@ import {
   canDecideCorrectionRequest,
   resolveCorrectionApprovalPolicy,
 } from "./approval-policy";
+import { firstReceiptNotGone } from "./catalog";
 import {
   providerDashboardModeOfGift,
   stripeDashboardUrls,
@@ -89,8 +90,8 @@ export type ViewerProjectedContributionDetail = Omit<
     }
   >;
   /**
-   * Attached by the detail GET route when `shared.receiptStatus === "sent"`;
-   * `null`/absent otherwise.
+   * Attached by the detail GET route when a correction replaces the receipt
+   * (sent, pending or failed); `null`/absent otherwise.
    */
   receiptDelivery?: ContributionReceiptDeliveryView | null;
 };
@@ -119,18 +120,21 @@ export function buildContributionReceiptDeliveryView(input: {
   policy: TenantReceiptDeliveryPolicy;
   donor: ReceiptDeliveryDonorContext;
   viewerCapabilities: string[];
+  receiptStatus?: string | null;
 }): ContributionReceiptDeliveryView {
+  const notGone = firstReceiptNotGone(input.receiptStatus);
   const evaluated = evaluateReceiptDeliveryOptions({
     policy: input.policy,
     donor: input.donor,
     actorCapabilities: input.viewerCapabilities,
+    firstReceiptNotGone: notGone,
   });
 
   return {
     options: evaluated.options,
     defaultChoice: evaluated.defaultChoice,
     deferReasonRequired: input.policy.deferReasonRequired,
-    requireDeliveryAction: input.policy.requireDeliveryAction,
+    requireDeliveryAction: input.policy.requireDeliveryAction || notGone,
     donor: input.donor,
   };
 }

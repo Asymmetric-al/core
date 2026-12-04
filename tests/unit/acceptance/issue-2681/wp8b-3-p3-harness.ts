@@ -50,9 +50,22 @@ function errorOf(error: unknown) {
   };
 }
 
+const INT8 = 20;
+const NUMERIC = 1700;
+const TIMESTAMPTZ = 1184;
+
+const restTypes = {
+  getTypeParser: ((oid: number, format?: "text" | "binary") =>
+    oid === TIMESTAMPTZ
+      ? (value: string) => new Date(value).toISOString()
+      : oid === INT8 || oid === NUMERIC
+        ? (value: string) => Number(value)
+        : pg.types.getTypeParser(oid, format)) as typeof pg.types.getTypeParser,
+};
+
 export function serviceClient(url: string) {
   const run = async <T>(fn: (c: pg.Client) => Promise<T>) => {
-    const c = new pg.Client({ connectionString: url });
+    const c = new pg.Client({ connectionString: url, types: restTypes });
     await c.connect();
     try {
       await c.query("BEGIN");
@@ -311,6 +324,7 @@ export async function removeMailSides(db: pg.Client, sides: MailSide[]) {
       "email_send_logs",
       "audit_logs",
       "contribution_receipt_snapshots",
+      "contribution_adjustments",
       "donations",
       "donors",
       "parties",
@@ -395,6 +409,7 @@ export function mailDeps(
         tenantId: input.tenantId,
         email: input.email,
         donorId: input.donorId,
+        everyDonorAtAddress: input.everyDonorAtAddress === true,
         messageType: "transactional",
       });
     },

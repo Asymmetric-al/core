@@ -24,7 +24,9 @@ import {
   FORBIDDEN,
   freshState,
   FUND_OTHER,
+  FUND_V,
   FUND_W,
+  FUND_X,
   fundRow,
   GONE,
   namesOf,
@@ -250,7 +252,9 @@ describe("AL-2678 r2a last round L2: the worker a receipt names through a fund i
     expect(namesOf(state.snapshots[0]!.content)).toEqual([[W, "Cedar"]]);
     const ops = state.ops!;
     const insertAt = ops.indexOf("insert contribution_adjustments");
-    const fundsAt = ops.indexOf("select funds id, missionary_id");
+    const fundsAt = ops.indexOf(
+      "select funds id, name, system_purpose, missionary_id",
+    );
     const namesAt = ops.indexOf("select missionaries id, worker_public_name");
     expect([insertAt > -1, fundsAt > -1, namesAt > -1]).toEqual([
       true,
@@ -444,5 +448,79 @@ describe("AL-2681 part 2a fix round F1: the receipt a correction's retry seals a
     } finally {
       WORKER_ROWS[W]!.worker_public_name = original;
     }
+  });
+});
+
+describe("AL-2681 P3b fix round: a corrected receipt names each fund the way the public website does", () => {
+  const PRIVATE_FUND = /Rowan Family Fund|Xu Family Fund/;
+  const namedFunds = () => [
+    { ...fundRow(FUND_W, TENANT_ID, W), name: "Rowan Family Fund" },
+    { ...fundRow(FUND_X, TENANT_ID, X), name: "Xu Family Fund" },
+    { ...fundRow(FUND_V, TENANT_ID, V), name: "Vale Mission Fund" },
+  ];
+  const line = (
+    id: string,
+    cents: number,
+    fundId: string,
+    missionaryId: string | null,
+  ) => ({
+    id,
+    amount: cents,
+    fund_id: fundId,
+    missionary_id: missionaryId,
+    memo: null,
+  });
+  const fundNamesOf = (content: unknown) =>
+    (content as ReceiptSnapshotContentV1).designationLines.map(
+      (entry) => entry.fundName,
+    );
+
+  it("a PDF correction of a split gift stores and prints the restricted worker's fund by the worker's alias, the high-risk worker's fund with no alias as Project, and the standard worker's fund by its own name", async () => {
+    const state: State = {
+      ...freshState(true),
+      allocations: [
+        line("w", 10_000, FUND_W, W),
+        line("x", 8_000, FUND_X, null),
+        line("v", 7_000, FUND_V, V),
+      ],
+      funds: namedFunds(),
+    };
+    const result = await correct(state, "pdf");
+    expect(result.receiptOutcome).toMatchObject({ status: "pdf_generated" });
+    const content = state.snapshots[0]!.content;
+    expect(fundNamesOf(content)).toEqual([
+      "Cedar",
+      "Project",
+      "Vale Mission Fund",
+    ]);
+    const { html } = buildUpdatedReceiptHtml(
+      content as ReceiptSnapshotContentV1,
+    );
+    expect(
+      [...html.matchAll(/<tr><td>([^<]*)<\/td>/g)].map((m) => m[1]),
+    ).toEqual(["Cedar", "Project", "Vale Mission Fund"]);
+    expect(JSON.stringify([content, html])).not.toMatch(PRIVATE_FUND);
+  });
+
+  it("an emailed correction of a gift with no designation lines, whose fund belongs to a high-risk worker the gift does not name, says Project in the snapshot and in the mail", async () => {
+    const state: State = {
+      ...freshState(false),
+      donationMissionaryId: null,
+      donationFundId: FUND_X,
+      funds: namedFunds(),
+    };
+    const result = await correct(state, "email");
+    expect(result.receiptOutcome).toMatchObject({ status: "emailed" });
+    expect(fundNamesOf(state.snapshots[0]!.content)).toEqual(["Project"]);
+    expect(sendEmailMock).toHaveBeenCalledTimes(1);
+    const sent = sendEmailMock.mock.calls[0]![1] as {
+      html: string;
+      text: string;
+    };
+    expect(sent.html).toContain("<li>Project: <strong>");
+    expect(sent.text).toContain("- Project: ");
+    expect(JSON.stringify([state.snapshots, sent.html, sent.text])).not.toMatch(
+      PRIVATE_FUND,
+    );
   });
 });

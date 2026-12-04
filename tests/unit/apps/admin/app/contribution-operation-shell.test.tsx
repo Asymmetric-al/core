@@ -1613,6 +1613,45 @@ describe("ContributionOperationShell", () => {
     expect(pdfRadio.getAttribute("aria-checked")).toBe("true");
   });
 
+  it.each(["pending", "failed"])(
+    "offers the corrected receipt's delivery choice when the gift's first receipt reads %s",
+    async (receiptStatus) => {
+      const donationId = "00000000-0000-4000-8000-0000000000de";
+      const base = makeReceiptDeliveryDetail(donationId);
+      const fetchMock = fetchMockForShell(
+        {},
+        { ...base, shared: { ...base.shared, receiptStatus } },
+      );
+      Object.defineProperty(globalThis, "fetch", {
+        configurable: true,
+        value: fetchMock,
+      });
+
+      const view = render(
+        <QueryProvider>
+          <ContributionOperationShell
+            open
+            onClose={vi.fn()}
+            operation={OPERATION_DEFINITIONS.amount_correction!}
+            donationId={donationId}
+            sourceSurface="donor_crm_record"
+          />
+        </QueryProvider>,
+      );
+
+      expect(
+        await view.findByText(
+          /this correction changes receipt fields: amount/i,
+          {},
+          { timeout: 10_000 },
+        ),
+      ).toBeTruthy();
+      expect(
+        view.getByRole("radio", { name: /generate updated receipt pdf/i }),
+      ).toBeTruthy();
+    },
+  );
+
   it("submits no receipt delivery when the field is left untouched", async () => {
     const donationId = "00000000-0000-4000-8000-0000000000ef";
     const fetchMock = fetchMockForShell(
