@@ -40,6 +40,7 @@ describe.skipIf(!ADMIN_URL)(
       stored,
       admit,
       redeemedAndSealed,
+      press,
       trackWindowKey,
       trackLeaseAccount,
     } = f;
@@ -638,6 +639,59 @@ describe.skipIf(!ADMIN_URL)(
       expect(await stored(link)).toMatchObject({
         status: "landed",
         sealed_credential: null,
+      });
+    });
+
+    it("answers, redeems and lands a link only on the name its surface is mapped to now: once the mapping moves, the link is refused on the old name and on the new, and answers again when the mapping comes back (fix round F4)", async () => {
+      const who = await staff();
+      const fresh = await issue(who);
+      const pressed = await issue(who);
+      const { link: landed, mine } = await redeemedAndSealed(who);
+      const refused = { status: "refused" };
+      const origin = (selector: string) =>
+        asService(
+          async (c) =>
+            (
+              await c.query(
+                "select tenant_id, host, surface from public.protected_link_origin($1)",
+                [selector],
+              )
+            ).rows,
+        );
+      expect(await origin(fresh.selector)).toEqual([
+        { tenant_id: tenantA, host: core.staff, surface: "staff" },
+      ]);
+      const moved = `n4-2a-moved-${randomUUID().slice(0, 8)}.example.test`;
+      await admin.query(
+        "update private.core_surface_hosts set host = $1 where surface = 'staff'",
+        [moved],
+      );
+      try {
+        for (const link of [fresh, pressed, landed])
+          expect(await origin(link.selector), "no name answers it").toEqual([]);
+        expect(await redeem(fresh, CORE, landing())).toEqual(refused);
+        expect(await press(pressed, landing())).toEqual(refused);
+        expect(await read(landed, mine, CORE)).toEqual(refused);
+        expect(await open(landed, mine, CORE, ["recovery"])).toEqual(refused);
+        expect(
+          await confirm(landed, mine, CORE, ["recovery", who.user]),
+        ).toEqual(refused);
+        expect(await seal(landed, mine, CORE, [randomBytes(70)])).toEqual(
+          refused,
+        );
+      } finally {
+        await admin.query(
+          "update private.core_surface_hosts set host = $1 where surface = 'staff'",
+          [core.staff],
+        );
+      }
+      expect(await origin(fresh.selector)).toHaveLength(1);
+      expect(await read(landed, mine, CORE)).toMatchObject({
+        status: "live",
+        state: "redeemed",
+      });
+      expect(await redeem(fresh, CORE, landing())).toMatchObject({
+        status: "redeemed",
       });
     });
 
