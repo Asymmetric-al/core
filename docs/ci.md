@@ -703,8 +703,12 @@ All five jobs start independently. Each rejects forks, builds the same Postgres 
 
 ## API Contract workflow (`api-contract.yml`)
 
-Its job, `api-contract`, is a required check on `develop` (owner ruling of
-2026-12-03; see [Branch protection](#branch-protection)). So the workflow runs
+Its job, `api-contract`, is a planned required check on `develop` (owner
+ruling of 2026-12-03). A repository admin adds it to branch protection once
+the change that makes this workflow report on every pull request and in the
+merge queue has merged; until then it reports but is not required (see
+[Branch protection](#branch-protection)). Because it will be required, the
+workflow runs
 on every pull request, with no path filter, in the merge queue
 (`merge_group`), on pushes to `develop` and on manual dispatch: a required
 check that a path filter skips never reports, and the pull request waits for

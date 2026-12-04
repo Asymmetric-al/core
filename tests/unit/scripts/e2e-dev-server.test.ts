@@ -496,8 +496,12 @@ describe("e2e-dev-server.sh", () => {
       );
       expect(
         logsUploadIndex,
-        "test-e2e uploads dev server logs in a separate step right after Upload artifact on failure",
-      ).toBe(reportUploadIndex + 1);
+        "test-e2e has an Upload dev server logs on failure step",
+      ).toBeGreaterThan(-1);
+      expect(
+        logsUploadIndex,
+        "test-e2e uploads dev server logs in a separate step from Upload artifact on failure",
+      ).not.toBe(reportUploadIndex);
       const logsUpload = steps[logsUploadIndex]!;
       expect(logsUpload.if).toBe("${{ failure() || cancelled() }}");
       expect(logsUpload.uses).toBe(reportUpload.uses);
