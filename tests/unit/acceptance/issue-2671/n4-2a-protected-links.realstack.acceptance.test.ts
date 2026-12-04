@@ -642,7 +642,7 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
-    it("answers, redeems and lands a link only on the name its surface is mapped to now: once the mapping moves, the link is refused on the old name and on the new, and answers again when the mapping comes back (fix round F4)", async () => {
+    it("answers, redeems, lands and consumes a link only on the name its surface is mapped to now: once the mapping moves, the link is refused on the old name and on the new, and answers again when the mapping comes back (fix round F4)", async () => {
       const who = await staff();
       const fresh = await issue(await staff());
       const pressed = await issue(await staff());
@@ -683,6 +683,9 @@ describe.skipIf(!ADMIN_URL)(
         expect(await seal(landed, mine, CORE, [randomBytes(70)])).toEqual(
           refused,
         );
+        expect(
+          await consume(landed, mine, CORE, ["recovery", who.user]),
+        ).toEqual(refused);
       } finally {
         await admin.query(
           "update private.core_surface_hosts set host = $1 where surface = 'staff'",

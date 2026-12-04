@@ -660,6 +660,76 @@ describe.skipIf(!ADMIN_URL)(
         expect(await press(earlier, landing())).toEqual(refused);
       });
 
+      it("records and finishes a change of address only while the staff surface is mapped to the name its links were issued for: after a move both are refused and nothing changes, and they answer again once the mapping comes back (issue 2671 carry item 10)", async () => {
+        const who = await staff();
+        const request = await change(who);
+        const current = await pressed(request.current);
+        const fresh = await pressed(request.fresh);
+        const moved = `n4-2c-moved-${randomUUID().slice(0, 8)}.example.test`;
+        const move = (host: string) =>
+          admin.query(
+            "update private.core_surface_hosts set host = $1 where surface = 'staff'",
+            [host],
+          );
+        await move(moved);
+        try {
+          expect(
+            await recordChange(
+              request.current,
+              current,
+              "address_change_current",
+              who,
+            ),
+          ).toEqual(refused);
+        } finally {
+          await move(f.core.staff);
+        }
+        expect(await requestOf(request.current)).toMatchObject({
+          status: "pending",
+        });
+        await recordChange(
+          request.current,
+          current,
+          "address_change_current",
+          who,
+        );
+        const ready = await recordChange(
+          request.fresh,
+          fresh,
+          "address_change_new",
+          who,
+        );
+        expect(ready).toMatchObject({ status: "ready", new_email: request.to });
+        await move(moved);
+        try {
+          expect(
+            await finishChange(
+              request.fresh,
+              fresh,
+              "address_change_new",
+              who,
+              String(ready.request_id),
+              true,
+            ),
+          ).toEqual(refused);
+        } finally {
+          await move(f.core.staff);
+        }
+        expect(await requestOf(request.fresh)).toMatchObject({
+          status: "recorded",
+        });
+        expect(
+          await finishChange(
+            request.fresh,
+            fresh,
+            "address_change_new",
+            who,
+            String(ready.request_id),
+            true,
+          ),
+        ).toEqual({ status: "applied" });
+      });
+
       it("changes nothing on one link alone, in either order; the second link of the same request answers ready with exactly the address that request's second link was sent to (rule 1)", async () => {
         for (const order of [
           ["address_change_current", "address_change_new"],
