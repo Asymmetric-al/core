@@ -190,6 +190,11 @@ export function isUnroutedReservedPath(pathname: string): boolean {
   );
 }
 
+export function isReservedPathInAnotherCase(pathname: string): boolean {
+  const first = pathname.split("/")[1] ?? "";
+  return first !== first.toLowerCase() && isReservedPublicPageSlug(pathname);
+}
+
 export function isDonorExemptPath(normalizedPathname: string): boolean {
   return (DONOR_EXEMPT_PATHS as readonly string[]).includes(normalizedPathname);
 }

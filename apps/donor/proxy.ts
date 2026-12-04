@@ -27,6 +27,7 @@ import { isServeUnderPathsEnabled } from "@asym/database/document-reload";
 import {
   carriesNameGeneration,
   isGuestGivingOpen,
+  isReservedPathInAnotherCase,
   isUnroutedReservedPath,
   resolveDonorPath,
 } from "./lib/route-policy";
@@ -98,6 +99,7 @@ async function organizationName(request: NextRequest) {
   }
   const resolved = resolveDonorPath(request.nextUrl.pathname);
   if (resolved === null) return organizationNameRefusal();
+  if (isReservedPathInAnotherCase(resolved.pathname)) return frontNotFound();
   const onPaths = isServeUnderPathsEnabled();
   const cleaned = withoutFrontHeaders(request, { stripForwardedHost: onPaths });
   if (
