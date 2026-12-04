@@ -28,7 +28,7 @@ section 6 the second, section 7 the third.
 ## 3. Pilot oracle: money units
 
 - [ ] 3.1 Write the laws from ADR-0208 with their quotes, the model, histories, driver, check and calibrations; verify `bun run test:oracles` passes and each calibration is rejected under its law.
-- [ ] 3.2 Run the gap gate and close each gap by a history, an observation or a law the ADR states; record the rest in the ledger with class, reason and outcome; verify the gate passes and prints the ledger count.
+- [ ] 3.2 Run the gap gate and close each gap by a history, an observation or a law the ADR states; record the rest in the oracle's ledger with class, reason and outcome; verify the gate passes and prints the ledger count.
 - [ ] 3.3 Write the companion file; verify with `bun run verify:oracles`.
 
 ## 4. The other oracles, laws that hold today

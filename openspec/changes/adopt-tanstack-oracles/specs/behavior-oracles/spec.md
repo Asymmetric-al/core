@@ -106,7 +106,7 @@ with fresh random seeds SHALL be a separate, named mode.
 The gap gate SHALL decide from the gap check's recorded results. It MUST fail
 when the run did not complete, when a law fails on unchanged code, when an
 oracle file or an owned source the workspace declares was not judged, or when
-a change no law notices is not listed in that workspace's ledger of open gaps
+a change no law notices is not listed in the owning oracle's ledger of open gaps
 with the outcome observed. Each ledger entry SHALL carry a class and a reason,
 and an entry that no longer matches an open gap MUST fail the gate.
 

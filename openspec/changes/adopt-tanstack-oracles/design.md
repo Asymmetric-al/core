@@ -222,7 +222,7 @@ The routine run sets `ORACLE_SEED` to one repository value unless the caller
 sets it, so required CI is a function of the commit. Each oracle also declares
 its own `fixedSeeds`, constructed histories and fixed regressions; those are
 what the method counts as reach. Random exploration is
-`bun run test:oracles -- --explore`, run by an author while building an oracle
+`bun run test:oracles --explore`, run by an author while building an oracle
 and weekly in CI. A counterexample found there becomes a named `fixed` history
 before or with the repair.
 
@@ -262,9 +262,12 @@ someone looks, and an entry outlives neither its gap nor a change to it.
 Unit tests give the gate each failing shape from recorded results, including
 an omitted source and a survivor that became a crash.
 
-A ledger entry (`<workspace>/tests/oracles/gap-ledger.json`) has the mutant's
-`key`, `operator`, `original`, `replacement`, the observed `outcome`, the
-`law` id, a `reason` and one `class`:
+Each oracle keeps its own ledger beside it, `<name>.oracle.gaps.json`, so an
+entry sits with the laws it is filed under and two oracles never edit one
+file. The gate reads the ledgers of every oracle in the workspace; a key
+listed in two of them fails. A ledger entry has the mutant's `key`,
+`operator`, `original`, `replacement`, the observed `outcome`, the `law` id
+(one of that oracle's), a `reason`, a `reference` and one `class`:
 
 - `allowed-alternative`: the law permits both behaviors; cite the clause.
 - `tool-limitation`: a case upstream documents as its own (a guard that
@@ -273,8 +276,15 @@ A ledger entry (`<workspace>/tests/oracles/gap-ledger.json`) has the mutant's
   issue that asks.
 - `outside-limits`: only inputs outside the law's stated limits expose it;
   name them.
+- `redundant-code`: the code the change removes cannot alter a result,
+  because another check on the same path already decides it; cite the issue
+  that tracks removing the code, so the entry ends when the code does.
 
-There is no class for "equivalent" or "not worth it". An entry is an open gap
+There is no class for "equivalent" or "not worth it". The pilot showed why
+`redundant-code` is needed and is not that: a second range check after one
+that already refused the same values is a fact about the code, with a
+removal to track, where "equivalent" is a judgment with nothing to follow
+up. An entry is an open gap
 that is reported, not a closed one; that is what upstream asks for a gap that
 can be neither killed nor removed. The count per workspace is printed on
 every run. Keys are stable across reformatting; a repeated statement gets a
@@ -291,7 +301,7 @@ the daemon for a gate.
   stage. It is plain Vitest with fixed seeds and takes seconds.
 - **Advisory now.** A new workflow, `oracles.yml`, runs `bun run oracles:gaps`
   on every pull request, merge-queue entry and `develop` push. Weekly it also
-  runs `bun run test:oracles -- --explore` and writes the seeds to the job
+  runs `bun run test:oracles --explore` and writes the seeds to the job
   summary. It follows the API contract check's path: advisory first. It
   becomes required when the owner rules so; the proposed condition is 30
   consecutive completed runs on `develop` with no failure caused by the tool.
@@ -487,7 +497,7 @@ not supervise child processes there.
 - **A wrong law looks like protection.** Mitigation: every law quotes its
   clause, every law has a calibration, and each oracle gets a review with the
   upstream review skill by a reader who starts from the requirement.
-- **The ledger could become a dump.** Mitigation: four classes only, each
+- **The ledger could become a dump.** Mitigation: five classes only, each
   needing evidence; the count is printed on every run; stale and changed
   entries fail.
 - **Two statements of one requirement.** A law restates a clause in testable
