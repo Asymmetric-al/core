@@ -330,7 +330,11 @@ export async function sendEmail(
     }
 
     if (attempt < RETRY_CONFIG.maxRetries && isRetryable(lastError)) {
-      if (lastError.statusCode === undefined || lastError.statusCode >= 500) {
+      if (
+        lastError.statusCode === undefined ||
+        lastError.statusCode === 408 ||
+        lastError.statusCode >= 500
+      ) {
         unansweredAttempts += 1;
       }
       await sleep(calculateResendRetryDelayMs(attempt, lastError.retryAfter));

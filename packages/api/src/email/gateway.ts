@@ -124,7 +124,7 @@ export interface MailOutcome {
 type Verdict = "sent" | "failed" | "uncertain" | "unknown";
 
 const ADDRESS =
-  /(?:"(?:[^"\\\r\n]|\\.)*"|[^\s<>"'(),;:[\]]+)@[^\s<>"'(),;:[\]]+/g;
+  /(?:"(?:[^"\\\r\n]|\\.)*"|[^\s<>"'(),;:[\]]+)@(?:\[[^\]\s]*\]|[^\s<>"'(),;:[\]]+)/g;
 
 export function withoutAddress(text: string | null | undefined) {
   return typeof text === "string" ? text.replace(ADDRESS, "[address]") : null;
@@ -240,6 +240,7 @@ function verdictOf(
     (typeof status === "number" &&
       status >= 400 &&
       status < 500 &&
+      status !== 408 &&
       status !== 409 &&
       status !== 429);
   if (refused) {
