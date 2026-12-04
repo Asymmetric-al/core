@@ -13,6 +13,7 @@ import {
   noAnswer,
   provider,
   recordsOf,
+  refused,
   releaseMailPart,
   removeMailSides,
   serviceClient,
@@ -438,6 +439,52 @@ describe.skipIf(!ADMIN_URL)(
           status: "not_sent",
           error_code: "gift_refunded",
         });
+      });
+
+      it("a settle answers only for the claim that made its call: a refusal that comes back after the take-up called again does not end the record", async () => {
+        const s = await side("Bound");
+        const taken = provider([noAnswer()]);
+        const late = provider([
+          async () => {
+            const [record] = await firstReceipts(s);
+            await db.query(
+              "UPDATE public.email_send_logs SET claimed_at = pg_catalog.clock_timestamp() - INTERVAL '30 minutes' WHERE id = $1",
+              [record!.id],
+            );
+            await mailPart(mailDeps(ADMIN_URL, taken.send));
+            return refused(422);
+          },
+        ]);
+        const answer = await staffSend(s, mailDeps(ADMIN_URL, late.send));
+        expect(callsFor(late, s)).toHaveLength(1);
+        expect(callsFor(taken, s)).toHaveLength(1);
+        expect(answer.status).toBe("in_progress");
+        expect(await firstReceipts(s)).toEqual([
+          expect.objectContaining({ status: "submitting", retry_count: 1 }),
+        ]);
+        expect((await giftReceipt(db, s.gift)).receipt_status).toBe("pending");
+      });
+
+      it("a settle that reports the mail sent is kept even after a take-up claimed the record again", async () => {
+        const s = await side("BoundSent");
+        const taken = provider([noAnswer()]);
+        const late = provider([
+          async () => {
+            const [record] = await firstReceipts(s);
+            await db.query(
+              "UPDATE public.email_send_logs SET claimed_at = pg_catalog.clock_timestamp() - INTERVAL '30 minutes' WHERE id = $1",
+              [record!.id],
+            );
+            await mailPart(mailDeps(ADMIN_URL, taken.send));
+            return accepted();
+          },
+        ]);
+        const answer = await staffSend(s, mailDeps(ADMIN_URL, late.send));
+        expect(answer.status).toBe("sent");
+        expect(await firstReceipts(s)).toEqual([
+          expect.objectContaining({ status: "sent", retry_count: 1 }),
+        ]);
+        expect((await giftReceipt(db, s.gift)).receipt_status).toBe("sent");
       });
     });
   },
