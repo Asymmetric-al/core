@@ -2,9 +2,9 @@ import { NextResponse } from "next/server";
 
 import {
   decorateDomainView,
+  homeDesignationClosed,
   operatorAttachBodySchema,
   operatorCheckBodySchema,
-  operatorFirstHomeBodySchema,
   operatorStartFirstBodySchema,
   parseJsonBody,
   parseOperatorOnboardingPayload,
@@ -407,42 +407,7 @@ export function createOperatorDomainRouteHandlers(options?: {
   );
 
   const designateFirstHomePOST = withOperatorOperation(
-    async ({ request, sessionClient, requestId }) => {
-      const body = await parseJsonBody(
-        request,
-        operatorFirstHomeBodySchema,
-        requestId,
-      );
-      if (!body.ok) return body.response;
-      if (isBlankDomainReason(body.data.reason)) {
-        return NextResponse.json(
-          {
-            error: "A non-blank reason is required.",
-            code: "INVALID_REASON",
-            requestId,
-          },
-          { status: 400 },
-        );
-      }
-      const hostCheck = validateDomainHostForOnboarding(
-        body.data.host,
-        getEnv(),
-      );
-      if (!hostCheck.ok) {
-        return NextResponse.json(
-          { error: hostCheck.message, code: hostCheck.code, requestId },
-          { status: 400 },
-        );
-      }
-      const client = sessionClient as unknown as DomainRpcClient;
-      const { data, error } = await client.rpc("designate_first_home", {
-        p_tenant_id: body.data.tenantId,
-        p_host: hostCheck.host,
-        p_reason: body.data.reason,
-      });
-      if (error) return mapOperatorCommandError(error, requestId);
-      return NextResponse.json({ home: data }, { status: 200 });
-    },
+    async ({ requestId }) => homeDesignationClosed(requestId),
     { getEnv },
   );
 

@@ -41,6 +41,8 @@ interface OperatorAttemptItem {
   challenge_record_name: string;
   challenge_token: string | null;
   attempt_status: string;
+  surfaces?: string[];
+  expected_project?: string;
 }
 
 interface OperatorSiteItem {
@@ -64,14 +66,22 @@ interface OperatorDomainState {
   };
 }
 
-const HOME_SURFACES = ["donor_account", "staff", "missionary"] as const;
+function isWebsiteName(record: {
+  surfaces?: string[];
+  expected_project?: string;
+}): boolean {
+  return (
+    record.surfaces?.length === 1 &&
+    record.surfaces[0] === "website" &&
+    (record.expected_project ?? "donor") === "donor"
+  );
+}
 
 export function OperatorDomainsPanel() {
   const tenantInputId = useId();
   const hostInputId = useId();
   const startReasonId = useId();
   const attachReasonId = useId();
-  const homeReasonId = useId();
 
   const [tenantId, setTenantId] = useState("");
   const [loadedTenantId, setLoadedTenantId] = useState<string | null>(null);
@@ -79,7 +89,6 @@ export function OperatorDomainsPanel() {
   const [firstHost, setFirstHost] = useState("");
   const [startReason, setStartReason] = useState("");
   const [attachReason, setAttachReason] = useState("");
-  const [homeReason, setHomeReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -96,7 +105,6 @@ export function OperatorDomainsPanel() {
       setFirstHost("");
       setStartReason("");
       setAttachReason("");
-      setHomeReason("");
     }
     setBusy(true);
     if (!options?.preserveFeedback) {
@@ -181,7 +189,8 @@ export function OperatorDomainsPanel() {
         </CardTitle>
         <CardDescription>
           Load an organization to start its first TXT challenge, record manual
-          hosting attachment, verify proofs, or designate its first home.
+          hosting attachment or verify proofs. Core serves an
+          organization&apos;s name only as its website.
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
@@ -206,7 +215,6 @@ export function OperatorDomainsPanel() {
                     setFirstHost("");
                     setStartReason("");
                     setAttachReason("");
-                    setHomeReason("");
                   }
                 }}
               />
@@ -300,12 +308,7 @@ export function OperatorDomainsPanel() {
                             tenantId: loadedTenantId,
                             host: firstHost.trim(),
                             siteId: defaultSiteId,
-                            surfaces: [
-                              "website",
-                              "donor_account",
-                              "staff",
-                              "missionary",
-                            ],
+                            surfaces: ["website"],
                             reason: startReason,
                           },
                           "Started first domain verification.",
@@ -341,7 +344,7 @@ export function OperatorDomainsPanel() {
                             type="button"
                             variant="outline"
                             size="sm"
-                            disabled={busy}
+                            disabled={busy || !isWebsiteName(attempt)}
                             onClick={() =>
                               void postAction(
                                 "/api/operator/domains/check",
@@ -377,17 +380,17 @@ export function OperatorDomainsPanel() {
                       {domain.host}
                     </code>
                     <div className="flex flex-wrap gap-1.5">
-                      {domain.expected_project !== "donor" ? (
+                      {isWebsiteName(domain) ? null : (
                         <Badge variant="outline">Read-only</Badge>
-                      ) : null}
+                      )}
                       <Badge variant="secondary">{domain.state}</Badge>
                     </div>
                   </div>
 
-                  {domain.expected_project !== "donor" ? (
+                  {!isWebsiteName(domain) ? (
                     <p className="text-xs text-muted-foreground">
-                      Read-only here; operator onboarding actions apply to
-                      donor-front domains (project: {domain.expected_project}).
+                      Read-only here; Core now serves an organization&apos;s
+                      name only as its website.
                     </p>
                   ) : domain.attached_at === null ? (
                     <div className="flex flex-col gap-2">
@@ -452,49 +455,6 @@ export function OperatorDomainsPanel() {
                           Check proofs
                         </Button>
                       </div>
-
-                      {state.home_primary_domain === null &&
-                      (domain.state === "ready" || domain.state === "active") &&
-                      HOME_SURFACES.every((surface) =>
-                        domain.surfaces.includes(surface),
-                      ) ? (
-                        <div className="flex flex-col gap-2">
-                          <Field>
-                            <FieldLabel
-                              htmlFor={`${homeReasonId}-${domain.host}`}
-                            >
-                              First home reason
-                            </FieldLabel>
-                            <Input
-                              id={`${homeReasonId}-${domain.host}`}
-                              value={homeReason}
-                              onChange={(event) =>
-                                setHomeReason(event.target.value)
-                              }
-                            />
-                          </Field>
-                          <div>
-                            <Button
-                              type="button"
-                              size="sm"
-                              disabled={busy || homeReason.trim().length === 0}
-                              onClick={() =>
-                                void postAction(
-                                  "/api/operator/domains/first-home",
-                                  {
-                                    tenantId: loadedTenantId,
-                                    host: domain.host,
-                                    reason: homeReason,
-                                  },
-                                  `Designated ${domain.host} as first home.`,
-                                )
-                              }
-                            >
-                              Designate first home
-                            </Button>
-                          </div>
-                        </div>
-                      ) : null}
                     </div>
                   )}
                 </div>

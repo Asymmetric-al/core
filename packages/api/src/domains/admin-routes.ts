@@ -5,8 +5,8 @@ import {
   adminAddDomainBodySchema,
   adminCancelAttemptBodySchema,
   adminCheckDomainBodySchema,
-  adminDesignateHomeBodySchema,
   decorateDomainView,
+  homeDesignationClosed,
   parseJsonBody,
   parseTenantOnboardingPayload,
   withDomainNoStore,
@@ -502,34 +502,10 @@ export function createAdminDomainRouteHandlers(options?: {
   );
 
   const homePOST = withDomainNoStore(
-    withOperation(
-      async ({ auth, request, sessionClient, requestId }) => {
-        const body = await parseJsonBody(
-          request,
-          adminDesignateHomeBodySchema,
-          requestId,
-        );
-        if (!body.ok) return body.response;
-        const hostCheck = validateDomainHostForOnboarding(
-          body.data.host,
-          getEnv(),
-        );
-        if (!hostCheck.ok) {
-          return NextResponse.json(
-            { error: hostCheck.message, code: hostCheck.code, requestId },
-            { status: 400 },
-          );
-        }
-        const client = sessionClient as unknown as DomainRpcClient;
-        const { data, error } = await client.rpc("designate_home", {
-          p_tenant_id: auth.tenantId,
-          p_host: hostCheck.host,
-        });
-        if (error) return mapCommandError(error, requestId);
-        return NextResponse.json(data, { status: 200 });
-      },
-      { freshProof: true, capability: SITES_CAPABILITY },
-    ),
+    withOperation(async ({ requestId }) => homeDesignationClosed(requestId), {
+      freshProof: true,
+      capability: SITES_CAPABILITY,
+    }),
   );
 
   const activatePOST = withDomainNoStore(

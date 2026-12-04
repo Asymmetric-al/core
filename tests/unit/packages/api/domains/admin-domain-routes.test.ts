@@ -212,7 +212,7 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
     vi.restoreAllMocks();
   });
 
-  it("hides A/CNAME pointing before attachment and reveals pointing only after attachment, with staff review on the ready name", async () => {
+  it("hides A/CNAME pointing before attachment and reveals pointing only after attachment, and links no name before activation because staff review is no longer served on an organization's name", async () => {
     const rpc = vi.fn(async () => ({
       data: {
         onboarding_enabled: true,
@@ -279,8 +279,7 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
     expect(claimed.reviewUrl).toBeNull();
     expect(ready.pointing.visible).toBe(true);
     expect(ready.pointing.records.length).toBeGreaterThan(0);
-    expect(ready.reviewUrl).toBe("https://ready.hope-missions.org/admin");
-    expect(ready.reviewUrl).not.toContain("vercel.app");
+    expect(ready.reviewUrl).toBeNull();
   });
 
   it("Org A naming Org B's host or generation on Check starts zero external checks and writes nothing", async () => {

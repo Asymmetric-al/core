@@ -179,6 +179,8 @@ N5 part 2 pull request 1 (AL-2671, `20261212010100`) adds no `tenant_guard` comm
 
 N5 part 2 pull request 1b (AL-2671, `20261214010000`) adds and replaces no `tenant_guard` command. It replaces the `postgres`-owned helpers `private.record_site_domain_check` and `private.activate_site_domain` with their signatures, owner and grants unchanged: a website name is proved ready by a passing `refusals` observation (sign-in, callback, sign-in API and dashboard requests on the name each answer `404`, `no-store` and no cookie), new `sign_in_ready` observations are refused, and activation reads the latest `control`, `routing`, `https` and `refusals` observations within 10 minutes.
 
+N5 part 2 pull request 1b (AL-2671, `20261214010100`) adds no `tenant_guard` command and limits domain commands to website names. It replaces `tenant_guard.start_domain_verification`, `tenant_guard.touch_domain_verification_check` and `tenant_guard.designate_home` as `tenant_guard`, and `private.claim_site_domain`, `private.record_site_domain_check`, `private.activate_site_domain` and the `platform` first challenge, TXT check, attachment and first-home commands as `postgres`, all with signatures, owners and grants unchanged. Both first challenges refuse any surfaces but `ARRAY['website']` with `23514`; the claim, both TXT checks, attachment, proof recording and activation refuse an older attempt or name that serves other surfaces or another project with `23514` before writing. `tenant_guard.designate_home` keeps its admission (`sites.manage` and a fresh proof) and `platform.designate_first_home` its operator check; both then always refuse with `42501`.
+
 ### Adding a human entry point
 
 In one forward migration:

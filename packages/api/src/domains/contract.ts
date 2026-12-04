@@ -20,6 +20,19 @@ export const DOMAIN_EXPECTED_PROJECTS = [
 ] as const;
 export type DomainExpectedProject = (typeof DOMAIN_EXPECTED_PROJECTS)[number];
 export const domainSurfaceSchema = z.enum(DOMAIN_SURFACES);
+export const WEBSITE_SURFACES = ["website"] as const;
+export const websiteSurfacesSchema = z.tuple([z.literal("website")]);
+
+export function isWebsiteName(record: {
+  surfaces: readonly string[];
+  expected_project: string;
+}): boolean {
+  return (
+    record.surfaces.length === 1 &&
+    record.surfaces[0] === "website" &&
+    record.expected_project === "donor"
+  );
+}
 export const domainEnvironmentSchema = z.enum(DOMAIN_ENVIRONMENTS);
 export const domainExpectedProjectSchema = z.enum(DOMAIN_EXPECTED_PROJECTS);
 export const uuidSchema = z.guid();
@@ -215,7 +228,7 @@ export function parseOperatorOnboardingPayload(
 export const adminAddDomainBodySchema = z.object({
   host: z.string().min(1).max(300),
   siteId: uuidSchema.nullable().optional(),
-  surfaces: z.array(domainSurfaceSchema).min(1),
+  surfaces: websiteSurfacesSchema,
   environment: domainEnvironmentSchema.optional().default("production"),
 });
 
@@ -229,10 +242,6 @@ export const adminCancelAttemptBodySchema = z.object({
   attemptId: uuidSchema,
 });
 
-export const adminDesignateHomeBodySchema = z.object({
-  host: z.string().min(1).max(300),
-});
-
 export const adminActivateDomainBodySchema = z.object({
   host: z.string().min(1).max(300),
 });
@@ -241,7 +250,7 @@ export const operatorStartFirstBodySchema = z.object({
   tenantId: uuidSchema,
   host: z.string().min(1).max(300),
   siteId: uuidSchema.nullable().optional(),
-  surfaces: z.array(domainSurfaceSchema).min(1),
+  surfaces: websiteSurfacesSchema,
   reason: z.string().max(500),
   environment: domainEnvironmentSchema.optional().default("production"),
 });
@@ -257,12 +266,6 @@ export const operatorCheckBodySchema = z.object({
   host: z.string().min(1).max(300).optional(),
   attemptId: uuidSchema.optional(),
   generation: z.coerce.number().int().positive().optional(),
-});
-
-export const operatorFirstHomeBodySchema = z.object({
-  tenantId: uuidSchema,
-  host: z.string().min(1).max(300),
-  reason: z.string().max(500),
 });
 
 export interface DomainPointingRecord {
@@ -295,17 +298,10 @@ export function decorateDomainView(domain: DomainRecord): DecoratedDomainView {
       ? { visible: true, records: expectedPointingRecords(publicDomain.host) }
       : { visible: false, records: [] };
 
-  let reviewUrl: string | null = null;
-  if (
-    isDonorFront &&
-    (publicDomain.state === "ready" || publicDomain.state === "active")
-  ) {
-    if (publicDomain.surfaces.includes("staff")) {
-      reviewUrl = `https://${publicDomain.host}/admin`;
-    } else if (publicDomain.surfaces.includes("website")) {
-      reviewUrl = `https://${publicDomain.host}/`;
-    }
-  }
+  const reviewUrl =
+    publicDomain.state === "active" && isWebsiteName(publicDomain)
+      ? `https://${publicDomain.host}/`
+      : null;
 
   return {
     ...publicDomain,
@@ -360,6 +356,17 @@ export async function parseJsonBody<T>(
     };
   }
   return { ok: true, data: parsed.data };
+}
+
+export function homeDesignationClosed(requestId: string): NextResponse {
+  return NextResponse.json(
+    {
+      error: "Core does not designate an organization's name as its home.",
+      code: "HOME_DESIGNATION_CLOSED",
+      requestId,
+    },
+    { status: 403, headers: { "cache-control": "no-store" } },
+  );
 }
 
 export function withDomainNoStore<TArgs extends unknown[]>(

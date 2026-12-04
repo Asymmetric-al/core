@@ -300,7 +300,7 @@ describe.skipIf(!ADMIN_URL)(
         const attemptA = (
           (
             await s1.query(
-              `select public.start_first_domain_verification('${orgA.tenantId}','${raceHost}','${orgA.siteId}',array['website','donor_account','staff','missionary']::text[],'production','op1 race') as result`,
+              `select public.start_first_domain_verification('${orgA.tenantId}','${raceHost}','${orgA.siteId}',array['website']::text[],'production','op1 race') as result`,
             )
           ).rows[0]!.result as { attempt: { id: string } }
         ).attempt.id;
@@ -311,7 +311,7 @@ describe.skipIf(!ADMIN_URL)(
         const attemptB = (
           (
             await s2.query(
-              `select public.start_first_domain_verification('${orgB.tenantId}','${raceHost}','${orgB.siteId}',array['website','donor_account','staff','missionary']::text[],'production','op2 race') as result`,
+              `select public.start_first_domain_verification('${orgB.tenantId}','${raceHost}','${orgB.siteId}',array['website']::text[],'production','op2 race') as result`,
             )
           ).rows[0]!.result as { attempt: { id: string } }
         ).attempt.id;
@@ -524,7 +524,7 @@ describe.skipIf(!ADMIN_URL)(
         const opAttemptId = (
           (
             await s1.query(
-              `select public.start_first_domain_verification('${orgOp.tenantId}','${opHost}','${orgOp.siteId}',array['website','donor_account','staff','missionary']::text[],'production','op removal race') as result`,
+              `select public.start_first_domain_verification('${orgOp.tenantId}','${opHost}','${orgOp.siteId}',array['website']::text[],'production','op removal race') as result`,
             )
           ).rows[0]!.result as { attempt: { id: string } }
         ).attempt.id;
@@ -578,7 +578,7 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
-    it("refuses human and operator commands with 42501 under concurrent capability revocation, tenant suspension, or operator removal", async () => {
+    it("refuses human and operator commands with 42501 under concurrent capability revocation or operator removal; the two home commands now refuse before any lock, so they have no race", async () => {
       const orgH1 = await createOrg("h1");
       const orgH2 = await createOrg("h2");
       const orgH3 = await createOrg("h3");
@@ -607,9 +607,9 @@ describe.skipIf(!ADMIN_URL)(
         );
         await observer.query(
           `insert into public.site_domains(host,tenant_id,site_id,surfaces,expected_project,control_proved_at,attached_at,routing_proved_at,https_proved_at,sign_in_ready_at)
-           values ($1,$2,$3,array['website','donor_account','staff','missionary']::text[],'donor',now(),now(),now(),now(),now()),
-                  ($4,$5,$6,array['website','donor_account','staff','missionary']::text[],'donor',now(),now(),now(),now(),now()),
-                  ($7,$8,$9,array['website','donor_account','staff','missionary']::text[],'donor',now(),now(),now(),now(),now())`,
+           values ($1,$2,$3,array['website']::text[],'donor',now(),now(),now(),now(),now()),
+                  ($4,$5,$6,array['website']::text[],'donor',now(),now(),now(),now(),now()),
+                  ($7,$8,$9,array['website']::text[],'donor',now(),now(),now(),now(),now())`,
           [
             readyHost1,
             orgH1.tenantId,
@@ -691,48 +691,6 @@ describe.skipIf(!ADMIN_URL)(
 
         await s2.query("begin");
         await s2.query(
-          "update public.tenants set status = 'suspended' where id = $1",
-          [orgH2.tenantId],
-        );
-        await s1.query("begin");
-        await setCallerSession(s1, "authenticated", {
-          sub: orgH2.userId,
-          headers: {
-            "x-asym-tenant": orgH2.tenantId,
-            "x-asym-assignment": orgH2.membershipId,
-          },
-        });
-        let doneHome = false;
-        let errHome: { code?: string } | undefined;
-        const pHome = s1
-          .query(
-            `select public.designate_home('${orgH2.tenantId}','${readyHost2}')`,
-          )
-          .then(
-            () => {
-              doneHome = true;
-            },
-            (e: { code?: string }) => {
-              doneHome = true;
-              errHome = e;
-            },
-          );
-        await waitForBlocker(observer, pid1, pid2, () => doneHome, pHome);
-        await s2.query("commit");
-        await pHome;
-        await s1.query("rollback").catch(() => {});
-        expect(errHome?.code).toBe("42501");
-        expect(
-          (
-            await observer.query(
-              "select primary_domain from public.donor_portal_hosts where tenant_id = $1",
-              [orgH2.tenantId],
-            )
-          ).rows[0]!.primary_domain,
-        ).toBeNull();
-
-        await s2.query("begin");
-        await s2.query(
           "update authz.memberships set is_tenant_admin = false where id = $1",
           [orgH3.membershipId],
         );
@@ -808,42 +766,6 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows[0]!.attached_at,
         ).toBeNull();
-
-        await s2.query("begin");
-        await s2.query(
-          "delete from authz.platform_operators where user_id = $1",
-          [op2],
-        );
-        await s1.query("begin");
-        await setCallerSession(s1, "authenticated", { sub: op2, aal: "aal2" });
-        let doneFh = false;
-        let errFh: { code?: string } | undefined;
-        const pFh = s1
-          .query(
-            `select public.designate_first_home('${orgOp2.tenantId}','${readyOpHost}','race first home')`,
-          )
-          .then(
-            () => {
-              doneFh = true;
-            },
-            (e: { code?: string }) => {
-              doneFh = true;
-              errFh = e;
-            },
-          );
-        await waitForBlocker(observer, pid1, pid2, () => doneFh, pFh);
-        await s2.query("commit");
-        await pFh;
-        await s1.query("rollback").catch(() => {});
-        expect(errFh?.code).toBe("42501");
-        expect(
-          (
-            await observer.query(
-              "select primary_domain from public.donor_portal_hosts where tenant_id = $1",
-              [orgOp2.tenantId],
-            )
-          ).rows[0]!.primary_domain,
-        ).toBeNull();
       } finally {
         await cleanup([orgH1, orgH2, orgH3, orgOp1, orgOp2], [op1, op2]);
       }
@@ -875,7 +797,7 @@ describe.skipIf(!ADMIN_URL)(
         const attemptA = (
           (
             await s1.query(
-              `select public.start_first_domain_verification('${orgA.tenantId}','${raceHost}','${orgA.siteId}',array['website','donor_account','staff','missionary']::text[],'production','r8 op1') as result`,
+              `select public.start_first_domain_verification('${orgA.tenantId}','${raceHost}','${orgA.siteId}',array['website']::text[],'production','r8 op1') as result`,
             )
           ).rows[0]!.result as { attempt: { id: string } }
         ).attempt.id;
@@ -886,7 +808,7 @@ describe.skipIf(!ADMIN_URL)(
         const attemptB = (
           (
             await s2.query(
-              `select public.start_first_domain_verification('${orgB.tenantId}','${raceHost}','${orgB.siteId}',array['website','donor_account','staff','missionary']::text[],'production','r8 op2') as result`,
+              `select public.start_first_domain_verification('${orgB.tenantId}','${raceHost}','${orgB.siteId}',array['website']::text[],'production','r8 op2') as result`,
             )
           ).rows[0]!.result as { attempt: { id: string } }
         ).attempt.id;
@@ -1059,7 +981,7 @@ describe.skipIf(!ADMIN_URL)(
         await observer.query("begin");
         await observer.query(
           `insert into public.site_domains(host,tenant_id,site_id,surfaces,expected_project,control_proved_at)
-           values ($1,$2,$3,array['website','donor_account','staff','missionary']::text[],'donor',now())`,
+           values ($1,$2,$3,array['website']::text[],'donor',now())`,
           [opHost, orgOp.tenantId, orgOp.siteId],
         );
         await observer.query("commit");
@@ -1146,7 +1068,7 @@ describe.skipIf(!ADMIN_URL)(
           },
         });
         const started = await s1.query(
-          `select public.start_domain_verification('${org.tenantId}','${host}','${org.siteId}',array['website','donor_account','staff','missionary']::text[],'production') as result`,
+          `select public.start_domain_verification('${org.tenantId}','${host}','${org.siteId}',array['website']::text[],'production') as result`,
         );
         await s1.query("commit");
         const attemptId = (

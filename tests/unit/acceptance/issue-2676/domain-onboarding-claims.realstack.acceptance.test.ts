@@ -35,13 +35,7 @@ import type { DomainRpcClient } from "../../../../packages/api/src/domains/contr
 import type { DomainOnboardingPorts } from "../../../../packages/api/src/domains/ports";
 import type { DomainWorkerRpcClient } from "../../../../packages/api/src/identity/domains";
 import { parseOperationsNames } from "../../../../packages/env/src/operations-names";
-import {
-  ALL_SURFACES,
-  HOME_SURFACES,
-  caller,
-  resolveAsAnon,
-  snapshot,
-} from "./site-fixture";
+import { caller, resolveAsAnon, snapshot } from "./site-fixture";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
@@ -281,7 +275,7 @@ describe.skipIf(!ADMIN_URL)(
         const startA = await runAs(
           "authenticated",
           ADM,
-          `select public.start_domain_verification('${id.TA}','${sharedHost}','${id.siteA}',array['website','donor_account','staff','missionary']::text[],'production') as result`,
+          `select public.start_domain_verification('${id.TA}','${sharedHost}','${id.siteA}',array['website']::text[],'production') as result`,
           true,
         );
         expect(startA.code, startA.message).toBeNull();
@@ -303,7 +297,7 @@ describe.skipIf(!ADMIN_URL)(
         const startB = await runAs(
           "authenticated",
           BADM,
-          `select public.start_domain_verification('${id.TB}','${sharedHost}','${id.siteB}',array['website','donor_account','staff','missionary']::text[],'production') as result`,
+          `select public.start_domain_verification('${id.TB}','${sharedHost}','${id.siteB}',array['website']::text[],'production') as result`,
           true,
         );
         expect(startB.code, startB.message).toBeNull();
@@ -350,7 +344,7 @@ describe.skipIf(!ADMIN_URL)(
         const resumeA = await runAs(
           "authenticated",
           ADM,
-          `select public.start_domain_verification('${id.TA}','${sharedHost}','${id.siteA}',array['missionary','staff','donor_account','website']::text[],'production') as result`,
+          `select public.start_domain_verification('${id.TA}','${sharedHost}','${id.siteA}',array['website']::text[],'production') as result`,
           true,
         );
         expect(resumeA.code, resumeA.message).toBeNull();
@@ -364,10 +358,16 @@ describe.skipIf(!ADMIN_URL)(
           resA.attempt.challenge_token,
         );
 
+        const secondSiteA = (
+          await db.query(
+            "insert into public.sites(id,tenant_id,name) values (gen_random_uuid(),$1,'Second A') returning id",
+            [id.TA],
+          )
+        ).rows[0]!.id as string;
         const supersedeA = await runAs(
           "authenticated",
           ADM,
-          `select public.start_domain_verification('${id.TA}','${sharedHost}',null,array['donor_account','staff','missionary']::text[],'production') as result`,
+          `select public.start_domain_verification('${id.TA}','${sharedHost}','${secondSiteA}',array['website']::text[],'production') as result`,
           true,
         );
         expect(supersedeA.code, supersedeA.message).toBeNull();
@@ -460,7 +460,7 @@ describe.skipIf(!ADMIN_URL)(
           const op = await runAs(
             "authenticated",
             OP2,
-            `select public.start_first_domain_verification('${id.TA}','${badHost}','${id.siteA}',array['website','donor_account','staff','missionary']::text[],'production','initial setup') as result`,
+            `select public.start_first_domain_verification('${id.TA}','${badHost}','${id.siteA}',array['website']::text[],'production','initial setup') as result`,
           );
           expect(op.code, `operator ${badHost}: ${op.message}`).toBe("22023");
         }
@@ -571,7 +571,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(nonSitesStaff.code).toBe("42501");
       }));
 
-    it("completes the fresh provisioned-tenant journey from empty lookup through proofs 1-6, first home, mail check and activation", () =>
+    it("completes the fresh provisioned-tenant journey from empty lookup through proofs 1-6, a refused first-home designation, mail check and activation of a website-only name", () =>
       fixture(async () => {
         const slug = `fresh-${id.TA!.slice(0, 8)}`;
         const provision = await runAs(
@@ -603,14 +603,14 @@ describe.skipIf(!ADMIN_URL)(
         const blankReason = await runAs(
           "authenticated",
           OP2,
-          `select public.start_first_domain_verification('${freshTenant}','${primaryHost}','${freshSite}',array['website','donor_account','staff','missionary']::text[],'production','   \u200B  ') as result`,
+          `select public.start_first_domain_verification('${freshTenant}','${primaryHost}','${freshSite}',array['website']::text[],'production','   \u200B  ') as result`,
         );
         expect(blankReason.code).toBe("22023");
 
         const opStart = await runAs(
           "authenticated",
           OP2,
-          `select public.start_first_domain_verification('${freshTenant}','${primaryHost}','${freshSite}',array['website','donor_account','staff','missionary']::text[],'production','First home domain setup') as result`,
+          `select public.start_first_domain_verification('${freshTenant}','${primaryHost}','${freshSite}',array['website']::text[],'production','First home domain setup') as result`,
           true,
         );
         expect(opStart.code, opStart.message).toBeNull();
@@ -723,7 +723,7 @@ describe.skipIf(!ADMIN_URL)(
           OP2,
           `select public.designate_first_home('${freshTenant}','${primaryHost}','too early')`,
         );
-        expect(homeBeforeReady.code).toBe("23514");
+        expect(homeBeforeReady.code).toBe("42501");
 
         const p5 = await runAs(
           "service_role",
@@ -747,28 +747,25 @@ describe.skipIf(!ADMIN_URL)(
           "authenticated",
           OP2,
           `select public.designate_first_home('${freshTenant}','${primaryHost}','Initial tenant home') as result`,
-          true,
         );
-        expect(firstHome.code, firstHome.message).toBeNull();
+        expect(firstHome.code).toBe("42501");
         expect(
-          (firstHome.rows[0]!.result as Record<string, unknown>).primary_domain,
-        ).toBe(primaryHost);
-
-        const secondHome = await runAs(
-          "authenticated",
-          OP2,
-          `select public.designate_first_home('${freshTenant}','${primaryHost}','Second attempt')`,
-        );
-        expect(secondHome.code).toBe("55000");
+          (
+            await db.query(
+              "select primary_domain from public.donor_portal_hosts where tenant_id = $1",
+              [freshTenant],
+            )
+          ).rows[0]!.primary_domain,
+        ).toBeNull();
 
         expect(await resolveAsAnon(db, primaryHost)).toMatchObject([
           {
             tenant_id: freshTenant,
             site_id: freshSite,
             generation: String(gen1),
-            surfaces: ALL_SURFACES,
+            surfaces: ["website"],
             state: "ready",
-            is_home: true,
+            is_home: false,
           },
         ]);
 
@@ -792,17 +789,13 @@ describe.skipIf(!ADMIN_URL)(
           ["website", "donor_account", "staff", "missionary"],
           realFrontClient,
         );
-        expect(readyAdmission).toEqual({
+        expect(readyAdmission).toMatchObject({
           kind: "resolved",
           decisions: {
             website: { kind: "refused", reason: "not_ready" },
-            donor_account: { kind: "refused", reason: "not_ready" },
-            staff: {
-              kind: "admitted",
-              tenantId: freshTenant,
-              generation: Number(gen1),
-            },
-            missionary: { kind: "refused", reason: "not_ready" },
+            donor_account: { kind: "refused" },
+            staff: { kind: "refused" },
+            missionary: { kind: "refused" },
           },
         });
 
@@ -1016,7 +1009,7 @@ describe.skipIf(!ADMIN_URL)(
             tenant_id: freshTenant,
             site_id: freshSite,
             state: "active",
-            is_home: true,
+            is_home: false,
           },
         ]);
 
@@ -1025,7 +1018,7 @@ describe.skipIf(!ADMIN_URL)(
           ["website", "donor_account", "staff", "missionary"],
           realFrontClient,
         );
-        expect(activeAdmission).toEqual({
+        expect(activeAdmission).toMatchObject({
           kind: "resolved",
           decisions: {
             website: {
@@ -1033,21 +1026,9 @@ describe.skipIf(!ADMIN_URL)(
               tenantId: freshTenant,
               generation: Number(gen1),
             },
-            donor_account: {
-              kind: "admitted",
-              tenantId: freshTenant,
-              generation: Number(gen1),
-            },
-            staff: {
-              kind: "admitted",
-              tenantId: freshTenant,
-              generation: Number(gen1),
-            },
-            missionary: {
-              kind: "admitted",
-              tenantId: freshTenant,
-              generation: Number(gen1),
-            },
+            donor_account: { kind: "refused" },
+            staff: { kind: "refused" },
+            missionary: { kind: "refused" },
           },
         });
 
@@ -1134,8 +1115,6 @@ describe.skipIf(!ADMIN_URL)(
           freshness_window_seconds: 600,
           mail_ready: true,
         });
-
-        expect(HOME_SURFACES).toEqual(["donor_account", "staff", "missionary"]);
       }));
 
     it("R1: documented Downs of 20261201040000 and 20261201040100 refuse with 55000 while a claimed name, attempt, or proof row exists", () =>
@@ -1148,7 +1127,7 @@ describe.skipIf(!ADMIN_URL)(
         const started = await runAs(
           "authenticated",
           OP2,
-          `select public.start_first_domain_verification('${id.TA}','${host}','${id.siteA}',array['website','donor_account','staff','missionary']::text[],'production','R1 down guard test') as result`,
+          `select public.start_first_domain_verification('${id.TA}','${host}','${id.siteA}',array['website']::text[],'production','R1 down guard test') as result`,
           true,
         );
         expect(started.code, started.message).toBeNull();
@@ -1238,7 +1217,7 @@ describe.skipIf(!ADMIN_URL)(
         const readyHost = `r2-ready-${id.TA!.slice(0, 8)}.hope-missions.org`;
         await db.query(
           `insert into public.site_domains(host,tenant_id,site_id,surfaces,expected_project,control_proved_at,attached_at,routing_proved_at,https_proved_at,sign_in_ready_at)
-           values ($1,$2,$3,array['website','donor_account','staff','missionary']::text[],'donor',now(),now(),now(),now(),now())`,
+           values ($1,$2,$3,array['website']::text[],'donor',now(),now(),now(),now(),now())`,
           [readyHost, id.TA, id.siteA],
         );
         await db.query(
@@ -1344,7 +1323,7 @@ describe.skipIf(!ADMIN_URL)(
         const opStartClosed = await runAs(
           "authenticated",
           OP2,
-          `select public.start_first_domain_verification('${id.TB}','${opHost}','${id.siteB}',array['website','donor_account','staff','missionary']::text[],'production','Operator also gated while closed') as result`,
+          `select public.start_first_domain_verification('${id.TB}','${opHost}','${id.siteB}',array['website']::text[],'production','Operator also gated while closed') as result`,
         );
         expect(opStartClosed.code).toBe("42501");
       }));
@@ -1359,7 +1338,7 @@ describe.skipIf(!ADMIN_URL)(
         const started = await runAs(
           "authenticated",
           ADM,
-          `select public.start_domain_verification('${id.TA}','${host}','${id.siteA}',array['website','donor_account','staff','missionary']::text[],'production') as result`,
+          `select public.start_domain_verification('${id.TA}','${host}','${id.siteA}',array['website']::text[],'production') as result`,
           true,
         );
         expect(started.code, started.message).toBeNull();
@@ -1566,7 +1545,7 @@ describe.skipIf(!ADMIN_URL)(
         const opStart = await runAs(
           "authenticated",
           OP2,
-          `select public.start_first_domain_verification('${id.TA}','${opHost}','${id.siteA}',array['website','donor_account','staff','missionary']::text[],'production','R7 first home') as result`,
+          `select public.start_first_domain_verification('${id.TA}','${opHost}','${id.siteA}',array['website']::text[],'production','R7 first home') as result`,
           true,
         );
         expect(opStart.code, opStart.message).toBeNull();
@@ -1667,7 +1646,7 @@ describe.skipIf(!ADMIN_URL)(
         const oldOpCall = await runAs(
           "authenticated",
           OP2,
-          `select public.start_first_domain_verification('${id.TA}','${host}','${id.siteA}',array['website','donor_account','staff','missionary']::text[],'production','${chosen.token}',${chosen.digestLiteral},'A1 old op sig')`,
+          `select public.start_first_domain_verification('${id.TA}','${host}','${id.siteA}',array['website']::text[],'production','${chosen.token}',${chosen.digestLiteral},'A1 old op sig')`,
         );
         expect(oldOpCall.code).toBe("42883");
 
@@ -1722,7 +1701,7 @@ describe.skipIf(!ADMIN_URL)(
         const opStart = await runAs(
           "authenticated",
           OP2,
-          `select public.start_first_domain_verification('${id.TA}','${opHost}','${id.siteA}',array['website','donor_account','staff','missionary']::text[],'production','A1 op db token') as result`,
+          `select public.start_first_domain_verification('${id.TA}','${opHost}','${id.siteA}',array['website']::text[],'production','A1 op db token') as result`,
           true,
         );
         expect(opStart.code, opStart.message).toBeNull();
@@ -1742,7 +1721,7 @@ describe.skipIf(!ADMIN_URL)(
         const started = await runAs(
           "authenticated",
           ADM,
-          `select public.start_domain_verification('${id.TA}','${host}','${id.siteA}',array['website','donor_account','staff','missionary']::text[],'production') as result`,
+          `select public.start_domain_verification('${id.TA}','${host}','${id.siteA}',array['website']::text[],'production') as result`,
           true,
         );
         expect(started.code, started.message).toBeNull();
@@ -1877,7 +1856,7 @@ describe.skipIf(!ADMIN_URL)(
         const started = await runAs(
           "authenticated",
           ADM,
-          `select public.start_domain_verification('${id.TA}','${tenantHost}','${id.siteA}',array['website','donor_account','staff','missionary']::text[],'production') as result`,
+          `select public.start_domain_verification('${id.TA}','${tenantHost}','${id.siteA}',array['website']::text[],'production') as result`,
           true,
         );
         expect(started.code, started.message).toBeNull();
@@ -1904,7 +1883,7 @@ describe.skipIf(!ADMIN_URL)(
         const opResumeTenant = await runAs(
           "authenticated",
           OP2,
-          `select public.start_first_domain_verification('${id.TA}','${tenantHost}','${id.siteA}',array['website','donor_account','staff','missionary']::text[],'production','A3 attempt to resume tenant attempt') as result`,
+          `select public.start_first_domain_verification('${id.TA}','${tenantHost}','${id.siteA}',array['website']::text[],'production','A3 attempt to resume tenant attempt') as result`,
         );
         expect(opResumeTenant.code).toBe("55000");
 
@@ -1913,7 +1892,7 @@ describe.skipIf(!ADMIN_URL)(
         const opStart1 = await runAs(
           "authenticated",
           OP2,
-          `select public.start_first_domain_verification('${id.TA}','${opHost1}','${id.siteA}',array['website','donor_account','staff','missionary']::text[],'production','A3 op host 1') as result`,
+          `select public.start_first_domain_verification('${id.TA}','${opHost1}','${id.siteA}',array['website']::text[],'production','A3 op host 1') as result`,
           true,
         );
         expect(opStart1.code, opStart1.message).toBeNull();
@@ -1929,7 +1908,7 @@ describe.skipIf(!ADMIN_URL)(
         const opStart2 = await runAs(
           "authenticated",
           OP2,
-          `select public.start_first_domain_verification('${id.TA}','${opHost2}','${id.siteA}',array['website','donor_account','staff','missionary']::text[],'production','A3 op host 2') as result`,
+          `select public.start_first_domain_verification('${id.TA}','${opHost2}','${id.siteA}',array['website']::text[],'production','A3 op host 2') as result`,
           true,
         );
         expect(opStart2.code, opStart2.message).toBeNull();
@@ -1941,7 +1920,7 @@ describe.skipIf(!ADMIN_URL)(
 
         await db.query(
           `insert into public.site_domains(host,tenant_id,site_id,surfaces,expected_project,control_proved_at,attached_at,routing_proved_at,https_proved_at,sign_in_ready_at)
-           values ($1,$2,$3,array['website','donor_account','staff','missionary']::text[],'donor',now(),now(),now(),now(),now())`,
+           values ($1,$2,$3,array['website']::text[],'donor',now(),now(),now(),now(),now())`,
           [opHost1, id.TA, id.siteA],
         );
         await db.query(
@@ -1980,7 +1959,7 @@ describe.skipIf(!ADMIN_URL)(
         const opStartClosed = await runAs(
           "authenticated",
           OP2,
-          `select public.start_first_domain_verification('${id.TB}','${opHost}','${id.siteB}',array['website','donor_account','staff','missionary']::text[],'production','A5 closed start')`,
+          `select public.start_first_domain_verification('${id.TB}','${opHost}','${id.siteB}',array['website']::text[],'production','A5 closed start')`,
         );
         expect(opStartClosed.code).toBe("42501");
 
@@ -1992,7 +1971,7 @@ describe.skipIf(!ADMIN_URL)(
         const opStartOpen = await runAs(
           "authenticated",
           OP2,
-          `select public.start_first_domain_verification('${id.TB}','${opHost}','${id.siteB}',array['website','donor_account','staff','missionary']::text[],'production','A5 open start') as result`,
+          `select public.start_first_domain_verification('${id.TB}','${opHost}','${id.siteB}',array['website']::text[],'production','A5 open start') as result`,
           true,
         );
         expect(opStartOpen.code, opStartOpen.message).toBeNull();
@@ -2175,7 +2154,7 @@ describe.skipIf(!ADMIN_URL)(
         const started = await runAs(
           "authenticated",
           ADM,
-          `select public.start_domain_verification('${id.TA}','${host}','${id.siteA}',array['website','donor_account','staff','missionary']::text[],'production') as result`,
+          `select public.start_domain_verification('${id.TA}','${host}','${id.siteA}',array['website']::text[],'production') as result`,
           true,
         );
         expect(started.code, started.message).toBeNull();

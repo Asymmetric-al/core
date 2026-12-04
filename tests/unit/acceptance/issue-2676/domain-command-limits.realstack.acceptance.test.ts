@@ -4,27 +4,15 @@ import {
   codeOf,
   createDomainWorld,
   FAIL_REFUSALS,
-  PASS_REFUSALS,
-  THROUGH_HTTPS,
   type Org,
 } from "./domain-world";
 import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2675/harness";
-
-import type pg from "pg";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
 
 const ALL = ["website", "donor_account", "staff", "missionary"];
-const LIMITS = [
-  ["public.site_domains", "site_domains_website_only"],
-  [
-    "public.site_domain_verification_attempts",
-    "site_domain_attempts_website_only",
-  ],
-] as const;
-
 describe.skipIf(!ADMIN_URL)(
   "domain commands are limited to website names (AL-2671 N5 part 2 PR 1b, test 9)",
   () => {
@@ -35,75 +23,25 @@ describe.skipIf(!ADMIN_URL)(
     beforeEach(() => w.reset());
     afterAll(() => w.close());
 
-    async function withoutLimits(work: (client: pg.Client) => Promise<void>) {
-      await s1.query("begin");
-      try {
-        const saved: Array<[string, string, string]> = [];
-        for (const [table, name] of LIMITS) {
-          const res = await s1.query<{ def: string }>(
-            "select pg_get_constraintdef(oid) as def from pg_constraint where conname=$1",
-            [name],
-          );
-          if (res.rows[0]) {
-            saved.push([table, name, res.rows[0].def]);
-            await s1.query(`alter table ${table} drop constraint ${name}`);
-          }
-        }
-        await work(s1);
-        await s1.query("reset role");
-        for (const [table, name, def] of saved) {
-          await s1.query(
-            `alter table ${table} add constraint ${name} ${def.replace(/ NOT VALID$/, "")} not valid`,
-          );
-        }
-        await s1.query("commit");
-      } catch (error) {
-        await s1.query("rollback").catch(() => {});
-        throw error;
-      }
-    }
-
     async function seedLegacyName(
       label: string,
       stage: "claimed" | "ready",
     ): Promise<Org> {
       const org = await w.seedOrganization(label);
-      await withoutLimits(async (c) => {
-        await w.asStaff(c, org);
-        const started = await c.query(
-          "select public.start_domain_verification($1,$2,$3,$4::text[],'production') as result",
-          [org.tenantId, org.host, org.siteId, ALL],
-        );
-        await c.query("reset role");
-        await w.asCaller(c, "service_role", {});
-        const claimed = await c.query(
-          "select public.claim_verified_domain($1, null, '{\"legacy\":true}'::jsonb) as result",
-          [(started.rows[0]!.result as { attempt: { id: string } }).attempt.id],
-        );
-        org.generation = (
-          claimed.rows[0]!.result as { domain: { generation: number } }
-        ).domain.generation;
-        if (stage === "ready") {
-          await c.query("reset role");
-          await w.asOperator(c, org);
-          await c.query("select public.record_domain_attachment($1,$2,$3)", [
-            org.tenantId,
-            org.host,
-            "legacy fixture",
-          ]);
-          await c.query("reset role");
-          await w.asCaller(c, "service_role", {});
-          await c.query(
-            "select public.record_domain_check($1,null,'human',$2,$3,$4::jsonb)",
-            [
-              org.generation,
-              org.userId,
-              org.membershipId,
-              JSON.stringify([...THROUGH_HTTPS, PASS_REFUSALS]),
-            ],
-          );
-        }
-      });
+      const proofs =
+        stage === "ready"
+          ? "control_proved_at,attached_at,routing_proved_at,https_proved_at,sign_in_ready_at"
+          : "control_proved_at";
+      const times = proofs
+        .split(",")
+        .map(() => "clock_timestamp()")
+        .join(",");
+      const inserted = await observer.query<{ generation: string }>(
+        `insert into public.site_domains(host,tenant_id,site_id,surfaces,expected_project,${proofs})
+         values ($1,$2,$3,$4::text[],'donor',${times}) returning generation`,
+        [org.host, org.tenantId, org.siteId, ALL],
+      );
+      org.generation = Number(inserted.rows[0]!.generation);
       return org;
     }
 
@@ -132,24 +70,49 @@ describe.skipIf(!ADMIN_URL)(
       ).toBe("23514");
     });
 
-    it("a direct write that gives a name another surface or project is refused with 23514 on both tables", async () => {
-      const org = await w.seedClaimedAndAttached("direct");
+    it("the commands called directly, without their public wrappers, refuse any surface but the website with 23514 and both home commands with 42501", async () => {
+      const org = await w.seedReady("direct");
+      const other = await w.seedOrganization("direct-start");
       expect(
         await codeOf(
-          observer.query(
-            "update public.site_domains set surfaces=$3::text[] where tenant_id=$1 and host=$2",
-            [org.tenantId, org.host, ALL],
+          w.inTx(
+            s1,
+            (c) => w.asStaff(c, other),
+            "select tenant_guard.start_domain_verification($1,$2,$3,$4::text[],'production')",
+            [other.tenantId, other.host, other.siteId, ALL],
           ),
         ),
       ).toBe("23514");
       expect(
         await codeOf(
-          observer.query(
-            "update public.site_domain_verification_attempts set surfaces=$3::text[] where tenant_id=$1 and host=$2",
-            [org.tenantId, org.host, ALL],
+          w.inTx(
+            s1,
+            (c) => w.asOperator(c, other),
+            "select platform.start_first_domain_verification($1,$2,$3,$4::text[],'production','first name')",
+            [other.tenantId, other.host, other.siteId, ALL],
           ),
         ),
       ).toBe("23514");
+      expect(
+        await codeOf(
+          w.inTx(
+            s1,
+            (c) => w.asStaff(c, org),
+            "select tenant_guard.designate_home($1,$2)",
+            [org.tenantId, org.host],
+          ),
+        ),
+      ).toBe("42501");
+      expect(
+        await codeOf(
+          w.inTx(
+            s1,
+            (c) => w.asOperator(c, org),
+            "select platform.designate_first_home($1,$2,'first home')",
+            [org.tenantId, org.host],
+          ),
+        ),
+      ).toBe("42501");
     });
 
     it("an old name that serves other surfaces stays readable, but attachment, a check and activation on it are refused with 23514", async () => {
