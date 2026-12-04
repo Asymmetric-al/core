@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -236,6 +236,90 @@ describe.skipIf(!ADMIN_URL)(
         errorCode: "do_not_contact",
       });
     });
+
+    it.each([
+      [0, "pending"],
+      [1, "retryable_failed"],
+    ])(
+      "a deferral puts a leased notification with %i attempts back as %s, due at the time given, with no attempt counted; a stale lease token is refused and changes nothing",
+      async (attempts, status) => {
+        const s = await side("Deferral");
+        const id = randomUUID();
+        const lease = randomUUID();
+        const due = "2027-01-02T03:04:05.000Z";
+        await db.query(
+          `INSERT INTO public.eve_notification_records
+             (id, tenant_id, channel, destination_class, safe_envelope, dedupe_key,
+              idempotency_key, status, attempt_count, next_attempt_at,
+              delivery_expires_at, lease_token, lease_expires_at,
+              retention_category, retention_expires_at)
+           VALUES ($1, $2, 'discord', 'engineering', $3::jsonb, $4, $5, 'sending',
+              $6, now(), now() + interval '1 day', $7, now() + interval '5 minutes',
+              'notification_record', now() + interval '180 days')`,
+          [
+            id,
+            s.tenant,
+            JSON.stringify({
+              version: "eve-notification-v1",
+              sourceKind: "engineering_monitor",
+              redactionVersion: "eve-notification-redaction-v1",
+            }),
+            createHash("sha256").update(id).digest("hex"),
+            `eve-notification/${id}`,
+            attempts,
+            lease,
+          ],
+        );
+        try {
+          const row = async () =>
+            (
+              await db.query(
+                "SELECT status, attempt_count, next_attempt_at, lease_token, lease_expires_at, provider_response_class FROM public.eve_notification_records WHERE id = $1",
+                [id],
+              )
+            ).rows[0];
+          const defer = (token: string) =>
+            serviceClient(ADMIN_URL).rpc("defer_eve_notification_attempt", {
+              p_tenant_id: s.tenant,
+              p_notification_id: id,
+              p_lease_token: token,
+              p_next_attempt_at: due,
+              p_provider_response_class: "rate_limited",
+            });
+          const leased = await row();
+
+          const stale = await defer(randomUUID());
+          expect(stale.error?.message).toContain(
+            "stale_eve_notification_lease",
+          );
+          expect(await row()).toEqual(leased);
+
+          expect((await defer(lease)).error).toBeNull();
+          const deferred = await row();
+          expect(deferred).toMatchObject({
+            status,
+            attempt_count: attempts,
+            lease_token: null,
+            lease_expires_at: null,
+            provider_response_class: "rate_limited",
+          });
+          expect(new Date(deferred.next_attempt_at).toISOString()).toBe(due);
+          expect(
+            (
+              await db.query(
+                "SELECT count(*)::int AS n FROM public.eve_notification_attempts WHERE notification_id = $1",
+                [id],
+              )
+            ).rows[0].n,
+          ).toBe(0);
+        } finally {
+          await db.query(
+            "DELETE FROM public.eve_notification_records WHERE id = $1",
+            [id],
+          );
+        }
+      },
+    );
 
     it("an operator notification's record names the notification and the recipient's profile, and its key is the notification's", async () => {
       const s = await side("Notice");

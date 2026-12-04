@@ -1237,7 +1237,7 @@ describe("applyContributionCorrection", () => {
       const result = await applyContributionCorrection({
         ...baseInput(state),
         actionType: "payment_state_correction",
-        payload: { status: "refunded", receiptDelivery: { choice: "email" } },
+        payload: { status: "refunded" },
         reason: "Stripe state reconciled",
         actorCapabilities: ["contributions.manage_receipts"],
       });

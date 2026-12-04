@@ -606,9 +606,12 @@ describe.skipIf(!ADMIN_URL)(
         const shown = /\$(\d+\.\d{2})/.exec(
           String(acceptedMails[0]!.options.subject),
         )?.[1];
-        const shownCents = Math.round(Number(shown) * 100);
-        expect(shownCents).toBe(await correctedAmount(newer.adjustment));
-        expect(shownCents).not.toBe(await correctedAmount(older.adjustment));
+        expect(Math.round(Number(shown) * 100)).toBe(1500);
+        expect(await correctedAmount(newer.adjustment)).toBe(1500);
+        expect(
+          (await storedContent(newer.snapshotId)).effective.amountCents,
+        ).toBe(1500);
+        expect(await correctedAmount(older.adjustment)).toBe(2100);
         expect(acceptedMails[0]!.options.text).toContain(
           "This updated receipt replaces any earlier receipt for this gift.",
         );

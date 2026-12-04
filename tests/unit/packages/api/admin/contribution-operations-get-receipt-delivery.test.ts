@@ -5,6 +5,7 @@ import { buildContributionDetail } from "../../../../../packages/api/src/admin/c
 import { GET } from "../../../../../packages/api/src/admin/contribution-operations/route";
 
 import type { ContributionDetailInput } from "../../../../../packages/api/src/admin/contribution-operations/detail-read-model";
+import type * as ProviderDashboard from "../../../../../packages/api/src/admin/contribution-operations/provider-dashboard";
 import type * as AuthContext from "@asym/auth/context";
 import type { NextRequest } from "next/server";
 
@@ -74,14 +75,21 @@ vi.mock(
 
 vi.mock(
   "../../../../../packages/api/src/admin/contribution-operations/provider-dashboard",
-  () => ({
+  async (importOriginal) => ({
+    ...(await importOriginal<typeof ProviderDashboard>()),
     resolveViewerProviderDashboardMode: resolveViewerProviderDashboardModeMock,
   }),
 );
 
 const CONTRIBUTION_ID = "11111111-1111-4111-8111-111111111111";
 
-function detail(input: { receiptStatus: string; paymentStatus?: string }) {
+type CorrectionRequests = ContributionDetailInput["correctionRequests"];
+
+function detail(input: {
+  receiptStatus: string;
+  paymentStatus?: string;
+  correctionRequests?: CorrectionRequests;
+}) {
   const source: ContributionDetailInput = {
     donation: {
       id: CONTRIBUTION_ID,
@@ -130,14 +138,25 @@ function detail(input: { receiptStatus: string; paymentStatus?: string }) {
       reviewReason: null,
       twentyRecordId: null,
     },
+    correctionRequests: input.correctionRequests,
   };
   return buildContributionDetail(source);
 }
 
-async function receiptDeliveryOf(input: {
-  receiptStatus: string;
-  paymentStatus?: string;
-}) {
+function amountRequest(id: string, requestedByProfileId: string) {
+  return {
+    id,
+    actionType: "amount_correction",
+    status: "pending",
+    reason: "Bank statement shows a different amount",
+    requestedByProfileId,
+    createdAt: "2026-05-02T00:00:00.000Z",
+    receiptDeliveryProposal: { choice: "pdf" as const, deferReason: null },
+    receiptAffectedFields: ["amount"],
+  };
+}
+
+async function contributionOf(input: Parameters<typeof detail>[0]) {
   loadContributionDetailMock.mockResolvedValue(detail(input));
   const response = await GET(
     new Request(
@@ -147,9 +166,16 @@ async function receiptDeliveryOf(input: {
   );
   expect(response.status).toBe(200);
   const body = (await response.json()) as {
-    contribution: { receiptDelivery: Record<string, unknown> | null };
+    contribution: {
+      receiptDelivery: Record<string, unknown> | null;
+      correctionRequests: Array<{ id: string; viewerCanDecide: boolean }>;
+    };
   };
-  return body.contribution.receiptDelivery;
+  return body.contribution;
+}
+
+async function receiptDeliveryOf(input: Parameters<typeof detail>[0]) {
+  return (await contributionOf(input)).receiptDelivery;
 }
 
 describe("admin/contribution-operations GET: the receipt delivery block", () => {
@@ -230,4 +256,47 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
       expect(await receiptDeliveryOf(input)).toBeNull();
     },
   );
+
+  it("GET answers the gift's correction requests with whether this viewer may decide each: an administrator another's, not their own; finance staff neither", async () => {
+    const decidable = async () =>
+      (
+        await contributionOf({
+          receiptStatus: "sent",
+          correctionRequests: [
+            amountRequest("request-own", "profile-1"),
+            amountRequest("request-other", "profile-2"),
+          ],
+        })
+      ).correctionRequests.map(({ id, viewerCanDecide }) => [
+        id,
+        viewerCanDecide,
+      ]);
+
+    expect(await decidable()).toEqual([
+      ["request-own", false],
+      ["request-other", false],
+    ]);
+
+    getAuthContextMock.mockResolvedValue({
+      userId: "user-1",
+      email: "admin@example.test",
+      tenantId: "tenant-1",
+      role: "staff",
+      memberships: [
+        {
+          tenantId: "tenant-1",
+          role: "staff",
+          staffRole: "finance",
+          isActive: true,
+          isTenantAdmin: true,
+        },
+      ],
+      profileId: "profile-1",
+      isAuthenticated: true,
+    });
+    expect(await decidable()).toEqual([
+      ["request-own", false],
+      ["request-other", true],
+    ]);
+  });
 });
