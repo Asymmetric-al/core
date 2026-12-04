@@ -29,6 +29,7 @@ import {
 import { Textarea } from "@asym/ui/components/shadcn/textarea";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 
+import { notMailedSentence } from "../invitation-not-mailed";
 import {
   DO_NOT_PUBLISH_NOTE,
   REASON_GUIDANCE,
@@ -1219,9 +1220,7 @@ export function InviteDialog({ worker }: { worker: Worker }) {
       {mailed === "mailed" ? null : mailed === "not-mailed" ? (
         <Alert variant="destructive" role="alert">
           <AlertDescription>
-            {
-              "The invitation was created, but its email couldn’t be sent. Revoke it and invite again in a few minutes."
-            }
+            {notMailedSentence(created?.reason)}
           </AlertDescription>
         </Alert>
       ) : (
