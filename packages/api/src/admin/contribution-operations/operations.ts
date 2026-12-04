@@ -3,6 +3,12 @@ import {
   UNPOSTED_LINE_BASED_CORRECTION_UNAVAILABLE_REASON,
 } from "./action-availability";
 import { isCorrectionAction, stableSerialize } from "./action-runtime";
+import {
+  FIRST_RECEIPT_NOT_GONE_REASON,
+  correctionReplacesReceipt,
+  firstReceiptNotGone,
+  giftTakesCorrectedReceipt,
+} from "./catalog";
 import { correctionEffectiveValues } from "./correction-effective-values";
 import {
   correctionRequestReferenceIds,
@@ -1840,7 +1846,11 @@ export async function applyContributionCorrection(input: {
 
   const affectedFields = computeReceiptAffectedFields(effectiveValues);
   const receiptAffected =
-    before.shared.receiptStatus === "sent" && affectedFields.length > 0;
+    correctionReplacesReceipt(before.shared.receiptStatus) &&
+    giftTakesCorrectedReceipt(before) &&
+    affectedFields.length > 0;
+  const receiptNotGone =
+    receiptAffected && firstReceiptNotGone(before.shared.receiptStatus);
   const deliverySelection = parseReceiptDeliverySelection(
     input.payload.receiptDelivery,
   );
@@ -1862,6 +1872,13 @@ export async function applyContributionCorrection(input: {
       }),
     });
 
+    if (!deliverySelection && receiptNotGone) {
+      throw new ApiHttpError(
+        400,
+        `This correction changes receipt fields (${affectedFields.join(", ")}). ${FIRST_RECEIPT_NOT_GONE_REASON}`,
+      );
+    }
+
     if (!deliverySelection && receiptContext.policy.requireDeliveryAction) {
       throw new ApiHttpError(
         400,
@@ -1875,6 +1892,7 @@ export async function applyContributionCorrection(input: {
         donor: receiptContext.donor,
         actorCapabilities: input.actorCapabilities ?? [],
         selection: deliverySelection,
+        firstReceiptNotGone: receiptNotGone,
       });
     }
   }

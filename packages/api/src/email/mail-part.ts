@@ -123,7 +123,9 @@ export async function runMailPart(input: {
       );
       if (outcome.called) result.called += 1;
       if (outcome.status === "sent") result.sent += 1;
-      if (outcome.status === "unknown" && !outcome.called) {
+      if (outcome.errorCode === "receipt_superseded" && !outcome.called) {
+        result.withheld += 1;
+      } else if (outcome.status === "unknown" && !outcome.called) {
         result.abandoned += 1;
       }
     } catch (failure) {

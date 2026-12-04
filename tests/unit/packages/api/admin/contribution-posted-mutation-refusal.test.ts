@@ -118,6 +118,7 @@ function makeAdminStub(options: {
   stagedStatus: string | null;
   hasPostedGiftRow?: boolean;
   approvalMode?: "no_approval_required" | "separation_of_duties";
+  receiptStatus?: string;
 }) {
   const adjustmentInserts: Array<Record<string, unknown>> = [];
   const requestInserts: Array<Record<string, unknown>> = [];
@@ -164,7 +165,7 @@ function makeAdminStub(options: {
         donor_id: DONOR_ID,
         status: options.stagedStatus,
         review_reason: null,
-        receipt_status: "pending",
+        receipt_status: options.receiptStatus ?? "pending",
         crm_post_status: null,
         twenty_record_id: null,
         updated_at: "2026-12-01T00:05:00.123456+00:00",
@@ -728,6 +729,7 @@ describe("WP8b PR 2b R1: posted line-based gifts refuse refunds and corrections 
       intakeFormat: "legacy",
       stagedStatus: "posted",
       hasPostedGiftRow: false,
+      receiptStatus: "not_required",
     });
     const applied = await applyContributionCorrection({
       supabaseAdmin: legacyAdmin.client,

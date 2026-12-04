@@ -4,6 +4,10 @@ import { z } from "zod";
 
 import { executeContributionAction } from "./actions";
 import { recordCorrectionApprovalOutcome } from "./approval-notifications";
+import {
+  correctionReplacesReceipt,
+  giftTakesCorrectedReceipt,
+} from "./catalog";
 import { parseContributionCommand } from "./command";
 import {
   DONOR_RELINK_DECISION_UNSUPPORTED_MESSAGE,
@@ -164,10 +168,13 @@ export const GET = withPlatformOperation(
             })
           : [];
 
-      // Delivery context only matters once a receipt was communicated; a
-      // never-sent receipt cannot be invalidated by a correction (#263).
+      // Delivery context matters once a receipt was sent or is still due: a
+      // correction replaces it, and no receipt due means none to replace.
       let receiptDelivery: ContributionReceiptDeliveryView | null = null;
-      if (detail.shared.receiptStatus === "sent") {
+      if (
+        correctionReplacesReceipt(detail.shared.receiptStatus) &&
+        giftTakesCorrectedReceipt(detail)
+      ) {
         const receiptContext = await loadReceiptDeliveryContext({
           supabaseAdmin,
           tenantId: auth.tenantId,
@@ -177,6 +184,7 @@ export const GET = withPlatformOperation(
           policy: receiptContext.policy,
           donor: receiptContext.donor,
           viewerCapabilities,
+          receiptStatus: detail.shared.receiptStatus,
         });
       }
 

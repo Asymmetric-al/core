@@ -206,7 +206,7 @@ export function buildUpdatedDonationReceiptEmail(input: {
       `<p>Gift date: ${escapeHtml(giftDate)}</p>`,
       designationItems ? `<ul>${designationItems}</ul>` : "",
       `<p>Donation ID: <code>${escapeHtml(input.content.donationId)}</code></p>`,
-      `<p>This updated receipt replaces the receipt previously sent for this gift.</p>`,
+      `<p>This updated receipt replaces any earlier receipt for this gift.</p>`,
     ]
       .filter(Boolean)
       .join("\n"),
@@ -218,7 +218,7 @@ export function buildUpdatedDonationReceiptEmail(input: {
       `Gift date: ${giftDate}`,
       textDesignationLines,
       `Donation ID: ${input.content.donationId}`,
-      "This updated receipt replaces the receipt previously sent for this gift.",
+      "This updated receipt replaces any earlier receipt for this gift.",
     ]
       .filter(Boolean)
       .join("\n\n"),
@@ -257,11 +257,17 @@ export interface ReceiptSendResult {
 const SENDER_MISSING_REASON =
   "Connect Resend with a verified sender before sending receipts.";
 
+const RECEIPT_SUPERSEDED_REASON =
+  "This gift was corrected before its first receipt went out, so that receipt is not sent: the corrected receipt replaces it.";
+
 function receiptAnswer(
   outcome: MailOutcome,
   answer: "attempt" | "row",
 ): ReceiptSendResult {
   const sendLogId = outcome.recordId || null;
+  if (outcome.errorCode === "receipt_superseded" && !outcome.called) {
+    throw new ApiHttpError(409, RECEIPT_SUPERSEDED_REASON);
+  }
   switch (outcome.status) {
     case "sent":
       return {

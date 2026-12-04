@@ -268,6 +268,31 @@ export interface ContributionReceiptSendBlock {
   nextStep: string;
 }
 
+export function firstReceiptNotGone(
+  receiptStatus: string | null | undefined,
+): boolean {
+  return receiptStatus === "pending" || receiptStatus === "failed";
+}
+
+export function correctionReplacesReceipt(
+  receiptStatus: string | null | undefined,
+): boolean {
+  return receiptStatus === "sent" || firstReceiptNotGone(receiptStatus);
+}
+
+export function giftTakesCorrectedReceipt(gift: {
+  stagedGift?: unknown;
+  shared: { receiptStatus?: string | null; paymentStatus?: string | null };
+}): boolean {
+  return (
+    gift.shared.receiptStatus === "sent" ||
+    (Boolean(gift.stagedGift) && gift.shared.paymentStatus !== "refunded")
+  );
+}
+
+export const FIRST_RECEIPT_NOT_GONE_REASON =
+  "No receipt has gone to the donor for this gift yet, so the corrected receipt replaces it: choose email or PDF.";
+
 export const UNPOSTED_LINE_BASED_RECEIPT_REASON =
   "Receipts cannot be sent for a line-based gift until it is approved and posted.";
 export const UNPOSTED_LINE_BASED_RECEIPT_NEXT_STEP =

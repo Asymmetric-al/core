@@ -1,3 +1,4 @@
+import { FIRST_RECEIPT_NOT_GONE_REASON } from "./catalog";
 import { ApiHttpError } from "../../shared/http-errors";
 import { isRecord } from "../../shared/json-coerce";
 
@@ -101,6 +102,7 @@ export function evaluateReceiptDeliveryOptions(input: {
   policy: TenantReceiptDeliveryPolicy;
   donor: ReceiptDeliveryDonorContext;
   actorCapabilities: string[];
+  firstReceiptNotGone?: boolean;
 }): {
   options: ReceiptDeliveryOption[];
   defaultChoice: ReceiptDeliveryChoice | null;
@@ -122,7 +124,9 @@ export function evaluateReceiptDeliveryOptions(input: {
     : `Generating updated receipt PDFs requires ${policy.pdfCapability}.`;
 
   let deferBlockedReason: string | null = null;
-  if (policy.requireDeliveryAction) {
+  if (input.firstReceiptNotGone) {
+    deferBlockedReason = FIRST_RECEIPT_NOT_GONE_REASON;
+  } else if (policy.requireDeliveryAction) {
     deferBlockedReason =
       "Deferring the updated receipt is not allowed; this organization requires email delivery or PDF generation for receipt-affecting corrections.";
   } else if (!policy.allowDefer) {
@@ -172,6 +176,7 @@ export function validateReceiptDeliverySelection(input: {
   donor: ReceiptDeliveryDonorContext;
   actorCapabilities: string[];
   selection: ReceiptDeliverySelection;
+  firstReceiptNotGone?: boolean;
 }): void {
   const { options } = evaluateReceiptDeliveryOptions(input);
   const option = options.find(
