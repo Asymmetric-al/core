@@ -13,6 +13,7 @@ import path from "node:path";
 
 import { describe, expect, it } from "vitest";
 
+import { runJobSteps } from "../helpers/step-outcomes";
 import { loadWorkflowJobs } from "../helpers/workflow-yaml";
 
 const SCRIPT = path.join("scripts", "github", "e2e-dev-server.sh");
@@ -498,10 +499,6 @@ describe("e2e-dev-server.sh", () => {
         logsUploadIndex,
         "test-e2e has an Upload dev server logs on failure step",
       ).toBeGreaterThan(-1);
-      expect(
-        logsUploadIndex,
-        "test-e2e uploads dev server logs in a separate step from Upload artifact on failure",
-      ).not.toBe(reportUploadIndex);
       const logsUpload = steps[logsUploadIndex]!;
       expect(logsUpload.if).toBe("${{ failure() || cancelled() }}");
       expect(logsUpload.uses).toBe(reportUpload.uses);
@@ -516,6 +513,18 @@ describe("e2e-dev-server.sh", () => {
       expect(logsPaths).toEqual(
         apps.map((app) => `\${{ runner.temp }}/${app}-dev.log`),
       );
+      const green = runJobSteps(steps);
+      const lastTest = steps.findLast(
+        (step) =>
+          step.run !== undefined && green.outcomes.get(step) === "success",
+      )!;
+      const failedLast = runJobSteps(steps, { failing: [lastTest] });
+      expect(
+        [show!, reportUpload, logsUpload]
+          .filter((step) => failedLast.outcomes.get(step) !== "success")
+          .map((step) => step.name),
+        `failure steps that do not run after ${lastTest.name} fails`,
+      ).toEqual([]);
     });
 
     it.each([
