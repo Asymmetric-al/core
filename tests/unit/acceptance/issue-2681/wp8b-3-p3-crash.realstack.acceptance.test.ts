@@ -89,9 +89,15 @@ describe.skipIf(!ADMIN_URL)(
 
     afterAll(async () => {
       vi.unstubAllGlobals();
-      if (sides.length > 0) await removeMailSides(db, sides);
-      await releaseMailPart(db);
-      await db.end();
+      try {
+        if (sides.length > 0) await removeMailSides(db, sides);
+      } finally {
+        try {
+          await releaseMailPart(db);
+        } finally {
+          await db.end();
+        }
+      }
     });
 
     it("point B, ended before open: a gift whose receipt reads pending and has no record is not sent by the mail part; the staff send opens its record and sends it", async () => {
