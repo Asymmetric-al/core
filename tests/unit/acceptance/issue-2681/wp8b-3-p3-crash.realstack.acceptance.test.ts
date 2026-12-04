@@ -405,19 +405,20 @@ describe.skipIf(!ADMIN_URL)(
         mailDeps(ADMIN_URL, provider([noAnswer()]).send, { now: () => past }),
       );
       const [record] = await recordsOf(db, s.tenant);
-      await age(record!.id, "pending", 23 * 60 + 30, null);
+      const id = record!.id;
+      await age(id, "pending", 23 * 60 + 30, null);
       const staff = provider([accepted()]);
       const answer = await send(s, mailDeps(ADMIN_URL, staff.send));
       expect(staff.calls).toHaveLength(0);
       expect(answer.status).toBe("in_progress");
       expect(await recordsOf(db, s.tenant)).toMatchObject([
-        { id: record.id, status: "pending" },
+        { id, status: "pending" },
       ]);
       const p = provider();
       await mailPart(mailDeps(ADMIN_URL, p.send));
       expect(callsFor(p, s)).toHaveLength(0);
       expect(await recordsOf(db, s.tenant)).toMatchObject([
-        { id: record.id, status: "unknown", error_code: "not_taken_up" },
+        { id, status: "unknown", error_code: "not_taken_up" },
       ]);
     });
 

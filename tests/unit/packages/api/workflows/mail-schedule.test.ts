@@ -414,9 +414,7 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
     ]);
     expect(JSON.stringify(writesOf(client))).not.toMatch(/@/);
     const read = client.reads.filter((r) => r.table !== "audit_logs");
-    expect(
-      unique(read.map((r) => r.table)).every((t) => READ_TABLES.includes(t)),
-    ).toBe(true);
+    expect(read.every((r) => READ_TABLES.includes(r.table))).toBe(true);
     expect(read.every((r) => r.calls[0]?.[0] === "select")).toBe(true);
     for (const r of read.filter((r) => r.table !== "profiles")) {
       expect(r.calls).toContainEqual(["eq", ["tenant_id", TENANT]]);
