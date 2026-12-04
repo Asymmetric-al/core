@@ -2,17 +2,20 @@ import { expect, test, type Page } from "@playwright/test";
 
 import { adminBaseURL } from "./base-urls";
 import { getDemoRoleMap } from "./helpers/demo-auth";
+import {
+  DEMO_AUTH_CONTRACT,
+  requireSetupUnder,
+} from "./helpers/fixture-contract";
 import { installDemoSessionInBrowser } from "./helpers/install-demo-session";
 import { SUPPORT_CONVERSATIONS_FIXTURE } from "../../packages/api/src/admin/support-hub/adapter/fixtures";
 import { DEMO_TENANT_ID } from "../../packages/auth/constants";
 
 /** Required setup is broken: fail under CI (the smoke gate), skip locally. */
-function requireDemoSetup(reason: string) {
-  if (process.env.CI) {
-    throw new Error(`Required E2E setup unavailable: ${reason}`);
-  }
-  test.skip(true, reason);
-}
+const requireDemoSetup = requireSetupUnder(
+  DEMO_AUTH_CONTRACT,
+  test,
+  process.env,
+);
 
 async function ensureAdminDemo(page: Page) {
   const availability = await page.request.get(

@@ -7,6 +7,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  API_CONTRACT,
   CI,
   CII,
   requiredCheckProblems,
@@ -116,9 +117,27 @@ jobs:
           [ "\${{ needs['test-e2e-smoke'].result }}" = success ] || exit 1
 `;
 
+const API_CONTRACT_FIXTURE = `
+jobs:
+  api-contract:
+    steps:
+      - name: Reject fork pull requests
+        if: >-
+          github.event_name == 'pull_request' &&
+          github.event.pull_request.head.repo.full_name != github.repository
+        run: |
+          echo "fork PRs need a maintainer to run CI"
+          exit 1
+      - run: node scripts/api-contract/stack.mjs test
+      - name: Show PostgREST logs on failure
+        if: failure()
+        run: docker logs core-api-contract-rest || true
+`;
+
 const fixture = (): Workflows => ({
   [CI]: parseWorkflowSource(CI_FIXTURE),
   [CII]: parseWorkflowSource(CII_FIXTURE),
+  [API_CONTRACT]: parseWorkflowSource(API_CONTRACT_FIXTURE),
 });
 
 const jobOf = (w: Workflows, file: string, id: string): WorkflowJob =>
@@ -144,6 +163,7 @@ describe("requiredCheckProblems (fixtures)", () => {
       [CII, "e2e-smoke-gate"],
       [CI, "ci-gate"],
       [CI, "lint"],
+      [API_CONTRACT, "api-contract"],
     ])("%s %s with continue-on-error: true", (file, id) => {
       const problems = problemsAfter((w) => {
         jobOf(w, file, id)["continue-on-error"] = true;
@@ -434,6 +454,7 @@ describe("requiredCheckProblems (fixtures)", () => {
       [CII, "migrate"],
       [CI, "ci-gate"],
       [CII, "e2e-smoke-gate"],
+      [API_CONTRACT, "api-contract"],
     ])("%s loses %s", (file, id) => {
       const problems = problemsAfter((w) => {
         const jobs = w[file]!.jobs!;
@@ -462,6 +483,7 @@ describe("the real workflows", () => {
     const workflows: Workflows = {
       [CI]: loadWorkflowDocument(CI),
       [CII]: { ...loadWorkflowDocument(CII), jobs: loadWorkflowJobs(CII) },
+      [API_CONTRACT]: loadWorkflowDocument(API_CONTRACT),
     };
     expect(requiredCheckProblems(workflows)).toEqual([]);
   });

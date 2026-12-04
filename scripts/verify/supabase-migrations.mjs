@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { buildPostgresUpgradeProbe } from "../lib/postgres-upgrade-preflight.mjs";
 import { isLoopbackDatabaseUrl, spawnPsql } from "../lib/psql.mjs";
 import {
+  AUTHENTICATED_DEFINERS,
   POSTED_IMMUTABILITY_SCAN_LIMIT,
   buildPostedImmutabilityProbe,
   formatTenantRlsCatalogSummary,
@@ -140,7 +141,11 @@ if (censusResult.status !== 0) process.exit(censusResult.status ?? 1);
 console.log("==> verify tenant RLS catalog gate");
 let catalogGate;
 try {
-  catalogGate = runTenantRlsCatalogGate({ databaseUrl, psqlBin });
+  catalogGate = runTenantRlsCatalogGate({
+    databaseUrl,
+    psqlBin,
+    authenticatedDefiners: AUTHENTICATED_DEFINERS,
+  });
 } catch (error) {
   console.error(`error: tenant RLS catalog gate: ${error.message}`);
   process.exit(1);

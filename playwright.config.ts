@@ -1,9 +1,9 @@
-import { failureSummaryReporters } from "./scripts/verify/failure-summary-reporter.cjs";
 import path from "path";
 
 import { loadEnvConfig } from "@next/env";
 import { defineConfig, devices } from "@playwright/test";
 
+import { playwrightSummaryReporters } from "./scripts/verify/failure-summary-reporter.cjs";
 import { nextDevReadyURL } from "./tests/e2e/base-urls";
 import {
   devServerCommand,
@@ -300,7 +300,7 @@ export default defineConfig({
       { outputFile: runStatusFile },
     ],
     ["list"],
-    ...failureSummaryReporters(__dirname).map((file): [string] => [file]),
+    ...playwrightSummaryReporters(__dirname).map((file): [string] => [file]),
     ["html", { outputFolder: reportDirectory }],
     ["json", { outputFile: path.join(reportDirectory, "results.json") }],
   ],

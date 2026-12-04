@@ -158,6 +158,27 @@ describe("evaluateEmailConsent", () => {
     expect(transactional).toEqual({ allowed: true });
   });
 
+  it("refuses an unclassified message when the recipient has unsubscribed", async () => {
+    const { client } = buildClient({
+      donors: cleanDonor,
+      email_suppressions: suppressedWith("unsubscribe"),
+    });
+    const decision = await evaluateEmailConsent({
+      supabaseAdmin: client,
+      tenantId: "tenant-1",
+      email: "ada@example.com",
+      donorId: "donor-1",
+      messageType: "unclassified" as Parameters<
+        typeof evaluateEmailConsent
+      >[0]["messageType"],
+    });
+    expect(decision, "an unsubscribe must block unclassified mail").toEqual({
+      allowed: false,
+      reason: "suppressed",
+      suppressionType: "unsubscribe",
+    });
+  });
+
   it.each(["bounce", "spam", "manual"])(
     "blocks even transactional mail for a %s suppression",
     async (suppressionType) => {

@@ -1,4 +1,4 @@
-import { execFileSync, execSync } from "node:child_process";
+import { execFileSync, execSync, spawnSync } from "node:child_process";
 import { existsSync, readdirSync } from "node:fs";
 import {
   access,
@@ -2383,25 +2383,47 @@ describe("data-boundary-check", () => {
     ).not.toThrow();
   });
 
-  it("fails on direct Supabase imports in app route handlers", async () => {
-    const tempRoot = await createDataBoundaryRepo();
-    const routePath = path.join(tempRoot, "apps/demo/app/api/users/route.ts");
-    await mkdir(path.dirname(routePath), { recursive: true });
-    await writeFile(
-      routePath,
-      [
-        'import { createClient } from "@asym/database/supabase/server";',
-        "",
-        "export async function GET() {",
-        "  return Response.json({ ok: true });",
-        "}",
-      ].join("\n"),
-    );
+  it.each([
+    ["createClient", "@asym/database/supabase/server"],
+    ["getAdminClient", "@asym/database/supabase/admin"],
+  ])(
+    "rejects an app route importing %s from %s and identifies its source",
+    async (binding, moduleName) => {
+      const tempRoot = await createDataBoundaryRepo();
+      const relativePath = "apps/demo/app/api/users/route.ts";
+      const routePath = path.join(tempRoot, relativePath);
+      await mkdir(path.dirname(routePath), { recursive: true });
+      await writeFile(
+        routePath,
+        [
+          `import { ${binding} } from "${moduleName}";`,
+          "",
+          "export async function GET() {",
+          "  return Response.json({ ok: true });",
+          "}",
+        ].join("\n"),
+      );
 
-    expect(() =>
-      runNodeScript(tempRoot, "scripts/verify/data-boundary-check.mjs"),
-    ).toThrow(/Data access boundary violations detected/);
-  });
+      const result = spawnSync(
+        process.execPath,
+        ["scripts/verify/data-boundary-check.mjs"],
+        {
+          cwd: tempRoot,
+          env: isolatedGitEnv,
+          encoding: "utf8",
+        },
+      );
+      expect(
+        result.status,
+        `app route import of ${moduleName} must exit 1`,
+      ).toBe(1);
+      expect(result.stderr).toContain(
+        "Data access boundary violations detected",
+      );
+      expect(result.stderr).toContain(relativePath);
+      expect(result.stderr).toContain(moduleName);
+    },
+  );
 
   it("scans src/app API route handlers for direct Supabase imports", async () => {
     const tempRoot = await createDataBoundaryRepo();
