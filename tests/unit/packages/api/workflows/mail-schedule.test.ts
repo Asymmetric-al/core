@@ -307,7 +307,10 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
     adminClient.rpc.mockClear();
     const result = await mailScheduleHandler();
     expect(adminClient.rpc.mock.calls).toEqual([
-      ["mail_delivery_sweep", { p_limit: 25 }],
+      [
+        "mail_delivery_sweep",
+        { p_limit: 25, p_purpose: "receipt", p_source_kind: "staged_gift" },
+      ],
     ]);
     expect(adminClient.from).not.toHaveBeenCalled();
     expect(result).toMatchObject({ expired: 0, listed: 0, failures: 0 });
@@ -317,6 +320,10 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
     const { client, result } = await allowedRun();
 
     expect(writesOf(client)).toEqual([]);
+    expect(client.rpcs[0]).toEqual([
+      "mail_delivery_sweep",
+      { p_limit: 25, p_purpose: "receipt", p_source_kind: "staged_gift" },
+    ]);
     expect(client.rpcs.map(([fn]) => fn)).toEqual([
       "mail_delivery_sweep",
       "mail_delivery_open",
@@ -492,7 +499,12 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
       deps: d,
       limit: 10,
     });
-    expect(calls).toEqual([["mail_delivery_sweep", { p_limit: 10 }]]);
+    expect(calls).toEqual([
+      [
+        "mail_delivery_sweep",
+        { p_limit: 10, p_purpose: "receipt", p_source_kind: "staged_gift" },
+      ],
+    ]);
     expect(d.sendEmail).not.toHaveBeenCalled();
     expect(result).toMatchObject({
       expired: 2,

@@ -345,6 +345,53 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
+    it("F5: the sweep's limit counts only what the schedule can take up: behind 25 older open notices a pending receipt is listed and sent, and a notice past 23 hours still becomes unknown", async () => {
+      const s = await side("BehindNotices");
+      const record = await ended(s);
+      await age(record.id, "pending", 5, null);
+      await db.query(
+        `INSERT INTO public.email_send_logs
+           (tenant_id, idempotency_key, correlation_id, status, recipient_count,
+            message_type, requested_at, retry_count, metadata, purpose,
+            source_kind, source_id, recipient_kind, recipient_id, consent,
+            request_digest)
+         SELECT $1::UUID, 'p3-notice/' || $1::TEXT || '/' || n, pg_catalog.gen_random_uuid()::TEXT,
+                'pending', 1, 'transactional',
+                pg_catalog.clock_timestamp() - pg_catalog.make_interval(mins => 60 + n),
+                0, '{}'::JSONB, 'correction_notice', 'operation_audit_event',
+                pg_catalog.gen_random_uuid(), 'profile', pg_catalog.gen_random_uuid(),
+                '{"allowed": true}'::JSONB, pg_catalog.repeat('a', 64)
+           FROM pg_catalog.generate_series(0, 25) AS n`,
+        [s.tenant],
+      );
+      await db.query(
+        `UPDATE public.email_send_logs
+            SET requested_at = pg_catalog.clock_timestamp() - INTERVAL '23 hours 30 minutes'
+          WHERE tenant_id = $1::UUID AND idempotency_key = 'p3-notice/' || $1::TEXT || '/0'`,
+        [s.tenant],
+      );
+      const p = provider([accepted()]);
+      await runMailPart({
+        supabaseAdmin: serviceClient(ADMIN_URL) as never,
+        deps: mailDeps(ADMIN_URL, p.send),
+      });
+      const calls = callsFor(p, s);
+      expect(calls).toHaveLength(1);
+      expect(calls[0]!.options.idempotencyKey).toBe(record.idempotency_key);
+      const records = await recordsOf(db, s.tenant);
+      expect(records.filter((r) => r.purpose === "receipt")).toMatchObject([
+        { id: record.id, status: "sent" },
+      ]);
+      const notices = records.filter((r) => r.purpose === "correction_notice");
+      expect(notices).toHaveLength(26);
+      expect(
+        notices.filter((r) => r.status === "pending").map((r) => r.status),
+      ).toHaveLength(25);
+      expect(
+        notices.filter((r) => r.status === "unknown").map((r) => r.error_code),
+      ).toEqual(["not_taken_up"]);
+    });
+
     it("p3-crash (Q2), a changed address: the rebuilt request is not the stored one, so nothing is called, the record becomes unknown and the gift stays pending", async () => {
       const s = await side("Moved");
       const record = await ended(s);
