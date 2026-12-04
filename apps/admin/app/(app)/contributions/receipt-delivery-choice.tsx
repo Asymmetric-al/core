@@ -62,6 +62,7 @@ export function ReceiptDeliveryChoiceField({
   proposal = null,
   error = null,
   disabled = false,
+  approverChooses = false,
 }: {
   affectedFields: string[];
   receiptDelivery: ContributionReceiptDeliveryContext;
@@ -74,6 +75,7 @@ export function ReceiptDeliveryChoiceField({
    */
   disabled?: boolean;
   error?: string | null;
+  approverChooses?: boolean;
 }) {
   const groupId = useId();
   const titleId = useId();
@@ -93,8 +95,9 @@ export function ReceiptDeliveryChoiceField({
           {formatReceiptFieldList(affectedFields)}
         </p>
         <p className="text-xs text-muted-foreground">
-          Choose how the donor receives the updated receipt. It is never sent
-          automatically.
+          {approverChooses
+            ? "The approver chooses how the updated receipt goes when they approve this request."
+            : "Choose how the donor receives the updated receipt. It is never sent automatically."}
         </p>
         {proposal && (
           <p className="text-xs text-muted-foreground">

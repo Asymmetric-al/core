@@ -11,6 +11,7 @@ import {
 import { evaluateReceiptDeliveryOptions } from "./receipt-delivery";
 import {
   buildCorrectionActionAvailability,
+  buildCorrectionRequestAvailability,
   isContributionOperationActionType,
   isCorrectionRequestActionType,
   stripeReplayAvailability,
@@ -28,6 +29,7 @@ import type {
 } from "./receipt-delivery";
 import type {
   ContributionActionResult,
+  ContributionActionType,
   ContributionProviderOutcome,
 } from "./types";
 
@@ -65,6 +67,7 @@ export interface ContributionReceiptDeliveryView {
   deferReasonRequired: boolean;
   requireDeliveryAction: boolean;
   donor: ReceiptDeliveryDonorContext;
+  approverChoosesFor?: ContributionActionType[];
 }
 
 export type ViewerProjectedCorrectionRequest =
@@ -121,6 +124,7 @@ export function buildContributionReceiptDeliveryView(input: {
   donor: ReceiptDeliveryDonorContext;
   viewerCapabilities: string[];
   receiptStatus?: string | null;
+  approvalPolicy?: CorrectionApprovalPolicy | null;
 }): ContributionReceiptDeliveryView {
   const notGone = firstReceiptNotGone(input.receiptStatus);
   const evaluated = evaluateReceiptDeliveryOptions({
@@ -136,6 +140,11 @@ export function buildContributionReceiptDeliveryView(input: {
     deferReasonRequired: input.policy.deferReasonRequired,
     requireDeliveryAction: input.policy.requireDeliveryAction || notGone,
     donor: input.donor,
+    approverChoosesFor: evaluated.options.some((option) => option.available)
+      ? []
+      : buildCorrectionRequestAvailability(
+          input.approvalPolicy ?? resolveCorrectionApprovalPolicy(null),
+        ).map((entry) => entry.actionType),
   };
 }
 

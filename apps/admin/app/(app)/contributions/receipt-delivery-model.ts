@@ -4,6 +4,7 @@ import type {
   ReceiptDeliveryValue,
 } from "./receipt-delivery-choice";
 import type {
+  ContributionActionType,
   ReceiptDeliveryChoice,
   ReceiptDeliveryOutcome,
 } from "@asym/api/admin/contribution-operations";
@@ -111,9 +112,17 @@ export function resolveInitialReceiptDeliveryValue(input: {
   return { choice: null, deferReason: "" };
 }
 
+export function approverChoosesDelivery(
+  receiptDelivery: ContributionReceiptDeliveryContext | null,
+  actionType: ContributionActionType,
+): boolean {
+  return receiptDelivery?.approverChoosesFor?.includes(actionType) ?? false;
+}
+
 export function resolveReceiptDeliveryError(input: {
   receiptDelivery: ContributionReceiptDeliveryContext | null;
   value: ReceiptDeliveryValue;
+  approverChooses?: boolean;
 }): string | null {
   const { receiptDelivery, value } = input;
 
@@ -121,7 +130,7 @@ export function resolveReceiptDeliveryError(input: {
     return null;
   }
   if (!value.choice) {
-    return receiptDelivery.requireDeliveryAction
+    return receiptDelivery.requireDeliveryAction && !input.approverChooses
       ? "Choose how the updated receipt is delivered."
       : null;
   }
