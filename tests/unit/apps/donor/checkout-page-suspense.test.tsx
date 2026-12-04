@@ -73,6 +73,9 @@ describe("AL-2681 part C item zero, item 57: the checkout page streams its reque
     }>;
     expect(rendered.type).toBe(CheckoutPageClient);
     expect(rendered.props.link.target).toEqual({ kind: "fund", id: FUND });
+    expect(
+      (rendered.props as unknown as { accountLinks: boolean }).accountLinks,
+    ).toBe(false);
     expect(reads.headers).toBe(1);
     expect(reads.host).toBeGreaterThan(0);
   });
