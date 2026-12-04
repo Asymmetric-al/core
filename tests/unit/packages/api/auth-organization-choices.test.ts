@@ -47,6 +47,7 @@ function assignment(
 }
 
 beforeEach(() => {
+  vi.stubEnv("CORE_SERVE_UNDER_PATHS", "");
   state.signedIn = {
     kind: "signed_in",
     userId: "u",
