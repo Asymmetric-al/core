@@ -132,7 +132,10 @@ describe.skipIf(!READY)(
       vi.unstubAllEnvs();
     });
 
-    const names = () => ({ "x-asym-role-class": role });
+    const names = () => ({
+      "x-asym-role-class": role,
+      "x-asym-name-tenant": "core",
+    });
     const entrySite = () => `asym-entry-site=v1.${f.sites[f.tenantA]}.`;
 
     async function login(email: string) {

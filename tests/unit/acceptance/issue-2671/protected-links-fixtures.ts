@@ -517,11 +517,18 @@ export function protectedLinkFixtures(adminUrl: string, label: string) {
       true,
     );
     g.claimed = await name(hostClaimed, tenantA, ["staff"], "claimed", false);
-    for (const [tenant, site] of Object.entries(sites))
+    for (const [tenant, site] of Object.entries(sites)) {
       await admin.query(
         "insert into public.sites (id, tenant_id, name) values ($1, $2, $3)",
         [site, tenant, `${label} entry`],
       );
+      await admin.query(
+        `insert into public.site_domains (host, tenant_id, site_id, surfaces, expected_project, control_proved_at,
+                                          attached_at, routing_proved_at, https_proved_at, sign_in_ready_at, activation_proved_at)
+         values ($1, $2, $3, array['website'], 'donor', now(), now(), now(), now(), now(), now())`,
+        [`${label}-w-${tenant.slice(0, 8)}.example.test`, tenant, site],
+      );
+    }
     for (const [surface, host] of Object.entries(DEFAULT_CORE_HOSTS))
       await admin.query(
         "insert into private.core_surface_hosts (surface, host) values ($1, $2) on conflict (surface) do nothing",

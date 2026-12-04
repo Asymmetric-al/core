@@ -161,7 +161,10 @@ describe.skipIf(!READY)(
     const roleOf = (base: string) => (base === "/admin" ? "staff" : "donor");
     const origin = (base: string) =>
       `http://${base === "/admin" ? f.core.staff : f.core.donor_account}`;
-    const names = (base: string) => ({ "x-asym-role-class": roleOf(base) });
+    const names = (base: string) => ({
+      "x-asym-role-class": roleOf(base),
+      "x-asym-name-tenant": "core",
+    });
     const entrySite = () => `asym-entry-site=v1.${f.sites[f.tenantA]}.`;
 
     async function login(email: string) {
