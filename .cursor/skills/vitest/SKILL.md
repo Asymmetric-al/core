@@ -70,18 +70,23 @@ share:
 3. **Control the environment.** The default is `node`. Add
    `// @vitest-environment jsdom` only to files that need DOM APIs, and restore
    globals you change. `tests/setup/unit-env.ts` unmounts renders and clears
-   its in-memory `localStorage` after each test, and defaults
-   `Element.prototype.getAnimations` to `[]` and `PointerEvent` to
-   `MouseEvent`. A component that comes to depend on one of those passes on the
-   default instead of failing, so a test whose behavior depends on it sets it
-   itself (`vi.spyOn(Element.prototype, "getAnimations")`, `vi.stubGlobal`).
-   jsdom has no `matchMedia`; stub it in the tests that need it.
+   its in-memory `localStorage` after each test, and fills missing APIs:
+   `Element.prototype.getAnimations` returns `[]`, and `PointerEvent` falls
+   back to `MouseEvent` only where it is absent (installed jsdom has its own).
+   A component that comes to depend on a filled API passes on the default
+   instead of failing, so a test whose behavior depends on it sets the result
+   itself: `vi.spyOn(Element.prototype, "getAnimations").mockReturnValue(...)`
+   (a bare spy calls through to the default) or `vi.stubGlobal`. jsdom has no
+   `matchMedia`; stub it in the tests that need it.
 4. **Mock boundaries, not the unit's internals.** Remember that `vi.mock` is
    hoisted. Use `vi.hoisted` for shared mock state, dynamic imports when a module
    must load after mocks, and `vi.importActual` for intentional partial mocks.
-   Return a partial mock as `{ ...actual, name: vi.fn() } satisfies typeof actual`,
-   or `vi.spyOn` the real export, so a renamed export fails instead of passing
-   vacuously (`69c742a2a`). The root `tests/` tree has no CI typecheck yet
+   Type the actual module, since an untyped `vi.importActual` returns
+   `Record<string, unknown>` and accepts a stale key:
+   `const actual = await vi.importActual<typeof import("./subject")>("./subject")`,
+   then return `{ ...actual, name: vi.fn() } satisfies typeof actual`. Or
+   `vi.spyOn` the real export. Either way a renamed export fails instead of
+   passing vacuously (`69c742a2a`). The root `tests/` tree has no CI typecheck yet
    (#2732), so there `satisfies` fails only in the editor and `vi.spyOn` at run
    time. Do not mock pure libraries such as `zod`: a stubbed `parse` accepts
    what the real schema refuses (`08f3e8765`). Component tests render the real

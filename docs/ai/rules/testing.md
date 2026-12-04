@@ -66,15 +66,20 @@ Two examples of reading a green check correctly:
 - `tests/e2e/donate.spec.ts` proves that a signed-out checkout goes to sign-in
   and that a signed-in one with giving off offers no payment. It records no
   gift. `bun run test:e2e:guest-giving` (CI's local Supabase job) stubs
-  Stripe.js at the network; only its opt-in Level 2
-  (`GIVING_STRIPE_TEST_PROOF=1`, Stripe test accounts) takes a real payment.
+  Stripe.js at the network and clears the Level 2 flag, so it takes no real
+  payment. Only `bun run proof:giving:stripe-test` runs Level 2
+  (`GIVING_STRIPE_TEST_PROOF=1`, Stripe test accounts): a Stripe test-mode
+  payment and a readback of the paid row.
   No browser journey follows a gift across surfaces: gift, refund and posting
   continuity rest on the API unit suites and the `issue-2681/wp8b-*`
   real-stack suites.
 - The default `@cms` smoke proves reachability and unauthenticated redirects.
   `tests/e2e/cms-local-happy-path.spec.ts` (`bun run test:e2e:cms:local`)
   proves seeded Web Studio reads and editing, and CI's publish-flow spec stubs
-  the publish call. No spec follows a published update to the donor app.
+  the publish call. No spec shows a Web Studio publish rendered on a donor
+  page. The happy path's donor step posts a missionary update and checks that
+  like and unlike apply to it through the donor app's API, not that a donor
+  feed renders it.
 
 When a change touches a fact that more than one surface shows (a gift, a
 refund, a published update), name the acceptance criteria or journey it belongs
@@ -83,8 +88,9 @@ three apps.
 
 A test proves something only when a wrong answer fails it:
 
-- Seed a second tenant, and another donor or worker in the same tenant, and
-  assert their rows stay out. With one tenant, a dropped tenant filter passes.
+- Where tenant or owner filtering applies, seed a second tenant, and another
+  donor or worker in the same tenant, and assert their rows stay out. With one
+  tenant, a dropped tenant filter passes.
 - Give each row and field its own value, with money in exact cents (`1050`,
   not `1000`), so a swapped field, a lost cent or a wrong sum fails.
 - Assert at the contract boundary: the response, the persisted row's
@@ -342,8 +348,12 @@ npx playwright show-report
   slow CI without improving signal.
 - After an assertion already polls for readiness, do not add a redundant sleep.
 - CI enables Playwright retries (`retries: 2` when `CI=1`); keep specs
-  idempotent so retries remain meaningful. Each Playwright step's job summary
-  names the tests that passed only on retry, and an incomplete run says so.
+  idempotent so retries remain meaningful. A Playwright run whose config
+  attaches the shared summary reporter
+  (`scripts/verify/failure-summary-reporter.cjs`) names in its job summary the
+  tests that passed only on retry, up to 50 per category with the rest in the
+  job log, and an incomplete run that started the reporter says so.
+  `playwright.development-smoke.config.ts` uses its own reporter.
 - `tests/unit/e2e/e2e-flake-guards.test.ts` fails if `waitForTimeout` re-enters
   `tests/e2e/**/*.spec.ts`.
 
