@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+
 import { isOrganizationNameRequest } from "@asym/auth/organization-name";
 import {
   APP_BASE_PATHS,
@@ -5,12 +7,8 @@ import {
 } from "@asym/database/app-base-path";
 
 import { generateProviderToken } from "./auth-links";
-import {
-  invitationMail,
-  readAuthSender,
-  sendAuthMail,
-  type AuthSender,
-} from "./auth-mail";
+import { invitationMail, readAuthSender, type AuthSender } from "./auth-mail";
+import { type InvitationMailReason } from "./invitation-delivery";
 import { linkOrigin } from "./link-request";
 import {
   CORE_LINK_GENERATION,
@@ -18,7 +16,11 @@ import {
   sealWithVerifier,
   verifierDigest,
 } from "./link-seal";
-import { hasHardSuppression } from "../identity/auth-mail-store";
+import {
+  deliverAuthMail,
+  refuseAuthMail,
+  type AuthMailRequest,
+} from "../identity/auth-mail-store";
 import {
   admitLinkRecipient,
   extendLinkIssuanceLease,
@@ -32,6 +34,7 @@ const SEND_LEASE_SECONDS = 300;
 
 export interface InvitationDelivery {
   tenantId: string;
+  inviterId: string;
   email: string;
   role: "staff" | "missionary";
   invitation: { selector: string; verifier: string; expiresAt: string };
@@ -39,7 +42,7 @@ export interface InvitationDelivery {
   sender: AuthSender;
 }
 
-export type InvitationMailOutcome = "sent" | "not-sent" | "unavailable";
+export type InvitationMailOutcome = "sent" | InvitationMailReason;
 
 export const INVITATION_SENDER_REFUSALS = {
   unready: {
@@ -91,8 +94,19 @@ export async function readInvitationSender(
   }
 }
 
-export const deliveryOf = (outcome: InvitationMailOutcome) =>
-  outcome === "sent" ? "mailed" : "not-mailed";
+export const deliveryOf = (
+  outcome: InvitationMailOutcome,
+):
+  | { delivery: "mailed" }
+  | { delivery: "not-mailed"; reason: InvitationMailReason } =>
+  outcome === "sent"
+    ? { delivery: "mailed" }
+    : { delivery: "not-mailed", reason: outcome };
+
+const refusedFor = (outcome: {
+  consent: { reason?: string | null };
+}): InvitationMailReason =>
+  outcome.consent.reason === "do_not_contact" ? "do_not_contact" : "suppressed";
 
 function lifetimeOf(expiresAt: string): number {
   const left = Math.floor((Date.parse(expiresAt) - Date.now()) / 1000);
@@ -106,10 +120,16 @@ export async function mailInvitationLink(
 ): Promise<InvitationMailOutcome> {
   const surface = delivery.role === "staff" ? "staff" : "missionary";
   const lifetimeSeconds = lifetimeOf(delivery.invitation.expiresAt);
-  if (lifetimeSeconds < 60) return "not-sent";
+  if (lifetimeSeconds < 60) return "unavailable";
+  const request: AuthMailRequest = {
+    tenantId: delivery.tenantId,
+    purpose: "auth_invitation",
+    requestId: randomUUID(),
+    recipient: { kind: "typed", id: delivery.inviterId, email: delivery.email },
+  };
   try {
-    if (await hasHardSuppression(delivery.tenantId, delivery.email))
-      return "not-sent";
+    const refused = await refuseAuthMail(request);
+    if (refused) return refusedFor(refused);
     if (
       !(await admitLinkRecipient(
         { invitation: delivery.invitation.selector },
@@ -118,9 +138,9 @@ export async function mailInvitationLink(
         delivery.email,
       ))
     )
-      return "not-sent";
+      return "unavailable";
     const lease = await takeLinkIssuanceLease(delivery.email);
-    if (!lease) return "not-sent";
+    if (!lease) return "unavailable";
     try {
       const login = await generateProviderToken(
         "signup",
@@ -153,7 +173,7 @@ export async function mailInvitationLink(
         ),
         lifetimeSeconds,
       });
-      if (!issued) return "not-sent";
+      if (!issued) return "unavailable";
       const base = !isServeUnderPathsEnabled()
         ? ""
         : surface === "staff"
@@ -167,14 +187,15 @@ export async function mailInvitationLink(
           SEND_LEASE_SECONDS,
         ))
       )
-        return "not-sent";
-      const sent = await sendAuthMail(
-        delivery.sender,
-        delivery.email,
+        return "unavailable";
+      const mailed = await deliverAuthMail(
+        request,
         invitationMail(delivery.sender.fromName, url, delivery.role),
-        `auth-link:${selector}`,
       );
-      return sent ? "sent" : "unavailable";
+      if (mailed.status === "sent") return "sent";
+      return mailed.status === "suppressed"
+        ? refusedFor(mailed)
+        : "unavailable";
     } finally {
       try {
         await releaseLinkIssuanceLease(delivery.email, lease);

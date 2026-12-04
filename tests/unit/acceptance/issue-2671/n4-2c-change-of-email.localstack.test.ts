@@ -53,13 +53,22 @@ vi.mock(
       fromName: "D3 Organization",
       replyTo: null,
     }),
-    sendAuthMail: async (
-      _sender: unknown,
-      to: string,
+  }),
+);
+vi.mock(
+  "../../../../packages/api/src/identity/auth-mail-store",
+  async (importActual) => ({
+    ...(await importActual<Record<string, unknown>>()),
+    deliverAuthMail: async (
+      request: { recipient: { email: string } },
       mail: { subject: string; text: string },
     ) => {
-      h.sent.push({ to, subject: mail.subject, text: mail.text });
-      return true;
+      h.sent.push({
+        to: request.recipient.email,
+        subject: mail.subject,
+        text: mail.text,
+      });
+      return { status: "sent", called: true };
     },
   }),
 );

@@ -345,6 +345,7 @@ export const POST_INVITE = withWorkersWrite(
       };
       const outcome = await mailInvitationLink({
         tenantId: auth.tenantId,
+        inviterId: auth.profileId,
         email,
         role: "missionary",
         invitation: {
@@ -356,7 +357,7 @@ export const POST_INVITE = withWorkersWrite(
         sender: ready.sender,
       });
       return NextResponse.json(
-        { invitation, delivery: deliveryOf(outcome) },
+        { invitation, delivery: deliveryOf(outcome).delivery },
         { status: 201, headers: INVITATION_HEADERS },
       );
     },

@@ -216,6 +216,7 @@ export const POST = withOperation(
 
     const outcome = await mailInvitationLink({
       tenantId: ctx.tenantId,
+      inviterId: ctx.profileId,
       email: parsed.data.email,
       role: data.role,
       invitation: {
@@ -236,7 +237,7 @@ export const POST = withOperation(
           staff_role: data.staff_role,
           is_tenant_admin: data.is_tenant_admin,
         },
-        delivery: deliveryOf(outcome),
+        delivery: deliveryOf(outcome).delivery,
       },
       { status: 201, headers: INVITATION_RESPONSE_HEADERS },
     );

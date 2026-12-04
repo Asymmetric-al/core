@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+
 import { getAuthContext } from "@asym/auth/context";
 import {
   isOrganizationNameRequest,
@@ -15,7 +17,6 @@ import {
   addressChangeCurrentMail,
   addressChangeNewMail,
   readAuthSender,
-  sendAuthMail,
   type AuthSender,
 } from "./auth-mail";
 import { surfaceOfRequest } from "./doorway-page";
@@ -35,7 +36,11 @@ import {
   signInAccountKey,
   signInClientAddress,
 } from "./sign-in-answers";
-import { hasHardSuppression } from "../identity/auth-mail-store";
+import {
+  deliverAuthMail,
+  refuseAuthMail,
+  type AuthMailRequest,
+} from "../identity/auth-mail-store";
 import {
   admitLinkRecipient,
   extendLinkIssuanceLease,
@@ -155,12 +160,21 @@ async function issueAndSend(issue: AddressChangeIssue): Promise<string> {
     ))
   )
     return "limited";
-  if (await hasHardSuppression(issue.tenantId, issue.currentEmail))
-    return "suppressed";
-  const deliverNew = !(await hasHardSuppression(
-    issue.tenantId,
-    issue.newEmail,
-  ));
+  const requestId = randomUUID();
+  const toCurrent: AuthMailRequest = {
+    tenantId: issue.tenantId,
+    purpose: "auth_address_change_current",
+    requestId,
+    recipient: { kind: "login", id: issue.userId, email: issue.currentEmail },
+  };
+  const toNew: AuthMailRequest = {
+    tenantId: issue.tenantId,
+    purpose: "auth_address_change_new",
+    requestId,
+    recipient: { kind: "typed", id: issue.userId, email: issue.newEmail },
+  };
+  if (await refuseAuthMail(toCurrent)) return "suppressed";
+  const deliverNew = !(await refuseAuthMail(toNew));
   const lease = await takeLinkIssuanceLease(issue.currentEmail);
   if (!lease) return "leased";
   try {
@@ -189,22 +203,29 @@ async function issueAndSend(issue: AddressChangeIssue): Promise<string> {
       return "lease-lost";
     const urlOf = (side: typeof current) =>
       `${linkOrigin(issued.host)}${issue.basePath}/auth/link/${side.link.selector}#v1.${side.verifier}`;
-    const toCurrent = await sendAuthMail(
-      issue.sender,
-      issue.currentEmail,
-      addressChangeCurrentMail(issue.sender.fromName, urlOf(current)),
-      `auth-link:${current.link.selector}`,
-    );
-    const toNew =
-      deliverNew && issued.deliverNew
-        ? await sendAuthMail(
-            issue.sender,
-            issue.newEmail,
+    const statuses = [
+      (
+        await deliverAuthMail(
+          toCurrent,
+          addressChangeCurrentMail(issue.sender.fromName, urlOf(current)),
+        )
+      ).status,
+    ];
+    if (deliverNew && issued.deliverNew)
+      statuses.push(
+        (
+          await deliverAuthMail(
+            toNew,
             addressChangeNewMail(issue.sender.fromName, urlOf(fresh)),
-            `auth-link:${fresh.link.selector}`,
           )
-        : true;
-    return toCurrent && toNew ? "sent" : "send-failed";
+        ).status,
+      );
+    if (statuses.every((status) => status === "sent")) return "sent";
+    return statuses.every(
+      (status) => status === "sent" || status === "suppressed",
+    )
+      ? "suppressed"
+      : "send-failed";
   } finally {
     try {
       await releaseLinkIssuanceLease(issue.currentEmail, lease);

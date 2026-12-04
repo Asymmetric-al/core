@@ -1,5 +1,3 @@
-import { sendEmail } from "@asym/email/resend";
-
 import { decryptResendApiKey } from "../email/crypto";
 import { readTenantEmailSettings } from "../email/settings-store";
 
@@ -141,22 +139,4 @@ export function addressChangedMail(organization: string | null): AuthMail {
   const subject = "Your sign-in e-mail was changed";
   const sentence = `The sign-in e-mail of your account with ${name} was changed to another address. If you didn’t make this change, contact ${name} right away.`;
   return { subject, text: sentence, html: `<p>${escape(sentence)}</p>` };
-}
-
-export async function sendAuthMail(
-  sender: AuthSender,
-  to: string,
-  mail: AuthMail,
-  idempotencyKey: string,
-): Promise<boolean> {
-  const result = await sendEmail(sender.apiKey, {
-    from: { email: sender.fromEmail, name: sender.fromName ?? undefined },
-    to: { email: to },
-    replyTo: sender.replyTo ? { email: sender.replyTo } : undefined,
-    subject: mail.subject,
-    text: mail.text,
-    html: mail.html,
-    idempotencyKey,
-  });
-  return result.success;
 }
