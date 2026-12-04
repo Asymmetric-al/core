@@ -25,7 +25,7 @@
     {
       "function": "public.check_website_hand_off(p_site_id uuid, p_host text)",
       "reason": "N5 part 2, PR 1 (AL-2671, invariant 4): the anonymous read behind the website hand-off to Core's donor name. For an active Site of an active organization that an active name serving website belongs to, it returns tenant_id and host_admitted, whether the asked host is an active name serving website of an active Site of that same organization; otherwise nothing. The Site selects the organization, never the host. It returns no Site, generation, status, brand or name. A Site's id is already public in the organization's own website links, and resolve_verified_host already returns tenant_id to anon. The anonymous role holds no grant on the tables beneath it (sites, site_domains, tenants).",
-      "reviewed_by": "Pending: the coordinator's N5 part 2 PR 1 review (brief invariants 4 and 10 keep the service-role client ceiling)"
+      "reviewed_by": "Coordinator's N5 part 2 PR 1 ruling on the hand-off read, 2026-12-04"
     }
   ]
 }
