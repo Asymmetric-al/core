@@ -7,6 +7,7 @@ import { SESSION_ROOTS } from "../../../packages/auth/organization-name";
 
 const WEBSITE_SOURCES = [
   "apps/donor/app/(public)",
+  "apps/donor/app/global-not-found.tsx",
   "packages/ui/components/public",
 ];
 
@@ -17,6 +18,7 @@ const GATED: Readonly<Record<string, readonly string[]>> = {
 };
 
 function sourceFiles(directory: string): string[] {
+  if (/\.(?:ts|tsx|js|jsx|mjs)$/.test(directory)) return [directory];
   return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
     const full = path.join(directory, entry.name);
     if (entry.isDirectory()) return sourceFiles(full);

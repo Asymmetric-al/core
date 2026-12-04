@@ -2,6 +2,7 @@ import { isValidElement, Suspense, type ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 const reads = vi.hoisted(() => ({ headers: 0, host: 0, user: 0 }));
+const answers = vi.hoisted(() => ({ rows: [] as unknown[] }));
 
 vi.mock("next/headers", () => ({
   headers: async () => {
@@ -14,7 +15,7 @@ vi.mock("@asym/database/supabase/server", () => ({
   createAnonymousClient: () => ({
     rpc: async () => {
       reads.host += 1;
-      return { data: [], error: null };
+      return { data: answers.rows, error: null };
     },
   }),
   createClient: async () => ({
@@ -49,6 +50,7 @@ function suspenseIn(node: unknown): Element | null {
 }
 
 const FUND = "11111111-1111-4111-8111-111111111111";
+const SITE = "22222222-2222-4222-8222-222222222222";
 
 describe("AL-2681 part C item zero, item 57: the checkout page streams its request-time reads inside a boundary it owns", () => {
   it("the page awaits nothing itself: it answers at once with a Suspense boundary and a fallback, and has read neither the request nor the database", () => {
@@ -78,5 +80,35 @@ describe("AL-2681 part C item zero, item 57: the checkout page streams its reque
     ).toBe(false);
     expect(reads.headers).toBe(1);
     expect(reads.host).toBeGreaterThan(0);
+  });
+});
+
+describe("N5 part 2 invariant 2, test 2 (AL-2671): on an organization's name the checkout page opens no session", () => {
+  it("a home name with a website and the account surface reads no user: zero getUser() calls, and the checkout gets no signed-in e-mail", async () => {
+    answers.rows = [
+      {
+        site_id: SITE,
+        surfaces: ["website", "donor_account"],
+        state: "active",
+        is_home: true,
+        primary_domain: "give.example.test",
+      },
+    ];
+    const before = reads.user;
+    const boundary = suspenseIn(
+      CheckoutPage({
+        searchParams: Promise.resolve({ fund_id: FUND, sourceSiteId: SITE }),
+      }),
+    )!;
+    const body = boundary.props.children as ReactElement<object>;
+    const render = body.type as (props: object) => Promise<unknown>;
+    const rendered = (await render(body.props)) as ReactElement<{
+      isHome: boolean;
+      signedInEmail?: string | null;
+    }>;
+    answers.rows = [];
+    expect(rendered.props.isHome).toBe(true);
+    expect(reads.user - before).toBe(0);
+    expect(rendered.props.signedInEmail ?? null).toBeNull();
   });
 });

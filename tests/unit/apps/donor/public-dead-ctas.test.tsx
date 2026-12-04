@@ -35,10 +35,8 @@ describe("public footer", () => {
 });
 
 describe("the donor not-found pages", () => {
-  it("the app's not-found page offers the donor portal, not a deleted page", () => {
-    expect(hrefsOf(renderToStaticMarkup(<GlobalNotFound />))).toEqual([
-      "/donor-dashboard",
-    ]);
+  it("the app's not-found page, which any name can show, links to the name's own root, never to a path an organization's name refuses", () => {
+    expect(hrefsOf(renderToStaticMarkup(<GlobalNotFound />))).toEqual(["/"]);
   });
 
   it("the public not-found page carries no static link: its portal link streams in from the website's one helper", () => {
