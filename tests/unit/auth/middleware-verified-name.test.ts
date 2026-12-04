@@ -456,3 +456,47 @@ describe("off: a client's name header changes no decision and is never forwarded
     expect(forwarded(page, NAME)).toBeNull();
   });
 });
+
+describe("on, AL-2671 N5 part 2 invariant 3: Core's own name is stamped as Core's, never as an organization's", () => {
+  function onCore(path: string, host: string, headers: Record<string, string>) {
+    return new NextRequest(new URL(path, `http://${host}`), { headers });
+  }
+
+  it("stamps core on a page, /api and a public page of Core's name, overwriting a client's copy", async () => {
+    vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
+    try {
+      for (const path of ["/api/admin/funds", "/login", "/"]) {
+        state.userId = path === "/login" ? null : USER;
+        state.rows = Q;
+        const response = await adminProxy(
+          onCore(path, "localhost:3330", { [NAME]: TB }),
+        );
+        expect(forwarded(response, NAME), path).toBe("core");
+      }
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("stamps nothing on an organization's name without a verified name, and nothing with the switch off", async () => {
+    state.userId = null;
+    vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
+    try {
+      const organization = await adminProxy(
+        onCore("/login", "give.example.org", { [NAME]: "core" }),
+      );
+      expect(forwarded(organization, NAME)).toBeNull();
+      const named = await adminProxy(
+        onCore("/login", "localhost:3330", { [NAME]: "core" }),
+        { nameTenantId: TA },
+      );
+      expect(forwarded(named, NAME)).toBe(TA);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    const off = await adminProxy(
+      onCore("/login", "localhost:3330", { [NAME]: "core" }),
+    );
+    expect(forwarded(off, NAME)).toBeNull();
+  });
+});
