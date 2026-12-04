@@ -179,137 +179,7 @@ describe("Members screen", () => {
     expect(view.getByRole("note").textContent).toContain("Read-only directory");
   });
 
-  it("R13: shows exact one-time notice with Copy control, marks replay block, clears on dismiss/navigation/reload, and stores nothing in browser storage or query cache", async () => {
-    const writeText = vi.fn().mockResolvedValue(undefined);
-    Object.defineProperty(navigator, "clipboard", {
-      configurable: true,
-      value: { writeText },
-    });
-
-    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
-      if (
-        String(url) === "/api/admin/members/invitations" &&
-        init?.method === "POST"
-      ) {
-        return {
-          ok: true,
-          json: async () => ({
-            invitation: {
-              invitation_id: "inv-1",
-              expires_at: "2026-11-30T00:00:00.000Z",
-              role: "staff",
-              staff_role: "finance",
-              is_tenant_admin: false,
-            },
-            invitePath: "/invite/selector123#verifier456",
-          }),
-        };
-      }
-      if (String(url).startsWith("/api/admin/members/invitations")) {
-        return {
-          ok: true,
-          json: async () => ({
-            invitations: [
-              {
-                id: "inv-1",
-                tenant_id: "t-1",
-                email: "new-staff@example.org",
-                role: "staff",
-                staff_role: "finance",
-                is_tenant_admin: false,
-                purpose: "member_invite",
-                delivery_mode: "email",
-                status: "issued",
-                expires_at: "2099-01-01T00:00:00.000Z",
-                created_at: "2026-11-23T09:00:00.000Z",
-              },
-            ],
-          }),
-        };
-      }
-      return { ok: true, json: async () => ({ users: [] }) };
-    });
-
-    const view = show();
-    await view.findByText("No members found");
-    fireEvent.click(view.getByRole("button", { name: /invite member/i }));
-
-    fireEvent.change(view.getByLabelText("Email address"), {
-      target: { value: "new-staff@example.org" },
-    });
-    fireEvent.change(view.getByLabelText("Reason"), {
-      target: { value: "New staff hire" },
-    });
-    fireEvent.click(view.getByRole("button", { name: /create invitation/i }));
-
-    const linkInput = (await view.findByLabelText(
-      "Invitation link",
-    )) as HTMLInputElement;
-    expect(linkInput.value).toBe(
-      `${window.location.origin}/invite/selector123#verifier456`,
-    );
-    expect(linkInput.closest("[data-sentry-block]")).not.toBeNull();
-    expect(
-      view.getByText(
-        "No email was sent. Copy this link now; it cannot be shown again.",
-      ),
-    ).toBeTruthy();
-
-    fireEvent.click(view.getByRole("button", { name: /copy link/i }));
-    await waitFor(() => {
-      expect(writeText).toHaveBeenCalledWith(
-        `${window.location.origin}/invite/selector123#verifier456`,
-      );
-    });
-
-    fireEvent.click(view.getByRole("button", { name: /^done$/i }));
-    await waitFor(() => {
-      expect(view.queryByLabelText("Invitation link")).toBeNull();
-    });
-    fireEvent.click(view.getByRole("button", { name: /invite member/i }));
-    expect(view.queryByLabelText("Invitation link")).toBeNull();
-
-    fireEvent.change(view.getByLabelText("Email address"), {
-      target: { value: "nav-clear@example.org" },
-    });
-    fireEvent.change(view.getByLabelText("Reason"), {
-      target: { value: "Navigation clear proof" },
-    });
-    fireEvent.click(view.getByRole("button", { name: /create invitation/i }));
-    await view.findByLabelText("Invitation link");
-
-    workspace.pathname = "/00000000-0000-4000-8000-000000000001/crm";
-    view.rerender(
-      <QueryClientProvider client={client}>
-        <TeamsPage />
-      </QueryClientProvider>,
-    );
-    await waitFor(() => {
-      expect(view.queryByLabelText("Invitation link")).toBeNull();
-    });
-
-    view.unmount();
-    workspace.pathname = "/00000000-0000-4000-8000-000000000001/settings/teams";
-    const reloaded = show();
-    await reloaded.findByText("new-staff@example.org");
-    expect(reloaded.queryByLabelText("Invitation link")).toBeNull();
-    expect(reloaded.container.textContent).not.toContain("verifier456");
-    expect(reloaded.container.textContent).not.toContain("selector123");
-
-    const storageDump = JSON.stringify({
-      local: Object.entries(window.localStorage),
-      session: Object.entries(window.sessionStorage),
-      cookies: document.cookie,
-      queries: client
-        .getQueryCache()
-        .getAll()
-        .map((q) => q.state.data),
-    });
-    expect(storageDump).not.toContain("verifier456");
-    expect(storageDump).not.toContain("selector123");
-  });
-
-  it("ignores an invitation response that resolves after Cancel during Creating and never shows its link on reopen", async () => {
+  it("ignores an invitation response that resolves after Cancel during Creating and never shows its outcome on reopen", async () => {
     let resolveInvite!: (value: unknown) => void;
     const pendingInvite = new Promise((resolve) => {
       resolveInvite = resolve;
@@ -353,7 +223,7 @@ describe("Members screen", () => {
           staff_role: "development",
           is_tenant_admin: false,
         },
-        invitePath: "/invite/late-selector#late-verifier",
+        delivery: "mailed",
       }),
     });
     await new Promise((resolve) => setTimeout(resolve, 20));
@@ -363,6 +233,7 @@ describe("Members screen", () => {
       "Email address",
     )) as HTMLInputElement;
     expect(emailInput.value).toBe("");
+    expect(view.queryByText("Invitation sent")).toBeNull();
     expect(view.queryByLabelText("Invitation link")).toBeNull();
     expect(
       view.queryByLabelText("Missionary workspace invitation path"),
@@ -379,285 +250,173 @@ describe("Members screen", () => {
     expect(document.body.textContent ?? "").not.toContain("late-verifier");
   });
 
-  it("R18a: labels a missionary invitation as the path on the missionary workspace address and copies only the path", async () => {
-    const writeText = vi.fn().mockResolvedValue(undefined);
-    Object.defineProperty(navigator, "clipboard", {
-      configurable: true,
-      value: { writeText },
-    });
+  it.each([
+    ["on", "1", "/admin"],
+    ["off", "", ""],
+  ])(
+    "with the switch %s, says the invitation was emailed and shows no link, and says so plainly when the email did not go (AL-2671 N4 2b; base: the dialog showed a link to copy)",
+    async (_mode, value, base) => {
+      vi.stubEnv("CORE_SERVE_UNDER_PATHS", value);
+      vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
+      let delivery: "mailed" | "not-mailed" = "mailed";
+      fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+        if (
+          String(url) === `${base}/api/admin/members/invitations` &&
+          init?.method === "POST"
+        ) {
+          return {
+            ok: true,
+            json: async () => ({
+              invitation: {
+                invitation_id: "inv-miss-on-1",
+                expires_at: "2026-11-30T00:00:00.000Z",
+                role: "missionary",
+                staff_role: null,
+                is_tenant_admin: false,
+              },
+              delivery,
+            }),
+          };
+        }
+        if (String(url).startsWith(`${base}/api/admin/members/invitations`)) {
+          return { ok: true, json: async () => ({ invitations: [] }) };
+        }
+        return { ok: true, json: async () => ({ users: [] }) };
+      });
 
-    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
-      if (
-        String(url) === "/api/admin/members/invitations" &&
-        init?.method === "POST"
-      ) {
-        return {
-          ok: true,
-          json: async () => ({
-            invitation: {
-              invitation_id: "inv-miss-1",
-              expires_at: "2026-11-30T00:00:00.000Z",
-              role: "missionary",
-              staff_role: null,
-              is_tenant_admin: false,
-            },
-            invitePath: "/invite/miss-selector#miss-verifier",
-          }),
-        };
-      }
-      if (String(url).startsWith("/api/admin/members/invitations")) {
-        return { ok: true, json: async () => ({ invitations: [] }) };
-      }
-      return { ok: true, json: async () => ({ users: [] }) };
-    });
+      const view = show();
+      await view.findByText("No members found");
+      const invite = async (email: string) => {
+        fireEvent.click(view.getByRole("button", { name: /invite member/i }));
+        fireEvent.change(view.getByLabelText("Email address"), {
+          target: { value: email },
+        });
+        fireEvent.change(view.getByLabelText("Reason"), {
+          target: { value: "Missionary onboarding under paths" },
+        });
+        fireEvent.click(
+          view.getByRole("button", { name: /create invitation/i }),
+        );
+      };
 
-    const view = show();
-    await view.findByText("No members found");
-    fireEvent.click(view.getByRole("button", { name: /invite member/i }));
+      await invite("missionary-on@example.org");
+      expect(await view.findByText("Invitation sent")).toBeTruthy();
+      expect(
+        view.getByText(
+          "We’ve emailed missionary-on@example.org a link to accept the invitation. It works once, until the invitation expires.",
+        ),
+      ).toBeTruthy();
+      expect(
+        view.queryByRole("textbox", { name: /invitation link/i }),
+      ).toBeNull();
+      expect(view.queryByRole("button", { name: /copy/i })).toBeNull();
+      expect(document.body.textContent).not.toContain("/invite/");
+      fireEvent.click(view.getByRole("button", { name: "Done" }));
 
-    fireEvent.change(view.getByLabelText("Email address"), {
-      target: { value: "missionary@example.org" },
-    });
-    fireEvent.change(view.getByLabelText("Reason"), {
-      target: { value: "Missionary onboarding" },
-    });
-    fireEvent.click(view.getByRole("button", { name: /create invitation/i }));
-
-    const pathInput = (await view.findByLabelText(
-      "Missionary workspace invitation path",
-    )) as HTMLInputElement;
-    expect(pathInput.value).toBe("/invite/miss-selector#miss-verifier");
-    expect(pathInput.value).not.toContain(window.location.origin);
-    expect(pathInput.closest("[data-sentry-block]")).not.toBeNull();
-    expect(
-      view.getByText(/open this path on your missionary workspace address/i),
-    ).toBeTruthy();
-
-    fireEvent.click(view.getByRole("button", { name: /copy path/i }));
-    await waitFor(() => {
-      expect(writeText).toHaveBeenCalledWith(
-        "/invite/miss-selector#miss-verifier",
+      delivery = "not-mailed";
+      await invite("missionary-late@example.org");
+      expect(await view.findByText("Invitation not sent")).toBeTruthy();
+      expect((await view.findByRole("alert")).textContent).toBe(
+        "The invitation was created, but its email couldn’t be sent. Revoke it and invite again in a few minutes.",
       );
-    });
-  });
+      expect(view.queryByRole("button", { name: /copy/i })).toBeNull();
+    },
+  );
 
-  it("with CORE_SERVE_UNDER_PATHS on, says the invitation was emailed and shows no link, and says so plainly when the email did not go (AL-2671 N4 2b; base: the dialog showed a link to copy)", async () => {
-    vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
-    vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
-    let delivery: "mailed" | "not-mailed" = "mailed";
-    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
-      if (
-        String(url) === "/admin/api/admin/members/invitations" &&
-        init?.method === "POST"
-      ) {
-        return {
-          ok: true,
-          json: async () => ({
-            invitation: {
-              invitation_id: "inv-miss-on-1",
-              expires_at: "2026-11-30T00:00:00.000Z",
-              role: "missionary",
-              staff_role: null,
-              is_tenant_admin: false,
-            },
-            delivery,
-          }),
-        };
-      }
-      if (String(url).startsWith("/admin/api/admin/members/invitations")) {
-        return { ok: true, json: async () => ({ invitations: [] }) };
-      }
-      return { ok: true, json: async () => ({ users: [] }) };
-    });
+  it.each([
+    ["on", "1", "/admin"],
+    ["off", "", ""],
+  ])(
+    "with the switch %s, says the invitation was emailed only when it was, gives the failure guidance when it was not, and announces a sent invitation in a status region mounted empty before the submit (items 34, 35)",
+    async (_mode, value, base) => {
+      vi.stubEnv("CORE_SERVE_UNDER_PATHS", value);
+      vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
+      let delivery: "mailed" | "not-mailed" = "mailed";
+      fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+        if (
+          String(url) === `${base}/api/admin/members/invitations` &&
+          init?.method === "POST"
+        ) {
+          return {
+            ok: true,
+            json: async () => ({
+              invitation: {
+                invitation_id: "inv-announce-1",
+                expires_at: "2026-12-30T00:00:00.000Z",
+                role: "missionary",
+                staff_role: null,
+                is_tenant_admin: false,
+              },
+              delivery,
+            }),
+          };
+        }
+        if (String(url).startsWith(`${base}/api/admin/members/invitations`)) {
+          return { ok: true, json: async () => ({ invitations: [] }) };
+        }
+        return { ok: true, json: async () => ({ users: [] }) };
+      });
 
-    const view = show();
-    await view.findByText("No members found");
-    const invite = async (email: string) => {
+      const view = show();
+      await view.findByText("No members found");
+      const open = async () => {
+        fireEvent.click(view.getByRole("button", { name: /invite member/i }));
+        return await view.findByRole("dialog");
+      };
+      const submit = (email: string) => {
+        fireEvent.change(view.getByLabelText("Email address"), {
+          target: { value: email },
+        });
+        fireEvent.change(view.getByLabelText("Reason"), {
+          target: { value: "Announced under paths" },
+        });
+        fireEvent.click(
+          view.getByRole("button", { name: /create invitation/i }),
+        );
+      };
+
+      const dialog = await open();
+      const region = dialog.querySelector('[role="status"]');
+      expect(region, "mounted before the submit").not.toBeNull();
+      expect(region!.textContent).toBe("");
+      submit("announced@example.org");
+      await waitFor(() =>
+        expect(region!.textContent).toBe(
+          "We’ve emailed announced@example.org a link to accept the invitation. It works once, until the invitation expires.",
+        ),
+      );
+      expect(region!.isConnected).toBe(true);
+      fireEvent.click(view.getByRole("button", { name: "Done" }));
+
+      delivery = "not-mailed";
+      await open();
+      submit("unsent@example.org");
+      expect(await view.findByText("Invitation not sent")).toBeTruthy();
+      const failed = await view.findByRole("dialog");
+      expect(failed.textContent).not.toContain("accepts from the email");
+      expect(failed.textContent).toContain("No email was sent.");
+      expect(failed.querySelector('[role="status"]')!.textContent).toBe("");
+    },
+  );
+
+  it.each([
+    ["on", "1"],
+    ["off", ""],
+  ])(
+    "with the switch %s, the invite dialog never says the person must already have a Core account and says the link is emailed (fix round F9; AL-2671)",
+    async (_mode, value) => {
+      vi.stubEnv("CORE_SERVE_UNDER_PATHS", value);
+      vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
+      const view = show();
+      await view.findByText("No members found");
       fireEvent.click(view.getByRole("button", { name: /invite member/i }));
-      fireEvent.change(view.getByLabelText("Email address"), {
-        target: { value: email },
-      });
-      fireEvent.change(view.getByLabelText("Reason"), {
-        target: { value: "Missionary onboarding under paths" },
-      });
-      fireEvent.click(view.getByRole("button", { name: /create invitation/i }));
-    };
-
-    await invite("missionary-on@example.org");
-    expect(await view.findByText("Invitation sent")).toBeTruthy();
-    expect(
-      view.getByText(
-        "We’ve emailed missionary-on@example.org a link to accept the invitation. It works once, until the invitation expires.",
-      ),
-    ).toBeTruthy();
-    expect(
-      view.queryByRole("textbox", { name: /invitation link/i }),
-    ).toBeNull();
-    expect(view.queryByRole("button", { name: /copy/i })).toBeNull();
-    expect(document.body.textContent).not.toContain("/invite/");
-    fireEvent.click(view.getByRole("button", { name: "Done" }));
-
-    delivery = "not-mailed";
-    await invite("missionary-late@example.org");
-    expect(await view.findByText("Invitation not sent")).toBeTruthy();
-    expect((await view.findByRole("alert")).textContent).toBe(
-      "The invitation was created, but its email couldn’t be sent. Revoke it and invite again in a few minutes.",
-    );
-    expect(view.queryByRole("button", { name: /copy/i })).toBeNull();
-  });
-
-  it("with CORE_SERVE_UNDER_PATHS on, says the invitation was emailed only when it was, gives the failure guidance when it was not, and announces a sent invitation in a status region mounted empty before the submit (items 34, 35)", async () => {
-    vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
-    vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
-    let delivery: "mailed" | "not-mailed" = "mailed";
-    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
-      if (
-        String(url) === "/admin/api/admin/members/invitations" &&
-        init?.method === "POST"
-      ) {
-        return {
-          ok: true,
-          json: async () => ({
-            invitation: {
-              invitation_id: "inv-announce-1",
-              expires_at: "2026-12-30T00:00:00.000Z",
-              role: "missionary",
-              staff_role: null,
-              is_tenant_admin: false,
-            },
-            delivery,
-          }),
-        };
-      }
-      if (String(url).startsWith("/admin/api/admin/members/invitations")) {
-        return { ok: true, json: async () => ({ invitations: [] }) };
-      }
-      return { ok: true, json: async () => ({ users: [] }) };
-    });
-
-    const view = show();
-    await view.findByText("No members found");
-    const open = async () => {
-      fireEvent.click(view.getByRole("button", { name: /invite member/i }));
-      return await view.findByRole("dialog");
-    };
-    const submit = (email: string) => {
-      fireEvent.change(view.getByLabelText("Email address"), {
-        target: { value: email },
-      });
-      fireEvent.change(view.getByLabelText("Reason"), {
-        target: { value: "Announced under paths" },
-      });
-      fireEvent.click(view.getByRole("button", { name: /create invitation/i }));
-    };
-
-    const dialog = await open();
-    const region = dialog.querySelector('[role="status"]');
-    expect(region, "mounted before the submit").not.toBeNull();
-    expect(region!.textContent).toBe("");
-    submit("announced@example.org");
-    await waitFor(() =>
-      expect(region!.textContent).toBe(
-        "We’ve emailed announced@example.org a link to accept the invitation. It works once, until the invitation expires.",
-      ),
-    );
-    expect(region!.isConnected).toBe(true);
-    fireEvent.click(view.getByRole("button", { name: "Done" }));
-
-    delivery = "not-mailed";
-    await open();
-    submit("unsent@example.org");
-    expect(await view.findByText("Invitation not sent")).toBeTruthy();
-    const failed = await view.findByRole("dialog");
-    expect(failed.textContent).not.toContain("accepts from the email");
-    expect(failed.textContent).toContain("No email was sent.");
-    expect(failed.querySelector('[role="status"]')!.textContent).toBe("");
-  });
-
-  it("with CORE_SERVE_UNDER_PATHS on, the invite dialog never says the person must already have a Core account; with it off it still does (fix round F9)", async () => {
-    vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
-    vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
-    const onView = show();
-    await onView.findByText("No members found");
-    fireEvent.click(onView.getByRole("button", { name: /invite member/i }));
-    const onDialog = await onView.findByRole("dialog");
-    expect(onDialog.textContent).not.toContain("already has a Core account");
-    expect(onDialog.textContent).toContain(
-      "We’ll email them a link to accept.",
-    );
-    cleanup();
-    vi.unstubAllEnvs();
-    const offView = show();
-    await offView.findByText("No members found");
-    fireEvent.click(offView.getByRole("button", { name: /invite member/i }));
-    expect((await offView.findByRole("dialog")).textContent).toContain(
-      "Invite a staff member or missionary who already has a Core account.",
-    );
-  });
-
-  it("keeps staff invitation copy unchanged with the switch off (AL-2671 N4 2b: with it on, the invitation is emailed and no link is shown)", async () => {
-    const writeText = vi.fn().mockResolvedValue(undefined);
-    Object.defineProperty(navigator, "clipboard", {
-      configurable: true,
-      value: { writeText },
-    });
-
-    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
-      const normalized = String(url);
-      if (
-        (normalized === "/api/admin/members/invitations" ||
-          normalized === "/admin/api/admin/members/invitations") &&
-        init?.method === "POST"
-      ) {
-        return {
-          ok: true,
-          json: async () => ({
-            invitation: {
-              invitation_id: "inv-staff-mode",
-              expires_at: "2026-11-30T00:00:00.000Z",
-              role: "staff",
-              staff_role: "development",
-              is_tenant_admin: false,
-            },
-            invitePath: "/invite/staff-sel#staff-ver",
-          }),
-        };
-      }
-      if (
-        normalized.startsWith("/api/admin/members/invitations") ||
-        normalized.startsWith("/admin/api/admin/members/invitations")
-      ) {
-        return { ok: true, json: async () => ({ invitations: [] }) };
-      }
-      return { ok: true, json: async () => ({ users: [] }) };
-    });
-
-    const offView = show();
-    await offView.findByText("No members found");
-    fireEvent.click(offView.getByRole("button", { name: /invite member/i }));
-    fireEvent.change(offView.getByLabelText("Email address"), {
-      target: { value: "staff-off@example.org" },
-    });
-    fireEvent.change(offView.getByLabelText("Reason"), {
-      target: { value: "Staff off-mode check" },
-    });
-    fireEvent.click(
-      offView.getByRole("button", { name: /create invitation/i }),
-    );
-    const offInput = (await offView.findByLabelText(
-      "Invitation link",
-    )) as HTMLInputElement;
-    expect(offInput.value).toBe(
-      `${window.location.origin}/invite/staff-sel#staff-ver`,
-    );
-    expect(offView.getByRole("button", { name: /^copy link$/i })).toBeTruthy();
-    expect(
-      offView.queryByText(
-        /open this path on your missionary workspace address/i,
-      ),
-    ).toBeNull();
-    cleanup();
-  });
+      const dialog = await view.findByRole("dialog");
+      expect(dialog.textContent).not.toContain("already has a Core account");
+      expect(dialog.textContent).toContain(
+        "We’ll email them a link to accept.",
+      );
+    },
+  );
 
   it("lists pending invitations for admins, revokes one with a reason, and sends expectedUpdatedAt on role changes", async () => {
     const calls: Array<{ url: string; method: string; body: unknown }> = [];

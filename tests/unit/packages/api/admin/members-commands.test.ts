@@ -145,6 +145,19 @@ describe("AL-2676 WP3c item 7: member directory access and member management com
     h.serviceKeyUsed.mockReset();
     h.captureError.mockReset();
     h.auditLog.mockReset();
+    vi.stubEnv("CORE_SERVE_UNDER_PATHS", "");
+    h.inviteReady.mockReset().mockResolvedValue({
+      sender: {
+        apiKey: "re_fixture",
+        fromEmail: "care@a.example.test",
+        fromName: "Give Hope",
+        replyTo: null,
+      },
+    });
+    h.inviteMail.mockReset().mockResolvedValue("sent");
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
   });
 
   it("R3: opens GET /api/admin/users to all live staff assignments and refuses missionary and donor sessions", async () => {
@@ -346,9 +359,10 @@ describe("AL-2676 WP3c item 7: member directory access and member management com
     expect(inviteRes.headers.get("cdn-cache-control")).toBe("no-store");
     expect(inviteRes.headers.get("vercel-cdn-cache-control")).toBe("no-store");
     expect(inviteRes.headers.get("referrer-policy")).toBe("no-referrer");
-    expect(await inviteRes.json()).toMatchObject({
-      invitePath: `/invite/${"a".repeat(32)}#${"b".repeat(43)}`,
-    });
+    const invited = await inviteRes.json();
+    expect(invited).toMatchObject({ delivery: "mailed" });
+    expect(invited.invitePath).toBeUndefined();
+    expect(JSON.stringify(invited)).not.toContain("b".repeat(43));
 
     const revInvRes = await revokeInvitationPOST(
       jsonRequest(`/api/admin/members/invitations/${INV_ID}/revoke`, {
@@ -476,7 +490,9 @@ describe("AL-2676 WP3c item 7: member directory access and member management com
       expect(okRes.headers.get("vercel-cdn-cache-control")).toBe("no-store");
       expect(okRes.headers.get("referrer-policy")).toBe("no-referrer");
       const okPayload = await okRes.json();
-      expect(okPayload.invitePath).toBe(sentinelLink);
+      expect(okPayload.invitePath).toBeUndefined();
+      expect(okPayload.delivery).toBe("mailed");
+      expect(JSON.stringify(okPayload)).not.toContain(sentinelVerifier);
 
       h.session.mockResolvedValue({
         rpc: vi
@@ -548,129 +564,135 @@ describe("AL-2676 WP3c item 7: member directory access and member management com
   });
 });
 
-describe("AL-2671 N4 2b (invariants 5, 7 and 12): with the switch on, a member invitation is mailed from the organization and its link never reaches staff", () => {
-  const SELECTOR = "m".repeat(43);
-  const VERIFIER = "w".repeat(43);
-  const SENDER = {
-    apiKey: "re_fixture",
-    fromEmail: "care@a.example.test",
-    fromName: "Give Hope",
-    replyTo: null,
-  };
-  const created = {
-    invitation_id: INV_ID,
-    tenant_id: TENANT,
-    selector: SELECTOR,
-    verifier: VERIFIER,
-    expires_at: "2026-12-07T00:00:00.000Z",
-    role: "staff",
-    staff_role: "finance",
-    is_tenant_admin: false,
-  };
-  const invite = () =>
-    invitationsPOST(
-      jsonRequest("/api/admin/members/invitations", {
-        email: "new.staff@example.org",
-        role: "staff",
-        staffRole: "finance",
-        isTenantAdmin: false,
-        reason: "Joining the finance team",
-      }),
-    );
+describe.each([
+  ["on", "1"],
+  ["off", ""],
+] as const)(
+  "AL-2671 N4 2b (invariants 5, 7 and 12): with the switch %s, a member invitation is mailed from the organization and its link never reaches staff",
+  (_mode, value) => {
+    const SELECTOR = "m".repeat(43);
+    const VERIFIER = "w".repeat(43);
+    const SENDER = {
+      apiKey: "re_fixture",
+      fromEmail: "care@a.example.test",
+      fromName: "Give Hope",
+      replyTo: null,
+    };
+    const created = {
+      invitation_id: INV_ID,
+      tenant_id: TENANT,
+      selector: SELECTOR,
+      verifier: VERIFIER,
+      expires_at: "2026-12-07T00:00:00.000Z",
+      role: "staff",
+      staff_role: "finance",
+      is_tenant_admin: false,
+    };
+    const invite = () =>
+      invitationsPOST(
+        jsonRequest("/api/admin/members/invitations", {
+          email: "new.staff@example.org",
+          role: "staff",
+          staffRole: "finance",
+          isTenantAdmin: false,
+          reason: "Joining the finance team",
+        }),
+      );
 
-  beforeEach(() => {
-    vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
-    h.auth.mockResolvedValue(makeAuth("staff", { isTenantAdmin: true }));
-    h.inviteReady.mockReset().mockResolvedValue({ sender: SENDER });
-    h.inviteMail.mockReset().mockResolvedValue("sent");
-  });
-  afterEach(() => {
-    vi.unstubAllEnvs();
-  });
+    beforeEach(() => {
+      vi.stubEnv("CORE_SERVE_UNDER_PATHS", value);
+      h.auth.mockResolvedValue(makeAuth("staff", { isTenantAdmin: true }));
+      h.inviteReady.mockReset().mockResolvedValue({ sender: SENDER });
+      h.inviteMail.mockReset().mockResolvedValue("sent");
+    });
+    afterEach(() => {
+      vi.unstubAllEnvs();
+    });
 
-  it("creates no invitation, before any command, while the organization cannot send email or its home name is not ready for the invited surface (fix round F5)", async () => {
-    const rpc = vi.fn();
-    h.session.mockResolvedValue({ rpc });
-    h.inviteReady.mockResolvedValue({
-      refusal: {
-        status: 503,
-        body: {
-          error:
-            "This organization can’t send email yet, so the invitation wasn’t created. Connect the organization’s email first.",
-          code: "INVITATION_MAIL_UNAVAILABLE",
+    it("creates no invitation, before any command, while the organization cannot send email or its home name is not ready for the invited surface (fix round F5)", async () => {
+      const rpc = vi.fn();
+      h.session.mockResolvedValue({ rpc });
+      h.inviteReady.mockResolvedValue({
+        refusal: {
+          status: 503,
+          body: {
+            error:
+              "This organization can’t send email yet, so the invitation wasn’t created. Connect the organization’s email first.",
+            code: "INVITATION_MAIL_UNAVAILABLE",
+          },
         },
-      },
-    });
-    const refused = await invite();
-    expect(refused.status).toBe(503);
-    expect(await refused.json()).toMatchObject({
-      code: "INVITATION_MAIL_UNAVAILABLE",
-    });
-    h.inviteReady.mockResolvedValue({
-      refusal: {
-        status: 409,
-        body: {
-          error: "not ready",
-          code: "INVITATION_HOME_NOT_READY",
+      });
+      const refused = await invite();
+      expect(refused.status).toBe(503);
+      expect(await refused.json()).toMatchObject({
+        code: "INVITATION_MAIL_UNAVAILABLE",
+      });
+      h.inviteReady.mockResolvedValue({
+        refusal: {
+          status: 409,
+          body: {
+            error: "not ready",
+            code: "INVITATION_HOME_NOT_READY",
+          },
         },
-      },
+      });
+      const notReady = await invite();
+      expect(notReady.status).toBe(409);
+      expect(await notReady.json()).toMatchObject({
+        code: "INVITATION_HOME_NOT_READY",
+      });
+      expect(rpc).not.toHaveBeenCalled();
+      expect(h.inviteMail).not.toHaveBeenCalled();
+      expect(h.inviteReady).toHaveBeenCalledWith(
+        expect.any(Request),
+        TENANT,
+        "staff",
+      );
     });
-    const notReady = await invite();
-    expect(notReady.status).toBe(409);
-    expect(await notReady.json()).toMatchObject({
-      code: "INVITATION_HOME_NOT_READY",
-    });
-    expect(rpc).not.toHaveBeenCalled();
-    expect(h.inviteMail).not.toHaveBeenCalled();
-    expect(h.inviteReady).toHaveBeenCalledWith(
-      expect.any(Request),
-      TENANT,
-      "staff",
-    );
-  });
 
-  it("mails the invitation it created and answers with no selector, verifier or path", async () => {
-    h.session.mockResolvedValue({
-      rpc: vi.fn().mockResolvedValue({ data: created, error: null }),
-    });
-    const response = await invite();
-    expect(response.status).toBe(201);
-    expect(response.headers.get("cache-control")).toBe(
-      "private, no-store, no-transform, max-age=0",
-    );
-    const body = await response.json();
-    expect(body).toMatchObject({
-      delivery: "mailed",
-      invitation: { invitation_id: INV_ID, role: "staff" },
-    });
-    expect(body.invitePath).toBeUndefined();
-    expect(JSON.stringify(body)).not.toContain(SELECTOR);
-    expect(JSON.stringify(body)).not.toContain(VERIFIER);
+    it("mails the invitation it created and answers with no selector, verifier or path", async () => {
+      h.session.mockResolvedValue({
+        rpc: vi.fn().mockResolvedValue({ data: created, error: null }),
+      });
+      const response = await invite();
+      expect(response.status).toBe(201);
+      expect(response.headers.get("cache-control")).toBe(
+        "private, no-store, no-transform, max-age=0",
+      );
+      const body = await response.json();
+      expect(body).toMatchObject({
+        delivery: "mailed",
+        invitation: { invitation_id: INV_ID, role: "staff" },
+      });
+      expect(body.invitePath).toBeUndefined();
+      expect(JSON.stringify(body)).not.toContain(SELECTOR);
+      expect(JSON.stringify(body)).not.toContain(VERIFIER);
 
-    expect(h.inviteMail).toHaveBeenCalledWith(
-      expect.objectContaining({
-        tenantId: TENANT,
-        email: "new.staff@example.org",
-        role: "staff",
-        invitation: {
-          selector: SELECTOR,
-          verifier: VERIFIER,
-          expiresAt: "2026-12-07T00:00:00.000Z",
-        },
-        sender: SENDER,
-      }),
-    );
-  });
-
-  it("says when the mail did not go, still with no link", async () => {
-    h.session.mockResolvedValue({
-      rpc: vi.fn().mockResolvedValue({ data: created, error: null }),
+      expect(h.inviteMail).toHaveBeenCalledWith(
+        expect.objectContaining({
+          tenantId: TENANT,
+          email: "new.staff@example.org",
+          role: "staff",
+          invitation: {
+            selector: SELECTOR,
+            verifier: VERIFIER,
+            expiresAt: "2026-12-07T00:00:00.000Z",
+          },
+          sender: SENDER,
+        }),
+      );
     });
-    h.inviteMail.mockResolvedValue("unavailable");
-    const response = await invite();
-    expect(response.status).toBe(201);
-    const body = await response.json();
-    expect(body.delivery).toBe("not-mailed");
-    expect(JSON.stringify(body)).not.toContain(VERIFIER);
-  });
-});
+
+    it("says when the mail did not go, still with no link", async () => {
+      h.session.mockResolvedValue({
+        rpc: vi.fn().mockResolvedValue({ data: created, error: null }),
+      });
+      h.inviteMail.mockResolvedValue("unavailable");
+      const response = await invite();
+      expect(response.status).toBe(201);
+      const body = await response.json();
+      expect(body.delivery).toBe("not-mailed");
+      expect(JSON.stringify(body)).not.toContain(VERIFIER);
+    });
+  },
+);
