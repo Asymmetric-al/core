@@ -12,7 +12,11 @@ import type { EmailSendResult } from "@asym/email/types";
 export { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2674/harness";
 
 type Row = Record<string, unknown>;
-type Filter = { op: "eq" | "neq" | "ilike" | "is"; col: string; val: unknown };
+type Filter = {
+  op: "eq" | "neq" | "ilike" | "is" | "in";
+  col: string;
+  val: unknown;
+};
 type Write =
   | { kind: "insert"; row: Row }
   | { kind: "upsert"; row: Row; onConflict: string }
@@ -35,6 +39,7 @@ function whereOf(filters: Filter[], values: unknown[]) {
   const where = filters.map((f) => {
     if (f.op === "is") return `${ident(f.col)} IS NULL`;
     values.push(f.val);
+    if (f.op === "in") return `${ident(f.col)} = ANY($${values.length})`;
     const op = f.op === "eq" ? "=" : f.op === "neq" ? "<>" : "ILIKE";
     return `${ident(f.col)} ${op} $${values.length}`;
   });
@@ -187,6 +192,10 @@ export function serviceClient(url: string) {
       },
       is(col: string, val: null) {
         filters.push({ op: "is", col, val });
+        return chain;
+      },
+      in(col: string, val: unknown[]) {
+        filters.push({ op: "in", col, val });
         return chain;
       },
       order(col: string, options?: { ascending?: boolean }) {
