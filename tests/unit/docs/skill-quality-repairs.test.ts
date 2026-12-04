@@ -312,8 +312,9 @@ describe("skill-quality repairs", () => {
       expect(optimizer).toContain("docs/ai/rules/general.md");
 
       const bundle = overlay(skill("next-bundle-optimizer"));
-      expect(bundle).toContain("unexercised in Core");
-      expect(bundle).toContain("confirm the exact form on first use");
+      expect(bundle).toContain("bun run build:donor --analyze");
+      expect(bundle).toContain("bunx next analyze export");
+      expect(bundle).toContain("confirm them when using named snapshots");
       expect(bundle).not.toContain("scripts/run-with-ci-env.mjs --` wrapper");
     },
   );

@@ -74,6 +74,6 @@
   },
   "dependencies": {
     "@shadcn/lint": "0.2.3",
-    "eslint-config-next": "16.4.5"
+    "eslint-config-next": "16.5.0"
   }
 }

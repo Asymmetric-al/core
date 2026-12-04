@@ -954,8 +954,7 @@
       "references/LICENSE.md",
       "references/answers.md",
       "references/upstream.md",
-      "references/where-things-stand.md",
-      "references/without-skills.md"
+      "references/where-things-stand.md"
     ],
     "openspec-apply-change": [
       "SKILL.md",

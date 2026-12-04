@@ -60,10 +60,12 @@ This keeps durable project context, intended behavior, and active change scope v
    - `bun run openspec -- list`
    - `bun run openspec -- show <item>`
    - `bun run openspec -- validate <item> --strict`
-   - `bun run openspec:validate` for all current specs and active changes
+   - `bun run openspec:validate` for all current specs, active changes, and
+     lifecycle configuration
    - `bun run openspec:audit-archive` for archived changes
-   - Archive only after implementation has merged and become accepted
-     repository reality: `bun run openspec -- archive <change> --yes`
+   - After implementation has merged and become accepted repository reality,
+     use `docs/ai/skills/openspec-archive-change/SKILL.md` for one named
+     change. It reads the archive actions before synchronizing or moving files.
    - An upgrade moves one reviewed cohort in one change: the exact pin in
      `package.json` and `bun.lock`, the tag in
      `scripts/refresh-upstream-skills.mjs`, the imported OpenSpec router and
@@ -93,6 +95,27 @@ This keeps durable project context, intended behavior, and active change scope v
    - Run OpenSpec Verify before claiming the change is complete.
    - Product-runtime Eve may review OpenSpec read-only. It has no write, sync,
      or archive authority.
+
+## Lifecycle actions
+
+The Apply and Archive skills read `before` and `completed` instructions from
+`openspec/config.yaml`. Inspect them without running them with
+`bun run openspec -- lifecycle actions --at change.apply.before --json`.
+An operation's JSON can contain `lifecycleError` even when the command exits
+successfully. Stop the operation, correct the configuration, then read fresh
+instructions before resuming. Verify uses Apply's context files read-only.
+
+For an issue or named task slice, hand off its verified task IDs, evidence,
+and remaining work. Run the whole-change Apply completion actions only when
+the change's implementation is complete. Before a standalone Sync writes any
+capability, verify every applicable task and artifact, confirm the entire
+change is present on the accepted target branch, pass strict validation and
+obtain independent whole-change OpenSpec Verify evidence.
+
+The factory scopes issues and reads governing files at the recorded commit.
+Its independent reviewer verdicts, check receipts, publication state and
+confirmed merge determine each delivery milestone. Lifecycle actions provide
+agent instructions and grant no factory or deployment authority.
 
 ---
 

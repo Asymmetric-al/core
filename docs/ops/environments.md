@@ -584,7 +584,7 @@ writes (`apps/admin/src/cms/web-studio-api-route.ts:43-67`). A front on
 person's API writes, sign-out and Web Studio REST writes: it fails closed.
 Server actions still pass, because Next.js compares only the host of `Origin`
 with `x-forwarded-host` or `host`
-(`.next-docs/01-app/03-api-reference/05-config/01-next-config-js/serverActions.mdx:13`).
+([Next.js Server Actions configuration](../../.next-docs/app/api-reference/config/next-config-js/serverActions.mdx)).
 
 The release script's `check` step reads the migration health route under the
 app's base path (`/admin/api/health/migrations`,

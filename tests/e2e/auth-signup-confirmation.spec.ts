@@ -69,9 +69,11 @@ for (const host of HOSTS) {
       await page.getByLabel("Email").fill(email);
       await page.getByLabel("Password", { exact: true }).fill(password);
       await page.getByRole("button", { name: "Create account" }).click();
-      await expect(page.getByRole("status")).toContainText(
-        `we’ve sent a link to ${email}`,
-      );
+      await expect(
+        page
+          .getByRole("status")
+          .filter({ hasText: `we’ve sent a link to ${email}` }),
+      ).toBeVisible();
 
       // Confirmation is required: no session yet, and no password sign-in.
       await expect(page).toHaveURL(`${origin}/register`);

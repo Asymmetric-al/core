@@ -39,7 +39,16 @@ Allowed-tools metadata includes `Bash(bun:*)` so the local wrapper can run.
    or active change.
 2. Invoke `bun run openspec --` with the explicit change ID for mutating work.
 3. Keep Core TDD, UI, data-boundary, and Guardian rules in force.
-4. Leave the change active until implementation has merged.
+4. Before the first durable spec write, establish whole-change acceptance even
+   when the user selects only some capability paths. For standalone Sync, check
+   the accepted target branch contains the full implementation, read current
+   task counts and required artifact status for the named change, and confirm
+   every applicable task and required artifact is complete. Require current
+   strict validation, independent whole-change Verify evidence, applicable Core
+   checks and resolution of critical findings. A merged slice is insufficient.
+   If any lookup fails or evidence is missing, stop before writing and report
+   what remains. When called by Archive, reuse its successful whole-change
+   acceptance assessment and spec-rule snapshot for the same revision and change.
 
 ### Checklist
 
@@ -69,7 +78,7 @@ This is an **agent-driven** operation - you will read delta specs and directly e
    If a name is provided, use it. Otherwise:
    - Infer from conversation context if the user mentioned a change
    - Auto-select if only one active change exists
-   - If ambiguous, run `openspec list --json` to get available changes and ask the user to select one
+   - If ambiguous, run `bun run openspec -- list --json` to get available changes and ask the user to select one
 
    When prompting, show changes that have delta specs (under `specs/` directory).
 
@@ -80,10 +89,12 @@ This is an **agent-driven** operation - you will read delta specs and directly e
    Run:
 
    ```bash
-   openspec status --change "<name>" --json
+   bun run openspec -- status --change "<name>" --json
    ```
 
    The JSON includes `planningHome.root`. Main specs live under `<planningHome.root>/openspec/specs/` — use that (store-aware) root for every main-spec path below, not a hardcoded repo path. When a store is selected it points at the store, not the current repository.
+
+   Complete the whole-change acceptance check in the Core workflow above before selecting any delta paths. For standalone Sync, use this status result for required artifacts and `bun run openspec -- instructions apply --change "<name>" --json` for read-only task evidence. Ignore Apply lifecycle fields. If `taskTrackingConfigured` is true, require `state: "all_done"`, a nonempty task list, complete matching counts and no unavailable tracking files. A 0/0 total from a prose-only tracking file cannot prove completion. If the schema explicitly disables tracking, document that and rely on independent whole-change verification. Check the accepted target revision, strict validation, verification and critical findings. If Archive already checked the same change and revision, reuse that evidence. On incomplete, invalid, missing or stale evidence, leave durable specs untouched. A selected subset limits the writes only.
 
 3. **Find delta specs**
 
@@ -119,7 +130,7 @@ This is an **agent-driven** operation - you will read delta specs and directly e
 
    Before the first main-spec write, obtain one current specs-rule snapshot:
    - If archive invoked this workflow inline and supplied a valid snapshot from
-     `openspec instructions specs --change "<name>" --json`, reuse it and do not
+     `bun run openspec -- instructions specs --change "<name>" --json`, reuse it and do not
      fetch the same instructions again.
    - Otherwise run that command once now with the same selected-root flags.
    - If the direct lookup exits non-zero or returns invalid artifact-instruction
@@ -139,7 +150,7 @@ This is an **agent-driven** operation - you will read delta specs and directly e
 
    b. **Read the main spec** at `<planningHome.root>/openspec/specs/<capability-path>/spec.md` (may not exist yet)
 
-   **If it does not exist yet** (a new capability), match what `openspec archive` does:
+   **If it does not exist yet** (a new capability), match what `bun run openspec -- archive` does:
    only ADDED requirements may be applied - step d creates the spec from them.
    MODIFIED and RENAMED have no requirement to act on, so stop the sync for that
    capability and report that its main spec does not exist and only ADDED is allowed
@@ -190,7 +201,7 @@ This is an **agent-driven** operation - you will read delta specs and directly e
 
    **`## Purpose` in the delta:**
    - The main spec already has one and it is authoritative - leave it alone
-     (this is what `openspec archive` does; it warns and moves on)
+     (this is what `bun run openspec -- archive` does; it warns and moves on)
 
    d. **Create new main spec** if capability doesn't exist yet:
    - Only when the delta has ADDED requirements to put in it and no MODIFIED or
@@ -198,18 +209,18 @@ This is an **agent-driven** operation - you will read delta specs and directly e
      and leave the specs directory untouched. For a REMOVED-only delta, if the change's
      `.openspec.yaml` declares `retire_capabilities: true`, report it as already retired
      and continue without recreating the spec. Without that marker, report the sync as blocked:
-     `openspec archive` rejects it with `Spec must have at least one requirement`.
+     `bun run openspec -- archive` rejects it with `Spec must have at least one requirement`.
      An empty delta has no operations to sync; report it as blocked too.
      Never write an empty `## Requirements` section.
    - Create `<planningHome.root>/openspec/specs/<capability-path>/spec.md`
    - Add Purpose section: copy the delta's `## Purpose` body verbatim when it has one
-     (this is what `openspec archive` does); only write a brief TBD placeholder when it does not
+     (this is what `bun run openspec -- archive` does); only write a brief TBD placeholder when it does not
    - Add Requirements section with the ADDED requirements
    - Follow the **Main Spec Format Reference** below
 
 5. **Validate updated main specs**
 
-   Run `openspec validate --specs` with the same selected-root flags used earlier.
+   Run `bun run openspec -- validate --specs` with the same selected-root flags used earlier.
    If validation fails, report the problems and do not claim the sync succeeded.
 
 6. **Show summary**
@@ -295,7 +306,7 @@ The system SHALL do something new.
 
 Unlike programmatic merging, you merge rather than overwrite:
 
-- A MODIFIED block carries the whole requirement - body plus every scenario that survives the change. `openspec validate` and `openspec archive` both reject one that drops a scenario the main spec still has.
+- A MODIFIED block carries the whole requirement - body plus every scenario that survives the change. `bun run openspec -- validate` and `bun run openspec -- archive` both reject one that drops a scenario the main spec still has.
 - Keep anything the delta does not mention, in the main spec's existing order
 - Use your judgment to merge changes sensibly
 
@@ -316,7 +327,7 @@ Updated main specs:
 - Created new spec file
 - Added requirement: "Another Feature"
 
-Main specs are now updated. The change remains active - archive when implementation is complete.
+Main specs are now updated. The change remains active - use the Archive workflow when closing this accepted change.
 ```
 
 **Guardrails**
