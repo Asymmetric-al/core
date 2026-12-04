@@ -59,6 +59,7 @@ interface StubState {
     string | { id: string; name?: string | null; system_purpose?: string }
   >;
   missionaries?: string[];
+  afterApply?: (state: StubState) => void;
 }
 
 class QueryBuilder {
@@ -337,6 +338,7 @@ function createStub(state: StubState): AdminSupabaseClient {
           created_at: `2026-06-0${state.insertCount}T00:00:00.000Z`,
         };
         state.adjustments.push(row);
+        state.afterApply?.(state);
         return {
           data: [
             {
@@ -1149,6 +1151,32 @@ describe("applyContributionCorrection", () => {
       expect(result.status).toBe("applied");
       expect(result.receiptOutcome).toBeNull();
       expect(state.snapshots ?? []).toHaveLength(0);
+      expect(sendEmailMock).not.toHaveBeenCalled();
+    });
+
+    it("a refund that lands after the choice, while the first receipt has not gone: the corrected receipt is not mailed and the outcome says why", async () => {
+      connected();
+      const state: StubState = {
+        adjustments: [],
+        insertCount: 0,
+        stagedGift: unsentGift("pending"),
+        donor,
+        afterApply: (current) => {
+          current.stagedGift = { ...current.stagedGift, status: "refunded" };
+        },
+      };
+
+      const result = await applyContributionCorrection({
+        ...baseInput(state),
+        payload: { amount: 20_000, receiptDelivery: { choice: "email" } },
+        actorCapabilities: ["contributions.manage_receipts"],
+      });
+
+      expect(result.status).toBe("applied");
+      expect(result.receiptOutcome).toMatchObject({
+        status: "not_required",
+        reason: expect.stringMatching(/refunded/i),
+      });
       expect(sendEmailMock).not.toHaveBeenCalled();
     });
 

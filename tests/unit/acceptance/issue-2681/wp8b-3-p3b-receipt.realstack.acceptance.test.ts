@@ -480,6 +480,45 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
+    describe("a refund before the corrected receipt is sent", () => {
+      it("a refund committed between the choice and the send, while the first receipt has not gone: the corrected receipt makes no call and opens no record", async () => {
+        const s = await side("RefundBeforeCorrected");
+        const first = await ended(s);
+        await age(first.id, "pending", null, 3);
+        const corrected = await correctWithReceipt(s, 2000);
+        await db.query(
+          "UPDATE public.staged_gifts SET status = 'refunded' WHERE id = $1",
+          [s.gift],
+        );
+        const { answer, calls } = await correctedMail(s, corrected);
+        expect(answer.status).toBe("withheld");
+        expect(calls).toHaveLength(0);
+        expect(
+          (await recordsOf(db, s.tenant)).filter(
+            (r) => r.purpose === "updated_receipt",
+          ),
+        ).toHaveLength(0);
+      });
+
+      it("a gift whose first receipt was sent keeps the corrected receipt: a refund before its send does not stop it", async () => {
+        const s = await side("RefundAfterSent");
+        const sent = await staffSend(
+          s,
+          mailDeps(ADMIN_URL, provider([accepted()]).send),
+        );
+        expect(sent.status).toBe("sent");
+        const corrected = await correctWithReceipt(s, 2000);
+        await db.query(
+          "UPDATE public.staged_gifts SET status = 'refunded' WHERE id = $1",
+          [s.gift],
+        );
+        const { answer, calls } = await correctedMail(s, corrected);
+        expect(answer.status).toBe("sent");
+        expect(calls).toHaveLength(1);
+        expect(calls[0]!.options.text).toContain("$20.00");
+      });
+    });
+
     describe("the claim and the settle", () => {
       it("a refund that lands after the take-up's check and before its claim is seen in the claim: no call, and the record reads not_sent under gift_refunded", async () => {
         const s = await side("RefundLate");
