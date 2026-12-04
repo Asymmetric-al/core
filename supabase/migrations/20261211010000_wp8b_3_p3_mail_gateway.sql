@@ -35,9 +35,10 @@
 --      sent or was suppressed is followed by a new attempt with its own
 --      key; with resend_of, an ended record is followed on request.
 --    - public.mail_delivery_claim(tenant, record, digest, consent,
---      refusal message, withhold): one caller moves pending to submitting,
---      or takes back a submitting record left for ten minutes within 23
---      hours of its request. A withhold code (the gift was refunded, or is
+--      refusal message, withhold): within 23 hours of a record's request,
+--      one caller moves it from pending to submitting, or takes it back
+--      when it was left submitting for ten minutes; the clock is read once
+--      the record's row is locked. A withhold code (the gift was refunded, or is
 --      line-based and not posted) makes no call and ends the record: pending
 --      becomes not_sent and submitting becomes unknown, under that code, and
 --      the gift is left as it is. A digest that is not the record's makes
@@ -416,7 +417,7 @@ SET search_path = ''
 AS $$
 DECLARE
   v_row public.email_send_logs%ROWTYPE;
-  v_now TIMESTAMPTZ := pg_catalog.clock_timestamp();
+  v_now TIMESTAMPTZ;
   v_repeat BOOLEAN;
   v_error TEXT;
 BEGIN
@@ -441,12 +442,16 @@ BEGIN
       USING ERRCODE = '42501';
   END IF;
 
+  v_now := pg_catalog.clock_timestamp();
+
   IF NOT (
-    v_row.status = 'pending'
-    OR (
-      v_row.status = 'submitting'
-      AND v_row.claimed_at < v_now - INTERVAL '10 minutes'
-      AND v_row.requested_at > v_now - INTERVAL '23 hours'
+    v_row.requested_at > v_now - INTERVAL '23 hours'
+    AND (
+      v_row.status = 'pending'
+      OR (
+        v_row.status = 'submitting'
+        AND v_row.claimed_at < v_now - INTERVAL '10 minutes'
+      )
     )
   ) THEN
     RETURN pg_catalog.jsonb_build_object(

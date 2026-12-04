@@ -227,10 +227,10 @@ async function claim(world: MailWorld, args: Row): Promise<Answer> {
   if (!row) return refuse("42501", "mail_record_not_found");
   const now = (world.now?.() ?? new Date()).getTime();
   const claimable =
-    row.status === "pending" ||
-    (row.status === "submitting" &&
-      Date.parse(String(row.claimed_at)) < now - 10 * MINUTE &&
-      Date.parse(String(row.requested_at)) > now - 23 * 60 * MINUTE);
+    Date.parse(String(row.requested_at)) > now - 23 * 60 * MINUTE &&
+    (row.status === "pending" ||
+      (row.status === "submitting" &&
+        Date.parse(String(row.claimed_at)) < now - 10 * MINUTE));
   const unclaimed = () => ({
     data: {
       id: row.id,
