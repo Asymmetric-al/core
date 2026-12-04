@@ -54,6 +54,54 @@ function stepNames(jobYaml: string): string[] {
   );
 }
 
+function stepBlockOf(jobYaml: string, name: string): string {
+  const start = jobYaml.indexOf(`      - name: ${name}\n`);
+  expect(start, name).toBeGreaterThanOrEqual(0);
+  const next = jobYaml.indexOf("      - name: ", start + 1);
+  return jobYaml.slice(start, next === -1 ? undefined : next);
+}
+
+function devServerPort(jobYaml: string, app: string): string {
+  const port = new RegExp(`e2e-dev-server\\.sh ${app} start (\\d+)`).exec(
+    jobYaml,
+  )?.[1];
+  expect(port, app).toBeDefined();
+  return port!;
+}
+
+function serverReferences(jobYaml: string, app: string): string[] {
+  const port = devServerPort(jobYaml, app);
+  const addresses = [`127.0.0.1:${port}`, `localhost:${port}`];
+  const variables = [
+    ...jobYaml.matchAll(/^\s+([A-Z][A-Z0-9_]*): "?([^"\n]*)/gm),
+  ]
+    .filter((match) => addresses.some((address) => match[2]!.includes(address)))
+    .map((match) => match[1]!);
+  return [
+    `e2e-dev-server.sh ${app} `,
+    ...addresses,
+    ...variables.flatMap((name) => [`$${name}`, `\${${name}}`, `env.${name}`]),
+  ];
+}
+
+const ON_FAILURE_ONLY =
+  /^\s+if: \$\{\{ (?:failure\(\)|cancelled\(\))(?: \|\| (?:failure\(\)|cancelled\(\)))* \}\}\s*$/m;
+
+function laterStepsThatNeedServers(
+  jobYaml: string,
+  step: string,
+  apps: readonly string[],
+): string[] {
+  const references = apps.flatMap((app) => serverReferences(jobYaml, app));
+  const names = stepNames(jobYaml);
+  expect(names, step).toContain(step);
+  return names.slice(names.indexOf(step) + 1).filter((name) => {
+    const block = stepBlockOf(jobYaml, name);
+    if (ON_FAILURE_ONLY.test(block)) return false;
+    return references.some((reference) => block.includes(reference));
+  });
+}
+
 function listPlaywrightTests(args: string[]): string {
   const separator = args.indexOf("--");
   const optionEnd = separator === -1 ? args.length : separator;
@@ -605,20 +653,48 @@ describe("ci-integration workflow contract", () => {
     );
     expect(command).toContain(" tests/e2e/cms-web-studio-tenant.spec.ts ");
 
-    const steps = stepNames(testE2e);
     const step = "Web Studio tenant (admin app)";
-    const later = steps.slice(steps.indexOf(step) + 1);
-    expect(later).toEqual([
-      "Show dev server logs on failure",
-      "Upload artifact on failure",
-      "Upload dev server logs on failure",
-    ]);
+    const stopped = ["donor", "missionary"] as const;
+    expect(laterStepsThatNeedServers(testE2e, step, stopped)).toEqual([]);
 
-    const start = testE2e.indexOf(`      - name: ${step}\n`);
-    const block = testE2e.slice(
-      start,
-      testE2e.indexOf("      - name: ", start + 1),
-    );
+    const withStep = (name: string, condition: string, run: string) =>
+      `${testE2e}      - name: ${name}\n        if: ${condition}\n        run: ${run}\n`;
+    const donorPort = devServerPort(testE2e, "donor");
+    const missionaryPort = devServerPort(testE2e, "missionary");
+    for (const harmless of [
+      withStep("Summarize the run", "${{ always() }}", 'echo "done"'),
+      withStep(
+        "Tail the donor log on failure",
+        "${{ failure() || cancelled() }}",
+        `curl -sf http://127.0.0.1:${donorPort}/api/health || true`,
+      ),
+    ]) {
+      expect(laterStepsThatNeedServers(harmless, step, stopped)).toEqual([]);
+    }
+    for (const [name, run] of [
+      [
+        "Wait for the donor again",
+        `bash scripts/github/e2e-dev-server.sh donor wait ${donorPort}`,
+      ],
+      [
+        "Probe the missionary app",
+        `curl -sf http://127.0.0.1:${missionaryPort}/login`,
+      ],
+      [
+        "Probe the donor by its variable",
+        'curl -sf "$PLAYWRIGHT_BASE_URL/api/health"',
+      ],
+    ] as const) {
+      expect(
+        laterStepsThatNeedServers(
+          withStep(name, "${{ !cancelled() }}", run),
+          step,
+          stopped,
+        ),
+      ).toEqual([name]);
+    }
+
+    const block = stepBlockOf(testE2e, step);
     const stepMinutes = Number(/timeout-minutes: (\d+)/.exec(block)?.[1]);
     const globalTimeout = Number(
       / --global-timeout=(\d+)(?: |$)/.exec(command!)?.[1],
