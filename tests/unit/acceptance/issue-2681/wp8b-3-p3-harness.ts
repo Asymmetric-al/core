@@ -50,13 +50,17 @@ function errorOf(error: unknown) {
   };
 }
 
+const INT8 = 20;
+const NUMERIC = 1700;
 const TIMESTAMPTZ = 1184;
 
 const restTypes = {
   getTypeParser: ((oid: number, format?: "text" | "binary") =>
     oid === TIMESTAMPTZ
       ? (value: string) => new Date(value).toISOString()
-      : pg.types.getTypeParser(oid, format)) as typeof pg.types.getTypeParser,
+      : oid === INT8 || oid === NUMERIC
+        ? (value: string) => Number(value)
+        : pg.types.getTypeParser(oid, format)) as typeof pg.types.getTypeParser,
 };
 
 export function serviceClient(url: string) {
