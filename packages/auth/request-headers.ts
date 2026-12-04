@@ -96,6 +96,8 @@ export const NAME_TENANT_HEADER = "x-asym-name-tenant";
 
 export const NAME_GENERATION_HEADER = "x-asym-name-generation";
 
+export const RELEASE_ID_HEADER = "x-asym-release-id";
+
 export const PAGE_SCOPE_HEADERS = [
   TENANT_HEADER,
   ASSIGNMENT_HEADER,
@@ -104,6 +106,7 @@ export const PAGE_SCOPE_HEADERS = [
   NAME_TENANT_HEADER,
   NAME_GENERATION_HEADER,
   SCOPE_GENERATION_HEADER,
+  RELEASE_ID_HEADER,
 ] as const;
 
 export const API_SCOPE_CLAIM_HEADERS: readonly string[] = [
