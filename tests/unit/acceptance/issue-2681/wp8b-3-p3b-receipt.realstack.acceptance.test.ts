@@ -71,15 +71,16 @@ describe.skipIf(!ADMIN_URL)(
       id: unknown,
       status: "pending" | "submitting",
       claimedMinutes: number | null,
+      requestedMinutes = 40,
     ) => {
       await db.query(
         `UPDATE public.email_send_logs
             SET status = $2,
-                requested_at = pg_catalog.clock_timestamp() - INTERVAL '40 minutes',
+                requested_at = pg_catalog.clock_timestamp() - pg_catalog.make_interval(mins => $4::INTEGER),
                 claimed_at = CASE WHEN $3::INTEGER IS NULL THEN NULL
                                   ELSE pg_catalog.clock_timestamp() - pg_catalog.make_interval(mins => $3::INTEGER) END
           WHERE id = $1`,
-        [id, status, claimedMinutes],
+        [id, status, claimedMinutes, requestedMinutes],
       );
     };
     const serviceSession = async () => {
@@ -359,14 +360,17 @@ describe.skipIf(!ADMIN_URL)(
       ]);
     });
 
-    it("a correction with no corrected receipt, as the previous build leaves one, does not withhold the first receipt: the mail part sends it once", async () => {
+    it("a correction with no corrected receipt, as the previous build leaves one, does not withhold the first receipt: the mail part sends it once, with the request its record was opened with", async () => {
       const s = await side("NoCorrectedReceipt");
       const first = await ended(s);
-      await age(first.id, "pending", null);
+      await age(first.id, "pending", null, 3);
       await correct(s, 2000);
       const part = provider();
       await mailPart(mailDeps(ADMIN_URL, part.send));
       expect(callsFor(part, s)).toHaveLength(1);
+      expect(callsFor(part, s)[0]!.options.subject).toBe(
+        "Your donation receipt for $25.00",
+      );
       expect((await firstReceipts(s))[0]).toMatchObject({
         id: first.id,
         status: "sent",

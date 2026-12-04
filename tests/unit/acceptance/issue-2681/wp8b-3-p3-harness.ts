@@ -50,9 +50,18 @@ function errorOf(error: unknown) {
   };
 }
 
+const TIMESTAMPTZ = 1184;
+
+const restTypes = {
+  getTypeParser: ((oid: number, format?: "text" | "binary") =>
+    oid === TIMESTAMPTZ
+      ? (value: string) => new Date(value).toISOString()
+      : pg.types.getTypeParser(oid, format)) as typeof pg.types.getTypeParser,
+};
+
 export function serviceClient(url: string) {
   const run = async <T>(fn: (c: pg.Client) => Promise<T>) => {
-    const c = new pg.Client({ connectionString: url });
+    const c = new pg.Client({ connectionString: url, types: restTypes });
     await c.connect();
     try {
       await c.query("BEGIN");
