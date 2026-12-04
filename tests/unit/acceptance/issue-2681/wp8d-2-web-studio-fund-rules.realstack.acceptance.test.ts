@@ -1,3 +1,4 @@
+import { createProviderSession } from "../shared/provider-session";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -295,7 +296,11 @@ describe.skipIf(!ADMIN_URL)(
                 set_config('request.headers', $2, true),
                 set_config('app.current_tenant_id', '', true)`,
         [
-          JSON.stringify({ sub: who.user, role: "authenticated" }),
+          JSON.stringify({
+            sub: who.user,
+            role: "authenticated",
+            session_id: await createProviderSession(client, who.user),
+          }),
           JSON.stringify({
             "x-asym-tenant": who.tenant,
             "x-asym-assignment": who.assignment,

@@ -1,3 +1,4 @@
+import { fixtureSessionId } from "../shared/provider-session";
 import { randomUUID } from "node:crypto";
 
 import pg from "pg";
@@ -366,6 +367,7 @@ describe.skipIf(!ADMIN_URL)(
     ): Promise<Outcome> {
       await db.query("savepoint callerorg_call");
       try {
+        const sessionId = await fixtureSessionId(db, "authenticated", sub);
         if (role !== "postgres") {
           await db.query(`set local role ${role}`);
         }
@@ -374,7 +376,11 @@ describe.skipIf(!ADMIN_URL)(
                   set_config('request.jwt.claim.sub', '', true),
                   set_config('request.headers', $2, true)`,
           [
-            JSON.stringify({ sub, role: "authenticated" }),
+            JSON.stringify({
+              session_id: sessionId,
+              sub,
+              role: "authenticated",
+            }),
             Object.keys(headers).length > 0 ? JSON.stringify(headers) : "",
           ],
         );

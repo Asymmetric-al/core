@@ -11,6 +11,7 @@
  *
  * Runs against TENANT_GUARD_IT_ADMIN_DATABASE_URL (see ./harness.ts).
  */
+import { fixtureSessionId } from "../shared/provider-session";
 import { randomUUID } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 
@@ -22,6 +23,7 @@ import {
   ANON_DEFINER_ALLOWLIST_PATH,
   TENANT_POLICY_EXCEPTIONS_PATH,
   TENANT_RLS_CATALOG_SQL,
+  SESSION_CLAIM_REVIEW_PATH,
   TENANT_RLS_EXCEPTIONS_PATH,
   evaluateTenantRlsCatalog,
 } from "../../../../scripts/verify/tenant-rls-catalog.mjs";
@@ -1067,11 +1069,21 @@ describe.skipIf(!ADMIN_URL)(
       ) {
         await db.query("savepoint claims");
         try {
+          const sessionId = await fixtureSessionId(
+            db,
+            "authenticated",
+            id[sub],
+          );
           await db.query("set local role authenticated");
           await db.query(
             "select set_config('request.jwt.claims', $1, true), set_config('request.jwt.claim.sub', '', true), set_config('request.headers', $2, true)",
             [
-              JSON.stringify({ sub: id[sub], role: "authenticated", ...extra }),
+              JSON.stringify({
+                session_id: sessionId,
+                sub: id[sub],
+                role: "authenticated",
+                ...extra,
+              }),
               headers ? JSON.stringify(headers) : "",
             ],
           );
@@ -1687,7 +1699,7 @@ describe.skipIf(!ADMIN_URL)(
       // through a row whose subject is none of the callers and which is not
       // public: they admit a row with no header only to its subject
       // (profiles, account_claim_requests), to anyone when it is published
-      // (locations, posts) or to a super admin (field_policies, swept whole).
+      // (posts) or to a super admin (field_policies, swept whole).
       // Callers include a donor and a missionary whose own rows the sweep
       // holds, with a positive control each, so a table whose rows only their
       // subject reads can fail the sweep (fixcheck F3).
@@ -1724,7 +1736,6 @@ describe.skipIf(!ADMIN_URL)(
           );
           // A row of each pinned table that no caller below may read.
           const pinnedRow: Record<string, Record<string, string>> = {
-            locations: { status: "'draft'" },
             profiles: {},
           };
           expect(candidates.filter((t) => pinned.has(t))).toEqual(
@@ -1811,10 +1822,6 @@ describe.skipIf(!ADMIN_URL)(
           expect(await count("UB", undefined, "account_claim_requests")).toBe(
             0,
           );
-          await db.query(
-            `update public.locations set status = 'published' where id = '${only.locations}'`,
-          );
-          expect(await count("UADM", undefined, "locations")).toBe(1);
         }));
 
       // R8: the member directory answers only for the tenant the request
@@ -2102,10 +2109,21 @@ describe.skipIf(!ADMIN_URL)(
                 "insert into storage.objects (bucket_id, name, owner) values ($1, $2, $3)",
                 [o.bucket, o.from, id.UP],
               );
+              const sessionId = await fixtureSessionId(
+                db,
+                "authenticated",
+                id.UP,
+              );
               await db.query("set local role authenticated");
               await db.query(
                 `select set_config('request.jwt.claims', $1, true), set_config('request.jwt.claim.sub', '', true), set_config('request.headers', '', true)`,
-                [JSON.stringify({ sub: id.UP, role: "authenticated" })],
+                [
+                  JSON.stringify({
+                    sub: id.UP,
+                    role: "authenticated",
+                    session_id: sessionId,
+                  }),
+                ],
               );
               await db.query(`update storage.objects set name = '${o.to}'`);
               await db.query("reset role");
@@ -2368,6 +2386,11 @@ describe.skipIf(!ADMIN_URL)(
             json(TENANT_RLS_EXCEPTIONS_PATH),
             json(ANON_DEFINER_ALLOWLIST_PATH),
             json(TENANT_POLICY_EXCEPTIONS_PATH),
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            json(SESSION_CLAIM_REVIEW_PATH),
           ) as {
             failures: { code: string; table?: string; function?: string }[];
           };
@@ -2438,7 +2461,7 @@ describe.skipIf(!ADMIN_URL)(
           }
         }));
 
-      it("public locations for a caller with no resolved row, and, since WP7 pull request 1 (AL-2680) made the post tables' signed-in reads tenant-bound, no comment of a public post for that caller", () =>
+      it("no location for a caller with no resolved row, since WP7 part 4b (AL-2680) closed locations to every signed-in reader (42501), and, since WP7 pull request 1 (AL-2680) made the post tables' signed-in reads tenant-bound, no comment of a public post for that caller", () =>
         tx(async () => {
           const loc = randomUUID();
           const post = randomUUID();
@@ -2466,8 +2489,7 @@ describe.skipIf(!ADMIN_URL)(
             { sub: "UX" },
             `select id from public.locations where id = '${loc}'`,
           );
-          expect(locations.code, locations.message).toBeNull();
-          expect(locations.rows).toHaveLength(1);
+          expect(locations.code, locations.message).toBe("42501");
           const comments = await as(
             "authenticated",
             { sub: "UX" },

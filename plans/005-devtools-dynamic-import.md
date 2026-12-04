@@ -71,7 +71,7 @@ It is rendered in `apps/admin/app/layout.tsx:264` as `<AdminTanStackDevtools />`
 imported at `layout.tsx:22`. Do not change `layout.tsx`.
 
 Repo conventions: Next.js 16 App Router. **Before editing, read the bundled doc
-`apps/admin/node_modules/next/dist/docs/01-app/02-guides/lazy-loading.mdx`** (or
+`apps/admin/node_modules/next/dist/docs/app/guides/lazy-loading.md`** (or
 the repo-root `node_modules/next/dist/docs/...` equivalent) for the current
 `next/dynamic` API — training data is stale per repo policy (AGENTS.md). Mirror
 the existing dev-only gating intent.

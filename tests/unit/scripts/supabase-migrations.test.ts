@@ -123,6 +123,7 @@ function runVerifier(
         };
       }),
     ),
+    anon_readable: [],
   };
   const listed = JSON.parse(
     readFileSync(
@@ -251,20 +252,50 @@ function runVerifier(
           };
         }),
       ),
+    session_reader_callers: JSON.parse(
+      readFileSync(
+        path.join(root, "docs/security/staff-session-claim-review.json"),
+        "utf8",
+      ),
+    ).entries[0].callers.map(
+      (c: { signature: string; bodySha256: string }) => ({
+        function: c.signature,
+        bodySha256: c.bodySha256,
+      }),
+    ),
     tenant_helpers: [
-      "current_tenant_id",
-      "request_tenant_id",
-      "request_assignment_id",
-      "request_assignment",
-    ].map((name) => ({
-      function: `authz.${name}()`,
-      body: "SELECT a.tenant_id FROM authz.request_assignment() AS a",
-      // Amended by fixcheck F4 (record D-18): the gate reads each helper's
-      // search path, which the migrated helpers fix empty.
-      search_path: '""',
-      // Council R12 (a): the helpers themselves, not functions they call.
-      root: true,
-    })),
+      ...[
+        "current_tenant_id",
+        "request_tenant_id",
+        "request_assignment_id",
+        "request_assignment",
+      ].map((name) => ({
+        function: `authz.${name}()`,
+        body: "SELECT a.tenant_id FROM authz.request_assignment() AS a",
+        // Amended by fixcheck F4 (record D-18): the gate reads each helper's
+        // search path, which the migrated helpers fix empty.
+        search_path: '""',
+        // Council R12 (a): the helpers themselves, not functions they call.
+        root: true,
+      })),
+      {
+        function: "private.staff_request_session_id()",
+        owner: "postgres",
+        security_definer: false,
+        execute_grants: ["postgres", "tenant_guard"],
+        root: false,
+        search_path: '""',
+        body: readFileSync(
+          path.join(
+            root,
+            "supabase/migrations/20261205010100_n6_staff_database_gate.sql",
+          ),
+          "utf8",
+        )
+          .split("AS $$")[1]!
+          .split("$$;")[0]!,
+      },
+    ],
     published: [],
     every_policy: [],
     policy_functions: [],

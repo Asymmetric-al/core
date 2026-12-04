@@ -27,6 +27,7 @@ import {
   ANON_DEFINER_ALLOWLIST_PATH,
   TENANT_RLS_CATALOG_SQL,
   TENANT_POLICY_EXCEPTIONS_PATH,
+  SESSION_CLAIM_REVIEW_PATH,
   TENANT_RLS_EXCEPTIONS_PATH,
   evaluateTenantRlsCatalog,
   runTenantRlsCatalogGate,
@@ -354,6 +355,11 @@ describe.skipIf(!ADMIN_URL)("AL-2674 catalog gate (real stack)", () => {
         json(TENANT_RLS_EXCEPTIONS_PATH),
         allowlist,
         json(TENANT_POLICY_EXCEPTIONS_PATH),
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        json(SESSION_CLAIM_REVIEW_PATH),
       );
     } finally {
       await db.query("rollback");
@@ -435,6 +441,11 @@ describe.skipIf(!ADMIN_URL)("AL-2674 catalog gate (real stack)", () => {
         json(TENANT_RLS_EXCEPTIONS_PATH),
         json(ANON_DEFINER_ALLOWLIST_PATH),
         json(TENANT_POLICY_EXCEPTIONS_PATH),
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        json(SESSION_CLAIM_REVIEW_PATH),
       );
       expect(gate.failures).toEqual([]);
       expect(gate.counts.wrappers).toBe(after.wrappers);

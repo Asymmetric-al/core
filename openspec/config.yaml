@@ -56,8 +56,6 @@ rules:
 operations:
   apply:
     guidance:
-      - Use an explicit change ID and re-read current artifacts from disk.
-      - Surface out-of-scope work before implementing it.
       - Update artifacts when implementation discoveries materially change the plan.
       - Use TDD for behavioral changes and focused tests before broad checks.
       - Invoke the OpenSpec Guardian (docs/ai/rules/openspec-guardian.md) for
@@ -66,10 +64,56 @@ operations:
 
   archive:
     guidance:
-      - Archive only after implementation has become accepted repository reality.
-      - Require complete applicable tasks, strict validation, OpenSpec verification,
-        applicable Core checks, and no unresolved critical findings.
-      - Record accepted warnings and follow-up work honestly.
+      - Preserve still-valid scenarios and source-owned projections when syncing
+        accepted deltas. Run the repository delta compatibility check before sync.
+
+lifecycle:
+  actions:
+    reconcile-scope:
+      title: Reconcile the selected implementation scope
+      instructions: |
+        Identify the change and any assigned issue or task IDs. Re-read the
+        current artifacts, each binding openspec/contracts section in full, and
+        the governing owner's latest accepted amendments. Compare that scope and
+        its dependencies with the current implementation and prior evidence.
+        On resume, verify which work still holds. Surface material conflicts
+        before editing and leave unrelated tasks unmarked.
+    review-handoff:
+      title: Prepare the implementation for independent review
+      instructions: |
+        Report the implemented task IDs, affected consumers, revision or
+        working-tree state, checks and outcomes, and remaining risks. Identify
+        evidence a reviewer can reproduce. Report independent review, merge,
+        and deployment only when there is separate evidence for each.
+    check-acceptance:
+      title: Verify whole-change acceptance before syncing or archiving
+      instructions: |
+        Confirm the implementation is present on the accepted target branch.
+        Reconcile every task and effective requirement, including later owner
+        amendments, against merge evidence, strict validation, OpenSpec Verify
+        and applicable Core checks. Report the exact missing evidence and leave
+        the change active if any required work, acceptance or critical finding
+        is outstanding. Complete this assessment before changing durable specs.
+    report-archive:
+      title: Report the verified archive outcome
+      instructions: |
+        Verify the resulting archive path and durable spec updates. Report the
+        accepted revision, affected capabilities, recorded warnings and any
+        separately tracked follow-ups. State any runtime or deployment evidence
+        independently of the archive.
+  triggers:
+    - on: change.apply.before
+      action: reconcile-scope
+      mode: auto
+    - on: change.apply.completed
+      action: review-handoff
+      mode: auto
+    - on: change.archive.before
+      action: check-acceptance
+      mode: auto
+    - on: change.archive.completed
+      action: report-archive
+      mode: auto
 
 # Core keeps the OpenSpec skills in this repository (canonical sources under
 # docs/ai/skills). Refresh them with scripts/refresh-upstream-skills.mjs, never

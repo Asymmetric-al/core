@@ -81,6 +81,7 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
     let db: pg.Client;
     let sole: { token: string; assignment: string };
     let dual: { token: string; assignment: string };
+    let provedSession: string | undefined;
 
     beforeAll(async () => {
       const database = process.env.CRM_READ_IT_ADMIN_DATABASE_URL;
@@ -212,7 +213,7 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
         "insert into public.field_policies (record_type,field_key,surface,tenant_id,visible,editable,exportable,sensitivity_category) values ($1,$2,'mission_control',$3,true,false,false,'internal')",
         [fieldPolicyRecordType, fieldPolicyKey, tenantB],
       );
-      async function signIn(email: string) {
+      async function signIn(email: string, proofTenant?: string) {
         const client = createClient(url!, key!, {
           auth: { persistSession: false, autoRefreshToken: false },
         });
@@ -228,18 +229,41 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
             row.role === "staff" && row.tenant_id === tenantA,
         );
         expect(assignment).toBeTruthy();
+        if (proofTenant) {
+          const current = await client.rpc("check_staff_session", {
+            p_tenant_id: proofTenant,
+            p_touch: false,
+          });
+          expect(current.error?.code).toBeUndefined();
+          expect(current.data).toMatchObject({
+            state: "active",
+            user_id: data.user.id,
+          });
+          provedSession = current.data.session_id;
+          const proof = await db.query(
+            "select public.record_staff_proof($1,$2,$3,'password') as recorded",
+            [data.user.id, provedSession, proofTenant],
+          );
+          expect(proof.rows[0].recorded).toBe(true);
+        }
+
         return {
           token: data.session.access_token,
           assignment: assignment.id as string,
         };
       }
       sole = await signIn("demo-owner@givehope.test");
-      dual = await signIn("two-organizations@donors.test");
+      dual = await signIn("two-organizations@donors.test", tenantA);
     });
     afterAll(async () => {
       vi.unstubAllEnvs();
       if (db) {
         const failedTables: string[] = [];
+        if (provedSession)
+          await db.query(
+            "delete from auth.sessions where id=$1 and user_id=$2",
+            [provedSession, dualUser],
+          );
         const trackedDeletes: readonly [string, string, unknown[]][] = [
           ["public.donation_crm_links", "id=any($1::uuid[])", [syncIds]],
           ["public.donations", "id=any($1::uuid[])", [giftIds]],

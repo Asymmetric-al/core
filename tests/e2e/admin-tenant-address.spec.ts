@@ -569,7 +569,7 @@ test.describe("production build", () => {
   // Council on the joined release, JB7. With Cache Components and Partial
   // Prefetching a link prefetches its route's App Shell, which the client
   // router keeps for up to five minutes and which can carry session content
-  // (next/dist/docs: 02-guides/prefetching.md, "Client cache";
+  // (next/dist/docs: app/guides/prefetching.md, "Client cache";
   // adopting-partial-prefetching.md, "Session content"). So: prefetch, revoke
   // the person's only row, click. No row of the organization may render from
   // anything cached or prerendered, and the navigation ends on the refusal
@@ -678,7 +678,7 @@ test.describe("production build", () => {
 
   // Check of the fix lists, JR4. An App Shell may read session data and
   // carries cached content whose stale time is five minutes or more
-  // (next/dist/docs: 02-guides/optimizing-prefetching.md, "Include session
+  // (next/dist/docs: app/guides/optimizing-prefetching.md, "Include session
   // data in the shell"; adopting-partial-prefetching.md, "Static or cached
   // content"), and Mission Control's Home reads its figures under
   // cacheLife("minutes"). So a prefetched link to Home must carry nothing of

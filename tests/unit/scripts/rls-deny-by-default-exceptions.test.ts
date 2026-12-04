@@ -40,6 +40,7 @@ const fileRef = (p: string) => {
 };
 const DEFINER = /^(\w+)\.(\w+) \(SECURITY DEFINER, owner postgres\)$/;
 const WP3A_ENTITY_TABLES = new Set(["giving_target_entity_locks"]);
+const WP7_4B_TABLES = new Set(["locations"]);
 
 describe(LIST, () => {
   it("has version 1 and the Q5 + clash 2 ruling (D-18: AL-2671 ruling-pin-tax Q2)", () => {
@@ -76,7 +77,9 @@ describe(LIST, () => {
       expect(e.reviewed_by, e.table).toMatch(
         WP3A_ENTITY_TABLES.has(e.table)
           ? /^Coordinator's WP3a-1 council, 2026-11-21$/
-          : /^Samson \(factory lead\), \d{4}-\d{2}-\d{2}$/,
+          : WP7_4B_TABLES.has(e.table)
+            ? /^Coordinator's WP7 part 4b ruling, 2026-12-03$/
+            : /^Samson \(factory lead\), \d{4}-\d{2}-\d{2}$/,
       );
       expect(e.code_paths.length, e.table).toBeGreaterThan(0);
       expect(new Set(e.code_paths).size, e.table).toBe(e.code_paths.length);

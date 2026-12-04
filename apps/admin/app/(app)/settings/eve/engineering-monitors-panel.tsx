@@ -1,6 +1,6 @@
 "use client";
 
-import { ownApiFetch } from "@asym/database/own-api";
+import { backgroundApiFetch, ownApiFetch } from "@asym/database/own-api";
 import { Alert, AlertDescription } from "@asym/ui/components/shadcn/alert";
 import { Badge } from "@asym/ui/components/shadcn/badge";
 import {
@@ -24,8 +24,8 @@ interface MonitorResponse extends EveEngineeringMonitorAdminView {
 
 const QUERY_KEY = ["admin", "eve", "engineering-monitors"] as const;
 
-async function loadMonitors(): Promise<MonitorResponse> {
-  const response = await ownApiFetch("/api/admin/eve/engineering-monitors", {
+async function loadMonitors(fetcher = ownApiFetch): Promise<MonitorResponse> {
+  const response = await fetcher("/api/admin/eve/engineering-monitors", {
     credentials: "same-origin",
     headers: { accept: "application/json" },
   });
@@ -48,7 +48,7 @@ function label(value: string): string {
 export function EveEngineeringMonitorsPanel() {
   const query = useQuery({
     queryKey: QUERY_KEY,
-    queryFn: loadMonitors,
+    queryFn: () => loadMonitors(backgroundApiFetch),
     staleTime: 15_000,
     refetchInterval: 30_000,
     retry: false,

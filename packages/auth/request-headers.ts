@@ -9,6 +9,8 @@ import {
   TENANT_HEADER,
 } from "@asym/database/request-scope-headers";
 
+import { getBearerToken } from "./bearer";
+
 import type { RoleClass } from "./principal/types";
 
 export function requestOrigin(request: Request): string | null {
@@ -53,8 +55,7 @@ export function trustedMutationSource(
   }
   return (
     site === "same-origin" ||
-    (!headers.has("cookie") &&
-      (signed || /^Bearer \S+$/i.test(headers.get("authorization") ?? "")))
+    (!headers.has("cookie") && (signed || getBearerToken(request) !== null))
   );
 }
 

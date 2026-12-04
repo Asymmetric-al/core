@@ -1,0 +1,104 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const { getAdminClientMock } = vi.hoisted(() => ({
+  getAdminClientMock: vi.fn(),
+}));
+
+vi.mock("@asym/database/supabase/admin", () => ({
+  getAdminClient: getAdminClientMock,
+}));
+
+import { storedTenantEmailKeys } from "../../../../../packages/api/src/email/settings-store";
+
+type Call = [string, ...unknown[]];
+
+function fakeClient(response: { data: unknown; error: unknown }) {
+  const calls: Call[] = [];
+  const query = {
+    then(resolve: (value: unknown) => unknown) {
+      return Promise.resolve(response).then(resolve);
+    },
+  } as Record<string, unknown>;
+  for (const name of ["select", "update", "eq", "not", "gt", "order", "limit"])
+    query[name] = (...args: unknown[]) => {
+      calls.push([name, ...args]);
+      return query;
+    };
+  const client = {
+    from: (table: string) => {
+      calls.push(["from", table]);
+      return query;
+    },
+  };
+  return { client, calls };
+}
+
+describe("issue 2760: the settings store's reads and compare-and-set writes of stored keys", () => {
+  beforeEach(() => {
+    getAdminClientMock.mockReset();
+  });
+
+  it("lists the rows that hold a key, in tenant order, after a tenant", async () => {
+    const { client, calls } = fakeClient({
+      data: [{ tenant_id: "t-2", resend_api_key_encrypted: "v2:k:i:t:p" }],
+      error: null,
+    });
+    getAdminClientMock.mockReturnValue({ client, error: null });
+
+    const rows = await storedTenantEmailKeys.list("t-1", 50);
+
+    expect(rows).toEqual([{ tenantId: "t-2", encryptedApiKey: "v2:k:i:t:p" }]);
+    expect(calls).toEqual([
+      ["from", "tenant_email_settings"],
+      ["select", "tenant_id, resend_api_key_encrypted"],
+      ["not", "resend_api_key_encrypted", "is", null],
+      ["gt", "tenant_id", "t-1"],
+      ["order", "tenant_id", { ascending: true }],
+      ["limit", 50],
+    ]);
+  });
+
+  it("replaces a stored key only where it still holds the value read, and changes nothing else", async () => {
+    const { client, calls } = fakeClient({
+      data: [{ tenant_id: "t-1" }],
+      error: null,
+    });
+    getAdminClientMock.mockReturnValue({ client, error: null });
+
+    await expect(
+      storedTenantEmailKeys.replace("t-1", "v1:old", "v2:new"),
+    ).resolves.toBe(true);
+    expect(calls).toEqual([
+      ["from", "tenant_email_settings"],
+      ["update", { resend_api_key_encrypted: "v2:new" }],
+      ["eq", "tenant_id", "t-1"],
+      ["eq", "resend_api_key_encrypted", "v1:old"],
+      ["select", "tenant_id"],
+    ]);
+  });
+
+  it("reports a lost race when the row changed since it was read", async () => {
+    const { client } = fakeClient({ data: [], error: null });
+    getAdminClientMock.mockReturnValue({ client, error: null });
+
+    await expect(
+      storedTenantEmailKeys.replace("t-1", "v1:old", "v2:new"),
+    ).resolves.toBe(false);
+  });
+
+  it("throws a database error with its code, naming no stored value", async () => {
+    const { client } = fakeClient({
+      data: null,
+      error: { message: "boom", code: "57014" },
+    });
+    getAdminClientMock.mockReturnValue({ client, error: null });
+
+    await expect(
+      storedTenantEmailKeys.replace("t-1", "v1:old", "v2:new"),
+    ).rejects.toMatchObject({ status: 500, code: "57014", message: "boom" });
+    await expect(storedTenantEmailKeys.list(null, 10)).rejects.toMatchObject({
+      status: 500,
+      code: "57014",
+    });
+  });
+});

@@ -9,10 +9,10 @@
  * who reads what inside a tenant without breaking it:
  *
  * - no signed-in caller receives a row whose tenant_id names another tenant,
- *   unless a ruling makes that row public (ruled-public-reads.ts: published
- *   locations; the admin connection computes exactly which rows); NULL-tenant
- *   rows (platform defaults such as field_policies) belong to no tenant and
- *   are not counted;
+ *   unless a ruling makes that row public (ruled-public-reads.ts, which holds
+ *   none since AL-2680 closed locations); NULL-tenant rows (platform defaults
+ *   such as field_policies) belong to no tenant and are not counted;
+ * - every signed-in caller is refused locations;
  * - `anon` receives no row, and is refused the post tables and locations;
  * - a read Postgres refuses for lack of privilege on the swept relation
  *   (42501 naming it) counts as no rows. If the role still holds column
@@ -40,7 +40,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-import { afterAll, beforeAll, expect, it } from "vitest";
+import { afterAll, beforeAll, expect, it, onTestFinished } from "vitest";
 
 import {
   createTenantFixture,
@@ -74,9 +74,9 @@ const repoRoot = path.resolve(import.meta.dirname, "../../..");
 
 /**
  * Tables each signed-in caller must have evidence on, in both directions:
- * the money and people tables, the column-grant path (missionaries) and the
- * ruled-row path (locations). Anon must be refused the post tables and
- * locations (AL-2680, WP7 part 4b). A table missing here was either
+ * the money and people tables and the column-grant path (missionaries).
+ * Every signed-in caller must be refused locations, and anon the post tables
+ * and locations (AL-2680, WP7 part 4b). A table missing here was either
  * unreadable (refused) or held no row the caller must not read; the failure
  * lists which.
  */
@@ -88,8 +88,8 @@ const REQUIRED_EVIDENCE = {
     "profiles",
     "missionaries",
     "posts",
-    "locations",
   ],
+  refusedToSignedIn: ["locations"],
   refusedToAnon: [
     "posts",
     "post_comments",
@@ -442,6 +442,7 @@ describeLive("tenant isolation through the Data API", (stack) => {
     expect(tables.map((t) => t.table)).toEqual(
       expect.arrayContaining([
         ...REQUIRED_EVIDENCE.signedIn,
+        ...REQUIRED_EVIDENCE.refusedToSignedIn,
         ...REQUIRED_EVIDENCE.refusedToAnon,
       ]),
     );
@@ -515,6 +516,39 @@ describeLive("tenant isolation through the Data API", (stack) => {
     ).toContain(`its own profiles row ${a.userId} is not visible`);
   });
 
+  it("requires the fixture staff token to identify its provider session", async () => {
+    expect(new URL(stack.postgrestUrl).hostname).toBe("127.0.0.1");
+    const installed = await db.query(
+      "select to_regprocedure('private.staff_request_session_id()') is not null as installed",
+    );
+    expect(installed.rows[0].installed).toBe(true);
+    const headers = {
+      "x-asym-tenant": b.tenantId,
+      "x-asym-assignment": bStaffMembershipId,
+    };
+    const login = await userClient(stack, db, b.userId, headers);
+    const read = await login.from("field_policies").select("visible").limit(1);
+    expect(read.error?.code).toBeUndefined();
+    expect(read.data).toHaveLength(1);
+    const subject = { sub: b.userId, role: "authenticated" };
+    for (const claims of [subject, { ...subject, session_id: "invalid" }]) {
+      const incomplete = claimsClient(stack, claims, headers);
+      const read = await incomplete
+        .from("field_policies")
+        .select("visible")
+        .limit(1);
+      expect(read.error?.code).toBeUndefined();
+      expect(read.data).toEqual([]);
+      const command = await incomplete.rpc("resolve_command_assignment", {
+        p_tenant_id: b.tenantId,
+      });
+      expect(command.error).toMatchObject({
+        code: "42501",
+        hint: "SESSION_EXPIRED",
+      });
+    }
+  });
+
   /** Tenant A's user's claims with `app_metadata.tenant_id` replaced or dropped. */
   async function claimsWithTenant(tenantId: string | undefined) {
     const claims = await claimsOfUser(db, a.userId);
@@ -569,7 +603,14 @@ describeLive("tenant isolation through the Data API", (stack) => {
    * sweeping the seed user again.
    */
   it("the seed tenant's claim does not resolve, so its user is not swept (known defect)", async () => {
-    const seed = await userClient(stack, db, SEED_USER_A);
+    const claims = await claimsOfUser(db, SEED_USER_A);
+    onTestFinished(async () => {
+      await db.query("delete from auth.sessions where id=$1 and user_id=$2", [
+        claims.session_id,
+        SEED_USER_A,
+      ]);
+    });
+    const seed = claimsClient(stack, claims);
     const problems = await identityProblems(seed, SEED_USER_A, TENANT_A);
     console.info(
       `API contract: known defect: the seed user's token fails the identity guard (${problems.join("; ")}); authz.current_tenant_id() rejects the seed tenant id ${TENANT_A}, which is not a version 1-5 UUID.`,
@@ -590,8 +631,14 @@ describeLive("tenant isolation through the Data API", (stack) => {
       expect(problems, `caller ${key}`).toEqual([]);
     });
 
-    it(`a user of tenant ${key} reads no row of another tenant`, async () => {
+    it(`a user of tenant ${key} reads no row of another tenant, and is refused locations`, async () => {
       const result = await sweep(callers[key]);
+      expect(
+        REQUIRED_EVIDENCE.refusedToSignedIn.filter(
+          (table) => !result.refused.includes(table),
+        ),
+        "tables every signed-in caller must be refused",
+      ).toEqual([]);
       expect(
         REQUIRED_EVIDENCE.signedIn.filter(
           (table) => !result.evidenced.includes(table),

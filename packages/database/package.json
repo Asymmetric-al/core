@@ -64,6 +64,10 @@
       "types": "./document-scope.tsx",
       "default": "./document-scope.tsx"
     },
+    "./session-activity": {
+      "types": "./session-activity.ts",
+      "default": "./session-activity.ts"
+    },
     "./session-cookie": {
       "types": "./session-cookie.ts",
       "default": "./session-cookie.ts"
@@ -139,7 +143,7 @@
     "@tanstack/react-query": "5.104.5",
     "@tanstack/react-query-devtools": "5.104.5",
     "@tanstack/react-table": "9.3.1",
-    "next": "16.4.5",
+    "next": "16.5.0",
     "react": "19.3.1",
     "zod": "4.6.7"
   },

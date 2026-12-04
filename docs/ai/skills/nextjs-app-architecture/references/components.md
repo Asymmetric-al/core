@@ -6,7 +6,7 @@ How to build server and client components inside a feature folder.
 
 ## Default: async server component
 
-Server components await their own queries directly — no `useEffect`, no client-side fetching, no manual loading state. See the Server Components docs (installed: `node_modules/next/dist/docs/01-app/01-getting-started/05-server-and-client-components.md`) for the model.
+Server components await their own queries directly — no `useEffect`, no client-side fetching, no manual loading state. See the Server Components docs (installed: `node_modules/next/dist/docs/app/getting-started/server-and-client-components.md`) for the model.
 
 Prefer minimal, stable props: IDs, slugs, handles, parsed filters, or records the parent already fetched. Do not pass raw route `params` or `searchParams` into feature components. Pages resolve those promises and pass plain values.
 
@@ -190,7 +190,7 @@ If that pair streams into a layout slot and reads client state from a provider t
 
 ### Pass rendered content through slots
 
-Next.js supports passing server-rendered JSX to a Client Component as `children` or another named prop. Client Components may also be rendered directly from Server Components. Props that cross into a Client Component must follow React's serialization rules; use the official interleaving and serialization guidance (installed: `node_modules/next/dist/docs/01-app/01-getting-started/05-server-and-client-components.md`) rather than treating all element props as invalid.
+Next.js supports passing server-rendered JSX to a Client Component as `children` or another named prop. Client Components may also be rendered directly from Server Components. Props that cross into a Client Component must follow React's serialization rules; use the official interleaving and serialization guidance (installed: `node_modules/next/dist/docs/app/getting-started/server-and-client-components.md`) rather than treating all element props as invalid.
 
 This skill still prefers plain values and explicit `children` / slot props. If a client design component needs to inspect or clone an element rather than render an opaque slot, keep that composition in the client module or expose a value/class API whose boundary is clear.
 

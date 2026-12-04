@@ -26,6 +26,14 @@ Use this when the user asks how OpenSpec works or how to set it up. Check an ans
 - Teach agents something about this project: add a short line under `context` in `openspec/config.yaml`. Edit the file only after the user approves the wording.
 - Core uses the built-in `spec-driven` schema and keeps `openspec/project.md` as its index. Do not enable custom schemas.
 
+### Set up checks and actions
+
+Configure `lifecycle` in the project's `openspec/config.yaml`. Define each action under `actions` with `instructions` and an optional `title` and `description`. Under `triggers`, add `on`, `action` (the action ID), and `mode`.
+
+Choose `on` based on when the user wants the action to run. Use `change.create.before` or `change.create.completed` for creation, `change.apply.before` or `change.apply.completed` for implementation, and `change.archive.before` or `change.archive.completed` for archiving. Create completes before the first planning artifact. Use `auto` to run the action automatically or `suggest` to ask first.
+
+Preserve existing actions and triggers. Confirm the proposed configuration with the user before editing. Validate it with `bun run openspec -- lifecycle actions`.
+
 ## Stores
 
 Core does not enable OpenSpec Stores. Keep all specs and changes in this repository's local `openspec/` tree.

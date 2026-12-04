@@ -106,9 +106,11 @@ test("a recovery email round trip ends signed in with the new password", async (
     // mounted but hidden after the client navigation, with its own Email field.
     await page.getByRole("textbox", { name: "Email" }).fill(email);
     await page.getByRole("button", { name: "Send reset link" }).click();
-    await expect(page.getByRole("status")).toContainText(
-      `If an account uses ${email}`,
-    );
+    await expect(
+      page
+        .getByRole("status")
+        .filter({ hasText: `If an account uses ${email}` }),
+    ).toBeVisible();
 
     // The email returns to the callback on the host it was asked from.
     const link = await waitForAuthEmailLink(env, {
@@ -125,7 +127,9 @@ test("a recovery email round trip ends signed in with the new password", async (
     await expect(
       page.getByRole("heading", { name: "Choose a new password" }),
     ).toBeVisible();
-    await expect(page.getByText(`For ${email}.`)).toBeVisible();
+    await expect(
+      page.getByRole("main").getByText(`For ${email}.`),
+    ).toBeVisible();
     await waitForHydratedForm(page);
     await page.getByLabel("New password", { exact: true }).fill(newPassword);
     await page.getByLabel("Confirm new password").fill(newPassword);

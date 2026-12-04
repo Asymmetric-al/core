@@ -25,7 +25,7 @@ than one profile selector set by its publish step.
 
 The owner also said: "work carefully to not break anything or cause any
 regression in quality", and asked that agents follow the practices in the
-Next.js AI-agents guide (`.next-docs/01-app/02-guides/ai-agents.mdx`). The
+Next.js AI-agents guide (`.next-docs/app/guides/ai-agents.mdx`). The
 three Next.js guidance items below come from the gap check against that
 guide.
 

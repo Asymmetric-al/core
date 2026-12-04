@@ -39,6 +39,7 @@ export const CATEGORIES = [
 ];
 const IDENTIFIER = /^[a-z_][a-z0-9_]*$/;
 const FLAGS = /^[v-][e-][x-]$/;
+const ANON_PUBLIC_FLAGS = "v--";
 const COLUMN_KEYS = new Set([
   "type",
   "nullable",
@@ -388,18 +389,29 @@ export function catalogProblems(manifest, catalog) {
     if (!gotRows.has(key))
       fail("ROW_MISSING", `${key} is not in public.field_policies`);
 
-  for (const column of catalog.anon_readable ?? []) {
+  const anonReadable = catalog.anon_readable;
+  if (!Array.isArray(anonReadable))
+    fail(
+      "ANON_READ",
+      `the catalog read gives no anon_readable list (${anonReadable === undefined ? "the field is missing" : JSON.stringify(anonReadable)}), so the gate cannot tell which columns anon may select; read the catalog with catalogSql`,
+    );
+  for (const column of Array.isArray(anonReadable) ? anonReadable : []) {
     const key = `${column.record_type}.${column.field_key}`;
     const entry = expected.get(key);
     if (!entry)
       fail(
         "ANON_READ",
-        `${key}: anon may select it, but ${MANIFEST_PATH} does not classify it; revoke the grant, or classify the column with the public surface visible and add its five field_policies rows`,
+        `${key}: anon may select it, but ${MANIFEST_PATH} does not classify it; revoke the grant, or classify the column as ${JSON.stringify(ANON_PUBLIC_FLAGS)} on the public surface and add its five field_policies rows`,
       );
     else if (!flagsOf(entry.public ?? "").visible)
       fail(
         "ANON_READ",
         `${key}: anon may select it, but the manifest keeps it from the public surface (${JSON.stringify(entry.public)}); revoke the grant`,
+      );
+    else if (entry.public !== ANON_PUBLIC_FLAGS)
+      fail(
+        "ANON_READ",
+        `${key}: anon may select it, so the public surface must show it and allow nothing more (${JSON.stringify(ANON_PUBLIC_FLAGS)}), but the manifest gives ${JSON.stringify(entry.public)}; revoke the grant, or reclassify the column`,
       );
   }
   return problems;

@@ -6,6 +6,7 @@
  * Fails (never skips) in the `migrate` job without the URL (OQ12); skips
  * everywhere else. Owned by Acceptance; implementers must not edit.
  */
+import { fixtureSessionId } from "../shared/provider-session";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 
@@ -83,12 +84,13 @@ describe.skipIf(!ADMIN_URL)("#2255 claim tables on the real stack", () => {
     await db.query("SAVEPOINT s");
     try {
       if (role) {
+        const sessionId = await fixtureSessionId(db, role, sub);
         await db.query(`SET LOCAL ROLE ${role}`);
         await db.query(
           "SELECT set_config('request.jwt.claim.sub', $1, true), set_config('request.jwt.claims', $2, true), set_config('request.headers', $3, true)",
           [
             sub ?? "",
-            JSON.stringify({ sub: sub ?? null, role }),
+            JSON.stringify({ session_id: sessionId, sub: sub ?? null, role }),
             tenant ? JSON.stringify({ "x-asym-tenant": tenant }) : "",
           ],
         );

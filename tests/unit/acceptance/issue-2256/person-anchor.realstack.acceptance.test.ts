@@ -1,3 +1,4 @@
+import { fixtureSessionId } from "../shared/provider-session";
 import { randomUUID } from "node:crypto";
 
 import pg from "pg";
@@ -27,22 +28,36 @@ const NOT_A_TENANT_READER = new Set([
 
 function profilesTenantIdReads(source: string): string[] {
   const names = new Set(["profiles"]);
-  for (const match of source.matchAll(/\bprofiles\s+(?:AS\s+)?(\w+)/gi)) {
+  for (const match of source.matchAll(
+    /(?<![\w$])"?profiles"?\s+(?:AS\s+)?"?(\w+)/gi,
+  )) {
     names.add(match[1]!.toLowerCase());
   }
   return [...names]
     .filter((name) =>
-      new RegExp(`\\b${name}\\s*\\.\\s*"?tenant_id\\b`, "i").test(source),
+      new RegExp(`(?<![\\w$])"?${name}"?\\s*\\.\\s*"?tenant_id\\b`, "i").test(
+        source,
+      ),
     )
     .sort();
 }
 
-it("6: the profiles.tenant_id probe finds a read through the bare table name or any alias", () => {
+it("6: the profiles.tenant_id probe finds a read through the bare table name or any alias, the table name quoted or not", () => {
   expect(
     profilesTenantIdReads(
       "SELECT x.tenant_id FROM public.profiles AS x WHERE x.id = $1",
     ),
   ).toEqual(["x"]);
+  expect(
+    profilesTenantIdReads(
+      'SELECT p.tenant_id FROM public."profiles" AS p WHERE p.id = $1',
+    ),
+  ).toEqual(["p"]);
+  expect(
+    profilesTenantIdReads(
+      'SELECT 1 FROM "profiles" p JOIN m ON m.tenant_id = p.tenant_id',
+    ),
+  ).toEqual(["p"]);
   expect(
     profilesTenantIdReads(
       "SELECT 1 FROM public.profiles\n  q JOIN m ON m.tenant_id = q.tenant_id",
@@ -88,12 +103,13 @@ describe.skipIf(!ADMIN_URL)("#2256 person anchor on the real stack", () => {
     await db.query("SAVEPOINT s");
     try {
       if (role) {
+        const sessionId = await fixtureSessionId(db, role, sub);
         await db.query(`SET LOCAL ROLE ${role}`);
         await db.query(
           "SELECT set_config('request.jwt.claim.sub', $1, true), set_config('request.jwt.claims', $2, true), set_config('request.headers', $3, true)",
           [
             sub,
-            JSON.stringify({ sub: sub || null, role }),
+            JSON.stringify({ session_id: sessionId, sub: sub || null, role }),
             tenant ? JSON.stringify({ "x-asym-tenant": tenant }) : "",
           ],
         );

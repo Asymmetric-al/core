@@ -13,7 +13,7 @@ import {
 } from "../issue-2678/identity-keys.postgrest-fixture";
 
 describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
-  "AL-2680 WP7 4b NA-06 controls: signed-in donors, missionaries and staff read the six tables as before",
+  "AL-2680 WP7 4b NA-06: signed-in donors, missionaries and staff read the five post tables as before, and none of them reads locations",
   () => {
     const fx = identityKeysFixture();
     const seeded = {
@@ -86,15 +86,16 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
     );
 
     it.each(["donor", "missionary", "admin", "staffB"] as const)(
-      "the %s reads every published location and no draft",
+      "the %s is refused locations through the data API (42501), though published rows of both tenants stand",
       async (who) => {
-        expect(
-          await visible(who, "locations", [
-            seeded.locationA,
-            seeded.draftA,
-            seeded.locationB,
-          ]),
-        ).toEqual(sorted(seeded.locationA, seeded.locationB));
+        const response = await fx.as(
+          who,
+          `rest/v1/locations?select=id&id=in.(${[seeded.locationA, seeded.draftA, seeded.locationB].join(",")})`,
+        );
+        expect(response.status, `${who} reading locations`).toBe(403);
+        expect(((await fx.body(response)) as { code?: string }).code).toBe(
+          "42501",
+        );
       },
     );
 

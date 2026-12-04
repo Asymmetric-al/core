@@ -193,6 +193,13 @@ console.log(JSON.stringify(await m.runTenantRlsCatalogGate({ databaseUrl: proces
           policy !== undefined && alteredByWp2cB.has(`${f.table}|${policy}`)
         );
       };
+      const sessionReaderAddedLater = (f: {
+        code: string;
+        function?: string;
+      }) =>
+        f.code === "SESSION_CLAIM_READER_STALE" &&
+        f.function === "private.staff_request_session_id()";
+      expect(verdict.failures!.filter(sessionReaderAddedLater)).toHaveLength(1);
       const later = (f: {
         code: string;
         table?: string;
@@ -201,6 +208,7 @@ console.log(JSON.stringify(await m.runTenantRlsCatalogGate({ databaseUrl: proces
       }) =>
         f.code === "SERVICE_ROLE_UNSAFE_PRIVILEGE" ||
         (f.code === "SERVICE_ROLE_SCHEMA_CREATE" && f.table === "authz") ||
+        sessionReaderAddedLater(f) ||
         reviewLater(f) ||
         (f.code === "ANON_ALLOWLIST_STALE" &&
           (f.function ===

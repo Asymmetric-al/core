@@ -110,7 +110,7 @@ describe("crossing the donor portal's boundary", () => {
         <mod.TenantLink href="/checkout?missionary_id=m1">
           Give again
         </mod.TenantLink>
-        <mod.TenantLink href="/workers">Give</mod.TenantLink>
+        <mod.TenantLink href="/about-us">About us</mod.TenantLink>
         <mod.TenantLink href="/">Visit the site</mod.TenantLink>
       </mod.PortalSegmentBoundary>,
     );
@@ -120,8 +120,8 @@ describe("crossing the donor portal's boundary", () => {
       "/checkout?missionary_id=m1",
       { replace: false },
     );
-    act(() => screen.getByText("Give").click());
-    expect(loadDocument).toHaveBeenLastCalledWith("/workers", {
+    act(() => screen.getByText("About us").click());
+    expect(loadDocument).toHaveBeenLastCalledWith("/about-us", {
       replace: false,
     });
     act(() => screen.getByText("Visit the site").click());
@@ -153,13 +153,13 @@ describe("crossing the donor portal's boundary", () => {
     const mod = await documentLoadedAt("/donor-dashboard");
     render(
       <mod.PortalSegmentBoundary>
-        <mod.TenantLink href="/workers">Give</mod.TenantLink>
-        <mod.TenantLink href="/workers" target="_blank">
-          Give in a new tab
+        <mod.TenantLink href="/about-us">About us</mod.TenantLink>
+        <mod.TenantLink href="/about-us" target="_blank">
+          About us in a new tab
         </mod.TenantLink>
       </mod.PortalSegmentBoundary>,
     );
-    const give = screen.getByText("Give");
+    const give = screen.getByText("About us");
 
     for (const init of [
       { ctrlKey: true },
@@ -178,7 +178,7 @@ describe("crossing the donor portal's boundary", () => {
       });
       expect(event.defaultPrevented, JSON.stringify(init)).toBe(false);
     }
-    fireEvent.click(screen.getByText("Give in a new tab"));
+    fireEvent.click(screen.getByText("About us in a new tab"));
     expect(loadDocument).not.toHaveBeenCalled();
   });
 

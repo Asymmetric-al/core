@@ -1,3 +1,4 @@
+import { fixtureSessionId } from "../shared/provider-session";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
@@ -68,6 +69,12 @@ describe.skipIf(!ADMIN_URL)(
     ): Promise<Outcome> {
       await db.query("savepoint call");
       try {
+        const sessionId = await fixtureSessionId(
+          db,
+          "authenticated",
+          id[who],
+          headers?.["x-asym-tenant"],
+        );
         await db.query("set local role authenticated");
         await db.query(
           `select set_config('request.jwt.claims', $1, true),
@@ -75,6 +82,7 @@ describe.skipIf(!ADMIN_URL)(
                   set_config('request.headers', $2, true)`,
           [
             JSON.stringify({
+              session_id: sessionId,
               sub: id[who],
               role: "authenticated",
               aal: "aal1",

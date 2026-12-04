@@ -1,3 +1,7 @@
+import {
+  createProviderSession,
+  fixtureSessionId,
+} from "../shared/provider-session";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 
 import pg from "pg";
@@ -183,14 +187,23 @@ describe.skipIf(!ADMIN_URL)(
         await client.query("begin; set local role service_role;");
         return;
       }
-      await client.query("begin; set local role authenticated;");
+      await client.query("begin");
+      const user = id[person.sub as keyof Ids];
+      const sessionId = await fixtureSessionId(
+        client,
+        "authenticated",
+        user,
+        person.headers["x-asym-tenant"],
+      );
+      await client.query("set local role authenticated");
       await client.query(
         `select set_config('request.jwt.claims', $1, true),
                 set_config('request.jwt.claim.sub', '', true),
                 set_config('request.headers', $2, true)`,
         [
           JSON.stringify({
-            sub: id[person.sub as keyof Ids],
+            sub: user,
+            session_id: sessionId,
             role: "authenticated",
           }),
           JSON.stringify(person.headers),
@@ -518,13 +531,19 @@ describe.skipIf(!ADMIN_URL)(
     };
 
     const beginAsLogin = async (client: pg.Client, user: string) => {
-      await client.query("begin; set local role authenticated;");
+      await client.query("begin");
+      const sessionId = await createProviderSession(client, user);
+      await client.query("set local role authenticated");
       await client.query(
         `select set_config('request.jwt.claims', $1, true),
                 set_config('request.jwt.claim.sub', '', true),
                 set_config('request.headers', $2, true)`,
         [
-          JSON.stringify({ sub: user, role: "authenticated" }),
+          JSON.stringify({
+            sub: user,
+            role: "authenticated",
+            session_id: sessionId,
+          }),
           JSON.stringify({ "x-asym-tenant": id.TA }),
         ],
       );
@@ -575,6 +594,7 @@ describe.skipIf(!ADMIN_URL)(
           ...extraUsers,
         ];
         for (const sql of [
+          "delete from private.staff_session_proofs where tenant_id = any($1::uuid[])",
           "delete from public.audit_logs where tenant_id = any($1::uuid[])",
           "delete from public.membership_invitations where tenant_id = any($1::uuid[])",
           "delete from public.account_claim_requests where tenant_id = any($1::uuid[])",

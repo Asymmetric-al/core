@@ -162,14 +162,17 @@ Use these variables when wiring server-side defaults/webhooks:
 - `RESEND_API_KEY` (required for webhook signature verification and inbound body retrieval)
 - `RESEND_WEBHOOK_SECRET` (required for webhook signature verification)
 - `RESEND_ENCRYPTION_KEY` (required to encrypt/decrypt tenant API keys at rest)
+- `RESEND_ENCRYPTION_KEY_PREVIOUS` (optional; set only during a rotation: read,
+  never written)
 
-All three variables are server-only and are validated by `packages/env` for
+All four variables are server-only and are validated by `packages/env` for
 protected deployments:
 
 - `RESEND_API_KEY` must start with `re_`.
 - `RESEND_WEBHOOK_SECRET` must start with `whsec_`.
-- `RESEND_ENCRYPTION_KEY` must be at least 32 characters. Rotating it requires
-  re-encrypting existing tenant API keys; see the rotation runbook below.
+- `RESEND_ENCRYPTION_KEY` must be at least 32 characters, and so must
+  `RESEND_ENCRYPTION_KEY_PREVIOUS` when it is set. Rotate them with the runbook
+  below.
 
 Do not expose these as `NEXT_PUBLIC_*` variables or log their values.
 
@@ -333,29 +336,80 @@ secret in Resend if needed.
 ### Rotate `RESEND_ENCRYPTION_KEY` (Critical)
 
 `RESEND_ENCRYPTION_KEY` protects `tenant_email_settings.resend_api_key_encrypted`.
-Rotating it without migration will make existing tenant keys unreadable.
+Each stored value names the key that wrote it (`v2:<key ID>:...`); a `v1` value,
+written before key IDs, was written with the key in use when the feature
+shipped. A deployment writes with `RESEND_ENCRYPTION_KEY` and reads with it and
+with the optional `RESEND_ENCRYPTION_KEY_PREVIOUS`, so no step below leaves a
+stored key unreadable, provided step 4 waits as it says, and a rollback is a
+change of settings.
 
-1. Export all connected tenant rows from `tenant_email_settings`.
-2. Decrypt each stored key using the current `RESEND_ENCRYPTION_KEY`.
-3. Re-encrypt each key using the new `RESEND_ENCRYPTION_KEY`.
-4. Update encrypted values atomically, each only where
-   `resend_api_key_encrypted` still matches the export of step 1, so that a key
-   a tenant saved since is not overwritten (maintenance window recommended).
-5. Deploy with the new `RESEND_ENCRYPTION_KEY` on every deployment that reads
-   this database, together. Until WP11, Production, `core-development` and
-   ordinary previews share one database
-   ([environments](../../ops/environments.md)); a deployment left on the old
-   value cannot decrypt the re-encrypted keys.
-6. Re-encrypt late writes. No setting pauses saves, so select the rows that
-   hold a key and whose `updated_at` is later than the export of step 1. Try
-   the new value first and skip every row it decrypts: a key saved after the
-   deployment is already encrypted with it. A row that decrypts only with the
-   old value was saved during the rotation: re-encrypt it and update it only if
-   its stored value has not changed since you read it. Keep the old value until
-   every row that holds a key decrypts with the new one.
-7. Verify tenants can still hydrate integration state and send test email.
+The stored keys sit in one database that ordinary Preview, `core-development`
+and, until WP11, Production all read
+([environments](../../ops/environments.md)). Make each step in every scope that
+reads it, and start the next step only when every deployment runs the values of
+the step before. Call the value in use `old` and the new one `new`.
 
-Rollback: restore prior encrypted values and prior `RESEND_ENCRYPTION_KEY`.
+1. **Stage.** Set `RESEND_ENCRYPTION_KEY_PREVIOUS` to `new`, keep
+   `RESEND_ENCRYPTION_KEY` at `old`, and redeploy. Deployments now read `new`
+   but still write `old`.
+2. **Swap.** Set `RESEND_ENCRYPTION_KEY` to `new` and
+   `RESEND_ENCRYPTION_KEY_PREVIOUS` to `old`, and redeploy. Saves now use
+   `new`, and a deployment of step 1 or step 2 reads both.
+3. **Re-encrypt.** With step 2's values, run
+   `bun scripts/email/reencrypt-tenant-email-keys.ts` with the environment of a
+   deployment that reads the database. The operator supplies
+   `RESEND_ENCRYPTION_KEY` and `RESEND_ENCRYPTION_KEY_PREVIOUS` from where they
+   are kept: a pulled environment does not contain them for Production. Every
+   run first prints `Database host: <host>`, the host of
+   `NEXT_PUBLIC_SUPABASE_URL` and nothing else. Run it first as it is: it only
+   reads, and prints one line of the counts it would produce,
+   `{"mode":"scan","changed":…,"skipped":…,"conflicted":…,"unreadable":…}`.
+   Then run it with `--write --project-ref <ref>`, where `<ref>` is the
+   project reference of the database the scope reads (`local` for a local
+   database): it stops before any read unless the host is `<ref>.supabase.co`,
+   or a loopback host for `local`. It rewrites each stored key that is not
+   under `new`, only where the stored value has not changed since it read it,
+   and prints the same line with `"mode":"write"`. It prints no key. Run it
+   with `--write --project-ref <ref>` again until it reports `changed`,
+   `conflicted` and `unreadable` all 0. It exits 1 while a stored key does not
+   decrypt under either value: find out why before step 4.
+4. **Remove.** First make sure that no deployment built before step 2, which
+   writes with `old`, can still take a save. A deployment keeps answering at
+   its own address after a newer one is promoted, and a browser that loaded it
+   can stay bound to it for as long as the project's
+   [Skew Protection](https://vercel.com/docs/skew-protection) setting allows.
+   So wait that long after step 2's deployments are live in every scope, or
+   remove the deployments built before step 2. Then run step 3's scan once
+   more, and go on only if it reports `changed`, `conflicted` and `unreadable`
+   all 0; otherwise repeat step 3. Then unset `RESEND_ENCRYPTION_KEY_PREVIOUS`
+   and redeploy.
+5. **Check.** With step 4's values, run the script once more without
+   `--write`. `unreadable` must be 0. If it is not, a deployment of step 1
+   saved a key with `old` after step 3's last clean run: put step 2's values
+   back and repeat step 3. Keep `old` where it is kept until this check has
+   been clean after that same wait. A key saved late under `old` can be
+   recovered (step 2's values back, step 3 again) only while `old` is still
+   held. After `old` is destroyed, that organization connects its mail again.
+6. Verify tenants can still hydrate integration state and send test email.
+
+Step 1 is not optional: a deployment that still holds `old` alone cannot read a
+key that a deployment already holding `new` has saved, so `new` must be readable
+everywhere before anything writes with it.
+
+Rollback is a change of settings and loses no save:
+
+- During or after step 1: unset `RESEND_ENCRYPTION_KEY_PREVIOUS` again. Nothing
+  has been written with `new`.
+- During or after steps 2 and 3: put step 1's values back. To leave `new`
+  entirely, run the script with `--write --project-ref <ref>` and those values
+  until it reports `changed`, `conflicted` and `unreadable` all 0, then unset
+  `RESEND_ENCRYPTION_KEY_PREVIOUS`.
+- During or after step 4: put step 2's values back.
+
+Never go from step 2, 3 or 4 straight to `old` alone: keys saved with `new`
+would be unreadable. `tests/unit/packages/api/email/tenant-key-rotation.test.ts`
+runs this procedure, with tenant saves before, during and after each step, and
+each rollback.
 
 ## Webhook Replay Handling
 

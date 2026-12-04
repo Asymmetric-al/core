@@ -116,7 +116,7 @@ export function createSitePost(
         }
         return NextResponse.json({ site }, { status: 201 });
       },
-      { capability: SITES_CAPABILITY },
+      { freshProof: true, capability: SITES_CAPABILITY },
     ),
   );
 }

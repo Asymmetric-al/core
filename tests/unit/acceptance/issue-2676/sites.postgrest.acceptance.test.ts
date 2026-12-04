@@ -1,3 +1,4 @@
+import { proveOnlyProviderSession } from "../shared/provider-session";
 import { randomUUID } from "node:crypto";
 
 import pg from "pg";
@@ -120,6 +121,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           [tenant],
         );
         await db.query(claimSql({ host, tenant, site, proofs: 5 }));
+        await proveOnlyProviderSession(db, user!, tenant);
         await db.query("commit");
       } catch (error) {
         await db.query("rollback");
@@ -135,6 +137,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
             for (const table of [
               "private.domain_onboarding_enabled_tenants",
               "public.audit_logs",
+              "private.staff_session_proofs",
               "public.donor_account_brands",
               "public.donor_portal_hosts",
               "public.site_domains",
@@ -587,6 +590,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           "insert into public.donor_account_brands(tenant_id,display_name) values ($1,'Settings brand'),($2,'Other brand')",
           [tenant, other],
         );
+        await proveOnlyProviderSession(db, user!, tenant);
         await db.query("commit");
       } catch (error) {
         await db.query("rollback");
@@ -610,6 +614,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           try {
             for (const table of [
               "public.audit_logs",
+              "private.staff_session_proofs",
               "public.donor_account_brands",
               "public.donor_portal_hosts",
               "public.sites",
@@ -745,7 +750,24 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           await routeRequest("/api/admin/sites", { name: "Forged Site" }),
         );
         expect(created.status).toBe(403);
-        expect((await created.json()).code).toBe("NOT_PERMITTED");
+        expect((await created.json()).code).toBe("FORBIDDEN");
+        expect(await snapshotOther()).toEqual(before);
+        const direct = await fetch(url + "/rest/v1/rpc/create_site", {
+          method: "POST",
+          headers: {
+            apikey: anon!,
+            authorization: "Bearer " + token,
+            "Content-Type": "application/json",
+            "x-asym-tenant": other,
+            "x-asym-assignment": forgedAssignment,
+          },
+          body: JSON.stringify({
+            p_tenant_id: other,
+            p_name: "Refused fixture",
+          }),
+        });
+        expect(direct.status).toBe(403);
+        expect(await direct.json()).toMatchObject({ code: "42501" });
       } finally {
         forged = false;
       }

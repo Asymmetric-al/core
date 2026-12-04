@@ -165,12 +165,17 @@ export function getSharedPackageBuildSteps({
 
 export function getAppBuildStep(
   app,
-  { platform = process.platform, strict = false, turboBin = TURBO_BIN } = {},
+  {
+    platform = process.platform,
+    strict = false,
+    analyze = false,
+    turboBin = TURBO_BIN,
+  } = {},
 ) {
-  if (platform === "win32") {
-    return createBuildStep(app.id, "bun", ["run", "--cwd", app.cwd, "build"], {
-      strict,
-    });
+  if (platform === "win32" || analyze) {
+    const args = ["run", "--cwd", app.cwd, "build"];
+    if (analyze) args.push("--analyze");
+    return createBuildStep(app.id, "bun", args, { strict });
   }
 
   return createBuildStep(
@@ -197,6 +202,11 @@ export function getRequestedApps(args = [], apps = NEXT_APPS) {
     const validIds = apps.map((app) => app.id).join(", ");
     throw new Error(
       `Unknown app "${requestedId}". Expected one of: ${validIds}.`,
+    );
+  }
+  if (requestedId === "factory-console" && args.includes("--analyze")) {
+    throw new Error(
+      "--analyze requires Turbopack; factory-console uses webpack.",
     );
   }
 
@@ -417,7 +427,10 @@ function main(args = process.argv.slice(2)) {
   }
 
   for (const app of requestedApps) {
-    const step = getAppBuildStep(app, { strict });
+    const step = getAppBuildStep(app, {
+      strict,
+      analyze: args.includes("--analyze"),
+    });
     // Repeated per app on purpose, not a duplicate of the call at CI entry: a
     // turbo cache hit during an earlier app's build can restore tsbuildinfo
     // files over a workspace junction and re-hollow it mid-pipeline. See
