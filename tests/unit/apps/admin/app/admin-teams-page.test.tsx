@@ -400,6 +400,68 @@ describe("Members screen", () => {
   );
 
   it.each([
+    [
+      "suppressed",
+      "The invitation was created, but no email was sent: mail to this address bounced, was reported as spam, or was blocked by your organization. Revoke it, and invite again once the address can receive mail.",
+    ],
+    [
+      "do_not_contact",
+      "The invitation was created, but no email was sent: a donor with this address asked your organization not to contact them. Revoke it, and invite again once that request is lifted.",
+    ],
+    [
+      "unavailable",
+      "The invitation was created, but its email couldn’t be sent. Revoke it and invite again in a few minutes.",
+    ],
+  ] as const)(
+    "announces why the invitation was not mailed (%s) in the alert where not mailed is announced, in words about the organization's own records (AL-2681 P3b-2a)",
+    async (reason, sentence) => {
+      vi.stubEnv("CORE_SERVE_UNDER_PATHS", "");
+      vi.stubEnv("CORE_APP_BASE_PATH", "");
+      fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+        if (
+          String(url) === "/api/admin/members/invitations" &&
+          init?.method === "POST"
+        ) {
+          return {
+            ok: true,
+            json: async () => ({
+              invitation: {
+                invitation_id: "inv-reason-1",
+                expires_at: "2026-12-30T00:00:00.000Z",
+                role: "staff",
+                staff_role: "development",
+                is_tenant_admin: false,
+              },
+              delivery: "not-mailed",
+              reason,
+            }),
+          };
+        }
+        if (String(url).startsWith("/api/admin/members/invitations")) {
+          return { ok: true, json: async () => ({ invitations: [] }) };
+        }
+        return { ok: true, json: async () => ({ users: [] }) };
+      });
+
+      const view = show();
+      await view.findByText("No members found");
+      fireEvent.click(view.getByRole("button", { name: /invite member/i }));
+      fireEvent.change(view.getByLabelText("Email address"), {
+        target: { value: "flagged@example.org" },
+      });
+      fireEvent.change(view.getByLabelText("Reason"), {
+        target: { value: "Reason announced" },
+      });
+      fireEvent.click(view.getByRole("button", { name: /create invitation/i }));
+      expect(await view.findByText("Invitation not sent")).toBeTruthy();
+      expect((await view.findByRole("alert")).textContent).toBe(sentence);
+      const dialog = view.getByRole("dialog");
+      expect(dialog.textContent).toContain("No email was sent.");
+      expect(dialog.querySelector('[role="status"]')!.textContent).toBe("");
+    },
+  );
+
+  it.each([
     ["on", "1"],
     ["off", ""],
   ])(

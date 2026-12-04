@@ -1033,6 +1033,67 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
       }
     },
   );
+  it.each([
+    [
+      "suppressed",
+      "The invitation was created, but no email was sent: mail to this address bounced, was reported as spam, or was blocked by your organization. Revoke it, and invite again once the address can receive mail.",
+    ],
+    [
+      "do_not_contact",
+      "The invitation was created, but no email was sent: a donor with this address asked your organization not to contact them. Revoke it, and invite again once that request is lifted.",
+    ],
+    [
+      "unavailable",
+      "The invitation was created, but its email couldn’t be sent. Revoke it and invite again in a few minutes.",
+    ],
+  ] as const)(
+    "announces why the invitation was not mailed (%s) in the alert where not mailed is announced, in words about the organization's own records (AL-2681 P3b-2a)",
+    async (reason, sentence) => {
+      state.mc = {
+        capabilities: ["safety.restrict_publication", "people.manage_members"],
+      };
+      current = worker({ hasLogin: false });
+      postReply = (path) =>
+        path.endsWith("/invite")
+          ? {
+              status: 201,
+              body: {
+                invitation: {
+                  invitationId: "00000000-0000-4000-8000-00000000e0e3",
+                  email: "heron@example.org",
+                  expiresAt: "2026-12-05T09:00:00+00:00",
+                },
+                delivery: "not-mailed",
+                reason,
+              },
+            }
+          : { status: 200, body: { worker: current } };
+      show();
+      fireEvent.click(
+        await screen.findByRole("button", {
+          name: "Invite to sign in: Worker Kestrel",
+        }),
+      );
+      const dialog = await screen.findByRole("dialog");
+      fireEvent.change(within(dialog).getByLabelText("E-mail address"), {
+        target: { value: "heron@example.org" },
+      });
+      fireEvent.change(within(dialog).getByLabelText("Reason"), {
+        target: { value: "Sign in to your record" },
+      });
+      fireEvent.click(
+        within(dialog).getByRole("button", { name: "Create invitation" }),
+      );
+      expect(
+        await within(dialog).findByText("Invitation not sent"),
+      ).toBeTruthy();
+      expect((await within(dialog).findByRole("alert")).textContent).toBe(
+        sentence,
+      );
+      expect(dialog.textContent).toContain("No email was sent.");
+    },
+  );
+
   it("W5 (fix round of 2869): an invite refused 403 shows the route's own sentence, which names the missing permission, not the Restrict publication line (red: every 403 reads as the Restrict publication line)", async () => {
     state.mc = {
       capabilities: ["safety.restrict_publication", "people.manage_members"],

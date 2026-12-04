@@ -39,6 +39,7 @@ function sentBody(raw: string): SentMail["body"] | null {
 export async function mailStub(address: string) {
   const sent: SentMail[] = [];
   const refused: string[] = [];
+  const refuseTo = new Set<string>();
   const server = createServer((request, response) => {
     const chunks: Buffer[] = [];
     request.on("data", (chunk: Buffer) => chunks.push(chunk));
@@ -53,6 +54,16 @@ export async function mailStub(address: string) {
         response
           .writeHead(400, { "content-type": "application/json" })
           .end(JSON.stringify({ message: "invalid email request" }));
+        return;
+      }
+      if (body.to.some((to) => refuseTo.has(to))) {
+        response.writeHead(422, { "content-type": "application/json" }).end(
+          JSON.stringify({
+            statusCode: 422,
+            name: "validation_error",
+            message: "The provider refused this message.",
+          }),
+        );
         return;
       }
       sent.push({
@@ -74,6 +85,7 @@ export async function mailStub(address: string) {
   return {
     sent,
     refused,
+    refuseTo,
     close: () => new Promise<void>((resolve) => server.close(() => resolve())),
   };
 }

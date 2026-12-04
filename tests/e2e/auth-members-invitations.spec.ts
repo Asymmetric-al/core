@@ -20,6 +20,14 @@ const ADMIN_PORT = Number(process.env.AUTH_MAIL_ADMIN_PORT || 3130);
 const MISSIONARY_PORT = Number(process.env.AUTH_MAIL_MISSIONARY_PORT || 4100);
 const ADMIN_ORIGIN = `http://localhost:${ADMIN_PORT}`;
 const MISSIONARY_ORIGIN = `http://localhost:${MISSIONARY_PORT}`;
+const NOT_MAILED = {
+  do_not_contact:
+    "The invitation was created, but no email was sent: a donor with this address asked your organization not to contact them. Revoke it, and invite again once that request is lifted.",
+  suppressed:
+    "The invitation was created, but no email was sent: mail to this address bounced, was reported as spam, or was blocked by your organization. Revoke it, and invite again once the address can receive mail.",
+  unavailable:
+    "The invitation was created, but its email couldn’t be sent. Revoke it and invite again in a few minutes.",
+} as const;
 
 type ProofPerson = {
   userId: string;
@@ -155,6 +163,7 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
   let missionaryInvitee: ProofPerson | null = null;
   let revokedInvitee: ProofPerson | null = null;
   let wrongTarget: ProofPerson | null = null;
+  let reasonAdmin: ProofPerson | null = null;
 
   test.beforeAll(async () => {
     if (!env?.dbUrl || test.info().project.name !== "auth-mail-admin") return;
@@ -165,6 +174,7 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
     missionaryInvitee = await createConfirmedLogin(env, "missionary-invitee");
     revokedInvitee = await createConfirmedLogin(env, "revoked-invitee");
     wrongTarget = await createConfirmedLogin(env, "wrong-target");
+    reasonAdmin = await createConfirmedLogin(env, "reason-admin");
 
     await withOwner(env, async (db) => {
       await db.query("begin");
@@ -190,6 +200,11 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
           [regularStaff!.userId, tenantId],
         );
         regularStaff!.membershipId = insertedStaff.rows[0]!.id;
+        await db.query(
+          `insert into authz.memberships (user_id, tenant_id, role, staff_role, is_tenant_admin)
+           values ($1, $2, 'staff', 'development', true)`,
+          [reasonAdmin!.userId, tenantId],
+        );
         await db.query("commit");
       } catch (error) {
         await db.query("rollback");
@@ -223,6 +238,7 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
       missionaryInvitee,
       revokedInvitee,
       wrongTarget,
+      reasonAdmin,
     ].filter((p): p is ProofPerson => p !== null);
     const ids = people.map((p) => p.userId);
     await withOwner(env, async (db) => {
@@ -238,6 +254,17 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
         "delete from authz.memberships where tenant_id = $1 or user_id = any($2::uuid[])",
         [tenantId, ids],
       );
+      for (const table of [
+        "email_events",
+        "email_send_logs",
+        "email_suppressions",
+        "donors",
+        "parties",
+      ]) {
+        await db.query(`delete from public.${table} where tenant_id = $1`, [
+          tenantId,
+        ]);
+      }
       await db.query("delete from public.audit_logs where tenant_id = $1", [
         tenantId,
       ]);
@@ -695,5 +722,124 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
     await expect(
       page.getByRole("button", { name: "Invite member" }),
     ).toHaveCount(0);
+  });
+
+  test("says why an invitation was not mailed (a donor's request for no contact, a suppressed address, mail that could not be sent) and mails a new one once the request is lifted (AL-2681 P3b-2a)", async ({
+    page,
+  }) => {
+    test.skip(
+      test.info().project.name !== "auth-mail-admin",
+      "runs once on the admin project",
+    );
+    test.skip(
+      !env?.dbUrl,
+      "requires local Supabase stack (bun run test:e2e:auth-mail)",
+    );
+    const stack = env!;
+    const noContact = uniqueTestEmail("p3b2a-no-contact");
+    const bounced = uniqueTestEmail("p3b2a-bounced");
+    const failing = uniqueTestEmail("p3b2a-failing");
+    const party = randomUUID();
+    await withOwner(stack, async (db) => {
+      await db.query(
+        "insert into public.parties (id, tenant_id, display_name) values ($1, $2, 'P3b-2a donor')",
+        [party, tenantId],
+      );
+      await db.query(
+        "insert into public.donors (tenant_id, party_id, name, email, do_not_contact) values ($1, $2, 'P3b-2a donor', $3, true)",
+        [tenantId, party, noContact],
+      );
+      await db.query(
+        "insert into public.email_suppressions (tenant_id, email, suppression_type, source) values ($1, $2, 'bounce', 'resend')",
+        [tenantId, bounced],
+      );
+    });
+    mail.stub().refuseTo.add(failing);
+
+    await signInOnOrigin(
+      page,
+      ADMIN_ORIGIN,
+      reasonAdmin!.email,
+      reasonAdmin!.password,
+    );
+    await page.goto(`${ADMIN_ORIGIN}/${tenantId}/settings/teams`);
+    await expect(
+      page.getByRole("heading", { level: 1, name: "Members" }),
+    ).toBeVisible();
+    await proveStaffPassword(page, reasonAdmin!.password);
+
+    for (const [email, reason] of [
+      [noContact, "do_not_contact"],
+      [bounced, "suppressed"],
+      [failing, "unavailable"],
+    ] as const) {
+      await page.getByRole("button", { name: "Invite member" }).click();
+      const dialog = page.getByRole("dialog");
+      await dialog.getByLabel("Email address").fill(email);
+      await dialog.getByLabel("Reason").fill("Invitation with a reason");
+      const [answer] = await Promise.all([
+        page.waitForResponse(
+          (res) =>
+            res.request().method() === "POST" &&
+            res.url().includes("/api/admin/members/invitations"),
+        ),
+        dialog.getByRole("button", { name: "Create invitation" }).click(),
+      ]);
+      expect(answer.status(), reason).toBe(201);
+      expect(await answer.json(), reason).toMatchObject({
+        delivery: "not-mailed",
+        reason,
+      });
+      await expect(dialog.getByText("Invitation not sent")).toBeVisible();
+      await expect(dialog.getByRole("alert")).toHaveText(NOT_MAILED[reason]);
+      await dialog.getByRole("button", { name: "Done" }).click();
+      await expect(dialog).toBeHidden();
+    }
+    expect(
+      mail
+        .stub()
+        .sent.filter((sent) =>
+          [noContact, bounced, failing].includes(sent.body.to[0]!),
+        ),
+    ).toEqual([]);
+
+    const records = await withOwner(stack, (db) =>
+      db.query<{
+        text: string;
+        status: string;
+        error_code: string | null;
+        recipient_kind: string;
+        recipient_id: string;
+      }>(
+        "select to_jsonb(l)::text as text, l.status, l.error_code, l.recipient_kind, l.recipient_id from public.email_send_logs as l where l.tenant_id = $1 and l.purpose = 'auth_invitation' and l.recipient_id = $2 order by l.requested_at",
+        [tenantId, reasonAdmin!.userId],
+      ),
+    );
+    expect(records.rows.map(({ status }) => status)).toEqual([
+      "suppressed",
+      "suppressed",
+      "failed",
+    ]);
+    expect(
+      records.rows.slice(0, 2).map(({ error_code }) => error_code),
+    ).toEqual(["do_not_contact", "suppressed"]);
+    for (const row of records.rows) {
+      expect(row.recipient_kind).toBe("typed");
+      for (const address of [noContact, bounced, failing])
+        expect(row.text).not.toContain(address);
+    }
+
+    await withOwner(stack, (db) =>
+      db.query(
+        "update public.donors set do_not_contact = false where tenant_id = $1 and party_id = $2",
+        [tenantId, party],
+      ),
+    );
+    await createInviteFromMembersScreen(page, {
+      email: noContact,
+      role: "staff",
+      reason: "Invite again once the request is lifted",
+    });
+    expect((await mail.link(noContact)).subject).toMatch(/invit/i);
   });
 });

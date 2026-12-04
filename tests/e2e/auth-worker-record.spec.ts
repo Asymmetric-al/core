@@ -7,9 +7,11 @@ import { waitForOverlayOpen } from "./helpers/overlay";
 
 import {
   readAuthMailEnv,
+  uniqueTestEmail,
   waitForHydratedForm,
   warmUpRoutes,
 } from "./helpers/auth-mail";
+import { coreMailFor } from "./helpers/auth-mail-core";
 import {
   createPerson,
   deletePerson,
@@ -23,6 +25,7 @@ import {
   withOwner,
   type Person,
 } from "./helpers/request-scope-reads";
+import { proveStaffPassword } from "./helpers/staff-proof";
 
 const env = readAuthMailEnv();
 const runTag = randomUUID().slice(0, 6);
@@ -40,6 +43,18 @@ const addedName = `Worker Plover ${runTag}`;
 const addedLegal = `Legal Placeholder Two ${runTag}`;
 const confirmedParties: string[] = [];
 let added: { partyId: string; assignmentId: string } | null = null;
+const donorParty = randomUUID();
+const noContact = uniqueTestEmail(`wr-no-contact-${runTag}`);
+const bounced = uniqueTestEmail(`wr-bounced-${runTag}`);
+const failing = uniqueTestEmail(`wr-failing-${runTag}`);
+const NOT_MAILED = {
+  do_not_contact:
+    "The invitation was created, but no email was sent: a donor with this address asked your organization not to contact them. Revoke it, and invite again once that request is lifted.",
+  suppressed:
+    "The invitation was created, but no email was sent: mail to this address bounced, was reported as spam, or was blocked by your organization. Revoke it, and invite again once the address can receive mail.",
+  unavailable:
+    "The invitation was created, but its email couldn’t be sent. Revoke it and invite again in a few minutes.",
+} as const;
 
 async function expectAccessible(page: Page, scope?: string) {
   const builder = new AxeBuilder({ page }).withTags([
@@ -150,10 +165,29 @@ test.describe("AL-2678 WP5 part 2-r2b1: the worker's record in Mission Control o
     ]);
   });
 
+  const mail = coreMailFor(env, () =>
+    test.info().project.name === "auth-mail-admin" && env?.dbUrl ? [DEMO] : [],
+  );
+
   test.afterAll(async () => {
     if (!env?.dbUrl) return;
     try {
       await withOwner(env, async (db) => {
+        await db.query(
+          "delete from public.membership_invitations where tenant_id = $1 and party_id = $2",
+          [DEMO, partyId],
+        );
+        await db.query(
+          "delete from public.donors where tenant_id = $1 and party_id = $2",
+          [DEMO, donorParty],
+        );
+        await db.query("delete from public.parties where id = $1", [
+          donorParty,
+        ]);
+        await db.query(
+          "delete from public.email_suppressions where tenant_id = $1 and email = $2",
+          [DEMO, bounced],
+        );
         await db.query(
           "update public.parties set security_level_source = 'unreviewed_default' where tenant_id = $1 and id = any($2::uuid[]) and security_level_source = 'manual'",
           [DEMO, confirmedParties],
@@ -491,5 +525,56 @@ test.describe("AL-2678 WP5 part 2-r2b1: the worker's record in Mission Control o
       page.getByRole("link", { name: addedName }).first(),
     ).toBeVisible();
     expect(await unreviewedCount(page)).toBe(1);
+  });
+
+  test("W7 (AL-2681 P3b-2a): the invite dialog says why nothing was mailed: a donor's request for no contact, a suppressed address, or mail that could not be sent", async ({
+    page,
+  }) => {
+    await withOwner(env!, async (db) => {
+      await db.query(
+        "insert into public.parties (id, tenant_id, display_name) values ($1, $2, $3)",
+        [donorParty, DEMO, `No Contact ${runTag}`],
+      );
+      await db.query(
+        "insert into public.donors (tenant_id, party_id, name, email, do_not_contact) values ($1, $2, $3, $4, true)",
+        [DEMO, donorParty, `No Contact ${runTag}`, noContact],
+      );
+      await db.query(
+        "insert into public.email_suppressions (tenant_id, email, suppression_type, source) values ($1, $2, 'bounce', 'resend')",
+        [DEMO, bounced],
+      );
+    });
+    mail.stub().refuseTo.add(failing);
+    await signIn(page, SEEDED.owner.email, SEEDED_PASSWORD);
+    await openRecord(page);
+    await proveStaffPassword(page, SEEDED_PASSWORD);
+
+    for (const [email, reason] of [
+      [noContact, "do_not_contact"],
+      [bounced, "suppressed"],
+      [failing, "unavailable"],
+    ] as const) {
+      await page.getByRole("button", { name: /^Invite to sign in: / }).click();
+      const dialog = page.getByRole("dialog");
+      await dialog.getByLabel("E-mail address").fill(email);
+      await dialog.getByLabel("Reason").fill("Sign in to your record");
+      const reply = await submitDialog(page, "invite", "Create invitation");
+      expect(reply.status(), reason).toBe(201);
+      expect(await reply.json(), reason).toMatchObject({
+        delivery: "not-mailed",
+        reason,
+      });
+      await expect(dialog.getByText("Invitation not sent")).toBeVisible();
+      await expect(dialog.getByRole("alert")).toHaveText(NOT_MAILED[reason]);
+      await dialog.getByRole("button", { name: "Done" }).click();
+      await expect(page.getByRole("dialog")).toHaveCount(0);
+    }
+    expect(
+      mail
+        .stub()
+        .sent.filter((sent) =>
+          [noContact, bounced, failing].includes(sent.body.to[0]!),
+        ),
+    ).toEqual([]);
   });
 });
