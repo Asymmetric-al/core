@@ -25,10 +25,12 @@ committed scripts or `bunx vitest`.
 
 ## Commands
 
-```bash
-# Full CI-equivalent unit suite with the supported V8 coverage provider
-bun run test:unit
+Run focused commands locally. Required CI runs the whole unit and acceptance
+suites on every push to a same-repository pull request, so never run a whole
+suite on a machine you share with other agents (`docs/ai/rules/general.md`,
+CI gate).
 
+```bash
 # Focused file or directory while iterating
 bunx vitest run tests/unit/path/to/example.test.ts
 
@@ -38,9 +40,23 @@ bunx vitest run tests/unit/path/to/example.test.ts -t "expected behavior"
 # Watch a focused surface
 bunx vitest tests/unit/path/to/example.test.ts
 
-# Structured failure report and targeted reruns
-bun run test:unit:feedback
+# A changed area: the tests you changed and every root Vitest file that names a file you changed
+node scripts/verify/tests-naming-changes.mjs --run
+
+# A focused run through the unit-test wrapper, with V8 coverage in coverage/
+bun run test:unit -- tests/unit/path/to/example.test.ts
 ```
+
+Whole-suite commands are CI's. Run them locally only on a machine you do not
+share:
+
+- `bun run test:unit` runs the whole non-acceptance unit suite with the
+  supported V8 coverage provider; required CI runs it in three shards.
+- `bun run test:unit:feedback` runs that whole suite first
+  (`scripts/verify/unit-feedback.mjs`), then reruns the failing files (at
+  most 20 by default; `UNIT_FEEDBACK_MAX_RERUNS` sets the cap) and writes a
+  triage report under `test-results/unit-feedback/`. It is not a focused
+  runner.
 
 ## Workflow
 
@@ -52,11 +68,31 @@ bun run test:unit:feedback
    `packages/api/tests/unit`, or `packages/auth` conventions from
    `vitest.config.mts`; do not invent a disconnected test root.
 3. **Control the environment.** The default is `node`. Add
-   `// @vitest-environment jsdom` only to files that need DOM APIs, and clean up
-   rendered components and mutated globals.
+   `// @vitest-environment jsdom` only to files that need DOM APIs, and restore
+   globals you change. `tests/setup/unit-env.ts` unmounts renders and clears
+   its in-memory `localStorage` after each test, and fills missing APIs:
+   `Element.prototype.getAnimations` returns `[]`, and `PointerEvent` falls
+   back to `MouseEvent` only where it is absent (installed jsdom has its own).
+   A component that comes to depend on a filled API passes on the default
+   instead of failing, so a test whose behavior depends on it sets the result
+   itself: `vi.spyOn(Element.prototype, "getAnimations").mockReturnValue(...)`
+   (a bare spy calls through to the default) or `vi.stubGlobal`. jsdom has no
+   `matchMedia`; stub it in the tests that need it.
 4. **Mock boundaries, not the unit's internals.** Remember that `vi.mock` is
    hoisted. Use `vi.hoisted` for shared mock state, dynamic imports when a module
    must load after mocks, and `vi.importActual` for intentional partial mocks.
+   Type the actual module, since an untyped `vi.importActual` returns
+   `Record<string, unknown>` and accepts a stale key:
+   `const actual = await vi.importActual<typeof import("./subject")>("./subject")`,
+   then return `{ ...actual, name: vi.fn() } satisfies typeof actual`. Or
+   `vi.spyOn` the real export. Either way a renamed export fails instead of
+   passing vacuously (`69c742a2a`). The root `tests/` tree has no CI typecheck yet
+   (#2732), so there `satisfies` fails only in the editor and `vi.spyOn` at run
+   time. Do not mock pure libraries such as `zod`: a stubbed `parse` accepts
+   what the real schema refuses (`08f3e8765`). Component tests render the real
+   `@asym/ui` primitives and assert roles and states; mock only heavy editors
+   or previews (`tests/unit/apps/admin/email/email-studio-page-client.test.tsx`).
+   A mocked dialog passed while the real one never opened.
 5. **Reset all changed state.** `clearMocks: true` clears call history but does
    not restore globals, timers, dates, env values, or spy implementations. Undo
    those changes in hooks.
@@ -78,9 +114,12 @@ bun run test:unit:feedback
   placeholders and intentionally clear the Supabase service-role key.
 - Assert behavior and durable contracts, not incidental class strings or
   implementation order unless that order is itself the contract.
-- Prefer explicit test data builders/helpers over large untyped fixture blobs.
-- Avoid `.only`; use `.skip`/`.todo` only with a documented reason and no hidden
-  loss of required coverage.
+- Prefer explicit test data builders/helpers over large untyped fixture blobs,
+  with two tenants and exact cents where they matter
+  (`docs/ai/rules/testing.md`, "What a check proves").
+- Avoid `.only`; use `.skip`/`.todo` only with the reason in its title and no
+  hidden loss of required coverage. A test's reason goes in its title or
+  assertion message, never a comment (`core/no-comments`).
 - Coverage runs under Node with exact-version `@vitest/coverage-v8` and produces
   measured line, statement, branch and function reports. The default denominator
   is imported source under the configured filters, not all repository files.

@@ -185,6 +185,39 @@ describe("admin/contribution-shared/designation-set", () => {
     expect(set.issues.some((issue) => /reconcile/i.test(issue))).toBe(true);
   });
 
+  it("does not reconcile a designation set one cent over the effective gift amount", () => {
+    const set = buildContributionDesignationSet({
+      donation,
+      effectiveAmountCents: 30_000,
+      allocations: [
+        {
+          id: "alloc-1",
+          amount: 30_000,
+          fund_id: "fund-1",
+          missionary_id: null,
+          memo: null,
+        },
+        {
+          id: "alloc-2",
+          amount: 1,
+          fund_id: "fund-1",
+          missionary_id: null,
+          memo: null,
+        },
+      ],
+      funds,
+      missionaries,
+    });
+
+    expect(
+      set,
+      "an over-allocated gift keeps the exact line total and fails reconciliation",
+    ).toMatchObject({
+      totalAmountCents: 30_001,
+      reconcilesToGiftAmount: false,
+    });
+  });
+
   it("summarizes single-line and split sets with one shared derivation", () => {
     const single = buildContributionDesignationSet({
       donation,

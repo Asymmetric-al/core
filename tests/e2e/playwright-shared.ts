@@ -1,8 +1,12 @@
+import path from "node:path";
+
 import {
   defineConfig,
   devices,
   type PlaywrightTestConfig,
 } from "@playwright/test";
+
+import { playwrightSummaryReporters } from "../../scripts/verify/failure-summary-reporter.cjs";
 
 /**
  * Shared Playwright surface configuration. The main playwright.config.ts and
@@ -217,7 +221,12 @@ export function defineBoneyardConfig(
     workers: getWorkerCount(env),
     ...(surface.testTimeout ? { timeout: surface.testTimeout } : {}),
     expect: { timeout: EXPECT_TIMEOUT_MS },
-    reporter: [["list"]],
+    reporter: [
+      ["list"],
+      ...playwrightSummaryReporters(path.resolve(__dirname, "..", "..")).map(
+        (file): [string] => [file],
+      ),
+    ],
     use: {
       baseURL,
       trace: "retain-on-failure",

@@ -143,26 +143,24 @@ authz.current_tenant_id()`, which proves its `app_metadata.tenant_id`
    as do an entry matching more than one failing select and an entry that
    stops failing, so the fixing change deletes its entry. Alternative: leave
    the job red until the defects are fixed; rejected because a permanently
-   red advisory job hides new regressions.
-9. **Separate workflow, advisory.** `.github/workflows/api-contract.yml`, hosted
-   runner, `contents: read`, actions pinned by SHA, no secrets, not in
-   `ci-gate`. It checks out full history, as the `migrate` job does, because
-   the migrate step's field-policy census reads a pinned base commit with
-   `git show` (`workflow-checkout.test.ts`).
-   - The pull-request filter lists the inputs `workflow-paths.test.ts`
-     derives: the files the workflow names and the project's test files, then
-     transitively their relative imports, the repository paths their code
-     names in string literals or literal `path.join` segments (spawned
-     scripts, read files; a named directory stands for its files) and the
-     paths shell scripts name; the Vitest configuration chain; and the
-     workspace packages `packages/api` depends on. `packages/**` is covered
-     whole and not followed file by file. The test fails when the filter
-     misses a derived input. Paths built at run time (the census reads
-     `source_path` values from its JSON artefacts, today migrations under the
-     covered `supabase/migrations/**`) are not derived.
-   - The filter names each derived script and data file by path, and
-     `docs/security/field-policies/**` for the directory the census names.
-   - Every `develop` push runs it unfiltered as a backstop. It does not edit
+   red job hides new regressions.
+9. **Separate workflow, required on `develop`.**
+   `.github/workflows/api-contract.yml`, hosted runner, `contents: read`,
+   actions pinned by SHA, no secrets, not in `ci-gate`: its job
+   `api-contract` is a required status check of its own (amended 2026-12-03;
+   it was advisory until then). It checks out full history, as the `migrate`
+   job does, because the migrate step's field-policy census reads a pinned
+   base commit with `git show` (`workflow-checkout.test.ts`).
+   - It runs on every pull request, in the merge queue (`merge_group`) and on
+     every `develop` push. The pull-request trigger has no path filter: GitHub
+     never reports a check on a pull request its filter skips, so a filtered
+     required check would leave such a pull request waiting.
+     `workflow-paths.test.ts` fails when the trigger gains a path filter or
+     loses `merge_group`. Until 2026-12-03 a path filter selected the pull
+     requests, and the same test derived the job's inputs from the repository
+     (imports, literal paths, the Vitest configuration chain, workspace
+     packages) to prove the filter covered them; the derivation went with the
+     filter, since nothing else used it. It does not edit
      `ci-integration.yml`, so no fingerprint changes.
    - The tests that need no stack (`stack-config`, `select-failures`,
      `isolation-probe`, `workflow-paths`, `workflow-checkout`) live in
@@ -219,9 +217,16 @@ authz.current_tenant_id()`, which proves its `app_metadata.tenant_id`
   in the output with their location, so coverage is visible.
 - [Ruled public-read list drifts from policy] → One list, each entry citing its
   ruling; adding a public read means editing it in review.
-- [Runner cost] → One job, about the `migrate` job's build plus under a minute
-  of tests; the widened filter runs it on most pull requests that touch
-  packages. It does not block merges.
+- [Runner cost] → One job per pull request, merge queue entry and `develop`
+  push, about the `migrate` job's build plus under a minute of tests (sampled
+  jobs of 2026-12-02 and 2026-12-03 took 1m44s to 2m15s).
+- [A required check that fails for reasons outside the change] → It blocks
+  merges once promoted. Its images come from the organization's mirror by
+  digest and it uses no repository secrets; none of its last 60 runs before
+  promotion failed (59 succeeded, one was cancelled). A false red is fixed or
+  its known-defect entry corrected, never made non-blocking
+  (`required-ci-checks.test.ts` fails on `continue-on-error` or a swallowed
+  failure in this job).
 - [The sweep reads as fixture users, not as the demo user] → The fixture
   tenants carry the same staff, donor and missionary memberships as the demo
   user, and the seed's rows remain as rows they must not read, so tenant A is
@@ -232,21 +237,23 @@ authz.current_tenant_id()`, which proves its `app_metadata.tenant_id`
   `funds`, `campaigns` or `assets` without the claim, the identity guard's
   negative tests fail by name; the fix is to choose tables still gated by the
   claim, never to drop the tests.
-- [The filter derivation reads source text] → It follows imports, literal
-  paths and literal `path.join` segments with the TypeScript parser; a path
-  assembled from variables is missed, and a literal that names a repository
-  file it does not read widens the filter. Both are visible in the test's
-  printed input list.
 
 ## Migration Plan
 
-Add the workflow, harness and tests. Rollback is deleting them; nothing else
-references them. Promotion to a required check is a separate owner decision,
-and needs the trigger changed first: a required check must report on every
-pull request, so the `pull_request` path filter goes (or a skipped run must
-report success), and a `merge_group` trigger is added so the merge queue can
-run it. `workflow-paths.test.ts` asserts that the filter covers every derived
-input and fails when it reads no filter, so it is adapted in the same change.
+Add the workflow, harness and tests. Promotion to a required check (owner
+ruling of 2026-12-03, recorded in the proposal's Authority section) changes
+the trigger first, in one change: the `pull_request` path filter goes, a
+`merge_group` trigger is added so the merge queue can run it, and
+`workflow-paths.test.ts` asserts both instead of the filter's coverage. After
+that change merges, a repository admin adds `api-contract` to `develop`'s
+required status checks; adding it earlier would leave every pull request the
+old filter skipped waiting. Rollback of the promotion reverses that order:
+remove the live required check first, then revert the promotion changes
+together, restoring the previous advisory workflow and the previous
+required-check inventories, including the release guard in
+`scripts/verify/deployment-discipline.mjs` and the real-workflow test in
+`tests/unit/workflows/required-ci-checks.test.ts`. Retiring the check entirely
+would also need its other consumers removed.
 
 ## Open Questions
 

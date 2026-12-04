@@ -14,7 +14,7 @@ name; a mocked one cannot.
 
 ## What Changes
 
-- An advisory CI workflow, `.github/workflows/api-contract.yml`, that builds
+- A CI workflow, `.github/workflows/api-contract.yml`, that builds
   the same plain Postgres 17 database as the `migrate` job (compat bootstrap,
   every migration, the demo seed), starts PostgREST on it with the exposed
   schemas and row cap that `supabase/config.toml` declares, and mints its own
@@ -40,8 +40,11 @@ name; a mocked one cannot.
     directions, and list per run which tables were evidenced, readable without
     evidence, or refused for lack of privilege (which proves nothing on plain
     Postgres, where hosted default grants are absent).
-- Not a required check. It runs on pull requests and on `develop`, and is
-  promoted only after it has run cleanly for a while (a later owner decision).
+- A required check on `develop` (amended 2026-12-03, see Authority). It runs
+  on every pull request, in the merge queue and on `develop`. It was first
+  added as an advisory check on path-filtered pull requests, to be promoted
+  after it had run cleanly; of its last 60 runs before promotion, 59
+  succeeded, one was cancelled and none failed.
 
 ## Capabilities
 
@@ -76,6 +79,20 @@ also found that the seed tenant's claim does not resolve; that defect is
 reported, not fixed, under the same ruling's caution about the in-flight
 database work.
 
+Amendment of 2026-12-03: promotion to a required check. Asked whether the API
+contract check and the local Supabase workflow should become required checks
+(test-confidence program, open question OQ-1), the owner delegated the choice:
+"just do modern best practices. but we are not in production yet. also don't
+over-engineer thing or create needless complexity. we just need an excellent,
+complete, and accurate, but not over built test suite." Under that ruling the
+API contract check becomes a required check on `develop`: it is deterministic
+(pinned images from the organization's mirror, no repository secrets), none
+of its last 60 runs (2026-12-02 to 2026-12-03) failed (59 succeeded, one was
+cancelled), and a job takes about two minutes. A required check must report
+on every pull request, so the pull-request path filter goes and a
+`merge_group` trigger is added. The local Supabase workflow stays advisory and
+path-filtered, unchanged.
+
 ## Non-goals
 
 - No change to migrations, the seed, row-level security policies, grants,
@@ -88,20 +105,31 @@ database work.
   (`local-supabase.yml`, migration-chain guard on the real image). This check
   stays on the plain-Postgres path and is built so its tests can move onto that
   stack later.
-- No required-check or branch-protection change, and no edit to `ci.yml`,
-  `ci-integration.yml`, `docs/ci.md` or the root `package.json` in this pass.
+- No edit to `ci.yml` or `ci-integration.yml`. The first pass also made no
+  required-check or branch-protection change and left `docs/ci.md` and the
+  root `package.json` alone. The 2026-12-03 amendment (see Authority) makes the
+  check required: it updates `docs/ci.md` and the lists of `develop`'s
+  required checks, and a repository admin adds `api-contract` to `develop`'s
+  branch protection after that change merges.
 
 ## Impact
 
-- New files only: the workflow, a harness script under `scripts/`, the tests
-  and their Vitest configuration under `tests/integration/api-contract/`, the
-  pure tests under `tests/unit/api-contract/`, and this change.
-- CI cost: one hosted job per matching pull request and `develop` push, about
-  the `migrate` job's database build plus under a minute of tests. The
-  pull-request filter covers every input the check derives from the
-  repository (the files its steps run and what they import, spawn or read by
-  a literal path, its tests, its Vitest configuration and `packages/**`), so
-  most pull requests that touch shared code run it. The pure tests add a few
-  seconds to the required unit run.
-- Rollback: delete the workflow file (nothing depends on it), then the test
-  directory and the harness script. No data, schema or runtime state changes.
+- The original delivery added new files only: the workflow, a harness script
+  under `scripts/`, the tests and their Vitest configuration under
+  `tests/integration/api-contract/`, the pure tests under
+  `tests/unit/api-contract/`, and this change. The 2026-12-03 promotion also
+  edits existing files (see Non-goals).
+- CI cost: one hosted job per pull request, merge queue entry and `develop`
+  push, about the `migrate` job's database build plus under a minute of tests
+  (sampled jobs of 2026-12-02 and 2026-12-03 took 1m44s to 2m15s). The pure
+  tests add a few seconds to the required unit run.
+- Rollback of the promotion: remove `api-contract` from `develop`'s required
+  checks first (a required check that never reports blocks every pull
+  request), then revert the promotion changes together. That restores the
+  previous advisory workflow and the previous required-check inventories,
+  including the release guard in `scripts/verify/deployment-discipline.mjs`
+  and the real-workflow test in
+  `tests/unit/workflows/required-ci-checks.test.ts`. Retiring the check
+  entirely would also need its other consumers removed: the tests, scripts
+  and documents that name the workflow or the harness. No data, schema or
+  runtime state changes.

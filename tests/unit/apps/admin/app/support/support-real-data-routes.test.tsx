@@ -1,12 +1,14 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
+
 // eslint-disable-next-line no-restricted-imports -- TODO(admin-ui-boundary-regression) Route regression at the public boundary.
 import ContactsPage from "../../../../../../apps/admin/app/(app)/support/contacts/page";
-// eslint-disable-next-line no-restricted-imports -- TODO(admin-ui-boundary-regression) Route redirect regression.
-import ReportsRoot from "../../../../../../apps/admin/app/(app)/support/reports/page";
 // eslint-disable-next-line no-restricted-imports -- TODO(admin-ui-boundary-regression) Canonical redirect regression.
 import MacrosPage from "../../../../../../apps/admin/app/(app)/support/macros/page";
+// eslint-disable-next-line no-restricted-imports -- TODO(admin-ui-boundary-regression) Route redirect regression.
+import ReportsRoot from "../../../../../../apps/admin/app/(app)/support/reports/page";
+import { resolveAsyncElement } from "../../../../helpers/resolve-async-element";
 const mocks = vi.hoisted(() => ({
   load: vi.fn(),
   redirect: vi.fn(),
@@ -36,7 +38,7 @@ it("searches saved contacts and links to real ticket and CRM searches", async ()
   const element = ContactsPage({
     searchParams: Promise.resolve({ search: "Hope" }),
   });
-  render(await element.props.children.type(element.props.children.props));
+  render(await resolveAsyncElement(element));
   expect(screen.getByRole("status").textContent).toContain(
     "Showing 1 of 2 contacts",
   );
@@ -60,7 +62,7 @@ it("accepts repeated contact search parameters without crashing", async () => {
   const element = ContactsPage({
     searchParams: Promise.resolve({ search: ["Hope", "other"] }),
   });
-  render(await element.props.children.type(element.props.children.props));
+  render(await resolveAsyncElement(element));
   expect(screen.getByRole("status").textContent).toContain(
     "Showing 1 of 1 contacts",
   );
@@ -75,7 +77,7 @@ it("preserves repeated and unknown report query parameters", async () => {
       extra: "keep",
     }),
   });
-  await element.props.children.type(element.props.children.props);
+  await resolveAsyncElement(element);
   const url = new URL(
     mocks.redirect.mock.calls.at(-1)![0],
     "https://example.org",

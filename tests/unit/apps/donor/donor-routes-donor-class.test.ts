@@ -1,5 +1,5 @@
-import { existsSync, readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
+import { globSync } from "node:fs";
+import { resolve, sep } from "node:path";
 
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -7,6 +7,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const h = vi.hoisted(() => ({
   getAuthContext: vi.fn(),
   getAdminClient: vi.fn(),
+  resolveDonorPortalContext: vi.fn(),
+  resolveTenantStripe: vi.fn(),
   touched: [] as string[],
   drafts: [] as Array<[string, unknown]>,
 }));
@@ -22,6 +24,26 @@ vi.mock(import("@asym/auth/context"), async (importOriginal) => ({
 }));
 vi.mock("@asym/database/supabase/admin", () => ({
   getAdminClient: h.getAdminClient,
+}));
+vi.mock("../../../../packages/api/src/donor-portal/service", () => ({
+  resolveDonorPortalContext: h.resolveDonorPortalContext,
+  getOwnedDonation: async () => {
+    h.touched.push("receipt lookup");
+    return {
+      id: "gift-1",
+      status: "completed",
+      amount: 2500,
+      currency: "usd",
+      gift_date: "2025-01-01",
+    };
+  },
+  getOwnedStatementDonations: async () => {
+    h.touched.push("statement lookup");
+    return [];
+  },
+}));
+vi.mock("../../../../packages/api/src/stripe/tenant-client", () => ({
+  resolveTenantStripe: h.resolveTenantStripe,
 }));
 vi.mock(
   "../../../../packages/api/src/shared/request-session-client",
@@ -40,11 +62,23 @@ vi.mock("@asym/database/supabase/post-interactions", () => ({
 }));
 
 import { GET as donationsGET } from "../../../../packages/api/src/donations";
-import { GET as postsGET } from "../../../../packages/api/src/posts/index";
+import {
+  POST as billingPOST,
+  GET as billingGET,
+} from "../../../../packages/api/src/donor-portal/billing";
+import { GET as receiptGET } from "../../../../packages/api/src/donor-portal/receipts";
+import { GET as statementGET } from "../../../../packages/api/src/donor-portal/statements";
+import {
+  GET as postsGET,
+  POST as postsPOST,
+} from "../../../../packages/api/src/posts/index";
+import {
+  PATCH as postPATCH,
+  DELETE as postDELETE,
+} from "../../../../packages/api/src/posts/post";
 
 import type * as SessionModule from "../../../../packages/api/src/shared/request-session-client";
 
-const root = fileURLToPath(new URL("../../../../", import.meta.url));
 const TENANT = "6f1c2a4e-9b3d-4c5e-8f7a-0b1c2d3e4f5a";
 const PROFILE = "00000000-0000-4000-8000-0000000000aa";
 
@@ -142,9 +176,113 @@ beforeEach(() => {
   h.getAuthContext.mockReset();
 });
 
-function reExports(path: string): string {
-  return readFileSync(`${root}${path}`, "utf8").trim();
-}
+describe.each([
+  {
+    route: "receipt download",
+    call: () =>
+      receiptGET(
+        watchedRequest(
+          "https://donor.example.test/api/donor/receipts/gift-1",
+          "GET",
+        ),
+        {
+          params: Promise.resolve({ donationId: "gift-1" }),
+        },
+      ),
+    status: 200,
+    content: "Receipt ID: gift-1",
+  },
+  {
+    route: "statement download",
+    call: () =>
+      statementGET(
+        watchedRequest(
+          "https://donor.example.test/api/donor/statements/2025",
+          "GET",
+        ),
+        {
+          params: Promise.resolve({ year: "2025" }),
+        },
+      ),
+    status: 200,
+    content: "2025 Giving activity",
+  },
+  {
+    route: "billing GET",
+    call: () =>
+      billingGET(
+        watchedRequest(
+          "https://donor.example.test/api/donor/payment-methods",
+          "GET",
+        ),
+      ),
+    status: 200,
+    content: "not_linked",
+  },
+  {
+    route: "billing POST",
+    call: () =>
+      billingPOST(
+        watchedRequest("https://donor.example.test/api/donor/billing-portal"),
+      ),
+    status: 409,
+    content: "No Stripe customer is linked",
+  },
+])("$route", ({ route, call, status, content }) => {
+  beforeEach(() => {
+    h.resolveDonorPortalContext.mockResolvedValue({
+      profile: { id: PROFILE, display_name: "Donor" },
+      donor: { id: "donor-1", stripe_customer_id: null },
+    });
+    h.resolveTenantStripe.mockResolvedValue({ ok: true });
+  });
+
+  it.each(["staff", "missionary"] as const)(
+    "refuses a %s-only membership before donor data or billing access",
+    async (role) => {
+      h.getAuthContext.mockResolvedValue(context(role));
+      const response = await call();
+      expect(response.status, `${route} requires a donor membership`).toBe(403);
+      expect(await response.json()).toMatchObject({
+        error: expect.stringContaining("requires a donor membership"),
+      });
+      expect(
+        h.touched,
+        "no gift lookup, body read or service-key client use",
+      ).toEqual([]);
+      expect(
+        h.resolveDonorPortalContext.mock.calls.length,
+        "no donor account lookup",
+      ).toBe(0);
+      expect(
+        h.resolveTenantStripe.mock.calls.length,
+        "no tenant Stripe lookup",
+      ).toBe(0);
+    },
+  );
+
+  it("serves the donor after looking up their account", async () => {
+    const adminClient = throwingClient();
+    h.getAdminClient.mockReturnValue({ client: adminClient, error: null });
+    h.getAuthContext.mockResolvedValue(context("donor"));
+    const response = await call();
+    expect(response.status, `donor reaches ${route}`).toBe(status);
+    expect(await response.text()).toContain(content);
+    expect(
+      h.resolveDonorPortalContext.mock.calls.map(([, profile, tenant]) => [
+        profile,
+        tenant,
+      ]),
+      "the account lookup uses the caller's profile and tenant",
+    ).toEqual([[PROFILE, TENANT]]);
+    expect(
+      h.resolveDonorPortalContext.mock.calls.every(
+        ([client]) => client === adminClient,
+      ),
+      "the account lookup receives the acquired database client",
+    ).toBe(true);
+  });
+});
 
 describe("AL-2676 (record row WP2c, WP3): the donor app mounts only what a donor membership can pass (D-18, AL-2681 PR 2b: POST /api/donate is now the guest intake, which needs no membership; part C-2a: /api/donations serves GET only)", () => {
   it.each([
@@ -168,19 +306,55 @@ describe("AL-2676 (record row WP2c, WP3): the donor app mounts only what a donor
     },
   );
 
-  it("the donor app re-exports only GET for /api/posts and mounts no /api/posts/[postId] route; the missionary app keeps both", () => {
-    expect(reExports("apps/donor/app/api/posts/route.ts")).toBe(
-      'export { GET } from "@asym/api/posts";',
+  it("the donor app mounts only the shared GET at /api/posts", async () => {
+    const route = await import("../../../../apps/donor/app/api/posts/route");
+    expect(Object.keys(route), "Donor /api/posts must export only GET").toEqual(
+      ["GET"],
     );
+    expect(route.GET, "Donor GET must use the shared posts handler").toBe(
+      postsGET,
+    );
+  });
+
+  it("the donor app mounts no /api/posts item route under any segment name", () => {
+    const app = "apps/donor/app";
+    const scanned = globSync("**/route.{ts,tsx,js,jsx}", {
+      cwd: resolve(import.meta.dirname, "../../../..", app),
+      followSymlinks: true,
+    }).map((route) => route.split(sep).join("/"));
+    expect(scanned, "the scan must find the donor posts list route").toContain(
+      "api/posts/route.ts",
+    );
+    const routes = scanned
+      .filter((route) => {
+        const segments = route.split("/").slice(0, -1);
+        const pathname = segments
+          .filter(
+            (segment) => !segment.startsWith("@") && !/^\(.*\)$/.test(segment),
+          )
+          .join("/");
+        return /^api\/posts\/\[[^/]+\]$/.test(pathname);
+      })
+      .map((route) => app + "/" + route);
     expect(
-      existsSync(`${root}apps/donor/app/api/posts/[postId]/route.ts`),
-    ).toBe(false);
-    expect(reExports("apps/missionary/app/api/posts/route.ts")).toBe(
-      'export { GET, POST } from "@asym/api/posts";',
-    );
-    expect(reExports("apps/missionary/app/api/posts/[postId]/route.ts")).toBe(
-      'export { PATCH, DELETE } from "@asym/api/posts/post";',
-    );
+      routes,
+      "Donor /api/posts/[segment] item routes must be absent",
+    ).toEqual([]);
+  });
+
+  it("the missionary app mounts the shared list, create, update and delete handlers", async () => {
+    const posts =
+      await import("../../../../apps/missionary/app/api/posts/route");
+    const post =
+      await import("../../../../apps/missionary/app/api/posts/[postId]/route");
+    expect(
+      { ...posts },
+      "Missionary /api/posts must mount the shared GET and POST",
+    ).toEqual({ GET: postsGET, POST: postsPOST });
+    expect(
+      { ...post },
+      "Missionary /api/posts/[postId] must mount the shared PATCH and DELETE",
+    ).toEqual({ PATCH: postPATCH, DELETE: postDELETE });
   });
 
   it("GET /api/posts?status=draft refuses a staff-only membership with 403", async () => {

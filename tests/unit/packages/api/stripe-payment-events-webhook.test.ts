@@ -357,6 +357,15 @@ describe("AL-2681 PR 2a: the payment-event destination (mounted; refuses without
       "apply_payment_outcome",
       "record_provider_event_failure",
     ]);
+    expect(
+      db.rpcCalls.at(-1)?.args,
+      "a Stripe payment event with a transient apply error must remain retryable on redelivery",
+    ).toMatchObject({
+      p_event_id: db.stored[0]!.id,
+      p_attempt: 1,
+      p_retryable: true,
+      p_retry_delay_seconds: 60,
+    });
   });
 
   it("a tenant named in the metadata is never believed: the organization is the account's (W8-R39)", async () => {

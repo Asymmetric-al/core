@@ -1,16 +1,20 @@
-import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
+import { createAuthMiddleware } from "@asym/auth/middleware";
+import { resolveUserRoleFromDatabase } from "@asym/auth/resolve-user-role";
+import { describe, expect, it, vi } from "vitest";
 
-import { describe, expect, it } from "vitest";
+import type * as AuthMiddleware from "@asym/auth/middleware";
 
-import {
-  isMissionaryRoleGatePublicPath,
-  MISSIONARY_PUBLIC_ROUTES,
-} from "../../../../apps/missionary/lib/route-policy";
+vi.mock("@asym/auth/middleware", async (importOriginal) => {
+  const actual = await importOriginal<typeof AuthMiddleware>();
+  return {
+    ...actual,
+    createAuthMiddleware: vi.fn(actual.createAuthMiddleware),
+  };
+});
 
+const { isMissionaryRoleGatePublicPath, MISSIONARY_PUBLIC_ROUTES } =
+  await import("../../../../apps/missionary/lib/route-policy");
 /**
- * Source-text guards for the missionary app's edge gate.
- *
  * Every signed-in route in this app lives under the tenant in the page
  * address, and the edge decides membership in that tenant before the page
  * shell; `app/layout.tsx` repeats the gate behind it. The behaviour is
@@ -18,12 +22,8 @@ import {
  * `middleware-tenant-address.test.ts`; these assertions cover the config
  * that decides whether the behaviour is reached at all.
  */
-const proxySource = readFileSync(
-  fileURLToPath(
-    new URL("../../../../apps/missionary/proxy.ts", import.meta.url),
-  ),
-  "utf8",
-).replace(/\/\*[\s\S]*?\*\//g, "");
+await import("../../../../apps/missionary/proxy");
+const options = vi.mocked(createAuthMiddleware).mock.calls[0]?.[0];
 
 describe("missionary edge gate", () => {
   // Council round 1, A13: the entries the workspace has no page for went
@@ -73,25 +73,45 @@ describe("missionary edge gate", () => {
     // `packages/auth/middleware.ts` checks publicRoutes before authentication
     // and returns early, so an entry here silently cancels every check below it
     // -- an anonymous GET / would answer 200 with the dashboard frame.
-    expect(proxySource).toMatch(
-      /publicRoutes:\s*\[\.\.\.MISSIONARY_PUBLIC_ROUTES\]/,
-    );
-    expect(MISSIONARY_PUBLIC_ROUTES).not.toContain("/");
+    expect(
+      options?.publicRoutes,
+      "The missionary dashboard must require sign-in",
+    ).not.toContain("/");
+    expect(
+      options?.publicRoutes,
+      "The missionary proxy must mount the public routes from its policy",
+    ).toEqual(MISSIONARY_PUBLIC_ROUTES);
   });
 
   it("protects every route and enforces a role", () => {
-    expect(proxySource).toMatch(/protectedRoutePrefixes:\s*\["\/"\]/);
-    expect(proxySource).toMatch(/tenantAddress:\s*true/);
-    expect(proxySource).toMatch(/allowedRoles:\s*MISSIONARY_ALLOWED_ROLES/);
-    expect(proxySource).toMatch(
-      /resolveUserRole:\s*resolveUserRoleFromDatabase/,
-    );
+    expect(
+      options?.protectedRoutePrefixes,
+      "The missionary role gate must cover every route",
+    ).toEqual(["/"]);
+    expect(
+      options?.tenantAddress,
+      "The missionary role gate must use the tenant in the address",
+    ).toBe(true);
+    expect(
+      options?.allowedRoles,
+      "The missionary role gate must allow only the missionary role",
+    ).toEqual(["missionary"]);
+    expect(
+      options?.resolveUserRole,
+      "The missionary role gate must resolve membership from the database",
+    ).toBe(resolveUserRoleFromDatabase);
   });
 
   it("bounces a rejected visitor somewhere terminal", () => {
     // With "/" protected, `unauthorizedRedirectTo: "/"` re-enters the failing
     // role check on every hop and ends in ERR_TOO_MANY_REDIRECTS.
-    expect(proxySource).toMatch(/unauthorizedRedirectTo:\s*"\/no-access"/);
-    expect(MISSIONARY_PUBLIC_ROUTES).toContain("/no-access");
+    expect(
+      options?.unauthorizedRedirectTo,
+      "Rejected missionary visitors must land on /no-access",
+    ).toBe("/no-access");
+    expect(
+      options?.publicRoutes,
+      "The missionary /no-access destination must be public",
+    ).toContain("/no-access");
   });
 });

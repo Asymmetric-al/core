@@ -268,6 +268,7 @@ on:
       - tests/e2e/helpers/operator-reads.ts
       - tests/e2e/helpers/secret-pages.ts
       - tests/e2e/playwright-shared.ts
+      - scripts/verify/failure-summary-reporter.cjs
       # Media custody, Storage refusal and signed-in delivery (AL-2679, WP6 part 1).
       - packages/api/src/storage/**
       - packages/api/src/media/**
@@ -388,7 +389,50 @@ jobs:
           set -euo pipefail
           max_attempts=3
           retry_delay_seconds=15
+          report_port_owners() {
+            local phase="$1"
+            echo "--- port 54322/54324 owners (${phase}) ---" >&2
+            if command -v ss >/dev/null 2>&1; then
+              local sockets=""
+              if sockets="$(sudo -n ss -Htanp '( sport = :54322 or sport = :54324 )' 2>/dev/null || ss -Htanp '( sport = :54322 or sport = :54324 )' 2>/dev/null)"; then
+                if [[ -n "${sockets}" ]]; then
+                  printf '%s\n' "${sockets}" >&2
+                else
+                  echo "No TCP sockets on local ports 54322/54324" >&2
+                fi
+              else
+                echo "ss could not inspect local ports 54322/54324" >&2
+              fi
+            else
+              echo "ss not available" >&2
+            fi
+            if command -v docker >/dev/null 2>&1; then
+              local containers=""
+              local docker_status=0
+              if command -v timeout >/dev/null 2>&1; then
+                containers="$(timeout -k 2 5 docker ps -a --format '{{.ID}}\t{{.Names}}\t{{.Status}}\t{{.Ports}}' 2>/dev/null)" || docker_status=$?
+              else
+                containers="$(docker ps -a --format '{{.ID}}\t{{.Names}}\t{{.Status}}\t{{.Ports}}' 2>/dev/null)" || docker_status=$?
+              fi
+              if [[ "${docker_status}" -eq 0 ]]; then
+                local matches=""
+                matches="$(printf '%s\n' "${containers}" | grep -E ':(54322|54324)(->|-|/|,|[[:space:]]|$)' || true)"
+                if [[ -n "${matches}" ]]; then
+                  printf '%s\n' "${matches}" >&2
+                else
+                  echo "No Docker container publishes ports 54322/54324" >&2
+                fi
+              else
+                echo "docker ps unavailable (exit ${docker_status})" >&2
+              fi
+            else
+              echo "docker not available" >&2
+            fi
+          }
           for attempt in $(seq 1 "${max_attempts}"); do
+            if [[ "${attempt}" -gt 1 ]]; then
+              report_port_owners "before attempt ${attempt}/${max_attempts}"
+            fi
             status=0
             bun run supabase -- start -x studio,edge-runtime,logflare,vector,imgproxy,postgres-meta,supavisor || status=$?
             if [[ "${status}" -eq 0 ]]; then
@@ -404,6 +448,7 @@ jobs:
             if [[ "${cleanup_status}" -ne 0 ]]; then
               echo "Cleanup after failed start attempt ${attempt} exited ${cleanup_status}; continuing to retry." >&2
             fi
+            report_port_owners "after cleanup following attempt ${attempt}/${max_attempts}"
             delay="$((retry_delay_seconds * attempt))"
             echo "Waiting ${delay}s before attempt $((attempt + 1))/${max_attempts}..." >&2
             sleep "${delay}"
