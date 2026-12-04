@@ -110,7 +110,7 @@ describe("on: exact exempt paths and playwright-ready source pin", () => {
   // N5 part 2 (AL-2671): the exemption is Core's. On an organization's name
   // these paths answer only for an active website name, after its lookup
   // (organization-name-refusals.test.ts).
-  it("makes no lookup and strips x-asym-name-tenant, x-asym-front-* and x-forwarded-host on each exempt path and with a trailing slash on Core's name", async () => {
+  it("makes no lookup, replaces a client's x-asym-name-tenant with Core's stamp (AL-2671 N5 part 2 invariant 3), and strips x-asym-front-* and x-forwarded-host on each exempt path and with a trailing slash on Core's name", async () => {
     for (const base of EXEMPT) {
       for (const path of [base, `${base}/`]) {
         state.lookups = [];
@@ -127,7 +127,7 @@ describe("on: exact exempt paths and playwright-ready source pin", () => {
           }),
         );
         expect(res.headers.get("x-middleware-next"), path).toBe("1");
-        expect(forwarded(res, NAME), path).toBeNull();
+        expect(forwarded(res, NAME), path).toBe("core");
         expect(forwarded(res, "x-forwarded-host"), path).toBeNull();
         expect(forwarded(res, "x-asym-front-origin"), path).toBeNull();
         expect(forwarded(res, "x-asym-front-stamp"), path).toBeNull();

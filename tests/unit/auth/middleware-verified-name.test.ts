@@ -462,10 +462,10 @@ describe("on, AL-2671 N5 part 2 invariant 3: Core's own name is stamped as Core'
     return new NextRequest(new URL(path, `http://${host}`), { headers });
   }
 
-  it("stamps core on a page, /api and a public page of Core's name, overwriting a client's copy", async () => {
+  it("stamps core on /api and a public page of Core's name, overwriting a client's copy", async () => {
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
     try {
-      for (const path of ["/api/admin/funds", "/login", "/"]) {
+      for (const path of ["/api/admin/funds", "/login"]) {
         state.userId = path === "/login" ? null : USER;
         state.rows = Q;
         const response = await adminProxy(

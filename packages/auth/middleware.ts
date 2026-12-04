@@ -25,7 +25,10 @@ import {
 } from "./e2e-auth";
 import { frontNotFound } from "./front";
 import { admitApiMutation } from "./mutation-admission";
-import { anonymousRequest } from "./organization-name";
+import {
+  anonymousRequest,
+  isOrganizationNameRequest,
+} from "./organization-name";
 import { hasAnyRole, type RoleSnapshot } from "./permissions";
 import { readActiveAssignments } from "./principal/assignment";
 import { listE2EAuthAssignments } from "./principal/e2e-assignments";
@@ -39,6 +42,7 @@ import {
   ASSIGNMENT_HEADER,
   PAGE_SCOPE_HEADERS,
   ROLE_CLASS_HEADER,
+  setCoreNameHeader,
   setVerifiedNameHeaders,
   TENANT_HEADER,
   TENANT_REWRITE_HEADER,
@@ -162,6 +166,8 @@ function forwardedRequestHeaders(
     requestHeaders.delete(header);
   }
   setVerifiedNameHeaders(requestHeaders, name);
+  if (!name.nameTenantId && !isOrganizationNameRequest(request))
+    setCoreNameHeader(requestHeaders);
   return requestHeaders;
 }
 

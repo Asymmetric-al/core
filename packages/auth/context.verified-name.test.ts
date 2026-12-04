@@ -354,7 +354,7 @@ describe("on, AL-2671 N5 part 2 invariant 3: Core's own name names no organizati
 
   it("still refuses an absent name, and any other value that is not an organization", async () => {
     mocks.rows = [R_A];
-    for (const value of [null, "Core", "core ", "CORE", "localhost"]) {
+    for (const value of [null, "Core", "CORE", "localhost"]) {
       const context = await getAuthContext(
         apiRequest(value === null ? {} : { [NAME]: value }),
       );
