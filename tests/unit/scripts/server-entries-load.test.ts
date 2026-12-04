@@ -4,7 +4,6 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
-  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import os from "node:os";
@@ -640,21 +639,22 @@ describe("AL-2671 issue 2874 item 32 final list F3: the gate reads an app's conf
 
   it("finds a wrapper by its import specifier in any quote style, and never in a comment", () => {
     const root = fixture({
+      "node_modules/next/dist/lib/server-external-packages.jsonc": "[]\n",
+      "apps/quoted/node_modules/@sentry/nextjs/package.json": JSON.stringify({
+        name: "@sentry/nextjs",
+        exports: { "./config": "./config.mjs" },
+      }),
+      "apps/quoted/node_modules/@sentry/nextjs/config.mjs":
+        'export const withSentryConfig = () => ({ serverExternalPackages: ["quoted-external"] });\n',
       "apps/quoted/next.config.ts":
         "import { withSentryConfig } from '@sentry/nextjs/config';\n// import { withPayload } from \"@payloadcms/next/withPayload\";\n\nexport default withSentryConfig({});\n",
     });
-    symlinkSync(
-      path.join(ROOT, "apps/admin/node_modules"),
-      path.join(root, "node_modules"),
-      "junction",
-    );
     const answer = inBun(EXTERNALS_OR_ERROR, {
       FIXTURE: root,
       APPS: JSON.stringify(["quoted"]),
     });
-    expect(answer).toEqual({ externals: expect.arrayContaining(["pg-pool"]) });
-    expect(answer).not.toEqual({
-      externals: expect.arrayContaining(["drizzle-kit"]),
+    expect(answer).toEqual({
+      externals: ["next", "quoted-external", "react", "react-dom"],
     });
   }, 120_000);
 });

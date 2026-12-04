@@ -38,7 +38,7 @@ constriction of the supabase database/rls/auth at the moment." This change
 touches no migration, seed, row-level security policy or auth code.
 
 The Next.js items come from the owner's direction to follow the practices in
-the Next.js AI-agents guide (`.next-docs/01-app/02-guides/ai-agents.mdx`), as
+the Next.js AI-agents guide (`.next-docs/app/guides/ai-agents.mdx`), as
 assigned by the program's gap check (issue #2711).
 
 ## What Changes

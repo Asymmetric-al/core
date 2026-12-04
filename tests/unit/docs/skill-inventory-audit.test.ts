@@ -540,9 +540,9 @@ const reviewedEcosystemSkills = [
     name: "next-cache-components-adoption",
     source: "vercel/next.js",
     skillPath: "skills/next-cache-components-adoption/SKILL.md",
-    reviewedCommit: "684cf7ea8915613a53e1ed34d88d2cfb093ed57d",
+    reviewedCommit: "62f94d4a9a8fc30e79a6295413cfeba462ab75ac",
     computedHash:
-      "20bd3022e370fff23f3c3956c7f02e79edcee451a6533aa8d98f7e0fce40e35e",
+      "8cd4f1b295d86013d2f14ebcd52f98c8b3fd734e996a8fc93b6f2478a43c9a76",
     licenses: {
       "references/UPSTREAM-license.md":
         "ee765244e2d59f5234d474f62e0766fa0c8b99af967fdd4c0cb8dcb0c76ea224",
@@ -552,9 +552,9 @@ const reviewedEcosystemSkills = [
     name: "next-bundle-optimizer",
     source: "vercel/next.js",
     skillPath: "skills/next-bundle-optimizer/SKILL.md",
-    reviewedCommit: "4e5335a00314be7fbb2aace5e9be56a88e64e5a8",
+    reviewedCommit: "62f94d4a9a8fc30e79a6295413cfeba462ab75ac",
     computedHash:
-      "250f8c9a2ee0934c8d572cd3869e29f085c11ae9bb444181b08b2f67770bfb2c",
+      "a0cba357640fdba9077e529547a512062db50665e456485bc234bf096589edda",
     licenses: {
       "references/UPSTREAM-license.md":
         "ee765244e2d59f5234d474f62e0766fa0c8b99af967fdd4c0cb8dcb0c76ea224",
@@ -564,9 +564,9 @@ const reviewedEcosystemSkills = [
     name: "next-partial-prefetching-adoption",
     source: "vercel/next.js",
     skillPath: "skills/next-partial-prefetching-adoption/SKILL.md",
-    reviewedCommit: "4e5335a00314be7fbb2aace5e9be56a88e64e5a8",
+    reviewedCommit: "62f94d4a9a8fc30e79a6295413cfeba462ab75ac",
     computedHash:
-      "258989169e683a33512ce0c7078314a82cd0ad6aa721f0207753773088d8902b",
+      "a5e398cf3fe5aa3ad886a96f8dd0ee3067711040cd3e4e9eefce5b89aeadd1cc",
     licenses: {
       "references/UPSTREAM-license.md":
         "ee765244e2d59f5234d474f62e0766fa0c8b99af967fdd4c0cb8dcb0c76ea224",
@@ -576,9 +576,9 @@ const reviewedEcosystemSkills = [
     name: "next-partial-prefetching-optimizer",
     source: "vercel/next.js",
     skillPath: "skills/next-partial-prefetching-optimizer/SKILL.md",
-    reviewedCommit: "4e5335a00314be7fbb2aace5e9be56a88e64e5a8",
+    reviewedCommit: "62f94d4a9a8fc30e79a6295413cfeba462ab75ac",
     computedHash:
-      "876634c57c5cfbace95edcbe6c7e9bdea199fa53c09cd177990dc936876db345",
+      "173ec2ebaaf7d23d50df7a00de064e7c83dfb5b9c835fd8a6935d713ac2243c8",
     licenses: {
       "references/UPSTREAM-license.md":
         "ee765244e2d59f5234d474f62e0766fa0c8b99af967fdd4c0cb8dcb0c76ea224",

@@ -309,6 +309,19 @@ describe("agent instruction routing fixtures", () => {
   );
 
   it.each(["apps/admin", "apps/donor", "apps/missionary"])(
+    "keeps the configured Next.js upgrade reminders current in %s",
+    (directory) => {
+      const appRequire = createRequire(
+        join(REPO_ROOT, directory, "package.json"),
+      );
+      const { hasCurrentAgentUpgrade } = appRequire(
+        "next/dist/server/lib/generate-agent-files.js",
+      ) as { hasCurrentAgentUpgrade: (dir: string) => boolean };
+      expect(hasCurrentAgentUpgrade(join(REPO_ROOT, directory))).toBe(true);
+    },
+  );
+
+  it.each(["apps/admin", "apps/donor", "apps/missionary"])(
     "tells %s agents to verify route and UI changes against the running dev server",
     (app) => {
       const content = readRepoFile(`${app}/AGENTS.md`);

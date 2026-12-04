@@ -40,3 +40,11 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 - [ ] UI still uses exact `base-maia` via `packages/ui`
 - [ ] Data access stays on `packages/api` / `@asym/database/hooks`
 - [ ] CRM screens stay Asym-owned; Twenty is not reintroduced
+
+<!-- BEGIN:nextjs-agent-upgrade -->
+
+## Next.js upgrade reminders
+
+Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
+
+<!-- END:nextjs-agent-upgrade -->

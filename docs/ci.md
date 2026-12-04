@@ -472,6 +472,18 @@ bun run openspec:validate
 - _On failure:_ An `if: failure()` step runs `node scripts/verify/ci-build.mjs --debug-prerender`, which rebuilds each app whose `next build` failed with `next build --debug-prerender`: server source maps, unminified stacks and every failing route instead of the first. It does nothing on a green build or when the failure came before an app build, and refuses to run outside GitHub Actions or on Vercel. The step has its own 6-minute limit, so a slow rebuild cannot use up the 15-minute job budget: the job ends failed with the compile error rather than cancelled. Running only after a failure, it cannot turn the job green. The normal build command, which Vercel also runs, never carries the flag: Next.js says a debug-prerender build must not be deployed.
 - _Debug locally:_ Run `bun run build` for CI-equivalent behavior, or `bun run build:strict` to validate with real local env values only. For readable prerender errors run `bun run --cwd apps/<app> build -- --debug-prerender`.
 
+For a bundle report from the same production compilation, run
+`bun run build:donor --analyze`, `bun run build:missionary --analyze`, or
+`bun run build:admin --analyze`. The runner builds shared dependencies as
+usual, then runs the selected app's build directly so a cached Turbo task
+cannot skip the report. Next.js saves it in the app's ignored
+`.next/diagnostics/analyze/`. From the app directory,
+`bunx next analyze export` reads the most recent report as JSON Lines without
+building again. Reports can contain source code. Turbo excludes the report
+directory from build outputs, including on later builds that reuse the same
+workspace.
+The private factory console uses webpack and cannot produce this Turbopack report.
+
 ### `test-unit`
 
 - _What it checks:_ Runs `bun run test:unit` (Vitest with coverage enabled, targets `tests/unit/**/*.test.ts(x)`, `environment: "node"`), excluding `tests/unit/acceptance/`, which runs once in `acceptance-tests`. Each eligible event runs all of these files. Fork pull requests skip this job, and there is no changed-path filter.
