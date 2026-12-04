@@ -33,7 +33,6 @@ describe("the auth email suite's environment", () => {
       // which only the database holds (authz is not on the Data API).
       E2E_AUTH_MAIL_DB_URL:
         "postgresql://postgres:postgres@127.0.0.1:25322/postgres",
-      SUPABASE_SECRET_KEY: "secret.key.value",
     });
   });
 
@@ -120,15 +119,20 @@ describe("the auth email suite's environment", () => {
 });
 
 describe("AL-2671: the organization's mail in the auth email journeys", () => {
-  it("hands the stack's secret key to the servers, which Core's link issuers read, and refuses a stack that does not report it", () => {
-    expect(authMailEnvFromStatus(STATUS).SUPABASE_SECRET_KEY).toBe(
+  it("hands the stack's secret key to the journeys' servers, which Core's link issuers read, and refuses a stack that does not report it; the other suites sharing the reader get no secret key", () => {
+    const linkIssuers = { linkIssuers: true };
+    expect(authMailEnvFromStatus(STATUS, linkIssuers).SUPABASE_SECRET_KEY).toBe(
       "secret.key.value",
+    );
+    expect(authMailEnvFromStatus(STATUS)).not.toHaveProperty(
+      "SUPABASE_SECRET_KEY",
     );
     expect(() =>
       authMailEnvFromStatus(
         STATUS.split("\n")
           .filter((line) => !line.startsWith("SECRET_KEY"))
           .join("\n"),
+        linkIssuers,
       ),
     ).toThrow(/did not report SECRET_KEY/);
   });
