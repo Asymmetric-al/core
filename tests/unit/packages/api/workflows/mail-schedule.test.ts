@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+
 import { describe, expect, it, vi } from "vitest";
 
 const adminClient = vi.hoisted(() => ({
@@ -13,7 +15,6 @@ const adminClient = vi.hoisted(() => ({
 
 const admin = vi.hoisted(() => ({ client: null as unknown }));
 const sendEmailMock = vi.hoisted(() => vi.fn());
-const auditMock = vi.hoisted(() => vi.fn(async () => undefined));
 
 vi.mock("../../../../../packages/api/src/workflows/admin-client", () => ({
   requireWorkflowAdminClient: (name: string) => {
@@ -22,29 +23,16 @@ vi.mock("../../../../../packages/api/src/workflows/admin-client", () => ({
   },
 }));
 
+vi.mock("@asym/database/supabase/admin", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  getAdminClient: () => ({ client: admin.client ?? adminClient, error: null }),
+  createAdminClient: () => admin.client ?? adminClient,
+}));
+
 vi.mock("@asym/email", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   sendEmail: sendEmailMock,
 }));
-
-vi.mock("@asym/lib/audit/logger", async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
-  logSystemAuditEvent: auditMock,
-}));
-
-vi.mock(
-  "../../../../../packages/api/src/email/settings-store",
-  async (importOriginal) => ({
-    ...(await importOriginal<Record<string, unknown>>()),
-    readTenantEmailSettings: async () => ({
-      is_connected: true,
-      resend_api_key_encrypted: "fixture-sealed",
-      default_from_email: "receipts@example.test",
-      default_from_name: "Receipts",
-      reply_to_email: null,
-    }),
-  }),
-);
 
 vi.mock(
   "../../../../../packages/api/src/email/crypto",
@@ -71,7 +59,10 @@ const OTHER_DONOR = "66666666-6666-4666-8666-666666666666";
 const MOVED = "77777777-7777-4777-8777-777777777777";
 const NOTICE = "88888888-8888-4888-8888-888888888888";
 const UPDATED = "99999999-9999-4999-8999-999999999999";
+const WRONG_PURPOSE = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const WRONG_SOURCE = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 const KEY = `donation-receipt/${TENANT}/d/${GIFT}`;
+const WRITES = new Set(["insert", "update", "upsert", "delete"]);
 
 function sweepRow(overrides: Record<string, unknown>) {
   return {
@@ -99,10 +90,24 @@ function deps(): MailDependencies & { sendEmail: ReturnType<typeof vi.fn> } {
   } as never;
 }
 
-function recordingClient(rows: unknown[]) {
+function recordingClient(
+  rows: unknown[],
+  overrides: {
+    tables?: Record<string, unknown>;
+    answers?: Record<string, Record<string, unknown>>;
+  } = {},
+) {
   const rpcs: Array<[string, Record<string, unknown>]> = [];
   const reads: Array<{ table: string; calls: Array<[string, unknown[]]> }> = [];
   const tableRows: Record<string, unknown> = {
+    tenant_email_settings: {
+      tenant_id: TENANT,
+      is_connected: true,
+      resend_api_key_encrypted: "fixture-sealed",
+      default_from_email: "receipts@example.test",
+      default_from_name: "Receipts",
+      reply_to_email: null,
+    },
     staged_gifts: {
       id: GIFT,
       tenant_id: TENANT,
@@ -123,6 +128,7 @@ function recordingClient(rows: unknown[]) {
     },
     profiles: { email: "giver@example.test", display_name: "Giver" },
     email_suppressions: [],
+    ...overrides.tables,
   };
   const answers: Record<string, Record<string, unknown>> = {
     mail_delivery_sweep: { expired: 1, rows },
@@ -139,6 +145,7 @@ function recordingClient(rows: unknown[]) {
       submission_key: KEY,
     },
     mail_delivery_settle: { id: RECORD, status: "sent", message_id: "msg_1" },
+    ...overrides.answers,
   };
   return {
     rpcs,
@@ -175,6 +182,90 @@ function recordingClient(rows: unknown[]) {
 }
 
 const unique = (values: unknown[]) => [...new Set(values)].sort();
+
+const READ_TABLES = [
+  "donors",
+  "email_suppressions",
+  "profiles",
+  "staged_gifts",
+  "tenant_email_settings",
+];
+
+type Recording = ReturnType<typeof recordingClient>;
+
+const methodsOf = (client: Recording) =>
+  client.reads.flatMap((read) => read.calls.map(([m]) => m));
+
+const writesOf = (client: Recording) =>
+  client.reads.flatMap((read) =>
+    read.calls
+      .filter(([m]) => WRITES.has(m))
+      .map(([m, args]) => ({ table: read.table, method: m, row: args[0] })),
+  );
+
+async function underAdmin(client: Recording) {
+  admin.client = client;
+  try {
+    return await mailScheduleHandler();
+  } finally {
+    admin.client = null;
+  }
+}
+
+async function allowedRun() {
+  const client = recordingClient([
+    sweepRow({}),
+    sweepRow({ id: MOVED, recipient_id: OTHER_DONOR }),
+    sweepRow({
+      id: NOTICE,
+      purpose: "correction_notice",
+      source_kind: "operation_audit_event",
+      staged_gift_id: null,
+      recipient_kind: "profile",
+    }),
+    sweepRow({
+      id: UPDATED,
+      purpose: "updated_receipt",
+      source_kind: "receipt_snapshot",
+    }),
+    sweepRow({ id: WRONG_PURPOSE, purpose: "updated_receipt" }),
+    sweepRow({ id: WRONG_SOURCE, source_kind: "receipt_snapshot" }),
+  ]);
+  sendEmailMock.mockReset();
+  sendEmailMock.mockResolvedValueOnce({
+    success: true,
+    messageId: "msg_1",
+    correlationId: "c",
+    recipientCount: 1,
+  });
+  return { client, result: await underAdmin(client) };
+}
+
+async function refusedRun() {
+  const client = recordingClient([sweepRow({})], {
+    tables: {
+      donors: {
+        id: DONOR,
+        profile_id: PROFILE,
+        name: null,
+        email: "giver@example.test",
+        do_not_email: false,
+        do_not_contact: true,
+      },
+    },
+    answers: {
+      mail_delivery_claim: {
+        id: RECORD,
+        claimed: false,
+        refused: true,
+        status: "suppressed",
+        error_code: "do_not_contact",
+      },
+    },
+  });
+  sendEmailMock.mockReset();
+  return { client, result: await underAdmin(client) };
+}
 
 describe("AL-2681 P3: the mail schedule takes up delivery records that ended part way", () => {
   it("runs every 30 minutes, once at a time, with no retries of its own", () => {
@@ -222,38 +313,10 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
     expect(result).toMatchObject({ expired: 0, listed: 0, failures: 0 });
   });
 
-  it("W8-R42 pin: through the workflow's admin client the default run calls only the mail_delivery functions sweep, open, claim and settle, and only reads staged_gifts, donors, profiles and email_suppressions, under the swept record's organization; a notice and an updated receipt reach nothing", async () => {
-    const client = recordingClient([
-      sweepRow({}),
-      sweepRow({ id: MOVED, recipient_id: OTHER_DONOR }),
-      sweepRow({
-        id: NOTICE,
-        purpose: "correction_notice",
-        source_kind: "operation_audit_event",
-        staged_gift_id: null,
-        recipient_kind: "profile",
-      }),
-      sweepRow({
-        id: UPDATED,
-        purpose: "updated_receipt",
-        source_kind: "receipt_snapshot",
-      }),
-    ]);
-    sendEmailMock.mockReset();
-    sendEmailMock.mockResolvedValueOnce({
-      success: true,
-      messageId: "msg_1",
-      correlationId: "c",
-      recipientCount: 1,
-    });
-    admin.client = client;
-    let result: unknown;
-    try {
-      result = await mailScheduleHandler();
-    } finally {
-      admin.client = null;
-    }
+  it("W8-R42a pin: with its default dependencies the run calls only the mail_delivery functions sweep, open, claim and settle, writes nothing, and only reads staged_gifts, donors, profiles, email_suppressions and the sender settings, under the swept record's organization; a notice, an updated receipt, a wrong purpose and a wrong source kind each reach nothing", async () => {
+    const { client, result } = await allowedRun();
 
+    expect(writesOf(client)).toEqual([]);
     expect(client.rpcs.map(([fn]) => fn)).toEqual([
       "mail_delivery_sweep",
       "mail_delivery_open",
@@ -267,15 +330,15 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
       "mail_delivery_settle",
       "mail_delivery_sweep",
     ]);
-    expect(unique(client.reads.map((read) => read.table))).toEqual([
-      "donors",
-      "email_suppressions",
-      "profiles",
-      "staged_gifts",
+    expect(unique(client.reads.map((read) => read.table))).toEqual(READ_TABLES);
+    expect(unique(methodsOf(client))).toEqual([
+      "eq",
+      "ilike",
+      "limit",
+      "maybeSingle",
+      "select",
+      "single",
     ]);
-    expect(
-      unique(client.reads.flatMap((read) => read.calls.map(([m]) => m))),
-    ).toEqual(["eq", "ilike", "limit", "maybeSingle", "select", "single"]);
     expect(client.reads.every((read) => read.calls[0]?.[0] === "select")).toBe(
       true,
     );
@@ -296,8 +359,9 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
       { p_tenant_id: TENANT, p_id: MOVED, p_request_digest: "" },
     ]);
     const reached = JSON.stringify([client.rpcs, client.reads]);
-    expect(reached).not.toContain(NOTICE);
-    expect(reached).not.toContain(UPDATED);
+    for (const id of [NOTICE, UPDATED, WRONG_PURPOSE, WRONG_SOURCE]) {
+      expect(reached).not.toContain(id);
+    }
     expect(sendEmailMock).toHaveBeenCalledTimes(1);
     expect(sendEmailMock.mock.calls[0]![1]).toMatchObject({
       idempotencyKey: KEY,
@@ -305,13 +369,76 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
     });
     expect(result).toMatchObject({
       expired: 1,
-      listed: 4,
-      skipped: 2,
+      listed: 6,
+      skipped: 4,
       called: 1,
       sent: 1,
       abandoned: 1,
       failures: 0,
     });
+  });
+
+  it("W8-R42a pin: a refusal at take-up makes no call and writes one audit_logs row through the system audit logger, under the swept record's organization; it reads only what an allowed run reads", async () => {
+    const { client, result } = await refusedRun();
+
+    expect(client.rpcs.map(([fn]) => fn)).toEqual([
+      "mail_delivery_sweep",
+      "mail_delivery_open",
+      "mail_delivery_claim",
+    ]);
+    expect(sendEmailMock).not.toHaveBeenCalled();
+    expect(writesOf(client)).toEqual([
+      {
+        table: "audit_logs",
+        method: "insert",
+        row: expect.objectContaining({
+          tenant_id: TENANT,
+          user_id: null,
+          action: "email_send_suppressed",
+          resource_type: "email_send",
+          resource_id: RECORD,
+        }),
+      },
+    ]);
+    expect(JSON.stringify(writesOf(client))).not.toMatch(/@/);
+    const read = client.reads.filter((r) => r.table !== "audit_logs");
+    expect(
+      unique(read.map((r) => r.table)).every((t) => READ_TABLES.includes(t)),
+    ).toBe(true);
+    expect(read.every((r) => r.calls[0]?.[0] === "select")).toBe(true);
+    for (const r of read.filter((r) => r.table !== "profiles")) {
+      expect(r.calls).toContainEqual(["eq", ["tenant_id", TENANT]]);
+    }
+    expect(
+      unique(client.rpcs.slice(1).map(([, args]) => args.p_tenant_id)),
+    ).toEqual([TENANT]);
+    expect(result).toMatchObject({ listed: 1, called: 0, failures: 0 });
+  });
+
+  it("W8-R42a: the allowlist entry's reason names every function the mail schedule calls and every table it reads or writes", async () => {
+    const runs = [(await allowedRun()).client, (await refusedRun()).client];
+    const names = unique([
+      ...runs.flatMap((c) => c.rpcs.map(([fn]) => `public.${fn}`)),
+      ...runs.flatMap((c) => c.reads.map((read) => read.table)),
+    ]);
+    const { entries } = JSON.parse(
+      readFileSync(
+        new URL(
+          "../../../../../docs/security/service-role-client-allowlist.json",
+          import.meta.url,
+        ),
+        "utf8",
+      ),
+    ) as { entries: Array<{ file: string; reason: string }> };
+    const reason = entries.find(
+      (entry) =>
+        entry.file === "packages/api/src/workflows/functions/mail-schedule.ts",
+    )?.reason;
+    expect(names).toContain("audit_logs");
+    expect(names).toContain("tenant_email_settings");
+    for (const name of names) {
+      expect(reason).toContain(String(name));
+    }
   });
 
   it("a notice or an updated receipt is not taken up in P3, and a receipt whose source cannot be read stays for the next run: nothing is called or changed", async () => {
