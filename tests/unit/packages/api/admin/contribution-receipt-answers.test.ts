@@ -998,3 +998,82 @@ describe("AL-2681 A2 fix round Z5: where the row reads sent, the gift reads sent
     expect(state.emailSendLogs[1]!.resend_of).toBe(state.emailSendLogs[0]!.id);
   });
 });
+
+describe("AL-2681 P3 F8: an explicit retry of an updated receipt whose record is submitting goes to the gateway", () => {
+  const unanswered = {
+    success: false,
+    messageId: null,
+    correlationId: "corr-unanswered",
+    recipientCount: 1,
+    retryCount: 0,
+    errors: [{ code: "unknown", message: "Resend request timed out" }],
+  };
+
+  async function endedUnanswered(state: State, key: string) {
+    sendEmailMock.mockResolvedValueOnce(unanswered);
+    const first = await correctWith(state, { key });
+    expect(first.receiptOutcome).toMatchObject({ status: "pending" });
+    expect(state.emailSendLogs).toHaveLength(1);
+    expect(state.emailSendLogs[0]).toMatchObject({ status: "submitting" });
+    return state.emailSendLogs[0]!;
+  }
+
+  function aged(record: Row, claimedMinutesAgo: number) {
+    const now = Date.now();
+    record.requested_at = new Date(now - 60 * 60_000).toISOString();
+    record.claimed_at = new Date(
+      now - claimedMinutesAgo * 60_000,
+    ).toISOString();
+  }
+
+  it("older than the ten-minute wait: one call with the record's own key, the record reads sent and the answer is emailed", async () => {
+    const state = freshState(true);
+    const record = await endedUnanswered(state, "key-f8-old");
+    aged(record, 30);
+    sendEmailMock.mockClear();
+    const retry = await correctWith(state, { key: "key-f8-old" });
+    expect(sendEmailMock).toHaveBeenCalledTimes(1);
+    expect(sendEmailMock.mock.calls[0]![1]).toMatchObject({
+      idempotencyKey: record.idempotency_key,
+    });
+    expect(retry.receiptOutcome).toMatchObject({
+      status: "emailed",
+      snapshotId: state.snapshots[0]!.id,
+    });
+    expect(state.emailSendLogs).toHaveLength(1);
+    expect(state.emailSendLogs[0]).toMatchObject({
+      id: record.id,
+      status: "sent",
+      retry_count: 1,
+    });
+  });
+
+  it("inside the ten-minute wait: no call, and the answer stays pending", async () => {
+    const state = freshState(true);
+    const record = await endedUnanswered(state, "key-f8-young");
+    aged(record, 2);
+    sendEmailMock.mockClear();
+    const retry = await correctWith(state, { key: "key-f8-young" });
+    expect(sendEmailMock).not.toHaveBeenCalled();
+    expect(retry.receiptOutcome).toMatchObject({ status: "pending" });
+    expect(state.emailSendLogs).toHaveLength(1);
+    expect(state.emailSendLogs[0]).toMatchObject({
+      id: record.id,
+      status: "submitting",
+    });
+  });
+
+  it("a replay that does not choose email again sends nothing and still answers pending", async () => {
+    const state = freshState(true);
+    const record = await endedUnanswered(state, "key-f8-none");
+    aged(record, 30);
+    sendEmailMock.mockClear();
+    const replay = await correctWith(state, {
+      key: "key-f8-none",
+      choice: "none",
+    });
+    expect(sendEmailMock).not.toHaveBeenCalled();
+    expect(replay.receiptOutcome).toMatchObject({ status: "pending" });
+    expect(state.emailSendLogs[0]).toMatchObject({ status: "submitting" });
+  });
+});
