@@ -1765,6 +1765,26 @@ async function replayReceipt(input: {
   return runReceiptDelivery({ ...input, selection: input.selection });
 }
 
+function giftBeforeCorrection(
+  detail: ContributionDetail,
+  adjustmentId: string | null,
+): Parameters<typeof giftTakesCorrectedReceipt>[0] {
+  const index = adjustmentId
+    ? detail.adjustments.findIndex(
+        (adjustment) => adjustment.id === adjustmentId,
+      )
+    : -1;
+  if (index < 0) return detail;
+  const { paymentStatus } = deriveEffectiveContribution({
+    original: detail.original,
+    adjustments: detail.adjustments.slice(0, index),
+  }).effective;
+  return {
+    stagedGift: detail.stagedGift,
+    shared: { receiptStatus: detail.shared.receiptStatus, paymentStatus },
+  };
+}
+
 function missingChoiceRefusal(input: {
   affectedFields: string[];
   receiptNotGone: boolean;
@@ -1907,6 +1927,9 @@ export async function applyContributionCorrection(input: {
   const affectedFields = computeReceiptAffectedFields(effectiveValues);
   const receiptAffected =
     correctionReplacesReceipt(before.shared.receiptStatus) &&
+    giftTakesCorrectedReceipt(
+      giftBeforeCorrection(before, keyed?.id ?? null),
+    ) &&
     giftTakesCorrectedReceipt(before, effectiveValues) &&
     affectedFields.length > 0;
   const receiptNotGone =
