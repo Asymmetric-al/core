@@ -88,6 +88,8 @@ vi.mock("@supabase/supabase-js", () => ({
   },
 }));
 
+const CORE = "localhost:25160";
+
 const donorModule = await import("../../../../apps/donor/proxy");
 
 beforeEach(() => {
@@ -105,13 +107,13 @@ describe("on: exact exempt paths and playwright-ready source pin", () => {
     "/api/playwright-ready",
   ];
 
-  it("makes no lookup and strips x-asym-name-tenant, x-asym-front-* and x-forwarded-host on each exempt path and with a trailing slash", async () => {
+  it("makes no lookup, replaces a client's x-asym-name-tenant with Core's stamp (AL-2671 N5 part 2 invariant 3), and strips x-asym-front-* and x-forwarded-host on each exempt path and with a trailing slash on Core's name", async () => {
     for (const base of EXEMPT) {
       for (const path of [base, `${base}/`]) {
         state.lookups = [];
         state.lookupClients = 0;
         const res = await donorModule.proxy(
-          donorRequest(UNKNOWN, path, {
+          donorRequest(CORE, path, {
             headers: {
               [NAME]: TB,
               "x-forwarded-host": "evil.example.test",
@@ -122,7 +124,7 @@ describe("on: exact exempt paths and playwright-ready source pin", () => {
           }),
         );
         expect(res.headers.get("x-middleware-next"), path).toBe("1");
-        expect(forwarded(res, NAME), path).toBeNull();
+        expect(forwarded(res, NAME), path).toBe("core");
         expect(forwarded(res, "x-forwarded-host"), path).toBeNull();
         expect(forwarded(res, "x-asym-front-origin"), path).toBeNull();
         expect(forwarded(res, "x-asym-front-stamp"), path).toBeNull();
@@ -133,26 +135,22 @@ describe("on: exact exempt paths and playwright-ready source pin", () => {
     }
   });
 
-  it("never treats prefixes of exempt paths as exempt: runs lookup and account rules", async () => {
+  it("never treats prefixes of exempt paths as exempt: an organization's name refuses them before any lookup", async () => {
     for (const path of [
       "/api/health/x",
       "/api/health/migrations/x",
       "/api/playwright-ready/x",
     ]) {
-      state.lookups = [];
-      state.sessionReads = 0;
-      await expectRefused(
-        await donorModule.proxy(donorRequest(SITE_A, path)),
-        `${SITE_A} ${path}`,
-      );
-      expect(state.lookups, path).toEqual([SITE_A]);
-      expect(state.sessionReads, path).toBe(0);
-
-      state.lookups = [];
-      const admitted = await donorModule.proxy(donorRequest(HOME_A, path));
-      expect(admitted.headers.get("x-middleware-next"), path).toBe("1");
-      expect(forwarded(admitted, NAME), path).toBe(TA);
-      expect(state.lookups, path).toEqual([HOME_A]);
+      for (const host of [SITE_A, HOME_A]) {
+        state.lookups = [];
+        state.sessionReads = 0;
+        await expectRefused(
+          await donorModule.proxy(donorRequest(host, path)),
+          `${host} ${path}`,
+        );
+        expect(state.lookups, path).toEqual([]);
+        expect(state.sessionReads, path).toBe(0);
+      }
     }
   });
 

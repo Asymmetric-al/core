@@ -36,10 +36,10 @@ function giftBody(overrides: Record<string, unknown> = {}) {
 }
 
 function post(path: string, payload: unknown) {
-  return new Request(`https://give.example.test${path}`, {
+  return new Request(`https://give.asymmetric.al${path}`, {
     method: "POST",
     headers: {
-      host: "give.example.test",
+      host: "give.asymmetric.al",
       "content-type": "application/json",
       "x-forwarded-for": "198.51.100.4",
     },
@@ -166,7 +166,7 @@ describe("AL-2681 PR 2b item zero 6: the limit of gift attempts", () => {
     const s = intake();
     await s.handler(post("/api/donate", giftBody()));
     expect(s.calls.find((c) => c.fn === "take_intake_attempt")?.args).toEqual({
-      p_host: "give.example.test",
+      p_host: "give.asymmetric.al",
       p_surface: "website",
       p_address: "198.51.100.4",
       p_client_key: "browser-key-0001",
@@ -265,7 +265,7 @@ describe("AL-2681 PR 2b item zero 5: the config read says which surface asks, an
       recipientName: null,
     });
     expect(s.rpc).toHaveBeenCalledWith("checkout_giving_config", {
-      p_host: "give.example.test",
+      p_host: "give.asymmetric.al",
       p_targets: [{ fund_id: FUND }],
       p_surface: "website",
       p_source_site: null,
@@ -340,7 +340,7 @@ describe("AL-2681 PR 2b, issue 2857 item 37: a wrong server secret is the server
           token: "token-1",
           remoteIp: "198.51.100.4",
           secret: "1x0000000000000000000000000000000AA",
-          expectedHost: "give.example.test",
+          expectedHost: "give.asymmetric.al",
           fetchImpl,
         }),
       ).toEqual({ ok: false, reason: "unavailable" });

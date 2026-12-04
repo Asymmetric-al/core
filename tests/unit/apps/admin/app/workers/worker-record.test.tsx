@@ -816,7 +816,7 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
     ).toBeTruthy();
     expect(document.body.textContent).not.toContain("Half Kestrel");
   });
-  it("with people.manage_members and safety.restrict_publication, a worker with no login offers Invite to sign in: the form validates on submit (address and reason marked, focus on the first), sends the address and reason to the worker's invite route, then shows the one-time missionary workspace path with Copy; a worker with a login, or a caller without people.manage_members, has no Invite (WP5 rest 2b, worker invitations; red: no Invite)", async () => {
+  it("with people.manage_members and safety.restrict_publication, a worker with no login offers Invite to sign in: the form validates on submit (address and reason marked, focus on the first), sends the address and reason to the worker's invite route, then says the invitation was emailed, with no link and no Copy, with the switch off as with it on; a worker with a login, or a caller without people.manage_members, has no Invite (WP5 rest 2b, worker invitations; red: no Invite)", async () => {
     state.mc = {
       capabilities: ["safety.restrict_publication", "people.manage_members"],
     };
@@ -831,7 +831,7 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
                 email: "heron@example.org",
                 expiresAt: "2026-12-05T09:00:00+00:00",
               },
-              invitePath: "/invite/selector-one#verifier-one",
+              delivery: "mailed",
             },
           }
         : { status: 200, body: { worker: current } };
@@ -861,13 +861,12 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
     fireEvent.click(
       within(dialog).getByRole("button", { name: "Create invitation" }),
     );
-    const link = await within(dialog).findByLabelText(
-      "Missionary workspace invitation path",
-    );
-    expect((link as HTMLInputElement).value).toBe(
-      "/invite/selector-one#verifier-one",
-    );
-    expect(within(dialog).getByRole("button", { name: "Copy" })).toBeTruthy();
+    expect(await within(dialog).findByText("Invitation sent")).toBeTruthy();
+    expect(
+      within(dialog).queryByRole("textbox", { name: /invitation/i }),
+    ).toBeNull();
+    expect(within(dialog).queryByRole("button", { name: "Copy" })).toBeNull();
+    expect(dialog.textContent).not.toContain("/invite/");
     expect(posts).toEqual([
       {
         path: `/api/admin/workers/${WORKER}/invite`,
@@ -896,131 +895,42 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
       }),
     ).toBeNull();
   });
-  it("W4 (fix round of 2869): the one-time invitation link is kept out of Session Replay as the members' dialog keeps it: inside a block Replay never records, its input masked and not autocompleted (red: a plain read-only input)", async () => {
-    state.mc = {
-      capabilities: ["safety.restrict_publication", "people.manage_members"],
-    };
-    current = worker({ hasLogin: false });
-    postReply = (path) =>
-      path.endsWith("/invite")
-        ? {
-            status: 201,
-            body: {
-              invitation: {
-                invitationId: "00000000-0000-4000-8000-00000000e0e1",
-                email: "heron@example.org",
-                expiresAt: "2026-12-05T09:00:00+00:00",
-              },
-              invitePath: "/invite/selector-one#verifier-one",
-            },
-          }
-        : { status: 200, body: { worker: current } };
-    show();
-    fireEvent.click(
-      await screen.findByRole("button", {
-        name: "Invite to sign in: Worker Kestrel",
-      }),
-    );
-    const dialog = await screen.findByRole("dialog");
-    fireEvent.change(within(dialog).getByLabelText("E-mail address"), {
-      target: { value: "heron@example.org" },
-    });
-    fireEvent.change(within(dialog).getByLabelText("Reason"), {
-      target: { value: "Sign in to your record" },
-    });
-    fireEvent.click(
-      within(dialog).getByRole("button", { name: "Create invitation" }),
-    );
-    const link = await within(dialog).findByLabelText(
-      "Missionary workspace invitation path",
-    );
-    expect(link.closest("[data-sentry-block]")).not.toBeNull();
-    expect(link.getAttribute("data-sentry-mask")).toBe("true");
-    expect(link.getAttribute("autocomplete")).toBe("off");
-  });
-  it("with CORE_SERVE_UNDER_PATHS on, the invitation is emailed from the organization: the dialog says so and shows no link or Copy (AL-2671 N4 2b)", async () => {
-    vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
-    try {
-      state.mc = {
-        capabilities: ["safety.restrict_publication", "people.manage_members"],
-      };
-      current = worker({ hasLogin: false });
-      postReply = (path) =>
-        path.endsWith("/invite")
-          ? {
-              status: 201,
-              body: {
-                invitation: {
-                  invitationId: "00000000-0000-4000-8000-00000000e0e1",
-                  email: "heron@example.org",
-                  expiresAt: "2026-12-05T09:00:00+00:00",
+  it.each([
+    ["on", "1"],
+    ["off", ""],
+  ])(
+    "with the switch %s, the invitation is emailed from the organization: the dialog says so and shows no link or Copy (AL-2671 N4 2b)",
+    async (_mode, value) => {
+      vi.stubEnv("CORE_SERVE_UNDER_PATHS", value);
+      try {
+        state.mc = {
+          capabilities: [
+            "safety.restrict_publication",
+            "people.manage_members",
+          ],
+        };
+        current = worker({ hasLogin: false });
+        postReply = (path) =>
+          path.endsWith("/invite")
+            ? {
+                status: 201,
+                body: {
+                  invitation: {
+                    invitationId: "00000000-0000-4000-8000-00000000e0e1",
+                    email: "heron@example.org",
+                    expiresAt: "2026-12-05T09:00:00+00:00",
+                  },
+                  delivery: "mailed",
                 },
-                delivery: "mailed",
-              },
-            }
-          : { status: 200, body: { worker: current } };
-      show();
-      fireEvent.click(
-        await screen.findByRole("button", {
-          name: "Invite to sign in: Worker Kestrel",
-        }),
-      );
-      const dialog = await screen.findByRole("dialog");
-      fireEvent.change(within(dialog).getByLabelText("E-mail address"), {
-        target: { value: "heron@example.org" },
-      });
-      fireEvent.change(within(dialog).getByLabelText("Reason"), {
-        target: { value: "Sign in to your record" },
-      });
-      fireEvent.click(
-        within(dialog).getByRole("button", { name: "Create invitation" }),
-      );
-      expect(await within(dialog).findByText("Invitation sent")).toBeTruthy();
-      expect(
-        within(dialog).getByText(
-          "We’ve emailed heron@example.org a link to accept the invitation. It works once, until the invitation expires.",
-        ),
-      ).toBeTruthy();
-      expect(within(dialog).queryByRole("textbox")).toBeNull();
-      expect(within(dialog).queryByRole("button", { name: "Copy" })).toBeNull();
-      expect(dialog.textContent).not.toContain("/invite/");
-    } finally {
-      vi.unstubAllEnvs();
-    }
-  });
-  it("with CORE_SERVE_UNDER_PATHS on, says the invitation was emailed only when it was, gives the failure guidance when it was not, and announces a sent invitation in a status region mounted empty before the submit (items 34, 35)", async () => {
-    vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
-    try {
-      state.mc = {
-        capabilities: ["safety.restrict_publication", "people.manage_members"],
-      };
-      let delivery: "mailed" | "not-mailed" = "mailed";
-      current = worker({ hasLogin: false });
-      postReply = (path) =>
-        path.endsWith("/invite")
-          ? {
-              status: 201,
-              body: {
-                invitation: {
-                  invitationId: "00000000-0000-4000-8000-00000000e0e2",
-                  email: "heron@example.org",
-                  expiresAt: "2026-12-05T09:00:00+00:00",
-                },
-                delivery,
-              },
-            }
-          : { status: 200, body: { worker: current } };
-      show();
-      const ask = async () => {
+              }
+            : { status: 200, body: { worker: current } };
+        show();
         fireEvent.click(
           await screen.findByRole("button", {
             name: "Invite to sign in: Worker Kestrel",
           }),
         );
         const dialog = await screen.findByRole("dialog");
-        return dialog;
-      };
-      const send = (dialog: HTMLElement) => {
         fireEvent.change(within(dialog).getByLabelText("E-mail address"), {
           target: { value: "heron@example.org" },
         });
@@ -1030,32 +940,99 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
         fireEvent.click(
           within(dialog).getByRole("button", { name: "Create invitation" }),
         );
-      };
-      const dialog = await ask();
-      const region = dialog.querySelector('[role="status"]');
-      expect(region, "mounted before the submit").not.toBeNull();
-      expect(region!.textContent).toBe("");
-      send(dialog);
-      await waitFor(() =>
-        expect(region!.textContent).toBe(
-          "We’ve emailed heron@example.org a link to accept the invitation. It works once, until the invitation expires.",
-        ),
-      );
-      expect(region!.isConnected).toBe(true);
-      fireEvent.click(within(dialog).getByRole("button", { name: "Done" }));
+        expect(await within(dialog).findByText("Invitation sent")).toBeTruthy();
+        expect(
+          within(dialog).getByText(
+            "We’ve emailed heron@example.org a link to accept the invitation. It works once, until the invitation expires.",
+          ),
+        ).toBeTruthy();
+        expect(within(dialog).queryByRole("textbox")).toBeNull();
+        expect(
+          within(dialog).queryByRole("button", { name: "Copy" }),
+        ).toBeNull();
+        expect(dialog.textContent).not.toContain("/invite/");
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    },
+  );
+  it.each([
+    ["on", "1"],
+    ["off", ""],
+  ])(
+    "with the switch %s, says the invitation was emailed only when it was, gives the failure guidance when it was not, and announces a sent invitation in a status region mounted empty before the submit (items 34, 35)",
+    async (_mode, value) => {
+      vi.stubEnv("CORE_SERVE_UNDER_PATHS", value);
+      try {
+        state.mc = {
+          capabilities: [
+            "safety.restrict_publication",
+            "people.manage_members",
+          ],
+        };
+        let delivery: "mailed" | "not-mailed" = "mailed";
+        current = worker({ hasLogin: false });
+        postReply = (path) =>
+          path.endsWith("/invite")
+            ? {
+                status: 201,
+                body: {
+                  invitation: {
+                    invitationId: "00000000-0000-4000-8000-00000000e0e2",
+                    email: "heron@example.org",
+                    expiresAt: "2026-12-05T09:00:00+00:00",
+                  },
+                  delivery,
+                },
+              }
+            : { status: 200, body: { worker: current } };
+        show();
+        const ask = async () => {
+          fireEvent.click(
+            await screen.findByRole("button", {
+              name: "Invite to sign in: Worker Kestrel",
+            }),
+          );
+          const dialog = await screen.findByRole("dialog");
+          return dialog;
+        };
+        const send = (dialog: HTMLElement) => {
+          fireEvent.change(within(dialog).getByLabelText("E-mail address"), {
+            target: { value: "heron@example.org" },
+          });
+          fireEvent.change(within(dialog).getByLabelText("Reason"), {
+            target: { value: "Sign in to your record" },
+          });
+          fireEvent.click(
+            within(dialog).getByRole("button", { name: "Create invitation" }),
+          );
+        };
+        const dialog = await ask();
+        const region = dialog.querySelector('[role="status"]');
+        expect(region, "mounted before the submit").not.toBeNull();
+        expect(region!.textContent).toBe("");
+        send(dialog);
+        await waitFor(() =>
+          expect(region!.textContent).toBe(
+            "We’ve emailed heron@example.org a link to accept the invitation. It works once, until the invitation expires.",
+          ),
+        );
+        expect(region!.isConnected).toBe(true);
+        fireEvent.click(within(dialog).getByRole("button", { name: "Done" }));
 
-      delivery = "not-mailed";
-      const again = await ask();
-      send(again);
-      expect(
-        await within(again).findByText("Invitation not sent"),
-      ).toBeTruthy();
-      expect(again.textContent).not.toContain("accept from the email");
-      expect(again.textContent).toContain("No email was sent.");
-    } finally {
-      vi.unstubAllEnvs();
-    }
-  });
+        delivery = "not-mailed";
+        const again = await ask();
+        send(again);
+        expect(
+          await within(again).findByText("Invitation not sent"),
+        ).toBeTruthy();
+        expect(again.textContent).not.toContain("accept from the email");
+        expect(again.textContent).toContain("No email was sent.");
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    },
+  );
   it("W5 (fix round of 2869): an invite refused 403 shows the route's own sentence, which names the missing permission, not the Restrict publication line (red: every 403 reads as the Restrict publication line)", async () => {
     state.mc = {
       capabilities: ["safety.restrict_publication", "people.manage_members"],
@@ -1108,7 +1085,7 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
                 email: "heron@example.org",
                 expiresAt: "2026-12-05T09:00:00+00:00",
               },
-              invitePath: "/invite/selector-one#verifier-one",
+              delivery: "mailed",
             },
           }
         : { status: 200, body: { worker: current } };
@@ -1128,7 +1105,7 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
     return dialog;
   }
 
-  it("issue 2835 item 5 (28 November): an issued invitation link stays on screen when the read of the worker after it fails (red: the record turns into its error line and the one-time link is gone)", async () => {
+  it("issue 2835 item 5 (28 November): an issued invitation's outcome stays on screen when the read of the worker after it fails (red: the record turns into its error line and the outcome is gone)", async () => {
     const dialog = await issueInvitation();
     fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
       const path = String(url);
@@ -1141,103 +1118,17 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
     fireEvent.click(
       within(dialog).getByRole("button", { name: "Create invitation" }),
     );
-    await within(dialog).findByLabelText(
-      "Missionary workspace invitation path",
-    );
+    await within(dialog).findByText("Invitation sent");
     await waitFor(() =>
       expect(client.getQueryState(["admin", "workers", WORKER])?.status).toBe(
         "error",
       ),
     );
     const open = screen.getByRole("dialog");
-    expect(
-      (
-        within(open).getByLabelText(
-          "Missionary workspace invitation path",
-        ) as HTMLInputElement
-      ).value,
-    ).toBe("/invite/selector-one#verifier-one");
+    expect(within(open).getByText("Invitation sent")).toBeTruthy();
   });
 
-  it("issue 2835 item 8: a copy the browser refuses says so; a copy that finishes after the dialog was closed and opened again marks nothing there; without paths under one address the dialog says to open the path on the missionary workspace address (red: a refused copy says nothing, a late copy marks the next link Copied, and no note)", async () => {
-    let finish: () => void = () => undefined;
-    const writeText = vi
-      .fn()
-      .mockImplementationOnce(() => Promise.reject(new Error("denied")))
-      .mockImplementationOnce(
-        () =>
-          new Promise<void>((resolve) => {
-            finish = resolve;
-          }),
-      )
-      .mockImplementation(() => new Promise<void>(() => undefined));
-    Object.defineProperty(navigator, "clipboard", {
-      configurable: true,
-      value: { writeText },
-    });
-    const dialog = await issueInvitation();
-    fireEvent.click(
-      within(dialog).getByRole("button", { name: "Create invitation" }),
-    );
-    await within(dialog).findByLabelText(
-      "Missionary workspace invitation path",
-    );
-    expect(
-      within(dialog).getByText(
-        "Open this path on your missionary workspace address. Opening it on Mission Control will land in the wrong app.",
-      ),
-    ).toBeTruthy();
-    fireEvent.click(within(dialog).getByRole("button", { name: "Copy" }));
-    expect(
-      await within(dialog).findByText(
-        "The link could not be copied. Select it and copy it yourself.",
-      ),
-    ).toBeTruthy();
-    fireEvent.click(within(dialog).getByRole("button", { name: "Copy" }));
-    fireEvent.click(within(dialog).getByRole("button", { name: "Done" }));
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    fireEvent.click(
-      screen.getByRole("button", { name: "Invite to sign in: Worker Kestrel" }),
-    );
-    const reopened = await screen.findByRole("dialog");
-    await act(async () => {
-      finish();
-      await Promise.resolve();
-    });
-    fireEvent.change(within(reopened).getByLabelText("E-mail address"), {
-      target: { value: "heron@example.org" },
-    });
-    fireEvent.change(within(reopened).getByLabelText("Reason"), {
-      target: { value: "Again" },
-    });
-    fireEvent.click(
-      within(reopened).getByRole("button", { name: "Create invitation" }),
-    );
-    await within(reopened).findByLabelText(
-      "Missionary workspace invitation path",
-    );
-    expect(
-      within(reopened).queryByRole("button", { name: "Copied" }),
-    ).toBeNull();
-    expect(within(reopened).getByRole("button", { name: "Copy" })).toBeTruthy();
-  });
-
-  it("fix round C4: the invitation's e-mail address is a required input, its copy runs once at a time, and the path note and a refused copy describe the link's input (red: not required, a second click copies again, nothing describes the input)", async () => {
-    let finish: () => void = () => undefined;
-    const writeText = vi
-      .fn()
-      .mockImplementationOnce(() => Promise.reject(new Error("denied")))
-      .mockImplementationOnce(
-        () =>
-          new Promise<void>((resolve) => {
-            finish = resolve;
-          }),
-      )
-      .mockImplementation(() => Promise.resolve());
-    Object.defineProperty(navigator, "clipboard", {
-      configurable: true,
-      value: { writeText },
-    });
+  it("fix round C4: the invitation's e-mail address is a required input (red: not required)", async () => {
     const dialog = await issueInvitation();
     expect(
       (within(dialog).getByLabelText("E-mail address") as HTMLInputElement)
@@ -1246,34 +1137,8 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
     fireEvent.click(
       within(dialog).getByRole("button", { name: "Create invitation" }),
     );
-    const link = await within(dialog).findByLabelText(
-      "Missionary workspace invitation path",
-    );
-    const described = () =>
-      (link.getAttribute("aria-describedby") ?? "")
-        .split(" ")
-        .filter(Boolean)
-        .map((id) => document.getElementById(id)?.textContent);
-    expect(described()).toContain(
-      "Open this path on your missionary workspace address. Opening it on Mission Control will land in the wrong app.",
-    );
-    fireEvent.click(within(dialog).getByRole("button", { name: "Copy" }));
-    await within(dialog).findByText(
-      "The link could not be copied. Select it and copy it yourself.",
-    );
-    expect(described()).toContain(
-      "The link could not be copied. Select it and copy it yourself.",
-    );
-    fireEvent.click(within(dialog).getByRole("button", { name: "Copy" }));
-    fireEvent.click(within(dialog).getByRole("button", { name: "Copy" }));
-    expect(writeText).toHaveBeenCalledTimes(2);
-    await act(async () => {
-      finish();
-      await Promise.resolve();
-    });
-    expect(
-      await within(dialog).findByRole("button", { name: "Copied" }),
-    ).toBeTruthy();
+    expect(await within(dialog).findByText("Invitation sent")).toBeTruthy();
+    expect(within(dialog).queryByRole("button", { name: "Copy" })).toBeNull();
   });
 
   it("issue 2835 item 7: Lift's message on Clear do not publish is tied to the checkbox by aria-describedby (red: the checkbox is marked invalid with no description)", async () => {

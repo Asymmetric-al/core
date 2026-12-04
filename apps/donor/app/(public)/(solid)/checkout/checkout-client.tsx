@@ -75,6 +75,7 @@ export type CheckoutPageClientProps = {
   isHome: boolean;
   homeHost: string | null;
   siteId: string | null;
+  accountLinks: boolean;
   turnstileSiteKey: string;
   signedInEmail?: string | null;
 };
@@ -299,7 +300,7 @@ function GiveForm(props: {
   coverFees: boolean;
   mode: "guest" | "signed_in";
   sourceSiteId: string | null;
-  signInHref: string;
+  signInHref: string | null;
   guestInstead: GuestInstead;
   onGuest: () => void;
   heldOutcome: Outcome | null;
@@ -852,9 +853,11 @@ function GiveForm(props: {
             ) : null}
             {shown.signIn ? (
               <div className="mt-3 flex flex-wrap items-center gap-3">
-                <Link className="text-sm underline" href={props.signInHref}>
-                  Sign in again
-                </Link>
+                {props.signInHref ? (
+                  <Link className="text-sm underline" href={props.signInHref}>
+                    Sign in again
+                  </Link>
+                ) : null}
                 {guestButton}
               </div>
             ) : null}
@@ -1203,7 +1206,8 @@ function CheckoutGift(props: CheckoutPageClientProps) {
                       {COVER_FEE_LABEL}
                     </label>
                   </div>
-                  {props.surface === "website" &&
+                  {props.accountLinks &&
+                  props.surface === "website" &&
                   !props.isHome &&
                   props.homeHost ? (
                     <a
@@ -1219,7 +1223,10 @@ function CheckoutGift(props: CheckoutPageClientProps) {
                       Give signed in
                     </a>
                   ) : null}
-                  {props.surface === "website" && props.isHome && !email ? (
+                  {props.accountLinks &&
+                  props.surface === "website" &&
+                  props.isHome &&
+                  !email ? (
                     <Link
                       className="self-start text-sm underline"
                       href={signInHref}
@@ -1234,7 +1241,10 @@ function CheckoutGift(props: CheckoutPageClientProps) {
                   {CHECKOUT_WORDS.checkingPayment}
                 </p>
               ) : null}
-              {!heldReading && config.state === "ready" && signInFirst ? (
+              {props.accountLinks &&
+              !heldReading &&
+              config.state === "ready" &&
+              signInFirst ? (
                 <Link
                   className="self-start text-sm underline"
                   href={signInHref}
@@ -1264,7 +1274,7 @@ function CheckoutGift(props: CheckoutPageClientProps) {
                     coverFees={coverFees}
                     mode={mode}
                     sourceSiteId={sourceSiteId}
-                    signInHref={signInHref}
+                    signInHref={props.accountLinks ? signInHref : null}
                     guestInstead={guestInstead}
                     onGuest={() => setMode("guest")}
                     heldOutcome={held}

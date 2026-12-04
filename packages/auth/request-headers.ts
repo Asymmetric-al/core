@@ -117,6 +117,13 @@ export interface VerifiedNameFacts {
   nameGeneration?: number;
 }
 
+export const CORE_NAME_TENANT = "core";
+
+export function setCoreNameHeader(headers: Headers): void {
+  if (isServeUnderPathsEnabled())
+    headers.set(NAME_TENANT_HEADER, CORE_NAME_TENANT);
+}
+
 export function setVerifiedNameHeaders(
   headers: Headers,
   { nameTenantId, nameGeneration }: VerifiedNameFacts,
@@ -143,6 +150,7 @@ export function readNameTenantState(headers: {
   if (!isServeUnderPathsEnabled()) return { kind: "off" };
   const value = headers.get(NAME_TENANT_HEADER);
   if (value === null) return { kind: "absent" };
+  if (value === CORE_NAME_TENANT) return { kind: "off" };
   return NAME_TENANT_ID.test(value)
     ? { kind: "valid", tenantId: value }
     : { kind: "invalid" };

@@ -69,7 +69,6 @@ type Handler = (request: Request, route?: Route) => Promise<Response>;
 type Link = { selector: string; verifier: string };
 type Browser = { cookies: Map<string, string>; jar: Map<string, string> };
 
-const ORIGIN = "http://localhost:3000";
 const phrase = () => `d3 ${randomBytes(12).toString("base64url")} phrase`;
 const visitor = () => `198.18.${randomInt(0, 256)}.${randomInt(1, 255)}`;
 const browser = (): Browser => ({ cookies: new Map(), jar: new Map() });
@@ -159,10 +158,14 @@ describe.skipIf(!READY)(
       vi.unstubAllGlobals();
     });
 
-    const names = () => ({
-      "x-asym-name-tenant": f.tenantA,
-      "x-asym-name-generation": String(f.g.A),
+    const roleOf = (base: string) => (base === "/admin" ? "staff" : "donor");
+    const origin = (base: string) =>
+      `http://${base === "/admin" ? f.core.staff : f.core.donor_account}`;
+    const names = (base: string) => ({
+      "x-asym-role-class": roleOf(base),
+      "x-asym-name-tenant": "core",
     });
+    const entrySite = () => `asym-entry-site=v1.${f.sites[f.tenantA]}.`;
 
     async function login(email: string) {
       const { rows } = await f.admin.query<{
@@ -295,19 +298,19 @@ describe.skipIf(!READY)(
         keep(
           who,
           await doorwayGet(
-            new Request(`${ORIGIN}${base}/auth/link/${link.selector}`, {
-              headers: names(),
+            new Request(`${origin(base)}${base}/auth/link/${link.selector}`, {
+              headers: names(base),
             }),
             route(link),
           ),
         );
       h.jar = who.jar;
       const response = await doorwayPost(
-        new Request(`${ORIGIN}${base}/auth/link/${link.selector}`, {
+        new Request(`${origin(base)}${base}/auth/link/${link.selector}`, {
           method: "POST",
           headers: {
-            ...names(),
-            origin: ORIGIN,
+            ...names(base),
+            origin: origin(base),
             "sec-fetch-site": "same-origin",
             "content-type": "application/x-www-form-urlencoded",
             "x-forwarded-for": visitor(),
@@ -354,13 +357,13 @@ describe.skipIf(!READY)(
       h.jar = who.jar;
       h.sent.length = 0;
       const answer = await askChange(
-        new Request(`${ORIGIN}/admin/api/auth/email-change`, {
+        new Request(`${origin("/admin")}/admin/api/auth/email-change`, {
           method: "POST",
           headers: {
             "content-type": "application/json",
             "x-forwarded-for": visitor(),
             "x-asym-front-visitor": visitor(),
-            ...names(),
+            ...names("/admin"),
           },
           body: JSON.stringify({
             currentPassword: person.password,
@@ -399,12 +402,14 @@ describe.skipIf(!READY)(
       ).toBe("refused");
 
       const email = address("reg");
-      const request = new Request(`${ORIGIN}/api/auth/registration`, {
+      const request = new Request(`${origin("")}/api/auth/registration`, {
         method: "POST",
         headers: {
           "content-type": "application/json",
           "x-forwarded-for": visitor(),
-          ...names(),
+          "x-asym-front-visitor": visitor(),
+          cookie: entrySite(),
+          ...names(""),
         },
         body: JSON.stringify({ email }),
       });

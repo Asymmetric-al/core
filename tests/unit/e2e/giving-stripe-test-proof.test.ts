@@ -296,7 +296,6 @@ const CASES = [
   "C17 two tabs with one gift make one payment @level2",
   "C24 a declined card keeps the payment open, and a good card on the same payment in the same tab is received with no second request @level2",
   "C24 a card that asks for a check is received once the check passes, and the run records whether the check left the page @level2",
-  "C30 a signed-in gift on the home is received @level2",
   "C31 a typed amount is the amount charged, and a reload after success shows the same thank-you @level2",
 ];
 
@@ -767,13 +766,13 @@ describe("AL-2681 L3 and M5: a green proof means Core recorded every payment, on
 });
 
 describe("AL-2681 M2: a green proof says which cases ran", () => {
-  it("the runner's eight cases are the spec's eight Level 2 cases, each named by one prefix", () => {
+  it("the runner's seven cases are the spec's seven Level 2 cases, each named by one prefix", () => {
     const spec = readFileSync("tests/e2e/guest-giving.spec.ts", "utf8");
     const titles = [...spec.matchAll(/test\(\s*"(C\d\d [^"]*@level2)"/g)].map(
       (match) => match[1]!,
     );
-    expect(titles).toHaveLength(8);
-    expect(LEVEL_2_CASES).toHaveLength(8);
+    expect(titles).toHaveLength(7);
+    expect(LEVEL_2_CASES).toHaveLength(7);
     for (const title of titles)
       expect(
         LEVEL_2_CASES.filter(
@@ -804,16 +803,16 @@ describe("AL-2681 M2: a green proof says which cases ran", () => {
     const h = harness("ready", "pass", {
       db: dbReadback([paidRow()]),
       intents: { acct_1ProofA1: [succeeded()] },
-      report: report({ C30: [] }),
+      report: report({ C31: [] }),
     });
     expect(await main([], opted(), h.deps)).toBe(1);
     const cases = h.manifest().cases ?? [];
     expect(cases.map((entry) => entry.case)).toEqual([...LEVEL_2_CASES]);
-    expect(cases.find((entry) => entry.case === "C30")).toMatchObject({
+    expect(cases.find((entry) => entry.case === "C31")).toMatchObject({
       results: [],
       passed: false,
     });
-    expect(h.manifest().failure).toMatch(/C30 did not run/);
+    expect(h.manifest().failure).toMatch(/C31 did not run/);
   });
 
   it("a case that ran twice or did not pass fails the run", () => {
@@ -831,7 +830,7 @@ describe("AL-2681 M2: a green proof says which cases ran", () => {
         ]),
       ).problems,
     ).toEqual([
-      expect.stringMatching(/C99 another case @level2.*not one of the eight/),
+      expect.stringMatching(/C99 another case @level2.*not one of the seven/),
     ]);
     expect(caseResults(null).problems).toEqual([
       expect.stringMatching(/Playwright's report is missing/),

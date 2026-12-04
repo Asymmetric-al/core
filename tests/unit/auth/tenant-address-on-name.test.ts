@@ -141,11 +141,12 @@ describe("on: what is refused before any session read", () => {
 });
 
 describe("on: the helpers carry the sub-role, never an ID", () => {
-  it("strips /~<sub-role> from the route pathname, and nothing else", () => {
+  it("strips /~<sub-role> and Core's organization-ID prefix from the route pathname, and nothing else", () => {
     expect(address.stripTenantAddress("/~finance/gifts")).toBe("/gifts");
     expect(address.stripTenantAddress("/~finance")).toBe("/");
     expect(address.stripTenantAddress("/gifts")).toBe("/gifts");
-    expect(address.stripTenantAddress(`/${TA}/gifts`)).toBe(`/${TA}/gifts`);
+    expect(address.stripTenantAddress(`/${TA}/gifts`)).toBe("/gifts");
+    expect(address.stripTenantAddress(`/gifts/${TA}`)).toBe(`/gifts/${TA}`);
   });
 
   it("adds a /~<sub-role> prefix inside the segment, and nothing for an empty one", () => {
