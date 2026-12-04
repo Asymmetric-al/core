@@ -36,6 +36,7 @@ describe.skipIf(!ADMIN_URL)(
   () => {
     const db = new pg.Client({ connectionString: ADMIN_URL });
     const sides: MailSide[] = [];
+    const users: string[] = [];
     const side = async (label: string) => {
       const made = await mailSide(db, label);
       sides.push(made);
@@ -88,6 +89,15 @@ describe.skipIf(!ADMIN_URL)(
       vi.unstubAllGlobals();
       try {
         if (sides.length > 0) await removeMailSides(db, sides);
+        if (users.length > 0) {
+          await db.query(
+            "DELETE FROM public.profiles WHERE id = ANY($1::uuid[])",
+            [users],
+          );
+          await db.query("DELETE FROM auth.users WHERE id = ANY($1::uuid[])", [
+            users,
+          ]);
+        }
       } finally {
         try {
           await releaseMailPart(db);
@@ -159,6 +169,72 @@ describe.skipIf(!ADMIN_URL)(
       expect(await recordsOf(db, s.tenant)).toEqual([
         expect.objectContaining({ purpose: "test_send", status: "suppressed" }),
       ]);
+    });
+
+    it("a test send to an address held only on the linked profile of a donor who asked for no contact makes no call", async () => {
+      const s = await side("TestSendProfile");
+      const user = randomUUID();
+      users.push(user);
+      await db.query(
+        "INSERT INTO auth.users (id, email, email_confirmed_at) VALUES ($1, $2, now())",
+        [user, s.email],
+      );
+      await db.query(
+        "INSERT INTO public.profiles (id, email) VALUES ($1, $2) ON CONFLICT (id) DO NOTHING",
+        [user, s.email],
+      );
+      await db.query(
+        "UPDATE public.donors SET email = NULL, profile_id = $2, do_not_contact = true WHERE id = $1",
+        [s.donor, user],
+      );
+      const p = provider();
+      const outcome = await deliverMail(
+        mailClient(serviceClient(ADMIN_URL)),
+        testSend(s, randomUUID()),
+        mailDeps(ADMIN_URL, p.send),
+      );
+      expect(p.calls).toHaveLength(0);
+      expect(outcome).toMatchObject({
+        called: false,
+        status: "suppressed",
+        errorCode: "do_not_contact",
+      });
+    });
+
+    it("a test send to an address two donors share, the one who asked for no contact holding it on a linked profile, makes no call", async () => {
+      const s = await side("TestSendShared");
+      const user = randomUUID();
+      users.push(user);
+      await db.query(
+        "INSERT INTO auth.users (id, email, email_confirmed_at) VALUES ($1, $2, now())",
+        [user, s.email.toUpperCase()],
+      );
+      await db.query(
+        "INSERT INTO public.profiles (id, email) VALUES ($1, $2) ON CONFLICT (id) DO NOTHING",
+        [user, s.email.toUpperCase()],
+      );
+      const party = randomUUID();
+      await db.query(
+        "INSERT INTO public.parties (id, tenant_id, display_name) VALUES ($1, $2, 'Giver Shared Two')",
+        [party, s.tenant],
+      );
+      await db.query(
+        `INSERT INTO public.donors (tenant_id, party_id, name, profile_id, do_not_contact)
+         VALUES ($1, $2, 'Giver Shared Two', $3, true)`,
+        [s.tenant, party, user],
+      );
+      const p = provider();
+      const outcome = await deliverMail(
+        mailClient(serviceClient(ADMIN_URL)),
+        testSend(s, randomUUID()),
+        mailDeps(ADMIN_URL, p.send),
+      );
+      expect(p.calls).toHaveLength(0);
+      expect(outcome).toMatchObject({
+        called: false,
+        status: "suppressed",
+        errorCode: "do_not_contact",
+      });
     });
 
     it("an operator notification's record names the notification and the recipient's profile, and its key is the notification's", async () => {
