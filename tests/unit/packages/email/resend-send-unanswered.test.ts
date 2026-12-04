@@ -1,0 +1,126 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { sendEmail } from "../../../../packages/email/resend";
+
+const mockCreateResendClientInstance = vi.hoisted(() => vi.fn());
+
+vi.mock("../../../../packages/email/resend/sdk", () => ({
+  createResendClientInstance: mockCreateResendClientInstance,
+}));
+
+const BASE_SEND = {
+  to: { email: "to@example.com" },
+  from: { email: "from@example.com" },
+  subject: "Hello",
+  html: "<p>Hi</p>",
+  idempotencyKey: "tenant-1/unanswered",
+};
+
+const refusal = (statusCode: number) => ({
+  data: null,
+  error: { name: "validation_error", message: "Refused.", statusCode },
+});
+
+describe("AL-2681 P3 F3: the transport reports the attempts for a key that ended without an answer", () => {
+  beforeEach(() => {
+    mockCreateResendClientInstance.mockReset();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("a timeout, then a 401: the refusal reports the attempt that had no answer", async () => {
+    vi.spyOn(AbortSignal, "timeout").mockReturnValueOnce(AbortSignal.abort());
+    const send = vi
+      .fn()
+      .mockRejectedValueOnce(
+        Object.assign(new Error("This operation was aborted"), {
+          headers: { "retry-after": "0" },
+        }),
+      )
+      .mockResolvedValueOnce(refusal(401));
+    mockCreateResendClientInstance.mockReturnValue({ emails: { send } });
+
+    const result = await sendEmail("re_test_key", BASE_SEND);
+
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(result).toMatchObject({
+      success: false,
+      providerStatus: 401,
+      retryCount: 1,
+      unansweredAttempts: 1,
+    });
+  });
+
+  it("a network failure and a 503, then a 422: both earlier attempts are reported", async () => {
+    const send = vi
+      .fn()
+      .mockRejectedValueOnce(
+        Object.assign(new Error("fetch failed"), {
+          headers: { "retry-after": "0" },
+        }),
+      )
+      .mockResolvedValueOnce({
+        data: null,
+        error: {
+          name: "internal_server_error",
+          message: "Unavailable.",
+          statusCode: 503,
+          retryAfter: 0,
+        },
+      })
+      .mockResolvedValueOnce(refusal(422));
+    mockCreateResendClientInstance.mockReturnValue({ emails: { send } });
+
+    const result = await sendEmail("re_test_key", BASE_SEND);
+
+    expect(send).toHaveBeenCalledTimes(3);
+    expect(result).toMatchObject({
+      success: false,
+      providerStatus: 422,
+      retryCount: 2,
+      unansweredAttempts: 2,
+    });
+  });
+
+  it("a 429, then a 422: the provider answered every attempt, so none is reported", async () => {
+    const send = vi
+      .fn()
+      .mockResolvedValueOnce({
+        data: null,
+        error: {
+          name: "rate_limit_exceeded",
+          message: "Slow down.",
+          statusCode: 429,
+          retryAfter: 0,
+        },
+      })
+      .mockResolvedValueOnce(refusal(422));
+    mockCreateResendClientInstance.mockReturnValue({ emails: { send } });
+
+    const result = await sendEmail("re_test_key", BASE_SEND);
+
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(result).toMatchObject({
+      success: false,
+      providerStatus: 422,
+      retryCount: 1,
+      unansweredAttempts: 0,
+    });
+  });
+
+  it("a 422 on the first attempt reports none", async () => {
+    const send = vi.fn().mockResolvedValueOnce(refusal(422));
+    mockCreateResendClientInstance.mockReturnValue({ emails: { send } });
+
+    const result = await sendEmail("re_test_key", BASE_SEND);
+
+    expect(result).toMatchObject({
+      success: false,
+      providerStatus: 422,
+      retryCount: 0,
+      unansweredAttempts: 0,
+    });
+  });
+});

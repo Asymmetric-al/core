@@ -315,6 +315,84 @@ describe("contribution operations action executor", () => {
 
   it.each([
     {
+      status: "unknown",
+      message:
+        "The earlier send of this receipt ended without an answer from the provider, so whether it reached the donor is not known. This action sent nothing; check the email send log for this gift.",
+    },
+    {
+      status: "in_progress",
+      message:
+        "This receipt is being sent now, so this action sent nothing. Reload to see whether it went out.",
+    },
+    {
+      status: "bounced",
+      message:
+        "This receipt bounced or was reported as spam, so this action sent nothing. Check the email send log for this gift.",
+    },
+  ])(
+    "AL-2681 P3 Q1: a receipt answered $status is refused 409 with what happened, and writes no audit",
+    async ({ status, message }) => {
+      const sendReceipt = vi
+        .fn()
+        .mockResolvedValue({ status, sendLogId: "send_1" });
+      const appendAuditEvent = vi.fn().mockResolvedValue("audit_1");
+      const loadContributionDetail = vi
+        .fn()
+        .mockResolvedValue(makeCanonicalContribution());
+
+      await expect(
+        executeContributionAction({
+          tenantId: "tenant_1",
+          actorProfileId: "profile_1",
+          actorPermissions: [],
+          actorCapabilities: ["contributions.manage_receipts"],
+          sourceSurface: "contribution_hub",
+          contributionId: "donation_1",
+          actionType: "resend_receipt",
+          payload: { stagedGiftId: "staged_1" },
+          dependencies: {
+            sendReceipt,
+            appendAuditEvent,
+            loadContributionDetail,
+          },
+        }),
+      ).rejects.toMatchObject({ status: 409, message });
+      expect(sendReceipt).toHaveBeenCalledOnce();
+      expect(appendAuditEvent).not.toHaveBeenCalled();
+    },
+  );
+
+  it("AL-2681 P3 Q1: a receipt already sent is answered already_sent, audited, and nothing is sent again", async () => {
+    const sendReceipt = vi
+      .fn()
+      .mockResolvedValue({ status: "already_sent", sendLogId: "send_1" });
+    const appendAuditEvent = vi.fn().mockResolvedValue("audit_1");
+    const loadContributionDetail = vi
+      .fn()
+      .mockResolvedValue(makeCanonicalContribution());
+
+    const result = await executeContributionAction({
+      tenantId: "tenant_1",
+      actorProfileId: "profile_1",
+      actorPermissions: [],
+      actorCapabilities: ["contributions.manage_receipts"],
+      sourceSurface: "contribution_hub",
+      contributionId: "donation_1",
+      actionType: "resend_receipt",
+      payload: { stagedGiftId: "staged_1" },
+      dependencies: { sendReceipt, appendAuditEvent, loadContributionDetail },
+    });
+
+    expect(result.providerOutcome).toEqual({
+      provider: "resend",
+      status: "already_sent",
+      referenceId: "send_1",
+    });
+    expect(appendAuditEvent).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    {
       actionType: "resend_receipt" as const,
       actorCapabilities: ["contributions.manage_receipts"],
       dependencies: {
