@@ -111,6 +111,41 @@ refuses because the earlier call is still inside those ten minutes makes no
 call, and the notification is put back, due eleven minutes later, without
 counting an attempt.
 
+Sign-in links and their notices go through the same gateway, by
+`packages/api/src/identity/auth-mail-store.ts`, under the organization's auth
+sender. Each message is one `email_send_logs` record of its own purpose:
+`auth_recovery`, `auth_registration`, `auth_invitation`,
+`auth_address_change_current` and `auth_address_change_new` come from one
+auth request (source kind `auth_request`), and `auth_address_changed`, the
+notice to the old address, from the change itself (source kind
+`address_change`). Recovery, registration, the current address of a change
+and the notice name the login. An invitation names the inviting staff member,
+and the new address of a change the person asking, as `typed` recipients: the
+address lives only for the send and no record, stored error text or log line
+holds it. The mail schedule never takes up an auth record.
+
+An invitation takes the transactional rule, do-not-contact included, over
+every donor of the organization reachable at the address, by the donor's own
+address or by its linked profile's; the profile read selects ids only, and
+the donors are then read inside the organization. Every other auth message
+refuses only on a hard suppression in the organization (bounce, spam
+complaint, or a manual block). What a refusal leaves:
+
+- An invitation refused before its link is issued leaves a `suppressed`
+  record and the invitation row with no link. Both invite routes answer `201` with
+  `delivery: "not-mailed"` and a `reason`: `do_not_contact`, `suppressed`, or
+  `unavailable` when the mail could not be sent. The members screen and the
+  worker record's invite dialog say which, in the alert that says nothing was
+  mailed. Staff revoke it and invite again once the reason is gone; the new
+  invitation is mailed.
+- A change of sign-in e-mail refused at the current address leaves that
+  record and sends nothing; one refused at the new address leaves that record
+  and still mails the current one.
+- Recovery and registration refused before the link is issued leave no record:
+  no login may be known yet, and a record never holds an address.
+- Anything the gateway refuses or fails after the link is issued is a record
+  like every other sender's.
+
 `POST /api/email/webhooks/resend` verifies Svix signatures before branching by
 event type and persisting event/suppression/inbound metadata.
 
@@ -280,6 +315,10 @@ set `staged_gifts.receipt_status = 'suppressed'`; correction notices log a
 - `sendEveNotificationEmail` — the assistant's operator notifications by email
   (`packages/api/src/eve/notifications/delivery.ts`): hard suppressions only
   (bounce, spam complaint, manual block).
+- Sign-in links and notices (`packages/api/src/identity/auth-mail-store.ts`):
+  invitations take the transactional rule, do-not-contact included, over every
+  donor reachable at the address; recovery, registration, a change of sign-in
+  e-mail and its notice refuse on hard suppressions only.
 
 ### Not yet gated (must gate when built)
 
