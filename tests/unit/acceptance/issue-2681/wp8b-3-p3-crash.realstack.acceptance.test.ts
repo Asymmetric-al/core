@@ -11,6 +11,7 @@ import {
   noAnswer,
   provider,
   recordsOf,
+  refused,
   removeMailSides,
   serviceClient,
   type MailSide,
@@ -265,6 +266,83 @@ describe.skipIf(!ADMIN_URL)(
       expect(staff.calls[0]!.options.idempotencyKey).toBe(
         `${record.idempotency_key}/after/${record.id}`,
       );
+    });
+
+    it("F3: a refusal on a repeat never reads failed: a record taken back after a call that had no answer gets 401, reads unknown (refused_after_unanswered) under its own key, the gift stays pending, and a staff send answers unknown with no call", async () => {
+      const s = await side("RefusedOnRepeat");
+      const record = await ended(s);
+      await age(record.id, "submitting", 60, 30);
+      const p = provider([refused(401)]);
+      await mailPart(mailDeps(ADMIN_URL, p.send));
+      const calls = callsFor(p, s);
+      expect(calls).toHaveLength(1);
+      expect(calls[0]!.options.idempotencyKey).toBe(record.idempotency_key);
+      expect(await recordsOf(db, s.tenant)).toMatchObject([
+        {
+          id: record.id,
+          status: "unknown",
+          error_code: "refused_after_unanswered",
+        },
+      ]);
+      expect((await giftReceipt(db, s.gift)).receipt_status).toBe("pending");
+      const staff = provider();
+      const answer = await send(s, mailDeps(ADMIN_URL, staff.send));
+      expect(answer.status).toBe("unknown");
+      expect(staff.calls).toHaveLength(0);
+      expect(await recordsOf(db, s.tenant)).toHaveLength(1);
+    });
+
+    it("F3: a local refusal on a repeat reads unknown too, and so does a first call's refusal after an attempt the transport reports unanswered; a refusal whose every attempt was answered still reads failed", async () => {
+      const local = await side("LocalOnRepeat");
+      const localRecord = await ended(local);
+      await age(localRecord.id, "submitting", 60, 30);
+      const p = provider([
+        {
+          ...refused(422),
+          providerStatus: undefined,
+          providerErrorName: undefined,
+          refusedLocally: true,
+        },
+      ]);
+      await mailPart(mailDeps(ADMIN_URL, p.send));
+      expect(callsFor(p, local)).toHaveLength(1);
+      expect((await recordsOf(db, local.tenant))[0]).toMatchObject({
+        id: localRecord.id,
+        status: "unknown",
+        error_code: "refused_after_unanswered",
+      });
+
+      const timedOut = await side("TimedOutThenRefused");
+      const first = await send(
+        timedOut,
+        mailDeps(
+          ADMIN_URL,
+          provider([{ ...refused(401), retryCount: 1, unansweredAttempts: 1 }])
+            .send,
+        ),
+      );
+      expect(first.status).toBe("unknown");
+      expect((await recordsOf(db, timedOut.tenant))[0]).toMatchObject({
+        status: "unknown",
+        error_code: "refused_after_unanswered",
+      });
+      expect((await giftReceipt(db, timedOut.gift)).receipt_status).toBe(
+        "pending",
+      );
+
+      const answered = await side("AnsweredThenRefused");
+      const second = await send(
+        answered,
+        mailDeps(
+          ADMIN_URL,
+          provider([{ ...refused(422), retryCount: 1, unansweredAttempts: 0 }])
+            .send,
+        ),
+      );
+      expect(second.status).toBe("failed");
+      expect((await recordsOf(db, answered.tenant))[0]).toMatchObject({
+        status: "failed",
+      });
     });
 
     it("p3-crash (Q2), a changed address: the rebuilt request is not the stored one, so nothing is called, the record becomes unknown and the gift stays pending", async () => {
