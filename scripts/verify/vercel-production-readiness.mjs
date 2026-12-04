@@ -102,16 +102,10 @@ const stampKey = (key) =>
     "must be at least 32 UTF-8 bytes",
     (value) => Buffer.byteLength(value, "utf8") >= 32,
   );
-const authLinkKey = required(
-  "SUPABASE_SECRET_KEY",
-  "must start with sb_secret_",
-  hasPrefix("sb_secret_"),
-);
 const pathRequirements = {
-  admin: [stampKey("FRONT_STAMP_KEY"), authLinkKey],
-  missionary: [stampKey("FRONT_STAMP_KEY"), authLinkKey],
+  admin: [stampKey("FRONT_STAMP_KEY")],
+  missionary: [stampKey("FRONT_STAMP_KEY")],
   donor: [
-    authLinkKey,
     stampKey("FRONT_STAMP_KEY_ADMIN"),
     stampKey("FRONT_STAMP_KEY_MISSIONARY"),
     required(
@@ -131,6 +125,11 @@ const COMMON_REQUIRED_ENV = [
   required("NEXT_PUBLIC_SUPABASE_URL", "must be a URL", isUrl),
   required("NEXT_PUBLIC_SUPABASE_ANON_KEY"),
   required("SUPABASE_SERVICE_ROLE_KEY"),
+  required(
+    "SUPABASE_SECRET_KEY",
+    "must start with sb_secret_",
+    hasPrefix("sb_secret_"),
+  ),
   required("NEXT_PUBLIC_APP_URL", "must be a URL", isUrl),
   required("NEXT_PUBLIC_SITE_URL", "must be a URL", isUrl),
   required("NEXT_PUBLIC_MAIN_DOMAIN"),
