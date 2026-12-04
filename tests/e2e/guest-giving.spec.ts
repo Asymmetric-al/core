@@ -789,20 +789,17 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
     await expect(page.getByText(WORDS.claim)).toHaveCount(0);
   });
 
-  test("a hand-off from a website to the home finds the account surface closed: the page offers no sign-in, no e-mail field and no payment, and sign-in on the home answers 404 with no session (AL-2671 N5 part 2 PR 1; PR 2 carries the gift through Core's sign-in)", async ({
+  test("the website offers no signed-in giving, and the same gift on the organization's home finds the account surface closed: no sign-in, no e-mail field and no payment, and sign-in on the home answers 404 with no session (AL-2671 N5 part 2 PR 1; PR 2 carries the gift through Core's sign-in)", async ({
     page,
   }) => {
-    await page.goto(
-      checkoutUrl(world.hosts.siteA, `fund_id=${world.funds.A1}&amount=29`),
-    );
-    const handOff = page.getByRole("link", { name: "Give signed in" });
-    await expect(handOff).toBeVisible();
-    const target = new URL((await handOff.getAttribute("href"))!);
-    expect(target.host).toBe(world.hosts.homeA);
+    const query = `fund_id=${world.funds.A1}&amount=29`;
+    await page.goto(checkoutUrl(world.hosts.siteA, query));
+    await expect(page.getByLabel("Email")).toBeVisible();
+    await expect(
+      page.getByRole("link", { name: "Give signed in" }),
+    ).toHaveCount(0);
     const posts = donatePosts(page);
-    await page.goto(
-      `${origin(world.hosts.homeA)}${target.pathname}${target.search}`,
-    );
+    await page.goto(checkoutUrl(world.hosts.homeA, query));
     await expect(page.getByText(WORDS.configUnavailable)).toBeVisible();
     await expect(
       page.getByRole("link", { name: "Sign in to give from your account" }),
