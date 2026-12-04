@@ -1,0 +1,212 @@
+import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+
+import pg from "pg";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import { claimSql } from "../issue-2676/site-fixture";
+import { fixtureSessionId } from "../shared/provider-session";
+import {
+  ADMIN_URL,
+  IN_MIGRATE_JOB,
+  fixtureIds,
+  fixtureSql,
+  migration,
+  who,
+  type Ids,
+} from "./harness";
+import { insertRelease } from "./public-admission-fixture";
+
+it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
+  expect(ADMIN_URL).toBeTruthy(),
+);
+
+const RESERVED = ["care", "funds", "projects", "workers"] as const;
+
+const RESERVED_LIVE_HEADS = `select pg_catalog.count(*)::int as heads
+   from public.site_release_heads
+  where status = 'live'
+    and doc_kind = 'page'
+    and pg_catalog.split_part(path, '/', 2) in ('care', 'funds', 'projects', 'workers')`;
+
+const NOTICE =
+  /^(\d+) live page heads sit under care, funds, projects or workers: left in place, never admitted\.$/;
+
+type Outcome = { code: string | null; message: string; hint: string | null };
+
+describe.skipIf(!ADMIN_URL)(
+  "AL-2680 WP7 4c: the migration over a live page head under a name it reserves (real database, rolled back)",
+  { timeout: 120_000 },
+  () => {
+    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const id: Ids = fixtureIds();
+    const dev = who(id, "UST", "mST", "TA");
+    const site = randomUUID();
+    const host = `reserved.${id.TA}.example.org`;
+    const notices: string[] = [];
+    let workersHead = "";
+    let workersRelease = "";
+    let expected = 0;
+    let applied: unknown = "not run";
+
+    const file = migration("_wp7_4c_public_admission");
+    const text = readFileSync(file, "utf8");
+
+    const admit = async (path: string) => {
+      await db.query("savepoint admit");
+      try {
+        await db.query("set local role anon");
+        return (
+          await db.query(
+            "select tenant_id, release_id from public.admit_public_request($1, $2)",
+            [host, path],
+          )
+        ).rows;
+      } finally {
+        await db.query("rollback to savepoint admit");
+      }
+    };
+
+    const republish = async (slug: string): Promise<Outcome> => {
+      await db.query("savepoint publish");
+      try {
+        const session = await fixtureSessionId(db, "authenticated", id.UST);
+        await db.query("set local role authenticated");
+        await db.query(
+          `select set_config('request.jwt.claims', $1, true),
+                  set_config('request.jwt.claim.sub', '', true),
+                  set_config('request.headers', $2, true)`,
+          [
+            JSON.stringify({
+              session_id: session,
+              sub: id.UST,
+              role: "authenticated",
+            }),
+            JSON.stringify(dev.headers),
+          ],
+        );
+        await db.query(
+          `select public.request_site_publish(
+             $1::uuid, $2::uuid, $3::uuid, $4::uuid, $5, 'standard',
+             null::uuid, null::uuid, '{}'::uuid[], '{}'::uuid[],
+             null::uuid, null::timestamptz, 'listed', 'en')`,
+          [id.TA, site, randomUUID(), randomUUID(), slug],
+        );
+        return { code: null, message: "", hint: null };
+      } catch (error) {
+        const e = error as { code?: string; message?: string; hint?: string };
+        return {
+          code: e.code ?? null,
+          message: e.message ?? String(error),
+          hint: e.hint ?? null,
+        };
+      } finally {
+        await db.query("rollback to savepoint publish");
+      }
+    };
+
+    beforeAll(async () => {
+      await db.connect();
+      db.on("notice", (notice) => notices.push(notice.message ?? ""));
+      await db.query("begin");
+      await db.query(fixtureSql(id));
+      await db.query(
+        "insert into public.sites (id, tenant_id, name, is_default, status) values ($1, $2, 'Reserved', false, 'active')",
+        [site, id.TA],
+      );
+      await db.query(claimSql({ host, tenant: id.TA, site }));
+
+      for (const statement of text.matchAll(/^-- {3}(DROP FUNCTION .+;)$/gm))
+        await db.query(statement[1]!);
+      const before = readFileSync(migration("_wp7_3_publish_commands"), "utf8");
+      const normaliser =
+        /CREATE FUNCTION private\.normalize_site_page_path\(p_slug TEXT\)[\s\S]*?\n\$\$;/.exec(
+          before,
+        )![0];
+      await db.query(
+        normaliser.replace("CREATE FUNCTION", "CREATE OR REPLACE FUNCTION"),
+      );
+
+      const publisher = { user: id.UST, assignment: id.mST };
+      for (const path of ["/about-us", "/workers"]) {
+        const release = await insertRelease(db, publisher, {
+          tenant: id.TA,
+          site,
+          path,
+          kind: "page",
+        });
+        if (path === "/workers") workersRelease = release;
+      }
+      workersHead = (
+        await db.query<{ id: string }>(
+          "select id from public.site_release_heads where release_id = $1",
+          [workersRelease],
+        )
+      ).rows[0]!.id;
+      expected = (await db.query<{ heads: number }>(RESERVED_LIVE_HEADS))
+        .rows[0]!.heads;
+
+      expect(text.match(/^BEGIN;$/gm)).toHaveLength(1);
+      expect(text.match(/^COMMIT;$/gm)).toHaveLength(1);
+      notices.length = 0;
+      applied = await db
+        .query(text.replace(/^BEGIN;$/m, "").replace(/^COMMIT;$/m, ""))
+        .then(
+          () => null,
+          (error: Error) => error,
+        );
+    }, 120_000);
+
+    afterAll(async () => {
+      await db.query("rollback").catch(() => undefined);
+      await db.end();
+    });
+
+    it("applies without raising and reports the live heads under those names with a NOTICE", () => {
+      expect(applied).toBeNull();
+      expect(expected).toBeGreaterThanOrEqual(1);
+      const counted = notices
+        .map((message) => NOTICE.exec(message))
+        .filter((match) => match !== null);
+      expect(counted, notices.join("\n")).toHaveLength(1);
+      expect(Number(counted[0]![1])).toBe(expected);
+    });
+
+    it("leaves the head live on its release", async () => {
+      const { rows } = await db.query(
+        "select status, release_id, path from public.site_release_heads where id = $1",
+        [workersHead],
+      );
+      expect(rows).toEqual([
+        { status: "live", release_id: workersRelease, path: "/workers" },
+      ]);
+    });
+
+    it("does not admit the page at /workers, and still admits /about-us on the same Site (guard)", async () => {
+      expect(await admit("/workers")).toEqual([]);
+      expect(await admit("/about-us")).toEqual([
+        { tenant_id: id.TA, release_id: expect.any(String) },
+      ]);
+    });
+
+    it.each(RESERVED)(
+      "the normaliser refuses %s, alone and with a deeper segment",
+      async (name) => {
+        const { rows } = await db.query(
+          "select private.normalize_site_page_path($1) as alone, private.normalize_site_page_path($1 || '/x') as deeper",
+          [name],
+        );
+        expect(rows).toEqual([{ alone: null, deeper: null }]);
+      },
+    );
+
+    it("a republish of the page at /workers answers invalid_page_path; about-us is not refused at its address (guard)", async () => {
+      expect(await republish("workers")).toEqual({
+        code: "22023",
+        message: "Page address is invalid or reserved",
+        hint: "invalid_page_path",
+      });
+      expect((await republish("about-us")).hint).not.toBe("invalid_page_path");
+    });
+  },
+);

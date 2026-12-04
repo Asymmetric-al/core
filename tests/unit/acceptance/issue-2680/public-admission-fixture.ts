@@ -107,9 +107,9 @@ export type Seeded = {
   feeFund: string;
 };
 
-async function insertRelease(
+export async function insertRelease(
   db: pg.Client,
-  id: AdmissionIds,
+  id: Pick<AdmissionIds, "user" | "assignment">,
   page: Omit<Page, "path"> & {
     path: string | null;
     kind: "page" | "navigation";
