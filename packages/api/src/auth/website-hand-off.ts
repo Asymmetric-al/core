@@ -1,4 +1,9 @@
 import {
+  coreHostText,
+  isCoreDevelopmentHost,
+  isCoreName,
+} from "@asym/auth/core-names";
+import {
   isOrganizationNameRequest,
   isSessionRootPath,
   organizationNameRefusalResponse,
@@ -20,6 +25,12 @@ const DESTINATIONS: Readonly<Record<string, string>> = {
   login: "/login",
   portal: "/donor-dashboard",
 };
+
+const LOCAL_CORE_DONOR_ORIGIN = "http://localhost:3000";
+
+type Env = Record<string, string | undefined>;
+
+export type WebsiteAccountDestination = "login" | "portal";
 
 export interface EntrySite {
   readonly siteId: string;
@@ -191,4 +202,82 @@ export async function handOffReturnGET(request: Request): Promise<Response> {
     return coreRedirect(FALLBACK);
   }
   return coreRedirect(binding.returnUrl);
+}
+
+function configuredDonorAddress(env: Env): string | null {
+  const configured = [env.NEXT_PUBLIC_DONOR_URL, env.DONOR_APP_URL]
+    .map((value) => value?.trim() ?? "")
+    .find((value) => value !== "");
+  if (configured) return configured;
+  const production = env.VERCEL_PROJECT_PRODUCTION_URL?.trim();
+  if (production) return `https://${production}`;
+  return env.NODE_ENV === "development" ? LOCAL_CORE_DONOR_ORIGIN : null;
+}
+
+export function coreDonorOrigin(env: Env = process.env): string | null {
+  const address = configuredDonorAddress(env);
+  if (!address) return null;
+  let url: URL;
+  try {
+    url = new URL(address);
+  } catch {
+    return null;
+  }
+  if (url.username !== "" || url.password !== "") return null;
+  const host = coreHostText(url.host);
+  const secure =
+    url.protocol === "https:" ||
+    (url.protocol === "http:" && isCoreDevelopmentHost(host));
+  if (!secure || !isCoreName(url.host, env)) return null;
+  return url.origin;
+}
+
+export function websiteAccountHref(input: {
+  host: string;
+  siteId: string | null;
+  to: WebsiteAccountDestination;
+  returnUrl?: string | null;
+  env?: Env;
+}): string | null {
+  const env = input.env ?? process.env;
+  if (isCoreName(input.host, env)) return DESTINATIONS[input.to]!;
+  const siteId = input.siteId?.toLowerCase() ?? "";
+  if (!CANONICAL_UUID.test(siteId)) return null;
+  const origin = coreDonorOrigin(env);
+  if (!origin) return null;
+  const params = new URLSearchParams({ site: siteId, to: input.to });
+  const returnUrl = publicReturnUrl(input.returnUrl);
+  if (returnUrl) params.set("return", returnUrl);
+  return `${origin}/auth/hand-off?${params.toString()}`;
+}
+
+type VerifiedHostRow = {
+  site_id?: unknown;
+  surfaces?: unknown;
+  state?: unknown;
+};
+
+export async function readWebsiteSiteId(host: string): Promise<string | null> {
+  if (!host) return null;
+  try {
+    const client = createAnonymousClient();
+    if (!client) return null;
+    const { data, error } = await client.rpc("resolve_verified_host", {
+      p_host: host,
+    });
+    if (error || !Array.isArray(data) || data.length !== 1) return null;
+    const row = data[0] as VerifiedHostRow;
+    if (
+      row.state !== "active" ||
+      !Array.isArray(row.surfaces) ||
+      !row.surfaces.includes("website") ||
+      typeof row.site_id !== "string" ||
+      !CANONICAL_UUID.test(row.site_id)
+    ) {
+      return null;
+    }
+    return row.site_id;
+  } catch {
+    return null;
+  }
 }

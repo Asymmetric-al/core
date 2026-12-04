@@ -1,5 +1,7 @@
 import { TenantLink as Link } from "@asym/auth/tenant-navigation";
 
+import type { ReactNode } from "react";
+
 interface FooterLink {
   label: string;
   href: string;
@@ -14,10 +16,6 @@ const footerSections: FooterSection[] = [
   {
     title: "Organization",
     links: [{ label: "Where We Work", href: "/where-we-work" }],
-  },
-  {
-    title: "Giving",
-    links: [{ label: "Donor Portal", href: "/donor-dashboard" }],
   },
 ];
 
@@ -134,7 +132,35 @@ const legalLinks = [
   { label: "Source & License", href: "/help/about" },
 ];
 
-export function Footer() {
+const FOOTER_LINK_CLASS =
+  "hover:text-invert-foreground transition-colors touch-target inline-flex items-center gap-2";
+
+export function FooterLinkSection({ title, links }: FooterSection) {
+  return (
+    <div>
+      <h2 className="font-semibold text-xs uppercase tracking-widest mb-4 sm:mb-6 lg:mb-8 text-invert-foreground/75">
+        {title}
+      </h2>
+      <ul className="space-y-3 sm:space-y-4 text-sm font-medium text-invert-foreground/85">
+        {links.map((link) => (
+          <li key={link.href + link.label}>
+            {link.href.startsWith("/") ? (
+              <Link href={link.href} className={FOOTER_LINK_CLASS}>
+                {link.label}
+              </Link>
+            ) : (
+              <a href={link.href} className={FOOTER_LINK_CLASS}>
+                {link.label}
+              </a>
+            )}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+export function Footer({ giving }: { giving?: ReactNode }) {
   return (
     <footer className="bg-invert text-invert-foreground py-12 sm:py-16 lg:py-24 border-t border-invert-foreground/5">
       <div className="container-responsive">
@@ -155,24 +181,9 @@ export function Footer() {
           </div>
 
           {footerSections.map((section) => (
-            <div key={section.title}>
-              <h2 className="font-semibold text-xs uppercase tracking-widest mb-4 sm:mb-6 lg:mb-8 text-invert-foreground/75">
-                {section.title}
-              </h2>
-              <ul className="space-y-3 sm:space-y-4 text-sm font-medium text-invert-foreground/85">
-                {section.links.map((link) => (
-                  <li key={link.href + link.label}>
-                    <Link
-                      href={link.href}
-                      className="hover:text-invert-foreground transition-colors touch-target inline-flex items-center gap-2"
-                    >
-                      {link.label}
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            </div>
+            <FooterLinkSection key={section.title} {...section} />
           ))}
+          {giving}
 
           <div>
             {socialLinks.length > 0 && (

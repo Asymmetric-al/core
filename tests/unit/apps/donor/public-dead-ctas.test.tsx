@@ -18,14 +18,14 @@ function hrefsOf(html: string) {
 }
 
 describe("public footer", () => {
-  it("links only to pages that exist, once each", () => {
-    render(<Footer />);
+  it("links only to pages that exist, once each, and the Donor Portal only through the slot the website fills", () => {
+    render(<Footer giving={<a href="/slot">Slot</a>} />);
     const hrefs = screen
       .getAllByRole("link")
       .map((link) => link.getAttribute("href"));
     expect(hrefs).toEqual([
       "/where-we-work",
-      "/donor-dashboard",
+      "/slot",
       "https://asymmetric.al/",
       "/privacy",
       "/terms",
@@ -36,15 +36,13 @@ describe("public footer", () => {
 });
 
 describe("the donor not-found pages", () => {
-  it.each([
-    ["the app's not-found page", GlobalNotFound],
-    ["the public not-found page", PublicPageNotFound],
-  ] as const)(
-    "%s offers the donor portal, not a deleted page",
-    (_name, Page) => {
-      expect(hrefsOf(renderToStaticMarkup(<Page />))).toEqual([
-        "/donor-dashboard",
-      ]);
-    },
-  );
+  it("the app's not-found page offers the donor portal, not a deleted page", () => {
+    expect(hrefsOf(renderToStaticMarkup(<GlobalNotFound />))).toEqual([
+      "/donor-dashboard",
+    ]);
+  });
+
+  it("the public not-found page carries no static link: its portal link streams in from the website's one helper", () => {
+    expect(hrefsOf(renderToStaticMarkup(<PublicPageNotFound />))).toEqual([]);
+  });
 });
