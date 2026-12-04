@@ -536,7 +536,7 @@ export class QueryBuilder {
       }
       case "funds": {
         if (
-          this.columns === "id, missionary_id" &&
+          this.columns === "id, name, system_purpose, missionary_id" &&
           (state.failFundWorkers ?? 0) > 0
         ) {
           state.failFundWorkers! -= 1;

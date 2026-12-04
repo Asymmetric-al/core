@@ -252,7 +252,9 @@ describe("AL-2678 r2a last round L2: the worker a receipt names through a fund i
     expect(namesOf(state.snapshots[0]!.content)).toEqual([[W, "Cedar"]]);
     const ops = state.ops!;
     const insertAt = ops.indexOf("insert contribution_adjustments");
-    const fundsAt = ops.indexOf("select funds id, missionary_id");
+    const fundsAt = ops.indexOf(
+      "select funds id, name, system_purpose, missionary_id",
+    );
     const namesAt = ops.indexOf("select missionaries id, worker_public_name");
     expect([insertAt > -1, fundsAt > -1, namesAt > -1]).toEqual([
       true,

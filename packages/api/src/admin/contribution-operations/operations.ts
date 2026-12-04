@@ -25,7 +25,10 @@ import {
   validateReceiptDeliverySelection,
 } from "./receipt-delivery";
 import { loadLineBasedRefundApprovalBlock } from "./store";
-import { loadWorkerPublicNames } from "./worker-public-names";
+import {
+  loadFundPublicNames,
+  loadWorkerPublicNames,
+} from "./worker-public-names";
 import { mailClient, repairMailGift } from "../../email/gateway";
 import {
   receiptRecipientDonorId,
@@ -46,6 +49,7 @@ import type { ContributionDetail } from "./detail-read-model";
 import type {
   ReceiptDeliveryOutcome,
   ReceiptDeliverySelection,
+  ReceiptPublicNames,
   ReceiptSnapshotContentV1,
   TenantReceiptDeliveryPolicyRow,
 } from "./receipt-delivery";
@@ -1050,7 +1054,7 @@ async function loadReceiptWorkerPublicNames(input: {
   tenantId: string;
   before: ContributionDetail;
   effectiveValues: ContributionAdjustmentEffectiveValues;
-}): Promise<ReadonlyMap<string, string | null>> {
+}): Promise<ReceiptPublicNames> {
   const corrected = input.effectiveValues.designationLines ?? [];
   const fundIds = uniqueReferenceIds([
     input.before.effective.fundId,
@@ -1062,7 +1066,7 @@ async function loadReceiptWorkerPublicNames(input: {
     fundIds.length > 0
       ? await input.supabaseAdmin
           .from("funds")
-          .select("id, missionary_id")
+          .select("id, name, system_purpose, missionary_id")
           .eq("tenant_id", input.tenantId)
           .in("id", fundIds)
       : { data: [], error: null };
@@ -1070,17 +1074,46 @@ async function loadReceiptWorkerPublicNames(input: {
     fundsResult.error,
     "Failed to load the funds an updated receipt can name.",
   );
+  const funds = ((fundsResult.data ?? []) as JsonRecord[]).flatMap((row) => {
+    const id = asString(row.id);
+    return id
+      ? [
+          {
+            id,
+            name: asString(row.name),
+            systemPurpose: asString(row.system_purpose),
+            missionaryId: asString(row.missionary_id),
+          },
+        ]
+      : [];
+  });
 
-  return loadWorkerPublicNames(input.supabaseAdmin, input.tenantId, [
-    input.before.effective.missionaryId,
-    ...input.before.designations.lines.map((line) => line.missionaryId),
-    input.effectiveValues.missionaryId,
-    ...corrected.map((line) => line.missionaryId),
-    ...((fundsResult.data ?? []) as JsonRecord[]).map((row) =>
-      asString(row.missionary_id),
+  const workers = await loadWorkerPublicNames(
+    input.supabaseAdmin,
+    input.tenantId,
+    [
+      input.before.effective.missionaryId,
+      ...input.before.designations.lines.map((line) => line.missionaryId),
+      input.effectiveValues.missionaryId,
+      ...corrected.map((line) => line.missionaryId),
+      ...funds.map((fund) => fund.missionaryId),
+    ],
+  );
+  return {
+    workers,
+    funds: await loadFundPublicNames(
+      input.supabaseAdmin,
+      input.tenantId,
+      funds,
+      workers,
     ),
-  ]);
+  };
 }
+
+const NO_PUBLIC_NAMES: ReceiptPublicNames = {
+  workers: new Map(),
+  funds: new Map(),
+};
 
 function summarizeEffectiveDetail(detail: ContributionDetail) {
   return {
@@ -1897,7 +1930,7 @@ export async function applyContributionCorrection(input: {
     }
   }
 
-  const workerPublicNames =
+  const publicNames =
     receiptAffected && deliverySelection && deliverySelection.choice !== "defer"
       ? await loadReceiptWorkerPublicNames({
           supabaseAdmin: input.supabaseAdmin,
@@ -1905,7 +1938,7 @@ export async function applyContributionCorrection(input: {
           before,
           effectiveValues,
         })
-      : new Map<string, string | null>();
+      : NO_PUBLIC_NAMES;
 
   const deliveryBlock = async (
     selection: ReceiptDeliverySelection,
@@ -1937,7 +1970,7 @@ export async function applyContributionCorrection(input: {
   const replay = async (
     adjustmentId: string,
     current: ContributionDetail = before,
-    names: ReadonlyMap<string, string | null> = workerPublicNames,
+    names: ReceiptPublicNames = publicNames,
   ) => {
     let detail = current;
     let detailNames = names;
@@ -1978,7 +2011,7 @@ export async function applyContributionCorrection(input: {
               requested: requestedDelivery ?? deliverySelection,
               snapshotContent: buildReceiptSnapshotContent({
                 detail,
-                workerPublicNames: detailNames,
+                publicNames: detailNames,
                 affectedFields,
                 adjustmentId,
               }),
@@ -2081,7 +2114,7 @@ export async function applyContributionCorrection(input: {
             before: current,
             effectiveValues,
           })
-        : workerPublicNames;
+        : publicNames;
     const replayed = await replay(raced.id, current, currentNames);
     return {
       ...replayed,
@@ -2106,7 +2139,7 @@ export async function applyContributionCorrection(input: {
         requested: requestedDelivery ?? deliverySelection,
         snapshotContent: buildReceiptSnapshotContent({
           detail: after,
-          workerPublicNames,
+          publicNames,
           affectedFields,
           adjustmentId,
         }),

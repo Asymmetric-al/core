@@ -68,7 +68,10 @@ function snapshotSourceDetail(): ReceiptSnapshotSourceDetail {
 function snapshotContent(): ReceiptSnapshotContentV1 {
   return buildReceiptSnapshotContent({
     detail: snapshotSourceDetail(),
-    workerPublicNames: WORKER_PUBLIC_NAMES,
+    publicNames: {
+      workers: WORKER_PUBLIC_NAMES,
+      funds: new Map([["fund-1", "Clean <Water> Initiative"]]),
+    },
     affectedFields: ["amount", "designation"],
     adjustmentId: "adj-1",
     now: new Date("2026-06-01T12:00:00.000Z"),

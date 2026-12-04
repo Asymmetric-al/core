@@ -1,6 +1,7 @@
 import { FIRST_RECEIPT_NOT_GONE_REASON } from "./catalog";
 import { ApiHttpError } from "../../shared/http-errors";
 import { isRecord } from "../../shared/json-coerce";
+import { SHARED_GENERAL_FUND_NAME } from "../contribution-shared/row-contract";
 
 import type { ContributionAdjustmentEffectiveValues } from "../contribution-shared/effective-values";
 
@@ -344,9 +345,14 @@ export interface ReceiptSnapshotSourceDetail {
   };
 }
 
+export interface ReceiptPublicNames {
+  workers: ReadonlyMap<string, string | null>;
+  funds: ReadonlyMap<string, string>;
+}
+
 export function buildReceiptSnapshotContent(input: {
   detail: ReceiptSnapshotSourceDetail;
-  workerPublicNames: ReadonlyMap<string, string | null>;
+  publicNames: ReceiptPublicNames;
   affectedFields: string[];
   adjustmentId: string | null;
   now?: Date;
@@ -369,10 +375,12 @@ export function buildReceiptSnapshotContent(input: {
       id: line.id,
       amountCents: line.amountCents,
       fundId: line.fundId,
-      fundName: line.fundName,
+      fundName: line.fundId
+        ? (input.publicNames.funds.get(line.fundId) ?? SHARED_GENERAL_FUND_NAME)
+        : line.fundName,
       missionaryId: line.missionaryId,
       missionaryName: line.missionaryId
-        ? (input.workerPublicNames.get(line.missionaryId) ?? null)
+        ? (input.publicNames.workers.get(line.missionaryId) ?? null)
         : null,
       memo: line.memo,
     })),
