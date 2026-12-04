@@ -44,8 +44,14 @@ export function ledgerProblems(ledger) {
     if (entry === null || typeof entry !== "object")
       return [`${where}: must be an object`];
     const problems = TEXT_FIELDS.filter(
-      (field) => typeof entry[field] !== "string" || entry[field].trim() === "",
-    ).map((field) => `${where}: ${field} must be a non-empty string`);
+      (field) =>
+        typeof entry[field] !== "string" ||
+        (field !== "replacement" && entry[field].trim() === ""),
+    ).map((field) =>
+      field === "replacement"
+        ? `${where}: replacement must be a string`
+        : `${where}: ${field} must be a non-empty string`,
+    );
     if (!LEDGER_CLASSES.includes(entry.class))
       problems.push(
         `${where}: class must be one of ${LEDGER_CLASSES.join(", ")}`,

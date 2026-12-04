@@ -1,0 +1,71 @@
+{
+  "version": 1,
+  "gaps": [
+    {
+      "key": "src/admin/contribution-shared/effective-values.ts#deriveEffectiveContribution:if-true:if ( values . designationLines !== undefined ) { effectiveDesignationLines = values . designationLines ; }",
+      "operator": "if-true",
+      "original": "values.designationLines !== undefined",
+      "replacement": "true",
+      "outcome": "not-judged",
+      "law": "contribution.effective.read-order-independent",
+      "class": "owner-question",
+      "reason": "The change lets a correction without lines clear the replacement lines of an earlier one. The fold replaces the whole line array with the latest correction's lines; ADR-CD-004 rules out replacing a whole line array, and no accepted text says which lines this legacy fold owes, so no law asserts them. The change stays independent of read order, which is all the laws ask of lines.",
+      "reference": "#2973; docs/features/mission-control/contribution-detail/docs/adr/0004-adjustment-records-for-corrections.md: \"Never patch settled money, replace a whole line array\""
+    },
+    {
+      "key": "src/admin/contribution-shared/effective-values.ts#deriveEffectiveContribution:if-false:if ( values . designationLines !== undefined ) { effectiveDesignationLines = values . designationLines ; }",
+      "operator": "if-false",
+      "original": "values.designationLines !== undefined",
+      "replacement": "false",
+      "outcome": "not-judged",
+      "law": "contribution.effective.read-order-independent",
+      "class": "owner-question",
+      "reason": "The change ignores every correction's replacement lines. Which lines are in effect after a designation correction on a gift not yet on postings is not decided by accepted text: ADR-CD-004 rules out whole-array replacement and states per-line postings as the model. The result stays independent of read order.",
+      "reference": "#2973; docs/features/mission-control/contribution-detail/docs/adr/0004-adjustment-records-for-corrections.md: \"Never patch settled money, replace a whole line array\""
+    },
+    {
+      "key": "src/admin/contribution-shared/effective-values.ts#deriveEffectiveContribution:binary-swap:if ( values . designationLines !== undefined ) { effectiveDesignationLines = values . designationLines ; }",
+      "operator": "binary-swap",
+      "original": "!==",
+      "replacement": "===",
+      "outcome": "not-judged",
+      "law": "contribution.effective.read-order-independent",
+      "class": "owner-question",
+      "reason": "The change sets the lines from corrections that carry none. As with the other line mutants, no accepted text says which lines this fold owes, and the result stays independent of read order.",
+      "reference": "#2973; docs/features/mission-control/contribution-detail/docs/adr/0004-adjustment-records-for-corrections.md: \"Never patch settled money, replace a whole line array\""
+    },
+    {
+      "key": "src/admin/contribution-shared/effective-values.ts#deriveEffectiveContribution:if-false:if ( effectiveDesignationLines ) { changedFields . push ( \"designationLines\" ) ; }",
+      "operator": "if-false",
+      "original": "effectiveDesignationLines",
+      "replacement": "false",
+      "outcome": "not-judged",
+      "law": "contribution.effective.read-order-independent",
+      "class": "owner-question",
+      "reason": "The change stops listing designation lines as changed. The fold never sees the staged lines, so whether replacement lines differ from them is not something it can decide, and no accepted text says the summary must list a line replacement. contribution.effective.changed-fields-match covers the scalar fields only.",
+      "reference": "#2973; openspec/specs/contribution-operations/spec.md § Contribution Corrections Preserve Money And Identity Truth: \"the original gift remains explainable through before/after summary\""
+    },
+    {
+      "key": "src/admin/contribution-shared/effective-values.ts#deriveEffectiveContribution:delete-call:changedFields . push ( \"designationLines\" ) ;",
+      "operator": "delete-call",
+      "original": "changedFields.push(\"designationLines\");",
+      "replacement": ";",
+      "outcome": "not-judged",
+      "law": "contribution.effective.read-order-independent",
+      "class": "owner-question",
+      "reason": "Same question as the guard above: whether a line replacement must appear in the changed-field summary is not stated by accepted text, and the fold cannot compare replacement lines with the staged ones.",
+      "reference": "#2973; openspec/specs/contribution-operations/spec.md § Contribution Corrections Preserve Money And Identity Truth: \"the original gift remains explainable through before/after summary\""
+    },
+    {
+      "key": "src/admin/contribution-shared/effective-values.ts#deriveEffectiveContribution:field-drop:return { effective , effectiveDesignationLines , changedFields , materiallyDiffers : changedFields . length > 0 , } ;~2",
+      "operator": "field-drop",
+      "original": "effectiveDesignationLines",
+      "replacement": "",
+      "outcome": "not-judged",
+      "law": "contribution.effective.read-order-independent",
+      "class": "owner-question",
+      "reason": "The change drops the replacement lines from the result. No law asserts which lines the fold returns, because ADR-CD-004 rules out whole-array replacement and no accepted text states what this legacy fold owes for lines; the result stays independent of read order.",
+      "reference": "#2973; docs/features/mission-control/contribution-detail/docs/adr/0004-adjustment-records-for-corrections.md: \"Never patch settled money, replace a whole line array\""
+    }
+  ]
+}

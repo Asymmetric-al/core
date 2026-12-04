@@ -368,6 +368,17 @@ describe("the gap ledger is checked for form and for laws that exist", () => {
     expect(await problemsOf(root)).toEqual([]);
   });
 
+  it("accepts the empty replacement of a mutant that drops code", async () => {
+    const root = repository({
+      "packages/p/tests/oracles/money.oracle.gaps.json": ledger({
+        ...entry,
+        operator: "field-drop",
+        replacement: "",
+      }),
+    });
+    expect(await problemsOf(root)).toEqual([]);
+  });
+
   it("refuses a class outside the four", async () => {
     const root = repository({
       "packages/p/tests/oracles/money.oracle.gaps.json": ledger({
