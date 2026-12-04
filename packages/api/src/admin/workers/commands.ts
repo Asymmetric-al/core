@@ -1,5 +1,4 @@
 import { hasContextCapability } from "@asym/auth/context";
-import { isServeUnderPathsEnabled } from "@asym/database/app-base-path";
 import { NextResponse } from "next/server";
 
 import {
@@ -311,10 +310,8 @@ export const POST_INVITE = withWorkersWrite(
       if (!prepared.ok) return prepared.response;
       if (prepared.row.has_login) return workerError("HAS_LOGIN");
       const { email, reason } = prepared.body;
-      const ready = isServeUnderPathsEnabled()
-        ? await readyToInvite(request, auth.tenantId, "missionary")
-        : null;
-      if (ready && "refusal" in ready)
+      const ready = await readyToInvite(request, auth.tenantId, "missionary");
+      if ("refusal" in ready)
         return NextResponse.json(ready.refusal.body, {
           status: ready.refusal.status,
           headers: INVITATION_HEADERS,
@@ -346,29 +343,20 @@ export const POST_INVITE = withWorkersWrite(
         email,
         expiresAt: parsed.data.expires_at,
       };
-      if (ready) {
-        const outcome = await mailInvitationLink({
-          tenantId: auth.tenantId,
-          email,
-          role: "missionary",
-          invitation: {
-            selector: parsed.data.selector,
-            verifier: parsed.data.verifier,
-            expiresAt: parsed.data.expires_at,
-          },
-          visitor: visitorAddress(request),
-          sender: ready.sender,
-        });
-        return NextResponse.json(
-          { invitation, delivery: deliveryOf(outcome) },
-          { status: 201, headers: INVITATION_HEADERS },
-        );
-      }
-      return NextResponse.json(
-        {
-          invitation,
-          invitePath: `/invite/${parsed.data.selector}#${parsed.data.verifier}`,
+      const outcome = await mailInvitationLink({
+        tenantId: auth.tenantId,
+        email,
+        role: "missionary",
+        invitation: {
+          selector: parsed.data.selector,
+          verifier: parsed.data.verifier,
+          expiresAt: parsed.data.expires_at,
         },
+        visitor: visitorAddress(request),
+        sender: ready.sender,
+      });
+      return NextResponse.json(
+        { invitation, delivery: deliveryOf(outcome) },
         { status: 201, headers: INVITATION_HEADERS },
       );
     },

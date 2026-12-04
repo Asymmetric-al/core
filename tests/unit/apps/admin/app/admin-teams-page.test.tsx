@@ -257,7 +257,7 @@ describe("Members screen", () => {
     "with the switch %s, says the invitation was emailed and shows no link, and says so plainly when the email did not go (AL-2671 N4 2b; base: the dialog showed a link to copy)",
     async (_mode, value, base) => {
       vi.stubEnv("CORE_SERVE_UNDER_PATHS", value);
-      vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
+      vi.stubEnv("CORE_APP_BASE_PATH", base);
       let delivery: "mailed" | "not-mailed" = "mailed";
       fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
         if (
@@ -330,7 +330,7 @@ describe("Members screen", () => {
     "with the switch %s, says the invitation was emailed only when it was, gives the failure guidance when it was not, and announces a sent invitation in a status region mounted empty before the submit (items 34, 35)",
     async (_mode, value, base) => {
       vi.stubEnv("CORE_SERVE_UNDER_PATHS", value);
-      vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
+      vi.stubEnv("CORE_APP_BASE_PATH", base);
       let delivery: "mailed" | "not-mailed" = "mailed";
       fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
         if (
