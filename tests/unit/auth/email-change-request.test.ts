@@ -8,6 +8,8 @@ const h = vi.hoisted(() => ({
   send: vi.fn(),
   take: vi.fn(),
   suppressed: vi.fn(),
+  refuse: vi.fn(),
+  deliver: vi.fn(),
   lease: vi.fn(),
   extend: vi.fn(),
   release: vi.fn(),
@@ -46,7 +48,6 @@ vi.mock("../../../packages/api/src/auth/password", async (importActual) => ({
 vi.mock("../../../packages/api/src/auth/auth-mail", async (importActual) => ({
   ...(await importActual<Record<string, unknown>>()),
   readAuthSender: h.sender,
-  sendAuthMail: h.send,
 }));
 vi.mock("../../../packages/api/src/identity/protected-links", () => ({
   takeLinkIssuance: h.take,
@@ -58,7 +59,8 @@ vi.mock("../../../packages/api/src/identity/protected-links", () => ({
   readLoginLinkEpoch: h.epoch,
 }));
 vi.mock("../../../packages/api/src/identity/auth-mail-store", () => ({
-  hasHardSuppression: h.suppressed,
+  refuseAuthMail: h.refuse,
+  deliverAuthMail: h.deliver,
 }));
 
 import {
@@ -147,6 +149,23 @@ beforeEach(() => {
   h.send.mockResolvedValue(true);
   h.take.mockResolvedValue(true);
   h.suppressed.mockResolvedValue(false);
+  h.refuse.mockReset();
+  h.refuse.mockImplementation(
+    async (request: { tenantId: string; recipient: { email: string } }) =>
+      (await h.suppressed(request.tenantId, request.recipient.email))
+        ? { status: "suppressed", recordId: "r" }
+        : null,
+  );
+  h.deliver.mockReset();
+  h.deliver.mockImplementation(
+    async (
+      request: { tenantId: string; recipient: { email: string } },
+      mail: unknown,
+    ) =>
+      (await h.suppressed(request.tenantId, request.recipient.email))
+        ? { status: "suppressed" }
+        : { status: (await h.send(request, mail)) ? "sent" : "failed" },
+  );
   h.lease.mockResolvedValue(LEASE);
   h.extend.mockResolvedValue(true);
   h.release.mockResolvedValue(undefined);
@@ -191,7 +210,7 @@ describe("AL-2671 N4 2c (ruling D3), amended by N5 part 2: asking to change a lo
     expect(response.status).toBe(200);
     await runAfter();
     const url = new URL(
-      /open this link: (\S+)/.exec(h.send.mock.calls[0]![2].text)![1]!,
+      /open this link: (\S+)/.exec(h.send.mock.calls[0]![1].text)![1]!,
     );
     expect(url.pathname.startsWith("/auth/link/")).toBe(true);
   });
@@ -390,24 +409,35 @@ describe("AL-2671 N4 2c (ruling D3), amended by N5 part 2: asking to change a lo
       newEmail: "next@example.test",
     });
     expect(h.send).toHaveBeenCalledTimes(2);
-    const sends = h.send.mock.calls.map(([sender, to, mail, key]) => ({
-      sender,
-      to,
+    const sends = h.send.mock.calls.map(([request, mail]) => ({
+      request,
       mail,
-      key,
     }));
-    expect(sends.map((send) => send.to)).toEqual([
+    expect(sends.map((send) => send.request.recipient.email)).toEqual([
       CURRENT,
       "next@example.test",
     ]);
+    expect(sends[0]!.request.requestId).toMatch(/^[0-9a-f-]{36}$/);
     for (const [index, side] of [
       [0, "current"],
       [1, "fresh"],
     ] as const) {
       const send = sends[index]!;
       const link = issued[side];
-      expect(send.sender).toEqual(SENDER);
-      expect(send.key).toBe(`auth-link:${link.selector}`);
+      expect(send.request).toEqual({
+        tenantId: TENANT,
+        purpose:
+          side === "current"
+            ? "auth_address_change_current"
+            : "auth_address_change_new",
+        requestId: sends[0]!.request.requestId,
+        recipient: {
+          kind: side === "current" ? "login" : "typed",
+          id: USER,
+          email: side === "current" ? CURRENT : "next@example.test",
+        },
+      });
+      expect(JSON.stringify(send.request)).not.toContain(link.selector);
       const url = new URL(/open this link: (\S+)/.exec(send.mail.text)![1]!);
       expect(url.origin).toBe("https://a.example.test");
       expect(url.pathname).toBe(`/admin/auth/link/${link.selector}`);
@@ -455,6 +485,12 @@ describe("AL-2671 N4 2c (ruling D3), amended by N5 part 2: asking to change a lo
       expect(h.issue, why).not.toHaveBeenCalled();
       expect(h.send, why).not.toHaveBeenCalled();
     }
+    expect(h.refuse).toHaveBeenCalledWith({
+      tenantId: TENANT,
+      purpose: "auth_address_change_current",
+      requestId: expect.stringMatching(/^[0-9a-f-]{36}$/),
+      recipient: { kind: "login", id: USER, email: CURRENT },
+    });
   });
 
   it("mails the current address alike, and the new address nothing, when the new address is suppressed in the organization or another member's live request holds it; the request is issued so it can never complete (R3)", async () => {
@@ -497,20 +533,30 @@ describe("AL-2671 N4 2c (ruling D3), amended by N5 part 2: asking to change a lo
       expect(h.issue.mock.calls[0]![0], why).toMatchObject({ deliverNew });
       const issued = h.issue.mock.calls[0]![0];
       const sends = h.send.mock.calls;
-      const toCurrent = sends.filter(([, to]) => to === CURRENT);
+      const toCurrent = sends.filter(
+        ([request]) => request.recipient.email === CURRENT,
+      );
       expect(toCurrent, why).toHaveLength(1);
-      const mail = toCurrent[0]![2] as { subject: string; text: string };
+      const mail = toCurrent[0]![1] as { subject: string; text: string };
       currentMails.push(
         `${mail.subject}|${mail.text
           .replace(issued.current.selector, "S")
           .replace(/#v1\.[A-Za-z0-9_-]{43}/, "#V")}`,
       );
       expect(
-        sends.filter(([, to]) => to === "next@example.test"),
+        sends.filter(
+          ([request]) => request.recipient.email === "next@example.test",
+        ),
         why,
       ).toHaveLength(why === "an address that can be changed to" ? 1 : 0);
     }
     expect(new Set(currentMails).size).toBe(1);
+    expect(h.refuse).toHaveBeenCalledWith({
+      tenantId: TENANT,
+      purpose: "auth_address_change_new",
+      requestId: expect.stringMatching(/^[0-9a-f-]{36}$/),
+      recipient: { kind: "typed", id: USER, email: "next@example.test" },
+    });
   });
 
   it("answers a signed-in person the surface does not admit as the surface answers any such person, before any password is checked, and issues and mails nothing (R9)", async () => {

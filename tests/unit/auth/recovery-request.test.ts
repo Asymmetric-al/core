@@ -10,6 +10,8 @@ const h = vi.hoisted(() => ({
   issue: vi.fn(),
   take: vi.fn(),
   suppressed: vi.fn(),
+  consent: vi.fn(),
+  deliver: vi.fn(),
   admit: vi.fn(),
   lease: vi.fn(),
   extend: vi.fn(),
@@ -30,7 +32,6 @@ vi.mock("../../../packages/api/src/auth/website-hand-off", () => ({
 vi.mock("../../../packages/api/src/auth/auth-mail", async (importActual) => ({
   ...(await importActual<Record<string, unknown>>()),
   readAuthSender: h.sender,
-  sendAuthMail: h.send,
 }));
 vi.mock("../../../packages/api/src/auth/auth-links", () => ({
   generateProviderToken: h.token,
@@ -45,7 +46,8 @@ vi.mock("../../../packages/api/src/identity/protected-links", () => ({
   readSoleRecoveryAssignment: h.sole,
 }));
 vi.mock("../../../packages/api/src/identity/auth-mail-store", () => ({
-  hasHardSuppression: h.suppressed,
+  authMailConsent: h.consent,
+  deliverAuthMail: h.deliver,
 }));
 
 import {
@@ -121,6 +123,16 @@ beforeEach(() => {
   h.take.mockResolvedValue(true);
   h.suppressed.mockResolvedValue(false);
   h.send.mockResolvedValue(true);
+  h.consent.mockReset();
+  h.consent.mockImplementation(
+    async (asked: { tenantId: string; email: string }) => ({
+      allowed: !(await h.suppressed(asked.tenantId, asked.email)),
+    }),
+  );
+  h.deliver.mockReset();
+  h.deliver.mockImplementation(async (request: unknown, mail: unknown) => ({
+    status: (await h.send(request, mail)) ? "sent" : "failed",
+  }));
   h.issue.mockResolvedValue({ host: "a.example.test", expiresAt: "x" });
   for (const level of ["log", "info", "warn", "error"] as const)
     vi.spyOn(console, level).mockImplementation((...args: unknown[]) => {
@@ -195,10 +207,15 @@ describe("AL-2671 N4 2a, amended by N5 part 2: asking for a recovery link on Cor
       recipientEmail: "known@example.test",
       lifetimeSeconds: 1800,
     });
-    const [sender, to, mail, key] = h.send.mock.calls[0]!;
-    expect(sender).toEqual(SENDER);
-    expect(to).toBe("known@example.test");
-    expect(key).toBe(`auth-link:${issued.selector}`);
+    const [request, mail] = h.send.mock.calls[0]!;
+    expect(request).toEqual({
+      tenantId: TENANT,
+      purpose: "auth_recovery",
+      requestId: expect.stringMatching(/^[0-9a-f-]{36}$/),
+      recipient: { kind: "login", id: USER, email: "known@example.test" },
+    });
+    expect(JSON.stringify(request)).not.toContain(issued.selector);
+    expect(mail.subject).toBe("Reset your password");
     const url = /https:\/\/[^\s"<]+/.exec(mail.text)![0];
     const parsed = new URL(url);
     expect(parsed.origin).toBe("https://a.example.test");
@@ -233,9 +250,70 @@ describe("AL-2671 N4 2a, amended by N5 part 2: asking for a recovery link on Cor
     h.suppressed.mockResolvedValue(true);
     const suppressed = await ask("bounced@example.test");
     await settle();
+    expect(h.consent).toHaveBeenCalledWith({
+      tenantId: TENANT,
+      purpose: "auth_recovery",
+      email: "bounced@example.test",
+    });
     expect(h.token).not.toHaveBeenCalled();
-    expect(h.send).not.toHaveBeenCalled();
+    expect(h.issue).not.toHaveBeenCalled();
+    expect(h.deliver).not.toHaveBeenCalled();
     expect(await limited.text()).toBe(await suppressed.text());
+  });
+
+  it("asks consent and mails under the organization the server chose, whatever organization the request names", async () => {
+    const other = "9e9e9e9e-0000-4000-8000-000000000009";
+    h.token.mockResolvedValue({
+      userId: USER,
+      email: "known@example.test",
+      tokenHash: HASH,
+    });
+    await POST(
+      new Request("https://app.asymmetric.al/admin/api/auth/recovery", {
+        method: "POST",
+        headers: {
+          host: "app.asymmetric.al",
+          "content-type": "application/json",
+          "x-asym-role-class": "staff",
+          "x-asym-front-visitor": "198.51.100.23",
+          "x-tenant-id": other,
+          "x-asym-tenant-id": other,
+        },
+        body: JSON.stringify({
+          email: "known@example.test",
+          tenantId: other,
+          tenant_id: other,
+        }),
+      }),
+    );
+    await settle();
+    expect(h.consent.mock.calls[0]![0].tenantId).toBe(TENANT);
+    expect(h.deliver.mock.calls[0]![0].tenantId).toBe(TENANT);
+    expect(JSON.stringify(h.deliver.mock.calls)).not.toContain(other);
+  });
+
+  it("logs no address when the store cannot answer, before or after the link is issued", async () => {
+    h.token.mockResolvedValue({
+      userId: USER,
+      email: "known@example.test",
+      tokenHash: HASH,
+    });
+    h.consent.mockRejectedValueOnce(
+      new Error("consent for known@example.test"),
+    );
+    await ask("known@example.test");
+    await settle();
+    expect(h.token).not.toHaveBeenCalled();
+    h.deliver.mockRejectedValueOnce(
+      new Error("no record for known@example.test"),
+    );
+    await ask("known@example.test");
+    await settle();
+    h.deliver.mockResolvedValueOnce({ status: "failed" });
+    await ask("known@example.test");
+    await settle();
+    expect(logs.length).toBeGreaterThan(0);
+    for (const line of logs) expect(line).not.toContain("known@example.test");
   });
 
   it("asks whether the address belongs to an unprivileged member of this organization before any provider call: anyone else gets no provider call, no record and no mail, and the same answer (fix round F1)", async () => {

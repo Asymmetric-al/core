@@ -8,6 +8,8 @@ const h = vi.hoisted(() => ({
   issue: vi.fn(),
   take: vi.fn(),
   suppressed: vi.fn(),
+  consent: vi.fn(),
+  deliver: vi.fn(),
   admit: vi.fn(),
   sole: vi.fn(),
   entry: vi.fn(),
@@ -28,7 +30,6 @@ vi.mock("../../../packages/api/src/auth/website-hand-off", () => ({
 vi.mock("../../../packages/api/src/auth/auth-mail", async (importActual) => ({
   ...(await importActual<Record<string, unknown>>()),
   readAuthSender: h.sender,
-  sendAuthMail: h.send,
 }));
 vi.mock("../../../packages/api/src/auth/auth-links", () => ({
   generateProviderToken: h.token,
@@ -43,7 +44,8 @@ vi.mock("../../../packages/api/src/identity/protected-links", () => ({
   extendLinkIssuanceLease: h.extend,
 }));
 vi.mock("../../../packages/api/src/identity/auth-mail-store", () => ({
-  hasHardSuppression: h.suppressed,
+  authMailConsent: h.consent,
+  deliverAuthMail: h.deliver,
 }));
 
 import {
@@ -120,6 +122,16 @@ beforeEach(() => {
   h.take.mockResolvedValue(true);
   h.suppressed.mockResolvedValue(false);
   h.send.mockResolvedValue(true);
+  h.consent.mockReset();
+  h.consent.mockImplementation(
+    async (asked: { tenantId: string; email: string }) => ({
+      allowed: !(await h.suppressed(asked.tenantId, asked.email)),
+    }),
+  );
+  h.deliver.mockReset();
+  h.deliver.mockImplementation(async (request: unknown, mail: unknown) => ({
+    status: (await h.send(request, mail)) ? "sent" : "failed",
+  }));
   h.issue.mockResolvedValue({ host: "a.example.test", expiresAt: "x" });
   for (const level of ["log", "info", "warn", "error"] as const)
     vi.spyOn(console, level).mockImplementation((...args: unknown[]) => {
@@ -200,6 +212,14 @@ describe("AL-2671 N4 2b (ruling D4), amended by N5 part 2: asking to register on
     expect(answers[0]!.status).toBe(200);
     await settle();
     expect(h.send).toHaveBeenCalledTimes(2);
+    expect(h.consent).toHaveBeenCalledWith({
+      tenantId: TENANT,
+      purpose: "auth_registration",
+      email: "bounced@example.test",
+    });
+    expect(
+      h.send.mock.calls.map(([request]) => request.recipient.email),
+    ).not.toContain("bounced@example.test");
   });
 
   it("admits the address as a registration on the donor surface before any provider call, then asks the provider for a sign-up token, never with anything the visitor typed but the address", async () => {
@@ -262,10 +282,14 @@ describe("AL-2671 N4 2b (ruling D4), amended by N5 part 2: asking to register on
       recipientEmail: "new@example.test",
       lifetimeSeconds: 1800,
     });
-    const [sender, to, mail, key] = h.send.mock.calls[0]!;
-    expect(sender).toEqual(SENDER);
-    expect(to).toBe("new@example.test");
-    expect(key).toBe(`auth-link:${issued.selector}`);
+    const [request, mail] = h.send.mock.calls[0]!;
+    expect(request).toEqual({
+      tenantId: TENANT,
+      purpose: "auth_registration",
+      requestId: expect.stringMatching(/^[0-9a-f-]{36}$/),
+      recipient: { kind: "login", id: USER, email: "new@example.test" },
+    });
+    expect(JSON.stringify(request)).not.toContain(issued.selector);
     expect(mail.subject).toBe("Finish creating your account");
     const url = /open this link: (\S+)/.exec(mail.text)![1]!;
     expect(mail.html).toContain(`href="${url}"`);

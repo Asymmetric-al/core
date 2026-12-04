@@ -1,12 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({
-  send: vi.fn(),
+  deliver: vi.fn(),
+  refuse: vi.fn(),
   token: vi.fn(),
   home: vi.fn(),
   admit: vi.fn(),
   issue: vi.fn(),
-  suppressed: vi.fn(),
   lease: vi.fn(),
   extend: vi.fn(),
   release: vi.fn(),
@@ -15,7 +15,6 @@ const h = vi.hoisted(() => ({
 
 vi.mock("../../../packages/api/src/auth/auth-mail", async (importActual) => ({
   ...(await importActual<Record<string, unknown>>()),
-  sendAuthMail: h.send,
   readAuthSender: h.sender,
 }));
 vi.mock("../../../packages/api/src/auth/auth-links", () => ({
@@ -29,10 +28,12 @@ vi.mock("../../../packages/api/src/identity/protected-links", () => ({
   releaseLinkIssuanceLease: h.release,
 }));
 vi.mock("../../../packages/api/src/identity/auth-mail-store", () => ({
-  hasHardSuppression: h.suppressed,
+  refuseAuthMail: h.refuse,
+  deliverAuthMail: h.deliver,
 }));
 
 import {
+  deliveryOf,
   mailInvitationLink,
   readyToInvite,
 } from "../../../packages/api/src/auth/invitation-link";
@@ -43,8 +44,10 @@ import {
 
 const TENANT = "1f1e2d3c-4b5a-4968-8776-655443322110";
 const USER = "6b2a1c0d-9e8f-4a7b-8c6d-5e4f3a2b1c0d";
+const STAFF = "5a4b3c2d-1e0f-4a9b-8c7d-6e5f4a3b2c1d";
 const LEASE = "6f1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
 const HASH = "pkce_5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b";
+const ADDRESS = "invitee@example.test";
 const SENDER = {
   apiKey: "re_fixture",
   fromEmail: "care@a.example.test",
@@ -64,7 +67,8 @@ const deliver = (
 ) =>
   mailInvitationLink({
     tenantId: TENANT,
-    email: "invitee@example.test",
+    inviterId: STAFF,
+    email: ADDRESS,
     role: "staff",
     invitation: { ...INVITATION, expiresAt: inDays(3) },
     visitor: "198.51.100.23",
@@ -72,23 +76,30 @@ const deliver = (
     ...overrides,
   });
 
+const refusal = (reason: "suppressed" | "do_not_contact") => ({
+  status: "suppressed",
+  called: false,
+  errorCode: reason,
+  consent: { allowed: false, reason },
+});
+
 const logs: string[] = [];
 
 beforeEach(() => {
   logs.length = 0;
   for (const fn of Object.values(h)) fn.mockReset();
   h.admit.mockResolvedValue(true);
-  h.suppressed.mockResolvedValue(false);
+  h.refuse.mockResolvedValue(null);
   h.lease.mockResolvedValue(LEASE);
   h.extend.mockResolvedValue(true);
   h.release.mockResolvedValue(undefined);
   h.token.mockResolvedValue({
     userId: USER,
-    email: "invitee@example.test",
+    email: ADDRESS,
     tokenHash: HASH,
   });
   h.issue.mockResolvedValue({ host: "a.example.test", expiresAt: "x" });
-  h.send.mockResolvedValue(true);
+  h.deliver.mockResolvedValue({ status: "sent", called: true });
   for (const level of ["log", "info", "warn", "error"] as const)
     vi.spyOn(console, level).mockImplementation((...args: unknown[]) => {
       logs.push(args.map(String).join(" "));
@@ -98,36 +109,45 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("AL-2671 N4 2b (invariants 5, 7 and 12): mailing an invitation on the organization's name", () => {
-  it("admits the address on the stored home name of the invited surface before any provider call, and mails from the organization's sender a doorway link sealed to the invitation itself", async () => {
+describe("AL-2671 N4 2b (invariants 5, 7 and 12), through the mail gateway (AL-2681 P3b-2a): mailing an invitation on the organization's name", () => {
+  it("asks the store whether to refuse before anything is admitted or issued, then mails through it a doorway link sealed to the invitation, as one typed record naming the inviting staff member", async () => {
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
     expect(await deliver()).toBe("sent");
+    const [asked] = h.refuse.mock.calls[0]!;
+    expect(asked).toEqual({
+      tenantId: TENANT,
+      purpose: "auth_invitation",
+      requestId: expect.stringMatching(
+        /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+      ),
+      recipient: { kind: "typed", id: STAFF, email: ADDRESS },
+    });
+    expect(h.refuse.mock.invocationCallOrder[0]!).toBeLessThan(
+      h.admit.mock.invocationCallOrder[0]!,
+    );
     expect(h.admit).toHaveBeenCalledWith(
       { invitation: INVITATION.selector },
       "staff",
       "invitation",
-      "invitee@example.test",
+      ADDRESS,
     );
     expect(h.admit.mock.invocationCallOrder[0]!).toBeLessThan(
       h.token.mock.invocationCallOrder[0]!,
     );
-    expect(h.token).toHaveBeenCalledWith(
-      "signup",
-      "invitee@example.test",
-      "198.51.100.23",
-    );
+    expect(h.token).toHaveBeenCalledWith("signup", ADDRESS, "198.51.100.23");
     const issued = h.issue.mock.calls[0]![0];
     expect(issued).not.toHaveProperty("nameGeneration");
     expect(issued).toMatchObject({
       surface: "staff",
       recipientUserId: USER,
-      recipientEmail: "invitee@example.test",
+      recipientEmail: ADDRESS,
       invitationSelector: INVITATION.selector,
     });
-    const [sender, to, mail, key] = h.send.mock.calls[0]!;
-    expect(sender).toEqual(SENDER);
-    expect(to).toBe("invitee@example.test");
-    expect(key).toBe(`auth-link:${issued.selector}`);
+    const [request, mail] = h.deliver.mock.calls[0]!;
+    expect(request).toEqual(asked);
+    expect(h.extend.mock.invocationCallOrder[0]!).toBeLessThan(
+      h.deliver.mock.invocationCallOrder[0]!,
+    );
     expect(mail.subject).toBe("You’re invited to join Give Hope");
     const url = /open this link: (\S+)/.exec(mail.text)![1]!;
     expect(mail.html).toContain(`href="${url}"`);
@@ -147,9 +167,10 @@ describe("AL-2671 N4 2b (invariants 5, 7 and 12): mailing an invitation on the o
     });
     expect(JSON.parse(sealed!)).toEqual({
       ...INVITATION,
-      email: "invitee@example.test",
+      email: ADDRESS,
     });
     expect(sealed).not.toContain(HASH);
+    expect(JSON.stringify(request)).not.toContain(issued.selector);
     for (const line of logs) {
       expect(line).not.toContain(verifier);
       expect(line).not.toContain(INVITATION.verifier);
@@ -167,14 +188,14 @@ describe("AL-2671 N4 2b (invariants 5, 7 and 12): mailing an invitation on the o
       recipientUserId: null,
     });
     const url = /open this link: (\S+)/.exec(
-      h.send.mock.calls[0]![2].text,
+      h.deliver.mock.calls[0]![1].text,
     )![1]!;
     expect(new URL(url).pathname).toBe(
       `/missionary/auth/link/${issued.selector}`,
     );
   });
 
-  it("lives as long as its invitation, at most seven days, and is not sent when less than a minute is left", async () => {
+  it("lives as long as its invitation, at most seven days, and is not mailed when less than a minute is left", async () => {
     await deliver({ invitation: { ...INVITATION, expiresAt: inDays(3) } });
     expect(h.issue.mock.calls[0]![0].lifetimeSeconds).toBeGreaterThan(
       3 * DAY - 60,
@@ -185,6 +206,7 @@ describe("AL-2671 N4 2b (invariants 5, 7 and 12): mailing an invitation on the o
     await deliver({ invitation: { ...INVITATION, expiresAt: inDays(30) } });
     expect(h.issue.mock.calls[1]![0].lifetimeSeconds).toBe(7 * DAY);
     h.token.mockClear();
+    h.refuse.mockClear();
     expect(
       await deliver({
         invitation: {
@@ -192,36 +214,75 @@ describe("AL-2671 N4 2b (invariants 5, 7 and 12): mailing an invitation on the o
           expiresAt: new Date(Date.now() + 30_000).toISOString(),
         },
       }),
-    ).toBe("not-sent");
+    ).toBe("unavailable");
+    expect(h.refuse).not.toHaveBeenCalled();
     expect(h.token).not.toHaveBeenCalled();
   });
 
-  it("calls the provider for nothing, issues nothing and mails nothing to a hard-suppressed address, to an address not admitted, or while another issuance holds the lease", async () => {
+  it.each(["do_not_contact", "suppressed"] as const)(
+    "answers %s when the store refuses the address before issuance: no provider call, no link and no mail, so the invitation is left with no link",
+    async (reason) => {
+      h.refuse.mockResolvedValueOnce(refusal(reason));
+      expect(await deliver()).toBe(reason);
+      expect(h.admit).not.toHaveBeenCalled();
+      expect(h.lease).not.toHaveBeenCalled();
+      expect(h.token).not.toHaveBeenCalled();
+      expect(h.issue).not.toHaveBeenCalled();
+      expect(h.deliver).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(["do_not_contact", "suppressed"] as const)(
+    "answers %s when the refusal comes only at the send, after the link was issued",
+    async (reason) => {
+      h.deliver.mockResolvedValueOnce(refusal(reason));
+      expect(await deliver()).toBe(reason);
+      expect(h.issue).toHaveBeenCalledOnce();
+    },
+  );
+
+  it("answers unavailable, calling the provider for nothing and mailing nothing, to an address not admitted or while another issuance holds the lease", async () => {
     const cases: Array<() => void> = [
-      () => h.suppressed.mockResolvedValueOnce(true),
       () => h.admit.mockResolvedValueOnce(false),
       () => h.lease.mockResolvedValueOnce(null),
     ];
     for (const arrange of cases) {
       arrange();
-      expect(await deliver()).toBe("not-sent");
+      expect(await deliver()).toBe("unavailable");
     }
     expect(h.token).not.toHaveBeenCalled();
     expect(h.issue).not.toHaveBeenCalled();
-    expect(h.send).not.toHaveBeenCalled();
+    expect(h.deliver).not.toHaveBeenCalled();
   });
 
-  it("answers unavailable when the provider or the send fails, and releases the lease whatever happens", async () => {
+  it("answers unavailable when the provider, the store or the send fails, or the mail is not answered, releases the lease whatever happens, and logs no address", async () => {
     h.token.mockResolvedValueOnce("unavailable");
     expect(await deliver()).toBe("unavailable");
     expect(h.issue).not.toHaveBeenCalled();
-    h.send.mockResolvedValueOnce(false);
+    for (const status of ["failed", "unknown", "submitting", "not_sent"]) {
+      h.deliver.mockResolvedValueOnce({ status, called: true });
+      expect(await deliver()).toBe("unavailable");
+    }
+    h.deliver.mockRejectedValueOnce(new Error(`no record for ${ADDRESS}`));
     expect(await deliver()).toBe("unavailable");
     h.issue.mockRejectedValueOnce(new Error("store down"));
     expect(await deliver()).toBe("unavailable");
-    expect(h.release).toHaveBeenCalledTimes(3);
+    expect(h.release).toHaveBeenCalledTimes(7);
     for (const call of h.release.mock.calls)
-      expect(call).toEqual(["invitee@example.test", LEASE]);
+      expect(call).toEqual([ADDRESS, LEASE]);
+    h.refuse.mockRejectedValueOnce(new Error(`consent for ${ADDRESS}`));
+    expect(await deliver()).toBe("unavailable");
+    for (const line of logs) expect(line).not.toContain(ADDRESS);
+  });
+
+  it("answers staff the delivery and, when nothing was mailed, the reason, which is a fact of the organization's own records", () => {
+    expect(deliveryOf("sent")).toEqual({ delivery: "mailed" });
+    for (const reason of [
+      "suppressed",
+      "do_not_contact",
+      "unavailable",
+    ] as const)
+      expect(deliveryOf(reason)).toEqual({ delivery: "not-mailed", reason });
   });
 });
 
