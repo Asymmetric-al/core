@@ -784,18 +784,13 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
     await expect(page.getByLabel("Email")).toHaveCount(0);
     expect(posts).toEqual([]);
     expect((await stubLog(page)).confirms).toEqual([]);
-    const signIn = await page.request.get(
-      `${origin(world.hosts.homeA)}/login`,
-      {
-        maxRedirects: 0,
-      },
-    );
-    expect(signIn.status()).toBe(404);
-    expect(signIn.headers()["cache-control"]).toBe("no-store");
+    const signIn = await page.goto(`${origin(world.hosts.homeA)}/login`);
+    expect(signIn?.status()).toBe(404);
+    expect(await signIn?.headerValue("cache-control")).toBe("no-store");
     expect(
-      signIn
-        .headersArray()
-        .filter((h) => h.name.toLowerCase() === "set-cookie"),
+      ((await signIn?.headersArray()) ?? []).filter(
+        (h) => h.name.toLowerCase() === "set-cookie",
+      ),
     ).toEqual([]);
   });
 
