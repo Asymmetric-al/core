@@ -327,6 +327,7 @@ export async function removeMailSides(db: pg.Client, sides: MailSide[]) {
   try {
     await db.query("SET LOCAL session_replication_role = replica");
     for (const table of [
+      "account_links",
       "email_events",
       "email_suppressions",
       "staged_gifts",

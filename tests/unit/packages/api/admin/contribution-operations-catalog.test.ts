@@ -5,6 +5,8 @@ import {
   OPERATION_DEFINITIONS,
   contributionActionName,
   contributionActionTitle,
+  giftTakesCorrectedReceipt,
+  isCompletedContributionPaymentStatus,
   operationDefinitionFor,
   parseAmountToCents,
 } from "../../../../../packages/api/src/admin/contribution-operations/catalog";
@@ -12,6 +14,7 @@ import {
   CONTRIBUTION_ACTION_TYPES,
   type ContributionActionType,
 } from "../../../../../packages/api/src/admin/contribution-operations/types";
+import { normalizeSharedPaymentStatus } from "../../../../../packages/api/src/admin/contribution-shared/row-contract";
 
 const EMPTY_VALUES = {
   reason: "",
@@ -268,5 +271,34 @@ describe("parseAmountToCents", () => {
         stagedGiftId: null,
       }),
     ).toThrow(/amount/i);
+  });
+});
+
+describe("isCompletedContributionPaymentStatus", () => {
+  it.each([
+    " completed ",
+    "Completed",
+    " SUCCEEDED",
+    "success\t",
+    "completed",
+    "processing",
+    " pending ",
+    "refunded ",
+    "failed",
+    "",
+    null,
+  ])("reads %j as the shared row contract does", (status) => {
+    expect(isCompletedContributionPaymentStatus(status)).toBe(
+      normalizeSharedPaymentStatus(status) === "completed",
+    );
+  });
+
+  it("a gift rebuilt for a keyed retry, its imported payment reading ' completed ', takes the corrected receipt as the first call's gift does", () => {
+    expect(
+      giftTakesCorrectedReceipt({
+        stagedGift: { status: "received" },
+        shared: { receiptStatus: "pending", paymentStatus: " completed " },
+      }),
+    ).toBe(true);
   });
 });
