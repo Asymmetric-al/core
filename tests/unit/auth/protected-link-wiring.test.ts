@@ -28,10 +28,7 @@ vi.mock("../../../scripts/load-workspace-env.mjs", () => ({
   loadWorkspaceEnvironment: () => ({}),
 }));
 
-import {
-  DONOR_ACCOUNT_ROOTS,
-  DONOR_HOME_REDIRECT_ROOTS,
-} from "../../../apps/donor/lib/route-policy";
+import { DONOR_ACCOUNT_ROOTS } from "../../../apps/donor/lib/route-policy";
 import { scrubInviteFragmentFromUrl } from "../../../packages/lib/monitoring/sentry-policy";
 
 const APPS = {
@@ -103,9 +100,8 @@ describe("AL-2671 N4 2a: the doorway's path is wired on all three apps", () => {
     },
   );
 
-  it("is a donor account root, never one the home name redirects", () => {
+  it("is a donor account root", () => {
     expect(DONOR_ACCOUNT_ROOTS).toContain("/auth/link");
-    expect(DONOR_HOME_REDIRECT_ROOTS).not.toContain("/auth/link");
   });
 
   it("scrubs the verifier from a doorway address in monitoring, under any base path", () => {

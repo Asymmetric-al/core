@@ -143,20 +143,20 @@ surfaces (`404` `no-store` when refused, `503` `no-store` when unavailable),
 to that organization, and the single-organization fallback ends while the switch
 is on (`packages/auth/docs/adr/0016-donor-organization-from-the-verified-name.md`).
 
-On an active website name that is not home (a Site name), a plain `GET` or
-`HEAD` of `/register`, `/forgot-password`, `/auth/callback` or
-`/donor-dashboard` (or a path under one) is not refused but redirected `307`
-(`no-store`, `no-referrer`, no body, no cookie, no session read) to the same
-path on the organization's home. The home name comes only from one more uncached
-anonymous read, `public.resolve_home_host` (`packages/auth/home-name.ts`);
-scheme and port come from that stored name (`http:` and the server's own
-listener port for a `.localhost` home, otherwise `https:` and no port), never
-from a request header; a path outside a strict character set becomes
-`/donor-dashboard`; only one checked `next` survives in the query
-(`apps/donor/lib/home-redirect.ts`). No home gives `404`, a failed read `503`.
-Sign-in, checkout, `/no-access` and the API stay `404` there. A signed-in donor
-with no row in the name's organization is sent to `/no-access` while the switch
-is on (ADR 0016, decision 7).
+An organization's name serves only its public website: sign-in, registration,
+recovery, invitations, mailed links, session paths, account APIs and dashboards
+are refused there (`404` `no-store`) before any name lookup, and Core's own
+names keep them. With `PUBLIC_RELEASES_ENABLED` set to exactly `true`, the one
+lookup on an organization's name is the anonymous read
+`public.admit_public_request` (`packages/auth/release-admission.ts`,
+`apps/donor/lib/release-admission.ts`), in either routing mode: the
+organization and the Site come from the `host` header alone; a page path is
+admitted only when that Site has a live release of that page whose workers and
+funds may still be shown, and the proxy forwards that release's ID as
+`x-asym-release-id` (one sent by the client never passes); the donor app's own
+routes (legal and help pages, checkout and its APIs, media, health) take the
+status read alone. Every refusal is the same `404` `no-store`, a failed read
+`503` `no-store`.
 
 The dashboards' static files go to the dashboards without the front's proxy.
 The donor matcher skips `/admin/_next/*` and `/missionary/_next/*` in every
