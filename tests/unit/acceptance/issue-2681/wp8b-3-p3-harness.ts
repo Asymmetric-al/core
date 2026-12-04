@@ -311,6 +311,7 @@ export async function removeMailSides(db: pg.Client, sides: MailSide[]) {
       "email_send_logs",
       "audit_logs",
       "contribution_receipt_snapshots",
+      "contribution_adjustments",
       "donations",
       "donors",
       "parties",

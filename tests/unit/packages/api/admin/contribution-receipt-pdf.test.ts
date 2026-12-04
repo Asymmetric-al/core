@@ -143,9 +143,7 @@ describe("buildUpdatedReceiptHtml", () => {
 
     expect(title).toContain("Updated receipt");
     expect(html).toContain("<h1>Updated receipt</h1>");
-    expect(html).toContain(
-      "replaces the receipt previously sent for this gift",
-    );
+    expect(html).toContain("replaces any earlier receipt for this gift");
     expect(html).toContain("May 1, 2026");
     expect(html).toContain("$200.00");
     expect(html).toContain("Donation ID: donation-1");

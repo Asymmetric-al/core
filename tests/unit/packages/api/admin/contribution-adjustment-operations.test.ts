@@ -949,6 +949,187 @@ describe("applyContributionCorrection", () => {
     });
   });
 
+  describe("a correction made before the first receipt went", () => {
+    const unsentGift = (receiptStatus: string) => ({
+      id: "staged-1",
+      tenant_id: TENANT_ID,
+      donation_id: DONATION_ID,
+      donor_id: "donor-1",
+      missionary_id: null,
+      fund_id: null,
+      stripe_raw_event_id: null,
+      stripe_event_id: null,
+      stripe_payment_intent_id: null,
+      stripe_charge_id: null,
+      amount: 25_000,
+      currency: "usd",
+      status: "posted",
+      donor_match_status: "matched",
+      allocation_status: "allocated",
+      review_reason: null,
+      receipt_status: receiptStatus,
+      crm_post_status: "posted",
+      crm_outbound_job_id: null,
+      twenty_record_id: null,
+      metadata: {},
+    });
+    const donor = {
+      id: "donor-1",
+      profile_id: null,
+      name: "Ada Lovelace",
+      email: "donor@example.com",
+      do_not_email: false,
+      do_not_contact: false,
+    };
+    const connected = () => {
+      sendEmailMock.mockReset();
+      sendEmailMock.mockResolvedValue({
+        success: true,
+        messageId: "msg-corrected",
+        correlationId: "corr-corrected",
+        recipientCount: 1,
+        retryCount: 0,
+      });
+      readTenantEmailSettingsMock.mockReset();
+      readTenantEmailSettingsMock.mockResolvedValue({
+        is_connected: true,
+        resend_api_key_encrypted: "enc",
+        default_from_email: "receipts@org.example",
+        default_from_name: "Org",
+        reply_to_email: null,
+      });
+      decryptResendApiKeyMock.mockReset();
+      decryptResendApiKeyMock.mockReturnValue("re_decrypted");
+    };
+
+    it("while the first receipt reads pending, the correction emails the corrected receipt, which says it replaces any earlier receipt", async () => {
+      connected();
+      const state: StubState = {
+        adjustments: [],
+        insertCount: 0,
+        stagedGift: unsentGift("pending"),
+        donor,
+      };
+
+      const result = await applyContributionCorrection({
+        ...baseInput(state),
+        payload: { amount: 20_000, receiptDelivery: { choice: "email" } },
+        actorCapabilities: ["contributions.manage_receipts"],
+      });
+
+      expect(result.receiptOutcome).toMatchObject({
+        status: "emailed",
+        snapshotId: "snap-1",
+        affectedFields: ["amount"],
+      });
+      expect(sendEmailMock).toHaveBeenCalledTimes(1);
+      expect(sendEmailMock.mock.calls[0]?.[1]).toMatchObject({
+        text: expect.stringContaining(
+          "This updated receipt replaces any earlier receipt for this gift.",
+        ),
+        html: expect.stringContaining(
+          "This updated receipt replaces any earlier receipt for this gift.",
+        ),
+        subject: "Updated donation receipt for $200.00",
+      });
+      expect(state.stagedGiftUpdates).toEqual([
+        expect.objectContaining({ receipt_status: "sent" }),
+      ]);
+    });
+
+    it("while the first receipt reads failed, a PDF choice creates the corrected receipt", async () => {
+      const state: StubState = {
+        adjustments: [],
+        insertCount: 0,
+        stagedGift: unsentGift("failed"),
+        donor,
+      };
+
+      const result = await applyContributionCorrection({
+        ...baseInput(state),
+        payload: { amount: 20_000, receiptDelivery: { choice: "pdf" } },
+        actorCapabilities: ["contributions.manage_receipts"],
+      });
+
+      expect(result.receiptOutcome).toMatchObject({
+        status: "pdf_generated",
+        snapshotId: "snap-1",
+      });
+      expect(state.snapshots).toEqual([
+        expect.objectContaining({ kind: "pdf" }),
+      ]);
+    });
+
+    it("while the first receipt has not gone, deferring the corrected receipt is refused and nothing is written", async () => {
+      const state: StubState = {
+        adjustments: [],
+        insertCount: 0,
+        stagedGift: unsentGift("pending"),
+        donor,
+      };
+
+      await expect(
+        applyContributionCorrection({
+          ...baseInput(state),
+          payload: {
+            amount: 20_000,
+            receiptDelivery: { choice: "defer", deferReason: "Later" },
+          },
+          actorCapabilities: ["contributions.manage_receipts"],
+        }),
+      ).rejects.toMatchObject({
+        status: 400,
+        message: expect.stringMatching(/no receipt has gone to the donor/i),
+      });
+      expect(state.adjustments).toHaveLength(0);
+    });
+
+    it("while the first receipt has not gone, a correction with no receipt choice is refused and nothing is written", async () => {
+      const state: StubState = {
+        adjustments: [],
+        insertCount: 0,
+        stagedGift: unsentGift("failed"),
+        donor,
+      };
+
+      await expect(
+        applyContributionCorrection({
+          ...baseInput(state),
+          payload: { amount: 20_000 },
+          actorCapabilities: ["contributions.manage_receipts"],
+        }),
+      ).rejects.toMatchObject({
+        status: 400,
+        message: expect.stringMatching(/choose email or PDF/i),
+      });
+      expect(state.adjustments).toHaveLength(0);
+    });
+
+    it.each(["suppressed", "not_required"])(
+      "a gift whose receipt reads %s gets no corrected receipt from a correction",
+      async (receiptStatus) => {
+        connected();
+        const state: StubState = {
+          adjustments: [],
+          insertCount: 0,
+          stagedGift: unsentGift(receiptStatus),
+          donor,
+        };
+
+        const result = await applyContributionCorrection({
+          ...baseInput(state),
+          payload: { amount: 20_000, receiptDelivery: { choice: "email" } },
+          actorCapabilities: ["contributions.manage_receipts"],
+        });
+
+        expect(result.status).toBe("applied");
+        expect(result.receiptOutcome).toBeNull();
+        expect(state.snapshots ?? []).toHaveLength(0);
+        expect(sendEmailMock).not.toHaveBeenCalled();
+      },
+    );
+  });
+
   it("applies a fund correction when the fund exists for the tenant", async () => {
     const state: StubState = {
       adjustments: [],

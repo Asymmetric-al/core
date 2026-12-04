@@ -161,7 +161,11 @@ describe("admin/contribution-operations route contract", () => {
     );
 
     expect(getSection).toContain("projectCorrectionRequestsForViewer(");
-    expect(getSection).toContain('detail.shared.receiptStatus === "sent"');
+    expect(getSection).toContain(
+      "correctionReplacesReceipt(detail.shared.receiptStatus)",
+    );
+    expect(getSection).not.toContain('detail.shared.receiptStatus === "sent"');
+    expect(getSection).toContain("receiptStatus: detail.shared.receiptStatus");
     expect(getSection).toContain("buildContributionReceiptDeliveryView(");
     expect(getSection).toContain("loadReceiptDeliveryContext(");
     expect(getSection).toContain("receiptDelivery,");
@@ -300,6 +304,33 @@ describe("admin/contribution-operations GET payload projections", () => {
       receiptDelivery.options.find((option) => option.choice === "email"),
     ).toMatchObject({ available: false });
   });
+
+  it.each(["pending", "failed"])(
+    "while the first receipt reads %s, the receiptDelivery block asks for email or PDF and refuses deferring",
+    (receiptStatus) => {
+      const receiptDelivery = buildContributionReceiptDeliveryView({
+        policy: resolveTenantReceiptDeliveryPolicy(null),
+        donor: { email: "donor@example.com", doNotEmail: false },
+        viewerCapabilities: ["contributions.manage_receipts"],
+        receiptStatus,
+      });
+
+      expect(receiptDelivery.requireDeliveryAction).toBe(true);
+      expect(
+        receiptDelivery.options.find((option) => option.choice === "defer"),
+      ).toMatchObject({
+        available: false,
+        blockedReason: expect.stringMatching(
+          /no receipt has gone to the donor/i,
+        ),
+      });
+      expect(
+        receiptDelivery.options
+          .filter((option) => option.available)
+          .map((option) => option.choice),
+      ).toEqual(["email", "pdf"]);
+    },
+  );
 
   it("keeps the concurrency revision stable when display-only receipt fields change", () => {
     const baseline = buildContributionDetail(
