@@ -38,6 +38,7 @@ const TA = "00000000-0000-0000-0000-000000000001";
 const TB = "00000000-0000-0000-0000-000000000002";
 const FORGED_ROW = "00000000-0000-4000-8000-0000000000ff";
 const PATHNAME_HEADER = "x-asym-pathname";
+const RELEASE_ID_HEADER = "x-asym-release-id";
 
 const network = vi.hoisted(() => {
   const reached: string[] = [];
@@ -249,6 +250,7 @@ const FORGED: Record<string, string> = {
   [ADDRESS_PREFIX_HEADER]: `/${TB}~finance`,
   [ROLE_CLASS_HEADER]: "donor",
   [PATHNAME_HEADER]: "/forged",
+  [RELEASE_ID_HEADER]: FORGED_ROW,
 };
 
 describe.each([
@@ -301,12 +303,13 @@ describe.each([
           `x-middleware-request-${header}`,
         );
         expect(forwarded).not.toBe(FORGED[header]);
-        const decided: Record<string, string> = {
+        const decided: Record<string, string | null> = {
           [TENANT_HEADER]: TA,
           [ASSIGNMENT_HEADER]: row.id,
           [ADDRESS_PREFIX_HEADER]: `/${TA}`,
           [ROLE_CLASS_HEADER]: role,
           [PATHNAME_HEADER]: address,
+          [RELEASE_ID_HEADER]: null,
         };
         expect(forwarded).toBe(decided[header]);
       },
