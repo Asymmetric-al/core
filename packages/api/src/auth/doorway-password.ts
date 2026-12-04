@@ -81,7 +81,7 @@ export interface PasswordLanding {
     client: VerifiedClient | Supabase,
     credential: string,
   ): Promise<Response | null>;
-  home?(): string;
+  home?(surface: string): string;
 }
 
 const stashSchema = z.object({
@@ -111,9 +111,10 @@ const stashLinkOf = (context: DoorwayContext, kind: string): LinkContext =>
 export const sharedOriginChanged = () =>
   `${CLIPBOARD_RESET_COOKIE}=1; Path=/; SameSite=Lax${process.env.NODE_ENV === "production" ? "; Secure" : ""}`;
 
-export function defaultHome(): string {
+export function defaultHome(surface: string): string {
   const base = appBasePath();
-  return base === "" ? "/donor-dashboard" : base;
+  if (base !== "") return base;
+  return surface === "donor_account" ? "/donor-dashboard" : "/";
 }
 
 type Tokens = { access_token: string; refresh_token: string };
@@ -330,7 +331,7 @@ export function passwordLandingProducer(
         cookies: [clearLanding(context.path)],
       });
     }
-    return doorwayRedirect(home(), [
+    return doorwayRedirect(home(context.surface), [
       clearLanding(context.path),
       sharedOriginChanged(),
     ]);

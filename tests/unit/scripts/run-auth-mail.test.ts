@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  authMailDeliveryEnv,
   authMailEnvFromStatus,
   statusArguments,
 } from "../../../scripts/e2e/run-auth-mail.mjs";
@@ -16,6 +17,7 @@ const STATUS = [
   'API_URL="http://127.0.0.1:25321"',
   'DB_URL="postgresql://postgres:postgres@127.0.0.1:25322/postgres"',
   'MAILPIT_URL="http://127.0.0.1:25324"',
+  'SECRET_KEY="secret.key.value"',
   'SERVICE_ROLE_KEY="service.jwt.value"',
   "Stopped services: [supabase_studio_core]",
 ].join("\n");
@@ -113,5 +115,48 @@ describe("the auth email suite's environment", () => {
     expect(
       statusArguments({ AUTH_MAIL_SUPABASE_WORKDIR: "/tmp/stack-a" }),
     ).toEqual(["status", "-o", "env", "--workdir", "/tmp/stack-a"]);
+  });
+});
+
+describe("AL-2671: the organization's mail in the auth email journeys", () => {
+  it("hands the stack's secret key to the journeys' servers, which Core's link issuers read, and refuses a stack that does not report it; the other suites sharing the reader get no secret key", () => {
+    const linkIssuers = { linkIssuers: true };
+    expect(authMailEnvFromStatus(STATUS, linkIssuers).SUPABASE_SECRET_KEY).toBe(
+      "secret.key.value",
+    );
+    expect(authMailEnvFromStatus(STATUS)).not.toHaveProperty(
+      "SUPABASE_SECRET_KEY",
+    );
+    expect(() =>
+      authMailEnvFromStatus(
+        STATUS.split("\n")
+          .filter((line) => !line.startsWith("SECRET_KEY"))
+          .join("\n"),
+        linkIssuers,
+      ),
+    ).toThrow(/did not report SECRET_KEY/);
+  });
+
+  it("gives each run its own sender-sealing key and the mail catcher's port", () => {
+    const first = authMailDeliveryEnv({});
+    const second = authMailDeliveryEnv({});
+    expect(first.AUTH_MAIL_RESEND_ENCRYPTION_KEY).toMatch(/^[0-9a-f]{64}$/);
+    expect(second.AUTH_MAIL_RESEND_ENCRYPTION_KEY).not.toBe(
+      first.AUTH_MAIL_RESEND_ENCRYPTION_KEY,
+    );
+    expect(first.AUTH_MAIL_MAIL_PORT).toBe("3199");
+  });
+
+  it("keeps a key and a port the shell sets", () => {
+    const key = "k".repeat(40);
+    expect(
+      authMailDeliveryEnv({
+        AUTH_MAIL_RESEND_ENCRYPTION_KEY: key,
+        AUTH_MAIL_MAIL_PORT: "34199",
+      }),
+    ).toEqual({
+      AUTH_MAIL_RESEND_ENCRYPTION_KEY: key,
+      AUTH_MAIL_MAIL_PORT: "34199",
+    });
   });
 });

@@ -102,7 +102,9 @@ describe("on: refused names return 404 no-store with empty body, no Set-Cookie a
       const response = await donorModule.proxy(donorRequest(host, path, init));
       await expectRefused(response, `${host} ${label}`);
       expect(state.sessionReads).toBe(0);
-      expect(state.lookups).toEqual([host]);
+      expect(state.lookups).toEqual(
+        path === "/" || path === "/about-us" ? [host] : [],
+      );
     });
   }
 });

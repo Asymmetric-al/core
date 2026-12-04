@@ -59,17 +59,17 @@ const waitingView = (): DoorwayView => ({
     "Now open the link we sent to your other address. Your sign-in e-mail changes once both are confirmed.",
 });
 
-const unchangedView = (): DoorwayView => ({
+const unchangedView = (surface: string): DoorwayView => ({
   title: "Your sign-in e-mail wasn’t changed",
   message:
     "We couldn’t change your sign-in e-mail to that address, so it stays as it was.",
-  link: { href: defaultHome(), label: "Continue" },
+  link: { href: defaultHome(surface), label: "Continue" },
 });
 
-const changedView = (newEmail: string): DoorwayView => ({
+const changedView = (newEmail: string, surface: string): DoorwayView => ({
   title: "Your sign-in e-mail is changed",
   message: `From now on, sign in with ${newEmail}.`,
-  link: { href: defaultHome(), label: "Continue" },
+  link: { href: defaultHome(surface), label: "Continue" },
 });
 
 async function signedInPerson(): Promise<Person | null | "unavailable"> {
@@ -179,15 +179,17 @@ function addressChangeProducer(kind: AddressChangeKind): DoorwayProducer {
     const recorded = await recordAddressChange(key, kind, person.id);
     if (recorded.status === "refused") return doorwayRefused(context);
     if (recorded.status === "waiting") return done(context, waitingView());
-    if (recorded.status === "declined") return done(context, unchangedView());
+    if (recorded.status === "declined")
+      return done(context, unchangedView(context.surface));
     const outcome = await applyLoginAddressChange(key, kind, person, recorded);
-    if (outcome === "declined") return done(context, unchangedView());
+    if (outcome === "declined")
+      return done(context, unchangedView(context.surface));
     if (outcome !== "unavailable")
       after(() =>
         tellOldAddress(context.tenantId, recorded.oldEmail, recorded.requestId),
       );
     if (outcome === "applied")
-      return done(context, changedView(recorded.newEmail));
+      return done(context, changedView(recorded.newEmail, context.surface));
     return doorwayResponse(
       landing(
         context,

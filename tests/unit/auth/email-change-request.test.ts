@@ -14,6 +14,7 @@ const h = vi.hoisted(() => ({
   issue: vi.fn(),
   admit: vi.fn(),
   epoch: vi.fn(),
+  context: vi.fn(),
 }));
 
 vi.mock("next/server", async (importActual) => ({
@@ -34,6 +35,9 @@ vi.mock("@asym/database/supabase/server", () => ({
             },
     },
   }),
+}));
+vi.mock("@asym/auth/context", () => ({
+  getAuthContext: h.context,
 }));
 vi.mock("../../../packages/api/src/auth/password", async (importActual) => ({
   ...(await importActual<Record<string, unknown>>()),
@@ -76,26 +80,37 @@ const SENDER = {
   replyTo: null,
 };
 const CURRENT = "person@example.test";
+const MEMBERSHIP = "b0b0b0b0-0000-4000-8000-0000000000b1";
+const ROLE_OF = { staff: "staff", missionary: "missionary", donor: "donor" };
+
+function holding(role: string, overrides: Record<string, unknown> = {}) {
+  return {
+    assignment: {
+      userId: USER,
+      assignmentId: MEMBERSHIP,
+      tenantId: TENANT,
+      membershipRole: role,
+      ...overrides,
+    },
+  };
+}
 
 function ask(
   body: unknown,
   headers: Record<string, string> = {},
 ): Promise<Response> {
   return POST(
-    new Request(
-      "https://request-host.example.test/admin/api/auth/email-change",
-      {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          "x-asym-name-tenant": TENANT,
-          "x-asym-name-generation": "7",
-          "x-asym-front-visitor": "198.51.100.23",
-          ...headers,
-        },
-        body: JSON.stringify(body),
+    new Request("https://app.asymmetric.al/admin/api/auth/email-change", {
+      method: "POST",
+      headers: {
+        host: "app.asymmetric.al",
+        "content-type": "application/json",
+        "x-asym-role-class": "staff",
+        "x-asym-front-visitor": "198.51.100.23",
+        ...headers,
       },
-    ),
+      body: JSON.stringify(body),
+    }),
   );
 }
 
@@ -123,8 +138,10 @@ beforeEach(() => {
     h.issue,
     h.admit,
     h.epoch,
+    h.context,
   ])
     fn.mockReset();
+  h.context.mockResolvedValue(holding("staff"));
   h.check.mockResolvedValue(null);
   h.sender.mockResolvedValue(SENDER);
   h.send.mockResolvedValue(true);
@@ -147,13 +164,55 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("AL-2671 N4 2c (ruling D3): asking to change a login's sign-in e-mail", () => {
-  it("answers 404 and does nothing with the switch off (guard)", async () => {
-    vi.stubEnv("CORE_SERVE_UNDER_PATHS", "");
-    const response = await change();
-    expect(response.status).toBe(404);
+describe("AL-2671 N4 2c (ruling D3), amended by N5 part 2: asking to change a login's sign-in e-mail on Core's name", () => {
+  it("answers 404 and does nothing on an organization's name, in either routing mode (guard)", async () => {
+    for (const paths of ["", "1"]) {
+      vi.stubEnv("CORE_SERVE_UNDER_PATHS", paths);
+      const response = await ask(
+        {
+          currentPassword: "the current phrase",
+          newEmail: "next@example.test",
+        },
+        { host: "www.hope-mission.org" },
+      );
+      expect(response.status).toBe(404);
+    }
+    expect(h.context).not.toHaveBeenCalled();
     expect(h.check).not.toHaveBeenCalled();
     expect(h.after).toEqual([]);
+  });
+
+  it("is served with the switch off on Core's name, reading the visitor from the forwarded address", async () => {
+    vi.stubEnv("CORE_SERVE_UNDER_PATHS", "");
+    const response = await ask(
+      { currentPassword: "the current phrase", newEmail: "next@example.test" },
+      { "x-asym-front-visitor": "", "x-forwarded-for": "198.51.100.23" },
+    );
+    expect(response.status).toBe(200);
+    await runAfter();
+    const url = new URL(
+      /open this link: (\S+)/.exec(h.send.mock.calls[0]![2].text)![1]!,
+    );
+    expect(url.pathname.startsWith("/auth/link/")).toBe(true);
+  });
+
+  it("takes the organization from the signed-in assignment alone, and refuses one of another person or another surface's role", async () => {
+    expect((await change()).status).toBe(200);
+    expect(h.context).toHaveBeenCalledWith(expect.any(Request));
+    expect(h.sender).toHaveBeenCalledWith(TENANT);
+    for (const held of [
+      holding("staff", { userId: "someone-else" }),
+      holding("donor"),
+      { assignment: null },
+    ]) {
+      h.context.mockResolvedValue(held);
+      h.admit.mockClear();
+      const response = await change();
+      expect(response.status).toBe(403);
+      expect(h.admit).not.toHaveBeenCalled();
+    }
+    h.context.mockRejectedValue(new Error("records down"));
+    expect((await change()).status).toBe(503);
   });
 
   it("refuses a body of the wrong shape (400) and a signed-out request (401) before any password is checked", async () => {
@@ -316,14 +375,15 @@ describe("AL-2671 N4 2c (ruling D3): asking to change a login's sign-in e-mail",
     expect(h.after).toHaveLength(2);
   });
 
-  it("issues two links of one request on the login's own surface name and mails each from the organization's sender: one to the current address, one to the new", async () => {
+  it("issues two links of one request on Core's host for the login's surface and mails each from the organization's sender: one to the current address, one to the new", async () => {
     expect((await change()).status).toBe(200);
     await runAfter();
     expect(h.take).toHaveBeenCalledWith(CURRENT, "198.51.100.23");
     expect(h.issue).toHaveBeenCalledOnce();
     const issued = h.issue.mock.calls[0]![0];
+    expect(issued).not.toHaveProperty("nameGeneration");
     expect(issued).toMatchObject({
-      nameGeneration: 7,
+      membershipId: MEMBERSHIP,
       surface: "staff",
       userId: USER,
       currentEmail: CURRENT,
@@ -358,7 +418,7 @@ describe("AL-2671 N4 2c (ruling D3): asking to change a login's sign-in e-mail",
       expect(
         openWithVerifier(link.sealed, verifier, {
           tenantId: TENANT,
-          nameGeneration: 7,
+          nameGeneration: 0,
           surface: "staff",
           kind:
             side === "current"
@@ -460,16 +520,23 @@ describe("AL-2671 N4 2c (ruling D3): asking to change a login's sign-in e-mail",
       ["", "donor_account", "donor"],
     ] as const) {
       vi.stubEnv("CORE_APP_BASE_PATH", base);
+      h.context.mockResolvedValue(holding(ROLE_OF[role]));
       h.admit.mockReset();
       h.admit.mockResolvedValue(false);
-      const response = await change();
+      const response = await ask(
+        {
+          currentPassword: "the current phrase",
+          newEmail: "next@example.test",
+        },
+        { "x-asym-role-class": role },
+      );
       expect(response.status, surface).toBe(403);
       expect(await response.json(), surface).toEqual({
         error: `Forbidden: requires a ${role} membership`,
       });
       expect(response.headers.get("cache-control")).toContain("no-store");
       expect(h.admit).toHaveBeenCalledWith(
-        7,
+        { membership: MEMBERSHIP },
         surface,
         "address_change_current",
         CURRENT,
@@ -477,6 +544,7 @@ describe("AL-2671 N4 2c (ruling D3): asking to change a login's sign-in e-mail",
     }
     expect(h.check).not.toHaveBeenCalled();
     expect(h.after).toEqual([]);
+    h.context.mockResolvedValue(holding("staff"));
     h.admit.mockRejectedValue(new Error("records down"));
     expect((await change()).status).toBe(503);
     expect(h.after).toEqual([]);
@@ -493,15 +561,23 @@ describe("AL-2671 N4 2c (ruling D3): asking to change a login's sign-in e-mail",
     expect(h.after).toEqual([]);
   });
 
-  it("answers unavailable without a verified name or a visitor address", async () => {
+  it("answers unavailable without a visitor address, and not at all without a serving surface", async () => {
     expect(
       (
         await ask(
           { currentPassword: "x", newEmail: "next@example.test" },
-          { "x-asym-name-generation": "" },
+          { "x-asym-front-visitor": "" },
         )
       ).status,
     ).toBe(503);
+    expect(
+      (
+        await ask(
+          { currentPassword: "x", newEmail: "next@example.test" },
+          { "x-asym-role-class": "" },
+        )
+      ).status,
+    ).toBe(404);
     expect(h.check).not.toHaveBeenCalled();
   });
 });
