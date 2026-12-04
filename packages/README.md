@@ -17,6 +17,5 @@ before editing.
 | `config`      | Shared site, navigation and studio configuration                                                                             |
 | `missionary`  | Missionary workspace components used by `apps/missionary` (`apps/admin` declares the dependency but imports nothing from it) |
 | `graphql`     | GraphQL handler used by the donor app                                                                                        |
-| `mock-data`   | Demo fixtures (`docs/guides/development/mock-data.md`)                                                                       |
 
 Lint and TypeScript configuration packages live in `tooling/*`.
