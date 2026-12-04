@@ -615,7 +615,13 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
 
     const e2eAuthBypassEnabled = isE2EAuthBypassEnabled();
 
-    if (!userId && e2eAuthBypassEnabled && isProtectedPath) {
+    const atRoot =
+      Boolean(options.rootRedirect) &&
+      pathname === "/" &&
+      !address &&
+      !nameAddress;
+
+    if (!userId && e2eAuthBypassEnabled && (isProtectedPath || atRoot)) {
       assertSupabaseDatasourceAllowedForE2EBypass(url);
 
       const e2eCookieName = getE2EAuthCookieNameForProxyHost(
@@ -644,11 +650,13 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
       }
     }
 
-    if (options.rootRedirect && pathname === "/" && !address && !nameAddress) {
+    if (options.rootRedirect && atRoot) {
       if (!user) {
         return rootRedirectResponse(
           request,
-          options.rootRedirect.signedOut,
+          bypassSession
+            ? (redirectAuthenticatedTo ?? "/")
+            : options.rootRedirect.signedOut,
           supabaseResponse,
         );
       }
