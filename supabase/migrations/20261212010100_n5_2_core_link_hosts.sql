@@ -27,11 +27,14 @@
 --    seal, read, open, stash, confirm and the change of e-mail record)
 --    are re-created with one change each: a link is live only while its
 --    stored host is its surface's mapped Core name. Moving a surface's name
---    ends every link and landing issued on the old one.
+--    ends every link and landing issued on the old one. tenant_guard owns
+--    them, so they are re-created as tenant_guard, under a schema CREATE
+--    grant taken back at once, as 20261130030000 does.
 --
 -- The way back (no rollback file ships; run by hand before real data, then
 -- re-apply 20261129050000, 20261129080000 and 20261130030000's wrapper,
--- guard and protected_link_host definitions):
+-- guard (as tenant_guard, as 20261130030000's header says) and
+-- protected_link_host definitions):
 --   DROP FUNCTION public.protected_link_origin(text);
 --   DROP FUNCTION public.sole_recovery_membership(text);
 --   DROP FUNCTION public.admit_site_link_recipient(uuid, text, text, text);
@@ -369,6 +372,9 @@ GRANT EXECUTE ON FUNCTION public.issue_address_change(UUID, TEXT, UUID, TEXT, TE
 GRANT EXECUTE ON FUNCTION public.sole_recovery_membership(TEXT) TO service_role;
 GRANT EXECUTE ON FUNCTION public.protected_link_origin(TEXT) TO service_role;
 
+
+GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
+SET LOCAL ROLE tenant_guard;
 
 CREATE OR REPLACE FUNCTION tenant_guard.press_protected_link(
   p_tenant_id UUID,
@@ -904,5 +910,8 @@ BEGIN
     v_link.id, v_link.kind, v_link.recipient_user_id, v_link.recipient_epoch, v_now);
 END;
 $$;
+
+RESET ROLE;
+REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 
 COMMIT;
