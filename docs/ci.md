@@ -567,7 +567,7 @@ All five jobs start independently. Each rejects forks, builds the same Postgres 
 
 ### `test-e2e-smoke` (no `needs`; starts beside `migrate`)
 
-- _What it does:_ Re-applies SQL migrations against a fresh Postgres container through `node scripts/verify/supabase-migrations.mjs`, runs Payload migrations + status checks, then applies seed data. Playwright Chromium is installed before either dev server starts, so `bunx` does not mutate the module graph while Turbopack is compiling. The job then starts `apps/donor` on port 3005 with `E2E_AUTH_BYPASS=true` and `E2E_AUTH_TENANT_ID` set to the seed's demo organization (the demo login refuses with `503` without a canonical value), waits until `/api/health` and `/api/auth/demo-account` both succeed, starts `apps/admin` on port 3030, waits for admin `/api/health`, and runs the bounded Playwright smoke suite via `bun run test:e2e:smoke` (demo auth preflight, usability smoke, donate, upload-crop under the donor-auth project, and Support Hub smoke). The job has a 25-minute cap, the Playwright smoke step has a 15-minute cap, and failures upload `playwright-smoke-report/` plus the dev-server logs.
+- _What it does:_ Re-applies SQL migrations against a fresh Postgres container through `node scripts/verify/supabase-migrations.mjs`, runs Payload migrations + status checks, then applies seed data. Playwright Chromium is installed before either dev server starts, so `bunx` does not mutate the module graph while Turbopack is compiling. The job then starts `apps/donor` on port 3005 with `E2E_AUTH_BYPASS=true` and `E2E_AUTH_TENANT_ID` set to the seed's demo organization (the demo login refuses with `503` without a canonical value), waits until `/api/health` and `/api/auth/demo-account` both succeed, starts `apps/admin` on port 3030, waits for admin `/api/health`, and runs the bounded Playwright smoke suite via `bun run test:e2e:smoke` (demo auth preflight, usability smoke, donate, upload-crop under the donor-auth project, and Support Hub smoke). The job has a 25-minute cap, the Playwright smoke step has a 15-minute cap, and on failure it prints the dev-server logs and uploads `playwright-report/` as `playwright-smoke-report`.
 - _Why it does not wait:_ It applies its own migrations and seed and starts its
   own servers, so it depends on neither `migrate` nor `smoke`. Running beside
   them makes the required path its own length (about five minutes) instead of
@@ -584,12 +584,12 @@ All five jobs start independently. Each rejects forks, builds the same Postgres 
 
 ### `test-e2e` (needs: `test-e2e-smoke`)
 
-- _What it does:_ Re-applies SQL migrations against a fresh Postgres container through `node scripts/verify/supabase-migrations.mjs`, runs Payload migrations + status checks, then applies seed data, starts `apps/donor` on port 3005 and `apps/admin` on port 3030, points donor CMS reads at that admin server (`CMS_BASE_URL=http://127.0.0.1:3030`), enables deterministic test auth mode (`E2E_AUTH_BYPASS=true`, with `E2E_AUTH_TENANT_ID` set to the seed's demo organization; a missing or malformed value makes the demo login answer `503`) against the placeholder Supabase datasource (`example.supabase.co`, `ASYM_E2E_REQUIRE_HERMETIC_SUPABASE=1`, no hosted secrets) for Playwright web servers, and sets `PLAYWRIGHT_REUSE_EXISTING_SERVER=1` so Playwright reuses the already-started servers instead of trying to bind those ports again. It executes demo-auth preflight (`bun run test:e2e:auth-preflight`), then runs bounded production-release suites:
-  1. `bun run test:e2e:production-gate` (donor usability, donation, About/Wallet layout and local interactions, admin Support Hub smoke and Teams controls, shared dialog-dismissal/popover-positioning/primitive-contrast and table-control accessibility coverage, and missionary summary/dashboard/chart/loading geometry)
-  2. `bun run test:e2e:boneyard:admin` and `bun run test:e2e:boneyard:missionary` (visual regression smoke by app; AL-2676, WP3b part 4, removed the donor capture route, its `test:e2e:boneyard:donor` script and the step "Boneyard smoke (donor app)", and kept the donor bones as captured)
+- _What it does:_ Re-applies SQL migrations against a fresh Postgres container through `node scripts/verify/supabase-migrations.mjs`, runs Payload migrations + status checks, then applies seed data, starts `apps/donor` on port 3005 and `apps/admin` on port 3030, points donor CMS reads at that admin server (`CMS_BASE_URL=http://127.0.0.1:3030`), enables deterministic test auth mode (`E2E_AUTH_BYPASS=true`, with `E2E_AUTH_TENANT_ID` set to the seed's demo organization; a missing or malformed value makes the demo login answer `503`) against the placeholder Supabase datasource (`example.supabase.co`, `ASYM_E2E_REQUIRE_HERMETIC_SUPABASE=1`, no hosted secrets) for Playwright web servers, and sets `PLAYWRIGHT_REUSE_EXISTING_SERVER=1` so Playwright reuses the already-started servers instead of trying to bind those ports again. It executes demo-auth preflight (`bun run test:e2e:auth-preflight`), then runs bounded production-release suites, among them the three below; the job's other steps run the tenant-address, request-scope, layout-stability and Web Studio tenant specs (`.github/workflows/ci-integration.yml` lists every step):
+  1. `bun run test:e2e:production-gate` (donor usability, donation, home, giving-history and Wallet layout, admin Support Hub smoke, shared dialog-dismissal/popover-positioning/primitive-contrast and table-control accessibility coverage, missionary summary/dashboard/chart/loading geometry, the retired public sample addresses and UI SDK controls)
+  2. `bun run test:e2e:boneyard:admin` and `bun run test:e2e:boneyard:missionary` (each capture route has its heading, which may be hidden on the missionary route, and no not-found page, and its `[data-boneyard]` root is in the DOM with the overlay's position style or bone markers; there is no screenshot comparison; AL-2676, WP3b part 4, removed the donor capture route, its `test:e2e:boneyard:donor` script and the step "Boneyard smoke (donor app)", and kept the donor bones as captured)
      The Missionary command also runs the standalone account-frame regressions.
   3. `bun run test:e2e:cms --project=chromium` (portable CMS/admin suite tagged `@cms`, excluding `@manual` and local-seed-only `@cms-local`; CI reuses the same donor/admin servers)
-     The job has a 45-minute cap; the production gate has 10 minutes and the Web Studio tenant step has 20. Uploads `playwright-report/` as an artifact on failure (retained 7 days).
+     The job has a 45-minute cap; the production gate has 10 minutes and the Web Studio tenant step has 20. On failure or cancellation it uploads two artifacts, kept 7 days: `playwright-report` (`playwright-report/` and `test-results/`) and `test-e2e-dev-logs` (the donor, admin and missionary dev servers' logs).
 - _Artifacts:_ Auth preflight, production gate, and CMS invocations use distinct
   `PLAYWRIGHT_REPORT_DIR` paths under `playwright-report/`. The default reporter
   streams each test's progress and writes an atomic, bounded
@@ -606,7 +606,12 @@ All five jobs start independently. Each rejects forks, builds the same Postgres 
   invocation and timestamps before using an earlier finalized report.
   Failure uploads retain `playwright-report/` and `test-results/` for status,
   screenshots and traces, with a separate raw-artifact directory per named
-  stage. Status counts describe attempts, including retries. The report stage's
+  stage. Status counts describe attempts, including retries. A Playwright run
+  whose config attaches the shared summary reporter
+  (`scripts/verify/failure-summary-reporter.cjs`; the development smoke config
+  uses its own) names in its job summary the tests that passed only on retry,
+  up to 50 per category with the rest in the job log, and an incomplete run
+  that started the reporter says so. The report stage's
   basename must be unique when preserving multiple invocations in one checkout.
 - _Why it waits only for the browser smoke:_ It applies its own migrations and
   seed and starts its own servers, so it uses neither `migrate`'s database nor
@@ -719,8 +724,9 @@ portal reads, the configured row cap, and tenant isolation. The isolation sweep
 verifies each fixture caller's subject and tenant claim, then reports which
 tables produced isolation evidence, lacked fixture evidence, or refused access.
 The required unit job also runs the pure tests under `tests/unit/api-contract/`;
-`workflow-paths.test.ts` there fails if the pull-request trigger gains a path
-filter or the `merge_group` trigger goes.
+`workflow-paths.test.ts` there fails if the pull-request trigger gains any
+filter (paths, branches or types), the `merge_group` trigger is removed, or
+the `api-contract` job gains an `if` condition.
 
 For a local run on a disposable Docker stack:
 

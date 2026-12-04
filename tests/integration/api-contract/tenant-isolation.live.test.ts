@@ -4,7 +4,7 @@
  * tenant A and of tenant B (both written per run by createTenantFixture, each
  * staff, donor and missionary of its tenant), and anonymously. The seed's demo
  * tenant stays in the database as rows neither may read; its user is not a
- * caller, because its tenant claim does not resolve (see the known-defect
+ * caller, because its requests name no tenant (see the seed user's
  * test below). It asserts floors only, so the WP2 policy rewrite can change
  * who reads what inside a tenant without breaking it:
  *
@@ -24,17 +24,19 @@
  * when the caller could query it and the database holds rows that caller
  * must not read. Core tables must be evidenced in both directions
  * (REQUIRED_EVIDENCE). The run lists evidenced, readable-but-unevidenced and
- * refused tables by name. On the plain-Postgres replay `authenticated` and
- * `anon` lack the table grants hosted Supabase gives by default, so a refused
- * table here proves nothing about its row policy on a hosted project until
- * those defaults are closed (AL-2674's in-flight default-privilege migration).
+ * refused tables by name. A refused table proves only that the role holds no
+ * usable SELECT privilege on it (none on the table or on any of its columns),
+ * not what its row policy admits. Hosted Supabase's default grants to
+ * `authenticated` and `anon` in `public`, which this plain-Postgres replay
+ * lacks, were closed by 20261117034926 (AL-2674).
  *
  * Vacuity guard: each signed-in caller must read its own profiles row by id
  * (its subject reached the database) and some row of its own tenant in a table
- * gated only by the tenant claim (its `app_metadata.tenant_id` reached the
- * database and resolved to its tenant). Tokens for an unknown subject, for the
- * user with another tenant's claim and for the user with no tenant claim must
- * each fail it.
+ * gated by the request's tenant (its `x-asym-tenant` header reached the
+ * database and authz.request_assignment() resolved it to the caller's
+ * membership there; no token tenant claim takes part). Tokens for an unknown
+ * subject, for the user naming another tenant (claim and header) and for the
+ * user with no tenant claim or header must each fail it.
  */
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -101,14 +103,17 @@ const REQUIRED_EVIDENCE = {
 } as const;
 
 /**
- * Tables whose only SELECT policy for `authenticated` is "tenant scoped read",
- * `tenant_id IS NOT NULL AND tenant_id = authz.current_tenant_id()`
- * (20261025120800_close_public_reads_tenant_scope.sql), so a row of a tenant
- * is visible only to a token whose `app_metadata.tenant_id` names it (and
- * that authz.current_tenant_id() accepts: a version 1-5 UUID). Each fixture
- * tenant holds a fund there. The identity guard's negative tests (another
- * tenant's claim, no claim) fail if a policy here stops depending on the
- * claim; then choose tables that still do.
+ * Tables whose only SELECT policy for `authenticated` is "tenant scoped read":
+ * `tenant_id = authz.current_tenant_id()` and a staff assignment
+ * (20261127040000_wp2c_rest_no_super_admin.sql; funds also exclude system
+ * funds). authz.current_tenant_id() reads no tenant claim: it is the tenant
+ * the request's `x-asym-tenant` header names when authz.request_assignment()
+ * finds the caller's one live membership there (a staff membership also needs
+ * a current provider session). So a row of a tenant is visible only to a
+ * staff request naming that tenant. Each fixture tenant holds a fund there.
+ * The identity guard's negative tests (another tenant's claim and header, no
+ * claim or header) fail if a policy here stops depending on the request's
+ * tenant; then choose tables that still do.
  */
 const CLAIM_GATED_READS = ["funds", "campaigns", "assets"] as const;
 
@@ -459,10 +464,11 @@ describeLive("tenant isolation through the Data API", (stack) => {
    *   `auth.uid()` (or staff of its tenant), so this proves the subject and
    *   nothing about the tenant claim;
    * - some row of its own tenant in a CLAIM_GATED_READS table, whose only
-   *   SELECT policy for `authenticated` is `tenant_id =
-   *   authz.current_tenant_id()`. This proves the token's
-   *   `app_metadata.tenant_id` reached the database and resolved to that
-   *   tenant, as every claim-gated policy the sweep relies on needs.
+   *   SELECT policy for `authenticated` needs `tenant_id =
+   *   authz.current_tenant_id()` and a staff assignment. This proves the
+   *   request's `x-asym-tenant` header reached the database and
+   *   authz.request_assignment() resolved it to the caller's membership in
+   *   that tenant, as every tenant-gated policy the sweep relies on needs.
    */
   async function identityProblems(
     client: SupabaseClient,
@@ -592,17 +598,16 @@ describeLive("tenant isolation through the Data API", (stack) => {
   });
 
   /**
-   * Known defect, reported and not fixed here (supabase/** belongs to the
-   * in-flight database work): the seed's demo tenant id
-   * 00000000-0000-0000-0000-000000000001 is not a version 1-5 UUID, so
-   * authz.current_tenant_id() (20260226113000_authz_memberships_foundation.sql)
-   * returns NULL for its users' claims and every policy keyed on the claim
-   * admits none of its rows to the demo user. Its token passes the subject
-   * check and fails the claim check, so the sweep cannot use it as a caller.
-   * When this test fails, the claim resolves: delete this test and consider
-   * sweeping the seed user again.
+   * The seed user's client sends no x-asym-tenant or x-asym-assignment
+   * header, and since 20261119135300_request_tenant_policies.sql
+   * authz.current_tenant_id() reads no tenant claim, so no tenant resolves and
+   * the claim-gated tables admit none of the seed tenant's rows. Its token
+   * passes the subject check and fails the tenant check, so the sweep does not
+   * use it as a caller. A hidden own profiles row or a failed read also fails
+   * this test, so read its message before concluding that the seed user now
+   * resolves a tenant.
    */
-  it("the seed tenant's claim does not resolve, so its user is not swept (known defect)", async () => {
+  it("the seed user's requests name no tenant, so its user is not swept", async () => {
     const claims = await claimsOfUser(db, SEED_USER_A);
     onTestFinished(async () => {
       await db.query("delete from auth.sessions where id=$1 and user_id=$2", [
@@ -613,7 +618,7 @@ describeLive("tenant isolation through the Data API", (stack) => {
     const seed = claimsClient(stack, claims);
     const problems = await identityProblems(seed, SEED_USER_A, TENANT_A);
     console.info(
-      `API contract: known defect: the seed user's token fails the identity guard (${problems.join("; ")}); authz.current_tenant_id() rejects the seed tenant id ${TENANT_A}, which is not a version 1-5 UUID.`,
+      `API contract: the seed user's token fails the identity guard (${problems.join("; ")}); its requests send no x-asym-tenant header, so authz.current_tenant_id() resolves no tenant for ${TENANT_A}.`,
     );
     expect(
       problems,
