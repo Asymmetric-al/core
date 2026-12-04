@@ -65,6 +65,7 @@ export interface EvaluateEmailConsentInput {
   /** Donor id when known; lets us read consent flags without an email lookup. */
   donorId?: string | null;
   everyDonorAtAddress?: boolean;
+  hardSuppressionsOnly?: boolean;
   /**
    * Transactional messages (receipts, correction notices) bypass marketing
    * opt-outs; marketing messages honor every opt-out. Required so each call
@@ -232,6 +233,8 @@ async function loadSuppressions(input: {
 
 export const EMAIL_CONSENT_RULE_VERSION = "2026-12-03";
 
+export const HARD_SUPPRESSIONS_RULE_VERSION = "2026-12-05.hard-suppressions";
+
 export interface EmailConsentRecord {
   allowed: boolean;
   reason: EmailConsentBlockReason | null;
@@ -259,8 +262,9 @@ export async function evaluateEmailConsentRecord(
   // Unknown/unspecified message types are treated as marketing (stricter).
   const isMarketing = input.messageType !== "transactional";
 
+  const hardOnly = input.hardSuppressionsOnly === true;
   const [donorConsent, suppressions] = await Promise.all([
-    loadDonorConsentFlags(input, normalizedEmail),
+    hardOnly ? null : loadDonorConsentFlags(input, normalizedEmail),
     loadSuppressions({
       supabaseAdmin: input.supabaseAdmin,
       tenantId: input.tenantId,
@@ -281,7 +285,9 @@ export async function evaluateEmailConsentRecord(
     },
     suppressions,
     message_type: input.messageType,
-    rule_version: EMAIL_CONSENT_RULE_VERSION,
+    rule_version: hardOnly
+      ? HARD_SUPPRESSIONS_RULE_VERSION
+      : EMAIL_CONSENT_RULE_VERSION,
   });
 
   // 1. Global opt-out: the donor asked for no contact on any channel.
@@ -299,7 +305,7 @@ export async function evaluateEmailConsentRecord(
   }
 
   // 3. Marketing-only opt-outs. Transactional mail bypasses these.
-  if (isMarketing) {
+  if (isMarketing && !hardOnly) {
     if (donorConsent?.doNotEmail) {
       return record("do_not_email");
     }

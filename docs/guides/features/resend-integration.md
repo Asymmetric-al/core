@@ -92,8 +92,14 @@ opt-outs do not stop a test send, even of a campaign template. The mail
 schedule never takes up a `typed` record, since it cannot be rebuilt: a test
 send the provider did not answer is reported as one that may still arrive,
 its record stays open until it expires `unknown`, and the person sends again.
-The assistant's operator notifications by email (`operator_notification`) take
-the same transactional rule.
+The assistant's operator notifications by email (`operator_notification`) go
+to a person in their role, by their own notification settings, so they refuse
+only on a hard suppression of the address in the organization (bounce, spam
+complaint, or a manual block). A donor record that shares the address does not
+stop them, whether it asked for no contact or opted out of email, and neither
+does a marketing opt-out. A consent read that fails makes no call and opens no
+record; the notification records `consent_read_failed` and is retried on its
+usual schedule.
 
 `POST /api/email/webhooks/resend` verifies Svix signatures before branching by
 event type and persisting event/suppression/inbound metadata.

@@ -394,6 +394,7 @@ export async function sendEveNotificationEmail(input: {
   now?: () => Date;
 }): Promise<ProviderOutcome> {
   const rendered = renderEveEmailNotification(input.record.envelope);
+  let consentUnread = false;
   const outcome = await deliverMail(
     mailClient(input.supabaseAdmin),
     {
@@ -423,17 +424,35 @@ export async function sendEveNotificationEmail(input: {
     {
       sendEmail: input.send,
       readSender: async () => input.sender,
-      evaluateConsent: (consent) =>
-        evaluateEmailConsentRecord({
-          supabaseAdmin: input.supabaseAdmin,
-          tenantId: consent.tenantId,
-          email: consent.email,
-          donorId: consent.donorId,
-          messageType: "transactional",
-        }),
+      evaluateConsent: async (consent) => {
+        try {
+          return await evaluateEmailConsentRecord({
+            supabaseAdmin: input.supabaseAdmin,
+            tenantId: consent.tenantId,
+            email: consent.email,
+            donorId: consent.donorId,
+            hardSuppressionsOnly: true,
+            messageType: "transactional",
+          });
+        } catch (error) {
+          consentUnread = true;
+          throw error;
+        }
+      },
       now: input.now,
     },
-  );
+  ).catch((error: unknown) => {
+    if (consentUnread) return null;
+    throw error;
+  });
+  if (outcome === null) {
+    return {
+      success: false,
+      retryable: true,
+      responseClass: "consent_unavailable",
+      errorCode: "consent_read_failed",
+    };
+  }
   return providerOutcomeOf(outcome);
 }
 
