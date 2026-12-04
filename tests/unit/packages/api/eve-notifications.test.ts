@@ -320,7 +320,13 @@ describe("Eve operator notifications by email go through the mail gateway", () =
     optedOut: false,
   };
 
-  function harness(suppressions: Array<{ suppression_type: string }> = []) {
+  function harness(
+    suppressions: Array<{ suppression_type: string }> = [],
+    options: {
+      donor?: Record<string, unknown>;
+      suppressionsFail?: boolean;
+    } = {},
+  ) {
     const logs: Array<Record<string, unknown>> = [];
     let clock = new Date(NOW);
     const world = { logs, gift: () => undefined, now: () => clock };
@@ -340,9 +346,14 @@ describe("Eve operator notifications by email go through the mail gateway", () =
     };
     const supabaseAdmin = {
       from: vi.fn((table: string) => {
-        if (table === "donors") return query({ data: null, error: null });
+        if (table === "donors")
+          return query({ data: options.donor ?? null, error: null });
         if (table === "email_suppressions")
-          return query({ data: suppressions, error: null });
+          return query(
+            options.suppressionsFail
+              ? { data: null, error: { message: "read failed" } }
+              : { data: suppressions, error: null },
+          );
         throw new Error(`Unexpected table: ${table}`);
       }),
       rpc: vi.fn(
@@ -443,6 +454,59 @@ describe("Eve operator notifications by email go through the mail gateway", () =
         error_code: "suppressed",
       }),
     ]);
+  });
+
+  it("mails an administrator although a donor record at that address asked for no contact and opted out of email, and the address carries a marketing opt-out: a notification refuses only on a hard suppression", async () => {
+    const mail = harness([{ suppression_type: "unsubscribe" }], {
+      donor: { do_not_contact: true, do_not_email: true },
+    });
+    const sendEmail = vi.fn(async () => ({
+      success: true,
+      messageId: "msg_notice",
+      correlationId: "corr",
+      recipientCount: 1,
+    }));
+
+    const outcome = await mail.send(sendEmail);
+
+    expect(sendEmail).toHaveBeenCalledTimes(1);
+    expect(outcome).toMatchObject({ success: true, messageId: "msg_notice" });
+    expect(mail.logs).toEqual([
+      expect.objectContaining({ status: "sent", error_code: null }),
+    ]);
+  });
+
+  it.each(["spam", "manual"])(
+    "does not mail an address with a %s suppression",
+    async (type) => {
+      const mail = harness([{ suppression_type: type }]);
+      const sendEmail = vi.fn();
+
+      const outcome = await mail.send(sendEmail);
+
+      expect(sendEmail).not.toHaveBeenCalled();
+      expect(outcome).toMatchObject({
+        suppressed: true,
+        errorCode: "suppressed",
+      });
+    },
+  );
+
+  it("a consent read that fails makes no call, opens no record, and the outcome says the consent could not be read", async () => {
+    const mail = harness([], { suppressionsFail: true });
+    const sendEmail = vi.fn();
+
+    const outcome = await mail.send(sendEmail);
+
+    expect(sendEmail).not.toHaveBeenCalled();
+    expect(mail.logs).toEqual([]);
+    expect(outcome).toMatchObject({
+      success: false,
+      retryable: true,
+      responseClass: "consent_unavailable",
+      errorCode: "consent_read_failed",
+    });
+    expect(outcome).not.toHaveProperty("waitSeconds");
   });
 
   it("a call with no answer is retried as the claim's take-up: the retry waits past the claim's ten minutes and calls once more under the same key", async () => {
