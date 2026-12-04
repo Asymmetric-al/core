@@ -644,10 +644,14 @@ describe.skipIf(!ADMIN_URL)(
 
     it("answers, redeems and lands a link only on the name its surface is mapped to now: once the mapping moves, the link is refused on the old name and on the new, and answers again when the mapping comes back (fix round F4)", async () => {
       const who = await staff();
-      const fresh = await issue(who);
-      const pressed = await issue(who);
+      const fresh = await issue(await staff());
+      const pressed = await issue(await staff());
       const { link: landed, mine } = await redeemedAndSealed(who);
       const refused = { status: "refused" };
+      for (const link of [fresh, pressed])
+        expect((await stored(link)).status, "live before the move").toBe(
+          "issued",
+        );
       const origin = (selector: string) =>
         asService(
           async (c) =>
@@ -685,7 +689,8 @@ describe.skipIf(!ADMIN_URL)(
           [core.staff],
         );
       }
-      expect(await origin(fresh.selector)).toHaveLength(1);
+      for (const link of [fresh, pressed, landed])
+        expect(await origin(link.selector)).toHaveLength(1);
       expect(await read(landed, mine, CORE)).toMatchObject({
         status: "live",
         state: "redeemed",
@@ -693,6 +698,7 @@ describe.skipIf(!ADMIN_URL)(
       expect(await redeem(fresh, CORE, landing())).toMatchObject({
         status: "redeemed",
       });
+      expect(await press(pressed, landing())).not.toEqual(refused);
     });
 
     it("refuses a landing whose login's epoch moved after it was redeemed", async () => {
