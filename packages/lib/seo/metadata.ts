@@ -71,56 +71,6 @@ export function createMetadata({
   };
 }
 
-export function createWorkerMetadata({
-  name,
-  location,
-  description,
-  id,
-  image,
-}: {
-  name: string;
-  location: string;
-  description: string;
-  id: string;
-  image?: string;
-}): Metadata {
-  const title = `Support ${name} - Missionary in ${location}`;
-  const metaDescription = `Partner with ${name} serving in ${location}. ${description.slice(0, 120)}...`;
-  const url = `${SITE_URL}/workers/${id}`;
-  const ogImage = image || siteConfig.ogImage;
-
-  return {
-    title,
-    description: metaDescription,
-    alternates: {
-      canonical: url,
-    },
-    openGraph: {
-      title,
-      description: metaDescription,
-      url,
-      siteName: siteConfig.name,
-      locale: siteConfig.locale,
-      type: "profile",
-      images: [
-        {
-          url: ogImage,
-          width: 1200,
-          height: 630,
-          alt: `${name} - Field Worker`,
-        },
-      ],
-    },
-    twitter: {
-      card: "summary_large_image",
-      title,
-      description: metaDescription,
-      images: [ogImage],
-      creator: siteConfig.social.twitter,
-    },
-  };
-}
-
 export const pageMetadata = {
   privacy: createMetadata({
     title: "Privacy Policy",

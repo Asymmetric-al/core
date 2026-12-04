@@ -12,15 +12,3 @@ test("a missing public page leads to the donor portal", async ({ page }) => {
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/\/(?:login|donor-dashboard)(?:[/?]|$)/);
 });
-
-test("the map heading stays above the footer", async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("/where-we-work");
-  const main = page.getByRole("main");
-  const heading = main.getByRole("heading", { name: "Where we work" });
-  await expect(heading).toBeVisible();
-  const map = await main.boundingBox();
-  const footer = await page.getByRole("contentinfo").boundingBox();
-  expect(map!.height).toBeGreaterThan(0);
-  expect(footer!.y).toBeGreaterThanOrEqual(map!.y + map!.height - 1);
-});

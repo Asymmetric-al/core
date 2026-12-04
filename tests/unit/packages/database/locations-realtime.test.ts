@@ -3,13 +3,12 @@ import { describe, expect, it } from "vitest";
 import { supabaseTableCollectionRegistry } from "../../../../packages/database/collections";
 
 // AL-2675 (WP2b, second release; activation review, defect 12, and council
-// R14): the migration takes these seven tables out of the supabase_realtime
-// publication, and the installed adapter keeps an errored catch-all channel
-// so that Realtime rejoins it, so no collection of theirs may subscribe:
-// whoever first instantiates one would get a reconnect loop.
+// R14): the migration takes these six tables, and locations, which has no
+// collection since AL-2680, out of the supabase_realtime publication; the
+// installed adapter keeps an errored catch-all channel that Realtime rejoins,
+// so a collection of theirs that subscribed would loop on reconnecting.
 const OUT_OF_THE_PUBLICATION = [
   "funds",
-  "locations",
   "posts",
   "post_comments",
   "post_fires",

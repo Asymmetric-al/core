@@ -92,16 +92,8 @@ export const DEMO_GRANT_RESIDUE = [
   "donors",
   "profiles",
 ];
-/** Anonymous reads that stay, under narrower policies (audit NA-06). */
-export const KEPT_ANON_READS = [
-  "currency_metadata",
-  "locations",
-  "post_comments",
-  "post_fires",
-  "post_likes",
-  "post_prayers",
-  "posts",
-];
+/** The one anonymous read that stays (audit NA-06; AL-2680, WP7 part 4b). */
+export const KEPT_ANON_READS = ["currency_metadata"];
 export const BACKUP_TABLES = [
   "backup_money_donations_20260214",
   "backup_money_donor_activities_20260214",

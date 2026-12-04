@@ -26,7 +26,6 @@
     "@asym/env": "workspace:*",
     "@asym/graphql": "workspace:*",
     "@asym/lib": "workspace:*",
-    "@asym/mock-data": "workspace:*",
     "@asym/ui": "workspace:*",
     "@next/env": "16.5.0",
     "@openpolicy/react": "0.0.17",

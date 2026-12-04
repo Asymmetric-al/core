@@ -3,7 +3,7 @@
 import { type z } from "zod";
 
 import { type LazySupabaseCollection } from "./supabase-collection";
-import { assetsCollection, locationsCollection } from "./tables/app";
+import { assetsCollection } from "./tables/app";
 import {
   followsCollection,
   postCommentsCollection,
@@ -138,12 +138,6 @@ export const collectionRegistry = [
     notes:
       "Follow state is normal user-visible UI data once donor ownership policies are verified.",
   }),
-  supabaseEntry("locationsCollection", locationsCollection, {
-    rls: "demo-review-required",
-    mutationPolicy: "read-only",
-    notes:
-      "Published location rows are browser-visible map data; admin upserts remain server-command owned until policies are explicit.",
-  }),
   supabaseEntry("assetsCollection", assetsCollection, {
     rls: "demo-review-required",
     mutationPolicy: "server-command",
@@ -212,7 +206,7 @@ export const collectionRegistry = [
     rls: "not-applicable",
     mutationPolicy: "server-command",
     notes:
-      "Currently reads `/api/admin/locations`; migrate to `locations` collection after linked-entity and RLS decisions.",
+      "Reads `/api/admin/locations`, which reads with the admin client inside the staff member's tenant. Signed-in roles hold no privilege on `locations` (AL-2680, WP7 part 4b), so no browser collection reads it.",
   },
   {
     name: "donorHistoryTransactionsCollection",

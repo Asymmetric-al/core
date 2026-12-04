@@ -42,6 +42,8 @@ yarn-error.log*
 *.log
 *.bak
 /.tmp-*
+.eslint-donor.json
+.eslint-missionary.json
 # fixtures tests/unit/scripts/factory-hosted-startup.test.ts writes inside the checkout
 /.factory-hosted-test-*/
 

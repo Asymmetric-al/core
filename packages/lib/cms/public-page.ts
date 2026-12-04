@@ -70,7 +70,12 @@ export const TRANSIENT_PUBLIC_PAGE_SEGMENTS = [
   "give",
   "help",
   "missionaries",
-  "where-we-work",
+] as const;
+
+const SEGMENTS_THE_LINK_PARSERS_NEVER_READ_AS_PAGES = [
+  "care",
+  "funds",
+  "projects",
   "workers",
 ] as const;
 
@@ -95,6 +100,7 @@ const reservedPublicPageSegments = new Set<string>([
   "sign",
   "terms",
   "web-studio",
+  ...SEGMENTS_THE_LINK_PARSERS_NEVER_READ_AS_PAGES,
   ...TRANSIENT_PUBLIC_PAGE_SEGMENTS,
 ]);
 

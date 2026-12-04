@@ -4,13 +4,24 @@ import manifest from "../../../../docs/security/field-policies/manifest.json";
 import * as census from "../../../../scripts/verify/field-policy-census.mjs";
 
 describe("anonymous host projection", () => {
-  it("pins the two same-name overrides (D-18: AL-2676: ruling WP3b part 2 Q1 adds donor_portal_hosts.primary_domain, public over an internal floor)", () => {
+  it("pins the three same-name overrides (D-18: AL-2676: ruling WP3b part 2 Q1 adds donor_portal_hosts.primary_domain, public over an internal floor; AL-2680: ruling WP7 4b (c) 3 adds currency_metadata.code, public over giving_source_codes.code's internal floor)", () => {
     expect(census.HOST_PROJECTION_FLOORS).toEqual({
       "site_domains.tenant_id": { category: "public", floor: "internal" },
       "donor_portal_hosts.primary_domain": {
         category: "public",
         floor: "internal",
       },
+      "currency_metadata.code": { category: "public", floor: "internal" },
+    });
+    expect(manifest.record_types.currency_metadata.code).toEqual({
+      type: "text",
+      nullable: false,
+      category: "public",
+      mission_control: "v--",
+      donor: "---",
+      missionary: "---",
+      public: "v--",
+      export: "---",
     });
     expect(manifest.record_types.donor_portal_hosts.primary_domain).toEqual({
       type: "text",
@@ -43,6 +54,13 @@ describe("anonymous host projection", () => {
     copy.record_types.sites.tenant_id.category = "public";
     expect(census.manifestProblems(copy).join("\n")).toMatch(
       /FLOOR .*sites\.tenant_id/,
+    );
+  });
+  it("rejects an obsolete currency_metadata.code exception", () => {
+    const copy = structuredClone(manifest);
+    copy.record_types.currency_metadata.code.category = "internal";
+    expect(census.manifestProblems(copy).join("\n")).toMatch(
+      /FLOOR .*currency_metadata\.code.*stale/,
     );
   });
   it("rejects an obsolete exception", () => {

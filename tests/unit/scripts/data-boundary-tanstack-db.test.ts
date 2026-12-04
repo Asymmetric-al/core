@@ -1,16 +1,8 @@
 import { existsSync, readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
 
 import { collectAppSupabaseViolationsFromSource } from "../../../scripts/verify/data-boundary-check.mjs";
-
-const publicLocationsHookPath = fileURLToPath(
-  new URL(
-    "../../../packages/database/hooks/public-locations.ts",
-    import.meta.url,
-  ),
-);
 
 const RAW_ALLOWLISTED_FILE = "apps/admin/src/cms/auth/supabase-strategy.ts";
 const STRATEGY_SOURCE = "apps/admin/src/cms/auth/supabase-strategy.ts";
@@ -18,16 +10,6 @@ const FORMER_FETCH_HELPER = "apps/admin/lib/authenticated-fetch.ts";
 const REGULAR_FILE = "apps/donor/app/example.tsx";
 
 describe("TanStack DB browser data boundary", () => {
-  it("keeps public locations behind the TanStack DB collection boundary", () => {
-    const source = readFileSync(publicLocationsHookPath, "utf8");
-
-    expect(source).toContain("locationsCollection");
-    expect(source).toContain("useLiveQuery");
-    expect(source).not.toContain("@asym/database/supabase");
-    expect(source).not.toContain("supabase.from");
-    expect(source).not.toContain("createBrowserClient");
-  });
-
   it("flags raw @supabase/supabase-js imports in regular app source", () => {
     const violations = collectAppSupabaseViolationsFromSource(
       REGULAR_FILE,
@@ -86,7 +68,7 @@ describe("TanStack DB browser data boundary", () => {
   it("passes clean app source", () => {
     const violations = collectAppSupabaseViolationsFromSource(
       REGULAR_FILE,
-      'import { usePublicLocations } from "@asym/database/hooks";\n',
+      'import { useCrmNamedViews } from "@asym/database/hooks";\n',
     );
 
     expect(violations).toEqual([]);

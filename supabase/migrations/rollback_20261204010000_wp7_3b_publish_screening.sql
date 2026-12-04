@@ -6,7 +6,11 @@
 -- Run it only once the admin app is back on a build that does not send
 -- p_expected_release_id to withdraw_site_release, or while Web Studio
 -- withdrawals are stopped: after this file, a build that sends that argument
--- cannot withdraw a release.
+-- cannot withdraw a release. Between the admin app's switch to that older
+-- build and this file, the older build cannot withdraw either: the
+-- six-argument withdraw commands it calls exist again only once this file
+-- restores them. So stop withdrawals for the whole procedure, or run the two
+-- steps together.
 --
 -- Not a migration: the runner applies only files named <14 digits>_<name>.sql,
 -- and this file is never applied by it. An operator's last resort, only while

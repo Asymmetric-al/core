@@ -71,62 +71,6 @@ import { POSTS, FEED_ITEMS } from "./activities";
 import { PROJECTS, getDonationsByDonor, getPledgesByDonor } from "./donations";
 import { MISSIONARIES } from "./users";
 
-export interface FieldWorker {
-  id: string;
-  givingMissionaryId: string;
-  title: string;
-  location: string;
-  category: string;
-  description: string;
-  image: string;
-  raised: number;
-  goal: number | null;
-}
-
-const DEMO_FIELD_WORKER_MISSIONARY_IDS = [
-  "20000000-0000-0000-0000-000000000001",
-  "20000000-0000-0000-0000-000000000002",
-  "20000000-0000-0000-0000-000000000003",
-  "20000000-0000-0000-0000-000000000004",
-  "20000000-0000-0000-0000-000000000005",
-  "20000000-0000-0000-0000-000000000006",
-] as const;
-
-const getDemoFieldWorkerMissionaryId = (index: number): string =>
-  DEMO_FIELD_WORKER_MISSIONARY_IDS[index] ??
-  DEMO_FIELD_WORKER_MISSIONARY_IDS[0];
-
-export function getFieldWorkers(): FieldWorker[] {
-  return MISSIONARIES.map((m, index) => ({
-    id: m.id,
-    givingMissionaryId: getDemoFieldWorkerMissionaryId(index),
-    title: m.title,
-    location: m.location,
-    category: m.ministryFocus.split(" & ")[0] || "Ministry",
-    description: m.bio,
-    image: m.projectImage,
-    raised: m.currentSupport * 12,
-    goal: index % 3 === 2 ? null : m.monthlyGoal * 12,
-  }));
-}
-
-export function getFieldWorkerById(id: string): FieldWorker | undefined {
-  const index = MISSIONARIES.findIndex((m) => m.id === id);
-  const m = index >= 0 ? MISSIONARIES[index] : undefined;
-  if (!m) return undefined;
-  return {
-    id: m.id,
-    givingMissionaryId: getDemoFieldWorkerMissionaryId(index),
-    title: m.title,
-    location: m.location,
-    category: m.ministryFocus.split(" & ")[0] || "Ministry",
-    description: m.bio,
-    image: m.projectImage,
-    raised: m.currentSupport * 12,
-    goal: m.monthlyGoal * 12,
-  };
-}
-
 export function getAllProjects(): typeof PROJECTS {
   return PROJECTS;
 }

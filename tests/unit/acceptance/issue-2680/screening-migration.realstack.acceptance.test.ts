@@ -67,6 +67,7 @@ const CATALOG_SQL = `
                    'acl', ARRAY(
                      SELECT CASE WHEN x.grantee = 0 THEN 'PUBLIC' ELSE x.grantee::regrole::text END
                             || ':' || x.privilege_type
+                            || ':' || CASE WHEN x.is_grantable THEN 'grantable' ELSE 'plain' END
                        FROM pg_catalog.aclexplode(COALESCE(p.proacl, pg_catalog.acldefault('f', p.proowner))) AS x
                       ORDER BY 1
                    )
@@ -78,7 +79,7 @@ const CATALOG_SQL = `
         ) AS fs
     ),
     'triggers', (
-      SELECT json_agg(pg_catalog.pg_get_triggerdef(t.oid) ORDER BY 1)
+      SELECT json_agg(pg_catalog.pg_get_triggerdef(t.oid) ORDER BY pg_catalog.pg_get_triggerdef(t.oid))
         FROM pg_catalog.pg_trigger AS t
         JOIN pg_catalog.pg_class AS c ON c.oid = t.tgrelid
         JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace
@@ -91,7 +92,14 @@ type Seeded = {
   tenantA: string;
   tenantB: string;
   heads: Record<
-    "state2" | "state7" | "menu12" | "page12" | "cleanA" | "sameTextB",
+    | "state2"
+    | "state7"
+    | "page12"
+    | "menu12"
+    | "cleanA"
+    | "sameTextB"
+    | "encodedA"
+    | "unreadableB",
     string
   >;
 };

@@ -194,7 +194,7 @@ describe("PortalDocument", () => {
   it("makes leaving the portal a document load (record D-41)", async () => {
     const { view } = await renderPortalAt("/donor-dashboard");
 
-    window.history.pushState(null, "", "/workers");
+    window.history.pushState(null, "", "/about-us");
     view.unmount();
 
     expect(reload.reloadDocument).toHaveBeenCalledTimes(1);
