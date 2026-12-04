@@ -216,10 +216,12 @@ function rootRedirectResponse(
   path: string,
   carrier: NextResponse,
 ): NextResponse {
-  const base = request.nextUrl.basePath || "";
   const response = new NextResponse(null, {
     status: 307,
-    headers: { location: `${base}${path}`, "cache-control": "no-store" },
+    headers: {
+      location: appUrl(request, path).toString(),
+      "cache-control": "no-store",
+    },
   });
   carrier.cookies.getAll().forEach((cookie) => response.cookies.set(cookie));
   return response;

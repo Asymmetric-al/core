@@ -95,9 +95,15 @@ function reset(mode: "off" | "on") {
     host === ACTIVE ? hostRow(TA) : { data: [], error: null };
 }
 
-function expectRootRedirect(response: Response, location: string) {
+function expectRootRedirect(
+  response: Response,
+  location: string,
+  host: string,
+) {
   expect(response.status).toBe(307);
-  expect(response.headers.get("location")).toBe(location);
+  const target = new URL(response.headers.get("location")!);
+  expect(target.host).toBe(host);
+  expect(`${target.pathname}${target.search}`).toBe(location);
   expect(response.headers.get("cache-control")).toBe("no-store");
   expect(response.headers.get("x-middleware-rewrite")).toBeNull();
   expect(response.headers.get("x-middleware-next")).toBeNull();
@@ -117,11 +123,13 @@ describe.each(["off", "on"] as const)("routing mode %s", (mode) => {
         expectRootRedirect(
           await donor.proxy(donorRequest(host, "/", { method })),
           "/login",
+          host,
         );
       }
       expectRootRedirect(
         await donor.proxy(donorRequest(host, "/?next=%2F%2Fevil.example")),
         "/login",
+        host,
       );
       expect(state.lookups).toEqual([]);
     },
@@ -133,6 +141,7 @@ describe.each(["off", "on"] as const)("routing mode %s", (mode) => {
     expectRootRedirect(
       await donor.proxy(donorRequest("give.asymmetric.al", "/", SESSION)),
       "/donor-dashboard",
+      "give.asymmetric.al",
     );
   });
 
@@ -143,6 +152,7 @@ describe.each(["off", "on"] as const)("routing mode %s", (mode) => {
       expectRootRedirect(
         await donor.proxy(donorRequest("give.asymmetric.al", "/", SESSION)),
         "/no-access",
+        "give.asymmetric.al",
       );
     }
   });

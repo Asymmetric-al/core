@@ -123,8 +123,12 @@ describe.each([
       // N5 part 2 (AL-2671): Core's donor root sends a signed-out visitor
       // to sign-in.
       expect(homeWith.status).toBe(307);
-      expect(homeWith.headers.get("location")).toBe("/login");
-      expect(homeWithout.headers.get("location")).toBe("/login");
+      expect(new URL(homeWith.headers.get("location")!).pathname).toBe(
+        "/login",
+      );
+      expect(new URL(homeWithout.headers.get("location")!).pathname).toBe(
+        "/login",
+      );
       expect(homeWith.headers.get("set-cookie")).toBe(
         homeWithout.headers.get("set-cookie"),
       );
