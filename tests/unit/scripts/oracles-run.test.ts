@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   coreReplayLine,
+  emptyWorkspaceProblem,
   oracleEnvironment,
   oracleVitestArguments,
   parseRunArguments,
@@ -92,5 +93,29 @@ describe("a failure prints a replay line that works from the repository root", (
 
   it("leaves every other line alone", () => {
     expect(coreReplayLine("Law: For every amount", "packages/api")).toBeNull();
+  });
+});
+
+describe("a workspace with an oracle configuration and no oracle file", () => {
+  it("fails with its own message instead of a Vitest run that finds nothing", () => {
+    expect(
+      emptyWorkspaceProblem({
+        dir: "packages/auth",
+        hasConfig: true,
+        oracleFiles: [],
+      }),
+    ).toBe(
+      "packages/auth: vitest.oracle.config.mjs is present and tests/oracles holds no oracle file",
+    );
+  });
+
+  it("is not a problem once the workspace has an oracle file", () => {
+    expect(
+      emptyWorkspaceProblem({
+        dir: "packages/api",
+        hasConfig: true,
+        oracleFiles: ["tests/oracles/money-units.oracle.ts"],
+      }),
+    ).toBeNull();
   });
 });

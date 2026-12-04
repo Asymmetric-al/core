@@ -4,7 +4,11 @@ import { spawn } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-import { ORACLE_CONFIG, oracleWorkspaces } from "./lib/oracle-source.mjs";
+import {
+  ORACLE_CONFIG,
+  ORACLE_DIRECTORY,
+  oracleWorkspaces,
+} from "./lib/oracle-source.mjs";
 import { EXPLORE_RUNS_MULTIPLIER, REPOSITORY_SEED } from "./lib/seed.mjs";
 
 const repositoryRoot = fileURLToPath(new URL("../../", import.meta.url));
@@ -49,6 +53,12 @@ export function coreReplayLine(line, workspaceDir) {
   return rerun === null
     ? null
     : `Core rerun: bun run test:oracles ${workspaceDir} -- ${rerun[1]}`;
+}
+
+export function emptyWorkspaceProblem(workspace) {
+  return workspace.oracleFiles.length === 0
+    ? `${workspace.dir}: ${ORACLE_CONFIG} is present and ${ORACLE_DIRECTORY} holds no oracle file`
+    : null;
 }
 
 function runWorkspace(root, workspace, env, passthrough) {
@@ -112,6 +122,12 @@ async function main(argv) {
   );
   let status = 0;
   for (const workspace of selected) {
+    const problem = emptyWorkspaceProblem(workspace);
+    if (problem !== null) {
+      console.error(`oracles: FAIL ${problem}`);
+      status = 1;
+      continue;
+    }
     console.log(`oracles: ${workspace.dir}`);
     const code = await runWorkspace(
       repositoryRoot,

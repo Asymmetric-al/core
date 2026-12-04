@@ -19,7 +19,9 @@ import {
   collectChangedFiles,
   findTests,
   inRootVitest,
+  isOracleFile,
   MANIFEST_GUARDS,
+  oracleCommand,
   readWorkspaces,
   ROOT_VITEST_INCLUDE,
   searchFor,
@@ -435,6 +437,74 @@ describe("the search for the tests that name a changed file (AL-2671, D1)", () =
       ],
       shell: false,
     });
+  });
+
+  it("runs an oracle file by the oracle command of its workspace, never by the root Vitest configuration", () => {
+    const money = "packages/api/tests/oracles/money-units.oracle.ts";
+    expect(isOracleFile(money)).toBe(true);
+    expect(isOracleFile("packages/api/tests/oracles/deep/a.oracle.ts")).toBe(
+      true,
+    );
+    expect(
+      isOracleFile("packages/api/tests/oracles/money-units.oracle.md"),
+    ).toBe(false);
+    expect(isOracleFile("packages/api/tests/unit/a.oracle.ts")).toBe(false);
+    expect(isOracleFile("tests/unit/acceptance/issue-2206/oracle.ts")).toBe(
+      false,
+    );
+    expect(isOracleFile("tests/oracles/a.oracle.ts")).toBe(false);
+    expect(inRootVitest(money)).toBe(false);
+    expect(inRootVitest("packages/auth/tests/oracles/a.oracle.ts")).toBe(false);
+    expect(oracleCommand([], "/repo")).toBeNull();
+    expect(oracleCommand(["tests/unit/a.test.ts"], "/repo")).toBeNull();
+    expect(
+      oracleCommand(
+        [
+          "packages/auth/tests/oracles/b.oracle.ts",
+          money,
+          "packages/api/tests/oracles/c.oracle.ts",
+          "tests/unit/a.test.ts",
+        ],
+        "/repo",
+      ),
+    ).toEqual({
+      command: process.execPath,
+      args: [
+        path.join("/repo", "scripts", "oracles", "run.mjs"),
+        "packages/api",
+        "packages/auth",
+      ],
+      shell: false,
+    });
+  });
+
+  it("finds the oracle file that owns a changed file, by the path in its owns list", () => {
+    const oracle = "packages/api/tests/oracles/money-units.oracle.ts";
+    const feeOracle = "packages/api/tests/oracles/gift-fee-quote.oracle.ts";
+    const tracked = [
+      "packages/api/src/money/index.ts",
+      "packages/api/src/donate/fee-policy.ts",
+      "packages/api/src/donations/index.ts",
+      oracle,
+      feeOracle,
+    ];
+    const bodies: Record<string, string> = {
+      [oracle]:
+        'import { parseMoneyToMinorUnits } from "../../src/money";\nconst owns = ["src/money/index.ts#parseMoneyToMinorUnits"];\n',
+      [feeOracle]:
+        'import { quoteGiftProcessingFee } from "../../src/donate/fee-policy";\nconst owns = ["src/donate/fee-policy.ts#quoteGiftProcessingFee"];\n',
+    };
+    const found = (changed: string) =>
+      findTests({
+        changed: [changed],
+        tracked,
+        testFiles: [oracle, feeOracle],
+        read: (file: string) => bodies[file],
+      }).files;
+    expect(found("packages/api/src/money/index.ts")).toEqual([oracle]);
+    expect(found("packages/api/src/donate/fee-policy.ts")).toEqual([feeOracle]);
+    expect(found("packages/api/src/donations/index.ts")).toEqual([]);
+    expect(found(oracle)).toEqual([oracle]);
   });
 });
 
@@ -898,5 +968,70 @@ describe("the search, run in a repository (AL-2671, D1)", () => {
       args: ["run", "tests/unit/with space.test.ts"],
       firstOnPath: path.join(realpathSync(dir), "node_modules", ".bin"),
     });
+  });
+
+  const withOracle = () => {
+    const sandbox = repository();
+    const oracle = "packages/api/tests/oracles/money-units.oracle.ts";
+    sandbox.write("packages/api/src/money/index.ts", "export const a = 1;\n");
+    sandbox.write(
+      oracle,
+      'import "../../src/money";\nexport const owns = ["src/money/index.ts#a"];\n',
+    );
+    sandbox.write(".git/info/exclude", "node_modules\n");
+    sandbox.git("add", "-A");
+    sandbox.git("commit", "-q", "-m", "an oracle");
+    sandbox.git("update-ref", "refs/remotes/origin/develop", "HEAD");
+    sandbox.write("packages/api/src/money/index.ts", "export const a = 2;\n");
+    const recorder = (name: string, status: number) =>
+      [
+        'import { writeFileSync } from "node:fs";',
+        `writeFileSync("node_modules/${name}.json", JSON.stringify(process.argv.slice(2)));`,
+        `process.exit(${status});`,
+        "",
+      ].join("\n");
+    const ran = (name: string) => {
+      const file = path.join(sandbox.dir, "node_modules", `${name}.json`);
+      return existsSync(file)
+        ? (JSON.parse(readFileSync(file, "utf8")) as string[])
+        : null;
+    };
+    return { ...sandbox, oracle, recorder, ran };
+  };
+
+  it("prints the oracle file that owns a changed file, with the command that runs it", () => {
+    const { dir, oracle } = withOracle();
+    const result = search(dir);
+    expect(result.status).toBe(0);
+    expect(result.stdout.trim()).toBe(oracle);
+    expect(result.stderr).toContain(
+      "oracle files run with: bun run test:oracles packages/api",
+    );
+  });
+
+  it("with --run runs the oracle file by the oracle command, and does not list it as left to another runner", () => {
+    const { dir, write, recorder, ran } = withOracle();
+    write("node_modules/vitest/vitest.mjs", recorder("vitest", 0));
+    write("scripts/oracles/run.mjs", recorder("oracles", 5));
+    const result = search(dir, "--run");
+    expect(result.status).toBe(5);
+    expect(ran("oracles")).toEqual(["packages/api"]);
+    expect(ran("vitest")).toBeNull();
+    expect(result.stderr).not.toMatch(/not run here/);
+    expect(result.stderr).not.toMatch(/nothing to run/);
+  });
+
+  it("with --run runs both runners when both have files, and fails when either fails", () => {
+    const { dir, write, recorder, ran } = withOracle();
+    write(
+      "tests/unit/money.test.ts",
+      'import "../../packages/api/src/money";\n',
+    );
+    write("node_modules/vitest/vitest.mjs", recorder("vitest", 3));
+    write("scripts/oracles/run.mjs", recorder("oracles", 0));
+    const result = search(dir, "--run");
+    expect(result.status).toBe(3);
+    expect(ran("vitest")).toEqual(["run", "tests/unit/money.test.ts"]);
+    expect(ran("oracles")).toEqual(["packages/api"]);
   });
 });
