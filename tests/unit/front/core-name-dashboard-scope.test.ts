@@ -36,7 +36,18 @@ vi.mock("@supabase/ssr", () => ({
     auth: {
       getUser: async () => ({
         data: { user: state.userId ? { id: state.userId } : null },
+        error: null,
       }),
+    },
+    from: (table: string) => {
+      if (table !== "profiles") throw new Error(table);
+      return {
+        select: () => ({
+          eq: () => ({
+            single: async () => ({ data: { id: "profile-1" }, error: null }),
+          }),
+        }),
+      };
     },
     rpc: async (fn: string) =>
       fn === "check_staff_session"
@@ -51,6 +62,11 @@ vi.mock("@supabase/supabase-js", () => ({
       throw new Error(`no lookup on Core's name: ${fn}`);
     },
   }),
+}));
+
+vi.mock("next/server", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  connection: async () => undefined,
 }));
 
 vi.mock("next/headers", () => ({
@@ -70,6 +86,7 @@ const adminModule = await import("../../../apps/admin/proxy");
 const missionaryModule = await import("../../../apps/missionary/proxy");
 const { readDocumentScope } =
   await import("../../../packages/auth/tenant-server");
+const { getAuthContext } = await import("../../../packages/auth/context");
 const { stripTenantAddress } =
   await import("../../../packages/auth/tenant-address");
 
@@ -93,34 +110,6 @@ function staffRow(id: string, tenantId: string) {
   };
 }
 
-function authFor(
-  tenantId: string,
-  assignmentId: string,
-  role: "staff" | "missionary",
-) {
-  const assignment = {
-    assignmentId,
-    userId: USER,
-    tenantId,
-    revision: "r1",
-    membershipRole: role,
-    staffRole: role === "staff" ? ("finance" as const) : null,
-    isTenantAdmin: false,
-  };
-  return {
-    userId: USER,
-    email: null,
-    tenantId,
-    role,
-    profileRole: null,
-    memberships: [],
-    assignment,
-    assignmentDenial: null,
-    profileId: "profile-1",
-    isAuthenticated: true,
-  };
-}
-
 async function visit(app: "admin" | "missionary", path: string) {
   const base = `/${app}`;
   vi.stubEnv("CORE_APP_BASE_PATH", base);
@@ -134,7 +123,7 @@ async function visit(app: "admin" | "missionary", path: string) {
         headers: {
           [FRONT_ORIGIN_HEADER]: FRONT_ORIGIN,
           [FRONT_STAMP_HEADER]: stamp,
-          cookie: "sb-example-auth-token=x",
+          cookie: "__Host-sb-example-auth-token=x",
         },
         nextConfig: { basePath: base },
       }),
@@ -178,7 +167,7 @@ describe("with the switch on, Mission Control and the missionary workspace rende
     const page = await visit("admin", "/");
     expect(page).not.toContain("choose-organization");
     expect(page.startsWith(`/${TA}`)).toBe(true);
-    const scope = await readDocumentScope(authFor(TA, ROW_FINANCE, "staff"));
+    const scope = await readDocumentScope(await getAuthContext());
     expect(scope).toMatchObject({ tenantId: TA, assignmentId: ROW_FINANCE });
   });
 
@@ -190,7 +179,7 @@ describe("with the switch on, Mission Control and the missionary workspace rende
     ] as const) {
       const page = await visit("admin", `/${tenantId}~finance/donors`);
       expect(page).not.toContain("choose-organization");
-      const scope = await readDocumentScope(authFor(tenantId, rowId, "staff"));
+      const scope = await readDocumentScope(await getAuthContext());
       expect(scope).toMatchObject({ tenantId, assignmentId: rowId });
     }
   });
@@ -209,7 +198,7 @@ describe("with the switch on, Mission Control and the missionary workspace rende
     ];
     const page = await visit("missionary", "/");
     expect(page).not.toContain("choose-organization");
-    const scope = await readDocumentScope(authFor(TA, ROW_MISS, "missionary"));
+    const scope = await readDocumentScope(await getAuthContext());
     expect(scope).toMatchObject({ tenantId: TA, assignmentId: ROW_MISS });
   });
 });
