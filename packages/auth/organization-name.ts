@@ -110,10 +110,12 @@ export function withoutSessionCookies(cookie: string | null): string | null {
 export function anonymousRequest(request: NextRequest): NextRequest {
   const cookie = request.headers.get("cookie");
   const kept = withoutSessionCookies(cookie);
-  if (kept === cookie) return request;
+  const bearer = request.headers.has("authorization");
+  if (kept === cookie && !bearer) return request;
   const headers = new Headers(request.headers);
   if (kept === null) headers.delete("cookie");
   else headers.set("cookie", kept);
+  headers.delete("authorization");
   const hasBody =
     request.method !== "GET" &&
     request.method !== "HEAD" &&
