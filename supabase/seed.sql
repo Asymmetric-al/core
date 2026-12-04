@@ -598,10 +598,17 @@ INSERT INTO public.donor_account_brands(tenant_id,display_name) SELECT id,name F
 -- Core's own names for its three signed-in surfaces (AL-2671, N5 part 2): every
 -- mailed link opens on the one mapped to its surface. These are the local
 -- auth-mail ports (playwright.auth-mail.config.ts); each environment inserts
--- its own.
-INSERT INTO private.core_surface_hosts(surface,host)
-VALUES ('donor_account','localhost:3105'),('staff','localhost:3130'),('missionary','localhost:4100')
-ON CONFLICT (surface) DO UPDATE SET host=excluded.host;
+-- its own. A schema migrated only up to an earlier release has no mapping, and
+-- the seed leaves it so.
+DO $core_hosts$
+BEGIN
+  IF to_regclass('private.core_surface_hosts') IS NOT NULL THEN
+    INSERT INTO private.core_surface_hosts(surface,host)
+    VALUES ('donor_account','localhost:3105'),('staff','localhost:3130'),('missionary','localhost:4100')
+    ON CONFLICT (surface) DO UPDATE SET host=excluded.host;
+  END IF;
+END
+$core_hosts$;
 INSERT INTO public.sites(id,tenant_id,name)
 VALUES (md5('00000000-0000-0000-0000-000000000002:second-site')::uuid,'00000000-0000-0000-0000-000000000002','Harbor Light Partners');
 
