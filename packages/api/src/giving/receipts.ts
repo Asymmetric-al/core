@@ -252,7 +252,8 @@ export type ReceiptSendStatus =
   | "superseded"
   | "in_progress"
   | "unknown"
-  | "not_sent";
+  | "not_sent"
+  | "withheld";
 
 export interface ReceiptSendResult {
   sendLogId: string | null;
@@ -480,7 +481,10 @@ export async function sendUpdatedReceiptSnapshotEmail(input: {
   beforeSend?: () => Promise<boolean>;
   mail?: MailDependencies;
 }): Promise<ReceiptSendResult> {
-  const gift = await loadStagedGiftById(input);
+  const gift = await loadReceiptGift(input);
+  if (gift.receiptStatus !== "sent" && receiptWithheld(gift) !== null) {
+    return { sendLogId: null, status: "withheld" };
+  }
   const { recipient } = await receiptRecipient(input.supabaseAdmin, gift);
   const receipt = buildUpdatedDonationReceiptEmail({
     tenantId: gift.tenantId,

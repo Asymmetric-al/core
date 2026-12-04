@@ -1283,6 +1283,15 @@ function emailReceiptOutcome(
       snapshotId,
     };
   }
+  if (status === "withheld") {
+    return {
+      ...base,
+      status: "not_required",
+      reason:
+        "The gift was refunded before its first receipt went out, so no receipt is sent for it.",
+      snapshotId,
+    };
+  }
   return { ...base, status: "emailed", reason: null, snapshotId };
 }
 
