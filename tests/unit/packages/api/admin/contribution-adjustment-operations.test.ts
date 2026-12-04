@@ -1356,6 +1356,81 @@ describe("applyContributionCorrection", () => {
       expect(state.snapshots ?? []).toHaveLength(0);
     });
 
+    it("a keyed retry that defers, of a correction whose corrected receipt was never made, is refused while the first receipt has not gone, as the first attempt is", async () => {
+      connected();
+      const state: StubState = {
+        adjustments: [
+          {
+            id: "adj-1",
+            tenant_id: TENANT_ID,
+            donation_id: DONATION_ID,
+            adjustment_type: "amount_correction",
+            status: "applied",
+            effective_values: { amountCents: 20_000 },
+            reason: "data entry error",
+            actor_profile_id: "profile-1",
+            source_surface: "contribution_hub",
+            idempotency_key: "key-defer",
+            created_at: "2026-06-01T00:00:00.000Z",
+          },
+        ],
+        insertCount: 1,
+        stagedGift: unsentGift("pending"),
+        donor,
+      };
+
+      await expect(
+        applyContributionCorrection({
+          ...baseInput(state),
+          payload: {
+            amount: 20_000,
+            receiptDelivery: { choice: "defer", deferReason: "Later" },
+          },
+          idempotencyKey: "key-defer",
+          actorCapabilities: ["contributions.manage_receipts"],
+        }),
+      ).rejects.toMatchObject({
+        status: 400,
+        message: expect.stringMatching(/no receipt has gone to the donor/i),
+      });
+      expect(state.adjustments).toHaveLength(1);
+      expect(state.snapshots ?? []).toHaveLength(0);
+      expect(sendEmailMock).not.toHaveBeenCalled();
+    });
+
+    it("a keyed retry of a correction truly deferred on its first call, where the first receipt was sent and the organization allows deferring, still answers deferred", async () => {
+      connected();
+      const state: StubState = {
+        adjustments: [],
+        insertCount: 0,
+        stagedGift: unsentGift("sent"),
+        donor,
+      };
+      const correction = {
+        ...baseInput(state),
+        payload: {
+          amount: 20_000,
+          receiptDelivery: {
+            choice: "defer" as const,
+            deferReason: "The donor asked for one receipt at year end",
+          },
+        },
+        idempotencyKey: "key-truly-deferred",
+        actorCapabilities: ["contributions.manage_receipts"],
+      };
+
+      const result = await applyContributionCorrection(correction);
+      const retry = await applyContributionCorrection(correction);
+
+      expect(result.receiptOutcome).toMatchObject({ status: "deferred" });
+      expect(retry).toMatchObject({
+        idempotentReplay: true,
+        receiptOutcome: { status: "deferred" },
+      });
+      expect(state.adjustments).toHaveLength(1);
+      expect(sendEmailMock).not.toHaveBeenCalled();
+    });
+
     it.each(["suppressed", "not_required"])(
       "a gift whose receipt reads %s gets no corrected receipt from a correction",
       async (receiptStatus) => {
