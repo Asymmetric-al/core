@@ -404,6 +404,8 @@ export async function mailRpc(
       return settle(world, args);
     case "mail_delivery_repair":
       return repair(world, args);
+    case "normalize_email":
+      return { data: String(args.raw).trim().toLowerCase(), error: null };
     default:
       return null;
   }

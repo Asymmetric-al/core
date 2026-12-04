@@ -36,6 +36,7 @@
  */
 
 import { asString, isRecord } from "../shared/json-coerce";
+import { findOwnDonor } from "../shared/queries";
 
 import type { getAdminClient } from "@asym/database/supabase/admin";
 import type { EmailMessageType, SuppressionType } from "@asym/email/types";
@@ -119,49 +120,71 @@ function rowsOrThrow(result: {
   return Array.isArray(result.data) ? result.data.filter(isRecord) : [];
 }
 
-async function anyDonorAtAddress(
+const DONOR_FLAGS = "id, do_not_email, do_not_contact";
+
+async function addressKey(
   input: EvaluateEmailConsentInput,
-  pattern: string,
-  profileIds: string[],
-  flag: "do_not_email" | "do_not_contact" | null,
-): Promise<boolean> {
-  const donorsOfTenant = () => {
-    const query = input.supabaseAdmin
-      .from("donors")
-      .select("id")
-      .eq("tenant_id", input.tenantId);
-    return flag ? query.eq(flag, true) : query;
-  };
-  const byAddress = rowsOrThrow(
-    await donorsOfTenant().ilike("email", pattern).limit(1),
+  typed: string,
+): Promise<string | null> {
+  const { data, error } = await input.supabaseAdmin.rpc("normalize_email", {
+    raw: typed,
+  });
+  if (error) {
+    throw new Error(`Failed to load donor consent flags: ${error.message}`);
+  }
+  return typeof data === "string" && data !== "" ? data : null;
+}
+
+async function ownDonorOf(
+  input: EvaluateEmailConsentInput,
+  loginId: string,
+): Promise<Record<string, unknown>[]> {
+  const own = await findOwnDonor<Record<string, unknown>>(
+    input.supabaseAdmin,
+    { userId: loginId, tenantId: input.tenantId },
+    DONOR_FLAGS,
   );
-  if (byAddress.length > 0) return true;
-  if (profileIds.length === 0) return false;
-  const byProfile = rowsOrThrow(
-    await donorsOfTenant().in("profile_id", profileIds).limit(1),
-  );
-  return byProfile.length > 0;
+  if (own.status === "multiple") {
+    throw new Error(
+      "Failed to load donor consent flags: a login names more than one donor.",
+    );
+  }
+  return own.status === "found" ? [own.donor] : [];
 }
 
 async function loadEveryDonorAtAddress(
   input: EvaluateEmailConsentInput,
-  normalizedEmail: string,
+  typed: string,
 ): Promise<DonorConsentFlags | null> {
-  const pattern = escapeLikePattern(normalizedEmail);
-  const profileIds = rowsOrThrow(
+  const key = await addressKey(input, typed);
+  if (!key) return null;
+  const loginIds = rowsOrThrow(
     await input.supabaseAdmin
       .from("profiles")
       .select("id")
-      .ilike("email", pattern),
+      .ilike("email", escapeLikePattern(key)),
   )
     .map((profile) => asString(profile.id))
     .filter((id): id is string => Boolean(id));
-  const [found, doNotEmail, doNotContact] = await Promise.all([
-    anyDonorAtAddress(input, pattern, profileIds, null),
-    anyDonorAtAddress(input, pattern, profileIds, "do_not_email"),
-    anyDonorAtAddress(input, pattern, profileIds, "do_not_contact"),
+  const donorsOfTenant = () =>
+    input.supabaseAdmin
+      .from("donors")
+      .select(DONOR_FLAGS)
+      .eq("tenant_id", input.tenantId);
+  const reads = await Promise.all([
+    donorsOfTenant().eq("email_normalized", key).then(rowsOrThrow),
+    loginIds.length > 0
+      ? donorsOfTenant().in("profile_id", loginIds).then(rowsOrThrow)
+      : [],
+    ...loginIds.map((loginId) => ownDonorOf(input, loginId)),
   ]);
-  return found ? { doNotEmail, doNotContact } : null;
+  const found = new Map(reads.flat().map((row) => [asString(row.id), row]));
+  if (found.size === 0) return null;
+  const donors = [...found.values()];
+  return {
+    doNotEmail: donors.some((row) => asBooleanFlag(row.do_not_email)),
+    doNotContact: donors.some((row) => asBooleanFlag(row.do_not_contact)),
+  };
 }
 
 async function loadDonorConsentFlags(
