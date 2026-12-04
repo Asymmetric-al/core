@@ -1,0 +1,362 @@
+import { createHash, randomBytes } from "node:crypto";
+
+import { NextRequest } from "next/server";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const TENANT_A = "00000000-0000-4000-8000-0000000000a1";
+const ADMIN_ROW = "00000000-0000-4000-8000-00000000a0a1";
+const USER_A = "00000000-0000-4000-9000-000000000001";
+const SITE_A = "00000000-0000-4000-8000-00000000c0c1";
+const ATTEMPT_A = "00000000-0000-4000-8000-00000000d0d1";
+const HOST = "hope-missions.org";
+
+const h = vi.hoisted(() => ({
+  auth: vi.fn(),
+  session: vi.fn(),
+  workerClaim: vi.fn(),
+  workerRecordCheck: vi.fn(),
+}));
+
+vi.mock("@asym/auth/staff-session", () => ({
+  readStaffSession: async () => ({
+    state: "active",
+    userId: USER_A,
+    sessionId: "session",
+    proof: "password",
+  }),
+}));
+
+vi.mock("@asym/auth/context", async (importOriginal) => ({
+  ...(await importOriginal<typeof AuthModule>()),
+  getAuthContext: h.auth,
+}));
+
+vi.mock("@asym/lib/audit/logger", () => ({
+  createAuditLogger: vi.fn(() => ({ log: vi.fn() })),
+}));
+
+vi.mock("@asym/lib/monitoring/sentry", () => ({
+  captureError: vi.fn(),
+}));
+
+vi.mock(
+  "../../../../../packages/api/src/shared/request-session-client",
+  async (original) => ({
+    ...(await original<typeof RequestSessionClientModule>()),
+    createRequestSessionClient: h.session,
+  }),
+);
+
+vi.mock("../../../../../packages/api/src/identity/domains", () => ({
+  claimVerifiedDomain: h.workerClaim,
+  recordDomainCheck: h.workerRecordCheck,
+}));
+
+import { createAdminDomainRouteHandlers } from "../../../../../packages/api/src/domains/admin-routes";
+import { EXPECTED_PROJECT_IDS } from "../../../../../packages/api/src/domains/host-validator";
+import * as domainProbe from "../../../../../packages/auth/domain-probe";
+
+import type * as RequestSessionClientModule from "../../../../../packages/api/src/shared/request-session-client";
+import type * as AuthModule from "../../../../../packages/auth/context";
+import type { AuthContext } from "../../../../../packages/auth/context";
+import type {
+  DomainOnboardingPorts,
+  RefusalProbeAnswer,
+} from "../../../../../packages/api/src/domains/ports";
+
+const REFUSAL_PROBES = [
+  { method: "GET", path: "/login" },
+  { method: "GET", path: "/auth/callback" },
+  { method: "POST", path: "/api/auth/sign-in" },
+  { method: "GET", path: "/donor-dashboard" },
+] as const;
+
+const REFUSED: RefusalProbeAnswer = {
+  kind: "answered",
+  status: 404,
+  cacheControl: "no-store",
+  setCookieCount: 0,
+  location: null,
+};
+
+function auth(): AuthContext {
+  return {
+    userId: USER_A,
+    email: "admin@hope-missions.org",
+    tenantId: TENANT_A,
+    role: "admin",
+    memberships: [
+      {
+        tenantId: TENANT_A,
+        role: "staff",
+        staffRole: "development",
+        isActive: true,
+        isTenantAdmin: true,
+      },
+    ],
+    assignment: {
+      assignmentId: ADMIN_ROW,
+      userId: USER_A,
+      tenantId: TENANT_A,
+      revision: "1",
+      membershipRole: "staff",
+      staffRole: "development",
+      isTenantAdmin: true,
+    },
+    assignmentDenial: null,
+    profileId: USER_A,
+    isAuthenticated: true,
+  };
+}
+
+function post(path: string, body: unknown) {
+  return new NextRequest(`https://${HOST}/admin${path}`, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      authorization: "Bearer fixture-token",
+    },
+    body: JSON.stringify(body),
+  });
+}
+
+const CONTROL_TOKEN = `asym-verify=${"f".repeat(64)}`;
+const CONTROL_SHA = createHash("sha256")
+  .update(CONTROL_TOKEN, "utf8")
+  .digest("hex");
+
+function domainRow() {
+  return {
+    host: HOST,
+    generation: 40,
+    site_id: SITE_A,
+    surfaces: ["website"],
+    expected_project: "donor",
+    state: "claimed",
+    is_home: false,
+    control_proved_at: "2026-12-01T00:00:00Z",
+    attached_at: "2026-12-01T00:01:00Z",
+    routing_proved_at: null,
+    https_proved_at: null,
+    sign_in_ready_at: null,
+    activation_proved_at: null,
+    claim_attempt_id: ATTEMPT_A,
+    claim_challenge_record_name: `_asym-verify.${HOST}`,
+    claim_challenge_sha256: CONTROL_SHA,
+  };
+}
+
+describe("a website name is proved ready by its tested refusals (AL-2671 N5 part 2 PR 1b, test 8)", () => {
+  let probeKey = "";
+  let ports: DomainOnboardingPorts;
+  let fetchSignedProbe: ReturnType<typeof vi.fn>;
+  let probeRefusal: ReturnType<typeof vi.fn>;
+  let rpc: ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    probeKey = randomBytes(32).toString("hex").slice(0, 32);
+    vi.stubEnv("FRONT_STAMP_KEY", probeKey);
+    vi.stubEnv("OPERATIONS_NAMES", "ops.asymmetric.al");
+    h.auth.mockResolvedValue(auth());
+    h.workerRecordCheck.mockReset();
+    h.workerRecordCheck.mockResolvedValue({
+      recorded: true,
+      tenant_id: TENANT_A,
+      domain: { host: HOST, state: "ready" },
+    });
+    rpc = vi.fn(async (fn: string) => {
+      if (fn === "read_tenant_domain_onboarding") {
+        return {
+          data: {
+            onboarding_enabled: true,
+            home_primary_domain: null,
+            domains: [domainRow()],
+            attempts: [],
+          },
+          error: null,
+        };
+      }
+      if (fn === "activate_domain") {
+        return {
+          data: { domain: { host: HOST, state: "active" } },
+          error: null,
+        };
+      }
+      return { data: null, error: { code: "P0001" } };
+    });
+    h.session.mockResolvedValue({ rpc });
+    fetchSignedProbe = vi.fn(
+      async (input: { url: string; host: string; probeHeader: string }) => {
+        const verified = await domainProbe.verifyDomainProbe({
+          host: input.host,
+          target: "front",
+          header: input.probeHeader,
+          keys: { key: probeKey },
+        });
+        return verified.ok
+          ? {
+              ok: true as const,
+              status: 200,
+              digest: verified.digest,
+              tlsValid: true,
+              tlsHostMatched: true,
+            }
+          : {
+              ok: true as const,
+              status: 404,
+              digest: null,
+              tlsValid: true,
+              tlsHostMatched: true,
+            };
+      },
+    );
+    probeRefusal = vi.fn(async () => REFUSED);
+    ports = {
+      dns: {
+        resolveTxt: vi.fn(async () => [CONTROL_TOKEN]),
+        resolveAddress: vi.fn(async () => ({
+          a: ["76.76.21.21"],
+          aaaa: [],
+          cname: [],
+        })),
+      },
+      projectReadback: {
+        readAttachment: vi.fn(async () => ({
+          kind: "attached" as const,
+          projectId: EXPECTED_PROJECT_IDS.donor,
+          verificationTxt: null,
+        })),
+      },
+      probeTransport: {
+        fetchSignedProbe,
+        probeRefusal,
+      } as unknown as DomainOnboardingPorts["probeTransport"],
+      authMail: { isTenantMailReady: vi.fn(async () => true) },
+    };
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+  });
+
+  it("a passing check sends the signed front probe, then GET /login, GET /auth/callback, POST /api/auth/sign-in and GET /donor-dashboard on the website origin, and never the admin probe or /admin/login", async () => {
+    const handlers = createAdminDomainRouteHandlers({ ports });
+    const res = await handlers.checkPOST(
+      post("/api/admin/domains/check", { host: HOST }),
+    );
+    expect((await res.json()).ok).toBe(true);
+    expect(fetchSignedProbe).toHaveBeenCalledTimes(1);
+    expect(fetchSignedProbe.mock.calls[0]![0].url).toBe(
+      `https://${HOST}${domainProbe.DOMAIN_PROBE_PATH}`,
+    );
+    expect(
+      probeRefusal.mock.calls.map(([input]) => [input.method, input.url]),
+    ).toEqual(
+      REFUSAL_PROBES.map((probe) => [
+        probe.method,
+        `https://${HOST}${probe.path}`,
+      ]),
+    );
+    for (const [input] of probeRefusal.mock.calls) {
+      expect(input.host).toBe(HOST);
+    }
+    expect("ADMIN_DOMAIN_PROBE_PATH" in domainProbe).toBe(false);
+    expect(h.workerRecordCheck).toHaveBeenCalledTimes(1);
+    const payload = h.workerRecordCheck.mock.calls[0]![0];
+    expect(
+      payload.observations.map((o: { proofStep: string }) => o.proofStep),
+    ).toEqual(["routing", "https", "refusals"]);
+    expect(payload.observations[2]).toMatchObject({
+      proofStep: "refusals",
+      passed: true,
+    });
+    expect(payload.observations[2].evidence.requests).toHaveLength(4);
+  });
+
+  it("every observation of one check carries the time the check began, so a newer observed failure outranks an older success that commits later", async () => {
+    const before = Date.now();
+    const handlers = createAdminDomainRouteHandlers({ ports });
+    await handlers.checkPOST(post("/api/admin/domains/check", { host: HOST }));
+    const after = Date.now();
+    const payload = h.workerRecordCheck.mock.calls[0]![0];
+    expect(typeof payload.observedAt).toBe("string");
+    const observed = Date.parse(payload.observedAt);
+    expect(observed).toBeGreaterThanOrEqual(before);
+    expect(observed).toBeLessThanOrEqual(after);
+  });
+
+  it.each([
+    ["a 200", { ...REFUSED, status: 200 }],
+    ["a redirect", { ...REFUSED, status: 307, location: "/login?next=%2F" }],
+    [
+      "a 404 without no-store",
+      { ...REFUSED, cacheControl: "public, max-age=60" },
+    ],
+    ["a 404 that sets a session cookie", { ...REFUSED, setCookieCount: 1 }],
+  ] as const)(
+    "%s on any refused path records the refusals proof failed and the check names it missing",
+    async (_label, answer) => {
+      probeRefusal.mockImplementation(async (input: { url: string }) =>
+        input.url.endsWith("/auth/callback") ? answer : REFUSED,
+      );
+      const handlers = createAdminDomainRouteHandlers({ ports });
+      const res = await handlers.checkPOST(
+        post("/api/admin/domains/check", { host: HOST }),
+      );
+      const body = await res.json();
+      expect(body.ok).toBe(false);
+      expect(body.missingProof).toBe("refusals");
+      const payload = h.workerRecordCheck.mock.calls[0]![0];
+      expect(payload.observations.at(-1)).toMatchObject({
+        proofStep: "refusals",
+        passed: false,
+      });
+    },
+  );
+
+  it("a lookup outage on a refusal request answers 503 and records nothing, so it blocks activation without negative evidence", async () => {
+    probeRefusal.mockResolvedValue({ kind: "lookup_outage" });
+    const handlers = createAdminDomainRouteHandlers({ ports });
+    const res = await handlers.checkPOST(
+      post("/api/admin/domains/check", { host: HOST }),
+    );
+    expect(res.status).toBe(503);
+    expect(h.workerRecordCheck).not.toHaveBeenCalled();
+    const activate = await handlers.activatePOST(
+      post("/api/admin/domains/activate", { host: HOST }),
+    );
+    expect(activate.status).toBe(503);
+    expect(rpc).not.toHaveBeenCalledWith("activate_domain", expect.anything());
+    expect(h.workerRecordCheck).not.toHaveBeenCalled();
+  });
+
+  it("a lookup outage on the signed front probe answers 503 and records nothing", async () => {
+    fetchSignedProbe.mockResolvedValue({
+      ok: false,
+      reason: "lookup outage",
+      outage: true,
+    });
+    const handlers = createAdminDomainRouteHandlers({ ports });
+    const res = await handlers.checkPOST(
+      post("/api/admin/domains/check", { host: HOST }),
+    );
+    expect(res.status).toBe(503);
+    expect(h.workerRecordCheck).not.toHaveBeenCalled();
+    expect(probeRefusal).not.toHaveBeenCalled();
+  });
+
+  it("activation runs the same refusal requests on the website origin before the command, and none of them is the admin probe", async () => {
+    const handlers = createAdminDomainRouteHandlers({ ports });
+    const res = await handlers.activatePOST(
+      post("/api/admin/domains/activate", { host: HOST }),
+    );
+    expect(res.status).toBe(200);
+    expect(probeRefusal).toHaveBeenCalledTimes(4);
+    expect(fetchSignedProbe).toHaveBeenCalledTimes(1);
+    expect(rpc).toHaveBeenCalledWith("activate_domain", {
+      p_tenant_id: TENANT_A,
+      p_host: HOST,
+    });
+  });
+});

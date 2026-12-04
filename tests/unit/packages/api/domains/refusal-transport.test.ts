@@ -1,0 +1,194 @@
+import { EventEmitter } from "node:events";
+
+import { describe, expect, it } from "vitest";
+
+import {
+  createDefaultProbeTransportPort,
+  type ProbeHttpsRequestFn,
+  type ProbeLookupFn,
+} from "../../../../../packages/api/src/domains/ports";
+
+import type { ClientRequest, IncomingMessage } from "node:http";
+import type { RequestOptions } from "node:https";
+import type { TLSSocket } from "node:tls";
+
+const HOST = "hope-missions.org";
+const PUBLIC: ProbeLookupFn = async () => [
+  { address: "76.76.21.21", family: 4 },
+];
+
+function fakeRequest(answer: {
+  statusCode: number;
+  headers?: IncomingMessage["headers"];
+  tlsAuthorized?: boolean;
+  certCn?: string;
+}) {
+  const calls: RequestOptions[] = [];
+  const written: string[] = [];
+  const fn: ProbeHttpsRequestFn = ((
+    options: RequestOptions,
+    callback?: (res: IncomingMessage) => void,
+  ) => {
+    calls.push(options);
+    const req = new EventEmitter() as ClientRequest;
+    req.destroy = (() => req) as ClientRequest["destroy"];
+    req.write = ((chunk: string) => {
+      written.push(String(chunk));
+      return true;
+    }) as ClientRequest["write"];
+    req.end = (() => {
+      queueMicrotask(() => {
+        const res = new EventEmitter() as IncomingMessage;
+        res.statusCode = answer.statusCode;
+        res.headers = answer.headers ?? {};
+        Object.defineProperty(res, "socket", {
+          value: {
+            authorized: answer.tlsAuthorized ?? true,
+            getPeerCertificate: () => ({
+              subject: { CN: answer.certCn ?? HOST },
+              subjectaltname: `DNS:${answer.certCn ?? HOST}`,
+            }),
+          } as unknown as TLSSocket,
+        });
+        res.destroy = (() => res) as IncomingMessage["destroy"];
+        res.resume = (() => res) as IncomingMessage["resume"];
+        callback?.(res);
+        queueMicrotask(() => res.emit("end"));
+      });
+      return req;
+    }) as ClientRequest["end"];
+    return req;
+  }) as ProbeHttpsRequestFn;
+  return { fn, calls, written };
+}
+
+describe("the refusal request on a website origin (AL-2671 N5 part 2 PR 1b, test 8)", () => {
+  it("sends the method to the pinned public address with the TLS name checked, no credentials and no redirect followed, and reads status, Cache-Control, Set-Cookie and Location", async () => {
+    const request = fakeRequest({
+      statusCode: 404,
+      headers: { "cache-control": "no-store" },
+    });
+    const port = createDefaultProbeTransportPort({
+      lookup: PUBLIC,
+      request: request.fn,
+    });
+    const answer = await port.probeRefusal({
+      url: `https://${HOST}/api/auth/sign-in`,
+      host: HOST,
+      method: "POST",
+    });
+    expect(answer).toEqual({
+      kind: "answered",
+      status: 404,
+      cacheControl: "no-store",
+      setCookieCount: 0,
+      location: null,
+    });
+    const options = request.calls[0]!;
+    expect(options.method).toBe("POST");
+    expect(options.path).toBe("/api/auth/sign-in");
+    expect(options.servername).toBe(HOST);
+    expect(options.rejectUnauthorized).toBe(true);
+    const headers = Object.keys(options.headers ?? {}).map((name) =>
+      name.toLowerCase(),
+    );
+    expect(headers).not.toContain("cookie");
+    expect(headers).not.toContain("authorization");
+    expect(request.calls).toHaveLength(1);
+  });
+
+  it("counts every Set-Cookie and keeps a redirect's Location without following it", async () => {
+    const request = fakeRequest({
+      statusCode: 307,
+      headers: {
+        location: "/login?next=%2F",
+        "set-cookie": ["a=1; Path=/", "b=2; Path=/"],
+      },
+    });
+    const port = createDefaultProbeTransportPort({
+      lookup: PUBLIC,
+      request: request.fn,
+    });
+    const answer = await port.probeRefusal({
+      url: `https://${HOST}/login`,
+      host: HOST,
+      method: "GET",
+    });
+    expect(answer).toEqual({
+      kind: "answered",
+      status: 307,
+      cacheControl: null,
+      setCookieCount: 2,
+      location: "/login?next=%2F",
+    });
+    expect(request.calls).toHaveLength(1);
+  });
+
+  it("a lookup that throws is an outage, not an answer, and sends nothing", async () => {
+    const request = fakeRequest({ statusCode: 404 });
+    const port = createDefaultProbeTransportPort({
+      lookup: async () => {
+        throw Object.assign(new Error("SERVFAIL"), { code: "ESERVFAIL" });
+      },
+      request: request.fn,
+    });
+    expect(
+      await port.probeRefusal({
+        url: `https://${HOST}/login`,
+        host: HOST,
+        method: "GET",
+      }),
+    ).toEqual({ kind: "lookup_outage" });
+    expect(request.calls).toHaveLength(0);
+  });
+
+  it("a name that resolves to a non-public address fails without sending anything", async () => {
+    const request = fakeRequest({ statusCode: 404 });
+    const port = createDefaultProbeTransportPort({
+      lookup: async () => [{ address: "10.0.0.5", family: 4 }],
+      request: request.fn,
+    });
+    const answer = await port.probeRefusal({
+      url: `https://${HOST}/login`,
+      host: HOST,
+      method: "GET",
+    });
+    expect(answer.kind).toBe("failed");
+    expect(request.calls).toHaveLength(0);
+  });
+
+  it("a certificate that does not name the host fails", async () => {
+    const request = fakeRequest({ statusCode: 404, certCn: "other.example" });
+    const port = createDefaultProbeTransportPort({
+      lookup: PUBLIC,
+      request: request.fn,
+    });
+    const answer = await port.probeRefusal({
+      url: `https://${HOST}/login`,
+      host: HOST,
+      method: "GET",
+    });
+    expect(answer.kind).toBe("failed");
+  });
+
+  it("the signed probe reports a lookup that throws as an outage", async () => {
+    const request = fakeRequest({ statusCode: 200 });
+    const port = createDefaultProbeTransportPort({
+      lookup: async () => {
+        throw Object.assign(new Error("SERVFAIL"), { code: "ESERVFAIL" });
+      },
+      request: request.fn,
+    });
+    const answer = await port.fetchSignedProbe({
+      url: `https://${HOST}/_asym/domain-probe`,
+      host: HOST,
+      probeHeader: "v1.x",
+    });
+    expect(answer).toMatchObject({ ok: false, outage: true });
+  });
+
+  it("has no staff sign-in page check", () => {
+    const port = createDefaultProbeTransportPort({ lookup: PUBLIC });
+    expect("checkStaffSignInPage" in port).toBe(false);
+  });
+});
