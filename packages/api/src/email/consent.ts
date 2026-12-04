@@ -119,45 +119,49 @@ function rowsOrThrow(result: {
   return Array.isArray(result.data) ? result.data.filter(isRecord) : [];
 }
 
+async function anyDonorAtAddress(
+  input: EvaluateEmailConsentInput,
+  pattern: string,
+  profileIds: string[],
+  flag: "do_not_email" | "do_not_contact" | null,
+): Promise<boolean> {
+  const donorsOfTenant = () => {
+    const query = input.supabaseAdmin
+      .from("donors")
+      .select("id")
+      .eq("tenant_id", input.tenantId);
+    return flag ? query.eq(flag, true) : query;
+  };
+  const byAddress = rowsOrThrow(
+    await donorsOfTenant().ilike("email", pattern).limit(1),
+  );
+  if (byAddress.length > 0) return true;
+  if (profileIds.length === 0) return false;
+  const byProfile = rowsOrThrow(
+    await donorsOfTenant().in("profile_id", profileIds).limit(1),
+  );
+  return byProfile.length > 0;
+}
+
 async function loadEveryDonorAtAddress(
   input: EvaluateEmailConsentInput,
   normalizedEmail: string,
 ): Promise<DonorConsentFlags | null> {
   const pattern = escapeLikePattern(normalizedEmail);
-  const donors = rowsOrThrow(
-    await input.supabaseAdmin
-      .from("donors")
-      .select("do_not_email, do_not_contact")
-      .eq("tenant_id", input.tenantId)
-      .ilike("email", pattern)
-      .limit(50),
-  );
-  const profiles = rowsOrThrow(
+  const profileIds = rowsOrThrow(
     await input.supabaseAdmin
       .from("profiles")
       .select("id")
-      .ilike("email", pattern)
-      .limit(10),
-  );
-  for (const profile of profiles) {
-    const profileId = asString(profile.id);
-    if (!profileId) continue;
-    donors.push(
-      ...rowsOrThrow(
-        await input.supabaseAdmin
-          .from("donors")
-          .select("do_not_email, do_not_contact")
-          .eq("tenant_id", input.tenantId)
-          .eq("profile_id", profileId)
-          .limit(50),
-      ),
-    );
-  }
-  if (donors.length === 0) return null;
-  return {
-    doNotEmail: donors.some((donor) => asBooleanFlag(donor.do_not_email)),
-    doNotContact: donors.some((donor) => asBooleanFlag(donor.do_not_contact)),
-  };
+      .ilike("email", pattern),
+  )
+    .map((profile) => asString(profile.id))
+    .filter((id): id is string => Boolean(id));
+  const [found, doNotEmail, doNotContact] = await Promise.all([
+    anyDonorAtAddress(input, pattern, profileIds, null),
+    anyDonorAtAddress(input, pattern, profileIds, "do_not_email"),
+    anyDonorAtAddress(input, pattern, profileIds, "do_not_contact"),
+  ]);
+  return found ? { doNotEmail, doNotContact } : null;
 }
 
 async function loadDonorConsentFlags(

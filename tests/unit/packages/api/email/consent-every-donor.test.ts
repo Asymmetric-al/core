@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 
-import { evaluateEmailConsent } from "../../../../../packages/api/src/email/consent";
+import {
+  evaluateEmailConsent,
+  evaluateEmailConsentRecord,
+} from "../../../../../packages/api/src/email/consent";
 
 type Row = Record<string, unknown>;
 
@@ -138,6 +141,48 @@ describe("evaluateEmailConsent for a typed address: every donor of the organizat
         "marketing",
       ),
     ).toEqual({ allowed: false, reason: "do_not_email" });
+  });
+
+  it("records whether any donor of the organization holds the address, at it or through its profile", async () => {
+    const found = async (tables: Record<string, Row[]>) =>
+      (
+        await evaluateEmailConsentRecord({
+          supabaseAdmin: database({
+            email_suppressions: [],
+            ...tables,
+          }) as never,
+          tenantId: "tenant-1",
+          email: "Shared@Example.org",
+          everyDonorAtAddress: true,
+          messageType: "transactional",
+        })
+      ).flags.donor_found;
+    expect(
+      await found({
+        donors: [
+          {
+            tenant_id: "tenant-2",
+            email: ADDRESS,
+            do_not_email: false,
+            do_not_contact: false,
+          },
+        ],
+      }),
+    ).toBe(false);
+    expect(
+      await found({
+        profiles: [{ id: "profile-1", email: ADDRESS }],
+        donors: [
+          {
+            tenant_id: "tenant-1",
+            email: null,
+            profile_id: "profile-1",
+            do_not_email: false,
+            do_not_contact: false,
+          },
+        ],
+      }),
+    ).toBe(true);
   });
 
   it("does not read donors of another organization, at the address or through its profile", async () => {
