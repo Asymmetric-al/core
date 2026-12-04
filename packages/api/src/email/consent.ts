@@ -64,6 +64,7 @@ export interface EvaluateEmailConsentInput {
   email: string;
   /** Donor id when known; lets us read consent flags without an email lookup. */
   donorId?: string | null;
+  everyDonorAtAddress?: boolean;
   /**
    * Transactional messages (receipts, correction notices) bypass marketing
    * opt-outs; marketing messages honor every opt-out. Required so each call
@@ -105,10 +106,66 @@ function escapeLikePattern(value: string): string {
   return value.replace(/[\\%_]/g, (character) => `\\${character}`);
 }
 
+function rowsOrThrow(result: {
+  data: unknown;
+  error: { message: string } | null;
+}): Record<string, unknown>[] {
+  if (result.error) {
+    throw new Error(
+      `Failed to load donor consent flags: ${result.error.message}`,
+    );
+  }
+  return Array.isArray(result.data) ? result.data.filter(isRecord) : [];
+}
+
+async function loadEveryDonorAtAddress(
+  input: EvaluateEmailConsentInput,
+  normalizedEmail: string,
+): Promise<DonorConsentFlags | null> {
+  const pattern = escapeLikePattern(normalizedEmail);
+  const donors = rowsOrThrow(
+    await input.supabaseAdmin
+      .from("donors")
+      .select("do_not_email, do_not_contact")
+      .eq("tenant_id", input.tenantId)
+      .ilike("email", pattern)
+      .limit(50),
+  );
+  const profiles = rowsOrThrow(
+    await input.supabaseAdmin
+      .from("profiles")
+      .select("id")
+      .ilike("email", pattern)
+      .limit(10),
+  );
+  for (const profile of profiles) {
+    const profileId = asString(profile.id);
+    if (!profileId) continue;
+    donors.push(
+      ...rowsOrThrow(
+        await input.supabaseAdmin
+          .from("donors")
+          .select("do_not_email, do_not_contact")
+          .eq("tenant_id", input.tenantId)
+          .eq("profile_id", profileId)
+          .limit(50),
+      ),
+    );
+  }
+  if (donors.length === 0) return null;
+  return {
+    doNotEmail: donors.some((donor) => asBooleanFlag(donor.do_not_email)),
+    doNotContact: donors.some((donor) => asBooleanFlag(donor.do_not_contact)),
+  };
+}
+
 async function loadDonorConsentFlags(
   input: EvaluateEmailConsentInput,
   normalizedEmail: string,
 ): Promise<DonorConsentFlags | null> {
+  if (!input.donorId && input.everyDonorAtAddress === true) {
+    return loadEveryDonorAtAddress(input, normalizedEmail);
+  }
   const baseQuery = input.supabaseAdmin
     .from("donors")
     .select("do_not_email, do_not_contact");

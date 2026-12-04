@@ -409,6 +409,7 @@ export function mailDeps(
         tenantId: input.tenantId,
         email: input.email,
         donorId: input.donorId,
+        everyDonorAtAddress: input.everyDonorAtAddress === true,
         messageType: "transactional",
       });
     },

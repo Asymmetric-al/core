@@ -20,18 +20,19 @@ const {
     suppressions: Array<{ suppression_type: string }>;
   } = { donor: null, suppressions: [] };
 
-  const makeQuery = (result: unknown) => {
+  const makeQuery = (result: unknown, listed: unknown = result) => {
     const chain: Record<string, unknown> = {};
     chain.select = vi.fn(() => chain);
     chain.eq = vi.fn(() => chain);
     chain.ilike = vi.fn(() => chain);
     chain.limit = vi.fn(() => {
       const settled = Promise.resolve(result);
+      const rows = Promise.resolve(listed);
       return {
         maybeSingle: vi.fn(() => settled),
-        then: settled.then.bind(settled),
-        catch: settled.catch.bind(settled),
-        finally: settled.finally.bind(settled),
+        then: rows.then.bind(rows),
+        catch: rows.catch.bind(rows),
+        finally: rows.finally.bind(rows),
       };
     });
     return chain;
@@ -39,7 +40,13 @@ const {
 
   const from = vi.fn((table: string) => {
     if (table === "donors") {
-      return makeQuery({ data: state.donor, error: null });
+      return makeQuery(
+        { data: state.donor, error: null },
+        { data: state.donor ? [state.donor] : [], error: null },
+      );
+    }
+    if (table === "profiles") {
+      return makeQuery({ data: null, error: null }, { data: [], error: null });
     }
     if (table === "email_suppressions") {
       return makeQuery({ data: state.suppressions, error: null });

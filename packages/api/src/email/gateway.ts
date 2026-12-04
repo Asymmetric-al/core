@@ -111,6 +111,7 @@ export interface MailDependencies {
     tenantId: string;
     email: string;
     donorId: string | null;
+    everyDonorAtAddress?: boolean;
   }) => Promise<EmailConsentRecord>;
   audit?: (entry: SystemAuditLogEntry) => Promise<void>;
   now?: () => Date;
@@ -172,6 +173,7 @@ export function defaultMailDependencies(
         tenantId: input.tenantId,
         email: input.email,
         donorId: input.donorId,
+        everyDonorAtAddress: input.everyDonorAtAddress === true,
         messageType: "transactional",
       }),
     audit: logSystemAuditEvent,
@@ -334,6 +336,9 @@ export async function deliverMail(
     tenantId: submission.tenantId,
     email: submission.recipient.email,
     donorId: submission.recipient.donorId,
+    ...(submission.recipient.kind === "typed"
+      ? { everyDonorAtAddress: true }
+      : {}),
   });
   if (submission.beforeOpen && !(await submission.beforeOpen())) {
     return {
