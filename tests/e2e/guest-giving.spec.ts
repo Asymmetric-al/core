@@ -789,7 +789,7 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
     await expect(page.getByText(WORDS.claim)).toHaveCount(0);
   });
 
-  test("the website offers no signed-in giving, and the same gift on the organization's home finds the account surface closed: no sign-in, no e-mail field and no payment, and sign-in on the home answers 404 with no session (AL-2671 N5 part 2 PR 1; PR 2 carries the gift through Core's sign-in)", async ({
+  test("the website offers no signed-in giving, and the website's gift opened on the organization's home finds the account surface closed: no sign-in, no e-mail field and no payment, and sign-in on the home answers 404 with no session (AL-2671 N5 part 2 PR 1; PR 2 carries the gift through Core's sign-in)", async ({
     page,
   }) => {
     const query = `fund_id=${world.funds.A1}&amount=29`;
@@ -799,7 +799,12 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
       page.getByRole("link", { name: "Give signed in" }),
     ).toHaveCount(0);
     const posts = donatePosts(page);
-    await page.goto(checkoutUrl(world.hosts.homeA, query));
+    await page.goto(
+      checkoutUrl(
+        world.hosts.homeA,
+        `${query}&coverFees=0&sourceSiteId=${world.sites.siteA}`,
+      ),
+    );
     await expect(page.getByText(WORDS.configUnavailable)).toBeVisible();
     await expect(
       page.getByRole("link", { name: "Sign in to give from your account" }),
