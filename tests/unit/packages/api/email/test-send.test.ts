@@ -18,7 +18,8 @@ const {
   const state: {
     donor: Record<string, unknown> | null;
     suppressions: Array<{ suppression_type: string }>;
-  } = { donor: null, suppressions: [] };
+    suppressionsFail: boolean;
+  } = { donor: null, suppressions: [], suppressionsFail: false };
 
   const makeQuery = (result: unknown, listed: unknown = result) => {
     const chain: Record<string, unknown> = {};
@@ -49,7 +50,11 @@ const {
       return makeQuery({ data: null, error: null }, { data: [], error: null });
     }
     if (table === "email_suppressions") {
-      return makeQuery({ data: state.suppressions, error: null });
+      return makeQuery(
+        state.suppressionsFail
+          ? { data: null, error: { message: "read failed" } }
+          : { data: state.suppressions, error: null },
+      );
     }
     throw new Error(`Unexpected table: ${table}`);
   });
@@ -152,6 +157,7 @@ describe("api/email/test-send", () => {
     vi.clearAllMocks();
     consentState.donor = null;
     consentState.suppressions = [];
+    consentState.suppressionsFail = false;
     vi.spyOn(globalThis.crypto, "randomUUID").mockReturnValue(
       "00000000-0000-4000-8000-000000001234",
     );
@@ -306,6 +312,122 @@ describe("api/email/test-send", () => {
     expect(sendEmailMock).toHaveBeenCalledOnce();
     expect(logs).toEqual([
       expect.objectContaining({ purpose: "test_send", status: "submitting" }),
+    ]);
+  });
+
+  it("a delivery record that cannot be opened answers 503 and sends nothing", async () => {
+    readTenantEmailSettingsMock.mockResolvedValueOnce({
+      resend_api_key_encrypted: "encrypted",
+      default_from_email: "stored-from@example.com",
+      default_from_name: "Stored Sender",
+    });
+    decryptResendApiKeyMock.mockReturnValueOnce("re_stored_key");
+    rpc.mockImplementation(async (name: string) =>
+      name === "mail_delivery_open"
+        ? { data: null, error: { code: "57014", message: "statement timeout" } }
+        : { data: null, error: { code: "42883", message: name } },
+    );
+
+    const response = await POST(
+      createPostRequest({ toEmail: "recipient@example.com" }),
+    );
+    const body = await response.json();
+
+    expect(response.status).toBe(503);
+    expect(body).toMatchObject({
+      success: false,
+      code: "delivery_records_unavailable",
+    });
+    expect(JSON.stringify(body)).not.toContain("statement timeout");
+    expect(sendEmailMock).not.toHaveBeenCalled();
+  });
+
+  it("a consent read that fails answers 503, opens no record and sends nothing", async () => {
+    readTenantEmailSettingsMock.mockResolvedValueOnce({
+      resend_api_key_encrypted: "encrypted",
+      default_from_email: "stored-from@example.com",
+      default_from_name: "Stored Sender",
+    });
+    decryptResendApiKeyMock.mockReturnValueOnce("re_stored_key");
+    consentState.suppressionsFail = true;
+
+    const response = await POST(
+      createPostRequest({ toEmail: "recipient@example.com" }),
+    );
+    const body = await response.json();
+
+    expect(response.status).toBe(503);
+    expect(body).toMatchObject({
+      success: false,
+      code: "delivery_records_unavailable",
+    });
+    expect(sendEmailMock).not.toHaveBeenCalled();
+    expect(logs).toEqual([]);
+  });
+
+  it("a settle that fails after the provider accepted the test send says the email may still arrive", async () => {
+    readTenantEmailSettingsMock.mockResolvedValueOnce({
+      resend_api_key_encrypted: "encrypted",
+      default_from_email: "stored-from@example.com",
+      default_from_name: "Stored Sender",
+    });
+    decryptResendApiKeyMock.mockReturnValueOnce("re_stored_key");
+    sendEmailMock.mockResolvedValueOnce(accepted);
+    const world = { logs, gift: () => undefined };
+    rpc.mockImplementation(
+      async (name: string, args: Record<string, unknown>) =>
+        name === "mail_delivery_settle"
+          ? { data: null, error: { code: "08006", message: "connection lost" } }
+          : await mailRpc(world, name, args),
+    );
+
+    const response = await POST(
+      createPostRequest({ toEmail: "recipient@example.com" }),
+    );
+    const body = await response.json();
+
+    expect(response.status).toBe(502);
+    expect(body).toMatchObject({ success: false, code: "provider_unanswered" });
+    expect(body.error).toMatch(/may still arrive/i);
+    expect(sendEmailMock).toHaveBeenCalledOnce();
+    expect(logs).toEqual([
+      expect.objectContaining({ purpose: "test_send", status: "submitting" }),
+    ]);
+  });
+
+  it("a test send the provider refused shows the provider's reason, with the address taken out", async () => {
+    readTenantEmailSettingsMock.mockResolvedValueOnce({
+      resend_api_key_encrypted: "encrypted",
+      default_from_email: "stored-from@example.com",
+      default_from_name: "Stored Sender",
+    });
+    decryptResendApiKeyMock.mockReturnValueOnce("re_stored_key");
+    sendEmailMock.mockResolvedValueOnce({
+      success: false,
+      providerStatus: 422,
+      correlationId: "",
+      recipientCount: 1,
+      errors: [
+        {
+          code: "validation_error",
+          message: "Invalid `to` field: recipient@example.com is not valid",
+        },
+      ],
+    });
+
+    const response = await POST(
+      createPostRequest({ toEmail: "recipient@example.com" }),
+    );
+    const body = await response.json();
+
+    expect(response.status).toBe(400);
+    expect(body).toMatchObject({
+      success: false,
+      code: "validation_error",
+      error: "Invalid `to` field: [address] is not valid",
+    });
+    expect(logs).toEqual([
+      expect.objectContaining({ purpose: "test_send", status: "failed" }),
     ]);
   });
 

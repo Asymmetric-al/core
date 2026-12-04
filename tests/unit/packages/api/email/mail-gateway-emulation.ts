@@ -35,7 +35,6 @@ function answerOf(row: Row, extra: Row = {}) {
     resend_of: row.resend_of ?? null,
     request_digest: row.request_digest ?? null,
     error_code: row.error_code ?? null,
-    error_message: row.error_message ?? null,
     message_id: row.resend_message_id ?? null,
     requested_at: row.requested_at,
     ...extra,

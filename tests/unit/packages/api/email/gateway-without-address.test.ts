@@ -35,6 +35,17 @@ describe("AL-2681 P3 F6: withoutAddress takes every address out of an error text
     ).toBe("Refused <[address]>; and [address].");
   });
 
+  it("removes an address whose at-sign is URL-encoded, once or twice", () => {
+    for (const text of [
+      "GET /emails?to=reader%40example.invalid failed",
+      "Refused reader%2540example.invalid for this send",
+    ]) {
+      const scrubbed = withoutAddress(text);
+      expect(scrubbed).toContain("[address]");
+      expect(scrubbed).not.toMatch(/reader|example\.invalid/);
+    }
+  });
+
   it("leaves a text with no address as it is, and passes no text through", () => {
     expect(withoutAddress("The provider did not answer")).toBe(
       "The provider did not answer",

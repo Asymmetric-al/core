@@ -151,12 +151,28 @@ vi.mock("../../../../../packages/api/src/email/crypto", () => ({
 }));
 
 vi.mock("../../../../../packages/api/src/email/template-store", () => ({
-  requireEmailTemplate: vi.fn(),
-  listEmailTemplateVersions: vi.fn(),
+  requireEmailTemplate: vi.fn(async () => ({
+    id: "template_1",
+    version: 3,
+    builder: "react_email",
+    builder_version: "1.3.8",
+    design_json: {},
+    html_content: "<p>Hello</p>",
+    text_content: "Hello",
+    default_subject: "Hello",
+    default_preheader: null,
+    category: "transactional",
+  })),
+  listEmailTemplateVersions: vi.fn(async () => [
+    { id: "version_3", version: 3 },
+  ]),
 }));
 
 import { mailRpc } from "./mail-gateway-emulation";
-import { POST } from "../../../../../packages/api/src/email/template-test-send";
+import {
+  POST,
+  POST_STORED_TEMPLATE,
+} from "../../../../../packages/api/src/email/template-test-send";
 
 function createRequest(body: unknown): NextRequest {
   return new Request("https://example.com/api/email/templates/test-send", {
@@ -300,6 +316,29 @@ describe("api/email/templates/test-send", () => {
         error_code: "do_not_contact",
       }),
     ]);
+  });
+
+  it("a check that fails inside the send answers through the route's error mapping, for a draft and for a stored template", async () => {
+    validateResendApiKeyMock.mockRejectedValue(new Error("provider down"));
+
+    const draft = await POST(
+      createRequest({
+        toEmail: "recipient@example.com",
+        subject: "Hello",
+        html: "<p>Hello</p>",
+        text: "Hello",
+      }),
+    );
+    const stored = await POST_STORED_TEMPLATE(
+      createRequest({ toEmail: "recipient@example.com" }),
+      { params: Promise.resolve({ templateId: "template_1" }) },
+    );
+
+    for (const response of [draft, stored]) {
+      expect(response.status).toBe(500);
+      expect((await response.json()).success).not.toBe(true);
+    }
+    expect(sendEmailMock).not.toHaveBeenCalled();
   });
 
   it("refuses to test-send to a suppressed address without calling Resend", async () => {
