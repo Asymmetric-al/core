@@ -584,22 +584,20 @@ async function switchRecordingResponses(page: Page, tenant: string) {
   await page.waitForURL((url) => url.pathname === "/web-studio");
 
   const settle = async () => {
-    await expect
-      .poll(
+    await test.step("Wait for the open page's own session read", () =>
+      page.waitForFunction(
         () =>
-          page.evaluate(() =>
-            (
-              (window as unknown as { __asymReceived?: PageCopy[] })
-                .__asymReceived ?? []
-            ).some((copy) =>
-              new URL(copy.url).pathname.endsWith(
-                "/web-studio/api/principal-links/me",
-              ),
+          (
+            (window as unknown as { __asymReceived?: PageCopy[] })
+              .__asymReceived ?? []
+          ).some((copy) =>
+            new URL(copy.url).pathname.endsWith(
+              "/web-studio/api/principal-links/me",
             ),
           ),
-        { message: "the open page has started (its own session read)" },
-      )
-      .toBe(true);
+        undefined,
+        { polling: 100, timeout: 90_000 },
+      ));
     await expect
       .poll(
         () =>
@@ -2292,15 +2290,43 @@ test("@cms publishing capability and Core session gate who is offered publishing
     const nonPublisher = await nonPublisherContext.newPage();
     await signInAs(nonPublisher, "admin", "twoTenantsCare", base);
     await enter(nonPublisher, DEMO);
-    await nonPublisher.goto(`${base}/web-studio/collections/pages/${id}`);
-    await expect(
-      nonPublisher.getByRole("textbox", { name: /^Title/ }).first(),
-    ).toHaveValue(`Saved draft ${stamp}`);
     const nonPublisherMe = await nonPublisher.request.get(
       `${base}/web-studio/api/principal-links/me`,
     );
     expect(nonPublisherMe.status()).toBe(200);
-    expect((await nonPublisherMe.json()).user?.canPublish).toBe(false);
+    const actor = (await nonPublisherMe.json()).user;
+    expect(actor.canPublish).toBe(false);
+    const takeOver = nonPublisher
+      .getByRole("dialog", { name: "Document locked" })
+      .getByRole("button", { name: "Take over" });
+    await nonPublisher.addLocatorHandler(
+      takeOver,
+      async (button) => {
+        const transferred = nonPublisher.waitForResponse(
+          (response) =>
+            response.request().method() === "PATCH" &&
+            new URL(response.url()).pathname.startsWith(
+              "/web-studio/api/payload-locked-documents/",
+            ),
+        );
+        await button.click();
+        const response = await transferred;
+        expect(response.status()).toBe(200);
+        const { doc } = await response.json();
+        expect(doc.document.relationTo).toBe("pages");
+        expect(doc.document.value.id ?? doc.document.value).toBe(id);
+        expect(doc.user.value.id ?? doc.user.value).toBe(actor.id);
+      },
+      { times: 1 },
+    );
+    await nonPublisher.goto(`${base}/web-studio/collections/pages/${id}`);
+    const savedTitle = nonPublisher
+      .getByRole("textbox", { name: /^Title/ })
+      .first();
+    await expect(savedTitle).toHaveValue(`Saved draft ${stamp}`);
+    await expect(savedTitle).toBeEditable();
+    await savedTitle.click();
+    await expect(savedTitle).toBeFocused();
     await expect(
       nonPublisher.getByRole("button", { name: /publish/i }),
     ).toHaveCount(0);

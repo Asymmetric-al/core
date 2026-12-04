@@ -19,7 +19,7 @@ npx skills add aurorascharff/nextjs-app-architecture-skill
 
 ## Documentation
 
-The skill preserves the opinionated architecture rules and project-tested edge cases. Framework mechanics come from the project's version-matched Next.js docs, following the AI Coding Agents guide (installed: `node_modules/next/dist/docs/01-app/02-guides/ai-agents.md`), rather than being redefined here. Canary-only APIs link to `preview.nextjs.org`.
+The skill preserves the opinionated architecture rules and project-tested edge cases. Framework mechanics come from the project's version-matched Next.js docs, following the AI Coding Agents guide (installed: `node_modules/next/dist/docs/app/guides/ai-agents.md`), rather than being redefined here. Canary-only APIs link to `preview.nextjs.org`.
 
 ## References
 

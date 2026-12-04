@@ -2,7 +2,7 @@
 
 > **Core:** The vendor feature-local query/tag layout below is not Core placement authority. Server reads, server tags and invalidators stay in `packages/api` (including `src/shared/cache-tags.ts`). Feature-local files own browser query keys/options and client coordination only. Approved database hooks run in client leaves. Never make `packages/api` import an app feature or duplicate its server tag strings; coordinate client-key invalidation with the API-owned mutation contract.
 
-Use this reference when a feature adds SWR, TanStack Query, or another browser data cache. For complete library APIs and runnable examples, follow the Single-page applications guide (installed: `node_modules/next/dist/docs/01-app/02-guides/single-page-applications.md`).
+Use this reference when a feature adds SWR, TanStack Query, or another browser data cache. For complete library APIs and runnable examples, follow the Single-page applications guide (installed: `node_modules/next/dist/docs/app/guides/single-page-applications.md`).
 
 ## Decide whether a client cache is needed
 

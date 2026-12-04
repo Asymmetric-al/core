@@ -3,16 +3,18 @@ source_name: vercel/next.js
 source_url: https://github.com/vercel/next.js
 source_type: github
 upstream_path: skills/next-dev-loop/SKILL.md
-reviewed_commit: 684cf7ea8915613a53e1ed34d88d2cfb093ed57d
-skills_lock_hash: ca45c937ae77b2dc39399ffbe5afbfabcc1862056a62fd50c76342a32e6f8375
+release_tag: v16.5.0
+upstream_tree: bd2a594ce1fd9813adfbe438fee8488cdc0171de
+reviewed_commit: 62f94d4a9a8fc30e79a6295413cfeba462ab75ac
+skills_lock_hash: a052e353b9173c55ba63d0c08eeafea06033e65bb0d959d4eb275594093951bd
 license: MIT
-last_reviewed: 2026-10-22
+last_reviewed: 2026-12-03
 ---
 
 # Upstream: next-dev-loop
 
-Reviewed source: https://github.com/vercel/next.js/tree/684cf7ea8915613a53e1ed34d88d2cfb093ed57d/skills/next-dev-loop
-Raw upstream `SKILL.md` SHA-256: `ca45c937ae77b2dc39399ffbe5afbfabcc1862056a62fd50c76342a32e6f8375`. License notices are preserved in `UPSTREAM-license.md`.
+Reviewed source: https://github.com/vercel/next.js/tree/62f94d4a9a8fc30e79a6295413cfeba462ab75ac/skills/next-dev-loop
+Raw upstream `SKILL.md` SHA-256: `a052e353b9173c55ba63d0c08eeafea06033e65bb0d959d4eb275594093951bd`. License notices are preserved in `UPSTREAM-license.md`.
 
 Outcome: updated from the complete installed upstream subtree. Reviewed obsolete upstream companions are removed. Core adaptations: the `agent-browser` install line uses the pinned `bunx agent-browser` instead of a global `@latest` npm install, and the Next.js upgrade line defers to Core's reviewed dependency change (AL-2715).
 

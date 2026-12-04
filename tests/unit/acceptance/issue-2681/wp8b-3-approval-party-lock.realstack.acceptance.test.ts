@@ -1,0 +1,201 @@
+import { randomUUID } from "node:crypto";
+
+import pg from "pg";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+
+import {
+  ADMIN_URL,
+  GUARD_TEST_REVOKES,
+  IN_MIGRATE_JOB,
+  asCaller,
+  blockedBy,
+  giftIntake,
+  giftOf,
+  outcomeOf,
+  pay,
+  pidOf,
+  removeTwoTenants,
+  role,
+  seedTwoTenants,
+  staff,
+  type Fixture,
+  type Row,
+  type Side,
+  type Staff,
+} from "./wp8a-rest2a-harness";
+
+it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+  "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
+  () => expect(ADMIN_URL).not.toBe(""),
+);
+
+const TAX_ID = "99-0011223";
+const LEGAL = "Party legal display name";
+const ALIAS = "Field partner";
+const FREE_TEXT = "Free text fund name";
+
+type Worker = { party: string; worker: string; gift: string };
+
+describe.skipIf(!ADMIN_URL)(
+  "AL-2681 WP8b PR 3, P1 fix F1: approval by hand share-locks the Party of each line's worker before it writes receipt facts, as the worker does, so a restriction cannot commit between approval's read of the worker's name and approval's commit (real stack, two committed sessions)",
+  () => {
+    const db = new pg.Client({ connectionString: ADMIN_URL });
+    let fx: Fixture | undefined;
+    let adminA: Staff;
+    let financeA: Staff;
+    let first: Worker;
+    let second: Worker;
+
+    async function publishableWorker(side: Side, amount: number) {
+      const party = randomUUID();
+      await db.query(
+        `INSERT INTO public.parties (id, tenant_id, display_name, public_alias, security_level, security_level_source)
+           VALUES ($1, $2, $3, NULL, 'standard', 'manual')`,
+        [party, side.tenant, LEGAL],
+      );
+      const worker = (
+        await db.query(
+          `INSERT INTO public.missionaries (tenant_id, legal_entity_id, party_id)
+             VALUES ($1, $2, $3) RETURNING id`,
+          [side.tenant, side.entity, party],
+        )
+      ).rows[0].id as string;
+      const fund = (
+        await db.query(
+          `INSERT INTO public.funds (tenant_id, legal_entity_id, name, missionary_id, public_visibility)
+             VALUES ($1, $2, $3, $4, 'direct_link_only') RETURNING id`,
+          [side.tenant, side.entity, FREE_TEXT, worker],
+        )
+      ).rows[0].id as string;
+      const intake = await giftIntake(db, side, {
+        lines: [{ fund, amount }],
+      });
+      await pay(db, intake);
+      const gift = (await giftOf(db, intake.donationId))!.id as string;
+      await role(db, null);
+      return { party, worker, gift };
+    }
+
+    beforeAll(async () => {
+      vi.stubGlobal("fetch", () => {
+        throw new Error("Unexpected external fetch in the approval lock test");
+      });
+      await db.connect();
+      if (!ADMIN_URL) return;
+      fx = await seedTwoTenants(db);
+      await db.query(
+        "UPDATE public.legal_entities SET tax_id = $2 WHERE id = $1",
+        [fx.A.entity, TAX_ID],
+      );
+      adminA = await staff(db, fx.A, "admin");
+      financeA = await staff(db, fx.A, "finance");
+      await db.query("BEGIN");
+      first = await publishableWorker(fx.A, 2500);
+      second = await publishableWorker(fx.A, 3500);
+      await role(db, null);
+      for (const statement of GUARD_TEST_REVOKES) await db.query(statement);
+      await db.query("COMMIT");
+    });
+
+    afterAll(async () => {
+      vi.unstubAllGlobals();
+      await db.query("ROLLBACK").catch(() => undefined);
+      if (fx) await removeTwoTenants(db, fx);
+      await db.end();
+    });
+
+    async function approveIn(client: pg.Client, giftId: string) {
+      const rev = (
+        await client.query(
+          "SELECT updated_at::text AS updated_at FROM public.staged_gifts WHERE id = $1",
+          [giftId],
+        )
+      ).rows[0].updated_at as string;
+      return asCaller(
+        client,
+        financeA,
+        "SELECT public.approve_and_post_staged_gift($1, $2, $3::timestamptz, $4, $5) AS r",
+        [financeA.tenant, giftId, rev, randomUUID(), "Approved by a person"],
+      );
+    }
+
+    const restrictIn = (client: pg.Client, party: string) =>
+      asCaller(
+        client,
+        adminA,
+        "SELECT public.restrict_worker_publication($1, $2, 'restricted', $3, NULL, $4) AS r",
+        [adminA.tenant, party, ALIAS, "Safety review"],
+      );
+
+    async function labelsOf(giftId: string) {
+      await role(db, null);
+      const rows = (
+        await db.query(
+          `SELECT f.lines_snapshot
+             FROM public.gift_receipt_facts AS f
+             JOIN public.posted_gifts AS p ON p.id = f.posted_gift_id
+            WHERE p.staged_gift_id = $1`,
+          [giftId],
+        )
+      ).rows as Row[];
+      return rows.flatMap((row) =>
+        (row.lines_snapshot as Array<Record<string, unknown>>).map((line) => ({
+          missionary_id: line.missionary_id,
+          label: line.label,
+        })),
+      );
+    }
+
+    async function twoSessions(
+      fn: (a: pg.Client, r: pg.Client) => Promise<void>,
+    ) {
+      const a = new pg.Client({ connectionString: ADMIN_URL });
+      const r = new pg.Client({ connectionString: ADMIN_URL });
+      try {
+        await Promise.all([a.connect(), r.connect()]);
+        await fn(a, r);
+      } finally {
+        await Promise.allSettled([a.end(), r.end()]);
+      }
+    }
+
+    it("approval first: while approval's transaction is open with its facts written, a restriction of that line's worker waits for it, and the facts keep the name approval read", () =>
+      twoSessions(async (a, r) => {
+        await a.query("BEGIN");
+        expect(outcomeOf(await approveIn(a, first.gift))).toMatchObject({
+          duplicate: false,
+          receipt_eligibility: "eligible",
+        });
+
+        const restrictor = await pidOf(r);
+        await r.query("BEGIN");
+        const restricted = restrictIn(r, first.party);
+        expect(await blockedBy(db, restrictor)).toBe(true);
+        await a.query("COMMIT");
+        expect((await restricted).ok).toBe(true);
+        await r.query("COMMIT");
+
+        expect(await labelsOf(first.gift)).toEqual([
+          { missionary_id: first.worker, label: LEGAL },
+        ]);
+      }));
+
+    it("restriction first: approval waits for an open restriction of that line's worker, then labels the line with the alias the restriction set", () =>
+      twoSessions(async (a, r) => {
+        await r.query("BEGIN");
+        expect((await restrictIn(r, second.party)).ok).toBe(true);
+
+        const approver = await pidOf(a);
+        await a.query("BEGIN");
+        const approved = approveIn(a, second.gift);
+        expect(await blockedBy(db, approver)).toBe(true);
+        await r.query("COMMIT");
+        expect(outcomeOf(await approved)).toMatchObject({ duplicate: false });
+        await a.query("COMMIT");
+
+        expect(await labelsOf(second.gift)).toEqual([
+          { missionary_id: second.worker, label: ALIAS },
+        ]);
+      }));
+  },
+);

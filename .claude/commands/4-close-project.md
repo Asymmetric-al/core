@@ -56,8 +56,9 @@
 6. **After merge only**
    - Pull the accepted branch.
    - Re-run applicable validation and OpenSpec Verify.
-   - Sync (`docs/ai/skills/openspec-sync-specs/SKILL.md`) then archive:
-     `bun run openspec -- archive <change-id> --yes`
+   - Use `docs/ai/skills/openspec-archive-change/SKILL.md` for the named
+     change. Follow its before-archive actions ahead of sync or archive, then
+     report the resulting durable specs and archive path after success.
    - If merge has not happened, document the exact post-merge archive action
      and stop. Do not archive incomplete or merely planned work.
 

@@ -250,7 +250,7 @@ describe("edit hook path decisions", () => {
   it.each([
     "apps/donor/.next/dev/lock",
     "apps/admin/.next/server/app/page.js",
-    ".next-docs/01-app/02-guides/ai-agents.mdx",
+    ".next-docs/app/guides/ai-agents.mdx",
     ".agents/skills/next-dev-loop/SKILL.md",
     ".agent/skills/x/SKILL.md",
     ".claude/skills/tdd/SKILL.md",

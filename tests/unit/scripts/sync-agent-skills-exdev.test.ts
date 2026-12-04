@@ -138,8 +138,9 @@ describe("sync-agent-skills EXDEV fallback", () => {
         .replace("  rm,\n", "  rm as realRm,\n");
       script += `
 let faultReached = false;
+const faultTarget = path.join(process.cwd(), ".agents", "skills", "vitest");
 async function rename(from, to) {
-  if (process.env.SYNC_FAULT === "occupied" && String(from).includes(".staging-") && String(to).endsWith("/.agents/skills/vitest")) {
+  if (process.env.SYNC_FAULT === "occupied" && String(from).includes(".staging-") && to === faultTarget) {
     await mkdir(to); await writeFile(path.join(to, "concurrent.txt"), "preserve concurrent destination");
     console.error("REACHED_OCCUPIED_SYNC");
     throw Object.assign(new Error("occupied"), {code: "EXDEV"});
@@ -147,7 +148,7 @@ async function rename(from, to) {
   return realRename(from, to);
 }
 async function rm(target, options) {
-  if (process.env.SYNC_FAULT === "partial-remove" && !faultReached && String(target).endsWith("/.agents/skills/vitest")) {
+  if (process.env.SYNC_FAULT === "partial-remove" && !faultReached && target === faultTarget) {
     faultReached = true; await realRm(path.join(target, "SKILL.md"));
     console.error("REACHED_PARTIAL_SYNC_REMOVE");
     throw Object.assign(new Error("partial remove"), {code: "EIO"});
@@ -265,7 +266,7 @@ async function rm(target, options) {
     });
 
     expect(leftoverSwapDirectories(tempRoot)).toEqual([
-      ".agents/.skills.backup-dead",
+      path.join(".agents", ".skills.backup-dead"),
     ]);
   });
 
