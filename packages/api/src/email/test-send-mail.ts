@@ -15,6 +15,7 @@ import {
   type MailSender,
   type MailSubmission,
 } from "./gateway";
+import { reportOperationFailure } from "../shared/http-errors";
 
 export function statusFromErrorCode(errorCode?: string | null): number {
   switch (errorCode) {
@@ -59,6 +60,32 @@ function answer(body: TestSendEmailResponse, status: number) {
   return NextResponse.json(body, { status });
 }
 
+function recordsUnavailable() {
+  return answer(
+    {
+      success: false,
+      error:
+        "Test emails cannot be sent here because their delivery record cannot be kept.",
+      code: "delivery_records_unavailable",
+      auditLogged: false,
+    },
+    503,
+  );
+}
+
+function mayStillArrive() {
+  return answer(
+    {
+      success: false,
+      error:
+        "The mail provider did not answer. The test email may still arrive; if it does not, send another test.",
+      code: "provider_unanswered",
+      auditLogged: true,
+    },
+    502,
+  );
+}
+
 function answerOf(outcome: MailOutcome, warnings?: unknown) {
   switch (outcome.status) {
     case "sent":
@@ -99,16 +126,7 @@ function answerOf(outcome: MailOutcome, warnings?: unknown) {
     case "pending":
     case "submitting":
     case "unknown":
-      return answer(
-        {
-          success: false,
-          error:
-            "The mail provider did not answer. The test email may still arrive; if it does not, send another test.",
-          code: "provider_unanswered",
-          auditLogged: true,
-        },
-        502,
-      );
+      return mayStillArrive();
   }
   return answer(
     {
@@ -135,44 +153,50 @@ export async function deliverTestSend(input: {
   warnings?: unknown;
 }) {
   const client = input.supabaseAdmin;
-  if (!client) {
-    return answer(
-      {
-        success: false,
-        error:
-          "Test emails cannot be sent here because their delivery record cannot be kept.",
-        code: "delivery_records_unavailable",
-        auditLogged: false,
-      },
-      503,
-    );
-  }
+  if (!client) return recordsUnavailable();
   const request = crypto.randomUUID();
-  const outcome = await deliverMail(
-    mailClient(client),
-    {
-      tenantId: input.tenantId,
-      purpose: "test_send",
-      source: { kind: "test_request", id: request },
-      stagedGiftId: null,
-      recipient: {
-        kind: "typed",
-        id: input.askerId,
-        email: input.toEmail,
-        name: null,
-        donorId: null,
+  const dependencies = defaultMailDependencies(client);
+  let called = false;
+  let outcome: MailOutcome;
+  try {
+    outcome = await deliverMail(
+      mailClient(client),
+      {
+        tenantId: input.tenantId,
+        purpose: "test_send",
+        source: { kind: "test_request", id: request },
+        stagedGiftId: null,
+        recipient: {
+          kind: "typed",
+          id: input.askerId,
+          email: input.toEmail,
+          name: null,
+          donorId: null,
+        },
+        submissionKey: `${input.keyPrefix}/${request}`,
+        followUp: false,
+        templateId: input.templateId ?? null,
+        templateVersionId: input.templateVersionId ?? null,
+        metadata: input.metadata,
+        content: () => input.content,
       },
-      submissionKey: `${input.keyPrefix}/${request}`,
-      followUp: false,
-      templateId: input.templateId ?? null,
-      templateVersionId: input.templateVersionId ?? null,
-      metadata: input.metadata,
-      content: () => input.content,
-    },
-    {
-      ...defaultMailDependencies(client),
-      readSender: async () => input.sender,
-    },
-  );
+      {
+        ...dependencies,
+        readSender: async () => input.sender,
+        sendEmail: (...args) => {
+          called = true;
+          return dependencies.sendEmail(...args);
+        },
+      },
+    );
+  } catch (error) {
+    await reportOperationFailure(
+      called ? "email.test_send.settle" : "email.test_send.open",
+      error,
+      request,
+      called ? 502 : 503,
+    );
+    return called ? mayStillArrive() : recordsUnavailable();
+  }
   return answerOf(outcome, input.warnings);
 }

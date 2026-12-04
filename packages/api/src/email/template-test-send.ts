@@ -219,7 +219,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    return sendTemplateTestEmail({
+    return await sendTemplateTestEmail({
       ctx,
       templateId: null,
       templateVersionId: null,
@@ -265,7 +265,7 @@ export async function POST_STORED_TEMPLATE(
       );
     }
 
-    return sendTemplateTestEmail({
+    return await sendTemplateTestEmail({
       ctx,
       templateId: template.id,
       templateVersionId: currentVersion?.id ?? null,

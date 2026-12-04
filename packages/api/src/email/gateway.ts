@@ -133,7 +133,7 @@ export interface MailOutcome {
 type Verdict = "sent" | "failed" | "uncertain" | "unknown";
 
 const ADDRESS =
-  /(?:"(?:[^"\\\r\n]|\\.)*"|[^\s<>"'(),;:[\]]+)@(?:\[[^\]\s]*\]|[^\s<>"'(),;:[\]]+)/g;
+  /(?:"(?:[^"\\\r\n]|\\.)*"|[^\s<>"'(),;:[\]]+)(?:@|%(?:25)?40)(?:\[[^\]\s]*\]|[^\s<>"'(),;:[\]]+)/g;
 
 export function withoutAddress(text: string | null | undefined) {
   return typeof text === "string" ? text.replace(ADDRESS, "[address]") : null;
@@ -438,16 +438,20 @@ export async function deliverMail(
   const verdict = verdictOf(result, claim.repeat === true);
   const error = result.errors?.[0];
   const sent = verdict.outcome === "sent";
+  const errorMessage = sent ? null : withoutAddress(error?.message);
   const settled = await call(client, "mail_delivery_settle", {
     p_tenant_id: submission.tenantId,
     p_id: opened.id,
     p_outcome: verdict.outcome,
     p_message_id: result.messageId ?? null,
     p_error_code: sent ? null : (verdict.code ?? error?.code ?? "unknown"),
-    p_error_message: sent ? null : withoutAddress(error?.message),
+    p_error_message: errorMessage,
     p_claimed_at: asString(claim.claimed_at),
   });
-  return outcomeOf(settled, consent, { created, called: true });
+  return {
+    ...outcomeOf(settled, consent, { created, called: true }),
+    errorMessage,
+  };
 }
 
 export async function abandonMail(
