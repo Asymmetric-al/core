@@ -392,6 +392,30 @@ describe.skipIf(!ADMIN_URL)(
       ).toEqual(["not_taken_up"]);
     });
 
+    it("F7: a pending record past 23 hours is not claimed by a staff send that comes before the sweep: no call, and the sweep then makes it unknown", async () => {
+      const s = await side("PendingDayStaff");
+      const past = new Date(Date.now() - (23 * 60 + 30) * 60_000);
+      await send(
+        s,
+        mailDeps(ADMIN_URL, provider([noAnswer()]).send, { now: () => past }),
+      );
+      const [record] = await recordsOf(db, s.tenant);
+      await age(record!.id, "pending", 23 * 60 + 30, null);
+      const staff = provider([accepted()]);
+      const answer = await send(s, mailDeps(ADMIN_URL, staff.send));
+      expect(staff.calls).toHaveLength(0);
+      expect(answer.status).toBe("in_progress");
+      expect(await recordsOf(db, s.tenant)).toMatchObject([
+        { id: record.id, status: "pending" },
+      ]);
+      const p = provider();
+      await mailPart(mailDeps(ADMIN_URL, p.send));
+      expect(callsFor(p, s)).toHaveLength(0);
+      expect(await recordsOf(db, s.tenant)).toMatchObject([
+        { id: record.id, status: "unknown", error_code: "not_taken_up" },
+      ]);
+    });
+
     it("p3-crash (Q2), a changed address: the rebuilt request is not the stored one, so nothing is called, the record becomes unknown and the gift stays pending", async () => {
       const s = await side("Moved");
       const record = await ended(s);
