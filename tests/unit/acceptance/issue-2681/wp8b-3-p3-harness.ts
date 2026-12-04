@@ -281,6 +281,24 @@ export async function mailSide(
   return { tenant, donor, email, ...(await mailGift(db, { tenant, donor })) };
 }
 
+const MAIL_PART_FILES = "AL-2681 P3 real-stack files that run the mail part";
+
+export const MAIL_PART_WAIT_MS = 900_000;
+
+export async function holdMailPart(db: pg.Client) {
+  await db.query(
+    "SELECT pg_catalog.pg_advisory_lock(pg_catalog.hashtext($1))",
+    [MAIL_PART_FILES],
+  );
+}
+
+export async function releaseMailPart(db: pg.Client) {
+  await db.query(
+    "SELECT pg_catalog.pg_advisory_unlock(pg_catalog.hashtext($1))",
+    [MAIL_PART_FILES],
+  );
+}
+
 export async function removeMailSides(db: pg.Client, sides: MailSide[]) {
   const tenants = sides.map((side) => side.tenant);
   await db.query("BEGIN");

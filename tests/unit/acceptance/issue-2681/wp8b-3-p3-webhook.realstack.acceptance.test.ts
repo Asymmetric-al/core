@@ -24,14 +24,17 @@ vi.mock("@asym/env", () => ({
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
+  MAIL_PART_WAIT_MS,
   accepted,
   giftReceipt,
+  holdMailPart,
   mailDeps,
   mailGift,
   mailSide,
   noAnswer,
   provider,
   recordsOf,
+  releaseMailPart,
   removeMailSides,
   serviceClient,
   setReceipt,
@@ -144,12 +147,14 @@ describe.skipIf(!ADMIN_URL)(
         throw new Error("Unexpected external fetch in realstack test");
       });
       await db.connect();
+      await holdMailPart(db);
       admin.client = serviceClient(ADMIN_URL);
-    });
+    }, MAIL_PART_WAIT_MS);
 
     afterAll(async () => {
       vi.unstubAllGlobals();
       if (sides.length > 0) await removeMailSides(db, sides);
+      await releaseMailPart(db);
       await db.end();
     });
 

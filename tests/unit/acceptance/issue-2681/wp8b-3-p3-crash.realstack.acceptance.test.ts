@@ -4,14 +4,17 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
+  MAIL_PART_WAIT_MS,
   accepted,
   giftReceipt,
+  holdMailPart,
   mailDeps,
   mailSide,
   noAnswer,
   provider,
   recordsOf,
   refused,
+  releaseMailPart,
   removeMailSides,
   serviceClient,
   type MailSide,
@@ -81,11 +84,13 @@ describe.skipIf(!ADMIN_URL)(
         throw new Error("Unexpected external fetch in realstack test");
       });
       await db.connect();
-    });
+      await holdMailPart(db);
+    }, MAIL_PART_WAIT_MS);
 
     afterAll(async () => {
       vi.unstubAllGlobals();
       if (sides.length > 0) await removeMailSides(db, sides);
+      await releaseMailPart(db);
       await db.end();
     });
 
