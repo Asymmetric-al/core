@@ -6,7 +6,7 @@
 | `public.mail_delivery_claim(uuid, uuid, text, jsonb, text, text)` | INVOKER  | `postgres` (owner), `service_role` |
 | `public.mail_delivery_settle(uuid, uuid, text, text, text, text)` | INVOKER  | `postgres` (owner), `service_role` |
 | `public.mail_delivery_apply_event(jsonb)`                         | INVOKER  | `postgres` (owner), `service_role` |
-| `public.mail_delivery_sweep(integer)`                             | INVOKER  | `postgres` (owner), `service_role` |
+| `public.mail_delivery_sweep(integer, text, text)`                 | INVOKER  | `postgres` (owner), `service_role` |
 | `public.mail_delivery_repair(uuid, text, text, uuid)`             | INVOKER  | `postgres` (owner), `service_role` |
 
 `20261211010000_wp8b_3_p3_mail_gateway.sql` adds the six functions through
@@ -22,6 +22,6 @@ stores the provider's answer and moves the gift's receipt status in the same
 transaction. `apply_event` attaches a signed provider event to its record by
 message id, in the record's organization. `sweep` makes records left in
 submission past 23 hours unknown and lists the work the mail schedule may take
-up. `repair` sets a gift to sent from its latest sent record. The migration
+up, of the purpose and source kind it names. `repair` sets a gift to sent from its latest sent record. The migration
 revokes `PUBLIC`, `anon`, `authenticated` and `service_role` by name before
 granting. No grant on any existing table changes.

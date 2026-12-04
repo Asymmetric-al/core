@@ -69,6 +69,8 @@ export async function runMailPart(input: {
   };
   const { data, error } = await client.rpc("mail_delivery_sweep", {
     p_limit: input.limit ?? MAIL_PART_LIMIT,
+    p_purpose: "receipt",
+    p_source_kind: "staged_gift",
   });
   if (error || !isRecord(data)) {
     return {

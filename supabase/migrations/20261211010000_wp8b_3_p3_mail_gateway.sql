@@ -60,10 +60,11 @@
 --      bounced and complained never change), a suppression for the event's
 --      own recipient in the record's organization (only when the record and
 --      the event each name exactly one recipient), and the gift into sent.
---    - public.mail_delivery_sweep(limit): records left pending or
---      submitting for 23 hours become unknown and are never called again
---      (the provider keeps a key for 24 hours); the records the mail
---      schedule may take up are listed, oldest first.
+--    - public.mail_delivery_sweep(limit, purpose, source kind): records
+--      of every purpose left pending or submitting for 23 hours become
+--      unknown and are never called again (the provider keeps a key for 24
+--      hours); the records of the purpose and source kind named that the
+--      mail schedule may take up are listed, oldest first, up to the limit.
 --    - public.mail_delivery_repair(tenant, purpose, source kind, source):
 --      a gift whose latest sent record it does not read as sent is set to
 --      sent, and nothing is sent.
@@ -96,7 +97,7 @@
 --   SET LOCAL lock_timeout = '5s';
 --   DELETE FROM public.field_policies WHERE record_type = 'email_send_logs';
 --   DROP FUNCTION public.mail_delivery_repair(uuid, text, text, uuid);
---   DROP FUNCTION public.mail_delivery_sweep(integer);
+--   DROP FUNCTION public.mail_delivery_sweep(integer, text, text);
 --   DROP FUNCTION public.mail_delivery_apply_event(jsonb);
 --   DROP FUNCTION public.mail_delivery_settle(uuid, uuid, text, text, text, text);
 --   DROP FUNCTION public.mail_delivery_claim(uuid, uuid, text, jsonb, text, text);
@@ -785,7 +786,9 @@ END;
 $$;
 
 CREATE FUNCTION public.mail_delivery_sweep(
-  p_limit INTEGER
+  p_limit INTEGER,
+  p_purpose TEXT,
+  p_source_kind TEXT
 )
 RETURNS JSONB
 LANGUAGE plpgsql
@@ -818,7 +821,8 @@ BEGIN
              l.idempotency_key AS submission_key, l.status, l.requested_at,
              l.resend_of
         FROM public.email_send_logs AS l
-       WHERE l.purpose IS NOT NULL
+       WHERE l.purpose = p_purpose
+         AND l.source_kind = p_source_kind
          AND (
            (l.status = 'pending' AND l.requested_at < v_now - INTERVAL '2 minutes')
            OR (l.status = 'submitting' AND l.claimed_at < v_now - INTERVAL '10 minutes')
@@ -881,14 +885,14 @@ REVOKE ALL ON FUNCTION public.mail_delivery_open(UUID, JSONB) FROM PUBLIC, anon,
 REVOKE ALL ON FUNCTION public.mail_delivery_claim(UUID, UUID, TEXT, JSONB, TEXT, TEXT) FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION public.mail_delivery_settle(UUID, UUID, TEXT, TEXT, TEXT, TEXT) FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION public.mail_delivery_apply_event(JSONB) FROM PUBLIC, anon, authenticated, service_role;
-REVOKE ALL ON FUNCTION public.mail_delivery_sweep(INTEGER) FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION public.mail_delivery_sweep(INTEGER, TEXT, TEXT) FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION public.mail_delivery_repair(UUID, TEXT, TEXT, UUID) FROM PUBLIC, anon, authenticated, service_role;
 
 GRANT EXECUTE ON FUNCTION public.mail_delivery_open(UUID, JSONB) TO service_role;
 GRANT EXECUTE ON FUNCTION public.mail_delivery_claim(UUID, UUID, TEXT, JSONB, TEXT, TEXT) TO service_role;
 GRANT EXECUTE ON FUNCTION public.mail_delivery_settle(UUID, UUID, TEXT, TEXT, TEXT, TEXT) TO service_role;
 GRANT EXECUTE ON FUNCTION public.mail_delivery_apply_event(JSONB) TO service_role;
-GRANT EXECUTE ON FUNCTION public.mail_delivery_sweep(INTEGER) TO service_role;
+GRANT EXECUTE ON FUNCTION public.mail_delivery_sweep(INTEGER, TEXT, TEXT) TO service_role;
 GRANT EXECUTE ON FUNCTION public.mail_delivery_repair(UUID, TEXT, TEXT, UUID) TO service_role;
 
 INSERT INTO public.field_policies (
