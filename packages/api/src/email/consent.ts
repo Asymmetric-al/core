@@ -108,6 +108,19 @@ function escapeLikePattern(value: string): string {
   return value.replace(/[\\%_]/g, (character) => `\\${character}`);
 }
 
+const SUPPRESSION_CANDIDATES = 50;
+
+function suppressionPattern(address: string): string {
+  return escapeLikePattern(address).replace(/\*/g, "_");
+}
+
+function sameAddress(stored: unknown, address: string): boolean {
+  return (
+    typeof stored === "string" &&
+    stored.localeCompare(address, "en", { sensitivity: "accent" }) === 0
+  );
+}
+
 function rowsOrThrow(result: {
   data: unknown;
   error: { message: string } | null;
@@ -223,8 +236,8 @@ async function loadDonorConsentFlags(
  * Load every suppression recorded for this address. All rows are needed
  * (not just one) because an address can carry both a marketing `unsubscribe`
  * and a hard `bounce` — a transactional send must still be blocked by the
- * bounce. The unique index on `(tenant_id, email, suppression_type)` bounds
- * this to at most four rows.
+ * bounce. A star is a wildcard to the Data API, so it is asked as one
+ * character and only the address is kept; past fifty rows the read throws.
  */
 async function loadSuppressions(input: {
   supabaseAdmin: SupabaseAdminClient;
@@ -233,10 +246,10 @@ async function loadSuppressions(input: {
 }): Promise<Array<{ id: string | null; type: string }>> {
   const { data, error } = await input.supabaseAdmin
     .from("email_suppressions")
-    .select("id, suppression_type")
+    .select("id, email, suppression_type")
     .eq("tenant_id", input.tenantId)
-    .ilike("email", escapeLikePattern(input.normalizedEmail))
-    .limit(10);
+    .ilike("email", suppressionPattern(input.normalizedEmail))
+    .limit(SUPPRESSION_CANDIDATES + 1);
 
   if (error) {
     throw new Error(`Failed to load email suppression: ${error.message}`);
@@ -246,7 +259,19 @@ async function loadSuppressions(input: {
     return [];
   }
 
+  if (data.length > SUPPRESSION_CANDIDATES) {
+    throw new Error(
+      "Failed to load email suppression: more rows share the address's pattern than the read takes.",
+    );
+  }
+
+  const starred = input.normalizedEmail.includes("*");
   return data
+    .filter(
+      (row) =>
+        !starred ||
+        (isRecord(row) && sameAddress(row.email, input.normalizedEmail)),
+    )
     .map((row) =>
       isRecord(row)
         ? { id: asString(row.id), type: asString(row.suppression_type) }
