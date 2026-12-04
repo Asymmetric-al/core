@@ -1248,6 +1248,29 @@ describe("applyContributionCorrection", () => {
       expect(sendEmailMock).not.toHaveBeenCalled();
     });
 
+    it("a correction that sets the payment to refunded, while the first receipt has not gone, ignores an e-mail choice: no corrected receipt and nothing mailed", async () => {
+      connected();
+      const state: StubState = {
+        adjustments: [],
+        insertCount: 0,
+        stagedGift: unsentGift("pending"),
+        donor,
+      };
+
+      const result = await applyContributionCorrection({
+        ...baseInput(state),
+        actionType: "payment_state_correction",
+        payload: { status: "refunded", receiptDelivery: { choice: "email" } },
+        reason: "Stripe state reconciled",
+        actorCapabilities: ["contributions.manage_receipts"],
+      });
+
+      expect(result.status).toBe("applied");
+      expect(result.receiptOutcome).toBeNull();
+      expect(state.snapshots ?? []).toHaveLength(0);
+      expect(sendEmailMock).not.toHaveBeenCalled();
+    });
+
     it("a refund that lands after the choice, while the first receipt has not gone: the corrected receipt is not mailed and the outcome says why", async () => {
       connected();
       const state: StubState = {
