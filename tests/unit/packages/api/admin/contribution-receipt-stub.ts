@@ -15,6 +15,8 @@ export const GONE = "0d8f6a52-4f0e-4a77-9a55-1f3f2b6c0a04";
 export const OTHER_WORKER = "0d8f6a52-4f0e-4a77-9a55-1f3f2b6c0a05";
 export const FUND_W = "0d8f6a52-4f0e-4a77-9a55-1f3f2b6c0f01";
 export const FUND_OTHER = "0d8f6a52-4f0e-4a77-9a55-1f3f2b6c0f02";
+export const FUND_X = "0d8f6a52-4f0e-4a77-9a55-1f3f2b6c0f03";
+export const FUND_V = "0d8f6a52-4f0e-4a77-9a55-1f3f2b6c0f04";
 export const FORBIDDEN =
   /Profile Rowan|Profile Vale|Profile Xu|Profile Gone|Party Xu|Legal Rowan/;
 
@@ -29,23 +31,62 @@ export const profile = (first: string, last: string) => ({
 export const WORKER_ROWS: Record<string, Row> = {
   [W]: {
     id: W,
+    party_id: "party-w",
     worker_public_name: "Cedar",
     profile: profile("Profile", "Rowan"),
   },
   [V]: {
     id: V,
+    party_id: "party-v",
     worker_public_name: "Party Vale",
     profile: profile("Profile", "Vale"),
   },
-  [X]: { id: X, worker_public_name: null, profile: profile("Profile", "Xu") },
-  [GONE]: { id: GONE, profile: profile("Profile", "Gone") },
+  [X]: {
+    id: X,
+    party_id: "party-x",
+    worker_public_name: null,
+    profile: profile("Profile", "Xu"),
+  },
+  [GONE]: {
+    id: GONE,
+    party_id: "party-gone",
+    profile: profile("Profile", "Gone"),
+  },
   [OTHER_WORKER]: {
     id: OTHER_WORKER,
     tenant_id: "tenant-2",
+    party_id: "party-other",
     worker_public_name: "Other Worker",
     profile: profile("Other", "Worker"),
   },
 };
+
+export const PARTY_ROWS: Row[] = [
+  {
+    id: "party-w",
+    tenant_id: TENANT_ID,
+    security_level: "restricted",
+    do_not_publish: false,
+  },
+  {
+    id: "party-v",
+    tenant_id: TENANT_ID,
+    security_level: "standard",
+    do_not_publish: false,
+  },
+  {
+    id: "party-x",
+    tenant_id: TENANT_ID,
+    security_level: "high_risk",
+    do_not_publish: false,
+  },
+  {
+    id: "party-other",
+    tenant_id: "tenant-2",
+    security_level: "standard",
+    do_not_publish: false,
+  },
+];
 
 export const fundRow = (
   id: string,
@@ -510,6 +551,15 @@ export class QueryBuilder {
           error: null,
         };
       }
+      case "parties":
+        return {
+          data: PARTY_ROWS.filter(
+            (row) =>
+              this.inValues.includes(row.id) &&
+              this.eqs.every(([column, value]) => row[column] === value),
+          ).map((row) => project(row, this.columns)),
+          error: null,
+        };
       case "staged_gift_holds":
         return state.failHoldsOnceCorrected && state.adjustments.length > 0
           ? { data: null, error: { message: "gift holds are unavailable" } }
