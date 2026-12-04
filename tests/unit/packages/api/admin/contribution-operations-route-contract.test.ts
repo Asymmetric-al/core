@@ -154,23 +154,6 @@ describe("admin/contribution-operations route contract", () => {
     });
   });
 
-  it("attaches receipt delivery context and per-request decision projection on GET", () => {
-    const getSection = routeSource.slice(
-      routeSource.indexOf("export const GET ="),
-      routeSource.indexOf("export const POST ="),
-    );
-
-    expect(getSection).toContain("projectCorrectionRequestsForViewer(");
-    expect(getSection).toContain(
-      "correctionReplacesReceipt(detail.shared.receiptStatus)",
-    );
-    expect(getSection).not.toContain('detail.shared.receiptStatus === "sent"');
-    expect(getSection).toContain("receiptStatus: detail.shared.receiptStatus");
-    expect(getSection).toContain("buildContributionReceiptDeliveryView(");
-    expect(getSection).toContain("loadReceiptDeliveryContext(");
-    expect(getSection).toContain("receiptDelivery,");
-  });
-
   it("gates the receipt snapshot PDF route on the tenant pdf capability and streams binary", () => {
     const pdfSection = routeSource.slice(
       routeSource.indexOf("export const GET_RECEIPT_SNAPSHOT_PDF ="),

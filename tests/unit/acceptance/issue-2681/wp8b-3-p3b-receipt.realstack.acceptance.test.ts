@@ -38,7 +38,15 @@ describe.skipIf(!ADMIN_URL)(
     const db = new pg.Client({ connectionString: ADMIN_URL });
     const sides: MailSide[] = [];
     const side = async (label: string) => {
-      const made = await mailSide(db, label);
+      await db.query("BEGIN");
+      let made: MailSide;
+      try {
+        made = await mailSide(db, label);
+        await db.query("COMMIT");
+      } catch (error) {
+        await db.query("ROLLBACK");
+        throw error;
+      }
       sides.push(made);
       return made;
     };
@@ -85,10 +93,34 @@ describe.skipIf(!ADMIN_URL)(
     };
     const serviceSession = async () => {
       const c = new pg.Client({ connectionString: ADMIN_URL });
-      await c.connect();
-      await c.query("BEGIN");
-      await c.query("SET LOCAL ROLE service_role");
+      try {
+        await c.connect();
+        await c.query("BEGIN");
+        await c.query("SET LOCAL ROLE service_role");
+      } catch (error) {
+        await c.end().catch(() => undefined);
+        throw error;
+      }
       return c;
+    };
+    const rpcIn = async (
+      c: pg.Client,
+      name: string,
+      params: Record<string, unknown>,
+    ) => {
+      const entries = Object.entries(params);
+      const args = entries
+        .map(([key], index) => `${key} => $${index + 1}`)
+        .join(", ");
+      const values = entries.map(([, value]) =>
+        value !== null && typeof value === "object"
+          ? JSON.stringify(value)
+          : value,
+      );
+      return (
+        (await c.query(`SELECT public.${name}(${args}) AS res`, values)).rows[0]
+          ?.res ?? null
+      );
     };
     const correctIn = async (c: pg.Client, s: MailSide, cents: number) =>
       (
@@ -337,13 +369,12 @@ describe.skipIf(!ADMIN_URL)(
       const correction = await serviceSession();
       let settled = false;
       const staff = provider();
+      let sending: Promise<unknown> | undefined;
       try {
         await correctIn(correction, s, 1700);
-        const sending = staffSend(s, mailDeps(ADMIN_URL, staff.send)).finally(
-          () => {
-            settled = true;
-          },
-        );
+        sending = staffSend(s, mailDeps(ADMIN_URL, staff.send)).finally(() => {
+          settled = true;
+        });
         sending.catch(() => undefined);
         expect(await waitersOn(correction)).toBeGreaterThan(0);
         expect(settled).toBe(false);
@@ -353,6 +384,7 @@ describe.skipIf(!ADMIN_URL)(
       } finally {
         await correction.query("ROLLBACK").catch(() => undefined);
         await correction.end();
+        await sending?.catch(() => undefined);
       }
       expect(staff.calls).toHaveLength(1);
       expect(await firstReceipts(s)).toEqual([
@@ -406,45 +438,151 @@ describe.skipIf(!ADMIN_URL)(
       );
     });
 
-    it("a claim that holds the gift while a correction arrives: the correction waits for the claim, the first receipt keeps its one call, and the gift still reads pending so the correction replaces it", async () => {
+    it("a claim that holds the gift while a correction arrives: the correction waits for the claim; once the claim's lock is released its call goes once, with the amount the record was opened with, and its settle waits for the correction to commit before the gift reads sent", async () => {
       const s = await side("ClaimFirst");
       const first = await ended(s);
       await age(first.id, "pending", null);
+      const p = provider();
+      let release = () => undefined as void;
+      const released = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      let held = () => undefined as void;
+      const claimHeld = new Promise<void>((resolve) => {
+        held = resolve;
+      });
       const claim = await serviceSession();
-      const correction = await serviceSession();
       try {
-        const claimed = (
-          await claim.query(
-            "SELECT public.mail_delivery_claim($1::uuid, $2::uuid, $3::text) AS res",
-            [s.tenant, first.id, first.request_digest],
-          )
-        ).rows[0].res as Record<string, unknown>;
-        expect(claimed).toMatchObject({ claimed: true });
-        let applied = false;
-        const correcting = correctIn(correction, s, 1600).then((id) => {
-          applied = true;
-          return id;
-        });
-        correcting.catch(() => undefined);
-        expect(await waitersOn(claim)).toBeGreaterThan(0);
-        expect(applied).toBe(false);
-        await claim.query("COMMIT");
-        await correcting;
-        await correction.query("COMMIT");
+        const correction = await serviceSession();
+        let sending: Promise<unknown> | undefined;
+        try {
+          const base = serviceClient(ADMIN_URL);
+          const client = {
+            from: base.from,
+            rpc: async (name: string, params: Record<string, unknown> = {}) => {
+              if (name !== "mail_delivery_claim") return base.rpc(name, params);
+              const res = await rpcIn(claim, name, params);
+              held();
+              await released;
+              await claim.query("COMMIT");
+              return { data: res, error: null };
+            },
+          };
+          sending = sendStagedGiftReceipt({
+            supabaseAdmin: client as never,
+            tenantId: s.tenant,
+            stagedGiftId: s.gift,
+            mail: mailDeps(ADMIN_URL, p.send),
+          });
+          sending.catch(() => undefined);
+          await claimHeld;
+          let applied = false;
+          const correcting = correctIn(correction, s, 1600).then((id) => {
+            applied = true;
+            return id;
+          });
+          correcting.catch(() => undefined);
+          expect(await waitersOn(claim)).toBeGreaterThan(0);
+          expect(applied).toBe(false);
+          expect(callsFor(p, s)).toHaveLength(0);
+          release();
+          await correcting;
+          expect(await waitersOn(correction)).toBeGreaterThan(0);
+          expect(callsFor(p, s)).toHaveLength(1);
+          expect(callsFor(p, s)[0]!.options.subject).toBe(
+            "Your donation receipt for $25.00",
+          );
+          expect((await giftReceipt(db, s.gift)).receipt_status).toBe(
+            "pending",
+          );
+          await correction.query("COMMIT");
+          await expect(sending).resolves.toMatchObject({ status: "sent" });
+        } finally {
+          release();
+          await correction.query("ROLLBACK").catch(() => undefined);
+          await correction.end();
+          await sending?.catch(() => undefined);
+        }
       } finally {
         await claim.query("ROLLBACK").catch(() => undefined);
-        await correction.query("ROLLBACK").catch(() => undefined);
         await claim.end();
-        await correction.end();
       }
+      expect(callsFor(p, s)).toHaveLength(1);
       expect((await firstReceipts(s))[0]).toMatchObject({
         id: first.id,
-        status: "submitting",
+        status: "sent",
       });
-      expect((await giftReceipt(db, s.gift)).receipt_status).toBe("pending");
+      expect((await giftReceipt(db, s.gift)).receipt_status).toBe("sent");
     });
 
-    it("two corrections before any mail has gone still end in one mail, with the last amount", async () => {
+    it.each(["submitting", "pending"] as const)(
+      "two corrections by email before any mail went, the first one's mail left %s: the provider double accepts one mail, the second correction's, and the amount it shows is the one the database holds for that correction",
+      async (left) => {
+        const s = await side(`TwoEmails${left}`);
+        const first = await ended(s);
+        await age(first.id, "pending", null);
+        const older = await correctWithReceipt(s, 2100);
+        const unanswered = provider([noAnswer()]);
+        await sendCorrected(
+          s,
+          older.adjustment,
+          older.snapshotId,
+          mailDeps(ADMIN_URL, unanswered.send),
+        );
+        const [olderMail] = (await recordsOf(db, s.tenant)).filter(
+          (r) => r.purpose === "updated_receipt",
+        );
+        expect(olderMail).toMatchObject({ status: "submitting" });
+        if (left === "pending") await age(olderMail!.id, "pending", null);
+        const newer = await correctWithReceipt(s, 1500);
+        const sent = provider([accepted()]);
+        const answer = await sendCorrected(
+          s,
+          newer.adjustment,
+          newer.snapshotId,
+          mailDeps(ADMIN_URL, sent.send),
+        );
+        const retry = provider();
+        await sendCorrected(
+          s,
+          older.adjustment,
+          older.snapshotId,
+          mailDeps(ADMIN_URL, retry.send),
+        );
+        const part = provider();
+        await mailPart(mailDeps(ADMIN_URL, part.send));
+        const staff = provider();
+        await expect(
+          staffSend(s, mailDeps(ADMIN_URL, staff.send)),
+        ).rejects.toMatchObject({ status: 409 });
+
+        expect(answer.status).toBe("sent");
+        expect(callsFor(unanswered, s)).toHaveLength(1);
+        const acceptedMails = [
+          ...callsFor(sent, s),
+          ...callsFor(retry, s),
+          ...callsFor(part, s),
+          ...callsFor(staff, s),
+        ];
+        expect(acceptedMails).toHaveLength(1);
+        const shown = /\$(\d+\.\d{2})/.exec(
+          String(acceptedMails[0]!.options.subject),
+        )?.[1];
+        const shownCents = Math.round(Number(shown) * 100);
+        expect(shownCents).toBe(await correctedAmount(newer.adjustment));
+        expect(shownCents).not.toBe(await correctedAmount(older.adjustment));
+        expect(acceptedMails[0]!.options.text).toContain(
+          "This updated receipt replaces any earlier receipt for this gift.",
+        );
+        expect((await firstReceipts(s))[0]).toMatchObject({
+          id: first.id,
+          status: "not_sent",
+          error_code: "receipt_superseded",
+        });
+      },
+    );
+
+    it("two corrections before any mail has gone, the first by PDF and the second by email, still end in one mail, with the last amount", async () => {
       const s = await side("TwoCorrections");
       const first = await ended(s);
       await age(first.id, "pending", null);
