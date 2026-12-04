@@ -1391,7 +1391,13 @@ async function deliverClaimedEmailReceipt(input: {
       snapshotId: claim.snapshot.id,
     };
   }
+  const retryOfSubmitting =
+    input.mayResend &&
+    !input.blockedReason &&
+    claim.outcome === "existing_unrecognized" &&
+    claim.lastSendStatus === "submitting";
   if (
+    !retryOfSubmitting &&
     (claim.outcome === "existing_in_flight" ||
       claim.outcome === "existing_unrecognized") &&
     claim.snapshot
