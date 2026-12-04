@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  authMailDeliveryEnv,
   authMailEnvFromStatus,
   statusArguments,
 } from "../../../scripts/e2e/run-auth-mail.mjs";
@@ -113,5 +114,30 @@ describe("the auth email suite's environment", () => {
     expect(
       statusArguments({ AUTH_MAIL_SUPABASE_WORKDIR: "/tmp/stack-a" }),
     ).toEqual(["status", "-o", "env", "--workdir", "/tmp/stack-a"]);
+  });
+});
+
+describe("AL-2671: the organization's mail in the auth email journeys", () => {
+  it("gives each run its own sender-sealing key and the mail catcher's port", () => {
+    const first = authMailDeliveryEnv({});
+    const second = authMailDeliveryEnv({});
+    expect(first.AUTH_MAIL_RESEND_ENCRYPTION_KEY).toMatch(/^[0-9a-f]{64}$/);
+    expect(second.AUTH_MAIL_RESEND_ENCRYPTION_KEY).not.toBe(
+      first.AUTH_MAIL_RESEND_ENCRYPTION_KEY,
+    );
+    expect(first.AUTH_MAIL_MAIL_PORT).toBe("3199");
+  });
+
+  it("keeps a key and a port the shell sets", () => {
+    const key = "k".repeat(40);
+    expect(
+      authMailDeliveryEnv({
+        AUTH_MAIL_RESEND_ENCRYPTION_KEY: key,
+        AUTH_MAIL_MAIL_PORT: "34199",
+      }),
+    ).toEqual({
+      AUTH_MAIL_RESEND_ENCRYPTION_KEY: key,
+      AUTH_MAIL_MAIL_PORT: "34199",
+    });
   });
 });
