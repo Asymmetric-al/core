@@ -3,13 +3,16 @@
 -- when the gift was refunded after the receipt was checked.
 --
 -- 1. public.mail_delivery_claim(tenant, record, digest, consent, refusal
---    message, withhold) is replaced, with the same signature and grants.
---    For a record of purpose receipt it first reads the gift's row FOR KEY
---    SHARE, after the record's own row lock and before its clock: a
+--    message, withhold) is dropped and replaced by the same function with a
+--    seventh argument, take_up (default false), with the same mode and
+--    grants. For a record of purpose receipt it first reads the gift's row
+--    FOR KEY SHARE, after the record's own row lock and before its clock: a
 --    correction holds that row FOR UPDATE until it commits, so a claim and a
---    correction of the same gift never pass each other. A gift that reads
---    refunded is withheld under gift_refunded, however late the refund came
---    after the caller's own check. Once the gift's donation has an applied
+--    correction of the same gift never pass each other. On the mail
+--    schedule's take-up (take_up true) a gift that reads refunded is
+--    withheld under gift_refunded, however late the refund came after the
+--    take-up's own check; a staff send keeps its own rule and may still send
+--    it. Once the gift's donation has an applied
 --    correction that changes what a receipt shows (its effective values name
 --    amountCents, fundId, missionaryId, designationLines or paymentStatus,
 --    as computeReceiptAffectedFields reads them), the first receipt is never
@@ -29,10 +32,10 @@
 --    before: the provider accepted the key's one mail.
 --
 -- Locks: CREATE OR REPLACE FUNCTION and DROP FUNCTION take no table lock.
--- lock_timeout = '5s'. A build from before this file calls the settle with
--- six named arguments; that call reaches the new function with claimed_at
--- NULL, so its sent is kept and its other outcomes leave the record to the
--- take-up.
+-- lock_timeout = '5s'. A build from before this file calls the claim and the
+-- settle with named arguments only, which reach the new functions with
+-- take_up false and claimed_at NULL: its claims behave as before, its sent
+-- is kept, and its other outcomes leave the record to the take-up.
 --
 -- Recovery. Every statement can run again. This file has committed when this
 -- read-only check is true (false, never an error, before it has):
@@ -42,18 +45,21 @@
 -- 20261213010000.
 --
 -- Down, an operator's last resort, only after the build that reads
--- receipt_superseded and passes claimed_at is rolled back:
+-- receipt_superseded and passes take_up and claimed_at is rolled back:
 --   BEGIN;
 --   SET LOCAL lock_timeout = '5s';
 --   DROP FUNCTION public.mail_delivery_settle(uuid, uuid, text, text, text, text, timestamptz);
--- then the CREATE FUNCTION public.mail_delivery_settle statement of
--- 20261211010000_wp8b_3_p3_mail_gateway.sql and its REVOKE and GRANT, and
--- its CREATE OR REPLACE FUNCTION public.mail_delivery_claim statement, each
--- unchanged, then COMMIT. Records already withheld keep their status and
--- code.
+--   DROP FUNCTION public.mail_delivery_claim(uuid, uuid, text, jsonb, text, text, boolean);
+-- then the CREATE FUNCTION public.mail_delivery_claim and CREATE FUNCTION
+-- public.mail_delivery_settle statements of
+-- 20261211010000_wp8b_3_p3_mail_gateway.sql and their REVOKE and GRANT
+-- statements, each unchanged, then COMMIT. Records already withheld keep
+-- their status and code.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
+
+DROP FUNCTION IF EXISTS public.mail_delivery_claim(UUID, UUID, TEXT, JSONB, TEXT, TEXT);
 
 CREATE OR REPLACE FUNCTION public.mail_delivery_claim(
   p_tenant_id UUID,
@@ -61,7 +67,8 @@ CREATE OR REPLACE FUNCTION public.mail_delivery_claim(
   p_request_digest TEXT,
   p_consent JSONB DEFAULT NULL,
   p_refusal_message TEXT DEFAULT NULL,
-  p_withhold TEXT DEFAULT NULL
+  p_withhold TEXT DEFAULT NULL,
+  p_take_up BOOLEAN DEFAULT FALSE
 )
 RETURNS JSONB
 LANGUAGE plpgsql
@@ -127,7 +134,7 @@ BEGIN
 
   v_repeat := v_row.status = 'submitting';
 
-  IF v_withhold IS NULL AND v_gift_status = 'refunded' THEN
+  IF v_withhold IS NULL AND p_take_up IS TRUE AND v_gift_status = 'refunded' THEN
     v_withhold := 'gift_refunded';
   END IF;
 
@@ -217,8 +224,8 @@ BEGIN
 END;
 $$;
 
-REVOKE ALL ON FUNCTION public.mail_delivery_claim(UUID, UUID, TEXT, JSONB, TEXT, TEXT) FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.mail_delivery_claim(UUID, UUID, TEXT, JSONB, TEXT, TEXT) TO service_role;
+REVOKE ALL ON FUNCTION public.mail_delivery_claim(UUID, UUID, TEXT, JSONB, TEXT, TEXT, BOOLEAN) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.mail_delivery_claim(UUID, UUID, TEXT, JSONB, TEXT, TEXT, BOOLEAN) TO service_role;
 
 DROP FUNCTION IF EXISTS public.mail_delivery_settle(UUID, UUID, TEXT, TEXT, TEXT, TEXT);
 

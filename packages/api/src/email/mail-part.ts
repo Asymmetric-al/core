@@ -117,6 +117,7 @@ export async function runMailPart(input: {
           ...rebuilt,
           submissionKey: row.submissionKey,
           followUp: false,
+          takeUp: true,
           resendOf: null,
         },
         input.deps,

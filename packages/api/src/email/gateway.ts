@@ -83,6 +83,7 @@ export interface MailSubmission {
   recipient: MailRecipient;
   submissionKey: string;
   followUp: boolean;
+  takeUp?: boolean;
   resendOf?: string | null;
   templateId?: string | null;
   templateVersionId?: string | null;
@@ -393,6 +394,7 @@ export async function deliverMail(
     p_request_digest: claimDigest,
     p_consent: consent,
     p_refusal_message: refusalMessage,
+    p_take_up: submission.takeUp === true,
   });
   if (claim.refused === true) {
     await auditSuppressed(deps, submission, consent, asString(claim.id));
