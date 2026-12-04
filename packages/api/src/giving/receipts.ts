@@ -431,10 +431,6 @@ export async function sendUpdatedReceiptSnapshotEmail(input: {
   if ((await deps.readSender(gift.tenantId)) === null) {
     throw new ApiHttpError(409, SENDER_MISSING_REASON);
   }
-  if (input.beforeSend && !(await input.beforeSend())) {
-    return { sendLogId: null, status: "superseded" };
-  }
-
   const outcome = await deliverMail(
     mailClient(input.supabaseAdmin),
     {
@@ -453,9 +449,11 @@ export async function sendUpdatedReceiptSnapshotEmail(input: {
         adjustmentId: input.content.adjustmentId ?? null,
       },
       refusalMessage: (consent) => consentSkipMessage(consent.reason),
+      beforeOpen: input.beforeSend,
       content: () => contentOf(receipt),
     },
     deps,
   );
+  if (outcome.withdrawn) return { sendLogId: null, status: "superseded" };
   return receiptAnswer(outcome, "row");
 }

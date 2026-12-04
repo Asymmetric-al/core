@@ -89,6 +89,7 @@ export interface MailSubmission {
   artifactId?: string | null;
   metadata: Record<string, string | null>;
   refusalMessage?: (consent: EmailConsentRecord) => string | null;
+  beforeOpen?: () => Promise<boolean>;
   content: (requestedAt: Date) => MailContent;
 }
 
@@ -117,6 +118,7 @@ export interface MailOutcome {
   errorCode: string | null;
   errorMessage: string | null;
   consent: EmailConsentRecord;
+  withdrawn?: true;
 }
 
 type Verdict = "sent" | "failed" | "uncertain" | "unknown";
@@ -323,6 +325,20 @@ export async function deliverMail(
     email: submission.recipient.email,
     donorId: submission.recipient.donorId,
   });
+  if (submission.beforeOpen && !(await submission.beforeOpen())) {
+    return {
+      recordId: "",
+      status: "not_sent",
+      created: false,
+      called: false,
+      repaired: false,
+      messageId: null,
+      errorCode: null,
+      errorMessage: null,
+      consent,
+      withdrawn: true,
+    };
+  }
   const refusalMessage = consent.allowed
     ? null
     : withoutAddress(submission.refusalMessage?.(consent) ?? null);
