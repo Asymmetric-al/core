@@ -1,0 +1,146 @@
+-- WP7 piece 4c (AL-2680): one admission read per public request on an
+-- organization's name.
+--
+-- 1. private.site_release_servable: the servable-subject rule, as a STABLE
+--    predicate that takes no lock and raises nothing. It answers true exactly
+--    when private.check_publish_worker_safety would not refuse the same
+--    workers, funds and reach: every fund is the organization's and not the
+--    fee fund, no organization fund is closed or hidden, every worker (named,
+--    and each fund's) is the organization's and has a party, and no party is
+--    do-not-publish, unreviewed or, for a listed page, restricted or high
+--    risk. A real-database test compares the two over a matrix and fails when
+--    they differ. No client role may execute it.
+-- 2. public.admit_public_request(p_host, p_path): the donor proxy's one read.
+--    The name, normalised as public.resolve_verified_host normalises it, must
+--    be active and serve the website; its organization and its Site must be
+--    active. With no path it answers the organization and no release (status
+--    alone, for the donor app's own routes). With a path it answers the
+--    organization and the release of the live page head at that path of that
+--    Site, in English, when the path is a page path the publish commands
+--    would accept and the release's subject is servable. Anything else is
+--    no row. The organization and the Site come from the name alone. It
+--    returns no Site, generation, status or name. The donor proxy reads it
+--    with the anonymous key, so it is on docs/security/anon-definer-allowlist
+--    .json; anon holds no grant on the tables beneath it.
+--
+-- Locks: CREATE FUNCTION only; no table lock.
+-- The way back (no rollback file ships; turn PUBLIC_RELEASES_ENABLED off
+-- first, then run by hand):
+--   DROP FUNCTION public.admit_public_request(text, text);
+--   DROP FUNCTION private.site_release_servable(uuid, uuid[], uuid[], text);
+BEGIN;
+SET LOCAL lock_timeout = '5s';
+
+CREATE FUNCTION private.site_release_servable(
+  p_tenant_id uuid,
+  p_worker_ids uuid[],
+  p_fund_ids uuid[],
+  p_reach text
+)
+RETURNS boolean
+LANGUAGE sql STABLE SECURITY INVOKER SET search_path = '' AS $$
+  WITH named_funds AS (
+    SELECT DISTINCT u.fund_id
+      FROM pg_catalog.unnest(COALESCE(p_fund_ids, '{}'::uuid[])) AS u(fund_id)
+     WHERE u.fund_id IS NOT NULL
+  ),
+  found_funds AS (
+    SELECT f.id, f.missionary_id, f.fund_kind, f.is_active, f.public_visibility
+      FROM public.funds AS f
+     WHERE f.tenant_id = p_tenant_id
+       AND f.id IN (SELECT n.fund_id FROM named_funds AS n)
+       AND f.system_purpose IS NULL
+  ),
+  named_workers AS (
+    SELECT DISTINCT w.worker_id
+      FROM (
+        SELECT u.worker_id
+          FROM pg_catalog.unnest(COALESCE(p_worker_ids, '{}'::uuid[])) AS u(worker_id)
+        UNION ALL
+        SELECT ff.missionary_id FROM found_funds AS ff
+      ) AS w
+     WHERE w.worker_id IS NOT NULL
+  ),
+  found_workers AS (
+    SELECT m.id, m.party_id
+      FROM public.missionaries AS m
+     WHERE m.tenant_id = p_tenant_id
+       AND m.id IN (SELECT n.worker_id FROM named_workers AS n)
+  )
+  SELECT (SELECT pg_catalog.count(*) FROM found_funds)
+           = (SELECT pg_catalog.count(*) FROM named_funds)
+     AND NOT EXISTS (
+           SELECT 1
+             FROM found_funds AS ff
+            WHERE ff.fund_kind = 'organization'
+              AND (ff.is_active IS NOT TRUE OR ff.public_visibility = 'hidden')
+         )
+     AND (SELECT pg_catalog.count(*) FROM found_workers)
+           = (SELECT pg_catalog.count(*) FROM named_workers)
+     AND NOT EXISTS (SELECT 1 FROM found_workers AS fw WHERE fw.party_id IS NULL)
+     AND NOT EXISTS (
+           SELECT 1
+             FROM public.parties AS p
+            WHERE p.tenant_id = p_tenant_id
+              AND p.id IN (SELECT fw.party_id FROM found_workers AS fw)
+              AND (
+                p.do_not_publish IS TRUE
+                OR p.security_level_source = 'unreviewed_default'
+                OR (p_reach = 'listed' AND p.security_level IN ('restricted', 'high_risk'))
+              )
+         );
+$$;
+ALTER FUNCTION private.site_release_servable(uuid, uuid[], uuid[], text) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.site_release_servable(uuid, uuid[], uuid[], text)
+  FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
+
+CREATE FUNCTION public.admit_public_request(p_host text, p_path text)
+RETURNS TABLE (tenant_id uuid, release_id uuid)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
+  WITH admitted_name AS (
+    SELECT d.tenant_id, d.site_id
+      FROM public.site_domains AS d
+      JOIN public.tenants AS t ON t.id = d.tenant_id AND t.status = 'active'
+      JOIN public.sites AS s
+        ON s.tenant_id = d.tenant_id AND s.id = d.site_id AND s.status = 'active'
+     WHERE d.host = CASE
+             WHEN pg_catalog.octet_length(p_host) <= 300
+             THEN pg_catalog.lower(pg_catalog.regexp_replace(p_host COLLATE "C", '\.?(:[0-9]+)?$', ''))
+           END
+       AND d.state = 'active'
+       AND 'website' = ANY (d.surfaces)
+  )
+  SELECT n.tenant_id, NULL::uuid
+    FROM admitted_name AS n
+   WHERE p_path IS NULL
+  UNION ALL
+  SELECT n.tenant_id, h.release_id
+    FROM admitted_name AS n
+    JOIN public.site_release_heads AS h
+      ON h.tenant_id = n.tenant_id
+     AND h.site_id = n.site_id
+     AND h.doc_kind = 'page'
+     AND h.locale = 'en'
+     AND h.status = 'live'
+     AND h.path = (p_path COLLATE "C")
+    JOIN public.site_releases AS r
+      ON r.tenant_id = h.tenant_id
+     AND r.id = h.release_id
+   WHERE pg_catalog.left(p_path, 1) = '/'
+     AND private.normalize_site_page_path(
+           CASE WHEN p_path = '/' THEN 'home' ELSE pg_catalog.substr(p_path, 2) END
+         ) = (p_path COLLATE "C")
+     AND private.site_release_servable(
+           r.tenant_id,
+           r.referenced_worker_ids || r.ministry_assignment_id,
+           r.referenced_fund_ids || r.fund_id,
+           r.reach
+         );
+$$;
+ALTER FUNCTION public.admit_public_request(text, text) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.admit_public_request(text, text)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.admit_public_request(text, text)
+  TO anon, authenticated, service_role;
+
+COMMIT;
