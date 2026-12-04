@@ -11,12 +11,16 @@ on every push to `develop` and `production`, and on the GitHub merge queue's
 | Fast checks       | `.github/workflows/ci.yml`             | all PR bases; pushes on `develop`, `production`; `merge_group` | `format`, `integrity`, `lint`, `typecheck`, `build`, `test-unit` (3 shards), `acceptance-tests` → `ci-gate` | ~7 min (slowest `test-unit` shard) |
 | Integration + E2E | `.github/workflows/ci-integration.yml` | all PR bases; pushes on `develop`, `production`; `merge_group` | `migrate → smoke`; `test-e2e-smoke → test-e2e`; `instant-nav`                                               | ~5–25 min                          |
 
+A further workflow, `.github/workflows/oracles.yml`, runs on the same events
+and weekly. It is advisory: no required check waits for it (see
+[Oracles workflow](#oracles-workflow-oraclesyml)).
+
 Current workflow semantics:
 
 - `ci.yml` is the always-on correctness gate for all PRs, including automation-created stacked PRs. `compilation-plan` selects affected apps only for dependency/build-configuration changes on PRs to `develop`; ordinary source/docs changes skip compilation. Missing diff context, production PRs/pushes, other PR bases, and explicit manual CI request full compilation.
 - `develop` pushes retain correctness feedback but do not repeat full compilation or trigger Vercel deployments. Superseded PR runs are canceled; production push runs are not canceled.
 - `ci-gate` accepts `build: skipped` only after a successful plan explicitly requests no build and all correctness prerequisites pass. A failed/canceled requested build or failed plan still blocks merging.
-- `acceptance-tests` runs `bun run test:acceptance` on a GitHub-hosted runner for every event, with no `if:` or `needs`, so it never reports `skipped`. `ci-gate` fails unless it succeeded. It is the only job in `ci.yml` that runs `tests/unit/acceptance/`: `bun run test:unit` excludes that directory unless it is given test filters, in which case Vitest's own filter matching decides which files run. The database jobs also run the real-database acceptance files.
+- `acceptance-tests` runs `bun run test:acceptance` on a GitHub-hosted runner for every event, with no `if:` or `needs`, so it never reports `skipped`. `ci-gate` fails unless it succeeded. It is the only job in `ci.yml` that runs `tests/unit/acceptance/`: `bun run test:unit` excludes that directory unless it is given test filters, in which case Vitest's own filter matching decides which files run. The database jobs also run the real-database acceptance files. After the acceptance suite the same job runs `bun run test:oracles`, the laws of the behavior oracles with the repository's fixed seed, as a second unconditional step.
 - `test-unit` runs every non-acceptance unit test on each eligible event (fork PRs are excluded), as three matrix shards (`bun run test:unit --shard=<i>/3`) with `fail-fast: false`. Nothing is skipped by what a PR changes; sharding only cuts wall time. `ci-gate` reads the matrix result, which is `success` only when every shard succeeded.
 - `instant-nav` compiles donor for production PRs/pushes, explicit manual integration QA, and same-repository PRs into `develop` whose changes can affect donor or the `instant()` guards. On `develop` it is a visible, non-required check that no gate needs; on `production`, `e2e-gate` requires it. Required migration, smoke, and development smoke gates continue running.
 - Explicit `qa:smoke` previews compile on the standard GitHub runner, then use `vercel deploy --prebuilt --target=preview`; Vercel does not compile the source again. Preview serving and fixed subscription costs still apply.
@@ -115,8 +119,14 @@ Vitest configuration includes:
 
 ```bash
 node scripts/verify/tests-naming-changes.mjs        # prints the test files
-node scripts/verify/tests-naming-changes.mjs --run  # prints them, runs the root Vitest ones
+node scripts/verify/tests-naming-changes.mjs --run  # prints them, runs the root Vitest ones and the oracle files
 ```
+
+An oracle file (`<workspace>/tests/oracles/<name>.oracle.ts`) is searched as a
+test file is. It names the code it owns in its `owns` list and its import, so
+a change to that code prints the oracle file and, on standard error, the
+command that runs it (`bun run test:oracles <workspace>`); `--run` runs that
+command after the root Vitest files.
 
 It takes the changed files from the commits since `origin/develop`, the
 uncommitted edits and the untracked files (`--base <ref>` names another base;
@@ -213,19 +223,22 @@ production-targeting push always select full mode:
 6. `verify:phase28-spec`
 7. `openspec:validate`
 8. `verify:openspec-deltas` (includes `verify:phase24-authority`)
-9. `lint`
-10. `verify:comments` (the comment ratchet: no source file gains a comment, and `tooling/eslint-config/comment-baseline.json` matches the tree)
-11. `verify:service-role-clients` (the service-role client gate, with its ceiling compared to `origin/develop` when that ref is present)
-12. `verify:data-boundary`
-13. `verify:cms-public-sole-entry`
-14. `verify:workspace-contract`
-15. `verify:bun-lock-drift`
-16. `verify:eslint`
-17. `verify:shadcn-config`
-18. `typecheck`
-19. Conditional `build` / `build:<app>` (full in `--full` or production mode; CI-compatible env defaults)
-20. `test:unit` (excludes `tests/unit/acceptance/` in the full profile)
-21. `test:acceptance` (`node scripts/verify/acceptance-tests.mjs`), as its own stage
+9. `verify:oracles` (every oracle law cites accepted text that still holds its quoted clause; companions and gap ledgers are well formed)
+10. `lint`
+11. `verify:comments` (the comment ratchet: no source file gains a comment, and `tooling/eslint-config/comment-baseline.json` matches the tree)
+12. `verify:service-role-clients` (the service-role client gate, with its ceiling compared to `origin/develop` when that ref is present)
+13. `verify:data-boundary`
+14. `verify:cms-public-sole-entry`
+15. `verify:cms-override-inventory`
+16. `verify:workspace-contract`
+17. `verify:bun-lock-drift`
+18. `verify:eslint`
+19. `verify:shadcn-config`
+20. `typecheck`
+21. Conditional `build` / `build:<app>` (full in `--full` or production mode; CI-compatible env defaults)
+22. `test:unit` (excludes `tests/unit/acceptance/` in the full profile)
+23. `test:acceptance` (`node scripts/verify/acceptance-tests.mjs`), as its own stage
+24. `test:oracles` (the oracle laws with the fixed seed), as its own stage
 
 The shadcn upstream review (`bun run verify:shadcn-diff`) is not a preflight
 stage or a GitHub check. It compares every installed component with the public
@@ -249,7 +262,7 @@ without the network:
 2. Prettier `--check` on the changed files that still exist
 3. `verify:phase25-spec`, `verify:phase27-spec`, `verify:phase28-spec`
    (scoped)
-4. `openspec:validate`, `verify:openspec-deltas` (scoped)
+4. `openspec:validate`, `verify:openspec-deltas`, `verify:oracles` (scoped)
 5. Lint of the affected workspaces (`turbo run lint --affected` with
    `TURBO_SCM_BASE=origin/develop`, as pull-request CI runs it)
 6. `verify:comments`, `verify:service-role-clients`, `verify:data-boundary`,
@@ -272,6 +285,7 @@ every pull request:
 | Compilation                  | Minutes per app                               | `build` job when the compilation plan selects apps  |
 | `test:unit`                  | The longest stage                             | `test-unit` job (required through `ci-gate`)        |
 | `test:acceptance`            | Runs after the unit suite in the full profile | `acceptance-tests` job (required through `ci-gate`) |
+| `test:oracles`               | Runs last in the full profile                 | `acceptance-tests` job (required through `ci-gate`) |
 
 A failed stage in either profile ends with `==> FAIL <stage>`, the exact
 command that re-runs that stage alone (`bun run <script>` for a plain script
@@ -422,8 +436,11 @@ bun run openspec:validate
 - _What it checks:_ Runs `bun run skills:verify` (skill mirrors),
   `bun run verify:phase25-spec`, `bun run verify:phase27-spec`,
   `bun run verify:phase28-spec`,
-  `bun run openspec:validate`, and
-  `bun run verify:openspec-deltas` (including the read-only Phase 24 authority validator).
+  `bun run openspec:validate`,
+  `bun run verify:openspec-deltas` (including the read-only Phase 24 authority validator), and
+  `bun run verify:oracles` (each oracle law still cites accepted text that
+  holds its quoted clause, each oracle has its companion file, and each gap
+  ledger is well formed; it runs no law).
 - _Why it exists:_ Prevents mirror and specification drift under its own check
   name. `ci-gate` requires it alongside format, lint, typecheck, build, and unit
   tests.
@@ -504,6 +521,7 @@ Optional focused CMS unit coverage (not a `ci.yml` job today): `bun run test:uni
 - _Gate:_ `ci-gate` needs this job and requires `"acceptance": "success"` in `CI_RESULTS`. Any other result, including `skipped`, fails `ci-gate`.
 - _Why it exists:_ Acceptance criteria get a named check that cannot be skipped, including on fork PRs, where `test-unit` is skipped. It is the only job in `ci.yml` that runs these files. The integration workflow also runs real-database acceptance suites in `migrate`.
 - _Debug locally:_ Run one issue's suite with `bunx vitest run tests/unit/acceptance/issue-<number>`, or one file with `bunx vitest run <file>`. The whole suite, `bun run test:acceptance`, is CI's: run it locally only on a machine you do not share.
+- _Oracle laws:_ A second step runs `bun run test:oracles` (`scripts/oracles/run.mjs`): for each workspace that has a `vitest.oracle.config.mjs`, Vitest over `tests/oracles/**/*.oracle.ts` with `ORACLE_SEED` set to the repository's seed, so two runs of one commit draw the same histories. It takes seconds and has no `if:`. A workspace with that configuration and no oracle file fails the step. A failing law prints the shrunk history and a `Core replay:` line; run that line from the repository root to reproduce it. Run one workspace with `bun run test:oracles <workspace>`.
 
 ### `ci-gate-comment`
 
@@ -736,6 +754,48 @@ bun run test:api-contract
 bun run test:api-contract:down
 ```
 
+## Oracles workflow (`oracles.yml`)
+
+The deeper tier of the behavior oracles
+(`openspec/changes/adopt-tanstack-oracles`). It is advisory: neither job is a
+required check and `ci-gate` does not wait for it. The laws themselves run in
+required CI, in `acceptance-tests`. This workflow answers two questions that
+run cannot.
+
+- `gaps` runs `bun run oracles:gaps` on every same-repository pull request,
+  in the merge queue, on pushes to `develop` and on manual dispatch. The gap
+  check changes the code each law owns, one change at a time, and reports
+  each change that no law noticed. The upstream tool exits 0 whenever a run
+  completes, with gaps open or not, so the job's result comes from
+  `scripts/oracles/gaps.mjs`, which reads the tool's `results.json`. It fails
+  unless the run completed, no law failed on unchanged code, every oracle
+  file ran with nothing skipped, every owned source was judged, and every
+  open gap is listed in that oracle's `<name>.oracle.gaps.json` with the same
+  change and outcome, a class and a reason. A listed gap is an open gap that
+  is reported, not a closed one; the count is printed on every run. Each
+  workspace's `results.json`, `summary.md` and log are uploaded as the
+  `oracle-gaps-<sha>` artifact.
+- `explore` runs weekly (Monday 06:23 UTC) and on manual dispatch:
+  `bun run test:oracles --explore` draws fresh seeds and runs ten times the
+  histories. Each property's seed is written to the job summary. To replay
+  one, run `ORACLE_SEED=<seed> bun run test:oracles <workspace> -- -t <property id>`.
+
+A red `gaps` job is read before it is fixed. An unlisted gap is closed by a
+history, an observation or a law that accepted text supports, and listed only
+when it cannot be closed; a listed gap that changed, or whose code is gone,
+fails until the ledger is corrected. A failure the tool itself caused (an
+internal error, a timeout under load) is recorded on the issue that tracks
+the tool's reliability, not hidden by a retry.
+
+The job becomes a required check only by an owner ruling, as `api-contract`
+did. The proposed condition is 30 consecutive completed runs on `develop`
+with no failure caused by the tool.
+
+Locally, the gap check runs on Linux (CI or WSL): the upstream tool does not
+supervise its child processes on native Windows. `bun run oracles:gaps
+<workspace>` runs one workspace; `bun run oracles:gaps <workspace> -- --only
+<id>` reruns single changes and is not a gate result.
+
 ## Release workflow (`release.yml`)
 
 The one release job per environment of plan 7.4 and 7.5. The runbook, with
@@ -884,6 +944,9 @@ Verified through the GitHub branch-protection API on 2026-09-23:
   `ci-gate`, which needs it and fails unless it succeeded.
 - `ci-gate-comment` is not a required status check. It only reports the
   settled `ci-gate` result as a PR comment.
+- The `gaps` and `explore` jobs of `oracles.yml` are not required status
+  checks. The oracle laws are enforced through `ci-gate`, by the
+  `acceptance-tests` job.
 - `release-source-gate` is defined in `release-source.yml` for production PRs.
   It runs from the trusted default branch with a read-only token and verifies
   that the PR head is already reachable from `develop` through GitHub's compare

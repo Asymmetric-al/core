@@ -38,6 +38,7 @@ const EXPECTED_STAGES: Array<{ id: string; script: string }> = [
   { id: "verify-phase28-spec", script: "verify:phase28-spec" },
   { id: "openspec-validate", script: "openspec:validate" },
   { id: "verify-openspec-deltas", script: "verify:openspec-deltas" },
+  { id: "verify-oracles", script: "verify:oracles" },
   { id: "lint", script: "lint" },
   { id: "verify-comments", script: "verify:comments" },
   { id: "verify-service-role-clients", script: "verify:service-role-clients" },
@@ -58,6 +59,7 @@ const EXPECTED_STAGES: Array<{ id: string; script: string }> = [
   { id: "build", script: "build" },
   { id: "test-unit", script: "test:unit" },
   { id: "acceptance", script: "test:acceptance" },
+  { id: "oracles", script: "test:oracles" },
 ];
 
 // The fast profile keeps the full profile's order. It leaves out the stages
@@ -73,6 +75,7 @@ const FAST_STAGE_IDS = [
   "verify-phase28-spec",
   "openspec-validate",
   "verify-openspec-deltas",
+  "verify-oracles",
   "lint",
   "verify-comments",
   "verify-service-role-clients",
@@ -94,6 +97,7 @@ const SCOPED_STAGE_IDS = [
   "verify-phase28-spec",
   "openspec-validate",
   "verify-openspec-deltas",
+  "verify-oracles",
   "verify-comments",
   "verify-service-role-clients",
   "verify-data-boundary",
@@ -135,6 +139,19 @@ const STAGE_INPUT_SAMPLES: Record<string, string[]> = {
     "docs/features/files-documents/CONTEXT.md",
     "docs/ai/document-authority.md",
     "scripts/verify/phase24-authority.mjs",
+  ],
+  "verify-oracles": [
+    "packages/api/tests/oracles/money-units.oracle.ts",
+    "packages/api/tests/oracles/money-units.oracle.md",
+    "packages/api/src/money/index.ts",
+    "apps/admin/tests/oracles/planted.oracle.ts",
+    "openspec/specs/contribution-operations/spec.md",
+    "openspec/contracts/summaries.json",
+    "docs/adr/0208-currency-aware-minor-units.md",
+    "docs/features/mission-control/contribution-detail/docs/adr/0004-adjustment-records-for-corrections.md",
+    "scripts/oracles/verify.mjs",
+    "scripts/oracles/lib/authority.mjs",
+    "scripts/lib/openspec-contracts.mjs",
   ],
   "verify-comments": [
     "apps/donor/app/page.tsx",
@@ -214,8 +231,12 @@ function stage(stages: Stage[], id: string): Stage {
 }
 
 function integritySteps() {
+  return jobSteps("integrity");
+}
+
+function jobSteps(job: string) {
   const lines = readFileSync(".github/workflows/ci.yml", "utf8").split(/\r?\n/);
-  const start = lines.indexOf("  integrity:");
+  const start = lines.indexOf(`  ${job}:`);
   expect(start).toBeGreaterThanOrEqual(0);
   const end = lines.findIndex(
     (line, index) => index > start && /^  \S[^:]*:\s*$/.test(line),
@@ -283,12 +304,43 @@ describe("ci-preflight contract", () => {
     ).toEqual(EXPECTED_STAGES);
   });
 
-  it("runs the acceptance suite as its own full-profile stage after the unit suite", () => {
+  it("runs the acceptance suite as its own full-profile stage after the unit suite, and the oracle laws last", () => {
     const ids = getPreflightStages(FULL_DOCS_CHANGE).map(
       (stage: Stage) => stage.id,
     );
-    expect(ids.at(-2)).toBe("test-unit");
-    expect(ids.at(-1)).toBe("acceptance");
+    expect(ids.at(-3)).toBe("test-unit");
+    expect(ids.at(-2)).toBe("acceptance");
+    expect(ids.at(-1)).toBe("oracles");
+  });
+
+  it("checks that every oracle law cites accepted text in the blocking integrity job", () => {
+    const steps = integritySteps();
+    const deltas = steps.findIndex((step) =>
+      step.includes("run: bun run verify:openspec-deltas"),
+    );
+    const oracles = steps.findIndex((step) =>
+      step.includes("run: bun run verify:oracles"),
+    );
+    expect(deltas).toBeGreaterThanOrEqual(0);
+    expect(oracles).toBe(deltas + 1);
+    expect(steps[oracles]).not.toMatch(/(?:^|\n)\s*(?:if|continue-on-error):/);
+  });
+
+  it("runs the oracle laws in the required acceptance job, after the acceptance suite and without a condition", () => {
+    const steps = jobSteps("acceptance-tests");
+    const acceptance = steps.findIndex((step) =>
+      step.includes("run: bun run test:acceptance"),
+    );
+    const oracles = steps.findIndex((step) =>
+      /run: bun run test:oracles\s*$/.test(step.trimEnd()),
+    );
+    expect(acceptance).toBeGreaterThanOrEqual(0);
+    expect(oracles).toBe(acceptance + 1);
+    expect(steps[oracles]).not.toMatch(/(?:^|\n)\s*(?:if|continue-on-error):/);
+    expect(steps[oracles]).not.toContain("--explore");
+    const scripts = JSON.parse(readFileSync("package.json", "utf8")).scripts;
+    expect(scripts["test:oracles"]).toBe("node scripts/oracles/run.mjs");
+    expect(scripts["verify:oracles"]).toBe("node scripts/oracles/verify.mjs");
   });
 
   it("checks Phase 27 projections in the blocking integrity job", () => {
@@ -359,7 +411,7 @@ describe("ci-preflight contract", () => {
         "NEXT_PUBLIC_SUPABASE_ANON_KEY",
       ]),
     );
-    for (const id of ["test-unit", "acceptance"])
+    for (const id of ["test-unit", "acceptance", "oracles"])
       expect(Object.keys(stage(stages, id).env ?? {})).toEqual(
         expect.arrayContaining([
           "NEXT_PUBLIC_SUPABASE_URL",
@@ -386,6 +438,7 @@ describe("fast pre-push profile", () => {
       for (const forbidden of [
         "test:unit",
         "test:acceptance",
+        "test:oracles",
         "build",
         "skills:verify",
         "verify:eslint",
@@ -686,7 +739,7 @@ describe("preflight arguments and output", () => {
     expect(text).not.toMatch(/run the full preflight/);
     expect(text).not.toMatch(/build stages on every pull request/);
     expect(text).toMatch(
-      /the whole unit and acceptance suites, skills:verify and verify:eslint on every pull request/,
+      /the whole unit and acceptance suites, the oracle laws, skills:verify and verify:eslint on every pull request/,
     );
     expect(text).toMatch(/the build when the change calls for one/);
     expect(text).toContain("docs/ai/rules/general.md");

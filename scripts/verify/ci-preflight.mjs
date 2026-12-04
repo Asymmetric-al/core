@@ -40,12 +40,12 @@ const AFFECTED_FILTERS = [
 /**
  * Full profile (`bun run ci:preflight`). Mirrors blocking GitHub CI checks:
  * runtime -> format -> skills:verify -> verify:phase25-spec -> verify:phase27-spec -> verify:phase28-spec
- * -> openspec:validate -> verify:openspec-deltas -> lint -> verify:comments
+ * -> openspec:validate -> verify:openspec-deltas -> verify:oracles -> lint -> verify:comments
  * -> verify:service-role-clients -> verify:data-boundary
  * -> verify:cms-public-sole-entry -> verify:cms-override-inventory
  * -> verify:workspace-contract -> verify:bun-lock-drift
  * -> verify:eslint -> verify:shadcn-config
- * -> typecheck -> build -> test-unit -> acceptance
+ * -> typecheck -> build -> test-unit -> acceptance -> oracles
  */
 // Exceptions to the mirror: ci.yml has no step for verify:shadcn-config (it
 // runs only here), and getPreflightStages replaces `build` with the selected
@@ -84,6 +84,10 @@ const stages = [
   {
     id: "verify-openspec-deltas",
     script: "verify:openspec-deltas",
+  },
+  {
+    id: "verify-oracles",
+    script: "verify:oracles",
   },
   {
     id: "lint",
@@ -147,6 +151,11 @@ const stages = [
     script: "test:acceptance",
     env: ciSupabasePublicEnv,
   },
+  {
+    id: "oracles",
+    script: "test:oracles",
+    env: ciSupabasePublicEnv,
+  },
 ];
 
 // Fast profile (the pre-push default): the full profile's order without the
@@ -159,6 +168,7 @@ const FAST_EXCLUDED = new Set([
   "build",
   "test-unit",
   "acceptance",
+  "oracles",
 ]);
 
 // Fast stages that run only when the push changes one of their inputs; any
@@ -218,6 +228,15 @@ const STAGE_INPUTS = {
     "scripts/lib/openspec-contracts.mjs",
     "scripts/verify/openspec-delta-compatibility.mjs",
     "scripts/verify/phase24-authority.mjs",
+  ],
+  "verify-oracles": [
+    "apps/",
+    "packages/",
+    "openspec/",
+    "docs/adr/",
+    "docs/features/",
+    "scripts/oracles/",
+    "scripts/lib/openspec-contracts.mjs",
   ],
   "verify-comments": [
     "apps/",
@@ -495,7 +514,7 @@ export function completionLines({
       FULL_PASS_LINE,
     ];
   return [
-    `==> PASS fast pre-push profile: ${ran} stages ran and ${skipped} were skipped, in ${seconds}s. Required CI runs what this profile leaves out: the whole unit and acceptance suites, skills:verify and verify:eslint on every pull request, and the build when the change calls for one; the local checks before a handback are in docs/ai/rules/general.md (CI gate)`,
+    `==> PASS fast pre-push profile: ${ran} stages ran and ${skipped} were skipped, in ${seconds}s. Required CI runs what this profile leaves out: the whole unit and acceptance suites, the oracle laws, skills:verify and verify:eslint on every pull request, and the build when the change calls for one; the local checks before a handback are in docs/ai/rules/general.md (CI gate)`,
   ];
 }
 

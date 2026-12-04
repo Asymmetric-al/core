@@ -98,6 +98,7 @@ jobs:
       - run: bun run verify:phase28-spec
       - run: bun run openspec:validate
       - run: bun run verify:openspec-deltas
+      - run: bun run verify:oracles
       - name: Check out the Phase 24 proof candidate
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -345,6 +346,10 @@ jobs:
         run: bash scripts/github/canvas-prebuild.sh verify
       - name: Run acceptance tests
         run: bun run test:acceptance
+      # The behavior oracles' laws, with the repository's fixed seed (docs/ci.md,
+      # acceptance-tests). The gap check is the advisory oracles.yml.
+      - name: Run the oracle laws
+        run: bun run test:oracles
 
   ci-gate:
     timeout-minutes: 5

@@ -1,0 +1,127 @@
+name: Oracles
+
+# The deeper tier of the behavior oracles (openspec/changes/adopt-tanstack-oracles,
+# design D8; docs/ci.md, Oracles workflow). Advisory: no job here is a required
+# check, and ci-gate does not wait for this workflow.
+#
+# The laws themselves run in required CI: the acceptance-tests job of ci.yml
+# runs `bun run test:oracles` with the repository's fixed seed. This workflow
+# asks the two questions that run does not:
+#
+# - gaps: which changes to the code a law owns does no law notice? It runs
+#   `bun run oracles:gaps`, which judges the gap check by its results file and
+#   each oracle's ledger of classified open gaps, never by the tool's exit
+#   status (the tool exits 0 with gaps open).
+# - explore: do the laws hold for histories the fixed seed never draws? Weekly
+#   and on request it runs `bun run test:oracles --explore` with fresh seeds
+#   and ten times the run budget, and writes each property's seed to the job
+#   summary so a failure can be replayed.
+#
+# No repository secrets, read-only permissions, and no code from a fork.
+
+on:
+  workflow_dispatch:
+  pull_request:
+  push:
+    branches: [develop]
+  merge_group:
+    types: [checks_requested]
+  schedule:
+    - cron: "23 6 * * 1"
+
+permissions:
+  contents: read
+
+env:
+  BUN_VERSION: "1.4.3"
+  NODE_VERSION: "24.22.3"
+
+concurrency:
+  group: oracles-${{ github.event.pull_request.number || github.ref }}-${{ github.event_name == 'schedule' && 'explore' || 'gaps' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  gaps:
+    if: ${{ github.event_name != 'schedule' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      # Required by @asym/env when an oracle imports a package that loads env.
+      NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: example-anon-key
+      ORACLE_GAPS_CONTEXTS: "3"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Stage verified canvas prebuild
+        run: bash scripts/github/canvas-prebuild.sh stage
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - run: bun ci --no-cache --backend=copyfile
+      - name: Verify installed canvas prebuild
+        run: bash scripts/github/canvas-prebuild.sh verify
+      - name: Keep the gap check's output where the upload step finds it
+        run: |
+          mkdir -p "$RUNNER_TEMP/oracle-gaps"
+          echo "TMPDIR=$RUNNER_TEMP/oracle-gaps" >> "$GITHUB_ENV"
+      - name: Run the gap check
+        run: bun run oracles:gaps
+      # Each workspace's results.json, summary.md, gate.log and the skeletons
+      # of any unlisted gap, kept for the person who triages a failure.
+      - name: Upload the gap results (best effort)
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: oracle-gaps-${{ github.event.pull_request.head.sha || github.sha }}
+          path: ${{ runner.temp }}/oracle-gaps/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  explore:
+    if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      # Required by @asym/env when an oracle imports a package that loads env.
+      NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: example-anon-key
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Stage verified canvas prebuild
+        run: bash scripts/github/canvas-prebuild.sh stage
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - run: bun ci --no-cache --backend=copyfile
+      - name: Verify installed canvas prebuild
+        run: bash scripts/github/canvas-prebuild.sh verify
+      - name: Run the laws with fresh seeds
+        run: |
+          set -o pipefail
+          bun run test:oracles --explore 2>&1 | tee "$RUNNER_TEMP/oracle-explore.log"
+      - name: Write the seeds to the job summary
+        if: always()
+        run: |
+          {
+            echo '### Oracle exploration seeds'
+            echo
+            echo 'Replay a property with `ORACLE_SEED=<seed> bun run test:oracles <workspace> -- -t <property id>`.'
+            echo
+            echo '```'
+            if [[ -f "$RUNNER_TEMP/oracle-explore.log" ]]; then
+              grep -a '^ORACLE_SEED ' "$RUNNER_TEMP/oracle-explore.log" || echo 'the run printed no seed line'
+            else
+              echo 'the run wrote no log'
+            fi
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
