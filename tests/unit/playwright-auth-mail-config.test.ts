@@ -241,3 +241,24 @@ describe("AL-2675 WP2c part 2a, T7: the operator area journey", () => {
     }
   });
 });
+
+describe("AL-2671: the servers send the organization's mail to the journeys' catcher", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.resetModules();
+  });
+
+  it("points every server's mail at the catcher's port and gives it the run's sealing key", async () => {
+    vi.stubEnv("AUTH_MAIL_MAIL_PORT", "34199");
+    vi.stubEnv("AUTH_MAIL_RESEND_ENCRYPTION_KEY", "r".repeat(64));
+    vi.resetModules();
+    const { default: loaded } =
+      await import("../../playwright.auth-mail.config");
+    for (const app of ["donor", "admin", "missionary"]) {
+      expect(server(app, loaded).env).toMatchObject({
+        RESEND_BASE_URL: "http://localhost:34199",
+        RESEND_ENCRYPTION_KEY: "r".repeat(64),
+      });
+    }
+  });
+});

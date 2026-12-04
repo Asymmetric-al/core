@@ -16,30 +16,23 @@ describe("Mission Control's account page (AL-2671 N4)", () => {
 });
 
 describe("Mission Control's account page and the change of sign-in e-mail (AL-2671 N4 2c, ruling D3)", () => {
-  it("offers no change of e-mail with the switch off (guard)", async () => {
-    vi.stubEnv("CORE_SERVE_UNDER_PATHS", "");
-    try {
-      const { default: AccountPage } =
-        await import("../../../../apps/admin/app/(app)/account/page");
-      const html = renderToStaticMarkup(<AccountPage />);
-      expect(html).not.toContain("Sign-in e-mail");
-      expect(html).not.toContain('aria-label="Change sign-in e-mail"');
-    } finally {
-      vi.unstubAllEnvs();
-    }
-  });
-
-  it("offers the change of sign-in e-mail with the switch on", async () => {
-    vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
-    try {
-      const { default: AccountPage } =
-        await import("../../../../apps/admin/app/(app)/account/page");
-      const html = renderToStaticMarkup(<AccountPage />);
-      expect(html).toContain("Sign-in e-mail");
-      expect(html).toContain('aria-label="Change sign-in e-mail"');
-      expect(html).toContain('autoComplete="email"');
-    } finally {
-      vi.unstubAllEnvs();
-    }
-  });
+  it.each([
+    ["on", "1"],
+    ["off", ""],
+  ])(
+    "offers the change of sign-in e-mail with the switch %s",
+    async (_mode, value) => {
+      vi.stubEnv("CORE_SERVE_UNDER_PATHS", value);
+      try {
+        const { default: AccountPage } =
+          await import("../../../../apps/admin/app/(app)/account/page");
+        const html = renderToStaticMarkup(<AccountPage />);
+        expect(html).toContain("Sign-in e-mail");
+        expect(html).toContain('aria-label="Change sign-in e-mail"');
+        expect(html).toContain('autoComplete="email"');
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    },
+  );
 });

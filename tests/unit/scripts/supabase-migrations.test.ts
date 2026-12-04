@@ -197,6 +197,17 @@ function runVerifier(
         anon_execute: true,
         authenticated_execute: true,
       },
+      {
+        function: "public.check_website_hand_off(p_site_id uuid, p_host text)",
+        schema: "public",
+        owner: "postgres",
+        owner_bypass: true,
+        search_path: '""',
+        volatility: "s",
+        public_execute: false,
+        anon_execute: true,
+        authenticated_execute: true,
+      },
       ...AUTHENTICATED_DEFINERS.map((fn) => ({
         function: fn,
         schema: fn.slice(0, fn.indexOf(".")),

@@ -205,7 +205,7 @@ test("a sign-out in a second tab clears the tab signal, and both sign-in pages r
   }
 });
 
-test("asking for a recovery link writes only the PKCE verifier, never a session cookie (AL-2671 N6 PR 1, ruling Q1)", async ({
+test("asking for a recovery link writes no auth cookie at all: Core's route issues the link (AL-2671 N6 PR 1, ruling Q1; base: the PKCE verifier)", async ({
   page,
   baseURL,
 }, testInfo) => {
@@ -231,8 +231,7 @@ test("asking for a recovery link writes only the PKCE verifier, never a session 
       .split(";")
       .map((pair) => pair.trim().split("=", 1)[0])
       .filter((name) => name?.includes("auth-token"));
-    expect(names).toHaveLength(1);
-    expect(names[0]).toMatch(/^sb-[^.]+-auth-token-code-verifier$/);
+    expect(names).toEqual([]);
   } finally {
     await deleteUser(env, userId);
   }

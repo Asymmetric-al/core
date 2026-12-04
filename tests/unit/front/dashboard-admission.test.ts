@@ -74,10 +74,10 @@ function freshKey(): string {
   return randomBytes(32).toString("hex").slice(0, 32);
 }
 
-const FRONT_ORIGIN = "https://one.example.test";
-const OTHER_ORIGIN = "https://two.example.test";
-const ADMIN_HOST = "https://admin-internal.example.test";
-const MISSIONARY_HOST = "https://missionary-internal.example.test";
+const FRONT_ORIGIN = "https://one.asymmetric.al";
+const OTHER_ORIGIN = "https://two.asymmetric.al";
+const ADMIN_HOST = "https://admin-internal.asymmetric.al";
+const MISSIONARY_HOST = "https://missionary-internal.asymmetric.al";
 
 let adminKey: string;
 let missionaryKey: string;
@@ -165,7 +165,7 @@ describe("dashboard matchers include the bare base path", () => {
   });
 });
 
-describe("dashboard admission when switch is ON (D-18, N2 part 1: stamped requests look up the verified name, so the file doubles the lookup client)", () => {
+describe("dashboard admission when switch is ON (N5 part 2: the stamp names Core's origin)", () => {
   it.each([
     ["bare base path", "", {}],
     ["a page", "/donors", {}],
@@ -293,10 +293,10 @@ describe("dashboard admission when switch is ON (D-18, N2 part 1: stamped reques
     );
     expect(apiRes.headers.get("x-middleware-next")).toBe("1");
     expect(apiRes.headers.get("x-middleware-request-host")).toBe(
-      "one.example.test",
+      "one.asymmetric.al",
     );
     expect(apiRes.headers.get("x-middleware-request-x-forwarded-host")).toBe(
-      "one.example.test",
+      "one.asymmetric.al",
     );
     expect(
       apiRes.headers.get(`x-middleware-request-${FRONT_ORIGIN_HEADER}`),
@@ -385,7 +385,7 @@ describe("dashboard admission when switch is ON (D-18, N2 part 1: stamped reques
     expect(changed.status).toBe(403);
   });
 
-  it("admits ~<sub-role> under /admin with document scope /~finance (D-18, N2 part 2b: on, the address names the sub-role, never the organization)", async () => {
+  it("admits <A>~<sub-role> under /admin with document scope /<A>~finance on Core's name", async () => {
     state.userId = USER;
     state.rows = [
       {
@@ -409,7 +409,7 @@ describe("dashboard admission when switch is ON (D-18, N2 part 1: stamped reques
     ];
     const valid = await signFrontStamp(FRONT_ORIGIN, "/admin", adminKey);
     const res = await adminModule.proxy(
-      adminRequest("/~finance/care/directory", {
+      adminRequest(`/${TA}~finance/care/directory`, {
         headers: {
           [FRONT_ORIGIN_HEADER]: FRONT_ORIGIN,
           [FRONT_STAMP_HEADER]: valid,
@@ -422,7 +422,7 @@ describe("dashboard admission when switch is ON (D-18, N2 part 1: stamped reques
       `${ADMIN_HOST}/admin/care/directory`,
     );
     expect(res.headers.get("x-middleware-request-x-asym-address-prefix")).toBe(
-      "/~finance",
+      `/${TA}~finance`,
     );
     expect(res.headers.get("x-middleware-request-x-asym-assignment")).toBe(
       ROW_FINANCE,
@@ -431,12 +431,12 @@ describe("dashboard admission when switch is ON (D-18, N2 part 1: stamped reques
 
   function expectOnlyTheStampedHostDownstream(res: Response, label: string) {
     expect(res.headers.get("x-middleware-request-host"), label).toBe(
-      "one.example.test",
+      "one.asymmetric.al",
     );
     expect(
       res.headers.get("x-middleware-request-x-forwarded-host"),
       label,
-    ).toBe("one.example.test");
+    ).toBe("one.asymmetric.al");
     const overridden = res.headers.get("x-middleware-override-headers");
     expect(overridden, label).not.toBeNull();
     expect(overridden!.split(","), label).toContain("host");
@@ -452,7 +452,7 @@ describe("dashboard admission when switch is ON (D-18, N2 part 1: stamped reques
     ).toBeNull();
   }
 
-  it("passes no front origin or stamp downstream of a stamped staff page or API request, only the stamped host (D-18, N2 part 2b: the page's address is /~finance)", async () => {
+  it("passes no front origin or stamp downstream of a stamped staff page or API request, only the stamped host (N5 part 2: on Core's name the page's address is /<A>~finance)", async () => {
     state.userId = USER;
     state.rows = [
       {
@@ -481,7 +481,7 @@ describe("dashboard admission when switch is ON (D-18, N2 part 1: stamped reques
     };
 
     const page = await adminModule.proxy(
-      adminRequest("/~finance/care/directory", { headers: stamped }),
+      adminRequest(`/${TA}~finance/care/directory`, { headers: stamped }),
     );
     expect(page.headers.get("x-middleware-rewrite")).toBe(
       `${ADMIN_HOST}/admin/care/directory`,
@@ -495,7 +495,7 @@ describe("dashboard admission when switch is ON (D-18, N2 part 1: stamped reques
     expectOnlyTheStampedHostDownstream(api, "staff API");
   });
 
-  it("passes no front origin or stamp downstream of a stamped missionary page or API request, only the stamped host (D-18, N2 part 2b: the page's address is the bare path)", async () => {
+  it("passes no front origin or stamp downstream of a stamped missionary page or API request, only the stamped host (N5 part 2: on Core's name the page's address is /<A>)", async () => {
     vi.stubEnv("CORE_APP_BASE_PATH", "/missionary");
     vi.stubEnv("FRONT_STAMP_KEY", missionaryKey);
     state.userId = USER;
@@ -521,7 +521,7 @@ describe("dashboard admission when switch is ON (D-18, N2 part 1: stamped reques
     };
 
     const page = await missionaryModule.proxy(
-      missionaryRequest("/", { headers: stamped }),
+      missionaryRequest(`/${TA}`, { headers: stamped }),
     );
     expect(page.headers.get("x-middleware-rewrite")).toBe(
       `${MISSIONARY_HOST}/missionary`,
@@ -630,7 +630,7 @@ describe("dashboard admission when switch is ON (D-18, N2 part 1: stamped reques
     }
   });
 
-  it("enforces missionary's own explicit list and refuses staff-only listed paths (D-18, N2 part 2b: a stamped page serves one row at the bare path, no landing redirect)", async () => {
+  it("enforces missionary's own explicit list and refuses staff-only listed paths (N5 part 2: on Core's name a stamped page serves the row its address names)", async () => {
     vi.stubEnv("CORE_APP_BASE_PATH", "/missionary");
     vi.stubEnv("FRONT_STAMP_KEY", missionaryKey);
 
@@ -695,7 +695,7 @@ describe("dashboard admission when switch is ON (D-18, N2 part 1: stamped reques
       missionaryKey,
     );
     const stampedRes = await missionaryModule.proxy(
-      missionaryRequest("/", {
+      missionaryRequest(`/${TA}`, {
         headers: {
           [FRONT_ORIGIN_HEADER]: FRONT_ORIGIN,
           [FRONT_STAMP_HEADER]: valid,

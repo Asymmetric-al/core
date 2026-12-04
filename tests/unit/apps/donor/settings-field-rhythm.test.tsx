@@ -96,37 +96,28 @@ it("ties every details field to its visible label explicitly", () => {
   }
 });
 
-it("keeps the sign-in email read-only, with its sentence and no change of e-mail, with the switch off (AL-2671 N4 2c guard)", () => {
-  vi.stubEnv("CORE_SERVE_UNDER_PATHS", "");
-  try {
-    render(<DonorSettingsPage />);
-    const email = screen.getByRole("group", { name: "Sign-in email" });
-    expect(email.textContent).toContain(
-      "Receipts go here. Your organization can change it.",
-    );
-    fireEvent.click(screen.getByRole("tab", { name: /security/i }));
-    expect(
-      screen.queryByRole("form", { name: "Change sign-in e-mail" }),
-    ).toBeNull();
-  } finally {
-    vi.unstubAllEnvs();
-  }
-});
-
-it("offers the change of sign-in e-mail under Security with the switch on, and says so beside the address (AL-2671 N4 2c, ruling D3)", async () => {
-  vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
-  try {
-    render(<DonorSettingsPage />);
-    const email = screen.getByRole("group", { name: "Sign-in email" });
-    expect(email.textContent).toContain(
-      "Receipts go here. Change it under Security.",
-    );
-    expect(email.textContent).not.toContain("Your organization can change it.");
-    fireEvent.click(screen.getByRole("tab", { name: /security/i }));
-    expect(
-      await screen.findByRole("form", { name: "Change sign-in e-mail" }),
-    ).toBeTruthy();
-  } finally {
-    vi.unstubAllEnvs();
-  }
-});
+it.each([
+  ["on", "1"],
+  ["off", ""],
+])(
+  "offers the change of sign-in e-mail under Security with the switch %s, and says so beside the address (AL-2671 N4 2c, ruling D3)",
+  async (_mode, value) => {
+    vi.stubEnv("CORE_SERVE_UNDER_PATHS", value);
+    try {
+      render(<DonorSettingsPage />);
+      const email = screen.getByRole("group", { name: "Sign-in email" });
+      expect(email.textContent).toContain(
+        "Receipts go here. Change it under Security.",
+      );
+      expect(email.textContent).not.toContain(
+        "Your organization can change it.",
+      );
+      fireEvent.click(screen.getByRole("tab", { name: /security/i }));
+      expect(
+        await screen.findByRole("form", { name: "Change sign-in e-mail" }),
+      ).toBeTruthy();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  },
+);

@@ -42,8 +42,6 @@ describe("AL-2671 N6 PR 1, invariant 3: no page script holds a session", () => {
         "packages/database/collections/supabase-collection.ts",
         "packages/lib/assets.ts",
         "packages/lib/hooks/use-donor-record.ts",
-        "packages/ui/components/auth/ForgotPasswordScreen.tsx",
-        "packages/ui/components/auth/RegisterScreen.tsx",
         "packages/ui/components/shadcn/data-table/hooks/use-data-table-mutation.ts",
         "packages/ui/components/shadcn/data-table/hooks/use-supabase-realtime.ts",
       ].sort(),

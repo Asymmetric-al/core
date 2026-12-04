@@ -1,7 +1,15 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen, within } from "@testing-library/react";
 import React, { type ComponentType } from "react";
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 const LINKED_WALLET = {
   status: "linked",
@@ -55,8 +63,14 @@ beforeAll(async () => {
   RecurringGiftsPage = module.default;
 }, 20000);
 
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date(2026, 10, 20, 12));
+});
+
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   state.gifts = [];
   state.wallet = null;
 });
