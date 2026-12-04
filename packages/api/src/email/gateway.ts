@@ -123,7 +123,8 @@ export interface MailOutcome {
 
 type Verdict = "sent" | "failed" | "uncertain" | "unknown";
 
-const ADDRESS = /[^\s<>"'(),;:[\]]+@[^\s<>"'(),;:[\]]+/g;
+const ADDRESS =
+  /(?:"(?:[^"\\\r\n]|\\.)*"|[^\s<>"'(),;:[\]]+)@[^\s<>"'(),;:[\]]+/g;
 
 export function withoutAddress(text: string | null | undefined) {
   return typeof text === "string" ? text.replace(ADDRESS, "[address]") : null;
