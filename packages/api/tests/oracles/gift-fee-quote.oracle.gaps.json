@@ -1,0 +1,49 @@
+{
+  "version": 1,
+  "gaps": [
+    {
+      "key": "src/donate/fee-policy.ts#scheduleForPaymentMethod:value-undefined:throw new GiftProcessingFeePolicyError ( `Unknown gift payment method: ${ String ( exhaustive ) } `,\n      );",
+      "operator": "value-undefined",
+      "original": "String(exhaustive)",
+      "replacement": "undefined",
+      "outcome": "unreached",
+      "law": "gift.fee-quote.estimates-the-published-rate",
+      "class": "tool-limitation",
+      "reason": "The change edits the message of the default branch of a switch over GiftPaymentMethod, after `const exhaustive: never`. The parameter's type admits only card, ach and wallet, each with its own case, so no typed history reaches the branch; it protects untyped callers, and no law judges a refusal's message.",
+      "reference": "node_modules/@tanstack/oracles/skills/oracles-design/SKILL.md, step 8: a guard that is constant under TypeScript's narrowing is a mutant the tool should not generate"
+    },
+    {
+      "key": "src/donate/fee-policy.ts#grossUpChargedCents:binary-swap:if ( uncappedFee <= schedule . capCents ) { return uncappedCharged ; }",
+      "operator": "binary-swap",
+      "original": "<=",
+      "replacement": "<",
+      "outcome": "not-observed",
+      "law": "gift.fee-quote.cover-nets-the-gift",
+      "class": "allowed-alternative",
+      "reason": "The two comparisons differ only when the rounded uncapped ACH fee is exactly 500 cents. There the uncapped charge C satisfies 0.992C within half a cent of the gift and 0.008C within half a cent of 500, so C and gift + 500 are integers less than one cent apart and are equal: both branches return the same charge. Measured over every gift from 1 to 200,000 cents: 124 gifts reach a fee of exactly 500 and none gives a different charge.",
+      "reference": "docs/adr/0118-gift-processing-fee-policy-lives-in-core.md: \"ACH uses US bank debit (`0.8%` capped at `$5`).\""
+    },
+    {
+      "key": "src/donate/fee-policy.ts#grossUpChargedCents:value-undefined:throw new GiftProcessingFeePolicyError ( `Unknown fee schedule: ${ String ( exhaustive ) } `,\n      );",
+      "operator": "value-undefined",
+      "original": "String(exhaustive)",
+      "replacement": "undefined",
+      "outcome": "unreached",
+      "law": "gift.fee-quote.cover-nets-the-gift",
+      "class": "tool-limitation",
+      "reason": "The change edits the message of the default branch after `const exhaustive: never` in a switch over the two schedule kinds, both handled. The schedule comes from a module constant, so no history reaches the branch, and no law judges a refusal's message.",
+      "reference": "node_modules/@tanstack/oracles/skills/oracles-design/SKILL.md, step 8: a guard that is constant under TypeScript's narrowing is a mutant the tool should not generate"
+    },
+    {
+      "key": "src/donate/fee-policy.ts#estimateStripeFeeCents:value-undefined:throw new GiftProcessingFeePolicyError ( `Unknown fee schedule: ${ String ( exhaustive ) } `,\n      );",
+      "operator": "value-undefined",
+      "original": "String(exhaustive)",
+      "replacement": "undefined",
+      "outcome": "unreached",
+      "law": "gift.fee-quote.estimates-the-published-rate",
+      "class": "tool-limitation",
+      "reason": "The change edits the message of the default branch after `const exhaustive: never` in a switch over the two schedule kinds, both handled. The schedule comes from a module constant, so no history reaches the branch, and no law judges a refusal's message.",
+      "reference": "node_modules/@tanstack/oracles/skills/oracles-design/SKILL.md, step 8: a guard that is constant under TypeScript's narrowing is a mutant the tool should not generate"
+    }
+  ]
+}
