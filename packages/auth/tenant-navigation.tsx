@@ -47,9 +47,9 @@ import {
 import type { ComponentProps, MouseEvent, ReactNode } from "react";
 
 function documentPrefixOf(pathname: string): string | null {
-  return isServeUnderPathsEnabled()
-    ? nameAddressSegmentOf(pathname)
-    : (parseTenantAddress(pathname)?.prefix ?? null);
+  const address = parseTenantAddress(pathname);
+  if (address) return address.prefix;
+  return isServeUnderPathsEnabled() ? nameAddressSegmentOf(pathname) : null;
 }
 
 const NAME_EMPTY_PREFIX_SEGMENT: DocumentSegment = {
@@ -81,9 +81,9 @@ const SegmentContext = createContext<{
 
 function tenantSegmentOf(pathname: string): string | null {
   if (isWebStudioPagePath(pathname)) return WEB_STUDIO_SEGMENT.name;
-  if (isServeUnderPathsEnabled()) return nameAddressSegmentOf(pathname);
   const address = parseTenantAddress(pathname);
   if (address) return address.prefix;
+  if (isServeUnderPathsEnabled()) return nameAddressSegmentOf(pathname);
   return isOutsideTenantSegment(pathname) ? null : "unprefixed";
 }
 
@@ -426,10 +426,14 @@ export function useTenantRouter(): AppRouter {
 }
 
 export function useCopiedLinkHref(): (href: string) => string {
+  const scope = useDocumentScope();
   const toHref = useTenantHref();
+  const carriesId =
+    !!scope?.addressPrefix && parseTenantAddress(scope.addressPrefix) !== null;
   return useCallback(
-    (href: string) => (isServeUnderPathsEnabled() ? href : toHref(href)),
-    [toHref],
+    (href: string) =>
+      isServeUnderPathsEnabled() && !carriesId ? href : toHref(href),
+    [carriesId, toHref],
   );
 }
 

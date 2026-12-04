@@ -115,7 +115,7 @@ describe("password recovery callback", () => {
 
     const response = await GET(
       new Request(
-        "https://give.example.org/forgot-password/callback?code=used-code",
+        "https://give.asymmetric.al/forgot-password/callback?code=used-code",
       ),
     );
 

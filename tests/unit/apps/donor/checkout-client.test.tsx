@@ -355,6 +355,7 @@ function props(
     isHome: false,
     homeHost: null,
     siteId: null,
+    accountLinks: true,
     turnstileSiteKey: "1x00000000000000000000AA",
     ...over,
   };
@@ -3367,5 +3368,42 @@ describe("AL-2681 item 61 last list: a dropped answer forgets no key, the gift's
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(region()).toBeNull();
     await waitFor(() => expect(pageLocks.held.size).toBe(0));
+  });
+});
+
+describe("N5 part 2 invariant 4 (AL-2671): on an organization's name the checkout offers no signed-in giving and no sign-in link", () => {
+  it("'Give signed in' is not rendered, though the name has a home", async () => {
+    render(
+      <CheckoutPageClient
+        {...props({
+          accountLinks: false,
+          homeHost: "home.example.test",
+          siteId: SITE,
+        })}
+      />,
+    );
+    expect(await screen.findByLabelText("Amount (USD)")).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "Give signed in" })).toBeNull();
+  });
+
+  it("'Sign in to give from your account' is not rendered, on the home or on the account surface", async () => {
+    for (const over of [
+      { isHome: true },
+      { surface: "donor_account" as const },
+    ]) {
+      const view = render(
+        <CheckoutPageClient {...props({ accountLinks: false, ...over })} />,
+      );
+      await waitFor(() => expect(calls.length).toBeGreaterThan(0));
+      await new Promise((resolve) => setTimeout(resolve, 80));
+      expect(
+        screen.queryByRole("link", {
+          name: "Sign in to give from your account",
+        }),
+        JSON.stringify(over),
+      ).toBeNull();
+      expect(document.querySelector('a[href^="/login"]')).toBeNull();
+      view.unmount();
+    }
   });
 });

@@ -19,13 +19,11 @@ vi.mock("@asym/database/supabase/admin", () => ({
 
 import {
   admitLinkRecipient,
-  admitRecoveryRecipient,
   confirmProtectedLanding,
   consumeProtectedLanding,
   extendLinkIssuanceLease,
   finishAddressChange,
   issueAddressChange,
-  nameHomeGeneration,
   recordAddressChange,
   issueInvitationLink,
   openProtectedLanding,
@@ -33,6 +31,8 @@ import {
   ProtectedLinksUnavailableError,
   readLoginLinkEpoch,
   readProtectedLanding,
+  readProtectedLinkOrigin,
+  readSoleRecoveryAssignment,
   redeemProtectedLink,
   releaseLinkIssuanceLease,
   sealProtectedLanding,
@@ -164,21 +164,55 @@ describe("AL-2671 N4 2a fix round: every protected-link call names the selector 
     );
   });
 
-  it("asks whether a recovery recipient is admitted, and answers only true as admitted (F1)", async () => {
-    admin.answer = true;
-    expect(await admitRecoveryRecipient(7, "ada@example.test")).toBe(true);
-    admin.answer = false;
-    expect(await admitRecoveryRecipient(7, "ada@example.test")).toBe(false);
-    admin.answer = "true";
-    expect(await admitRecoveryRecipient(7, "ada@example.test")).toBe(false);
+  it("reads the sole recovery assignment of an address, or none, and fails closed on any other answer", async () => {
+    const membership = "b0b0b0b0-0000-4000-8000-0000000000b1";
+    const tenant = "00000000-0000-4000-8000-00000000000b";
+    admin.answer = [{ membership_id: membership, tenant_id: tenant }];
+    expect(await readSoleRecoveryAssignment("ada@example.test")).toEqual({
+      membershipId: membership,
+      tenantId: tenant,
+    });
     expect(admin.calls[0]).toEqual([
-      "admit_recovery_recipient",
-      { p_name_generation: 7, p_email: "ada@example.test" },
+      "sole_recovery_membership",
+      { p_email: "ada@example.test" },
     ]);
-    admin.error = { message: "down" };
-    await expect(
-      admitRecoveryRecipient(7, "ada@example.test"),
-    ).rejects.toBeInstanceOf(ProtectedLinksUnavailableError);
+    admin.answer = [];
+    expect(await readSoleRecoveryAssignment("ada@example.test")).toBeNull();
+    for (const answer of [
+      null,
+      [{ membership_id: "x", tenant_id: tenant }],
+      [
+        { membership_id: membership, tenant_id: tenant },
+        { membership_id: membership, tenant_id: tenant },
+      ],
+    ]) {
+      admin.answer = answer;
+      await expect(
+        readSoleRecoveryAssignment("ada@example.test"),
+      ).rejects.toBeInstanceOf(ProtectedLinksUnavailableError);
+    }
+  });
+
+  it("reads a stored link's organization, Core host and surface for the doorway, or none", async () => {
+    const tenant = "00000000-0000-4000-8000-00000000000a";
+    admin.answer = [
+      { tenant_id: tenant, host: "app.asymmetric.al", surface: "staff" },
+    ];
+    expect(await readProtectedLinkOrigin(SELECTOR)).toEqual({
+      tenantId: tenant,
+      host: "app.asymmetric.al",
+      surface: "staff",
+    });
+    expect(admin.calls[0]).toEqual([
+      "protected_link_origin",
+      { p_selector: SELECTOR },
+    ]);
+    admin.answer = [];
+    expect(await readProtectedLinkOrigin(SELECTOR)).toBeNull();
+    admin.answer = [{ tenant_id: tenant, host: "x", surface: "website" }];
+    await expect(readProtectedLinkOrigin(SELECTOR)).rejects.toBeInstanceOf(
+      ProtectedLinksUnavailableError,
+    );
   });
 
   it("takes a login's issuance lease and releases it with its own token (F6)", async () => {
@@ -326,28 +360,68 @@ describe("AL-2671 N4 2b: a press peeks or seals in one call, a verified session 
     ).toBe(true);
   });
 
-  it("asks whether a link of a kind may go to an address on a name and surface", async () => {
+  it("asks whether a link of a kind may go to an address, anchored to a stored row of its organization (N5 part 2)", async () => {
     admin.answer = true;
     expect(
       await admitLinkRecipient(
-        7,
+        { site: "site-1" },
         "donor_account",
         "registration",
         "a@example.test",
       ),
     ).toBe(true);
-    expect(admin.calls[0]).toEqual([
-      "admit_link_recipient",
-      {
-        p_name_generation: 7,
-        p_surface: "donor_account",
-        p_kind: "registration",
-        p_email: "a@example.test",
-      },
+    expect(
+      await admitLinkRecipient(
+        { membership: "m-1" },
+        "staff",
+        "recovery",
+        "a@example.test",
+      ),
+    ).toBe(true);
+    expect(
+      await admitLinkRecipient(
+        { invitation: "i-1" },
+        "missionary",
+        "invitation",
+        "a@example.test",
+      ),
+    ).toBe(true);
+    expect(admin.calls).toEqual([
+      [
+        "admit_site_link_recipient",
+        {
+          p_site_id: "site-1",
+          p_surface: "donor_account",
+          p_kind: "registration",
+          p_email: "a@example.test",
+        },
+      ],
+      [
+        "admit_membership_link_recipient",
+        {
+          p_membership_id: "m-1",
+          p_surface: "staff",
+          p_kind: "recovery",
+          p_email: "a@example.test",
+        },
+      ],
+      [
+        "admit_invitation_link_recipient",
+        {
+          p_invitation_selector: "i-1",
+          p_surface: "missionary",
+          p_email: "a@example.test",
+        },
+      ],
     ]);
     admin.answer = null;
     expect(
-      await admitLinkRecipient(7, "staff", "recovery", "a@example.test"),
+      await admitLinkRecipient(
+        { membership: "m-1" },
+        "staff",
+        "recovery",
+        "a@example.test",
+      ),
     ).toBe(false);
   });
 
@@ -422,25 +496,6 @@ describe("AL-2671 N4 2b (invariant 12): the invitation's calls", () => {
       awaitsConfirmation: false,
     });
   });
-
-  it("reads, by a verified name's generation and never by an organization, the generation of its organization's home name for a surface, or none (fix round F5)", async () => {
-    admin.answer = 42;
-    expect(await nameHomeGeneration(7, "missionary")).toBe(42);
-    expect(admin.calls[0]).toEqual([
-      "name_home_generation",
-      { p_name_generation: 7, p_surface: "missionary" },
-    ]);
-    admin.answer = "43";
-    expect(await nameHomeGeneration(7, "staff")).toBe(43);
-    for (const answer of [null, 0, -1, "x", 1.5]) {
-      admin.answer = answer;
-      expect(await nameHomeGeneration(7, "staff")).toBeNull();
-    }
-    admin.error = { message: "down" };
-    await expect(nameHomeGeneration(7, "staff")).rejects.toBeInstanceOf(
-      ProtectedLinksUnavailableError,
-    );
-  });
 });
 
 describe("AL-2671 N4 2c (ruling D3): the change of address's calls", () => {
@@ -452,7 +507,7 @@ describe("AL-2671 N4 2c (ruling D3): the change of address's calls", () => {
 
   const change = (deliverNew: boolean) =>
     issueAddressChange({
-      nameGeneration: 7,
+      membershipId: "m-1",
       surface: "staff",
       userId: "user-1",
       currentEmail: "old@example.test",
@@ -479,7 +534,7 @@ describe("AL-2671 N4 2c (ruling D3): the change of address's calls", () => {
     expect(admin.calls[0]).toEqual([
       "issue_address_change",
       {
-        p_name_generation: 7,
+        p_membership_id: "m-1",
         p_surface: "staff",
         p_user_id: "user-1",
         p_current_email: "old@example.test",

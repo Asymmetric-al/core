@@ -331,6 +331,39 @@ describe("on: a name header that cannot be trusted fails closed", () => {
   });
 });
 
+describe("on, AL-2671 N5 part 2 invariant 3: Core's own name names no organization, so the session's assignment decides", () => {
+  it("resolves the sole staff row on Core's name, and a claimed organization among two", async () => {
+    mocks.rows = [R_A];
+    const sole = await getAuthContext(apiRequest({ [NAME]: "core" }));
+    expect(sole.assignment?.assignmentId).toBe(R_A.id);
+    expect(sole.tenantId).toBe(TA);
+    mocks.rows = R;
+    const claimed = await getAuthContext(
+      apiRequest({ [NAME]: "core", "x-asym-tenant": TB }),
+    );
+    expect(claimed.assignment?.assignmentId).toBe(R_B.id);
+    expect(claimed.tenantId).toBe(TB);
+  });
+
+  it("gives a page render on Core's name the session's organization", async () => {
+    mocks.rows = [R_B];
+    mocks.headers.set("x-asym-role-class", "staff");
+    mocks.headers.set(NAME, "core");
+    expect((await getAuthContext()).tenantId).toBe(TB);
+  });
+
+  it("still refuses an absent name, and any other value that is not an organization", async () => {
+    mocks.rows = [R_A];
+    for (const value of [null, "Core", "CORE", "localhost"]) {
+      const context = await getAuthContext(
+        apiRequest(value === null ? {} : { [NAME]: value }),
+      );
+      expect(context.isAuthenticated, String(value)).toBe(false);
+      expect(context.assignmentDenial, String(value)).toBe("no_assignment");
+    }
+  });
+});
+
 describe("the assistant's routes never read the name", () => {
   it.each(["/admin", ""])(
     "with nameTenant: ignore and base path %j, resolves as without the header",
