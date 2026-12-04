@@ -14,6 +14,7 @@ import pg from "pg";
 
 import {
   createGivingWorld,
+  GUEST_GIVING_PORTS,
   givingCounts,
   givingReadback,
   JOURNEY_INTERNAL_FUND_NOTE,
@@ -309,6 +310,31 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
     await page.keyboard.press("Tab");
     await expect(page.getByLabel("Last name")).toBeFocused();
     await expectNoSeriousAxeViolations(page);
+  });
+
+  test("the website's Donor Portal hands off to Core's donor name for the name's entry Site, the page links to no path the name refuses, and the hand-off takes a signed-out visitor to Core's sign-in (AL-2671 N5 part 2 PR 1, invariant 4)", async ({
+    page,
+  }) => {
+    const core = `http://localhost:${GUEST_GIVING_PORTS.donor}`;
+    await page.goto(
+      checkoutUrl(world.hosts.siteA, `fund_id=${world.funds.A1}&amount=25`),
+    );
+    const portal = page.getByRole("link", { name: "Donor Portal" });
+    await expect(portal).toHaveAttribute(
+      "href",
+      `${core}/auth/hand-off?site=${world.sites.siteA}&to=portal`,
+    );
+    await expect(
+      page.getByRole("link", { name: "Give signed in" }),
+    ).toHaveCount(0);
+    await expect(
+      page.locator(
+        'a[href^="/login"], a[href^="/register"], a[href^="/donor-dashboard"], a[href^="/auth"]',
+      ),
+    ).toHaveCount(0);
+    await portal.click();
+    await expect(page).toHaveURL(new RegExp(`^${core}/login(?:[?]|$)`));
+    await expect(page.getByRole("heading", { name: "Sign In" })).toBeVisible();
   });
 
   test("item 48: before Give the page names the recipient the server admitted: a worker's public name, an active public fund's name without internal notes, the general line for an unpublished worker or unsafe fund name, and unavailable with no name for hidden/closed/fee-cover funds", async ({
