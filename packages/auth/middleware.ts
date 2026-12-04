@@ -522,8 +522,20 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
       nameAddress !== null ||
       isProtectedRoute(pathname, protectedRoutePrefixes);
     const requiresAuthentication = !isExplicitlyPublic && isProtectedPath;
+    const atRoot =
+      Boolean(options.rootRedirect) &&
+      pathname === "/" &&
+      !address &&
+      !nameAddress;
 
     if (!url || !key) {
+      if (options.rootRedirect && atRoot) {
+        return rootRedirectResponse(
+          request,
+          options.rootRedirect.signedOut,
+          new NextResponse(),
+        );
+      }
       if (requiresAuthentication) {
         logMissingSupabaseConfig(pathname, config);
         const redirectUrl = buildUnauthenticatedRedirectUrl(
@@ -614,12 +626,6 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
     let bypassSession: E2EAuthSession | null = null;
 
     const e2eAuthBypassEnabled = isE2EAuthBypassEnabled();
-
-    const atRoot =
-      Boolean(options.rootRedirect) &&
-      pathname === "/" &&
-      !address &&
-      !nameAddress;
 
     if (!userId && e2eAuthBypassEnabled && (isProtectedPath || atRoot)) {
       assertSupabaseDatasourceAllowedForE2EBypass(url);
