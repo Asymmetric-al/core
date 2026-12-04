@@ -46,6 +46,7 @@ const donationRow = {
 
 interface StubState {
   adjustments: Array<Record<string, unknown>>;
+  donation?: Record<string, unknown>;
   insertCount: number;
   stagedGift?: Record<string, unknown> | null;
   donor?: Record<string, unknown> | null;
@@ -136,7 +137,7 @@ class QueryBuilder {
     error: { code?: string; message: string } | null;
   } {
     if (this.table === "donations") {
-      return { data: donationRow, error: null };
+      return { data: this.state.donation ?? donationRow, error: null };
     }
     if (this.table === "staged_gifts") {
       if (this.operation === "update") {
@@ -1103,6 +1104,134 @@ describe("applyContributionCorrection", () => {
         message: expect.stringMatching(/choose email or PDF/i),
       });
       expect(state.adjustments).toHaveLength(0);
+    });
+
+    it("while the payment is processing, a correction forces no receipt choice, makes no corrected receipt and mails nothing", async () => {
+      connected();
+      const state: StubState = {
+        adjustments: [],
+        insertCount: 0,
+        donation: { ...donationRow, status: "processing" },
+        stagedGift: unsentGift("pending"),
+        donor,
+      };
+
+      const result = await applyContributionCorrection({
+        ...baseInput(state),
+        payload: { amount: 20_000 },
+        actorCapabilities: ["contributions.manage_receipts"],
+      });
+
+      expect(result.status).toBe("applied");
+      expect(result.receiptOutcome).toBeNull();
+      expect(state.adjustments).toHaveLength(1);
+      expect(state.snapshots ?? []).toHaveLength(0);
+      expect(sendEmailMock).not.toHaveBeenCalled();
+    });
+
+    it("a correction that sets the payment to refunded forces no receipt choice, makes no corrected receipt and mails nothing", async () => {
+      connected();
+      const state: StubState = {
+        adjustments: [],
+        insertCount: 0,
+        stagedGift: unsentGift("pending"),
+        donor,
+      };
+
+      const result = await applyContributionCorrection({
+        ...baseInput(state),
+        actionType: "payment_state_correction",
+        payload: { status: "refunded", receiptDelivery: { choice: "email" } },
+        reason: "Stripe state reconciled",
+        actorCapabilities: ["contributions.manage_receipts"],
+      });
+
+      expect(result.status).toBe("applied");
+      expect(result.receiptOutcome).toBeNull();
+      expect(state.snapshots ?? []).toHaveLength(0);
+      expect(sendEmailMock).not.toHaveBeenCalled();
+    });
+
+    it("a keyed retry with no receipt choice, of a correction whose corrected receipt was never made, is refused while the first receipt has not gone", async () => {
+      connected();
+      const state: StubState = {
+        adjustments: [
+          {
+            id: "adj-1",
+            tenant_id: TENANT_ID,
+            donation_id: DONATION_ID,
+            adjustment_type: "amount_correction",
+            status: "applied",
+            effective_values: { amountCents: 20_000 },
+            reason: "data entry error",
+            actor_profile_id: "profile-1",
+            source_surface: "contribution_hub",
+            idempotency_key: "key-unmade",
+            created_at: "2026-06-01T00:00:00.000Z",
+          },
+        ],
+        insertCount: 1,
+        stagedGift: unsentGift("pending"),
+        donor,
+      };
+
+      await expect(
+        applyContributionCorrection({
+          ...baseInput(state),
+          payload: { amount: 20_000 },
+          idempotencyKey: "key-unmade",
+          actorCapabilities: ["contributions.manage_receipts"],
+        }),
+      ).rejects.toMatchObject({
+        status: 400,
+        message: expect.stringMatching(/choose email or PDF/i),
+      });
+      expect(state.adjustments).toHaveLength(1);
+      expect(state.snapshots ?? []).toHaveLength(0);
+      expect(sendEmailMock).not.toHaveBeenCalled();
+    });
+
+    it("a keyed retry with no receipt choice is refused where the organization requires one and no corrected receipt was made", async () => {
+      const state: StubState = {
+        adjustments: [
+          {
+            id: "adj-1",
+            tenant_id: TENANT_ID,
+            donation_id: DONATION_ID,
+            adjustment_type: "amount_correction",
+            status: "applied",
+            effective_values: { amountCents: 20_000 },
+            reason: "data entry error",
+            actor_profile_id: "profile-1",
+            source_surface: "contribution_hub",
+            idempotency_key: "key-policy",
+            created_at: "2026-06-01T00:00:00.000Z",
+          },
+        ],
+        insertCount: 1,
+        stagedGift: unsentGift("sent"),
+        donor,
+        policy: {
+          default_choice: "email",
+          allow_defer: true,
+          defer_reason_required: true,
+          require_delivery_action: true,
+          email_capability: "contributions.manage_receipts",
+          pdf_capability: "contributions.manage_receipts",
+        },
+      };
+
+      await expect(
+        applyContributionCorrection({
+          ...baseInput(state),
+          payload: { amount: 20_000 },
+          idempotencyKey: "key-policy",
+        }),
+      ).rejects.toMatchObject({
+        status: 400,
+        message: expect.stringMatching(/requires choosing an updated receipt/i),
+      });
+      expect(state.snapshots ?? []).toHaveLength(0);
     });
 
     it.each(["suppressed", "not_required"])(
