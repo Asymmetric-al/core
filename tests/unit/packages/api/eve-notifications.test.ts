@@ -9,8 +9,11 @@ import {
   resolveEveNotificationAttemptState,
   sendEveNotificationEmail,
 } from "@asym/api/eve/notifications";
+import { randomBytes } from "node:crypto";
+
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { encryptResendApiKey } from "../../../../packages/api/src/email/crypto";
 import { mailRpc } from "./email/mail-gateway-emulation";
 
 import type { EveEngineeringFinding } from "@asym/api/eve/engineering-monitors";
@@ -552,6 +555,268 @@ describe("Eve operator notifications by email go through the mail gateway", () =
     expect(sendEmail.mock.calls[1]![1]).toMatchObject({ idempotencyKey: key });
     expect(mail.logs).toEqual([
       expect.objectContaining({ status: "sent", retry_count: 1 }),
+    ]);
+  });
+});
+
+describe("Eve operator notifications by email wait out the mail claim's window", () => {
+  const profileId = "77777777-7777-4777-8777-777777777777";
+  const lease = "88888888-8888-4888-8888-888888888888";
+  const earlier = "99999999-9999-4999-8999-999999999999";
+  const later = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  const unansweredOnce = () =>
+    vi
+      .fn()
+      .mockResolvedValueOnce({
+        success: false,
+        correlationId: "corr",
+        recipientCount: 1,
+        errors: [{ code: "unknown", message: "Resend request timed out" }],
+      })
+      .mockResolvedValueOnce({
+        success: true,
+        messageId: "msg_retry",
+        correlationId: "corr",
+        recipientCount: 1,
+      });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  function sweep() {
+    vi.stubEnv("RESEND_ENCRYPTION_KEY", randomBytes(32).toString("hex"));
+    const sealed = encryptResendApiKey("re_test_key");
+    const logs: Array<Record<string, unknown>> = [];
+    let clock = new Date(NOW);
+    const world = { logs, gift: () => undefined, now: () => clock };
+    const attempts: Array<[string, Record<string, unknown>]> = [];
+    const answers: Record<
+      string,
+      (calls: Array<[string, unknown[]]>) => unknown
+    > = {
+      profiles: () => [
+        {
+          id: profileId,
+          email: "admin@example.test",
+          display_name: "Administrator",
+          full_name: null,
+        },
+      ],
+      eve_notification_recipient_configs: (calls) =>
+        calls.some(([method, args]) => method === "range" && args[0] === 0)
+          ? [{ profile_id: profileId, enabled: true, opted_out: false }]
+          : [],
+      tenant_email_settings: () => ({
+        is_connected: true,
+        default_from_email: "ops@example.test",
+        default_from_name: "Operations",
+        reply_to_email: null,
+        resend_api_key_encrypted: sealed,
+      }),
+      email_suppressions: () => [],
+    };
+    const supabaseAdmin = {
+      from: vi.fn((table: string) => {
+        const calls: Array<[string, unknown[]]> = [];
+        const answer = () => ({
+          data: answers[table]?.(calls) ?? null,
+          error: null,
+        });
+        const chain: object = new Proxy(
+          {},
+          {
+            get: (_target, name) => {
+              if (name === "then")
+                return (resolve: (value: unknown) => void) => resolve(answer());
+              return (...args: unknown[]) => {
+                calls.push([String(name), args]);
+                return name === "maybeSingle" || name === "single"
+                  ? Promise.resolve(answer())
+                  : chain;
+              };
+            },
+          },
+        );
+        return chain;
+      }),
+      rpc: vi.fn(async (name: string, args: Record<string, unknown>) => {
+        if (name === "tenant_member_profiles")
+          return {
+            data:
+              args.p_after_membership_id === null
+                ? [
+                    {
+                      membership_id: "membership-1",
+                      user_id: "user-1",
+                      profile_id: profileId,
+                      role: "staff",
+                      staff_role: null,
+                      is_tenant_admin: true,
+                      is_live: true,
+                    },
+                  ]
+                : [],
+            error: null,
+          };
+        if (name.endsWith("_eve_notification_attempt")) {
+          attempts.push([name, args]);
+          return { data: null, error: null };
+        }
+        return (
+          (await mailRpc(world, name, args)) ?? {
+            data: null,
+            error: { code: "42883", message: name },
+          }
+        );
+      }),
+    } as unknown as AdminSupabaseClient;
+    const record = (id: string, letter: string, attemptCount = 0) => ({
+      id,
+      tenantId: TENANT_ID,
+      channel: "email" as const,
+      destinationClass: `platform-owner:${profileId}`,
+      recipientProfileId: profileId,
+      envelope: prepareEveNotificationEnvelope({ finding, now: NOW }),
+      dedupeKey: letter.repeat(64),
+      idempotencyKey: `eve-notification/${letter.repeat(64)}`,
+      status: "sending" as const,
+      attemptCount,
+      nextAttemptAt: NOW,
+      deliveryExpiresAt: "2026-07-19T09:30:00.000Z",
+      leaseToken: lease,
+    });
+    const deliver = (
+      target: ReturnType<typeof record>,
+      sendEmail: ReturnType<typeof vi.fn>,
+      sweptAt: Date,
+    ) => {
+      const dependencies = {
+        sendEmail: sendEmail as never,
+        now: () => clock,
+      };
+      return deliverEveNotificationRecord({
+        config: {
+          ...createEveNotificationChannelDefaults({
+            policyVersion: 7,
+            tenantId: TENANT_ID,
+          })[0]!,
+          enabled: true,
+          paused: false,
+          maxAttempts: 2,
+        },
+        consultPolicy: vi.fn().mockResolvedValue({
+          actionId: "engineering.notification.deliver",
+          decision: "allow",
+          reason: "operational_policy_allowed",
+          trustZone: "engineering",
+          writeClass: "operational",
+        }),
+        governance,
+        identity: createServiceEveAuditIdentity({
+          initiatorId: "monitor:ci_failure",
+          initiatorType: "schedule",
+          serviceId: "eve-notification-delivery",
+          tenantId: TENANT_ID,
+        }),
+        now: sweptAt,
+        record: target,
+        supabaseAdmin,
+        dependencies,
+      });
+    };
+    return {
+      attempts,
+      record,
+      deliver,
+      at: () => clock,
+      advance: (minutes: number) => {
+        clock = new Date(clock.getTime() + minutes * 60_000);
+      },
+      set: (at: Date) => {
+        clock = at;
+      },
+    };
+  }
+
+  it("a sweep whose earlier sends take two minutes: an unanswered call waits past the claim's ten minutes from when it ended, so the next sweep calls once more under the same key and delivers on the second of two attempts", async () => {
+    const run = sweep();
+    const sweptAt = new Date(NOW);
+    const slow = vi.fn(async () => {
+      run.advance(2);
+      return {
+        success: true,
+        messageId: "msg_earlier",
+        correlationId: "corr",
+        recipientCount: 1,
+      };
+    });
+    const unanswered = unansweredOnce();
+
+    await run.deliver(run.record(earlier, "d"), slow, sweptAt);
+    await run.deliver(run.record(later, "e"), unanswered, sweptAt);
+
+    const first = run.attempts.find(
+      ([, args]) => args.p_notification_id === later,
+    )![1];
+    expect(first).toMatchObject({
+      p_status: "retryable_failed",
+      p_provider_response_class: "provider_unanswered",
+    });
+    const claimedAt = Date.parse(NOW) + 2 * 60_000;
+    expect(Date.parse(String(first.p_next_attempt_at))).toBeGreaterThan(
+      claimedAt + 10 * 60_000,
+    );
+
+    run.set(new Date(String(first.p_next_attempt_at)));
+    await run.deliver(run.record(later, "e", 1), unanswered, run.at());
+
+    expect(unanswered).toHaveBeenCalledTimes(2);
+    expect(unanswered.mock.calls[1]![1]).toMatchObject({
+      idempotencyKey: `eve-notification/${"e".repeat(64)}`,
+    });
+    expect(
+      run.attempts
+        .filter(([, args]) => args.p_notification_id === later)
+        .map(([name, args]) => [name, args.p_status]),
+    ).toEqual([
+      ["complete_eve_notification_attempt", "retryable_failed"],
+      ["complete_eve_notification_attempt", "delivered"],
+    ]);
+  });
+
+  it("an attempt the claim refuses because the earlier call is still inside its window makes no call and is put back past the window without counting, and the attempt after it calls once more and delivers", async () => {
+    const run = sweep();
+    const unanswered = unansweredOnce();
+
+    await run.deliver(run.record(later, "e"), unanswered, run.at());
+    run.advance(5);
+    await run.deliver(run.record(later, "e", 1), unanswered, run.at());
+
+    expect(unanswered).toHaveBeenCalledTimes(1);
+    expect(run.attempts.map(([name, args]) => [name, args.p_status])).toEqual([
+      ["complete_eve_notification_attempt", "retryable_failed"],
+      ["defer_eve_notification_attempt", undefined],
+    ]);
+    const deferred = run.attempts[1]![1];
+    expect(deferred).toEqual({
+      p_tenant_id: TENANT_ID,
+      p_notification_id: later,
+      p_lease_token: lease,
+      p_next_attempt_at: expect.any(String),
+      p_provider_response_class: "provider_call_in_window",
+    });
+    expect(Date.parse(String(deferred.p_next_attempt_at))).toBeGreaterThan(
+      Date.parse(NOW) + 10 * 60_000,
+    );
+
+    run.set(new Date(String(deferred.p_next_attempt_at)));
+    await run.deliver(run.record(later, "e", 1), unanswered, run.at());
+
+    expect(unanswered).toHaveBeenCalledTimes(2);
+    expect(run.attempts.at(-1)).toEqual([
+      "complete_eve_notification_attempt",
+      expect.objectContaining({ p_status: "delivered" }),
     ]);
   });
 });
