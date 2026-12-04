@@ -17,6 +17,7 @@ const STATUS = [
   'API_URL="http://127.0.0.1:25321"',
   'DB_URL="postgresql://postgres:postgres@127.0.0.1:25322/postgres"',
   'MAILPIT_URL="http://127.0.0.1:25324"',
+  'SECRET_KEY="secret.key.value"',
   'SERVICE_ROLE_KEY="service.jwt.value"',
   "Stopped services: [supabase_studio_core]",
 ].join("\n");
@@ -32,6 +33,7 @@ describe("the auth email suite's environment", () => {
       // which only the database holds (authz is not on the Data API).
       E2E_AUTH_MAIL_DB_URL:
         "postgresql://postgres:postgres@127.0.0.1:25322/postgres",
+      SUPABASE_SECRET_KEY: "secret.key.value",
     });
   });
 
@@ -118,6 +120,19 @@ describe("the auth email suite's environment", () => {
 });
 
 describe("AL-2671: the organization's mail in the auth email journeys", () => {
+  it("hands the stack's secret key to the servers, which Core's link issuers read, and refuses a stack that does not report it", () => {
+    expect(authMailEnvFromStatus(STATUS).SUPABASE_SECRET_KEY).toBe(
+      "secret.key.value",
+    );
+    expect(() =>
+      authMailEnvFromStatus(
+        STATUS.split("\n")
+          .filter((line) => !line.startsWith("SECRET_KEY"))
+          .join("\n"),
+      ),
+    ).toThrow(/did not report SECRET_KEY/);
+  });
+
   it("gives each run its own sender-sealing key and the mail catcher's port", () => {
     const first = authMailDeliveryEnv({});
     const second = authMailDeliveryEnv({});
