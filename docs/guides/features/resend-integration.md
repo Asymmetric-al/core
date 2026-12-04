@@ -343,10 +343,12 @@ the donor and calls with the record's own key; if the rebuilt request is not
 the one the record stored (a changed address, another donor), it calls nothing
 and the record reads `unknown`. Before any call it decides the recipient's
 consent again (ADR 0220: an earlier allow grants no later permission). A
-do-not-contact, an email opt-out or a suppression written since the record was
-opened makes no call: the record and its gift read `suppressed`, as a refused
-first send leaves them, and a record whose earlier call may have reached Resend
-reads `unknown` instead. Resend keeps an idempotency key for 24 hours
+do-not-contact, or a bounce, complaint or manual suppression, written since the
+record was opened makes no call: the record and its gift read `suppressed`, as
+a refused first send leaves them, and a record whose earlier call may have
+reached Resend reads `unknown` instead. A receipt is transactional mail, so an
+email opt-out (`do_not_email`) or a list unsubscribe, which stop marketing mail
+only, does not stop it. Resend keeps an idempotency key for 24 hours
 ([idempotency keys](https://resend.com/docs/dashboard/emails/idempotency-keys)),
 so a record is called again only within 23 hours of its request. After that it
 reads `unknown` and nothing calls for it again: its gift stays `pending`, and a
