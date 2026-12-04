@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -262,5 +263,185 @@ describe("setup-mission-control-cloud", () => {
       "E2E_AUTH_TENANT_ID=00000000-0000-0000-0000-000000000001",
     );
     expect(result.preservedKeys).toContain("E2E_AUTH_TENANT_ID");
+  });
+});
+
+describe("run-with-ci-env options for one browser step (AL-2680)", () => {
+  const repoRoot = path.resolve(import.meta.dirname, "../../..");
+
+  function runWrapper(
+    options: string[],
+    script: string,
+    env: Record<string, string> = {},
+  ) {
+    return spawnSync(
+      process.execPath,
+      [
+        "scripts/run-with-ci-env.mjs",
+        ...options,
+        "--",
+        process.execPath,
+        "-e",
+        script,
+      ],
+      {
+        cwd: repoRoot,
+        encoding: "utf8",
+        env: {
+          PATH: process.env.PATH ?? "",
+          ASYM_USE_CI_ENV_DEFAULTS: "1",
+          ...env,
+        },
+      },
+    );
+  }
+
+  function startStandIn(): number {
+    const started = spawnSync(
+      "bash",
+      ["-c", "setsid sleep 300 >/dev/null 2>&1 < /dev/null & echo $!"],
+      { encoding: "utf8" },
+    );
+    return Number(started.stdout.trim());
+  }
+
+  function alive(pid: number): boolean {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  function waitGone(pid: number): boolean {
+    const deadline = Date.now() + 10_000;
+    while (alive(pid) && Date.now() < deadline) {
+      spawnSync("sleep", ["0.05"]);
+    }
+    return !alive(pid);
+  }
+
+  it.skipIf(process.platform === "win32")(
+    "stops this job's donor and missionary servers before the command, keeps their logs, and keeps Playwright from starting the donor again",
+    async () => {
+      const runnerTemp = await createTempDir("web-studio-step");
+      const pids = { donor: startStandIn(), missionary: startStandIn() };
+      try {
+        for (const [app, pid] of Object.entries(pids)) {
+          expect(alive(pid), app).toBe(true);
+          await writeFile(path.join(runnerTemp, `${app}-dev.pid`), `${pid}\n`);
+          await writeFile(path.join(runnerTemp, `${app}-dev.log`), `${app}\n`);
+        }
+
+        const result = runWrapper(
+          ["--stop-e2e-apps=donor,missionary"],
+          "process.stdout.write('INCLUDE_DONOR=' + process.env.PLAYWRIGHT_INCLUDE_DONOR)",
+          { RUNNER_TEMP: runnerTemp },
+        );
+
+        expect(result.status, result.stderr).toBe(0);
+        expect(result.stdout).toContain("INCLUDE_DONOR=0");
+        expect(
+          result.stdout.indexOf("Stopped the donor dev server"),
+        ).toBeLessThan(result.stdout.indexOf("INCLUDE_DONOR=0"));
+        expect(result.stdout).toContain("Stopped the missionary dev server");
+        for (const [app, pid] of Object.entries(pids)) {
+          expect(waitGone(pid), app).toBe(true);
+          expect(existsSync(path.join(runnerTemp, `${app}-dev.pid`))).toBe(
+            false,
+          );
+          expect(
+            readFileSync(path.join(runnerTemp, `${app}-dev.log`), "utf8"),
+          ).toBe(`${app}\n`);
+        }
+      } finally {
+        for (const pid of Object.values(pids)) {
+          if (alive(pid)) process.kill(-pid, "SIGKILL");
+        }
+      }
+    },
+    60_000,
+  );
+
+  it("names a server that was not started and runs the command", async () => {
+    const runnerTemp = await createTempDir("web-studio-step-none");
+    const result = runWrapper(
+      ["--stop-e2e-apps=missionary"],
+      "process.stdout.write('RAN')",
+      { RUNNER_TEMP: runnerTemp },
+    );
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toContain("No missionary dev server of this job");
+    expect(result.stdout).toContain("RAN");
+  });
+
+  it("stops nothing outside a CI job, where a pid file could name another clone's server", () => {
+    const result = runWrapper(
+      ["--stop-e2e-apps=donor"],
+      "process.stdout.write('INCLUDE_DONOR=' + process.env.PLAYWRIGHT_INCLUDE_DONOR)",
+    );
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toContain("RUNNER_TEMP is not set");
+    expect(result.stdout).not.toContain("Stopped the donor dev server");
+    expect(result.stdout).toContain("INCLUDE_DONOR=0");
+  });
+
+  it("refuses an app it does not know, and runs nothing", () => {
+    const result = runWrapper(
+      ["--stop-e2e-apps=donor,postgres"],
+      "process.stdout.write('RAN')",
+    );
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toContain('Unknown app "postgres"');
+    expect(result.stdout).not.toContain("RAN");
+  });
+
+  it("refuses an option it does not know, and runs nothing", () => {
+    const result = runWrapper(["--memory"], "process.stdout.write('RAN')");
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toContain('Unknown option "--memory"');
+    expect(result.stdout).not.toContain("RAN");
+  });
+
+  it.skipIf(process.platform !== "linux")(
+    "prints the machine's memory and its five largest processes before the command and after it, and keeps the command's exit status",
+    () => {
+      const result = runWrapper(
+        ["--memory-report"],
+        "process.stdout.write('COMMAND RAN\\n'); process.exit(3)",
+      );
+      expect(result.status).toBe(3);
+      const out = result.stdout;
+      const before = out.indexOf("==> Memory before the command");
+      const ran = out.indexOf("COMMAND RAN");
+      const after = out.indexOf("==> Memory after the command");
+      expect(before).toBeGreaterThanOrEqual(0);
+      expect(ran).toBeGreaterThan(before);
+      expect(after).toBeGreaterThan(ran);
+      for (const report of [out.slice(before, ran), out.slice(after)]) {
+        expect(report).toMatch(/^Mem:/m);
+        const lines = report.split("\n");
+        const header = lines.findIndex((line) => /^\s*PID\s+RSS\b/.test(line));
+        expect(header, report).toBeGreaterThan(0);
+        const processes = lines
+          .slice(header + 1)
+          .filter((line) => /^\s*\d+\s+\d+\s/.test(line));
+        expect(processes.length, report).toBe(5);
+        const rss = processes.map((line) =>
+          Number(line.trim().split(/\s+/)[1]),
+        );
+        expect(rss).toEqual([...rss].sort((a, b) => b - a));
+      }
+    },
+  );
+
+  it("adds nothing to a command that asks for neither", () => {
+    const result = runWrapper(
+      [],
+      "process.stdout.write(String(process.env.PLAYWRIGHT_INCLUDE_DONOR))",
+    );
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toBe("undefined");
   });
 });

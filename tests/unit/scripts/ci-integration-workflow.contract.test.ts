@@ -596,6 +596,38 @@ describe("ci-integration workflow contract", () => {
     );
   });
 
+  it("frees and measures the machine for the Web Studio step, and ends its run before the step's limit", () => {
+    const testE2e = jobBlock(workflow, "test-e2e");
+    const own = scripts["test:e2e:web-studio-tenant"]!;
+    const [wrapper, command] = own.split(" -- ");
+    expect(wrapper).toBe(
+      "node scripts/run-with-ci-env.mjs --stop-e2e-apps=donor,missionary --memory-report",
+    );
+    expect(command).toContain(" tests/e2e/cms-web-studio-tenant.spec.ts ");
+
+    const steps = stepNames(testE2e);
+    const step = "Web Studio tenant (admin app)";
+    const later = steps.slice(steps.indexOf(step) + 1);
+    expect(later).toEqual([
+      "Show dev server logs on failure",
+      "Upload artifact on failure",
+      "Upload dev server logs on failure",
+    ]);
+
+    const start = testE2e.indexOf(`      - name: ${step}\n`);
+    const block = testE2e.slice(
+      start,
+      testE2e.indexOf("      - name: ", start + 1),
+    );
+    const stepMinutes = Number(/timeout-minutes: (\d+)/.exec(block)?.[1]);
+    const globalTimeout = Number(
+      / --global-timeout=(\d+)(?: |$)/.exec(command!)?.[1],
+    );
+    expect(stepMinutes).toBeGreaterThan(0);
+    expect(globalTimeout).toBeGreaterThan(0);
+    expect(globalTimeout).toBeLessThanOrEqual(stepMinutes * 60_000 - 60_000);
+  });
+
   // Check of the fix lists, JR12. The Web Studio step counts on the CMS step
   // to have compiled Web Studio's views, so the two run on one condition: an
   // earlier failure skips neither, and the Web Studio step never runs cold.
