@@ -3,20 +3,20 @@ source_name: vercel/next.js
 source_url: https://github.com/vercel/next.js
 source_type: github
 upstream_path: skills/next-partial-prefetching-adoption/SKILL.md
-release_tag: v16.4.5
-reviewed_commit: 4e5335a00314be7fbb2aace5e9be56a88e64e5a8
-upstream_tree: ae20d672e38bcd4ab6c5e9b348e98e6872a9231d
-skills_lock_hash: 258989169e683a33512ce0c7078314a82cd0ad6aa721f0207753773088d8902b
+release_tag: v16.5.0
+reviewed_commit: 62f94d4a9a8fc30e79a6295413cfeba462ab75ac
+upstream_tree: b9b17417bc215cae9fa08161c15ed2d308b69283
+skills_lock_hash: a5e398cf3fe5aa3ad886a96f8dd0ee3067711040cd3e4e9eefce5b89aeadd1cc
 license: MIT
 ownership: ecosystem
-last_reviewed: 2026-11-18
+last_reviewed: 2026-12-03
 ---
 
 # Upstream: next-partial-prefetching-adoption
 
-Reviewed source: https://github.com/vercel/next.js/tree/4e5335a00314be7fbb2aace5e9be56a88e64e5a8/skills/next-partial-prefetching-adoption
-Release tag `v16.4.5` matches the Next.js version installed in every Core app. Git tree `ae20d672e38bcd4ab6c5e9b348e98e6872a9231d`.
-Raw upstream `SKILL.md` SHA-256: `258989169e683a33512ce0c7078314a82cd0ad6aa721f0207753773088d8902b`. The repository licence (`license.md` at the same commit) is preserved byte-for-byte in `UPSTREAM-license.md`.
+Reviewed source: https://github.com/vercel/next.js/tree/62f94d4a9a8fc30e79a6295413cfeba462ab75ac/skills/next-partial-prefetching-adoption
+Release tag `v16.5.0` matches the Next.js version installed in every Core app. Git tree `b9b17417bc215cae9fa08161c15ed2d308b69283`.
+Raw upstream `SKILL.md` SHA-256: `a5e398cf3fe5aa3ad886a96f8dd0ee3067711040cd3e4e9eefce5b89aeadd1cc`. The repository licence (`license.md` at the same commit) is preserved byte-for-byte in `UPSTREAM-license.md`.
 
 Outcome: imported the complete upstream subtree (`SKILL.md`, `rig-template.md`). `rig-template.md` is unchanged.
 

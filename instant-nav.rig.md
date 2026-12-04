@@ -40,8 +40,10 @@ verdict (no prefetching, unreliable lock).
   `cacheComponents` + `partialPrefetching` config but have no `instant()`
   coverage yet — both need an authenticated production rig — so instant
   regressions there are deliberately not gated by CI today. The `instant-nav`
-  job runs only on `workflow_dispatch`, same-repository PRs into `production`
-  and pushes to `production`; it does not run for PRs into `develop`.
+  job runs on manual dispatch, same-repository PRs into `production` and
+  pushes to `production`. On same-repository PRs into `develop`, it runs
+  the guards when the diff can affect donor or the rig, including changes to
+  the root manifest or lockfile. On `develop` it is a visible, non-required check.
 - LOOP: local build → start → test (no push needed). Agent limits: none for
   the local rig. Windows walls apply (see WALLS).
 - LIVENESS: n/a — the local rig always serves the freshly built artifact.

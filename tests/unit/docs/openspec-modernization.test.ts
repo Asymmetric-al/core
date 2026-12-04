@@ -6,9 +6,9 @@ import { describe, expect, it } from "vitest";
 
 const REPO_ROOT = fileURLToPath(new URL("../../../", import.meta.url));
 
-const PINNED_OPENSPEC_VERSION = "2.2.0";
-const PINNED_OPENSPEC_COMMIT = "f1cd852f4edce22b8df9548a4df889172ca8ff25";
-const PINNED_OPENSPEC_TAG = "v2.2.0";
+const PINNED_OPENSPEC_VERSION = "2.3.0";
+const PINNED_OPENSPEC_COMMIT = "1cd87c4e811dbfe6f3bd380fe111aafa2fee017e";
+const PINNED_OPENSPEC_TAG = "@fission-ai/openspec@2.3.0";
 
 const SELECTED_OPENSPEC_SKILLS = [
   "openspec",
@@ -24,7 +24,6 @@ const SELECTED_OPENSPEC_SKILLS = [
 const OPENSPEC_ROUTER_REFERENCES = [
   "references/answers.md",
   "references/where-things-stand.md",
-  "references/without-skills.md",
 ] as const;
 
 const FORBIDDEN_OPENSPEC_SKILLS = [
@@ -126,6 +125,9 @@ describe("OpenSpec pin and local CLI", () => {
     const refreshScript = readRepoFile("scripts/refresh-upstream-skills.mjs");
     expect(refreshScript).toContain('source: "Fission-AI/OpenSpec"');
     expect(refreshScript).toContain(`ref: "${PINNED_OPENSPEC_TAG}"`);
+    expect(refreshScript).toContain(
+      `reviewedCommit: "${PINNED_OPENSPEC_COMMIT}"`,
+    );
     const selected = refreshScript.match(
       /const openspecSkillNames = \[([\s\S]*?)\];/,
     );
@@ -228,10 +230,153 @@ describe("OpenSpec skill provenance", () => {
     expect(
       readRepoFile("docs/ai/skills/openspec/references/where-things-stand.md"),
     ).toContain("Do not start it until they say so.");
+    for (const root of ["docs/ai/skills", ...GENERATED_SKILL_ROOTS]) {
+      expect(
+        existsSync(
+          join(REPO_ROOT, root, "openspec/references/without-skills.md"),
+        ),
+      ).toBe(false);
+    }
+    expect(routerSkill).not.toContain("without-skills.md");
     expect(
-      readRepoFile("docs/ai/skills/openspec/references/without-skills.md"),
-    ).toContain("never archive unmerged or incomplete work");
+      readRepoFile("docs/ai/skills/openspec/references/answers.md"),
+    ).toContain("bun run openspec -- lifecycle actions");
   });
+
+  it("advertises only the seven curated workflow destinations", () => {
+    const router = readRepoFile("docs/ai/skills/openspec/SKILL.md");
+    expect(router).not.toContain("verify (optional)");
+    expect(router).toContain("independent whole-change verification");
+    const operative = router
+      .split("**Pick the skill**")[1]
+      .split("**Several steps at once**")[0];
+    const routes = [
+      ...operative.matchAll(/^\|[^\n]*?`(openspec-[a-z-]+)`\s*\|$/gm),
+    ].map((row) => row[1]);
+    expect(routes.sort()).toEqual(
+      SELECTED_OPENSPEC_SKILLS.filter((name) => name !== "openspec").sort(),
+    );
+    expect(operative).toContain("one artifact at a time");
+    expect(operative).toContain("archive one named, accepted change at a time");
+    expect(operative).toContain(
+      "only if a skill listed in the table is missing",
+    );
+  });
+
+  it("requires a valid current Apply read before handling an already-complete or newly-completed change", () => {
+    const apply = readRepoFile("docs/ai/skills/openspec-apply-change/SKILL.md");
+    const states = apply
+      .split("**Handle states:**")[1]
+      .split("Treat `context`")[0];
+    expect(states.indexOf("`lifecycleError`")).toBeGreaterThanOrEqual(0);
+    expect(states.indexOf("`lifecycleError`")).toBeLessThan(
+      states.indexOf('`state: "all_done"`'),
+    );
+    expect(states).toContain("stop before any lifecycle action");
+    expect(apply).not.toContain(
+      "Ignore `lifecycle` and `lifecycleError` on these reruns",
+    );
+    const final = apply
+      .split("**On completion or pause, show status**")[1]
+      .split("**Output During Implementation**")[0];
+    expect(final).toContain("fresh Apply instructions for the same change");
+    expect(
+      final.indexOf("stop without handling completed actions"),
+    ).toBeGreaterThanOrEqual(0);
+    expect(
+      final.indexOf("stop without handling completed actions"),
+    ).toBeLessThan(final.indexOf("handle `lifecycle.completed`"));
+  });
+
+  it("preserves lifecycle boundaries and Core's merge and task-scope rules", () => {
+    const apply = readRepoFile("docs/ai/skills/openspec-apply-change/SKILL.md");
+    const verify = readRepoFile(
+      "docs/ai/skills/openspec-verify-change/SKILL.md",
+    );
+    const archive = readRepoFile(
+      "docs/ai/skills/openspec-archive-change/SKILL.md",
+    );
+    expect(apply).toContain("assigned task IDs");
+    expect(apply).toContain("independent review with its task IDs");
+    expect(apply).toContain(
+      "test or runtime evidence, and remaining unchecked IDs",
+    );
+    expect(apply).toContain("Do not handle `lifecycle.completed`");
+    expect(verify).toContain("Verify does not run Apply lifecycle actions");
+    expect(archive).toContain("bun run openspec -- instructions archive");
+    expect(archive).not.toContain("a failed lookup must never block archiving");
+    expect(archive).not.toContain("Proceed if user confirms");
+    expect(archive).not.toContain("Archive without syncing");
+    expect(archive).not.toContain("Archived with 2 incomplete tasks");
+    expect(archive).not.toContain("merge inline yourself");
+  });
+
+  it("scores the assigned Verify scope and leaves merge acceptance to Archive", () => {
+    const skill = readRepoFile(
+      "docs/ai/skills/openspec-verify-change/SKILL.md",
+    );
+    expect(skill).toContain(
+      "only the named task IDs and their necessary dependencies",
+    );
+    expect(skill).toContain(
+      "unrelated unchecked tasks as remaining parent work",
+    );
+    expect(skill).toContain("For a whole-change review, every remaining task");
+    expect(skill).not.toContain("If `progress.remaining` is greater than 0:");
+    expect(skill).toContain(
+      "Retain only the requirements and scenarios mapped to the verification scope",
+    );
+    expect(skill).toContain("For each in-scope scenario");
+    expect(skill).toContain("Missing or ambiguous scope mappings");
+    expect(skill).toContain(
+      "Technical verification passed for the assigned slice",
+    );
+    expect(skill).toContain(
+      "Technical verification passed for the whole change",
+    );
+    expect(skill).toContain(
+      "Archive evaluates merge and acceptance separately",
+    );
+    expect(skill).not.toContain("Ready for archive");
+  });
+
+  it("requires whole-change evidence before a standalone Sync can publish any selected path", () => {
+    const skill = readRepoFile(
+      "docs/ai/skills/openspec-sync-specs/SKILL.md",
+    ).replace(/\s+/g, " ");
+    expect(skill).toContain(
+      "whole-change acceptance even when the user selects only some capability paths",
+    );
+    expect(skill).toContain(
+      "accepted target branch contains the full implementation",
+    );
+    expect(skill).toContain("task counts and required artifact status");
+    expect(skill).toContain(
+      "strict validation, independent whole-change Verify evidence",
+    );
+    expect(skill).toContain(
+      "If any lookup fails or evidence is missing, stop before writing",
+    );
+    expect(skill).toContain(
+      "reuse its successful whole-change acceptance assessment",
+    );
+  });
+
+  it.each(["openspec-archive-change", "openspec-sync-specs"])(
+    "%s checks tracking state before treating task totals as acceptance evidence",
+    (name) => {
+      const skill = readRepoFile(`docs/ai/skills/${name}/SKILL.md`);
+      expect(skill).toContain(
+        'bun run openspec -- instructions apply --change "<name>" --json',
+      );
+      expect(skill).toContain(
+        'require `state: "all_done"`, a nonempty task list',
+      );
+      expect(skill).toContain("no unavailable tracking files");
+      expect(skill).toContain("Ignore Apply lifecycle fields");
+      expect(skill).not.toContain("Proceed without a task-related warning");
+    },
+  );
 
   it("records the pinned source review for the eight OpenSpec skills in the source audit", () => {
     const audit = JSON.parse(

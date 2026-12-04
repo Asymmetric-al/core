@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import {
   mkdirSync,
   mkdtempSync,
@@ -24,6 +25,56 @@ import {
 } from "../../../scripts/verify/ci-build.mjs";
 
 describe("ci-build command planning", () => {
+  it.each(["linux", "win32"])(
+    "captures a product app's production bundle in its own build on %s",
+    (platform) => {
+      const apps = getRequestedApps(["--app", "donor", "--analyze"]);
+      expect(
+        getAppBuildStep(apps[0], { platform, strict: true, analyze: true }),
+      ).toMatchObject({
+        command: "bun",
+        args: ["run", "--cwd", "apps/donor", "build", "--analyze"],
+        env: { CORE_EVE_BUILD_MODE: "artifacts" },
+      });
+      expect(
+        getSharedPackageBuildSteps({ platform, apps }).flatMap((s) => s.args),
+      ).not.toContain("--analyze");
+    },
+  );
+
+  it("rejects bundle analysis for the webpack console before building", () => {
+    expect(() =>
+      getRequestedApps(["--analyze", "--app", "factory-console"]),
+    ).toThrow(/Turbopack/);
+  });
+
+  it("keeps saved analyzer reports out of each product app's Turbo cache", () => {
+    const apps = getRequestedApps();
+    const output = execFileSync(
+      resolveTurboBin(),
+      [
+        "run",
+        "build",
+        "--only",
+        "--dry=json",
+        ...apps.map((app) => `--filter=${app.filter}`),
+      ],
+      { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
+    );
+    const { tasks } = JSON.parse(output) as {
+      tasks: Array<{
+        taskId: string;
+        resolvedTaskDefinition: { outputs: string[] };
+      }>;
+    };
+    for (const app of apps) {
+      const task = tasks.find(({ taskId }) => taskId === `${app.filter}#build`);
+      expect(task?.resolvedTaskDefinition.outputs, app.id).toEqual(
+        expect.arrayContaining([".next/**", "!.next/diagnostics/analyze/**"]),
+      );
+    }
+  });
+
   it("marks web dependency and app builds as Eve artifacts only", () => {
     const app = {
       id: "admin",

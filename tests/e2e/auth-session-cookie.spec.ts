@@ -222,9 +222,11 @@ test("asking for a recovery link writes only the PKCE verifier, never a session 
     await waitForHydratedForm(page);
     await page.getByRole("textbox", { name: "Email" }).fill(email);
     await page.getByRole("button", { name: "Send reset link" }).click();
-    await expect(page.getByRole("status")).toContainText(
-      `If an account uses ${email}`,
-    );
+    await expect(
+      page
+        .getByRole("status")
+        .filter({ hasText: `If an account uses ${email}` }),
+    ).toBeVisible();
     const names = (await page.evaluate(() => document.cookie))
       .split(";")
       .map((pair) => pair.trim().split("=", 1)[0])

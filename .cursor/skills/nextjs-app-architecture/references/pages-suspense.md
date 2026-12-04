@@ -15,7 +15,7 @@ Pages in `app/` import feature components and place `<Suspense>` boundaries. The
 
 ## Page function signatures
 
-Type page and layout functions with the auto-generated `PageProps<'/route'>` / `LayoutProps<'/route'>` helpers — no import, regenerated on `next dev` / `next build` / `next typegen`. See route type helpers (installed: `node_modules/next/dist/docs/01-app/03-api-reference/05-config/02-typescript.md`).
+Type page and layout functions with the auto-generated `PageProps<'/route'>` / `LayoutProps<'/route'>` helpers — no import, regenerated on `next dev` / `next build` / `next typegen`. See route type helpers (installed: `node_modules/next/dist/docs/app/api-reference/config/typescript.md`).
 
 ```tsx
 export default function PostPage({ params }: PageProps<"/post/[id]">) {
@@ -27,7 +27,7 @@ Don't hand-write `{ params: Promise<{ id: string }> }` — the generated types s
 
 ## Keep pages synchronous
 
-This skill keeps the page synchronous and composes `params.then()` inside `<Suspense>` instead of awaiting route props at the top. The same structure is shown in the official interactive apps guide (installed: `node_modules/next/dist/docs/01-app/02-guides/interactive-apps.md`): static page chrome can return first while the resolved subtree suspends and streams.
+This skill keeps the page synchronous and composes `params.then()` inside `<Suspense>` instead of awaiting route props at the top. The same structure is shown in the official interactive apps guide (installed: `node_modules/next/dist/docs/app/guides/interactive-apps.md`): static page chrome can return first while the resolved subtree suspends and streams.
 
 ```tsx
 import { Suspense } from "react";
@@ -92,13 +92,13 @@ Use `Promise.all([params, searchParams])` when both are needed. Avoid nested `.t
 
 ### Metadata, static params, and `notFound()`
 
-- `generateMetadata` (installed: `node_modules/next/dist/docs/01-app/03-api-reference/04-functions/generate-metadata.md`) is a separate async function. Under Cache Components, runtime or uncached metadata on an otherwise fully prerenderable route needs an explicit choice: cache reusable metadata, or use the installed guide's intentional dynamic marker inside Suspense. Merely awaiting `params` does not supply that marker or make the page body dynamic. Keep the page's Stream / Cache / explicit Block choice consistent with `docs/ai/rules/frontend.md`.
-- Export `generateStaticParams` (installed: `node_modules/next/dist/docs/01-app/03-api-reference/04-functions/generate-static-params.md`) from a `[slug]` page/layout to pre-build a known set of slugs; with `cacheComponents` + `'use cache'` they land in the static shell. It does **not** change the page signature — `params` is still a Promise, still consumed with `params.then()`.
-- A query that can't find its resource calls `notFound()` (installed: `node_modules/next/dist/docs/01-app/03-api-reference/04-functions/not-found.md`), which bubbles to the nearest `not-found.tsx` (installed: `node_modules/next/dist/docs/01-app/03-api-reference/03-file-conventions/not-found.md`). Don't try/catch it — use `unstable_rethrow` (installed: `node_modules/next/dist/docs/01-app/03-api-reference/04-functions/unstable_rethrow.md`) if you must catch nearby.
+- `generateMetadata` (installed: `node_modules/next/dist/docs/app/api-reference/functions/generate-metadata.md`) is a separate async function. Under Cache Components, runtime or uncached metadata on an otherwise fully prerenderable route needs an explicit choice: cache reusable metadata, or use the installed guide's intentional dynamic marker inside Suspense. Merely awaiting `params` does not supply that marker or make the page body dynamic. Keep the page's Stream / Cache / explicit Block choice consistent with `docs/ai/rules/frontend.md`.
+- Export `generateStaticParams` (installed: `node_modules/next/dist/docs/app/api-reference/functions/generate-static-params.md`) from a `[slug]` page/layout to pre-build a known set of slugs; with `cacheComponents` + `'use cache'` they land in the static shell. It does **not** change the page signature — `params` is still a Promise, still consumed with `params.then()`.
+- A query that can't find its resource calls `notFound()` (installed: `node_modules/next/dist/docs/app/api-reference/functions/not-found.md`), which bubbles to the nearest `not-found.tsx` (installed: `node_modules/next/dist/docs/app/api-reference/file-conventions/not-found.md`). Don't try/catch it — use `unstable_rethrow` (installed: `node_modules/next/dist/docs/app/api-reference/functions/unstable_rethrow.md`) if you must catch nearby.
 
 ## Prefer a page boundary over `loading.tsx`
 
-This skill prefers a boundary in the page next to the `params.then()` / `searchParams.then()` it covers. That keeps the fallback beside the JSX it stands in for and lets sibling sections reveal together or separately. Use the `loading.tsx` convention (installed: `node_modules/next/dist/docs/01-app/03-api-reference/03-file-conventions/loading.md`) when a segment-level fallback is the intended loading unit.
+This skill prefers a boundary in the page next to the `params.then()` / `searchParams.then()` it covers. That keeps the fallback beside the JSX it stands in for and lets sibling sections reveal together or separately. Use the `loading.tsx` convention (installed: `node_modules/next/dist/docs/app/api-reference/file-conventions/loading.md`) when a segment-level fallback is the intended loading unit.
 
 ## The page owns the Suspense boundary
 
@@ -266,7 +266,7 @@ The same applies to feature-level skeleton aliases. If a variant only passes pro
 
 ## Error boundaries
 
-Wrap the section that can fail on its own (the part below the fold, a secondary panel) in a Next.js-aware error boundary so it doesn't take down the page. Don't wrap every boundary: when the main content fails there is nothing useful left to show, and route-segment `error.tsx` handles it. Build it on `catchError` (installed: `node_modules/next/dist/docs/01-app/03-api-reference/04-functions/catchError.md`) from `next/error` (its `ErrorInfo` gives you a `retry()` that re-fetches server data) — it understands Next's control-flow throws (`notFound()`, `redirect()`, `unauthorized()`, `forbidden()`) and won't swallow them. Place the boundary around the suspending section, in the page:
+Wrap the section that can fail on its own (the part below the fold, a secondary panel) in a Next.js-aware error boundary so it doesn't take down the page. Don't wrap every boundary: when the main content fails there is nothing useful left to show, and route-segment `error.tsx` handles it. Build it on `catchError` (installed: `node_modules/next/dist/docs/app/api-reference/functions/catchError.md`) from `next/error` (its `ErrorInfo` gives you a `retry()` that re-fetches server data) — it understands Next's control-flow throws (`notFound()`, `redirect()`, `unauthorized()`, `forbidden()`) and won't swallow them. Place the boundary around the suspending section, in the page:
 
 Define the `catchError` fallback and exported boundary in a `use client` module. The page remains a Server Component and imports that boundary; do not call `catchError` in the server page.
 
@@ -321,7 +321,7 @@ Keep this logic directly in `ErrorFallback`; a separate retry-button abstraction
 
 Why not plain `react-error-boundary`? It catches Next's framework throws (so `notFound()` never reaches `not-found.tsx`), and its reset doesn't re-fetch server data. Background: [Error Handling in Next.js with catchError](https://aurorascharff.no/posts/error-handling-in-nextjs-with-catch-error/).
 
-Pair component-level boundaries with route-segment `error.tsx` (installed: `node_modules/next/dist/docs/01-app/03-api-reference/03-file-conventions/error.md`) for unrecoverable errors; it also receives a `retry` callback.
+Pair component-level boundaries with route-segment `error.tsx` (installed: `node_modules/next/dist/docs/app/api-reference/file-conventions/error.md`) for unrecoverable errors; it also receives a `retry` callback.
 
 ## Layout-level Suspense
 

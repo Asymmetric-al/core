@@ -3,16 +3,18 @@ source_name: vercel/next.js
 source_url: https://github.com/vercel/next.js
 source_type: github
 upstream_path: skills/next-cache-components-optimizer/SKILL.md
-reviewed_commit: 684cf7ea8915613a53e1ed34d88d2cfb093ed57d
-skills_lock_hash: 3d0e8eb9d922538de71def2e75ebfc1e1d5ec86e5eeaf0b3b51f22cc38a29f99
+release_tag: v16.5.0
+upstream_tree: c4b3c867d8123ef3e38f8738abbfa075d00c3dcf
+reviewed_commit: 62f94d4a9a8fc30e79a6295413cfeba462ab75ac
+skills_lock_hash: 437c9c21bc15804050ffc2f423ef041c4b705997a811f9a496ab64e3ceccceec
 license: MIT
-last_reviewed: 2026-10-22
+last_reviewed: 2026-12-03
 ---
 
 # Upstream: next-cache-components-optimizer
 
-Reviewed source: https://github.com/vercel/next.js/tree/684cf7ea8915613a53e1ed34d88d2cfb093ed57d/skills/next-cache-components-optimizer
-Raw upstream `SKILL.md` SHA-256: `3d0e8eb9d922538de71def2e75ebfc1e1d5ec86e5eeaf0b3b51f22cc38a29f99`. License notices are preserved in `UPSTREAM-license.md`.
+Reviewed source: https://github.com/vercel/next.js/tree/62f94d4a9a8fc30e79a6295413cfeba462ab75ac/skills/next-cache-components-optimizer
+Raw upstream `SKILL.md` SHA-256: `437c9c21bc15804050ffc2f423ef041c4b705997a811f9a496ab64e3ceccceec`. License notices are preserved in `UPSTREAM-license.md`.
 
 Outcome: updated from the complete installed upstream subtree. Reviewed obsolete upstream companions are removed. Core adaptations: none.
 
