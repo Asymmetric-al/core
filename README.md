@@ -34,8 +34,8 @@ stay accurate wherever they appear.
   website, email, PDF documents and signatures.
 - **Donor portal** for self-service: giving history, recurring gifts, payment
   methods, receipts and ministry updates.
-- **Public ministry website** for discovery and giving: missionary profiles, a
-  where-we-work map, CMS pages and checkout.
+- **Public ministry website** for discovery and giving: CMS pages, legal pages
+  and checkout.
 - **Missionary workspace** for support raising: donors, ministry updates,
   tasks and analytics.
 - **One source of truth.** Asym Postgres owns CRM, giving and operational

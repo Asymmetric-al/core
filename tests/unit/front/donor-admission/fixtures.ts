@@ -172,7 +172,7 @@ export const REFUSED_PROBES: Array<[string, string, Init]> = [
   ["an RSC request", "/", { headers: { rsc: "1" } }],
   [
     "a prefetch",
-    "/workers",
+    "/about-us",
     { headers: { "next-router-prefetch": "1", purpose: "prefetch" } },
   ],
   ["an API GET", "/api/profile", {}],

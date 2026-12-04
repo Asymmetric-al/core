@@ -4,7 +4,7 @@ This guide explains the mock data system used for development/demo purposes and 
 
 ## Overview
 
-The application ships with realistic mock data for demonstration and development. The **canonical source** is the shared workspace package `@asym/mock-data` (`packages/mock-data/`). Each app exposes the same API via a thin re-export at `apps/<app>/lib/mock-data/index.ts` (import as `@/lib/mock-data`). When deploying your own instance, replace demo fixtures with real data from your database.
+The application ships with realistic mock data for demonstration and development. The **canonical source** is the shared workspace package `@asym/mock-data` (`packages/mock-data/`). The admin and missionary apps expose the same API through a thin re-export at `apps/<app>/lib/mock-data/index.ts` (import as `@/lib/mock-data`). When deploying your own instance, replace demo fixtures with real data from your database.
 
 ## Mock Data Structure
 
@@ -35,20 +35,6 @@ apps/<app>/lib/mock-data/
 | `ACTIVITIES`      | Activity log entries (calls, notes, meetings)           | 8     |
 | `POSTS`           | Social feed updates and prayer requests                 | 7     |
 | `ALERTS`          | System notifications                                    | 5     |
-
-### Field Worker Donation Designations
-
-Public field worker IDs such as `miss-001` are route/display identifiers for
-demo worker pages. They must not be sent to checkout as donation designations.
-`getFieldWorkers()` and `getFieldWorkerById()` expose `givingMissionaryId`
-separately so worker CTAs can build checkout URLs with both values:
-
-- `workerId` keeps the public worker page context for display.
-- `missionary_id` is the canonical UUID passed to `/api/donate`.
-
-When replacing mock workers with database-backed workers, keep this split unless
-the public worker route ID is intentionally the same UUID as
-`public.missionaries.id`.
 
 ---
 
@@ -121,13 +107,9 @@ export default async function CRMPage() {
 
 Files that import mock data (examples from admin app):
 
-| File                                                    | Data Used                       |
-| ------------------------------------------------------- | ------------------------------- |
-| `apps/donor/app/(public)/(hero)/workers/page.tsx`       | `getFieldWorkers()`             |
-| `apps/donor/app/(public)/(solid)/workers/[id]/page.tsx` | `getFieldWorkerById()`          |
-| `apps/donor/app/(donor)/donor-dashboard/*`              | Donor transactions, pledges     |
-| `apps/admin/features/mission-control/care/*`            | Missionary profiles, activities |
-| `apps/donor/features/donor/components/*`                | Worker feeds                    |
+| File                                         | Data Used                       |
+| -------------------------------------------- | ------------------------------- |
+| `apps/admin/features/mission-control/care/*` | Missionary profiles, activities |
 
 ### Step 4: Remove Mock Data (Optional)
 
@@ -136,7 +118,6 @@ Once fully migrated, you can delete the mock data directory from each app:
 ```bash
 rm -rf apps/admin/lib/mock-data/
 rm -rf apps/missionary/lib/mock-data/
-rm -rf apps/donor/lib/mock-data/
 ```
 
 Update any remaining imports to use database queries or remove unused code.
@@ -202,9 +183,7 @@ For a fast deployment with your data:
 
 1. **Create database tables** matching the types in `packages/mock-data/types.ts`
 2. **Import core data**: profiles, donations, pledges
-3. **Update 3 key files** (per app):
-   - `apps/donor/app/(public)/(hero)/workers/page.tsx` - Replace `getFieldWorkers()`
-   - `apps/donor/app/(donor)/donor-dashboard/page.tsx` - Replace donor data
+3. **Update the key file** (per app):
    - `apps/admin/features/mission-control/care/constants.ts` - Replace `MOCK_PERSONNEL`
 4. **Test** all dashboard routes
 

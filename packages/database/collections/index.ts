@@ -41,7 +41,6 @@ export {
   postPrayersCollection,
   fundsCollection,
   followsCollection,
-  locationsCollection,
 } from "./client-db";
 
 export {

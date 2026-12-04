@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page, type Response } from "@playwright/test";
 
 import { installDemoSessionInBrowser } from "./helpers/install-demo-session";
 
@@ -9,9 +9,16 @@ const SAMPLE_ADDRESSES = [
   "/financials",
   "/ways-to-give",
   "/workers",
+  "/where-we-work",
+  "/workers/miss-001",
 ] as const;
 
 const DELETED = new Set<string>(SAMPLE_ADDRESSES);
+
+const REFUSED_BY_THE_DONOR_PROXY = new Set<string>([
+  "/workers",
+  "/workers/miss-001",
+]);
 
 const GUEST_CHECKOUT_LINKS = [
   "/checkout?fund_id=40000000-0000-0000-0000-000000000001",
@@ -34,8 +41,6 @@ const PUBLIC_PAGES_LEFT = [
   "/terms",
   "/cookies",
   "/help/about",
-  "/where-we-work",
-  "/workers/miss-001",
   "/missing-public-page-fixture",
   ...SAMPLE_ADDRESSES,
 ] as const;
@@ -54,7 +59,12 @@ function isDeletedPath(pathname: string): boolean {
     pathname.length > 1 && pathname.endsWith("/")
       ? pathname.slice(0, -1)
       : pathname;
-  return DELETED.has(path) || path === "/sign" || path.startsWith("/sign/");
+  return (
+    DELETED.has(path) ||
+    path.startsWith("/workers/") ||
+    path === "/sign" ||
+    path.startsWith("/sign/")
+  );
 }
 
 async function linksToDeletedAddresses(page: Page): Promise<string[]> {
@@ -79,8 +89,34 @@ async function settle(page: Page) {
   await expect(page.locator("#__next_error__")).toHaveCount(0);
 }
 
-test.describe("the six sample addresses answer not found", () => {
+async function expectRefusedByTheDonorProxy(
+  page: Page,
+  address: string,
+  response: Response | null,
+) {
+  expect(response, address).not.toBeNull();
+  expect(response!.request().redirectedFrom(), address).toBeNull();
+  expect(new URL(page.url()).pathname, address).toBe(address);
+  expect(response!.status(), address).toBe(404);
+  expect(response!.headers()["cache-control"], address).toBe("no-store");
+  expect(await response!.text(), address).toBe("");
+  await expect(page.locator("#__next_error__")).toHaveCount(0);
+}
+
+test.describe("the sample addresses answer not found", () => {
   for (const address of SAMPLE_ADDRESSES) {
+    if (REFUSED_BY_THE_DONOR_PROXY.has(address)) {
+      test(`${address} answers the donor proxy's empty 404, with no redirect, no error page and no sample content`, async ({
+        page,
+      }) => {
+        await expectRefusedByTheDonorProxy(
+          page,
+          address,
+          await page.goto(address),
+        );
+      });
+      continue;
+    }
     test(`${address} answers the app's own not-found page, with no redirect and no error page`, async ({
       page,
     }) => {
@@ -170,8 +206,12 @@ test.describe("what must still answer", () => {
 test.describe("no page that is left links to a deleted address", () => {
   for (const path of PUBLIC_PAGES_LEFT) {
     test(`${path} links to no sample address`, async ({ page }) => {
-      await page.goto(path);
-      await settle(page);
+      const response = await page.goto(path);
+      if (REFUSED_BY_THE_DONOR_PROXY.has(path)) {
+        await expectRefusedByTheDonorProxy(page, path, response);
+      } else {
+        await settle(page);
+      }
       expect(await linksToDeletedAddresses(page)).toEqual([]);
     });
   }

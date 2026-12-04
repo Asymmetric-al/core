@@ -5,7 +5,6 @@ import path from "node:path";
 import * as designations from "@asym/lib/payments/checkout-designations";
 import {
   buildCheckoutHref,
-  buildWorkerCheckoutHref,
   resolveCheckoutFundId,
 } from "@asym/lib/payments/checkout-designations";
 import { describe, expect, it } from "vitest";
@@ -15,7 +14,7 @@ const ROOT = path.resolve(__dirname, "../../../..");
 describe("checkout designation links", () => {
   it("keeps public worker identity separate from the donation missionary UUID", () => {
     expect(
-      buildWorkerCheckoutHref({
+      buildCheckoutHref({
         amount: 100,
         missionaryId: "20000000-0000-0000-0000-000000000001",
         workerId: "miss-001",

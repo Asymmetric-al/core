@@ -450,6 +450,7 @@ describe.skipIf(!ADMIN_URL)(
       const wrapped = promise.finally(() => {
         state.done = true;
       });
+      wrapped.catch(() => undefined);
       return { promise: wrapped, isDone: () => state.done };
     };
 
@@ -1487,6 +1488,27 @@ describe.skipIf(!ADMIN_URL)(
           expect(fulfilled.hint, href).toBe("link_unreadable");
           expect(fulfilled.message, href).toContain(href);
           expect(await statusOf(clean.pageDoc!)).toBeUndefined();
+
+          const cleanMenu = await request({
+            site,
+            nav: { body: navBody([{ label: "Visit", href: "/about" }]) },
+          });
+          expect(cleanMenu.outcome.ok, cleanMenu.outcome.message).toBe(true);
+          const menuFulfilled = await runAs(
+            "service",
+            FULFIL_SQL,
+            fulfilParams({
+              ...cleanMenu,
+              input: {
+                ...cleanMenu.input,
+                nav: { body: navBody([{ label: "Visit", href }]) },
+              },
+            }),
+          );
+          expect(menuFulfilled.ok, href).toBe(false);
+          expect(menuFulfilled.hint, href).toBe("link_unreadable");
+          expect(menuFulfilled.message, href).toContain(href);
+          expect(await statusOf(cleanMenu.navDoc!)).toBeUndefined();
         }
       });
 

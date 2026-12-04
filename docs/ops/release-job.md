@@ -126,9 +126,12 @@ file applied and not recorded, and the next run applies it again (see
    holds the cause, document kind and Site) and the current heads in
    `public.site_release_heads` before telling any organization's staff that
    a page or menu is no longer public: a head that is live again was
-   published again and needs no message. Then tell each organization which
-   of its pages or menus are withdrawn now and why, so they can change and
-   publish them again.
+   published again and needs no message. Before saying why a page or menu is
+   withdrawn, read the head's current cause (`withdrawal_cause`): staff may
+   have published it again and then withdrawn it by hand for another reason,
+   and the audit row then describes the earlier withdrawal. Then tell each
+   organization which of its pages or menus are withdrawn now and why, so
+   they can change and publish them again.
 4. **Gates.** The tenant RLS catalog gate, the cross-schema name-collision
    gate (no recorded exception since WP6 part 2b dropped `cms.tenants`) and the schema
    fingerprint, which must equal the replay's exactly, access lists included.

@@ -150,6 +150,7 @@ const S_PATHS: Record<string, string> = {
   eve_shared_context_conflicts: "eve/shared-context/store.ts",
   eve_shared_context_resolutions: "eve/shared-context/store.ts",
   gift_receipt_records: "giving/receipt-record.ts",
+  locations: "admin/locations/index.ts",
   mission_control_attention_items: "admin/mission-control-tasks/store.ts",
   mission_control_automation_activity_logs:
     "admin/mission-control-automations/store.ts",
@@ -186,7 +187,7 @@ export const F = words(`
   assets audit_logs campaigns crm_command_logs crm_notes donation_saga_outbox
   crm_record_links donation_crm_links donations donor_feed_preferences
   donor_pledges donors
-  field_policies follows funds giving_reconciliation_runs locations
+  field_policies follows funds giving_reconciliation_runs
   member_care_activities member_care_goals member_care_private_notes
   member_care_requirements mission_control_task_links mission_control_tasks
   missionaries notification_queue

@@ -12,10 +12,6 @@ interface FooterSection {
 
 const footerSections: FooterSection[] = [
   {
-    title: "Organization",
-    links: [{ label: "Where We Work", href: "/where-we-work" }],
-  },
-  {
     title: "Giving",
     links: [{ label: "Donor Portal", href: "/donor-dashboard" }],
   },
