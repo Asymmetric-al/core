@@ -1,0 +1,82 @@
+{
+  "version": 1,
+  "gaps": [
+    {
+      "key": "src/money/index.ts#parseMoneyToMinorUnits:if-false:if ( typeof input === \"number\" && ! Number . isFinite ( input ) ) { throw new MoneyError ( \"Money must be finite.\" ) ; }",
+      "operator": "if-false",
+      "original": "typeof input === \"number\" && !Number.isFinite(input)",
+      "replacement": "false",
+      "outcome": "extra-work",
+      "law": "money.parse.refuses-invalid-values",
+      "class": "allowed-alternative",
+      "reason": "A non-finite number is refused with or without this guard, because its text is no decimal. The guard changes only the message, and the law promises a refusal, not a message.",
+      "reference": "docs/adr/0208-currency-aware-minor-units.md: \"reject invalid precision or values\""
+    },
+    {
+      "key": "src/money/index.ts#providerRules:if-false:if ( operation !== \"charge\" && operation !== \"payout\" ) throw new MoneyError ( \"Unknown provider money operation.\" ) ;",
+      "operator": "if-false",
+      "original": "operation !== \"charge\" && operation !== \"payout\"",
+      "replacement": "false",
+      "outcome": "branch-never-taken",
+      "law": "money.provider.sends-the-same-value",
+      "class": "tool-limitation",
+      "reason": "The guard refuses an operation other than charge or payout. The parameter's type admits only those two, so no typed history reaches the branch; it protects untyped callers.",
+      "reference": "node_modules/@tanstack/oracles/skills/oracles-design/SKILL.md, step 8: a guard that is constant under the TypeScript type is a mutant the tool should not generate"
+    },
+    {
+      "key": "src/money/index.ts#providerRules:binary-swap:return { exponent : operation === \"charge\" ? value . stripeChargeExponent : value . stripePayoutExponent , multiple : operation === \"charge\" ? value . stripeChargeMultiple : value . stripePayoutMultiple , canonicalExponent : value . exponent , } ;",
+      "operator": "binary-swap",
+      "original": "===",
+      "replacement": "!==",
+      "outcome": "not-observed",
+      "law": "money.provider.sends-the-same-value",
+      "class": "outside-limits",
+      "reason": "The change swaps the charge and payout exponents. Only a currency whose two provider exponents differ exposes it, and the metadata table has none.",
+      "reference": "packages/api/src/money/metadata.ts: every currency has equal stripeChargeExponent and stripePayoutExponent"
+    },
+    {
+      "key": "src/money/index.ts#convertUnits:if-false:if ( fromExponent > toExponent && integer % factor !== 0n ) { throw new MoneyError ( \"Provider representation would lose minor units.\" ) ; }",
+      "operator": "if-false",
+      "original": "fromExponent > toExponent && integer % factor !== 0n",
+      "replacement": "false",
+      "outcome": "branch-never-taken",
+      "law": "money.provider.sends-the-same-value",
+      "class": "outside-limits",
+      "reason": "The branch refuses a conversion to a coarser unit that would lose minor units. It needs a currency whose provider exponent is below its own, or a provider multiple smaller than the step between the exponents; the metadata table has neither.",
+      "reference": "packages/api/src/money/metadata.ts: no currency has a provider exponent below its ISO exponent, and each multiple covers the step"
+    },
+    {
+      "key": "src/money/index.ts#convertUnits:binary-swap:if ( fromExponent > toExponent && integer % factor !== 0n ) { throw new MoneyError ( \"Provider representation would lose minor units.\" ) ; }~2",
+      "operator": "binary-swap",
+      "original": ">",
+      "replacement": ">=",
+      "outcome": "extra-work",
+      "law": "money.provider.sends-the-same-value",
+      "class": "allowed-alternative",
+      "reason": "With equal exponents the factor is one and every amount divides by it, so the changed comparison reaches the same result with one more remainder. The laws promise results; no accepted text promises a cost.",
+      "reference": "docs/adr/0208-currency-aware-minor-units.md: \"Represent money as checked integer minor units\""
+    },
+    {
+      "key": "src/money/index.ts#convertUnits:binary-swap:const converted = Number ( fromExponent > toExponent ? integer / factor : integer * factor , ) ;",
+      "operator": "binary-swap",
+      "original": ">",
+      "replacement": ">=",
+      "outcome": "not-observed",
+      "law": "money.provider.sends-the-same-value",
+      "class": "tool-limitation",
+      "reason": "With equal exponents the factor is one, and dividing by one equals multiplying by one for every integer. No oracle can tell the two apart.",
+      "reference": "node_modules/@tanstack/oracles/skills/oracles-design/SKILL.md, step 8: a mutant that no oracle could detect is a mutant the tool should not generate"
+    },
+    {
+      "key": "src/money/index.ts#fromStripeMinorUnits:delete-call:checkedInteger ( units ) ;",
+      "operator": "delete-call",
+      "original": "checkedInteger(units);",
+      "replacement": ";",
+      "outcome": "not-distinguished",
+      "law": "money.provider.reads-the-same-value",
+      "class": "redundant-code",
+      "reason": "The same safe-integer check runs again at the start of the conversion, and an unsafe or fractional amount is refused there or by the multiple rule. Removing this call changes no result.",
+      "reference": "https://github.com/Asymmetric-al/core/issues/2973"
+    }
+  ]
+}

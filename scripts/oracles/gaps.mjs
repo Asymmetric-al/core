@@ -1,0 +1,352 @@
+#!/usr/bin/env node
+
+import { spawn } from "node:child_process";
+import {
+  createWriteStream,
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
+import { availableParallelism, tmpdir } from "node:os";
+import path from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+import { readWorkspaceLedgers } from "./lib/ledger.mjs";
+import {
+  ORACLE_CONFIG,
+  oracleWorkspaces,
+  ownedSource,
+  readOracleFile,
+} from "./lib/oracle-source.mjs";
+import { REPOSITORY_SEED } from "./lib/seed.mjs";
+
+const repositoryRoot = fileURLToPath(new URL("../../", import.meta.url));
+
+const GAP_CLI = "node_modules/@tanstack/oracles/oracle-gaps/index.mjs";
+const DONE_COMPLETED = /^oracle-gaps: done completed, \d+ gaps?/;
+const CLOSING_OUTCOMES = new Set(["killed", "unowned"]);
+const COMPARED_FIELDS = ["operator", "original", "replacement"];
+
+const folded = (text) => String(text).replace(/\s+/g, " ").trim();
+
+export const observedOutcome = (result) => result.class ?? result.outcome;
+
+export const ledgerSkeleton = (result) => ({
+  key: result.key,
+  operator: result.operator,
+  original: result.original,
+  replacement: result.replacement,
+  outcome: observedOutcome(result),
+  law: "",
+  class: "",
+  reason: "",
+  reference: "",
+});
+
+const isOpenGap = (result) =>
+  !CLOSING_OUTCOMES.has(result.outcome) && result.probeGuard !== true;
+
+const describeGap = (result) =>
+  `${observedOutcome(result)} at ${result.source}:${result.line} (${result.id}): ${folded(result.original)} -> ${folded(result.replacement)}`;
+
+function baselineProblems(report, expected) {
+  const oracleRuns = (report.baseline ?? []).filter((run) => !run.ordinary);
+  const failures = oracleRuns
+    .filter((run) => run.failed > 0)
+    .map(
+      (run) =>
+        `${run.file}: ${run.failed} test${run.failed === 1 ? "" : "s"} failed on unchanged code`,
+    );
+  const coverage = expected.oracleFiles.flatMap((file) => {
+    const run = oracleRuns.find((candidate) => candidate.file === file);
+    if (run === undefined || run.passed + run.failed === 0)
+      return [`${file}: not run by the gap check`];
+    return run.skipped > 0
+      ? [`${file}: ${run.skipped} test${run.skipped === 1 ? "" : "s"} skipped`]
+      : [];
+  });
+  const flaky = (report.nondeterministic ?? []).map(
+    (test) => `nondeterministic test: ${test}`,
+  );
+  return [...failures, ...coverage, ...flaky];
+}
+
+function ledgerComparison(results, ledger, sourcesInRun) {
+  const entries = new Map(ledger.map((entry) => [entry.key, entry]));
+  const openKeys = new Set();
+  const problems = [];
+  const unlisted = [];
+  let listed = 0;
+  for (const result of results.filter(isOpenGap)) {
+    openKeys.add(result.key);
+    const entry = entries.get(result.key);
+    if (entry === undefined) {
+      unlisted.push(result);
+      problems.push(`unlisted gap ${describeGap(result)}`);
+      continue;
+    }
+    const observed = { ...result, outcome: observedOutcome(result) };
+    const changed = ["outcome", ...COMPARED_FIELDS].find(
+      (field) => folded(entry[field]) !== folded(observed[field]),
+    );
+    if (changed === undefined) listed += 1;
+    else
+      problems.push(
+        `listed gap changed (${result.id}): ${changed} was ${folded(entry[changed])}, now ${folded(observed[changed])}`,
+      );
+  }
+  for (const entry of ledger) {
+    if (openKeys.has(entry.key)) continue;
+    if (!sourcesInRun.has(ownedSource(entry.key))) continue;
+    problems.push(
+      `stale ledger entry (a law notices it now, or the code is gone): ${entry.key}`,
+    );
+  }
+  return { problems, unlisted, listed };
+}
+
+export function judgeGapRun({
+  exitCode,
+  doneLine,
+  report,
+  expected,
+  ledger,
+  exploratory = false,
+}) {
+  const empty = { unlisted: [], listed: 0, judged: 0, noticed: 0 };
+  const problems = [];
+  if (exitCode !== 0)
+    problems.push(`the gap check exited with status ${exitCode}`);
+  if (!DONE_COMPLETED.test(doneLine ?? ""))
+    problems.push('the gap check did not end with "done completed"');
+  if (report === undefined || report === null)
+    return {
+      ...empty,
+      problems: [...problems, "the gap check wrote no results"],
+    };
+  if (report.status !== undefined || !Array.isArray(report.results))
+    return {
+      ...empty,
+      problems: [
+        ...problems,
+        `the gap check wrote no completed results (${report.status ?? "no results"})`,
+      ],
+    };
+  if (report.provisional === true)
+    problems.push("a law fails on unchanged code (provisional report)");
+  const options = report.options ?? {};
+  const partial =
+    (Array.isArray(options.only) && options.only.length > 0) ||
+    options.sample !== undefined ||
+    options.diffBase !== undefined;
+  if (partial && !exploratory)
+    problems.push(
+      "partial run (--only, --sample or --diff-base): not a gate result",
+    );
+  problems.push(
+    ...baselineProblems(report, exploratory ? { oracleFiles: [] } : expected),
+  );
+  const owned = report.results.filter(
+    (result) => result.outcome !== "unowned" && result.probeGuard !== true,
+  );
+  if (!exploratory)
+    for (const source of expected.sources)
+      if (!owned.some((result) => result.source === source))
+        problems.push(`${source}: no owned change was judged`);
+  const sourcesInRun = exploratory
+    ? new Set()
+    : new Set(report.results.map((result) => result.source));
+  const comparison = ledgerComparison(report.results, ledger, sourcesInRun);
+  return {
+    problems: [...problems, ...comparison.problems],
+    unlisted: comparison.unlisted,
+    listed: comparison.listed,
+    judged: owned.length,
+    noticed: owned.filter((result) => result.outcome === "killed").length,
+  };
+}
+
+export function gapRunArguments({
+  workspace,
+  sources,
+  seed,
+  out,
+  contexts,
+  only,
+}) {
+  return [
+    "--package",
+    workspace,
+    "--source",
+    sources.join(","),
+    "--config",
+    ORACLE_CONFIG,
+    "--seed",
+    String(seed),
+    "--pool",
+    "forks",
+    "--contexts",
+    String(contexts),
+    "--out",
+    out,
+    ...(only.length > 0 ? ["--only", only.join(",")] : []),
+  ];
+}
+
+export function planGapRun(root, workspace) {
+  const problems = [];
+  const sources = new Set();
+  for (const file of workspace.oracleFiles)
+    for (const property of readOracleFile(root, workspace.dir, file)) {
+      problems.push(
+        ...property.problems.map((problem) => `${file}: ${problem}`),
+      );
+      for (const entry of property.owns ?? []) sources.add(ownedSource(entry));
+    }
+  return {
+    oracleFiles: workspace.oracleFiles,
+    sources: [...sources].sort(),
+    problems,
+  };
+}
+
+export function parseGapArguments(argv) {
+  const separator = argv.indexOf("--");
+  const own = separator < 0 ? argv : argv.slice(0, separator);
+  const passed = separator < 0 ? [] : argv.slice(separator + 1);
+  const onlyIndex = passed.indexOf("--only");
+  return {
+    workspaces: own.filter((argument) => !argument.startsWith("-")),
+    only:
+      onlyIndex >= 0 && passed[onlyIndex + 1]
+        ? passed[onlyIndex + 1].split(",")
+        : [],
+  };
+}
+
+function runGapCheck(root, args, logFile) {
+  return new Promise((resolve) => {
+    const log = createWriteStream(logFile);
+    const child = spawn(process.execPath, [path.join(root, GAP_CLI), ...args], {
+      cwd: root,
+      shell: false,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    let doneLine = "";
+    let pending = "";
+    const take = (chunk) => {
+      log.write(chunk);
+      process.stdout.write(chunk);
+      pending += chunk.toString();
+      const lines = pending.split("\n");
+      pending = lines.pop() ?? "";
+      for (const line of lines)
+        if (line.startsWith("oracle-gaps: done ")) doneLine = line.trim();
+    };
+    child.stdout.on("data", take);
+    child.stderr.on("data", take);
+    child.on("close", (code) => {
+      log.end();
+      resolve({ exitCode: code ?? 1, doneLine });
+    });
+  });
+}
+
+function readReport(out) {
+  const file = path.join(out, "results.json");
+  return existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : undefined;
+}
+
+const contextCount = () =>
+  Number(process.env.ORACLE_GAPS_CONTEXTS) ||
+  Math.min(4, Math.max(2, availableParallelism() - 2));
+
+async function gateWorkspace(root, workspace, only) {
+  const plan = planGapRun(root, workspace);
+  const ledger = readWorkspaceLedgers(root, workspace);
+  const setupProblems = [
+    ...plan.problems,
+    ...ledger.problems,
+    ...(workspace.hasConfig ? [] : [`${ORACLE_CONFIG} is missing`]),
+    ...(plan.sources.length === 0 ? ["no oracle owns any source"] : []),
+  ];
+  if (setupProblems.length > 0) return { problems: setupProblems };
+  const out = mkdtempSync(path.join(tmpdir(), "core-oracle-gaps-"));
+  const logFile = path.join(out, "gate.log");
+  console.log(`oracle gaps ${workspace.dir}: output ${out}`);
+  const run = await runGapCheck(
+    root,
+    gapRunArguments({
+      workspace: workspace.dir,
+      sources: plan.sources,
+      seed: REPOSITORY_SEED,
+      out,
+      contexts: contextCount(),
+      only,
+    }),
+    logFile,
+  );
+  const verdict = judgeGapRun({
+    ...run,
+    report: readReport(out),
+    expected: plan,
+    ledger: ledger.gaps,
+    exploratory: only.length > 0,
+  });
+  console.log(
+    `oracle gaps ${workspace.dir}: ${verdict.judged} owned changes judged, ${verdict.noticed} noticed by a law, ${verdict.listed} open and listed, ${verdict.unlisted.length} open and unlisted`,
+  );
+  if (verdict.unlisted.length > 0) {
+    const skeletons = path.join(out, "unlisted-gaps.json");
+    writeFileSync(
+      skeletons,
+      `${JSON.stringify(verdict.unlisted.map(ledgerSkeleton), null, 2)}\n`,
+    );
+    console.log(
+      `oracle gaps ${workspace.dir}: each gap's directive is in ${path.join(out, "summary.md")}; rerun one with: bun run oracles:gaps ${workspace.dir} -- --only <id>`,
+    );
+    console.log(
+      `oracle gaps ${workspace.dir}: close each gap with a history, an observation or a law; an entry for one that cannot be closed starts from ${skeletons} and needs a law, a class, a reason and a reference`,
+    );
+  }
+  if (only.length > 0)
+    console.log(
+      `oracle gaps ${workspace.dir}: partial run, not a gate result; run without --only before calling a gap closed`,
+    );
+  return verdict;
+}
+
+async function main(argv) {
+  const { workspaces: wanted, only } = parseGapArguments(argv);
+  if (process.platform === "win32")
+    console.warn(
+      "oracle gaps: upstream does not supervise child processes on native Windows; run the gap check on Linux (CI or WSL)",
+    );
+  const all = oracleWorkspaces(repositoryRoot);
+  const unknown = wanted.filter((dir) => !all.some((one) => one.dir === dir));
+  if (unknown.length > 0) {
+    console.error(`oracle gaps: no oracle workspace at ${unknown.join(", ")}`);
+    return 1;
+  }
+  const selected =
+    wanted.length > 0 ? all.filter((one) => wanted.includes(one.dir)) : all;
+  if (selected.length === 0) {
+    console.error("oracle gaps: no oracle workspace found");
+    return 1;
+  }
+  let failed = false;
+  for (const workspace of selected) {
+    const verdict = await gateWorkspace(repositoryRoot, workspace, only);
+    for (const problem of verdict.problems)
+      console.error(`oracle gaps ${workspace.dir}: FAIL ${problem}`);
+    if (verdict.problems.length > 0) failed = true;
+    else console.log(`oracle gaps ${workspace.dir}: pass`);
+  }
+  return failed ? 1 : 0;
+}
+
+const isMain =
+  typeof process.argv[1] === "string" &&
+  import.meta.url === pathToFileURL(process.argv[1]).href;
+if (isMain) process.exit(await main(process.argv.slice(2)));

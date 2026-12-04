@@ -1,0 +1,440 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+import { afterEach, describe, expect, it } from "vitest";
+
+import { contractDigest } from "../../../scripts/lib/openspec-contracts.mjs";
+import {
+  changedSourceNotes,
+  listOracles,
+  verifyOracles,
+} from "../../../scripts/oracles/verify.mjs";
+
+const roots: string[] = [];
+
+afterEach(() => {
+  for (const root of roots.splice(0))
+    rmSync(root, { recursive: true, force: true });
+});
+
+const CONTRACT_BODY =
+  "Parsing MUST preserve exact units.\n\nA refund MUST name its gift.";
+const CONTRACT_ID = contractDigest("money", "Units Stay Exact", CONTRACT_BODY);
+const UNBOUND_BODY = "Nothing binds this section.";
+const UNBOUND_ID = contractDigest("money", "Proposed Only", UNBOUND_BODY);
+
+const contractSection = (id: string, name: string, body: string) =>
+  `<!-- prettier-ignore-start -->\n\n<a id="contract-${id}"></a>\n\n## ${name}\n\n<!-- BEGIN CONTRACT ${JSON.stringify({ id, name })} -->\n\n${body}\n\n<!-- END CONTRACT -->\n\n<!-- prettier-ignore-end -->\n`;
+
+const SPEC = `# Money
+
+## Purpose
+
+Fixture.
+
+## Requirements
+
+### Requirement: Units Stay Exact
+
+The platform MUST keep money as **checked integer** minor units and
+\`MUST NOT\` round silently.
+
+Every clause in \`openspec/contracts/money.md#contract-${CONTRACT_ID}\` MUST apply without exception.
+
+#### Scenario: A parse keeps every unit
+
+- WHEN an exact decimal is parsed
+- THEN every unit survives
+`;
+
+const ORACLE = (
+  overrides: {
+    id?: string;
+    statement?: string;
+    authority?: string;
+    owns?: string;
+  } = {},
+) => `import { oracleProperty } from "@tanstack/oracles";
+
+const owedUnits = () => 1;
+const driveParse = () => {};
+const checkUnits = () => ({ kind: "pass" });
+const amounts = [1, 2];
+
+oracleProperty({
+  id: "${overrides.id ?? "money.parse.exact"}",
+  law: {
+    statement: "${overrides.statement ?? "For every amount, the units survive a parse."}",
+    authority: ${
+      overrides.authority ??
+      '`openspec/specs/money/spec.md § Units Stay Exact :: "keep money as checked integer minor units"`'
+    },
+    limits: "Listed currencies only.",
+  },
+  owns: ${overrides.owns ?? '["src/money.ts#parse"]'},
+  histories: { enumerated: amounts },
+  model: owedUnits,
+  driver: driveParse,
+  check: checkUnits,
+});
+`;
+
+const COMPANION = `# Money units
+
+## What this oracle owns
+
+The parse.
+
+## The contract at a glance
+
+\`parse("1.00") // → 100\`
+
+## Where it is easy to get wrong
+
+Three-decimal currencies.
+
+## Laws
+
+\`money.parse.exact\`: units survive.
+
+## Model
+
+\`owedUnits\` counts digits.
+
+## Histories
+
+\`amounts\` lists the cases.
+
+## Driver and check
+
+\`driveParse\` calls the parser; \`checkUnits\` compares.
+
+## Limits
+
+Listed currencies only.
+`;
+
+type Files = Record<string, string>;
+
+function repository(overrides: Files = {}, removed: string[] = []) {
+  const root = mkdtempSync(path.join(os.tmpdir(), "oracle-structure-"));
+  roots.push(root);
+  const files: Files = {
+    "openspec/specs/money/spec.md": SPEC,
+    "openspec/contracts/money.md": `# money normative contract clauses\n\n${contractSection(CONTRACT_ID, "Units Stay Exact", CONTRACT_BODY)}\n${contractSection(UNBOUND_ID, "Proposed Only", UNBOUND_BODY)}`,
+    "docs/adr/0001-units.md":
+      "# ADR-0001\n\n**Status:** Accepted (2026-01-01).\n\n## Decision\n\nParsing must preserve exact units.\n",
+    "docs/adr/0002-draft.md":
+      "# ADR-0002\n\n**Status:** Proposed\n\n## Decision\n\nRound half up.\n",
+    "packages/auth/docs/adr/0003-as-built.md":
+      "# ADR 0003\n\n**Status:** Accepted\n\nThis record describes the code as it is and ratifies no product intent.\n\nAddresses carry no tenant.\n",
+    "openspec/changes/add-rounding/specs/money/spec.md":
+      "# Spec Delta\n\n## MODIFIED Requirements\n\n### Requirement: Units Stay Exact\n\nThe platform MUST round.\n\n#### Scenario: x\n\n- WHEN a\n- THEN b\n",
+    "packages/p/package.json": '{ "name": "p" }\n',
+    "packages/p/vitest.oracle.config.mjs": "export default {};\n",
+    "packages/p/src/money.ts": "export const parse = () => 1;\n",
+    "packages/p/tests/oracles/money.oracle.ts": ORACLE(),
+    "packages/p/tests/oracles/money.oracle.md": COMPANION,
+    ...overrides,
+  };
+  for (const file of removed) delete files[file];
+  for (const [file, content] of Object.entries(files)) {
+    const target = path.join(root, file);
+    mkdirSync(path.dirname(target), { recursive: true });
+    writeFileSync(target, content);
+  }
+  return root;
+}
+
+const withAuthority = (authority: string) =>
+  repository({
+    "packages/p/tests/oracles/money.oracle.ts": ORACLE({ authority }),
+  });
+
+const problemsOf = async (root: string) => (await verifyOracles(root)).problems;
+
+describe("a law's citation must lead to accepted text that still holds its quote", () => {
+  it("passes an oracle whose citation, companion and owned file all resolve", async () => {
+    expect(await problemsOf(repository())).toEqual([]);
+  });
+
+  it("finds a quote across a re-wrapped line and Markdown emphasis", async () => {
+    const root = withAuthority(
+      '`openspec/specs/money/spec.md § Units Stay Exact :: "checked integer minor units and MUST NOT round silently"`',
+    );
+    expect(await problemsOf(root)).toEqual([]);
+  });
+
+  it("finds a quote in the contract section the cited requirement binds", async () => {
+    const root = withAuthority(
+      '`openspec/specs/money/spec.md § Units Stay Exact :: "A refund MUST name its gift."`',
+    );
+    expect(await problemsOf(root)).toEqual([]);
+  });
+
+  it("accepts a bound contract section and an accepted ADR", async () => {
+    const root = withAuthority(
+      `[\`openspec/contracts/money.md#contract-${CONTRACT_ID} :: "Parsing MUST preserve exact units."\`, \`docs/adr/0001-units.md :: "Parsing must preserve exact units."\`].join("\\n")`,
+    );
+    expect(await problemsOf(root)).toEqual([]);
+  });
+
+  it("accepts an owner decision that names where it is recorded", async () => {
+    const root = withAuthority(
+      '"Decision by A. Owner (GitHub a-owner), 2026-12-04, recorded in https://github.com/Asymmetric-al/core/issues/2973: units stay exact."',
+    );
+    expect(await problemsOf(root)).toEqual([]);
+  });
+
+  it.each([
+    [
+      "a missing file",
+      '`openspec/specs/gone/spec.md § Units Stay Exact :: "x"`',
+      "cited file does not exist: openspec/specs/gone/spec.md",
+    ],
+    [
+      "text that only an active change proposes",
+      '`openspec/changes/add-rounding/specs/money/spec.md § Units Stay Exact :: "The platform MUST round."`',
+      "proposed text is not authority: openspec/changes/add-rounding/specs/money/spec.md",
+    ],
+    [
+      "a requirement heading that is gone",
+      '`openspec/specs/money/spec.md § Units Are Rounded :: "x"`',
+      'no requirement "Units Are Rounded" in openspec/specs/money/spec.md',
+    ],
+    [
+      "a contract section no accepted requirement binds",
+      `\`openspec/contracts/money.md#contract-${UNBOUND_ID} :: "Nothing binds this section."\``,
+      `no accepted requirement binds openspec/contracts/money.md#contract-${UNBOUND_ID}`,
+    ],
+    [
+      "an ADR that is not accepted",
+      '`docs/adr/0002-draft.md :: "Round half up."`',
+      "not an accepted decision record: docs/adr/0002-draft.md",
+    ],
+    [
+      "a record that ratifies no product intent",
+      '`packages/auth/docs/adr/0003-as-built.md :: "Addresses carry no tenant."`',
+      "not an accepted decision record: packages/auth/docs/adr/0003-as-built.md",
+    ],
+    [
+      "a quote the cited text no longer contains",
+      '`openspec/specs/money/spec.md § Units Stay Exact :: "round half up"`',
+      'quote not found in openspec/specs/money/spec.md § Units Stay Exact: "round half up"',
+    ],
+    [
+      "an owner decision with no record",
+      '"Decision by A. Owner (GitHub a-owner), 2026-12-04: units stay exact."',
+      "an owner decision must say where it is recorded",
+    ],
+    [
+      "a source that is no kind of accepted text",
+      '`packages/p/src/money.ts :: "parse"`',
+      "not a requirement, a bound contract section or a decision record: packages/p/src/money.ts",
+    ],
+    [
+      "a citation with no quote",
+      '"openspec/specs/money/spec.md § Units Stay Exact"',
+      'a citation reads <source> :: "<quoted clause>"',
+    ],
+  ])("refuses %s", async (_case, authority, message) => {
+    const problems = await problemsOf(withAuthority(authority));
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain(message);
+    expect(problems[0]).toContain("packages/p/tests/oracles/money.oracle.ts");
+  });
+});
+
+describe("an oracle file must be complete enough to follow", () => {
+  it("requires the law to be one sentence over its domain", async () => {
+    const root = repository({
+      "packages/p/tests/oracles/money.oracle.ts": ORACLE({
+        statement: "The parser works.",
+      }),
+    });
+    expect(await problemsOf(root)).toEqual([
+      'packages/p/tests/oracles/money.oracle.ts: money.parse.exact: the law must start "For every"',
+    ]);
+  });
+
+  it("requires every owned file to exist", async () => {
+    const root = repository({
+      "packages/p/tests/oracles/money.oracle.ts": ORACLE({
+        owns: '["src/gone.ts#parse"]',
+      }),
+    });
+    expect(await problemsOf(root)).toEqual([
+      "packages/p/tests/oracles/money.oracle.ts: money.parse.exact: owned file does not exist: src/gone.ts",
+    ]);
+  });
+
+  it("requires property ids to be unique across the repository", async () => {
+    const root = repository({
+      "packages/p/tests/oracles/second.oracle.ts": ORACLE(),
+      "packages/p/tests/oracles/second.oracle.md": COMPANION,
+    });
+    expect(await problemsOf(root)).toContain(
+      "packages/p/tests/oracles/second.oracle.ts: money.parse.exact: property id is already used by packages/p/tests/oracles/money.oracle.ts",
+    );
+  });
+
+  it("requires an oracle configuration in a workspace that holds oracle files", async () => {
+    const root = repository({}, ["packages/p/vitest.oracle.config.mjs"]);
+    expect(await problemsOf(root)).toContain(
+      "packages/p: oracle files but no vitest.oracle.config.mjs",
+    );
+  });
+
+  it("requires an oracle file to declare at least one property", async () => {
+    const root = repository({
+      "packages/p/tests/oracles/money.oracle.ts": "export const nothing = 1;\n",
+    });
+    expect(await problemsOf(root)).toContain(
+      "packages/p/tests/oracles/money.oracle.ts: no oracleProperty call",
+    );
+  });
+});
+
+describe("the companion file carries the prose the comment ban keeps out of the code", () => {
+  it("requires the companion", async () => {
+    const root = repository({}, ["packages/p/tests/oracles/money.oracle.md"]);
+    expect(await problemsOf(root)).toEqual([
+      "packages/p/tests/oracles/money.oracle.ts: companion packages/p/tests/oracles/money.oracle.md is missing",
+    ]);
+  });
+
+  it("requires each heading", async () => {
+    const root = repository({
+      "packages/p/tests/oracles/money.oracle.md": COMPANION.replace(
+        "## Limits",
+        "## Notes",
+      ),
+    });
+    expect(await problemsOf(root)).toEqual([
+      'packages/p/tests/oracles/money.oracle.md: missing heading "## Limits"',
+    ]);
+  });
+
+  it("requires every property id under Laws", async () => {
+    const root = repository({
+      "packages/p/tests/oracles/money.oracle.md": COMPANION.replace(
+        "`money.parse.exact`",
+        "The law",
+      ),
+    });
+    expect(await problemsOf(root)).toEqual([
+      'packages/p/tests/oracles/money.oracle.md: "## Laws" does not name `money.parse.exact`',
+    ]);
+  });
+
+  it.each([
+    ["Model", "`owedUnits`", "the model"],
+    ["Histories", "`amounts`", "the cases"],
+    ["Driver and check", "`driveParse`", "the driver"],
+    ["Driver and check", "`checkUnits`", "the check"],
+  ])("requires the %s section to name %s", async (heading, name, plain) => {
+    const root = repository({
+      "packages/p/tests/oracles/money.oracle.md": COMPANION.replace(
+        name,
+        plain,
+      ),
+    });
+    expect(await problemsOf(root)).toEqual([
+      `packages/p/tests/oracles/money.oracle.md: "## ${heading}" does not name ${name}`,
+    ]);
+  });
+});
+
+describe("the gap ledger is checked for form and for laws that exist", () => {
+  const ledger = (entry: Record<string, unknown>) =>
+    JSON.stringify({ version: 1, gaps: [entry] });
+  const entry = {
+    key: "src/money.ts#parse:binary-swap:x",
+    operator: "binary-swap",
+    original: "<",
+    replacement: "<=",
+    outcome: "not-infected",
+    law: "money.parse.exact",
+    class: "allowed-alternative",
+    reason: "Both agree.",
+    reference: "docs/adr/0001-units.md",
+  };
+
+  it("passes a well-formed entry", async () => {
+    const root = repository({
+      "packages/p/tests/oracles/money.oracle.gaps.json": ledger(entry),
+    });
+    expect(await problemsOf(root)).toEqual([]);
+  });
+
+  it("refuses a class outside the four", async () => {
+    const root = repository({
+      "packages/p/tests/oracles/money.oracle.gaps.json": ledger({
+        ...entry,
+        class: "equivalent",
+      }),
+    });
+    expect(await problemsOf(root)).toEqual([
+      "packages/p/tests/oracles/money.oracle.gaps.json: gap 1: class must be one of allowed-alternative, tool-limitation, owner-question, outside-limits, redundant-code",
+    ]);
+  });
+
+  it("requires an owner question to name its issue", async () => {
+    const root = repository({
+      "packages/p/tests/oracles/money.oracle.gaps.json": ledger({
+        ...entry,
+        class: "owner-question",
+      }),
+    });
+    expect(await problemsOf(root)).toEqual([
+      "packages/p/tests/oracles/money.oracle.gaps.json: gap 1: an owner-question entry must name the issue that asks it",
+    ]);
+  });
+
+  it("refuses an entry for a law no oracle declares", async () => {
+    const root = repository({
+      "packages/p/tests/oracles/money.oracle.gaps.json": ledger({
+        ...entry,
+        law: "money.gone",
+      }),
+    });
+    expect(await problemsOf(root)).toEqual([
+      "packages/p/tests/oracles/money.oracle.gaps.json: gap 1: no property money.gone in packages/p/tests/oracles/money.oracle.ts",
+    ]);
+  });
+});
+
+describe("the listing and the notes for a reviewer", () => {
+  it("lists each property with its law, citations, owned code and limits", async () => {
+    expect(await listOracles(repository())).toEqual([
+      {
+        file: "packages/p/tests/oracles/money.oracle.ts",
+        id: "money.parse.exact",
+        statement: "For every amount, the units survive a parse.",
+        authority: [
+          'openspec/specs/money/spec.md § Units Stay Exact :: "keep money as checked integer minor units"',
+        ],
+        owns: ["src/money.ts#parse"],
+        limits: "Listed currencies only.",
+      },
+    ]);
+  });
+
+  it("names a law whose cited file changed in the diff under review", async () => {
+    const notes = await changedSourceNotes(repository(), [
+      "openspec/specs/money/spec.md",
+      "packages/p/src/money.ts",
+    ]);
+    expect(notes).toContain(
+      "money.parse.exact cites openspec/specs/money/spec.md, which this diff changes: confirm the law still reads it correctly",
+    );
+  });
+
+  it("names an active change that modifies a cited requirement", async () => {
+    const notes = await changedSourceNotes(repository(), []);
+    expect(notes).toContain(
+      'money.parse.exact cites "Units Stay Exact", which the active change add-rounding modifies',
+    );
+  });
+});

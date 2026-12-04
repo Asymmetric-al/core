@@ -1,0 +1,537 @@
+# Design
+
+## Context
+
+### What was read
+
+- Upstream: the five skills, every document and all source of
+  `@tanstack/oracles` 0.0.1 and `@tanstack/eslint-plugin-oracles` 0.0.1 as
+  published, upstream `main` at `ba926fa` (2026-12-03), the announcement, the
+  website documents and the open issues.
+- Core: the OpenSpec index, configuration, accepted specs and bound contract
+  sections for the areas below, the accepted ADRs they rest on, the rulebooks,
+  the Vitest configuration, the runners, `ci.yml`, the preflight, the lint and
+  comment-ban rules, the skill system, and the code and tests of six candidate
+  areas.
+
+### State of the tool
+
+- 0.0.1 is the first release, published 2026-12-03, and calls itself a
+  preview. The published skills equal upstream `main` byte for byte. The
+  website documents are outlines; the skills carry the method.
+- Implemented today: `oracleProperty` (laws, generated, constructed, fixed and
+  enumerated histories, calibrations, reach, replay), the `oracle-gaps` gap
+  check and seven lint rules. Research only: agent-driven optimization, formal
+  tools, other languages.
+- Upstream tests Vitest 5 on Linux only. It has no CI recipe, no Bun guidance
+  and no run against ESLint 10 or TypeScript 6. Its adoption guide says to
+  verify a CI recipe before claiming enforcement.
+- The setup skill is wrong in two places against the code: the gap check does
+  not report TypeScript errors, and it does write a session directory
+  (`.oracle-gaps-<pid>/`) inside the package while it runs.
+
+### Compatibility, measured in a Linux clone of `develop` at `0b062bf7e`
+
+| Question               | Result                                                                                                                                                                                                                                            |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Install with Bun 1.4.3 | Three packages added, `lockfileVersion` stays 1, `verify:bun-lock-drift` and `verify:workspace-contract` pass. The gap check's own TypeScript 5.9.3 installs under an alias and leaves the root `tsc` alone.                                      |
+| Run under Vitest 5.0.5 | A trial oracle over `quoteGiftProcessingFee` registers 9 tests and passes in about 20 ms.                                                                                                                                                         |
+| Gap check              | Completes in 5 to 8 s for one 343-line source file: 166 changes tried, 51 in owned functions; 14 noticed by a law, 21 crashed production, 37 gaps in all. Exit status 0.                                                                          |
+| Gap check layout       | Works with a package-local `vitest.oracle.config.mjs` whose Vitest root is the package and which imports one shared factory at the root. It refuses a config outside the package and finds no oracle file through the root config from a package. |
+| File name              | `tests/oracles/<name>.oracle.ts` is collected by the oracle config and by the gap check, and is not listed by the root unit config.                                                                                                               |
+| Typecheck              | `packages/api`'s own `tsc --noEmit` (native compiler) covers `packages/api/tests/**` and passes with the oracle file in 2 s. The root program covers the shared factory. Central `tests/**` has no compile gate (#2732).                          |
+| Lint                   | The plugin loads under ESLint 10.13 with typescript-eslint 8.72 and TypeScript 6.0.3 and reports a planted raw `fc.assert`. Central `tests/**` is not linted in CI; workspace files are.                                                          |
+| Seeds                  | `ORACLE_SEED=<n>` makes the random campaign repeat exactly.                                                                                                                                                                                       |
+| Comment ratchet        | Passes with comment-free oracle files.                                                                                                                                                                                                            |
+
+Not measured yet: a law failing on purpose and its replay line, native
+Windows, hosted CI duration.
+
+### Constraints in Core
+
+- **Authority.** Accepted intent is `openspec/specs/**`, the contract sections
+  those requirements bind, accepted ADRs and recorded owner decisions. An
+  active change is proposed. Requirements have no identifiers: a requirement
+  is its `### Requirement:` heading, and contract digests change with every
+  amendment.
+- **Comments are banned** in TypeScript and JavaScript under `apps/`,
+  `packages/`, `scripts/`, `tests/`, `tooling/` and the root. A new file may
+  hold none. Upstream writes each oracle's law text as the file's opening
+  comment and short notes beside its parts. No upstream tool reads them.
+- **"Oracle" already means something.** The factory has an `oracle` route on
+  which its acceptance role corrects tests, and three existing files have
+  `oracle` in their names. The plugin's default file pattern would treat them
+  as oracle files.
+- **An instruction-system pull request leaves product code alone.** Accepted
+  requirement "Instruction-System Changes Are Verified Safely"
+  (`openspec/specs/agent-instruction-system/spec.md`).
+- **Pins.** Tests fix the Vitest include list, the preflight stage order and
+  count, the local test-discovery helper, the skill inventory and the size of
+  `AGENTS.md`.
+- **Shared machine.** Whole suites are CI's. Local checks are sized by the
+  change.
+
+### Where current tests are strong and weak
+
+Strong: tenant isolation and row security (190 real-stack files, the API
+contract sweep), CI structure, acceptance criteria per issue. Weak: pure logic
+is judged by a handful of chosen values; 35% of unit files replace modules with
+mocks; 406 read source text; nothing generates inputs; nothing but three
+hand-built mutant suites asks whether a test would notice a wrong answer.
+
+## Goals / Non-Goals
+
+Goals:
+
+- A law states an accepted requirement and can be traced to it by a check.
+- One agent can write, run, challenge and repair an oracle with root scripts.
+- A red result tells its reader which of five things is wrong and how to
+  replay it.
+- The cost stays small enough to run on every pull request.
+
+Non-goals are in `proposal.md`.
+
+## Decisions
+
+### D1. Exact pins, moved as one cohort
+
+`@tanstack/oracles` 0.0.1, `@tanstack/eslint-plugin-oracles` 0.0.1 and
+`fast-check` 4.11.0 are exact root development dependencies, as Core pins its
+other preview tools. An upgrade moves the two packages, the router skill's
+list of shipped skills, its audit record and the pin read by the drift test in
+one change, after a trial in a scratch checkout and a full gap run.
+
+Alternative rejected: `@latest`, as the upstream skills install. A preview
+whose gap check reads Vitest and Vite internals must not move by itself.
+
+### D2. Oracles live in the workspace that owns the code
+
+`<workspace>/tests/oracles/<name>.oracle.ts`, run by
+`<workspace>/vitest.oracle.config.mjs`, a three-line file that calls one
+shared factory at the root (`vitest.oracle.shared.mts`). The factory reuses
+the root configuration's plugins and aliases, sets the Vitest root to the
+workspace and includes only `tests/oracles/**/*.oracle.ts`. `owns` entries are
+relative to the workspace (`src/money/index.ts#parseMoneyToMinorUnits`).
+
+Why the workspace: its files are already compiled by the workspace's
+`typecheck` and linted by its `lint` in required CI; central `tests/**` has
+neither gate. The gap check also needs the Vitest root to be the package it is
+given.
+
+Why `.oracle.ts` and not `.oracle.test.ts`: the root configuration's
+`packages/auth/**/*.test.ts` pattern would collect an auth oracle into the
+unit suite with a random seed. A name the unit patterns cannot match keeps the
+suites apart by construction, with no exclusion to maintain and no edit to the
+root Vitest configuration. Upstream names this choice for this case.
+
+Alternative rejected: `tests/oracles/` at the root with `--package .`. It
+works, but it needs a new compile program, a new lint path and root-relative
+`owns`, and it puts the files where neither gate reaches today.
+
+Limit: logic that lives only in an app has no oracle home yet. Core's
+data-ownership rule already sends shared business logic to packages; an app
+oracle waits for a first case.
+
+### D3. Law text lives in strings and in a companion file; the comment ban stands
+
+- Each law's sentence, authority and limits are the `law` strings of its
+  `oracleProperty`. The model, driver, check and history source of each
+  property are named declarations, so prose can point at them.
+- The prose upstream puts in comments goes in `<name>.oracle.md` beside the
+  file, under fixed headings: what the oracle owns; the contract at a glance;
+  where it is easy to get wrong; the laws; the model; the histories; the
+  driver and the check; limits.
+- The structure check requires the companion, its headings, every property id
+  under "the laws", and every named model, driver, check and history source of
+  the oracle file under the heading that explains it. So each executable part
+  has prose that names it, and a renamed or added part fails the check until
+  the prose follows.
+- The rulebook tells authors and reviewers that in Core the "law block" and
+  the "prose beside each part" are the companion file, and that a law change
+  updates both files in one commit. A reviewer following the upstream review
+  skill reads both.
+
+This is a stated deviation from upstream's checklist item ORC-003, which asks
+for an opening comment and short notes beside the code.
+
+Alternative not taken: allow comments in `*.oracle.ts`. It matches upstream to
+the letter, but it changes a rule the owner set on 2026-11-22. It stays open
+as an owner option (Open Questions, Q2).
+
+### D4. A citation that a check can follow
+
+Each line of `law.authority` is one citation:
+
+- `openspec/specs/<capability>/spec.md § <Requirement heading> :: "<clause>"`
+- `openspec/contracts/<capability>.md#contract-<digest> :: "<clause>"`, valid
+  only while an accepted requirement binds that section
+- `<path to an ADR> :: "<clause>"`, valid only while the ADR's status line
+  says Accepted and the record does not say it ratifies no product intent
+- `Decision by <name> (GitHub <login>), <date>, <where it is recorded>: <rule>`
+
+`bun run verify:oracles` reads every oracle file with the TypeScript compiler
+API and Core's own requirement and contract parser
+(`scripts/lib/openspec-contracts.mjs`). It fails when a path is missing or
+lies under `openspec/changes/`, when a requirement heading is gone, when a
+contract section is not bound by an accepted requirement, when an ADR is not
+Accepted, when an owner decision names no record, or when the quoted clause is
+not in the cited text. Matching folds whitespace and ignores Markdown
+emphasis, code marks and list markers, so a re-wrapped paragraph still
+matches.
+
+What this check establishes, and what it does not: it is provenance. It shows
+that each law points at accepted text that still contains the words it rests
+on. It does not show that the law is a correct reading, and it cannot see an
+exception added elsewhere in the requirement. So the check also prints, for
+the diff under review, every law whose cited requirement, contract section or
+ADR changed anywhere in its text, and every active change whose delta
+modifies, removes or renames a cited requirement. Those lines go into the pull
+request for the reviewer; reconciling the law with changed text is a review
+duty, stated in the rulebook.
+
+Why a quote and not a hash: a hash of the whole requirement breaks on any
+edit, including ones the law does not rest on, which is the byte-pin pattern
+Core retired. A quoted clause reads its source and breaks only when that
+clause changes.
+
+`bun run verify:oracles -- --list` prints each property: id, law, citations,
+owned code and limits. That listing is the index; no generated catalog file is
+committed.
+
+### D5. Three commands
+
+| Command                                             | What it does                                                                                                                                               | What a pass establishes                                                                                                                              |
+| --------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `bun run test:oracles [workspace] [-- vitest args]` | Runs each workspace's oracle configuration with Vitest under the repository seed. `--explore` uses a random seed and a run multiplier and prints the seed. | Every law held on the fixed, constructed and seeded inputs. Nothing about inputs not tried, and nothing about sensitivity.                           |
+| `bun run oracles:gaps [workspace]`                  | Runs `oracle-gaps` per workspace over every file its oracles own, reads `results.json` and applies the ledger.                                             | The laws hold, and every change the tool made to owned code is noticed by a law or listed, with a class, a reason and its observed outcome, as open. |
+| `bun run verify:oracles`                            | The structure check of D3, D4 and D7. No test runs.                                                                                                        | Citations resolve; companions and ledgers are well formed.                                                                                           |
+
+All three are Node scripts under `scripts/oracles/` with unit tests. None
+needs a service, a login or a second agent.
+
+Replay. Upstream prints `vitest run -t …` with replay variables; run from the
+repository root that command finds no oracle file. The runner therefore prints
+a Core replay line under each failure, with the workspace and the same
+variables: `ORACLE_SEED=… ORACLE_PATH=… ORACLE_PROPERTY=… ORACLE_UNIT=… bun run
+test:oracles <workspace> -- -t '<pattern>'`. A task below proves it on a law
+made to fail on purpose.
+
+### D6. Fixed seeds for the gate, random seeds for exploration
+
+The routine run sets `ORACLE_SEED` to one repository value unless the caller
+sets it, so required CI is a function of the commit. Each oracle also declares
+its own `fixedSeeds`, constructed histories and fixed regressions; those are
+what the method counts as reach. Random exploration is
+`bun run test:oracles -- --explore`, run by an author while building an oracle
+and weekly in CI. A counterexample found there becomes a named `fixed` history
+before or with the repair.
+
+Alternative rejected: random seeds in required CI. A true counterexample
+would then fail an unrelated pull request and could not be reproduced by
+rerunning it.
+
+### D7. The gap gate reads results and a ledger
+
+`oracle-gaps` exits 0 for any completed run: with gaps open, with a law
+failing on unchanged code (a "provisional" report) and for a partial run. Its
+one coverage check is that some source has some owner. So the gate computes
+what it expects before it runs and compares afterwards.
+
+Expected, from the oracle files of the workspace: the oracle files, their
+property ids, and every source file an `owns` entry names. The gate always
+passes all of those sources; a caller cannot narrow them for a gate run.
+
+The gate fails unless all of these hold:
+
+1. exit status 0 and one `done completed` line;
+2. `results.json` has results and no `status` field;
+3. `provisional` is false, and no baseline file failed;
+4. the run was not partial (`--only`, `--sample`, `--diff-base`);
+5. every expected oracle file is in the baseline with tests passed and none
+   skipped, and no test is listed as nondeterministic;
+6. every expected source has at least one judged result that is not
+   `unowned` (upstream issue #75: a non-literal `owns` gives a clean empty
+   result);
+7. every result that is neither `killed` nor `unowned` nor probe-only matches
+   a ledger entry by key, operator, original text, replacement and observed
+   outcome or class;
+8. every ledger entry for a source in this run matches such a result.
+
+So a survivor that turns into a crash, a timeout or a setup error fails until
+someone looks, and an entry outlives neither its gap nor a change to it.
+Unit tests give the gate each failing shape from recorded results, including
+an omitted source and a survivor that became a crash.
+
+A ledger entry (`<workspace>/tests/oracles/gap-ledger.json`) has the mutant's
+`key`, `operator`, `original`, `replacement`, the observed `outcome`, the
+`law` id, a `reason` and one `class`:
+
+- `allowed-alternative`: the law permits both behaviors; cite the clause.
+- `tool-limitation`: a case upstream documents as its own (a guard that
+  narrowing makes constant, a synchronous loop); cite it.
+- `owner-question`: closing it needs a rule no accepted text states; cite the
+  issue that asks.
+- `outside-limits`: only inputs outside the law's stated limits expose it;
+  name them.
+
+There is no class for "equivalent" or "not worth it". An entry is an open gap
+that is reported, not a closed one; that is what upstream asks for a gap that
+can be neither killed nor removed. The count per workspace is printed on
+every run. Keys are stable across reformatting; a repeated statement gets a
+positional suffix, and a shift there fails condition 7 and asks for a look.
+
+The wrapper passes `--seed`, `--config`, `--pool forks` and a bounded
+`--contexts`, gives each run its own log and output directory and never uses
+the daemon for a gate.
+
+### D8. CI in two tiers, and a weekly look
+
+- **Required now.** One unconditional step in the existing `acceptance-tests`
+  job runs `bun run test:oracles`. The full preflight profile gains the same
+  stage. It is plain Vitest with fixed seeds and takes seconds.
+- **Advisory now.** A new workflow, `oracles.yml`, runs `bun run oracles:gaps`
+  on every pull request, merge-queue entry and `develop` push. Weekly it also
+  runs `bun run test:oracles -- --explore` and writes the seeds to the job
+  summary. It follows the API contract check's path: advisory first. It
+  becomes required when the owner rules so; the proposed condition is 30
+  consecutive completed runs on `develop` with no failure caused by the tool.
+  Promotion is an admin edit of branch protection, as it was for
+  `api-contract`.
+- `bun run verify:oracles` joins the `integrity` job and the preflight
+  verifiers.
+
+Alternative rejected: add the gap job to `ci-gate` at once. A 0.0.1 tool with
+open issues about internal errors under load would then be able to block every
+merge. The first measured run already shows why the gap check is the deeper
+tier: 21 of 37 gaps in the trial were crashes, which only a better driver
+closes.
+
+### D9. Lint
+
+The shared ESLint base gains the plugin's `recommended` preset with its file
+pattern narrowed to `**/tests/oracles/**/*.oracle.ts`, so the three existing
+files named `oracle` are untouched. Inline directives have no effect in oracle
+files; the bulk-suppression file must hold no `oracle/*` entry, and a test
+asserts that. The `production` preset (the form of a production probe) is
+enabled for a workspace when it first adds a probe; no oracle here needs one.
+
+### D10. Guidance: a rulebook, one routing row and one router skill
+
+- `docs/ai/rules/oracles.md` is Core's reconciliation of the upstream method:
+  when an oracle is the right tool, the authority rule, where files go, the
+  companion file, the commands, what each result establishes, the triage of a
+  red result, the ledger, and what to keep from existing tests.
+- `AGENTS.md` gains one row in the domain routing table. The upstream block
+  for instruction files is not pasted: it would exceed the file's size limit
+  and conflicts with Core in four places (`@latest` installs, "a big refactor
+  is fine", "the oracle is the review", and running only through the gap
+  check). The rulebook states Core's version of each.
+- One canonical skill, `oracles`, routes by task to the skill that ships in
+  the installed package: explore, design, review, evaluate a review, set up or
+  upgrade. It says: read the rulebook; then read
+  `node_modules/@tanstack/oracles/skills/<name>/SKILL.md` in full; in a
+  checkout with no `node_modules`, run `bun install --frozen-lockfile` first.
+- `tests/unit/docs/oracles-skill.test.ts` reads the installed package and
+  fails when the router's list differs from the skills the package ships or
+  when the installed version differs from the pin.
+
+Alternatives rejected: vendoring the skill bodies (they link to the package's
+`docs/` by relative path, and a copy drifts); five pointer skills, one per
+upstream skill (five more entries in a listing clients already truncate, and
+five copied descriptions to keep in step).
+
+How this reconciles the upstream trial: the explore skill starts by installing
+the package and asks a developer to approve each law. In Core the package is
+installed by this change, and approval is already given for laws that
+translate accepted requirements. The rulebook says so: a law with an accepted
+citation is adopted without asking; a law with none is a question for the
+owner and is not built.
+
+### D11. General instructions stop depending on the factory
+
+| Where                                                                                             | Today                                                                                                    | Change                                                                                                                                                                                                                                      |
+| ------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `docs/ai/rules/testing.md`, acceptance expectations                                               | Change "only in a factory round, when Ezra corrects it on the `oracle` route", or under a program record | The rule of the requirement "An Expectation Changes Only With Authority", for any contributor. The reason stays in the test's title or assertion message, as today. The factory route is named as the factory's way of doing it.            |
+| `docs/ai/rules/testing.md`                                                                        | Independence appears only as role separation                                                             | A paragraph "Independent expected results", from the requirement of that name                                                                                                                                                               |
+| `docs/ai/rules/testing.md`, preview smoke                                                         | "Claude should read/comment"                                                                             | "An agent reads and comments"                                                                                                                                                                                                               |
+| `docs/ai/rules/openspec.md`                                                                       | Delivery milestones described as factory events                                                          | Milestones rest on evidence; the factory records it when a factory runs                                                                                                                                                                     |
+| `docs/ai/rules/openspec-guardian.md`, `docs/ai/rules/async-qa-foreman.md`, `openspec/config.yaml` | Require spawning a background subagent that only two harnesses define                                    | Use the subagent where the harness has one. Otherwise run the same read-only checklist as a separate pass and report it as a self-check. A self-check never stands in for an independent review or for a second reviewer someone asked for. |
+
+Left alone, with reasons:
+
+- `scripts/archon-factory/**`, the Samson skill, `.codex/agents/**`: factory
+  files, correctly scoped.
+- "Independent review" in `docs/ai/rules/general.md` is undefined. It does not
+  name a factory, and its table is an owner decision of 2026-12-02. A proposed
+  definition is in Open Questions (Q4).
+- The `code-review` skill requires parallel subagents with no fallback. It is
+  vendored and explicit to its own use; recorded as a follow-up.
+
+### D12. What gets an oracle first, and what waits
+
+Chosen by accepted authority, harm of a defect, recurrence of fixes, and
+whether the code can be driven in process. Each row names only laws that
+accepted text decides; what it does not decide is a limit.
+
+| Oracle                        | Owns                                                                                                                                                  | Authority (accepted)                                                                                                                                                                                                                            | Laws                                                                                                                                                                                                                                                                                             | Model and boundary                                                                                                                                                                                                                                                                               |
+| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Money units (the pilot)       | `packages/api/src/money/index.ts#parseMoneyToMinorUnits` and the provider conversions                                                                 | ADR-0208 (Accepted): "Parsing must preserve exact units and reject invalid precision or values rather than silently round"                                                                                                                      | Exact units survive a parse of their exact decimal; more fraction digits than the currency has, and unknown codes, are refused; a provider amount converts back to the units it came from.                                                                                                       | Exact arithmetic on strings and big integers over every currency in the metadata. Direct calls. Does not establish Stripe's own tables or any stored column.                                                                                                                                     |
+| Gift processing-fee quote     | `packages/api/src/donate/fee-policy.ts#quoteGiftProcessingFee`                                                                                        | ADR-0118 (Accepted): the rate per method "in integer cents"; without the flags the charge is the posted gift; cover is a gross-up (its own figure: 100 becomes 103.30)                                                                          | The estimate is the stated rate on the charge to the cent, either rounding; ACH never above its cap; wallet as card; without cover the charge is the gift; with cover the charge less an estimate the rate allows is the gift.                                                                   | Allowed sets, because the ADR does not fix the rounding. Direct calls. Does not establish what Stripe settles, the SQL bounds or the fee line. The ADR's stale parts (a removed file, a dollar request shape) are not used.                                                                      |
+| Capability grants             | `packages/auth/capabilities/effective-capabilities.ts#resolveEffectiveCapabilities`, `#resolveAssignmentCapabilities`                                 | ADR-0210 (Accepted): "Resolve only applicable grant sources inside one current server-validated Tenant Authorization Context… Unrelated memberships never union implicitly"; `identity-and-access` tenant isolation; `platform-boundaries` care | A source of another tenant, a second assignment or an unknown subject grants nothing at all; the result is the union of what each source grants, whatever their order; `care.access` only through the member-care sub-role, never through tenant administration.                                 | A short table of stated grants and denials plus set algebra. It does not copy the bundle composition. Direct calls. Does not establish that the SQL resolver agrees; the real-stack parity suite does.                                                                                           |
+| Contribution effective values | `packages/api/src/admin/contribution-shared/effective-values.ts#deriveEffectiveContribution` (the adjustment fold used for gifts not yet on postings) | `contribution-operations`: "they MUST show the same canonical gift truth", "derive from the same corrected contribution truth"; ADR-CD-004 (Accepted): "CRM, Hub, detail and reporting consume the same effective fold"                         | The effective values do not depend on the order corrections were read in; the later confirmed correction of a field is the one in effect, later meaning the order the receipt reader already uses (creation time at the database's precision, then id); the original values come back unchanged. | A map of the latest value per field under that order, and relations between runs. Direct calls. Does not establish which rows each reader loads, nor the per-line posting model, which is SQL and which the ADR makes the target.                                                                |
+| Workflow dispatch ledger      | `packages/api/src/workflows/ledger.ts#requestWorkflowDispatch`, `#dispatchLedgerRequest`, `recovery.ts#runDispatchRecoveryScan`                       | `workflow-orchestration`: "Every request to hand work to workflow orchestration MUST be recorded in the shared product-owned workflow dispatch ledger"; "duplicate handoffs are prevented by the ledger status"; the envelope requirement       | One row per tenant and key; a dispatched row is not sent again; every send the dispatcher accepted is recorded on its row; a failed handoff is completed by a later scan; a rejected payload is never sent or stored; each envelope carries its row's tenant.                                    | A state model: per key, a status and the sends accepted. Real functions over an in-memory table that implements exactly the query chains used and refuses others, a scripted dispatcher and a controlled clock. Does not establish Postgres atomicity, the claim SQL or Inngest's dedupe window. |
+
+Two of these laws fail on unchanged production. Each is a finding, and each
+is repaired oracle first in its own pull request (see Migration Plan):
+
+- **Effective values depend on read order.** Two corrections stored in the
+  same millisecond tie in the TypeScript fold, which compares `Date` values,
+  while the database keeps microseconds and the receipt reader orders by full
+  creation time and then id
+  (`supabase/migrations/20261202020000_wp8b_2b_effective_view_and_readers.sql`).
+  Measured: `…00.000101Z` and `…00.000901Z` in the two orders give 202 and 101
+  cents. Readers order rows differently, so two surfaces can show different
+  values for one gift. Repair: order by creation time at full precision, then
+  id, as the receipt reader does.
+- **A send the ledger does not record.** A request that reuses the key of a
+  dead-lettered row calls the dispatcher; when the send succeeds the row stays
+  `dead_letter` and the caller is told `failed`
+  (`packages/api/src/workflows/ledger.ts:373-377` with `:206-212`). Repair:
+  record an accepted send on that row. What is sent does not change. Whether
+  such a key should be sendable at all is a narrower question for the owner
+  (Q1).
+
+Not asserted, because accepted texts disagree or are silent:
+
+- Who holds `contributions.run_refunds` and `contributions.use_provider_actions`.
+  The bound contribution contract says "not baseline finance staff"; ADR-0245
+  (Accepted 2026-11-30) says the starter Finance role includes approval.
+- What a `reversed` adjustment does, and whole-array replacement of
+  designation lines, which ADR-CD-004 now rules out for the target model.
+- Which of two corrections with the same creation time and id order wins
+  beyond agreement with the receipt reader.
+
+Waiting, and for what:
+
+| Candidate                                                                     | Why not now                                                                                                                                                                                              |
+| ----------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Money kernel, refunds' SQL commands, row security, sign-in limits             | SQL. The gap check changes TypeScript only.                                                                                                                                                              |
+| Contribution action authorization across the viewer, route and executor gates | Accepted, the most-fixed area, and next in line. A research probe found the viewer and executor gates disagree in 2,048 of 43,008 cases; that needs its own change, with the refund-holder text settled. |
+| Donor-visible money projections                                               | Accepted and valuable; after the above.                                                                                                                                                                  |
+| Missionary giving metrics, period arithmetic                                  | Month bucketing, comparison windows and rounding have no accepted statement. Two suspected defects need an owner rule first.                                                                             |
+| Mission Control CRM list paging and filters                                   | Completeness and filter meaning are proposed only. Two demonstrated findings are recorded as issues.                                                                                                     |
+| Safe return URLs                                                              | No accepted requirement states the origin rule; the records that do say they ratify no product intent.                                                                                                   |
+| Duplicate scoring, donor merge planners, fee metadata helpers                 | No production caller. An oracle would own dead code.                                                                                                                                                     |
+
+Known implementation gaps found on the way, recorded as issues and not
+changed here: the default correction-approval mode (the accepted contract says
+`one_approver` and notes the code has not caught up; provisioning also writes
+`no_approval_required`); the accepted "Gift Intake Begin Command" requirement
+names a database function a later migration drops.
+
+### D13. Reading a red result
+
+A failing law names its statement, its authority and a replay command. Before
+anything changes, the reader decides which of five is wrong:
+
+1. **The oracle's setup**: an import, a driver that calls the code wrongly.
+   Not a finding.
+2. **The observation**: the driver records the wrong fact or misses one.
+3. **The comparison**: the check accepts or rejects for the wrong reason; a
+   calibration settles it.
+4. **The model**: it encodes a rule the authority does not state, or misses
+   one it does.
+5. **The requirement or the code**: if the cited text decides the case, the
+   code is wrong; fix it oracle first (red on unchanged code, then the
+   smallest production change, then green, then the original defect as a
+   mutant that the oracle rejects). If the text does not decide it, it is an
+   owner question and the law states it as a limit.
+
+A crash, a timeout, a setup failure and a change that never ran are not
+kills, and none of them shows a law rejected anything. The wrapper reports
+them apart.
+
+### D14. Existing tests
+
+Nothing is removed. The example tests of the five owned areas keep the named
+cases their fix history earned; each oracle rebuilds those cases as fixed
+histories, so a future removal can be shown to lose nothing. The real-stack
+and API contract suites stay the only evidence for SQL and row security. The
+rulebook gives the rule for a later replacement: the obligation behind the
+test is a law, the oracle rejects the original defect, and only then does the
+test go.
+
+### D15. Cost as coverage grows
+
+Today: laws in milliseconds, gap runs in seconds per file. The multiplier is
+changes tried times oracle time, so each oracle file aims to finish in a few
+seconds and lowers `runs` before it drops a dimension. The workflow runs every
+oracle workspace while that stays under five minutes. Past that, it runs
+pull requests only for workspaces whose owned files or oracle files changed
+and keeps the full run on `develop` pushes and weekly. Turborepo tasks with
+caching are the step after that; they are not needed for five oracles.
+
+### D16. Naming and machines
+
+General text says "behavior oracle" or "oracle file" and "the factory's
+`oracle` route". Gap runs are for Linux: CI, WSL or a Linux checkout. On
+native Windows `test:oracles` runs; the gap wrapper warns that upstream does
+not supervise child processes there.
+
+## Risks / Trade-offs
+
+- **A preview tool.** The gap check reads Vitest and Vite internals and can
+  end in an internal error after an upgrade of either. Mitigation: exact pins,
+  the cohort rule, and the gap check outside the required gate until it has a
+  record.
+- **A wrong law looks like protection.** Mitigation: every law quotes its
+  clause, every law has a calibration, and each oracle gets a review with the
+  upstream review skill by a reader who starts from the requirement.
+- **The ledger could become a dump.** Mitigation: four classes only, each
+  needing evidence; the count is printed on every run; stale and changed
+  entries fail.
+- **Two statements of one requirement.** A law restates a clause in testable
+  form. Mitigation: the quote check, the changed-source lines for the diff,
+  and the review duty in the rulebook.
+- **Simulated stores.** The ledger oracle runs over an in-memory table. Its
+  companion says what that does not establish.
+- **High review class.** The work touches a required job, the local gate and
+  money code. Mitigation: three pull requests, each with one purpose.
+
+## Migration Plan
+
+Three pull requests, because an accepted requirement keeps product code out of
+an instruction-system pull request, and because the repairs deserve their own
+review:
+
+1. **Tooling, oracles and CI.** Pins, configuration, scripts with their
+   tests, the five oracles with every law that holds today, their companions
+   and ledgers, lint, the `acceptance-tests` step, the preflight stage, the
+   workflow, `docs/ci.md`, and this change. No product code, no instruction
+   file.
+2. **Guidance.** The rulebook, the routing row, the edits of D11, the router
+   skill with its mirrors and audit record, and the drift test. Stacked on the
+   first. No product code.
+3. **Repairs, oracle first.** For each of the two findings: a commit that
+   adds the failing law and its smallest history, then the production change.
+   Stacked on the first.
+
+Rollback is a revert of each; the repairs stand without the tool.
+
+## Open Questions
+
+For the owner. None blocks this change; each has a default that changes no
+product behavior beyond the two repairs above.
+
+- **Q1. May a dead-lettered dispatch be sent again when its key is reused?**
+  Today it is. The repair keeps that and makes the ledger say so. Refusing it
+  would be a behavior change and needs a ruling.
+- **Q2. Law text in comments.** Keep D3, or exempt `*.oracle.ts` from the
+  comment ban.
+- **Q3. When does the gap check become required?** Proposed: after 30
+  consecutive clean `develop` runs.
+- **Q4. A definition of "independent review".** Proposed wording is in the
+  research record; it would be an edit to `docs/ai/rules/general.md`.
+- **Q5. Who holds the refund and provider-action capabilities?** The bound
+  contract and ADR-0245 point different ways for the starter Finance role.
+  No law is built on either until one text governs.

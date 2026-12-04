@@ -38,6 +38,9 @@ yarn-error.log*
 .pnpm-debug.log*
 .turbo
 
+# the oracle gap check's session directory, present only while a run is active
+.oracle-gaps-*/
+
 # ad-hoc developer artifacts (never commit)
 *.log
 *.bak
