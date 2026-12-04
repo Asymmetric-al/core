@@ -1697,6 +1697,7 @@ async function replayReceipt(input: {
   requested: ReceiptDeliverySelection | null;
   snapshotContent: ReceiptSnapshotContentV1;
   check: (selection: ReceiptDeliverySelection) => Promise<string | null>;
+  validateDefer: (selection: ReceiptDeliverySelection) => Promise<void>;
   missingChoice: () => Promise<string | null>;
 }): Promise<ReceiptDeliveryOutcome | null> {
   const base = {
@@ -1756,6 +1757,7 @@ async function replayReceipt(input: {
     };
   }
   if (input.selection.choice === "defer") {
+    await input.validateDefer(input.selection);
     return runReceiptDelivery({ ...input, selection: input.selection });
   }
   const blocked = await input.check(input.selection);
@@ -2062,6 +2064,24 @@ export async function applyContributionCorrection(input: {
               }),
               check: (selection) =>
                 deliveryBlock(selection, detail.stagedGift?.id ?? null),
+              validateDefer: async (selection) => {
+                const context = await loadReceiptDeliveryContext({
+                  supabaseAdmin: input.supabaseAdmin,
+                  tenantId: input.tenantId,
+                  donorId: await receiptRecipientDonorId({
+                    supabaseAdmin: input.supabaseAdmin,
+                    tenantId: input.tenantId,
+                    stagedGiftId: detail.stagedGift?.id ?? null,
+                  }),
+                });
+                validateReceiptDeliverySelection({
+                  policy: context.policy,
+                  donor: context.donor,
+                  actorCapabilities: input.actorCapabilities ?? [],
+                  selection,
+                  firstReceiptNotGone: receiptNotGone,
+                });
+              },
               missingChoice: async () =>
                 missingChoiceRefusal({
                   affectedFields,
