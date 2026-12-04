@@ -520,6 +520,42 @@ describe.skipIf(!READY)(
       expect((await confirm(who, fresh)).status).toBe(410);
     });
 
+    it("presses and lands both links through the doorway only while the staff surface is mapped to the name they were issued for: after a move the press and the landing are refused and the address stays, and both work once the mapping comes back (issue 2671 carry item 10)", async () => {
+      const person = await staffWithPassword();
+      const who = browser();
+      await signIn(who, person.email, person.password);
+      const newEmail = address("moved");
+      const { current, fresh } = await requestChange(who, person, newEmail);
+      const moved = `n4-2c-d3-moved-${randomUUID().slice(0, 8)}.example.test`;
+      const move = (host: string) =>
+        f.admin.query(
+          "update private.core_surface_hosts set host = $1 where surface = 'staff'",
+          [host],
+        );
+      await move(moved);
+      try {
+        expect((await press(who, current)).status).toBe(410);
+      } finally {
+        await move(f.core.staff);
+      }
+      expect(await linkStatus(current)).toBe("issued");
+      expect((await press(who, current)).status).toBe(200);
+      const first = await confirm(who, current);
+      expect(await first.text()).toContain("One more step");
+      expect((await press(who, fresh)).status).toBe(200);
+      await move(moved);
+      try {
+        expect((await confirm(who, fresh)).status).toBe(410);
+      } finally {
+        await move(f.core.staff);
+      }
+      expect(await emailOf(person.user)).toBe(person.email);
+      const done = await confirm(who, fresh);
+      expect(done.status).toBe(200);
+      expect(await done.text()).toContain("Your sign-in e-mail is changed");
+      expect(await emailOf(person.user)).toBe(newEmail);
+    });
+
     it("never combines the links of two requests, and a newer request ends the older (D3 rules 1 and 3)", async () => {
       const person = await staffWithPassword();
       const who = browser();
