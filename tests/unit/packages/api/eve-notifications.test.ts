@@ -7,8 +7,11 @@ import {
   prepareEveNotificationEnvelope,
   renderEveDiscordNotification,
   resolveEveNotificationAttemptState,
+  sendEveNotificationEmail,
 } from "@asym/api/eve/notifications";
 import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { mailRpc } from "./email/mail-gateway-emulation";
 
 import type { EveEngineeringFinding } from "@asym/api/eve/engineering-monitors";
 import type { EveGovernanceSnapshot } from "@asym/api/eve/governance";
@@ -294,5 +297,197 @@ describe("Eve operator notifications", () => {
         }),
       );
     }
+  });
+});
+
+describe("Eve operator notifications by email go through the mail gateway", () => {
+  const recordId = "66666666-6666-4666-8666-666666666666";
+  const profileId = "77777777-7777-4777-8777-777777777777";
+  const key = `eve-notification/${"c".repeat(64)}`;
+  const sender = {
+    apiKey: "re_test_key",
+    fromEmail: "ops@example.test",
+    fromName: "Operations",
+    replyToEmail: null,
+  };
+  const recipient = {
+    tenantId: TENANT_ID,
+    profileId,
+    email: "admin@example.test",
+    displayName: "Administrator",
+    role: "tenant_admin" as const,
+    enabled: true,
+    optedOut: false,
+  };
+
+  function harness(suppressions: Array<{ suppression_type: string }> = []) {
+    const logs: Array<Record<string, unknown>> = [];
+    let clock = new Date(NOW);
+    const world = { logs, gift: () => undefined, now: () => clock };
+    const query = (result: unknown) => {
+      const chain: Record<string, unknown> = {};
+      chain.select = vi.fn(() => chain);
+      chain.eq = vi.fn(() => chain);
+      chain.ilike = vi.fn(() => chain);
+      chain.limit = vi.fn(() => {
+        const settled = Promise.resolve(result);
+        return {
+          maybeSingle: vi.fn(() => settled),
+          then: settled.then.bind(settled),
+        };
+      });
+      return chain;
+    };
+    const supabaseAdmin = {
+      from: vi.fn((table: string) => {
+        if (table === "donors") return query({ data: null, error: null });
+        if (table === "email_suppressions")
+          return query({ data: suppressions, error: null });
+        throw new Error(`Unexpected table: ${table}`);
+      }),
+      rpc: vi.fn(
+        async (name: string, args: Record<string, unknown>) =>
+          (await mailRpc(world, name, args)) ?? {
+            data: null,
+            error: { code: "42883", message: name },
+          },
+      ),
+    } as unknown as AdminSupabaseClient;
+    const record = {
+      id: recordId,
+      tenantId: TENANT_ID,
+      channel: "email" as const,
+      destinationClass: `platform-owner:${profileId}`,
+      envelope: prepareEveNotificationEnvelope({ finding, now: NOW }),
+      dedupeKey: "c".repeat(64),
+      idempotencyKey: key,
+      status: "sending" as const,
+      attemptCount: 0,
+      nextAttemptAt: NOW,
+      deliveryExpiresAt: "2026-07-18T15:30:00.000Z",
+      leaseToken: "88888888-8888-4888-8888-888888888888",
+    };
+    return {
+      logs,
+      advance: (minutes: number) => {
+        clock = new Date(clock.getTime() + minutes * 60_000);
+      },
+      send: (sendEmail: ReturnType<typeof vi.fn>) =>
+        sendEveNotificationEmail({
+          record,
+          recipient,
+          send: sendEmail as never,
+          sender,
+          supabaseAdmin,
+          now: () => clock,
+        }),
+    };
+  }
+
+  it("opens one delivery record for the notification and its recipient's profile, under the notification's key, before the call", async () => {
+    const mail = harness();
+    const sendEmail = vi.fn(async () => {
+      expect(mail.logs).toEqual([
+        expect.objectContaining({ status: "submitting" }),
+      ]);
+      return {
+        success: true,
+        messageId: "msg_notice",
+        correlationId: "corr",
+        recipientCount: 1,
+      };
+    });
+
+    const outcome = await mail.send(sendEmail);
+
+    expect(outcome).toMatchObject({ success: true, messageId: "msg_notice" });
+    expect(sendEmail).toHaveBeenCalledWith(
+      "re_test_key",
+      expect.objectContaining({
+        to: { email: "admin@example.test", name: "Administrator" },
+        idempotencyKey: key,
+      }),
+    );
+    expect(mail.logs).toEqual([
+      expect.objectContaining({
+        purpose: "operator_notification",
+        source_kind: "operator_notification",
+        source_id: recordId,
+        recipient_kind: "profile",
+        recipient_id: profileId,
+        idempotency_key: key,
+        status: "sent",
+      }),
+    ]);
+    expect(JSON.stringify(mail.logs)).not.toContain("admin@example.test");
+  });
+
+  it("does not mail an address the organization has suppressed, and records why", async () => {
+    const mail = harness([{ suppression_type: "bounce" }]);
+    const sendEmail = vi.fn();
+
+    const outcome = await mail.send(sendEmail);
+
+    expect(sendEmail).not.toHaveBeenCalled();
+    expect(outcome).toMatchObject({
+      success: false,
+      retryable: false,
+      suppressed: true,
+      responseClass: "consent_suppressed",
+      errorCode: "suppressed",
+    });
+    expect(mail.logs).toEqual([
+      expect.objectContaining({
+        purpose: "operator_notification",
+        status: "suppressed",
+        error_code: "suppressed",
+      }),
+    ]);
+  });
+
+  it("a call with no answer is retried as the claim's take-up: the retry waits past the claim's ten minutes and calls once more under the same key", async () => {
+    const mail = harness();
+    const sendEmail = vi
+      .fn()
+      .mockResolvedValueOnce({
+        success: false,
+        correlationId: "corr",
+        recipientCount: 1,
+        errors: [{ code: "unknown", message: "Resend request timed out" }],
+      })
+      .mockResolvedValueOnce({
+        success: true,
+        messageId: "msg_retry",
+        correlationId: "corr",
+        recipientCount: 1,
+      });
+
+    const first = await mail.send(sendEmail);
+    expect(first).toMatchObject({
+      success: false,
+      retryable: true,
+      responseClass: "provider_unanswered",
+    });
+    const attempt = resolveEveNotificationAttemptState({
+      attemptCount: 0,
+      maxAttempts: 3,
+      now: new Date(NOW),
+      outcome: first,
+      retryBaseSeconds: 60,
+    });
+    expect(attempt.status).toBe("retryable_failed");
+    expect(Date.parse(attempt.nextAttemptAt!)).toBeGreaterThan(
+      Date.parse(NOW) + 10 * 60_000,
+    );
+
+    mail.advance(11);
+    const second = await mail.send(sendEmail);
+
+    expect(second).toMatchObject({ success: true, messageId: "msg_retry" });
+    expect(sendEmail).toHaveBeenCalledTimes(2);
+    expect(sendEmail.mock.calls[1]![1]).toMatchObject({ idempotencyKey: key });
+    expect(mail.logs).toEqual([
+      expect.objectContaining({ status: "sent", retry_count: 1 }),
+    ]);
   });
 });
