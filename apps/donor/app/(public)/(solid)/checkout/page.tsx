@@ -106,8 +106,11 @@ async function CheckoutRequest({ searchParams }: CheckoutPageProps) {
     isHome: facts.isHome,
     sourceSiteId: link.sourceSiteId,
   });
+  const onCoreName = isCoreName(host);
   const email =
-    facts.isHome || surface === "donor_account" ? await signedInEmail() : null;
+    onCoreName && (facts.isHome || surface === "donor_account")
+      ? await signedInEmail()
+      : null;
   const checkout = (
     <CheckoutPageClient
       link={link}
@@ -115,7 +118,7 @@ async function CheckoutRequest({ searchParams }: CheckoutPageProps) {
       isHome={facts.isHome}
       homeHost={facts.homeHost}
       siteId={facts.siteId}
-      accountLinks={isCoreName(host)}
+      accountLinks={onCoreName}
       turnstileSiteKey={clientEnv.NEXT_PUBLIC_TURNSTILE_SITE_KEY ?? ""}
       signedInEmail={email}
     />
