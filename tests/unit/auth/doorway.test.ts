@@ -318,6 +318,24 @@ describe("AL-2671 N4 2a: the protected-action doorway (outbound-communications c
     expect(store.origin).not.toHaveBeenCalled();
   });
 
+  it("its direct refusal on an organization's name carries no-store, for GET, HEAD and POST (N5 part 2)", async () => {
+    const { selector } = newLinkSecrets();
+    const organization = { headers: { host: "www.hope-mission.org" } };
+    for (const response of [
+      await GET(request(selector, organization), route(selector)),
+      await HEAD(request(selector, organization)),
+      await POST(
+        request(selector, { ...organization, method: "POST", body: "csrf=x" }),
+        route(selector),
+      ),
+    ]) {
+      expect(response.status).toBe(404);
+      expect(response.headers.get("cache-control")).toBe("no-store");
+      expect(await response.text()).toBe("");
+    }
+    expect(store.press).not.toHaveBeenCalled();
+  });
+
   it("refuses a press on a Core host or surface other than the stored link's, or of no stored link, before it presses (N5 part 2)", async () => {
     for (const stored of [
       null,

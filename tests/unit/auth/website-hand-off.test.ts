@@ -74,7 +74,11 @@ describe("the return URL is checked raw, before parsing", () => {
     RETURN,
     `${RETURN}?campaign=spring`,
     `https://${A_NAME}/`,
-    `https://${A_NAME}/workers/miss-001`,
+    `https://${A_NAME}/privacy`,
+    `https://${A_NAME}/terms`,
+    `https://${A_NAME}/cookies`,
+    `https://${A_NAME}/help/about`,
+    `https://${A_NAME}/checkout?fund_id=40000000-0000-0000-0000-000000000001`,
   ])("accepts the public document %s", (raw) => {
     expect(handOff.publicReturnUrl(raw)).toBe(raw);
   });
@@ -112,6 +116,14 @@ describe("the return URL is checked raw, before parsing", () => {
       `https://${A_NAME}/about-us.segments/_tree.segment`,
     ],
     ["nothing", ""],
+    ["the reserved /lang", `https://${A_NAME}/lang`],
+    ["a page under /lang", `https://${A_NAME}/lang/fr`],
+    ["the reserved /maplibre", `https://${A_NAME}/maplibre/style.json`],
+    ["a worker profile", `https://${A_NAME}/workers/miss-001`],
+    ["the reserved /funds", `https://${A_NAME}/funds/1`],
+    ["the reserved /care", `https://${A_NAME}/care`],
+    ["the /home redirect", `https://${A_NAME}/home`],
+    ["a page under /give", `https://${A_NAME}/give/abc`],
   ])("refuses %s", (_label, raw) => {
     expect(handOff.publicReturnUrl(raw)).toBeNull();
   });
