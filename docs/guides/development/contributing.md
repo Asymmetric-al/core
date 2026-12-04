@@ -449,9 +449,8 @@ const supabase = createClient(); // Sync
 ## Getting Help
 
 1. **Check docs**: Start with [Architecture overview](../architecture/overview.md) and [Technical decisions](../architecture/technical-decisions.md)
-2. **Mock data**: See [Mock data](./mock-data.md) for demo data and migration guide
-3. **Search codebase**: Look for similar patterns in existing code
-4. **Ask questions**: Don't hesitate to ask if stuck
+2. **Search codebase**: Look for similar patterns in existing code
+3. **Ask questions**: Don't hesitate to ask if stuck
 
 ---
 
@@ -471,4 +470,3 @@ const supabase = createClient(); // Sync
 | UI components | `@asym/ui/components/shadcn/[component]` |
 | Class merging | `@asym/ui/lib/utils` (`cn`)              |
 | Features      | `@/features/[feature]`                   |
-| Mock data     | `@/lib/mock-data`                        |

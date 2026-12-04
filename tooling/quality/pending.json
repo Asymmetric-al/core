@@ -623,12 +623,6 @@
   },
   {
     "rule": "anti-slop/no-unsafe-dictionary-type",
-    "workspace": "packages/mock-data",
-    "task": "RS-packages-mock-data",
-    "count": 1
-  },
-  {
-    "rule": "anti-slop/no-unsafe-dictionary-type",
     "workspace": "packages/ui",
     "task": "RS-packages-ui",
     "count": 35
@@ -740,12 +734,6 @@
     "workspace": "packages/missionary",
     "task": "RS-packages-missionary",
     "count": 237
-  },
-  {
-    "rule": "anti-slop/require-readable-spacing",
-    "workspace": "packages/mock-data",
-    "task": "RS-packages-mock-data",
-    "count": 23
   },
   {
     "rule": "anti-slop/require-readable-spacing",
@@ -869,12 +857,6 @@
   },
   {
     "rule": "anti-slop/require-safety-comment-for-type-assertion",
-    "workspace": "packages/mock-data",
-    "task": "RS-packages-mock-data",
-    "count": 4
-  },
-  {
-    "rule": "anti-slop/require-safety-comment-for-type-assertion",
     "workspace": "packages/ui",
     "task": "RS-packages-ui",
     "count": 221
@@ -985,12 +967,6 @@
     "workspace": "packages/missionary",
     "task": "RS-packages-missionary",
     "count": 52
-  },
-  {
-    "rule": "eslint/curly",
-    "workspace": "packages/mock-data",
-    "task": "RS-packages-mock-data",
-    "count": 5
   },
   {
     "rule": "eslint/curly",
@@ -1339,12 +1315,6 @@
     "workspace": "packages/missionary",
     "task": "RS-packages-missionary",
     "count": 9
-  },
-  {
-    "rule": "eslint/no-nested-ternary",
-    "workspace": "packages/mock-data",
-    "task": "RS-packages-mock-data",
-    "count": 1
   },
   {
     "rule": "eslint/no-nested-ternary",
@@ -1886,12 +1856,6 @@
     "workspace": "packages/lib",
     "task": "RS-packages-lib",
     "count": 1
-  },
-  {
-    "rule": "import/first",
-    "workspace": "packages/mock-data",
-    "task": "RS-packages-mock-data",
-    "count": 3
   },
   {
     "rule": "import/first",
@@ -3312,12 +3276,6 @@
   },
   {
     "rule": "typescript/no-unsafe-type-assertion",
-    "workspace": "packages/mock-data",
-    "task": "RS-packages-mock-data",
-    "count": 4
-  },
-  {
-    "rule": "typescript/no-unsafe-type-assertion",
     "workspace": "packages/ui",
     "task": "RS-packages-ui",
     "count": 138
@@ -3990,12 +3948,6 @@
   },
   {
     "rule": "unicorn/no-useless-undefined",
-    "workspace": "packages/mock-data",
-    "task": "RS-packages-mock-data",
-    "count": 1
-  },
-  {
-    "rule": "unicorn/no-useless-undefined",
     "workspace": "packages/ui",
     "task": "RS-packages-ui",
     "count": 7
@@ -4082,12 +4034,6 @@
     "workspace": "packages/missionary",
     "task": "RS-packages-missionary",
     "count": 2
-  },
-  {
-    "rule": "unicorn/numeric-separators-style",
-    "workspace": "packages/mock-data",
-    "task": "RS-packages-mock-data",
-    "count": 27
   },
   {
     "rule": "unicorn/numeric-separators-style",
