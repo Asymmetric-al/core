@@ -426,7 +426,6 @@ describe("ci-integration workflow contract", () => {
   it("bounds the AL-2675 steps by their measured times, inside the job's limit", () => {
     const job = W.loadWorkflowJobs(WORKFLOW_PATH)["test-e2e"]!;
     const jobLimit = W.jobTimeoutMinutes(job);
-    // D-18 / #2874 item 36: normal runs take 24-29m; 45m leaves headroom for slower runners without extending any step.
     expect(jobLimit, "test-e2e job timeout in minutes").toBeGreaterThan(0);
     const steps = W.allSteps(job);
     for (const [index, step] of steps.entries()) {

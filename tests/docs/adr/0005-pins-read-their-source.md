@@ -90,11 +90,16 @@ Record D-18 lets the change update the frozen suites in the same change.
    the tracked file, on changed counts and on broken files instead of matching
    literal text.
 
-Workflow checks read the parsed YAML and assert the invariant the value
-serves. Check that the job timeout leaves room for timed steps and that
-the parsed graph contains the required `needs:` edges. Use the command or
-action to identify a step when its display name can change. Keep each
-invariant in the check that owns it.
+10. **Workflow values are read from the parsed workflow (#2965).** In
+    `tests/unit/scripts/ci-integration-workflow.contract.test.ts` the
+    `test-e2e` job's 45-minute literal becomes a check that each step with its
+    own `timeout-minutes` is at most half the job's, and the text `needs:` pins
+    on `test-e2e`, `integration-gate` and `e2e-gate` are deleted; the parsed
+    checks in `ci-build-policy.test.ts` and
+    `ci-self-hosted-workflow-mutations.test.ts` own those edges, and the
+    45-minute deadline stays in the #2158 acceptance and
+    `deployment-discipline.test.ts`. A workflow check finds a step by its
+    command or action when its display name can change.
 
 ## What stays
 

@@ -2301,7 +2301,7 @@
   "tests/unit/scripts/ci-build-policy.test.ts": 8,
   "tests/unit/scripts/ci-build.test.ts": 12,
   "tests/unit/scripts/ci-gate-comment.test.ts": 2,
-  "tests/unit/scripts/ci-integration-workflow.contract.test.ts": 99,
+  "tests/unit/scripts/ci-integration-workflow.contract.test.ts": 98,
   "tests/unit/scripts/ci-preflight.contract.test.ts": 20,
   "tests/unit/scripts/ci-self-hosted-workflow-mutations.test.ts": 74,
   "tests/unit/scripts/cms-media-remote-pattern.test.ts": 3,
