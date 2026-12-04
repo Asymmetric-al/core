@@ -19,6 +19,7 @@ import {
   serviceClient,
   type MailSide,
 } from "./wp8b-3-p3-harness";
+import { evaluateEmailConsentRecord } from "../../../../packages/api/src/email/consent";
 import {
   deliverMail,
   mailClient,
@@ -52,7 +53,11 @@ describe.skipIf(!ADMIN_URL)(
       p.calls.filter((c) =>
         String(c.options.idempotencyKey ?? "").includes(s.tenant),
       );
-    const testSend = (s: MailSide, asker: string): MailSubmission => {
+    const testSend = (
+      s: MailSide,
+      asker: string,
+      email = s.email,
+    ): MailSubmission => {
       const request = randomUUID();
       return {
         tenantId: s.tenant,
@@ -62,7 +67,7 @@ describe.skipIf(!ADMIN_URL)(
         recipient: {
           kind: "typed",
           id: asker,
-          email: s.email,
+          email,
           name: null,
           donorId: null,
         },
@@ -75,6 +80,29 @@ describe.skipIf(!ADMIN_URL)(
           text: "Resend integration is active",
         }),
       };
+    };
+
+    const login = async (email: string) => {
+      const user = randomUUID();
+      users.push(user);
+      await db.query(
+        "INSERT INTO auth.users (id, email, email_confirmed_at) VALUES ($1, $2, now())",
+        [user, email],
+      );
+      await db.query(
+        "INSERT INTO public.profiles (id, email) VALUES ($1, $2) ON CONFLICT (id) DO NOTHING",
+        [user, email],
+      );
+      return user;
+    };
+    const linkAccount = async (tenant: string, user: string, donor: string) => {
+      await db.query(
+        `INSERT INTO public.account_links (tenant_id, user_id, party_id, linked_via)
+         SELECT d.tenant_id, $2, d.party_id, 'account_claim'
+           FROM public.donors AS d
+          WHERE d.tenant_id = $1 AND d.id = $3`,
+        [tenant, user, donor],
+      );
     };
 
     beforeAll(async () => {
@@ -236,6 +264,152 @@ describe.skipIf(!ADMIN_URL)(
         errorCode: "do_not_contact",
       });
     });
+
+    it.each([
+      ["surrounding spaces", (email: string) => `  ${email.toUpperCase()} `],
+      [
+        "full-width letters",
+        (email: string) =>
+          email.replace(/[!-~]/g, (c) =>
+            String.fromCharCode(c.charCodeAt(0) + 0xfee0),
+          ),
+      ],
+    ])(
+      "a test send to an address whose donor holds it with %s and asked for no contact makes no call",
+      async (_, stored) => {
+        const s = await side("TestSendStored");
+        await db.query(
+          "UPDATE public.donors SET email = $2, do_not_contact = true WHERE id = $1",
+          [s.donor, stored(s.email)],
+        );
+        const p = provider();
+        const outcome = await deliverMail(
+          mailClient(serviceClient(ADMIN_URL)),
+          testSend(s, randomUUID()),
+          mailDeps(ADMIN_URL, p.send),
+        );
+        expect(p.calls).toHaveLength(0);
+        expect(outcome).toMatchObject({
+          called: false,
+          status: "suppressed",
+          errorCode: "do_not_contact",
+        });
+      },
+    );
+
+    it("a test send to a login's address, whose donor has no address of its own and is linked through the login's account link and asked for no contact, makes no call", async () => {
+      const s = await side("TestSendLinked");
+      const user = await login(s.email);
+      await db.query(
+        "UPDATE public.donors SET email = NULL, do_not_contact = true WHERE id = $1",
+        [s.donor],
+      );
+      await linkAccount(s.tenant, user, s.donor);
+      const p = provider();
+      const outcome = await deliverMail(
+        mailClient(serviceClient(ADMIN_URL)),
+        testSend(s, randomUUID()),
+        mailDeps(ADMIN_URL, p.send),
+      );
+      expect(p.calls).toHaveLength(0);
+      expect(outcome).toMatchObject({
+        called: false,
+        status: "suppressed",
+        errorCode: "do_not_contact",
+      });
+    });
+
+    it("a test send to a login whose only donor is in another organization is not refused, and its answer and consent record are those of an address with no donor", async () => {
+      const s = await side("TestSendHere");
+      const elsewhere = await side("TestSendElsewhere");
+      const address = `p3-login-${s.tenant.slice(0, 8)}@example.test`;
+      const user = await login(address);
+      await db.query(
+        "UPDATE public.donors SET profile_id = $2, do_not_contact = true, do_not_email = true WHERE id = $1",
+        [elsewhere.donor, user],
+      );
+      await linkAccount(elsewhere.tenant, user, elsewhere.donor);
+      const p = provider();
+      const send = (to: string) =>
+        deliverMail(
+          mailClient(serviceClient(ADMIN_URL)),
+          testSend(s, randomUUID(), to),
+          mailDeps(ADMIN_URL, p.send),
+        );
+      const answer = (outcome: Awaited<ReturnType<typeof send>>) => ({
+        called: outcome.called,
+        status: outcome.status,
+        errorCode: outcome.errorCode,
+        errorMessage: outcome.errorMessage,
+        consent: outcome.consent,
+      });
+      const linked = answer(await send(address));
+      const nobody = answer(
+        await send(`p3-nobody-${s.tenant.slice(0, 8)}@example.test`),
+      );
+      expect(p.calls).toHaveLength(2);
+      expect(linked).toEqual(nobody);
+      expect(linked).toMatchObject({
+        called: true,
+        status: "sent",
+        consent: {
+          allowed: true,
+          flags: {
+            donor_found: false,
+            do_not_contact: false,
+            do_not_email: false,
+          },
+        },
+      });
+      const records = await recordsOf(db, s.tenant);
+      expect(records).toHaveLength(2);
+      expect(records[0]!.consent).toEqual(records[1]!.consent);
+    });
+
+    it.each([
+      [
+        "held with surrounding spaces",
+        async (s: MailSide) => {
+          await db.query(
+            "UPDATE public.donors SET email = $2, do_not_email = true WHERE id = $1",
+            [s.donor, `  ${s.email.toUpperCase()} `],
+          );
+        },
+      ],
+      [
+        "linked through the login's account link",
+        async (s: MailSide) => {
+          const user = await login(s.email);
+          await db.query(
+            "UPDATE public.donors SET email = NULL, do_not_email = true WHERE id = $1",
+            [s.donor],
+          );
+          await linkAccount(s.tenant, user, s.donor);
+        },
+      ],
+    ])(
+      "for marketing, a typed address whose donor is %s and opted out of e-mail is refused for the opt-out",
+      async (_, arrange) => {
+        const s = await side("Marketing");
+        await arrange(s);
+        const record = await evaluateEmailConsentRecord({
+          supabaseAdmin: serviceClient(ADMIN_URL) as never,
+          tenantId: s.tenant,
+          email: s.email,
+          everyDonorAtAddress: true,
+          messageType: "marketing",
+        });
+        expect(record).toMatchObject({
+          allowed: false,
+          reason: "do_not_email",
+          flags: {
+            donor_found: true,
+            do_not_email: true,
+            do_not_contact: false,
+          },
+        });
+      },
+    );
 
     it.each([
       [0, "pending"],
