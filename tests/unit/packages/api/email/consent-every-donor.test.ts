@@ -173,6 +173,37 @@ describe("evaluateEmailConsent for a typed address: every donor of the organizat
     ).toEqual({ allowed: false, reason: "do_not_contact" });
   });
 
+  it.each([
+    ["the address read sees the flag and the account-link read does not", true],
+    [
+      "the account-link read sees the flag and the address read does not",
+      false,
+    ],
+  ])(
+    "refuses when two reads return the same donor with different flags: %s",
+    async (_order, flaggedFirst) => {
+      const tables = {
+        ...LINKED_LOGIN,
+        donors: [
+          donor({
+            email: KEY,
+            email_normalized: KEY,
+            party_id: "party-1",
+            do_not_contact: flaggedFirst,
+          }),
+        ],
+      };
+      let donorReads = 0;
+      const optOutMidway = (table: string) => {
+        if (table !== "donors" || (donorReads += 1) > 1) return;
+        tables.donors[0]!.do_not_contact = !flaggedFirst;
+      };
+      expect(
+        await typedSend(tables, "transactional", { afterRead: optOutMidway }),
+      ).toEqual({ allowed: false, reason: "do_not_contact" });
+    },
+  );
+
   it("joins the flags of every donor found with OR: a donor at the address who allows mail does not hide a linked donor who refused", async () => {
     expect(
       await typedSend({
