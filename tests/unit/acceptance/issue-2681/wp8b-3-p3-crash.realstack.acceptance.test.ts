@@ -17,7 +17,6 @@ import {
 } from "./wp8b-3-p3-harness";
 import { runMailPart } from "../../../../packages/api/src/email/mail-part";
 import { sendStagedGiftReceipt } from "../../../../packages/api/src/giving/receipts";
-
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
@@ -204,6 +203,68 @@ describe.skipIf(!ADMIN_URL)(
         error_code: "not_taken_up",
       });
       expect((await giftReceipt(db, s.gift)).receipt_status).toBe("pending");
+    });
+
+    it("F2: a receipt opened, then its gift refunded in full, is not called at take-up; a pending record leaves the sweep as not_sent and a submitting one as unknown, both gift_refunded; the gift keeps its own status, and the staff send keeps its rule", async () => {
+      const s = await side("RefundedPending");
+      const record = await ended(s);
+      await age(record.id, "pending", 5, null);
+      const t = await side("RefundedSubmitting");
+      const second = await ended(t);
+      await age(second.id, "submitting", 60, 30);
+      await db.query(
+        "UPDATE public.staged_gifts SET status = 'refunded' WHERE id = ANY($1::uuid[])",
+        [[s.gift, t.gift]],
+      );
+      const receipts = [
+        await giftReceipt(db, s.gift),
+        await giftReceipt(db, t.gift),
+      ];
+      const p = provider();
+      await mailPart(mailDeps(ADMIN_URL, p.send));
+      expect(callsFor(p, s)).toHaveLength(0);
+      expect(callsFor(p, t)).toHaveLength(0);
+      expect(await recordsOf(db, s.tenant)).toMatchObject([
+        {
+          id: record.id,
+          status: "not_sent",
+          error_code: "gift_refunded",
+          idempotency_key: record.idempotency_key,
+        },
+      ]);
+      expect(await recordsOf(db, t.tenant)).toMatchObject([
+        { id: second.id, status: "unknown", error_code: "gift_refunded" },
+      ]);
+      const gifts = await db.query(
+        "SELECT status FROM public.staged_gifts WHERE id = ANY($1::uuid[])",
+        [[s.gift, t.gift]],
+      );
+      expect(gifts.rows).toEqual([
+        { status: "refunded" },
+        { status: "refunded" },
+      ]);
+      expect([
+        await giftReceipt(db, s.gift),
+        await giftReceipt(db, t.gift),
+      ]).toEqual(receipts);
+      const again = provider();
+      await mailPart(mailDeps(ADMIN_URL, again.send));
+      expect(callsFor(again, s)).toHaveLength(0);
+      expect(callsFor(again, t)).toHaveLength(0);
+      const staffAfterUnknown = provider();
+      const unknown = await send(
+        t,
+        mailDeps(ADMIN_URL, staffAfterUnknown.send),
+      );
+      expect(unknown.status).toBe("unknown");
+      expect(staffAfterUnknown.calls).toHaveLength(0);
+      const staff = provider([accepted()]);
+      const answer = await send(s, mailDeps(ADMIN_URL, staff.send));
+      expect(answer.status).toBe("sent");
+      expect(staff.calls).toHaveLength(1);
+      expect(staff.calls[0]!.options.idempotencyKey).toBe(
+        `${record.idempotency_key}/after/${record.id}`,
+      );
     });
 
     it("p3-crash (Q2), a changed address: the rebuilt request is not the stored one, so nothing is called, the record becomes unknown and the gift stays pending", async () => {

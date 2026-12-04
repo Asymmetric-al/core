@@ -503,6 +503,66 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
     });
   });
 
+  it("F2: at take-up a line-based gift that is not posted, or a refunded gift of either format, makes no call; the claim takes the record out of the sweep with a code that says why, and nothing past the gift is read or written", async () => {
+    const cases = [
+      [
+        { intake_format: "line_based", status: "ready_to_post" },
+        "gift_not_posted",
+      ],
+      [{ intake_format: "line_based", status: "refunded" }, "gift_refunded"],
+      [{ intake_format: "legacy_header", status: "refunded" }, "gift_refunded"],
+    ] as const;
+    for (const [gift, code] of cases) {
+      const client = recordingClient([sweepRow({})], {
+        tables: {
+          staged_gifts: {
+            id: GIFT,
+            tenant_id: TENANT,
+            donation_id: "d",
+            donor_id: DONOR,
+            amount: 2500,
+            currency: "usd",
+            ...gift,
+          },
+        },
+        answers: {
+          mail_delivery_claim: {
+            id: RECORD,
+            claimed: false,
+            withheld: true,
+            status: "not_sent",
+            error_code: code,
+          },
+        },
+      });
+      sendEmailMock.mockReset();
+      const result = await underAdmin(client);
+      expect(sendEmailMock).not.toHaveBeenCalled();
+      expect(client.rpcs.slice(1)).toEqual([
+        [
+          "mail_delivery_claim",
+          {
+            p_tenant_id: TENANT,
+            p_id: RECORD,
+            p_request_digest: "",
+            p_withhold: code,
+          },
+        ],
+      ]);
+      expect(writesOf(client)).toEqual([]);
+      expect(unique(client.reads.map((read) => read.table))).toEqual([
+        "staged_gifts",
+      ]);
+      expect(result).toMatchObject({
+        listed: 1,
+        called: 0,
+        withheld: 1,
+        abandoned: 0,
+        failures: 0,
+      });
+    }
+  });
+
   it("a sweep the database refuses is reported as the part's error, and nothing is called", async () => {
     const client = {
       rpc: vi.fn(async () => ({
