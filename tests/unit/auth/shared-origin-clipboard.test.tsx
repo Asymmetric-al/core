@@ -76,7 +76,7 @@ describe.each(["missionary", "donor"] as const)(
             mode === "1" && app === "missionary" ? "/missionary" : "",
           );
           const route = await mounts[app][way]();
-          const origin = "https://tenant.example";
+          const origin = "https://tenant.asymmetric.al";
           const response =
             way === "demo" || way === "signout"
               ? await (

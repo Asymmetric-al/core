@@ -49,7 +49,7 @@ vi.mock("@supabase/supabase-js", () => ({
     rpc: (fn: string, args: { p_host: string }) => {
       if (fn !== "resolve_verified_host") throw new Error(fn);
       const data =
-        args.p_host === "one.example.test"
+        args.p_host === "one.asymmetric.al"
           ? [
               {
                 tenant_id: "00000000-0000-0000-0000-000000000001",
@@ -70,7 +70,7 @@ const donorModule = await import("../../../apps/donor/proxy");
 
 const ADMIN_ORIGIN = "https://staff.example.test";
 const MISSIONARY_ORIGIN = "https://missionary.example.test";
-const FRONT_ONE = "https://one.example.test";
+const FRONT_ONE = "https://one.asymmetric.al";
 
 const FORGED_HEADERS = {
   "x-forwarded-host": "evil.example.test",
@@ -98,7 +98,7 @@ function frontRequest(
     headers?: Record<string, string>;
   } = {},
 ) {
-  const host = options.host ?? "one.example.test";
+  const host = options.host ?? "one.asymmetric.al";
   const withBody = method === "POST" || method === "PUT" || method === "PATCH";
   const request = new NextRequest(`https://${host}${path}`, {
     method,
@@ -249,7 +249,7 @@ describe("everything else under /admin/eve/v1/ is the front's 404", () => {
     "/admin/eve/v1/a\\b",
   ])("refuses the raw path %s on the shared fixture", async (raw) => {
     const response = await donorModule.proxy(
-      rawPathRequest("one.example.test", raw),
+      rawPathRequest("one.asymmetric.al", raw),
     );
     await expectRefused(response, raw);
   });

@@ -47,10 +47,10 @@ function body(overrides: Record<string, unknown> = {}) {
 }
 
 function request(payload: unknown, headers: Record<string, string> = {}) {
-  return new Request("https://give.example.test/api/donate", {
+  return new Request("https://give.asymmetric.al/api/donate", {
     method: "POST",
     headers: {
-      host: "give.example.test",
+      host: "give.asymmetric.al",
       "content-type": "application/json",
       "x-forwarded-for": "198.51.100.4",
       ...headers,
@@ -208,7 +208,7 @@ describe("AL-2681 PR 2a: the guest intake handler (tested directly; not mounted 
       paymentMethod: "card",
     });
     expect(begin.args).toEqual({
-      p_host: "give.example.test",
+      p_host: "give.asymmetric.al",
       p_entry_surface: "website",
       p_client_key: "browser-key-0001",
       p_lines: [
@@ -467,7 +467,7 @@ describe("AL-2681 PR 2a: the guest intake handler (tested directly; not mounted 
     const isHomeHost = vi.fn(async () => true);
     const s = setup({ isHomeHost, resolveActor: async () => sessionActor });
     await s.handler(request(body({ mode: "signed_in", actor: forgedActor })));
-    expect(isHomeHost).toHaveBeenCalledWith("give.example.test");
+    expect(isHomeHost).toHaveBeenCalledWith("give.asymmetric.al");
     const begin = s.calls.find((c) => c.fn === "begin_checked_line_gift")!;
     expect(begin.args.p_entry_surface).toBe("website");
     expect(begin.args.p_actor).toEqual(sessionActor);
@@ -652,7 +652,7 @@ describe("AL-2681 PR 2a: the guest intake handler (tested directly; not mounted 
       ),
     );
     const begin = s.calls.find((c) => c.fn === "begin_line_gift")!;
-    expect(begin.args.p_host).toBe("give.example.test");
+    expect(begin.args.p_host).toBe("give.asymmetric.al");
     expect(Object.keys(begin.args).sort()).toEqual(
       [
         "p_actor",
@@ -676,7 +676,7 @@ describe("AL-2681 PR 2a: the guest intake handler (tested directly; not mounted 
     const headers = new Headers(req.headers);
     headers.delete("host");
     const res = await s.handler(
-      new Request("https://give.example.test/api/donate", {
+      new Request("https://give.asymmetric.al/api/donate", {
         method: "POST",
         headers,
         body: JSON.stringify(body()),
@@ -729,7 +729,7 @@ describe("AL-2681 WP8c pull request 1, issue 2857 item 22 part 2: every POST che
   it("a Host that is no host answers 400 challenge_failed before the challenge, the session, the limiter and the intake", async () => {
     for (const host of [
       "give example.test",
-      "give.example.test:port",
+      "give.asymmetric.al:port",
       ":443",
     ]) {
       const resolveActor = vi.fn(async () => null);
@@ -790,7 +790,7 @@ describe("AL-2681 WP8c pull request 1, issue 2857 item 22 part 2: every POST che
       );
     for (const [hostname, status] of [
       ["evil.example", 400],
-      ["give.example.test", 200],
+      ["give.asymmetric.al", 200],
     ] as const) {
       const fetchImpl = verdictFor(hostname);
       const s = setup({
@@ -843,7 +843,7 @@ describe("AL-2681 WP8c fix round R1: the handler grants the testing secret's exe
 });
 
 describe("AL-2681 WP8c addendum A7: the request's Host is normalized once before it meets the verdict's hostname", () => {
-  it("give.example.test.. with a verdict naming give.example.test answers 400 challenge_failed before identity, the limiter and the intake", async () => {
+  it("give.asymmetric.al.. with a verdict naming give.asymmetric.al answers 400 challenge_failed before identity, the limiter and the intake", async () => {
     const { verifyGuestChallenge } =
       await import("../../../../../packages/api/src/donate/guest/challenge");
     const fetchImpl = vi.fn(
@@ -852,7 +852,7 @@ describe("AL-2681 WP8c addendum A7: the request's Host is normalized once before
           JSON.stringify({
             success: true,
             "error-codes": [],
-            hostname: "give.example.test",
+            hostname: "give.asymmetric.al",
           }),
           { status: 200 },
         ),
@@ -865,7 +865,7 @@ describe("AL-2681 WP8c addendum A7: the request's Host is normalized once before
       verifyChallenge: (input) => verifyGuestChallenge({ ...input, fetchImpl }),
     });
     const res = await s.handler(
-      request(body({ mode: "signed_in" }), { host: "give.example.test.." }),
+      request(body(), { host: "give.asymmetric.al.." }),
     );
     expect(res.status).toBe(400);
     expect(await res.json()).toEqual({ error: "challenge_failed" });
@@ -987,7 +987,7 @@ describe("AL-2681 issue 2857 item 61: a signed-in gift is checked against the lo
     ]);
     const check = s.calls.find((c) => c.fn === "check_signed_in_repeat_gift")!;
     expect(check.args).toMatchObject({
-      p_host: "give.example.test",
+      p_host: "give.asymmetric.al",
       p_client_key: "browser-key-0001",
       p_user_id: ACTOR.user_id,
       p_provider: {},

@@ -3,6 +3,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
+  CORE,
   digest,
   newSelector,
   protectedLinkFixtures,
@@ -23,10 +24,11 @@ describe.skipIf(!ADMIN_URL)(
     const f = protectedLinkFixtures(ADMIN_URL, "n4-2b");
     const {
       admin,
+      tenantA,
       tenantB,
       tenantC,
-      hostC,
       g,
+      sites,
       login,
       member,
       staff,
@@ -66,7 +68,7 @@ describe.skipIf(!ADMIN_URL)(
           options.verifier
             ? digest(`v:${options.verifier.toString("hex")}`)
             : verifierDigest(link),
-          options.generation ?? g.A,
+          options.generation ?? CORE,
           options.existing ?? null,
           fresh,
           options.sealed === undefined ? null : options.sealed,
@@ -78,7 +80,7 @@ describe.skipIf(!ADMIN_URL)(
       mine: Buffer,
       who: Login,
       sealed: Buffer,
-      generation = g.A,
+      generation = CORE,
       kind = "recovery",
     ) =>
       call(
@@ -87,7 +89,7 @@ describe.skipIf(!ADMIN_URL)(
       );
 
     const admitLink = (
-      generation: number,
+      tenant: string,
       surface: string,
       kind: string,
       email: string,
@@ -96,30 +98,30 @@ describe.skipIf(!ADMIN_URL)(
         async (c) =>
           (
             await c.query(
-              "select public.admit_link_recipient($1, $2, $3, $4) as r",
-              [generation, surface, kind, email],
+              "select public.admit_site_link_recipient($1, $2, $3, $4) as r",
+              [sites[tenant] ?? randomUUID(), surface, kind, email],
             )
           ).rows[0].r as boolean,
       );
 
-    async function pressed(who: Login, generation = g.A, surface = "staff") {
-      const link = await issue(who, { generation, surface });
+    async function pressed(who: Login, tenant = tenantA, surface = "staff") {
+      const link = await issue(who, { tenant, surface });
       expect(link.answer, "issued").toMatchObject({ issued: true });
       const mine = landing();
       const landingSeal = randomBytes(70);
-      expect(
-        await press(link, mine, { generation, sealed: landingSeal }),
-      ).toMatchObject({ status: "redeemed" });
+      expect(await press(link, mine, { sealed: landingSeal })).toMatchObject({
+        status: "redeemed",
+      });
       return { link, mine, landingSeal };
     }
 
     async function opened(who: Login) {
       const done = await pressed(who);
-      expect(await open(done.link, done.mine, g.A, ["recovery"])).toMatchObject(
-        { status: "sealed" },
-      );
       expect(
-        await confirm(done.link, done.mine, g.A, ["recovery", who.user]),
+        await open(done.link, done.mine, CORE, ["recovery"]),
+      ).toMatchObject({ status: "sealed" });
+      expect(
+        await confirm(done.link, done.mine, CORE, ["recovery", who.user]),
       ).toEqual({ status: "opened" });
       return done;
     }
@@ -132,18 +134,18 @@ describe.skipIf(!ADMIN_URL)(
                 has_function_privilege('service_role', p.oid, 'EXECUTE') as service_role
            from pg_proc p
           where p.pronamespace in ('public'::regnamespace, 'tenant_guard'::regnamespace)
-            and p.proname in ('press_protected_link', 'stash_protected_landing_session', 'admit_link_recipient', 'home_name_generation', 'name_home_generation')
+            and p.proname in ('press_protected_link', 'stash_protected_landing_session', 'admit_link_recipient',
+                              'admit_site_link_recipient', 'admit_membership_link_recipient',
+                              'admit_invitation_link_recipient', 'home_name_generation', 'name_home_generation')
           order by 1`,
       );
-      expect(calls.rows).toHaveLength(8);
+      expect(calls.rows).toHaveLength(9);
       expect(
         calls.rows
           .map((row) => row.signature)
           .filter((signature) => /generation/.test(signature)),
-      ).toEqual([
-        "name_home_generation(bigint,text)",
-        "tenant_guard.home_name_generation(uuid,text)",
-      ]);
+        "N5 part 2 dropped the public generation wrappers",
+      ).toEqual(["tenant_guard.home_name_generation(uuid,text)"]);
       const columns = await admin.query(
         `select c.column_name::text as name,
                 has_column_privilege('service_role', 'public.membership_invitations', c.column_name, 'SELECT') as readable
@@ -153,8 +155,8 @@ describe.skipIf(!ADMIN_URL)(
       );
       expect(
         columns.rows.filter((row) => row.readable).map((row) => row.name),
-        "service_role reads no column of the invitations (fix round F5: the home name is found by the verified name's generation)",
-      ).toEqual([]);
+        "service_role reads only an invitation's selector and organization, to anchor its link (N5 part 2)",
+      ).toEqual(["selector", "tenant_id"]);
       for (const row of calls.rows)
         expect(row, row.signature).toMatchObject({
           anon: false,
@@ -199,38 +201,57 @@ describe.skipIf(!ADMIN_URL)(
       expect(await equal(null, left)).toBe(false);
     });
 
-    it("admits a recovery recipient only on a name that serves the asked surface in the state it needs, and only an eligible member (item 15)", async () => {
+    it("admits a recovery recipient for a stored Site's organization only, never under a name generation, and only an eligible member (item 15, amended by N5 part 2)", async () => {
       const inA = await staff();
-      expect(await admitLink(g.A, "staff", "recovery", inA.email)).toBe(true);
-      expect(await admitLink(g.A2, "staff", "recovery", inA.email)).toBe(false);
-      expect(await admitLink(g.claimed, "staff", "recovery", inA.email)).toBe(
+      expect(await admitLink(tenantA, "staff", "recovery", inA.email)).toBe(
+        true,
+      );
+      expect(await admitLink(tenantB, "staff", "recovery", inA.email)).toBe(
         false,
       );
+      expect(
+        await admitLink("no-such-site", "staff", "recovery", inA.email),
+      ).toBe(false);
+      const generations = await asService(async (c) => {
+        const answers: boolean[] = [];
+        for (const generation of [g.A, g.A2, g.claimed])
+          answers.push(
+            (
+              await c.query(
+                "select tenant_guard.admit_link_recipient($1, $2, 'staff', 'recovery', $3) as r",
+                [tenantA, generation, inA.email],
+              )
+            ).rows[0].r as boolean,
+          );
+        return answers;
+      });
+      expect(generations, "an organization's own name generations").toEqual([
+        false,
+        false,
+        false,
+      ]);
       const inC = await staff(tenantC);
-      expect(await admitLink(g.C, "staff", "recovery", inC.email)).toBe(true);
-      for (const surface of ["missionary", "donor_account"])
-        expect(
-          await admitLink(g.C, surface, "recovery", inC.email),
-          surface,
-        ).toBe(false);
-      const outsider = await member(await login(), tenantB);
-      expect(await admitLink(g.A, "staff", "recovery", outsider.email)).toBe(
-        false,
+      expect(await admitLink(tenantC, "staff", "recovery", inC.email)).toBe(
+        true,
       );
-      expect(await admitLink(g.A, "staff", "unknown_kind", inA.email)).toBe(
+      const outsider = await member(await login(), tenantB);
+      expect(
+        await admitLink(tenantA, "staff", "recovery", outsider.email),
+      ).toBe(false);
+      expect(await admitLink(tenantA, "staff", "unknown_kind", inA.email)).toBe(
         false,
       );
     });
 
-    it("refuses sealing an unsealed landing, confirming a sealed one and using an opened one only while its name is not the organization's home, and sealing once the login's epoch moved (items 15, 48)", async () => {
+    it("refuses sealing an unsealed landing, confirming a sealed one and using an opened one under an organization's name generation, and sealing once the login's epoch moved (items 15, 48, amended by N5 part 2)", async () => {
       const refused = { status: "refused" };
       const redeemed = async (who: Login) => {
-        const link = await issue(who, { generation: g.C });
+        const link = await issue(who, { tenant: tenantC });
         const mine = landing();
         expect(
           await call(
             "select public.redeem_protected_link($1, $2, $3, $4, $5, $6) as r",
-            [link.selector, "staff", verifierDigest(link), g.C, null, mine],
+            [link.selector, "staff", verifierDigest(link), CORE, null, mine],
           ),
         ).toMatchObject({ status: "redeemed" });
         return { link, mine };
@@ -238,53 +259,46 @@ describe.skipIf(!ADMIN_URL)(
       const sealer = await staff(tenantC);
       const unsealed = await redeemed(sealer);
       const confirmer = await staff(tenantC);
-      const sealed = await pressed(confirmer, g.C);
+      const sealed = await pressed(confirmer, tenantC);
       const user = await staff(tenantC);
-      const opening = await pressed(user, g.C);
+      const opening = await pressed(user, tenantC);
       expect(
-        await open(opening.link, opening.mine, g.C, ["recovery"]),
+        await open(opening.link, opening.mine, CORE, ["recovery"]),
       ).toMatchObject({ status: "sealed" });
       expect(
-        await confirm(opening.link, opening.mine, g.C, ["recovery", user.user]),
+        await confirm(opening.link, opening.mine, CORE, [
+          "recovery",
+          user.user,
+        ]),
       ).toEqual({ status: "opened" });
 
-      await admin.query(
-        "update public.donor_portal_hosts set primary_domain = null where tenant_id = $1",
-        [tenantC],
-      );
-      try {
-        expect(
-          await f.seal(unsealed.link, unsealed.mine, g.C, [randomBytes(70)]),
-        ).toEqual(refused);
-        expect(
-          await confirm(sealed.link, sealed.mine, g.C, [
-            "recovery",
-            confirmer.user,
-          ]),
-        ).toEqual(refused);
-        expect(
-          await consume(opening.link, opening.mine, g.C, [
-            "recovery",
-            user.user,
-          ]),
-        ).toEqual(refused);
-      } finally {
-        await admin.query(
-          "update public.donor_portal_hosts set primary_domain = $2 where tenant_id = $1",
-          [tenantC, hostC],
-        );
-      }
       expect(
         await f.seal(unsealed.link, unsealed.mine, g.C, [randomBytes(70)]),
-      ).toEqual({ status: "sealed" });
+      ).toEqual(refused);
       expect(
         await confirm(sealed.link, sealed.mine, g.C, [
           "recovery",
           confirmer.user,
         ]),
-      ).toEqual({ status: "opened" });
+      ).toEqual(refused);
       expect(
         await consume(opening.link, opening.mine, g.C, ["recovery", user.user]),
+      ).toEqual(refused);
+
+      expect(
+        await f.seal(unsealed.link, unsealed.mine, CORE, [randomBytes(70)]),
+      ).toEqual({ status: "sealed" });
+      expect(
+        await confirm(sealed.link, sealed.mine, CORE, [
+          "recovery",
+          confirmer.user,
+        ]),
+      ).toEqual({ status: "opened" });
+      expect(
+        await consume(opening.link, opening.mine, CORE, [
+          "recovery",
+          user.user,
+        ]),
       ).toEqual({ status: "landed" });
 
       const moved = await staff(tenantC);
@@ -293,7 +307,7 @@ describe.skipIf(!ADMIN_URL)(
         c.query("select public.advance_login_link_epoch($1)", [moved.user]),
       );
       expect(
-        await f.seal(later.link, later.mine, g.C, [randomBytes(70)]),
+        await f.seal(later.link, later.mine, CORE, [randomBytes(70)]),
       ).toEqual(refused);
     });
 
@@ -315,12 +329,12 @@ describe.skipIf(!ADMIN_URL)(
         [promoted.user],
       );
       const refused = { status: "refused" };
-      expect(await read(landed.link, landed.mine, g.A)).toEqual(refused);
-      expect(await open(landed.link, landed.mine, g.A, ["recovery"])).toEqual(
+      expect(await read(landed.link, landed.mine, CORE)).toEqual(refused);
+      expect(await open(landed.link, landed.mine, CORE, ["recovery"])).toEqual(
         refused,
       );
       expect(
-        await confirm(landed.link, landed.mine, g.A, [
+        await confirm(landed.link, landed.mine, CORE, [
           "recovery",
           promoted.user,
         ]),
@@ -333,11 +347,11 @@ describe.skipIf(!ADMIN_URL)(
     it("never lets two landings pass on one epoch: two uses for one login at once land exactly one (item 18)", async () => {
       const who = await staff();
       await member(who, tenantB);
-      const inA = await pressed(who, g.A);
-      const inB = await pressed(who, g.B);
+      const inA = await pressed(who, tenantA);
+      const inB = await pressed(who, tenantB);
       for (const [done, generation] of [
-        [inA, g.A],
-        [inB, g.B],
+        [inA, CORE],
+        [inB, CORE],
       ] as const) {
         expect(
           await open(done.link, done.mine, generation, ["recovery"]),
@@ -350,8 +364,8 @@ describe.skipIf(!ADMIN_URL)(
         ).toEqual({ status: "opened" });
       }
       const answers = await Promise.all([
-        consume(inA.link, inA.mine, g.A, ["recovery", who.user]),
-        consume(inB.link, inB.mine, g.B, ["recovery", who.user]),
+        consume(inA.link, inA.mine, CORE, ["recovery", who.user]),
+        consume(inB.link, inB.mine, CORE, ["recovery", who.user]),
       ]);
       expect(answers.map((a) => a.status).sort()).toEqual([
         "landed",
@@ -419,7 +433,7 @@ describe.skipIf(!ADMIN_URL)(
       expect(await stash(done.link, done.mine, who, session)).toEqual({
         status: "refused",
       });
-      const reopened = await open(done.link, done.mine, g.A, ["recovery"]);
+      const reopened = await open(done.link, done.mine, CORE, ["recovery"]);
       expect(reopened).toMatchObject({
         status: "session",
         recipient_user_id: who.user,
@@ -430,7 +444,7 @@ describe.skipIf(!ADMIN_URL)(
         ),
       ).toBe(true);
       expect(
-        await confirm(done.link, done.mine, g.A, ["recovery", who.user]),
+        await confirm(done.link, done.mine, CORE, ["recovery", who.user]),
       ).toEqual({ status: "opened" });
       expect(await stored(done.link)).toMatchObject({
         status: "opened",
@@ -449,20 +463,35 @@ describe.skipIf(!ADMIN_URL)(
       const confirmed = await login();
       const nobody = `n4-2b-nobody-${randomUUID()}@example.test`;
       expect(
-        await admitLink(g.A, "donor_account", "registration", pending.email),
+        await admitLink(
+          tenantA,
+          "donor_account",
+          "registration",
+          pending.email,
+        ),
       ).toBe(true);
       expect(
-        await admitLink(g.A, "donor_account", "registration", nobody),
+        await admitLink(tenantA, "donor_account", "registration", nobody),
       ).toBe(true);
       expect(
-        await admitLink(g.A, "donor_account", "registration", confirmed.email),
+        await admitLink(
+          tenantA,
+          "donor_account",
+          "registration",
+          confirmed.email,
+        ),
       ).toBe(false);
-      expect(await admitLink(g.A, "staff", "registration", pending.email)).toBe(
-        false,
-      );
       expect(
-        await admitLink(g.C, "donor_account", "registration", pending.email),
-        "a ready home is not active for the donor account",
+        await admitLink(tenantA, "staff", "registration", pending.email),
+      ).toBe(false);
+      expect(
+        await admitLink(
+          "no-such-site",
+          "donor_account",
+          "registration",
+          pending.email,
+        ),
+        "registration needs a stored entry Site",
       ).toBe(false);
 
       const refused: Answer = { issued: false };
@@ -566,9 +595,8 @@ describe.skipIf(!ADMIN_URL)(
         "only the invitation's own role",
       ).toEqual({ issued: false });
       const byAddress = await call(
-        "select public.issue_invitation_link($1, $2, null, $3, $4, $5, $6, $7, $8) as r",
+        "select public.issue_invitation_link($1, null, $2, $3, $4, $5, $6, $7) as r",
         [
-          g.A,
           "missionary",
           existing.email,
           existingInvitation,
@@ -638,42 +666,38 @@ describe.skipIf(!ADMIN_URL)(
     it("admits an invitation recipient before any provider call only with a live emailed invitation of the surface's role in the name's organization", async () => {
       const invited = await login({ confirmed: false });
       const elsewhere = await login();
-      await f.invitation(invited.email, "staff");
-      await f.invitation(elsewhere.email, "staff", { tenant: f.tenantB });
-      const admit = (generation: number, surface: string, email: string) =>
+      const invitation = await f.invitation(invited.email, "staff");
+      const elsewhereInvitation = await f.invitation(elsewhere.email, "staff", {
+        tenant: f.tenantB,
+      });
+      const admit = (selector: string, surface: string, email: string) =>
         asService(
           async (c) =>
             (
               await c.query(
-                "select public.admit_link_recipient($1, $2, 'invitation', $3) as r",
-                [generation, surface, email],
+                "select public.admit_invitation_link_recipient($1, $2, $3) as r",
+                [selector, surface, email],
               )
             ).rows[0].r as boolean,
         );
-      expect(await admit(g.A, "staff", invited.email)).toBe(true);
-      expect(await admit(g.A, "missionary", invited.email)).toBe(false);
-      expect(await admit(g.A, "donor_account", invited.email)).toBe(false);
-      expect(await admit(g.A, "staff", elsewhere.email)).toBe(false);
-      expect(await admit(g.A2, "staff", invited.email)).toBe(false);
+      expect(await admit(invitation, "staff", invited.email)).toBe(true);
+      expect(await admit(invitation, "missionary", invited.email)).toBe(false);
+      expect(await admit(invitation, "donor_account", invited.email)).toBe(
+        false,
+      );
+      expect(await admit(invitation, "staff", elsewhere.email)).toBe(false);
+      expect(
+        await admit(elsewhereInvitation, "staff", invited.email),
+        "another organization's invitation",
+      ).toBe(false);
+      expect(await admit(newSelector(), "staff", invited.email)).toBe(false);
     });
 
-    it("gives, for a verified name's generation, the generation of its organization's home name for a surface it serves in the state it needs, and none otherwise, taking no organization from its caller (fix round F5)", async () => {
-      const home = (generation: number, surface: string) =>
-        asService(
-          async (c) =>
-            (
-              await c.query("select public.name_home_generation($1, $2) as r", [
-                generation,
-                surface,
-              ])
-            ).rows[0].r as string | null,
-        );
-      expect(Number(await home(g.A, "staff"))).toBe(g.A);
-      expect(Number(await home(g.A2, "missionary"))).toBe(g.A);
-      expect(Number(await home(g.C, "staff"))).toBe(g.C);
-      expect(await home(g.C, "missionary")).toBeNull();
-      expect(await home(g.B, "missionary")).toBeNull();
-      expect(await home(2147483000, "staff")).toBeNull();
+    it("leaves no public call that turns a name generation into an organization's home generation (N5 part 2, replacing fix round F5)", async () => {
+      const { rows } = await admin.query(
+        "select count(*)::int as n from pg_proc where pronamespace = 'public'::regnamespace and proname = 'name_home_generation'",
+      );
+      expect(rows[0].n).toBe(0);
     });
 
     it("issues an invitation link whose asked lifetime runs a little past its invitation, ending with the invitation; one with less than a minute left is refused (fix round F4)", async () => {
@@ -724,13 +748,13 @@ describe.skipIf(!ADMIN_URL)(
         await press(lateLink, mine, { sealed: randomBytes(70) }),
       ).toMatchObject({ status: "redeemed" });
       await revoke(lateInvitation);
-      expect(await read(lateLink, mine, g.A)).toEqual(refused);
-      expect(await open(lateLink, mine, g.A, ["invitation"])).toEqual(refused);
+      expect(await read(lateLink, mine, CORE)).toEqual(refused);
+      expect(await open(lateLink, mine, CORE, ["invitation"])).toEqual(refused);
       expect(
-        await stash(lateLink, mine, late, randomBytes(90), g.A, "invitation"),
+        await stash(lateLink, mine, late, randomBytes(90), CORE, "invitation"),
       ).toEqual(refused);
       expect(
-        await confirm(lateLink, mine, g.A, ["invitation", late.user]),
+        await confirm(lateLink, mine, CORE, ["invitation", late.user]),
       ).toEqual(refused);
       expect(await press(lateLink, landing(), { existing: mine })).toEqual(
         refused,
@@ -747,11 +771,11 @@ describe.skipIf(!ADMIN_URL)(
         "update public.membership_invitations set status = 'accepted', accepted_at = now(), accepted_by = $2 where selector = $1",
         [joinedInvitation, joined.user],
       );
-      expect(await open(joinedLink, theirs, g.A, ["invitation"])).toMatchObject(
-        { status: "sealed" },
-      );
       expect(
-        await confirm(joinedLink, theirs, g.A, ["invitation", joined.user]),
+        await open(joinedLink, theirs, CORE, ["invitation"]),
+      ).toMatchObject({ status: "sealed" });
+      expect(
+        await confirm(joinedLink, theirs, CORE, ["invitation", joined.user]),
       ).toEqual({ status: "opened" });
     });
 
@@ -763,14 +787,16 @@ describe.skipIf(!ADMIN_URL)(
       expect(
         await call(
           "select public.redeem_protected_link($1, $2, $3, $4, $5, $6) as r",
-          [link.selector, "staff", verifierDigest(link), g.A, null, mine],
+          [link.selector, "staff", verifierDigest(link), CORE, null, mine],
         ),
       ).toMatchObject({ status: "redeemed" });
       await admin.query(
         "update authz.memberships set is_active = false, revoked_at = now() where user_id = $1",
         [sealing.user],
       );
-      expect(await f.seal(link, mine, g.A, [randomBytes(70)])).toEqual(refused);
+      expect(await f.seal(link, mine, CORE, [randomBytes(70)])).toEqual(
+        refused,
+      );
       expect(await stored(link)).toMatchObject({
         seal_version: null,
         sealed_credential: null,
@@ -809,23 +835,11 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
-    it("admits a recovery recipient through the older three-argument call only on the organization's home name, ready or active (fix round F3)", async () => {
-      const admit = (generation: number, email: string) =>
-        asService(
-          async (c) =>
-            (
-              await c.query(
-                "select public.admit_recovery_recipient($1, $2) as r",
-                [generation, email],
-              )
-            ).rows[0].r as boolean,
-        );
-      const inA = await staff();
-      expect(await admit(g.A, inA.email)).toBe(true);
-      expect(await admit(g.A2, inA.email)).toBe(false);
-      expect(await admit(g.claimed, inA.email)).toBe(false);
-      const inC = await staff(tenantC);
-      expect(await admit(g.C, inC.email)).toBe(true);
+    it("leaves no public recovery admission by name generation (N5 part 2, replacing fix round F3)", async () => {
+      const { rows } = await admin.query(
+        "select count(*)::int as n from pg_proc where pronamespace = 'public'::regnamespace and proname = 'admit_recovery_recipient'",
+      );
+      expect(rows[0].n).toBe(0);
     });
 
     it("answers, when a sealed landing opens, whether its login still awaits confirmation", async () => {
@@ -838,14 +852,14 @@ describe.skipIf(!ADMIN_URL)(
         const invitation = await f.invitation(who.email, "staff");
         const link = await f.issueInvitation(who, invitation);
         const mine = landing();
-        expect(await f.redeem(link, g.A, mine)).toMatchObject({
+        expect(await f.redeem(link, CORE, mine)).toMatchObject({
           status: "redeemed",
         });
-        expect(await f.seal(link, mine, g.A, [randomBytes(70)])).toEqual({
+        expect(await f.seal(link, mine, CORE, [randomBytes(70)])).toEqual({
           status: "sealed",
         });
         expect(
-          await open(link, mine, g.A, ["invitation"]),
+          await open(link, mine, CORE, ["invitation"]),
           who.email,
         ).toMatchObject({ status: "sealed", awaits_confirmation: awaits });
       }

@@ -27,7 +27,7 @@ import type { DocumentScope } from "@asym/database/document-scope";
 
 export async function readAddressPrefix(): Promise<string | null> {
   const prefix = (await headers()).get(ADDRESS_PREFIX_HEADER);
-  if (isServeUnderPathsEnabled()) {
+  if ((await readServerNameTenantState()).kind !== "off") {
     return prefix === "" ||
       (prefix !== null && parseSubRoleAddress(prefix)?.prefix === prefix)
       ? prefix
@@ -116,7 +116,7 @@ export async function readDocumentScope(
     );
   }
   const addressPrefix = await readAddressPrefix();
-  if (isServeUnderPathsEnabled() && addressPrefix !== null) {
+  if (name.kind === "valid" && addressPrefix !== null) {
     return {
       ...nameDocumentScope(
         auth,

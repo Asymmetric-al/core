@@ -1,5 +1,7 @@
 import { randomBytes } from "node:crypto";
 
+import { parseRoleClass, ROLE_CLASS_HEADER } from "@asym/auth/request-headers";
+
 export const DOORWAY_HEADERS: Readonly<Record<string, string>> = Object.freeze({
   "Cache-Control": "private, no-store, no-transform, max-age=0",
   "CDN-Cache-Control": "no-store",
@@ -133,10 +135,17 @@ export const clearLanding = (path: string) =>
 
 export type DoorwaySurface = "donor_account" | "staff" | "missionary";
 
-export function surfaceOfBase(base: string): DoorwaySurface {
-  if (base === "/admin") return "staff";
-  if (base === "/missionary") return "missionary";
-  return "donor_account";
+const SURFACE_OF_ROLE_CLASS = {
+  donor: "donor_account",
+  staff: "staff",
+  missionary: "missionary",
+} as const satisfies Readonly<Record<string, DoorwaySurface>>;
+
+export function surfaceOfRequest(request: {
+  headers: { get(name: string): string | null };
+}): DoorwaySurface | null {
+  const roleClass = parseRoleClass(request.headers.get(ROLE_CLASS_HEADER));
+  return roleClass ? SURFACE_OF_ROLE_CLASS[roleClass] : null;
 }
 
 export interface DoorwayContext {

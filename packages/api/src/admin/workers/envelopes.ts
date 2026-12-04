@@ -58,16 +58,10 @@ const workerInvitationSchema = z.strictObject({
   expiresAt: z.string(),
 });
 
-export const inviteEnvelopeSchema = z.union([
-  z.strictObject({
-    invitation: workerInvitationSchema,
-    invitePath: z.string().startsWith("/invite/"),
-  }),
-  z.strictObject({
-    invitation: workerInvitationSchema,
-    delivery: z.enum(["mailed", "not-mailed"]),
-  }),
-]);
+export const inviteEnvelopeSchema = z.strictObject({
+  invitation: workerInvitationSchema,
+  delivery: z.enum(["mailed", "not-mailed"]),
+});
 
 export type WorkerInvitation = z.infer<typeof inviteEnvelopeSchema>;
 
