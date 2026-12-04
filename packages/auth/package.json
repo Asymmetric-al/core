@@ -44,6 +44,7 @@
     "./front-stamp": "./front-stamp.ts",
     "./domain-probe": "./domain-probe.ts",
     "./verified-name": "./verified-name.ts",
+    "./release-admission": "./release-admission.ts",
     "./home-name": "./home-name.ts",
     "./legacy-redirects": "./legacy-redirects.ts",
     "./operator-area": "./operator-area.ts",

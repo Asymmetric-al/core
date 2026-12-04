@@ -118,6 +118,7 @@ export const API_SCOPE_CLAIM_HEADERS: readonly string[] = [
 export interface VerifiedNameFacts {
   nameTenantId?: string;
   nameGeneration?: number;
+  releaseId?: string;
 }
 
 export const CORE_NAME_TENANT = "core";
@@ -129,8 +130,9 @@ export function setCoreNameHeader(headers: Headers): void {
 
 export function setVerifiedNameHeaders(
   headers: Headers,
-  { nameTenantId, nameGeneration }: VerifiedNameFacts,
+  { nameTenantId, nameGeneration, releaseId }: VerifiedNameFacts,
 ): void {
+  if (releaseId) headers.set(RELEASE_ID_HEADER, releaseId);
   if (!nameTenantId) return;
   headers.set(NAME_TENANT_HEADER, nameTenantId);
   if (nameGeneration !== undefined) {

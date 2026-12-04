@@ -190,6 +190,12 @@ export function isUnroutedReservedPath(pathname: string): boolean {
   );
 }
 
+export function isCodeOwnedPath(pathname: string): boolean {
+  return (DONOR_ROUTED_FIRST_SEGMENTS as readonly string[]).includes(
+    publicPageFirstSegment(pathname),
+  );
+}
+
 export function isDonorExemptPath(normalizedPathname: string): boolean {
   return (DONOR_EXEMPT_PATHS as readonly string[]).includes(normalizedPathname);
 }

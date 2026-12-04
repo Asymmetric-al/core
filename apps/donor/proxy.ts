@@ -26,6 +26,10 @@ import {
 import { isServeUnderPathsEnabled } from "@asym/database/document-reload";
 
 import {
+  admitOnOrganizationName,
+  isPublicReleaseAdmissionOn,
+} from "./lib/release-admission";
+import {
   carriesNameGeneration,
   isGuestGivingOpen,
   isUnroutedReservedPath,
@@ -117,6 +121,9 @@ async function organizationName(request: NextRequest) {
   if (isUnroutedReservedPath(resolved.pathname)) return frontNotFound();
   const host = request.headers.get("host")?.trim();
   if (!host) return organizationNameRefusal();
+  if (isPublicReleaseAdmissionOn()) {
+    return admitOnOrganizationName(cleaned, host, resolved.pathname, onPaths);
+  }
   const name = await lookUpVerifiedName(host, "website");
   if (name.kind === "unavailable") return verifiedNameUnavailable();
   if (name.kind !== "admitted") return frontNotFound();
