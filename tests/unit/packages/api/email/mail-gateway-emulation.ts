@@ -243,6 +243,15 @@ async function claim(world: MailWorld, args: Row): Promise<Answer> {
   });
   if (!claimable) return unclaimed();
   const repeat = row.status === "submitting";
+  if (typeof args.p_withhold === "string") {
+    await writeLog(world, row, {
+      status: repeat ? "unknown" : "not_sent",
+      error_code: args.p_withhold,
+      error_message: null,
+    });
+    const answer = unclaimed();
+    return { ...answer, data: { ...answer.data, withheld: true } };
+  }
   if (args.p_request_digest !== row.request_digest) {
     await writeLog(world, row, {
       status: "unknown",

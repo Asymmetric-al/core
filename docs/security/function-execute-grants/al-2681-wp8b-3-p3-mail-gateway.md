@@ -3,7 +3,7 @@
 | Function                                                          | Security | EXECUTE grantees (exact)           |
 | ----------------------------------------------------------------- | -------- | ---------------------------------- |
 | `public.mail_delivery_open(uuid, jsonb)`                          | INVOKER  | `postgres` (owner), `service_role` |
-| `public.mail_delivery_claim(uuid, uuid, text, jsonb, text)`       | INVOKER  | `postgres` (owner), `service_role` |
+| `public.mail_delivery_claim(uuid, uuid, text, jsonb, text, text)` | INVOKER  | `postgres` (owner), `service_role` |
 | `public.mail_delivery_settle(uuid, uuid, text, text, text, text)` | INVOKER  | `postgres` (owner), `service_role` |
 | `public.mail_delivery_apply_event(jsonb)`                         | INVOKER  | `postgres` (owner), `service_role` |
 | `public.mail_delivery_sweep(integer)`                             | INVOKER  | `postgres` (owner), `service_role` |

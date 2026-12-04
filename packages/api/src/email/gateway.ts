@@ -425,6 +425,22 @@ export async function abandonMail(
   };
 }
 
+export async function withholdMail(
+  client: MailRpcClient,
+  input: { tenantId: string; id: string; code: string },
+) {
+  const row = await call(client, "mail_delivery_claim", {
+    p_tenant_id: input.tenantId,
+    p_id: input.id,
+    p_request_digest: "",
+    p_withhold: input.code,
+  });
+  return {
+    withheld: row.withheld === true,
+    status: (asString(row.status) ?? "unknown") as MailRecordStatus,
+  };
+}
+
 export async function repairMailGift(
   client: MailRpcClient,
   input: {

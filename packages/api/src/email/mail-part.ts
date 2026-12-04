@@ -2,6 +2,7 @@ import {
   abandonMail,
   deliverMail,
   mailClient,
+  withholdMail,
   withoutAddress,
   type MailDependencies,
 } from "./gateway";
@@ -16,6 +17,7 @@ export interface MailPartResult {
   called: number;
   sent: number;
   abandoned: number;
+  withheld: number;
   skipped: number;
   failures: number;
   error?: string;
@@ -61,6 +63,7 @@ export async function runMailPart(input: {
     called: 0,
     sent: 0,
     abandoned: 0,
+    withheld: 0,
     skipped: 0,
     failures: 0,
   };
@@ -84,11 +87,20 @@ export async function runMailPart(input: {
       continue;
     }
     try {
-      const rebuilt = await rebuildStagedGiftReceipt({
+      const { withheld, submission: rebuilt } = await rebuildStagedGiftReceipt({
         supabaseAdmin: input.supabaseAdmin as never,
         tenantId: row.tenantId,
         stagedGiftId: row.sourceId,
       });
+      if (withheld !== null) {
+        const ended = await withholdMail(client, {
+          tenantId: row.tenantId,
+          id: row.id,
+          code: withheld,
+        });
+        if (ended.withheld) result.withheld += 1;
+        continue;
+      }
       if (
         rebuilt.recipient.kind !== row.recipientKind ||
         rebuilt.recipient.id !== row.recipientId

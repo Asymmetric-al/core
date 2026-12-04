@@ -35,11 +35,15 @@
 --      sent or was suppressed is followed by a new attempt with its own
 --      key; with resend_of, an ended record is followed on request.
 --    - public.mail_delivery_claim(tenant, record, digest, consent,
---      refusal message): one caller moves pending to submitting, or takes
---      back a submitting record left for ten minutes within 23 hours of its
---      request. A digest that is not the record's makes no call, and the
---      record becomes unknown: a changed address is never sent under the
---      verdict of the old one. The caller decides consent afresh (ADR 0220:
+--      refusal message, withhold): one caller moves pending to submitting,
+--      or takes back a submitting record left for ten minutes within 23
+--      hours of its request. A withhold code (the gift was refunded, or is
+--      line-based and not posted) makes no call and ends the record: pending
+--      becomes not_sent and submitting becomes unknown, under that code, and
+--      the gift is left as it is. A digest that is not the record's makes
+--      no call, and the record becomes unknown: a changed address is never
+--      sent under the verdict of the old one. The caller decides consent
+--      afresh (ADR 0220:
 --      an earlier allow grants no later permission); a refusal makes no
 --      call. A pending record then becomes suppressed by the road a refusal
 --      at open takes, the gift with it, never over sent; a submitting
@@ -95,7 +99,7 @@
 --   DROP FUNCTION public.mail_delivery_sweep(integer);
 --   DROP FUNCTION public.mail_delivery_apply_event(jsonb);
 --   DROP FUNCTION public.mail_delivery_settle(uuid, uuid, text, text, text, text);
---   DROP FUNCTION public.mail_delivery_claim(uuid, uuid, text, jsonb, text);
+--   DROP FUNCTION public.mail_delivery_claim(uuid, uuid, text, jsonb, text, text);
 --   DROP FUNCTION public.mail_delivery_open(uuid, jsonb);
 --   DROP INDEX public.email_send_logs_open_work_idx;
 --   DROP INDEX public.email_send_logs_chain_idx;
@@ -400,7 +404,8 @@ CREATE FUNCTION public.mail_delivery_claim(
   p_id UUID,
   p_request_digest TEXT,
   p_consent JSONB DEFAULT NULL,
-  p_refusal_message TEXT DEFAULT NULL
+  p_refusal_message TEXT DEFAULT NULL,
+  p_withhold TEXT DEFAULT NULL
 )
 RETURNS JSONB
 LANGUAGE plpgsql
@@ -414,9 +419,11 @@ DECLARE
   v_repeat BOOLEAN;
   v_error TEXT;
 BEGIN
-  IF p_consent IS NOT NULL AND (
+  IF (p_consent IS NOT NULL AND (
     pg_catalog.jsonb_typeof(p_consent) IS DISTINCT FROM 'object'
     OR pg_catalog.jsonb_typeof(p_consent->'allowed') IS DISTINCT FROM 'boolean'
+  )) OR (
+    p_withhold IS NOT NULL AND p_withhold NOT IN ('gift_refunded', 'gift_not_posted')
   ) THEN
     RAISE EXCEPTION 'mail_request_invalid'
       USING ERRCODE = '22023';
@@ -448,6 +455,20 @@ BEGIN
   END IF;
 
   v_repeat := v_row.status = 'submitting';
+
+  IF p_withhold IS NOT NULL THEN
+    UPDATE public.email_send_logs AS l
+       SET status = CASE WHEN v_repeat THEN 'unknown' ELSE 'not_sent' END,
+           error_code = p_withhold,
+           error_message = NULL
+     WHERE l.id = v_row.id
+    RETURNING l.* INTO v_row;
+    RETURN pg_catalog.jsonb_build_object(
+      'id', v_row.id, 'claimed', false, 'withheld', true,
+      'status', v_row.status, 'error_code', v_row.error_code,
+      'message_id', v_row.resend_message_id
+    );
+  END IF;
 
   IF p_request_digest IS DISTINCT FROM v_row.request_digest THEN
     UPDATE public.email_send_logs AS l
@@ -857,14 +878,14 @@ END;
 $$;
 
 REVOKE ALL ON FUNCTION public.mail_delivery_open(UUID, JSONB) FROM PUBLIC, anon, authenticated, service_role;
-REVOKE ALL ON FUNCTION public.mail_delivery_claim(UUID, UUID, TEXT, JSONB, TEXT) FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION public.mail_delivery_claim(UUID, UUID, TEXT, JSONB, TEXT, TEXT) FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION public.mail_delivery_settle(UUID, UUID, TEXT, TEXT, TEXT, TEXT) FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION public.mail_delivery_apply_event(JSONB) FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION public.mail_delivery_sweep(INTEGER) FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION public.mail_delivery_repair(UUID, TEXT, TEXT, UUID) FROM PUBLIC, anon, authenticated, service_role;
 
 GRANT EXECUTE ON FUNCTION public.mail_delivery_open(UUID, JSONB) TO service_role;
-GRANT EXECUTE ON FUNCTION public.mail_delivery_claim(UUID, UUID, TEXT, JSONB, TEXT) TO service_role;
+GRANT EXECUTE ON FUNCTION public.mail_delivery_claim(UUID, UUID, TEXT, JSONB, TEXT, TEXT) TO service_role;
 GRANT EXECUTE ON FUNCTION public.mail_delivery_settle(UUID, UUID, TEXT, TEXT, TEXT, TEXT) TO service_role;
 GRANT EXECUTE ON FUNCTION public.mail_delivery_apply_event(JSONB) TO service_role;
 GRANT EXECUTE ON FUNCTION public.mail_delivery_sweep(INTEGER) TO service_role;

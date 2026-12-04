@@ -360,6 +360,19 @@ function receiptSubmission(
   };
 }
 
+export type ReceiptWithheld = "gift_refunded" | "gift_not_posted";
+
+export function receiptWithheld(gift: {
+  intakeFormat?: string | null;
+  status: string;
+}): ReceiptWithheld | null {
+  if (gift.status === "refunded") return "gift_refunded";
+  if (gift.intakeFormat === "line_based" && gift.status !== "posted") {
+    return "gift_not_posted";
+  }
+  return null;
+}
+
 export async function sendStagedGiftReceipt(input: {
   supabaseAdmin: SupabaseAdminClient;
   tenantId: string;
@@ -367,7 +380,7 @@ export async function sendStagedGiftReceipt(input: {
   mail?: MailDependencies;
 }): Promise<ReceiptSendResult> {
   const gift = await loadStagedGiftById(input);
-  if (gift.intakeFormat === "line_based" && gift.status !== "posted") {
+  if (gift.intakeFormat === "line_based" && receiptWithheld(gift) !== null) {
     throw new ApiHttpError(409, UNPOSTED_LINE_BASED_RECEIPT_REASON);
   }
   const outcome = await deliverMail(
@@ -382,12 +395,20 @@ export async function rebuildStagedGiftReceipt(input: {
   supabaseAdmin: SupabaseAdminClient;
   tenantId: string;
   stagedGiftId: string;
-}): Promise<MailSubmission> {
+}): Promise<
+  | { withheld: ReceiptWithheld; submission: null }
+  | { withheld: null; submission: MailSubmission }
+> {
   const gift = await loadStagedGiftById(input);
-  return receiptSubmission(
-    gift,
-    await receiptRecipient(input.supabaseAdmin, gift),
-  );
+  const withheld = receiptWithheld(gift);
+  if (withheld !== null) return { withheld, submission: null };
+  return {
+    withheld: null,
+    submission: receiptSubmission(
+      gift,
+      await receiptRecipient(input.supabaseAdmin, gift),
+    ),
+  };
 }
 
 export async function sendUpdatedReceiptSnapshotEmail(input: {
