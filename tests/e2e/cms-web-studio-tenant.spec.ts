@@ -3,6 +3,7 @@ import {
   errors as playwrightErrors,
   test,
   type APIResponse,
+  type BrowserContext,
   type Locator,
   type Page,
   type Request,
@@ -21,6 +22,7 @@ import {
   deleteDocument,
   fixturePerson,
   labelSeededMedia,
+  NO_IDLE_CONNECTION,
   restoreMediaAlt,
   restTitles,
   signInAs,
@@ -71,7 +73,25 @@ const person = fixturePerson("twoTenants");
 const rowIn = (tenant: string) =>
   person.memberships.find((m) => m.tenantId === tenant)!.id;
 
-const NO_IDLE_CONNECTION = { connection: "close" };
+const DB_LIMITS = {
+  connectionTimeoutMillis: 10_000,
+  statement_timeout: 30_000,
+  query_timeout: 30_000,
+};
+
+const CLOSE_LIMIT = { timeout: 10_000 };
+
+async function closeLoaded(target: Page | BrowserContext, name: string) {
+  const pages = "newPage" in target ? target.pages() : [target];
+  await test.step(
+    `${name} finishes loading`,
+    async () => {
+      for (const open of pages) await open.waitForLoadState("load");
+    },
+    CLOSE_LIMIT,
+  );
+  await test.step(`Close ${name}`, () => target.close(), CLOSE_LIMIT);
+}
 
 const MISSIONARY_IDS: Record<string, string> = {
   [DEMO]: "4f0d6c1e-2a3b-4c5d-8e6f-7a8b9c0d1e2f",
@@ -81,6 +101,7 @@ const MISSIONARY_IDS: Record<string, string> = {
 async function plantMissionary(id: string, missionaryId: string) {
   const client = new pg.Client({
     connectionString: process.env.DATABASE_URL,
+    ...DB_LIMITS,
   });
   await client.connect();
   try {
@@ -183,6 +204,7 @@ async function deleteDocumentsInDb(
   const table = collection === "pages" ? "cms.pages" : "cms.navigation";
   const client = new pg.Client({
     connectionString: process.env.DATABASE_URL,
+    ...DB_LIMITS,
   });
   await client.connect();
   try {
@@ -225,7 +247,7 @@ async function cleanUp(
   } catch (error) {
     console.warn(`cleanup of ${collection} ${ids.join(", ")} failed:`, error);
   } finally {
-    await tab.close();
+    await closeLoaded(tab, "tab");
   }
 }
 
@@ -403,6 +425,7 @@ async function pinOpenDocument(page: Page) {
 async function expectNoStoredTitle(page: Page, stamp: string, where: string) {
   const response = await page.request.get(
     `${base}/web-studio/api/payload-preferences?limit=100&depth=0`,
+    { headers: NO_IDLE_CONNECTION },
   );
   expect.soft(response.status(), `${where}: status`).toBe(200);
   const body = (await response.json()) as {
@@ -426,12 +449,25 @@ async function expectNoStoredTitle(page: Page, stamp: string, where: string) {
 const BODY_READ_LIMIT = 30_000;
 
 function copyFetchBodies() {
-  const store = window as unknown as { __asymReceived?: PageCopy[] };
+  const store = window as unknown as {
+    __asymReceived?: PageCopy[];
+    __asymAwaiting?: number;
+  };
   if (store.__asymReceived) return;
   store.__asymReceived = [];
+  store.__asymAwaiting = 0;
   const original = window.fetch.bind(window);
   window.fetch = async (input, init) => {
-    const response = await original(input, init);
+    const counted = !new Headers(
+      init?.headers ?? (input instanceof Request ? input.headers : undefined),
+    ).has("next-action");
+    if (counted) store.__asymAwaiting = (store.__asymAwaiting ?? 0) + 1;
+    let response: Response;
+    try {
+      response = await original(input, init);
+    } finally {
+      if (counted) store.__asymAwaiting = (store.__asymAwaiting ?? 1) - 1;
+    }
     const copy: PageCopy = {
       method: (
         init?.method ?? (input instanceof Request ? input.method : "GET")
@@ -600,11 +636,20 @@ async function switchRecordingResponses(page: Page, tenant: string) {
       ));
     await expect
       .poll(
-        () =>
+        async () =>
           [...inFlight]
             .map((request) => new URL(request.url()).pathname)
             .concat(
               Date.now() - lastStart < 1_500 ? ["(a call just began)"] : [],
+            )
+            .concat(
+              (await page.evaluate(
+                () =>
+                  (window as unknown as { __asymAwaiting?: number })
+                    .__asymAwaiting ?? 0,
+              )) > 0
+                ? ["(a fetch awaits its response)"]
+                : [],
             ),
         { message: "calls of the open page still loading", intervals: [100] },
       )
@@ -634,6 +679,7 @@ async function switchRecordingResponses(page: Page, tenant: string) {
   return {
     goto: async (url: string) => {
       await settle();
+      openDocument += 1;
       await page.goto(url);
     },
     stop: async () => {
@@ -742,6 +788,7 @@ test("@cms a person in two organizations sees each one's pages, documents and me
         (
           await page.request.get(
             `${base}/web-studio/api/pages/${otherPage}?draft=true`,
+            { headers: NO_IDLE_CONNECTION },
           )
         ).status(),
       ).toBe(404);
@@ -871,7 +918,11 @@ test("@cms once the person no longer holds the selected membership, the next pag
   await signIn(page);
   await enter(page, SECOND);
   expect(
-    (await page.request.get(`${base}/web-studio/api/pages?limit=1`)).status(),
+    (
+      await page.request.get(`${base}/web-studio/api/pages?limit=1`, {
+        headers: NO_IDLE_CONNECTION,
+      })
+    ).status(),
   ).toBe(200);
 
   // Revoke the row in the second organization.
@@ -896,6 +947,7 @@ test("@cms once the person no longer holds the selected membership, the next pag
 
   const rest = await page.request.get(`${base}/web-studio/api/pages?limit=1`, {
     maxRedirects: 0,
+    headers: NO_IDLE_CONNECTION,
   });
   expect(rest.status()).toBe(403);
   expect(rest.headers()["content-type"]).toContain("application/json");
@@ -927,7 +979,7 @@ test("@cms stub only: the admin proxy refreshes an expired session on a Web Stud
   });
   const refreshed = await page.request.get(
     `${base}/web-studio/api/pages?limit=1`,
-    { maxRedirects: 0 },
+    { maxRedirects: 0, headers: NO_IDLE_CONNECTION },
   );
   expect(refreshed.status()).toBe(200);
   expect(
@@ -960,11 +1012,12 @@ test("@cms a Web Studio REST call with no session gets JSON 401 that names the r
     () =>
       page.request.get(`${base}/web-studio/api/pages?limit=1`, {
         maxRedirects: 0,
+        headers: NO_IDLE_CONNECTION,
       }),
     () =>
       page.request.patch(`${base}/web-studio/api/pages/1`, {
         maxRedirects: 0,
-        headers,
+        headers: { ...headers, ...NO_IDLE_CONNECTION },
         data: { title: "x" },
       }),
   ]) {
@@ -1024,6 +1077,7 @@ test("@cms the Web Studio cookie never reaches Mission Control's /api, and a for
   ]);
   const rest = await page.request.get(`${base}/web-studio/api/pages?limit=1`, {
     maxRedirects: 0,
+    headers: NO_IDLE_CONNECTION,
   });
   expect(rest.status()).toBe(403);
   await page.goto(`${base}/web-studio`);
@@ -1046,6 +1100,7 @@ test("@cms a write to /web-studio/api from another origin is refused and changes
       headers: {
         ...(await writeHeaders(page, base)),
         origin: "https://evil.example",
+        ...NO_IDLE_CONNECTION,
       },
       data: {
         title: `Cross ${stamp}`,
@@ -1141,7 +1196,7 @@ test("@cms Save in a page opened for one organization, after another tab switche
       `Form ${stamp}`,
     ]);
     await switchOrganization(other, base, SECOND);
-    await other.close();
+    await closeLoaded(other, "other");
 
     // Reload, from the notice, opens the organization the cookie now selects.
     await page.unrouteAll({ behavior: "ignoreErrors" });
@@ -1223,7 +1278,7 @@ test("@cms bulk delete in a list opened for one organization, after another tab 
     expect(await restTitles(other, base, "pages", stamp)).toEqual([
       `Bulk ${stamp}`,
     ]);
-    await other.close();
+    await closeLoaded(other, "other");
   } finally {
     await cleanUp(page, "pages", id);
   }
@@ -1309,7 +1364,7 @@ test("@cms a preferences write from a tab opened for one organization, after ano
     expect(activeDelete).toBe(200);
   } finally {
     await page.unrouteAll({ behavior: "ignoreErrors" });
-    await other.close();
+    await closeLoaded(other, "other");
   }
 });
 
@@ -1329,7 +1384,7 @@ test("@cms a link clicked in a page opened before another tab switched organizat
     await markDocument(page);
     const other = await page.context().newPage();
     await switchOrganization(other, base, SECOND);
-    await other.close();
+    await closeLoaded(other, "other");
     // The person may first be told the page is stale; they carry on.
     await acknowledgeStaleNotice(page);
 
@@ -1426,7 +1481,7 @@ test("@cms Switch organization with unsaved changes asks once, then loads the ch
   // Navigation keeps no versions, so its editor does not autosave and
   // Payload guards an unsaved change (pages autosave and never ask).
   const created = await page.request.post(`${base}/web-studio/api/navigation`, {
-    headers: await writeHeaders(page, base),
+    headers: { ...(await writeHeaders(page, base)), ...NO_IDLE_CONNECTION },
     data: {
       site: await siteOf(page, base),
       label: `Leave ${stamp}`,
@@ -1559,7 +1614,7 @@ test("@cms two editors of one organization on a document with no versions: the s
       other.getByRole("heading", { name: "Document locked" }),
     ).toHaveCount(0);
   } finally {
-    await second.close();
+    await closeLoaded(second, "second");
     await cleanUp(page, "navigation", id);
   }
 });
@@ -1629,7 +1684,7 @@ test('@cms the overview\'s "Your documents" card lists what the person viewed, i
           console.warn(`cleanup of pages ${id} failed:`, error);
         }
       }
-      await tab.close();
+      await closeLoaded(tab, "tab");
     }
   }
 });
@@ -1646,7 +1701,7 @@ test("@cms nothing of Payload's answers under /api, old media links are sent to 
   // Playwright's own request context carries no cookie.
   const media = await request.fetch(
     `${base}/api/media/file/anything.png?width=640`,
-    { maxRedirects: 0 },
+    { maxRedirects: 0, headers: NO_IDLE_CONNECTION },
   );
   expect(media.status()).toBe(307);
   expect(media.headers()["location"]).toBe(
@@ -1656,7 +1711,7 @@ test("@cms nothing of Payload's answers under /api, old media links are sent to 
     (
       await page.request.get(
         `${base}/web-studio/api/media/file/anything.png?width=640`,
-        { maxRedirects: 0 },
+        { maxRedirects: 0, headers: NO_IDLE_CONNECTION },
       )
     ).status(),
   ).toBe(404);
@@ -1669,17 +1724,29 @@ test("@cms nothing of Payload's answers under /api, old media links are sent to 
     const response = await page.request.fetch(`${base}${path}`, {
       method,
       maxRedirects: 0,
-      headers: { origin: base, "content-type": "application/json" },
+      headers: {
+        origin: base,
+        "content-type": "application/json",
+        ...NO_IDLE_CONNECTION,
+      },
       ...(method === "POST" ? { data: { query: "{ __typename }" } } : {}),
     });
     expect(response.status(), path).toBe(404);
   }
   expect(
     (
-      await page.request.get(`${base}/web-studio/api/principal-links/me`)
+      await page.request.get(`${base}/web-studio/api/principal-links/me`, {
+        headers: NO_IDLE_CONNECTION,
+      })
     ).status(),
   ).toBe(200);
-  expect((await page.request.get(`${base}/api/health`)).status()).toBe(200);
+  expect(
+    (
+      await page.request.get(`${base}/api/health`, {
+        headers: NO_IDLE_CONNECTION,
+      })
+    ).status(),
+  ).toBe(200);
 });
 
 // Council on the joined release, JC1: Web Studio's pages are a segment of
@@ -1837,7 +1904,7 @@ test("@cms a server function from a page opened for one organization, after anot
     await expect(
       card.getByRole("link", { name: new RegExp(`^Bravo ${stamp}`) }),
     ).toHaveCount(0);
-    await other.close();
+    await closeLoaded(other, "other");
   } finally {
     if (!signsInThroughStub) {
       await deleteDocumentsInDb(
@@ -1854,7 +1921,7 @@ test("@cms a server function from a page opened for one organization, after anot
           console.warn(`cleanup of pages ${id} failed:`, error);
         }
       }
-      await tab.close();
+      await closeLoaded(tab, "tab");
     }
   }
 });
@@ -1898,7 +1965,7 @@ test("@cms a link from Mission Control into Web Studio asks before working in an
   await expect
     .poll(async () => (await webStudioScope(check)).tenant)
     .toBe(SECOND);
-  await check.close();
+  await closeLoaded(check, "check");
 
   // The person chooses the demo organization; its name shows in the bar,
   // and the way back is that organization's Mission Control.
@@ -2040,7 +2107,10 @@ test("@cms Web Studio's missionary and fund pickers, and a saved document's miss
       for (const [tenant, id] of planted) {
         await switchOrganization(page, base, tenant);
         await page.request.delete(`${base}/web-studio/api/pages/${id}`, {
-          headers: await writeHeaders(page, base),
+          headers: {
+            ...(await writeHeaders(page, base)),
+            ...NO_IDLE_CONNECTION,
+          },
         });
       }
     }
@@ -2136,6 +2206,7 @@ async function draftPreviewPage(page: Page) {
   const listed = (await (
     await page.request.get(
       `${base}/web-studio/api/pages?draft=true&depth=0&limit=1&where[slug][equals]=local-cms-draft-preview`,
+      { headers: NO_IDLE_CONNECTION },
     )
   ).json()) as { docs: Array<{ id: string }> };
   const id = listed.docs[0]?.id;
@@ -2156,6 +2227,7 @@ async function versionsOf(page: Page, id: string) {
   const body = (await (
     await page.request.get(
       `${base}/web-studio/api/pages/versions?depth=0&limit=10&sort=createdAt&where[parent][equals]=${id}`,
+      { headers: NO_IDLE_CONNECTION },
     )
   ).json()) as { docs: Array<{ id: string }> };
   return body.docs.map((doc) => String(doc.id));
@@ -2165,6 +2237,7 @@ async function lockCount(page: Page, id: string) {
   const body = (await (
     await page.request.get(
       `${base}/web-studio/api/payload-locked-documents?where[document.value][equals]=${id}&where[document.relationTo][equals]=pages`,
+      { headers: NO_IDLE_CONNECTION },
     )
   ).json()) as { docs: unknown[] };
   return body.docs.length;
@@ -2200,6 +2273,7 @@ test("@cms publishing capability and Core session gate who is offered publishing
 
     const publisherMe = await page.request.get(
       `${base}/web-studio/api/principal-links/me`,
+      { headers: NO_IDLE_CONNECTION },
     );
     expect(publisherMe.status()).toBe(200);
     expect((await publisherMe.json()).user?.canPublish).toBe(true);
@@ -2229,7 +2303,10 @@ test("@cms publishing capability and Core session gate who is offered publishing
       const bypassPublish = await page.request.post(
         `${base}/web-studio/api/web-studio/publish`,
         {
-          headers: await writeHeaders(page, base),
+          headers: {
+            ...(await writeHeaders(page, base)),
+            ...NO_IDLE_CONNECTION,
+          },
           data: {
             siteId,
             page: { docId: id, versionId: id },
@@ -2256,7 +2333,7 @@ test("@cms publishing capability and Core session gate who is offered publishing
     const publish = await page.request.patch(
       `${base}/web-studio/api/pages/${id}`,
       {
-        headers: await writeHeaders(page, base),
+        headers: { ...(await writeHeaders(page, base)), ...NO_IDLE_CONNECTION },
         data: { _status: "published" },
       },
     );
@@ -2292,6 +2369,7 @@ test("@cms publishing capability and Core session gate who is offered publishing
     await enter(nonPublisher, DEMO);
     const nonPublisherMe = await nonPublisher.request.get(
       `${base}/web-studio/api/principal-links/me`,
+      { headers: NO_IDLE_CONNECTION },
     );
     expect(nonPublisherMe.status()).toBe(200);
     const actor = (await nonPublisherMe.json()).user;
@@ -2333,7 +2411,10 @@ test("@cms publishing capability and Core session gate who is offered publishing
     const nonPublisherAttempt = await nonPublisher.request.post(
       `${base}/web-studio/api/web-studio/publish`,
       {
-        headers: await writeHeaders(nonPublisher, base),
+        headers: {
+          ...(await writeHeaders(nonPublisher, base)),
+          ...NO_IDLE_CONNECTION,
+        },
         data: {
           siteId,
           page: { docId: id, versionId: id },
@@ -2343,7 +2424,7 @@ test("@cms publishing capability and Core session gate who is offered publishing
     );
     expect(nonPublisherAttempt.status()).toBe(403);
   } finally {
-    await nonPublisherContext.close();
+    await closeLoaded(nonPublisherContext, "nonPublisherContext");
     await cleanUp(page, "pages", id);
   }
 });
@@ -2361,7 +2442,13 @@ test("@cms an editor's own lock never says another editor is active; a restore o
     for (const title of [`Second ${stamp}`, `Third ${stamp}`]) {
       const patched = await page.request.patch(
         `${base}/web-studio/api/pages/${id}?draft=true`,
-        { headers: await writeHeaders(page, base), data: { title } },
+        {
+          headers: {
+            ...(await writeHeaders(page, base)),
+            ...NO_IDLE_CONNECTION,
+          },
+          data: { title },
+        },
       );
       expect(patched.status()).toBe(200);
     }
@@ -2390,7 +2477,7 @@ test("@cms an editor's own lock never says another editor is active; a restore o
     await expect(
       sameTab.getByText("Another editor is active on this document."),
     ).toHaveCount(0);
-    await sameTab.close();
+    await closeLoaded(sameTab, "sameTab");
     await expect.poll(() => lockCount(page, id)).toBe(1);
 
     const other = await second.newPage();
@@ -2401,13 +2488,15 @@ test("@cms an editor's own lock never says another editor is active; a restore o
     ).toBeVisible();
     expect(await restoreFrom(other, version!)).toBe(423);
     const stored = (await (
-      await page.request.get(`${base}/web-studio/api/pages/${id}?draft=true`)
+      await page.request.get(`${base}/web-studio/api/pages/${id}?draft=true`, {
+        headers: NO_IDLE_CONNECTION,
+      })
     ).json()) as { title: string };
     expect(stored.title).not.toBe(`Restore ${stamp}`);
 
     expect(await restoreFrom(page, version!)).toBe(200);
   } finally {
-    await second.close();
+    await closeLoaded(second, "second");
     await cleanUp(page, "pages", id);
   }
 });
@@ -2481,6 +2570,7 @@ test("@cms Payload's copy-and-paste store is empty after a change of organizatio
     (
       await page.request.get(
         `${base}/web-studio/api/pages/${pasteTarget}?draft=true`,
+        { headers: NO_IDLE_CONNECTION },
       )
     ).status(),
   ).toBe(404);
@@ -2518,7 +2608,7 @@ test("@cms what one person copied is gone at a sign-out in Mission Control that 
     await expect.poll(() => storedIn(watcher)).toBeNull();
   } finally {
     await page.unroute(signInPage);
-    await watcher.close();
+    await closeLoaded(watcher, "watcher");
   }
 
   for (const arrival of ["/auth/callback", "/forgot-password/callback"]) {
@@ -2571,7 +2661,7 @@ test("@cms what was copied after the sign-in page opened is gone once the next p
   await enter(stale, SECOND);
   await copyLayoutIn(stale);
   await expect.poll(() => storedIn(watcher)).not.toBeNull();
-  await stale.close();
+  await closeLoaded(stale, "stale");
 
   const next = fixturePerson("demoAdmin");
   try {
@@ -2589,7 +2679,7 @@ test("@cms what was copied after the sign-in page opened is gone once the next p
     await expect.poll(() => storedIn(watcher)).toBeNull();
   } finally {
     await page.unrouteAll({ behavior: "ignoreErrors" });
-    await watcher.close();
+    await closeLoaded(watcher, "watcher");
   }
 
   await signInAs(page, "admin", "demoAdmin", base);
@@ -2615,7 +2705,7 @@ test("@cms what was copied after the organization chooser opened is gone once an
   const stale = await page.context().newPage();
   await copyLayoutIn(stale);
   await expect.poll(() => clipboardOf(page)).not.toBeNull();
-  await stale.close();
+  await closeLoaded(stale, "stale");
 
   await chooseOrganization(page, SECOND);
   await page.waitForURL((url) => url.pathname === "/web-studio");
@@ -2698,7 +2788,7 @@ test("@cms what was copied in another tab while the organization choice was on i
   } finally {
     release();
     await page.unrouteAll({ behavior: "ignoreErrors" });
-    await stale.close();
+    await closeLoaded(stale, "stale");
   }
   await expect.poll(() => clipboardOf(page)).toBeNull();
   await page.goto(
