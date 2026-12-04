@@ -431,6 +431,7 @@ export async function deliverMail(
     p_message_id: result.messageId ?? null,
     p_error_code: sent ? null : (verdict.code ?? error?.code ?? "unknown"),
     p_error_message: sent ? null : withoutAddress(error?.message),
+    p_claimed_at: asString(claim.claimed_at),
   });
   return outcomeOf(settled, consent, { created, called: true });
 }

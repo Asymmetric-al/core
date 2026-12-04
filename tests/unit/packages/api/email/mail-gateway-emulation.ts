@@ -307,6 +307,7 @@ async function claim(world: MailWorld, args: Row): Promise<Answer> {
       status: row.status,
       repeat,
       submission_key: row.idempotency_key,
+      claimed_at: row.claimed_at,
     },
     error: null,
   };
@@ -319,6 +320,10 @@ async function settle(world: MailWorld, args: Row): Promise<Answer> {
   const row = recordOf(world, args);
   if (!row) return refuse("42501", "mail_record_not_found");
   const now = (world.now?.() ?? new Date()).toISOString();
+  const own =
+    row.status === "submitting" &&
+    typeof args.p_claimed_at === "string" &&
+    args.p_claimed_at === row.claimed_at;
   if (outcome === "sent") {
     if (row.status === "submitting" || row.status === "unknown") {
       await writeLog(world, row, {
@@ -331,7 +336,7 @@ async function settle(world: MailWorld, args: Row): Promise<Answer> {
       if (row.staged_gift_id) await writeGift(world, row, sentGift(row), false);
     }
   } else if (outcome === "failed") {
-    if (row.status === "submitting") {
+    if (own) {
       await writeLog(world, row, {
         status: "failed",
         error_code: args.p_error_code ?? null,
@@ -350,7 +355,7 @@ async function settle(world: MailWorld, args: Row): Promise<Answer> {
           true,
         );
     }
-  } else if (row.status === "submitting") {
+  } else if (own) {
     await writeLog(world, row, {
       ...(outcome === "unknown" ? { status: "unknown" } : {}),
       error_code: args.p_error_code ?? null,

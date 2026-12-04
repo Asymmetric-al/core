@@ -16,25 +16,41 @@
 --    sent: the claim withholds it under receipt_superseded. A withheld
 --    record that was pending becomes not_sent and one left submitting
 --    becomes unknown; the gift is left as it is. The corrected receipt is
---    the donor's mail.
+--    the donor's mail. A claim that is granted also answers its claimed_at.
+-- 2. public.mail_delivery_settle(tenant, record, outcome, message id, error
+--    code, error message) is dropped and replaced by the same function with
+--    a seventh argument, claimed_at (default NULL), with the same mode and
+--    grants. A settle answers only for the claim that made its call: failed,
+--    unknown and uncertain change the record only while it is submitting
+--    under that claimed_at, so a first call that stalled past ten minutes,
+--    while the take-up claimed the record again and called under the same
+--    key, cannot end the record with its late answer. A settle with no
+--    claimed_at changes nothing but a sent. Sent is kept from any caller, as
+--    before: the provider accepted the key's one mail.
 --
--- Locks: CREATE OR REPLACE FUNCTION takes no table lock. lock_timeout = '5s'.
+-- Locks: CREATE OR REPLACE FUNCTION and DROP FUNCTION take no table lock.
+-- lock_timeout = '5s'. A build from before this file calls the settle with
+-- six named arguments; that call reaches the new function with claimed_at
+-- NULL, so its sent is kept and its other outcomes leave the record to the
+-- take-up.
 --
 -- Recovery. Every statement can run again. This file has committed when this
 -- read-only check is true (false, never an error, before it has):
---   SELECT pg_catalog.strpos(pg_catalog.pg_get_functiondef(
---     'public.mail_delivery_claim(uuid,uuid,text,jsonb,text,text)'::regprocedure),
---     'receipt_superseded') > 0
+--   SELECT to_regprocedure('public.mail_delivery_settle(uuid,uuid,text,text,text,text,timestamptz)') IS NOT NULL
 -- Then follow docs/ops/release-job.md, "If the migration committed but its
 -- ledger row is missing", with this check and this file's version,
 -- 20261213010000.
 --
 -- Down, an operator's last resort, only after the build that reads
--- receipt_superseded is rolled back: run the CREATE OR REPLACE FUNCTION
--- public.mail_delivery_claim statement of
--- 20261211010000_wp8b_3_p3_mail_gateway.sql again, unchanged, in a
--- transaction with SET LOCAL lock_timeout = '5s'. Records already withheld
--- keep their status and code.
+-- receipt_superseded and passes claimed_at is rolled back:
+--   BEGIN;
+--   SET LOCAL lock_timeout = '5s';
+--   DROP FUNCTION public.mail_delivery_settle(uuid, uuid, text, text, text, text, timestamptz);
+-- then the CREATE FUNCTION public.mail_delivery_settle statement of
+-- 20261211010000_wp8b_3_p3_mail_gateway.sql and its REVOKE and GRANT, and
+-- its CREATE OR REPLACE FUNCTION public.mail_delivery_claim statement, each
+-- unchanged, then COMMIT. Records already withheld keep their status and
+-- code.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -195,13 +211,132 @@ BEGIN
 
   RETURN pg_catalog.jsonb_build_object(
     'id', v_row.id, 'claimed', true, 'status', v_row.status,
-    'repeat', v_repeat, 'submission_key', v_row.idempotency_key
+    'repeat', v_repeat, 'submission_key', v_row.idempotency_key,
+    'claimed_at', v_row.claimed_at
   );
 END;
 $$;
 
 REVOKE ALL ON FUNCTION public.mail_delivery_claim(UUID, UUID, TEXT, JSONB, TEXT, TEXT) FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.mail_delivery_claim(UUID, UUID, TEXT, JSONB, TEXT, TEXT) TO service_role;
+
+DROP FUNCTION IF EXISTS public.mail_delivery_settle(UUID, UUID, TEXT, TEXT, TEXT, TEXT);
+
+CREATE OR REPLACE FUNCTION public.mail_delivery_settle(
+  p_tenant_id UUID,
+  p_id UUID,
+  p_outcome TEXT,
+  p_message_id TEXT,
+  p_error_code TEXT,
+  p_error_message TEXT,
+  p_claimed_at TIMESTAMPTZ DEFAULT NULL
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+VOLATILE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+DECLARE
+  v_row public.email_send_logs%ROWTYPE;
+  v_now TIMESTAMPTZ := pg_catalog.clock_timestamp();
+  v_own BOOLEAN;
+BEGIN
+  IF p_outcome IS NULL OR p_outcome NOT IN ('sent', 'failed', 'uncertain', 'unknown') THEN
+    RAISE EXCEPTION 'mail_outcome_invalid'
+      USING ERRCODE = '22023';
+  END IF;
+
+  SELECT l.* INTO v_row
+    FROM public.email_send_logs AS l
+   WHERE l.tenant_id = p_tenant_id
+     AND l.id = p_id
+     AND l.purpose IS NOT NULL
+     FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'mail_record_not_found'
+      USING ERRCODE = '42501';
+  END IF;
+
+  v_own := v_row.status = 'submitting'
+    AND p_claimed_at IS NOT NULL
+    AND v_row.claimed_at = p_claimed_at;
+
+  IF p_outcome = 'sent' THEN
+    IF v_row.status IN ('submitting', 'unknown') THEN
+      UPDATE public.email_send_logs AS l
+         SET status = 'sent',
+             resend_message_id = COALESCE(p_message_id, l.resend_message_id),
+             sent_at = COALESCE(l.sent_at, v_now),
+             error_code = NULL,
+             error_message = NULL
+       WHERE l.id = v_row.id
+      RETURNING l.* INTO v_row;
+      IF v_row.staged_gift_id IS NOT NULL THEN
+        UPDATE public.staged_gifts AS g
+           SET receipt_status = 'sent',
+               receipt_send_log_id = v_row.id,
+               last_error_code = NULL,
+               last_error_message = NULL,
+               updated_at = v_now
+         WHERE g.tenant_id = p_tenant_id
+           AND g.id = v_row.staged_gift_id;
+      END IF;
+    ELSIF v_row.resend_message_id IS NULL AND p_message_id IS NOT NULL
+          AND v_row.status IN ('sent', 'bounced', 'complained') THEN
+      UPDATE public.email_send_logs AS l
+         SET resend_message_id = p_message_id
+       WHERE l.id = v_row.id
+      RETURNING l.* INTO v_row;
+    END IF;
+  ELSIF p_outcome = 'failed' THEN
+    IF v_own THEN
+      UPDATE public.email_send_logs AS l
+         SET status = 'failed',
+             error_code = p_error_code,
+             error_message = p_error_message
+       WHERE l.id = v_row.id
+      RETURNING l.* INTO v_row;
+      IF v_row.staged_gift_id IS NOT NULL THEN
+        UPDATE public.staged_gifts AS g
+           SET receipt_status = 'failed',
+               receipt_send_log_id = v_row.id,
+               last_error_code = p_error_code,
+               last_error_message = p_error_message,
+               updated_at = v_now
+         WHERE g.tenant_id = p_tenant_id
+           AND g.id = v_row.staged_gift_id
+           AND g.receipt_status IS DISTINCT FROM 'sent';
+      END IF;
+    END IF;
+  ELSIF p_outcome = 'unknown' THEN
+    IF v_own THEN
+      UPDATE public.email_send_logs AS l
+         SET status = 'unknown',
+             error_code = p_error_code,
+             error_message = p_error_message
+       WHERE l.id = v_row.id
+      RETURNING l.* INTO v_row;
+    END IF;
+  ELSE
+    IF v_own THEN
+      UPDATE public.email_send_logs AS l
+         SET error_code = p_error_code,
+             error_message = p_error_message
+       WHERE l.id = v_row.id
+      RETURNING l.* INTO v_row;
+    END IF;
+  END IF;
+
+  RETURN pg_catalog.jsonb_build_object(
+    'id', v_row.id, 'status', v_row.status,
+    'error_code', v_row.error_code, 'message_id', v_row.resend_message_id
+  );
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.mail_delivery_settle(UUID, UUID, TEXT, TEXT, TEXT, TEXT, TIMESTAMPTZ) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.mail_delivery_settle(UUID, UUID, TEXT, TEXT, TEXT, TEXT, TIMESTAMPTZ) TO service_role;
 
 COMMIT;
 
