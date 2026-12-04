@@ -6,7 +6,6 @@ import {
   QueryClient,
   QueryClientProvider,
 } from "../../../packages/ui/node_modules/@tanstack/react-query/build/modern/index.js";
-import { WhereWeWorkMap } from "../../../apps/donor/app/(public)/(solid)/where-we-work/map-wrapper";
 import { FormField } from "../../../apps/missionary/app/profile/profile-primitives";
 import { DemoOnlyLoginCard } from "../../../packages/ui/components/auth/DemoOnlyLoginCard";
 import { FilterBar } from "../../../packages/ui/components/primitives/filter-bar";
@@ -50,9 +49,7 @@ const transport: EngagementTransport = {
 };
 
 export function ShadscanContracts() {
-  const [mode, setMode] = useState<"feedback" | "navigation" | "map">(
-    "feedback",
-  );
+  const [mode, setMode] = useState<"feedback" | "navigation">("feedback");
   const [search, setSearch] = useState("");
   const [name, setName] = useState("");
   const [loginError, setLoginError] = useState<string | null>(null);
@@ -101,7 +98,6 @@ export function ShadscanContracts() {
         <Button onClick={() => setMode("navigation")}>
           Show public navigation
         </Button>
-        <Button onClick={() => setMode("map")}>Show map</Button>
       </div>
       {mode === "navigation" ? (
         <NavbarClient
@@ -111,8 +107,6 @@ export function ShadscanContracts() {
           navLinks={[{ label: "Workers", href: "#main-content" }]}
           cta={{ label: "Give", href: "#main-content" }}
         />
-      ) : mode === "map" ? (
-        <WhereWeWorkMap />
       ) : (
         <>
           <FilterBar search={{ value: search, onChange: setSearch }} />

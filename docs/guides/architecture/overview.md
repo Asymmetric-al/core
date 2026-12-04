@@ -12,7 +12,7 @@ separately define the behavior still to implement and qualify.
 | Mission Control      | `apps/admin`              | `/<tenant>`, `/<tenant>/crm`, `/<tenant>/contributions`, `/<tenant>/support`, `/web-studio`              | Staff operations and tenant administration |
 | Donor experience     | `apps/donor`              | `/donor-dashboard` and its `history`, `pledges` (recurring gifts), `wallet`, `feed` and `settings` pages | Authenticated donor self-service           |
 | Missionary workspace | `apps/missionary`         | `/<tenant>`, `/<tenant>/donors`, `/<tenant>/feed`, `/<tenant>/tasks`                                     | Role-scoped missionary work                |
-| Public website       | `apps/donor/app/(public)` | `/checkout`, `/privacy`, `/workers/[id]`, CMS catch-all                                                  | Existing public content and giving paths   |
+| Public website       | `apps/donor/app/(public)` | `/checkout`, `/privacy`, `/terms`, CMS catch-all                                                         | Existing public content and giving paths   |
 
 API routes are listed in [`runtime-map.md`](./runtime-map.md). The public route examples include prototype and partial implementations. Their
 existence does not establish the adopted Phase 22–26 privacy, publication,
@@ -244,7 +244,7 @@ TypeScript checking stays on with no build-time switch to bypass it.
 | `packages/lib`, `packages/email`              | Shared supporting utilities and email adapters; no independent domain authority                                 |
 | `packages/graphql`                            | GraphQL Yoga handler over shared records (see the data-access boundary exceptions)                              |
 | `packages/missionary`                         | Missionary dashboard components and types used by `apps/missionary` (`apps/admin` only declares the dependency) |
-| `packages/config`, `packages/mock-data`       | Shared configuration and demo/test fixture data                                                                 |
+| `packages/config`                             | Shared configuration                                                                                            |
 | `packages/eve-runtime`                        | Product Eve runtime integration, constrained by its own governance                                              |
 | `supabase/migrations`                         | Forward database schema changes                                                                                 |
 | `openspec/specs`, `openspec/changes`          | Durable contracts and active implementation or reconciliation work                                              |

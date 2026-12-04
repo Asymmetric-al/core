@@ -6345,6 +6345,68 @@
         "export": "---"
       }
     },
+    "currency_metadata": {
+      "code": {
+        "type": "text",
+        "nullable": false,
+        "category": "public",
+        "mission_control": "v--",
+        "donor": "---",
+        "missionary": "---",
+        "public": "v--",
+        "export": "---"
+      },
+      "exponent": {
+        "type": "smallint",
+        "nullable": false,
+        "category": "public",
+        "mission_control": "v--",
+        "donor": "---",
+        "missionary": "---",
+        "public": "v--",
+        "export": "---"
+      },
+      "stripe_charge_exponent": {
+        "type": "smallint",
+        "nullable": false,
+        "category": "public",
+        "mission_control": "v--",
+        "donor": "---",
+        "missionary": "---",
+        "public": "v--",
+        "export": "---"
+      },
+      "stripe_payout_exponent": {
+        "type": "smallint",
+        "nullable": false,
+        "category": "public",
+        "mission_control": "v--",
+        "donor": "---",
+        "missionary": "---",
+        "public": "v--",
+        "export": "---"
+      },
+      "stripe_charge_multiple": {
+        "type": "integer",
+        "nullable": false,
+        "category": "public",
+        "mission_control": "v--",
+        "donor": "---",
+        "missionary": "---",
+        "public": "v--",
+        "export": "---"
+      },
+      "stripe_payout_multiple": {
+        "type": "integer",
+        "nullable": false,
+        "category": "public",
+        "mission_control": "v--",
+        "donor": "---",
+        "missionary": "---",
+        "public": "v--",
+        "export": "---"
+      }
+    },
     "email_send_logs": {
       "id": {
         "type": "uuid",

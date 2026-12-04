@@ -1,0 +1,125 @@
+import { randomUUID } from "node:crypto";
+
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import {
+  anon,
+  database,
+  identityKeysFixture,
+  required,
+  service,
+  url,
+  type Person,
+} from "../issue-2678/identity-keys.postgrest-fixture";
+
+describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
+  "AL-2680 WP7 4b NA-06: signed-in donors, missionaries and staff read the five post tables as before, and none of them reads locations",
+  () => {
+    const fx = identityKeysFixture();
+    const seeded = {
+      locationA: randomUUID(),
+      draftA: randomUUID(),
+      locationB: randomUUID(),
+      comment: randomUUID(),
+      like: randomUUID(),
+      prayer: randomUUID(),
+      fire: randomUUID(),
+    };
+
+    beforeAll(async () => {
+      const db = fx.db!;
+      await db.query(
+        `insert into public.locations (id, tenant_id, title, lat, lng, status) values
+           ($1, $4, 'Published in A', 1, 1, 'published'),
+           ($2, $4, 'Draft in A', 2, 2, 'draft'),
+           ($3, $5, 'Published in B', 3, 3, 'published')`,
+        [seeded.locationA, seeded.draftA, seeded.locationB, fx.TA, fx.TB],
+      );
+      await db.query(
+        "insert into public.post_comments (id, post_id, user_id, tenant_id, content) values ($1, $2, $3, $4, 'A comment')",
+        [seeded.comment, fx.ids.postW, fx.user.donor, fx.TA],
+      );
+      for (const [table, id] of [
+        ["post_likes", seeded.like],
+        ["post_prayers", seeded.prayer],
+        ["post_fires", seeded.fire],
+      ] as const)
+        await db.query(
+          `insert into public.${table} (id, post_id, user_id, tenant_id) values ($1, $2, $3, $4)`,
+          [id, fx.ids.postW, fx.user.donor, fx.TA],
+        );
+    });
+
+    afterAll(async () => {
+      await fx.db?.query("delete from public.locations where id = any($1)", [
+        [seeded.locationA, seeded.draftA, seeded.locationB],
+      ]);
+    });
+
+    const visible = async (who: Person, table: string, ids: string[]) => {
+      const response = await fx.as(
+        who,
+        `rest/v1/${table}?select=id&id=in.(${ids.join(",")})`,
+      );
+      expect(response.status, `${who} reading ${table}`).toBe(200);
+      return ((await fx.body(response)) as { id: string }[])
+        .map((row) => row.id)
+        .sort();
+    };
+
+    const sorted = (...ids: string[]) => [...ids].sort();
+
+    it.each(["donor", "missionary", "admin"] as const)(
+      "the %s of tenant A reads its tenant's approved posts and their comments, likes, prayers and fires",
+      async (who) => {
+        expect(
+          await visible(who, "posts", [fx.ids.postW!, fx.ids.postX!]),
+        ).toEqual(sorted(fx.ids.postW!, fx.ids.postX!));
+        for (const [table, id] of [
+          ["post_comments", seeded.comment],
+          ["post_likes", seeded.like],
+          ["post_prayers", seeded.prayer],
+          ["post_fires", seeded.fire],
+        ] as const)
+          expect(await visible(who, table, [id]), table).toEqual([id]);
+      },
+    );
+
+    it.each(["donor", "missionary", "admin", "staffB"] as const)(
+      "the %s is refused locations through the data API (42501), though published rows of both tenants stand",
+      async (who) => {
+        const response = await fx.as(
+          who,
+          `rest/v1/locations?select=id&id=in.(${[seeded.locationA, seeded.draftA, seeded.locationB].join(",")})`,
+        );
+        expect(response.status, `${who} reading locations`).toBe(403);
+        expect(((await fx.body(response)) as { code?: string }).code).toBe(
+          "42501",
+        );
+      },
+    );
+
+    it("staff of tenant B read none of tenant A's posts or their children", async () => {
+      expect(
+        await visible("staffB", "posts", [fx.ids.postW!, fx.ids.postX!]),
+      ).toEqual([]);
+      for (const [table, id] of [
+        ["post_comments", seeded.comment],
+        ["post_likes", seeded.like],
+        ["post_prayers", seeded.prayer],
+        ["post_fires", seeded.fire],
+      ] as const)
+        expect(await visible("staffB", table, [id]), table).toEqual([]);
+    });
+
+    it("anon still reads currency_metadata's six columns through the data API", async () => {
+      const response = await fx.api(
+        "rest/v1/currency_metadata?select=code,exponent,stripe_charge_exponent,stripe_payout_exponent,stripe_charge_multiple,stripe_payout_multiple&code=eq.usd",
+      );
+      expect(response.status).toBe(200);
+      expect(await fx.body(response)).toEqual([
+        expect.objectContaining({ code: "usd", exponent: 2 }),
+      ]);
+    });
+  },
+);

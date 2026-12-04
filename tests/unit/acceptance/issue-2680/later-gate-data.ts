@@ -26,10 +26,8 @@ export const REVIEW_LATER = [
     (table) => `PARENT_SCOPED_POLICY_NOT_PINNED|${table}|tanstack browser read`,
   ),
   "TENANT_CONDITION_MISSING|posts|tanstack browser read",
-  ...CHILD_TABLES.map(
-    (table) => `POLICY_EXCEPTION_STALE|${table}|${table} anonymous read`,
-  ),
-  "POLICY_EXCEPTION_STALE|posts|posts anonymous approved read",
+  "TENANT_CONDITION_MISSING|locations|tanstack browser read",
+  "STALE_HAS_POLICY|locations|",
 ].sort();
 
 export function reviewKey(failure: GateFailure) {

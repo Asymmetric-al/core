@@ -67,6 +67,7 @@ const CATALOG_SQL = `
                    'acl', ARRAY(
                      SELECT CASE WHEN x.grantee = 0 THEN 'PUBLIC' ELSE x.grantee::regrole::text END
                             || ':' || x.privilege_type
+                            || ':' || CASE WHEN x.is_grantable THEN 'grantable' ELSE 'plain' END
                        FROM pg_catalog.aclexplode(COALESCE(p.proacl, pg_catalog.acldefault('f', p.proowner))) AS x
                       ORDER BY 1
                    )
@@ -91,7 +92,14 @@ type Seeded = {
   tenantA: string;
   tenantB: string;
   heads: Record<
-    "state2" | "state7" | "menu12" | "page12" | "cleanA" | "sameTextB",
+    | "state2"
+    | "state7"
+    | "page12"
+    | "menu12"
+    | "cleanA"
+    | "sameTextB"
+    | "encodedA"
+    | "unreadableB",
     string
   >;
 };

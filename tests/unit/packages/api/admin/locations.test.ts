@@ -20,8 +20,38 @@ vi.mock("@asym/auth/context", () => ({
 vi.mock("@asym/database/supabase/admin", () => ({
   getAdminClient: () => ({ client }),
 }));
-import { POST } from "../../../../../packages/api/src/admin/locations";
+import { GET, POST } from "../../../../../packages/api/src/admin/locations";
 beforeEach(() => insert.mockClear());
+const TABLE_ROWS: Record<string, Array<Record<string, unknown>>> = {
+  locations: [
+    { id: "location-own", tenant_id: "tenant", title: "Ours" },
+    { id: "location-other", tenant_id: "other-tenant", title: "Theirs" },
+  ],
+  missionaries: [],
+};
+function tableQuery(rows: Array<Record<string, unknown>>): unknown {
+  return Object.assign(Promise.resolve({ data: rows, error: null }), {
+    select: () => tableQuery(rows),
+    order: () => tableQuery(rows),
+    eq: (column: string, value: unknown) =>
+      tableQuery(rows.filter((row) => row[column] === value)),
+  });
+}
+it("GET reads locations with the admin client inside the staff member's tenant: its rows and none of another tenant's", async () => {
+  const fromTable = (table: string) => tableQuery(TABLE_ROWS[table] ?? []);
+  vi.mocked(client.from)
+    .mockImplementationOnce(fromTable as never)
+    .mockImplementationOnce(fromTable as never);
+  const response = await GET(
+    new NextRequest("https://example.test/api/admin/locations"),
+  );
+  expect(response.status).toBe(200);
+  const json = (await response.json()) as { locations: Array<{ id: string }> };
+  expect(json.locations.map((location) => location.id)).toEqual([
+    "location-own",
+  ]);
+  expect(client.from).toHaveBeenCalledWith("locations");
+});
 it.each(["partner", "custom"])(
   "accepts %s markers without carrying an incompatible relationship",
   async (type) => {

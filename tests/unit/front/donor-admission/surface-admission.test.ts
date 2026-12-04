@@ -125,7 +125,7 @@ afterEach(() => {
 
 describe("on: per-surface path admission across bare-b, site-a, second-a and ready-b", () => {
   it("bare-b refuses website paths and forwards account and both paths with B", async () => {
-    for (const path of ["/", "/workers"]) {
+    for (const path of ["/", "/about-us"]) {
       state.lookups = [];
       state.sessionReads = 0;
       await expectRefused(
@@ -173,7 +173,7 @@ describe("on: per-surface path admission across bare-b, site-a, second-a and rea
   it("site-a forwards website and both paths with A, sends the four account roots home and refuses every other account path (D-18: AL-2676: WP3b part 2 redirects sign-up, recovery, the callback and the dashboard of a Site name to home)", async () => {
     for (const path of [
       "/",
-      "/workers",
+      "/about-us",
       "/privacy",
       "/terms",
       "/cookies",

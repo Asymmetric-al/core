@@ -64,7 +64,12 @@ and locally. It fails, naming every problem, when:
 - `RESERVED`: `public.receipts` exists;
 - `ROW_MISSING`, `ROW_UNEXPECTED`, `ROW_DRIFT`: `public.field_policies` does not
   equal the manifest's rows exactly. A tenant override row, or a row for a record
-  type the manifest does not classify, is unexpected.
+  type the manifest does not classify, is unexpected;
+- `ANON_READ`: the catalog read gives no list of the columns `anon` may select,
+  or `anon` may select a column in `public` that the manifest does not classify,
+  or classifies as anything but `v--` on the public surface: visible, not
+  editable, not exportable (AL-2680, WP7 part 4b: after it `anon` selects
+  `currency_metadata`'s six columns only, each `v--`).
 
 Run it on a disposable local database after applying the chain:
 `DATABASE_URL=<local URL> node scripts/verify/supabase-migrations.mjs`. It
@@ -171,8 +176,9 @@ Thus `notes`, `status`, `title`, and `type` are **care** across this baseline,
 including financial status and donor workflow/job-title columns. This deliberate
 restriction avoids weakening care meanings; it may reduce future positive
 projections until an owner reviews the underlying model. Email/phone remain
-contact and avatar URLs public consistently across records. The two reviewed
-exceptions are `site_domains.tenant_id` and `donor_portal_hosts.primary_domain`.
+contact and avatar URLs public consistently across records. The three reviewed
+exceptions are `site_domains.tenant_id`, `donor_portal_hosts.primary_domain`
+and `currency_metadata.code`.
 The first: the anonymous verified-host resolver
 returns this public identifier (plan §5.4, coordinator ruling 2026-11-21).
 Other `tenant_id` columns stay internal. The census rejects stale exceptions.
@@ -190,6 +196,14 @@ no other column follows without its own review; (5) the reviewer is the
 coordinator's ruling on WP3b part 2 under D-16 (Q1), 2026-11-25; (6) the
 census (`HOST_PROJECTION_FLOORS` in `scripts/verify/field-policy-census.mjs`)
 refuses the exception once it is stale.
+
+The third is `currency_metadata.code` (WP7 part 4b, AL-2680): the currency
+reference table holds no tenant, and `anon` reads it, so its six columns are
+category `public`, visible on Mission Control and the public surface, never
+editable or exportable, as `site_domains` and `donor_portal_hosts` classify
+their public columns. `code` meets the internal floor `giving_source_codes.code`
+sets; the coordinator's ruling on WP7 4b (c) 3 reviewed the exception, and the
+floor stays `internal` for every other `code`.
 
 Structural identifiers, timestamps and workflow metadata are explicitly internal,
 not implicit fallbacks. Gift/pledge money and processor identifiers are financial;

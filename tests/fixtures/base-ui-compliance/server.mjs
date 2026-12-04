@@ -183,16 +183,6 @@ await build({
           return fixturePath("search-demo-image-stub.tsx");
         }
         if (
-          importer
-            ?.replaceAll("\\", "/")
-            .endsWith("/where-we-work/map-wrapper.tsx")
-        ) {
-          if (source === "@asym/database/hooks")
-            return fixturePath("shadscan-locations-stub.ts");
-          if (source === "@asym/ui/components/primitives/map")
-            return fixturePath("shadscan-map-stub.tsx");
-        }
-        if (
           source === "@asym/lib/view-transitions" &&
           importer?.replaceAll("\\", "/").endsWith("/primitives/page-shell.tsx")
         ) {

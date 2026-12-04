@@ -19,36 +19,31 @@ test.describe("Instant navigation (donor public site)", () => {
     "Requires the production instant-nav rig (see instant-nav.rig.md)",
   );
 
-  /**
-   * Self-validating guard (worker profile has genuinely deferred content):
-   * under the lock the profile shell must commit while the request-time
-   * giving widget stays gated, then stream in after release. This also proves
-   * the instant() lock engages on this rig — if the testing API were missing,
-   * the "Give $" button would already be present under the lock.
-   */
-  test("initial load of a worker profile commits the profile shell and defers giving data under instant()", async ({
+  test("initial load of sign-in on the way to a gift commits the loading shell and holds the request-time screen under instant(); a rig without the testing API would show the heading under the lock", async ({
     baseURL,
     page,
   }) => {
-    const url = new URL("/workers/miss-001", baseURL).toString();
+    const url = new URL(
+      "/login?next=%2Fcheckout%3Fmissionary_id%3D20000000-0000-0000-0000-000000000001",
+      baseURL,
+    ).toString();
+    const heading = page.getByRole("heading", { name: "Sign In" });
+    const giftLine = page.getByText(/sign in to finish your gift/i);
 
     await instant(
       page,
       async () => {
         await page.goto(url);
         await expect(
-          page.getByTestId("worker-profile-route-shell"),
+          page.getByRole("status", { name: "Loading sign-in" }),
         ).toBeVisible();
-        await expect(
-          page.getByRole("heading", { level: 1, name: /miller/i }),
-        ).toBeVisible();
-        await expect(page.getByRole("link", { name: /^give \$/i })).toHaveCount(
-          0,
-        );
+        await expect(heading).toHaveCount(0);
+        await expect(giftLine).toHaveCount(0);
       },
       { baseURL: new URL(url).origin },
     );
 
-    await expect(page.getByRole("link", { name: /^give \$/i })).toBeVisible();
+    await expect(heading).toBeVisible();
+    await expect(giftLine).toBeVisible();
   });
 });

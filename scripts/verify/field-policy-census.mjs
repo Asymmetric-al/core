@@ -39,6 +39,7 @@ export const CATEGORIES = [
 ];
 const IDENTIFIER = /^[a-z_][a-z0-9_]*$/;
 const FLAGS = /^[v-][e-][x-]$/;
+const ANON_PUBLIC_FLAGS = "v--";
 const COLUMN_KEYS = new Set([
   "type",
   "nullable",
@@ -98,6 +99,7 @@ export const HOST_PROJECTION_FLOORS = Object.freeze({
     category: "public",
     floor: "internal",
   },
+  "currency_metadata.code": { category: "public", floor: "internal" },
 });
 
 /** Problems found in the manifest alone, without a database. */
@@ -223,7 +225,7 @@ export function manifestProblems(manifest, { root = repoRoot } = {}) {
   return problems;
 }
 
-/** One catalog read: classified relations, their columns, reserved relations and the rows. */
+/** One catalog read: classified relations, their columns, reserved relations, the rows and every column anon may select. */
 export function catalogSql(manifest) {
   const names = Object.keys(manifest.record_types ?? {}).filter((name) =>
     IDENTIFIER.test(name),
@@ -269,7 +271,18 @@ select jsonb_build_object(
     where n.nspname = 'public' and c.relname = any(${list(absent)})), '[]'::jsonb),
   'rows', coalesce((
     select jsonb_agg(to_jsonb(p) order by p.record_type, p.field_key, p.surface)
-    from public.field_policies p), '[]'::jsonb)
+    from public.field_policies p), '[]'::jsonb),
+  'anon_readable', coalesce((
+    select jsonb_agg(jsonb_build_object(
+      'record_type', c.relname,
+      'field_key', a.attname
+    ) order by c.relname, a.attnum)
+    from pg_attribute a
+    join pg_class c on c.oid = a.attrelid
+    join pg_namespace n on n.oid = c.relnamespace
+    where n.nspname = 'public' and c.relkind in ('r', 'p', 'v', 'm', 'f')
+      and a.attnum > 0 and not a.attisdropped
+      and has_column_privilege(to_regrole('anon'), c.oid, a.attnum, 'SELECT')), '[]'::jsonb)
 )::text;`;
 }
 
@@ -375,6 +388,32 @@ export function catalogProblems(manifest, catalog) {
   for (const key of wantRows.keys())
     if (!gotRows.has(key))
       fail("ROW_MISSING", `${key} is not in public.field_policies`);
+
+  const anonReadable = catalog.anon_readable;
+  if (!Array.isArray(anonReadable))
+    fail(
+      "ANON_READ",
+      `the catalog read gives no anon_readable list (${anonReadable === undefined ? "the field is missing" : JSON.stringify(anonReadable)}), so the gate cannot tell which columns anon may select; read the catalog with catalogSql`,
+    );
+  for (const column of Array.isArray(anonReadable) ? anonReadable : []) {
+    const key = `${column.record_type}.${column.field_key}`;
+    const entry = expected.get(key);
+    if (!entry)
+      fail(
+        "ANON_READ",
+        `${key}: anon may select it, but ${MANIFEST_PATH} does not classify it; revoke the grant, or classify the column as ${JSON.stringify(ANON_PUBLIC_FLAGS)} on the public surface and add its five field_policies rows`,
+      );
+    else if (!flagsOf(entry.public ?? "").visible)
+      fail(
+        "ANON_READ",
+        `${key}: anon may select it, but the manifest keeps it from the public surface (${JSON.stringify(entry.public)}); revoke the grant`,
+      );
+    else if (entry.public !== ANON_PUBLIC_FLAGS)
+      fail(
+        "ANON_READ",
+        `${key}: anon may select it, so the public surface must show it and allow nothing more (${JSON.stringify(ANON_PUBLIC_FLAGS)}), but the manifest gives ${JSON.stringify(entry.public)}; revoke the grant, or reclassify the column`,
+      );
+  }
   return problems;
 }
 

@@ -30,97 +30,6 @@ const stripComments = (source: string) =>
 
 const read = (relativePath: string) => stripComments(readRaw(relativePath));
 
-/**
- * The balanced `{...}` body of the function declared at or after `fromIndex`.
- *
- * Skips the parameter list first: `function Page({ params }: PageProps)` opens
- * a brace before the body does, and reading that one instead makes every
- * assertion about the body pass vacuously.
- */
-const functionBodyAt = (source: string, fromIndex: number) => {
-  let cursor = source.indexOf("(", fromIndex);
-  if (cursor === -1) {
-    return "";
-  }
-
-  let parens = 0;
-  for (; cursor < source.length; cursor += 1) {
-    if (source[cursor] === "(") {
-      parens += 1;
-    } else if (source[cursor] === ")") {
-      parens -= 1;
-      if (parens === 0) {
-        cursor += 1;
-        break;
-      }
-    }
-  }
-
-  const open = source.indexOf("{", cursor);
-  if (open === -1) {
-    return "";
-  }
-
-  let depth = 0;
-  for (let i = open; i < source.length; i += 1) {
-    if (source[i] === "{") {
-      depth += 1;
-    } else if (source[i] === "}") {
-      depth -= 1;
-      if (depth === 0) {
-        return source.slice(open, i + 1);
-      }
-    }
-  }
-
-  return source.slice(open);
-};
-
-/**
- * The real invariant behind "no `connection()` on this route": the route may
- * defer one child at request time, but the page body itself must stay
- * prerenderable. `connection()` in the default export opts the whole route out
- * and empties the crawler-visible HTML; inside a `<Suspense>` child it defers
- * only that child.
- *
- * Anchored on behaviour, not on a component name: the owner is read out of the
- * source and then required to be the component the boundary renders, so a
- * rename cannot quietly make the guard vacuous.
- */
-const expectConnectionIsolatedInSuspenseChild = (
-  source: string,
-  defaultExportName: string,
-) => {
-  const connectionIndex = source.indexOf("await connection()");
-  expect(connectionIndex).toBeGreaterThan(-1);
-
-  // The declaration the call sits in is the last one opened before it.
-  const owner = [
-    ...source
-      .slice(0, connectionIndex)
-      .matchAll(/(?:async function|const)\s+(\w+)/g),
-  ].at(-1)?.[1];
-  expect(owner).toBeTruthy();
-
-  // No nested `<Suspense>` may sit between the boundary and the owner, or a
-  // component under some *other* boundary would satisfy this.
-  expect(source).toMatch(
-    new RegExp(`<Suspense(?:(?!</?Suspense)[\\s\\S])*?<${owner}[\\s\\S]*?/>`),
-  );
-
-  // Matching `async` too matters: the search returns -1 the moment the page
-  // becomes async, and an unanchored slice would pass against the exact
-  // regression this guards.
-  const defaultExportIndex = source.search(
-    new RegExp(`export default (?:async )?function ${defaultExportName}\\b`),
-  );
-  expect(defaultExportIndex).toBeGreaterThan(-1);
-
-  const body = functionBodyAt(source, defaultExportIndex);
-  expect(body).toMatch(/return \(/);
-  expect(body).not.toMatch(/await connection\(\)/);
-};
-
 describe("donor shell contract: public static shell + dashboard gate ordering", () => {
   it("keeps the donor root layout free of a Suspense boundary", () => {
     const source = read("apps/donor/app/layout.tsx");
@@ -183,24 +92,6 @@ describe("donor shell contract: public static shell + dashboard gate ordering", 
     }
   });
 
-  it("keeps worker profiles prerenderable", () => {
-    const source = read(
-      "apps/donor/app/(public)/(solid)/workers/[id]/page.tsx",
-    );
-
-    // connection() in the page body opts the whole route out of prerendering,
-    // which drops the profile copy and its JSON-LD from the crawler-visible
-    // HTML. Inside a Suspense-isolated child it only defers that child, which
-    // is how the request-fresh giving widget stays out of the static shell.
-    expectConnectionIsolatedInSuspenseChild(source, "WorkerProfilePage");
-
-    // The JSON-LD is the crawler payload; it has to sit above every boundary.
-    const jsonLdIndex = source.indexOf("<WorkerJsonLd");
-    const firstSuspenseIndex = source.indexOf("<Suspense");
-    expect(jsonLdIndex).toBeGreaterThan(-1);
-    expect(firstSuspenseIndex).toBeGreaterThan(jsonLdIndex);
-  });
-
   it("keeps the dashboard group's Suspense boundary in place", () => {
     const source = read("apps/donor/app/(dashboard)/layout.tsx");
 
@@ -233,15 +124,6 @@ describe("donor shell contract: public static shell + dashboard gate ordering", 
     expect(solid).toMatch(/<main\b[^>]*\bid=["']main-content["']/);
     expect(dashboard).toMatch(/<main\b[^>]*\bid=["']main-content["']/);
     expect(solid).not.toMatch(/<div id=["']main-content["']/);
-  });
-
-  it("avoids nested main landmarks under the public skip target", () => {
-    expect(
-      read("apps/donor/app/(public)/(solid)/where-we-work/page.tsx"),
-    ).not.toMatch(/<main\b/);
-    expect(
-      read("apps/donor/app/(public)/(solid)/workers/[id]/layout.tsx"),
-    ).not.toMatch(/<main\b/);
   });
 
   it("keeps the edge as the primary role gate for the dashboard", () => {

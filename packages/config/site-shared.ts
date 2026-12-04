@@ -52,18 +52,6 @@ export const siteConfigShared = {
   category: "nonprofit",
 
   routes: {
-    public: {
-      home: "/",
-      about: "/about",
-      workers: "/workers",
-      faq: "/faq",
-      financials: "/financials",
-      waysToGive: "/ways-to-give",
-      checkout: "/checkout",
-      privacy: "/privacy",
-      terms: "/terms",
-      cookies: "/cookies",
-    },
     auth: {
       login: "/",
       register: "/",
@@ -76,38 +64,6 @@ export const siteConfigShared = {
   },
 
   footer: {
-    sections: [
-      {
-        title: "Organization",
-        links: [
-          { label: "Our Mission", href: "/about" },
-          { label: "Financial Integrity", href: "/financials" },
-          { label: "FAQ", href: "/faq" },
-          { label: "Contact", href: "#" },
-        ],
-      },
-      {
-        title: "Giving",
-        links: [
-          { label: "Missionary Directory", href: "/workers" },
-          { label: "Ways to Give", href: "/ways-to-give" },
-          { label: "Make a Donation", href: "/checkout" },
-          { label: "Donor Portal", href: "#" },
-        ],
-      },
-      {
-        title: "Platform",
-        links: [
-          { label: "Mission Control", href: "/", badge: "Admin" },
-          {
-            label: "Missionary Dashboard",
-            href: "/",
-            badge: "Field",
-          },
-          { label: "Donor Portal", href: "/donor-dashboard", badge: "Partner" },
-        ],
-      },
-    ],
     social: [
       { platform: "facebook", href: "#" },
       { platform: "instagram", href: "#" },

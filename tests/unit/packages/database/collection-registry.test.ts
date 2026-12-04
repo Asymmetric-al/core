@@ -16,7 +16,6 @@ describe("collection registry", () => {
       "donorsCollection",
       "followsCollection",
       "fundsCollection",
-      "locationsCollection",
       "missionariesCollection",
       "postCommentsCollection",
       "postFiresCollection",
