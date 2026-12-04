@@ -19,6 +19,7 @@ const state = vi.hoisted(() => ({
   lookups: [] as string[],
   lookupClients: 0,
   offMode: false,
+  configured: true,
   answer: (() => ({ data: [], error: null })) as (
     host: string,
     callIndex: number,
@@ -26,11 +27,14 @@ const state = vi.hoisted(() => ({
 }));
 
 vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "https://example.supabase.co",
-    key: "anon-key",
-    keyType: "anon",
-  }),
+  getSupabasePublicConfig: () =>
+    state.configured
+      ? {
+          url: "https://example.supabase.co",
+          key: "anon-key",
+          keyType: "anon",
+        }
+      : { url: "", key: "", keyType: "anon" },
 }));
 
 vi.mock("@supabase/ssr", () => ({
@@ -81,6 +85,7 @@ function reset(mode: "off" | "on") {
   if (mode === "on") resetOnMode(state);
   else vi.stubEnv("CORE_SERVE_UNDER_PATHS", "");
   state.userId = null;
+  state.configured = true;
   state.rows = [];
   state.refreshCookie = false;
   state.sessionReads = 0;
@@ -109,6 +114,21 @@ afterEach(() => {
 
 describe.each(["off", "on"] as const)("routing mode %s", (mode) => {
   beforeEach(() => reset(mode));
+
+  it("Core's donor root never renders, even with no identity-provider address or key: it answers the signed-out redirect with no session read", async () => {
+    state.configured = false;
+    for (const host of ["localhost:25160", "give.asymmetric.al"]) {
+      expectRootRedirect(
+        await donor.proxy(
+          donorRequest(host, "/", { headers: SESSION.headers }),
+        ),
+        "/login",
+        host,
+      );
+    }
+    expect(state.sessionReads).toBe(0);
+    expect(state.lookups).toEqual([]);
+  });
 
   it.each(["localhost:25160", "give.asymmetric.al"])(
     "Core's donor root on %s sends a signed-out visitor to /login",
