@@ -31,10 +31,21 @@
 --    them, so they are re-created as tenant_guard, under a schema CREATE
 --    grant taken back at once, as 20261130030000 does.
 --
--- The way back (no rollback file ships; run by hand before real data, then
--- re-apply 20261129050000, 20261129080000 and 20261130030000's wrapper,
--- guard (as tenant_guard, as 20261130030000's header says) and
--- protected_link_host definitions):
+-- The way back (no rollback file ships; run by hand before real data).
+-- Replayed word for word, the earlier CREATE FUNCTION text raises a
+-- duplicate-function error for the two functions this migration replaces
+-- and its undo keeps, so restore them with CREATE OR REPLACE instead:
+--   a. private.protected_link_host from 20261129080000, as postgres; its
+--      EXECUTE grant to tenant_guard alone stays.
+--   b. The eight guards of item 7 from 20261130030000 (record_address_change
+--      included), as tenant_guard, under GRANT CREATE ON SCHEMA tenant_guard
+--      TO tenant_guard and SET LOCAL ROLE tenant_guard, then RESET ROLE and
+--      REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard; their EXECUTE
+--      grants to service_role alone stay.
+--   c. The six dropped public wrappers from 20261129050000, 20261129080000
+--      and 20261130030000 with their original grants: REVOKE ALL FROM PUBLIC,
+--      anon, authenticated, service_role, then GRANT EXECUTE TO service_role.
+-- Then run:
 --   DROP FUNCTION public.protected_link_origin(text);
 --   DROP FUNCTION public.sole_recovery_membership(text);
 --   DROP FUNCTION public.admit_site_link_recipient(uuid, text, text, text);
