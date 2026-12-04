@@ -345,6 +345,11 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
     for (const read of client.reads.filter((r) => r.table !== "profiles")) {
       expect(read.calls).toContainEqual(["eq", ["tenant_id", TENANT]]);
     }
+    for (const read of client.reads.filter((r) => r.table === "profiles")) {
+      expect(read.calls.filter(([m]) => m === "eq")).toEqual([
+        ["eq", ["id", PROFILE]],
+      ]);
+    }
     const tenantFilters = client.reads.flatMap((read) =>
       read.calls
         .filter(([m, args]) => m === "eq" && args[0] === "tenant_id")
