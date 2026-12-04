@@ -569,6 +569,7 @@ export interface EmailSendResult {
   correlationId: string;
   recipientCount: number;
   retryCount?: number;
+  unansweredAttempts?: number;
   errors?: EmailError[];
   rateLimited?: boolean;
   retryAfter?: number;

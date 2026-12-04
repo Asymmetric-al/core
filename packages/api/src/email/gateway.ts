@@ -226,24 +226,30 @@ export function requestDigest(
   );
 }
 
-function verdictOf(result: EmailSendResult): Verdict {
-  if (result.success) return "sent";
-  if (result.refusedLocally) return "failed";
+function verdictOf(
+  result: EmailSendResult,
+  repeat: boolean,
+): { outcome: Verdict; code?: string } {
+  if (result.success) return { outcome: "sent" };
   const status = result.providerStatus;
+  const refused =
+    result.refusedLocally === true ||
+    (typeof status === "number" &&
+      status >= 400 &&
+      status < 500 &&
+      status !== 409 &&
+      status !== 429);
+  if (refused) {
+    return repeat || (result.unansweredAttempts ?? 0) > 0
+      ? { outcome: "unknown", code: "refused_after_unanswered" }
+      : { outcome: "failed" };
+  }
   if (
     status === 409 &&
     result.providerErrorName === "invalid_idempotent_request"
   )
-    return "unknown";
-  if (
-    typeof status === "number" &&
-    status >= 400 &&
-    status < 500 &&
-    status !== 409 &&
-    status !== 429
-  )
-    return "failed";
-  return "uncertain";
+    return { outcome: "unknown" };
+  return { outcome: "uncertain" };
 }
 
 async function call(
@@ -397,15 +403,16 @@ export async function deliverMail(
       ],
     };
   }
-  const verdict = verdictOf(result);
+  const verdict = verdictOf(result, claim.repeat === true);
   const error = result.errors?.[0];
+  const sent = verdict.outcome === "sent";
   const settled = await call(client, "mail_delivery_settle", {
     p_tenant_id: submission.tenantId,
     p_id: opened.id,
-    p_outcome: verdict,
+    p_outcome: verdict.outcome,
     p_message_id: result.messageId ?? null,
-    p_error_code: verdict === "sent" ? null : (error?.code ?? "unknown"),
-    p_error_message: verdict === "sent" ? null : withoutAddress(error?.message),
+    p_error_code: sent ? null : (verdict.code ?? error?.code ?? "unknown"),
+    p_error_message: sent ? null : withoutAddress(error?.message),
   });
   return outcomeOf(settled, consent, { created, called: true });
 }

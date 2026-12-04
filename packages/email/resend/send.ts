@@ -219,6 +219,7 @@ function sendFailure(
   correlationId: string,
   recipientCount: number,
   retryCount: number,
+  unansweredAttempts: number,
   details: ResendErrorDetails,
 ): EmailSendResult {
   const errorCode = mapResendErrorCode(details.name, details.statusCode);
@@ -227,6 +228,7 @@ function sendFailure(
     correlationId,
     recipientCount,
     retryCount,
+    unansweredAttempts,
     rateLimited: errorCode === RESEND_ERROR_CODES.RATE_LIMITED,
     retryAfter: details.retryAfter,
     providerStatus: details.statusCode,
@@ -278,6 +280,7 @@ export async function sendEmail(
   };
 
   let lastError: ResendErrorDetails | null = null;
+  let unansweredAttempts = 0;
 
   for (let attempt = 0; attempt <= RETRY_CONFIG.maxRetries; attempt++) {
     const abortSignal = AbortSignal.timeout(RESEND_LIMITS.requestTimeoutMs);
@@ -296,6 +299,7 @@ export async function sendEmail(
           correlationId,
           recipientCount: recipients.length,
           retryCount: attempt,
+          unansweredAttempts,
         };
       }
 
@@ -326,11 +330,20 @@ export async function sendEmail(
     }
 
     if (attempt < RETRY_CONFIG.maxRetries && isRetryable(lastError)) {
+      if (lastError.statusCode === undefined || lastError.statusCode >= 500) {
+        unansweredAttempts += 1;
+      }
       await sleep(calculateResendRetryDelayMs(attempt, lastError.retryAfter));
       continue;
     }
 
-    return sendFailure(correlationId, recipients.length, attempt, lastError);
+    return sendFailure(
+      correlationId,
+      recipients.length,
+      attempt,
+      unansweredAttempts,
+      lastError,
+    );
   }
 
   return {
@@ -338,6 +351,7 @@ export async function sendEmail(
     correlationId,
     recipientCount: recipients.length,
     retryCount: RETRY_CONFIG.maxRetries,
+    unansweredAttempts,
     errors: [
       {
         code: RESEND_ERROR_CODES.UNKNOWN,
