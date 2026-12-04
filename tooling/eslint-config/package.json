@@ -15,6 +15,7 @@
     "./restricted-imports.mjs": "./restricted-imports.mjs",
     "./tenant-navigation.mjs": "./tenant-navigation.mjs",
     "./no-comments.mjs": "./no-comments.mjs",
+    "./oracles.mjs": "./oracles.mjs",
     "./reui-data-grid-exceptions.mjs": "./reui-data-grid-exceptions.mjs"
   },
   "files": [
@@ -27,6 +28,7 @@
     "suppressions.json",
     "comment-baseline.json",
     "no-comments.mjs",
+    "oracles.mjs",
     "design-system.mjs",
     "turbo.json",
     "base.mjs",
@@ -37,6 +39,7 @@
     "tenant-navigation.mjs"
   ],
   "peerDependencies": {
+    "@tanstack/eslint-plugin-oracles": "*",
     "@typescript-eslint/eslint-plugin": "*",
     "@typescript-eslint/parser": "*",
     "eslint": "^10.13.0",
@@ -47,6 +50,9 @@
     "typescript": "*"
   },
   "peerDependenciesMeta": {
+    "@tanstack/eslint-plugin-oracles": {
+      "optional": true
+    },
     "@typescript-eslint/eslint-plugin": {
       "optional": true
     },

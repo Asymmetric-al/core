@@ -4,6 +4,7 @@ import importXPlugin from "eslint-plugin-import-x";
 import unusedImportsPlugin from "eslint-plugin-unused-imports";
 
 import { noCommentsConfig } from "./no-comments.mjs";
+import { ORACLE_GAP_WORKING_COPIES, oraclesConfig } from "./oracles.mjs";
 import { restrictedImports } from "./restricted-imports.mjs";
 
 const tsRecommendedConfig = tsEslintPlugin.configs["flat/recommended"] ?? [];
@@ -23,6 +24,7 @@ export const baseConfig = [
       // MapLibre 6 worker + shared ESM copied from node_modules at Next config load
       "public/maplibre/**",
       "**/public/maplibre/**",
+      ...ORACLE_GAP_WORKING_COPIES,
     ],
   },
   {
@@ -41,6 +43,7 @@ export const baseConfig = [
   },
   ...tsRecommendedConfig,
   ...noCommentsConfig,
+  ...oraclesConfig,
   {
     files: ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
     rules: {

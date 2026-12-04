@@ -535,6 +535,7 @@
         "eslint-config-next": "16.5.0",
       },
       "peerDependencies": {
+        "@tanstack/eslint-plugin-oracles": "*",
         "@typescript-eslint/eslint-plugin": "*",
         "@typescript-eslint/parser": "*",
         "eslint": "^10.13.0",
@@ -545,6 +546,7 @@
         "typescript": "*",
       },
       "optionalPeers": [
+        "@tanstack/eslint-plugin-oracles",
         "@typescript-eslint/eslint-plugin",
         "@typescript-eslint/parser",
         "eslint",
