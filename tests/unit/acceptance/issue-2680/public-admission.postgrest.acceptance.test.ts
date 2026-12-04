@@ -1,0 +1,185 @@
+import { spawnSync } from "node:child_process";
+
+import { createClient } from "@supabase/supabase-js";
+import pg from "pg";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import {
+  anon,
+  database,
+  required,
+  url,
+} from "../issue-2678/identity-keys.postgrest-fixture";
+import {
+  ADMISSION_TABLES,
+  admissionIds,
+  seedAdmission,
+} from "./public-admission-fixture";
+
+import type { Seeded } from "./public-admission-fixture";
+
+function stackPublishableKey() {
+  const status = spawnSync(
+    process.execPath,
+    ["scripts/supabase-cli.mjs", "status", "-o", "env"],
+    { encoding: "utf8" },
+  );
+  if (status.status !== 0) return undefined;
+  return /^PUBLISHABLE_KEY="?([^"\r\n]+?)"?$/m.exec(status.stdout)?.[1];
+}
+
+const CLEANUP = [
+  "site_release_heads",
+  "site_releases",
+  "publish_intents",
+  "funds",
+  "missionaries",
+  "parties",
+  "site_domains",
+  "sites",
+  "legal_entities",
+] as const;
+
+describe.skipIf(!required && !(url && anon && database))(
+  "AL-2680 WP7 4c: admission through the data API, as anyone may call it",
+  () => {
+    const id = admissionIds();
+    const tenants = [id.TA, id.TS, id.TB];
+    const publishable = url && anon ? stackPublishableKey() : undefined;
+    let db: pg.Client | undefined;
+    let seeded: Seeded;
+
+    beforeAll(async () => {
+      if (
+        !url ||
+        !database ||
+        ![url, database].every((value) =>
+          ["localhost", "127.0.0.1", "[::1]"].includes(new URL(value).hostname),
+        )
+      )
+        throw Error("A disposable local Supabase stack is required");
+      db = new pg.Client({ connectionString: database });
+      await db.connect();
+      await db.query("begin");
+      try {
+        seeded = await seedAdmission(db, id);
+        await db.query("commit");
+      } catch (error) {
+        await db.query("rollback");
+        throw error;
+      }
+    });
+
+    afterAll(async () => {
+      if (!db) return;
+      try {
+        await db.query("begin");
+        for (const table of CLEANUP)
+          await db.query(
+            `delete from public.${table} where tenant_id = any($1::uuid[])`,
+            [tenants],
+          );
+        await db.query(
+          "delete from public.tenants where id = any($1::uuid[])",
+          [tenants],
+        );
+        await db.query("delete from auth.users where id = $1", [id.user]);
+        await db.query("commit");
+      } catch (error) {
+        await db.query("rollback");
+        throw error;
+      } finally {
+        await db.end();
+      }
+    });
+
+    it("the stack reports a publishable key", () => {
+      expect(publishable).toMatch(/^sb_publishable_/);
+    });
+
+    for (const [name, key] of [
+      ["the publishable key", () => publishable],
+      ["the legacy anon key", () => anon],
+    ] as const)
+      describe(`with ${name}`, () => {
+        const client = () =>
+          createClient(url!, key()!, {
+            auth: { persistSession: false, autoRefreshToken: false },
+          });
+        const admit = (host: string | null, path: string | null) =>
+          client().rpc("admit_public_request", { p_host: host, p_path: path });
+
+        it("admits a live page with its release, and status alone with none", async () => {
+          const page = await admit(id.hosts.a, "/about-us");
+          expect(page.error).toBeNull();
+          expect(page.data).toEqual([
+            { tenant_id: id.TA, release_id: seeded.releases["/about-us"] },
+          ]);
+          const status = await admit(id.hosts.a, null);
+          expect(status.data).toEqual([{ tenant_id: id.TA, release_id: null }]);
+        });
+
+        it.each<[string, () => string | null, string | null]>([
+          ["an unknown name", () => id.hosts.unknown, "/"],
+          ["a ready name", () => id.hosts.ready, "/"],
+          [
+            "a name that does not serve the website",
+            () => id.hosts.account,
+            null,
+          ],
+          ["a suspended organization", () => id.hosts.suspended, "/"],
+          [
+            "a suspended organization, status alone",
+            () => id.hosts.suspended,
+            null,
+          ],
+          ["an inactive Site", () => id.hosts.inactive, "/"],
+          ["an inactive Site, status alone", () => id.hosts.inactive, null],
+          ["another Site's path", () => id.hosts.a3, "/a-only"],
+          ["another organization's path", () => id.hosts.a, "/b-only"],
+          ["a withdrawn head", () => id.hosts.a, "/withdrawn"],
+          ["a path no page has", () => id.hosts.a, "/nothing-here"],
+          [
+            "a restricted worker listed",
+            () => id.hosts.a,
+            "/w-restricted-listed",
+          ],
+          ["a worker marked do not publish", () => id.hosts.a, "/w-dnp"],
+          ["a worker not yet reviewed", () => id.hosts.a, "/w-unreviewed"],
+          ["a closed project", () => id.hosts.a, "/p-closed"],
+          ["a hidden fund", () => id.hosts.a, "/f-hidden"],
+          ["no name", () => null, "/"],
+        ])(
+          "answers %s with the same empty list",
+          async (_label, host, path) => {
+            const { data, error, status } = await admit(host(), path);
+            expect(error).toBeNull();
+            expect(status).toBe(200);
+            expect(data).toEqual([]);
+          },
+        );
+
+        it.each([...ADMISSION_TABLES, "tenants"])(
+          "reads nothing of %s directly",
+          async (table) => {
+            const { data, error } = await client()
+              .from(table)
+              .select("*")
+              .limit(1);
+            expect(data).toBeNull();
+            expect(error?.code, error?.message).toBe("42501");
+          },
+        );
+
+        it("cannot call the servable rule", async () => {
+          const { error } = await client().rpc("site_release_servable", {
+            p_tenant_id: id.TA,
+            p_worker_ids: [],
+            p_fund_ids: [],
+            p_reach: "listed",
+          });
+          expect(error).not.toBeNull();
+        });
+      });
+  },
+);

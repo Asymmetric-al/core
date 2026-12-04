@@ -1,0 +1,288 @@
+import { randomUUID } from "node:crypto";
+
+import pg from "pg";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import { ADMIN_URL, IN_MIGRATE_JOB } from "./harness";
+import {
+  ADMISSION_TABLES,
+  ADMITTED_PATHS,
+  REFUSED_PATHS,
+  admissionIds,
+  seedAdmission,
+} from "./public-admission-fixture";
+
+import type { Seeded } from "./public-admission-fixture";
+
+it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
+  expect(ADMIN_URL).toBeTruthy(),
+);
+
+type Row = { tenant_id: string; release_id: string | null };
+
+describe.skipIf(!ADMIN_URL)(
+  "AL-2680 WP7 4c: public admission on the real database",
+  () => {
+    const id = admissionIds();
+    let db: pg.Client;
+    let seeded: Seeded;
+
+    beforeAll(async () => {
+      db = new pg.Client({ connectionString: ADMIN_URL });
+      await db.connect();
+      await db.query("begin");
+      seeded = await seedAdmission(db, id);
+    });
+
+    afterAll(async () => {
+      await db?.query("rollback").catch(() => undefined);
+      await db?.end();
+    });
+
+    async function read<T extends pg.QueryResultRow>(
+      sql: string,
+      params: unknown[] = [],
+      role?: string,
+    ): Promise<T[]> {
+      await db.query("savepoint read");
+      try {
+        if (role) await db.query(`set local role ${role}`);
+        return (await db.query<T>(sql, params)).rows;
+      } finally {
+        await db.query("rollback to savepoint read");
+      }
+    }
+
+    const admit = (host: string | null, path: string | null, role = "anon") =>
+      read<Row>(
+        "select tenant_id, release_id from public.admit_public_request($1, $2)",
+        [host, path],
+        role,
+      );
+
+    it.each(ADMITTED_PATHS)(
+      "admits %s on the Site its name serves, with the live release",
+      async (path) => {
+        expect(await admit(id.hosts.a, path)).toEqual([
+          { tenant_id: id.TA, release_id: seeded.releases[path] },
+        ]);
+      },
+    );
+
+    it("reads the same spelling of the name the verified-name lookup reads", async () => {
+      expect(
+        await admit(`${id.hosts.a.toUpperCase()}.:443`, "/about-us"),
+      ).toEqual([
+        { tenant_id: id.TA, release_id: seeded.releases["/about-us"] },
+      ]);
+    });
+
+    it("answers status alone with no path, and gives no release", async () => {
+      expect(await admit(id.hosts.a, null)).toEqual([
+        { tenant_id: id.TA, release_id: null },
+      ]);
+      expect(await admit(id.hosts.a3, null)).toEqual([
+        { tenant_id: id.TA, release_id: null },
+      ]);
+    });
+
+    it("answers the same to authenticated and service_role", async () => {
+      for (const role of ["authenticated", "service_role"])
+        expect(await admit(id.hosts.a, "/about-us", role), role).toEqual([
+          { tenant_id: id.TA, release_id: seeded.releases["/about-us"] },
+        ]);
+    });
+
+    it.each<[string, () => string | null, string | null]>([
+      ["an unknown name", () => id.hosts.unknown, "/"],
+      ["an unknown name, status alone", () => id.hosts.unknown, null],
+      ["a ready name", () => id.hosts.ready, "/"],
+      ["a ready name, status alone", () => id.hosts.ready, null],
+      ["a name that does not serve the website", () => id.hosts.account, "/"],
+      ["the same, status alone", () => id.hosts.account, null],
+      ["a suspended organization", () => id.hosts.suspended, "/"],
+      [
+        "a suspended organization, status alone",
+        () => id.hosts.suspended,
+        null,
+      ],
+      ["an inactive Site", () => id.hosts.inactive, "/"],
+      ["an inactive Site, status alone", () => id.hosts.inactive, null],
+      ["another Site's path", () => id.hosts.a3, "/a-only"],
+      ["another organization's path", () => id.hosts.a, "/b-only"],
+      ["no name", () => null, "/"],
+      ["an over-long name", () => `${"a".repeat(300)}.example.org`, null],
+      ["an empty path", () => id.hosts.a, ""],
+      ["a trailing slash", () => id.hosts.a, "/about-us/"],
+      ["another spelling of the path", () => id.hosts.a, "/About-Us"],
+      ["a double slash", () => id.hosts.a, "//about-us"],
+      ["the home slug", () => id.hosts.a, "/home"],
+      ["an over-long path", () => id.hosts.a, `/${"a".repeat(400)}`],
+      ["a path with no page", () => id.hosts.a, "/nothing-here"],
+    ])("refuses %s with no row", async (_label, host, path) => {
+      expect(await admit(host(), path)).toEqual([]);
+    });
+
+    it.each(REFUSED_PATHS)(
+      "refuses %s with no row: withdrawn, or a subject the publish check refuses",
+      async (path) => {
+        expect(await admit(id.hosts.a, path)).toEqual([]);
+      },
+    );
+
+    it("never answers with a navigation release", async () => {
+      const rows = await read<{ release_id: string }>(
+        `select a.release_id from public.site_release_heads as h,
+                lateral public.admit_public_request($1, coalesce(h.path, '/')) as a
+          where h.tenant_id = $2`,
+        [id.hosts.a, id.TA],
+      );
+      expect(rows.length).toBeGreaterThan(0);
+      expect(rows.map((r) => r.release_id)).not.toContain(
+        seeded.navigationRelease,
+      );
+    });
+
+    it("refuses a closed project, then admits it once the fund reopens, with no republish", async () => {
+      expect(await admit(id.hosts.a, "/p-closed")).toEqual([]);
+      await db.query("savepoint reopen");
+      try {
+        await db.query(
+          "update public.funds set is_active = true where id = $1",
+          [id.funds.closed],
+        );
+        expect(await admit(id.hosts.a, "/p-closed")).toEqual([
+          { tenant_id: id.TA, release_id: seeded.releases["/p-closed"] },
+        ]);
+      } finally {
+        await db.query("rollback to savepoint reopen");
+      }
+    });
+
+    describe("the servable subject is the publish check's subject", () => {
+      const workerSets = (): Record<string, (string | null)[]> => ({
+        none: [],
+        ok: [id.workers.ok],
+        restricted: [id.workers.restricted],
+        dnp: [id.workers.dnp],
+        unreviewed: [id.workers.unreviewed],
+        missing: [randomUUID()],
+        okAndRestricted: [id.workers.ok, id.workers.restricted],
+        okTwiceAndNull: [id.workers.ok, id.workers.ok, null],
+      });
+      const fundSets = (): Record<string, (string | null)[]> => ({
+        none: [],
+        open: [id.funds.open],
+        closed: [id.funds.closed],
+        hidden: [id.funds.hidden],
+        fee: [seeded.feeFund],
+        worker: [id.funds.worker],
+        missing: [randomUUID()],
+        openAndClosed: [id.funds.open, id.funds.closed],
+        openAndNull: [id.funds.open, null],
+      });
+
+      async function publishCheckPasses(
+        workers: (string | null)[],
+        funds: (string | null)[],
+        reach: string,
+      ) {
+        await db.query("savepoint publish_check");
+        try {
+          await db.query(
+            "select private.check_publish_worker_safety($1, $2::uuid[], $3::uuid[], $4)",
+            [id.TA, workers, funds, reach],
+          );
+          return true;
+        } catch (error) {
+          expect((error as { code?: string }).code).toBe("42501");
+          return false;
+        } finally {
+          await db.query("rollback to savepoint publish_check");
+        }
+      }
+
+      it("agrees with check_publish_worker_safety on every worker, fund and reach", async () => {
+        const results: string[] = [];
+        let refusals = 0;
+        for (const [w, workers] of Object.entries(workerSets()))
+          for (const [f, funds] of Object.entries(fundSets()))
+            for (const reach of ["listed", "link_only"]) {
+              const publishes = await publishCheckPasses(workers, funds, reach);
+              const servable = (
+                await read<{ ok: boolean }>(
+                  "select private.site_release_servable($1, $2::uuid[], $3::uuid[], $4) as ok",
+                  [id.TA, workers, funds, reach],
+                )
+              )[0]!.ok;
+              if (!publishes) refusals += 1;
+              if (servable !== publishes)
+                results.push(
+                  `${w} ${f} ${reach}: publish ${publishes}, serve ${servable}`,
+                );
+            }
+        expect(results).toEqual([]);
+        expect(refusals).toBeGreaterThan(0);
+      });
+    });
+
+    describe("its grants", () => {
+      it("is a stable definer owned by postgres, with an empty search path, reading host and path only", async () => {
+        const rows = await read(
+          `select pg_get_userbyid(p.proowner) as owner, p.prosecdef as definer,
+                  p.provolatile as volatility, p.proconfig as config,
+                  pg_get_function_identity_arguments(p.oid) as args,
+                  pg_get_function_result(p.oid) as result
+             from pg_proc p
+            where p.oid = 'public.admit_public_request(text,text)'::regprocedure`,
+        );
+        expect(rows).toEqual([
+          {
+            owner: "postgres",
+            definer: true,
+            volatility: "s",
+            config: ['search_path=""'],
+            args: "p_host text, p_path text",
+            result: "TABLE(tenant_id uuid, release_id uuid)",
+          },
+        ]);
+      });
+
+      it("lets anon, authenticated and service_role execute it, and PUBLIC not", async () => {
+        const rows = await read(
+          `select coalesce(array_agg(case when a.grantee = 0 then 'PUBLIC' else a.grantee::regrole::text end
+                                     order by case when a.grantee = 0 then 'PUBLIC' else a.grantee::regrole::text end), '{}') as grantees
+             from pg_proc p, aclexplode(p.proacl) a
+            where p.oid = 'public.admit_public_request(text,text)'::regprocedure
+              and a.privilege_type = 'EXECUTE' and a.grantee <> p.proowner`,
+        );
+        expect(rows[0]!.grantees).toEqual([
+          "anon",
+          "authenticated",
+          "service_role",
+        ]);
+      });
+
+      it("lets no client role execute the servable rule", async () => {
+        const rows = await read(
+          `select r as role from unnest(array['anon','authenticated','service_role','tenant_guard']) r
+            where has_function_privilege(r, 'private.site_release_servable(uuid,uuid[],uuid[],text)', 'EXECUTE')`,
+        );
+        expect(rows).toEqual([]);
+      });
+
+      it.each([...ADMISSION_TABLES, "tenants"])(
+        "leaves anon no column of %s to read",
+        async (table) => {
+          const rows = await read(
+            `select a.attname from pg_attribute a
+              where a.attrelid = ('public.' || $1)::regclass and a.attnum > 0 and not a.attisdropped
+                and has_column_privilege('anon', a.attrelid, a.attnum, 'SELECT')`,
+            [table],
+          );
+          expect(rows).toEqual([]);
+        },
+      );
+    });
+  },
+);
