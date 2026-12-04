@@ -268,22 +268,22 @@ const UNADMITTED = `(
        or c.relkind not in ('r', 'p')
        or not ${POLICY_ADMITS}
      )`;
-const API_GRANTEES = `with recursive chain(r, oid, path) as (
-      select rolname::text, oid, rolname::text
+const API_GRANTEES = `with recursive chain(r, oid, path, settable) as (
+      select rolname::text, oid, rolname::text, true
         from pg_roles
        where rolname in ('authenticated', 'anon')
       union
-      select chain.r, m.roleid, chain.path || ' > ' || m.roleid::regrole::text
+      select chain.r, m.roleid, chain.path || ' > ' || m.roleid::regrole::text,
+             chain.settable and m.set_option
         from chain
         join pg_auth_members m on m.member = chain.oid
-       where m.inherit_option or m.set_option
+       where m.inherit_option or (chain.settable and m.set_option)
     ),
     grantee(r, oid, path) as (
       select null::text, 0::oid, 'PUBLIC'::text
       union all
       (select distinct on (r, oid) r, oid, path
          from chain
-        where pg_has_role(r, oid, 'USAGE') or pg_has_role(r, oid, 'SET')
         order by r, oid, length(path))
     )`;
 
@@ -295,7 +295,7 @@ const API_GRANTEES = `with recursive chain(r, oid, path) as (
  * owner's rights); and their SELECT, INSERT, UPDATE or DELETE on a table where
  * no row-security policy admits that role for that command. A privilege counts
  * for anon or authenticated when it is held by the role itself or by a role it
- * uses or can SET ROLE to (pg_has_role USAGE or SET, as for service_role), the
+ * reaches by SET ROLE hops then inherited ones, as Postgres honours them, the
  * owner's included, and only a policy that reaches anon or authenticated
  * admits it; `grantee` names the chain of memberships, as `authenticated > r`.
  * The table-level part is the post-assert of migration

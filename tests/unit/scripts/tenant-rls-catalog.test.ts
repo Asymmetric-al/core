@@ -1210,13 +1210,15 @@ describe("evaluateTenantRlsCatalog: table grants in public (AL-2674 council roun
     });
   });
 
-  it("R-W7 MF3: counts a privilege anon or authenticated reaches through a role it uses or can SET ROLE to, the owner's included, admits it only by a policy that reaches that API role, and names the chain", () => {
+  it("R-W7 MF3: counts a privilege anon or authenticated reaches through roles it can SET ROLE to and then inherits, the owner's included, admits it only by a policy that reaches that API role, and names the chain", () => {
     const sql = tenantRlsCatalog.UNADMITTED_TABLE_GRANTS_SQL;
     expect(sql).not.toContain("a.grantee in (0, 'anon'::regrole");
     expect(sql).toContain("join pg_auth_members m on m.member = chain.oid");
     expect(sql).toContain(
-      "pg_has_role(r, oid, 'USAGE') or pg_has_role(r, oid, 'SET')",
+      "where m.inherit_option or (chain.settable and m.set_option)",
     );
+    expect(sql).toContain("chain.settable and m.set_option");
+    expect(sql).not.toContain("pg_has_role(r, oid,");
     expect(sql).toContain("join grantee g on g.oid = a.grantee");
     expect(sql).toContain(
       "aclexplode(coalesce(c.relacl, acldefault('r', c.relowner)))",
