@@ -1131,6 +1131,100 @@ describe("applyContributionCorrection", () => {
       expect(sendEmailMock).not.toHaveBeenCalled();
     });
 
+    it.each(["pending", "failed"])(
+      "a payment-state correction from processing to completed, while the first receipt reads %s, asks for no receipt choice: it applies, makes no corrected receipt, and its keyed retry answers the same",
+      async (receiptStatus) => {
+        connected();
+        const state: StubState = {
+          adjustments: [],
+          insertCount: 0,
+          donation: { ...donationRow, status: "processing" },
+          stagedGift: unsentGift(receiptStatus),
+          donor,
+        };
+        const correction = {
+          ...baseInput(state),
+          actionType: "payment_state_correction" as const,
+          payload: { status: "completed" },
+          reason: "Stripe state reconciled",
+          idempotencyKey: `key-completed-${receiptStatus}`,
+          actorCapabilities: ["contributions.manage_receipts"],
+        };
+
+        const result = await applyContributionCorrection(correction);
+        const retry = await applyContributionCorrection(correction);
+
+        expect(result).toMatchObject({
+          status: "applied",
+          idempotentReplay: false,
+          receiptOutcome: null,
+        });
+        expect(retry).toMatchObject({
+          status: "applied",
+          idempotentReplay: true,
+          adjustmentId: result.adjustmentId,
+          receiptOutcome: null,
+        });
+        expect(state.adjustments).toHaveLength(1);
+        expect(state.snapshots ?? []).toHaveLength(0);
+        expect(sendEmailMock).not.toHaveBeenCalled();
+      },
+    );
+
+    it("the same payment-state correction, applied as an approved correction request, asks for no receipt choice and makes no corrected receipt", async () => {
+      connected();
+      const state: StubState = {
+        adjustments: [],
+        insertCount: 0,
+        donation: { ...donationRow, status: "processing" },
+        stagedGift: unsentGift("pending"),
+        donor,
+      };
+
+      const result = await applyContributionCorrection({
+        ...baseInput(state),
+        actionType: "payment_state_correction",
+        payload: { status: "completed" },
+        reason: "Stripe state reconciled",
+        actorCapabilities: ["contributions.manage_receipts"],
+        correctionRequestApproval: {
+          requestId: "request-1",
+          deciderProfileId: "profile-2",
+          decisionReason: "Checked against the processor",
+        },
+      });
+
+      expect(result).toMatchObject({
+        status: "applied",
+        decisionRecorded: true,
+        receiptOutcome: null,
+      });
+      expect(state.snapshots ?? []).toHaveLength(0);
+      expect(sendEmailMock).not.toHaveBeenCalled();
+    });
+
+    it("a payment-state correction from completed to processing, while the first receipt has not gone, still asks for no receipt choice", async () => {
+      connected();
+      const state: StubState = {
+        adjustments: [],
+        insertCount: 0,
+        stagedGift: unsentGift("pending"),
+        donor,
+      };
+
+      const result = await applyContributionCorrection({
+        ...baseInput(state),
+        actionType: "payment_state_correction",
+        payload: { status: "processing" },
+        reason: "Stripe state reconciled",
+        actorCapabilities: ["contributions.manage_receipts"],
+      });
+
+      expect(result).toMatchObject({ status: "applied", receiptOutcome: null });
+      expect(state.snapshots ?? []).toHaveLength(0);
+      expect(sendEmailMock).not.toHaveBeenCalled();
+    });
+
     it("a correction that sets the payment to refunded forces no receipt choice, makes no corrected receipt and mails nothing", async () => {
       connected();
       const state: StubState = {

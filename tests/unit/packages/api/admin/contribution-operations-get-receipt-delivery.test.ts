@@ -223,6 +223,7 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
     { receiptStatus: "not_required" },
     { receiptStatus: "suppressed" },
     { receiptStatus: "pending", paymentStatus: "processing" },
+    { receiptStatus: "failed", paymentStatus: "processing" },
   ])(
     "GET answers no block where a correction makes no corrected receipt: %o",
     async (input) => {

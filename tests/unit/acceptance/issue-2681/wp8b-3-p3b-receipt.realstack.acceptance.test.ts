@@ -438,6 +438,44 @@ describe.skipIf(!ADMIN_URL)(
       );
     });
 
+    it("a payment-state correction from processing to completed, after an amount correction made while processing, makes no corrected receipt and withholds nothing: the staff send of the first receipt goes once, with the corrected amount", async () => {
+      const s = await side("CompletedByCorrection");
+      await db.query(
+        "UPDATE public.donations SET status = 'processing' WHERE id = $1",
+        [s.donation],
+      );
+      await correct(s, 1800);
+      const c = await serviceSession();
+      try {
+        await c.query(
+          `SELECT public.apply_contribution_adjustment_locked(
+             $1::uuid, $2::uuid, 'payment_state_correction', $3::jsonb,
+             'Stripe state reconciled', NULL, 'contribution_hub', 'rev', NULL
+           )`,
+          [
+            s.tenant,
+            s.donation,
+            JSON.stringify({ paymentStatus: "completed" }),
+          ],
+        );
+        await c.query("COMMIT");
+      } finally {
+        await c.end();
+      }
+      const staff = provider();
+      const answer = await staffSend(s, mailDeps(ADMIN_URL, staff.send));
+      expect(answer.status).toBe("sent");
+      const calls = callsFor(staff, s);
+      expect(calls).toHaveLength(1);
+      expect(calls[0]!.options.subject).toBe(
+        "Your donation receipt for $18.00",
+      );
+      expect((await firstReceipts(s))[0]).toMatchObject({
+        status: "sent",
+        error_code: null,
+      });
+    });
+
     it("a claim that holds the gift while a correction arrives: the correction waits for the claim; once the claim's lock is released its call goes once, with the amount the record was opened with, and its settle waits for the correction to commit before the gift reads sent", async () => {
       const s = await side("ClaimFirst");
       const first = await ended(s);
