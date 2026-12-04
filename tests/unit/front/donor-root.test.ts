@@ -177,4 +177,29 @@ describe.each(["off", "on"] as const)("routing mode %s", (mode) => {
     expect(response.headers.get("x-middleware-next")).toBe("1");
     expect(state.sessionReads).toBe(0);
   });
+  it("reads the hermetic E2E bypass session at the root as it does on a protected page: a bypass donor goes to /donor-dashboard, no cookie to /login", async () => {
+    vi.stubEnv("E2E_AUTH_BYPASS", "true");
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://example.supabase.co");
+    const { createE2EAuthCookieValue } =
+      await import("../../../packages/auth/e2e-auth");
+    const value = await createE2EAuthCookieValue({
+      userId: USER_D,
+      role: "donor",
+      tenantId: TA,
+    });
+    expectRootRedirect(
+      await donor.proxy(
+        donorRequest("localhost:3005", "/", {
+          headers: { cookie: `asym_e2e_auth_donor=${value}` },
+        }),
+      ),
+      "/donor-dashboard",
+      "localhost:3005",
+    );
+    expectRootRedirect(
+      await donor.proxy(donorRequest("localhost:3005", "/")),
+      "/login",
+      "localhost:3005",
+    );
+  });
 });
