@@ -352,26 +352,127 @@ export async function createEveNotificationRecord(input: {
   return { created: false, record: toRecord(existing) };
 }
 
-export async function claimDueEveNotificationRecords(input: {
-  limit: number;
-  now: string;
+const anchorListSchema = z.array(
+  z.object({ id: z.string().min(1), tenant_id: z.string().min(1) }),
+);
+
+const unknownAnchorSchema = z.object({
+  outcome: z.literal("unknown_anchor"),
+  notification_id: z.string().min(1),
+});
+
+const echoSchema = z.object({
+  tenant_id: z.string().min(1),
+  notification_id: z.string().min(1),
+});
+
+const claimAnswerSchema = z.union([
+  unknownAnchorSchema,
+  echoSchema.extend({ claimed: z.literal(false) }),
+  echoSchema.extend({ claimed: z.literal(true), record: recordRowSchema }),
+]);
+
+const reportAnswerSchema = z.union([unknownAnchorSchema, echoSchema]);
+
+const expireAnswerSchema = z.union([
+  unknownAnchorSchema,
+  echoSchema.extend({ expired: z.boolean() }),
+]);
+
+export const EVE_NOTIFICATION_EXPIRY_BUDGET_MS = 20_000;
+
+export async function claimEveNotificationRecord(input: {
+  notificationId: string;
   supabaseAdmin: AdminSupabaseClient;
-  tenantId: string;
-}): Promise<EveNotificationRecord[]> {
+}): Promise<EveNotificationRecord | null> {
   const { data, error } = await input.supabaseAdmin.rpc(
-    "claim_due_eve_notification_records",
-    {
-      p_tenant_id: input.tenantId,
-      p_now: input.now,
-      p_limit: input.limit,
-      p_lease_seconds: 120,
-    },
+    "claim_eve_notification_record",
+    { p_notification_id: input.notificationId, p_lease_seconds: 120 },
   );
   if (error) throw new Error(error.message);
-  return z
-    .array(recordRowSchema)
-    .parse(data ?? [])
-    .map(toRecord);
+  const answer = claimAnswerSchema.parse(data);
+  if ("outcome" in answer || !answer.claimed) return null;
+  const record = toRecord(answer.record);
+  if (
+    answer.tenant_id !== record.tenantId ||
+    answer.notification_id !== input.notificationId ||
+    record.id !== input.notificationId
+  )
+    throw new Error("Notification claim answered for another organization.");
+  return record;
+}
+
+export async function claimDueEveNotificationRecords(input: {
+  limit: number;
+  supabaseAdmin: AdminSupabaseClient;
+}): Promise<EveNotificationRecord[]> {
+  const { data, error } = await input.supabaseAdmin.rpc(
+    "due_eve_notification_records",
+    { p_limit: input.limit },
+  );
+  if (error) throw new Error(error.message);
+  const claimed: EveNotificationRecord[] = [];
+  for (const anchor of anchorListSchema.parse(data ?? [])) {
+    const record = await claimEveNotificationRecord({
+      notificationId: anchor.id,
+      supabaseAdmin: input.supabaseAdmin,
+    });
+    if (record) claimed.push(record);
+  }
+  return claimed;
+}
+
+function requireReportEcho(data: unknown, record: EveNotificationRecord) {
+  const answer = reportAnswerSchema.parse(data);
+  if ("outcome" in answer) throw new Error("stale_eve_notification_lease");
+  if (
+    answer.tenant_id !== record.tenantId ||
+    answer.notification_id !== record.id
+  )
+    throw new Error("Notification report answered for another organization.");
+}
+
+export async function expireEveNotificationRecords(input: {
+  budgetMs?: number;
+  limit: number;
+  now?: () => number;
+  supabaseAdmin: AdminSupabaseClient;
+}): Promise<{ expired: number; listed: number; remaining: number }> {
+  const now = input.now ?? Date.now;
+  const budgetMs = input.budgetMs ?? EVE_NOTIFICATION_EXPIRY_BUDGET_MS;
+  const startedAt = now();
+  const { data, error } = await input.supabaseAdmin.rpc(
+    "expired_eve_notification_records",
+    { p_limit: input.limit },
+  );
+  if (error) throw new Error(error.message);
+  const anchors = anchorListSchema.parse(data ?? []);
+  let attempted = 0;
+  let expired = 0;
+  for (const anchor of anchors) {
+    if (now() - startedAt >= budgetMs) break;
+    const { data: answer, error: expireError } = await input.supabaseAdmin.rpc(
+      "expire_eve_notification_record",
+      {
+        p_notification_id: anchor.id,
+      },
+    );
+    if (expireError) throw new Error(expireError.message);
+    attempted += 1;
+    const outcome = expireAnswerSchema.parse(answer);
+    if ("outcome" in outcome) continue;
+    if (
+      outcome.tenant_id !== anchor.tenant_id ||
+      outcome.notification_id !== anchor.id
+    )
+      throw new Error("Notification expiry answered for another organization.");
+    if (outcome.expired) expired += 1;
+  }
+  return {
+    listed: anchors.length,
+    expired,
+    remaining: anchors.length - attempted,
+  };
 }
 
 export async function completeEveNotificationAttempt(input: {
@@ -392,10 +493,9 @@ export async function completeEveNotificationAttempt(input: {
 }): Promise<void> {
   if (!input.record.leaseToken)
     throw new Error("Notification lease is missing.");
-  const { error } = await input.supabaseAdmin.rpc(
+  const { data, error } = await input.supabaseAdmin.rpc(
     "complete_eve_notification_attempt",
     {
-      p_tenant_id: input.record.tenantId,
       p_notification_id: input.record.id,
       p_lease_token: input.record.leaseToken,
       p_status: input.status,
@@ -406,19 +506,7 @@ export async function completeEveNotificationAttempt(input: {
     },
   );
   if (error) throw new Error(error.message);
-}
-
-interface EveNotificationDeferralClient {
-  rpc(
-    fn: "defer_eve_notification_attempt",
-    args: {
-      p_tenant_id: string;
-      p_notification_id: string;
-      p_lease_token: string;
-      p_next_attempt_at: string;
-      p_provider_response_class: string;
-    },
-  ): PromiseLike<{ error: { message: string } | null }>;
+  requireReportEcho(data, input.record);
 }
 
 export async function deferEveNotificationAttempt(input: {
@@ -429,16 +517,17 @@ export async function deferEveNotificationAttempt(input: {
 }): Promise<void> {
   if (!input.record.leaseToken)
     throw new Error("Notification lease is missing.");
-  const client =
-    input.supabaseAdmin as unknown as EveNotificationDeferralClient;
-  const { error } = await client.rpc("defer_eve_notification_attempt", {
-    p_tenant_id: input.record.tenantId,
-    p_notification_id: input.record.id,
-    p_lease_token: input.record.leaseToken,
-    p_next_attempt_at: input.nextAttemptAt,
-    p_provider_response_class: input.providerResponseClass,
-  });
+  const { data, error } = await input.supabaseAdmin.rpc(
+    "defer_eve_notification_attempt",
+    {
+      p_notification_id: input.record.id,
+      p_lease_token: input.record.leaseToken,
+      p_next_attempt_at: input.nextAttemptAt,
+      p_provider_response_class: input.providerResponseClass,
+    },
+  );
   if (error) throw new Error(error.message);
+  requireReportEcho(data, input.record);
 }
 
 export async function loadEveNotificationAdminView(input: {

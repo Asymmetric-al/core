@@ -18,27 +18,25 @@ import type { EveNotificationChannelConfig } from "@asym/api/eve/notifications";
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
 
-function requireTenantId(): string {
+function requireSweepSwitch(): void {
   const tenantId = process.env.EVE_GITHUB_TENANT_ID?.trim();
   if (!tenantId || !UUID_PATTERN.test(tenantId)) {
     throw new Error("Eve notification tenant configuration is unavailable.");
   }
-  return tenantId;
 }
 
 export async function runEveNotificationSweep(now = new Date()) {
-  const tenantId = requireTenantId();
+  requireSweepSwitch();
   const { getAdminClient } = await import("@asym/database/supabase/admin");
   const admin = getAdminClient();
   if (!admin.client) throw new Error("Eve notification store is unavailable.");
   const records = await claimDueEveNotificationRecords({
     limit: 50,
-    now: now.toISOString(),
     supabaseAdmin: admin.client,
-    tenantId,
   });
   let delivered = 0;
   for (const record of records) {
+    const tenantId = record.tenantId;
     let config: EveNotificationChannelConfig | undefined;
     const sessionId = `notification:${record.id}:${record.attemptCount + 1}`;
     const sessionIdentity = createServiceEveSessionIdentity({
