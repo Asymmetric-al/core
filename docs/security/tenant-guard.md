@@ -183,6 +183,8 @@ N5 part 2 pull request 1b (AL-2671, `20261216010100`) adds no `tenant_guard` com
 
 N5 part 2 pull request 1c (AL-2671, `20261216010200`) adds and replaces no `tenant_guard` command. One clock orders the checks of a name: the database issues the start of each domain check through `public.issue_domain_check_start()` (`SECURITY INVOKER`, owner `postgres`, executable by `service_role` alone), which the service asks before its first outbound request and passes as the observation time of every observation of that check. `private.record_site_domain_check` keeps its signature, owner and grant and now refuses a supplied time later than the database's clock at the moment it checks (`clock_timestamp()`) with `23514`, with no allowance; the 2 minute floor, the tie rule (a failure wins a tie) and the caps at the database's time stay. A check that cannot ask the database answers `503` and sends no request.
 
+N5 part 2 pull request 1c (AL-2671, `20261216010300`) adds no `tenant_guard` command. It replaces `tenant_guard.start_domain_verification` as `tenant_guard` and `platform.start_first_domain_verification` as `postgres`, with signatures, owners and grants unchanged: neither resumes a live attempt whose stored surfaces are not `ARRAY['website']` or whose project is not `donor`; both refuse it with `23514` and leave it unchanged.
+
 ### Adding a human entry point
 
 In one forward migration:
