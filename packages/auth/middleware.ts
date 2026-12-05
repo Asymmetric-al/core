@@ -469,6 +469,7 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
     const activity =
       nameTenantId === undefined && isActivitySignal(request, addressPathname);
     const bearer = isApi || isStudioApi || isEve ? userBearer(request) : null;
+    const answersApi = isApi || (isEve && bearer !== null);
     if (bearer) {
       const state = await readBearerStaffSession(bearer, null, activity);
       if (state.state !== "active" && state.state !== "unrestricted") {
@@ -479,7 +480,7 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
         );
       }
     }
-    if (isApi && !carriesSession) {
+    if (answersApi && !carriesSession) {
       if (address) return new NextResponse(null, { status: 404 });
       return withPathHeader(request, pathname, roleClass, name);
     }
@@ -497,7 +498,7 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
       return target ? NextResponse.redirect(target) : refusedAddress();
     }
 
-    if ((isApi || isStudioApi) && address) return refusedAddress();
+    if ((answersApi || isStudioApi) && address) return refusedAddress();
 
     const config = getSupabasePublicConfig();
     const { url, key } = config;
@@ -620,7 +621,7 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
       const refusal = await staffSessionRefusal(request, supabase, {
         api: Boolean(isApi || isWebStudioPath(pathname) || isEve),
         policy,
-        touch: activity,
+        touch: activity && !getBearerToken(request),
         endSession: () => supabase.auth.signOut({ scope: "local" }),
         onActive: ({ deadlines }) => {
           if (deadlines) limited.deadlines = JSON.stringify(deadlines);
@@ -640,7 +641,7 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
         });
       }
     }
-    if (isApi || isStudioApi) return supabaseResponse;
+    if (answersApi || isStudioApi) return supabaseResponse;
     let userId = user?.id ?? null;
     let bypassSession: E2EAuthSession | null = null;
 
