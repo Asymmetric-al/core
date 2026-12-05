@@ -540,7 +540,8 @@ export async function deliverEveNotificationRecord(input: {
   const clock = input.dependencies?.now ?? (() => new Date());
   if (
     input.record.channel === "discord" &&
-    input.record.tenantId !== process.env.EVE_GITHUB_TENANT_ID?.trim()
+    input.record.tenantId.toLowerCase() !==
+      process.env.EVE_GITHUB_TENANT_ID?.trim().toLowerCase()
   ) {
     await completeEveNotificationAttempt({
       errorCode: "discord_channel_of_another_organization",
