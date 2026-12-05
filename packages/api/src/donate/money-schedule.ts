@@ -25,6 +25,7 @@ export type MoneySchedulePart = (typeof MONEY_SCHEDULE_PARTS)[number];
 export type MoneyScheduleRpc = (
   fn: string,
   args: Record<string, unknown>,
+  options?: { signal?: AbortSignal },
 ) => Promise<{
   data: unknown;
   error: { code?: string; message: string } | null;
@@ -62,6 +63,7 @@ export type MoneyScheduleDeps = {
   limit?: number;
   budgetMs?: number;
   readerDeadlineMs?: number;
+  databaseDeadlineMs?: number;
   clock?: () => number;
 };
 
@@ -80,10 +82,38 @@ const CLOSED_ACCOUNT_EVENT = "v2.core.account.closed";
 const DEFAULT_LIMIT = 25;
 const DEFAULT_BUDGET_MS = 45_000;
 export const ACCOUNT_READ_DEADLINE_MS = 10_000;
+export const DATABASE_CALL_DEADLINE_MS = 5_000;
 export const PAYMENT_COMPARISON_WINDOW_SECONDS = 30 * 24 * 60 * 60;
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null;
+
+type Bounded<T> = { timedOut: true } | { timedOut: false; value: T };
+
+async function withinDeadline<T>(
+  call: (signal: AbortSignal) => Promise<T>,
+  deadlineMs: number,
+): Promise<Bounded<T>> {
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const expiry = new Promise<Bounded<T>>((resolve) => {
+    timer = setTimeout(() => {
+      controller.abort();
+      resolve({ timedOut: true });
+    }, deadlineMs);
+  });
+  try {
+    return await Promise.race([
+      call(controller.signal).then((value): Bounded<T> => ({
+        timedOut: false,
+        value,
+      })),
+      expiry,
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 const foundNothing = (data: unknown) =>
   isRecord(data) && data.outcome === "unknown_anchor";
@@ -211,10 +241,29 @@ export async function runMoneySchedule(
   const clock = deps.clock ?? (() => performance.now());
   const started = clock();
   const budget = deps.budgetMs ?? DEFAULT_BUDGET_MS;
+  let tickEnded = false;
   const withinBudget = (reserveMs = 0) =>
-    clock() - started + reserveMs < budget;
+    !tickEnded && clock() - started + reserveMs < budget;
   const readerReserve = deps.readerDeadlineMs ?? ACCOUNT_READ_DEADLINE_MS;
+  const databaseReserve = deps.databaseDeadlineMs ?? DATABASE_CALL_DEADLINE_MS;
+  const pageReserve = readerReserve + databaseReserve;
   const runOperation = deps.runOperation ?? runProviderOperation;
+
+  async function bounded(
+    fn: string,
+    args: Record<string, unknown>,
+    step: "comparison" | "reconcile",
+  ) {
+    const call = await withinDeadline(
+      (signal) => deps.rpc(fn, args, { signal }),
+      databaseReserve,
+    );
+    if (call.timedOut) {
+      tickEnded = true;
+      throw new Error(`${step}_unfinished deadline`);
+    }
+    return call.value;
+  }
 
   await Promise.resolve()
     .then(() => deps.rpc("purge_intake_attempts", {}))
@@ -255,14 +304,12 @@ export async function runMoneySchedule(
     accountRow: string,
     account: string,
     reconciled: ReconciledAccount,
-  ): Promise<boolean> {
+  ): Promise<StepResult> {
     if (!paymentReader) return true;
     let cursor = reconciled.payments_cursor;
     const createdGte =
       Math.floor(Date.now() / 1000) - PAYMENT_COMPARISON_WINDOW_SECONDS;
-    let first = true;
-    while (first || withinBudget(readerReserve)) {
-      first = false;
+    while (withinBudget(pageReserve)) {
       let page: Awaited<ReturnType<PaymentReader["list"]>>;
       const listedAt = Date.now() / 1000;
       try {
@@ -272,24 +319,34 @@ export async function runMoneySchedule(
         });
       } catch (error) {
         if (classifyProviderReadFailure(error) !== "access_lost") throw error;
-        const flagged = await deps.rpc("reconcile_payment_account", {
-          p_account_id: accountRow,
-          p_snapshot: { id: account, livemode: false, access_lost: true },
-        });
+        if (!withinBudget(databaseReserve)) return "deferred";
+        const flagged = await bounded(
+          "reconcile_payment_account",
+          {
+            p_account_id: accountRow,
+            p_snapshot: { id: account, livemode: false, access_lost: true },
+          },
+          "reconcile",
+        );
         if (flagged.error) return false;
         return flaggedAccount(readReconcileAnswer(flagged.data));
       }
+      if (!withinBudget(databaseReserve)) return "deferred";
       const last = page.payments.at(-1)?.id ?? null;
       const complete = !page.hasMore || last === null;
-      const compared = await deps.rpc("compare_provider_payments", {
-        p_account_id: accountRow,
-        p_page: {
-          payments: page.payments,
-          complete,
-          next_cursor: complete ? null : last,
-          listed_at: listedAt,
+      const compared = await bounded(
+        "compare_provider_payments",
+        {
+          p_account_id: accountRow,
+          p_page: {
+            payments: page.payments,
+            complete,
+            next_cursor: complete ? null : last,
+            listed_at: listedAt,
+          },
         },
-      });
+        "comparison",
+      );
       if (compared.error)
         throw new Error(
           `comparison_refused ${compared.error.code ?? "no_code"} ${compared.error.message}`,
@@ -311,7 +368,7 @@ export async function runMoneySchedule(
           cursor = answer.payments_cursor;
       }
     }
-    return true;
+    return "deferred";
   }
 
   async function part(
@@ -528,17 +585,14 @@ export async function runMoneySchedule(
             snapshot = { id: row.detail, livemode: false, read_failed: true };
           }
         }
-        if (
-          !readFailed &&
-          !accessLost &&
-          paymentReader &&
-          !withinBudget(readerReserve)
-        )
+        const comparing = !readFailed && !accessLost && paymentReader !== null;
+        if (!withinBudget(databaseReserve + (comparing ? pageReserve : 0)))
           return "deferred";
-        const res = await deps.rpc("reconcile_payment_account", {
-          p_account_id: row.id,
-          p_snapshot: snapshot,
-        });
+        const res = await bounded(
+          "reconcile_payment_account",
+          { p_account_id: row.id, p_snapshot: snapshot },
+          "reconcile",
+        );
         if (res.error) return false;
         const reconciled = readReconcileAnswer(res.data);
         if (
