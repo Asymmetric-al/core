@@ -38,6 +38,16 @@
 // it to the real time and forgets every record. Token expiry stays on the
 // real time.
 //
+// What it does not model of the real function and its tables: the 12 hours
+// run from the stub's first check, not from the provider session's creation
+// (auth.sessions.created_at); there is no provider end (auth.sessions.not_after),
+// so `ends_at` is always the start plus 12 hours; signing out, like every
+// /auth/v1/ path but `user` and `token`, answers 200 {} and ends no record,
+// where the function answers expired once the provider session is gone; and
+// `current_user_assignments` returns every membership whatever the session's
+// state, where the real function drops the staff organizations of a session
+// that is not current.
+//
 // Usage: node tests/e2e/fixtures/supabase-stub.mjs
 //   (port: SUPABASE_STUB_PORT, default 33998; bound to 127.0.0.1)
 import { randomUUID } from "node:crypto";
