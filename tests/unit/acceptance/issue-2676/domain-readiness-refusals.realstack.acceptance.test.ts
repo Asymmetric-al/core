@@ -1,3 +1,6 @@
+import { randomBytes } from "node:crypto";
+
+import type pg from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import {
@@ -8,11 +11,64 @@ import {
   THROUGH_HTTPS,
   type Org,
 } from "./domain-world";
+import { domainRecordSchema } from "../../../../packages/api/src/domains/contract";
+import { verifyAndRecordLiveProofs } from "../../../../packages/api/src/domains/onboarding-service";
+import {
+  createManualAttachmentReadbackPort,
+  type DomainOnboardingPorts,
+  type RefusalProbeAnswer,
+} from "../../../../packages/api/src/domains/ports";
+import { verifyDomainProbe } from "../../../../packages/auth/domain-probe";
 import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2675/harness";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
+
+const PROBE_KEY = randomBytes(32).toString("hex").slice(0, 32);
+const REFUSED: RefusalProbeAnswer = {
+  kind: "answered",
+  status: 404,
+  cacheControl: "no-store",
+  setCookieCount: 0,
+  location: null,
+};
+
+function serverPorts(
+  serverNow: number,
+  refuses: boolean,
+): DomainOnboardingPorts {
+  return {
+    dns: {
+      resolveTxt: async () => [],
+      resolveAddress: async () => ({ a: ["76.76.21.21"], aaaa: [], cname: [] }),
+    },
+    projectReadback: createManualAttachmentReadbackPort(),
+    probeTransport: {
+      fetchSignedProbe: async ({ host, probeHeader }) => {
+        const verified = await verifyDomainProbe({
+          host,
+          target: "front",
+          header: probeHeader,
+          keys: { key: PROBE_KEY },
+          now: serverNow,
+        });
+        return verified.ok
+          ? {
+              ok: true,
+              status: 200,
+              digest: verified.digest,
+              tlsValid: true,
+              tlsHostMatched: true,
+            }
+          : { ok: false, reason: "The signed probe did not verify." };
+      },
+      probeRefusal: async () =>
+        refuses ? REFUSED : { ...REFUSED, status: 200 },
+    },
+    authMail: { isTenantMailReady: async () => true },
+  };
+}
 
 describe.skipIf(!ADMIN_URL)(
   "a website name is proved ready only by its tested refusals (AL-2671 N5 part 2 PR 1b, test 8)",
@@ -27,6 +83,53 @@ describe.skipIf(!ADMIN_URL)(
     function recordThroughHttps(org: Org) {
       return w.record(s1, org, THROUGH_HTTPS);
     }
+
+    async function checkFrom(
+      server: pg.Client,
+      org: Org,
+      serverNow: number,
+      refuses: boolean,
+    ) {
+      return verifyAndRecordLiveProofs({
+        domain: domainRecordSchema.parse(await w.domainRecord(org)),
+        actor: {
+          kind: "human",
+          userId: org.userId,
+          assignmentId: org.membershipId,
+        },
+        ports: serverPorts(serverNow, refuses),
+        env: { FRONT_STAMP_KEY: PROBE_KEY },
+        now: serverNow,
+        workerClient: w.worker(server),
+      });
+    }
+
+    it("a pass from a server whose clock runs 10 seconds ahead, then a failure from a check that began later on a server with a true clock: the failure is recorded, the name is not ready and activation is refused", async () => {
+      const org = await w.seedClaimedAndAttached("clock-ahead");
+      await recordThroughHttps(org);
+      const ahead = await checkFrom(
+        s1,
+        org,
+        Date.parse(await w.clock()) + 10_000,
+        true,
+      );
+      expect(ahead).toEqual(
+        expect.objectContaining({ ok: true, phase: "ready" }),
+      );
+      expect((await w.domainRow(org)).state).toBe("ready");
+      const later = await checkFrom(
+        s2,
+        org,
+        Date.parse(await w.clock()),
+        false,
+      );
+      expect(later).toEqual(
+        expect.objectContaining({ ok: false, code: "REFUSALS_PROOF_MISSING" }),
+      );
+      expect((await w.domainRow(org)).sign_in_ready_at).toBeNull();
+      expect(await codeOf(w.activate(org))).toBe("23514");
+      expect((await w.domainRow(org)).activation_proved_at).toBeNull();
+    });
 
     it("ordered HTTPS and passing refusals permit staff activation, and the activation evidence names the refusals observation", async () => {
       const org = await w.seedClaimedAndAttached("ordered");

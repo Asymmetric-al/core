@@ -4,6 +4,8 @@ import pg from "pg";
 
 import { fixtureSessionId } from "../shared/provider-session";
 
+import type { DomainWorkerRpcClient } from "../../../../packages/api/src/identity/domains";
+
 export type Org = {
   tenantId: string;
   userId: string;
@@ -329,6 +331,51 @@ export function createDomainWorld(url: string) {
     return res.rows[0]!;
   }
 
+  function worker(client: pg.Client): DomainWorkerRpcClient {
+    return {
+      rpc: async (fn, args = {}) => {
+        const names = Object.keys(args);
+        if (
+          !/^[a-z_]+$/.test(fn) ||
+          !names.every((name) => /^p_[a-z_]+$/.test(name))
+        ) {
+          throw new Error(`unexpected worker rpc: ${fn}`);
+        }
+        const values = names.map((name) => {
+          const value = args[name];
+          return value !== null && typeof value === "object"
+            ? JSON.stringify(value)
+            : value;
+        });
+        try {
+          const row = await inTx<{ result: unknown }>(
+            client,
+            (c) => asCaller(c, "service_role", {}),
+            `select to_jsonb(public.${fn}(${names
+              .map((name, index) => `${name} => $${index + 1}`)
+              .join(", ")})) as result`,
+            values,
+          );
+          return { data: row.result, error: null };
+        } catch (error) {
+          const { code, message } = error as {
+            code?: string;
+            message?: string;
+          };
+          return { data: null, error: { code, message } };
+        }
+      },
+    };
+  }
+
+  async function domainRecord(org: Org): Promise<Record<string, unknown>> {
+    const res = await observer.query<{ row: Record<string, unknown> }>(
+      "select to_jsonb(d) as row from public.site_domains d where d.tenant_id=$1 and d.host=$2",
+      [org.tenantId, org.host],
+    );
+    return { ...res.rows[0]!.row, is_home: false };
+  }
+
   async function clock(): Promise<string> {
     const res = await observer.query<{ at: string }>(
       "select to_char(clock_timestamp() at time zone 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') as at",
@@ -367,6 +414,8 @@ export function createDomainWorld(url: string) {
     record,
     activate,
     domainRow,
+    domainRecord,
+    worker,
     clock,
     waitForBlocker,
   };
