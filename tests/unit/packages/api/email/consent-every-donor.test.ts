@@ -4,81 +4,30 @@ import {
   evaluateEmailConsent,
   evaluateEmailConsentRecord,
 } from "../../../../../packages/api/src/email/consent";
+import {
+  strictTableClient,
+  type StrictTableQuery,
+} from "../../../../../packages/api/tests/fixtures/strict-table-client";
 
 type Row = Record<string, unknown>;
+type Settled = Awaited<StrictTableQuery>;
 
 const TYPED = "Shared@Example.org";
 const KEY = "shared@example.org";
+const UNAVAILABLE = { message: "unavailable" };
 
 type Hooks = {
   failing?: string;
   afterRead?: (table: string) => void;
 };
 
-function unescapeLike(pattern: string): string {
-  return pattern.replace(/\\(.)/g, "$1").toLowerCase();
-}
+type World = {
+  logins?: Row[];
+  donors?: Row[];
+  account_links?: Row[];
+};
 
-function database(tables: Record<string, Row[]>, hooks: Hooks = {}) {
-  return {
-    rpc: async (name: string, args: Row) => {
-      if (hooks.failing === name)
-        return { data: null, error: { message: "unavailable" } };
-      if (name !== "normalize_email")
-        return { data: null, error: { message: `unexpected ${name}` } };
-      return { data: String(args.raw).trim().toLowerCase(), error: null };
-    },
-    from(table: string) {
-      const filters: Array<(row: Row) => boolean> = [];
-      let limit = Number.POSITIVE_INFINITY;
-      const read = () => {
-        if (hooks.failing === table)
-          return { data: null, error: { message: "unavailable" } };
-        const rows = (tables[table] ?? [])
-          .filter((row) => filters.every((f) => f(row)))
-          .slice(0, limit)
-          .map((row) => ({ ...row }));
-        hooks.afterRead?.(table);
-        return { data: rows, error: null };
-      };
-      const chain = {
-        select: () => chain,
-        eq: (column: string, value: unknown) => {
-          filters.push((row) => row[column] === value);
-          return chain;
-        },
-        ilike: (column: string, pattern: string) => {
-          const wanted = unescapeLike(pattern);
-          filters.push(
-            (row) =>
-              typeof row[column] === "string" &&
-              (row[column] as string).toLowerCase() === wanted,
-          );
-          return chain;
-        },
-        in: (column: string, values: unknown[]) => {
-          filters.push((row) => values.includes(row[column]));
-          return chain;
-        },
-        limit: (count: number) => {
-          limit = count;
-          return chain;
-        },
-        maybeSingle: async () => {
-          const result = read();
-          return result.error
-            ? result
-            : { data: result.data?.[0] ?? null, error: null };
-        },
-        then: (
-          resolve: (value: ReturnType<typeof read>) => unknown,
-          reject?: (reason: unknown) => unknown,
-        ) => Promise.resolve(read()).then(resolve, reject),
-      };
-      return chain;
-    },
-  };
-}
+const keyOf = (raw: unknown) => String(raw).trim().toLowerCase();
 
 function donor(fields: Row): Row {
   return {
@@ -93,23 +42,96 @@ function donor(fields: Row): Row {
   };
 }
 
+const ELSEWHERE = {
+  donors: [
+    donor({
+      tenant_id: "tenant-2",
+      email: KEY,
+      email_normalized: KEY,
+      profile_id: "login-1",
+      party_id: "party-2",
+      do_not_email: true,
+      do_not_contact: true,
+    }),
+  ],
+  account_links: [
+    { tenant_id: "tenant-2", user_id: "login-1", party_id: "party-2" },
+  ],
+};
+
+function afterEachRead(query: StrictTableQuery, after: () => void) {
+  const settle = query.then.bind(query);
+  query.then = <A = Settled, B = never>(
+    resolve?: ((value: Settled) => A | PromiseLike<A>) | null,
+    reject?: ((reason: unknown) => B | PromiseLike<B>) | null,
+  ): PromiseLike<A | B> => {
+    const settled = settle();
+    after();
+    return settled.then(resolve, reject);
+  };
+  return query;
+}
+
+function suppressionRead(failing: boolean) {
+  const result = failing
+    ? { data: null, error: UNAVAILABLE }
+    : { data: [], error: null };
+  const chain = {
+    select: () => chain,
+    eq: () => chain,
+    ilike: () => chain,
+    limit: () => Promise.resolve(result),
+  };
+  return chain;
+}
+
+function database(world: World, hooks: Hooks) {
+  const tables = strictTableClient(
+    {
+      donors: [...ELSEWHERE.donors, ...(world.donors ?? [])],
+      account_links: [
+        ...ELSEWHERE.account_links,
+        ...(world.account_links ?? []),
+      ],
+    },
+    hooks.failing ? { failures: { [hooks.failing]: UNAVAILABLE } } : {},
+  );
+  return {
+    rpc: async (name: string, args: Row) => {
+      if (hooks.failing === name) return { data: null, error: UNAVAILABLE };
+      if (name === "normalize_email")
+        return { data: keyOf(args.raw), error: null };
+      if (name === "login_ids_at_address")
+        return {
+          data: (world.logins ?? [])
+            .filter((login) => keyOf(login.email) === keyOf(args.p_email))
+            .map((login) => login.id),
+          error: null,
+        };
+      return { data: null, error: { message: `unexpected ${name}` } };
+    },
+    from(table: string) {
+      if (table === "email_suppressions")
+        return suppressionRead(hooks.failing === table);
+      return afterEachRead(tables.from(table), () => hooks.afterRead?.(table));
+    },
+  };
+}
+
 const LINKED_LOGIN = {
-  profiles: [{ id: "login-1", email: KEY }],
+  logins: [{ id: "login-1", email: KEY }],
   account_links: [
     { tenant_id: "tenant-1", user_id: "login-1", party_id: "party-1" },
   ],
 };
 
 function consentInput(
-  tables: Record<string, Row[]>,
+  world: World,
   messageType: "transactional" | "marketing" = "transactional",
   hooks: Hooks = {},
 ) {
   return {
-    supabaseAdmin: database(
-      { email_suppressions: [], profiles: [], account_links: [], ...tables },
-      hooks,
-    ) as never,
+    supabaseAdmin: database(world, hooks) as never,
     tenantId: "tenant-1",
     email: TYPED,
     everyDonorAtAddress: true,
@@ -118,10 +140,10 @@ function consentInput(
 }
 
 const typedSend = (
-  tables: Record<string, Row[]>,
+  world: World,
   messageType: "transactional" | "marketing" = "transactional",
   hooks: Hooks = {},
-) => evaluateEmailConsent(consentInput(tables, messageType, hooks));
+) => evaluateEmailConsent(consentInput(world, messageType, hooks));
 
 describe("evaluateEmailConsent for a typed address: every donor of the organization reachable at it", () => {
   it("refuses when the donor whose stored address has the typed address's key asked for no contact", async () => {
@@ -150,14 +172,28 @@ describe("evaluateEmailConsent for a typed address: every donor of the organizat
   it("refuses when the address's login is the linked profile of a donor who asked for no contact", async () => {
     expect(
       await typedSend({
-        profiles: [{ id: "login-1", email: KEY }],
+        logins: [{ id: "login-1", email: KEY }],
         donors: [donor({ profile_id: "login-1", do_not_contact: true })],
       }),
     ).toEqual({ allowed: false, reason: "do_not_contact" });
   });
 
+  it("takes the address's logins from the identity provider's current record: a login whose record now holds another address reaches none of its donors", async () => {
+    expect(
+      await typedSend({
+        logins: [{ id: "login-1", email: "moved@example.org" }],
+        account_links: LINKED_LOGIN.account_links,
+        donors: [
+          donor({ profile_id: "login-1", do_not_contact: true }),
+          donor({ party_id: "party-1", do_not_contact: true }),
+        ],
+      }),
+    ).toEqual({ allowed: true });
+  });
+
   it("keeps a refusal one read saw, although the donor leaves the address before the next read", async () => {
-    const tables = {
+    const world = {
+      ...LINKED_LOGIN,
       donors: [
         donor({ email: KEY, email_normalized: KEY, do_not_contact: true }),
       ],
@@ -165,12 +201,13 @@ describe("evaluateEmailConsent for a typed address: every donor of the organizat
     let donorReads = 0;
     const leave = (table: string) => {
       if (table !== "donors" || (donorReads += 1) > 1) return;
-      tables.donors[0]!.email = "elsewhere@example.org";
-      tables.donors[0]!.email_normalized = "elsewhere@example.org";
+      world.donors[0]!.email = "elsewhere@example.org";
+      world.donors[0]!.email_normalized = "elsewhere@example.org";
     };
     expect(
-      await typedSend(tables, "transactional", { afterRead: leave }),
+      await typedSend(world, "transactional", { afterRead: leave }),
     ).toEqual({ allowed: false, reason: "do_not_contact" });
+    expect(donorReads).toBeGreaterThan(1);
   });
 
   it.each([
@@ -182,7 +219,7 @@ describe("evaluateEmailConsent for a typed address: every donor of the organizat
   ])(
     "refuses when two reads return the same donor with different flags: %s",
     async (_order, flaggedFirst) => {
-      const tables = {
+      const world = {
         ...LINKED_LOGIN,
         donors: [
           donor({
@@ -196,10 +233,10 @@ describe("evaluateEmailConsent for a typed address: every donor of the organizat
       let donorReads = 0;
       const optOutMidway = (table: string) => {
         if (table !== "donors" || (donorReads += 1) > 1) return;
-        tables.donors[0]!.do_not_contact = !flaggedFirst;
+        world.donors[0]!.do_not_contact = !flaggedFirst;
       };
       expect(
-        await typedSend(tables, "transactional", { afterRead: optOutMidway }),
+        await typedSend(world, "transactional", { afterRead: optOutMidway }),
       ).toEqual({ allowed: false, reason: "do_not_contact" });
     },
   );
@@ -234,16 +271,9 @@ describe("evaluateEmailConsent for a typed address: every donor of the organizat
   });
 
   it("records whether any donor of the organization was found, by any read", async () => {
-    const found = async (tables: Record<string, Row[]>) =>
-      (await evaluateEmailConsentRecord(consentInput(tables))).flags
-        .donor_found;
-    expect(
-      await found({
-        donors: [
-          donor({ tenant_id: "tenant-2", email: KEY, email_normalized: KEY }),
-        ],
-      }),
-    ).toBe(false);
+    const found = async (world: World) =>
+      (await evaluateEmailConsentRecord(consentInput(world))).flags.donor_found;
+    expect(await found(LINKED_LOGIN)).toBe(false);
     expect(
       await found({
         ...LINKED_LOGIN,
@@ -255,51 +285,29 @@ describe("evaluateEmailConsent for a typed address: every donor of the organizat
   it("does not read donors of another organization, by the address, the profile or the account link", async () => {
     expect(
       await typedSend({
-        profiles: [{ id: "login-1", email: KEY }],
-        account_links: [
-          { tenant_id: "tenant-2", user_id: "login-1", party_id: "party-2" },
-        ],
-        donors: [
-          donor({
-            tenant_id: "tenant-2",
-            email: KEY,
-            email_normalized: KEY,
-            do_not_email: true,
-            do_not_contact: true,
-          }),
-          donor({
-            tenant_id: "tenant-2",
-            profile_id: "login-1",
-            do_not_email: true,
-            do_not_contact: true,
-          }),
-          donor({
-            tenant_id: "tenant-2",
-            party_id: "party-2",
-            do_not_email: true,
-            do_not_contact: true,
-          }),
-          donor({ email: KEY, email_normalized: KEY }),
-        ],
+        logins: [{ id: "login-1", email: KEY }],
+        donors: [donor({ email: KEY, email_normalized: KEY })],
       }),
     ).toEqual({ allowed: true });
   });
 
-  it.each(["normalize_email", "profiles", "account_links", "donors"])(
-    "throws, and so refuses, when the %s read fails",
-    async (failing) => {
-      await expect(
-        typedSend(
-          {
-            ...LINKED_LOGIN,
-            donors: [donor({ party_id: "party-1" })],
-          },
-          "transactional",
-          { failing },
-        ),
-      ).rejects.toThrow();
-    },
-  );
+  it.each([
+    "normalize_email",
+    "login_ids_at_address",
+    "account_links",
+    "donors",
+  ])("throws, and so refuses, when the %s read fails", async (failing) => {
+    await expect(
+      typedSend(
+        {
+          ...LINKED_LOGIN,
+          donors: [donor({ party_id: "party-1" })],
+        },
+        "transactional",
+        { failing },
+      ),
+    ).rejects.toThrow();
+  });
 
   it("throws, and so refuses, when the address's login names more than one donor in the organization", async () => {
     await expect(

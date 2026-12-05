@@ -57,6 +57,7 @@ type Read = { table: string; select: string; filters: unknown[][] };
 
 const ALLOWED_FUNCTIONS = [
   "normalize_email",
+  "login_ids_at_address",
   "mail_delivery_open",
   "mail_delivery_claim",
   "mail_delivery_settle",
@@ -578,7 +579,86 @@ describe.skipIf(!ADMIN_URL)(
       },
     );
 
-    it("the store calls only normalize_email and the gateway's open, claim and settle, writes no table, and reads every table by the server's organization, but for the address's login ids", async () => {
+    it("a sign-in address changed at the identity provider: the new address finds the login and its donor's refusal, and the old address no longer finds that login, while the profile still holds the old one", async () => {
+      const s = await side("Moved");
+      const tag = randomUUID().slice(0, 8);
+      const before = `p3b2a-before-${tag}@example.test`;
+      const after = `p3b2a-after-${tag}@example.test`;
+      const user = await login(before);
+      await db.query(
+        "UPDATE public.donors SET profile_id = $2, do_not_contact = true WHERE id = $1",
+        [s.donor, user],
+      );
+      await db.query("UPDATE auth.users SET email = $2 WHERE id = $1", [
+        user,
+        after,
+      ]);
+      expect(
+        (
+          await db.query("SELECT email FROM public.profiles WHERE id = $1", [
+            user,
+          ])
+        ).rows,
+      ).toEqual([{ email: before }]);
+      const p = useProvider();
+      const consentAt = (email: string) =>
+        authMailConsent({
+          tenantId: s.tenant,
+          purpose: "auth_invitation",
+          email,
+        });
+      const invite = (email: string) =>
+        ask(s, "auth_invitation", { kind: "typed", id: randomUUID(), email });
+
+      for (const email of [after, after.toUpperCase()])
+        expect(await consentAt(email)).toMatchObject({
+          allowed: false,
+          reason: "do_not_contact",
+          flags: { donor_found: true },
+        });
+      expect(await refuseAuthMail(invite(after))).toMatchObject({
+        status: "suppressed",
+        called: false,
+        errorCode: "do_not_contact",
+      });
+
+      expect(await consentAt(before)).toEqual(
+        await consentAt(`p3b2a-none-${tag}@example.test`),
+      );
+      expect(await refuseAuthMail(invite(before))).toBeNull();
+      expect(p.calls).toHaveLength(0);
+      expect(JSON.stringify(await recordsOf(db, s.tenant))).not.toContain(user);
+    });
+
+    it("the logins at an address come from one owner-run function over the identity provider's records, with an empty search path, answering ids only, that only the service path may execute", async () => {
+      const { rows } = await db.query(
+        `SELECT p.prosecdef AS definer,
+                pg_catalog.pg_get_userbyid(p.proowner) AS owner,
+                p.proconfig AS config,
+                pg_catalog.pg_get_function_identity_arguments(p.oid) AS arguments,
+                pg_catalog.pg_get_function_result(p.oid) AS result,
+                ARRAY(SELECT CASE WHEN a.grantee = 0 THEN 'PUBLIC'
+                                  ELSE pg_catalog.pg_get_userbyid(a.grantee) END
+                        FROM pg_catalog.aclexplode(p.proacl) AS a
+                       WHERE a.privilege_type = 'EXECUTE'
+                       ORDER BY 1) AS grantees
+           FROM pg_catalog.pg_proc AS p
+           JOIN pg_catalog.pg_namespace AS n ON n.oid = p.pronamespace
+          WHERE n.nspname = 'public' AND p.proname = 'login_ids_at_address'`,
+      );
+      expect(rows).toEqual([
+        {
+          definer: true,
+          owner: "postgres",
+          config: ['search_path=""'],
+          arguments: "p_email text",
+          result: "uuid[]",
+          grantees: ["postgres", "service_role"],
+        },
+      ]);
+    });
+
+    it("the store calls only normalize_email, the logins at the address and the gateway's open, claim and settle, writes no table, and reads every table by the server's organization", async () => {
       const s = await side("Bound");
       const user = await login(s.email);
       await db.query("UPDATE public.donors SET profile_id = $2 WHERE id = $1", [
@@ -637,16 +717,11 @@ describe.skipIf(!ADMIN_URL)(
         new Set([
           "tenant_email_settings",
           "email_suppressions",
-          "profiles",
           "donors",
           "account_links",
         ]),
       );
       for (const read of log.reads) {
-        if (read.table === "profiles") {
-          expect(read.select).toBe("id");
-          continue;
-        }
         expect(read.filters, read.table).toContainEqual([
           "eq",
           "tenant_id",

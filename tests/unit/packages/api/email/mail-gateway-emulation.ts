@@ -406,6 +406,8 @@ export async function mailRpc(
       return repair(world, args);
     case "normalize_email":
       return { data: String(args.raw).trim().toLowerCase(), error: null };
+    case "login_ids_at_address":
+      return { data: [], error: null };
     default:
       return null;
   }

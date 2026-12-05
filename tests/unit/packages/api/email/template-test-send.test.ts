@@ -62,25 +62,6 @@ const {
     if (table === "email_send_logs") {
       return { insert };
     }
-    if (table === "donors") {
-      return makeQuery(
-        { data: state.donor, error: null },
-        { data: state.donor ? [state.donor] : [], error: null },
-        (filters) => {
-          const donor = state.donor;
-          const matches =
-            donor !== null &&
-            filters.every(
-              ([column, value]) =>
-                !(column in donor) || donor[column] === value,
-            );
-          return { data: matches ? [donor] : [], error: null };
-        },
-      );
-    }
-    if (table === "profiles") {
-      return makeQuery({ data: null, error: null }, { data: [], error: null });
-    }
     if (table === "email_suppressions") {
       return makeQuery({ data: state.suppressions, error: null });
     }
@@ -192,10 +173,36 @@ vi.mock("../../../../../packages/api/src/email/template-store", () => ({
 }));
 
 import { mailRpc } from "./mail-gateway-emulation";
+import { strictTableClient } from "../../../../../packages/api/tests/fixtures/strict-table-client";
 import {
   POST,
   POST_STORED_TEMPLATE,
 } from "../../../../../packages/api/src/email/template-test-send";
+
+const RECIPIENT_KEY = "recipient@example.com";
+
+function consentTables() {
+  const row = (fields: Record<string, unknown>) => ({
+    profile_id: null,
+    party_id: null,
+    email_normalized: RECIPIENT_KEY,
+    ...fields,
+  });
+  return strictTableClient({
+    donors: [
+      row({
+        id: "donor_elsewhere",
+        tenant_id: "tenant_2",
+        do_not_email: true,
+        do_not_contact: true,
+      }),
+      ...(consentState.donor
+        ? [row({ id: "donor_1", tenant_id: "tenant_1", ...consentState.donor })]
+        : []),
+    ],
+    account_links: [],
+  });
+}
 
 function createRequest(body: unknown): NextRequest {
   return new Request("https://example.com/api/email/templates/test-send", {
@@ -242,7 +249,10 @@ describe("api/email/templates/test-send", () => {
     const world = { logs, gift: () => undefined };
     getAdminClientMock.mockReturnValue({
       client: {
-        from: fromMock,
+        from: (table: string) =>
+          table === "donors" || table === "account_links"
+            ? consentTables().from(table)
+            : fromMock(table),
         rpc: async (name: string, args: Record<string, unknown>) =>
           (await mailRpc(world, name, args)) ?? {
             data: null,

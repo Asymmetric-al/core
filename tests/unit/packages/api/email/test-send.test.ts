@@ -51,9 +51,6 @@ const {
         { data: state.donor ? [state.donor] : [], error: null },
       );
     }
-    if (table === "profiles") {
-      return makeQuery({ data: null, error: null }, { data: [], error: null });
-    }
     if (table === "email_suppressions") {
       return makeQuery(
         state.suppressionsFail
