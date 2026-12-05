@@ -429,6 +429,11 @@ describe.skipIf(!ADMIN_URL)(
         expect(unmarked.status).toBe(200);
         expect(unmarked.body).toMatchObject({ accepted: true, held: true });
         expect(await eventsOf(s.tenant)).toBe(0);
+        const held = await db.query(
+          "SELECT count(*)::int AS n FROM private.mail_event_holds WHERE message_id = $1",
+          [unmarkedMessage],
+        );
+        expect(held.rows[0].n).toBe(1);
         noAddress([early.body, unmarked.body, warn.mock.calls]);
       } finally {
         warn.mockRestore();
