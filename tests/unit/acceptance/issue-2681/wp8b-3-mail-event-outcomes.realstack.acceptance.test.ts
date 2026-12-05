@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { runMailPart } from "../../../../packages/api/src/email/mail-part";
 import { sendStagedGiftReceipt } from "../../../../packages/api/src/giving/receipts";
 import {
+  accepted,
   ADMIN_URL,
   IN_MIGRATE_JOB,
   MAIL_PART_WAIT_MS,
@@ -264,6 +265,127 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
         created: false,
       });
       expect(await holds()).toEqual([]);
+    } finally {
+      await db.query(
+        "DELETE FROM private.mail_event_holds WHERE message_id=$1",
+        [message],
+      );
+      await db.query(
+        "DELETE FROM public.email_inbound_messages WHERE resend_email_id=$1",
+        [message],
+      );
+    }
+  });
+  it("requires the same event type for a legacy ID in attached events and holds", async () => {
+    const { s, message } = await receipt();
+    const legacy = randomUUID(),
+      current = randomUUID();
+    await apply(event("email.scheduled", message, 1, { event_id: legacy }));
+    const delivered = event("email.delivered", message, 2, {
+      event_id: current,
+      legacy_event_id: legacy,
+    });
+    expect(await apply(delivered)).toMatchObject({
+      attached: true,
+      duplicate: false,
+    });
+    expect(await apply(delivered)).toMatchObject({
+      attached: true,
+      duplicate: true,
+    });
+    expect(
+      await apply(
+        event("email.scheduled", message, 3, { legacy_event_id: legacy }),
+      ),
+    ).toMatchObject({ duplicate: true });
+    const events = await db.query(
+      "SELECT event_type FROM public.email_events WHERE tenant_id=$1 AND resend_message_id=$2 ORDER BY event_type",
+      [s.tenant, message],
+    );
+    expect(events.rows.map((row) => row.event_type)).toEqual([
+      "email.delivered",
+      "email.scheduled",
+    ]);
+
+    const missing = randomUUID(),
+      heldId = randomUUID(),
+      newId = randomUUID();
+    try {
+      await apply(event("email.opened", missing, 1, { event_id: heldId }));
+      const click = event("email.clicked", missing, 2, {
+        event_id: newId,
+        legacy_event_id: heldId,
+      });
+      expect(await apply(click)).toMatchObject({
+        held: true,
+        duplicate: false,
+      });
+      expect(await apply(click)).toMatchObject({ held: true, duplicate: true });
+      expect(
+        await apply(
+          event("email.opened", missing, 3, { legacy_event_id: heldId }),
+        ),
+      ).toMatchObject({ held: true, duplicate: true });
+      const nextGift = await side();
+      await send(nextGift, provider([{ ...accepted(), messageId: missing }]));
+      await apply(click);
+      const remaining = await db.query(
+        "SELECT provider_event_id FROM private.mail_event_holds WHERE message_id=$1",
+        [missing],
+      );
+      expect(remaining.rows).toEqual([{ provider_event_id: heldId }]);
+      await apply(
+        event("email.opened", missing, 5, { legacy_event_id: heldId }),
+      );
+      expect(
+        (
+          await db.query(
+            "SELECT id FROM private.mail_event_holds WHERE message_id=$1",
+            [missing],
+          )
+        ).rows,
+      ).toEqual([]);
+    } finally {
+      await db.query(
+        "DELETE FROM private.mail_event_holds WHERE message_id=$1",
+        [missing],
+      );
+    }
+  });
+  it("keeps a different legacy event type through an inbound conflict and its repair", async () => {
+    const owner = await side(),
+      other = await side(),
+      message = randomUUID(),
+      legacy = randomUUID(),
+      current = randomUUID();
+    const store = async (tenant: string, id: string, older?: string) =>
+      (
+        await db.query("SELECT public.mail_inbound_store($1::jsonb) AS r", [
+          JSON.stringify({
+            tenant_id: tenant,
+            resend_email_id: message,
+            event_id: id,
+            legacy_event_id: older,
+          }),
+        ])
+      ).rows[0].r;
+    try {
+      await store(owner.tenant, randomUUID());
+      await apply(event("email.clicked", message, 1, { event_id: legacy }));
+      expect(await store(other.tenant, current, legacy)).toMatchObject({
+        held: true,
+        duplicate: false,
+      });
+      expect(await store(owner.tenant, current, legacy)).toMatchObject({
+        stored: true,
+      });
+      const holds = await db.query(
+        "SELECT provider_event_id,event_type FROM private.mail_event_holds WHERE message_id=$1",
+        [message],
+      );
+      expect(holds.rows).toEqual([
+        { provider_event_id: legacy, event_type: "email.clicked" },
+      ]);
     } finally {
       await db.query(
         "DELETE FROM private.mail_event_holds WHERE message_id=$1",
