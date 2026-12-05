@@ -83,6 +83,8 @@ export function StaffIdleLimit({
   appName: string;
 }) {
   const [current, setCurrent] = useState(deadlines);
+  const currentRef = useRef(deadlines);
+  const latestCheck = useRef(Date.parse(deadlines.checkedAt));
   const [warning, setWarning] = useState<Warning>(null);
   const [firstOffset] = useState(() => serverOffset(deadlines));
   const offset = useRef(firstOffset);
@@ -97,12 +99,18 @@ export function StaffIdleLimit({
 
   const accept = useCallback((next: StaffDeadlines | null) => {
     if (!next) return;
+    const checked = Date.parse(next.checkedAt);
+    if (checked < latestCheck.current) return;
+    latestCheck.current = checked;
     offset.current = serverOffset(next);
-    setCurrent((earlier) =>
-      earlier.idleEndsAt === next.idleEndsAt && earlier.endsAt === next.endsAt
-        ? earlier
-        : next,
-    );
+    const earlier = currentRef.current;
+    if (
+      earlier.idleEndsAt === next.idleEndsAt &&
+      earlier.endsAt === next.endsAt
+    )
+      return;
+    currentRef.current = next;
+    setCurrent(next);
   }, []);
 
   const ask = useCallback(
@@ -136,11 +144,15 @@ export function StaffIdleLimit({
         at - lastSentAt(at, sentAt.current) < STAFF_ACTIVITY_EVERY_MS
       )
         return Promise.resolve();
-      sentAt.current = at;
-      recordSentAt(at);
-      const sending = ask("POST").finally(() => {
-        inFlight.current = null;
-      });
+      const sending = ask("POST")
+        .then((renewed) => {
+          if (!renewed) return;
+          sentAt.current = at;
+          recordSentAt(at);
+        })
+        .finally(() => {
+          inFlight.current = null;
+        });
       inFlight.current = sending;
       return sending;
     },
@@ -195,12 +207,9 @@ export function StaffIdleLimit({
       }
       if (!absolute && rereadFor !== deadline) {
         rereadFor = deadline;
-        void ask("GET").then((next) => {
-          const moved =
-            next !== null &&
-            (next.idleEndsAt !== current.idleEndsAt ||
-              next.endsAt !== current.endsAt);
-          if (rereadFor === deadline && !moved) evaluate();
+        void ask("GET").then(() => {
+          if (rereadFor === deadline && currentRef.current === current)
+            evaluate();
         });
         return;
       }
