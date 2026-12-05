@@ -359,6 +359,20 @@ describe.skipIf(!ADMIN_URL)(
       expect((await w.domainRow(org)).activation_proved_at).not.toBeNull();
     });
 
+    it("a check the function host ends after its start and before any record leaves nothing: the name is not ready and activation is refused; the next check, started later, records and the name is ready; a late write carrying the ended check's start is then refused as back-dated", async () => {
+      const org = await w.seedClaimedAndAttached("host-ended");
+      await recordThroughHttps(org);
+      const endedStart = await w.clock();
+      expect((await w.domainRow(org)).sign_in_ready_at).toBeNull();
+      expect(await codeOf(w.activate(org))).toBe("23514");
+      await w.record(s1, org, [PASS_REFUSALS], await w.clock());
+      expect((await w.domainRow(org)).state).toBe("ready");
+      expect(await codeOf(w.record(s1, org, [FAIL_REFUSALS], endedStart))).toBe(
+        "23514",
+      );
+      expect((await w.domainRow(org)).state).toBe("ready");
+    });
+
     it("a check whose start the database issued first, passing after a later-issued check failed, is refused, and activation fails with 23514", async () => {
       const org = await w.seedClaimedAndAttached("skew");
       await recordThroughHttps(org);
