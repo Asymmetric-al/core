@@ -850,24 +850,23 @@ function checkReceipt(plan: History, trace: Trace, outcomes: Send[]) {
       );
       if (wrong) return wrong;
     }
-    if (
-      cmd.kind === "request" &&
-      !forbidden(cmd.payload) &&
-      !step.storageFailed
-    ) {
+    if (cmd.kind === "request") {
       const prior = steps[i - 1]?.rows.find(
         (row) => rowKey(row) === commandKey(cmd),
       );
       if (
-        step.answer?.outcome === "already_dispatched" &&
-        prior?.status !== "dispatched"
+        prior?.status !== "dispatched" &&
+        (step.answer?.outcome === "already_dispatched" ||
+          (step.answer?.outcome === "dispatched" && !step.calls.length))
       )
         return violation(
           "history",
-          "caller reported a previous delivery without one",
+          "caller reported delivery without an accepted handoff",
           law,
         );
       if (
+        !forbidden(cmd.payload) &&
+        !step.storageFailed &&
         !step.calls.length &&
         prior?.status === "dispatched" &&
         (step.answer?.outcome === "failed" ||
@@ -1464,6 +1463,25 @@ oracleProperty({
         step.failureOperation = "read";
         step.thrown = null;
         step.answer = null;
+      }),
+    },
+    {
+      name: "report delivery on a fresh pending request without sending",
+      law: "recorded acceptance",
+      history: { constructed: "handoffs across two tenants" },
+      corrupt: changeTrace((steps) => {
+        const step = steps[0]!;
+        step.calls = [];
+        step.rows[0]!.status = "pending";
+        step.answer = { outcome: "dispatched", error: null };
+      }),
+    },
+    {
+      name: "claim a previous delivery on the first handoff",
+      law: "recorded acceptance",
+      history: { constructed: "handoffs across two tenants" },
+      corrupt: changeTrace((steps) => {
+        steps[0]!.answer = { outcome: "already_dispatched", error: null };
       }),
     },
     {
