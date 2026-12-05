@@ -13,9 +13,11 @@ import {
 import {
   breakAdmission,
   databaseReads,
+  EXTENSION_LIKE_PATHS,
   liveHeads,
   mendAdmission,
   onLocalServer,
+  publishPlainPage,
   rawGet,
   releaseOrigin,
   restrictWorker,
@@ -303,6 +305,25 @@ test("Web Studio's View live page for the live home page opens the Site's home p
   const response = await page.goto(onLocalServer(url!));
   expect(response?.status()).toBe(200);
   await expectHome(page);
+});
+
+test("a page whose address ends in a file extension's letters leaves the production server with no public or long-lived Cache-Control, answers 404 on the next request after its withdrawal, and a refused address so spelled is no-store", async () => {
+  for (const path of EXTENSION_LIKE_PATHS) {
+    const title = `A page at ${path.slice(1)}`;
+    await publishPlainPage(db, world, path, title);
+    const served = await rawGet(world.host, path);
+    expect(served.status, path).toBe(200);
+    expect(served.body, path).toContain(title);
+    const kept = served.headers["cache-control"] ?? "";
+    expect(kept, path).not.toMatch(/\bpublic\b|immutable/);
+    expect(kept, path).not.toMatch(/max-age=[1-9]/);
+    await withdrawPath(db, world, path);
+    expect((await rawGet(world.host, path)).status, path).toBe(404);
+    const refusedPath = `/never-published-${path.slice(1)}`;
+    const refused = await rawGet(world.host, refusedPath);
+    expect(refused.status, refusedPath).toBe(404);
+    expect(refused.headers["cache-control"], refusedPath).toBe("no-store");
+  }
 });
 
 test("a withdrawn page answers 404 on the next request, its body still cached", async ({

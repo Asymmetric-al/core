@@ -235,7 +235,33 @@ export type ReleaseWorld = {
   restrictParty: string;
   restrictPath: string;
   workerPaths: string[];
+  assignment: string;
 };
+
+export const EXTENSION_LIKE_PATHS = [
+  "/mexico",
+  "/team-js",
+  "/updates-woff2",
+] as const;
+
+export function publishPlainPage(
+  db: pg.Client,
+  world: ReleaseWorld,
+  path: string,
+  title: string,
+) {
+  return insertRelease(
+    db,
+    { user: world.user, assignment: world.assignment },
+    {
+      tenant: world.tenant,
+      site: world.site,
+      path,
+      kind: "page",
+      body: pageBody({ title, path, blocks: [] }),
+    },
+  );
+}
 
 async function seedWorker(
   db: pg.Client,
@@ -317,6 +343,7 @@ export async function seedReleaseWorld(
     restrictParty: restricted.party,
     restrictPath,
     workerPaths,
+    assignment: ids.assignment,
   };
 }
 
