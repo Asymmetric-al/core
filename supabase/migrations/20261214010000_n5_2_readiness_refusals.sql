@@ -8,12 +8,20 @@
 --    a failure clears it while the name is not active, and a new
 --    'sign_in_ready' observation is refused (22023). An observation time
 --    more than 5 seconds ahead or more than 2 minutes behind the database's
---    time is refused (23514); a time up to 5 seconds ahead is stored as the
---    database's time. The per-step back-dating refusal is unchanged, so a
---    newer observed failure outranks an older success that commits later.
+--    time is refused (23514). The observation is stored with the time the
+--    check supplied (or, with none, the database's clock at the call), and
+--    the per-step back-dating refusal compares those times, so of two
+--    checks the later-stamped one outranks the other whatever the app
+--    server's clock, and a newer observed failure outranks an older success
+--    that commits later. A pass with the same time as the
+--    step's last failure is refused, so a failure wins a tie. The name's
+--    proof columns take the supplied time capped at the database's time.
 -- 3. private.activate_site_domain reads the latest 'refusals' observation and
 --    never 'sign_in_ready', so old login-ready evidence cannot activate a
---    name. tenant_guard.activate_domain calls it unchanged.
+--    name. Of two observations of a step with the same time, the failure
+--    is the latest. Each observation time is capped at activation's own
+--    time before it is compared. tenant_guard.activate_domain calls it
+--    unchanged.
 -- 4. sign_in_ready_at is cleared on every name not yet active, so no name
 --    stays ready on old evidence. Active names keep theirs.
 -- Both functions keep their owner (postgres), signature and grants.
@@ -63,8 +71,10 @@ DECLARE
   v_attempt public.site_domain_verification_attempts;
   v_attempt_found boolean := false;
   v_now timestamptz := pg_catalog.now();
+  v_supplied_at timestamptz;
   v_observed_at timestamptz;
   v_last_observed timestamptz;
+  v_last_passed boolean;
   v_item jsonb;
   v_step text;
   v_passed boolean;
@@ -89,7 +99,8 @@ BEGIN
   IF p_observed_at IS NOT NULL AND p_observed_at < v_now - INTERVAL '2 minutes' THEN
     RAISE EXCEPTION 'record_site_domain_check: cannot back-date proof evidence' USING ERRCODE = '23514';
   END IF;
-  v_observed_at := LEAST(COALESCE(p_observed_at, v_now), v_now);
+  v_supplied_at := COALESCE(p_observed_at, pg_catalog.clock_timestamp());
+  v_observed_at := LEAST(v_supplied_at, v_now);
 
   -- Lock order: tenants -> domain_onboarding_enabled_tenants -> memberships / platform_operators -> site_domains -> attempts.
   SELECT t.status
@@ -175,14 +186,20 @@ BEGIN
       RAISE EXCEPTION 'record_site_domain_check: observation evidence must be a JSON object' USING ERRCODE = '22023';
     END IF;
 
-    SELECT pg_catalog.max(e.observed_at)
-      INTO v_last_observed
+    v_last_observed := NULL;
+    v_last_passed := NULL;
+    SELECT e.observed_at, e.passed
+      INTO v_last_observed, v_last_passed
       FROM public.site_domain_proof_evidence AS e
      WHERE e.tenant_id = p_tenant_id
        AND e.host = v_domain.host
        AND e.generation = v_domain.generation
-       AND e.proof_step = v_step;
-    IF v_last_observed IS NOT NULL AND v_observed_at < v_last_observed THEN
+       AND e.proof_step = v_step
+     ORDER BY e.observed_at DESC, e.passed ASC
+     LIMIT 1;
+    IF v_last_observed IS NOT NULL
+       AND (v_supplied_at < v_last_observed
+            OR (v_supplied_at = v_last_observed AND v_passed IS TRUE AND v_last_passed IS NOT TRUE)) THEN
       RAISE EXCEPTION 'record_site_domain_check: cannot back-date proof evidence' USING ERRCODE = '23514';
     END IF;
 
@@ -269,7 +286,7 @@ BEGIN
       v_domain.generation,
       v_step,
       v_passed,
-      v_observed_at,
+      v_supplied_at,
       p_observed_by,
       v_evidence
     );
@@ -289,7 +306,7 @@ BEGIN
     pg_catalog.jsonb_build_object(
       'generation', v_domain.generation,
       'observations', v_summary,
-      'observed_at', v_observed_at,
+      'observed_at', v_supplied_at,
       'actor_kind', p_observed_by_kind,
       'assignment_id', p_observed_assignment_id
     )
@@ -410,14 +427,14 @@ BEGIN
     FROM (
       SELECT DISTINCT ON (e.proof_step)
              e.proof_step,
-             e.observed_at,
+             LEAST(e.observed_at, v_now) AS observed_at,
              e.passed
         FROM public.site_domain_proof_evidence AS e
        WHERE e.tenant_id = p_tenant_id
          AND e.host = v_domain.host
          AND e.generation = v_domain.generation
          AND e.proof_step IN ('control', 'routing', 'https', 'refusals')
-       ORDER BY e.proof_step, e.observed_at DESC, e.created_at DESC, e.ctid DESC
+       ORDER BY e.proof_step, e.observed_at DESC, e.passed ASC, e.created_at DESC, e.ctid DESC
     ) AS latest;
 
   IF v_domain.control_proved_at IS NULL
