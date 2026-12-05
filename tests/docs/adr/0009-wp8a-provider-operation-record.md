@@ -572,6 +572,94 @@ source_site)` admits a website ask only on an active Site's website name
     and subscription events and names no pledge (NB-02); the legacy refund lookup reads
     only the organization's own `legacy_header` gifts (record 955). The
     legacy SQL stays callable until WP8b's contract step.
+68. **The payments comparison pass (the review of WP8c pull request 1).**
+    A pass reads one window: the lower bound of its PaymentIntent list,
+    thirty days before the clock when the pass starts, is stored with the
+    pass's cursor (`payments_window_from`) and handed back by reconcile, so
+    a pass that spans ticks lists its unread tail from the bound it began
+    with; every page carries its bound (`created_gte`) and the cursor it
+    continued from (`starting_after`, none when it starts the pass), and
+    the database refuses a page of the pass listed from another bound
+    (`comparison_window_changed`) or continued from a cursor it does not
+    hold (`comparison_cursor_changed`). The cursor check applies to pages
+    that supply `starting_after`. Older pages omit it and are accepted. Only
+    a page the database answers `compared` completes a pass or moves the
+    cursor, and only to the cursor it stored; `unknown_anchor` fails the
+    account (`comparison_unfinished unknown_anchor`), for the next tick;
+    any other answer throws as a refusal. Every call of the step is inside
+    the tick's budget: an account's provider is read only with time for the
+    read, reconcile and one whole page (a list and its comparison), a page
+    is begun only with time for both, a list that returns with less than
+    the comparison's bound left is not compared, and reconcile and each
+    comparison are bounded (five seconds, the call aborted at its bound);
+    one that passes its bound is counted `unfinished` and ends the tick
+    (decision 69). A pass the budget leaves unfinished is deferred, not
+    counted done. Across the schedule an `unknown_anchor` answer is a
+    failure, never work done.
+69. **Every database call of the money schedule is bounded (the review of
+    WP8c pull request 1, as ruled).** Each call goes through one helper that
+    aborts it at five seconds, and a row is begun only with time for the
+    bounds of all its calls: a sweep or posting row its one command; an
+    event its claim, its apply and its failure record, and an account event
+    its account read as well; an operation its claim, its send and its
+    report; an account its provider read, reconcile and, when it will
+    compare, one whole page. A call past its bound is counted `unfinished`,
+    neither work done nor a refusal, with the error `deadline_passed` and
+    the call's name, and ends the tick; the database may still commit it.
+    The send of a cancel an apply queued is counted on the event's row in
+    the same way. Why stopping the wait is safe, call by call:
+    - `purge_intake_attempts` deletes expired rows only, and the next tick's
+      purge removes what this one did not; its passed bound ends the tick
+      before the due read.
+    - `money_due_work` only reads; every part fails quietly for the next
+      tick, as a failed read does.
+    - `claim_provider_operation` and `record_provider_operation_result` (the
+      worker and the queued cancel): the claim holds a 120-second lease
+      with an attempt number. A claim whose answer was lost stays claimed
+      until its lease ends, and the operation is then claimed again with
+      the next attempt; the provider call carries the operation's
+      idempotency key, so a resend returns the same object, and a result is
+      recorded only for its own attempt.
+    - `abandon_unpaid_intake` closes the intake under its row lock: a late
+      commit leaves it closed, so it is no longer due, and a second call
+      answers `closed`.
+    - `claim_provider_event` holds a 120-second lease with an attempt
+      number: a claim whose answer was lost stays claimed until its lease
+      ends, and the event is then due again.
+    - `apply_payment_outcome` and `apply_account_event` lock the event row,
+      refuse a stale attempt or a lost lease (`55000`), and replay an
+      attempt already processed: a late commit leaves the event processed,
+      which the next claim answers as final, and one that never commits
+      lets the claim lapse at its lease's end. No failure is recorded for an
+      attempt whose outcome is not known. A cancel the apply queued and the
+      tick did not send is an ordinary queued operation, sent by the worker
+      later.
+    - `defer_payment_event` locks the event row and takes only the attempt
+      that holds a live claim; it replays nothing. A late commit leaves the
+      event `deferred`, which `money_due_work` no longer lists, so nothing
+      repeats it; one that never commits lets the claim lapse, and the
+      event is claimed again with the next attempt. A repeat of an attempt
+      that did commit raises `55000 event_not_claimed`, which the schedule
+      counts as a failure and records no failure for.
+    - `record_provider_event_failure`: one that is lost leaves the event to
+      be claimed again when its lease ends, rather than after the retry
+      delay.
+    - `auto_post_staged_gift` posts in approval's locks: a late commit
+      leaves the gift posted, and a second call answers `already_posted`.
+    - `reconcile_payment_account` stamps the account and opens at most one
+      drift task, reusing an open one.
+    - `compare_provider_payments`: a late commit moves the stored cursor,
+      so the next tick resumes from it, and a page from the cursor it moved
+      away from is refused; each case is opened once.
+      No call of the schedule was found unsafe to stop waiting for. The
+      intake route's inline send (`sendOneOperation`) is not the schedule's
+      tick and keeps its own 25-second budget. The schedule never compares
+      an account whose binding has ended: `money_due_work` lists an account
+      only while its binding is `pending`, `active` or `restricted`.
+      `no_binding` is the answer of the one tick in which a binding ended
+      between the list and reconcile, and that tick's comparison still
+      runs. Whether an ended binding stays listed for a time is a question
+      for the next payments piece.
 
 ## Pins moved (D-18), each with the reason in the edited title
 
@@ -626,3 +714,8 @@ source_site)` admits a website ask only on an active Site's website name
 | `issue-2681/wp8a-rest1-sessions…`, F3, the claim during a disconnect (2b)                                             | The claim takes the binding `FOR SHARE` (decision 57), so it waits for the disconnect and is refused `binding_inactive`; the request reported after the disconnect's read stays `retry_wait`, never sent on the closed account                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | `issue-2678/worker-gift.postgrest…`, the `/api/donate` leg (2b, from `develop`)                                       | It drove the legacy route, which retires (decision 66); the `POST /api/donations` and GraphQL legs stay until C                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `issue-2406/profile-url.acceptance`, criterion 18 (2b)                                                                | Its fake answers `public.donor_portal_login_lifetime`, which the portal now calls (decision 60), with zero                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `packages/api/workflows/money-schedule.test.ts`, R3's second case (comparison pass)                                   | A tick begins no page it cannot finish (decision 68): the page a slow reconcile once forced is not begun, and the account is deferred with its pass where the database has it                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `packages/api/workflows/money-schedule.test.ts`, item 20's pages and the fakes (comparison pass)                      | Every page carries its window's bound, `created_gte` (decision 68), and the fakes answer what the database can: a compared page with its `complete` and cursor, and reconcile `in_line` by default                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `issue-2681/wp8b-3-p3b-2a-auth-mail.realstack…`, fix 8 (comparison pass review)                                       | The title said a submitting notice is answered as it is; it gets no call only while its claim is under ten minutes old, and after them one more under the same key, as ruled and pinned by the case after it                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `packages/api/workflows/money-schedule.test.ts`, the slow comparison and slow reconcile (decision 69)                 | A call past its bound is counted `unfinished`, not a failure, with the error `deadline_passed` and the call's name, as every bounded call of the schedule is                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `packages/api/workflows/money-schedule.test.ts`, the default runner's client (decision 69)                            | Every call of the schedule now hands its bound to the call, so the fake client answers as the Supabase builder does, with `abortSignal`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
