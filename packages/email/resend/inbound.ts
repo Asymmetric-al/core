@@ -5,6 +5,7 @@ import { createResendClientInstance } from "./sdk";
 
 import type { ResendReceivedAttachment, ResendReceivedEmail } from "../types";
 import type { ResendInboundResult } from "./types";
+import type { ListReceivingEmail } from "resend";
 
 // Provider IDs are opaque single path segments. Reject encoded separators,
 // dot segments, backslashes and whitespace before constructing SDK requests.
@@ -18,7 +19,10 @@ function invalidEmailId(emailId: string) {
   };
 }
 
-export async function listReceivedEmails(apiKey: string, limit: number) {
+export async function listReceivedEmails(
+  apiKey: string,
+  limit: number,
+): Promise<ListReceivingEmail[]> {
   const response = await createResendClientInstance(
     apiKey,
   ).emails.receiving.list({ limit });
