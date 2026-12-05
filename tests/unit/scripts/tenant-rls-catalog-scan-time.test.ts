@@ -149,6 +149,27 @@ describe("AL-2675: the catalog gate's scan time", () => {
     );
   });
 
+  it("refuses two results that are not the SET's and then the query's, by their commands", async () => {
+    const set = { command: "SET", rows: [] };
+    const select = { command: "SELECT", rows: [["{}"]] };
+    const insert = { command: "INSERT", rows: [] };
+    const answers = [
+      [select, select],
+      [set, set],
+      [select, set],
+      [set, insert],
+      [{ rows: [] }, select],
+    ];
+    const accepted: unknown[] = [];
+    for (const answer of answers) {
+      await queryTenantRlsCatalog({ query: async () => answer }).then(
+        () => accepted.push(answer.map((result) => result.command)),
+        (error: unknown) => expect(String(error)).toMatch(/two results/),
+      );
+    }
+    expect(accepted).toEqual([]);
+  });
+
   it("lets no file under tests/ or scripts/ send the catalog query except through that statement", () => {
     const offences = sourcesUnder("tests", "scripts").flatMap((file) => {
       const named = linesNaming(file);
