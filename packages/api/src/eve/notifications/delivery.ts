@@ -21,12 +21,11 @@ import {
   renderEveDiscordNotification,
   renderEveEmailNotification,
 } from "./envelope";
-import { createEveNotificationChannelDefaults } from "./registry";
 import {
   completeEveNotificationAttempt,
-  createEveNotificationRecord,
   deferEveNotificationAttempt,
-  ensureEveNotificationChannelConfigs,
+  enqueueEveNotificationRecord,
+  ensureEveNotificationChannelsForFinding,
   listEveNotificationRecipients,
   loadEveNotificationChannels,
 } from "./store";
@@ -182,12 +181,10 @@ export async function enqueueEveEngineeringFindingNotifications(input: {
     supabaseAdmin: input.supabaseAdmin,
   });
   if (!governance) throw new Error("Eve governance state is unavailable.");
-  await ensureEveNotificationChannelConfigs({
-    configs: createEveNotificationChannelDefaults({
-      policyVersion: governance.stateVersion,
-      tenantId: input.request.finding.tenantId,
-    }),
+  await ensureEveNotificationChannelsForFinding({
+    findingId: input.request.finding.id,
     supabaseAdmin: input.supabaseAdmin,
+    tenantId: input.request.finding.tenantId,
   });
   const [channels, recipients] = await Promise.all([
     loadEveNotificationChannels({
@@ -199,10 +196,14 @@ export async function enqueueEveEngineeringFindingNotifications(input: {
       tenantId: input.request.finding.tenantId,
     }),
   ]);
+  const preparedAt = new Date().toISOString();
   const envelope = prepareEveNotificationEnvelope({
     finding: input.request.finding,
-    now: new Date().toISOString(),
+    now: preparedAt,
   });
+  const deliverySeconds = Math.round(
+    (Date.parse(envelope.expiresAt) - Date.parse(preparedAt)) / 1_000,
+  );
   const identity = notificationIdentity({
     sourceTrigger: input.request.sourceTrigger,
     tenantId: input.request.finding.tenantId,
@@ -252,11 +253,13 @@ export async function enqueueEveEngineeringFindingNotifications(input: {
         destinationClass: destination.destinationClass,
         envelope,
       });
-      const saved = await createEveNotificationRecord({
+      const saved = await enqueueEveNotificationRecord({
         channel: channel.channel,
         dedupeKey,
+        deliverySeconds,
         destinationClass: destination.destinationClass,
         envelope,
+        findingId: input.request.finding.id,
         idempotencyKey: `eve-notification/${dedupeKey}`,
         recipientProfileId: destination.recipientProfileId,
         supabaseAdmin: input.supabaseAdmin,
@@ -274,7 +277,7 @@ export async function enqueueEveEngineeringFindingNotifications(input: {
           redactionVersion: envelope.redactionVersion,
         },
         identity,
-        recordId: saved.record.id,
+        recordId: saved.notificationId,
         result: saved.created ? "succeeded" : "skipped",
         supabaseAdmin: input.supabaseAdmin,
       });

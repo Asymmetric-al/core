@@ -302,54 +302,79 @@ export async function updateEveNotificationChannel(input: {
   if (error) throw new Error(error.message);
 }
 
-export async function createEveNotificationRecord(input: {
+const findingAnchorSchema = z.object({
+  outcome: z.literal("unknown_anchor"),
+  finding_id: z.string().min(1),
+});
+
+const ensureAnswerSchema = z.union([
+  findingAnchorSchema,
+  z.object({ tenant_id: z.string(), finding_id: z.string() }),
+]);
+
+const enqueueAnswerSchema = z.union([
+  findingAnchorSchema,
+  z.object({
+    tenant_id: z.string(),
+    finding_id: z.string(),
+    notification_id: z.string(),
+    created: z.boolean(),
+  }),
+]);
+
+export async function ensureEveNotificationChannelsForFinding(input: {
+  findingId: string;
+  supabaseAdmin: AdminSupabaseClient;
+  tenantId: string;
+}): Promise<void> {
+  const { data, error } = await input.supabaseAdmin.rpc(
+    "ensure_eve_notification_channels",
+    { p_finding_id: input.findingId },
+  );
+  if (error) throw new Error(error.message);
+  const answer = ensureAnswerSchema.parse(data);
+  if ("outcome" in answer) throw new Error("Notification finding is gone.");
+  if (
+    answer.tenant_id !== input.tenantId ||
+    answer.finding_id !== input.findingId
+  )
+    throw new Error("Notification channels answered for another organization.");
+}
+
+export async function enqueueEveNotificationRecord(input: {
   channel: EveNotificationChannelConfig["channel"];
   dedupeKey: string;
+  deliverySeconds: number;
   destinationClass: string;
   envelope: EveNotificationEnvelope;
+  findingId: string;
   idempotencyKey: string;
   recipientProfileId?: string;
   supabaseAdmin: AdminSupabaseClient;
   tenantId: string;
-}): Promise<{ created: boolean; record: EveNotificationRecord }> {
-  const id = crypto.randomUUID();
-  const { data, error } = await input.supabaseAdmin
-    .from("eve_notification_records")
-    .upsert(
-      {
-        id,
-        tenant_id: input.tenantId,
-        channel: input.channel,
-        destination_class: input.destinationClass,
-        recipient_profile_id: input.recipientProfileId ?? null,
-        safe_envelope: input.envelope,
-        dedupe_key: input.dedupeKey,
-        idempotency_key: input.idempotencyKey,
-        status: "pending",
-        attempt_count: 0,
-        next_attempt_at: new Date().toISOString(),
-        delivery_expires_at: input.envelope.expiresAt,
-        retention_category: "notification_record",
-        retention_expires_at: new Date(
-          Date.now() + 180 * 86_400_000,
-        ).toISOString(),
-      },
-      { ignoreDuplicates: true, onConflict: "tenant_id,dedupe_key" },
-    )
-    .select("*")
-    .maybeSingle();
+}): Promise<{ created: boolean; notificationId: string }> {
+  const { data, error } = await input.supabaseAdmin.rpc(
+    "enqueue_eve_notification_record",
+    {
+      p_finding_id: input.findingId,
+      p_channel: input.channel,
+      p_destination_class: input.destinationClass,
+      p_recipient_profile_id: input.recipientProfileId ?? null,
+      p_envelope: input.envelope,
+      p_dedupe_key: input.dedupeKey,
+      p_idempotency_key: input.idempotencyKey,
+      p_delivery_seconds: input.deliverySeconds,
+    },
+  );
   if (error) throw new Error(error.message);
-  if (data) return { created: true, record: toRecord(data) };
-  const { data: existing, error: existingError } = await input.supabaseAdmin
-    .from("eve_notification_records")
-    .select("*")
-    .eq("tenant_id", input.tenantId)
-    .eq("dedupe_key", input.dedupeKey)
-    .single();
-  if (existingError || !existing) {
-    throw new Error(existingError?.message ?? "Notification dedupe failed.");
-  }
-  return { created: false, record: toRecord(existing) };
+  const answer = enqueueAnswerSchema.parse(data);
+  if ("outcome" in answer) throw new Error("Notification finding is gone.");
+  if (
+    answer.tenant_id !== input.tenantId ||
+    answer.finding_id !== input.findingId
+  )
+    throw new Error("Notification enqueue answered for another organization.");
+  return { created: answer.created, notificationId: answer.notification_id };
 }
 
 const anchorListSchema = z.array(
