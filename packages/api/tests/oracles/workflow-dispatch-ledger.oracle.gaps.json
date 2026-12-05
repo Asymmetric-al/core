@@ -273,7 +273,7 @@
       "outcome": "not-judged",
       "law": "workflow.ledger.records-acceptance",
       "class": "outside-limits",
-      "reason": "The workflow summary reads this column and shows it to operators. Without the write a delivered request shows no delivery time. The receipt law leaves the column open: delivery status and the accepted event IDs identify the recorded acceptance. The summary is outside this oracle's owned code and its laws. A ledger unit test holds the write.",
+      "reason": "The workflow summary reads this column and returns it to its callers as `dispatchedAt`; the Mission Control table does not display it today. Without the write a delivered request carries no delivery time in that projection. The receipt law leaves the column open: delivery status and the accepted event IDs identify the recorded acceptance. The summary is outside this oracle's owned code and its laws. A ledger unit test holds the write.",
       "reference": "packages/api/tests/unit/workflow-ledger.test.ts"
     },
     {
@@ -284,7 +284,7 @@
       "outcome": "not-judged",
       "law": "workflow.ledger.records-acceptance",
       "class": "outside-limits",
-      "reason": "The workflow summary reads this column and shows it to operators. Without the write a delivered request shows no delivery time. The receipt law leaves the column open: delivery status and the accepted event IDs identify the recorded acceptance. The summary is outside this oracle's owned code and its laws. A ledger unit test holds the write.",
+      "reason": "The workflow summary reads this column and returns it to its callers as `dispatchedAt`; the Mission Control table does not display it today. Without the write a delivered request carries no delivery time in that projection. The receipt law leaves the column open: delivery status and the accepted event IDs identify the recorded acceptance. The summary is outside this oracle's owned code and its laws. A ledger unit test holds the write.",
       "reference": "packages/api/tests/unit/workflow-ledger.test.ts"
     },
     {
