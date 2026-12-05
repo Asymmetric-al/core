@@ -6,6 +6,7 @@ const ADMIN_ROW = "00000000-0000-4000-8000-00000000a0a1";
 const USER_A = "00000000-0000-4000-9000-000000000001";
 const OP_USER = "00000000-0000-4000-9000-0000000000f1";
 const SITE_A = "00000000-0000-4000-8000-00000000c0c1";
+const ATTEMPT_A = "00000000-0000-4000-8000-00000000d0d1";
 const HOST = "hope-missions.org";
 const OPS_HOST = "ops.asymmetric.al";
 
@@ -209,6 +210,63 @@ describe("domain commands are limited to website names (AL-2671 N5 part 2 PR 1b,
       expect.objectContaining({ p_surfaces: ["website"] }),
     );
   });
+
+  it.each([
+    ["another surface", ["website", "donor_account"], "donor"],
+    ["another project", ["website"], "admin"],
+  ] as const)(
+    "a staff Check on a pending attempt for %s is refused with 409 before any DNS request and never touches the attempt",
+    async (_label, surfaces, project) => {
+      const token = "asym-verify=fixture-token";
+      vi.mocked(ports.dns.resolveTxt).mockReset().mockResolvedValue([token]);
+      rpc.mockImplementation(async (fn: string) => {
+        if (fn === "read_tenant_domain_onboarding") {
+          return {
+            data: {
+              onboarding_enabled: true,
+              home_primary_domain: null,
+              domains: [],
+              attempts: [
+                {
+                  id: ATTEMPT_A,
+                  environment: "production",
+                  host: HOST,
+                  site_id: SITE_A,
+                  surfaces,
+                  expected_project: project,
+                  challenge_record_name: `_asym-verify.${HOST}`,
+                  challenge_token: token,
+                  attempt_status: "pending",
+                  last_checked_at: null,
+                  expires_at: new Date(Date.now() + 86_400_000).toISOString(),
+                  created_at: new Date().toISOString(),
+                },
+              ],
+            },
+            error: null,
+          };
+        }
+        return {
+          data: null,
+          error: {
+            code: "23514",
+            message:
+              "touch_domain_verification_check: Core serves only website names",
+          },
+        };
+      });
+      const handlers = createAdminDomainRouteHandlers({ ports });
+      const res = await handlers.checkPOST(
+        staffPost("/api/admin/domains/check", { attemptId: ATTEMPT_A }),
+      );
+      expect(ports.dns.resolveTxt).not.toHaveBeenCalled();
+      expect(rpc).not.toHaveBeenCalledWith(
+        "touch_domain_verification_check",
+        expect.anything(),
+      );
+      expect(res.status).toBe(409);
+    },
+  );
 
   it("the operator's first challenge refuses any surface but the website with 400 before any command", async () => {
     const handlers = createOperatorDomainRouteHandlers({ ports });
