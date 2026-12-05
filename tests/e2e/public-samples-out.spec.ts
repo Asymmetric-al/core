@@ -18,9 +18,18 @@ const DELETED = new Set<string>(SAMPLE_ADDRESSES);
 const MISSING_PAGE = "/missing-public-page-fixture";
 
 const REFUSED_BY_THE_DONOR_PROXY = new Set<string>([
-  ...SAMPLE_ADDRESSES.filter((path) => path !== "/"),
+  "/workers",
+  "/workers/miss-001",
+]);
+
+const THE_APPLICATIONS_NOT_FOUND_PAGE = new Set<string>([
+  ...SAMPLE_ADDRESSES.filter(
+    (path) => path !== "/" && !REFUSED_BY_THE_DONOR_PROXY.has(path),
+  ),
   MISSING_PAGE,
 ]);
+
+const LINKS_OF_THE_NOT_FOUND_PAGE = ["/"];
 
 const GUEST_CHECKOUT_LINKS = [
   "/checkout?fund_id=40000000-0000-0000-0000-000000000001",
@@ -105,6 +114,28 @@ async function expectRefusedByTheDonorProxy(
   await expect(page.locator("#__next_error__")).toHaveCount(0);
 }
 
+async function expectTheApplicationsNotFoundPage(
+  page: Page,
+  address: string,
+  response: Response | null,
+) {
+  expect(response, address).not.toBeNull();
+  expect(response!.request().redirectedFrom(), address).toBeNull();
+  expect(new URL(page.url()).pathname, address).toBe(address);
+  expect(response!.status(), address).toBe(404);
+  await expect(page, address).toHaveTitle("Not Found | Give Hope");
+  const main = page.getByRole("main");
+  await expect(
+    main.getByRole("heading", { level: 1, name: "Page not found" }),
+    address,
+  ).toBeVisible();
+  await expect(
+    main.getByRole("link", { name: "Go to the home page" }),
+    address,
+  ).toHaveAttribute("href", "/");
+  await expect(page.locator("#__next_error__")).toHaveCount(0);
+}
+
 test("Core's donor root sends a signed-out visitor to sign-in", async ({
   page,
 }) => {
@@ -140,11 +171,23 @@ test("Core's donor root sends a signed-in donor to the dashboard", async ({
 });
 
 test.describe("the other sample addresses answer not found", () => {
-  for (const address of SAMPLE_ADDRESSES.filter((path) => path !== "/")) {
-    test(`${address} answers the donor proxy's empty 404, with no redirect, no error page and no sample content`, async ({
+  for (const address of REFUSED_BY_THE_DONOR_PROXY) {
+    test(`${address}, a reserved name, answers the donor proxy's empty 404, with no redirect, no error page and no sample content`, async ({
       page,
     }) => {
       await expectRefusedByTheDonorProxy(
+        page,
+        address,
+        await page.goto(address),
+      );
+    });
+  }
+
+  for (const address of THE_APPLICATIONS_NOT_FOUND_PAGE) {
+    test(`${address} answers 404 with the application's not-found page, with no redirect, no error page and no sample content`, async ({
+      page,
+    }) => {
+      await expectTheApplicationsNotFoundPage(
         page,
         address,
         await page.goto(address),
@@ -222,10 +265,16 @@ test.describe("no page that is left links to a deleted address", () => {
       const response = await page.goto(path);
       if (REFUSED_BY_THE_DONOR_PROXY.has(path)) {
         await expectRefusedByTheDonorProxy(page, path, response);
+      } else if (THE_APPLICATIONS_NOT_FOUND_PAGE.has(path)) {
+        await expectTheApplicationsNotFoundPage(page, path, response);
       } else {
         await settle(page);
       }
-      expect(await linksToDeletedAddresses(page)).toEqual([]);
+      expect(await linksToDeletedAddresses(page)).toEqual(
+        THE_APPLICATIONS_NOT_FOUND_PAGE.has(path)
+          ? LINKS_OF_THE_NOT_FOUND_PAGE
+          : [],
+      );
     });
   }
 

@@ -1,11 +1,13 @@
-import { readdirSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
+import { UNDERSCORE_NOT_FOUND_ROUTE } from "next/dist/shared/lib/entry-constants";
 import { describe, expect, it } from "vitest";
 
 import {
   DONOR_CODE_ROUTE_PATHS,
   DONOR_CODE_ROUTE_PREFIXES,
+  DONOR_NOT_FOUND_ROUTE,
   isCatchAllOnlyPath,
 } from "../../../../apps/donor/lib/route-policy";
 
@@ -78,6 +80,24 @@ describe("the donor app's code routes are the list the proxy reads", () => {
         prefix,
       ).toBe(true);
     }
+  });
+});
+
+describe("the application's not-found route, which Core's names are rewritten to", () => {
+  it("is the framework's own not-found route, which renders app/global-not-found.tsx", () => {
+    expect(DONOR_NOT_FOUND_ROUTE).toBe(UNDERSCORE_NOT_FOUND_ROUTE);
+    expect(existsSync("apps/donor/app/global-not-found.tsx")).toBe(true);
+    expect(readFileSync("apps/donor/next.config.ts", "utf8")).toMatch(
+      /\bglobalNotFound:\s*true\b/,
+    );
+  });
+
+  it("is no route file and no listed path, so an organization's name answers it as any missing page", () => {
+    expect(ROUTES.map(asPath)).not.toContain(DONOR_NOT_FOUND_ROUTE);
+    expect(DONOR_CODE_ROUTE_PATHS as readonly string[]).not.toContain(
+      DONOR_NOT_FOUND_ROUTE,
+    );
+    expect(isCatchAllOnlyPath(DONOR_NOT_FOUND_ROUTE)).toBe(true);
   });
 });
 

@@ -5,7 +5,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { DONOR_CODE_ROUTE_PATHS } from "../../../../apps/donor/lib/route-policy";
 
-import { donorRequest, expectRefused, resetOnMode } from "./fixtures";
+import {
+  donorRequest,
+  expectNotFoundPageRewrite,
+  expectRefused,
+  resetOnMode,
+} from "./fixtures";
 
 import type { Answer, Init } from "./fixtures";
 
@@ -140,9 +145,23 @@ const CATCH_ALL_ONLY_ON_CORE = [
   "/help",
   "/api",
   "/auth",
+  "/favicon.ico",
+  "/x.json",
+];
+
+const CATCH_ALL_ONLY_TRANSPORT_ON_CORE = [
   "/about.rsc",
   "/about.segments/_tree.segment.rsc",
 ];
+
+const FORGED_SCOPE = {
+  "x-asym-release-id": "00000000-0000-4000-8000-0000000000a1",
+  "x-asym-name-tenant": "00000000-0000-0000-0000-000000000001",
+  "x-asym-tenant": "00000000-0000-0000-0000-000000000001",
+  "x-asym-role-class": "staff",
+  "x-asym-front-origin": "https://one.example.test",
+  "x-asym-front-stamp": "v1.1.forged",
+};
 
 async function expectReservedMiss(path: string, init: Init = {}) {
   state.sessionReads = 0;
@@ -156,6 +175,29 @@ async function expectReservedMiss(path: string, init: Init = {}) {
   expect(state.sessionReads, `${label}: the auth proxy ran`).toBe(0);
   expect(state.lookups, `${label}: the name was looked up`).toEqual([]);
   expect(state.lookupClients, `${label}: a lookup client was made`).toBe(0);
+}
+
+async function expectApplicationNotFound(path: string) {
+  for (const init of METHODS) {
+    const label = `${init.method ?? "GET"} ${path}`;
+    if (init.method !== undefined && init.method !== "HEAD") {
+      await expectReservedMiss(path, init);
+      continue;
+    }
+    state.sessionReads = 0;
+    state.lookups = [];
+    state.lookupClients = 0;
+    await expectNotFoundPageRewrite(
+      await donorModule.proxy(
+        donorRequest(CORE_DONOR, path, { ...init, headers: FORGED_SCOPE }),
+      ),
+      label,
+      `http://${CORE_DONOR}`,
+    );
+    expect(state.sessionReads, `${label}: the auth proxy ran`).toBe(0);
+    expect(state.lookups, `${label}: the name was looked up`).toEqual([]);
+    expect(state.lookupClients, `${label}: a lookup client was made`).toBe(0);
+  }
 }
 
 async function expectNotReservedMiss(path: string) {
@@ -211,7 +253,14 @@ describe.each([
     );
 
     it.each(CATCH_ALL_ONLY_ON_CORE)(
-      "%s, a path only the public catch-all would answer, for every method",
+      "%s, a path only the public catch-all would answer: GET and HEAD get the application's not-found page with no client scope header, other methods the empty 404",
+      async (path) => {
+        await expectApplicationNotFound(path);
+      },
+    );
+
+    it.each(CATCH_ALL_ONLY_TRANSPORT_ON_CORE)(
+      "%s, the transport path of a page only the public catch-all would answer, for every method",
       async (path) => {
         for (const init of METHODS) await expectReservedMiss(path, init);
       },
@@ -300,7 +349,14 @@ describe("on: a reserved first segment no donor route serves answers 404 before 
   );
 
   it.each(CATCH_ALL_ONLY_ON_CORE)(
-    "%s, a path only the public catch-all would answer, for every method",
+    "%s, a path only the public catch-all would answer: GET and HEAD get the application's not-found page with no client scope header, other methods the empty 404",
+    async (path) => {
+      await expectApplicationNotFound(path);
+    },
+  );
+
+  it.each(CATCH_ALL_ONLY_TRANSPORT_ON_CORE)(
+    "%s, the transport path of a page only the public catch-all would answer, for every method",
     async (path) => {
       for (const init of METHODS) await expectReservedMiss(path, init);
     },

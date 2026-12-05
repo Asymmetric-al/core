@@ -217,6 +217,34 @@ test("a root file name no file holds runs the proxy as any page path does: sent 
   );
 });
 
+test("on Core's own name, a mistyped address answers 404 with the application's not-found page, from the production build, with no admission and no body read", async ({
+  page,
+}) => {
+  const before = await databaseReads(db);
+  for (const path of ["/missing-on-cores-name", "/favicon.ico", "/about-us"]) {
+    const raw = await rawGet("localhost", path);
+    expect(raw.status, path).toBe(404);
+    expect(raw.headers["cache-control"], path).toBe("no-store");
+    expect(raw.body, path).toContain("<title>Not Found | Give Hope</title>");
+    expect(raw.body, path).toContain("Go to the home page");
+  }
+  expect(await databaseReads(db)).toEqual(before);
+  const response = await page.goto(
+    `${releaseOrigin("localhost")}/missing-on-cores-name`,
+  );
+  expect(response?.status()).toBe(404);
+  expect(response?.request().redirectedFrom()).toBeNull();
+  expect(new URL(page.url()).pathname).toBe("/missing-on-cores-name");
+  await expect(page).toHaveTitle("Not Found | Give Hope");
+  const main = page.getByRole("main");
+  await expect(
+    main.getByRole("heading", { level: 1, name: "Page not found" }),
+  ).toBeVisible();
+  await expect(
+    main.getByRole("link", { name: "Go to the home page" }),
+  ).toHaveAttribute("href", "/");
+});
+
 test("a failed admission answers 503 with no-store, and the next request after it mends is served: the failure was not cached", async ({
   page,
 }) => {
