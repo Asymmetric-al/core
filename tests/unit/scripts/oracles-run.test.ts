@@ -130,6 +130,50 @@ describe("a failure prints a replay line that works from the repository root", (
     );
   });
 
+  it("rewrites the PowerShell replay line Windows prints, keeping its environment assignments", () => {
+    expect(
+      coreReplayLine(
+        "Replay (PowerShell): $env:ORACLE_SEED='20261204'; $env:ORACLE_PATH='0:0:1'; vitest run -t 'money.parse.exact-units random seed'",
+        "packages/api",
+      ),
+    ).toBe(
+      "Core replay (PowerShell): $env:ORACLE_SEED='20261204'; $env:ORACLE_PATH='0:0:1'; bun run test:oracles packages/api -- -t 'money.parse.exact-units random seed'",
+    );
+  });
+
+  it("rewrites the cmd replay line Windows prints, keeping its set commands", () => {
+    expect(
+      coreReplayLine(
+        'Replay (cmd): set "ORACLE_SEED=20261204" && set "ORACLE_PATH=0:0:1" && vitest run -t "money.parse.exact-units random seed"',
+        "packages/api",
+      ),
+    ).toBe(
+      'Core replay (cmd): set "ORACLE_SEED=20261204" && set "ORACLE_PATH=0:0:1" && bun run test:oracles packages/api -- -t "money.parse.exact-units random seed"',
+    );
+  });
+
+  it("rewrites the rerun line Windows prints for each shell", () => {
+    expect(
+      coreReplayLine("Rerun (PowerShell): -t 'fixed seed'", "packages/auth"),
+    ).toBe(
+      "Core rerun (PowerShell): bun run test:oracles packages/auth -- -t 'fixed seed'",
+    );
+    expect(
+      coreReplayLine('Rerun (cmd): -t "fixed seed"', "packages/auth"),
+    ).toBe(
+      'Core rerun (cmd): bun run test:oracles packages/auth -- -t "fixed seed"',
+    );
+  });
+
+  it("adds nothing to a cmd line that only points at the PowerShell line", () => {
+    expect(
+      coreReplayLine(
+        "Replay (cmd): use the PowerShell line for this name",
+        "packages/api",
+      ),
+    ).toBeNull();
+  });
+
   it("leaves every other line alone", () => {
     expect(coreReplayLine("Law: For every amount", "packages/api")).toBeNull();
   });

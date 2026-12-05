@@ -47,7 +47,7 @@ section 6 the second, section 7 the third.
 - [x] 5.3 Update `docs/ci.md` (commands, the local-check lookup for oracle files, the step and the workflow); verify with `bunx vitest run tests/unit/docs` and the preflight contract test.
 - [x] 5.4 Run on Linux: the tests added or changed, `node scripts/verify/tests-naming-changes.mjs --run`, `bun run test:oracles`, `bun run oracles:gaps`, `bun run verify:oracles`, `bun run openspec:validate`, `bun run verify:openspec-deltas`, lint and typecheck of `@asym/api`, `@asym/auth` and `@asym/eslint-config`, then `bun run ci:preflight -- --fast`. Run at `8a507ef3c`, the last change to code: every step passed.
 - [x] 5.5 Run `bun run test:oracles` once on native Windows and record the result. Windows 11, Bun 1.4.3, Node 24.22.3, at `8a507ef3c`: 802 and 292 tests passed in 28 seconds.
-- [ ] 5.6 Open the pull request with the evidence blocks (law, reach, calibration, gaps, limits) per oracle, the review-class note and what was not exercised; observe its first runs on GitHub and record their durations.
+- [x] 5.6 Open the pull request with the evidence blocks (law, reach, calibration, gaps, limits) per oracle, the review-class note and what was not exercised; observe its first runs on GitHub and record their durations. Pull request #3002. First runs, at `ac614061d` and `e20ac2454`: the advisory `gaps` job took 2 minutes 45 seconds and 3 minutes 19 seconds (the gap step itself 2 minutes 41 seconds on the second), `explore` was skipped as it runs on the schedule only, the `Run the oracle laws` step of `acceptance-tests` took 4 seconds and the structure step of `integrity` 1 second.
 
 ## 6. Guidance (second pull request, no product code)
 

@@ -108,6 +108,7 @@ type Step = {
   thrown: string | null;
   validationRejected: boolean;
   scanAnswer: unknown;
+  returnedContext: unknown;
   calls: Call[];
   writes: object[];
   answer: {
@@ -115,8 +116,10 @@ type Step = {
     tenant?: string;
     key?: string;
     ids?: string[];
+    status?: string;
     outcome?: string;
     error: string | null;
+    diagnostics?: { code?: string | null; message?: string | null };
   } | null;
 };
 type Run = { steps: Step[]; crash?: string };
@@ -386,6 +389,7 @@ async function runDispatch(
         };
       };
       let answer: Step["answer"] = null;
+      let returnedContext: unknown;
       let thrown: string | null = null;
       let validationRejected = false;
       let scanAnswer: unknown = null;
@@ -411,14 +415,20 @@ async function runDispatch(
                   { client, dispatcher },
                   input as CreateDispatchRequestInput,
                 );
+            returnedContext = result.request?.context;
             validationRejected = isValidationRejection(result.error);
             answer = {
               id: result.request?.id,
               tenant: result.request?.tenantId,
               key: result.request?.idempotencyKey,
               ids: result.request?.eventIds,
+              status: result.request?.status,
               outcome: result.outcome,
               error: result.error,
+              diagnostics: {
+                code: result.request?.lastErrorCode,
+                message: result.request?.lastErrorMessage,
+              },
             };
           }
         } else {
@@ -461,6 +471,7 @@ async function runDispatch(
         thrown,
         validationRejected,
         scanAnswer,
+        returnedContext,
         rows: structuredClone(table.rows),
         writes: table.writes.splice(0),
         calls,
@@ -729,6 +740,7 @@ const payloadHistories = {
       history: {
         commands: [
           { ...request(0, 0, "accept", "emailBody"), fault: "insert" },
+          request(0, 0, "accept", "emailBody"),
         ],
         payload: "emailBody",
       } satisfies PayloadHistory,
@@ -822,9 +834,15 @@ function checkPayload(plan: History, trace: Trace, rejected: boolean[]) {
           "rejection reported as a new delivery",
           law,
         );
+      if (step.storageFailed && (!signaled(step) || step.validationRejected))
+        return violation(
+          "history",
+          "storage failure was hidden by validation",
+          law,
+        );
       if (
         !delivered &&
-        (!(step.validationRejected || (step.storageFailed && signaled(step))) ||
+        ((!step.storageFailed && !step.validationRejected) ||
           step.rows.some(
             (row) =>
               rowKey(row) === commandKey(cmd) && row.status === "dispatched",
@@ -847,6 +865,9 @@ function checkPayload(plan: History, trace: Trace, rejected: boolean[]) {
         step.calls.map((call) => call.input),
         step.thrown,
         step.answer,
+        cmd.kind === "request" && !cmd.preexisting
+          ? step.returnedContext
+          : undefined,
         step.scanAnswer,
       ]).includes(marker)
     )
@@ -883,6 +904,22 @@ function checkReceipt(plan: History, trace: Trace, outcomes: Send[]) {
       const prior = steps[i - 1]?.rows.find(
         (row) => rowKey(row) === commandKey(cmd),
       );
+      const current = step.rows.find((row) => rowKey(row) === commandKey(cmd));
+      const deliveredUnrefused =
+        !forbidden(cmd.payload) && current?.status === "dispatched";
+      if (
+        step.answer &&
+        (deliveredUnrefused ||
+          step.answer.outcome === "dispatched" ||
+          step.answer.outcome === "already_dispatched") &&
+        step.answer.error !== null &&
+        step.answer.error !== undefined
+      )
+        return violation(
+          "history",
+          "caller reported delivery with a failure diagnostic",
+          law,
+        );
       if (
         prior?.status !== "dispatched" &&
         (step.answer?.outcome === "already_dispatched" ||
@@ -898,13 +935,22 @@ function checkReceipt(plan: History, trace: Trace, outcomes: Send[]) {
         !step.storageFailed &&
         !step.calls.length &&
         prior?.status === "dispatched" &&
-        (step.answer?.outcome === "failed" ||
-          (step.answer?.ids &&
-            differs("history", law, step.answer.ids, prior.event_ids)))
+        step.answer?.outcome === "failed"
       )
         return violation(
           "history",
           "caller contradicted the existing delivery",
+          law,
+        );
+      if (
+        (step.answer?.status !== undefined &&
+          step.answer.status !== current?.status) ||
+        (step.answer?.ids !== undefined &&
+          differs("history", law, step.answer.ids, current?.event_ids))
+      )
+        return violation(
+          "history",
+          "returned receipt disagrees with its durable row",
           law,
         );
     }
@@ -968,16 +1014,23 @@ function checkReceipt(plan: History, trace: Trace, outcomes: Send[]) {
       );
       if (wrong) return wrong;
       receipts.set(row.id, call.ids);
-      if (
-        step.answer?.outcome === "failed" ||
-        (step.answer?.ids && differs("history", law, step.answer.ids, call.ids))
-      )
+      if (step.answer?.outcome === "failed")
         return violation(
           "history",
           "caller contradicted the recorded acceptance",
           law,
         );
     }
+    if (
+      step.rows.some(
+        (row) => row.status === "dispatched" && !receipts.has(row.id),
+      )
+    )
+      return violation(
+        "history",
+        "durable delivery without an accepted handoff",
+        law,
+      );
   }
   return pass;
 }
@@ -1395,7 +1448,11 @@ oracleProperty({
       law: "durable intent",
       history: { constructed: "handoffs across two tenants" },
       corrupt: changeTrace((steps) => {
-        steps[4]!.rows = [];
+        const step = steps[4]!;
+        const target = step.calls.find((call) => call.send === "throw")?.row;
+        if (!target || !step.rows.some((row) => rowKey(row) === rowKey(target)))
+          throw new Error("the thrown send needs a durable intent");
+        step.rows = step.rows.filter((row) => rowKey(row) !== rowKey(target));
       }),
     },
     {
@@ -1495,6 +1552,32 @@ oracleProperty({
       }),
     },
     {
+      name: "record delivery for a fresh request without an accepted send",
+      law: "recorded acceptance",
+      history: { constructed: "handoffs across two tenants" },
+      corrupt: changeTrace((steps) => {
+        const step = steps[1]!;
+        step.calls = [];
+        step.answer = null;
+      }),
+    },
+    {
+      name: "return receipt IDs that the refused handoff never recorded",
+      law: "recorded acceptance",
+      history: { constructed: "handoffs across two tenants" },
+      corrupt: changeTrace((steps) => {
+        steps[0]!.answer!.ids = ["fake-receipt"];
+      }),
+    },
+    {
+      name: "return failed status for a recorded delivery",
+      law: "recorded acceptance",
+      history: { constructed: "handoffs across two tenants" },
+      corrupt: changeTrace((steps) => {
+        steps[1]!.answer!.status = "failed";
+      }),
+    },
+    {
       name: "report delivery on a fresh pending request without sending",
       law: "recorded acceptance",
       history: { constructed: "handoffs across two tenants" },
@@ -1514,12 +1597,21 @@ oracleProperty({
       }),
     },
     {
+      name: "attach a failure diagnostic to a delivered result",
+      law: "recorded acceptance",
+      history: { constructed: "handoffs across two tenants" },
+      corrupt: changeTrace((steps) => {
+        steps[1]!.answer!.error = "executor refused";
+      }),
+    },
+    {
       name: "leave an accepted send failed",
       law: "recorded acceptance",
       history: { constructed: "handoffs across two tenants" },
       corrupt: changeTrace((steps) => {
         steps[1]!.rows.find((row) => row.status === "dispatched")!.status =
           "failed";
+        steps[1]!.answer!.status = "failed";
       }),
     },
     {
@@ -1529,6 +1621,7 @@ oracleProperty({
       corrupt: changeTrace((steps) => {
         steps[1]!.rows.find((row) => row.status === "dispatched")!.event_ids =
           [];
+        steps[1]!.answer!.ids = [];
       }),
     },
   ],
@@ -1626,11 +1719,43 @@ oracleProperty({
       }),
     },
     {
+      name: "report only validation when the prohibited request insert fails",
+      law: "rejected content",
+      history: { fixed: "storage unavailable for a prohibited request" },
+      corrupt: changeTrace((steps) => {
+        const step = steps[0]!;
+        const rejection = steps[1]!;
+        if (!rejection.validationRejected || !signaled(rejection))
+          throw new Error("the healthy insert needs a validation diagnostic");
+        step.storageFailed = true;
+        step.failureOperation = "insert";
+        step.validationRejected = true;
+        step.answer = rejection.answer && { error: rejection.answer.error };
+        step.thrown = rejection.thrown;
+      }),
+    },
+    {
+      name: "return the rejected body only in the fresh request context",
+      law: "rejected content",
+      history: { fixed: "reject emailBody before and after storage" },
+      corrupt: changeTrace((steps) => {
+        steps[0]!.returnedContext = { emailBody: marker };
+      }),
+    },
+    {
       name: "return prohibited content only in scan diagnostics",
       law: "rejected content",
       history: { constructed: "new and previously stored content" },
       corrupt: changeTrace((steps) => {
         steps[6]!.scanAnswer = { error: marker };
+      }),
+    },
+    {
+      name: "return prohibited content only in the returned request's diagnostics",
+      law: "rejected content",
+      history: { constructed: "new and previously stored content" },
+      corrupt: changeTrace((steps) => {
+        steps[5]!.answer!.diagnostics = { code: null, message: marker };
       }),
     },
     {

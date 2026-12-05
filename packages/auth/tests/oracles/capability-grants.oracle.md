@@ -20,28 +20,33 @@ resolveEffectiveCapabilities({
   tenantId: "a",
   sources: [financeRow("a"), memberCareRow("b")],
 }); // → refused, or the finance row's bundles only
+// An untyped caller: the parameter's type admits only undefined.
 resolveEffectiveCapabilities({ tenantId: "a", sources: [financeRow("a")] }, [
   "care.access",
-]); // → refused, or the finance row's bundles only (overrides remain dormant)
+] as never); // → refused, or the finance row's bundles only (overrides remain dormant)
 resolveAssignmentCapabilities({
+  assignmentId: "assignment-1",
   tenantId: "",
   membershipRole: "staff",
   staffRole: "finance",
   isTenantAdmin: true,
 }); // → refused, or nothing: no tenant named
 resolveAssignmentCapabilities({
+  assignmentId: "assignment-1",
   tenantId: "a",
   membershipRole: "staff",
   staffRole: null,
   isTenantAdmin: false,
 }); // → no care.access and no permissions.approve_widening
 resolveAssignmentCapabilities({
+  assignmentId: "assignment-1",
   tenantId: "a",
   membershipRole: "donor",
   staffRole: null,
   isTenantAdmin: false,
 }); // → none of the eleven capabilities ADR-0210 lists with default holders
 resolveAssignmentCapabilities({
+  assignmentId: "assignment-1",
   tenantId: "a",
   membershipRole: "staff",
   staffRole: "finance",
@@ -207,7 +212,7 @@ bundle table.
   sub-role, unknown and retired assignment roles (`owner`, `super_admin`,
   `admin`, `platform_admin`), names of object properties, non-string sub-roles
   (number, array, boxed string, `toString` object, `Symbol.toPrimitive` object,
-  symbol, `undefined`), retired named subjects (`platform_admin`,
+  symbol, explicit `undefined`), staff rows that omit `staffRole`, retired named subjects (`platform_admin`,
   `super_admin`), a subject spelled like a hat, unknown source kinds, values
   that are not sources, unknown entries both before and after a known row, and
   sparse-array holes (lone, leading and trailing).
@@ -238,8 +243,10 @@ bundle table.
 `resolveEffectiveCapabilities` once; `resolveAssignment`,
 `resolveUntypedAssignment`, `resolveCare`, `resolveWideningApproval` and
 `resolveDefaultHolders` call `resolveAssignmentCapabilities` once. Each records the capabilities returned
-(sorted or projected to the law's capability set) or the name of the error
-thrown, so an unexpected crash is an observation the check rejects.
+(sorted or projected to the law's capability set) or the refusal. The driver checks for an array before sorting a copy. An empty string is an invalid result even when the expected union is empty. Only a
+`CapabilityResolutionError` counts as a refusal. Any other thrown value is
+recorded as unexpected, so a crash, or a plain error that borrows the
+refusal's name, is an observation the check rejects. The calibration throws that plain error through the same observer.
 
 `checkUnion`, `checkForeign`, `checkInactive`, `checkRows`, `checkUnknown`,
 `checkNoTenant`, `checkDormantOverride`, `checkAssignment`,
@@ -329,7 +336,7 @@ staff tenant administrator, and letting the flag make a donor an administrator.
   between reads are not generated.
 - An explicit, audited self-assignment of `staff:member_care` and Phase 12
   configurable grants are outside this resolver.
-- The order of the returned list and whether it is frozen are not asserted.
+- The driver accepts mutable and frozen capability arrays in any order. It compares their contents at the resolver's typed return boundary.
 - The SQL capability function is not judged here; the real-stack parity suite
   compares it with the registry.
 - Open gaps are listed in `capability-grants.oracle.gaps.json`.

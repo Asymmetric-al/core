@@ -15,6 +15,17 @@ export const DOMAIN_SURFACES = [
 
 export type DomainSurface = (typeof DOMAIN_SURFACES)[number];
 
+export function isWebsiteName(record: {
+  surfaces: readonly DomainSurface[];
+  expected_project: string;
+}): boolean {
+  return (
+    record.surfaces.length === 1 &&
+    record.surfaces[0] === "website" &&
+    record.expected_project === "donor"
+  );
+}
+
 const pointingRecordSchema = z.object({
   type: z.enum(["A", "CNAME"]),
   name: z.string(),
@@ -179,12 +190,16 @@ export function loadDomainOnboarding(
 export function addDomainVerification(input: {
   host: string;
   siteId: string | null;
-  surfaces: DomainSurface[];
   environment?: "production" | "preview";
 }): Promise<unknown> {
   return sendDomainRequest("/api/admin/domains", z.unknown(), {
     method: "POST",
-    body: input,
+    body: {
+      host: input.host,
+      siteId: input.siteId,
+      surfaces: ["website"],
+      environment: input.environment,
+    },
   });
 }
 
@@ -203,13 +218,6 @@ export function cancelDomainVerification(attemptId: string): Promise<unknown> {
   return sendDomainRequest("/api/admin/domains/cancel", z.unknown(), {
     method: "POST",
     body: { attemptId },
-  });
-}
-
-export function designateHomeDomain(host: string): Promise<unknown> {
-  return sendDomainRequest("/api/admin/domains/home", z.unknown(), {
-    method: "POST",
-    body: { host },
   });
 }
 

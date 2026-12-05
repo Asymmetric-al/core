@@ -4,14 +4,7 @@ import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import {
-  ALL_SURFACES,
-  HOME_SURFACES,
-  caller,
-  claimSql,
-  resolveAsAnon,
-  snapshot,
-} from "./site-fixture";
+import { caller, claimSql, resolveAsAnon, snapshot } from "./site-fixture";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
@@ -201,85 +194,35 @@ describe.skipIf(!ADMIN_URL)("Site commands", () => {
       ).toBe(2);
     }));
 
-  it("designates home once, to a ready name of this tenant with the three signed-in surfaces", () =>
+  it("refuses home designation with 42501 for every caller and name, because Core never makes an organization's name its home, and changes no home", () =>
     fixture(async () => {
       const designate = (tenant: string, value: string | null) =>
         `select public.designate_home('${tenant}',${value === null ? "null" : `'${value}'`}) as result`;
-      await refused(BADM, designate(id.TB!, host.hostB), "55000");
-      await refused(ADM, designate(id.TA!, null), "22004");
-      await refused(ADM, designate(id.TA!, host.hostB), "P0002");
-      await refused(
-        ADM,
-        designate(id.TA!, `missing.${id.TA}.example.org`),
-        "P0002",
-      );
-      await refused(ADM, designate(id.TA!, host.claimedA), "23514");
-      await refused(ADM, designate(id.TA!, host.lackingA), "23514");
-      await refused(DEV, designate(id.TA!, host.readyA), "42501");
-      await refused(ADM, designate(id.TB!, host.hostB), "42501");
+      const before = await both();
+      for (const [who, tenant, value] of [
+        [BADM, id.TB!, host.hostB],
+        [ADM, id.TA!, null],
+        [ADM, id.TA!, host.hostB],
+        [ADM, id.TA!, `missing.${id.TA}.example.org`],
+        [ADM, id.TA!, host.claimedA],
+        [ADM, id.TA!, host.lackingA],
+        [ADM, id.TA!, host.homeOnlyA],
+        [ADM, id.TA!, host.readyA],
+        [DEV, id.TA!, host.readyA],
+        [ADM, id.TB!, host.hostB],
+      ] as [Caller, string, string | null][])
+        await refused(who, designate(tenant, value), "42501");
       await forEachInactiveStatus(() =>
         refused(ADM, designate(id.TA!, host.readyA), "42501"),
       );
-      await db.query("savepoint no_home");
-      await db.query(
-        "delete from public.donor_account_brands where tenant_id=$1",
-        [id.TA],
-      );
-      await db.query(
-        "delete from public.donor_portal_hosts where tenant_id=$1",
-        [id.TA],
-      );
-      await refused(ADM, designate(id.TA!, host.readyA), "P0002");
-      await db.query("rollback to savepoint no_home");
-
-      await db.query("savepoint home_only");
-      const homeOnly = await changesOnlyA(
-        ADM,
-        designate(id.TA!, host.homeOnlyA),
-      );
-      expect(homeOnly).toMatchObject({
-        id: id.homeA,
-        tenant_id: id.TA,
-        primary_domain: host.homeOnlyA,
-      });
-      expect(await resolveAsAnon(db, host.homeOnlyA)).toMatchObject([
-        {
-          tenant_id: id.TA,
-          site_id: null,
-          surfaces: HOME_SURFACES,
-          is_home: true,
-        },
-      ]);
+      expect(await both()).toEqual(before);
       expect(await resolveAsAnon(db, host.readyA)).toMatchObject([
-        { is_home: false },
-      ]);
-      await db.query("rollback to savepoint home_only");
-
-      expect(await resolveAsAnon(db, host.readyA)).toMatchObject([
-        { is_home: false },
-      ]);
-      const home = await changesOnlyA(ADM, designate(id.TA!, host.readyA));
-      expect(home).toMatchObject({
-        id: id.homeA,
-        tenant_id: id.TA,
-        primary_domain: host.readyA,
-      });
-      expect(await resolveAsAnon(db, host.readyA)).toMatchObject([
-        {
-          tenant_id: id.TA,
-          site_id: id.siteA,
-          surfaces: ALL_SURFACES,
-          is_home: true,
-        },
-      ]);
-      expect(await resolveAsAnon(db, host.homeOnlyA)).toMatchObject([
         { is_home: false },
       ]);
       expect(await resolveAsAnon(db, host.hostB)).toMatchObject([
         { tenant_id: id.TB, is_home: true },
       ]);
-      await refused(ADM, designate(id.TA!, host.homeOnlyA), "55000");
-      await refused(ADM, designate(id.TA!, host.readyA), "55000");
+      expect(await audits()).toEqual([]);
     }));
 
   it("changes a Site's status, never the default Site's, and only in the entered tenant", () =>
@@ -366,7 +309,7 @@ describe.skipIf(!ADMIN_URL)("Site commands", () => {
       await refused(
         ADM,
         `select public.designate_home('${id.TA}','${host.claimedA}')`,
-        "23514",
+        "42501",
       );
       await refused(
         ADM,
@@ -386,12 +329,8 @@ describe.skipIf(!ADMIN_URL)("Site commands", () => {
         ADM,
         `select public.set_account_brand('${id.TA}','Renamed') as result`,
       );
-      await changesOnlyA(
-        ADM,
-        `select public.designate_home('${id.TA}','${host.readyA}') as result`,
-      );
       const rows = await audits();
-      expect(rows).toHaveLength(4);
+      expect(rows).toHaveLength(3);
       const byAction = Object.fromEntries(rows.map((row) => [row.action, row]));
       for (const row of rows) {
         expect(row.user_id).toBe(id.UADM);
@@ -415,14 +354,6 @@ describe.skipIf(!ADMIN_URL)("Site commands", () => {
         details: {
           from: { display_name: "Brand A" },
           to: { display_name: "Renamed" },
-        },
-      });
-      expect(byAction.home_designated).toMatchObject({
-        resource_type: "donor_portal_host",
-        resource_id: id.homeA,
-        details: {
-          from: { primary_domain: null },
-          to: { primary_domain: host.readyA },
         },
       });
       const fromB = await run(
@@ -571,21 +502,6 @@ describe.skipIf(!ADMIN_URL)("Site commands", () => {
           [
             "select 1 from public.donor_portal_hosts where id=$1 for no key update nowait",
             seeded.home,
-          ],
-        ],
-      ],
-      [
-        "designate_home",
-        "update public.donor_portal_hosts set primary_domain=null where tenant_id='" +
-          tenant +
-          "'; insert into private.domain_onboarding_enabled_tenants(tenant_id,reason) values ('" +
-          tenant +
-          "','site-commands lock fixture')",
-        `select public.designate_home('${tenant}','${seeded.host}') as result`,
-        [
-          [
-            "select 1 from public.site_domains where host=$1 for no key update nowait",
-            seeded.host,
           ],
         ],
       ],

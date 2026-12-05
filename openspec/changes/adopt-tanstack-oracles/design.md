@@ -284,7 +284,11 @@ killed only by `bounded work`, in a run whose evidence counts a budget cut,
 as an open gap with the outcome `work-budget`. It needs a ledger entry like
 any other open gap, and the gate prints how many were stopped. A change that
 also failed a Core law keeps its kill, and so does a change the tool stopped
-for spinning. The remedy is in the oracle: lower the file's generated run
+for spinning. The tool's report counts loops and budget cuts for the whole
+run and does not say which change was stopped for which. When one run has
+both, the gate runs each change the tool alone stopped again by itself and
+reads that run's counts: a change its own run shows looping keeps its kill,
+and any other stays a budget cut. The remedy is in the oracle: lower the file's generated run
 count until no change is cut, which is why the capability oracle runs 40.
 
 Each oracle keeps its own ledger beside it, `<name>.oracle.gaps.json`, so an
