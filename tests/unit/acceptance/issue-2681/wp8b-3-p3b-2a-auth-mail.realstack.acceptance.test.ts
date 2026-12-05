@@ -567,7 +567,7 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
-    it("fix 8: a notice whose attempt failed is tried once more when the change is confirmed again, and a sent or submitting notice is answered as it is", async () => {
+    it("fix 8: a notice whose attempt failed is tried once more when the change is confirmed again; a sent notice is answered as it is, and a submitting one gets no call while its claim is under ten minutes old", async () => {
       const s = await side("NoticeAgain");
       const user = await login(s.email);
       const notice = (changeId: string): AuthMailRequest => ({
@@ -614,6 +614,67 @@ describe.skipIf(!ADMIN_URL)(
       expect(
         records.filter((r) => r.source_id === unanswered).map((r) => r.status),
       ).toEqual(["submitting"]);
+    });
+
+    it("PR 2993 review (pin, the ruled behaviour): a notice still submitting gets no call when the change is confirmed again within ten minutes of its claim, and after them exactly one more, under the same key and with the same request, after which its one record ends as the provider answers", async () => {
+      const s = await side("NoticeRepeat");
+      const user = await login(s.email);
+      const changeId = randomUUID();
+      const p = useProvider([noAnswer(), accepted()]);
+      const press = () =>
+        deliverAuthMail(
+          {
+            tenantId: s.tenant,
+            purpose: "auth_address_changed",
+            requestId: changeId,
+            recipient: { kind: "login", id: user, email: s.email },
+          },
+          addressChangedMail("Org"),
+        );
+
+      const first = await press();
+      expect(first).toMatchObject({
+        status: "submitting",
+        created: true,
+        called: true,
+      });
+      expect(await press()).toMatchObject({
+        status: "submitting",
+        created: false,
+        called: false,
+        recordId: first.recordId,
+      });
+      expect(p.calls).toHaveLength(1);
+      const [before] = await recordsOf(db, s.tenant);
+
+      await db.query(
+        "UPDATE public.email_send_logs SET claimed_at = pg_catalog.clock_timestamp() - INTERVAL '11 minutes' WHERE id = $1",
+        [first.recordId],
+      );
+      expect(await press()).toMatchObject({
+        status: "sent",
+        created: false,
+        called: true,
+        recordId: first.recordId,
+      });
+      expect(p.calls).toHaveLength(2);
+      expect(p.calls[1]!.options.idempotencyKey).toBe(
+        p.calls[0]!.options.idempotencyKey,
+      );
+      expect(p.calls[1]!.options).toEqual(p.calls[0]!.options);
+      expect(p.calls[1]!.apiKey).toBe(p.calls[0]!.apiKey);
+
+      const after = await recordsOf(db, s.tenant);
+      expect(after).toHaveLength(1);
+      expect(after[0]).toMatchObject({
+        id: first.recordId,
+        status: "sent",
+        idempotency_key: before!.idempotency_key,
+        request_digest: before!.request_digest,
+        retry_count: Number(before!.retry_count) + 1,
+      });
+      expect(await press()).toMatchObject({ status: "sent", called: false });
+      expect(p.calls).toHaveLength(2);
     });
 
     it("an auth record left unanswered is never taken up by the mail schedule, and expires unknown", async () => {

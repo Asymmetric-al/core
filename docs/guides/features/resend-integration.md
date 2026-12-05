@@ -125,6 +125,18 @@ and the new address of a change the person asking, as `typed` recipients: the
 address lives only for the send and no record, stored error text or log line
 holds it. The mail schedule never takes up an auth record.
 
+The person's own second confirmation of the same change reaches the notice's
+one record. A notice whose call failed is sent once more, as a new record; a
+sent notice is answered as it is. A notice still `submitting` gets no call
+while its claim is under ten minutes old; after that, and while the request
+is under 23 hours old, the claim takes it again and the gateway asks the
+provider once more, under the record's own key and
+with the same request (a changed request is refused as `request_changed`), and
+the record ends as the provider answers. A repeat under the same key is how an
+unanswered call becomes known without a second mail, and the notice tells the
+old address that the sign-in address changed, so its delivery is worth the
+extra request.
+
 An invitation takes the transactional rule, do-not-contact included, over
 every donor of the organization reachable at the address, by the donor's own
 address or through a login whose current address at the identity provider
