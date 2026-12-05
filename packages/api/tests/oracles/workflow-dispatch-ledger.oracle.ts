@@ -12,6 +12,8 @@ import { ZodError } from "zod";
 import {
   UnsupportedLedgerQuery,
   WorkflowLedgerTable,
+  type FixtureInput,
+  type FixtureRow as Row,
 } from "./workflow-ledger-table";
 import {
   createOrReuseDispatchRequest,
@@ -87,7 +89,6 @@ type Scan = {
 };
 type Command = Request | Scan;
 type History = Command[];
-type Row = WorkflowDispatchRequestRow;
 type Call = {
   input: WorkflowDispatchInput;
   row: Row | null;
@@ -256,7 +257,7 @@ function resolveDispatch(history: History) {
 function keyOf(tenant: string, key: string) {
   return tenant + "/" + key;
 }
-function requestInput(command: Request): CreateDispatchRequestInput {
+function requestInput(command: Request): FixtureInput {
   const payload = command.payload;
   let context: Record<string, unknown>;
   switch (payload) {
@@ -311,7 +312,7 @@ function requestInput(command: Request): CreateDispatchRequestInput {
     productArea: command.area ?? "email",
     workflowName: (command.area ?? "email") + "/process-" + command.key,
     subject: { type: "outbox", id: "subject-" + command.key },
-    context: context as Row["context"],
+    context,
   };
 }
 const rowKey = (row: Row) => keyOf(row.tenant_id, row.idempotency_key);
@@ -385,16 +386,24 @@ async function runDispatch(
         if (command.kind === "request") {
           const input = requestInput(command);
           if (command.storedOnly === "disabled") {
-            await createOrReuseDispatchRequest(client, input);
+            await createOrReuseDispatchRequest(
+              client,
+              input as CreateDispatchRequestInput,
+            );
           } else if (command.storedOnly === "future") {
             table.seedStored(input, new Date(clock + 90_000).toISOString());
           } else {
             const result = command.preexisting
               ? await dispatchLedgerRequest(
                   { client, dispatcher },
-                  mapWorkflowDispatchRequestRow(table.seedStored(input)),
+                  mapWorkflowDispatchRequestRow(
+                    table.seedStored(input) as WorkflowDispatchRequestRow,
+                  ),
                 )
-              : await requestWorkflowDispatch({ client, dispatcher }, input);
+              : await requestWorkflowDispatch(
+                  { client, dispatcher },
+                  input as CreateDispatchRequestInput,
+                );
             validationRejected = isValidationRejection(result.error);
             answer = {
               id: result.request?.id,
@@ -642,7 +651,7 @@ function checkEnvelopes(
   const law = "row envelope";
   const incomplete = completed(trace, plan, law);
   if (incomplete) return incomplete;
-  const recorded = new Map<string, CreateDispatchRequestInput>();
+  const recorded = new Map<string, FixtureInput>();
   for (const [i, step] of readRun(trace).steps.entries()) {
     const cmd = plan[i]!,
       origin = origins[i];
@@ -738,7 +747,8 @@ function envelopeStates(plan: History, trace: Trace) {
   const cmd = plan.at(-1);
   return cmd?.kind === "request" &&
     cmd.preexisting &&
-    stored?.row &&
+    stored?.row?.context !== null &&
+    typeof stored?.row?.context === "object" &&
     Object.keys(stored.row.context).length
     ? ["stored routing context"]
     : [];

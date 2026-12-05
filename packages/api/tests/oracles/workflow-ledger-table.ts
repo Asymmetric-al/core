@@ -6,7 +6,17 @@ import type {
   WorkflowDispatchRequestRow,
 } from "../../src/workflows/ledger";
 
-type Row = WorkflowDispatchRequestRow;
+type UnvalidatedColumn = "context" | "last_error_code" | "last_error_message";
+export type FixtureRow = Omit<
+  WorkflowDispatchRequestRow,
+  UnvalidatedColumn | "status"
+> &
+  Record<UnvalidatedColumn, unknown> & {
+    status: WorkflowDispatchRequestRow["status"] | "processing";
+  };
+export type FixtureInput = Omit<CreateDispatchRequestInput, "context"> & {
+  context: Record<string, unknown>;
+};
 type Fields = Record<string, unknown>;
 type Result = {
   data: unknown;
@@ -46,7 +56,7 @@ export class UnsupportedLedgerQuery extends Error {}
 function supported(field: string) {
   if (!columns.includes(field))
     throw new UnsupportedLedgerQuery("unmodelled ledger column " + field);
-  return field as keyof Row;
+  return field as keyof FixtureRow;
 }
 function only(fields: Fields, names: string[]) {
   for (const field of Object.keys(fields))
@@ -64,7 +74,7 @@ function instant(value: unknown) {
     throw new Error("invalid ledger timestamp");
   return Date.parse(value);
 }
-function validate(row: Fields): asserts row is Fields & Row {
+function validate(row: Fields): asserts row is Fields & FixtureRow {
   for (const [name, max] of Object.entries(lengths)) {
     const value = row[supported(name)];
     if (typeof value !== "string" || !value.length || [...value].length > max)
@@ -103,9 +113,9 @@ function comparable(column: string, value: unknown) {
 }
 
 class LedgerQuery {
-  private filters: ((row: Row) => boolean)[] = [];
+  private filters: ((row: FixtureRow) => boolean)[] = [];
   private orders: {
-    column: keyof Row;
+    column: keyof FixtureRow;
     ascending: boolean;
     nullsFirst: boolean;
   }[] = [];
@@ -114,8 +124,8 @@ class LedgerQuery {
   private mode: "single" | "maybeSingle" | null = null;
   constructor(
     private readonly execute: (
-      matches: (row: Row) => boolean,
-    ) => Row[] | Result,
+      matches: (row: FixtureRow) => boolean,
+    ) => FixtureRow[] | Result,
   ) {}
   eq(field: string, value: unknown) {
     return this.in(field, [value]);
@@ -207,7 +217,7 @@ class LedgerQuery {
 }
 
 export class WorkflowLedgerTable {
-  readonly rows: Row[] = [];
+  readonly rows: FixtureRow[] = [];
   readonly writes: object[] = [];
   readonly readTenants: string[] = [];
   readonly claims = new Map<string, string>();
@@ -221,7 +231,10 @@ export class WorkflowLedgerTable {
     if (this.outstanding !== 0)
       throw new Error("incomplete ledger query chain");
   }
-  private query(op: Operation, run: (rows: Row[]) => Row[] | Result) {
+  private query(
+    op: Operation,
+    run: (rows: FixtureRow[]) => FixtureRow[] | Result,
+  ) {
     return new LedgerQuery((matches) => {
       this.outstanding--;
       if (op === this.fault) {
@@ -313,7 +326,7 @@ export class WorkflowLedgerTable {
       return [row];
     });
   }
-  seedStored(input: CreateDispatchRequestInput, due = this.now) {
+  seedStored(input: FixtureInput, due = this.now) {
     const row = this.candidate({
       tenant_id: input.tenantId,
       idempotency_key: input.idempotencyKey,
