@@ -375,6 +375,7 @@ describe("a slow check cannot lose its failure to the two-minute floor (AL-2671 
       },
     );
     const signed = check();
+    await calledOnce(vi.mocked(ports.probeTransport.fetchSignedProbe));
     await vi.advanceTimersByTimeAsync(CHECK_DEADLINE_MS - 1);
     expect(signals).toHaveLength(1);
     expect(signals[0]?.aborted).toBe(false);
