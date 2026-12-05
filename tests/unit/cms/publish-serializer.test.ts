@@ -36,7 +36,6 @@ describe("AL-2680 publish serializer", () => {
   it("normalizes bare home to / and single slugs to /<slug>, refusing reserved and non-normalized slugs", () => {
     expect(normalizeSitePagePath("home")).toBe("/");
     expect(normalizeSitePagePath("about-us")).toBe("/about-us");
-    expect(normalizeSitePagePath("give")).toBe("/give");
 
     for (const bad of [
       "",
@@ -44,6 +43,9 @@ describe("AL-2680 publish serializer", () => {
       "About",
       "a/b",
       "lang",
+      "give",
+      "donate",
+      "missionaries",
       "give/monthly",
       "admin",
       "checkout",
