@@ -296,6 +296,25 @@ describe.each([
     });
 
     it.each([
+      "/privacy/missing",
+      "/terms/2024",
+      "/cookies/x",
+      "/help",
+      "/help/contact",
+      "/privacy/missing.rsc",
+    ])(
+      "%s, under a code route but answered by no route, is the empty 404 with no admission read",
+      async (path) => {
+        await expectRefused(
+          await donorModule.proxy(donorRequest(SITE_A, path)),
+          path,
+        );
+        expect(state.calls, path).toEqual([]);
+        expect(state.sessionReads, path).toBe(0);
+      },
+    );
+
+    it.each([
       "/workers",
       "/home",
       "/login",
