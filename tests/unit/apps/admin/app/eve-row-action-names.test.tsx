@@ -113,6 +113,40 @@ describe("Eve per-row action names", () => {
     ).toBeTruthy();
   });
 
+  it("names an approval whose action this screen does not know by its id, never by an inherited key", async () => {
+    stubJson({
+      approvals: [
+        {
+          actionId: "constructor",
+          approvalLevel: "strict",
+          createdAt: timestamp,
+          expiresAt: timestamp,
+          id: "approval-1",
+          status: "pending",
+          targetKey: "review:tracer",
+          trustZone: "engineering",
+        },
+      ],
+      budgets: [],
+      catalog: [],
+      decisions: [],
+      policies: [],
+    });
+    renderWithQuery(<EveApprovalBudgetPanel />);
+
+    expect(
+      await screen.findByRole("button", {
+        name: "Approve: constructor on review:tracer",
+      }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("button", {
+        name: "Deny: constructor on review:tracer",
+      }),
+    ).toBeTruthy();
+    expect(screen.getByText("constructor")).toBeTruthy();
+  });
+
   it("names memory category and entry actions for their row", async () => {
     stubJson({
       entries: [
