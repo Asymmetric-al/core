@@ -215,8 +215,10 @@ const quoted = (names) => names.map((s) => `'${s}'`).join(", ");
 const CALL_GAP = `(\\s|/\\*.*\\*/|--[^\\n]*\\n)*`;
 const CALL_BODY = `(rp.prosrc || coalesce(pg_get_function_sqlbody(rp.oid), ''))`;
 const PLAIN_NAME = `'^[a-z_][a-z0-9_]*$'`;
+const NAME_AS_WRITTEN = (name) =>
+  `regexp_replace(replace(${name}, '"', '""'), '([^[:alnum:]_])', '\\\\\\1', 'g')`;
 const CALL_PATTERN = `${CALL_BODY}
-                      ~* ('(^|[^a-z0-9_$."])"?' || qn.nspname || '"?${CALL_GAP}\\.${CALL_GAP}"?' || q.proname || '"?${CALL_GAP}\\(')`;
+                      ~* ('(^|[^a-z0-9_$."])"?' || ${NAME_AS_WRITTEN("qn.nspname")} || '"?${CALL_GAP}\\.${CALL_GAP}"?' || ${NAME_AS_WRITTEN("q.proname")} || '"?${CALL_GAP}\\(')`;
 const CALL_MATCH = `qn.nspname not in ('pg_catalog', 'information_schema')
         and qn.nspname not like 'pg\\_%'
         and case when q.proname ~ ${PLAIN_NAME} and qn.nspname ~ ${PLAIN_NAME}
