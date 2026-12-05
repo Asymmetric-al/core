@@ -1,6 +1,14 @@
 -- Provider delivery evidence and staged receipt outcomes.
 -- The earlier webhook supplies email_id but omits the nested failure reason.
 -- It receives the same response and records a failure with a NULL reason.
+-- The key is hashtextextended('asym-mail-provider-event:' || event_id, 0).
+-- The prefix belongs to this class of locks. A collision makes two unrelated
+-- events run one after the other for one short transaction and changes no
+-- outcome, since the lock is there only so that two calls for the same id see
+-- each other. Both paths take it first, before any row lock and before the
+-- lookup, and take no second advisory lock of this class. Then two events can
+-- wait on one another only one after the other (on a collision, or on a
+-- shared delivery record's row), never in a cycle from these locks.
 -- Release: check delivery failures and their current receipt in the record's organization.
 -- As owner, commit the scrub before running this diagnostic in a separate transaction.
 -- The count can time out without exceeding the scrub window or undoing its batches.
@@ -55,6 +63,10 @@ BEGIN
     RAISE EXCEPTION 'mail_event_invalid'
       USING ERRCODE = '22023';
   END IF;
+
+  PERFORM pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtextextended('asym-mail-provider-event:' || v_event, 0)
+  );
 
   IF v_type = 'email.received' AND v_message IS NULL THEN
     v_cause := 'no_message';
