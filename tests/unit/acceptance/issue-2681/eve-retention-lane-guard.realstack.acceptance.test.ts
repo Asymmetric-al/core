@@ -800,7 +800,7 @@ describe.skipIf(!ADMIN_URL)(
       expect(direct.error?.code).toBe("42501");
     });
 
-    it("a summary's organization is derived and never a caller's choice: an insert that names another organization and an update of the organization alone keep the initiator's; a deleted organization's summaries lose it, and the deletion goes on", async () => {
+    it("a summary's organization is derived and never a caller's choice: an insert that names another organization and an update of the organization alone keep the initiator's; an organization that still has summaries cannot be deleted: its tenant key refuses it, and the trigger neither stops that nor puts an organization back", async () => {
       const named = randomUUID();
       straySummaries.push(named);
       await db.query(
@@ -835,6 +835,22 @@ describe.skipIf(!ADMIN_URL)(
         initiated_by_profile_id: null,
         tenant_id: gone.tenant,
       });
+      const refused = await db
+        .query("DELETE FROM public.tenants WHERE id = $1", [gone.tenant])
+        .then(
+          () => null,
+          (error: { code?: string; constraint?: string }) => error,
+        );
+      expect(refused).toMatchObject({
+        code: "23503",
+        constraint: "eve_run_summaries_tenant_id_fkey",
+      });
+      expect(await rowOf(db, "eve_run_summaries", goneSummary)).toMatchObject({
+        tenant_id: gone.tenant,
+      });
+      await db.query("DELETE FROM public.eve_run_summaries WHERE id = $1", [
+        goneSummary,
+      ]);
       await db.query("DELETE FROM public.tenants WHERE id = $1", [gone.tenant]);
       expect(
         (
@@ -844,9 +860,6 @@ describe.skipIf(!ADMIN_URL)(
           )
         ).rows[0].n,
       ).toBe(0);
-      expect(await rowOf(db, "eve_run_summaries", goneSummary)).toMatchObject({
-        tenant_id: null,
-      });
     });
 
     it("the unowned step leaves a row that something still cites, counted as referenced, never waits on a row another transaction holds, and never deletes a row that has an organization when it deletes", async () => {
