@@ -1,0 +1,282 @@
+import { EventEmitter } from "node:events";
+import { readdirSync, readFileSync } from "node:fs";
+import path from "node:path";
+
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { chooseOrganization } from "../../e2e/helpers/web-studio";
+import { TENANTS } from "../../e2e/helpers/tenant-address";
+
+import type { Page } from "@playwright/test";
+
+const ORIGIN = "http://127.0.0.1:3030";
+const SESSION_READ = "/web-studio/api/principal-links/me";
+
+function fakeChooserPage() {
+  const events = new EventEmitter();
+  const mainFrame = {};
+  const clicks: string[] = [];
+  let showFailureCard!: () => void;
+  const failureCard = new Promise<void>((resolve) => {
+    showFailureCard = resolve;
+  });
+  const locator = {
+    or: () => locator,
+    first: () => locator,
+    waitFor: () => failureCard,
+  };
+  const page = {
+    on: (name: string, listener: (...args: unknown[]) => void) => {
+      events.on(name, listener);
+      return page;
+    },
+    off: (name: string, listener: (...args: unknown[]) => void) => {
+      events.off(name, listener);
+      return page;
+    },
+    mainFrame: () => mainFrame,
+    getByRole: (role: string, options: { name: unknown }) =>
+      role === "button"
+        ? {
+            click: async () => {
+              clicks.push(String(options.name));
+            },
+          }
+        : locator,
+    getByText: () => locator,
+    waitForFunction: async () => {},
+  };
+  const request = (pathname: string, navigation: boolean) => ({
+    url: () => `${ORIGIN}${pathname}`,
+    method: () => "GET",
+    isNavigationRequest: () => navigation,
+    frame: () => mainFrame,
+    headers: () => ({ referer: `${ORIGIN}/web-studio` }),
+  });
+  return {
+    page: page as unknown as Page,
+    clicks,
+    showFailureCard,
+    requestDocument(pathname: string) {
+      events.emit("request", request(pathname, true));
+    },
+    load() {
+      events.emit("load", page);
+    },
+    readSession() {
+      const read = request(SESSION_READ, false);
+      events.emit("request", read);
+      events.emit("response", {
+        url: read.url,
+        status: () => 200,
+        request: () => read,
+      });
+    },
+  };
+}
+
+function track(promise: Promise<unknown>) {
+  const state = { settled: false, error: null as unknown };
+  promise.then(
+    () => {
+      state.settled = true;
+    },
+    (error: unknown) => {
+      state.settled = true;
+      state.error = error;
+    },
+  );
+  return state;
+}
+
+async function flush() {
+  for (let turn = 0; turn < 5; turn++) {
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+}
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe("chooseOrganization", () => {
+  it("returns only once the page it lands on has loaded again and made its own session read", async () => {
+    const chooser = fakeChooserPage();
+    const choice = track(chooseOrganization(chooser.page, TENANTS.second));
+    await flush();
+    expect(chooser.clicks).toHaveLength(1);
+    expect(choice.settled).toBe(false);
+
+    chooser.requestDocument("/web-studio");
+    await flush();
+    expect(choice.settled).toBe(false);
+
+    chooser.load();
+    await flush();
+    expect(choice.settled).toBe(false);
+
+    chooser.readSession();
+    await flush();
+    expect(choice).toEqual({ settled: true, error: null });
+  });
+
+  it("waits for the load even when the session read comes first", async () => {
+    const chooser = fakeChooserPage();
+    const choice = track(chooseOrganization(chooser.page, TENANTS.second));
+    await flush();
+    chooser.requestDocument("/web-studio");
+    chooser.readSession();
+    await flush();
+    expect(choice.settled).toBe(false);
+
+    chooser.load();
+    await flush();
+    expect(choice).toEqual({ settled: true, error: null });
+  });
+
+  it("counts neither the session read of the document the reload replaces nor the chooser's own document", async () => {
+    const chooser = fakeChooserPage();
+    const choice = track(chooseOrganization(chooser.page, TENANTS.second));
+    await flush();
+    chooser.readSession();
+    chooser.requestDocument("/web-studio/organization");
+    chooser.load();
+    chooser.readSession();
+    await flush();
+    expect(choice.settled).toBe(false);
+
+    chooser.requestDocument("/web-studio");
+    chooser.load();
+    await flush();
+    expect(choice.settled).toBe(false);
+
+    chooser.readSession();
+    await flush();
+    expect(choice).toEqual({ settled: true, error: null });
+  });
+
+  it("ends on the database failure card once the page it lands on has loaded", async () => {
+    const chooser = fakeChooserPage();
+    const choice = track(chooseOrganization(chooser.page, TENANTS.second));
+    await flush();
+    chooser.showFailureCard();
+    await flush();
+    expect(choice.settled).toBe(false);
+
+    chooser.requestDocument("/web-studio");
+    chooser.load();
+    await flush();
+    expect(choice).toEqual({ settled: true, error: null });
+  });
+
+  it("runs the steps a case takes while the choice is on its way after the click, then waits for the reload", async () => {
+    const chooser = fakeChooserPage();
+    const steps: string[] = [];
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const choice = track(
+      chooseOrganization(chooser.page, TENANTS.second, {
+        whileChoosing: async () => {
+          steps.push(`clicked ${chooser.clicks.length}`);
+          await held;
+          steps.push("released");
+        },
+      }),
+    );
+    await flush();
+    expect(steps).toEqual(["clicked 1"]);
+
+    release();
+    await flush();
+    expect(steps).toEqual(["clicked 1", "released"]);
+    expect(choice.settled).toBe(false);
+
+    chooser.requestDocument("/web-studio");
+    chooser.load();
+    chooser.readSession();
+    await flush();
+    expect(choice).toEqual({ settled: true, error: null });
+  });
+
+  it("fails, naming what did not happen, when the page never loads again", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const chooser = fakeChooserPage();
+    const choice = track(chooseOrganization(chooser.page, TENANTS.second));
+    await flush();
+    chooser.requestDocument("/web-studio");
+    await flush();
+    vi.advanceTimersByTime(90_000);
+    await flush();
+    expect(choice.settled).toBe(true);
+    expect(String(choice.error)).toMatch(
+      /did not load again.*no load, no session read/,
+    );
+  });
+});
+
+const E2E_ROOT = path.join(process.cwd(), "tests", "e2e");
+const CHOICE_HELPER = path.join("tests", "e2e", "helpers", "web-studio.ts");
+const SWITCH_ON_PROOF = /(?:^|\/)n2-on-[^/]*\.spec\.ts$/;
+const ORGANIZATION_OPTION =
+  /`\^?Open \$\{|\/\^Open |ORGANIZATION_NAME|organizationLabel|tenantNames|"Open (?:Harbor Light Mission|GiveHope Demo Organization)/;
+
+function e2eSources(directory = E2E_ROOT): string[] {
+  return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
+    const full = path.join(directory, entry.name);
+    if (entry.isDirectory()) return e2eSources(full);
+    return entry.isFile() && entry.name.endsWith(".ts") ? [full] : [];
+  });
+}
+
+function relative(file: string) {
+  return path.relative(process.cwd(), file).split(path.sep).join("/");
+}
+
+function lineOf(source: string, index: number) {
+  return source.slice(0, index).split("\n").length;
+}
+
+describe("the Web Studio chooser in browser specs", () => {
+  it("is chosen on only through the helper that waits for the reload", () => {
+    const offenders: string[] = [];
+    for (const file of e2eSources()) {
+      const name = relative(file);
+      if (name === CHOICE_HELPER || SWITCH_ON_PROOF.test(name)) continue;
+      const source = readFileSync(file, "utf8");
+      for (const match of source.matchAll(
+        /getByRole\(\s*"button"\s*,\s*\{\s*name:/g,
+      )) {
+        const end = source.indexOf(";", match.index);
+        const statement = source.slice(
+          match.index,
+          end === -1 ? undefined : end,
+        );
+        if (
+          ORGANIZATION_OPTION.test(statement) &&
+          statement.includes(".click(")
+        ) {
+          offenders.push(`${name}:${lineOf(source, match.index)}`);
+        }
+      }
+    }
+    expect(offenders).toEqual([]);
+  });
+
+  it("awaits every choice, so nothing runs between the click and the reload but the case's whileChoosing steps", () => {
+    const offenders: string[] = [];
+    for (const file of e2eSources()) {
+      const source = readFileSync(file, "utf8");
+      for (const match of source.matchAll(
+        /\b(?:chooseOrganization|chooseNamedOrganization)\(/g,
+      )) {
+        const before = source.slice(0, match.index);
+        if (!/(?:\bawait|\bfunction)\s*$/.test(before)) {
+          offenders.push(`${relative(file)}:${lineOf(source, match.index)}`);
+        }
+      }
+    }
+    expect(offenders).toEqual([]);
+  });
+});
