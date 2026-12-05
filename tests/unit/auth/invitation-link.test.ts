@@ -11,6 +11,7 @@ const h = vi.hoisted(() => ({
   extend: vi.fn(),
   release: vi.fn(),
   sender: vi.fn(),
+  end: vi.fn(),
 }));
 
 vi.mock("../../../packages/api/src/auth/auth-mail", async (importActual) => ({
@@ -26,6 +27,7 @@ vi.mock("../../../packages/api/src/identity/protected-links", () => ({
   takeLinkIssuanceLease: h.lease,
   extendLinkIssuanceLease: h.extend,
   releaseLinkIssuanceLease: h.release,
+  endUnsentProtectedLink: h.end,
 }));
 vi.mock("../../../packages/api/src/identity/auth-mail-store", () => ({
   refuseAuthMail: h.refuse,
@@ -100,6 +102,7 @@ beforeEach(() => {
   });
   h.issue.mockResolvedValue({ host: "a.example.test", expiresAt: "x" });
   h.deliver.mockResolvedValue({ status: "sent", called: true });
+  h.end.mockResolvedValue(true);
   for (const level of ["log", "info", "warn", "error"] as const)
     vi.spyOn(console, level).mockImplementation((...args: unknown[]) => {
       logs.push(args.map(String).join(" "));
@@ -280,6 +283,84 @@ describe("AL-2671 N4 2b (invariants 5, 7 and 12), through the mail gateway (AL-2
     h.refuse.mockRejectedValueOnce(new Error(`consent for ${ADDRESS}`));
     expect(await deliver()).toBe("unavailable");
     for (const line of logs) expect(line).not.toContain(ADDRESS);
+  });
+
+  describe("a link whose mail certainly did not go is ended in the same request (review of pull request 2993)", () => {
+    const issuedLink = () => {
+      const issued = h.issue.mock.calls.at(-1)![0];
+      return [issued.selector, issued.verifierDigest];
+    };
+
+    it.each([
+      ["suppressed at the send", refusal("suppressed"), "suppressed"],
+      [
+        "do_not_contact at the send",
+        refusal("do_not_contact"),
+        "do_not_contact",
+      ],
+      ["not_sent", { status: "not_sent", called: false }, "unavailable"],
+      ["failed", { status: "failed", called: true }, "unavailable"],
+    ] as const)(
+      "%s: the link record is ended after the answer, and staff are told what they were told before",
+      async (_label, mailed, told) => {
+        h.deliver.mockResolvedValueOnce(mailed);
+        expect(await deliver()).toBe(told);
+        expect(h.end.mock.calls).toEqual([issuedLink()]);
+        expect(h.end.mock.invocationCallOrder[0]!).toBeGreaterThan(
+          h.deliver.mock.invocationCallOrder[0]!,
+        );
+        expect(h.release).toHaveBeenCalledOnce();
+      },
+    );
+
+    it.each(["submitting", "unknown", "pending", "sent"])(
+      "keeps the link when the mail may have gone (%s)",
+      async (status) => {
+        h.deliver.mockResolvedValueOnce({ status, called: true });
+        await deliver();
+        expect(h.end).not.toHaveBeenCalled();
+      },
+    );
+
+    it("keeps the link when the send threw, since it may have gone", async () => {
+      h.deliver.mockRejectedValueOnce(new Error("timeout"));
+      expect(await deliver()).toBe("unavailable");
+      expect(h.end).not.toHaveBeenCalled();
+    });
+
+    it("ends the link when the mail was never asked for: the lease was lost, or could not be stretched", async () => {
+      h.extend.mockResolvedValueOnce(false);
+      expect(await deliver()).toBe("unavailable");
+      expect(h.end.mock.calls).toEqual([issuedLink()]);
+      h.extend.mockRejectedValueOnce(new Error("store down"));
+      expect(await deliver()).toBe("unavailable");
+      expect(h.end).toHaveBeenCalledTimes(2);
+      expect(h.end.mock.calls[1]).toEqual(issuedLink());
+      expect(h.deliver).not.toHaveBeenCalled();
+    });
+
+    it("ends nothing when no link was issued", async () => {
+      h.issue.mockResolvedValueOnce(null);
+      expect(await deliver()).toBe("unavailable");
+      expect(h.end).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      [
+        "could not reach the guard",
+        () => h.end.mockRejectedValueOnce(new Error("down")),
+      ],
+      ["found nothing to end", () => h.end.mockResolvedValueOnce(false)],
+    ])(
+      "reports an ending that %s with a countable code, and still tells staff what it would have told them",
+      async (_label, arrange) => {
+        arrange();
+        h.deliver.mockResolvedValueOnce(refusal("suppressed"));
+        expect(await deliver()).toBe("suppressed");
+        expect(logs.join("\n")).toContain("invitation_link_not_ended");
+        for (const line of logs) expect(line).not.toContain(ADDRESS);
+      },
+    );
   });
 
   it("answers staff the delivery and, when nothing was mailed, the reason, which is a fact of the organization's own records", () => {
