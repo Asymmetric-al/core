@@ -211,15 +211,22 @@ describeLinux.each(installCases)(
       });
     });
 
-    it("does not retry package installation if the pre-retry index refresh fails", () => {
+    it("reports a failed pre-retry index refresh and still makes its one bounded retry on the current index", () => {
       const result = aptFixture().run({
         script,
         updateStatuses: [0, 100, 100],
         installStatuses: [100, 0],
       });
 
-      expect({ status: result.status, calls: result.calls }).toEqual({
-        status: 100,
+      expect({
+        status: result.status,
+        reportsRefresh: result.stderr.includes(
+          "apt index refresh failed (exit 100)",
+        ),
+        calls: result.calls,
+      }).toEqual({
+        status: 0,
+        reportsRefresh: true,
         calls: [
           ...updateCalls,
           ...installCalls,
@@ -227,7 +234,36 @@ describeLinux.each(installCases)(
           ...updateCalls,
           "sleep 5",
           ...updateCalls,
+          ...installCalls,
         ],
+      });
+    });
+
+    it("says so and exits with the first attempt's status when a failed refresh leaves no step budget for the retry", () => {
+      const result = aptFixture().run({
+        script,
+        updateStatuses: [0, 100, 100],
+        installStatuses: [101, 0],
+        timeoutAdvances: [5, 5, 200, 250],
+        sleepAdvancesClock: true,
+      });
+
+      expect({
+        status: result.status,
+        reportsRefresh: result.stderr.includes(
+          "apt index refresh failed (exit 100)",
+        ),
+        mentionsBudget: result.stderr.includes(
+          "step time budget (480s) exhausted",
+        ),
+        installCount: result.calls.filter((call) =>
+          call.startsWith(`apt-get install -y ${packages}`),
+        ).length,
+      }).toEqual({
+        status: 101,
+        reportsRefresh: true,
+        mentionsBudget: true,
+        installCount: 1,
       });
     });
 
