@@ -306,6 +306,32 @@ describe("no public route calls the CMS over HTTP or reads the cms schema", () =
     expect(violations).toEqual([]);
   });
 
+  it("does not flag the environment schema's mapping of the variable, but flags a fetch built from it", () => {
+    const mapping = collectCmsPublicSoleEntryViolationsFromSources(
+      [PUBLIC_PAGE_FILE],
+      new Map([
+        [PUBLIC_PAGE_FILE, 'import "@/lib/public-release-request";\n'],
+        [
+          HELPER_FILE,
+          "export const env = { CMS_BASE_URL: process.env.CMS_BASE_URL };\n",
+        ],
+      ]),
+    );
+    expect(mapping).toEqual([]);
+
+    const fetched = collectCmsPublicSoleEntryViolationsFromSources(
+      [PUBLIC_PAGE_FILE],
+      new Map([
+        [
+          PUBLIC_PAGE_FILE,
+          "const env = { CMS_BASE_URL: process.env.CMS_BASE_URL };\nexport const read = () => fetch(env.CMS_BASE_URL);\n",
+        ],
+      ]),
+    );
+    expect(fetched).toHaveLength(1);
+    expect(fetched[0]).toContain(`${PUBLIC_PAGE_FILE}:2`);
+  });
+
   it("does not flag an ordinary fetch or another schema", () => {
     const violations = collectCmsPublicSoleEntryViolationsFromSources(
       [PUBLIC_PAGE_FILE],
