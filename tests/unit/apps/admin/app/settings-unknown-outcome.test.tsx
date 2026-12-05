@@ -11,10 +11,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { EveAdminMemoryPanel } from "../../../../../apps/admin/app/(app)/settings/eve/admin-memory-panel";
 import { EveApprovalBudgetPanel } from "../../../../../apps/admin/app/(app)/settings/eve/approval-budget-panel";
+import { EveEngineeringMonitorsPanel } from "../../../../../apps/admin/app/(app)/settings/eve/engineering-monitors-panel";
 import { EveLaunchReadinessPanel } from "../../../../../apps/admin/app/(app)/settings/eve/launch-readiness-panel";
 import { EveModelPolicyPanel } from "../../../../../apps/admin/app/(app)/settings/eve/model-policy-panel";
 import { EveNotificationsPanel } from "../../../../../apps/admin/app/(app)/settings/eve/notifications-panel";
 import EveGovernancePage from "../../../../../apps/admin/app/(app)/settings/eve/page-client";
+import { EveRetentionPanel } from "../../../../../apps/admin/app/(app)/settings/eve/retention-panel";
 import { createClearedEveKillSwitchState } from "../../../../../packages/api/src/eve/governance/types";
 import { createDefaultEveModelPolicy } from "../../../../../packages/api/src/eve/model-policy";
 import { getQueryClient } from "../../../../../packages/database/providers/query-client";
@@ -569,4 +571,125 @@ describe("launch, notifications and memory never offer a write again until what 
       });
     },
   );
+});
+
+const RETENTION = "/api/admin/eve/retention";
+const CLEAR = "Clear hold: Incident · Artifact";
+
+const retentionView = (holdStatus: "active" | "cleared") => ({
+  categories: [],
+  artifacts: [],
+  holds: [
+    {
+      id: "hold-1",
+      holdType: "incident",
+      scopeType: "artifact",
+      targetId: "artifact-1",
+      reason: "Review",
+      status: holdStatus,
+      createdAt: AT,
+    },
+  ],
+  lifecycle: [],
+  requestId: "request-1",
+});
+
+function throwingOn(method: string) {
+  const fetchMock = vi.mocked(fetch);
+  const answer = fetchMock.getMockImplementation();
+  fetchMock.mockImplementation(async (input, init) => {
+    if ((init?.method ?? "GET") === method) {
+      throw new TypeError("Failed to fetch");
+    }
+    return answer!(input, init);
+  });
+}
+
+describe("a retention write whose outcome is unknown is never offered again until what is stored has been read (rule A, item 8)", () => {
+  const unknownAnswers: Array<[string, Reply | "throws"]> = [
+    ["an answer cut off", { raw: '{"result":' }],
+    ["a 2xx that is not the clear's receipt", { body: { result: {} } }],
+    ["a server failure", { status: 500, body: { error: "Internal error" } }],
+    ["a request that threw after it was sent", "throws"],
+  ];
+
+  it.each(unknownAnswers)(
+    "after %s, says the change may have been made, reads again at once, and keeps the acts unavailable until that read succeeds",
+    async (_, answer) => {
+      const reread = held();
+      const calls = serving(RETENTION, {
+        GET: [{ body: retentionView("active") }, reread.reply],
+        ...(answer === "throws" ? {} : { POST: [answer] }),
+      });
+      if (answer === "throws") throwingOn("POST");
+      show(EveRetentionPanel);
+      fireEvent.click(await screen.findByRole("button", { name: CLEAR }));
+
+      await waitFor(() =>
+        expect(calls.filter((call) => call === "GET")).toHaveLength(2),
+      );
+      expect(unavailable(screen.getByRole("button", { name: CLEAR }))).toBe(
+        true,
+      );
+      expect(
+        unavailable(screen.getByRole("button", { name: "Run expiry" })),
+      ).toBe(true);
+      expect(await screen.findByText(UNKNOWN_CHANGE)).toBeTruthy();
+      expect(
+        screen.queryAllByText(/Failed to fetch|Internal error/),
+      ).toHaveLength(0);
+
+      reread.answer(retentionView("cleared"));
+
+      await waitFor(() =>
+        expect(screen.queryByRole("button", { name: CLEAR })).toBeNull(),
+      );
+      await waitFor(() =>
+        expect(
+          unavailable(screen.getByRole("button", { name: "Run expiry" })),
+        ).toBe(false),
+      );
+    },
+  );
+
+  it("leaves the acts available after a definite refusal the route sent, in its words or, when they are blank, the panel's own", async () => {
+    const calls = serving(RETENTION, {
+      GET: [{ body: retentionView("active") }],
+      POST: [{ status: 409, body: { error: "   " } }],
+    });
+    show(EveRetentionPanel);
+    fireEvent.click(await screen.findByRole("button", { name: CLEAR }));
+
+    expect(
+      await screen.findByText("Could not apply the retention action."),
+    ).toBeTruthy();
+    expect(unavailable(screen.getByRole("button", { name: CLEAR }))).toBe(
+      false,
+    );
+    expect(calls.filter((call) => call === "GET")).toHaveLength(1);
+  });
+});
+
+describe("a read whose request threw shows the panel's words, never the exception's (item 6)", () => {
+  it.each([
+    [
+      "engineering monitors",
+      EveEngineeringMonitorsPanel,
+      "/api/admin/eve/engineering-monitors",
+      "Engineering monitors couldn’t be read. Reload the page to try again.",
+    ],
+    [
+      "retention",
+      EveRetentionPanel,
+      RETENTION,
+      "Eve retention couldn’t be read. Reload the page to try again.",
+    ],
+  ] as const)("%s", async (_, Screen, path, sentence) => {
+    serving(path, {});
+    throwingOn("GET");
+    show(Screen);
+
+    expect(await screen.findByText(sentence)).toBeTruthy();
+    expect(screen.queryAllByText("Failed to fetch")).toHaveLength(0);
+  });
 });
