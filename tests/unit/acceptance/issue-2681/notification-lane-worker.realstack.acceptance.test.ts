@@ -438,6 +438,73 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
+    it("item 6: one organization cannot hold up another: the due list takes each organization's oldest record first, then each one's second, so a page one organization's backlog would fill still holds the other's record", async () => {
+      const a = await org("Backlog due");
+      const b = await org("Waiting due");
+      try {
+        const backlog: string[] = [];
+        for (let i = 0; i < 101; i += 1)
+          backlog.push(
+            await laneRecord(db, a.tenant, {
+              nextIn: -7_200 + i,
+              createdIn: -7_300 + i,
+            }),
+          );
+        const waiting = await laneRecord(db, b.tenant, { nextIn: -30 });
+
+        const { data, error } = await supabaseAdmin().rpc(
+          "due_eve_notification_records",
+          { p_limit: 100 },
+        );
+        expect(error).toBeNull();
+        const ids = (data as Array<{ id: string }>).map((anchor) => anchor.id);
+        expect(ids).toHaveLength(100);
+        expect(ids).toContain(waiting);
+        expect(ids).toContain(backlog[1]);
+        expect(ids.indexOf(backlog[0]!)).toBeLessThan(ids.indexOf(backlog[1]!));
+        expect(ids.indexOf(waiting)).toBeLessThan(ids.indexOf(backlog[1]!));
+      } finally {
+        await pauseLaneOrgs(db, [a, b]);
+      }
+    });
+
+    it("item 6: the expired list takes each organization's oldest record first, then each one's second, so a page one organization's backlog would fill still holds the other's record", async () => {
+      const a = await org("Backlog expired");
+      const b = await org("Waiting expired");
+      try {
+        const backlog: string[] = [];
+        for (let i = 0; i < 2_001; i += 1)
+          backlog.push(
+            await laneRecord(db, a.tenant, {
+              ...ENDED,
+              retentionIn: -2 * 86_400 + i,
+            }),
+          );
+        const waiting = await laneRecord(db, b.tenant, {
+          ...ENDED,
+          retentionIn: -60,
+        });
+
+        const { data, error } = await supabaseAdmin().rpc(
+          "expired_eve_notification_records",
+          { p_limit: 2_000 },
+        );
+        expect(error).toBeNull();
+        const ids = (data as Array<{ id: string }>).map((anchor) => anchor.id);
+        expect(ids).toHaveLength(2_000);
+        expect(ids).toContain(waiting);
+        expect(ids).toContain(backlog[1]);
+        expect(ids.indexOf(backlog[0]!)).toBeLessThan(ids.indexOf(backlog[1]!));
+        expect(ids.indexOf(waiting)).toBeLessThan(ids.indexOf(backlog[1]!));
+      } finally {
+        await db.query(
+          "DELETE FROM public.eve_notification_records WHERE tenant_id = ANY($1::uuid[])",
+          [[a.tenant, b.tenant]],
+        );
+        await pauseLaneOrgs(db, [a, b]);
+      }
+    });
+
     it("the retention run removes exactly the records whose retention ended and that no hold covers, in each organization, and writes one lifecycle row per record in its organization", async () => {
       const a = await org("Retention A");
       const b = await org("Retention B");
