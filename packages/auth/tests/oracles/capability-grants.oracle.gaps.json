@@ -54,7 +54,7 @@
       "law": "capabilities.assignment.grants-its-hat-and-flag",
       "class": "redundant-code",
       "reason": "resolveEffectiveCapabilities never reads a source's assignmentId: its snapshot keeps kind, tenant, active flag, role and sub-role only. The field is set because the GrantSource type requires it, and dropping it changes no result for any input.",
-      "reference": "#2973 (placeholder until a dedicated issue replaces it)"
+      "reference": "#2996"
     },
     {
       "key": "capabilities/effective-capabilities.ts#resolveAssignmentCapabilities:field-drop:sources . push ( { kind : \"named\" , grantId : assignment . assignmentId , tenantId : assignment . tenantId , subject : \"tenant_admin\" , active : true , } ) ;~2",
@@ -65,7 +65,7 @@
       "law": "capabilities.assignment.grants-its-hat-and-flag",
       "class": "redundant-code",
       "reason": "resolveEffectiveCapabilities never reads a named source's grantId: its snapshot keeps kind, tenant, active flag and subject only. The field is set because the GrantSource type requires it, and dropping it changes no result for any input.",
-      "reference": "#2973 (placeholder until a dedicated issue replaces it)"
+      "reference": "#2996"
     }
   ]
 }

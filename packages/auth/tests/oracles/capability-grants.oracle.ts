@@ -38,6 +38,10 @@ const ADR_0210_NO_WIDENING_HOLDER =
   'docs/adr/0210-code-authoritative-capability-foundation.md :: "approving a widening of permissions has no holder until Phase 12."';
 const ADR_0210_PARTNERS_ADD =
   'docs/adr/0210-code-authoritative-capability-foundation.md :: "`partners.add` (`member:missionary`, bundle `missionary_partners`)"';
+const ADR_0210_HOLDER_LIST =
+  'docs/adr/0210-code-authoritative-capability-foundation.md :: "New capabilities, with their default holders:"';
+const ADR_0210_STAFF_CONTENT =
+  'docs/adr/0210-code-authoritative-capability-foundation.md :: "`web_studio.edit` (every staff sub-role); `web_studio.publish` (the development sub-role and the tenant administrator); `updates.review` (every staff sub-role)"';
 const ADR_0210_TENANT_ADMIN_A =
   'docs/adr/0210-code-authoritative-capability-foundation.md :: "`people.manage_members` (tenant administrator); `sites.manage` (tenant administrator); `payments.manage_account` (tenant administrator)"';
 const ADR_0210_TENANT_ADMIN_B =
@@ -117,15 +121,6 @@ const TENANT_A = "tenant-a";
 const TENANT_B = "8b3d2c1e-5f6a-4b7c-8d9e-0f1a2b3c4d5e";
 const TENANTS = [TENANT_A, TENANT_B];
 const TENANT_ADMINISTRATION: GrantSubjectKey = "tenant_admin";
-
-const TENANT_ADMIN_CAPABILITIES: ReadonlyArray<string> = [
-  "imports.commit",
-  "payments.manage_account",
-  "people.erase",
-  "people.manage_members",
-  "safety.restrict_publication",
-  "sites.manage",
-];
 
 function hatAt(index: number): Hat {
   const hat = HATS[index];
@@ -725,17 +720,27 @@ type InactiveHistory = {
   at: number;
   off: Array<boolean>;
   first: number;
+  spelling: number;
 };
+
+const NOT_ACTIVE: ReadonlyArray<unknown> = [false, undefined, null, 0, ""];
+const SUSPENDED = 0;
+const NO_FLAG = 1;
+
+const activeFlagOf = (source: GrantSource): unknown =>
+  source.kind === "assignment" ? source.isActive : source.active;
 
 function planInactive(history: InactiveHistory): ContextPlan {
   const local = localEntries(history);
   const forced = history.first % local.length;
   const entries = local.map((entry, index): Entry => {
     const active = !(history.off[index] === true || index === forced);
-    const source: GrantSource =
-      entry.source.kind === "assignment"
-        ? { ...entry.source, isActive: active }
-        : { ...entry.source, active };
+    const flag = active
+      ? true
+      : NOT_ACTIVE[(history.spelling + index) % NOT_ACTIVE.length];
+    const source = (entry.source.kind === "assignment"
+      ? { ...entry.source, isActive: flag }
+      : { ...entry.source, active: flag }) as unknown as GrantSource;
     return { source, subject: entry.subject, applies: active };
   });
   return planOf(history.tenant, entries);
@@ -745,6 +750,7 @@ const INACTIVE_ROW = "an inactive assignment";
 const INACTIVE_GRANT = "an inactive named grant";
 const INACTIVE_WOULD_ADD = "an inactive source that would add a capability";
 const NOTHING_ACTIVE = "no active source";
+const NOT_SAID_ACTIVE = "a source whose active flag is not a boolean";
 
 function inactiveStates(plan: ContextPlan): Array<string> {
   const off = plan.entries.filter((entry) => !entry.applies);
@@ -757,6 +763,9 @@ function inactiveStates(plan: ContextPlan): Array<string> {
       : []),
     ...(wouldAdd(plan) ? [INACTIVE_WOULD_ADD] : []),
     ...(plan.entries.some((entry) => entry.applies) ? [] : [NOTHING_ACTIVE]),
+    ...(off.some((entry) => activeFlagOf(entry.source) !== false)
+      ? [NOT_SAID_ACTIVE]
+      : []),
   ];
 }
 
@@ -767,6 +776,7 @@ const inactiveHistories: fc.Arbitrary<InactiveHistory> = fc.record({
   at: fc.integer({ min: 0, max: 2 }),
   off: fc.array(fc.boolean(), { minLength: 3, maxLength: 3 }),
   first: fc.integer({ min: 0, max: 2 }),
+  spelling: fc.integer({ min: 0, max: NOT_ACTIVE.length - 1 }),
 });
 
 const checkInactive = withinAllowed("resolved", "active authority");
@@ -775,17 +785,23 @@ oracleProperty({
   id: "capabilities.resolve.inactive-source-adds-nothing",
   law: {
     statement:
-      "For every context holding an inactive assignment or named grant, resolution either refuses or grants exactly what its active sources grant: the inactive source adds nothing.",
+      "For every context holding an assignment or named grant that is not active, whether suspended or carrying no active flag at all, resolution either refuses or grants exactly what its active sources grant: the source that is not active adds nothing.",
     authority: [ADR_0227_ACTIVE_ROW, ADR_0210_APPLICABLE].join("\n"),
     limits:
-      "Refusal and resolving only the active sources are both allowed; no specific error code is asserted. The active flag is generated as true or false only, as its type says; a non-boolean flag is not generated. Subtract-only floors are downstream of this resolver; the bundle table is trusted; getter-mutating inputs are not generated.",
+      "Refusal and resolving only the active sources are both allowed; no specific error code is asserted. A source that is not active carries false, no flag, null, 0 or the empty string. A truthy flag that is not the boolean true (1, a non-empty string) is not generated: accepted text does not decide how such a value is read. Subtract-only floors are downstream of this resolver; the bundle table is trusted; getter-mutating inputs are not generated.",
   },
   owns: ["capabilities/effective-capabilities.ts#resolveEffectiveCapabilities"],
   histories: {
     arbitrary: inactiveHistories,
     runs: 40,
     fixedSeeds: [20261204],
-    states: [INACTIVE_ROW, INACTIVE_GRANT, INACTIVE_WOULD_ADD, NOTHING_ACTIVE],
+    states: [
+      INACTIVE_ROW,
+      INACTIVE_GRANT,
+      INACTIVE_WOULD_ADD,
+      NOTHING_ACTIVE,
+      NOT_SAID_ACTIVE,
+    ],
     constructed: [
       {
         name: INACTIVE_ROW,
@@ -796,6 +812,7 @@ oracleProperty({
           admins: 0,
           off: [false, false, false],
           first: 0,
+          spelling: SUSPENDED,
         }),
       },
       {
@@ -808,6 +825,20 @@ oracleProperty({
           at: 1,
           off: [false, false, false],
           first: 0,
+          spelling: SUSPENDED,
+        }),
+      },
+      {
+        name: NOT_SAID_ACTIVE,
+        enters: [INACTIVE_GRANT, INACTIVE_WOULD_ADD, NOT_SAID_ACTIVE],
+        build: (generated): InactiveHistory => ({
+          ...generated,
+          hat: FINANCE,
+          admins: 1,
+          at: 1,
+          off: [false, false, false],
+          first: 0,
+          spelling: NO_FLAG,
         }),
       },
     ],
@@ -822,6 +853,13 @@ oracleProperty({
       name: "a resolver that counts a suspended tenant administration",
       law: "active authority",
       history: { constructed: INACTIVE_GRANT },
+      corrupt: (trace, plan) =>
+        replaceAt(trace, "resolved", unionOf(subjectsOf(plan.entries))),
+    },
+    {
+      name: "a resolver that reads a missing active flag as active",
+      law: "active authority",
+      history: { constructed: NOT_SAID_ACTIVE },
       corrupt: (trace, plan) =>
         replaceAt(trace, "resolved", unionOf(subjectsOf(plan.entries))),
     },
@@ -1708,14 +1746,13 @@ const resolveAssignment = (
 
 const owedForAssignment = (history: AssignmentCase): ReadonlyArray<Outcome> => {
   const hat = hatAt(history.hat);
-  return [
-    unionOf([
-      subjectOfHat(hat),
-      ...(history.flagged && hat.role === "staff"
-        ? [TENANT_ADMINISTRATION]
-        : []),
-    ]),
-  ];
+  const bundles = unionOf([
+    subjectOfHat(hat),
+    ...(history.flagged && hat.role === "staff" ? [TENANT_ADMINISTRATION] : []),
+  ]);
+  return history.flagged && hat.role !== "staff"
+    ? [bundles, REFUSED]
+    : [bundles];
 };
 
 const checkAssignment = withinAllowed("resolved", "the hat's bundles");
@@ -1731,7 +1768,7 @@ oracleProperty({
       SPEC_SENSITIVE_ACTIONS,
     ].join("\n"),
     limits:
-      'Every legal hat (donor, missionary and the five staff sub-roles) across two valid tenant identifiers, with isTenantAdmin generated as boolean false or true only (non-boolean truthy values such as "false" are not generated: accepted text does not decide runtime coercion on a boolean flag, and today\'s code uses truthiness). A staff row with staffRole null is excluded because no accepted text decides whether it holds donor_care, nothing or a refusal. The bundle table is trusted and not judged; in particular this law does not say who should hold contributions.run_refunds, contributions.use_provider_actions or contributions.approve_corrections. Return order, freezing and SQL parity are not asserted.',
+      'Every legal hat (donor, missionary and the five staff sub-roles) across two valid tenant identifiers, with isTenantAdmin generated as boolean false or true only (non-boolean truthy values such as "false" are not generated: accepted text does not decide runtime coercion on a boolean flag, and today\'s code uses truthiness). A donor or missionary row carrying the flag may also be refused: the accepted text forbids the elevation and does not say whether such a row is refused or its flag ignored. A staff row with staffRole null is excluded because no accepted text decides whether it holds donor_care, nothing or a refusal. The bundle table is trusted and not judged; in particular this law does not say who should hold contributions.run_refunds, contributions.use_provider_actions or contributions.approve_corrections. Return order, freezing and SQL parity are not asserted.',
   },
   owns: [
     "capabilities/effective-capabilities.ts#resolveAssignmentCapabilities",
@@ -2257,166 +2294,58 @@ oracleProperty({
   ],
 });
 
-type MissionaryCase = {
-  readonly name: string;
-  readonly flagged: boolean;
-  readonly tenantId: string;
-};
+type DefaultHolder = (hat: Hat, administers: boolean) => boolean;
 
-const missionaryCases: ReadonlyArray<MissionaryCase> = TENANTS.flatMap(
-  (tenantId) => {
-    const suffix = tenantId === TENANT_A ? "" : " in uuid tenant";
-    return [
-      { name: `member:missionary${suffix}`, flagged: false, tenantId },
-      {
-        name: `member:missionary with the tenant administrator flag${suffix}`,
-        flagged: true,
-        tenantId,
-      },
-    ];
-  },
-);
+const tenantAdministrator: DefaultHolder = (_hat, administers) => administers;
+const everyStaffSubRole: DefaultHolder = (hat) => hat.role === "staff";
 
-function missionaryStates(history: MissionaryCase): Array<string> {
-  return [
-    ...(history.flagged ? [FLAG_ON_MEMBER] : []),
-    ...(history.tenantId === TENANT_B ? [UUID_TENANT] : []),
-  ];
-}
+const DEFAULT_HOLDERS: ReadonlyArray<readonly [string, DefaultHolder]> = [
+  ["care.access", (hat) => hat.staffRole === "member_care"],
+  ["imports.commit", tenantAdministrator],
+  ["partners.add", (hat) => hat.role === "missionary"],
+  ["payments.manage_account", tenantAdministrator],
+  ["people.erase", tenantAdministrator],
+  ["people.manage_members", tenantAdministrator],
+  ["safety.restrict_publication", tenantAdministrator],
+  ["sites.manage", tenantAdministrator],
+  ["updates.review", everyStaffSubRole],
+  ["web_studio.edit", everyStaffSubRole],
+  [
+    "web_studio.publish",
+    (hat, administers) => hat.staffRole === "development" || administers,
+  ],
+];
 
-type PartnersOutcome =
-  { readonly partnersAdd: boolean } | { readonly refused: string };
-
-function partnersOf(outcome: Outcome): PartnersOutcome {
-  return "granted" in outcome
-    ? { partnersAdd: outcome.granted.includes("partners.add") }
-    : outcome;
-}
-
-const resolvePartnersAdd = (
-  history: MissionaryCase,
-  observe: (checkpoint: string, value: unknown) => void,
-) =>
-  observe(
-    "partners",
-    partnersOf(
-      outcomeOf(() =>
-        resolveAssignmentCapabilities({
-          assignmentId: "assignment-1",
-          tenantId: history.tenantId,
-          membershipRole: "missionary",
-          staffRole: null,
-          isTenantAdmin: history.flagged,
-        }),
-      ),
-    ),
+const heldBy = (hat: Hat, administers: boolean): Array<string> =>
+  DEFAULT_HOLDERS.filter(([, isHolder]) => isHolder(hat, administers)).map(
+    ([capability]) => capability,
   );
 
-const owedPartnersAdd = (): ReadonlyArray<PartnersOutcome> => [
-  { partnersAdd: true },
-];
+type HeldOutcome =
+  { readonly held: ReadonlyArray<string> } | { readonly refused: string };
 
-const checkPartnersAdd = withinAllowed("partners", "missionary partners");
-
-oracleProperty({
-  id: "capabilities.partners.missionary-holds-partners-add",
-  law: {
-    statement:
-      "For every missionary assignment, with or without the tenant administrator flag, partners.add is granted.",
-    authority: ADR_0210_PARTNERS_ADD,
-    limits:
-      "Missionary assignments across two valid tenant identifiers, flag on and off. The expected answer is stated directly from ADR-0210 without reading the bundle table. ADR-0210 names member:missionary as the holder of partners.add without stating that no other role may hold it, so this law asserts only that member:missionary holds partners.add and does not constrain other hats.",
-  },
-  owns: [
-    "capabilities/effective-capabilities.ts#resolveAssignmentCapabilities",
-  ],
-  histories: {
-    enumerated: missionaryCases,
-    states: [FLAG_ON_MEMBER, UUID_TENANT],
-  },
-  label: labelCase,
-  model: owedPartnersAdd,
-  reached: missionaryStates,
-  driver: resolvePartnersAdd,
-  check: checkPartnersAdd,
-  calibrations: [
-    {
-      name: "a missionary assignment that lost partners.add",
-      law: "missionary partners",
-      history: { enumerated: "member:missionary" },
-      corrupt: (trace) => replaceAt(trace, "partners", { partnersAdd: false }),
-    },
-  ],
-});
-
-type TenantAdminBoundaryCase = {
-  readonly name: string;
-  readonly hat: number;
-  readonly flagged: boolean;
-};
-
-const tenantAdminBoundaryCases: ReadonlyArray<TenantAdminBoundaryCase> = [
-  ...HAT_INDEXES.filter((index) => hatAt(index).role === "staff").map(
-    (index) => ({
-      name: `${subjectOfHat(hatAt(index))} with the tenant administrator flag`,
-      hat: index,
-      flagged: true,
-    }),
-  ),
-  ...HAT_INDEXES.filter((index) => hatAt(index).role !== "staff").flatMap(
-    (index) => {
-      const subject = subjectOfHat(hatAt(index));
-      return [
-        { name: subject, hat: index, flagged: false },
-        {
-          name: `${subject} with the tenant administrator flag`,
-          hat: index,
-          flagged: true,
-        },
-      ];
-    },
-  ),
-];
-
-function tenantAdminBoundaryStates(
-  history: TenantAdminBoundaryCase,
-): Array<string> {
-  const hat = hatAt(history.hat);
-  return [
-    ...(history.flagged && hat.role === "staff" ? [FLAG_ON_STAFF] : []),
-    ...(history.flagged && hat.role !== "staff" ? [FLAG_ON_MEMBER] : []),
-    ...(history.flagged && hat.staffRole === "member_care"
-      ? [FLAG_ON_CARE]
-      : []),
-  ];
-}
-
-type TenantAdminOutcome =
-  | { readonly grantedTenantAdmin: ReadonlyArray<string> }
-  | { readonly refused: string };
-
-function tenantAdminOf(outcome: Outcome): TenantAdminOutcome {
+function heldOf(outcome: Outcome): HeldOutcome {
   return "granted" in outcome
     ? {
-        grantedTenantAdmin: TENANT_ADMIN_CAPABILITIES.filter((capability) =>
-          outcome.granted.includes(capability),
+        held: DEFAULT_HOLDERS.map(([capability]) => capability).filter(
+          (capability) => outcome.granted.includes(capability),
         ),
       }
     : outcome;
 }
 
-const resolveTenantAdministration = (
-  history: TenantAdminBoundaryCase,
+const resolveDefaultHolders = (
+  history: AssignmentCase,
   observe: (checkpoint: string, value: unknown) => void,
 ) => {
   const hat = hatAt(history.hat);
   observe(
-    "tenantAdmin",
-    tenantAdminOf(
+    "held",
+    heldOf(
       outcomeOf(() =>
         resolveAssignmentCapabilities({
           assignmentId: "assignment-1",
-          tenantId: TENANT_A,
+          tenantId: history.tenantId,
           membershipRole: hat.role,
           staffRole: hat.staffRole,
           isTenantAdmin: history.flagged,
@@ -2426,69 +2355,98 @@ const resolveTenantAdministration = (
   );
 };
 
-const owedTenantAdministration = (
-  history: TenantAdminBoundaryCase,
-): ReadonlyArray<TenantAdminOutcome> => {
+const owedDefaultHolders = (
+  history: AssignmentCase,
+): ReadonlyArray<HeldOutcome> => {
   const hat = hatAt(history.hat);
-  return hat.role === "staff" && history.flagged
-    ? [{ grantedTenantAdmin: [...TENANT_ADMIN_CAPABILITIES] }]
-    : [{ grantedTenantAdmin: [] }];
+  const held = { held: heldBy(hat, history.flagged && hat.role === "staff") };
+  return history.flagged && hat.role !== "staff" ? [held, REFUSED] : [held];
 };
 
-const checkTenantAdministration = withinAllowed(
-  "tenantAdmin",
-  "tenant administration boundary",
-);
+const checkDefaultHolders = withinAllowed("held", "default holders");
 
 oracleProperty({
-  id: "capabilities.holders.tenant-administration-on-staff-admins-never-members",
+  id: "capabilities.holders.default-holders-exactly",
   law: {
     statement:
-      "For every assignment of a legal staff sub-role carrying the tenant administrator flag, all six ADR-0210 tenant-administration capabilities (imports.commit, payments.manage_account, people.erase, people.manage_members, safety.restrict_publication, sites.manage) are granted, and for every donor or missionary assignment, with or without the flag, none of those six capabilities is granted.",
+      "For every assignment of a legal hat, with or without the tenant administrator flag, each of the eleven capabilities that ADR-0210 lists with default holders is granted exactly when the assignment is one of the holders listed for it.",
     authority: [
+      ADR_0210_HOLDER_LIST,
       ADR_0210_TENANT_ADMIN_A,
+      ADR_0210_STAFF_CONTENT,
       ADR_0210_TENANT_ADMIN_B,
+      ADR_0210_PARTNERS_ADD,
       ADR_0227_BUNDLES,
       SPEC_ROLE_SCOPED_NO_ADMIN,
       SPEC_ROLE_SCOPED_MISSION_CONTROL,
     ].join("\n"),
     limits:
-      "Checks the six ADR-0210 tenant-administration capabilities directly without reading the bundle table on every legal staff sub-role carrying isTenantAdmin true and on donor and missionary assignments with isTenantAdmin false and true. Non-admin staff rows (isTenantAdmin false) and unspecialized staff (staffRole: null) are excluded because ADR-0210 names tenant administrator as the default holder without explicitly stating that no other staff sub-role may hold them, and no accepted text decides unspecialized staff. Disputed contribution capabilities (contributions.run_refunds, contributions.use_provider_actions, contributions.approve_corrections) are not asserted.",
+      "The seven legal hats (donor, missionary and the five staff sub-roles) in two tenants, flag on and off. The expected holders are written from ADR-0210 and do not read the bundle table: the six tenant-administration capabilities and web_studio.publish on a staff row carrying the flag, web_studio.publish also on the development sub-role, web_studio.edit and updates.review on every staff sub-role, care.access on the member-care sub-role, partners.add on a missionary. A donor or missionary row carrying the flag may also be refused: the accepted text forbids the elevation and does not say whether such a row is refused or its flag ignored. A staff row with no sub-role is left out (#2990). The law covers the default grants of the selected assignment only: subtract-only floors, resource and purpose checks and Phase 12 configurable grants are outside it. It says nothing about a capability outside the eleven, in particular the contribution capabilities (#2983). That each list names every default holder is a reading of ADR-0210; the companion file records the ruling and its reasons.",
   },
   owns: [
     "capabilities/effective-capabilities.ts#resolveAssignmentCapabilities",
   ],
   histories: {
-    enumerated: tenantAdminBoundaryCases,
-    states: [FLAG_ON_STAFF, FLAG_ON_MEMBER, FLAG_ON_CARE],
+    enumerated: assignmentCases,
+    states: [FLAG_ON_STAFF, FLAG_ON_MEMBER, FLAG_ON_CARE, UUID_TENANT],
   },
   label: labelCase,
-  model: owedTenantAdministration,
-  reached: tenantAdminBoundaryStates,
-  driver: resolveTenantAdministration,
-  check: checkTenantAdministration,
+  model: owedDefaultHolders,
+  reached: assignmentStates,
+  driver: resolveDefaultHolders,
+  check: checkDefaultHolders,
   calibrations: [
     {
-      name: "a donor assignment that receives tenant administration",
-      law: "tenant administration boundary",
+      name: "a donor that can add partners",
+      law: "default holders",
       history: { enumerated: "member:donor" },
+      corrupt: (trace) => replaceAt(trace, "held", { held: ["partners.add"] }),
+    },
+    {
+      name: "a missionary that lost partners.add",
+      law: "default holders",
+      history: { enumerated: "member:missionary" },
+      corrupt: (trace) => replaceAt(trace, "held", { held: [] }),
+    },
+    {
+      name: "finance staff without the flag that can erase people",
+      law: "default holders",
+      history: { enumerated: "staff:finance" },
       corrupt: (trace) =>
-        replaceAt(trace, "tenantAdmin", {
-          grantedTenantAdmin: [...TENANT_ADMIN_CAPABILITIES],
+        replaceAt(trace, "held", {
+          held: ["people.erase", "updates.review", "web_studio.edit"],
+        }),
+    },
+    {
+      name: "an HR row that can publish",
+      law: "default holders",
+      history: { enumerated: "staff:hr" },
+      corrupt: (trace) =>
+        replaceAt(trace, "held", {
+          held: ["updates.review", "web_studio.edit", "web_studio.publish"],
         }),
     },
     {
       name: "a staff tenant administrator that lost people.erase",
-      law: "tenant administration boundary",
+      law: "default holders",
       history: {
         enumerated: "staff:finance with the tenant administrator flag",
       },
       corrupt: (trace) =>
-        replaceAt(trace, "tenantAdmin", {
-          grantedTenantAdmin: TENANT_ADMIN_CAPABILITIES.filter(
+        replaceAt(trace, "held", {
+          held: heldBy(hatAt(FINANCE), true).filter(
             (capability) => capability !== "people.erase",
           ),
         }),
+    },
+    {
+      name: "a donor row that the flag made an administrator",
+      law: "default holders",
+      history: {
+        enumerated: "member:donor with the tenant administrator flag",
+      },
+      corrupt: (trace) =>
+        replaceAt(trace, "held", { held: heldBy(hatAt(DONOR), true) }),
     },
   ],
 });

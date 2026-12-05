@@ -4,9 +4,9 @@
 
 The promise that a request's capabilities come only from the grant sources that
 apply to it: the active sources of its own tenant, under one assignment, with
-tenant overrides dormant, through the bundle table, while keeping sealed care,
-widening approval, missionary partner creation and tenant-administration
-boundaries independent of that table. It owns `resolveEffectiveCapabilities` and
+tenant overrides dormant, through the bundle table, while judging sealed care,
+widening approval and the default holders ADR-0210 lists without reading that
+table. It owns `resolveEffectiveCapabilities` and
 `resolveAssignmentCapabilities` in `capabilities/effective-capabilities.ts`.
 
 ## The contract at a glance
@@ -40,7 +40,13 @@ resolveAssignmentCapabilities({
   membershipRole: "donor",
   staffRole: null,
   isTenantAdmin: false,
-}); // → no tenant-administration capabilities
+}); // → none of the eleven capabilities ADR-0210 lists with default holders
+resolveAssignmentCapabilities({
+  tenantId: "a",
+  membershipRole: "staff",
+  staffRole: "finance",
+  isTenantAdmin: false,
+}); // → of those eleven, exactly web_studio.edit and updates.review
 ```
 
 ## Where it is easy to get wrong
@@ -63,8 +69,12 @@ requests. And trusting the bundle table alone misses mistakes in the table
 itself: tenant administration feels like a superset of every staff hat, yet it
 must not bring `care.access` or `permissions.approve_widening`; an unspecialized
 staff row (`staffRole: null`) must not leak `care.access` or
-`permissions.approve_widening`; `member:missionary` must hold `partners.add`;
-and limited-role member rows must never hold tenant-administration capabilities.
+`permissions.approve_widening`; and each capability ADR-0210 lists with
+default holders goes to those holders and to no one else. A donor who can add
+partners, or finance staff who can erase people, is a mistake in the table that
+a law built on the table cannot see. A source that carries no `active` flag at
+all is not an active source either, and a resolver that only looks for `false`
+lets it through.
 
 ## Laws
 
@@ -75,9 +85,9 @@ and limited-role member rows must never hold tenant-administration capabilities.
   tenant, including a single foreign assignment alone and a non-string tenant
   that coerces under loose equality, adds nothing; resolution refuses or grants
   what the tenant's own sources grant.
-- `capabilities.resolve.inactive-source-adds-nothing`: an inactive assignment
-  or named grant adds nothing; resolution refuses or grants what the active
-  sources grant.
+- `capabilities.resolve.inactive-source-adds-nothing`: an assignment or named
+  grant that is not active, whether suspended or carrying no active flag, adds
+  nothing; resolution refuses or grants what the active sources grant.
 - `capabilities.resolve.second-assignment-grants-nothing`: a context with more
   than one assignment grants nothing at all.
 - `capabilities.resolve.unknown-subject-grants-nothing`: a role, sub-role or
@@ -101,19 +111,16 @@ and limited-role member rows must never hold tenant-administration capabilities.
 - `capabilities.widening.no-holder-until-phase-12`:
   `permissions.approve_widening` has no holder across all legal hats and
   unspecialized staff, with or without tenant administration.
-- `capabilities.partners.missionary-holds-partners-add`: every missionary
-  assignment holds `partners.add`.
-- `capabilities.holders.tenant-administration-on-staff-admins-never-members`:
-  every legal staff sub-role carrying the tenant administrator flag holds all
-  six ADR-0210 tenant-administration capabilities, and donor and missionary
-  assignments hold none of them.
+- `capabilities.holders.default-holders-exactly`: each of the eleven
+  capabilities ADR-0210 lists with default holders is granted to an assignment
+  exactly when the assignment is one of the holders listed for it.
 
 The authority is ADR-0210 (code registry and bundles are authoritative; only
 applicable sources inside one tenant context; unrelated memberships never union;
 reserved tenant overrides remain dormant; `care.access` on member-care;
-`permissions.approve_widening` has no holder until Phase 12; `partners.add` on
-`member:missionary`; the six tenant-administration capabilities on tenant
-administrator), ADR-0227 (authority is one active row; more than one row passes
+`permissions.approve_widening` has no holder until Phase 12; the default
+holders of the eleven capabilities added on 2026-11-17 and 2026-11-26),
+ADR-0227 (authority is one active row; more than one row passes
 no check; a request that names no tenant gets nothing; tenant administration is
 a flag on a staff membership), `identity-and-access` (tenant isolation;
 sensitive actions resolve from role, sub-role and memberships) and
@@ -148,20 +155,24 @@ capability that no applicable grant gave it, or loses a ratified grant.
   union without the override.
 - `owedForAssignment` owes the hat's subject, plus the tenant administrator
   subject only when the row is staff and carries the flag.
-- `owedCare`, `owedNoWideningApproval`, `owedPartnersAdd` and
-  `owedTenantAdministration` do not read the bundle table at all: each derives
-  its expected capabilities directly from the cited accepted clauses, and
-  `owedCare` and `owedNoWideningApproval` also allow refusal on unspecialized
-  staff (`staffRole: null`).
+- `owedCare`, `owedNoWideningApproval` and `owedDefaultHolders` do not read the
+  bundle table at all: each derives its expected capabilities directly from the
+  cited accepted clauses. `owedDefaultHolders` keeps the eleven capabilities
+  with one rule each (the tenant administrator, every staff sub-role, or the
+  one hat the ADR names) and owes exactly those whose rule the assignment
+  meets. `owedCare` and `owedNoWideningApproval` also allow refusal on
+  unspecialized staff (`staffRole: null`). `owedForAssignment` and
+  `owedDefaultHolders` also allow refusal for a donor or missionary row that
+  carries the flag.
 
 For the union, foreign, inactive, multi-assignment, unknown-subject,
 dormant-override and hat-and-flag laws, the bundle table
 (`ROLE_DEFAULT_BUNDLES`, `CAPABILITY_BUNDLES`) and the capability registry
 (`CAPABILITY_REGISTRY`) are imported as data that ADR-0210 makes authoritative,
-so those models trust them and do not judge them. The four holder-and-denial
-laws (`care.access`, `permissions.approve_widening`, `partners.add`, and the
-six tenant-administration capabilities) judge the resolved output directly from
-accepted text without reading the bundle table.
+so those models trust them and do not judge them. The three holder-and-denial
+laws (`care.access`, `permissions.approve_widening` and the default holders)
+judge the resolved output directly from accepted text without reading the
+bundle table.
 
 ## Histories
 
@@ -178,9 +189,11 @@ accepted text without reading the bundle table.
   empty tenant, a non-string tenant, a foreign source that would add a
   capability, only foreign sources, and a single foreign assignment alone; a
   constructed history reaches each.
-- `inactiveHistories` marks at least one source inactive. `inactiveStates`
+- `inactiveHistories` marks at least one source as not active and writes its
+  flag as `false`, missing, `null`, `0` or the empty string. `inactiveStates`
   reports an inactive assignment, an inactive named grant, an inactive source
-  that would add a capability, and no active source.
+  that would add a capability, no active source, and a source whose flag is not
+  a boolean; a constructed history reaches the last with a missing flag.
 - `rowsHistories` draws two or three assignments of any hats, with or without
   tenant administration. `rowsStates` reports the same hat twice, a staff row
   beside a member row, three rows, and rows with tenant administration.
@@ -202,7 +215,8 @@ accepted text without reading the bundle table.
   tenant administration.
 - `assignmentCases` enumerates every legal hat with the flag off and on across
   two tenant identifiers; `assignmentStates` reports the flag on a staff row,
-  on a member row, on the member-care row and a UUID tenant identifier.
+  on a member row, on the member-care row and a UUID tenant identifier. The
+  hat-and-flag law and the default-holders law both run every one of them.
 - `invalidAssignmentCases` enumerates invalid `SelectedAssignment` values with
   empty, missing or non-string tenants, member rows carrying staff sub-roles,
   and unknown, retired or non-string roles and sub-roles;
@@ -211,28 +225,21 @@ accepted text without reading the bundle table.
   unspecialized staff (`staffRole: null`) with the flag off and on;
   `assignmentWithUnspecializedStates` reports unspecialized staff and each flag
   position.
-- `missionaryCases` enumerates missionary assignments with the flag off and on
-  across two tenant identifiers; `missionaryStates` reports the flag on a member
-  row and a UUID tenant identifier.
-- `tenantAdminBoundaryCases` enumerates every legal staff sub-role with the
-  tenant administrator flag on and both member hats with the flag off and on;
-  `tenantAdminBoundaryStates` reports each flag position.
 
 ## Driver and check
 
 `resolveContext`, `resolveUntypedContext` and `resolveWithOverride` call
 `resolveEffectiveCapabilities` once; `resolveAssignment`,
-`resolveUntypedAssignment`, `resolveCare`, `resolveWideningApproval`,
-`resolvePartnersAdd` and `resolveTenantAdministration` call
-`resolveAssignmentCapabilities` once. Each records the capabilities returned
+`resolveUntypedAssignment`, `resolveCare`, `resolveWideningApproval` and
+`resolveDefaultHolders` call `resolveAssignmentCapabilities` once. Each records the capabilities returned
 (sorted or projected to the law's capability set) or the name of the error
 thrown, so an unexpected crash is an observation the check rejects.
 
 `checkUnion`, `checkForeign`, `checkInactive`, `checkRows`, `checkUnknown`,
 `checkNoTenant`, `checkDormantOverride`, `checkAssignment`,
-`checkInvalidAssignment`, `checkCare`, `checkWideningApproval`,
-`checkPartnersAdd` and `checkTenantAdministration` accept the observation only
-when it equals a member of the model's allowed set. A refusal must be a
+`checkInvalidAssignment`, `checkCare`, `checkWideningApproval` and
+`checkDefaultHolders` accept the observation only when it equals a member of
+the model's allowed set. A refusal must be a
 `CapabilityResolutionError`; any other error is a violation, and no specific
 error code is asserted. A duplicate capability shows in the sorted list and
 fails the exact union.
@@ -240,7 +247,8 @@ fails the exact union.
 The calibrations plant plausible defects for every law: dropping a named grant,
 repeating a shared capability, unioning a foreign source, comparing tenants
 without case, skipping the tenant check on assignments, comparing tenants with
-loose inequality, counting a suspended tenant administration, unioning two
+loose inequality, counting a suspended tenant administration, reading a
+missing active flag as active, unioning two
 hats, keeping only the first row, falling back to the donor-care bundle,
 crashing on a prototype name, granting under an empty tenant, applying an
 override array or revoke object, ignoring the tenant administrator flag or
@@ -248,23 +256,33 @@ honouring it on a donor row, substituting a fallback tenant or granting a donor
 row's sub-role on an assignment, giving care access to tenant administration or
 unspecialized staff or losing it on member care, granting
 `permissions.approve_widening` to tenant administration or unspecialized staff,
-dropping `partners.add` from a missionary, and giving tenant administration to
-a donor or dropping `people.erase` from a staff tenant administrator.
+giving `partners.add` to a donor or taking it from a missionary, letting
+finance staff erase people or an HR row publish, dropping `people.erase` from a
+staff tenant administrator, and letting the flag make a donor an administrator.
 
 ## Limits
 
 - The bundle table and the registry are trusted for the union, isolation,
   liveness, single-assignment, unknown-subject, dormant-override and
-  hat-and-flag laws; only `care.access`, `permissions.approve_widening`,
-  `partners.add`, and the six ADR-0210 tenant-administration capabilities are
-  judged directly from accepted text. No law says who holds
-  `contributions.run_refunds`, `contributions.use_provider_actions` or
-  `contributions.approve_corrections`: accepted texts disagree there.
-- ADR-0210 names `member:missionary` as the holder of `partners.add` without
-  saying no other role may hold it, and names tenant administrator as the
-  default holder of the six tenant-administration capabilities without saying no
-  other staff sub-role may hold them; those laws stay narrowed to what accepted
-  text decides.
+  hat-and-flag laws; only `care.access`, `permissions.approve_widening` and the
+  eleven capabilities ADR-0210 lists with default holders are judged directly
+  from accepted text. No law says who holds any other capability. For
+  `contributions.run_refunds`, `contributions.use_provider_actions` and
+  `contributions.approve_corrections` accepted texts disagree (#2983).
+- ADR-0210 lists each of the eleven capabilities "with their default holders".
+  The default-holders law reads each list as complete: a hat the list does not
+  name does not hold the capability by default. Two readers disagreed about
+  that, so the reading was put to an independent ruling on 2026-12-05. It held
+  that the lists are complete. The amendment answers who holds each capability
+  by default; it names both holders where two are meant
+  (`web_studio.publish`); each later capability has been recorded as an
+  amendment with its holder; and the bundle table agrees with the lists hat for
+  hat. A new default holder therefore needs an amendment to ADR-0210 and a
+  change to `DEFAULT_HOLDERS` together. The ruling leaves a staff row with no
+  sub-role outside the law.
+- A donor or missionary row that carries the tenant administrator flag may be
+  refused or resolved without the flag. The accepted text forbids the
+  elevation and does not choose between the two.
 - Subtract-only floors (Legal Entity, purpose and field-projection floors) are
   applied downstream of this resolver and are not established here.
 - A `tenant_admin` named grant beside a `donor` or `missionary` assignment row
@@ -280,19 +298,27 @@ a donor or dropping `people.erase` from a staff tenant administrator.
   accepts them despite ADR-0227 ("A request that names no tenant returns
   nothing.").
 - A staff row whose `staffRole` is `null` is excluded from the union,
-  unknown-subject, hat-and-flag, invalid-assignment and tenant-administration
-  laws because no accepted text decides whether it holds `donor_care`, nothing
-  or a refusal. It is included in the `care.access` and
+  unknown-subject, hat-and-flag, invalid-assignment and default-holders laws
+  because no accepted text decides whether it holds `donor_care`, nothing or a
+  refusal (#2990). It is included in the `care.access` and
   `permissions.approve_widening` laws (where refusal is also allowed, and
   granting either capability is forbidden).
 - Refusal and resolving only the applicable sources (or returning an empty list)
   are both accepted for foreign, inactive, multi-assignment, unknown-subject,
   no-tenant, dormant-override and invalid-assignment cases; no specific error
   code is part of any law.
-- `isActive`, `active` and `isTenantAdmin` are generated as booleans only
-  (non-boolean truthy values such as `"false"` on `isTenantAdmin` are not
-  generated: accepted text does not decide runtime coercion on boolean flags,
-  and today's `resolveAssignmentCapabilities` uses truthiness).
+- `isTenantAdmin` is generated as a boolean only (a truthy value that is not
+  `true`, such as `"false"`, is not generated: accepted text does not decide
+  runtime coercion on boolean flags, and today's
+  `resolveAssignmentCapabilities` uses truthiness). `isActive` and `active` are
+  `true` for an active source and `false`, missing, `null`, `0` or the empty
+  string for one that is not; a truthy value that is not `true` is not
+  generated.
+- The four generated properties run 40 histories each. At 100 the gap check's
+  work budget (100,000 evaluations of changed code, summed over the file's
+  tests) stopped three surviving changes and reported them as noticed by its
+  built-in "bounded work" law. The run count is kept where every change is
+  judged by a law of this file. Core's gap gate fails on such a cut.
 - A non-object `SelectedAssignment` and inputs whose getters mutate fields
   between reads are not generated.
 - An explicit, audited self-assignment of `staff:member_care` and Phase 12
