@@ -1508,8 +1508,13 @@ describe.skipIf(!ADMIN_URL)(
           )
         ).error,
       ).toMatchObject({ code: "42501" });
-      expect(await asRole("postgres", move, [row!.id, other.tenant])).toEqual({
-        rows: [],
+      expect(
+        await asRole("postgres", move + " RETURNING tenant_id", [
+          row!.id,
+          other.tenant,
+        ]),
+      ).toEqual({
+        rows: [{ tenant_id: other.tenant }],
         code: null,
       });
       expect(await inboundRows(mail.emailId)).toEqual([row]);
