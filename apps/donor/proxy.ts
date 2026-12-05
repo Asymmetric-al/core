@@ -32,6 +32,7 @@ import {
 } from "./lib/release-admission";
 import {
   carriesNameGeneration,
+  isCatchAllOnlyPath,
   isGuestGivingOpen,
   isUnroutedReservedPath,
   resolveDonorPath,
@@ -125,6 +126,7 @@ async function organizationName(request: NextRequest) {
   if (isPublicReleaseAdmissionOn()) {
     return admitOnOrganizationName(cleaned, host, resolved.pathname, onPaths);
   }
+  if (isCatchAllOnlyPath(resolved.pathname)) return frontNotFound();
   const name = await lookUpVerifiedName(host, "website");
   if (name.kind === "unavailable") return verifiedNameUnavailable();
   if (name.kind !== "admitted") return frontNotFound();

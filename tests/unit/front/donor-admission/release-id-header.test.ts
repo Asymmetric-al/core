@@ -82,7 +82,7 @@ describe.each([
         vi.stubEnv("CORE_SERVE_UNDER_PATHS", paths);
       });
 
-      it.each(["/", "/about-us", "/privacy", "/api/health"])(
+      it.each(["/privacy", "/terms", "/help/about", "/api/health"])(
         "%s is forwarded without it",
         async (path) => {
           const res = await donorModule.proxy(

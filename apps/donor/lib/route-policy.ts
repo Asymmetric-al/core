@@ -23,6 +23,28 @@ export const DONOR_ROUTED_FIRST_SEGMENTS = [
   "terms",
 ] as const;
 
+export const DONOR_CODE_ROUTE_PATHS = [
+  "/checkout",
+  "/cookies",
+  "/donor-dashboard",
+  "/donor-dashboard/feed",
+  "/donor-dashboard/history",
+  "/donor-dashboard/pledges",
+  "/donor-dashboard/settings",
+  "/donor-dashboard/wallet",
+  "/forgot-password",
+  "/forgot-password/callback",
+  "/forgot-password/reset",
+  "/help/about",
+  "/login",
+  "/no-access",
+  "/privacy",
+  "/register",
+  "/terms",
+] as const;
+
+export const DONOR_CODE_ROUTE_PREFIXES = ["/api/", "/auth/"] as const;
+
 export const DONOR_EXEMPT_PATHS = [
   "/api/health",
   "/api/health/migrations",
@@ -180,6 +202,13 @@ export function isUnroutedReservedPath(pathname: string): boolean {
 export function isCodeOwnedPath(pathname: string): boolean {
   return (DONOR_ROUTED_FIRST_SEGMENTS as readonly string[]).includes(
     publicPageFirstSegment(pathname),
+  );
+}
+
+export function isCatchAllOnlyPath(pathname: string): boolean {
+  return (
+    !(DONOR_CODE_ROUTE_PATHS as readonly string[]).includes(pathname) &&
+    !DONOR_CODE_ROUTE_PREFIXES.some((prefix) => pathname.startsWith(prefix))
   );
 }
 

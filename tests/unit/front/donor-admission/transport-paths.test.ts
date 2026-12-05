@@ -185,7 +185,7 @@ describe("on: Next.js App Router transport paths", () => {
     }
   });
 
-  it("on bare-b refuses root and /about-us segment prefetch paths after the lookup and /login segment prefetch before it", async () => {
+  it("on bare-b refuses root and /about-us segment prefetch paths with no lookup while releases are off, /privacy's after the lookup and /login's before it", async () => {
     state.userId = USER_D;
     state.rows = [D_A, D_B];
     for (const p of [
@@ -200,8 +200,15 @@ describe("on: Next.js App Router transport paths", () => {
         `bare-b ${p}`,
       );
       expect(state.sessionReads, p).toBe(0);
-      expect(state.lookups, p).toEqual([BARE_B]);
+      expect(state.lookups, p).toEqual([]);
     }
+
+    state.lookups = [];
+    await expectRefused(
+      await donorModule.proxy(donorRequest(BARE_B, segPath("/privacy"))),
+      "bare-b /privacy segment",
+    );
+    expect(state.lookups).toEqual([BARE_B]);
 
     state.userId = null;
     state.lookups = [];
@@ -312,17 +319,17 @@ describe("on: Next.js App Router transport paths", () => {
     state.lookups = [];
     state.sessionReads = 0;
     await expectRefused(
-      await donorModule.proxy(donorRequest(BARE_B, `/index${rscSuffix}`)),
-      `bare-b /index${rscSuffix}`,
+      await donorModule.proxy(donorRequest(BARE_B, `/privacy${rscSuffix}`)),
+      `bare-b /privacy${rscSuffix}`,
     );
     expect(state.sessionReads).toBe(0);
     expect(state.lookups).toEqual([BARE_B]);
 
-    const siteIndexRsc = await donorModule.proxy(
-      donorRequest(SITE_A, `/index${rscSuffix}`),
+    const sitePrivacyRsc = await donorModule.proxy(
+      donorRequest(SITE_A, `/privacy${rscSuffix}`),
     );
-    expect(siteIndexRsc.headers.get("x-middleware-next")).toBe("1");
-    expect(forwarded(siteIndexRsc, NAME)).toBe(TA);
+    expect(sitePrivacyRsc.headers.get("x-middleware-next")).toBe("1");
+    expect(forwarded(sitePrivacyRsc, NAME)).toBe(TA);
 
     for (const bad of [
       `/admin${rscSuffix}`,

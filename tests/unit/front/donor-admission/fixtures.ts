@@ -168,11 +168,11 @@ export function resetOnMode(state: AdmissionState) {
 }
 
 export const REFUSED_PROBES: Array<[string, string, Init]> = [
-  ["a page", "/", {}],
-  ["an RSC request", "/", { headers: { rsc: "1" } }],
+  ["a page", "/privacy", {}],
+  ["an RSC request", "/privacy", { headers: { rsc: "1" } }],
   [
     "a prefetch",
-    "/about-us",
+    "/terms",
     { headers: { "next-router-prefetch": "1", purpose: "prefetch" } },
   ],
   ["an API GET", "/api/profile", {}],
