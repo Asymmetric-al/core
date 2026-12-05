@@ -3,11 +3,11 @@
   "reviewedAt": "2026-12-01",
   "baselineCommit": "c4d36cb029121641b8882237632d0d6da434049e",
   "counts": {
-    "canonical": 192,
-    "runtimePerClient": 271,
+    "canonical": 193,
+    "runtimePerClient": 272,
     "lockEntries": 231,
     "outcomes": {
-      "current": 67,
+      "current": 68,
       "excluded": 1,
       "retained-snapshot": 5,
       "unresolved": 7,
@@ -7038,6 +7038,42 @@
             "OpenSpec @fission-ai/openspec@2.3.0 source, Core overlay and pinned CLI. Use read-only Apply context; grade only the selected task, requirement and scenario scope and keep technical verdicts separate from archive acceptance."
           ],
           "method": "Trusted repository formatter and explicit Core compatibility review; no imported scripts executed."
+        }
+      ]
+    },
+    {
+      "name": "oracles",
+      "status": "current",
+      "ownership": "canonical",
+      "authorship": "Core-authored adapter or router",
+      "source": "Asymmetric-al/core",
+      "importedRef": null,
+      "examinedRef": null,
+      "sourcePath": "docs/ai/skills/oracles/SKILL.md",
+      "rawSkillHash": null,
+      "lockHash": null,
+      "entrypointHash": "e140a2fe23bd811e329274a34cdc0c1a4393517d8b6731f1c5e06ed587d9c553",
+      "treeHash": "8809e7e3a49311c0bd4541b700ed5d37227dd3d310d608ad2db76aef9fefb867",
+      "license": {
+        "identifier": null,
+        "status": "not-established-in-this-review",
+        "noticeFiles": []
+      },
+      "adaptations": [
+        "Core-authored router to the skills that ship inside the installed @tanstack/oracles release. No upstream text is copied, so there is no vendored payload and no lock entry; Core's differences from the upstream method live in docs/ai/rules/oracles.md."
+      ],
+      "evidence": "docs/ai/skills/oracles/references/upstream.md",
+      "reviewEvidence": [
+        {
+          "kind": "Core-source-owned-contract",
+          "path": "docs/ai/skills/oracles/SKILL.md",
+          "entrypointSha256": "e140a2fe23bd811e329274a34cdc0c1a4393517d8b6731f1c5e06ed587d9c553",
+          "authority": [
+            "AGENTS.md",
+            "docs/ai/rules/oracles.md",
+            "package.json"
+          ],
+          "claim": "Source ownership and installed-contract retention; tests/unit/docs/oracles-skill.test.ts checks the route table and the recorded release against the installed package. No external freshness claim."
         }
       ]
     },
