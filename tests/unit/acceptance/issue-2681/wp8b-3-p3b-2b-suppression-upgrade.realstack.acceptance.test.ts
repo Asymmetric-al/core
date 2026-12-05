@@ -4,7 +4,7 @@ import { readdirSync } from "node:fs";
 import path from "node:path";
 
 import pg from "pg";
-import { expect, it } from "vitest";
+import { afterAll, beforeAll, expect, it } from "vitest";
 
 import { evaluateEmailConsentRecord } from "../../../../packages/api/src/email/consent";
 import {
@@ -18,50 +18,79 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   () => expect(ADMIN_URL).toBeTruthy(),
 );
 
+const name = "p3f-upgrade-" + randomUUID();
+const directory = path.resolve("supabase/migrations");
+const files = readdirSync(directory)
+  .filter((file) => /^\d{14}_.+\.sql$/.test(file))
+  .sort();
+const expand = files.indexOf("20261218010000_wp8b_3_p3b_2b_event_path.sql");
+const fileArgs = (from: number, to: number) =>
+  files.slice(from, to).flatMap((file) => ["-f", path.join(directory, file)]);
+let databaseUrl = "";
+let created = false;
+
+function run(...args: string[]) {
+  const { connection, env } = psqlConnection(databaseUrl);
+  const result = spawnSync(
+    process.env.PSQL_BIN || "psql",
+    [connection, "-Xq", "-v", "ON_ERROR_STOP=1", ...args],
+    { encoding: "utf8", env },
+  );
+  if (result.error) throw result.error;
+  if (result.status !== 0) throw new Error(result.stderr);
+}
+
+beforeAll(async () => {
+  if (!ADMIN_URL) return;
+  expect(isLoopbackDatabaseUrl(ADMIN_URL)).toBe(true);
+  const url = new URL(ADMIN_URL);
+  url.pathname = "/" + name;
+  databaseUrl = url.href;
+  const foundation = files.indexOf("20260214090000_foundation_1_schema.sql");
+  expect(foundation).toBeGreaterThanOrEqual(0);
+  expect(expand).toBeGreaterThan(foundation);
+  const admin = new pg.Client({ connectionString: ADMIN_URL });
+  await admin.connect();
+  try {
+    await admin.query('CREATE DATABASE "' + name + '"');
+    created = true;
+  } finally {
+    await admin.end();
+  }
+  const historyOptions = ["-c", "SET synchronous_commit = off"];
+  run(
+    ...historyOptions,
+    "-f",
+    path.resolve("scripts/sql/supabase-compat-bootstrap.sql"),
+    ...fileArgs(0, foundation),
+  );
+  run(
+    ...historyOptions,
+    "--single-transaction",
+    ...fileArgs(foundation, foundation + 1),
+  );
+  run(...historyOptions, ...fileArgs(foundation + 1, expand));
+}, 240_000);
+
+afterAll(async () => {
+  if (!created) return;
+  const admin = new pg.Client({ connectionString: ADMIN_URL });
+  await admin.connect();
+  try {
+    await admin.query('DROP DATABASE IF EXISTS "' + name + '"');
+  } finally {
+    await admin.end();
+  }
+});
+
 it.runIf(ADMIN_URL)(
   "the first event-path migration commits all readable suppressions together",
   async () => {
-    const admin = new pg.Client({ connectionString: ADMIN_URL });
-    const name = "p3f-upgrade-" + randomUUID();
-    const url = new URL(ADMIN_URL);
-    url.pathname = "/" + name;
-    const locker = new pg.Client({ connectionString: url.href });
-    const reader = new pg.Client({ connectionString: url.href });
-    expect(isLoopbackDatabaseUrl(url.href)).toBe(true);
-    const { connection, env } = psqlConnection(url.href);
-    const run = (...args: string[]) => {
-      const result = spawnSync(
-        process.env.PSQL_BIN || "psql",
-        [connection, "-Xq", "-v", "ON_ERROR_STOP=1", ...args],
-        { encoding: "utf8", env },
-      );
-      if (result.error) throw result.error;
-      if (result.status !== 0) throw new Error(result.stderr);
-    };
-    const directory = path.resolve("supabase/migrations");
-    const files = readdirSync(directory)
-      .filter((file) => /^\d{14}_.+\.sql$/.test(file))
-      .sort();
-    const fileArgs = (from: number, to: number) =>
-      files
-        .slice(from, to)
-        .flatMap((file) => ["-f", path.join(directory, file)]);
-    const foundation = files.indexOf("20260214090000_foundation_1_schema.sql");
-    const expand = files.indexOf("20261218010000_wp8b_3_p3b_2b_event_path.sql");
-    expect(foundation).toBeGreaterThanOrEqual(0);
-    expect(expand).toBeGreaterThan(foundation);
-    const a = randomUUID(),
-      b = randomUUID();
-    await admin.connect();
+    const locker = new pg.Client({ connectionString: databaseUrl });
+    const reader = new pg.Client({ connectionString: databaseUrl });
+    const a = randomUUID();
+    const b = randomUUID();
     try {
-      await admin.query('CREATE DATABASE "' + name + '"');
-      run(
-        "-f",
-        path.resolve("scripts/sql/supabase-compat-bootstrap.sql"),
-        ...fileArgs(0, foundation),
-      );
-      run("--single-transaction", ...fileArgs(foundation, foundation + 1));
-      run(...fileArgs(foundation + 1, expand));
       await reader.connect();
       await locker.connect();
       await reader.query(
@@ -167,7 +196,7 @@ it.runIf(ADMIN_URL)(
         ["first@example.invalid", "marketing"],
       ] as const) {
         const answer = await evaluateEmailConsentRecord({
-          supabaseAdmin: serviceClient(url.href) as never,
+          supabaseAdmin: serviceClient(databaseUrl) as never,
           tenantId: a,
           email,
           messageType,
@@ -177,12 +206,6 @@ it.runIf(ADMIN_URL)(
     } finally {
       await locker.end();
       await reader.end();
-      try {
-        await admin.query('DROP DATABASE IF EXISTS "' + name + '"');
-      } finally {
-        await admin.end();
-      }
     }
   },
-  120_000,
 );
