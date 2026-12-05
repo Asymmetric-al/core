@@ -71,6 +71,10 @@ DECLARE
   v_target TEXT;
   v_now TIMESTAMPTZ := pg_catalog.clock_timestamp();
   v_evidence RECORD;
+  v_receipt_event RECORD;
+  v_receipt_failed BOOLEAN := false;
+  v_receipt_reason TEXT;
+  v_receipt_changed BOOLEAN := false;
 BEGIN
   SELECT l.* INTO v_row FROM public.email_send_logs AS l
    WHERE l.id = p_log AND l.tenant_id = p_tenant AND l.resend_message_id = v_message FOR UPDATE;
@@ -92,6 +96,23 @@ BEGIN
               e.occurred_at DESC, (e.event_type <> 'email.failed') DESC, e.id
      LIMIT 1;
     IF FOUND THEN
+      IF v_row.staged_gift_id IS NOT NULL AND
+         v_evidence.event_type IN ('email.bounced', 'email.suppressed', 'email.complained') THEN
+        -- A terminal bounce retains the receipt state reached before it.
+        SELECT e.event_type, e.occurred_at,
+               CASE WHEN pg_catalog.jsonb_typeof(e.raw_event #> '{data,failed,reason}') = 'string'
+                    THEN e.raw_event #>> '{data,failed,reason}' END AS failure_reason
+          INTO v_receipt_event
+          FROM public.email_events AS e
+         WHERE e.tenant_id = p_tenant AND e.resend_message_id = v_message
+           AND e.occurred_at < v_evidence.occurred_at
+           AND e.event_type IN ('email.failed', 'email.delivered', 'email.opened', 'email.clicked')
+         ORDER BY e.occurred_at DESC, (e.event_type <> 'email.failed') DESC, e.id
+         LIMIT 1;
+        v_receipt_failed := FOUND AND v_receipt_event.event_type = 'email.failed';
+        v_receipt_reason := COALESCE(CASE WHEN v_receipt_event.occurred_at = v_occurred THEN v_reason END,
+                                     v_receipt_event.failure_reason);
+      END IF;
       v_reason := CASE WHEN v_evidence.event_type = 'email.failed' THEN
         COALESCE(CASE WHEN v_evidence.occurred_at = v_occurred THEN v_reason END, v_evidence.failure_reason)
         ELSE private.mail_reason_tokens(v_evidence.bounce_reason) END;
@@ -122,14 +143,8 @@ BEGIN
        SET status = 'failed', error_code = 'email.failed', error_message = v_reason
      WHERE l.id = v_row.id
     RETURNING l.* INTO v_row;
-    IF v_row.staged_gift_id IS NOT NULL THEN
-      UPDATE public.staged_gifts AS g
-         SET receipt_status = 'failed', receipt_send_log_id = v_row.id,
-             last_error_code = 'email.failed', last_error_message = v_reason,
-             updated_at = v_now
-       WHERE g.tenant_id = v_row.tenant_id AND g.id = v_row.staged_gift_id
-         AND (g.receipt_send_log_id = v_row.id OR g.receipt_send_log_id IS NULL);
-    END IF;
+    v_receipt_failed := true;
+    v_receipt_reason := v_reason;
   ELSIF v_target = 'sent' AND v_row.status IN ('pending', 'submitting', 'unknown', 'failed')
      AND (v_row.error_code IS DISTINCT FROM 'email.failed' OR
           (v_type IN ('email.delivered', 'email.opened', 'email.clicked') AND NOT EXISTS (
@@ -165,7 +180,20 @@ BEGIN
     RETURNING l.* INTO v_row;
   END IF;
 
-  RETURN (v_row.status, v_row.error_code) IS DISTINCT FROM (v_initial_status, v_initial_code);
+  IF v_receipt_failed AND v_row.staged_gift_id IS NOT NULL THEN
+    UPDATE public.staged_gifts AS g
+       SET receipt_status = 'failed', receipt_send_log_id = v_row.id,
+           last_error_code = 'email.failed',
+           last_error_message = CASE WHEN v_receipt_reason COLLATE pg_catalog."C" ~ '^[a-z][a-z0-9_]{0,63}$'
+                                     THEN v_receipt_reason END,
+           updated_at = v_now
+     WHERE g.tenant_id = v_row.tenant_id AND g.id = v_row.staged_gift_id
+       AND (g.receipt_send_log_id = v_row.id OR g.receipt_send_log_id IS NULL)
+       AND (g.receipt_status, g.receipt_send_log_id, g.last_error_code)
+           IS DISTINCT FROM ('failed', v_row.id, 'email.failed');
+    v_receipt_changed := FOUND;
+  END IF;
+  RETURN v_receipt_changed OR (v_row.status, v_row.error_code) IS DISTINCT FROM (v_initial_status, v_initial_code);
 END;
 $$;
 
@@ -734,7 +762,13 @@ BEGIN
   ), results AS MATERIALIZED (
     SELECT f.events, CASE
       WHEN l.id IS NULL OR l.status IN ('not_sent', 'suppressed') THEN NULL
-      WHEN l.status IN ('bounced', 'complained') OR l.error_code = 'email.failed' THEN false
+      WHEN l.error_code = 'email.failed' THEN false
+      WHEN l.status IN ('bounced', 'complained') AND NOT EXISTS (
+        SELECT 1 FROM public.staged_gifts AS g
+         WHERE g.tenant_id = l.tenant_id AND g.id = l.staged_gift_id
+           AND (g.receipt_send_log_id = l.id OR g.receipt_send_log_id IS NULL)
+           AND g.receipt_status IS DISTINCT FROM 'failed'
+      ) THEN false
       ELSE private.mail_delivery_apply_status(l.tenant_id, l.id, l.resend_message_id,
              'email.failed', f.occurred_at, NULL)
     END AS changed
