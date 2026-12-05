@@ -230,6 +230,31 @@ describe.skipIf(!ADMIN_URL)(
       return { worker, run };
     }
 
+    it("keeps the staged gift private until its fixture lookup succeeds", async () => {
+      const observer = new pg.Client({ connectionString: ADMIN_URL });
+      await observer.connect();
+      const harness = await import("./wp8a-rest2a-harness");
+      const lookup = harness.giftOf;
+      let visible: number | null = null;
+      const observed = vi
+        .spyOn(harness, "giftOf")
+        .mockImplementationOnce(async (client, donation) => {
+          visible = (
+            await observer.query(
+              "SELECT id FROM public.staged_gifts WHERE donation_id = $1",
+              [donation],
+            )
+          ).rowCount;
+          return lookup(client, donation);
+        });
+      try {
+        await scenario(4400, async () => expect(visible).toBe(0));
+      } finally {
+        observed.mockRestore();
+        await observer.end();
+      }
+    });
+
     it("(a) a first failure that is not transient takes approval's locks before it counts: a session that holds the donation and then asks for the gift, in approval's order, meets no deadlock, and the gift is held", () =>
       scenario(4200, async ({ id, donation, w, s }) => {
         const { worker, run } = await pausedRun(w, id);
