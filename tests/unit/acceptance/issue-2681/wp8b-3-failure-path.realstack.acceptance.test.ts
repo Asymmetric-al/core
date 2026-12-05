@@ -487,6 +487,53 @@ describe.skipIf(!ADMIN_URL)(
         }),
     );
 
+    it.each([
+      { caller: "1200ms", budget: 1200 },
+      { caller: "5s", budget: 3000 },
+    ])(
+      "shares one recovery lock budget with lock_timeout $caller",
+      ({ caller, budget }) =>
+        scenario(4800, async ({ fx, donation, id, w, s }) => {
+          const before = await giftOf(db, donation);
+          await w.query("SELECT set_config('lock_timeout', $1, false)", [
+            caller,
+          ]);
+          await s.query("BEGIN");
+          await s.query(
+            "SELECT id FROM public.tenants WHERE id = $1 FOR UPDATE",
+            [fx.A.tenant],
+          );
+          await db.query("BEGIN");
+          await db.query(
+            "SELECT tenant_id FROM public.contribution_approval_policies WHERE tenant_id = $1 FOR UPDATE",
+            [fx.A.tenant],
+          );
+          const { run } = await cancelBlockedPost(w, id);
+          // Each blocker releases within one budget. Together their waits exceed it.
+          const part = Math.floor(budget * 0.65);
+          await s.query("SELECT pg_sleep($1)", [part / 1000]);
+          await s.query("COMMIT");
+          await db.query("SELECT pg_sleep($1)", [part / 1000]);
+          await db.query("COMMIT");
+          expect(await finish(w, run)).toEqual(
+            expect.stringMatching(/^55P03 /),
+          );
+          expect(await giftOf(db, donation)).toEqual(before);
+          expect(await failuresOf(id)).toEqual([]);
+          expect(await holdsOf(db, id)).toEqual([]);
+
+          await prepare(w, id, "40001", false);
+          expect((await w.query(AUTO_POST, [id])).rows[0]!.r).toMatchObject({
+            outcome: "failed",
+            failed_runs: 1,
+          });
+          expect(
+            (await w.query("SHOW lock_timeout")).rows[0]!.lock_timeout,
+          ).toBe(caller);
+          await w.query("COMMIT");
+        }),
+    );
+
     it("(F3) a hold a person has already resolved is not written again: a run whose post failed before an auto_post_failed hold was recorded and resolved ends held with nothing recorded", () =>
       scenario(4500, async ({ fx, financeA, id, donation, w, s }) => {
         await prepare(w, id, "40001", false);
