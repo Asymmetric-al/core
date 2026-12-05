@@ -412,11 +412,24 @@ export const EVE_NOTIFICATION_EXPIRY_BUDGET_MS = 20_000;
 
 const EVE_NOTIFICATION_EXPIRY_PAGE_MAX = 1_999;
 
-type RpcAnswer = { data: unknown; error: { message: string } | null };
+type RpcAnswer = {
+  data: unknown;
+  error: { message: string; code?: string } | null;
+};
+
+export function refusesEveRun(error: { message: string; code?: string }) {
+  return (
+    error.code === "PGRST202" ||
+    error.code === "42883" ||
+    (error.code === "42501" && /permission denied/iu.test(error.message))
+  );
+}
+
+class EveOrganizationMismatch extends Error {}
 
 async function askOnceMore(ask: () => PromiseLike<RpcAnswer>) {
   const first = await ask();
-  return first.error ? ask() : first;
+  return first.error && !refusesEveRun(first.error) ? ask() : first;
 }
 
 function askClaim(supabaseAdmin: AdminSupabaseClient, notificationId: string) {
@@ -447,7 +460,9 @@ function readClaim(
     answer.notification_id !== notificationId ||
     record.id !== notificationId
   )
-    throw new Error("Notification claim answered for another organization.");
+    throw new EveOrganizationMismatch(
+      "Notification claim answered for another organization.",
+    );
   if (answer.delivery_seconds_left !== undefined) {
     record.deliveryWindow = {
       secondsLeft: answer.delivery_seconds_left,
@@ -480,6 +495,7 @@ export type EveNotificationClaimRun = {
   failed: EveNotificationClaimFailure[];
   records: EveNotificationRecord[];
   skipped: number;
+  refusal?: string;
 };
 
 export async function claimDueEveNotificationRecords(input: {
@@ -499,6 +515,10 @@ export async function claimDueEveNotificationRecords(input: {
       return askClaim(input.supabaseAdmin, anchor.id);
     });
     if (answer.error) {
+      if (refusesEveRun(answer.error)) {
+        run.refusal = answer.error.message;
+        break;
+      }
       run.failed.push({
         notificationId: anchor.id,
         reason: answer.error.message,
@@ -515,6 +535,10 @@ export async function claimDueEveNotificationRecords(input: {
       if (reading.kind === "claimed") run.records.push(reading.record);
       else if (reading.kind === "gone") run.skipped += 1;
     } catch (readError) {
+      if (readError instanceof EveOrganizationMismatch) {
+        run.refusal = readError.message;
+        break;
+      }
       run.failed.push({
         notificationId: anchor.id,
         reason:
@@ -560,6 +584,11 @@ export async function expireEveNotificationRecords(input: {
   let attempted = 0;
   let busy = 0;
   const run = { expired: 0, failed: 0, skipped: 0 };
+  const failures: EveNotificationClaimFailure[] = [];
+  const fail = (notificationId: string, reason: string) => {
+    run.failed += 1;
+    failures.push({ notificationId, reason });
+  };
   for (const anchor of anchors) {
     if (now() - startedAt >= budgetMs) break;
     const answer = await askOnceMore(
@@ -570,12 +599,13 @@ export async function expireEveNotificationRecords(input: {
     );
     attempted += 1;
     if (answer.error) {
-      run.failed += 1;
+      if (refusesEveRun(answer.error)) throw new Error(answer.error.message);
+      fail(anchor.id, answer.error.message);
       continue;
     }
     const outcome = expireAnswerSchema.safeParse(answer.data);
     if (!outcome.success) {
-      run.failed += 1;
+      fail(anchor.id, "Notification expiry answer was not readable.");
       continue;
     }
     if ("outcome" in outcome.data) {
@@ -585,10 +615,8 @@ export async function expireEveNotificationRecords(input: {
     if (
       outcome.data.tenant_id !== anchor.tenant_id ||
       outcome.data.notification_id !== anchor.id
-    ) {
-      run.failed += 1;
-      continue;
-    }
+    )
+      throw new Error("Notification expiry answered for another organization.");
     if (outcome.data.busy) {
       busy += 1;
       run.skipped += 1;
@@ -599,6 +627,7 @@ export async function expireEveNotificationRecords(input: {
   return {
     listed: anchors.length,
     ...run,
+    failures,
     remaining:
       listed.length > page ||
       attempted < anchors.length ||
@@ -610,6 +639,7 @@ export async function expireEveNotificationRecords(input: {
 export type EveNotificationExpiryRun = {
   expired: number;
   failed: number;
+  failures: EveNotificationClaimFailure[];
   listed: number;
   remaining: boolean;
   skipped: number;

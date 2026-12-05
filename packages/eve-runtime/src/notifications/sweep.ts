@@ -30,11 +30,14 @@ export async function runEveNotificationSweep() {
   const { getAdminClient } = await import("@asym/database/supabase/admin");
   const admin = getAdminClient();
   if (!admin.client) throw new Error("Eve notification store is unavailable.");
-  const { failed: claimFailures, records } =
-    await claimDueEveNotificationRecords({
-      limit: 50,
-      supabaseAdmin: admin.client,
-    });
+  const {
+    failed: claimFailures,
+    records,
+    refusal,
+  } = await claimDueEveNotificationRecords({
+    limit: 50,
+    supabaseAdmin: admin.client,
+  });
   if (claimFailures.length > 0) {
     console.warn(
       `[eve/notifications] ${claimFailures.length} notification claims failed: ${claimFailures
@@ -115,6 +118,7 @@ export async function runEveNotificationSweep() {
       }).catch(() => undefined);
     }
   }
+  if (refusal) throw new Error(`Eve notification sweep stopped: ${refusal}`);
   return {
     claimed: records.length,
     completed: delivered,

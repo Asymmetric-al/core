@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import {
   expireEveNotificationRecords,
+  refusesEveRun,
   type EveNotificationExpiryRun,
 } from "../notifications/store";
 
@@ -12,7 +13,15 @@ export const EVE_RETENTION_STEP_BUDGET_MS = 20_000;
 const ARTIFACT_PAGE_MAX = 499;
 const RECORD_PAGE_MAX = 1_999;
 
-type RpcAnswer = { data: unknown; error: { message: string } | null };
+type RpcAnswer = {
+  data: unknown;
+  error: { message: string; code?: string } | null;
+};
+
+function refuseRunOn(answer: RpcAnswer) {
+  if (answer.error && refusesEveRun(answer.error))
+    throw new Error(answer.error.message);
+}
 
 const unknownAnchorSchema = z
   .object({ outcome: z.literal("unknown_anchor") })
@@ -117,6 +126,7 @@ export type EveRetentionRun = {
   notificationRecords: EveNotificationExpiryRun | null;
   launchManifests: number | null;
   failedSteps: EveRetentionRunStep[];
+  stepErrors: Partial<Record<EveRetentionRunStep, string>>;
 };
 
 function pageOf(limit: number, max: number) {
@@ -125,7 +135,7 @@ function pageOf(limit: number, max: number) {
 
 async function askOnceMore(ask: () => PromiseLike<RpcAnswer>) {
   const first = await ask();
-  return first.error ? ask() : first;
+  return first.error && !refusesEveRun(first.error) ? ask() : first;
 }
 
 function call(
@@ -177,6 +187,7 @@ export async function expireEveReplayArtifacts(input: {
         p_artifact_id: anchor.id,
       }),
     );
+    refuseRunOn(claim);
     const claimed = claim.error
       ? null
       : claimAnswerSchema.safeParse(claim.data);
@@ -191,10 +202,10 @@ export async function expireEveReplayArtifacts(input: {
     if (
       claimed.data.tenant_id !== anchor.tenant_id ||
       claimed.data.artifact_id !== anchor.id
-    ) {
-      step.failed += 1;
-      continue;
-    }
+    )
+      throw new Error(
+        "Retention artifact claim answered for another organization.",
+      );
     if (!claimed.data.claimed) {
       step.skipped += 1;
       if (claimed.data.busy) busy += 1;
@@ -215,17 +226,18 @@ export async function expireEveReplayArtifacts(input: {
         { p_artifact_id: anchor.id },
       ),
     );
+    refuseRunOn(report);
     const reported = report.error
       ? null
       : artifactReportSchema.safeParse(report.data);
-    if (
-      !reported?.success ||
-      "outcome" in reported.data ||
-      reported.data.tenant_id !== anchor.tenant_id
-    ) {
+    if (!reported?.success || "outcome" in reported.data) {
       step.failed += 1;
       continue;
     }
+    if (reported.data.tenant_id !== anchor.tenant_id)
+      throw new Error(
+        "Retention artifact report answered for another organization.",
+      );
     if (!removed) {
       if (reported.data.released) step.released += 1;
       continue;
@@ -280,6 +292,7 @@ export async function expireEveRetentionRecords(input: {
           : { p_run_summary_id: anchor.id },
       ),
     );
+    refuseRunOn(answer);
     const parsed = answer.error
       ? null
       : recordAnswerSchema.safeParse(answer.data);
@@ -294,10 +307,10 @@ export async function expireEveRetentionRecords(input: {
     const echoed = auditEvent
       ? parsed.data.audit_event_id
       : parsed.data.run_summary_id;
-    if (parsed.data.tenant_id !== anchor.tenant_id || echoed !== anchor.id) {
-      step.failed += 1;
-      continue;
-    }
+    if (parsed.data.tenant_id !== anchor.tenant_id || echoed !== anchor.id)
+      throw new Error(
+        "Retention record expiry answered for another organization.",
+      );
     if (parsed.data.expired) step.expired += 1;
     else if (parsed.data.referenced) step.referenced += 1;
     else {
@@ -348,12 +361,17 @@ export async function runEveRetentionSteps(input: {
   supabaseAdmin: AdminSupabaseClient;
 }): Promise<EveRetentionRun> {
   const failedSteps: EveRetentionRunStep[] = [];
+  const stepErrors: Partial<Record<EveRetentionRunStep, string>> = {};
   const attempt = async <T>(
     step: EveRetentionRunStep,
     run: () => Promise<T>,
     failed: (value: T) => boolean = () => false,
   ): Promise<T | null> => {
-    const value = await run().catch(() => null);
+    const value = await run().catch((error: unknown) => {
+      stepErrors[step] =
+        error instanceof Error ? error.message : "The step failed.";
+      return null;
+    });
     if (value === null || failed(value)) failedSteps.push(step);
     return value;
   };
@@ -397,5 +415,6 @@ export async function runEveRetentionSteps(input: {
     notificationRecords,
     launchManifests: manifests,
     failedSteps,
+    stepErrors,
   };
 }
