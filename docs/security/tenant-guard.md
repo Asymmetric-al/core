@@ -409,7 +409,7 @@ A unit guard in `tests/unit/scripts/tenant-rls-catalog-scan-time.test.ts` lists,
 - the three unit files that read the query's text may name it, but may hold no query call, no export, no import of a database driver or of the psql runner, and no psql program name;
 - any other file that names it fails the guard.
 
-A name put together at run time is not seen.
+A name put together at run time is not seen, as by any guard that reads text; such a miss costs a slow test, not a hole, since the gate reads the database the same way however the query is sent.
 
 JIT is off because the query's estimated cost passes every JIT threshold. On a migrated database, Postgres 17 then spent about 12 of its 15 seconds compiling some 1,300 expressions before it read a catalog of a few thousand rows. `set local` lasts only for the transaction the statement runs in. Sent alone, through psql or node-postgres, that is the statement's own implicit transaction. Sent inside an open transaction, as most real-database tests do, it lasts until that transaction ends or rolls back to an earlier savepoint. So no pooled connection keeps it. The answer is the same byte for byte with JIT on or off.
 
@@ -421,7 +421,7 @@ Two recursions follow qualified calls: `policy_fn_reach` and the tenant helpers'
 
 The full pattern then cannot match. Its only alternations sit inside groups, so every match contains the function's name. The two name tests come first, and the body test sits inside their `THEN` arm, since PostgreSQL evaluates a `CASE`'s arms in order. So a name that is not plain never reaches the body test, where it would be read as a pattern of its own. Names that are not plain go through the full pattern as before.
 
-The full pattern reads the function's name as a pattern too, as it did before AL-2675. A dot in a quoted name matches any character. A bracket or a `$` can hide the call. A `(` or an unbalanced `[` makes the query fail. `tests/unit/acceptance/issue-2675/no-super-admin-gate.realstack.acceptance.test.ts` pins the answers for a dot, a bracket and a `$`.
+The full pattern takes the schema and function names as they are written in a body (a double quote doubled, every character but a letter, a digit or `_` escaped), so a name with a `$`, a dot, a bracket, a backslash or a parenthesis is matched as itself, quoted or, where that is legal, unquoted; `tests/unit/acceptance/issue-2675/no-super-admin-gate.realstack.acceptance.test.ts` proves each on a real database.
 
 It fails with a stable code when:
 
