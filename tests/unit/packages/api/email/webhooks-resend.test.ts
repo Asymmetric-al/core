@@ -1140,7 +1140,13 @@ describe("api/email/webhooks/resend", () => {
   it("acknowledges a stored inbound event when other senders refuse the same handoff under every outcome write of its own refused send", async () => {
     const tenantId = "11111111-1111-4111-8111-111111111111";
     tenantSettingsIlikeMock.mockResolvedValueOnce({
-      data: [{ tenant_id: tenantId, default_from_email: "noreply@one.org" }],
+      data: [
+        {
+          tenant_id: tenantId,
+          default_from_email: "noreply@one.org",
+          inbound_domain_proven: "one.org",
+        },
+      ],
       error: null,
     });
     const ledger = await vi.importActual<typeof LedgerModule>(
