@@ -36,6 +36,7 @@ import {
   signInAccountKey,
   signInClientAddress,
 } from "./sign-in-answers";
+import { endUnsentLink, mailNotSent } from "./unsent-link";
 import { typedMailbox } from "../email/address";
 import {
   deliverAuthMail,
@@ -193,39 +194,49 @@ async function issueAndSend(issue: AddressChangeIssue): Promise<string> {
       expectedEpoch: issue.expectedEpoch,
     });
     if (!issued) return "not-issued";
-    if (
-      !(await extendLinkIssuanceLease(
-        issue.currentEmail,
-        lease,
-        SEND_LEASE_SECONDS,
-      ))
-    )
-      return "lease-lost";
-    const urlOf = (side: typeof current) =>
-      `${linkOrigin(issued.host)}${issue.basePath}/auth/link/${side.link.selector}#v1.${side.verifier}`;
-    const statuses = [
-      (
-        await deliverAuthMail(
-          toCurrent,
-          addressChangeCurrentMail(issue.sender.fromName, urlOf(current)),
-        )
-      ).status,
-    ];
-    if (deliverNew && issued.deliverNew)
-      statuses.push(
-        (
-          await deliverAuthMail(
-            toNew,
-            addressChangeNewMail(issue.sender.fromName, urlOf(fresh)),
-          )
-        ).status,
+    const mailsNew = deliverNew && issued.deliverNew;
+    let askedCurrent = false;
+    let askedNew = false;
+    try {
+      if (
+        !(await extendLinkIssuanceLease(
+          issue.currentEmail,
+          lease,
+          SEND_LEASE_SECONDS,
+        ))
+      )
+        return "lease-lost";
+      const urlOf = (side: typeof current) =>
+        `${linkOrigin(issued.host)}${issue.basePath}/auth/link/${side.link.selector}#v1.${side.verifier}`;
+      askedCurrent = true;
+      const toCurrentMail = await deliverAuthMail(
+        toCurrent,
+        addressChangeCurrentMail(issue.sender.fromName, urlOf(current)),
       );
-    if (statuses.every((status) => status === "sent")) return "sent";
-    return statuses.every(
-      (status) => status === "sent" || status === "suppressed",
-    )
-      ? "suppressed"
-      : "send-failed";
+      const currentUnsent = mailNotSent(toCurrentMail);
+      if (currentUnsent) await endUnsentLink(current.link, "address_change");
+      const statuses = [toCurrentMail.status];
+      if (mailsNew && !currentUnsent) {
+        askedNew = true;
+        const toNewMail = await deliverAuthMail(
+          toNew,
+          addressChangeNewMail(issue.sender.fromName, urlOf(fresh)),
+        );
+        if (mailNotSent(toNewMail))
+          await endUnsentLink(fresh.link, "address_change");
+        statuses.push(toNewMail.status);
+      }
+      if (statuses.every((status) => status === "sent")) return "sent";
+      return statuses.every(
+        (status) => status === "sent" || status === "suppressed",
+      )
+        ? "suppressed"
+        : "send-failed";
+    } finally {
+      if (!askedCurrent) await endUnsentLink(current.link, "address_change");
+      if (mailsNew && !askedNew)
+        await endUnsentLink(fresh.link, "address_change");
+    }
   } finally {
     try {
       await releaseLinkIssuanceLease(issue.currentEmail, lease);
