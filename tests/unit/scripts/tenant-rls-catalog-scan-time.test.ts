@@ -1,5 +1,7 @@
+import { execFileSync } from "node:child_process";
 import {
   chmodSync,
+  existsSync,
   mkdtempSync,
   readFileSync,
   rmSync,
@@ -7,16 +9,71 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 import { afterAll, describe, expect, it } from "vitest";
 
 import {
   TENANT_RLS_CATALOG_SQL,
+  queryTenantRlsCatalog,
   runTenantRlsCatalogGate,
 } from "../../../scripts/verify/tenant-rls-catalog.mjs";
 
 const temporary = mkdtempSync(path.join(tmpdir(), "catalog-gate-jit-"));
 afterAll(() => rmSync(temporary, { recursive: true, force: true }));
+
+const root = fileURLToPath(new URL("../../..", import.meta.url));
+const NAME = "TENANT_RLS_CATALOG_SQL";
+const DEFINER = "scripts/verify/tenant-rls-catalog.mjs";
+const TEXT_READERS = new Set([
+  "tests/unit/acceptance/issue-2253/static.acceptance.test.ts",
+  "tests/unit/scripts/tenant-rls-catalog-scan-time.test.ts",
+  "tests/unit/scripts/tenant-rls-catalog.test.ts",
+]);
+const SENDS = new RegExp(`(?:\\.query\\(|\\b(?:text|sql)\\s*:)\\s*${NAME}\\b`);
+const BUILDS_THE_STATEMENT = new RegExp(
+  `^(?:const CATALOG_STATEMENT =\\s*)?${NAME}\\.replace\\(`,
+);
+
+function sourcesUnder(...tops: string[]): string[] {
+  return execFileSync(
+    "git",
+    [
+      "ls-files",
+      "--cached",
+      "--others",
+      "--exclude-standard",
+      "-z",
+      "--",
+      ...tops,
+    ],
+    { cwd: root, encoding: "utf8" },
+  )
+    .split("\0")
+    .filter(
+      (file) =>
+        /\.[cm]?[jt]sx?$/.test(file) && existsSync(path.join(root, file)),
+    );
+}
+
+function linesNaming(file: string): string[] {
+  return readFileSync(path.join(root, file), "utf8")
+    .split("\n")
+    .flatMap((text, index) =>
+      text.includes(NAME) && !/^\s*(?:\*|\/\/|\/\*)/.test(text)
+        ? [`${file}:${index + 1} ${text.trim()}`]
+        : [],
+    );
+}
+
+function codeOf(line: string): string {
+  return line.slice(line.indexOf(" ") + 1);
+}
+
+function catalogStatement(): string {
+  const [marker, ...query] = TENANT_RLS_CATALOG_SQL.split("\n");
+  return [marker, "set local jit = off;", ...query].join("\n");
+}
 
 function psqlCalls(): string[][] {
   const calls = path.join(temporary, "calls.jsonl");
@@ -69,5 +126,49 @@ describe("AL-2675: the catalog gate's scan time", () => {
       "g",
     );
     expect(TENANT_RLS_CATALOG_SQL.match(shortCut) ?? []).toHaveLength(2);
+  });
+
+  it("sends the gate's statement through node-postgres and gives back the catalog query's result, not the SET's", async () => {
+    const sent: unknown[] = [];
+    const setResult = { command: "SET", rows: [] };
+    const queryResult = { command: "SELECT", rows: [["{}"]] };
+    const client = {
+      query: async (config: unknown) => {
+        sent.push(config);
+        return [setResult, queryResult];
+      },
+    };
+    expect(await queryTenantRlsCatalog(client, { rowMode: "array" })).toBe(
+      queryResult,
+    );
+    expect(await queryTenantRlsCatalog(client)).toBe(queryResult);
+    expect(sent).toEqual([
+      { text: catalogStatement(), rowMode: "array" },
+      { text: catalogStatement() },
+    ]);
+    const singleResult = { query: async () => queryResult };
+    await expect(queryTenantRlsCatalog(singleResult)).rejects.toThrow(
+      /two results/,
+    );
+  });
+
+  it("lets no file under tests/ or scripts/ send the catalog query except through that statement", () => {
+    const offences = sourcesUnder("tests", "scripts").flatMap((file) => {
+      const named = linesNaming(file);
+      if (file === DEFINER) {
+        return named.filter((line) => {
+          const code = codeOf(line);
+          return (
+            !code.startsWith(`export const ${NAME} = \``) &&
+            !BUILDS_THE_STATEMENT.test(code)
+          );
+        });
+      }
+      if (TEXT_READERS.has(file)) {
+        return named.filter((line) => SENDS.test(codeOf(line)));
+      }
+      return named;
+    });
+    expect(offences).toEqual([]);
   });
 });
