@@ -119,6 +119,7 @@ describe.each(Object.keys(PROXIES) as App[])("the %s proxy", (app) => {
         [ROLE_CLASS_HEADER]: FOREIGN_CLASS[app],
       });
       const response = await proxy({
+        method: "GET",
         headers,
         nextUrl: new URL(`https://app.asymmetric.al${path}`),
         cookies: { getAll: () => [], set: vi.fn(), get: vi.fn() },

@@ -29,6 +29,14 @@ function runScript(
 }
 
 describe("e2e-dev-server.sh", () => {
+  it("stays executable, as it was before WP7 4d", () => {
+    expect(
+      spawnSync("git", ["ls-files", "-s", "scripts/github/e2e-dev-server.sh"], {
+        encoding: "utf8",
+      }).stdout,
+    ).toMatch(/^100755 /);
+  });
+
   it("does not inject per-app Node heap caps (runners sized for default dev memory)", () => {
     const source = readFileSync(SCRIPT, "utf8");
     expect(source).not.toContain("--max-old-space-size");

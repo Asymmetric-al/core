@@ -4,6 +4,7 @@
  * anyone, and the proxies serve nothing wider because of it. Exercised
  * through the real proxies, with only Supabase's client and config doubled.
  */
+import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { isMissionaryRoleGatePublicPath } from "../../../apps/missionary/lib/route-policy";
@@ -56,17 +57,13 @@ const STILL_PROTECTED: Record<App, string[]> = {
   ],
 };
 
-function request(path: string) {
-  return {
-    headers: new Headers(),
-    nextUrl: new URL(`https://app.asymmetric.al${path}`),
-    cookies: { getAll: () => [], set: vi.fn(), get: vi.fn() },
-  };
+function request(path: string, method: string) {
+  return new NextRequest(`https://app.asymmetric.al${path}`, { method });
 }
 
-async function visit(app: App, path: string) {
+async function visit(app: App, path: string, method = "GET") {
   const { proxy } = await PROXIES[app]();
-  return proxy(request(path) as never);
+  return proxy(request(path, method));
 }
 
 beforeEach(() => {
@@ -117,10 +114,34 @@ describe.each(Object.keys(PROXIES) as App[])("the %s proxy", (app) => {
 });
 
 describe("the donor proxy beside its recovery routes", () => {
-  it("refuses /donor-dashboard/forgot-password, which no route serves, with the empty 404", async () => {
-    const response = await visit("donor", "/donor-dashboard/forgot-password");
+  it.each(["GET", "HEAD"])(
+    "answers a %s of /donor-dashboard/forgot-password, which no route serves, with the application's not-found page and no session read",
+    async (method) => {
+      const response = await visit(
+        "donor",
+        "/donor-dashboard/forgot-password",
+        method,
+      );
+      expect(response.headers.get("x-middleware-rewrite")).toBe(
+        "https://app.asymmetric.al/help/not-found",
+      );
+      expect(response.headers.get("cache-control")).toBe("no-store");
+      expect(response.headers.get("location")).toBeNull();
+      expect(supabase.getUser).not.toHaveBeenCalled();
+    },
+  );
+
+  it("answers a POST there with the empty 404 and no session read", async () => {
+    const response = await visit(
+      "donor",
+      "/donor-dashboard/forgot-password",
+      "POST",
+    );
     expect(response.status).toBe(404);
-    expect(response.headers.get("location")).toBeNull();
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(await response.text()).toBe("");
+    expect(response.headers.get("x-middleware-rewrite")).toBeNull();
+    expect(supabase.getUser).not.toHaveBeenCalled();
   });
 });
 

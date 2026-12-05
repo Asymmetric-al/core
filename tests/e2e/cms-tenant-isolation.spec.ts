@@ -21,7 +21,13 @@ test.describe("@cms CMS tenant isolation", () => {
 
     expect(response?.status()).toBe(404);
     expect(response?.headers()["cache-control"]).toBe("no-store");
-    expect(await response?.text()).toBe("");
+    expect(await response?.text()).not.toMatch(/<article\b/);
+    await expect(page).toHaveTitle("Not Found | Give Hope");
+    await expect(
+      page
+        .getByRole("main")
+        .getByRole("heading", { level: 1, name: "Page not found" }),
+    ).toBeVisible();
     await expect(
       page.getByRole("article", { includeHidden: true }),
     ).toHaveCount(0);

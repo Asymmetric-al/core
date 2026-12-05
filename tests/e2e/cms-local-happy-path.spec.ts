@@ -296,7 +296,7 @@ test.describe("@cms-local strict local CMS happy path", () => {
     await expect(page).toHaveURL(/next=%2Fweb-studio/);
   });
 
-  test("returns 404 on retired public CMS routes signed out and signed in, and the donor proxy's empty 404 for a page only the public catch-all would answer", async ({
+  test("returns 404 on retired public CMS routes signed out and signed in, and the application's not-found page on Core's donor name for a page only the public catch-all would answer", async ({
     page,
     request,
   }) => {
@@ -307,7 +307,12 @@ test.describe("@cms-local strict local CMS happy path", () => {
 
     const missing = await page.goto(`${donorBaseURL}/local-cms-home`);
     expect(missing?.status()).toBe(404);
-    expect(await missing?.text()).toBe("");
+    expect(missing?.headers()["cache-control"]).toBe("no-store");
+    await expect(
+      page
+        .getByRole("main")
+        .getByRole("heading", { level: 1, name: "Page not found" }),
+    ).toBeVisible();
     await expect(
       page.getByRole("heading", { name: "Local CMS Home" }),
     ).toHaveCount(0);

@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
@@ -31,5 +32,17 @@ describe("the OSS scanner's app servers", () => {
 
   it("still probes every app on 127.0.0.1", () => {
     expect(SCRIPT).toContain('"http://127.0.0.1:$port/api/health"');
+  });
+
+  it("stays executable, as its README runs it directly", () => {
+    expect(
+      execFileSync(
+        "git",
+        ["ls-files", "-s", ".oss-scanner/start-services.sh"],
+        {
+          encoding: "utf8",
+        },
+      ),
+    ).toMatch(/^100755 /);
   });
 });
