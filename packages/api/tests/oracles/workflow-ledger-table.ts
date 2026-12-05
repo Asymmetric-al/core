@@ -7,304 +7,418 @@ import type {
 } from "../../src/workflows/ledger";
 
 type Row = WorkflowDispatchRequestRow;
-type Insert = Pick<
-  Row,
-  | "tenant_id"
-  | "idempotency_key"
-  | "product_area"
-  | "workflow_name"
-  | "subject_type"
-  | "subject_id"
-  | "context"
-  | "schema_version"
-  | "status"
->;
-type Patch = Partial<Row>;
 type Fields = Record<string, unknown>;
+type Result = {
+  data: unknown;
+  error: { message: string; code?: string } | null;
+};
+type Operation = "read" | "insert" | "update" | "deadLetter";
+const tableName = "workflow_dispatch_requests";
+const lengths = {
+  product_area: 64,
+  workflow_name: 128,
+  subject_type: 64,
+  subject_id: 128,
+  idempotency_key: 256,
+};
+const timestamps = [
+  "next_attempt_at",
+  "created_at",
+  "updated_at",
+  "dispatched_at",
+  "dead_letter_at",
+];
+const columns = [
+  "id",
+  "tenant_id",
+  ...Object.keys(lengths),
+  "schema_version",
+  "status",
+  "dispatch_attempts",
+  ...timestamps,
+  "event_ids",
+  "context",
+  "last_error_code",
+  "last_error_message",
+];
+const uuid = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+export class UnsupportedLedgerQuery extends Error {}
+function supported(field: string) {
+  if (!columns.includes(field))
+    throw new UnsupportedLedgerQuery("unmodelled ledger column " + field);
+  return field as keyof Row;
+}
+function only(fields: Fields, names: string[]) {
+  for (const field of Object.keys(fields))
+    if (!names.includes(field))
+      throw new UnsupportedLedgerQuery("unmodelled argument " + field);
+}
+function present(fields: Fields) {
+  for (const key of Object.keys(fields)) supported(key);
+  return Object.fromEntries(
+    Object.entries(fields).filter(([, value]) => value !== undefined),
+  );
+}
+function instant(value: unknown) {
+  if (typeof value !== "string" || !Number.isFinite(Date.parse(value)))
+    throw new Error("invalid ledger timestamp");
+  return Date.parse(value);
+}
+function validate(row: Fields): asserts row is Fields & Row {
+  for (const [name, max] of Object.entries(lengths)) {
+    const value = row[supported(name)];
+    if (typeof value !== "string" || !value.length || [...value].length > max)
+      throw new Error("invalid ledger field " + name);
+  }
+  if (
+    typeof row.id !== "string" ||
+    !uuid.test(row.id) ||
+    typeof row.tenant_id !== "string" ||
+    !uuid.test(row.tenant_id) ||
+    typeof row.schema_version !== "number" ||
+    !Number.isInteger(row.schema_version) ||
+    row.schema_version < 1 ||
+    typeof row.dispatch_attempts !== "number" ||
+    !Number.isInteger(row.dispatch_attempts) ||
+    row.dispatch_attempts < 0 ||
+    typeof row.status !== "string" ||
+    !["pending", "processing", "dispatched", "failed", "dead_letter"].includes(
+      row.status,
+    ) ||
+    row.context == null ||
+    !Array.isArray(row.event_ids) ||
+    !row.event_ids.every((id) => typeof id === "string")
+  )
+    throw new Error("invalid ledger row");
+  for (const date of [row.next_attempt_at, row.created_at, row.updated_at])
+    instant(date);
+  for (const date of [row.dispatched_at, row.dead_letter_at])
+    if (date !== null) instant(date);
+}
+function comparable(column: string, value: unknown) {
+  if (value === null || value === undefined) return null;
+  if (timestamps.includes(column)) return instant(value);
+  if (typeof value === "number" || typeof value === "string") return value;
+  throw new UnsupportedLedgerQuery("unmodelled ledger comparison " + column);
+}
 
-const TABLE = "workflow_dispatch_requests";
-
-function column(actual: string, supported: string) {
-  if (actual !== supported)
-    throw new Error(
-      `unmodelled ledger column ${actual}, expected ${supported}`,
+class LedgerQuery {
+  private filters: ((row: Row) => boolean)[] = [];
+  private orders: {
+    column: keyof Row;
+    ascending: boolean;
+    nullsFirst: boolean;
+  }[] = [];
+  private count = Infinity;
+  private projection: string | null = null;
+  private mode: "single" | "maybeSingle" | null = null;
+  constructor(
+    private readonly execute: (
+      matches: (row: Row) => boolean,
+    ) => Row[] | Result,
+  ) {}
+  eq(field: string, value: unknown) {
+    return this.in(field, [value]);
+  }
+  in(field: string, values: unknown[]) {
+    const column = supported(field);
+    const allowed = values
+      .map((value) => comparable(field, value))
+      .filter((value) => value !== null);
+    this.filters.push((row) => {
+      const value = comparable(field, row[column]);
+      return value !== null && allowed.includes(value);
+    });
+    return this;
+  }
+  lte(field: string, upper: unknown) {
+    const column = supported(field);
+    const limit = comparable(field, upper);
+    this.filters.push((row) => {
+      const value = comparable(field, row[column]);
+      return value !== null && limit !== null && value <= limit;
+    });
+    return this;
+  }
+  order(
+    field: string,
+    options: { ascending?: boolean; nullsFirst?: boolean } = {},
+  ) {
+    only(options, ["ascending", "nullsFirst"]);
+    const ascending = options.ascending ?? true;
+    this.orders.push({
+      column: supported(field),
+      ascending,
+      nullsFirst: options.nullsFirst ?? !ascending,
+    });
+    return this;
+  }
+  limit(count: number) {
+    if (!Number.isInteger(count) || count < 0)
+      throw new Error("invalid ledger limit");
+    this.count = count;
+    return this;
+  }
+  select(columns = "*", ...options: unknown[]) {
+    if (options.length)
+      throw new UnsupportedLedgerQuery("unmodelled ledger select options");
+    if (columns !== "*")
+      for (const key of columns.split(",")) supported(key.trim());
+    this.projection = columns;
+    return this;
+  }
+  single() {
+    this.mode = "single";
+    return this;
+  }
+  maybeSingle() {
+    this.mode = "maybeSingle";
+    return this;
+  }
+  private async result(): Promise<Result> {
+    const response = this.execute((row) =>
+      this.filters.every((filter) => filter(row)),
     );
+    if (!Array.isArray(response)) return response;
+    if (this.projection === null) return { data: null, error: null };
+    const rows = response
+      .sort((a, b) => {
+        for (const { column, ascending, nullsFirst } of this.orders) {
+          const left = comparable(column, a[column]),
+            right = comparable(column, b[column]);
+          if (left === right) continue;
+          if (left === null || right === null)
+            return (left === null) === nullsFirst ? -1 : 1;
+          return (left < right ? -1 : 1) * (ascending ? 1 : -1);
+        }
+        return 0;
+      })
+      .slice(0, this.count)
+      .map((row) => ({ ...structuredClone(row) }));
+    const query = new StrictTableQuery(tableName, rows).select(this.projection);
+    return this.mode ? await query[this.mode]() : await query;
+  }
+  then<A = Result, B = never>(
+    resolve?: ((value: Result) => A | PromiseLike<A>) | null,
+    reject?: ((reason: unknown) => B | PromiseLike<B>) | null,
+  ) {
+    return this.result().then(resolve, reject);
+  }
 }
-
-function selectAll<T>(args: unknown[], query: T) {
-  if (args.length !== 0)
-    throw new Error("unmodelled projection on ledger write");
-  return query;
-}
-
-function shape(value: object, allowed: string[]) {
-  const unknown = Object.keys(value).find((name) => !allowed.includes(name));
-  if (unknown) throw new Error(`unmodelled ledger field ${unknown}`);
-}
-
-const result = <T>(data: T) => ({ data: structuredClone(data), error: null });
 
 export class WorkflowLedgerTable {
   readonly rows: Row[] = [];
   readonly writes: object[] = [];
+  readonly readTenants: string[] = [];
   readonly claims = new Map<string, string>();
   held: string | null = null;
   now = "";
-  private outstanding = 0;
+  fault?: Operation;
+  failureOperation: Operation | null = null;
   private sequence = 0;
-
-  private finish<T>(read: () => T): T {
-    this.outstanding--;
-    return read();
-  }
-
+  private outstanding = 0;
   assertComplete() {
     if (this.outstanding !== 0)
       throw new Error("incomplete ledger query chain");
   }
-
-  private write(row: Row, patch: Patch) {
-    shape(patch, [
-      "status",
-      "dispatch_attempts",
-      "event_ids",
-      "dispatched_at",
-      "last_error_code",
-      "last_error_message",
-      "next_attempt_at",
-      "dead_letter_at",
-    ]);
-    this.writes.push(structuredClone(patch));
-    Object.assign(row, structuredClone(patch));
+  private query(op: Operation, run: (rows: Row[]) => Row[] | Result) {
+    return new LedgerQuery((matches) => {
+      this.outstanding--;
+      if (op === this.fault) {
+        this.failureOperation = op;
+        return { data: null, error: { message: "scripted storage failure" } };
+      }
+      const matched = this.rows.filter(matches);
+      if (op === "read")
+        this.readTenants.push(...matched.map((row) => row.tenant_id));
+      return run(matched);
+    });
   }
-
-  private update(patch: Patch) {
-    return {
-      eq: (field: string, id: string) => {
-        column(field, "id");
-        return {
-          in: (status: string, values: string[]) => {
-            column(status, "status");
-            return {
-              select: (...args: unknown[]) =>
-                selectAll(args, {
-                  maybeSingle: () =>
-                    this.finish(() => {
-                      const row = this.rows.find(
-                        (item) =>
-                          item.id === id && values.includes(item.status),
-                      );
-                      if (row) this.write(row, patch);
-                      return result(row ?? null);
-                    }),
-                }),
-            };
-          },
-        };
+  private update(fields: Fields) {
+    const patch = present(fields);
+    return this.query(
+      patch.status === "dead_letter" && this.fault === "deadLetter"
+        ? "deadLetter"
+        : "update",
+      (rows) => {
+        const updated = rows.map((row) => ({
+          ...row,
+          ...structuredClone(patch),
+          updated_at: this.now,
+        }));
+        updated.forEach(validate);
+        for (const [i, row] of updated.entries()) {
+          Object.assign(rows[i]!, row);
+          this.writes.push(structuredClone(patch));
+        }
+        return updated;
       },
-      in: (field: string, ids: string[]) => {
-        column(field, "id");
-        return {
-          in: (status: string, values: string[]) =>
-            this.finish(() => {
-              column(status, "status");
-              for (const row of this.rows.filter(
-                (item) => ids.includes(item.id) && values.includes(item.status),
-              ))
-                this.write(row, patch);
-              return result(null);
-            }),
-        };
-      },
+    );
+  }
+  private candidate(input: Fields) {
+    const row: Fields = {
+      id: `dddddddd-dddd-4ddd-8ddd-${String(this.rows.length + 1).padStart(12, "0")}`,
+      dispatch_attempts: 0,
+      event_ids: [],
+      next_attempt_at: this.now,
+      last_error_code: null,
+      last_error_message: null,
+      dispatched_at: null,
+      dead_letter_at: null,
+      created_at: this.now,
+      updated_at: this.now,
+      schema_version: 1,
+      status: "pending",
+      context: {},
+      ...present(input),
     };
+    validate(row);
+    return row;
   }
-
-  private upsert(input: Insert, options: Fields) {
-    shape(options, ["onConflict", "ignoreDuplicates"]);
+  private insert(
+    input: Fields,
+    options?: { onConflict?: string; ignoreDuplicates?: boolean },
+  ) {
+    if (options) {
+      only(options, ["onConflict", "ignoreDuplicates"]);
+      if (
+        options.onConflict
+          ?.split(",")
+          .map((k) => k.trim())
+          .sort()
+          .join(",") !== "idempotency_key,tenant_id"
+      )
+        throw new UnsupportedLedgerQuery("unmodelled ledger conflict target");
+    }
+    return this.query("insert", () => {
+      const row = this.candidate(input);
+      const existing = this.rows.find(
+        (item) =>
+          item.tenant_id === row.tenant_id &&
+          item.idempotency_key === row.idempotency_key,
+      );
+      if (existing) {
+        if (!options)
+          return {
+            data: null,
+            error: { code: "23505", message: "duplicate ledger key" },
+          };
+        if (options.ignoreDuplicates) return [];
+        Object.assign(existing, present(input), { updated_at: this.now });
+        this.writes.push(structuredClone(existing));
+        return [existing];
+      }
+      this.rows.push(structuredClone(row));
+      this.writes.push(structuredClone(row));
+      return [row];
+    });
+  }
+  seedStored(input: CreateDispatchRequestInput, due = this.now) {
+    const row = this.candidate({
+      tenant_id: input.tenantId,
+      idempotency_key: input.idempotencyKey,
+      product_area: input.productArea,
+      workflow_name: input.workflowName,
+      subject_type: input.subject.type,
+      subject_id: input.subject.id,
+      context: input.context ?? {},
+      next_attempt_at: due,
+    });
     if (
-      options.onConflict !== "tenant_id,idempotency_key" ||
-      options.ignoreDuplicates !== true
+      this.rows.some(
+        (r) =>
+          r.tenant_id === row.tenant_id &&
+          r.idempotency_key === row.idempotency_key,
+      )
     )
-      throw new Error("unsupported ledger upsert conflict policy");
-    shape(input, [
-      "tenant_id",
-      "idempotency_key",
-      "product_area",
-      "workflow_name",
-      "subject_type",
-      "subject_id",
-      "context",
-      "schema_version",
-      "status",
-    ]);
-    return {
-      select: (...args: unknown[]) =>
-        selectAll(args, {
-          maybeSingle: () =>
-            this.finish(() => {
-              if (
-                this.rows.some(
-                  (row) =>
-                    row.tenant_id === input.tenant_id &&
-                    row.idempotency_key === input.idempotency_key,
-                )
-              )
-                return result(null);
-              for (const field of [
-                "tenant_id",
-                "idempotency_key",
-                "workflow_name",
-                "subject_type",
-                "subject_id",
-                "product_area",
-              ] as const) {
-                if (!input[field])
-                  throw new Error("missing required ledger column " + field);
-              }
-              const id = `dddddddd-dddd-4ddd-8ddd-${String(this.rows.length + 1).padStart(12, "0")}`;
-              const row: Row = {
-                id,
-                dispatch_attempts: 0,
-                event_ids: [],
-                next_attempt_at: this.now,
-                last_error_code: null,
-                last_error_message: null,
-                dispatched_at: null,
-                dead_letter_at: null,
-                created_at: this.now,
-                updated_at: this.now,
-                ...structuredClone(input),
-                schema_version: input.schema_version ?? 1,
-                status: input.status ?? "pending",
-                context: input.context ?? {},
-              };
-              this.rows.push(row);
-              this.writes.push(structuredClone(row));
-              return result(row);
-            }),
-        }),
-    };
+      throw new Error("stored fixture must have its own key");
+    this.rows.push(row);
+    return structuredClone(row);
   }
-
-  seedStored(input: CreateDispatchRequestInput) {
-    this.outstanding++;
-    const stored = this.upsert(
-      {
-        tenant_id: input.tenantId,
-        idempotency_key: input.idempotencyKey,
-        product_area: input.productArea,
-        workflow_name: input.workflowName,
-        subject_type: input.subject.type,
-        subject_id: input.subject.id,
-        context: input.context ?? {},
-        schema_version: 1,
-        status: "pending",
-      },
-      { onConflict: "tenant_id,idempotency_key", ignoreDuplicates: true },
-    )
-      .select()
-      .maybeSingle();
-    if (!stored.data) throw new Error("stored fixture must have its own key");
-    this.writes.pop();
-    return stored.data;
-  }
-
-  private select(columns: string, ...options: unknown[]) {
-    if (options.length) throw new Error("unmodelled ledger select options");
-    column(columns, "*");
-    const read = new StrictTableQuery(
-      TABLE,
-      this.rows.map((row) => ({ ...structuredClone(row) })),
-    ).select(columns);
-    const single = () => this.finish(() => Promise.resolve(read.single()));
-    return {
-      eq: (field: string, value: string) => {
-        read.eq(field, value);
-        if (field === "id") return { single };
-        column(field, "tenant_id");
-        return {
-          eq: (key: string, id: string) => {
-            column(key, "idempotency_key");
-            read.eq(key, id);
-            return { single };
-          },
-        };
-      },
-      in: (field: string, values: string[]) => {
-        column(field, "status");
-        return {
-          lte: (date: string, now: string) => {
-            column(date, "next_attempt_at");
-            return {
-              order: (sort: string, options: { ascending: boolean }) => {
-                column(sort, "next_attempt_at");
-                shape(options, ["ascending"]);
-                return {
-                  limit: (limit: number) =>
-                    this.finish(() => {
-                      const due = this.rows
-                        .filter((row) => row.next_attempt_at <= now)
-                        .map((row) => ({ ...structuredClone(row) }));
-                      return new StrictTableQuery(TABLE, due)
-                        .select(columns)
-                        .in(field, values)
-                        .order(sort, options)
-                        .limit(limit);
-                    }),
-                };
-              },
-            };
-          },
-        };
-      },
-    };
-  }
-
   private rpc(name: string, args: Fields) {
-    const tenant = String(args.p_tenant_id);
+    const tenant = args.p_tenant_id;
+    if (typeof tenant !== "string" || !uuid.test(tenant))
+      throw new Error("invalid claim tenant");
     if (name === "acquire_workflow_work_claim") {
-      shape(args, [
+      only(args, [
         "p_tenant_id",
         "p_subject_type",
         "p_subject_id",
         "p_claimed_by",
         "p_ttl_seconds",
       ]);
-      for (const name of ["p_subject_type", "p_subject_id", "p_claimed_by"]) {
-        if (typeof args[name] !== "string" || !args[name])
-          throw new Error("missing required claim argument " + name);
+      for (const [key, max] of [
+        ["p_subject_type", 64],
+        ["p_subject_id", 128],
+        ["p_claimed_by", 128],
+      ] as const) {
+        const value = args[key];
+        if (
+          typeof value !== "string" ||
+          !value.length ||
+          [...value].length > max
+        )
+          throw new Error("invalid claim field " + key);
       }
+      const ttl = args.p_ttl_seconds === undefined ? 300 : args.p_ttl_seconds;
+      if (
+        typeof ttl !== "number" ||
+        !Number.isInteger(ttl) ||
+        ttl < 1 ||
+        ttl > 3600
+      )
+        throw new Error("invalid claim TTL");
       const subject = [tenant, args.p_subject_type, args.p_subject_id].join(
         "/",
       );
       if (subject === this.held || this.claims.has(subject))
-        return result({ acquired: false, tenant_id: tenant });
-      const id = `claim-${++this.sequence}`;
+        return { data: { acquired: false, tenant_id: tenant }, error: null };
+      const id = `cccccccc-cccc-4ccc-8ccc-${String(++this.sequence).padStart(12, "0")}`;
       this.claims.set(subject, id);
-      return result({ acquired: true, claim_id: id, tenant_id: tenant });
+      return {
+        data: {
+          acquired: true,
+          claim_id: id,
+          tenant_id: tenant,
+          expires_at: new Date(instant(this.now) + ttl * 1000).toISOString(),
+        },
+        error: null,
+      };
     }
     if (name !== "release_workflow_work_claim")
-      throw new Error(`unmodelled ledger RPC ${name}`);
-    shape(args, ["p_tenant_id", "p_claim_id", "p_status"]);
+      throw new UnsupportedLedgerQuery("unmodelled ledger RPC " + name);
+    only(args, ["p_tenant_id", "p_claim_id", "p_status"]);
+    if (
+      typeof args.p_claim_id !== "string" ||
+      !uuid.test(args.p_claim_id) ||
+      (args.p_status !== undefined &&
+        args.p_status !== "released" &&
+        args.p_status !== "expired")
+    )
+      throw new Error("invalid release arguments");
     const entry = [...this.claims].find(
-      ([subject, id]) =>
-        subject.startsWith(tenant + "/") && id === args.p_claim_id,
+      ([key, id]) => key.startsWith(tenant + "/") && id === args.p_claim_id,
     );
-    return result({
-      released: entry ? this.claims.delete(entry[0]) : false,
-      tenant_id: tenant,
-    });
+    return {
+      data: {
+        released: entry ? this.claims.delete(entry[0]) : false,
+        tenant_id: tenant,
+      },
+      error: null,
+    };
   }
-
   client() {
     return {
       from: (table: string) => {
-        column(table, TABLE);
+        if (table !== tableName)
+          throw new UnsupportedLedgerQuery("unmodelled ledger table " + table);
         this.outstanding++;
         return {
-          select: this.select.bind(this),
-          upsert: this.upsert.bind(this),
+          select: (columns?: string, ...options: unknown[]) =>
+            this.query("read", (rows) => rows).select(columns, ...options),
           update: this.update.bind(this),
+          insert: (input: Fields) => this.insert(input),
+          upsert: this.insert.bind(this),
         };
       },
       rpc: this.rpc.bind(this),

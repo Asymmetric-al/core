@@ -13,6 +13,17 @@
       "reference": "openspec/specs/workflow-orchestration/spec.md § Durable Work Uses Product Claims And A Shared Dispatch Ledger"
     },
     {
+      "key": "src/workflows/ledger.ts#mapWorkflowDispatchRequestRow:field-drop:return { id : row . id , tenantId : row . tenant_id , productArea : row . product_area , workflowName : row . workflow_name , subject : { type : row . subject_type , id : row . subject_id } , idempotencyKey : row . idempotency_key , schemaVersion : row . schema_version , status : row . status , dispatchAttempts : row . dispatch_attempts , nextAttemptAt : row . next_attempt_at , lastErrorCode : row . last_error_code , lastErrorMessage : row . last_error_message , eventIds : row . event_ids ?? [ ] , context : row . context ?? { } , dispatchedAt : row . dispatched_at , deadLetterAt : row . dead_letter_at , createdAt : row . created_at , updatedAt : row . updated_at , } ;~8",
+      "operator": "field-drop",
+      "original": "idempotencyKey: row.idempotency_key",
+      "replacement": "",
+      "law": "workflow.ledger.records-intent",
+      "reason": "The optional caller projection can omit the key. Any returned key must match its tenant-specific intent, and the durable key itself is checked.",
+      "reference": "openspec/specs/workflow-orchestration/spec.md § Durable Work Uses Product Claims And A Shared Dispatch Ledger",
+      "class": "allowed-alternative",
+      "outcome": "not-judged"
+    },
+    {
       "key": "src/workflows/ledger.ts#mapWorkflowDispatchRequestRow:field-drop:return { id : row . id , tenantId : row . tenant_id , productArea : row . product_area , workflowName : row . workflow_name , subject : { type : row . subject_type , id : row . subject_id } , idempotencyKey : row . idempotency_key , schemaVersion : row . schema_version , status : row . status , dispatchAttempts : row . dispatch_attempts , nextAttemptAt : row . next_attempt_at , lastErrorCode : row . last_error_code , lastErrorMessage : row . last_error_message , eventIds : row . event_ids ?? [ ] , context : row . context ?? { } , dispatchedAt : row . dispatched_at , deadLetterAt : row . dead_letter_at , createdAt : row . created_at , updatedAt : row . updated_at , } ;~9",
       "operator": "field-drop",
       "original": "schemaVersion: row.schema_version",
@@ -55,6 +66,17 @@
       "class": "allowed-alternative",
       "reason": "This changes a caller projection of timing or diagnostic metadata. Durable identity, recovery eligibility and the actual envelope are checked directly.",
       "reference": "openspec/specs/workflow-orchestration/spec.md § Durable Work Uses Product Claims And A Shared Dispatch Ledger"
+    },
+    {
+      "key": "src/workflows/ledger.ts#mapWorkflowDispatchRequestRow:field-drop:return { id : row . id , tenantId : row . tenant_id , productArea : row . product_area , workflowName : row . workflow_name , subject : { type : row . subject_type , id : row . subject_id } , idempotencyKey : row . idempotency_key , schemaVersion : row . schema_version , status : row . status , dispatchAttempts : row . dispatch_attempts , nextAttemptAt : row . next_attempt_at , lastErrorCode : row . last_error_code , lastErrorMessage : row . last_error_message , eventIds : row . event_ids ?? [ ] , context : row . context ?? { } , dispatchedAt : row . dispatched_at , deadLetterAt : row . dead_letter_at , createdAt : row . created_at , updatedAt : row . updated_at , } ;~15",
+      "operator": "field-drop",
+      "original": "eventIds: row.event_ids ?? []",
+      "replacement": "",
+      "law": "workflow.ledger.records-acceptance",
+      "reason": "A caller projection can omit receipt IDs. The ledger must record all IDs for its own send, and a supplied caller receipt must agree.",
+      "reference": "openspec/specs/workflow-orchestration/spec.md § Workflow Orchestration Is Not The Source Of Truth",
+      "class": "allowed-alternative",
+      "outcome": "not-judged"
     },
     {
       "key": "src/workflows/ledger.ts#mapWorkflowDispatchRequestRow:field-drop:return { id : row . id , tenantId : row . tenant_id , productArea : row . product_area , workflowName : row . workflow_name , subject : { type : row . subject_type , id : row . subject_id } , idempotencyKey : row . idempotency_key , schemaVersion : row . schema_version , status : row . status , dispatchAttempts : row . dispatch_attempts , nextAttemptAt : row . next_attempt_at , lastErrorCode : row . last_error_code , lastErrorMessage : row . last_error_message , eventIds : row . event_ids ?? [ ] , context : row . context ?? { } , dispatchedAt : row . dispatched_at , deadLetterAt : row . dead_letter_at , createdAt : row . created_at , updatedAt : row . updated_at , } ;~17",
@@ -123,36 +145,14 @@
       "reference": "supabase/migrations/20260611134500_workflow_dispatch_ledger.sql: workflow_dispatch_requests column defaults"
     },
     {
-      "key": "src/workflows/ledger.ts#createOrReuseDispatchRequest:field-drop:const insertRow = { tenant_id : input . tenantId , product_area : input . productArea , workflow_name : input . workflowName , subject_type : input . subject . type , subject_id : input . subject . id , idempotency_key : input . idempotencyKey , schema_version : 1 , status : \"pending\" as const , context : input . context ?? { } , } ;~9",
-      "operator": "field-drop",
-      "original": "context: input.context ?? {}",
-      "replacement": "",
-      "outcome": "not-judged",
-      "law": "workflow.ledger.sends-recorded-envelope",
-      "class": "allowed-alternative",
-      "reason": "The insert can omit optional routing fields. The required identifiers remain durable, and a separately seeded row with routing fields must still send those recorded values.",
-      "reference": "openspec/specs/workflow-orchestration/spec.md § Workflow Events Are Identifier-Only Envelopes"
-    },
-    {
-      "key": "src/workflows/ledger.ts#createOrReuseDispatchRequest:binary-swap:const insertRow = { tenant_id : input . tenantId , product_area : input . productArea , workflow_name : input . workflowName , subject_type : input . subject . type , subject_id : input . subject . id , idempotency_key : input . idempotencyKey , schema_version : 1 , status : \"pending\" as const , context : input . context ?? { } , } ;",
-      "operator": "binary-swap",
-      "original": "??",
-      "replacement": "&&",
-      "outcome": "not-judged",
-      "law": "workflow.ledger.sends-recorded-envelope",
-      "class": "allowed-alternative",
-      "reason": "The insert can omit optional routing fields. The required identifiers remain durable, and a separately seeded row with routing fields must still send those recorded values.",
-      "reference": "openspec/specs/workflow-orchestration/spec.md § Workflow Events Are Identifier-Only Envelopes"
-    },
-    {
       "key": "src/workflows/ledger.ts#createOrReuseDispatchRequest:if-false:if ( inserted . error ) { throw new Error ( `workflow_dispatch_request_create_failed: ${ inserted . error . message } `,\n    );\n  }",
       "operator": "if-false",
       "original": "inserted.error",
       "replacement": "false",
-      "outcome": "branch-never-taken",
+      "outcome": "not-judged",
       "law": "workflow.ledger.records-intent",
-      "class": "outside-limits",
-      "reason": "The upsert must fail at the storage boundary to reach this error path. These histories supply a functioning ledger and inject failures at the executor.",
+      "class": "allowed-alternative",
+      "reason": "If the insert fails on a new key, the fallback lookup finds no row and an error still surfaces before transport. On a previously recorded key a successful scoped read may recover the existing intent.",
       "reference": "openspec/specs/workflow-orchestration/spec.md § Durable Work Uses Product Claims And A Shared Dispatch Ledger"
     },
     {
@@ -160,7 +160,7 @@
       "operator": "if-false",
       "original": "inserted.data",
       "replacement": "false",
-      "outcome": "not-observed",
+      "outcome": "not-judged",
       "law": "workflow.ledger.records-intent",
       "class": "allowed-alternative",
       "reason": "Reading the newly inserted row by its unique tenant/key pair finds the same durable intent. The extra read and reuse flag do not change the handoff.",
@@ -193,10 +193,10 @@
       "operator": "if-false",
       "original": "existing.error || !existing.data",
       "replacement": "false",
-      "outcome": "branch-never-taken",
+      "outcome": "not-judged",
       "law": "workflow.ledger.records-intent",
-      "class": "outside-limits",
-      "reason": "This lookup follows a conflict on a stored key. A missing or unreadable row would require concurrent deletion, a store fault or a broken uniqueness guarantee.",
+      "class": "allowed-alternative",
+      "reason": "A scripted conflict lookup failure has no data. Ignoring its guard surfaces a mapping error before transport. The clause prescribes neither exception class nor diagnostic wording.",
       "reference": "openspec/specs/workflow-orchestration/spec.md § Durable Work Uses Product Claims And A Shared Dispatch Ledger"
     },
     {
@@ -206,8 +206,8 @@
       "replacement": "&&",
       "outcome": "not-distinguished",
       "law": "workflow.ledger.records-intent",
-      "class": "outside-limits",
-      "reason": "This lookup follows a conflict on a stored key. A missing or unreadable row would require concurrent deletion, a store fault or a broken uniqueness guarantee.",
+      "class": "allowed-alternative",
+      "reason": "A failed single-row lookup has both an error and absent data. Either connective takes the error path. Successful single-row reads have one row and no error.",
       "reference": "openspec/specs/workflow-orchestration/spec.md § Durable Work Uses Product Claims And A Shared Dispatch Ledger"
     },
     {
@@ -215,10 +215,10 @@
       "operator": "binary-swap",
       "original": "??",
       "replacement": "&&",
-      "outcome": "unreached",
+      "outcome": "not-judged",
       "law": "workflow.ledger.records-intent",
-      "class": "outside-limits",
-      "reason": "This lookup follows a conflict on a stored key. A missing or unreadable row would require concurrent deletion, a store fault or a broken uniqueness guarantee.",
+      "class": "allowed-alternative",
+      "reason": "The scripted unreadable lookup can report a different error message. Both paths surface failure before handoff.",
       "reference": "openspec/specs/workflow-orchestration/spec.md § Durable Work Uses Product Claims And A Shared Dispatch Ledger"
     },
     {
@@ -226,11 +226,11 @@
       "operator": "optional-chain",
       "original": "?.",
       "replacement": ".",
-      "outcome": "unreached",
+      "outcome": "not-distinguished",
       "law": "workflow.ledger.records-intent",
-      "class": "outside-limits",
-      "reason": "This lookup follows a conflict on a stored key. A missing or unreadable row would require concurrent deletion, a store fault or a broken uniqueness guarantee.",
-      "reference": "openspec/specs/workflow-orchestration/spec.md § Durable Work Uses Product Claims And A Shared Dispatch Ledger"
+      "class": "redundant-code",
+      "reason": "Inside this error branch a failed PostgREST single-row read has an error object, including zero or multiple matches. Optional access on that object cannot change the result.",
+      "reference": "#2996"
     },
     {
       "key": "src/workflows/ledger.ts#createOrReuseDispatchRequest:field-drop:return { request : mapWorkflowDispatchRequestRow ( existing . data as WorkflowDispatchRequestRow , ) , reused : true , } ;~2",
@@ -354,37 +354,37 @@
       "reference": "openspec/specs/workflow-orchestration/spec.md § Durable Work Uses Product Claims And A Shared Dispatch Ledger"
     },
     {
-      "key": "src/workflows/ledger.ts#recordDispatchOutcome:if-false:if ( updated . error ) { throw new Error ( `workflow_dispatch_request_update_failed: ${ updated . error . message } `,\n    );\n  }",
-      "operator": "if-false",
-      "original": "updated.error",
-      "replacement": "false",
-      "outcome": "branch-never-taken",
-      "law": "workflow.ledger.records-acceptance",
-      "class": "outside-limits",
-      "reason": "A database error while writing the outcome is outside the functioning-store histories. A refusal from the scripted executor is a different event.",
-      "reference": "openspec/specs/workflow-orchestration/spec.md § Durable Work Uses Product Claims And A Shared Dispatch Ledger"
+      "key": "src/workflows/ledger.ts#recordDispatchOutcome:value-undefined:const patch = result . dispatched ? { status : \"dispatched\" as const , dispatch_attempts : attempts , event_ids : result . eventIds , dispatched_at : now . toISOString ( ) , last_error_code : null , last_error_message : null , } : { status : \"failed\" as const , dispatch_attempts : attempts , last_error_code : \"workflow_dispatch_failed\" , last_error_message : result . error , next_attempt_at : new Date ( now . getTime ( ) + RETRY_BACKOFF_MS * attempts , ) . toISOString ( ) , } ;~2",
+      "operator": "value-undefined",
+      "original": "new Date(\n          now.getTime() + RETRY_BACKOFF_MS * attempts,\n        ).toISOString()",
+      "replacement": "undefined",
+      "law": "workflow.ledger.recovers-eligible-requests",
+      "reason": "An undefined PATCH field is omitted on the wire. The previous due instant remains authoritative. The accepted recovery clause leaves the interval after refusal open.",
+      "reference": "openspec/specs/workflow-orchestration/spec.md § Durable Work Uses Product Claims And A Shared Dispatch Ledger",
+      "class": "allowed-alternative",
+      "outcome": "not-judged"
     },
     {
       "key": "src/workflows/ledger.ts#recordDispatchOutcome:if-false:if ( updated . data ) { return mapWorkflowDispatchRequestRow ( updated . data as WorkflowDispatchRequestRow , ) ; }",
       "operator": "if-false",
       "original": "updated.data",
       "replacement": "false",
-      "outcome": "not-observed",
+      "outcome": "not-judged",
       "law": "workflow.ledger.records-acceptance",
       "class": "allowed-alternative",
-      "reason": "A successful guarded update can be followed by a read of the same row. Both routes report the durable outcome in these serial histories.",
-      "reference": "openspec/specs/workflow-orchestration/spec.md § Durable Work Uses Product Claims And A Shared Dispatch Ledger"
+      "reason": "After a successful guarded update a reread may return the committed record, or surface a read failure. Neither changes the accepted receipt already committed.",
+      "reference": "openspec/specs/workflow-orchestration/spec.md § Workflow Orchestration Is Not The Source Of Truth"
     },
     {
       "key": "src/workflows/ledger.ts#recordDispatchOutcome:if-false:if ( existing . error || ! existing . data ) { throw new Error ( `workflow_dispatch_request_update_failed: ${ existing . error ?. message ?? \"missing row\" } `,\n    );\n  }",
       "operator": "if-false",
       "original": "existing.error || !existing.data",
       "replacement": "false",
-      "outcome": "branch-never-taken",
+      "outcome": "not-judged",
       "law": "workflow.ledger.records-acceptance",
-      "class": "outside-limits",
-      "reason": "The fallback rereads a row after a status-guarded update missed. Its error branch needs a vanished row or a failed database read.",
-      "reference": "openspec/specs/workflow-orchestration/spec.md § Durable Work Uses Product Claims And A Shared Dispatch Ledger"
+      "class": "allowed-alternative",
+      "reason": "The guarded-update miss on a previously dead-lettered key reaches a scripted failed reread. Ignoring its guard surfaces a mapping error on null data without claiming a recorded receipt.",
+      "reference": "openspec/specs/workflow-orchestration/spec.md § Workflow Orchestration Is Not The Source Of Truth"
     },
     {
       "key": "src/workflows/ledger.ts#recordDispatchOutcome:binary-swap:if ( existing . error || ! existing . data ) { throw new Error ( `workflow_dispatch_request_update_failed: ${ existing . error ?. message ?? \"missing row\" } `,\n    );\n  }",
@@ -393,31 +393,31 @@
       "replacement": "&&",
       "outcome": "not-distinguished",
       "law": "workflow.ledger.records-acceptance",
-      "class": "outside-limits",
-      "reason": "The fallback rereads a row after a status-guarded update missed. Its error branch needs a vanished row or a failed database read.",
-      "reference": "openspec/specs/workflow-orchestration/spec.md § Durable Work Uses Product Claims And A Shared Dispatch Ledger"
+      "class": "allowed-alternative",
+      "reason": "PostgREST single-row read failure pairs an error with absent data, including the scripted guarded-update fallback. Both connectives enter the error branch.",
+      "reference": "openspec/specs/workflow-orchestration/spec.md § Workflow Orchestration Is Not The Source Of Truth"
     },
     {
       "key": "src/workflows/ledger.ts#recordDispatchOutcome:binary-swap:throw new Error ( `workflow_dispatch_request_update_failed: ${ existing . error ?. message ?? \"missing row\" } `,\n    );",
       "operator": "binary-swap",
       "original": "??",
       "replacement": "&&",
-      "outcome": "unreached",
+      "outcome": "not-judged",
       "law": "workflow.ledger.records-acceptance",
-      "class": "outside-limits",
-      "reason": "The fallback rereads a row after a status-guarded update missed. Its error branch needs a vanished row or a failed database read.",
-      "reference": "openspec/specs/workflow-orchestration/spec.md § Durable Work Uses Product Claims And A Shared Dispatch Ledger"
+      "class": "allowed-alternative",
+      "reason": "Changing the fallback diagnostic to a generic missing-row message still surfaces the failed reread. Exact wording is unspecified.",
+      "reference": "openspec/specs/workflow-orchestration/spec.md § Workflow Orchestration Is Not The Source Of Truth"
     },
     {
       "key": "src/workflows/ledger.ts#recordDispatchOutcome:optional-chain:throw new Error ( `workflow_dispatch_request_update_failed: ${ existing . error ?. message ?? \"missing row\" } `,\n    );",
       "operator": "optional-chain",
       "original": "?.",
       "replacement": ".",
-      "outcome": "unreached",
+      "outcome": "not-distinguished",
       "law": "workflow.ledger.records-acceptance",
-      "class": "outside-limits",
-      "reason": "The fallback rereads a row after a status-guarded update missed. Its error branch needs a vanished row or a failed database read.",
-      "reference": "openspec/specs/workflow-orchestration/spec.md § Durable Work Uses Product Claims And A Shared Dispatch Ledger"
+      "class": "redundant-code",
+      "reason": "On the guarded-update fallback, a missing row or a failed single-row read produces an error object. Optional access within the error branch cannot change the result.",
+      "reference": "#2996"
     },
     {
       "key": "src/workflows/ledger.ts#dispatchLedgerRequest:binary-swap:const envelopeCandidate : WorkflowEventEnvelope = { tenantId : request . tenantId , workflowName : request . workflowName , schemaVersion : 1 , subject : request . subject , dispatchRequestId : request . id , ... ( Object . keys ( request . context ) . length > 0 ? { context : request . context } : { } ) , } ;",
@@ -429,6 +429,17 @@
       "class": "allowed-alternative",
       "reason": "An explicitly empty routing object and an absent routing context both carry no routing fields. The accepted schema requirement permits either.",
       "reference": "openspec/specs/workflow-orchestration/spec.md § Workflow Events Are Identifier-Only Envelopes"
+    },
+    {
+      "key": "src/workflows/ledger.ts#dispatchLedgerRequest:value-undefined:const failed = await recordDispatchOutcome ( deps . client , { request , result : { dispatched : false , eventIds : [ ] , error } , } ) ;",
+      "operator": "value-undefined",
+      "original": "recordDispatchOutcome(deps.client, {\n      request,\n      result: { dispatched: false, eventIds: [], error },\n    })",
+      "replacement": "undefined",
+      "law": "workflow.ledger.rejects-prohibited-payload",
+      "reason": "The stored malformed envelope still produces an observable error and no send. The fate of an unsuccessful sanitized or rejected intent is open.",
+      "reference": "#2999",
+      "class": "owner-question",
+      "outcome": "not-judged"
     },
     {
       "key": "src/workflows/ledger.ts#dispatchLedgerRequest:field-drop:const failed = await recordDispatchOutcome ( deps . client , { request , result : { dispatched : false , eventIds : [ ] , error } , } ) ;~3",
@@ -464,6 +475,50 @@
       "reference": "openspec/specs/workflow-orchestration/spec.md § Workflow Events Are Identifier-Only Envelopes"
     },
     {
+      "key": "src/workflows/ledger.ts#dispatchLedgerRequest:field-drop:return { outcome : \"failed\" , request : failed , error } ;",
+      "operator": "field-drop",
+      "original": "outcome: \"failed\"",
+      "replacement": "",
+      "law": "workflow.ledger.rejects-prohibited-payload",
+      "reason": "The validation error remains observable; the rejected request and its exact return tag are optional projections.",
+      "reference": "openspec/specs/workflow-orchestration/spec.md § Workflow Events Are Identifier-Only Envelopes",
+      "class": "allowed-alternative",
+      "outcome": "not-judged"
+    },
+    {
+      "key": "src/workflows/ledger.ts#dispatchLedgerRequest:field-drop:return { outcome : \"failed\" , request : failed , error } ;~2",
+      "operator": "field-drop",
+      "original": "request: failed",
+      "replacement": "",
+      "law": "workflow.ledger.rejects-prohibited-payload",
+      "reason": "The validation error remains observable; the rejected request and its exact return tag are optional projections.",
+      "reference": "openspec/specs/workflow-orchestration/spec.md § Workflow Events Are Identifier-Only Envelopes",
+      "class": "allowed-alternative",
+      "outcome": "not-judged"
+    },
+    {
+      "key": "src/workflows/ledger.ts#dispatchLedgerRequest:field-drop:return { outcome , request : updated , error : outcome === \"dispatched\" ? null : result . error , } ;",
+      "operator": "field-drop",
+      "original": "outcome",
+      "replacement": "",
+      "law": "workflow.ledger.records-acceptance",
+      "reason": "Omitting a transport outcome tag leaves the authoritative row and its receipt intact. A provided report must agree with the row.",
+      "reference": "openspec/specs/workflow-orchestration/spec.md § Workflow Orchestration Is Not The Source Of Truth",
+      "class": "allowed-alternative",
+      "outcome": "not-judged"
+    },
+    {
+      "key": "src/workflows/ledger.ts#dispatchLedgerRequest:field-drop:return { outcome , request : updated , error : outcome === \"dispatched\" ? null : result . error , } ;~2",
+      "operator": "field-drop",
+      "original": "request: updated",
+      "replacement": "",
+      "law": "workflow.ledger.records-acceptance",
+      "reason": "Omitting the projected request leaves the authoritative row and its receipt intact. A provided receipt must belong to the same send.",
+      "reference": "openspec/specs/workflow-orchestration/spec.md § Workflow Orchestration Is Not The Source Of Truth",
+      "class": "allowed-alternative",
+      "outcome": "not-judged"
+    },
+    {
       "key": "src/workflows/ledger.ts#dispatchLedgerRequest:field-drop:return { outcome , request : updated , error : outcome === \"dispatched\" ? null : result . error , } ;~3",
       "operator": "field-drop",
       "original": "error: outcome === \"dispatched\" ? null : result.error",
@@ -471,7 +526,7 @@
       "outcome": "not-judged",
       "law": "workflow.ledger.records-acceptance",
       "class": "allowed-alternative",
-      "reason": "The send's status and receipts establish acceptance. The accepted text does not prescribe the error projection returned from a valid-envelope transport refusal.",
+      "reason": "Transport refusals cannot record delivery. The caller projection of a transport error is unspecified when the store is healthy; envelope rejections and storage faults have separate observable-error checks.",
       "reference": "openspec/specs/workflow-orchestration/spec.md § Durable Work Uses Product Claims And A Shared Dispatch Ledger"
     },
     {
@@ -482,7 +537,7 @@
       "outcome": "not-judged",
       "law": "workflow.ledger.records-acceptance",
       "class": "allowed-alternative",
-      "reason": "The send's status and receipts establish acceptance. The accepted text does not prescribe the error projection returned from a valid-envelope transport refusal.",
+      "reason": "Transport refusals cannot record delivery. The caller projection of a transport error is unspecified when the store is healthy; envelope rejections and storage faults have separate observable-error checks.",
       "reference": "openspec/specs/workflow-orchestration/spec.md § Durable Work Uses Product Claims And A Shared Dispatch Ledger"
     },
     {
@@ -493,7 +548,7 @@
       "outcome": "not-judged",
       "law": "workflow.ledger.rejects-prohibited-payload",
       "class": "allowed-alternative",
-      "reason": "A duplicate carrying prohibited content still must not send or persist it. The choice of caller outcome for a duplicate already delivered is unspecified.",
+      "reason": "A prohibited duplicate can report the validation error and preserve the delivery already recorded. The skipped guard produces that permitted outcome.",
       "reference": "openspec/specs/workflow-orchestration/spec.md § Workflow Events Are Identifier-Only Envelopes"
     },
     {
@@ -504,8 +559,19 @@
       "outcome": "not-judged",
       "law": "workflow.ledger.rejects-prohibited-payload",
       "class": "allowed-alternative",
-      "reason": "A duplicate carrying prohibited content still must not send or persist it. The choice of caller outcome for a duplicate already delivered is unspecified.",
+      "reason": "Removing the duplicate tag introduces no delivery or content leak. The accepted text mandates a rejection diagnostic, with the known omission for already-delivered keys stated in the law.",
       "reference": "openspec/specs/workflow-orchestration/spec.md § Workflow Events Are Identifier-Only Envelopes"
+    },
+    {
+      "key": "src/workflows/ledger.ts#requestWorkflowDispatch:field-drop:return { outcome : \"already_dispatched\" , request , reused , error : null } ;~2",
+      "operator": "field-drop",
+      "original": "request",
+      "replacement": "",
+      "law": "workflow.ledger.rejects-prohibited-payload",
+      "reason": "A duplicate need not return its previously delivered request object. The row remains delivered and the original prohibited content must not escape.",
+      "reference": "openspec/specs/workflow-orchestration/spec.md § Workflow Events Are Identifier-Only Envelopes",
+      "class": "allowed-alternative",
+      "outcome": "not-judged"
     },
     {
       "key": "src/workflows/ledger.ts#requestWorkflowDispatch:field-drop:return { outcome : \"already_dispatched\" , request , reused , error : null } ;~3",
@@ -526,8 +592,19 @@
       "outcome": "not-judged",
       "law": "workflow.ledger.deduplicates-handoffs",
       "class": "allowed-alternative",
-      "reason": "A duplicate causes no send. The null error property on its return value is an unspecified representation detail.",
-      "reference": "openspec/specs/workflow-orchestration/spec.md § Durable Work Uses Product Claims And A Shared Dispatch Ledger"
+      "reason": "Omitting a null error on a delivered duplicate leaves the same known missing diagnostic. Returning a real validation error would meet the rejection requirement.",
+      "reference": "openspec/specs/workflow-orchestration/spec.md § Workflow Events Are Identifier-Only Envelopes"
+    },
+    {
+      "key": "src/workflows/ledger.ts#requestWorkflowDispatch:value-undefined:const failed = await recordDispatchOutcome ( deps . client , { request , result : { dispatched : false , eventIds : [ ] , error } , } ) ;",
+      "operator": "value-undefined",
+      "original": "recordDispatchOutcome(deps.client, {\n      request,\n      result: { dispatched: false, eventIds: [], error },\n    })",
+      "replacement": "undefined",
+      "law": "workflow.ledger.rejects-prohibited-payload",
+      "reason": "The error still reports immediate rejection and the original content is absent. Whether a sanitized intent needs a failed or retryable state is open.",
+      "reference": "#2999",
+      "class": "owner-question",
+      "outcome": "not-judged"
     },
     {
       "key": "src/workflows/ledger.ts#requestWorkflowDispatch:field-drop:const failed = await recordDispatchOutcome ( deps . client , { request , result : { dispatched : false , eventIds : [ ] , error } , } ) ;~3",
@@ -563,6 +640,28 @@
       "reference": "openspec/specs/workflow-orchestration/spec.md § Workflow Events Are Identifier-Only Envelopes"
     },
     {
+      "key": "src/workflows/ledger.ts#requestWorkflowDispatch:field-drop:return { outcome : \"failed\" , request : failed , reused , error } ;",
+      "operator": "field-drop",
+      "original": "outcome: \"failed\"",
+      "replacement": "",
+      "law": "workflow.ledger.rejects-prohibited-payload",
+      "reason": "The error reports immediate rejection independently of the exact return tag or returned request object.",
+      "reference": "openspec/specs/workflow-orchestration/spec.md § Workflow Events Are Identifier-Only Envelopes",
+      "class": "allowed-alternative",
+      "outcome": "not-judged"
+    },
+    {
+      "key": "src/workflows/ledger.ts#requestWorkflowDispatch:field-drop:return { outcome : \"failed\" , request : failed , reused , error } ;~2",
+      "operator": "field-drop",
+      "original": "request: failed",
+      "replacement": "",
+      "law": "workflow.ledger.rejects-prohibited-payload",
+      "reason": "The error reports immediate rejection independently of the exact return tag or returned request object.",
+      "reference": "openspec/specs/workflow-orchestration/spec.md § Workflow Events Are Identifier-Only Envelopes",
+      "class": "allowed-alternative",
+      "outcome": "not-judged"
+    },
+    {
       "key": "src/workflows/ledger.ts#requestWorkflowDispatch:field-drop:return { outcome : \"failed\" , request : failed , reused , error } ;~3",
       "operator": "field-drop",
       "original": "reused",
@@ -583,6 +682,17 @@
       "class": "allowed-alternative",
       "reason": "The duplicate has no transport effect and retains its delivered row. The accepted clause does not prescribe a particular return tag for an already delivered key.",
       "reference": "openspec/specs/workflow-orchestration/spec.md § Durable Work Uses Product Claims And A Shared Dispatch Ledger"
+    },
+    {
+      "key": "src/workflows/ledger.ts#requestWorkflowDispatch:field-drop:return { outcome : \"already_dispatched\" , request , reused , error : null } ;~6",
+      "operator": "field-drop",
+      "original": "request",
+      "replacement": "",
+      "law": "workflow.ledger.deduplicates-handoffs",
+      "reason": "The already-delivered duplicate need not return a request projection. Its durable row must survive without a second send.",
+      "reference": "openspec/specs/workflow-orchestration/spec.md § Durable Work Uses Product Claims And A Shared Dispatch Ledger",
+      "class": "allowed-alternative",
+      "outcome": "not-judged"
     },
     {
       "key": "src/workflows/ledger.ts#requestWorkflowDispatch:field-drop:return { outcome : \"already_dispatched\" , request , reused , error : null } ;~7",
@@ -607,6 +717,28 @@
       "reference": "openspec/specs/workflow-orchestration/spec.md § Durable Work Uses Product Claims And A Shared Dispatch Ledger"
     },
     {
+      "key": "src/workflows/ledger.ts#requestWorkflowDispatch:field-drop:return { outcome : result . outcome , request : result . request , reused , error : result . error , } ;",
+      "operator": "field-drop",
+      "original": "outcome: result.outcome",
+      "replacement": "",
+      "law": "workflow.ledger.records-acceptance",
+      "reason": "The durable row and its receipt record acceptance. The forwarded outcome tag is optional; a supplied outcome may not contradict the row.",
+      "reference": "openspec/specs/workflow-orchestration/spec.md § Workflow Orchestration Is Not The Source Of Truth",
+      "class": "allowed-alternative",
+      "outcome": "not-judged"
+    },
+    {
+      "key": "src/workflows/ledger.ts#requestWorkflowDispatch:field-drop:return { outcome : result . outcome , request : result . request , reused , error : result . error , } ;~2",
+      "operator": "field-drop",
+      "original": "request: result.request",
+      "replacement": "",
+      "law": "workflow.ledger.records-acceptance",
+      "reason": "The forwarded caller row is optional. The durable row and any receipt actually returned must match the accepted send.",
+      "reference": "openspec/specs/workflow-orchestration/spec.md § Workflow Orchestration Is Not The Source Of Truth",
+      "class": "allowed-alternative",
+      "outcome": "not-judged"
+    },
+    {
       "key": "src/workflows/ledger.ts#requestWorkflowDispatch:field-drop:return { outcome : result . outcome , request : result . request , reused , error : result . error , } ;~3",
       "operator": "field-drop",
       "original": "reused",
@@ -625,7 +757,7 @@
       "outcome": "not-judged",
       "law": "workflow.ledger.records-acceptance",
       "class": "allowed-alternative",
-      "reason": "This changes the immediate result's transport-error projection. The refusal stays recoverable and the caller still receives its handoff outcome.",
+      "reason": "Transport refusals cannot record delivery. The caller projection of a transport error is unspecified when the store is healthy; envelope rejections and storage faults have separate observable-error checks.",
       "reference": "openspec/specs/workflow-orchestration/spec.md § Durable Work Uses Product Claims And A Shared Dispatch Ledger"
     },
     {
@@ -651,22 +783,11 @@
       "reference": "openspec/specs/workflow-orchestration/spec.md § Durable Work Uses Product Claims And A Shared Dispatch Ledger"
     },
     {
-      "key": "src/workflows/recovery.ts#runDispatchRecoveryScan:if-false:if ( due . error ) { throw new Error ( `workflow_recovery_scan_failed: ${ due . error . message } `);\n  }",
-      "operator": "if-false",
-      "original": "due.error",
-      "replacement": "false",
-      "outcome": "branch-never-taken",
-      "law": "workflow.ledger.recovers-eligible-requests",
-      "class": "outside-limits",
-      "reason": "No storage read error is injected. The contract's failed-handoff scenario starts with a stored request and an available recovery scan.",
-      "reference": "openspec/specs/workflow-orchestration/spec.md § Durable Work Uses Product Claims And A Shared Dispatch Ledger"
-    },
-    {
       "key": "src/workflows/recovery.ts#runDispatchRecoveryScan:field-drop:const summary : DispatchRecoveryScanSummary = { scanned : rows . length , dispatched : 0 , failed : 0 , skippedClaimed : 0 , deadLettered : 0 , } ;",
       "operator": "field-drop",
       "original": "scanned: rows.length",
       "replacement": "",
-      "outcome": "not-distinguished",
+      "outcome": "not-judged",
       "law": "workflow.ledger.recovers-eligible-requests",
       "class": "allowed-alternative",
       "reason": "This changes the scan's returned counters or summary. The accepted handoff requirement specifies durable repairs and claim protection, without defining the scan's diagnostic return format.",
@@ -677,7 +798,7 @@
       "operator": "field-drop",
       "original": "dispatched: 0",
       "replacement": "",
-      "outcome": "not-distinguished",
+      "outcome": "not-judged",
       "law": "workflow.ledger.recovers-eligible-requests",
       "class": "allowed-alternative",
       "reason": "This changes the scan's returned counters or summary. The accepted handoff requirement specifies durable repairs and claim protection, without defining the scan's diagnostic return format.",
@@ -688,7 +809,7 @@
       "operator": "field-drop",
       "original": "failed: 0",
       "replacement": "",
-      "outcome": "not-distinguished",
+      "outcome": "not-judged",
       "law": "workflow.ledger.recovers-eligible-requests",
       "class": "allowed-alternative",
       "reason": "This changes the scan's returned counters or summary. The accepted handoff requirement specifies durable repairs and claim protection, without defining the scan's diagnostic return format.",
@@ -699,7 +820,7 @@
       "operator": "field-drop",
       "original": "skippedClaimed: 0",
       "replacement": "",
-      "outcome": "not-distinguished",
+      "outcome": "not-judged",
       "law": "workflow.ledger.recovers-eligible-requests",
       "class": "allowed-alternative",
       "reason": "This changes the scan's returned counters or summary. The accepted handoff requirement specifies durable repairs and claim protection, without defining the scan's diagnostic return format.",
@@ -710,7 +831,7 @@
       "operator": "field-drop",
       "original": "deadLettered: 0",
       "replacement": "",
-      "outcome": "not-distinguished",
+      "outcome": "not-judged",
       "law": "workflow.ledger.recovers-eligible-requests",
       "class": "allowed-alternative",
       "reason": "This changes the scan's returned counters or summary. The accepted handoff requirement specifies durable repairs and claim protection, without defining the scan's diagnostic return format.",
@@ -721,7 +842,7 @@
       "operator": "if-true",
       "original": "exhaustedIds.length > 0",
       "replacement": "true",
-      "outcome": "not-observed",
+      "outcome": "not-judged",
       "law": "workflow.ledger.recovers-eligible-requests",
       "class": "allowed-alternative",
       "reason": "An empty exhausted-ID set matches no row. Issuing or skipping its filtered update changes work only, and the contract specifies no query-count bound.",
@@ -732,7 +853,7 @@
       "operator": "binary-swap",
       "original": ">",
       "replacement": ">=",
-      "outcome": "not-observed",
+      "outcome": "not-judged",
       "law": "workflow.ledger.recovers-eligible-requests",
       "class": "allowed-alternative",
       "reason": "An empty exhausted-ID set matches no row. Issuing or skipping its filtered update changes work only, and the contract specifies no query-count bound.",
@@ -761,17 +882,6 @@
       "reference": "openspec/specs/workflow-orchestration/spec.md § Durable Work Uses Product Claims And A Shared Dispatch Ledger"
     },
     {
-      "key": "src/workflows/recovery.ts#runDispatchRecoveryScan:if-false:if ( deadLettered . error ) { throw new Error ( `workflow_recovery_dead_letter_failed: ${ deadLettered . error . message } `,\n      );\n    }",
-      "operator": "if-false",
-      "original": "deadLettered.error",
-      "replacement": "false",
-      "outcome": "branch-never-taken",
-      "law": "workflow.ledger.recovers-eligible-requests",
-      "class": "outside-limits",
-      "reason": "A storage error while marking exhausted rows is outside the simulated database. Executor refusal does not cause an update error.",
-      "reference": "openspec/specs/workflow-orchestration/spec.md § Durable Work Uses Product Claims And A Shared Dispatch Ledger"
-    },
-    {
       "key": "src/workflows/recovery.ts#runDispatchRecoveryScan:binary-swap:if ( ! claim . acquired || ! claim . claimId ) { summary . skippedClaimed += 1 ; continue ; }",
       "operator": "binary-swap",
       "original": "||",
@@ -779,15 +889,15 @@
       "outcome": "not-distinguished",
       "law": "workflow.ledger.recovers-eligible-requests",
       "class": "outside-limits",
-      "reason": "The guarded claim RPC returns acquired with an ID or unacquired without one. The changed guard differs only for a malformed RPC result outside those SQL responses.",
-      "reference": "supabase/migrations/20261024150000_tenant_guard.sql: acquire_workflow_work_claim return alternatives"
+      "reason": "The tenant-guard acquire RPC pairs successful acquisition with a claim ID. Only an inconsistent response outside that SQL contract distinguishes these connectives.",
+      "reference": "openspec/specs/workflow-orchestration/spec.md § Durable Work Uses Product Claims And A Shared Dispatch Ledger"
     },
     {
       "key": "src/workflows/recovery.ts#runDispatchRecoveryScan:if-true:if ( result . outcome === \"dispatched\" ) { summary . dispatched += 1 ; } else { summary . failed += 1 ; }",
       "operator": "if-true",
       "original": "result.outcome === \"dispatched\"",
       "replacement": "true",
-      "outcome": "not-observed",
+      "outcome": "not-judged",
       "law": "workflow.ledger.recovers-eligible-requests",
       "class": "allowed-alternative",
       "reason": "This changes the scan's returned counters or summary. The accepted handoff requirement specifies durable repairs and claim protection, without defining the scan's diagnostic return format.",
@@ -798,7 +908,7 @@
       "operator": "if-false",
       "original": "result.outcome === \"dispatched\"",
       "replacement": "false",
-      "outcome": "not-observed",
+      "outcome": "not-judged",
       "law": "workflow.ledger.recovers-eligible-requests",
       "class": "allowed-alternative",
       "reason": "This changes the scan's returned counters or summary. The accepted handoff requirement specifies durable repairs and claim protection, without defining the scan's diagnostic return format.",
@@ -809,7 +919,7 @@
       "operator": "binary-swap",
       "original": "===",
       "replacement": "!==",
-      "outcome": "not-observed",
+      "outcome": "not-judged",
       "law": "workflow.ledger.recovers-eligible-requests",
       "class": "allowed-alternative",
       "reason": "This changes the scan's returned counters or summary. The accepted handoff requirement specifies durable repairs and claim protection, without defining the scan's diagnostic return format.",
@@ -820,7 +930,7 @@
       "operator": "return-undefined",
       "original": "summary",
       "replacement": "undefined",
-      "outcome": "not-distinguished",
+      "outcome": "not-judged",
       "law": "workflow.ledger.recovers-eligible-requests",
       "class": "allowed-alternative",
       "reason": "This changes the scan's returned counters or summary. The accepted handoff requirement specifies durable repairs and claim protection, without defining the scan's diagnostic return format.",
