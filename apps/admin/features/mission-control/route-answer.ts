@@ -1,5 +1,3 @@
-import { readErrorMessage } from "@asym/lib/http/fetch-result";
-
 import type { z } from "zod";
 
 export const unreadAnswer = (subject: string) =>
@@ -8,11 +6,30 @@ export const unreadAnswer = (subject: string) =>
 export const UNREAD_CHANGE =
   "The change may have been saved, but its answer couldn’t be read. Reload the page before you try again.";
 
+export const UNKNOWN_CHANGE =
+  "The change may have been made, but its answer couldn’t be read. What is stored is being read again: check it before you try again.";
+
+export class UnknownOutcomeError extends Error {
+  override name = "UnknownOutcomeError";
+}
+
+export function isUnknownOutcome(error: unknown): error is UnknownOutcomeError {
+  return error instanceof UnknownOutcomeError;
+}
+
+export function readRefusalError(payload: unknown): string | null {
+  if (!payload || typeof payload !== "object") return null;
+  const { error } = payload as { error?: unknown };
+  return typeof error === "string" && error.trim() ? error : null;
+}
+
+type RefusalReader = (payload: unknown) => string | null;
+
 export async function readRouteAnswer<Schema extends z.ZodType>(
   response: Response,
   schema: Schema,
   words: { refused: string; unread: string },
-  readRefusal: (payload: unknown) => string | null = readErrorMessage,
+  readRefusal: RefusalReader = readRefusalError,
 ): Promise<z.output<Schema>> {
   const payload: unknown = await response.json().catch(() => null);
   if (!response.ok) {
@@ -21,5 +38,44 @@ export async function readRouteAnswer<Schema extends z.ZodType>(
   }
   const parsed = schema.safeParse(payload);
   if (!parsed.success) throw new Error(words.unread);
+  return parsed.data;
+}
+
+export async function readRoute<Schema extends z.ZodType>(
+  send: () => Promise<Response>,
+  schema: Schema,
+  words: { refused: string; unread: string },
+  readRefusal: RefusalReader = readRefusalError,
+): Promise<z.output<Schema>> {
+  let response: Response;
+  try {
+    response = await send();
+  } catch {
+    throw new Error(words.unread);
+  }
+  return readRouteAnswer(response, schema, words, readRefusal);
+}
+
+export async function writeRoute<Schema extends z.ZodType>(
+  send: () => Promise<Response>,
+  schema: Schema,
+  words: { refused: string; unknown?: string },
+  readRefusal: RefusalReader = readRefusalError,
+): Promise<z.output<Schema>> {
+  const unknown = words.unknown ?? UNKNOWN_CHANGE;
+  let response: Response;
+  try {
+    response = await send();
+  } catch {
+    throw new UnknownOutcomeError(unknown);
+  }
+  const payload: unknown = await response.json().catch(() => null);
+  if (!response.ok) {
+    if (response.status >= 500) throw new UnknownOutcomeError(unknown);
+    const said = readRefusal(payload);
+    throw new Error(said?.trim() ? said : words.refused);
+  }
+  const parsed = schema.safeParse(payload);
+  if (!parsed.success) throw new UnknownOutcomeError(unknown);
   return parsed.data;
 }
