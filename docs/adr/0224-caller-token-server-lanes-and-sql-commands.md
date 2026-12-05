@@ -41,13 +41,15 @@ caller's own token with SQL command functions. It chose the third (plan, decisio
    executable only by the service key, takes no tenant from its caller, and is
    reached through a wrapper that derives the tenant from a stored anchor (a
    provider event's account, a gift, a publish intent, an import batch, or the
-   Site or home record, the donor-portal host record's ID now meaning the organization's home domain (amended 2026-11-24), for intake). The guard-owned function reads
+   Site or home record, the donor-portal host record's ID now meaning the organization's home domain (amended 2026-11-24), for intake, or, for a signed-in gift, its designation (amended 2026-12-06, AL-2671 N5 part 2 pull request 2)). The guard-owned function reads
    the anchor again under its own policy and refuses if the two disagree.
    Deferred work whose writes were not decided when the person acted stores that
    person's assignment and resolves it again before it writes.
 5. **Two named system entries complete a person's or a visitor's request.** Gift
-   intake from the public site derives the tenant from the Site row or the
-   home record (the donor-portal host record; amended 2026-11-24) and accepts no tenant argument (ADR-0236 adds its
+   intake from the public site derives the tenant from the Site row for a guest
+   or, for a signed-in gift on Core's donor name, from its designation, the fund
+   or worker of its first line, where the giver must hold a live donor assignment
+   (amended 2026-12-06, AL-2671 N5 part 2 pull request 2; before, the home record) and accepts no tenant argument (ADR-0236 adds its
    abuse controls). Publish fulfilment acts only on an intent that the
    publisher's own token recorded (ADR-0229).
 6. **Commands that cross tenants live in a `platform` schema.** Provisioning,
