@@ -16,6 +16,7 @@ import path from "node:path";
 import { PassThrough } from "node:stream";
 
 import { describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 import { StripeLiveModeRefusedError } from "../../../packages/api/src/stripe/test-mode-key";
 import * as journeys from "../../e2e/helpers/guest-giving";
@@ -31,6 +32,7 @@ import {
   createEvidenceDir,
   evidencePath,
   main,
+  parseStripeAnswer,
   paymentIntentsSince,
   portAnswering,
   processSweep,
@@ -148,6 +150,7 @@ describe("the Level 2 runner runs only when asked, and only in test mode", () =>
             client_secret: ["pi_1", "secret", "abc"].join("_"),
           },
         ],
+        has_more: false,
       }),
     );
     const read = await paymentIntentsSince(
@@ -460,7 +463,7 @@ function harness(
     if (url.includes("/v2/core/accounts/")) return answer({ livemode: false });
     if (url.endsWith("/v1/account")) return answer({ id: "acct_1Platform" });
     const account = new Headers(init.headers).get("stripe-account") ?? "";
-    return answer({ data: intents[account] ?? [] });
+    return answer({ data: intents[account] ?? [], has_more: false });
   });
   let interrupt: (signal: NodeJS.Signals) => void = () => undefined;
   let received: NodeJS.Signals | null = null;
@@ -1295,5 +1298,83 @@ describe("AL-2681 part C item zero, item 59: the proof's harness", () => {
     const config = (await import("../../../playwright.guest-giving.config"))
       .default as { use?: { trace?: unknown } };
     expect(config.use?.trace).toBe("off");
+  });
+});
+
+describe("AL-2674: every Stripe answer the proof reads is parsed with a schema", () => {
+  const refusal = (run: () => unknown): string => {
+    try {
+      run();
+    } catch (error) {
+      return error instanceof Error ? error.message : String(error);
+    }
+    return "";
+  };
+
+  it("an answer that fits its schema comes back as the schema reads it, and one that does not stops naming the call and the fields, with no value from the answer", () => {
+    const schema = z.object({
+      id: z.string(),
+      metadata: z.record(z.string(), z.string()),
+    });
+    expect(
+      parseStripeAnswer(
+        schema,
+        { id: "acct_1Fits", metadata: {}, client_secret: CLIENT_SECRET },
+        "GET /v1/example",
+      ),
+    ).toEqual({ id: "acct_1Fits", metadata: {} });
+    const message = refusal(() =>
+      parseStripeAnswer(
+        schema,
+        { id: { key: TEST_SECRET }, metadata: { [CLIENT_SECRET]: 7 } },
+        "GET /v1/example",
+      ),
+    );
+    expect(message).toBe(
+      "Stripe's answer to GET /v1/example is not the shape the proof reads (id, metadata)",
+    );
+    expect(message).not.toContain(TEST_SECRET);
+    expect(message).not.toContain(CLIENT_SECRET);
+  });
+
+  it("a payment-intent page of the wrong shape stops the read, naming the call and the field", async () => {
+    const fetch = vi.fn(async () =>
+      answer({ data: [succeeded({ amount: "1100" })], has_more: false }),
+    );
+    await expect(
+      paymentIntentsSince(stripeGetter(fetch, TEST_SECRET), "acct_1ProofA1", 0),
+    ).rejects.toThrow(
+      "Stripe's answer to GET /v1/payment_intents on acct_1ProofA1 is not the shape the proof reads (data.0.amount)",
+    );
+    fetch.mockImplementationOnce(async () => answer({ data: [] }));
+    await expect(
+      paymentIntentsSince(stripeGetter(fetch, TEST_SECRET), "acct_1ProofA1", 0),
+    ).rejects.toThrow(
+      "Stripe's answer to GET /v1/payment_intents on acct_1ProofA1 is not the shape the proof reads (has_more)",
+    );
+  });
+
+  it("an account answer without livemode stops the check, naming the call", async () => {
+    const fetch = vi.fn(async () => answer({ id: "acct_1ProofA1" }));
+    await expect(
+      verifyTestAccounts(stripeGetter(fetch, TEST_SECRET), ACCOUNTS),
+    ).rejects.toThrow(
+      "Stripe's answer to GET /v2/core/accounts/acct_1ProofA1 is not the shape the proof reads (livemode)",
+    );
+  });
+
+  it("an answer for the key's own account without an account ID stops the run before any listener, naming the call", async () => {
+    const h = green();
+    const usual = h.fetch.getMockImplementation()!;
+    h.fetch.mockImplementation(async (url: string, init: RequestInit) =>
+      url.endsWith("/v1/account")
+        ? answer({ object: "account" })
+        : usual(url, init),
+    );
+    await expect(main([], opted(), h.deps)).rejects.toThrow(
+      "Stripe's answer to GET /v1/account is not the shape the proof reads (id)",
+    );
+    expect(h.spawn).not.toHaveBeenCalled();
+    expect(h.manifest().failure).toMatch(/GET \/v1\/account/);
   });
 });
