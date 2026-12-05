@@ -435,6 +435,39 @@ describe("issue 2760: tenant email keys read with a current and a previous key",
     }
   });
 
+  it("stops before the first store read when the current encryption key is missing", async () => {
+    const lines: string[] = [];
+    let reads = 0;
+    let writes = 0;
+    const store: StoredTenantEmailKeys = {
+      list: async () => {
+        reads++;
+        return [];
+      },
+      replace: async () => {
+        writes++;
+        return true;
+      },
+    };
+    const code = await asAsync({ current: "" }, () =>
+      runReencryption({
+        argv: WRITE_LOCAL,
+        databaseUrl: LOCAL_DATABASE,
+        reencrypt: (options) => reencryptStoredTenantEmailKeys(store, options),
+        write: (line) => lines.push(line),
+      }),
+    );
+    expect({ code, reads, writes, lines }).toEqual({
+      code: 1,
+      reads: 0,
+      writes: 0,
+      lines: [
+        LOCAL_HOST_LINE,
+        "Re-encryption stopped before any read: RESEND_ENCRYPTION_KEY is missing.",
+      ],
+    });
+  });
+
   it("a damaged row that names the current key counts as unreadable, fails the script and is not rewritten", async () => {
     const steps = documentedSteps();
     const table = new Table();
