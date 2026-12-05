@@ -17,12 +17,17 @@ import {
   isOrganizationNameRequest,
   organizationNameRefusal,
 } from "@asym/auth/organization-name";
+import {
+  PAGE_SCOPE_HEADERS,
+  ROLE_CLASS_HEADER,
+} from "@asym/auth/request-headers";
 import { resolveUserRoleFromDatabase } from "@asym/auth/resolve-user-role";
 import {
   lookUpVerifiedName,
   verifiedNameUnavailable,
 } from "@asym/auth/verified-name";
 import { isServeUnderPathsEnabled } from "@asym/database/document-reload";
+import { NextResponse } from "next/server";
 
 import { publicRequestHost } from "./lib/public-release-request";
 import {
@@ -31,6 +36,7 @@ import {
 } from "./lib/release-admission";
 import {
   carriesNameGeneration,
+  DONOR_NOT_FOUND_ROUTE,
   isCatchAllOnlyPath,
   isCodeOwnedPath,
   isGuestGivingOpen,
@@ -39,6 +45,7 @@ import {
   resolveDonorPath,
 } from "./lib/route-policy";
 
+import type { ResolvedDonorPath } from "./lib/route-policy";
 import type { AuthMiddlewareOptions } from "@asym/auth/middleware";
 import type { NextRequest } from "next/server";
 
@@ -147,6 +154,28 @@ async function organizationName(request: NextRequest) {
   );
 }
 
+function applicationNotFound(
+  request: NextRequest,
+  resolved: ResolvedDonorPath,
+  onPaths: boolean,
+) {
+  if (
+    resolved.transport !== "none" ||
+    (request.method !== "GET" && request.method !== "HEAD")
+  ) {
+    return frontNotFound();
+  }
+  const headers = new Headers(
+    withoutFrontHeaders(request, { stripForwardedHost: onPaths }).headers,
+  );
+  headers.delete(ROLE_CLASS_HEADER);
+  for (const name of PAGE_SCOPE_HEADERS) headers.delete(name);
+  return NextResponse.rewrite(new URL(DONOR_NOT_FOUND_ROUTE, request.url), {
+    headers: { "cache-control": "no-store" },
+    request: { headers },
+  });
+}
+
 export async function proxy(request: NextRequest) {
   if (isOrganizationNameRequest(request, process.env)) {
     return organizationName(request);
@@ -164,11 +193,13 @@ export async function proxy(request: NextRequest) {
     if (onPaths || isUnroutedReservedPath(request.nextUrl.pathname)) {
       return frontNotFound();
     }
-  } else if (
-    isUnroutedReservedPath(resolved.pathname) ||
-    (resolved.pathname !== "/" && isCatchAllOnlyPath(resolved.pathname))
-  ) {
+  } else if (isUnroutedReservedPath(resolved.pathname)) {
     return frontNotFound();
+  } else if (
+    resolved.pathname !== "/" &&
+    isCatchAllOnlyPath(resolved.pathname)
+  ) {
+    return applicationNotFound(request, resolved, onPaths);
   }
   return authProxy(
     withoutFrontHeaders(request, { stripForwardedHost: onPaths }),
