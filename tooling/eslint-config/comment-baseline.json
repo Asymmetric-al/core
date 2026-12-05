@@ -623,7 +623,7 @@
   "packages/api/src/email/address.ts": 1,
   "packages/api/src/email/consent.ts": 15,
   "packages/api/src/email/settings-store.ts": 2,
-  "packages/api/src/email/webhooks/resend.ts": 17,
+  "packages/api/src/email/webhooks/resend.ts": 9,
   "packages/api/src/eve/admin-memory/route.ts": 2,
   "packages/api/src/eve/audit/control-decision.ts": 2,
   "packages/api/src/eve/audit/identity.ts": 3,

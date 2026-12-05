@@ -1,65 +1,102 @@
 -- WP8b pull request 3, P3b-2b (AL-2681): a signed provider event attaches to
 -- the record that carries its message, in that record's organization, or is
--- held. No event row and no hold keeps an address, a link or the payload.
+-- held. Inbound mail is stored only for the one organization that proved its
+-- domain, and stays with the first organization that stored it. No event
+-- row and no hold keeps an address, a link or the payload.
 --
 -- 1. private.mail_event_holds: one row per signed event that attached to
---    nothing. It holds the provider's event id (unique), the message id,
---    the event type, the cause (no_record, no_message,
---    inbound_no_organization or inbound_many_organizations), when the event
---    happened and when it came. It has no organization, no address, no
---    link and no payload. Row security is on and forced, with no policy;
---    every privilege is revoked from PUBLIC, anon, authenticated and
---    service_role. Only the two functions below, run as their owner, write
---    it; an operator reads it as the owner.
--- 2. public.email_events.recipient_email may be NULL, and a row trigger,
---    private.email_events_keep_no_address(), runs before every insert and
---    update of public.email_events, as its owner:
---    - an insert is dropped (nothing stored, no error) unless a record of
---      public.email_send_logs carries its message in its organization;
---    - the address, the clicked link, the user agent, the network address
---      and the payload are always emptied (raw_event becomes {});
---    - for a sign-in record (a purpose that starts with auth_), or a row no
---      record carries, the bounce type and text are emptied too, so the row
---      keeps its organization, the provider's event id, the message id, the
---      event type and its time;
---    - for any other record the bounce type stays, and the bounce text
---      stays with every address and every link replaced
---      (private.mail_text_without_address, the gateway's own rule).
--- 3. public.mail_delivery_apply_event(event) is replaced and runs as its
---    owner. It holds an inbound event (the caller names the cause), an
---    event with no message id, and an event whose message no record
---    carries; the same provider event id is held once. Otherwise it locks
---    the one record that carries the message, of any purpose, and writes
---    in that record's organization: the event row (as above, so with no
---    address), the record's status by the gateway's rule (sent never goes
---    back; bounced and complained never change), the gift into sent, and a
---    suppression of the event's one recipient when the record and the
---    event each name exactly one recipient. A hold of the same event id is
---    deleted. The bounce text is stored on the record without an address
---    or a link. The organization never comes from the event.
--- 4. public.mail_delivery_sweep(limit, purpose, source kind) is replaced and
+--    nothing: the provider's event id (unique; the svix-id from this build
+--    on), the message id, the event type, the cause (no_record, no_message,
+--    inbound_no_organization, inbound_many_organizations,
+--    inbound_domain_unproved or inbound_other_organization), when the event
+--    happened and when it came. No organization, address, link or payload.
+--    Row security is on and forced, with no policy; every privilege is
+--    revoked from PUBLIC, anon, authenticated and service_role. Only the
+--    functions below, run as their owner, write it; an operator reads it as
+--    the owner.
+-- 2. public.tenant_email_settings.inbound_domain_proven and
+--    inbound_domain_proven_at: the sender domain the provider listed as
+--    verified when the setting was saved, and when. Only the connect route
+--    writes them, with the service key. A setting saved with a key that
+--    cannot list domains, and every setting saved before this release, has
+--    none: it still sends, and its inbound mail is held as
+--    inbound_domain_unproved until an administrator connects again with a
+--    key that can list domains.
+-- 3. private.mail_reason_tokens(text) keeps only the provider's bounce types
+--    and sub-types and the SMTP codes of a text, or answers NULL.
+--    private.mail_bare_address(text) reads one bare mailbox from a
+--    header-style address as the TypeScript extractEmailAddress does, or
+--    answers NULL.
+-- 4. Row triggers:
+--    - email_events_keep_no_address (as its owner), before every insert and
+--      update of public.email_events, whose recipient_email may now be
+--      NULL: an insert no record of public.email_send_logs carries in its
+--      organization is dropped (nothing stored, no error); the address,
+--      link, user agent, network address, campaign and payload are emptied
+--      (raw_event becomes {}); for a sign-in record (a purpose that starts
+--      with auth_) or a row no record carries, the bounce type and text
+--      too; otherwise a known bounce type stays and the text keeps its
+--      tokens.
+--    - email_suppressions_normal_form (as its owner), before an insert or a
+--      change of email or reason: the address becomes
+--      public.normalize_email of its bare address, refused (22023) when none
+--      can be read; the reason keeps its tokens.
+--    - email_inbound_messages_keep_organization (as the caller, so that it
+--      sees the caller), before an update of tenant_id: a change of
+--      organization is refused (42501) to every role but the table's owner.
+-- 5. public.mail_delivery_apply_event(event) is replaced and runs as its
+--    owner. An event is the same event under its event_id or its
+--    legacy_event_id. It holds an inbound event (the caller names the
+--    cause), an event with no message id, and an event whose message no
+--    record carries, once each. Otherwise it locks the one record that
+--    carries the message, of any purpose, and in that record's organization
+--    writes the event row, the record's status by the gateway's rule, the
+--    gift into sent, and a suppression of the event's one recipient when
+--    the record and the event each name exactly one and the address can be
+--    read. A repeat writes no second row and applies the rest again, which
+--    changes nothing. A hold of the same event is deleted.
+-- 6. public.mail_inbound_store(message), as its owner, stores an inbound
+--    message for the organization the webhook resolved: the first
+--    organization keeps it; a replay that maps elsewhere changes nothing
+--    and is held as inbound_other_organization; a stored message deletes
+--    its own holds.
+-- 7. public.mail_delivery_sweep(limit, purpose, source kind) is replaced and
 --    runs as its owner: as before, and it also deletes holds received more
---    than 90 days ago, 500 a run, oldest first, and answers how many.
+--    than 90 days ago, 500 at a time until none are left or 3 seconds pass,
+--    and answers how many.
 --
--- Under the build before this pull request, for the minutes before the new
--- build is promoted and after a rollback of the build alone: its webhook
--- calls the replaced function first, with the same argument. An event whose
--- message a record carries is attached as above and answered 200, and the
--- older webhook stops there. An event no record carries is held; the older
--- webhook then answers a marked event 503, as before, and takes an
--- unmarked one down its old path: its event insert is dropped by the
--- trigger, and its suppression write is refused once 20261218010100 has
--- run (before that, for the moments between the two files, it is written
--- under the organization the payload names, as it is today). Its legacy
--- status write matches no row, since no record carries the message. The
--- older mail schedule reads the sweep's expired and rows, unchanged.
+-- Under the build before this pull request (the minutes before the new build
+-- is promoted, and after a rollback of the build alone), once both files
+-- have run, the older webhook (30cb421fc, packages/api/src/email/webhooks/
+-- resend.ts) answers:
+--   - an outbound event whose message a record carries: attached as above,
+--     under the older event id, 200. An event this build stored under its
+--     svix-id is stored once more under the older id;
+--   - an outbound event no record carries, marked: held, 503, and the
+--     provider retries for about 27 hours;
+--   - the same, unmarked, with an organization in its payload: held, then
+--     its own insert into public.email_events is refused (42501, from
+--     20261218010100): 503 until the provider gives up. Without that revoke
+--     only email.bounced, email.complained and email.suppressed naming a
+--     recipient answered 503 (their suppression write refused); the rest
+--     answered 200, their insert dropped by the trigger;
+--   - the same, unmarked, with no organization in its payload: held, 422;
+--   - an outbound event with no message id: the function is not called
+--     (resend.ts:791), nothing is held, and it answers 200 with an
+--     organization in its payload, else 422 (resend.ts:850);
+--   - inbound mail: its older path, unchanged, except that a replay mapped
+--     to another organization is refused by the trigger: 503.
+-- Its consent check still finds every rewritten suppression (it compares
+-- bare addresses without regard to case); its mail schedule reads the
+-- sweep's expired and rows, unchanged.
 --
--- Locks: CREATE TABLE and CREATE INDEX on the new table; ALTER TABLE ...
--- DROP NOT NULL and CREATE TRIGGER each take a lock on public.email_events
--- (ACCESS EXCLUSIVE, then SHARE ROW EXCLUSIVE) for a catalog change, with no
--- scan of its rows; the two replaced functions take no table lock.
--- lock_timeout = '5s' stops the run rather than let it queue behind live
--- traffic.
+-- Locks: CREATE TABLE and CREATE INDEX on the new table; ADD COLUMN (no
+-- rewrite: nullable, no default) on public.tenant_email_settings; DROP NOT
+-- NULL and CREATE TRIGGER on public.email_events, CREATE TRIGGER on
+-- public.email_suppressions and public.email_inbound_messages: each a
+-- catalog change under ACCESS EXCLUSIVE or SHARE ROW EXCLUSIVE, with no scan
+-- of rows. lock_timeout = '5s' stops the run rather than let it queue behind
+-- live traffic.
 --
 -- Recovery. This file has committed when this read-only check is true
 -- (false, never an error, before it has):
@@ -68,20 +105,27 @@
 -- ledger row is missing", with this check and this file's version,
 -- 20261218010000.
 --
--- Down, an operator's last resort, only after the build that sends every
--- event to the function is rolled back, and after 20261218010100 is undone
--- as its own header says. Event rows emptied by the trigger stay empty, by
--- design, and recipient_email stays nullable, since such rows exist. The
--- full Down:
+-- Down, an operator's last resort, only after the build that calls these
+-- functions is rolled back and 20261218010100 is undone as its own header
+-- says. Emptied event rows and rewritten suppressions stay as they are, by
+-- design, and recipient_email stays nullable, since such rows exist:
 --   BEGIN;
 --   SET LOCAL lock_timeout = '5s';
+--   DROP TRIGGER email_inbound_messages_keep_organization ON public.email_inbound_messages;
+--   DROP FUNCTION private.email_inbound_messages_keep_organization();
+--   DROP FUNCTION public.mail_inbound_store(jsonb);
+--   DROP TRIGGER email_suppressions_normal_form ON public.email_suppressions;
+--   DROP FUNCTION private.email_suppressions_normal_form();
 --   DROP TRIGGER email_events_keep_no_address ON public.email_events;
 --   DROP FUNCTION private.email_events_keep_no_address();
 -- then CREATE OR REPLACE public.mail_delivery_apply_event(jsonb) and
 -- public.mail_delivery_sweep(integer, text, text) with their bodies from
 -- 20261211010000_wp8b_3_p3_mail_gateway.sql, unchanged and SECURITY
 -- INVOKER, each followed by its REVOKE and GRANT lines from that file; then
---   DROP FUNCTION private.mail_text_without_address(text);
+--   DROP FUNCTION private.mail_bare_address(text);
+--   DROP FUNCTION private.mail_reason_tokens(text);
+--   ALTER TABLE public.tenant_email_settings
+--     DROP COLUMN inbound_domain_proven_at, DROP COLUMN inbound_domain_proven;
 --   DROP TABLE private.mail_event_holds;
 --   COMMIT;
 --   SELECT pg_notify('pgrst', 'reload schema');

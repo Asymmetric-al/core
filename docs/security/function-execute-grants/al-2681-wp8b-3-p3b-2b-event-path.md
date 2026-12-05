@@ -1,34 +1,53 @@
 ## Functions added or replaced by AL-2681 (WP8b pull request 3, P3b-2b: the event path)
 
-| Function                                          | Security | EXECUTE grantees (exact)           |
-| ------------------------------------------------- | -------- | ---------------------------------- |
-| `public.mail_delivery_apply_event(jsonb)`         | DEFINER  | `postgres` (owner), `service_role` |
-| `public.mail_delivery_sweep(integer, text, text)` | DEFINER  | `postgres` (owner), `service_role` |
-| `private.mail_text_without_address(text)`         | INVOKER  | `postgres` (owner)                 |
-| `private.email_events_keep_no_address()`          | DEFINER  | `postgres` (owner)                 |
-| `private.mail_addresses_scrub(integer)`           | INVOKER  | `postgres` (owner)                 |
+| Function                                             | Security | EXECUTE grantees (exact)           |
+| ---------------------------------------------------- | -------- | ---------------------------------- |
+| `public.mail_delivery_apply_event(jsonb)`            | DEFINER  | `postgres` (owner), `service_role` |
+| `public.mail_delivery_sweep(integer, text, text)`    | DEFINER  | `postgres` (owner), `service_role` |
+| `public.mail_inbound_store(jsonb)`                   | DEFINER  | `postgres` (owner), `service_role` |
+| `private.mail_reason_tokens(text)`                   | INVOKER  | `postgres` (owner)                 |
+| `private.mail_bare_address(text)`                    | INVOKER  | `postgres` (owner)                 |
+| `private.email_events_keep_no_address()`             | DEFINER  | `postgres` (owner)                 |
+| `private.email_suppressions_normal_form()`           | DEFINER  | `postgres` (owner)                 |
+| `private.email_inbound_messages_keep_organization()` | INVOKER  | `postgres` (owner)                 |
+| `private.mail_addresses_scrub(integer, integer)`     | INVOKER  | `postgres` (owner)                 |
 
 `20261218010000_wp8b_3_p3b_2b_event_path.sql` replaces
 `public.mail_delivery_apply_event` and `public.mail_delivery_sweep` as
 `postgres`-owned definers with an empty search path, so that they write
-`private.mail_event_holds`, which no API role may read or write. `apply_event`
-takes the organization only from the delivery record that carries the event's
-message, whatever its purpose, and holds an event that has no message id, whose
-message no record carries, or that is inbound mail the caller could not map to
-one organization. It is the one writer of `public.email_suppressions`. `sweep`
-also deletes holds received more than 90 days ago, 500 a run. The same file
-adds `private.mail_text_without_address`, an immutable invoker that replaces
-every address and every link in a text as the gateway's TypeScript rule does,
-and `private.email_events_keep_no_address`, the definer row trigger that runs
-before every insert and update of `public.email_events`: it drops an insert no
-record carries in its organization and empties the address, the clicked link,
-the user agent, the network address and the payload. No API role may execute
-either.
+`private.mail_event_holds`, which no API role may read or write.
+`apply_event` takes the organization only from the delivery record that
+carries the event's message, whatever its purpose, and holds an event that has
+no message id, whose message no record carries, or that is inbound mail the
+caller could not map to one organization that proved its domain. An event is
+the same event under its verified `svix-id` or the id the older build used; a
+repeat still applies the record's status and the suppression, which change
+nothing the second time. It is the one writer of `public.email_events` and
+`public.email_suppressions`. `sweep` also deletes holds received more than 90
+days ago, in batches of 500 until none are left or three seconds pass.
 
-`20261218010100_wp8b_3_p3b_2b_event_path_contract.sql` adds
-`private.mail_addresses_scrub`, an invoker that only its owner runs, to empty
-the event rows and the test-send records written before the gateway, at most a
-given number of rows a call. It revokes `INSERT`, `UPDATE` and `DELETE` on
-`public.email_suppressions` from `service_role`, which keeps `SELECT` for the
-consent check. Each function revokes `PUBLIC`, `anon`, `authenticated` and
-`service_role` by name before granting.
+The same file adds `public.mail_inbound_store`, the one writer of an inbound
+message for the webhook: the first organization to store a message keeps it,
+a replay that maps elsewhere is held, and a stored message deletes its own
+holds. `private.mail_reason_tokens` keeps only the provider's bounce types and
+sub-types and SMTP codes of a text; `private.mail_bare_address` reads one bare
+mailbox from a header-style address as the TypeScript `extractEmailAddress`
+does. Three row triggers use them: `email_events_keep_no_address` (definer,
+before every insert and update of `public.email_events`) drops an insert no
+record carries and empties the address, link, user agent, network address,
+campaign and payload, keeping a known bounce type and the bounce's tokens;
+`email_suppressions_normal_form` (definer, before an insert or a change of
+the address or reason) stores `public.normalize_email` of the bare address,
+refusing one it cannot read, and the reason's tokens;
+`email_inbound_messages_keep_organization` (invoker, so that it sees the
+caller) refuses a change of `tenant_id` to every role but the table's owner.
+No API role may execute any of the private functions.
+
+`20261218010100_wp8b_3_p3b_2b_event_path_contract.sql` revokes every privilege
+on `public.email_suppressions` and `public.email_events` from `service_role`
+and grants `SELECT` back, then adds `private.mail_addresses_scrub(rows,
+seconds)`, an invoker that only its owner runs: one pass by key over the event
+rows, the event-written record errors, the test-send records and the
+suppressions, in batches bounded by rows and a whole bounded by the clock,
+each batch in its own guard. Each function revokes `PUBLIC`, `anon`,
+`authenticated` and `service_role` by name before granting.

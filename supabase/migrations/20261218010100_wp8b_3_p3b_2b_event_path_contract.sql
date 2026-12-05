@@ -1,74 +1,99 @@
 -- WP8b pull request 3, P3b-2b (AL-2681), the contract step of the event
 -- path, after 20261218010000: the service key no longer writes
--- email_suppressions, and the rows kept before the gateway lose their
--- addresses.
+-- email_suppressions or email_events, and the rows kept before the gateway
+-- lose their addresses.
 --
 -- The release job applies every pending migration before it promotes the
 -- build, so each statement below also runs under the build before this pull
 -- request, for the minutes until the new build is promoted, and again after
--- a rollback of the build alone. Statement by statement:
+-- a rollback of the build alone (20261218010000's header has that build's
+-- answers). Statement by statement, the ones that must hold first:
 --
--- 1. REVOKE ALL ON public.email_suppressions FROM service_role, then GRANT
---    SELECT back. The service key keeps its read (the consent check of
---    every build reads it) and loses INSERT, UPDATE and DELETE. After
---    20261218010000 the one writer is public.mail_delivery_apply_event,
---    which runs as its owner, so a bounce or a complaint that attaches to
---    a record still suppresses the address in that record's organization,
---    under either build. Mission Control has no writer of this table. The
---    older build's own write is in its webhook, for an event no record
---    carries and the payload names an organization for: it is refused
---    (42501), the older webhook answers 503 and the provider retries. The
---    event is already held by 20261218010000's function, so every retry
---    finds it held and nothing more is written; the provider stops after
---    its last retry, and the hold keeps the event for 90 days.
--- 2. CREATE FUNCTION private.mail_addresses_scrub(limit): empties, in one
---    call, at most limit rows of public.email_events that still keep an
---    address, a link, a user agent, a network address or a payload (the
---    trigger of 20261218010000 does the emptying when the row is
---    updated), and removes toEmail and fromEmail from the metadata of at
---    most limit rows written before the gateway by the two test senders
---    (metadata source admin_test_send or email_studio_template_test_send).
---    It skips a row another transaction holds and answers
---    {"events": n, "test_sends": m}. Owned by postgres, SECURITY INVOKER,
---    with an empty search path; no other role may execute it. No build
---    calls it; no build reads what it removes.
--- 3. The data step (DO): calls the function with 500 until it answers 0
---    and 0, for at most 20 seconds, then reports in one NOTICE how many
---    rows it emptied and how many still keep an address, including any
---    other row written before the gateway whose metadata holds one, which
---    it counts and does not change. A lock wait over lock_timeout (5s) or
---    a statement timeout ends the step, not the file: the file commits
---    with the batches done. Nothing it leaves is read by either build.
---    The rows it changes are row-locked until COMMIT, and so is a record
---    written before the gateway whose test-send metadata it changes; an
---    event for such a record waits for the COMMIT, at most the step's
---    20 seconds and the lock waits.
+-- 1. REVOKE ALL ON public.email_suppressions and public.email_events FROM
+--    service_role, then GRANT SELECT back. The service key keeps its reads
+--    (every build's consent check reads the suppressions) and loses every
+--    write. After 20261218010000 the one writer of both is
+--    public.mail_delivery_apply_event, which runs as its owner, so an event
+--    that attaches to a record is written, and its bounce or complaint
+--    suppresses the address, in that record's organization, under either
+--    build. Mission Control writes neither table.
+-- 2. CREATE FUNCTION private.mail_addresses_scrub(rows, seconds): one pass by
+--    key, in batches of at most rows, over four kinds of row:
+--    - public.email_events rows that keep an address, a link, a user agent,
+--      a network address, a campaign, a payload, an unknown bounce type or
+--      bounce text beyond its tokens (the trigger of 20261218010000 empties
+--      them when the row is updated);
+--    - records written before the gateway by the two test senders (metadata
+--      source admin_test_send or email_studio_template_test_send): toEmail
+--      and fromEmail leave the metadata;
+--    - records whose error_code is email.bounced, email.complained or
+--      email.suppressed: error_message keeps its tokens;
+--    - public.email_suppressions: the address takes its normal form and the
+--      reason its tokens; a row whose normal form another row of the same
+--      organization and type already holds is deleted (merged); a row whose
+--      address cannot be read keeps it and is counted as left.
+--    A row another transaction holds is skipped and counted as locked. A
+--    batch that fails is undone alone and counted as failed, with its
+--    SQLSTATE. Past the seconds it stops (timed_out). It answers done (true
+--    only when it did not time out and no row was locked or failed), the
+--    counts, and others_left: other records written before the gateway whose
+--    metadata holds an @, counted and not changed. Owned by postgres,
+--    SECURITY INVOKER, with an empty search path; no other role may execute
+--    it. No build calls it; no build reads what it removes.
+-- 3. The data step (DO) calls it once, with 500 and 15, and reports its
+--    answer in a NOTICE. Any error, a lock or statement timeout included,
+--    is caught and reported in a NOTICE by its SQLSTATE; the file then
+--    commits with the revokes and the function. Nothing that can fail
+--    follows it. The rows it changes stay row-locked until COMMIT; an event
+--    for such a record waits for the COMMIT.
 --
--- On a fresh database this file runs before the seed and changes no row;
--- the seed writes no row of either table. On a hosted database, count first
--- what the step will change (the release text names the query). A re-run
--- continues: as the owner,
---   SELECT private.mail_addresses_scrub(500);
--- until it answers {"events": 0, "test_sends": 0}.
+-- On a fresh database this file runs before the seed and changes no row; the
+-- seed writes no row of these tables.
 --
--- Locks: REVOKE and GRANT change the catalog entry of email_suppressions
--- (no table lock that blocks a read). The data step takes ROW EXCLUSIVE on
--- public.email_events and public.email_send_logs and the row locks above.
+-- Release. After the release job, read the step's NOTICE in its log. Then,
+-- as the owner, run
+--   SELECT private.mail_addresses_scrub(500, 15);
+-- until it answers "done": true. A locked count means another transaction
+-- held those rows: run it again. A failed count names the SQLSTATE of the
+-- batch that failed: mend that row, then run it again. Then verify the
+-- counts; events, test_sends and event_errors are 0, and suppressions is the
+-- last answer's suppressions_left (an operator decides on each such row):
+--   SELECT
+--     (SELECT pg_catalog.count(*) FROM public.email_events AS e
+--       WHERE e.recipient_email IS NOT NULL OR e.raw_event <> '{}'::jsonb
+--          OR e.click_url IS NOT NULL OR e.user_agent IS NOT NULL
+--          OR e.ip_address IS NOT NULL OR e.campaign_id IS NOT NULL) AS events,
+--     (SELECT pg_catalog.count(*) FROM public.email_send_logs AS l
+--       WHERE l.purpose IS NULL
+--         AND l.metadata->>'source' IN ('admin_test_send', 'email_studio_template_test_send')
+--         AND (l.metadata ? 'toEmail' OR l.metadata ? 'fromEmail')) AS test_sends,
+--     (SELECT pg_catalog.count(*) FROM public.email_send_logs AS l
+--       WHERE l.error_code IN ('email.bounced', 'email.complained', 'email.suppressed')
+--         AND l.error_message IS DISTINCT FROM private.mail_reason_tokens(l.error_message)) AS event_errors,
+--     (SELECT pg_catalog.count(*) FROM public.email_suppressions AS s
+--       WHERE s.email IS DISTINCT FROM public.normalize_email(private.mail_bare_address(s.email))) AS suppressions;
+--
+-- Locks: REVOKE and GRANT change the catalog entries of the two tables (no
+-- table lock that blocks a read). The data step takes ROW EXCLUSIVE on
+-- public.email_events, public.email_send_logs and public.email_suppressions,
+-- and the row locks above, never waiting for one (SKIP LOCKED).
 --
 -- Recovery. This file has committed when this read-only check is true
 -- (false, never an error, before it has):
---   SELECT pg_catalog.to_regprocedure('private.mail_addresses_scrub(integer)') IS NOT NULL
+--   SELECT pg_catalog.to_regprocedure('private.mail_addresses_scrub(integer, integer)') IS NOT NULL
 -- Then follow docs/ops/release-job.md, "If the migration committed but its
 -- ledger row is missing", with this check and this file's version,
 -- 20261218010100.
 --
--- Down, an operator's last resort: the emptied addresses do not come back,
--- by design. To give the service key its writes again (the older build's
--- webhook then writes a suppression under the organization a payload names
--- for an event no record carries, as before this pull request):
+-- Down, an operator's last resort: emptied addresses, merged suppressions
+-- and reasons cut to tokens do not come back, by design. To give the
+-- service key its writes again (the older build's webhook then writes a
+-- suppression under the organization a payload names, for an event no
+-- record carries, as before this pull request; the trigger of
+-- 20261218010000 still drops its event insert):
 --   BEGIN;
---   GRANT INSERT, UPDATE, DELETE ON TABLE public.email_suppressions TO service_role;
---   DROP FUNCTION private.mail_addresses_scrub(integer);
+--   GRANT ALL ON TABLE public.email_suppressions, public.email_events TO service_role;
+--   DROP FUNCTION private.mail_addresses_scrub(integer, integer);
 --   COMMIT;
 
 BEGIN;
