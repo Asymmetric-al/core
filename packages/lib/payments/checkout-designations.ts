@@ -80,9 +80,11 @@ export const NON_PAGE_FIRST_SEGMENTS: ReadonlySet<string> = new Set([
   "care",
   "checkout",
   "cookies",
+  "donate",
   "donor-dashboard",
   "forgot-password",
   "funds",
+  "give",
   "help",
   "invite",
   "lang",
@@ -252,7 +254,6 @@ function readInternalPagePath(active: readonly string[]): string | null {
   if (active.length > 10) return null;
   const first = active[0] ?? "";
   if (first === "home" || NON_PAGE_FIRST_SEGMENTS.has(first)) return null;
-  if (first === "give" && active.length > 1) return null;
   for (const seg of active) {
     if (seg.length < 1 || seg.length > 80 || !SAFE_PAGE_SEGMENT_RE.test(seg)) {
       return null;
