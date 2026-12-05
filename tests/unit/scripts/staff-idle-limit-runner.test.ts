@@ -1,12 +1,23 @@
-import { readFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { loadWorkflowJobs } from "../helpers/workflow-yaml";
 import {
+  clearBuildOutput,
   runnerEnv,
   runnerPorts,
   specArguments,
+  stopTree,
 } from "../../../scripts/e2e/run-staff-idle-limit.mjs";
 
 describe("the staff idle limit runner", () => {
@@ -63,5 +74,115 @@ describe("the staff idle limit runner", () => {
     expect(idle?.if).toContain("steps.scope.outputs.idle != 'false'");
     expect(idle?.if).not.toContain("steps.scope.outputs.run");
     expect(guards?.if).not.toContain("steps.scope.outputs.idle");
+  });
+});
+
+describe("stopping the runner's children", () => {
+  const running = { pid: 4242, exitCode: null, signalCode: null };
+
+  it("ends the process group with SIGTERM on Linux and macOS", () => {
+    const kill = vi.fn();
+    expect(stopTree(running, { platform: "linux", kill })).toBeNull();
+    expect(kill).toHaveBeenCalledWith(-4242, "SIGTERM");
+  });
+
+  it("ends the process tree with taskkill on Windows", () => {
+    const runSync = vi.fn(() => ({ status: 0, stdout: "", stderr: "" }));
+    expect(stopTree(running, { platform: "win32", runSync })).toBeNull();
+    expect(runSync).toHaveBeenCalledWith(
+      "taskkill",
+      ["/pid", "4242", "/T", "/F"],
+      expect.objectContaining({ encoding: "utf8" }),
+    );
+  });
+
+  it("is silent only when the process had already exited", () => {
+    const gone = Object.assign(new Error("kill ESRCH"), { code: "ESRCH" });
+    expect(
+      stopTree(running, {
+        platform: "linux",
+        kill: () => {
+          throw gone;
+        },
+      }),
+    ).toBeNull();
+    expect(
+      stopTree(running, {
+        platform: "win32",
+        runSync: () => ({
+          status: 128,
+          stderr: 'ERROR: The process "4242" not found.',
+        }),
+      }),
+    ).toBeNull();
+    const kill = vi.fn();
+    const runSync = vi.fn();
+    expect(
+      stopTree({ ...running, exitCode: 0 }, { platform: "linux", kill }),
+    ).toBeNull();
+    expect(
+      stopTree(
+        { ...running, signalCode: "SIGTERM" },
+        { platform: "win32", runSync },
+      ),
+    ).toBeNull();
+    expect(kill).not.toHaveBeenCalled();
+    expect(runSync).not.toHaveBeenCalled();
+  });
+
+  it("reports any other failure, naming the process", () => {
+    const denied = Object.assign(new Error("kill EPERM"), { code: "EPERM" });
+    expect(
+      stopTree(running, {
+        platform: "linux",
+        kill: () => {
+          throw denied;
+        },
+      }),
+    ).toMatch(/4242.*EPERM/);
+    expect(
+      stopTree(running, {
+        platform: "win32",
+        runSync: () => ({ status: 1, stderr: "ERROR: Access is denied." }),
+      }),
+    ).toMatch(/4242.*Access is denied/);
+    expect(
+      stopTree(running, {
+        platform: "win32",
+        runSync: () => ({
+          status: null,
+          error: new Error("spawnSync taskkill ENOENT"),
+        }),
+      }),
+    ).toMatch(/4242.*ENOENT/);
+  });
+});
+
+describe("clearing Mission Control's build output", () => {
+  it("removes the previous build and keeps a running dev server's .next/dev and its lock", () => {
+    const root = mkdtempSync(path.join(tmpdir(), "staff-idle-runner-"));
+    try {
+      const next = path.join(root, ".next");
+      mkdirSync(path.join(next, "dev"), { recursive: true });
+      writeFileSync(path.join(next, "dev", "lock"), "");
+      mkdirSync(path.join(next, "server"), { recursive: true });
+      writeFileSync(path.join(next, "server", "page.js"), "");
+      writeFileSync(path.join(next, "BUILD_ID"), "old");
+      writeFileSync(path.join(next, "lock"), "");
+      clearBuildOutput(next);
+      expect(readdirSync(next)).toEqual(["dev"]);
+      expect(readdirSync(path.join(next, "dev"))).toEqual(["lock"]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("does nothing where there is no build output", () => {
+    const root = mkdtempSync(path.join(tmpdir(), "staff-idle-runner-"));
+    try {
+      expect(() => clearBuildOutput(path.join(root, ".next"))).not.toThrow();
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });
