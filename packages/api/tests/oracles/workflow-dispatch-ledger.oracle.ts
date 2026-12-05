@@ -1455,6 +1455,20 @@ function checkRecovery(
       differs("history", law, keys("dead_letter"), wanted.exhausted) ??
       differs("history", law, keys("dispatched"), wanted.delivered);
     if (wrong) return wrong;
+    if (
+      step.rows.some(
+        (row) =>
+          row.status !== "pending" &&
+          row.status !== "failed" &&
+          row.status !== "dead_letter" &&
+          row.status !== "dispatched",
+      )
+    )
+      return violation(
+        "history",
+        "unhandled work left in a status the recovery scan does not read",
+        law,
+      );
   }
   return pass;
 }
@@ -1927,6 +1941,18 @@ oracleProperty({
       history: { constructed: "claims and the last attempt" },
       corrupt: changeTrace((steps) => {
         steps[2]!.calls[0]!.claimed = false;
+      }),
+    },
+    {
+      name: "leave a refused handoff in a status the scan never reads",
+      law: "claimed bounded recovery",
+      history: { constructed: "claims and the last attempt" },
+      corrupt: changeTrace((steps) => {
+        const row = steps[0]!.rows.find(
+          (item) => item.status === "failed" || item.status === "pending",
+        );
+        if (!row) throw new Error("the refused handoff needs an unhandled row");
+        row.status = "processing";
       }),
     },
   ],

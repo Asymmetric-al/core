@@ -108,6 +108,7 @@ describe("product work claims (#289)", () => {
 interface ScanClientOptions {
   rows: WorkflowDispatchRequestRow[];
   acquireResults: Array<{ acquired: boolean; claim_id?: string }>;
+  recordedStatus?: WorkflowDispatchRequestRow["status"];
 }
 
 function createScanClientMock(options: ScanClientOptions) {
@@ -119,7 +120,7 @@ function createScanClientMock(options: ScanClientOptions) {
 
   const updateMaybeSingle = vi.fn().mockImplementation(() =>
     Promise.resolve({
-      data: recoverableRow({ status: "dispatched" }),
+      data: recoverableRow({ status: options.recordedStatus ?? "dispatched" }),
       error: null,
     }),
   );
@@ -203,6 +204,32 @@ describe("dispatch recovery scan (#289)", () => {
       "release_workflow_work_claim",
       expect.objectContaining({ p_tenant_id: TENANT_A, p_claim_id: CLAIM_ID }),
     );
+  });
+
+  it("counts a refused redispatch as failed, and nothing else", async () => {
+    const mock = createScanClientMock({
+      rows: [recoverableRow()],
+      acquireResults: [{ acquired: true, claim_id: CLAIM_ID }],
+      recordedStatus: "failed",
+    });
+    const dispatcher = vi.fn().mockResolvedValue({
+      dispatched: false,
+      eventIds: [],
+      error: "executor refused",
+    });
+
+    const summary = await runDispatchRecoveryScan(
+      { client: mock.client, dispatcher },
+      { limit: 10 },
+    );
+
+    expect(summary).toEqual({
+      scanned: 1,
+      dispatched: 0,
+      failed: 1,
+      skippedClaimed: 0,
+      deadLettered: 0,
+    });
   });
 
   it("skips work items that already hold an active claim", async () => {

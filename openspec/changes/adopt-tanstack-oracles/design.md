@@ -180,8 +180,11 @@ emphasis, code marks and list markers, so a re-wrapped paragraph still
 matches.
 
 What this check establishes, and what it does not: it is provenance. It shows
-that each law points at accepted text that still contains the words it rests
-on. It does not show that the law is a correct reading, and it cannot see an
+that each law citing a requirement, a contract section or an ADR points at
+accepted text that still contains the words it rests on. For an owner decision
+it shows only that the citation names a record: a GitHub issue, an HTTPS
+address or a repository path that exists. It does not read that record. It
+does not show that the law is a correct reading, and it cannot see an
 exception added elsewhere in the requirement. So the check also prints, for
 the diff under review, every law whose cited requirement, contract section or
 ADR changed anywhere in its text, and every active change whose delta
@@ -298,13 +301,17 @@ listed in two of them fails. A ledger entry has the mutant's `key`,
 `operator`, `original`, `replacement`, the observed `outcome`, the `law` id
 (one of that oracle's), a `reason`, a `reference` and one `class`:
 
-- `allowed-alternative`: the law permits both behaviors; cite the clause.
+- `allowed-alternative`: the law permits both behaviors, and nothing outside
+  the owned code reads the difference; cite the clause.
 - `tool-limitation`: a case upstream documents as its own (a guard that
   narrowing makes constant, a synchronous loop); cite it.
 - `owner-question`: closing it needs a rule no accepted text states; cite the
   issue that asks.
-- `outside-limits`: only inputs outside the law's stated limits expose it;
-  name them.
+- `outside-limits`: only inputs outside the law's stated limits expose it, or
+  a reader outside the owned code depends on a value the law leaves open (a
+  caller that forwards a returned tag, a projection that reads a stored
+  column); name the inputs or the reader, and the test that holds the
+  behavior.
 - `redundant-code`: the code the change removes cannot alter a result,
   because another check on the same path already decides it; cite the issue
   that tracks removing the code, so the entry ends when the code does.

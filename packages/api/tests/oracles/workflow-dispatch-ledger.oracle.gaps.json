@@ -261,9 +261,9 @@
       "replacement": "",
       "outcome": "not-judged",
       "law": "workflow.ledger.records-acceptance",
-      "class": "allowed-alternative",
-      "reason": "Incrementing the attempt count on a successful send cannot make a delivered row eligible. No accepted clause specifies the counter after delivery.",
-      "reference": "openspec/specs/workflow-orchestration/spec.md § Durable Work Uses Product Claims And A Shared Dispatch Ledger"
+      "class": "outside-limits",
+      "reason": "The workflow summary reads this column and shows it to operators. Without the write a delivered request shows one attempt fewer than were made. The receipt law leaves the column open: no accepted clause states the count after delivery, and a delivered row is never eligible again. The summary is outside this oracle's owned code and its laws. The ledger unit tests hold the write.",
+      "reference": "tests/unit/packages/api/workflows/dispatch-ledger.test.ts and packages/api/tests/unit/workflow-ledger.test.ts"
     },
     {
       "key": "src/workflows/ledger.ts#recordDispatchOutcome:field-drop:const patch = result . dispatched ? { status : \"dispatched\" as const , dispatch_attempts : attempts , event_ids : result . eventIds , dispatched_at : now . toISOString ( ) , last_error_code : null , last_error_message : null , } : { status : \"failed\" as const , dispatch_attempts : attempts , last_error_code : \"workflow_dispatch_failed\" , last_error_message : result . error , next_attempt_at : new Date ( now . getTime ( ) + RETRY_BACKOFF_MS * attempts , ) . toISOString ( ) , } ;~4",
@@ -272,9 +272,9 @@
       "replacement": "",
       "outcome": "not-judged",
       "law": "workflow.ledger.records-acceptance",
-      "class": "allowed-alternative",
-      "reason": "Delivery status and accepted event IDs identify the recorded acceptance. Its exact timestamp and clearing earlier diagnostic fields are unspecified.",
-      "reference": "openspec/specs/workflow-orchestration/spec.md § Durable Work Uses Product Claims And A Shared Dispatch Ledger"
+      "class": "outside-limits",
+      "reason": "The workflow summary reads this column and shows it to operators. Without the write a delivered request shows no delivery time. The receipt law leaves the column open: delivery status and the accepted event IDs identify the recorded acceptance. The summary is outside this oracle's owned code and its laws. A ledger unit test holds the write.",
+      "reference": "packages/api/tests/unit/workflow-ledger.test.ts"
     },
     {
       "key": "src/workflows/ledger.ts#recordDispatchOutcome:value-undefined:const patch = result . dispatched ? { status : \"dispatched\" as const , dispatch_attempts : attempts , event_ids : result . eventIds , dispatched_at : now . toISOString ( ) , last_error_code : null , last_error_message : null , } : { status : \"failed\" as const , dispatch_attempts : attempts , last_error_code : \"workflow_dispatch_failed\" , last_error_message : result . error , next_attempt_at : new Date ( now . getTime ( ) + RETRY_BACKOFF_MS * attempts , ) . toISOString ( ) , } ;",
@@ -283,9 +283,9 @@
       "replacement": "undefined",
       "outcome": "not-judged",
       "law": "workflow.ledger.records-acceptance",
-      "class": "allowed-alternative",
-      "reason": "Delivery status and accepted event IDs identify the recorded acceptance. Its exact timestamp and clearing earlier diagnostic fields are unspecified.",
-      "reference": "openspec/specs/workflow-orchestration/spec.md § Durable Work Uses Product Claims And A Shared Dispatch Ledger"
+      "class": "outside-limits",
+      "reason": "The workflow summary reads this column and shows it to operators. Without the write a delivered request shows no delivery time. The receipt law leaves the column open: delivery status and the accepted event IDs identify the recorded acceptance. The summary is outside this oracle's owned code and its laws. A ledger unit test holds the write.",
+      "reference": "packages/api/tests/unit/workflow-ledger.test.ts"
     },
     {
       "key": "src/workflows/ledger.ts#recordDispatchOutcome:field-drop:const patch = result . dispatched ? { status : \"dispatched\" as const , dispatch_attempts : attempts , event_ids : result . eventIds , dispatched_at : now . toISOString ( ) , last_error_code : null , last_error_message : null , } : { status : \"failed\" as const , dispatch_attempts : attempts , last_error_code : \"workflow_dispatch_failed\" , last_error_message : result . error , next_attempt_at : new Date ( now . getTime ( ) + RETRY_BACKOFF_MS * attempts , ) . toISOString ( ) , } ;~5",
@@ -294,9 +294,9 @@
       "replacement": "",
       "outcome": "not-judged",
       "law": "workflow.ledger.records-acceptance",
-      "class": "allowed-alternative",
-      "reason": "Delivery status and accepted event IDs identify the recorded acceptance. Its exact timestamp and clearing earlier diagnostic fields are unspecified.",
-      "reference": "openspec/specs/workflow-orchestration/spec.md § Durable Work Uses Product Claims And A Shared Dispatch Ledger"
+      "class": "outside-limits",
+      "reason": "The workflow summary reads this column and shows it to operators. Without the write a request delivered after a refusal keeps showing the earlier error code. The receipt law leaves the column open: delivery status and the accepted event IDs identify the recorded acceptance. The summary is outside this oracle's owned code and its laws. A ledger unit test holds the write.",
+      "reference": "packages/api/tests/unit/workflow-ledger.test.ts"
     },
     {
       "key": "src/workflows/ledger.ts#recordDispatchOutcome:field-drop:const patch = result . dispatched ? { status : \"dispatched\" as const , dispatch_attempts : attempts , event_ids : result . eventIds , dispatched_at : now . toISOString ( ) , last_error_code : null , last_error_message : null , } : { status : \"failed\" as const , dispatch_attempts : attempts , last_error_code : \"workflow_dispatch_failed\" , last_error_message : result . error , next_attempt_at : new Date ( now . getTime ( ) + RETRY_BACKOFF_MS * attempts , ) . toISOString ( ) , } ;~6",
@@ -316,9 +316,9 @@
       "replacement": "",
       "outcome": "not-judged",
       "law": "workflow.ledger.recovers-eligible-requests",
-      "class": "allowed-alternative",
-      "reason": "Pending and failed both represent unhandled work. Removing the status assignment leaves this refused handoff eligible with the same recorded attempt count.",
-      "reference": "openspec/specs/workflow-orchestration/spec.md § Durable Work Uses Product Claims And A Shared Dispatch Ledger"
+      "class": "outside-limits",
+      "reason": "Without this assignment a refused handoff stays pending. Recovery reads pending and failed alike, so the recovery law holds. The workflow summary reads the status: pending shows as dispatching and failed as retrying, and the notification contract keeps routine retryable failures visible as operational status. The summary is outside this oracle's owned code and its laws. The ledger unit tests hold the failed status.",
+      "reference": "openspec/contracts/workflow-orchestration.md#contract-48b6728da00e40f1b03a; tests/unit/packages/api/workflows/dispatch-ledger.test.ts and packages/api/tests/unit/workflow-ledger.test.ts"
     },
     {
       "key": "src/workflows/ledger.ts#recordDispatchOutcome:field-drop:const patch = result . dispatched ? { status : \"dispatched\" as const , dispatch_attempts : attempts , event_ids : result . eventIds , dispatched_at : now . toISOString ( ) , last_error_code : null , last_error_message : null , } : { status : \"failed\" as const , dispatch_attempts : attempts , last_error_code : \"workflow_dispatch_failed\" , last_error_message : result . error , next_attempt_at : new Date ( now . getTime ( ) + RETRY_BACKOFF_MS * attempts , ) . toISOString ( ) , } ;~9",
@@ -327,9 +327,9 @@
       "replacement": "",
       "outcome": "not-judged",
       "law": "workflow.ledger.recovers-eligible-requests",
-      "class": "allowed-alternative",
-      "reason": "Changing a stored diagnostic field on refusal leaves the row recoverable. The spec requires observable rejection and eventual handoff, without prescribing this field.",
-      "reference": "openspec/specs/workflow-orchestration/spec.md § Durable Work Uses Product Claims And A Shared Dispatch Ledger"
+      "class": "outside-limits",
+      "reason": "The workflow summary reads this column and shows it to operators. Without the write a retrying request shows no error code. The recovery law leaves the column open: the row stays recoverable, and the accepted text requires an observable rejection and an eventual handoff without naming this column. The summary is outside this oracle's owned code and its laws. The ledger unit tests hold the write.",
+      "reference": "packages/api/tests/unit/workflow-ledger.test.ts"
     },
     {
       "key": "src/workflows/ledger.ts#recordDispatchOutcome:field-drop:const patch = result . dispatched ? { status : \"dispatched\" as const , dispatch_attempts : attempts , event_ids : result . eventIds , dispatched_at : now . toISOString ( ) , last_error_code : null , last_error_message : null , } : { status : \"failed\" as const , dispatch_attempts : attempts , last_error_code : \"workflow_dispatch_failed\" , last_error_message : result . error , next_attempt_at : new Date ( now . getTime ( ) + RETRY_BACKOFF_MS * attempts , ) . toISOString ( ) , } ;~10",
@@ -469,9 +469,9 @@
       "original": "outcome: \"failed\"",
       "replacement": "",
       "law": "workflow.ledger.rejects-prohibited-payload",
-      "reason": "The validation error remains observable; the rejected request and its exact return tag are optional projections.",
-      "reference": "openspec/specs/workflow-orchestration/spec.md § Workflow Events Are Identifier-Only Envelopes",
-      "class": "allowed-alternative",
+      "reason": "The inbound Resend webhook is the caller of requestWorkflowDispatch and copies the returned outcome into its HTTP 200 response as dispatch. Without this tag that field is missing for a stored request whose envelope is refused before sending; requestWorkflowDispatch forwards this result. The receipt law checks the durable handoff and that supplied results agree with it. The webhook's response is outside its limits. A ledger unit test holds the tag.",
+      "reference": "packages/api/tests/unit/workflow-ledger.test.ts and tests/unit/packages/api/email/webhooks-resend.test.ts",
+      "class": "outside-limits",
       "outcome": "not-judged"
     },
     {
@@ -491,8 +491,8 @@
       "original": "outcome",
       "replacement": "",
       "law": "workflow.ledger.records-acceptance",
-      "reason": "requestWorkflowDispatch forwards this outcome. The inbound Resend webhook copies the returned outcome into its HTTP 200 response as dispatch. Omitting it loses that JSON field. The receipt law checks durable handoff and the consistency of supplied results. The webhook response shape is outside its limits.",
-      "reference": "tests/unit/packages/api/workflows/dispatch-ledger.test.ts and tests/unit/packages/api/email/webhooks-resend.test.ts",
+      "reason": "requestWorkflowDispatch forwards this outcome. The inbound Resend webhook is the caller of requestWorkflowDispatch and copies the returned outcome into its HTTP 200 response as dispatch. Without this tag that field is missing after every send. The receipt law checks the durable handoff and that supplied results agree with it. The webhook's response is outside its limits. The ledger unit tests hold the tag.",
+      "reference": "tests/unit/packages/api/workflows/dispatch-ledger.test.ts, packages/api/tests/unit/workflow-ledger.test.ts and tests/unit/packages/api/email/webhooks-resend.test.ts",
       "class": "outside-limits",
       "outcome": "not-judged"
     },
@@ -547,9 +547,9 @@
       "replacement": "",
       "outcome": "not-judged",
       "law": "workflow.ledger.rejects-prohibited-payload",
-      "class": "allowed-alternative",
-      "reason": "Removing the duplicate tag introduces no delivery or content leak. The accepted text mandates a rejection diagnostic, with the known omission for already-delivered keys stated in the law.",
-      "reference": "openspec/specs/workflow-orchestration/spec.md § Workflow Events Are Identifier-Only Envelopes"
+      "class": "outside-limits",
+      "reason": "The inbound Resend webhook is the caller of requestWorkflowDispatch and copies the returned outcome into its HTTP 200 response as dispatch. Without this tag that field is missing for a prohibited duplicate of a delivered key. The receipt law checks the durable handoff and that supplied results agree with it. The webhook's response is outside its limits. A ledger unit test holds the tag.",
+      "reference": "packages/api/tests/unit/workflow-ledger.test.ts and tests/unit/packages/api/email/webhooks-resend.test.ts"
     },
     {
       "key": "src/workflows/ledger.ts#requestWorkflowDispatch:field-drop:return { outcome : \"already_dispatched\" , request , reused , error : null } ;~2",
@@ -634,9 +634,9 @@
       "original": "outcome: \"failed\"",
       "replacement": "",
       "law": "workflow.ledger.rejects-prohibited-payload",
-      "reason": "The error reports immediate rejection independently of the exact return tag or returned request object.",
-      "reference": "openspec/specs/workflow-orchestration/spec.md § Workflow Events Are Identifier-Only Envelopes",
-      "class": "allowed-alternative",
+      "reason": "The inbound Resend webhook is the caller of requestWorkflowDispatch and copies the returned outcome into its HTTP 200 response as dispatch. Without this tag that field is missing for a request whose envelope is refused. The receipt law checks the durable handoff and that supplied results agree with it. The webhook's response is outside its limits. The ledger unit tests hold the tag.",
+      "reference": "tests/unit/packages/api/workflows/dispatch-ledger.test.ts, packages/api/tests/unit/workflow-ledger.test.ts and tests/unit/packages/api/email/webhooks-resend.test.ts",
+      "class": "outside-limits",
       "outcome": "not-judged"
     },
     {
@@ -668,9 +668,9 @@
       "replacement": "",
       "outcome": "not-judged",
       "law": "workflow.ledger.deduplicates-handoffs",
-      "class": "allowed-alternative",
-      "reason": "The duplicate has no transport effect and retains its delivered row. The accepted clause does not prescribe a particular return tag for an already delivered key.",
-      "reference": "openspec/specs/workflow-orchestration/spec.md § Durable Work Uses Product Claims And A Shared Dispatch Ledger"
+      "class": "outside-limits",
+      "reason": "The inbound Resend webhook is the caller of requestWorkflowDispatch and copies the returned outcome into its HTTP 200 response as dispatch. Without this tag that field is missing for a duplicate of a delivered key. The receipt law checks the durable handoff and that supplied results agree with it. The webhook's response is outside its limits. The ledger unit tests hold the tag.",
+      "reference": "tests/unit/packages/api/workflows/dispatch-ledger.test.ts, packages/api/tests/unit/workflow-ledger.test.ts and tests/unit/packages/api/email/webhooks-resend.test.ts"
     },
     {
       "key": "src/workflows/ledger.ts#requestWorkflowDispatch:field-drop:return { outcome : \"already_dispatched\" , request , reused , error : null } ;~6",
@@ -711,8 +711,8 @@
       "original": "outcome: result.outcome",
       "replacement": "",
       "law": "workflow.ledger.records-acceptance",
-      "reason": "The inbound Resend webhook copies the returned outcome into its HTTP 200 response as dispatch. Omitting it loses that JSON field. The receipt law checks durable handoff and the consistency of supplied results. The webhook response shape is outside its limits.",
-      "reference": "tests/unit/packages/api/workflows/dispatch-ledger.test.ts and tests/unit/packages/api/email/webhooks-resend.test.ts",
+      "reason": "The inbound Resend webhook is the caller of requestWorkflowDispatch and copies the returned outcome into its HTTP 200 response as dispatch. Without this tag that field is missing after every send. The receipt law checks the durable handoff and that supplied results agree with it. The webhook's response is outside its limits. The ledger unit tests hold the tag.",
+      "reference": "tests/unit/packages/api/workflows/dispatch-ledger.test.ts, packages/api/tests/unit/workflow-ledger.test.ts and tests/unit/packages/api/email/webhooks-resend.test.ts",
       "class": "outside-limits",
       "outcome": "not-judged"
     },
@@ -778,9 +778,9 @@
       "replacement": "",
       "outcome": "not-judged",
       "law": "workflow.ledger.recovers-eligible-requests",
-      "class": "allowed-alternative",
-      "reason": "This changes the scan's returned counters or summary. The accepted handoff requirement specifies durable repairs and claim protection, without defining the scan's diagnostic return format.",
-      "reference": "openspec/specs/workflow-orchestration/spec.md § Durable Work Uses Product Claims And A Shared Dispatch Ledger"
+      "class": "outside-limits",
+      "reason": "The recovery cron returns this summary as its step result, which is what an operator sees for a scan. Without this field the scan reports no scanned count. The recovery law judges sends, claims and row states and leaves the counters open. The cron's output is outside its limits. The recovery unit tests hold the count.",
+      "reference": "tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
       "key": "src/workflows/recovery.ts#runDispatchRecoveryScan:field-drop:const summary : DispatchRecoveryScanSummary = { scanned : rows . length , dispatched : 0 , failed : 0 , skippedClaimed : 0 , deadLettered : 0 , } ;~2",
@@ -789,9 +789,9 @@
       "replacement": "",
       "outcome": "not-judged",
       "law": "workflow.ledger.recovers-eligible-requests",
-      "class": "allowed-alternative",
-      "reason": "This changes the scan's returned counters or summary. The accepted handoff requirement specifies durable repairs and claim protection, without defining the scan's diagnostic return format.",
-      "reference": "openspec/specs/workflow-orchestration/spec.md § Durable Work Uses Product Claims And A Shared Dispatch Ledger"
+      "class": "outside-limits",
+      "reason": "The recovery cron returns this summary as its step result, which is what an operator sees for a scan. Without this start value the delivered count is not a number. The recovery law judges sends, claims and row states and leaves the counters open. The cron's output is outside its limits. The recovery unit tests hold the count.",
+      "reference": "tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
       "key": "src/workflows/recovery.ts#runDispatchRecoveryScan:field-drop:const summary : DispatchRecoveryScanSummary = { scanned : rows . length , dispatched : 0 , failed : 0 , skippedClaimed : 0 , deadLettered : 0 , } ;~3",
@@ -800,9 +800,9 @@
       "replacement": "",
       "outcome": "not-judged",
       "law": "workflow.ledger.recovers-eligible-requests",
-      "class": "allowed-alternative",
-      "reason": "This changes the scan's returned counters or summary. The accepted handoff requirement specifies durable repairs and claim protection, without defining the scan's diagnostic return format.",
-      "reference": "openspec/specs/workflow-orchestration/spec.md § Durable Work Uses Product Claims And A Shared Dispatch Ledger"
+      "class": "outside-limits",
+      "reason": "The recovery cron returns this summary as its step result, which is what an operator sees for a scan. Without this start value the refused count is not a number. The recovery law judges sends, claims and row states and leaves the counters open. The cron's output is outside its limits. The recovery unit tests hold the count.",
+      "reference": "tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
       "key": "src/workflows/recovery.ts#runDispatchRecoveryScan:field-drop:const summary : DispatchRecoveryScanSummary = { scanned : rows . length , dispatched : 0 , failed : 0 , skippedClaimed : 0 , deadLettered : 0 , } ;~4",
@@ -811,9 +811,9 @@
       "replacement": "",
       "outcome": "not-judged",
       "law": "workflow.ledger.recovers-eligible-requests",
-      "class": "allowed-alternative",
-      "reason": "This changes the scan's returned counters or summary. The accepted handoff requirement specifies durable repairs and claim protection, without defining the scan's diagnostic return format.",
-      "reference": "openspec/specs/workflow-orchestration/spec.md § Durable Work Uses Product Claims And A Shared Dispatch Ledger"
+      "class": "outside-limits",
+      "reason": "The recovery cron returns this summary as its step result, which is what an operator sees for a scan. Without this start value the count of rows claimed elsewhere is not a number. The recovery law judges sends, claims and row states and leaves the counters open. The cron's output is outside its limits. The recovery unit tests hold the count.",
+      "reference": "tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
       "key": "src/workflows/recovery.ts#runDispatchRecoveryScan:field-drop:const summary : DispatchRecoveryScanSummary = { scanned : rows . length , dispatched : 0 , failed : 0 , skippedClaimed : 0 , deadLettered : 0 , } ;~5",
@@ -822,9 +822,9 @@
       "replacement": "",
       "outcome": "not-judged",
       "law": "workflow.ledger.recovers-eligible-requests",
-      "class": "allowed-alternative",
-      "reason": "This changes the scan's returned counters or summary. The accepted handoff requirement specifies durable repairs and claim protection, without defining the scan's diagnostic return format.",
-      "reference": "openspec/specs/workflow-orchestration/spec.md § Durable Work Uses Product Claims And A Shared Dispatch Ledger"
+      "class": "outside-limits",
+      "reason": "The recovery cron returns this summary as its step result, which is what an operator sees for a scan. Without this start value a scan that parks nothing reports no dead-lettered count. The recovery law judges sends, claims and row states and leaves the counters open. The cron's output is outside its limits. The recovery unit tests hold the count.",
+      "reference": "tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
       "key": "src/workflows/recovery.ts#runDispatchRecoveryScan:if-true:if ( exhaustedIds . length > 0 ) { const deadLettered = await deps . client . from ( LEDGER_TABLE ) . update ( { status : \"dead_letter\" , dead_letter_at : now . toISOString ( ) , } ) . in ( \"id\" , exhaustedIds ) . in ( \"status\" , [ \"pending\" , \"failed\" ] ) ; if ( deadLettered . error ) { throw new Error ( `workflow_recovery_dead_letter_failed: ${ deadLettered . error . message } `,\n      );\n    }\n\n    summary.deadLettered = exhaustedIds.length;\n  }",
@@ -888,9 +888,9 @@
       "replacement": "true",
       "outcome": "not-judged",
       "law": "workflow.ledger.recovers-eligible-requests",
-      "class": "allowed-alternative",
-      "reason": "This changes the scan's returned counters or summary. The accepted handoff requirement specifies durable repairs and claim protection, without defining the scan's diagnostic return format.",
-      "reference": "openspec/specs/workflow-orchestration/spec.md § Durable Work Uses Product Claims And A Shared Dispatch Ledger"
+      "class": "outside-limits",
+      "reason": "The recovery cron returns this summary as its step result, which is what an operator sees for a scan. With this change a refused redispatch is counted as delivered. The recovery law judges sends, claims and row states and leaves the counters open. The cron's output is outside its limits. The recovery unit tests hold both counts.",
+      "reference": "tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
       "key": "src/workflows/recovery.ts#runDispatchRecoveryScan:if-false:if ( result . outcome === \"dispatched\" ) { summary . dispatched += 1 ; } else { summary . failed += 1 ; }",
@@ -899,9 +899,9 @@
       "replacement": "false",
       "outcome": "not-judged",
       "law": "workflow.ledger.recovers-eligible-requests",
-      "class": "allowed-alternative",
-      "reason": "This changes the scan's returned counters or summary. The accepted handoff requirement specifies durable repairs and claim protection, without defining the scan's diagnostic return format.",
-      "reference": "openspec/specs/workflow-orchestration/spec.md § Durable Work Uses Product Claims And A Shared Dispatch Ledger"
+      "class": "outside-limits",
+      "reason": "The recovery cron returns this summary as its step result, which is what an operator sees for a scan. With this change a delivered redispatch is counted as refused. The recovery law judges sends, claims and row states and leaves the counters open. The cron's output is outside its limits. The recovery unit tests hold both counts.",
+      "reference": "tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
       "key": "src/workflows/recovery.ts#runDispatchRecoveryScan:binary-swap:if ( result . outcome === \"dispatched\" ) { summary . dispatched += 1 ; } else { summary . failed += 1 ; }",
@@ -910,9 +910,9 @@
       "replacement": "!==",
       "outcome": "not-judged",
       "law": "workflow.ledger.recovers-eligible-requests",
-      "class": "allowed-alternative",
-      "reason": "This changes the scan's returned counters or summary. The accepted handoff requirement specifies durable repairs and claim protection, without defining the scan's diagnostic return format.",
-      "reference": "openspec/specs/workflow-orchestration/spec.md § Durable Work Uses Product Claims And A Shared Dispatch Ledger"
+      "class": "outside-limits",
+      "reason": "The recovery cron returns this summary as its step result, which is what an operator sees for a scan. With this change delivered and refused redispatches swap counts. The recovery law judges sends, claims and row states and leaves the counters open. The cron's output is outside its limits. The recovery unit tests hold both counts.",
+      "reference": "tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
       "key": "src/workflows/recovery.ts#runDispatchRecoveryScan:return-undefined:return summary ;",
@@ -921,9 +921,9 @@
       "replacement": "undefined",
       "outcome": "not-judged",
       "law": "workflow.ledger.recovers-eligible-requests",
-      "class": "allowed-alternative",
-      "reason": "This changes the scan's returned counters or summary. The accepted handoff requirement specifies durable repairs and claim protection, without defining the scan's diagnostic return format.",
-      "reference": "openspec/specs/workflow-orchestration/spec.md § Durable Work Uses Product Claims And A Shared Dispatch Ledger"
+      "class": "outside-limits",
+      "reason": "The recovery cron returns this summary as its step result, which is what an operator sees for a scan. With this change the scan returns nothing. The recovery law judges sends, claims and row states and leaves the counters open. The cron's output is outside its limits. The recovery unit tests hold the returned summary.",
+      "reference": "tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
       "key": "src/workflows/ledger.ts#recordDispatchOutcome:binary-swap:const countGuarded = attempt <= OUTCOME_WRITE_ATTEMPTS ;",
