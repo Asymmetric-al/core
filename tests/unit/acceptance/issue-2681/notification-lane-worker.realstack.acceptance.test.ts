@@ -429,7 +429,7 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
-    it("item 2: an expiry between a worker's list and its claim: the claim of the record gone by then ends without an error, and the record claimed before it is returned leased", async () => {
+    it("item 2: an expiry between a worker's list and its claim: the claim of the record being expired answers busy at once without an error, the record claimed before it is returned leased, and the expired record is gone after the expiry commits", async () => {
       const w = await org("Expired between");
       const holder = new pg.Client({ connectionString: ADMIN_URL });
       await holder.connect();
@@ -446,28 +446,25 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT public.expire_eve_notification_record($1) AS res",
           [gone],
         );
-        let settled = false;
-        const claiming = claimDueEveNotificationRecords({
-          limit: 50,
-          supabaseAdmin: listedOnly([kept, gone]),
-        }).finally(() => {
-          settled = true;
-        });
-        expect(
-          await untilLockWait(
-            db,
-            "claim_eve_notification_record",
-            () => settled,
+        const result = await Promise.race([
+          claimDueEveNotificationRecords({
+            limit: 50,
+            supabaseAdmin: listedOnly([kept, gone]),
+          }),
+          new Promise<"waited">((resolve) =>
+            setTimeout(() => resolve("waited"), 4_000),
           ),
-        ).toBe(true);
+        ]);
+        expect(result).not.toBe("waited");
         await holder.query("COMMIT");
 
-        const result = await claiming;
-        expect(result.records.map((record) => record.id)).toEqual([kept]);
-        expect(result.failed).toEqual([]);
+        const run = result as Exclude<typeof result, "waited">;
+        expect(run.records.map((record) => record.id)).toEqual([kept]);
+        expect(run.failed).toEqual([]);
+        expect(run.skipped).toBe(1);
         expect(await laneRow(db, kept)).toMatchObject({
           status: "sending",
-          lease_token: result.records[0]!.leaseToken,
+          lease_token: run.records[0]!.leaseToken,
         });
         expect(await laneRow(db, gone)).toBeUndefined();
       } finally {

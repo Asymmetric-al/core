@@ -393,7 +393,10 @@ const echoSchema = z.object({
 
 const claimAnswerSchema = z.union([
   unknownAnchorSchema,
-  echoSchema.extend({ claimed: z.literal(false) }),
+  echoSchema.extend({
+    claimed: z.literal(false),
+    busy: z.boolean().optional(),
+  }),
   echoSchema.extend({
     claimed: z.literal(true),
     delivery_seconds_left: z.number().optional(),
@@ -441,6 +444,7 @@ function askClaim(supabaseAdmin: AdminSupabaseClient, notificationId: string) {
 
 type ClaimReading =
   | { kind: "claimed"; record: EveNotificationRecord }
+  | { kind: "busy" }
   | { kind: "gone" }
   | { kind: "not_due" };
 
@@ -452,7 +456,7 @@ function readClaim(
 ): ClaimReading {
   const answer = claimAnswerSchema.parse(data);
   if ("outcome" in answer) return { kind: "gone" };
-  if (!answer.claimed) return { kind: "not_due" };
+  if (!answer.claimed) return { kind: answer.busy ? "busy" : "not_due" };
   const record = toRecord(answer.record);
   if (
     answer.tenant_id !== record.tenantId ||
@@ -533,7 +537,8 @@ export async function claimDueEveNotificationRecords(input: {
         anchor.tenant_id,
       );
       if (reading.kind === "claimed") run.records.push(reading.record);
-      else if (reading.kind === "gone") run.skipped += 1;
+      else if (reading.kind === "gone" || reading.kind === "busy")
+        run.skipped += 1;
     } catch (readError) {
       if (readError instanceof EveOrganizationMismatch) {
         run.refusal = readError.message;
