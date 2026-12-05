@@ -1640,5 +1640,54 @@ describe.skipIf(!ADMIN_URL)(
         ).rows,
       ).toEqual([{ reason: null }]);
     });
+
+    it("AL-2681 P3b-2b fix 10: the service key reads email_events and writes it no more: insert, update and delete are refused", async () => {
+      const s = await side("EventsClosed");
+      const sent = await receipt(s);
+      await deliver(
+        outbound("email.delivered", sent.messageId, {
+          to: [s.email],
+          tags: MARK,
+        }),
+      );
+      const c = serviceClient(ADMIN_URL);
+      expect(
+        (
+          await c.from("email_events").insert({
+            tenant_id: s.tenant,
+            resend_event_id: eventId(),
+            resend_message_id: sent.messageId,
+            event_type: "email.opened",
+            occurred_at: new Date().toISOString(),
+          })
+        ).error,
+      ).toMatchObject({ code: "42501" });
+      expect(
+        (
+          await c
+            .from("email_events")
+            .update({ event_type: "email.opened" })
+            .eq("tenant_id", s.tenant)
+        ).error,
+      ).toMatchObject({ code: "42501" });
+      expect(
+        (await c.from("email_events").delete().eq("tenant_id", s.tenant)).error,
+      ).toMatchObject({ code: "42501" });
+      expect(
+        await asRole(
+          "service_role",
+          "DELETE FROM public.email_events WHERE tenant_id = $1",
+          [s.tenant],
+        ),
+      ).toMatchObject({ code: "42501" });
+      const read = await c
+        .from("email_events")
+        .select("event_type")
+        .eq("tenant_id", s.tenant);
+      expect(read).toEqual({
+        data: [{ event_type: "email.delivered" }],
+        error: null,
+      });
+    });
   },
 );
