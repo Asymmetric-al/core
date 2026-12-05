@@ -1,0 +1,302 @@
+import { renderToStaticMarkup } from "react-dom/server";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import type { ReactElement, ReactNode } from "react";
+
+const R1 = "00000000-0000-4000-8000-0000000000a1";
+const HOST = "site-a.localhost:3168";
+
+const state = vi.hoisted(() => ({
+  headers: new Headers(),
+  headerReads: 0,
+  page: null as unknown,
+}));
+
+const readPublicRelease = vi.hoisted(() =>
+  vi.fn(async (..._args: [string, string, string]) => state.page),
+);
+
+vi.mock("next/headers", () => ({
+  headers: async () => {
+    state.headerReads += 1;
+    return state.headers;
+  },
+}));
+
+vi.mock("next/navigation", () => ({
+  notFound: () => {
+    throw new Error("NEXT_NOT_FOUND");
+  },
+}));
+
+vi.mock("next/link", () => ({
+  default: ({
+    href,
+    children,
+    prefetch: _prefetch,
+    ...rest
+  }: {
+    href: string;
+    children: ReactNode;
+    prefetch?: unknown;
+  }) => (
+    <a href={href} {...rest}>
+      {children}
+    </a>
+  ),
+}));
+
+vi.mock("@asym/api/cms/public", () => ({ readPublicRelease }));
+
+const PAGE_MODULE =
+  "../../../apps/donor/app/(public)/(solid)/[[...cmsSlug]]/page";
+
+type PageModule = {
+  default: (props: {
+    params: Promise<{ cmsSlug?: string[] }>;
+  }) => Promise<ReactElement>;
+  generateMetadata: (props: {
+    params: Promise<{ cmsSlug?: string[] }>;
+  }) => Promise<Record<string, unknown>>;
+};
+
+async function loadPage(): Promise<PageModule> {
+  return (await import(PAGE_MODULE)) as PageModule;
+}
+
+const propsFor = (cmsSlug?: string[]) => ({
+  params: Promise.resolve(cmsSlug === undefined ? {} : { cmsSlug }),
+});
+
+const text = (value: string) => ({ type: "text", text: value, format: 0 });
+
+const ABOUT = {
+  title: "About our ministry",
+  summary: "Who we are and how we serve.",
+  description: "Who we are and how we serve.",
+  blocks: [
+    {
+      blockType: "hero",
+      headline: "Who we are",
+      backgroundImageId: "00000000-0000-4000-8000-0000000000f1",
+      primaryCtaLabel: "Meet the team",
+      primaryCtaHref: "https:team",
+    },
+    {
+      blockType: "rich-text",
+      heading: "Our story",
+      body: {
+        root: {
+          type: "root",
+          children: [
+            {
+              type: "paragraph",
+              children: [
+                {
+                  type: "link",
+                  fields: {
+                    linkType: "custom",
+                    url: "https://example.org/partners",
+                    newTab: true,
+                  },
+                  children: [text("our partner network")],
+                },
+                text(" and "),
+                {
+                  type: "link",
+                  fields: { linkType: "custom", url: "javascript:alert(1)" },
+                  children: [text("a link that must not run")],
+                },
+              ],
+            },
+          ],
+        },
+      },
+    },
+    {
+      blockType: "media-feature",
+      title: "Field work",
+      body: "Workers in the field.",
+      mediaId: "00000000-0000-4000-8000-0000000000f1",
+    },
+    {
+      blockType: "call-to-action",
+      headline: "Join the work",
+      buttonLabel: "Give today",
+      buttonHref: "/checkout?fund=general",
+    },
+    {
+      blockType: "faq",
+      heading: "Questions",
+      items: [{ question: "How are gifts used?", answer: "For the work." }],
+    },
+    {
+      blockType: "impact-stats",
+      heading: "Our reach",
+      items: [{ value: "42", label: "Families sent" }],
+    },
+    {
+      blockType: "testimonial",
+      quote: "<b>Bold claim</b><script>window.__releaseMarkup = 1</script>",
+      attribution: "A ministry partner",
+    },
+    {
+      blockType: "unknown-widget",
+      html: "<iframe src='https://example.org'></iframe>",
+    },
+  ],
+  content: null,
+};
+
+function liveHeaders(extra: Record<string, string> = {}) {
+  return new Headers({ host: HOST, "x-asym-release-id": R1, ...extra });
+}
+
+beforeEach(() => {
+  vi.stubEnv("PUBLIC_RELEASES_ENABLED", "true");
+  state.headers = liveHeaders();
+  state.headerReads = 0;
+  state.page = ABOUT;
+  readPublicRelease.mockClear();
+});
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
+describe("the public page refuses before any read", () => {
+  it("reads nothing, not even the headers, while the switch is off", async () => {
+    vi.stubEnv("PUBLIC_RELEASES_ENABLED", "false");
+    const page = await loadPage();
+    await expect(page.default(propsFor(["about-us"]))).rejects.toThrow(
+      "NEXT_NOT_FOUND",
+    );
+    expect(state.headerReads).toBe(0);
+    expect(readPublicRelease).not.toHaveBeenCalled();
+  });
+
+  it.each<[string, string[]]>([
+    ["a root file with a static extension", ["about-us.json"]],
+    ["the icon a browser asks for", ["favicon.ico"]],
+    ["a path under /maplibre/", ["maplibre", "about-us"]],
+    ["upper case", ["About-Us"]],
+    ["an empty segment", ["about-us", ""]],
+    ["an encoded slash", ["about%2Fus"]],
+    ["a dot segment", [".."]],
+    ["a reserved name", ["api", "nope"]],
+    ["a reserved name with a deeper path", ["give", "monthly"]],
+    ["a code-owned route's missing child", ["privacy", "missing"]],
+  ])(
+    "%s, with a forged live release ID, renders nothing and reads nothing",
+    async (_label, cmsSlug) => {
+      const page = await loadPage();
+      await expect(page.default(propsFor(cmsSlug))).rejects.toThrow(
+        "NEXT_NOT_FOUND",
+      );
+      await expect(page.generateMetadata(propsFor(cmsSlug))).resolves.toEqual({
+        title: "Page not found",
+      });
+      expect(state.headerReads).toBe(0);
+      expect(readPublicRelease).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each<[string, Record<string, string>]>([
+    ["no host", { "x-asym-release-id": R1 }],
+    ["a blank host", { host: "  ", "x-asym-release-id": R1 }],
+    ["no release ID", { host: HOST }],
+    ["a release ID that is not one", { host: HOST, "x-asym-release-id": "1" }],
+  ])("%s: not found, with no read", async (_label, values) => {
+    state.headers = new Headers(values);
+    const page = await loadPage();
+    await expect(page.default(propsFor(["about-us"]))).rejects.toThrow(
+      "NEXT_NOT_FOUND",
+    );
+    expect(readPublicRelease).not.toHaveBeenCalled();
+  });
+});
+
+describe("the public page reads its release by host, path and release ID", () => {
+  it.each<[string, string[] | undefined, string]>([
+    ["the home", undefined, "/"],
+    ["a page", ["about-us"], "/about-us"],
+    ["a deeper page", ["about-us", "team"], "/about-us/team"],
+  ])("%s", async (_label, cmsSlug, path) => {
+    const page = await loadPage();
+    await page.default(propsFor(cmsSlug));
+    expect(readPublicRelease).toHaveBeenCalledWith(HOST, path, R1);
+  });
+
+  it("takes the host the proxy admitted, trimmed, and no forwarded host", async () => {
+    state.headers = liveHeaders({
+      host: ` ${HOST} `,
+      "x-forwarded-host": "other.example",
+    });
+    const page = await loadPage();
+    await page.default(propsFor(["about-us"]));
+    expect(readPublicRelease).toHaveBeenCalledWith(HOST, "/about-us", R1);
+  });
+
+  it("is not found when admission no longer answers that release", async () => {
+    state.page = null;
+    const page = await loadPage();
+    await expect(page.default(propsFor(["about-us"]))).rejects.toThrow(
+      "NEXT_NOT_FOUND",
+    );
+  });
+
+  it("names the page from the same read", async () => {
+    const page = await loadPage();
+    await expect(
+      page.generateMetadata(propsFor(["about-us"])),
+    ).resolves.toEqual({ title: ABOUT.title, description: ABOUT.description });
+    expect(readPublicRelease).toHaveBeenCalledWith(HOST, "/about-us", R1);
+  });
+});
+
+describe("the public page draws the release through the block registry", () => {
+  async function markup() {
+    const page = await loadPage();
+    return renderToStaticMarkup(await page.default(propsFor(["about-us"])));
+  }
+
+  it("draws the title, the summary and the seven blocks, and drops an unknown block", async () => {
+    const html = await markup();
+    expect(html).toContain(">About our ministry</h1>");
+    expect(html).toContain("Who we are and how we serve.");
+    for (const words of [
+      "Who we are",
+      "Our story",
+      "Field work",
+      "Join the work",
+      "How are gifts used?",
+      "Families sent",
+      "A ministry partner",
+    ])
+      expect(html).toContain(words);
+    expect(html).not.toContain("<iframe");
+  });
+
+  it("keeps stored markup as text and draws no image", async () => {
+    const html = await markup();
+    expect(html).toContain(
+      "&lt;b&gt;Bold claim&lt;/b&gt;&lt;script&gt;window.__releaseMarkup = 1&lt;/script&gt;",
+    );
+    expect(html).not.toContain("<b>");
+    expect(html).not.toContain("<script");
+    expect(html).not.toContain("<img");
+  });
+
+  it("writes every link as the address the parse step judged", async () => {
+    const html = await markup();
+    expect(html).toContain('href="/team"');
+    expect(html).not.toContain("https:team");
+    expect(html).toContain('href="/checkout?fund=general"');
+    expect(html).toMatch(
+      /<a href="https:\/\/example\.org\/partners" target="_blank" rel="noopener noreferrer">our partner network<\/a>/,
+    );
+    expect(html).toContain("a link that must not run");
+    expect(html).not.toContain("javascript:");
+    expect(html).not.toContain('href="#"');
+  });
+});
