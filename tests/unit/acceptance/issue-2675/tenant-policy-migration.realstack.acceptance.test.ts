@@ -22,10 +22,10 @@ import { ADMIN_URL, IN_MIGRATE_JOB, asRole } from "./harness";
 import {
   ANON_DEFINER_ALLOWLIST_PATH,
   TENANT_POLICY_EXCEPTIONS_PATH,
-  TENANT_RLS_CATALOG_SQL,
   SESSION_CLAIM_REVIEW_PATH,
   TENANT_RLS_EXCEPTIONS_PATH,
   evaluateTenantRlsCatalog,
+  queryTenantRlsCatalog,
 } from "../../../../scripts/verify/tenant-rls-catalog.mjs";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
@@ -2377,7 +2377,7 @@ describe.skipIf(!ADMIN_URL)(
         await db.query("begin");
         try {
           await db.query(sql);
-          const r = await db.query(TENANT_RLS_CATALOG_SQL);
+          const r = await queryTenantRlsCatalog(db);
           const snapshot = JSON.parse(
             Object.values(r.rows[0] as object)[0] as string,
           );
