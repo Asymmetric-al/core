@@ -442,6 +442,12 @@ test("an administrator can see which domain holds replies until it is proved", a
   await expect(
     page.getByText(/connect again with a key that can list domains/i),
   ).toBeVisible();
+  await page.getByRole("button", { name: "Reconnect", exact: true }).click();
+  await expect(
+    page.getByLabel("Resend API key", { exact: false }).first(),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(page.getByText("Connection active")).toBeVisible();
   proved = true;
   await page.reload();
   await expect(

@@ -91,6 +91,25 @@ describe("Resend connected surface", () => {
     warnings: [],
   };
 
+  it("opens reconnection without disconnecting a working sender", () => {
+    const onReconnect = vi.fn();
+    const onDisconnect = vi.fn();
+    render(
+      <ResendConnectedView
+        connection={connection}
+        canSendTestEmail={false}
+        onDisconnect={onDisconnect}
+        onOpenTestDialog={vi.fn()}
+        onReconnect={onReconnect}
+      />,
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Reconnect", exact: true }),
+    );
+    expect(onReconnect).toHaveBeenCalledOnce();
+    expect(onDisconnect).not.toHaveBeenCalled();
+  });
+
   it("preserves connected identity and disconnect without claiming send readiness", async () => {
     const onDisconnect = vi.fn();
     const onOpenTestDialog = vi.fn();
