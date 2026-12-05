@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 
+import { type STAFF_SUBROLES } from "./members/command-answers";
 import { type DirectoryUsersAnswer } from "./users-answer";
 import { adminUsersListQuerySchema } from "../schemas/admin";
 import { withOperation } from "../shared/with-operation";
@@ -12,7 +13,7 @@ type DirectoryRow = {
   display_name: string | null;
   email: string | null;
   role: "donor" | "missionary" | "staff";
-  staff_role: string | null;
+  staff_role: (typeof STAFF_SUBROLES)[number] | null;
   is_tenant_admin: boolean;
   updated_at: string;
 };
