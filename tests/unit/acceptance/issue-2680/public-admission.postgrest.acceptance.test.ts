@@ -109,14 +109,28 @@ describe.skipIf(!required && !(url && anon && database))(
         const admit = (host: string | null, path: string | null) =>
           client().rpc("admit_public_request", { p_host: host, p_path: path });
 
-        it("admits a live page with its release, and status alone with none", async () => {
+        it("admits a live page with its release and its listing, and status alone with neither", async () => {
           const page = await admit(id.hosts.a, "/about-us");
           expect(page.error).toBeNull();
           expect(page.data).toEqual([
-            { tenant_id: id.TA, release_id: seeded.releases["/about-us"] },
+            {
+              tenant_id: id.TA,
+              release_id: seeded.releases["/about-us"],
+              listed: true,
+            },
+          ]);
+          const linkOnly = await admit(id.hosts.a, "/w-restricted-link");
+          expect(linkOnly.data).toEqual([
+            {
+              tenant_id: id.TA,
+              release_id: seeded.releases["/w-restricted-link"],
+              listed: false,
+            },
           ]);
           const status = await admit(id.hosts.a, null);
-          expect(status.data).toEqual([{ tenant_id: id.TA, release_id: null }]);
+          expect(status.data).toEqual([
+            { tenant_id: id.TA, release_id: null, listed: null },
+          ]);
         });
 
         it.each<[string, () => string | null, string | null]>([

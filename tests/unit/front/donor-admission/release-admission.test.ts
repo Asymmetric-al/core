@@ -93,8 +93,14 @@ vi.mock("@supabase/supabase-js", () => ({
 
 const donorModule = await import("../../../../apps/donor/proxy");
 
-function admitted(releaseId: string | null): Answer {
-  return { data: [{ tenant_id: TA, release_id: releaseId }], error: null };
+function admitted(
+  releaseId: string | null,
+  listed: unknown = releaseId === null ? null : true,
+): Answer {
+  return {
+    data: [{ tenant_id: TA, release_id: releaseId, listed }],
+    error: null,
+  };
 }
 
 const knownAdmission = ({ p_path }: { p_path: string | null }) =>
@@ -218,13 +224,25 @@ describe.each([
         "/about-us",
         "a tenant that is not an ID",
         () => ({
-          data: [{ tenant_id: "TA", release_id: R1 }],
+          data: [{ tenant_id: "TA", release_id: R1, listed: true }],
           error: null,
         }),
       ],
       ["/about-us", "no release on a page read", () => admitted(null)],
       ["/about-us", "a release that is not an ID", () => admitted("r1")],
       ["/privacy", "a release on a status read", () => admitted(R1)],
+      [
+        "/about-us",
+        "no listing on a page read",
+        () => ({ data: [{ tenant_id: TA, release_id: R1 }], error: null }),
+      ],
+      ["/about-us", "a null listing on a page read", () => admitted(R1, null)],
+      [
+        "/about-us",
+        "a listing that is not a boolean",
+        () => admitted(R1, "true"),
+      ],
+      ["/privacy", "a listing on a status read", () => admitted(null, false)],
       [
         "/about-us",
         "a thrown call",
@@ -295,6 +313,41 @@ describe.each([
     });
   },
 );
+
+describe("the admission parser carries whether the page is listed", () => {
+  const client = (answer: Answer) => ({
+    rpc: () => ({ abortSignal: () => Promise.resolve(answer) }),
+  });
+
+  it.each([true, false])(
+    "carries listed %s from a page read",
+    async (listed) => {
+      const { admitPublicRequest } =
+        await import("../../../../packages/auth/release-admission");
+      await expect(
+        admitPublicRequest(SITE_A, "/about-us", client(admitted(R1, listed))),
+      ).resolves.toEqual({
+        kind: "admitted",
+        tenantId: TA,
+        releaseId: R1,
+        listed,
+      });
+    },
+  );
+
+  it("carries no listing from a status read", async () => {
+    const { admitPublicRequest } =
+      await import("../../../../packages/auth/release-admission");
+    await expect(
+      admitPublicRequest(SITE_A, null, client(admitted(null))),
+    ).resolves.toEqual({
+      kind: "admitted",
+      tenantId: TA,
+      releaseId: null,
+      listed: null,
+    });
+  });
+});
 
 describe("release admission on, on Core's names", () => {
   it.each(["/privacy", "/terms"])(

@@ -18,7 +18,11 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
 
-type Row = { tenant_id: string; release_id: string | null };
+type Row = {
+  tenant_id: string;
+  release_id: string | null;
+  listed: boolean | null;
+};
 
 describe.skipIf(!ADMIN_URL)(
   "AL-2680 WP7 4c: public admission on the real database",
@@ -55,16 +59,20 @@ describe.skipIf(!ADMIN_URL)(
 
     const admit = (host: string | null, path: string | null, role = "anon") =>
       read<Row>(
-        "select tenant_id, release_id from public.admit_public_request($1, $2)",
+        "select tenant_id, release_id, listed from public.admit_public_request($1, $2)",
         [host, path],
         role,
       );
 
     it.each(ADMITTED_PATHS)(
-      "admits %s on the Site its name serves, with the live release",
+      "admits %s on the Site its name serves, with the live release and whether it is listed",
       async (path) => {
         expect(await admit(id.hosts.a, path)).toEqual([
-          { tenant_id: id.TA, release_id: seeded.releases[path] },
+          {
+            tenant_id: id.TA,
+            release_id: seeded.releases[path],
+            listed: path !== "/w-restricted-link",
+          },
         ]);
       },
     );
@@ -73,23 +81,31 @@ describe.skipIf(!ADMIN_URL)(
       expect(
         await admit(`${id.hosts.a.toUpperCase()}.:443`, "/about-us"),
       ).toEqual([
-        { tenant_id: id.TA, release_id: seeded.releases["/about-us"] },
+        {
+          tenant_id: id.TA,
+          release_id: seeded.releases["/about-us"],
+          listed: true,
+        },
       ]);
     });
 
-    it("answers status alone with no path, and gives no release", async () => {
+    it("answers status alone with no path, and gives no release and no listing", async () => {
       expect(await admit(id.hosts.a, null)).toEqual([
-        { tenant_id: id.TA, release_id: null },
+        { tenant_id: id.TA, release_id: null, listed: null },
       ]);
       expect(await admit(id.hosts.a3, null)).toEqual([
-        { tenant_id: id.TA, release_id: null },
+        { tenant_id: id.TA, release_id: null, listed: null },
       ]);
     });
 
     it("answers the same to authenticated and service_role", async () => {
       for (const role of ["authenticated", "service_role"])
         expect(await admit(id.hosts.a, "/about-us", role), role).toEqual([
-          { tenant_id: id.TA, release_id: seeded.releases["/about-us"] },
+          {
+            tenant_id: id.TA,
+            release_id: seeded.releases["/about-us"],
+            listed: true,
+          },
         ]);
     });
 
@@ -152,7 +168,11 @@ describe.skipIf(!ADMIN_URL)(
           [id.funds.closed],
         );
         expect(await admit(id.hosts.a, "/p-closed")).toEqual([
-          { tenant_id: id.TA, release_id: seeded.releases["/p-closed"] },
+          {
+            tenant_id: id.TA,
+            release_id: seeded.releases["/p-closed"],
+            listed: true,
+          },
         ]);
       } finally {
         await db.query("rollback to savepoint reopen");
@@ -260,7 +280,7 @@ describe.skipIf(!ADMIN_URL)(
             volatility: "s",
             config: ['search_path=""'],
             args: "p_host text, p_path text",
-            result: "TABLE(tenant_id uuid, release_id uuid)",
+            result: "TABLE(tenant_id uuid, release_id uuid, listed boolean)",
           },
         ]);
       });
