@@ -117,6 +117,7 @@ type Step = {
     ids?: string[];
     outcome?: string;
     error: string | null;
+    diagnostics?: { code?: string | null; message?: string | null };
   } | null;
 };
 type Run = { steps: Step[]; crash?: string };
@@ -419,6 +420,10 @@ async function runDispatch(
               ids: result.request?.eventIds,
               outcome: result.outcome,
               error: result.error,
+              diagnostics: {
+                code: result.request?.lastErrorCode,
+                message: result.request?.lastErrorMessage,
+              },
             };
           }
         } else {
@@ -883,6 +888,23 @@ function checkReceipt(plan: History, trace: Trace, outcomes: Send[]) {
       const prior = steps[i - 1]?.rows.find(
         (row) => rowKey(row) === commandKey(cmd),
       );
+      const deliveredUnrefused =
+        !forbidden(cmd.payload) &&
+        step.rows.find((row) => rowKey(row) === commandKey(cmd))?.status ===
+          "dispatched";
+      if (
+        step.answer &&
+        (deliveredUnrefused ||
+          step.answer.outcome === "dispatched" ||
+          step.answer.outcome === "already_dispatched") &&
+        step.answer.error !== null &&
+        step.answer.error !== undefined
+      )
+        return violation(
+          "history",
+          "caller reported delivery with a failure diagnostic",
+          law,
+        );
       if (
         prior?.status !== "dispatched" &&
         (step.answer?.outcome === "already_dispatched" ||
@@ -1514,6 +1536,14 @@ oracleProperty({
       }),
     },
     {
+      name: "attach a failure diagnostic to a delivered result",
+      law: "recorded acceptance",
+      history: { constructed: "handoffs across two tenants" },
+      corrupt: changeTrace((steps) => {
+        steps[1]!.answer!.error = "executor refused";
+      }),
+    },
+    {
       name: "leave an accepted send failed",
       law: "recorded acceptance",
       history: { constructed: "handoffs across two tenants" },
@@ -1631,6 +1661,14 @@ oracleProperty({
       history: { constructed: "new and previously stored content" },
       corrupt: changeTrace((steps) => {
         steps[6]!.scanAnswer = { error: marker };
+      }),
+    },
+    {
+      name: "return prohibited content only in the returned request's diagnostics",
+      law: "rejected content",
+      history: { constructed: "new and previously stored content" },
+      corrupt: changeTrace((steps) => {
+        steps[5]!.answer!.diagnostics = { code: null, message: marker };
       }),
     },
     {

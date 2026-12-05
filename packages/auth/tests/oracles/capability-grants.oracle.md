@@ -20,28 +20,33 @@ resolveEffectiveCapabilities({
   tenantId: "a",
   sources: [financeRow("a"), memberCareRow("b")],
 }); // → refused, or the finance row's bundles only
+// An untyped caller: the parameter's type admits only undefined.
 resolveEffectiveCapabilities({ tenantId: "a", sources: [financeRow("a")] }, [
   "care.access",
-]); // → refused, or the finance row's bundles only (overrides remain dormant)
+] as never); // → refused, or the finance row's bundles only (overrides remain dormant)
 resolveAssignmentCapabilities({
+  assignmentId: "assignment-1",
   tenantId: "",
   membershipRole: "staff",
   staffRole: "finance",
   isTenantAdmin: true,
 }); // → refused, or nothing: no tenant named
 resolveAssignmentCapabilities({
+  assignmentId: "assignment-1",
   tenantId: "a",
   membershipRole: "staff",
   staffRole: null,
   isTenantAdmin: false,
 }); // → no care.access and no permissions.approve_widening
 resolveAssignmentCapabilities({
+  assignmentId: "assignment-1",
   tenantId: "a",
   membershipRole: "donor",
   staffRole: null,
   isTenantAdmin: false,
 }); // → none of the eleven capabilities ADR-0210 lists with default holders
 resolveAssignmentCapabilities({
+  assignmentId: "assignment-1",
   tenantId: "a",
   membershipRole: "staff",
   staffRole: "finance",
@@ -238,8 +243,10 @@ bundle table.
 `resolveEffectiveCapabilities` once; `resolveAssignment`,
 `resolveUntypedAssignment`, `resolveCare`, `resolveWideningApproval` and
 `resolveDefaultHolders` call `resolveAssignmentCapabilities` once. Each records the capabilities returned
-(sorted or projected to the law's capability set) or the name of the error
-thrown, so an unexpected crash is an observation the check rejects.
+(sorted or projected to the law's capability set) or the refusal. Only a
+`CapabilityResolutionError` counts as a refusal. Any other thrown value is
+recorded as unexpected, so a crash, or a plain error that borrows the
+refusal's name, is an observation the check rejects.
 
 `checkUnion`, `checkForeign`, `checkInactive`, `checkRows`, `checkUnknown`,
 `checkNoTenant`, `checkDormantOverride`, `checkAssignment`,

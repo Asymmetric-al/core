@@ -20,6 +20,7 @@ import {
   type SelectedAssignment,
   type SelectedGrantContext,
 } from "../../capabilities/effective-capabilities";
+import { CapabilityResolutionError } from "../../capabilities/errors";
 import { CAPABILITY_REGISTRY } from "../../capabilities/registry";
 
 import type { StaffSubrole } from "@asym/database/types";
@@ -165,7 +166,12 @@ function outcomeOf(run: () => ReadonlyArray<string>): Outcome {
   try {
     return { granted: [...run()].sort(byCodeUnit) };
   } catch (error) {
-    return { refused: error instanceof Error ? error.name : "not an error" };
+    return {
+      refused:
+        error instanceof CapabilityResolutionError
+          ? error.name
+          : `unexpected ${error instanceof Error ? error.name : "value"}`,
+    };
   }
 }
 
@@ -1378,6 +1384,15 @@ oracleProperty({
       history: { enumerated: "a named subject hasOwnProperty" },
       corrupt: (trace) =>
         replaceAt(trace, "resolved", { refused: "TypeError" }),
+    },
+    {
+      name: "a resolver that throws a plain error under the refusal's name",
+      law: "role bundles",
+      history: { enumerated: "a named subject hasOwnProperty" },
+      corrupt: (trace) =>
+        replaceAt(trace, "resolved", {
+          refused: "unexpected CapabilityResolutionError",
+        }),
     },
   ],
 });
