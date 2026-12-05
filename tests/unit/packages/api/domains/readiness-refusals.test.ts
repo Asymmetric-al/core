@@ -400,6 +400,63 @@ describe("a website name is proved ready by its tested refusals (AL-2671 N5 part
     expect(rpc).not.toHaveBeenCalledWith("activate_domain", expect.anything());
   });
 
+  function serveRow(row: Record<string, unknown>) {
+    rpc.mockImplementation(async (fn: string) => {
+      if (fn === "read_tenant_domain_onboarding") {
+        return {
+          data: {
+            onboarding_enabled: true,
+            home_primary_domain: null,
+            domains: [row],
+            attempts: [],
+          },
+          error: null,
+        };
+      }
+      return { data: null, error: { code: "P0001" } };
+    });
+  }
+
+  function outboundCalls() {
+    return [
+      ports.dns.resolveTxt,
+      ports.dns.resolveAddress,
+      ports.projectReadback.readAttachment,
+      fetchSignedProbe,
+      probeRefusal,
+    ].reduce(
+      (sum, fn) => sum + (fn as ReturnType<typeof vi.fn>).mock.calls.length,
+      0,
+    );
+  }
+
+  it.each([
+    ["for another project", { expected_project: "admin" }],
+    ["for another surface", { surfaces: ["website", "donor_account"] }],
+  ] as const)(
+    "an older claimed name %s is refused by check and activation as the database refuses it, 409 PROOF_RECORD_FAILED, before any DNS, hosting, probe or refusal request",
+    async (_label, change) => {
+      serveRow({ ...domainRow(), ...change });
+      const handlers = createAdminDomainRouteHandlers({ ports });
+      const res = await handlers.checkPOST(
+        post("/api/admin/domains/check", { host: HOST }),
+      );
+      expect(res.status).toBe(409);
+      expect((await res.json()).code).toBe("PROOF_RECORD_FAILED");
+      const activate = await handlers.activatePOST(
+        post("/api/admin/domains/activate", { host: HOST }),
+      );
+      expect(activate.status).toBe(409);
+      expect((await activate.json()).code).toBe("PROOF_RECORD_FAILED");
+      expect(outboundCalls()).toBe(0);
+      expect(h.workerRecordCheck).not.toHaveBeenCalled();
+      expect(rpc).not.toHaveBeenCalledWith(
+        "activate_domain",
+        expect.anything(),
+      );
+    },
+  );
+
   it("activation runs the same refusal requests on the website origin before the command, and none of them is the admin probe", async () => {
     const handlers = createAdminDomainRouteHandlers({ ports });
     const res = await handlers.activatePOST(

@@ -246,7 +246,7 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
                 host: "first.hope-missions.org",
                 generation: 51,
                 site_id: SITE_A,
-                surfaces: ["website", "donor_account", "staff", "missionary"],
+                surfaces: ["website"],
                 expected_project: "donor",
                 state: "ready",
                 is_home: true,
@@ -357,6 +357,80 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
       ["GET", "https://first.hope-missions.org/donor-dashboard"],
     ]);
   });
+
+  it.each([
+    ["for another project", { expected_project: "admin" }],
+    ["for another surface", { surfaces: ["website", "staff"] }],
+  ] as const)(
+    "operator checkPOST refuses an older claimed name %s as the database refuses it, 409 PROOF_RECORD_FAILED, before any DNS, hosting, probe or refusal request",
+    async (_label, change) => {
+      const rpc = vi.fn(async (fn: string) => {
+        if (fn === "platform_operator_session") {
+          return { data: { operator_id: OP_USER }, error: null };
+        }
+        if (fn === "read_operator_domain_onboarding") {
+          return {
+            data: {
+              onboarding_enabled: true,
+              tenant_status: "active",
+              home_primary_domain: null,
+              sites: [],
+              domains: [
+                {
+                  host: "older.hope-missions.org",
+                  generation: 52,
+                  site_id: SITE_A,
+                  surfaces: ["website"],
+                  expected_project: "donor",
+                  state: "claimed",
+                  is_home: false,
+                  control_proved_at: "2026-12-01T00:00:00Z",
+                  attached_at: "2026-12-01T00:01:00Z",
+                  routing_proved_at: null,
+                  https_proved_at: null,
+                  sign_in_ready_at: null,
+                  activation_proved_at: null,
+                  claim_attempt_id: ATTEMPT_A,
+                  ...change,
+                },
+              ],
+              attempts: [],
+            },
+            error: null,
+          };
+        }
+        return { data: null, error: null };
+      });
+      h.sessionClient.mockResolvedValue({
+        auth: {
+          getUser: async () => ({
+            data: { user: { id: OP_USER } },
+            error: null,
+          }),
+        },
+        rpc,
+      });
+      const handlers = createOperatorDomainRouteHandlers({ ports });
+      const res = await handlers.checkPOST(
+        opRequest("/api/operator/domains/check", {
+          method: "POST",
+          body: { tenantId: TENANT_A, host: "older.hope-missions.org" },
+        }),
+      );
+      expect(res.status).toBe(409);
+      expect((await res.json()).code).toBe("PROOF_RECORD_FAILED");
+      for (const fn of [
+        dnsResolveTxt,
+        dnsResolveAddress,
+        readAttachment,
+        fetchSignedProbe,
+        probeRefusal,
+      ]) {
+        expect(fn).not.toHaveBeenCalled();
+      }
+      expect(h.workerRecordCheck).not.toHaveBeenCalled();
+    },
+  );
 
   it("R4: operator checkPOST re-validates attempt host against OPERATIONS_NAMES before DNS lookup or claim", async () => {
     const addedOpsHost = "ops-added-later.hope-missions.org";
