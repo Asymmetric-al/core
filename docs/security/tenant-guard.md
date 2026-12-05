@@ -431,7 +431,7 @@ Two recursions follow qualified calls: `policy_fn_reach` and the tenant helpers'
 
 The full pattern then cannot match. Its only alternations sit inside groups, so every match contains the function's name. The two name tests come first, and the body test sits inside their `THEN` arm, since PostgreSQL evaluates a `CASE`'s arms in order. So a name that is not plain never reaches the body test, where it would be read as a pattern of its own. Names that are not plain go through the full pattern as before.
 
-The full pattern takes the schema and function names as they are written in a body (a double quote doubled, every character but a letter, a digit or `_` escaped), so a name with a `$`, a dot, a bracket, a backslash or a parenthesis is matched as itself, quoted or, where that is legal, unquoted; `tests/unit/acceptance/issue-2675/no-super-admin-gate.realstack.acceptance.test.ts` proves each on a real database.
+The full pattern takes the schema and function names as they are written in a body (a double quote doubled, every character but a letter, a digit or `_` escaped), so a name with a `$`, a dot, a bracket, a backslash or a parenthesis is matched as itself, quoted or, where that is legal, unquoted; `tests/unit/acceptance/issue-2675/no-super-admin-gate.realstack.acceptance.test.ts` proves each on a real database. A known limit: the quotes stay optional for every name, so a quoted name that holds SQL syntax (such as `"a(b"` or `"a.b"`) can also match an unquoted call of another function; the gate then reports a call that is not there, and never hides one.
 
 It fails with a stable code when:
 
