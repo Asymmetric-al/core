@@ -381,6 +381,8 @@ const expireAnswerSchema = z.union([
 
 export const EVE_NOTIFICATION_EXPIRY_BUDGET_MS = 20_000;
 
+const EVE_NOTIFICATION_EXPIRY_PAGE_MAX = 1_999;
+
 type RpcAnswer = { data: unknown; error: { message: string } | null };
 
 async function askOnceMore(ask: () => PromiseLike<RpcAnswer>) {
@@ -500,12 +502,17 @@ export async function expireEveNotificationRecords(input: {
   const now = input.now ?? Date.now;
   const budgetMs = input.budgetMs ?? EVE_NOTIFICATION_EXPIRY_BUDGET_MS;
   const startedAt = now();
+  const page = Math.min(
+    Math.max(Math.trunc(input.limit), 1),
+    EVE_NOTIFICATION_EXPIRY_PAGE_MAX,
+  );
   const { data, error } = await input.supabaseAdmin.rpc(
     "expired_eve_notification_records",
-    { p_limit: input.limit },
+    { p_limit: page + 1 },
   );
   if (error) throw new Error(error.message);
-  const anchors = anchorListSchema.parse(data ?? []);
+  const listed = anchorListSchema.parse(data ?? []);
+  const anchors = listed.slice(0, page);
   let attempted = 0;
   const run = { expired: 0, failed: 0, skipped: 0 };
   for (const anchor of anchors) {
@@ -542,7 +549,8 @@ export async function expireEveNotificationRecords(input: {
   return {
     listed: anchors.length,
     ...run,
-    remaining: anchors.length - attempted,
+    remaining:
+      listed.length > page || attempted < anchors.length || run.failed > 0,
   };
 }
 
@@ -550,7 +558,7 @@ export type EveNotificationExpiryRun = {
   expired: number;
   failed: number;
   listed: number;
-  remaining: number;
+  remaining: boolean;
   skipped: number;
 };
 
