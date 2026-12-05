@@ -65,7 +65,7 @@
       "law": "money.provider.reads-the-same-value",
       "class": "redundant-code",
       "reason": "The same safe-integer check runs again at the start of the conversion, and an unsafe or fractional amount is refused there or by the multiple rule. Removing this call changes no result.",
-      "reference": "https://github.com/Asymmetric-al/core/issues/2973"
+      "reference": "https://github.com/Asymmetric-al/core/issues/2996"
     }
   ]
 }
