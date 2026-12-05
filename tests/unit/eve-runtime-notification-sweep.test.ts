@@ -178,7 +178,7 @@ describe("Eve notification runtime sweep", () => {
     );
   });
 
-  it("serves each claimed record under the record's own organization; EVE_GITHUB_TENANT_ID only turns the sweep on", async () => {
+  it("serves each claimed record under the record's own organization, never the one EVE_GITHUB_TENANT_ID names", async () => {
     const other = "66666666-6666-4666-8666-666666666666";
     const record = notificationRecord("22222222-2222-4222-8222-222222222222", {
       tenantId: other,

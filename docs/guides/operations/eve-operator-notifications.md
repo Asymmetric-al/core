@@ -27,10 +27,13 @@ disabled and paused, and Eve's global release switch remains authoritative.
 - Retryable failures use exponential backoff and stop after three attempts or
   envelope expiry. A one-minute static Eve schedule lists the due records of
   every organization and claims each one once, through the record itself.
-- `EVE_GITHUB_TENANT_ID` only turns the sweep on. Each record is served under
-  its own organization: that organization's channel settings, session and
-  audit identity. An organization gets a delivery only from a record of its
-  own, with its own channel enabled and not paused.
+- `EVE_GITHUB_TENANT_ID` decides two things: it turns the sweep on, and it
+  names the one organization whose Discord records the webhook serves (below).
+  Any spelling of the id turns both on alike; case and surrounding spaces do
+  not matter. Each record is served under its own organization: that
+  organization's channel settings, session, policy consult and audit
+  identity. An organization gets a delivery only from a record of its own,
+  with its own channel enabled and not paused.
 - `EVE_DISCORD_WEBHOOK_URL` is the Discord channel of the organization that
   `EVE_GITHUB_TENANT_ID` names, and of no other. Another organization's
   Discord record is never posted: it ends as a terminal failure with the
@@ -39,9 +42,13 @@ disabled and paused, and Eve's global release switch remains authoritative.
   for every organization with its own sender and recipients.
 - Organizations take turns. The due list and the expired list take every
   organization's oldest record first, then each one's second, and so on, so
-  one organization's backlog cannot hold up another's records. The hourly
-  budget of 120 deliveries (`operator-notifications`) is one for the whole
-  platform, and it is now shared in that same turn.
+  one organization's backlog cannot hold up another's records.
+- The hourly limit of 120 deliveries (`operator-notifications`) is kept per
+  organization, not once for the platform: each organization's deliveries
+  are counted in its own hourly window, through the policy consult made under
+  that organization. When one organization has used its hour, its next
+  records end as `suppressed` with the reason `budget_exhausted` and are not
+  sent later; every other organization's records are still sent.
 - The monitor's enqueue writes through two guarded commands anchored on the
   finding it stored (`20261223020000`): the organization is the finding's,
   never an argument. They write the organization's two channel settings
@@ -50,14 +57,19 @@ disabled and paused, and Eve's global release switch remains authoritative.
   version) and one record per destination, due at once, its delivery deadline
   and retention set on the database's clock. The service key can only read
   records.
-- Every time in the lane is the database's. Listing, claiming, the delivery
-  deadline and the next attempt are all decided on the database's clock. A
-  claim answers the seconds left to the record's delivery deadline; the
-  worker measures the rest on its own monotonic clock and does not send a
-  record whose time is used up. A retry or a deferral is a delay of whole
-  seconds, from one second to one day, that the database adds to its own
-  clock. A worker whose wall clock is wrong sends the same records at the
-  same times.
+- Listing, claiming, the delivery deadline and the timing of a retry or a
+  deferral are decided on the database's clock. A claim answers the seconds
+  left to the record's delivery deadline; the worker measures the rest on its
+  own monotonic clock from the moment it asked, and does not send a record
+  whose time is used up. A retry or a deferral is a delay of whole seconds,
+  from one second to one day, that the database adds to its own clock; a
+  retry is never due before the database's clock has passed. A worker whose
+  wall clock is wrong lists, claims, sends and retries the same records at
+  the same times.
+- One time is still the worker's: an email's request to the mail gateway
+  carries the worker's clock as its requested time (`requested_at` in
+  `email_send_logs`), which the mail log stores and orders by. A wrong wall
+  clock moves only that stored time.
 - The retention run (`20261223010000`) serves replay artifacts, audit events,
   run summaries and notification records one per call, each under its own
   organization, and records of no organization in one step of their own; one
@@ -65,8 +77,9 @@ disabled and paused, and Eve's global release switch remains authoritative.
   that failed. A run summary carries its initiator's organization, kept when
   the initiator's login is deleted.
 - The notification step removes expired records one per call within a time
-  budget, reports how many it listed, expired and left, and writes one
-  `records.expired` lifecycle row per record in the record's organization.
+  budget, reports how many it listed and expired and whether any remain
+  (`remaining` is yes or no, not a count), and writes one `records.expired`
+  lifecycle row per record in the record's organization.
   An expiry takes the lock a category hold takes, waiting at most two
   seconds, so a hold and an expiry cannot cross. It never waits on a record
   another transaction holds: that record is answered busy, left as it was,
