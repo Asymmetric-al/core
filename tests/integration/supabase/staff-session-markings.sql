@@ -1,8 +1,11 @@
 -- AL-2671 N6 tie-off, item 6: every reader of the staff session gives the same
--- answers whatever its volatility and parallel marking. The same file passes on
--- the schema before the marking migration and after it; one person who is
+-- answers whatever its volatility and parallel marking. One person who is
 -- staff (finance, administrator) in A and a donor in B is read in each session
--- state, acting in A and acting in B.
+-- state, acting in A and acting in B: those fourteen rows pass on the schema
+-- before the marking migration and after it. The last two rows say when a
+-- session is judged: at the start of the statement, so one statement that
+-- sleeps across the idle limit is still answered as current, and the next
+-- statement is refused.
 BEGIN;
 SELECT gen_random_uuid() AS a, gen_random_uuid() AS b, gen_random_uuid() AS person,
        gen_random_uuid() AS session \gset
@@ -71,9 +74,23 @@ BEGIN
     (state||' acting in A', pg_temp.expect_in_a(current), pg_temp.answers(person,session,a,a,b)),
     (state||' acting in B', pg_temp.expect_in_b(current), pg_temp.answers(person,session,b,a,b));
 END $$;
+CREATE FUNCTION pg_temp.record_in_a(state text, current boolean, person uuid, session uuid, a uuid, b uuid)
+RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+  INSERT INTO outcomes VALUES
+    (state||' acting in A', pg_temp.expect_in_a(current), pg_temp.answers(person,session,a,a,b));
+END $$;
+CREATE FUNCTION pg_temp.record_in_a_after_sleep(state text, current boolean, person uuid, session uuid, a uuid, b uuid)
+RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+  PERFORM pg_sleep(3);
+  PERFORM pg_temp.record_in_a(state, current, person, session, a, b);
+END $$;
 GRANT EXECUTE ON FUNCTION pg_temp.caller_assignment(uuid,authz.membership_role),
   pg_temp.answers(uuid,uuid,uuid,uuid,uuid), pg_temp.expect_in_a(boolean),
-  pg_temp.expect_in_b(boolean), pg_temp.record_state(text,boolean,uuid,uuid,uuid,uuid) TO authenticated;
+  pg_temp.expect_in_b(boolean), pg_temp.record_state(text,boolean,uuid,uuid,uuid,uuid),
+  pg_temp.record_in_a(text,boolean,uuid,uuid,uuid,uuid),
+  pg_temp.record_in_a_after_sleep(text,boolean,uuid,uuid,uuid,uuid) TO authenticated;
 
 SET LOCAL ROLE authenticated;
 SELECT pg_temp.record_state('fresh',true,:'person',:'session',:'a',:'b');
@@ -105,12 +122,19 @@ UPDATE private.staff_sessions SET ended_at=now() WHERE session_id=:'session';
 SET LOCAL ROLE authenticated;
 SELECT pg_temp.record_state('ended',false,:'person',:'session',:'a',:'b');
 RESET ROLE;
+UPDATE private.staff_sessions
+  SET ended_at=NULL, last_seen_at=clock_timestamp()-interval '60 minutes'+interval '2 seconds'
+  WHERE session_id=:'session';
+SET LOCAL ROLE authenticated;
+SELECT pg_temp.record_in_a_after_sleep('one statement sleeping across the idle limit',true,:'person',:'session',:'a',:'b');
+SELECT pg_temp.record_in_a('the next statement after the idle limit',false,:'person',:'session',:'a',:'b');
+RESET ROLE;
 
 DO $$
 DECLARE unexpected text; recorded int;
 BEGIN
   SELECT count(*) INTO recorded FROM outcomes;
-  IF recorded <> 14 THEN RAISE EXCEPTION 'expected 14 outcomes, recorded %', recorded; END IF;
+  IF recorded <> 16 THEN RAISE EXCEPTION 'expected 16 outcomes, recorded %', recorded; END IF;
   SELECT string_agg(label||' '||actual::text,'; ' ORDER BY label) INTO unexpected
     FROM outcomes WHERE expected IS DISTINCT FROM actual;
   IF unexpected IS NOT NULL THEN RAISE EXCEPTION 'staff session readers answered: %', unexpected; END IF;

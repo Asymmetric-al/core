@@ -1,3 +1,4 @@
+import pg from "pg";
 import { describe, expect, it } from "vitest";
 
 import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2674/harness";
@@ -25,6 +26,28 @@ describe.skipIf(!ADMIN_URL)(
         args: ["-q", "-X", "-v", "ON_ERROR_STOP=1", "-f", GRID],
       });
       expect(result.status, result.stderr?.toString()).toBe(0);
+    });
+
+    it("marks no function above the leaf more strictly than one it calls", async () => {
+      expect(isLoopbackDatabaseUrl(ADMIN_URL)).toBe(true);
+      const { STAFF_SESSION_REACH_SQL, staffSessionMarkingProblems } =
+        await import("../../../../scripts/verify/tenant-rls-catalog.mjs");
+      const db = new pg.Client({ connectionString: ADMIN_URL });
+      await db.connect();
+      try {
+        const { rows } = await db.query<{
+          reach: { leaf: boolean; volatility: string; parallel: string }[];
+        }>(`select ${STAFF_SESSION_REACH_SQL} as reach`);
+        const reach = rows[0]!.reach;
+        expect(reach.length).toBeGreaterThan(3);
+        expect(reach.find((f) => f.leaf)).toMatchObject({
+          volatility: "s",
+          parallel: "s",
+        });
+        expect(staffSessionMarkingProblems(reach)).toEqual([]);
+      } finally {
+        await db.end();
+      }
     });
   },
 );
