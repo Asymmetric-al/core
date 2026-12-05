@@ -6,9 +6,9 @@ import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import {
-  TENANT_RLS_CATALOG_SQL,
   buildPostedImmutabilityProbe,
   evaluateTenantRlsCatalog,
+  queryTenantRlsCatalog,
 } from "../../../../scripts/verify/tenant-rls-catalog.mjs";
 
 import {
@@ -492,7 +492,7 @@ describe.skipIf(!ADMIN_URL)(
         // Each mutation takes a fresh catalog snapshot. Compiling each plan dominates its runtime.
         await db.query("SET LOCAL jit = off");
         const readSnapshot = async () => {
-          const r = await db.query(TENANT_RLS_CATALOG_SQL);
+          const r = await queryTenantRlsCatalog(db);
           const raw = Object.values(r.rows[0]!)[0];
           return typeof raw === "string"
             ? JSON.parse(raw)
