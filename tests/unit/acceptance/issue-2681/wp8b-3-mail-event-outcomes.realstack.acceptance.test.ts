@@ -220,4 +220,59 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
       receipt_send_log_id: successor!.id,
     });
   });
+  it("an owner replay keeps the conflict hold until that very event is repaired", async () => {
+    const owner = await side(),
+      other = await side();
+    const message = randomUUID(),
+      first = randomUUID(),
+      conflict = randomUUID();
+    const store = async (tenant: string, id: string) =>
+      (
+        await db.query(
+          "SELECT public.mail_inbound_store($1::jsonb) AS answer",
+          [
+            JSON.stringify({
+              tenant_id: tenant,
+              resend_email_id: message,
+              event_id: id,
+            }),
+          ],
+        )
+      ).rows[0].answer;
+    const holds = async () =>
+      (
+        await db.query(
+          "SELECT provider_event_id,cause FROM private.mail_event_holds WHERE message_id=$1",
+          [message],
+        )
+      ).rows;
+    try {
+      expect(await store(owner.tenant, first)).toMatchObject({
+        stored: true,
+        created: true,
+      });
+      expect(await store(other.tenant, conflict)).toMatchObject({
+        held: true,
+        cause: "inbound_other_organization",
+      });
+      await store(owner.tenant, first);
+      expect(await holds()).toEqual([
+        { provider_event_id: conflict, cause: "inbound_other_organization" },
+      ]);
+      expect(await store(owner.tenant, conflict)).toMatchObject({
+        stored: true,
+        created: false,
+      });
+      expect(await holds()).toEqual([]);
+    } finally {
+      await db.query(
+        "DELETE FROM private.mail_event_holds WHERE message_id=$1",
+        [message],
+      );
+      await db.query(
+        "DELETE FROM public.email_inbound_messages WHERE resend_email_id=$1",
+        [message],
+      );
+    }
+  });
 });
