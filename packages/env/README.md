@@ -56,6 +56,12 @@ while `RESEND_ENCRYPTION_KEY` rotates: tenant email keys are read with it but
 never written with it, and it must be at least 32 characters
 (`docs/guides/features/resend-integration.md`).
 
+A boolean setting takes `true` or `false`, and an empty value reads as unset
+(`emptyStringAsUndefined`). `PUBLIC_RELEASES_ENABLED` is the one whose rule
+says otherwise (`docs/ops/environments.md`): it is unset, `true` or `false`,
+and any other value, an empty one included, fails the build with an error that
+names it.
+
 `DOCRAPTOR_API_KEY` is optional and server-only. DocRaptor examples authenticate with the API key as `user_credentials` or Basic Auth username, so keep it out of `NEXT_PUBLIC_*` variables.
 
 ## Migration Policy

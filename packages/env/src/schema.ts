@@ -15,6 +15,25 @@ const optionalBoolean = z
   .optional()
   .transform((value) => value === "true");
 
+const booleanUnsetTrueOrFalse = (
+  variableName: string,
+  rawValue: string | undefined,
+) => {
+  const message = `${variableName} must be true or false, or unset.`;
+  return z
+    .enum(["true", "false"], { error: message })
+    .optional()
+    .superRefine((value, ctx) => {
+      if (value === undefined && rawValue !== undefined) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: `${message} An empty value is not unset.`,
+        });
+      }
+    })
+    .transform((value) => value === "true");
+};
+
 const optionalBooleanDefaultTrue = z
   .enum(["true", "false"])
   .optional()
@@ -159,7 +178,10 @@ export const env = createEnv({
       ),
     TURNSTILE_SECRET_KEY: z.string().optional(),
     GUEST_GIVING_ENABLED: optionalBoolean,
-    PUBLIC_RELEASES_ENABLED: optionalBoolean,
+    PUBLIC_RELEASES_ENABLED: booleanUnsetTrueOrFalse(
+      "PUBLIC_RELEASES_ENABLED",
+      process.env.PUBLIC_RELEASES_ENABLED,
+    ),
     // Required in protected deployments: a keyless deploy would store and
     // ACK provider events whose workflow dispatch can never succeed.
     INNGEST_EVENT_KEY: requireInProtectedDeployments("INNGEST_EVENT_KEY"),

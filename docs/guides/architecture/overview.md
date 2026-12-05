@@ -147,7 +147,8 @@ An organization's name serves only its public website: sign-in, registration,
 recovery, invitations, mailed links, session paths, account APIs and dashboards
 are refused there (`404` `no-store`) before any name lookup, and Core's own
 names keep them. With `PUBLIC_RELEASES_ENABLED` set to exactly `true` (`false`
-or unset keeps the verified-name lookup, and any other value fails the build),
+or unset keeps the verified-name lookup, and any other value, an empty one
+included, fails the build),
 the proxy's one lookup on an organization's name is the anonymous read
 `public.admit_public_request` (`packages/auth/release-admission.ts`,
 `apps/donor/lib/release-admission.ts`), in either routing mode. That holds for
