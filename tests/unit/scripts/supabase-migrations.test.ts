@@ -539,24 +539,24 @@ describe("supabase migrations verifier", () => {
       }, CENSUS_VERIFIER_RUN_LIMIT_MS);
 
       it.each([
-        "v3-row-missing",
-        "v3-row-drift",
-        "v3-column-missing",
-        "v3-third-column",
-        "v3-source-edited",
+        ["v3-row-missing", "ROW_MISSING donors|party_id|export|"],
+        ["v3-row-drift", "ROW_DRIFT missionaries|party_id|public|"],
+        ["v3-column-missing", "STALE donors.party_id"],
+        ["v3-third-column", "UNCLASSIFIED profiles.party_id"],
+        // #2400 criterion 7: the failure is the source-hash check itself, now the
+        // manifest gate's pinned-source check (AL-2674).
+        ["v3-source-edited", `PINNED ${MIGRATION} changed`],
       ])(
         "fails the #2256 v3 census for %s (D-18, AL-2678: person_id is dropped, so each drift case now drifts party_id, the identity key that replaced it; the source case still edits the pinned person-anchor migration)",
-        (mode) => {
+        (mode, problem) => {
           const result = runVerifier(mode);
           expect(result.status).not.toBe(0);
           expect(result.stdout).not.toContain("forward Supabase migrations");
-          // #2400 criterion 7: the failure is the source-hash check itself, now the
-          // manifest gate's pinned-source check (AL-2674).
-          if (mode === "v3-source-edited") {
-            const mismatch = `PINNED ${MIGRATION} changed`;
-            expect(clean.stderr).not.toContain(mismatch);
-            expect(result.stderr).toContain(mismatch);
-          }
+          expect(clean.stderr).not.toContain(problem);
+          expect(result.stderr).toContain(problem);
+          expect(result.stderr).toContain(
+            "field-policy gate failed (1 problems)",
+          );
         },
       );
     },
