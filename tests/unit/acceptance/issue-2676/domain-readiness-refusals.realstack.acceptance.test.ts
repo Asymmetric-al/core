@@ -104,6 +104,39 @@ describe.skipIf(!ADMIN_URL)(
       });
     }
 
+    it("the organization's read says a name's refusals are proved only when a passing refusals observation is stored for its generation, so an older active name proved by the earlier sign-in check says false", async () => {
+      const proved = await w.seedClaimedAndAttached("refusals-read");
+      await recordThroughHttps(proved);
+      await w.record(s1, proved, [PASS_REFUSALS]);
+      const older = await w.seedOrganization("older-active-read");
+      await observer.query(
+        `insert into public.site_domains(host,tenant_id,site_id,surfaces,expected_project,
+           control_proved_at,attached_at,routing_proved_at,https_proved_at,sign_in_ready_at,activation_proved_at)
+         values ($1,$2,$3,array['website']::text[],'donor',
+           clock_timestamp(),clock_timestamp(),clock_timestamp(),clock_timestamp(),clock_timestamp(),clock_timestamp())`,
+        [older.host, older.tenantId, older.siteId],
+      );
+      const readOf = async (org: Org) => {
+        const row = await w.inTx<{
+          result: { domains: Array<Record<string, unknown>> };
+        }>(
+          s1,
+          (c) => w.asStaff(c, org),
+          "select public.read_tenant_domain_onboarding($1) as result",
+          [org.tenantId],
+        );
+        return row.result.domains.find((domain) => domain.host === org.host);
+      };
+      expect(await readOf(proved)).toMatchObject({
+        state: "ready",
+        refusals_proved: true,
+      });
+      expect(await readOf(older)).toMatchObject({
+        state: "active",
+        refusals_proved: false,
+      });
+    });
+
     it("a pass from a server whose clock runs 10 seconds ahead, then a failure from a check that began later on a server with a true clock: the failure is recorded, the name is not ready and activation is refused", async () => {
       const org = await w.seedClaimedAndAttached("clock-ahead");
       await recordThroughHttps(org);

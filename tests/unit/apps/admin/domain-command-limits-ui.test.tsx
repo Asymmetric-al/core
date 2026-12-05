@@ -82,6 +82,7 @@ function domain(
     routing_proved_at: proved,
     https_proved_at: proved,
     sign_in_ready_at: proved,
+    refusals_proved: proved !== null,
     activation_proved_at: state === "active" ? "2026-12-01T00:05:00Z" : null,
     claim_attempt_id: ATTEMPT_ID,
     pointing: { visible: true, records: [] },
@@ -247,6 +248,25 @@ describe("the domain screens offer only website names (AL-2671 N5 part 2 PR 1b, 
       "disabled",
       true,
     );
+  });
+
+  it("Sites shows the refusal proof only for a name whose refusals were checked, and gives an older active name proved by the earlier sign-in check a neutral label", async () => {
+    const view = showSection({
+      ...STATE,
+      attempts: [],
+      domains: [
+        domain("checked.hope-missions.org", "active", ["website"]),
+        {
+          ...domain("older.hope-missions.org", "active", ["website"]),
+          refusals_proved: false,
+        },
+      ],
+    });
+    await view.findByText("older.hope-missions.org");
+    expect(view.getAllByText(/sign-in refused: recorded/i)).toHaveLength(1);
+    expect(
+      view.getAllByText(/earlier readiness check: recorded/i),
+    ).toHaveLength(1);
   });
 
   it("Sites shows proof status until activation, then links the active name to https://<host>/ and never to /admin", async () => {
