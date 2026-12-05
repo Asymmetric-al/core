@@ -301,3 +301,69 @@ describe("the public page draws the release through the block registry", () => {
     expect(html).not.toContain('href="#"');
   });
 });
+
+describe("the page draws no link a browser would read as another address than the one judged", () => {
+  const LEAVES = "/team/..//partner.example/give";
+  const ENCODED = "/team/%2e%2e//partner.example/give";
+  const NO_SLASHES = "http:/checkout";
+
+  function releaseLinking(href: string) {
+    return {
+      ...ABOUT,
+      blocks: [
+        {
+          blockType: "hero",
+          headline: "Who we are",
+          primaryCtaLabel: "Meet the team",
+          primaryCtaHref: href,
+        },
+        {
+          blockType: "call-to-action",
+          headline: "Join the work",
+          buttonLabel: "Give today",
+          buttonHref: href,
+        },
+      ],
+      content: {
+        root: {
+          type: "root",
+          children: [
+            {
+              type: "paragraph",
+              children: [
+                {
+                  type: "link",
+                  fields: { linkType: "custom", url: href },
+                  children: [text("our partners")],
+                },
+              ],
+            },
+          ],
+        },
+      },
+    };
+  }
+
+  async function markupLinking(href: string) {
+    state.page = releaseLinking(href);
+    const page = await loadPage();
+    return renderToStaticMarkup(await page.default(propsFor(["about-us"])));
+  }
+
+  it.each([LEAVES, ENCODED])(
+    "%s: the hero, the call to action and the text draw no link, and the words stay",
+    async (href) => {
+      const html = await markupLinking(href);
+      expect(html).not.toContain("href=");
+      expect(html).not.toContain("partner.example");
+      expect(html).toContain("our partners");
+      expect(html).toContain("Join the work");
+    },
+  );
+
+  it("http:/checkout is drawn as http://checkout/ in the hero, the call to action and the text", async () => {
+    const html = await markupLinking(NO_SLASHES);
+    expect(html.match(/href="http:\/\/checkout\/"/g)).toHaveLength(3);
+    expect(html).not.toContain('href="http:/checkout"');
+  });
+});

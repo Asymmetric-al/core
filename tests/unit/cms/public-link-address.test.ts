@@ -55,3 +55,74 @@ describe("a stored link is drawn as the address the parse step judged", () => {
     },
   );
 });
+
+describe("a site path that a browser would read as another host is not drawn", () => {
+  it.each([
+    ["a dot segment before a double slash", "/team/..//partner.example/give"],
+    ["an encoded dot segment", "/team/%2e%2e//partner.example/give"],
+    [
+      "an encoded dot segment in capitals",
+      "/team/%2E%2E//partner.example/give",
+    ],
+    ["one dot then two", "/./..//partner.example/give"],
+    ["two dot segments", "/a/b/../..//partner.example/give"],
+    ["a backslash after the dot segment", "/team/..\\/partner.example/give"],
+    [
+      "a backslash pair after the dot segment",
+      "/team/..\\\\partner.example/give",
+    ],
+    ["https: with no host", "https:/team/..//partner.example/give"],
+    [
+      "https: with no host and an encoded dot",
+      "https:team/%2e%2e//partner.example/give",
+    ],
+  ])("%s (%s)", (_label, href) => {
+    expect(designations.readPublicLinkAddress(href)).toBeNull();
+  });
+
+  it.each([
+    "/team/..//partner.example/give",
+    "/team/%2e%2e//partner.example/give",
+  ])(
+    "%s: the parse step records it as no host and no page path, so only the reader can refuse it",
+    (href) => {
+      const recorded = designations.inspectCoreAddressCandidate(href);
+      expect(recorded.host).toBeNull();
+      expect(recorded.internalPagePaths).toEqual([]);
+      expect(recorded.unreadable).toBe(false);
+    },
+  );
+});
+
+describe("an outside address is drawn as it was parsed, at the host the parse step judged", () => {
+  it.each([
+    ["http: with one slash", "http:/checkout", "http://checkout/"],
+    ["http: with no slash", "http:checkout/give", "http://checkout/give"],
+    [
+      "an address in capitals",
+      "HTTP://Partner.Example/team",
+      "http://partner.example/team",
+    ],
+    [
+      "an address with a backslash",
+      "https:\\\\partner.example\\team",
+      "https://partner.example/team",
+    ],
+  ])("%s (%s) is drawn as %s", (_label, href, drawn) => {
+    expect(designations.readPublicLinkAddress(href)).toBe(drawn);
+  });
+
+  it.each([
+    "http:/checkout",
+    "http:checkout/give",
+    "https://example.org/partners",
+    "HTTP://Partner.Example/team",
+    "https:\\\\partner.example\\team",
+  ])("%s is drawn at the host the parse step recorded", (href) => {
+    const drawn = designations.readPublicLinkAddress(href);
+    const recorded = designations.inspectCoreAddressCandidate(href);
+    expect(drawn).not.toBeNull();
+    expect(new URL(drawn!).hostname).toBe(recorded.host);
+    expect(new URL(drawn!, "http://own.example").hostname).toBe(recorded.host);
+  });
+});
