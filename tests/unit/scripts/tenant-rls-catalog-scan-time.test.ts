@@ -34,9 +34,8 @@ const TEXT_READERS = new Set([
 const DATABASE_MODULE =
   /^(?:pg|pg-.+|postgres|@supabase\/.+|@neondatabase\/.+|@vercel\/postgres)$|(?:^|\/)psql(?:\.mjs)?$/;
 const PSQL_PROGRAM = /(?:^|\/)psql$/;
-const BUILDS_THE_STATEMENT = new RegExp(
-  `^(?:const CATALOG_STATEMENT =\\s*)?${NAME}\\.replace\\(`,
-);
+const BUILDS_THE_STATEMENT = `const CATALOG_STATEMENT = ${NAME}.replace("\\n", "\\nset local jit = off;\\n");`;
+const printer = ts.createPrinter({ removeComments: true });
 
 const SOURCE_FILES = [
   "*.ts",
@@ -96,12 +95,16 @@ function namesTheQuery(node: ts.Node): boolean {
   );
 }
 
-function linesNaming(source: Source): string[] {
+function linesNaming(
+  source: Source,
+  allowed: (node: ts.Node, tree: ts.SourceFile) => boolean = () => false,
+): string[] {
   const tree = parsed(source);
   const lines = source.text.split("\n");
   const found = new Set<number>();
   const visit = (node: ts.Node): void => {
-    if (namesTheQuery(node)) found.add(lineOf(tree, node));
+    if (namesTheQuery(node) && !allowed(node, tree))
+      found.add(lineOf(tree, node));
     ts.forEachChild(node, visit);
   };
   visit(tree);
@@ -110,8 +113,30 @@ function linesNaming(source: Source): string[] {
     .map((line) => `${source.file}:${line} ${lines[line - 1]?.trim()}`);
 }
 
-function codeOf(line: string): string {
-  return line.slice(line.indexOf(" ") + 1);
+function printedStatement(text: string): string {
+  const tree = parsed({ file: "statement.mjs", text });
+  const [statement] = tree.statements;
+  return statement
+    ? printer.printNode(ts.EmitHint.Unspecified, statement, tree)
+    : "";
+}
+
+function allowedInTheDefiner(node: ts.Node, tree: ts.SourceFile): boolean {
+  let statement = node;
+  while (statement.parent && statement.parent !== tree)
+    statement = statement.parent;
+  if (
+    ts.isVariableStatement(statement) &&
+    isExport(statement) &&
+    (statement.declarationList.flags & ts.NodeFlags.Const) !== 0
+  ) {
+    const [declaration, ...more] = statement.declarationList.declarations;
+    return more.length === 0 && declaration?.name === node;
+  }
+  return (
+    printer.printNode(ts.EmitHint.Unspecified, statement, tree) ===
+    printedStatement(BUILDS_THE_STATEMENT)
+  );
 }
 
 function isQueryCall(node: ts.Node): boolean {
@@ -171,20 +196,13 @@ function readerSends(reader: Source): string[] {
 }
 
 function offencesIn(sources: Source[]): string[] {
-  return sources.flatMap((source) => {
-    const named = linesNaming(source);
-    if (source.file === DEFINER) {
-      return named.filter((line) => {
-        const code = codeOf(line);
-        return (
-          !code.startsWith(`export const ${NAME} = \``) &&
-          !BUILDS_THE_STATEMENT.test(code)
-        );
-      });
-    }
-    if (TEXT_READERS.has(source.file)) return readerSends(source);
-    return named;
-  });
+  return sources.flatMap((source) =>
+    TEXT_READERS.has(source.file)
+      ? readerSends(source)
+      : source.file === DEFINER
+        ? linesNaming(source, allowedInTheDefiner)
+        : linesNaming(source),
+  );
 }
 
 function catalogStatement(): string {
