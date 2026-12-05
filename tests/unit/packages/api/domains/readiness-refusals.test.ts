@@ -15,6 +15,7 @@ const h = vi.hoisted(() => ({
   session: vi.fn(),
   workerClaim: vi.fn(),
   workerRecordCheck: vi.fn(),
+  workerIssueStart: vi.fn(),
 }));
 
 vi.mock("@asym/auth/staff-session", () => ({
@@ -50,7 +51,10 @@ vi.mock(
 vi.mock("../../../../../packages/api/src/identity/domains", () => ({
   claimVerifiedDomain: h.workerClaim,
   recordDomainCheck: h.workerRecordCheck,
+  issueDomainCheckStart: h.workerIssueStart,
 }));
+
+const ISSUED_START = "2026-12-05T10:00:00.123456+00:00";
 
 import { createAdminDomainRouteHandlers } from "../../../../../packages/api/src/domains/admin-routes";
 import {
@@ -162,6 +166,8 @@ describe("a website name is proved ready by its tested refusals (AL-2671 N5 part
     vi.stubEnv("FRONT_STAMP_KEY", probeKey);
     vi.stubEnv("OPERATIONS_NAMES", "ops.asymmetric.al");
     h.auth.mockResolvedValue(auth());
+    h.workerIssueStart.mockReset();
+    h.workerIssueStart.mockResolvedValue(ISSUED_START);
     h.workerRecordCheck.mockReset();
     h.workerRecordCheck.mockResolvedValue({
       recorded: true,
@@ -278,18 +284,6 @@ describe("a website name is proved ready by its tested refusals (AL-2671 N5 part
     expect(payload.observations[2].evidence.requests).toHaveLength(4);
   });
 
-  it("every observation of one check carries the time the check began, so a newer observed failure outranks an older success that commits later", async () => {
-    const before = Date.now();
-    const handlers = createAdminDomainRouteHandlers({ ports });
-    await handlers.checkPOST(post("/api/admin/domains/check", { host: HOST }));
-    const after = Date.now();
-    const payload = h.workerRecordCheck.mock.calls[0]![0];
-    expect(typeof payload.observedAt).toBe("string");
-    const observed = Date.parse(payload.observedAt);
-    expect(observed).toBeGreaterThanOrEqual(before);
-    expect(observed).toBeLessThanOrEqual(after);
-  });
-
   it.each([
     ["a 200", { ...REFUSED, status: 200 }],
     ["a redirect", { ...REFUSED, status: 307, location: "/login?next=%2F" }],
@@ -319,6 +313,31 @@ describe("a website name is proved ready by its tested refusals (AL-2671 N5 part
     },
   );
 
+  it("the four refusal requests are sent together, and the evidence keeps their order whatever order they answer in", async () => {
+    const pending: Array<{ url: string; release: () => void }> = [];
+    probeRefusal.mockImplementation(
+      (input: { url: string }) =>
+        new Promise<RefusalProbeAnswer>((resolve) => {
+          pending.push({ url: input.url, release: () => resolve(REFUSED) });
+        }),
+    );
+    const handlers = createAdminDomainRouteHandlers({ ports });
+    const answer = handlers.checkPOST(
+      post("/api/admin/domains/check", { host: HOST }),
+    );
+    await vi.waitFor(() => expect(pending).toHaveLength(REFUSAL_PROBES.length));
+    for (const request of [...pending].reverse()) request.release();
+    expect((await answer).status).toBe(200);
+    const refusals = h.workerRecordCheck.mock.calls[0]![0].observations.at(-1);
+    expect(refusals).toMatchObject({ proofStep: "refusals", passed: true });
+    expect(
+      refusals.evidence.requests.map(
+        (request: { method: string; path: string }) =>
+          `${request.method} ${request.path}`,
+      ),
+    ).toEqual(REFUSAL_PROBES.map((probe) => `${probe.method} ${probe.path}`));
+  });
+
   it("a lookup outage on a refusal request answers 503 and records nothing, so it blocks activation without negative evidence", async () => {
     probeRefusal.mockResolvedValue({ kind: "lookup_outage" });
     const handlers = createAdminDomainRouteHandlers({ ports });
@@ -334,6 +353,62 @@ describe("a website name is proved ready by its tested refusals (AL-2671 N5 part
     expect(rpc).not.toHaveBeenCalledWith("activate_domain", expect.anything());
     expect(h.workerRecordCheck).not.toHaveBeenCalled();
   });
+
+  it.each([
+    [
+      "finds no address, then a later one times out at lookup",
+      "/login",
+      "/api/auth/sign-in",
+    ],
+    [
+      "times out at lookup, then a later one finds no address",
+      "/api/auth/sign-in",
+      "/login",
+    ],
+  ] as const)(
+    "when one refusal request %s, the certain failure is recorded and the check and activation answer a failed check, not a 503",
+    async (_label, noAddressPath, outagePath) => {
+      probeRefusal.mockImplementation(
+        async (input: { url: string }): Promise<RefusalProbeAnswer> => {
+          if (input.url.endsWith(noAddressPath)) {
+            return { kind: "failed", reason: "The name has no address." };
+          }
+          if (input.url.endsWith(outagePath)) return { kind: "lookup_outage" };
+          return REFUSED;
+        },
+      );
+      const handlers = createAdminDomainRouteHandlers({ ports });
+      const res = await handlers.checkPOST(
+        post("/api/admin/domains/check", { host: HOST }),
+      );
+      expect(res.status).toBe(200);
+      expect(await res.json()).toMatchObject({
+        ok: false,
+        missingProof: "refusals",
+      });
+      expect(h.workerRecordCheck).toHaveBeenCalledTimes(1);
+      const refusals =
+        h.workerRecordCheck.mock.calls[0]![0].observations.at(-1);
+      expect(refusals).toMatchObject({ proofStep: "refusals", passed: false });
+      expect(refusals.evidence.requests).toContainEqual(
+        expect.objectContaining({
+          path: noAddressPath,
+          passed: false,
+          reason: "The name has no address.",
+        }),
+      );
+
+      const activate = await handlers.activatePOST(
+        post("/api/admin/domains/activate", { host: HOST }),
+      );
+      expect(activate.status).toBe(409);
+      expect(h.workerRecordCheck).toHaveBeenCalledTimes(2);
+      expect(rpc).not.toHaveBeenCalledWith(
+        "activate_domain",
+        expect.anything(),
+      );
+    },
+  );
 
   it("a lookup outage on the signed front probe answers 503 and records nothing", async () => {
     fetchSignedProbe.mockResolvedValue({
@@ -456,6 +531,115 @@ describe("a website name is proved ready by its tested refusals (AL-2671 N5 part
       );
     },
   );
+
+  function outboundPorts() {
+    return [
+      ports.dns.resolveTxt,
+      ports.dns.resolveAddress,
+      ports.projectReadback.readAttachment,
+      fetchSignedProbe,
+      probeRefusal,
+    ] as Array<ReturnType<typeof vi.fn>>;
+  }
+
+  function expectAskedBeforeEveryPort() {
+    expect(h.workerIssueStart).toHaveBeenCalledTimes(1);
+    const asked = h.workerIssueStart.mock.invocationCallOrder[0]!;
+    const portCalls = outboundPorts().flatMap(
+      (port) => port.mock.invocationCallOrder,
+    );
+    expect(portCalls.length).toBeGreaterThan(0);
+    for (const order of portCalls) {
+      expect(order).toBeGreaterThan(asked);
+    }
+  }
+
+  it("a check asks the database for its start before any DNS, hosting, probe or refusal request, and records every observation with that one value", async () => {
+    const handlers = createAdminDomainRouteHandlers({ ports });
+    const res = await handlers.checkPOST(
+      post("/api/admin/domains/check", { host: HOST }),
+    );
+    expect((await res.json()).ok).toBe(true);
+    expectAskedBeforeEveryPort();
+    expect(h.workerRecordCheck).toHaveBeenCalledTimes(1);
+    expect(h.workerRecordCheck.mock.calls[0]![0].observedAt).toBe(ISSUED_START);
+  });
+
+  it("activation asks the database for its start before its TXT request and every other request, and records its check with that one value", async () => {
+    const handlers = createAdminDomainRouteHandlers({ ports });
+    const res = await handlers.activatePOST(
+      post("/api/admin/domains/activate", { host: HOST }),
+    );
+    expect(res.status).toBe(200);
+    expect(ports.dns.resolveTxt).toHaveBeenCalledTimes(1);
+    expectAskedBeforeEveryPort();
+    expect(h.workerRecordCheck).toHaveBeenCalledTimes(1);
+    expect(h.workerRecordCheck.mock.calls[0]![0].observedAt).toBe(ISSUED_START);
+  });
+
+  it("when the database cannot be asked for the start, the check and activation answer 503 and send no request", async () => {
+    h.workerIssueStart.mockRejectedValue(new Error("database unavailable"));
+    const handlers = createAdminDomainRouteHandlers({ ports });
+    const res = await handlers.checkPOST(
+      post("/api/admin/domains/check", { host: HOST }),
+    );
+    expect(res.status).toBe(503);
+    expect((await res.json()).code).toBe("CHECK_START_UNAVAILABLE");
+    const activate = await handlers.activatePOST(
+      post("/api/admin/domains/activate", { host: HOST }),
+    );
+    expect(activate.status).toBe(503);
+    expect((await activate.json()).code).toBe("CHECK_START_UNAVAILABLE");
+    expect(outboundCalls()).toBe(0);
+    expect(h.workerRecordCheck).not.toHaveBeenCalled();
+    expect(rpc).not.toHaveBeenCalledWith("activate_domain", expect.anything());
+  });
+
+  it("activation of a name whose attempt kept no claim challenge answers 409 CONTROL_PROOF_MISSING before it asks for a start or sends any request", async () => {
+    serveRow({
+      ...domainRow(),
+      claim_challenge_record_name: null,
+      claim_challenge_sha256: null,
+    });
+    const handlers = createAdminDomainRouteHandlers({ ports });
+    const activate = await handlers.activatePOST(
+      post("/api/admin/domains/activate", { host: HOST }),
+    );
+    expect(activate.status).toBe(409);
+    expect(await activate.json()).toMatchObject({
+      code: "CONTROL_PROOF_MISSING",
+      missingProof: "control",
+    });
+    expect(h.workerIssueStart).not.toHaveBeenCalled();
+    expect(outboundCalls()).toBe(0);
+    expect(h.workerRecordCheck).not.toHaveBeenCalled();
+    expect(rpc).not.toHaveBeenCalledWith("activate_domain", expect.anything());
+  });
+
+  it("with no probe signing key, the check and activation answer PROBE_UNAVAILABLE as before, but before they ask for a start or send any request", async () => {
+    vi.stubEnv("FRONT_STAMP_KEY", "");
+    const handlers = createAdminDomainRouteHandlers({ ports });
+    const res = await handlers.checkPOST(
+      post("/api/admin/domains/check", { host: HOST }),
+    );
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({
+      ok: false,
+      code: "PROBE_UNAVAILABLE",
+      missingProof: "https",
+    });
+    const activate = await handlers.activatePOST(
+      post("/api/admin/domains/activate", { host: HOST }),
+    );
+    expect(await activate.json()).toMatchObject({
+      code: "PROBE_UNAVAILABLE",
+      missingProof: "https",
+    });
+    expect(h.workerIssueStart).not.toHaveBeenCalled();
+    expect(outboundCalls()).toBe(0);
+    expect(h.workerRecordCheck).not.toHaveBeenCalled();
+    expect(rpc).not.toHaveBeenCalledWith("activate_domain", expect.anything());
+  });
 
   it("activation runs the same refusal requests on the website origin before the command, and none of them is the admin probe", async () => {
     const handlers = createAdminDomainRouteHandlers({ ports });
