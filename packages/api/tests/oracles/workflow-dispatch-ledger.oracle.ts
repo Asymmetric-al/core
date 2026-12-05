@@ -91,6 +91,7 @@ type Call = {
   input: WorkflowDispatchInput;
   row: Row | null;
   claimed: boolean;
+  afterFailedRead: boolean;
   send: Send;
   ids: string[];
 };
@@ -347,6 +348,7 @@ async function runDispatch(
             : [];
         calls.push({
           input: structuredClone(input),
+          afterFailedRead: table.failureOperation === "read",
           row: structuredClone(row ?? null),
           send: command.send,
           ids,
@@ -583,7 +585,9 @@ function checkIntent(
     );
     if (
       ((step.failureOperation === "insert" && !existing) ||
-        (step.failureOperation === "read" && !step.calls.length)) &&
+        (step.failureOperation === "read" &&
+          (!step.calls.length ||
+            step.calls.some((call) => call.afterFailedRead)))) &&
       (step.calls.length ||
         !signaled(step) ||
         step.answer?.outcome === "dispatched")
@@ -1327,6 +1331,14 @@ oracleProperty({
   driver: runDispatch,
   check: checkIntent,
   calibrations: [
+    {
+      name: "send a known row after its conflict lookup failed",
+      law: "durable intent",
+      history: { constructed: "unavailable storage" },
+      corrupt: changeTrace((steps) => {
+        steps[2]!.calls.push({ ...steps[1]!.calls[0]!, afterFailedRead: true });
+      }),
+    },
     {
       name: "lose a row after a thrown send",
       law: "durable intent",
