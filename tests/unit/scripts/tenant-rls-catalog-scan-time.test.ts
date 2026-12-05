@@ -19,6 +19,7 @@ import {
   runTenantRlsCatalogGate,
 } from "../../../scripts/verify/tenant-rls-catalog.mjs";
 
+const itPosix = process.platform === "win32" ? it.skip : it;
 const temporary = mkdtempSync(path.join(tmpdir(), "catalog-gate-jit-"));
 afterAll(() => rmSync(temporary, { recursive: true, force: true }));
 
@@ -99,16 +100,19 @@ console.log("{}");
 }
 
 describe("AL-2675: the catalog gate's scan time", () => {
-  it("plans the unchanged catalog query with JIT off for its own transaction only, the marker still first", () => {
-    const calls = psqlCalls();
-    expect(calls).toHaveLength(1);
-    const args = calls[0]!;
-    expect(args.filter((arg) => arg === "-c")).toHaveLength(1);
-    const sent = args[args.indexOf("-c") + 1]!;
-    const [marker, ...query] = TENANT_RLS_CATALOG_SQL.split("\n");
-    expect(marker).toBe("-- tenant-rls-catalog-gate:v1");
-    expect(sent).toBe([marker, "set local jit = off;", ...query].join("\n"));
-  });
+  itPosix(
+    "plans the unchanged catalog query with JIT off for its own transaction only, the marker still first",
+    () => {
+      const calls = psqlCalls();
+      expect(calls).toHaveLength(1);
+      const args = calls[0]!;
+      expect(args.filter((arg) => arg === "-c")).toHaveLength(1);
+      const sent = args[args.indexOf("-c") + 1]!;
+      const [marker, ...query] = TENANT_RLS_CATALOG_SQL.split("\n");
+      expect(marker).toBe("-- tenant-rls-catalog-gate:v1");
+      expect(sent).toBe([marker, "set local jit = off;", ...query].join("\n"));
+    },
+  );
 
   it("tests both names before it reads the body for the plain name, and both arms end in the same full pattern, in both recursions", () => {
     const plain = "'^[a-z_][a-z0-9_]*$'";
