@@ -44,8 +44,9 @@ import {
 import { CheckoutRepeatPrompt } from "./checkout-repeat-prompt";
 import {
   checkoutPath,
-  handOffHref,
+  giftHandOffHref,
   parseTypedAmount,
+  wayBackHref,
   type CheckoutLink,
   type CheckoutTarget,
 } from "./checkout-targets";
@@ -72,16 +73,17 @@ export type CheckoutSurface = "website" | "donor_account";
 export type CheckoutPageClientProps = {
   link: CheckoutLink;
   surface: CheckoutSurface;
-  isHome: boolean;
-  homeHost: string | null;
   siteId: string | null;
+  accountOrigin: string | null;
+  websiteHost: string | null;
   accountLinks: boolean;
   turnstileSiteKey: string;
   signedInEmail?: string | null;
 };
 
 type Config =
-  | { state: "idle" | "loading" | "unavailable" }
+  | { state: "idle" | "loading" | "unavailable" | "sign_in" }
+  | { state: "no_account"; guestHost: string | null }
   | {
       state: "ready";
       publishableKey: string;
@@ -99,9 +101,12 @@ type Outcome = {
   cancelled?: boolean;
   key?: string;
   wayBack?: boolean;
+  guestHost?: string;
 };
 
-type GuestInstead = { kind: "mode" } | { kind: "link"; href: string } | null;
+type WayBack = { host: string; href: string } | null;
+
+type GuestInstead = { href: string } | null;
 
 const DEFAULT_CENTS = 2500;
 const COVER_FEE_LABEL =
@@ -250,9 +255,25 @@ async function readHeld(held: StoredPayment): Promise<HeldPayment | null> {
   return retrieve(stripe, held.clientSecret);
 }
 
+function WayBackLink(props: { wayBack: NonNullable<WayBack> }) {
+  return (
+    <a className="text-sm underline" href={props.wayBack.href} rel="noreferrer">
+      Back to {props.wayBack.host}
+    </a>
+  );
+}
+
+function GuestGivingLink(props: { host: string; href: string }) {
+  return (
+    <a className="text-sm underline" href={props.href}>
+      Give as a guest on {props.host}
+    </a>
+  );
+}
+
 function FinalView(props: {
   outcome: Outcome;
-  wayBackHost: string | null;
+  wayBack: WayBack;
   onAgain: () => void;
 }) {
   const announced = useRef<HTMLDivElement>(null);
@@ -276,15 +297,7 @@ function FinalView(props: {
             Give again
           </Button>
         ) : null}
-        {props.wayBackHost ? (
-          <a
-            className="text-sm underline"
-            href={`https://${props.wayBackHost}`}
-            rel="noreferrer"
-          >
-            Back to {props.wayBackHost}
-          </a>
-        ) : null}
+        {props.wayBack ? <WayBackLink wayBack={props.wayBack} /> : null}
       </div>
     </div>
   );
@@ -302,7 +315,8 @@ function GiveForm(props: {
   sourceSiteId: string | null;
   signInHref: string | null;
   guestInstead: GuestInstead;
-  onGuest: () => void;
+  guestHref: (host: string) => string;
+  wayBack: WayBack;
   heldOutcome: Outcome | null;
   onFinal: (final: boolean) => void;
   onBusy?: (busy: boolean) => void;
@@ -627,6 +641,10 @@ function GiveForm(props: {
         else if (refusal.error === "gift_closed")
           void forgetGiftKey(shared, key, tab);
         else pageGifts.release(key);
+        const guestHost =
+          refusal.error === "no_donor_account" && !mayHavePayment
+            ? refusal.guestGivingHost
+            : undefined;
         setOutcome({
           key,
           notice: {
@@ -641,6 +659,7 @@ function GiveForm(props: {
           known: completed,
           signIn: response.status === 401,
           signInOnly: response.status === 401 && mayHavePayment,
+          ...(guestHost ? { guestHost } : {}),
         });
         return;
       }
@@ -709,7 +728,7 @@ function GiveForm(props: {
     return (
       <FinalView
         outcome={shown}
-        wayBackHost={props.config.wayBackHost}
+        wayBack={props.wayBack}
         onAgain={() => {
           forgetPayment(safeStorage("session"));
           if (shown.key) void forgetGiftKey(safeStorage("local"), shown.key);
@@ -721,28 +740,18 @@ function GiveForm(props: {
   }
 
   const guestOffer = shown?.signInOnly ? null : props.guestInstead;
-  const guestButton =
-    guestOffer?.kind === "mode" ? (
-      <Button
-        type="button"
-        variant="link"
-        onClick={props.onGuest}
-        disabled={busy}
-      >
-        Give as a guest instead
-      </Button>
-    ) : guestOffer?.kind === "link" ? (
-      <a
-        className="text-sm underline"
-        href={guestOffer.href}
-        aria-disabled={busy || undefined}
-        onClick={(event) => {
-          if (busy) event.preventDefault();
-        }}
-      >
-        Give as a guest instead
-      </a>
-    ) : null;
+  const guestButton = guestOffer ? (
+    <a
+      className="text-sm underline"
+      href={guestOffer.href}
+      aria-disabled={busy || undefined}
+      onClick={(event) => {
+        if (busy) event.preventDefault();
+      }}
+    >
+      Give as a guest instead
+    </a>
+  ) : null;
 
   return (
     <form
@@ -840,15 +849,17 @@ function GiveForm(props: {
             role="none"
           >
             <AlertDescription>{shown.notice.text}</AlertDescription>
-            {shown.wayBack && props.config.wayBackHost ? (
+            {shown.wayBack && props.wayBack ? (
               <div className="mt-3">
-                <a
-                  className="text-sm underline"
-                  href={`https://${props.config.wayBackHost}`}
-                  rel="noreferrer"
-                >
-                  Back to {props.config.wayBackHost}
-                </a>
+                <WayBackLink wayBack={props.wayBack} />
+              </div>
+            ) : null}
+            {shown.guestHost ? (
+              <div className="mt-3">
+                <GuestGivingLink
+                  host={shown.guestHost}
+                  href={props.guestHref(shown.guestHost)}
+                />
               </div>
             ) : null}
             {shown.signIn ? (
@@ -909,8 +920,10 @@ function CheckoutGift(props: CheckoutPageClientProps) {
     typedCents !== null && withinBounds(typedCents, coverFees)
       ? typedCents
       : null;
+  const email = props.signedInEmail ?? null;
+  const signedOutOnCore = accountSurface && !email;
   const [config, setConfig] = useState<Config>({
-    state: link.target ? "loading" : "idle",
+    state: !link.target ? "idle" : signedOutOnCore ? "sign_in" : "loading",
   });
   const [held, setHeld] = useState<Outcome | null>(null);
   const [formFinal, setFormFinal] = useState(false);
@@ -922,10 +935,8 @@ function CheckoutGift(props: CheckoutPageClientProps) {
   );
   const [heldRead, setHeldRead] = useState(false);
   const heldReading = holdsPayment && !heldRead && !held;
-  const email = props.signedInEmail ?? null;
-  const [mode, setMode] = useState<"guest" | "signed_in">(
-    email && (props.isHome || accountSurface) ? "signed_in" : "guest",
-  );
+  const mode: "guest" | "signed_in" =
+    email && accountSurface ? "signed_in" : "guest";
 
   const targetKind = link.target?.kind ?? null;
   const targetValue = link.target?.id ?? null;
@@ -960,7 +971,7 @@ function CheckoutGift(props: CheckoutPageClientProps) {
   }, [targetKind, targetValue]);
 
   useEffect(() => {
-    if (!link.target) return;
+    if (!link.target || signedOutOnCore) return;
     let active = true;
     void ownApiFetch("/api/checkout/config", {
       method: "POST",
@@ -981,6 +992,20 @@ function CheckoutGift(props: CheckoutPageClientProps) {
         const body: Record<string, unknown> = isRecord(raw) ? raw : {};
         const publishableKey = body.publishableKey;
         const account = body.connectedAccountId;
+        if (response.status === 401 && props.surface === "donor_account") {
+          setConfig({ state: "sign_in" });
+          return;
+        }
+        if (response.status === 403 && body.error === "no_donor_account") {
+          setConfig({
+            state: "no_account",
+            guestHost:
+              typeof body.guestGivingHost === "string" && body.guestGivingHost
+                ? body.guestGivingHost
+                : null,
+          });
+          return;
+        }
         if (
           !response.ok ||
           typeof publishableKey !== "string" ||
@@ -1009,7 +1034,7 @@ function CheckoutGift(props: CheckoutPageClientProps) {
     return () => {
       active = false;
     };
-  }, [link.target, sourceSiteId, props.surface]);
+  }, [link.target, sourceSiteId, props.surface, signedOutOnCore]);
 
   const stripePromise = useMemo<Promise<Stripe | null> | null>(
     () =>
@@ -1054,18 +1079,53 @@ function CheckoutGift(props: CheckoutPageClientProps) {
     amountCents: cents,
     coverFees,
   };
+  const monthly = !onceChosen;
   const signInHref = `/login?next=${encodeURIComponent(
-    checkoutPath({ ...details, sourceSiteId: link.sourceSiteId }),
+    checkoutPath({
+      ...details,
+      monthly,
+      sourceSiteId: link.sourceSiteId,
+      returnUrl: link.returnUrl,
+    }),
   )}`;
+  const guestHref = (host: string) =>
+    `https://${host}${checkoutPath({ ...details, sourceSiteId: null })}`;
   const wayBackHost = config.state === "ready" ? config.wayBackHost : null;
-  const guestInstead: GuestInstead = !accountSurface
-    ? { kind: "mode" }
-    : wayBackHost && link.target
-      ? {
-          kind: "link",
-          href: `https://${wayBackHost}${checkoutPath({ ...details, sourceSiteId: null })}`,
-        }
+  const wayBack: WayBack = wayBackHost
+    ? {
+        host: wayBackHost,
+        href: wayBackHref(wayBackHost, link.returnUrl) ?? "",
+      }
+    : null;
+  const guestInstead: GuestInstead =
+    accountSurface && wayBackHost && link.target
+      ? { href: guestHref(wayBackHost) }
       : null;
+  const giveSignedInHref =
+    props.surface === "website" &&
+    props.accountOrigin &&
+    props.siteId &&
+    props.websiteHost &&
+    link.target
+      ? giftHandOffHref({
+          accountOrigin: props.accountOrigin,
+          siteId: props.siteId,
+          target: link.target,
+          amountCents: cents,
+          monthly,
+          coverFees,
+          returnUrl: `https://${props.websiteHost}${checkoutPath({
+            ...details,
+            monthly,
+            sourceSiteId: null,
+          })}`,
+        })
+      : null;
+  const giveSignedInLink = giveSignedInHref ? (
+    <a className="self-start text-sm underline" href={giveSignedInHref}>
+      Give signed in
+    </a>
+  ) : null;
   const unavailableWords = otherPaymentUnknown
     ? CHECKOUT_WORDS.unavailableUnconfirmed
     : held
@@ -1078,7 +1138,16 @@ function CheckoutGift(props: CheckoutPageClientProps) {
     if (held?.key) void forgetGiftKey(safeStorage("local"), held.key);
     setHeld(null);
   };
-  const signInFirst = accountSurface && mode !== "signed_in";
+  const signInFirst =
+    accountSurface && (mode !== "signed_in" || config.state === "sign_in");
+  const signInLink =
+    props.accountLinks &&
+    signInFirst &&
+    (config.state === "ready" || config.state === "sign_in") ? (
+      <Link className="self-start text-sm underline" href={signInHref}>
+        Sign in to give from your account
+      </Link>
+    ) : null;
   const configPending = config.state === "loading";
   const showDetails = !formFinal && !heldReading;
   const pageNotice = heldReading
@@ -1130,13 +1199,11 @@ function CheckoutGift(props: CheckoutPageClientProps) {
               >
                 Give once instead
               </Button>
+              {giveSignedInLink}
+              {signInLink}
             </div>
           ) : held?.final ? (
-            <FinalView
-              outcome={held}
-              wayBackHost={wayBackHost}
-              onAgain={startAgain}
-            />
+            <FinalView outcome={held} wayBack={wayBack} onAgain={startAgain} />
           ) : (
             <>
               {showDetails ? (
@@ -1206,34 +1273,7 @@ function CheckoutGift(props: CheckoutPageClientProps) {
                       {COVER_FEE_LABEL}
                     </label>
                   </div>
-                  {props.accountLinks &&
-                  props.surface === "website" &&
-                  !props.isHome &&
-                  props.homeHost ? (
-                    <a
-                      className="self-start text-sm underline"
-                      href={handOffHref({
-                        homeHost: props.homeHost,
-                        target: link.target,
-                        amountCents: cents,
-                        coverFees,
-                        sourceSiteId: props.siteId,
-                      })}
-                    >
-                      Give signed in
-                    </a>
-                  ) : null}
-                  {props.accountLinks &&
-                  props.surface === "website" &&
-                  props.isHome &&
-                  !email ? (
-                    <Link
-                      className="self-start text-sm underline"
-                      href={signInHref}
-                    >
-                      Sign in to give from your account
-                    </Link>
-                  ) : null}
+                  {giveSignedInLink}
                 </>
               )}
               {heldReading ? (
@@ -1241,17 +1281,7 @@ function CheckoutGift(props: CheckoutPageClientProps) {
                   {CHECKOUT_WORDS.checkingPayment}
                 </p>
               ) : null}
-              {props.accountLinks &&
-              !heldReading &&
-              config.state === "ready" &&
-              signInFirst ? (
-                <Link
-                  className="self-start text-sm underline"
-                  href={signInHref}
-                >
-                  Sign in to give from your account
-                </Link>
-              ) : null}
+              {heldReading ? null : signInLink}
               {formShown ? (
                 <Elements
                   stripe={stripePromise}
@@ -1276,7 +1306,8 @@ function CheckoutGift(props: CheckoutPageClientProps) {
                     sourceSiteId={sourceSiteId}
                     signInHref={props.accountLinks ? signInHref : null}
                     guestInstead={guestInstead}
-                    onGuest={() => setMode("guest")}
+                    guestHref={guestHref}
+                    wayBack={wayBack}
                     heldOutcome={held}
                     onFinal={setFormFinal}
                     onBusy={setGiving}
@@ -1284,7 +1315,21 @@ function CheckoutGift(props: CheckoutPageClientProps) {
                 </Elements>
               ) : (
                 <div role="alert" aria-atomic="true" className="empty:absolute">
-                  {pageNotice ? (
+                  {config.state === "no_account" && !heldReading ? (
+                    <Alert role="none" variant="destructive">
+                      <AlertDescription>
+                        <p>{CHECKOUT_WORDS.noDonorAccount}</p>
+                        {config.guestHost ? (
+                          <p className="mt-3">
+                            <GuestGivingLink
+                              host={config.guestHost}
+                              href={guestHref(config.guestHost)}
+                            />
+                          </p>
+                        ) : null}
+                      </AlertDescription>
+                    </Alert>
+                  ) : pageNotice ? (
                     <Alert role="none" variant="destructive">
                       <AlertDescription>{pageNotice}</AlertDescription>
                     </Alert>
