@@ -36,6 +36,7 @@
  */
 
 import { asString, isRecord } from "../shared/json-coerce";
+import { findOwnDonor } from "../shared/queries";
 
 import type { getAdminClient } from "@asym/database/supabase/admin";
 import type { EmailMessageType, SuppressionType } from "@asym/email/types";
@@ -119,44 +120,69 @@ function rowsOrThrow(result: {
   return Array.isArray(result.data) ? result.data.filter(isRecord) : [];
 }
 
+const DONOR_FLAGS = "id, do_not_email, do_not_contact";
+
+async function addressKey(
+  input: EvaluateEmailConsentInput,
+  typed: string,
+): Promise<string | null> {
+  const { data, error } = await input.supabaseAdmin.rpc("normalize_email", {
+    raw: typed,
+  });
+  if (error) {
+    throw new Error(`Failed to load donor consent flags: ${error.message}`);
+  }
+  return typeof data === "string" && data !== "" ? data : null;
+}
+
+async function ownDonorOf(
+  input: EvaluateEmailConsentInput,
+  loginId: string,
+): Promise<Record<string, unknown>[]> {
+  const own = await findOwnDonor<Record<string, unknown>>(
+    input.supabaseAdmin,
+    { userId: loginId, tenantId: input.tenantId },
+    DONOR_FLAGS,
+  );
+  if (own.status === "multiple") {
+    throw new Error(
+      "Failed to load donor consent flags: a login names more than one donor.",
+    );
+  }
+  return own.status === "found" ? [own.donor] : [];
+}
+
 async function loadEveryDonorAtAddress(
   input: EvaluateEmailConsentInput,
-  normalizedEmail: string,
+  typed: string,
 ): Promise<DonorConsentFlags | null> {
-  const pattern = escapeLikePattern(normalizedEmail);
-  const donors = rowsOrThrow(
-    await input.supabaseAdmin
-      .from("donors")
-      .select("do_not_email, do_not_contact")
-      .eq("tenant_id", input.tenantId)
-      .ilike("email", pattern)
-      .limit(50),
-  );
-  const profiles = rowsOrThrow(
+  const key = await addressKey(input, typed);
+  if (!key) return null;
+  const loginIds = rowsOrThrow(
     await input.supabaseAdmin
       .from("profiles")
       .select("id")
-      .ilike("email", pattern)
-      .limit(10),
-  );
-  for (const profile of profiles) {
-    const profileId = asString(profile.id);
-    if (!profileId) continue;
-    donors.push(
-      ...rowsOrThrow(
-        await input.supabaseAdmin
-          .from("donors")
-          .select("do_not_email, do_not_contact")
-          .eq("tenant_id", input.tenantId)
-          .eq("profile_id", profileId)
-          .limit(50),
-      ),
-    );
-  }
-  if (donors.length === 0) return null;
+      .ilike("email", escapeLikePattern(key)),
+  )
+    .map((profile) => asString(profile.id))
+    .filter((id): id is string => Boolean(id));
+  const donorsOfTenant = () =>
+    input.supabaseAdmin
+      .from("donors")
+      .select(DONOR_FLAGS)
+      .eq("tenant_id", input.tenantId);
+  const reads = await Promise.all([
+    donorsOfTenant().eq("email_normalized", key).then(rowsOrThrow),
+    loginIds.length > 0
+      ? donorsOfTenant().in("profile_id", loginIds).then(rowsOrThrow)
+      : [],
+    ...loginIds.map((loginId) => ownDonorOf(input, loginId)),
+  ]);
+  const rows = reads.flat();
+  if (rows.length === 0) return null;
   return {
-    doNotEmail: donors.some((donor) => asBooleanFlag(donor.do_not_email)),
-    doNotContact: donors.some((donor) => asBooleanFlag(donor.do_not_contact)),
+    doNotEmail: rows.some((row) => asBooleanFlag(row.do_not_email)),
+    doNotContact: rows.some((row) => asBooleanFlag(row.do_not_contact)),
   };
 }
 

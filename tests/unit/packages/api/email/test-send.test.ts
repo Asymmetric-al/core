@@ -26,6 +26,11 @@ const {
     chain.select = vi.fn(() => chain);
     chain.eq = vi.fn(() => chain);
     chain.ilike = vi.fn(() => chain);
+    chain.in = vi.fn(() => chain);
+    chain.then = (
+      resolve: (value: unknown) => unknown,
+      reject?: (reason: unknown) => unknown,
+    ) => Promise.resolve(listed).then(resolve, reject);
     chain.limit = vi.fn(() => {
       const settled = Promise.resolve(result);
       const rows = Promise.resolve(listed);
@@ -322,10 +327,18 @@ describe("api/email/test-send", () => {
       default_from_name: "Stored Sender",
     });
     decryptResendApiKeyMock.mockReturnValueOnce("re_stored_key");
-    rpc.mockImplementation(async (name: string) =>
-      name === "mail_delivery_open"
-        ? { data: null, error: { code: "57014", message: "statement timeout" } }
-        : { data: null, error: { code: "42883", message: name } },
+    const world = { logs, gift: () => undefined };
+    rpc.mockImplementation(
+      async (name: string, args: Record<string, unknown>) =>
+        name === "mail_delivery_open"
+          ? {
+              data: null,
+              error: { code: "57014", message: "statement timeout" },
+            }
+          : ((await mailRpc(world, name, args)) ?? {
+              data: null,
+              error: { code: "42883", message: name },
+            }),
     );
 
     const response = await POST(

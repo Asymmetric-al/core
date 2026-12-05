@@ -27,14 +27,27 @@ const {
 
   const insert = vi.fn().mockResolvedValue({ data: null, error: null });
 
-  const makeQuery = (result: unknown, listed: unknown = result) => {
+  const makeQuery = (
+    result: unknown,
+    listed: unknown = result,
+    narrowed: (filters: Array<[string, unknown]>) => unknown = () => listed,
+  ) => {
     const chain: Record<string, unknown> = {};
+    const filters: Array<[string, unknown]> = [];
     chain.select = vi.fn(() => chain);
-    chain.eq = vi.fn(() => chain);
+    chain.eq = vi.fn((column: string, value: unknown) => {
+      filters.push([column, value]);
+      return chain;
+    });
     chain.ilike = vi.fn(() => chain);
+    chain.in = vi.fn(() => chain);
+    chain.then = (
+      resolve: (value: unknown) => unknown,
+      reject?: (reason: unknown) => unknown,
+    ) => Promise.resolve(narrowed(filters)).then(resolve, reject);
     chain.limit = vi.fn(() => {
       const settled = Promise.resolve(result);
-      const rows = Promise.resolve(listed);
+      const rows = Promise.resolve(narrowed(filters));
       return {
         maybeSingle: vi.fn(() => settled),
         then: rows.then.bind(rows),
@@ -53,6 +66,16 @@ const {
       return makeQuery(
         { data: state.donor, error: null },
         { data: state.donor ? [state.donor] : [], error: null },
+        (filters) => {
+          const donor = state.donor;
+          const matches =
+            donor !== null &&
+            filters.every(
+              ([column, value]) =>
+                !(column in donor) || donor[column] === value,
+            );
+          return { data: matches ? [donor] : [], error: null };
+        },
       );
     }
     if (table === "profiles") {

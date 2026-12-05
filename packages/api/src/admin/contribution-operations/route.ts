@@ -185,6 +185,7 @@ export const GET = withPlatformOperation(
           donor: receiptContext.donor,
           viewerCapabilities,
           receiptStatus: detail.shared.receiptStatus,
+          approvalPolicy,
         });
       }
 

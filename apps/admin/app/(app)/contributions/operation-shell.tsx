@@ -78,6 +78,7 @@ import {
   type ReceiptDeliveryValue,
 } from "./receipt-delivery-choice";
 import {
+  approverChoosesDelivery,
   receiptDeliveryChoiceLabel,
   receiptOutcomeStatusLabel,
   resolveInitialReceiptDeliveryValue,
@@ -820,6 +821,10 @@ function OperationReceiptField({
       <ReceiptDeliveryChoiceField
         affectedFields={operation.receiptFields}
         receiptDelivery={receiptDelivery}
+        approverChooses={approverChoosesDelivery(
+          receiptDelivery,
+          operation.actionType,
+        )}
         value={deliveryValue}
         onChange={(nextDelivery) => {
           captureDraftRevision();
@@ -1369,6 +1374,10 @@ function resolveOperationValidation({
   const deliveryError = resolveReceiptDeliveryError({
     receiptDelivery,
     value: deliveryValue,
+    approverChooses: approverChoosesDelivery(
+      receiptDelivery,
+      operation.actionType,
+    ),
   });
 
   const reasonError =
