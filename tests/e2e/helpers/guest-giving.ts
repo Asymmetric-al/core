@@ -408,19 +408,6 @@ export async function removeDonorLogin(id: string) {
   });
 }
 
-export async function signInOnHome(
-  page: Page,
-  host: string,
-  email: string,
-  password: string,
-) {
-  await page.goto(`${origin(host)}/login`);
-  await page.getByLabel("Email").fill(email);
-  await page.getByLabel("Password", { exact: true }).fill(password);
-  await page.getByRole("button", { name: "Sign in" }).click();
-  await page.waitForURL((url) => !url.pathname.startsWith("/login"));
-}
-
 export const STRIPE_JS_STUB = `(() => {
   const log = (window.__stripeStub = window.__stripeStub || { loads: [], elements: [], paymentElements: [], confirms: [], refused: [], retrieves: 0 });
   const INTENTS = "__stripeStubIntents";

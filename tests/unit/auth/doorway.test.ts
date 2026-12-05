@@ -6,6 +6,7 @@ const store = vi.hoisted(() => ({
   open: vi.fn(),
   confirm: vi.fn(),
   consume: vi.fn(),
+  origin: vi.fn(),
 }));
 
 const probe = vi.hoisted(() => {
@@ -99,6 +100,7 @@ vi.mock("../../../packages/api/src/identity/protected-links", () => ({
   openProtectedLanding: store.open,
   confirmProtectedLanding: store.confirm,
   consumeProtectedLanding: store.consume,
+  readProtectedLinkOrigin: store.origin,
 }));
 
 import { GET, HEAD, POST } from "../../../packages/api/src/auth/doorway";
@@ -113,8 +115,9 @@ import {
 } from "../../../packages/api/src/auth/link-seal";
 
 const TENANT = "1f1e2d3c-4b5a-4968-8776-655443322110";
-const ORIGIN = "https://a.example.test";
-const NAME = { "x-asym-name-tenant": TENANT, "x-asym-name-generation": "7" };
+const HOST = "app.asymmetric.al";
+const ORIGIN = `https://${HOST}`;
+const serving = { role: "staff", surface: "staff" };
 const POLICY =
   /^default-src 'none'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; script-src 'nonce-([A-Za-z0-9+/]{22}==)'; connect-src 'none'; img-src 'none'; font-src 'none'; media-src 'none'; worker-src 'none'; manifest-src 'none'; style-src 'nonce-\1'; form-action 'self'$/;
 const TOKEN_HASH =
@@ -145,7 +148,7 @@ const linkContext = (
   surface = "staff",
 ): LinkContext => ({
   tenantId: TENANT,
-  nameGeneration: 7,
+  nameGeneration: 0,
   surface,
   kind,
   selector,
@@ -161,7 +164,11 @@ function request(
 ) {
   return new Request(`${ORIGIN}/admin/auth/link/${selector}`, {
     method: init.method ?? "GET",
-    headers: { host: "a.example.test", ...NAME, ...init.headers },
+    headers: {
+      host: HOST,
+      "x-asym-role-class": serving.role,
+      ...init.headers,
+    },
     body: init.body,
   });
 }
@@ -221,6 +228,13 @@ beforeEach(() => {
   vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
   vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
   for (const fn of Object.values(store)) fn.mockReset();
+  serving.role = "staff";
+  serving.surface = "staff";
+  store.origin.mockImplementation(async () => ({
+    tenantId: TENANT,
+    host: HOST,
+    surface: serving.surface,
+  }));
 });
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -284,15 +298,62 @@ describe("AL-2671 N4 2a: the protected-action doorway (outbound-communications c
     expect(store.press).not.toHaveBeenCalled();
   });
 
-  it("is not served with the switch off, or without a verified name", async () => {
+  it("is not served on an organization's name in either routing mode, nor without a serving surface (N5 part 2)", async () => {
     const { selector } = newLinkSecrets();
-    vi.stubEnv("CORE_SERVE_UNDER_PATHS", "");
-    expect((await GET(request(selector), route(selector))).status).toBe(404);
-    vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
+    for (const paths of ["", "1"]) {
+      vi.stubEnv("CORE_SERVE_UNDER_PATHS", paths);
+      expect(
+        (
+          await GET(
+            request(selector, { headers: { host: "www.hope-mission.org" } }),
+            route(selector),
+          )
+        ).status,
+      ).toBe(404);
+    }
     const bare = new Request(`${ORIGIN}/admin/auth/link/${selector}`, {
-      headers: { host: "a.example.test" },
+      headers: { host: HOST },
     });
     expect((await GET(bare, route(selector))).status).toBe(404);
+    expect(store.origin).not.toHaveBeenCalled();
+  });
+
+  it("its direct refusal on an organization's name carries no-store, for GET, HEAD and POST (N5 part 2)", async () => {
+    const { selector } = newLinkSecrets();
+    const organization = { headers: { host: "www.hope-mission.org" } };
+    for (const response of [
+      await GET(request(selector, organization), route(selector)),
+      await HEAD(request(selector, organization)),
+      await POST(
+        request(selector, { ...organization, method: "POST", body: "csrf=x" }),
+        route(selector),
+      ),
+    ]) {
+      expect(response.status).toBe(404);
+      expect(response.headers.get("cache-control")).toBe("no-store");
+      expect(await response.text()).toBe("");
+    }
+    expect(store.press).not.toHaveBeenCalled();
+  });
+
+  it("refuses a press on a Core host or surface other than the stored link's, or of no stored link, before it presses (N5 part 2)", async () => {
+    for (const stored of [
+      null,
+      { tenantId: TENANT, host: "field.asymmetric.al", surface: "staff" },
+      { tenantId: TENANT, host: HOST, surface: "missionary" },
+    ]) {
+      store.origin.mockResolvedValueOnce(stored);
+      const { selector, verifier } = newLinkSecrets();
+      const { csrf } = await opened(selector);
+      const response = await press(
+        selector,
+        { csrf, step: "redeem", verifier },
+        { asym_doorway_csrf: csrf },
+      );
+      expect(response.status, JSON.stringify(stored)).toBe(410);
+      expect(store.origin).toHaveBeenLastCalledWith(selector);
+    }
+    expect(store.press).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -380,7 +441,7 @@ describe("AL-2671 N4 2a: the protected-action doorway (outbound-communications c
     expect(call).toMatchObject({
       selector,
       surface: "staff",
-      nameGeneration: 7,
+      nameGeneration: 0,
       existingLandingDigest: null,
     });
     expect(call.verifierDigest.equals(verifierDigest(selector, verifier))).toBe(
@@ -401,7 +462,7 @@ describe("AL-2671 N4 2a: the protected-action doorway (outbound-communications c
     expect(sealing).toMatchObject({
       selector,
       surface: "staff",
-      nameGeneration: 7,
+      nameGeneration: 0,
       existingLandingDigest: null,
     });
     expect(sealing.newLandingDigest.equals(landingDigest(landing))).toBe(true);
@@ -496,6 +557,8 @@ describe("AL-2671 N4 2a: the protected-action doorway (outbound-communications c
     "on %j names its own surface (%s) and the route's selector on every call, so a landing cookie answers only on its own link (fix round F2, F3)",
     async (base, surface) => {
       vi.stubEnv("CORE_APP_BASE_PATH", base);
+      serving.role = surface === "donor_account" ? "donor" : surface;
+      serving.surface = surface;
       const { selector, verifier } = newLinkSecrets();
       const { csrf } = await opened(selector);
       store.press.mockResolvedValue({ status: "refused" });
@@ -524,7 +587,7 @@ describe("AL-2671 N4 2a: the protected-action doorway (outbound-communications c
       expect(key).toMatchObject({
         selector: other,
         surface,
-        nameGeneration: 7,
+        nameGeneration: 0,
       });
       expect(key.landingDigest.equals(landingDigest(landing))).toBe(true);
       expect(store.open).not.toHaveBeenCalled();

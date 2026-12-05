@@ -1,3 +1,4 @@
+import { isOrganizationNameRequest } from "@asym/auth/organization-name";
 import { z } from "zod";
 
 export type GivingConfigRpc = (
@@ -91,6 +92,11 @@ export function createGivingConfigHandler(deps: GivingConfigDeps) {
     }
     const parsed = bodySchema.safeParse(raw);
     if (!parsed.success) return unavailable();
+    if (
+      parsed.data.surface === "donor_account" &&
+      isOrganizationNameRequest(request)
+    )
+      return unavailable();
 
     let answer: Awaited<ReturnType<GivingConfigRpc>>;
     try {

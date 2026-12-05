@@ -83,7 +83,7 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
-    it("creates public.membership_invitations with FORCE RLS, RESTRICT tenant FK, strict table grants, and partial unique index for one live operator admin invite", () =>
+    it("creates public.membership_invitations with FORCE RLS, RESTRICT tenant FK, strict table grants (AL-2671 N5 part 2: service_role reads selector and tenant_id alone), and partial unique index for one live operator admin invite", () =>
       tx(async () => {
         const rel = await db.query(
           `select c.relrowsecurity as rls, c.relforcerowsecurity as force_rls, c.relowner::regrole::text as owner
@@ -118,12 +118,16 @@ describe.skipIf(!ADMIN_URL)(
         ]);
 
         const colPrivs = await db.query(
-          `select count(*)::int as n
+          `select t.attname::text as col, a.grantee::regrole::text as grantee, a.privilege_type as priv
              from pg_attribute t, aclexplode(t.attacl) a
             where t.attrelid = 'public.membership_invitations'::regclass
-              and a.grantee <> 'postgres'::regrole`,
+              and a.grantee <> 'postgres'::regrole
+            order by 1, 2, 3`,
         );
-        expect(colPrivs.rows[0].n).toBe(0);
+        expect(colPrivs.rows).toEqual([
+          { col: "selector", grantee: "service_role", priv: "SELECT" },
+          { col: "tenant_id", grantee: "service_role", priv: "SELECT" },
+        ]);
 
         const issuer = await db.query(
           `select p.proowner::regrole::text as owner, p.prosecdef as definer, p.proconfig as config,
