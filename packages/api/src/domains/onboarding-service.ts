@@ -135,6 +135,15 @@ export async function verifyAndClaimAttempt(input: {
       message: "This verification challenge has expired. Start a new one.",
     };
   }
+  if (!isWebsiteName(attempt)) {
+    return {
+      ok: false,
+      status: 409,
+      code: "PROOF_RECORD_FAILED",
+      missingProof: "control",
+      message: "Only a website name can be checked.",
+    };
+  }
   if (!attempt.challenge_token) {
     return {
       ok: false,
