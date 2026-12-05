@@ -5,7 +5,7 @@
 | `tenant_guard.compare_provider_payments(uuid, uuid, jsonb)` | DEFINER  | `tenant_guard` (owner), `service_role` |
 | `tenant_guard.reconcile_payment_account(uuid, uuid, jsonb)` | DEFINER  | `tenant_guard` (owner), `service_role` |
 
-`20261217020000_wp8c1_comparison_window.sql` replaces both guard functions as
+`20261218020200_wp8c1_comparison_window.sql` replaces both guard functions as
 their owner, each with its signature, security and grantees unchanged, and
 adds `public.payment_provider_accounts.payments_window_from`, the lower bound
 of a comparison pass's window, stored beside the pass's cursor and `NULL`
