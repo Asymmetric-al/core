@@ -861,7 +861,7 @@ jobs:
       - name: Start donor production server
         if: github.event_name != 'pull_request' || github.base_ref != 'develop' || steps.scope.outputs.run != 'false'
         run: |
-          nohup node scripts/run-with-ci-env.mjs -- bun run --cwd apps/donor start -- --port 3006 --hostname 127.0.0.1 > /tmp/donor-prod.log 2>&1 &
+          nohup node scripts/run-with-ci-env.mjs -- bun run --cwd apps/donor start -- --port 3006 > /tmp/donor-prod.log 2>&1 &
           for i in $(seq 1 120); do
             if curl -sf http://127.0.0.1:3006/api/playwright-ready >/dev/null; then
               echo "donor production server ready after ${i}s"
