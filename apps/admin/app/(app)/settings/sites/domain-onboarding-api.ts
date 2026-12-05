@@ -38,7 +38,14 @@ const domainViewSchema = z.object({
   routing_proved_at: z.string().nullable(),
   https_proved_at: z.string().nullable(),
   sign_in_ready_at: z.string().nullable(),
-  refusals_proved: z.boolean().optional().default(false),
+  refusals_check: z
+    .object({
+      result: z.enum(["passed", "failed"]),
+      observed_at: z.string(),
+    })
+    .nullable()
+    .optional()
+    .default(null),
   activation_proved_at: z.string().nullable(),
   claim_attempt_id: z.string().nullable().optional(),
   pointing: z.object({

@@ -36,6 +36,17 @@ export const omittedRowsSchema = z.object({
 
 export type OmittedRowsCount = z.infer<typeof omittedRowsSchema>;
 
+export const refusalsCheckSchema = z
+  .object({
+    result: z.enum(["passed", "failed"]),
+    observed_at: z.string(),
+  })
+  .nullable()
+  .optional()
+  .default(null);
+
+export type RefusalsCheck = z.infer<typeof refusalsCheckSchema>;
+
 export const domainRecordSchema = z.object({
   host: z.string(),
   generation: z.coerce.number().int().positive(),
@@ -50,7 +61,7 @@ export const domainRecordSchema = z.object({
   routing_proved_at: z.string().nullable(),
   https_proved_at: z.string().nullable(),
   sign_in_ready_at: z.string().nullable(),
-  refusals_proved: z.boolean().optional().default(false),
+  refusals_check: refusalsCheckSchema,
   activation_proved_at: z.string().nullable(),
   claim_attempt_id: uuidSchema.nullable().optional(),
   claim_challenge_record_name: z.string().nullable().optional().default(null),
