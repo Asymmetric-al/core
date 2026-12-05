@@ -81,16 +81,32 @@ const DB_LIMITS = {
 
 const CLOSE_LIMIT = { timeout: 10_000 };
 
+function firstLine(error: unknown) {
+  return (error instanceof Error ? error.message : String(error)).split(
+    "\n",
+  )[0]!;
+}
+
 async function closeLoaded(target: Page | BrowserContext, name: string) {
   const pages = "newPage" in target ? target.pages() : [target];
-  await test.step(
-    `${name} finishes loading`,
-    async () => {
-      for (const open of pages) await open.waitForLoadState("load");
-    },
-    CLOSE_LIMIT,
-  );
-  await test.step(`Close ${name}`, () => target.close(), CLOSE_LIMIT);
+  const failures: string[] = [];
+  try {
+    await test.step(
+      `${name} finishes loading`,
+      async () => {
+        for (const open of pages) await open.waitForLoadState("load");
+      },
+      CLOSE_LIMIT,
+    );
+  } catch (error) {
+    failures.push(`${name} did not finish loading: ${firstLine(error)}`);
+  }
+  try {
+    await test.step(`Close ${name}`, () => target.close(), CLOSE_LIMIT);
+  } catch (error) {
+    failures.push(`${name} did not close: ${firstLine(error)}`);
+  }
+  expect.soft(failures, `closing ${name}`).toEqual([]);
 }
 
 const MISSIONARY_IDS: Record<string, string> = {

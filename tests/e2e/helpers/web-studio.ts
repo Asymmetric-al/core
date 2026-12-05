@@ -6,6 +6,7 @@ import {
   signInAs,
   signsInThroughStub,
 } from "./tenant-address";
+import { PAYLOAD_DB_FAILURE_MARKERS } from "../lib/payload-db-failure";
 
 import type { FixturePerson } from "./tenant-address";
 import type { APIResponse, BrowserContext, Page } from "@playwright/test";
@@ -25,6 +26,7 @@ export const NO_IDLE_CONNECTION = { connection: "close" };
 
 const STUB_CONTROL_LIMIT_MS = 15_000;
 const HYDRATION_LIMIT_MS = 90_000;
+const DATABASE_CONFIGURATION_CARD = "Web Studio can’t open right now";
 
 function stubAccessToken(userId: string, expiresAt: number) {
   return [
@@ -158,7 +160,13 @@ export async function switchOrganization(
     { timeout: HYDRATION_LIMIT_MS },
   );
   const unreachable = page
-    .getByText(/cannot connect to Postgres/i)
+    .getByRole("heading", { name: DATABASE_CONFIGURATION_CARD })
+    .or(
+      page.getByText(
+        new RegExp(PAYLOAD_DB_FAILURE_MARKERS.map(escape).join("|"), "i"),
+      ),
+    )
+    .first()
     .waitFor({ timeout: HYDRATION_LIMIT_MS });
   try {
     await chooseOrganization(page, tenantId);
