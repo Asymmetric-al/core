@@ -247,7 +247,27 @@ export async function verifyAndClaimAttempt(input: {
   }
 }
 
-export async function verifyAndRecordLiveProofs(input: {
+export const CHECK_DEADLINE_MS = 60_000;
+
+const DEADLINE_PASSED = Symbol("check deadline passed");
+
+type Within = <T>(
+  work: PromiseLike<T>,
+) => Promise<Awaited<T> | typeof DEADLINE_PASSED>;
+
+type MissingProof = Extract<DomainCheckOutcome, { ok: false }>["missingProof"];
+
+function deadlinePassed(missingProof: MissingProof): DomainCheckOutcome {
+  return {
+    ok: false,
+    status: 503,
+    code: "CHECK_DEADLINE_PASSED",
+    missingProof,
+    message: "The check did not finish in time. Please try again.",
+  };
+}
+
+interface LiveProofInput {
   domain: DomainRecord;
   actor: {
     kind: "human" | "operator";
@@ -259,8 +279,12 @@ export async function verifyAndRecordLiveProofs(input: {
   env?: Record<string, string | undefined>;
   now?: number;
   workerClient?: DomainWorkerRpcClient;
-}): Promise<DomainCheckOutcome> {
-  const { domain, actor, ports } = input;
+}
+
+export async function verifyAndRecordLiveProofs(
+  input: LiveProofInput,
+): Promise<DomainCheckOutcome> {
+  const { domain } = input;
   const env = input.env ?? process.env;
 
   if (!isWebsiteName(domain)) {
@@ -307,26 +331,59 @@ export async function verifyAndRecordLiveProofs(input: {
     };
   }
 
-  let observedAt: string;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const expired = new Promise<typeof DEADLINE_PASSED>((resolve) => {
+    timer = setTimeout(() => resolve(DEADLINE_PASSED), CHECK_DEADLINE_MS);
+  });
   try {
-    observedAt = input.workerClient
-      ? await issueDomainCheckStart(input.workerClient)
-      : await issueDomainCheckStart();
-  } catch {
-    return {
-      ok: false,
-      status: 503,
-      code: "CHECK_START_UNAVAILABLE",
-      missingProof: input.recheckControl ? "control" : "routing",
-      message: "Could not start the check right now. Please try again.",
-    };
+    return await checkBeforeDeadline(input, {
+      frontKey,
+      recordName,
+      challengeSha,
+      within: (work) => Promise.race([work, expired]),
+    });
+  } finally {
+    clearTimeout(timer);
   }
+}
+
+async function checkBeforeDeadline(
+  input: LiveProofInput,
+  local: {
+    frontKey: string;
+    recordName: string | null;
+    challengeSha: string | null;
+    within: Within;
+  },
+): Promise<DomainCheckOutcome> {
+  const { domain, actor, ports } = input;
+  const { frontKey, recordName, challengeSha, within } = local;
+
+  const startUnavailable: DomainCheckOutcome = {
+    ok: false,
+    status: 503,
+    code: "CHECK_START_UNAVAILABLE",
+    missingProof: input.recheckControl ? "control" : "routing",
+    message: "Could not start the check right now. Please try again.",
+  };
+  let started: string | typeof DEADLINE_PASSED;
+  try {
+    started = await within(
+      input.workerClient
+        ? issueDomainCheckStart(input.workerClient)
+        : issueDomainCheckStart(),
+    );
+  } catch {
+    return startUnavailable;
+  }
+  if (started === DEADLINE_PASSED) return startUnavailable;
+  const observedAt = started;
 
   const expectedProjectId = EXPECTED_PROJECT_IDS[domain.expected_project];
-  const attachment = await ports.projectReadback.readAttachment(
-    domain.host,
-    domain.expected_project,
+  const attachment = await within(
+    ports.projectReadback.readAttachment(domain.host, domain.expected_project),
   );
+  if (attachment === DEADLINE_PASSED) return deadlinePassed("routing");
   if (attachment.kind === "unavailable") {
     return {
       ok: false,
@@ -424,9 +481,9 @@ export async function verifyAndRecordLiveProofs(input: {
   const observations: DomainCheckObservationInput[] = [];
 
   if (input.recheckControl && recordName && challengeSha) {
-    let controlTxt: string[];
+    let controlTxt: string[] | typeof DEADLINE_PASSED;
     try {
-      controlTxt = await ports.dns.resolveTxt(recordName);
+      controlTxt = await within(ports.dns.resolveTxt(recordName));
     } catch {
       return {
         ok: false,
@@ -436,6 +493,7 @@ export async function verifyAndRecordLiveProofs(input: {
         message: "Could not reach DNS right now. Please try again.",
       };
     }
+    if (controlTxt === DEADLINE_PASSED) return deadlinePassed("control");
     if (!txtMatchesDigestHex(controlTxt, challengeSha)) {
       observations.push({
         proofStep: "control",
@@ -467,11 +525,11 @@ export async function verifyAndRecordLiveProofs(input: {
     });
   }
 
-  let dnsAddresses: Awaited<
-    ReturnType<DomainOnboardingPorts["dns"]["resolveAddress"]>
-  >;
+  let dnsAddresses:
+    | Awaited<ReturnType<DomainOnboardingPorts["dns"]["resolveAddress"]>>
+    | typeof DEADLINE_PASSED;
   try {
-    dnsAddresses = await ports.dns.resolveAddress(domain.host);
+    dnsAddresses = await within(ports.dns.resolveAddress(domain.host));
   } catch {
     return {
       ok: false,
@@ -481,6 +539,7 @@ export async function verifyAndRecordLiveProofs(input: {
       message: "Could not reach DNS right now. Please try again.",
     };
   }
+  if (dnsAddresses === DEADLINE_PASSED) return deadlinePassed("routing");
   const hasDnsPointing =
     dnsAddresses.a.length > 0 ||
     dnsAddresses.aaaa.length > 0 ||
@@ -537,11 +596,14 @@ export async function verifyAndRecordLiveProofs(input: {
     key: frontKey,
     now: input.now ?? Date.now(),
   });
-  const frontAnswer = await ports.probeTransport.fetchSignedProbe({
-    url: `https://${domain.host}${DOMAIN_PROBE_PATH}`,
-    host: domain.host,
-    probeHeader: frontProbe.header,
-  });
+  const frontAnswer = await within(
+    ports.probeTransport.fetchSignedProbe({
+      url: `https://${domain.host}${DOMAIN_PROBE_PATH}`,
+      host: domain.host,
+      probeHeader: frontProbe.header,
+    }),
+  );
+  if (frontAnswer === DEADLINE_PASSED) return deadlinePassed("https");
   if (!frontAnswer.ok && frontAnswer.outage) {
     return {
       ok: false,
@@ -592,20 +654,24 @@ export async function verifyAndRecordLiveProofs(input: {
 
   const answers = await Promise.all(
     REFUSAL_PROBES.map((probe) =>
-      ports.probeTransport.probeRefusal({
-        url: `https://${domain.host}${probe.path}`,
-        host: domain.host,
-        method: probe.method,
-      }),
+      within(
+        ports.probeTransport.probeRefusal({
+          url: `https://${domain.host}${probe.path}`,
+          host: domain.host,
+          method: probe.method,
+        }),
+      ),
     ),
   );
   const requests: Array<Record<string, unknown>> = [];
   let refused = true;
   let outage = false;
+  let unfinished = false;
   for (const [index, probe] of REFUSAL_PROBES.entries()) {
     const answer = answers[index]!;
-    if (answer.kind === "lookup_outage") {
+    if (answer === DEADLINE_PASSED || answer.kind === "lookup_outage") {
       outage = true;
+      unfinished ||= answer === DEADLINE_PASSED;
       requests.push({ method: probe.method, path: probe.path, outage: true });
       continue;
     }
@@ -631,6 +697,7 @@ export async function verifyAndRecordLiveProofs(input: {
     );
   }
   if (refused && outage) {
+    if (unfinished) return deadlinePassed("refusals");
     return {
       ok: false,
       status: 503,

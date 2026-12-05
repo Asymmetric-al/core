@@ -145,6 +145,15 @@ describe("a slow check cannot lose its failure to the two-minute floor (AL-2671 
     return { outcome, settled: () => settled };
   }
 
+  async function refusalsSent() {
+    for (let turn = 0; turn < 10_000; turn += 1) {
+      if (vi.mocked(ports.probeTransport.probeRefusal).mock.calls.length === 4)
+        return;
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+    throw new Error("the four refusal requests were never sent");
+  }
+
   async function atTheDeadline(run: ReturnType<typeof check>) {
     await vi.advanceTimersByTimeAsync(CHECK_DEADLINE_MS - 1);
     expect(run.settled(), "still waiting just before the deadline").toBe(false);
@@ -232,7 +241,9 @@ describe("a slow check cannot lose its failure to the two-minute floor (AL-2671 
       .mockResolvedValueOnce(REFUSED)
       .mockImplementationOnce(() => never())
       .mockResolvedValueOnce(REFUSED);
-    expect(await atTheDeadline(check())).toMatchObject({
+    const run = check();
+    await refusalsSent();
+    expect(await atTheDeadline(run)).toMatchObject({
       status: 503,
       code: "CHECK_DEADLINE_PASSED",
       missingProof: "refusals",
@@ -247,6 +258,7 @@ describe("a slow check cannot lose its failure to the two-minute floor (AL-2671 
       .mockResolvedValueOnce(REFUSED)
       .mockResolvedValueOnce(REFUSED);
     const run = check();
+    await refusalsSent();
     await vi.advanceTimersByTimeAsync(CHECK_DEADLINE_MS - 1);
     expect(h.record).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(1);
