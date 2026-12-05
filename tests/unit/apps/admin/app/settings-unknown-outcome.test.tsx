@@ -11,6 +11,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { EveApprovalBudgetPanel } from "../../../../../apps/admin/app/(app)/settings/eve/approval-budget-panel";
 import { EveModelPolicyPanel } from "../../../../../apps/admin/app/(app)/settings/eve/model-policy-panel";
+import EveGovernancePage from "../../../../../apps/admin/app/(app)/settings/eve/page-client";
+import { createClearedEveKillSwitchState } from "../../../../../packages/api/src/eve/governance/types";
 import { createDefaultEveModelPolicy } from "../../../../../packages/api/src/eve/model-policy";
 import { getQueryClient } from "../../../../../packages/database/providers/query-client";
 import { QueryProvider } from "../../../../../packages/database/providers/query-provider";
@@ -333,5 +335,79 @@ describe("a model-policy override whose answer cannot be read is never offered a
         screen.getByRole("button", { name: "Review emergency override" }),
       ),
     ).toBe(false);
+  });
+});
+
+const governanceView = (forceApproval: boolean, stateVersion: number) => ({
+  system: {
+    source: "persisted",
+    releaseEnabled: true,
+    emergencyOff: false,
+    killSwitchState: {
+      ...createClearedEveKillSwitchState(),
+      force_approval: forceApproval,
+    },
+    policyStatus: "ready",
+    stateVersion,
+    updatedAt: AT,
+  },
+  recentRuns: [],
+  auditHistory: [],
+  requestId: "request-1",
+});
+
+describe("a kill switch whose answer cannot be read is never offered again until what is stored has been read (rule A)", () => {
+  const path = "/api/admin/eve/governance";
+
+  it("keeps the switch unavailable after a cut-off answer, reads again at once, then shows the stored state and offers the switch", async () => {
+    const reread = held();
+    const calls = serving(path, {
+      GET: [{ body: governanceView(false, 1) }, reread.reply],
+      PATCH: [{ raw: '{"system":' }],
+    });
+    show(EveGovernancePage);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Engage: Force approval" }),
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Confirm engage" }),
+    );
+
+    await waitFor(() =>
+      expect(calls.filter((method) => method === "GET")).toHaveLength(2),
+    );
+    expect(
+      unavailable(
+        screen.getByRole("button", { name: "Engage: Force approval" }),
+      ),
+    ).toBe(true);
+    expect(
+      await screen.findAllByText(UNKNOWN_CHANGE, { exact: false }),
+    ).not.toHaveLength(0);
+    expect(screen.queryAllByText(/update failed/i)).toHaveLength(0);
+
+    reread.answer(governanceView(true, 2));
+
+    const clear = await screen.findByRole("button", {
+      name: "Clear: Force approval",
+    });
+    await waitFor(() => expect(unavailable(clear)).toBe(false));
+  });
+
+  it("says only what is known when the governance read fails, never that Eve stays switched off", async () => {
+    serving(path, {
+      GET: [{ status: 503, body: { error: "Governance is unavailable." } }],
+    });
+    show(EveGovernancePage);
+
+    expect(
+      await screen.findAllByText(
+        "This page can’t show whether Eve is switched on until they load.",
+        { exact: false },
+      ),
+    ).not.toHaveLength(0);
+    expect(
+      screen.queryAllByText(/stays switched off/i, { exact: false }),
+    ).toHaveLength(0);
   });
 });
