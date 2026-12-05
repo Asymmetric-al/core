@@ -75,26 +75,43 @@ function sourcesNaming(name: string): Source[] {
     }));
 }
 
-function linesNaming({ file, text }: Source): string[] {
-  return text
-    .split("\n")
-    .flatMap((line, index) =>
-      line.includes(NAME) && !/^\s*(?:\*|\/\/|\/\*)/.test(line)
-        ? [`${file}:${index + 1} ${line.trim()}`]
-        : [],
-    );
-}
-
-function codeOf(line: string): string {
-  return line.slice(line.indexOf(" ") + 1);
-}
-
 function parsed({ file, text }: Source): ts.SourceFile {
   return ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
 }
 
 function lineOf(source: ts.SourceFile, node: ts.Node): number {
   return source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1;
+}
+
+function namesTheQuery(node: ts.Node): boolean {
+  if (ts.isIdentifier(node)) return node.text === NAME;
+  return (
+    (ts.isStringLiteralLike(node) ||
+      ts.isTemplateHead(node) ||
+      ts.isTemplateMiddle(node) ||
+      ts.isTemplateTail(node) ||
+      ts.isRegularExpressionLiteral(node) ||
+      ts.isJsxText(node)) &&
+    node.text.includes(NAME)
+  );
+}
+
+function linesNaming(source: Source): string[] {
+  const tree = parsed(source);
+  const lines = source.text.split("\n");
+  const found = new Set<number>();
+  const visit = (node: ts.Node): void => {
+    if (namesTheQuery(node)) found.add(lineOf(tree, node));
+    ts.forEachChild(node, visit);
+  };
+  visit(tree);
+  return [...found]
+    .sort((a, b) => a - b)
+    .map((line) => `${source.file}:${line} ${lines[line - 1]?.trim()}`);
+}
+
+function codeOf(line: string): string {
+  return line.slice(line.indexOf(" ") + 1);
 }
 
 function isQueryCall(node: ts.Node): boolean {
