@@ -78,10 +78,45 @@ function fakeRpc(
         },
         error: null,
       };
-    if (fn in answers) return answers[fn] as { data: unknown; error: null };
+    if (fn in answers) {
+      const answer = answers[fn];
+      return (typeof answer === "function" ? answer(args) : answer) as {
+        data: unknown;
+        error: null;
+      };
+    }
+    if (fn === "reconcile_payment_account")
+      return {
+        data: {
+          outcome: "in_line",
+          binding_status: "active",
+          payments_cursor: null,
+          tenant_id: TENANT,
+        },
+        error: null,
+      };
     return { data: { outcome: "ok" }, error: null };
   });
   return { rpc, calls };
+}
+
+function comparedPage(args: Record<string, unknown>) {
+  const page = args.p_page as {
+    payments: unknown[];
+    complete: boolean;
+    next_cursor: string | null;
+  };
+  return {
+    data: {
+      outcome: "compared",
+      compared: page.payments.length,
+      opened: [],
+      complete: page.complete,
+      payments_cursor: page.complete ? null : page.next_cursor,
+      tenant_id: TENANT,
+    },
+    error: null,
+  };
 }
 
 function deps(
@@ -820,10 +855,7 @@ describe("AL-2681 WP8c pull request 1, issue 2857 items 20, 21, 27, 28 and 29: t
         data: { outcome: "in_line", payments_cursor: "pi_resume1" },
         error: null,
       },
-      compare_provider_payments: {
-        data: { outcome: "compared", opened: [] },
-        error: null,
-      },
+      compare_provider_payments: comparedPage,
     });
     const list = vi
       .fn()
@@ -877,10 +909,7 @@ describe("AL-2681 WP8c pull request 1, issue 2857 items 20, 21, 27, 28 and 29: t
         data: { outcome: "in_line", payments_cursor: null },
         error: null,
       },
-      compare_provider_payments: {
-        data: { outcome: "compared", opened: [] },
-        error: null,
-      },
+      compare_provider_payments: comparedPage,
     });
     const list = vi
       .fn()
@@ -908,10 +937,7 @@ describe("AL-2681 WP8c pull request 1, issue 2857 items 20, 21, 27, 28 and 29: t
         data: { outcome: "in_line", payments_cursor: "pi_one" },
         error: null,
       },
-      compare_provider_payments: {
-        data: { outcome: "compared", opened: [] },
-        error: null,
-      },
+      compare_provider_payments: comparedPage,
     });
     const slowList = vi.fn(async () => {
       now += 36_000;
@@ -1222,10 +1248,7 @@ describe("AL-2681 WP8c fix round: the schedule's comparison, access loss and can
           data: { outcome: "in_line", payments_cursor: null },
           error: null,
         },
-        compare_provider_payments: {
-          data: { outcome: "compared", opened: [] },
-          error: null,
-        },
+        compare_provider_payments: comparedPage,
       });
       const list = vi.fn(async () => {
         if (list.mock.calls.length >= failingPage)
@@ -1315,10 +1338,7 @@ describe("AL-2681 WP8c fix round: the schedule's comparison, access loss and can
   it("R3: an account reconciled with budget for a page compares at least that page, even if the reconcile itself took time", async () => {
     let now = 0;
     const base = fakeRpc([accountDue()], {
-      compare_provider_payments: {
-        data: { outcome: "compared", opened: [] },
-        error: null,
-      },
+      compare_provider_payments: comparedPage,
     });
     const rpc = vi.fn(async (fn: string, args: Record<string, unknown>) => {
       const answer = await base.rpc(fn, args);
@@ -1940,5 +1960,342 @@ describe("AL-2681 WP8b 2a-worker: the schedule posts an organization's clean gif
     expect(calls.filter((c) => c.fn === "auto_post_staged_gift")).toHaveLength(
       2,
     );
+  });
+});
+
+describe("AL-2681 the payments comparison pass (PR 2901 review, outcome 1): only a page the database compared is progress", () => {
+  const accountDue = (id = ACCOUNT_ROW, detail = "acct_alpha1"): Due => ({
+    kind: "account",
+    id,
+    tenant_id: TENANT,
+    detail,
+  });
+
+  const intent = (id: string) => ({
+    id,
+    object: "payment_intent" as const,
+    status: "succeeded",
+    amount: 2000,
+    amount_received: 2000,
+    currency: "usd",
+    livemode: false,
+    created: 1_895_000_000,
+  });
+
+  const unknownAnchor = {
+    data: { outcome: "unknown_anchor", account_id: ACCOUNT_ROW },
+    error: null,
+  };
+
+  const onePageThenNone = () =>
+    vi
+      .fn()
+      .mockResolvedValueOnce({ payments: [intent("pi_one")], hasMore: true })
+      .mockResolvedValue({ payments: [], hasMore: false });
+
+  const reconciliation = (
+    result: Awaited<ReturnType<typeof runMoneySchedule>>,
+  ) => result.parts.find((p) => p.part === "reconciliation")!;
+
+  it("the page that would complete the pass is answered unknown_anchor: the pass is not done, the account fails with its reason, and the run is not failed as a refusal", async () => {
+    const { rpc } = fakeRpc([accountDue()], {
+      compare_provider_payments: unknownAnchor,
+    });
+    const list = vi.fn(async () => ({
+      payments: [intent("pi_one")],
+      hasMore: false,
+    }));
+    const result = await runMoneySchedule(
+      deps({ paymentReader: () => ({ list }) }, rpc),
+    );
+    expect(reconciliation(result)).toMatchObject({ handled: 0, failures: 1 });
+    expect(reconciliation(result).error).toMatch(
+      /^comparison_unfinished unknown_anchor/,
+    );
+    await expect(
+      moneyScheduleHandler({ step: {} } as never, async () => result),
+    ).resolves.toBe(result);
+  });
+
+  it("a page that does not complete the pass is answered unknown_anchor: no next page is listed from a cursor the database never stored", async () => {
+    const { rpc, calls } = fakeRpc([accountDue()], {
+      compare_provider_payments: unknownAnchor,
+    });
+    const list = onePageThenNone();
+    const result = await runMoneySchedule(
+      deps({ paymentReader: () => ({ list }) }, rpc),
+    );
+    expect(list).toHaveBeenCalledTimes(1);
+    expect(
+      calls.filter((c) => c.fn === "compare_provider_payments"),
+    ).toHaveLength(1);
+    expect(reconciliation(result)).toMatchObject({ handled: 0, failures: 1 });
+  });
+
+  it.each<[string, unknown]>([
+    ["no answer at all", null],
+    ["an outcome the function never gives", { outcome: "skipped" }],
+    [
+      "compared, without saying whether the pass is complete",
+      { outcome: "compared", payments_cursor: "pi_one" },
+    ],
+    [
+      "compared and not complete, naming no cursor",
+      { outcome: "compared", complete: false, payments_cursor: null },
+    ],
+    [
+      "compared and complete, for a page the schedule sent as not complete",
+      { outcome: "compared", complete: true, payments_cursor: null },
+    ],
+    [
+      "compared, storing a cursor other than the page's",
+      { outcome: "compared", complete: false, payments_cursor: "pi_other" },
+    ],
+  ])(
+    "an answer that is none of the function's own (%s) throws: nothing further is listed, the account fails, and the run fails as a refusal",
+    async (_label, data) => {
+      const { rpc } = fakeRpc([accountDue()], {
+        compare_provider_payments: { data, error: null },
+      });
+      const list = onePageThenNone();
+      const result = await runMoneySchedule(
+        deps({ paymentReader: () => ({ list }) }, rpc),
+      );
+      expect(list).toHaveBeenCalledTimes(1);
+      expect(reconciliation(result)).toMatchObject({
+        handled: 0,
+        failures: 1,
+      });
+      expect(reconciliation(result).error).toMatch(
+        /^comparison_refused unrecognized_answer/,
+      );
+      await expect(
+        moneyScheduleHandler({ step: {} } as never, async () => result),
+      ).rejects.toThrow(/unrecognized_answer/);
+    },
+  );
+
+  it("each page goes on from the cursor the database answered for the page before", async () => {
+    const { rpc } = fakeRpc([accountDue()], {
+      compare_provider_payments: comparedPage,
+    });
+    const list = vi
+      .fn()
+      .mockResolvedValueOnce({
+        payments: [intent("pi_first"), intent("pi_second")],
+        hasMore: true,
+      })
+      .mockResolvedValueOnce({
+        payments: [intent("pi_third")],
+        hasMore: false,
+      });
+    const result = await runMoneySchedule(
+      deps({ paymentReader: () => ({ list }) }, rpc),
+    );
+    expect(list.mock.calls.map((c) => c[1].startingAfter)).toEqual([
+      undefined,
+      "pi_second",
+    ]);
+    expect(reconciliation(result)).toMatchObject({ handled: 1, failures: 0 });
+  });
+});
+
+describe("AL-2681 the money schedule's other commands (PR 2901 review, the class of outcome 1): an answer that found nothing to act on is never work done", () => {
+  const unknownAnchor = (key: string, id: string) => ({
+    data: { outcome: "unknown_anchor", [key]: id },
+    error: null,
+  });
+
+  it("reconciliation: reconcile_payment_account answers unknown_anchor, so the account fails and its payments are not listed", async () => {
+    const { rpc } = fakeRpc(
+      [
+        {
+          kind: "account",
+          id: ACCOUNT_ROW,
+          tenant_id: TENANT,
+          detail: "acct_alpha1",
+        },
+      ],
+      { reconcile_payment_account: unknownAnchor("account_id", ACCOUNT_ROW) },
+    );
+    const list = vi.fn();
+    const result = await runMoneySchedule(
+      deps({ paymentReader: () => ({ list }) }, rpc),
+    );
+    expect(list).not.toHaveBeenCalled();
+    expect(result.parts.find((p) => p.part === "reconciliation")).toMatchObject(
+      { handled: 0, failures: 1 },
+    );
+  });
+
+  it("reconciliation: an answer that is none of reconcile's own throws, so nothing is listed and the account fails", async () => {
+    const { rpc } = fakeRpc(
+      [
+        {
+          kind: "account",
+          id: ACCOUNT_ROW,
+          tenant_id: TENANT,
+          detail: "acct_alpha1",
+        },
+      ],
+      { reconcile_payment_account: { data: { outcome: "ok" }, error: null } },
+    );
+    const list = vi.fn();
+    const result = await runMoneySchedule(
+      deps({ paymentReader: () => ({ list }) }, rpc),
+    );
+    expect(list).not.toHaveBeenCalled();
+    const part = result.parts.find((p) => p.part === "reconciliation")!;
+    expect(part).toMatchObject({ handled: 0, failures: 1 });
+    expect(part.error).toMatch(/^reconcile_unrecognized_answer/);
+  });
+
+  it("reconciliation: access lost, flagged to a reconcile that answers unknown_anchor, is a failure on the account read and on the payment list alike", async () => {
+    const refusal = () =>
+      Object.assign(new Error("The account no longer grants access."), {
+        type: "StripePermissionError",
+        code: "account_invalid",
+        statusCode: 403,
+      });
+    const flaggedUnknown = (args: Record<string, unknown>) =>
+      (args.p_snapshot as { access_lost?: boolean }).access_lost
+        ? unknownAnchor("account_id", ACCOUNT_ROW)
+        : {
+            data: {
+              outcome: "in_line",
+              binding_status: "active",
+              payments_cursor: null,
+              tenant_id: TENANT,
+            },
+            error: null,
+          };
+    const due = [
+      {
+        kind: "account",
+        id: ACCOUNT_ROW,
+        tenant_id: TENANT,
+        detail: "acct_alpha1",
+      },
+    ];
+    const onRead = fakeRpc(due, { reconcile_payment_account: flaggedUnknown });
+    const readRefused = await runMoneySchedule(
+      deps(
+        {
+          accountReader: () => ({
+            retrieve: vi.fn(async () => {
+              throw refusal();
+            }),
+          }),
+        },
+        onRead.rpc,
+      ),
+    );
+    const onList = fakeRpc(due, { reconcile_payment_account: flaggedUnknown });
+    const listRefused = await runMoneySchedule(
+      deps(
+        {
+          paymentReader: () => ({
+            list: vi.fn(async () => {
+              throw refusal();
+            }),
+          }),
+        },
+        onList.rpc,
+      ),
+    );
+    for (const result of [readRefused, listRefused])
+      expect(
+        result.parts.find((p) => p.part === "reconciliation"),
+      ).toMatchObject({ handled: 0, failures: 1 });
+  });
+
+  it("the sweep: abandon_unpaid_intake answers unknown_anchor, which is a failure, not an intake handled", async () => {
+    const { rpc } = fakeRpc(
+      [{ kind: "unpaid", id: INTAKE, tenant_id: TENANT, detail: null }],
+      { abandon_unpaid_intake: unknownAnchor("donation_id", INTAKE) },
+    );
+    const result = await runMoneySchedule(deps({}, rpc));
+    expect(result.parts.find((p) => p.part === "sweep")).toMatchObject({
+      handled: 0,
+      failures: 1,
+    });
+  });
+
+  it("the events: a payment event applied, a refund deferred and an account event applied, each answered unknown_anchor, are failures with no failure recorded for an event that is not there", async () => {
+    const { rpc, calls } = fakeRpc(
+      [
+        {
+          kind: "payment_event",
+          id: EVENT,
+          tenant_id: TENANT,
+          detail: "payment_intent.succeeded",
+        },
+        {
+          kind: "payment_event",
+          id: OP2,
+          tenant_id: TENANT,
+          detail: "charge.refunded",
+        },
+        {
+          kind: "account_event",
+          id: ACCOUNT_EVENT,
+          tenant_id: TENANT,
+          detail: "v2.core.account.updated|acct_alpha1",
+        },
+      ],
+      {
+        apply_payment_outcome: unknownAnchor("event_id", EVENT),
+        defer_payment_event: unknownAnchor("event_id", OP2),
+        apply_account_event: unknownAnchor("event_id", ACCOUNT_EVENT),
+      },
+    );
+    const result = await runMoneySchedule(deps({}, rpc));
+    expect(result.parts.find((p) => p.part === "events")).toMatchObject({
+      handled: 0,
+      failures: 3,
+    });
+    expect(calls.map((c) => c.fn)).not.toContain(
+      "record_provider_event_failure",
+    );
+  });
+
+  it("the worker: an operation whose claim, or whose result report, answers unknown_anchor is a failure, not handled", async () => {
+    const { rpc } = fakeRpc(
+      [OP, OP2].map((id) => ({
+        kind: "operation",
+        id,
+        tenant_id: TENANT,
+        detail: "create_payment",
+      })),
+    );
+    const runOperation = vi.fn(
+      async ({ operationId }: { operationId: string }) =>
+        operationId === OP
+          ? {
+              sent: false,
+              claim: {
+                data: { outcome: "unknown_anchor", operation_id: OP },
+                error: null,
+              },
+            }
+          : {
+              sent: true,
+              claim: { data: { outcome: "claimed" }, error: null },
+              attempt: 1,
+              answer: { result: "succeeded", providerObjectId: "pi_sent1" },
+              report: {
+                data: { outcome: "unknown_anchor", operation_id: OP2 },
+                error: null,
+              },
+            },
+    );
+    const result = await runMoneySchedule(
+      deps({ runOperation: runOperation as never }, rpc),
+    );
+    expect(result.parts[0]).toMatchObject({
+      part: "worker",
+      handled: 0,
+      failures: 2,
+    });
   });
 });
