@@ -6,6 +6,7 @@ const h = vi.hoisted(() => ({
   claim: vi.fn(),
   record: vi.fn(),
   issueStart: vi.fn(),
+  sign: vi.fn(),
 }));
 
 vi.mock("../../../../../packages/api/src/identity/domains", () => ({
@@ -13,6 +14,16 @@ vi.mock("../../../../../packages/api/src/identity/domains", () => ({
   recordDomainCheck: h.record,
   issueDomainCheckStart: h.issueStart,
 }));
+
+vi.mock(
+  "../../../../../packages/auth/domain-probe",
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import("../../../../../packages/auth/domain-probe")
+    >()),
+    signDomainProbe: h.sign,
+  }),
+);
 
 import { domainRecordSchema } from "../../../../../packages/api/src/domains/contract";
 import { EXPECTED_PROJECT_IDS } from "../../../../../packages/api/src/domains/host-validator";
@@ -75,7 +86,12 @@ describe("a slow check cannot lose its failure to the two-minute floor (AL-2671 
   let probeKey = "";
   let ports: DomainOnboardingPorts;
 
-  beforeEach(() => {
+  beforeEach(async () => {
+    const probe = await vi.importActual<
+      typeof import("../../../../../packages/auth/domain-probe")
+    >("../../../../../packages/auth/domain-probe");
+    h.sign.mockReset();
+    h.sign.mockImplementation(probe.signDomainProbe);
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     probeKey = randomBytes(32).toString("hex").slice(0, 32);
     h.issueStart.mockReset();
@@ -152,6 +168,14 @@ describe("a slow check cannot lose its failure to the two-minute floor (AL-2671 
       await new Promise((resolve) => setImmediate(resolve));
     }
     throw new Error("the four refusal requests were never sent");
+  }
+
+  async function calledOnce(work: { mock: { calls: unknown[] } }) {
+    for (let turn = 0; turn < 10_000; turn += 1) {
+      if (work.mock.calls.length === 1) return;
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+    throw new Error("the step was never asked");
   }
 
   async function atTheDeadline(run: ReturnType<typeof check>) {
@@ -233,6 +257,58 @@ describe("a slow check cannot lose its failure to the two-minute floor (AL-2671 
     });
     expect(ports.probeTransport.probeRefusal).not.toHaveBeenCalled();
     expect(h.record).not.toHaveBeenCalled();
+  });
+
+  it("the deadline passes while the last lookup returns: no step starts after it, so the probe is neither signed nor sent and nothing is recorded", async () => {
+    vi.mocked(ports.dns.resolveAddress).mockImplementation(async () => {
+      vi.advanceTimersByTime(CHECK_DEADLINE_MS);
+      return { a: ["76.76.21.21"], aaaa: [], cname: [] };
+    });
+    expect(await check().outcome).toMatchObject({
+      ok: false,
+      status: 503,
+      code: "CHECK_DEADLINE_PASSED",
+      missingProof: "https",
+    });
+    expect(h.sign).not.toHaveBeenCalled();
+    expect(ports.probeTransport.fetchSignedProbe).not.toHaveBeenCalled();
+    expect(ports.probeTransport.probeRefusal).not.toHaveBeenCalled();
+    expect(h.record).not.toHaveBeenCalled();
+  });
+
+  it("a signing of the probe that never answers ends as the deadline: 503 CHECK_DEADLINE_PASSED, no probe sent, nothing recorded", async () => {
+    h.sign.mockImplementation(() => never());
+    expect(await atTheDeadline(check())).toMatchObject({
+      ok: false,
+      status: 503,
+      code: "CHECK_DEADLINE_PASSED",
+      missingProof: "https",
+    });
+    expect(ports.probeTransport.fetchSignedProbe).not.toHaveBeenCalled();
+    expect(h.record).not.toHaveBeenCalled();
+  });
+
+  it("a signing of the probe that answers in time goes on as before: the signed probe is sent with its header and the check is recorded ready", async () => {
+    const probe = await vi.importActual<
+      typeof import("../../../../../packages/auth/domain-probe")
+    >("../../../../../packages/auth/domain-probe");
+    const signed = await probe.signDomainProbe({
+      host: HOST,
+      target: "front",
+      generation: domain.generation,
+      key: probeKey,
+      now: Date.now(),
+    });
+    h.sign.mockImplementation(() => after(CHECK_DEADLINE_MS - 1_000, signed));
+    const run = check();
+    await calledOnce(h.sign);
+    await vi.advanceTimersByTimeAsync(CHECK_DEADLINE_MS - 1_000);
+    expect(await run.outcome).toMatchObject({ ok: true, phase: "ready" });
+    expect(ports.probeTransport.fetchSignedProbe).toHaveBeenCalledTimes(1);
+    expect(
+      vi.mocked(ports.probeTransport.fetchSignedProbe).mock.calls[0]![0],
+    ).toMatchObject({ probeHeader: signed.header });
+    expect(h.record).toHaveBeenCalledTimes(1);
   });
 
   it("refusal requests that all refused but one still open at the deadline answer 503 CHECK_DEADLINE_PASSED and record nothing", async () => {
