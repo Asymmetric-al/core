@@ -443,13 +443,12 @@ describe.skipIf(!ADMIN_URL)(
         const before = await giftOf(db, donation);
         expect(await failuresOf(id)).toEqual([]);
         expect(await holdsOf(db, id)).toEqual([]);
-        // Pause the counter insert before its AFTER foreign-key check takes the gift lock.
         await db.query(`CREATE FUNCTION p1_pause.pause_count() RETURNS trigger LANGUAGE plpgsql AS $$
           BEGIN
             PERFORM pg_catalog.pg_advisory_xact_lock_shared(${PAUSE_KEY});
             RETURN NEW;
           END $$`);
-        await db.query(`CREATE TRIGGER "A_pause_count" AFTER INSERT ON private.staged_gift_auto_post_failures
+        await db.query(`CREATE TRIGGER "A_pause_count_before_foreign_key_check" AFTER INSERT ON private.staged_gift_auto_post_failures
           FOR EACH ROW EXECUTE FUNCTION p1_pause.pause_count()`);
         await db.query("SELECT pg_advisory_lock($1)", [PAUSE_KEY]);
         const transientPid = await pidOf(w);
@@ -536,11 +535,10 @@ describe.skipIf(!ADMIN_URL)(
             [fx.A.tenant],
           );
           const { run } = await cancelBlockedPost(w, id);
-          // Each blocker releases within one budget. Together their waits exceed it.
-          const part = Math.floor(budget * 0.65);
-          await s.query("SELECT pg_sleep($1)", [part / 1000]);
+          const perLockDelayMs = Math.floor(budget * 0.65);
+          await s.query("SELECT pg_sleep($1)", [perLockDelayMs / 1000]);
           await s.query("COMMIT");
-          await db.query("SELECT pg_sleep($1)", [part / 1000]);
+          await db.query("SELECT pg_sleep($1)", [perLockDelayMs / 1000]);
           await db.query("COMMIT");
           expect(await finish(w, run)).toEqual(
             expect.stringMatching(/^55P03 /),
