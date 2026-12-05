@@ -453,11 +453,11 @@ the domain, choose **Reconnect** and enter a Resend full-access key for the
 account that owns the verified sender domain. The current sender continues
 working while the replacement key is checked. A sending-only key can support
 outbound delivery but cannot list domains or read received mail.
-[Resend API key permissions](https://resend.com/docs/dashboard/api-keys/introduction).
+[Resend API key permissions](https://resend.com/docs/api-reference/api-keys/create-api-key).
 
-When a verified connection is saved, the connect request checks the account's
-25 most recent received messages and considers those received in the last seven
-days. The list already contains the addressing metadata Core needs. Core asks
+When a verified connection is saved, the connect request reads the first page of the account's
+received-mail list, up to 25 messages, and considers those received in the last
+seven days. The list already contains the addressing metadata Core needs. Core asks
 the same database store to decide ownership. It clears the message's resolved
 holds, and the dispatch ledger hands each owned message to the workflow once.
 A different organization on the same account gets no message through this
