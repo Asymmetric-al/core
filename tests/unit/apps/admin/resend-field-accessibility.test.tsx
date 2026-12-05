@@ -82,6 +82,7 @@ describe("Resend connected surface", () => {
     expect(screen.getByText("Keep this validator explanation.")).toBeTruthy();
   });
   const connection = {
+    persisted: true,
     apiKeyHint: "1234",
     hasValidationMetadata: false,
     sendReady: false,
@@ -344,6 +345,7 @@ describe("Resend connected surface", () => {
 
 describe("Resend delivery summary layout", () => {
   const connection = {
+    persisted: true,
     apiKeyHint: "1234",
     hasValidationMetadata: true,
     sendReady: true,

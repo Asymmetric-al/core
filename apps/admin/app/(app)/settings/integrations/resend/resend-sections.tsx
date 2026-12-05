@@ -83,6 +83,7 @@ type ConnectionStatus = "disconnected" | "connecting" | "connected" | "error";
 type TestEmailStatus = "idle" | "sending" | "success" | "error";
 
 interface ConnectedConnectionSummary {
+  persisted: boolean;
   inboundProof?: ResendInboundProof;
   apiKeyHint?: string;
   hasValidationMetadata: boolean;
@@ -277,7 +278,7 @@ export function ResendConnectedView({
                 </p>
               ) : null}
             </div>
-            {onReconnect && (
+            {connection.persisted && onReconnect && (
               <Button size="sm" variant="outline" onClick={onReconnect}>
                 Reconnect
               </Button>
