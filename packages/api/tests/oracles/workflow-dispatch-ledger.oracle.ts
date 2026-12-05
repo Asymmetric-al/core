@@ -7,6 +7,7 @@ import {
 } from "@tanstack/oracles";
 import fc from "fast-check";
 import { vi } from "vitest";
+import { ZodError } from "zod";
 
 import {
   UnsupportedLedgerQuery,
@@ -103,6 +104,7 @@ type Step = {
   storageFailed: boolean;
   failureOperation: string | null;
   thrown: string | null;
+  validationRejected: boolean;
   scanAnswer: unknown;
   calls: Call[];
   writes: object[];
@@ -119,6 +121,15 @@ type Run = { steps: Step[]; crash?: string };
 type Trace = readonly Observation[];
 
 const marker = "synthetic-prohibited-content";
+function isValidationRejection(error: unknown) {
+  if (error instanceof ZodError)
+    return error.issues.some((issue) => issue.path[0] === "context");
+  const diagnostic = error instanceof Error ? error.message : error;
+  return (
+    typeof diagnostic === "string" &&
+    /^workflow_envelope_invalid\b/.test(diagnostic)
+  );
+}
 const forbidden = (payload: Payload) =>
   payload !== "empty" && payload !== "routing";
 const request = (
@@ -368,6 +379,7 @@ async function runDispatch(
       };
       let answer: Step["answer"] = null;
       let thrown: string | null = null;
+      let validationRejected = false;
       let scanAnswer: unknown = null;
       try {
         if (command.kind === "request") {
@@ -383,6 +395,7 @@ async function runDispatch(
                   mapWorkflowDispatchRequestRow(table.seedStored(input)),
                 )
               : await requestWorkflowDispatch({ client, dispatcher }, input);
+            validationRejected = isValidationRejection(result.error);
             answer = {
               id: result.request?.id,
               tenant: result.request?.tenantId,
@@ -400,6 +413,7 @@ async function runDispatch(
         }
       } catch (error) {
         thrown = String(error);
+        validationRejected = isValidationRejection(error);
         const invalid =
           command.kind === "request" && forbidden(command.payload);
         const foreign =
@@ -429,6 +443,7 @@ async function runDispatch(
         storageFailed: Boolean(table.failureOperation),
         failureOperation: table.failureOperation,
         thrown,
+        validationRejected,
         scanAnswer,
         rows: structuredClone(table.rows),
         writes: table.writes.splice(0),
@@ -484,7 +499,7 @@ function dispatchStates(plan: History, trace: Trace) {
       if (
         forbidden(cmd.payload) &&
         step.calls.length === 0 &&
-        (step.thrown || step.answer?.error)
+        step.validationRejected
       )
         states.add("rejected payload");
     }
@@ -741,7 +756,7 @@ function payloadStates(plan: History, trace: Trace) {
     if (
       command.kind === "request" &&
       forbidden(command.payload) &&
-      signaled(step) &&
+      step.validationRejected &&
       !step.calls.length
     )
       reached.add(
@@ -780,7 +795,7 @@ function checkPayload(plan: History, trace: Trace, rejected: boolean[]) {
         );
       if (
         !delivered &&
-        (!signaled(step) ||
+        (!(step.validationRejected || (step.storageFailed && signaled(step))) ||
           step.rows.some(
             (row) =>
               rowKey(row) === commandKey(cmd) && row.status === "dispatched",
@@ -1538,6 +1553,17 @@ oracleProperty({
   driver: runDispatch,
   check: checkPayload,
   calibrations: [
+    {
+      name: "substitute an unrelated exception for validation rejection",
+      law: "rejected content",
+      history: { constructed: "new and previously stored content" },
+      corrupt: changeTrace((steps) => {
+        const step = steps[5]!;
+        step.validationRejected = false;
+        step.answer = null;
+        step.thrown = "Error: unexpected failure";
+      }),
+    },
     {
       name: "persist rejected content in a transient write",
       law: "rejected content",
