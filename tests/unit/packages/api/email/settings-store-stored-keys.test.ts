@@ -58,6 +58,28 @@ describe("issue 2760: the settings store's reads and compare-and-set writes of s
     ]);
   });
 
+  it("PR 2959 review: a row whose key reads null, outside what the read asks for, is refused, naming no stored value, and never handed to the rotation as a key; it is not skipped, since a page shortened by a skipped row would end the rotation's walk early", async () => {
+    const { client } = fakeClient({
+      data: [
+        { tenant_id: "t-2", resend_api_key_encrypted: "v2:k:i:t:p" },
+        { tenant_id: "t-3", resend_api_key_encrypted: null },
+      ],
+      error: null,
+    });
+    getAdminClientMock.mockReturnValue({ client, error: null });
+
+    const refused = await storedTenantEmailKeys.list(null, 2).then(
+      (rows) => ({ rows }),
+      (error: unknown) => ({ error }),
+    );
+
+    expect(refused).toMatchObject({ error: { status: 500 } });
+    expect(JSON.stringify(refused)).not.toContain("v2:k:i:t:p");
+    expect(String((refused as { error?: unknown }).error)).not.toContain(
+      "v2:k:i:t:p",
+    );
+  });
+
   it("replaces a stored key only where it still holds the value read, and changes nothing else", async () => {
     const { client, calls } = fakeClient({
       data: [{ tenant_id: "t-1" }],
