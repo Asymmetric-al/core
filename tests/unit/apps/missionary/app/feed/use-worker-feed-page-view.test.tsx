@@ -1729,6 +1729,29 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
       expect(toast.info).toHaveBeenCalledWith(GONE);
     });
 
+    it("deleting one of two drafts removes that draft from Drafts by its id alone, and the other stays as it was", async () => {
+      const draft = (id: string, at: string): Row => ({
+        id,
+        post_type: "Update",
+        title: id,
+        content: `<p>${id}</p>`,
+        created_at: at,
+        updated_at: at,
+        visibility: "public",
+        status: "draft",
+        media: [],
+      });
+      server({ rows: [draft("draft-1", R1), draft("draft-2", R2)] });
+      const view = remountable();
+      await waitFor(() => expect(view.result.current.drafts).toHaveLength(2));
+      const kept = view.result.current.drafts.find(
+        (post) => post.id === "draft-2",
+      );
+      act(() => view.result.current.requestDeletePost("draft-1"));
+      await act(() => view.result.current.confirmDeletePost());
+      expect(view.result.current.drafts).toEqual([kept]);
+    });
+
     it("15: a refresh that cannot read the update says so and leaves the hold's kind, the lists and the revisions as they were", async () => {
       const srv = server();
       srv.afterBareSave(() =>
