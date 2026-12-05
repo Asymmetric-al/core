@@ -311,16 +311,13 @@ export function createGuestIntakeHandler(deps: GuestIntakeDeps) {
     if (!parsed.success) return invalid();
     const body = parsed.data;
 
-    let actor: GuestActor | null = null;
-    if (isOrganizationNameRequest(request)) {
-      if (body.mode !== "guest" || body.surface !== "website") return invalid();
-    } else {
-      const found = await sessionActor(deps, request);
-      if (found instanceof Response) return found;
-      actor = found;
-      if (body.mode !== "signed_in" || body.surface !== "donor_account")
-        return invalid();
-    }
+    const onOrganizationName = isOrganizationNameRequest(request);
+    if (
+      onOrganizationName
+        ? body.mode !== "guest" || body.surface !== "website"
+        : body.mode !== "signed_in" || body.surface !== "donor_account"
+    )
+      return invalid();
 
     if (!body.challengeToken?.trim())
       return json(400, { error: "challenge_required" });
@@ -337,6 +334,13 @@ export function createGuestIntakeHandler(deps: GuestIntakeDeps) {
       return verdict.reason === "unavailable"
         ? notStarted()
         : challengeFailed();
+
+    let actor: GuestActor | null = null;
+    if (!onOrganizationName) {
+      const found = await sessionActor(deps, request);
+      if (found instanceof Response) return found;
+      actor = found;
+    }
 
     const giftCents = body.lines.reduce(
       (sum, line) => sum + line.amountCents,
