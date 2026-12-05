@@ -3,9 +3,6 @@ import type { z } from "zod";
 export const unreadAnswer = (subject: string) =>
   `${subject} couldn’t be read. Reload the page to try again.`;
 
-export const UNREAD_CHANGE =
-  "The change may have been saved, but its answer couldn’t be read. Reload the page before you try again.";
-
 export const UNKNOWN_CHANGE =
   "The change may have been made, but its answer couldn’t be read. What is stored is being read again: check it before you try again.";
 

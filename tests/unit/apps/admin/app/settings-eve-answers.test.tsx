@@ -19,8 +19,6 @@ import { QueryProvider } from "../../../../../packages/database/providers/query-
 import type { ComponentType } from "react";
 
 const AT = "2026-12-05T00:00:00.000Z";
-const UNREAD_CHANGE =
-  "The change may have been saved, but its answer couldn’t be read. Reload the page before you try again.";
 const UNKNOWN_CHANGE =
   "The change may have been made, but its answer couldn’t be read. What is stored is being read again: check it before you try again.";
 
@@ -413,7 +411,6 @@ const changes: Array<{
   view: unknown;
   wrong: unknown;
   refused: string;
-  unread: string;
   change: () => Promise<void>;
 }> = [
   {
@@ -423,7 +420,6 @@ const changes: Array<{
     view: launchView,
     wrong: { ...launchView, manifests: "not a list" },
     refused: "Eve launch operation failed.",
-    unread: UNREAD_CHANGE,
     async change() {
       fireEvent.change(
         await screen.findByRole("textbox", {
@@ -447,7 +443,6 @@ const changes: Array<{
       mutation: { action: "execute", result: {} },
     },
     refused: "Could not apply Eve approval and budget policy.",
-    unread: UNKNOWN_CHANGE,
     async change() {
       fireEvent.click(
         await screen.findByRole("button", {
@@ -467,7 +462,6 @@ const changes: Array<{
       mutation: { stored: true },
     },
     refused: "Could not update private Eve memory.",
-    unread: UNREAD_CHANGE,
     change: addMemory,
   },
 ];
@@ -475,13 +469,13 @@ const changes: Array<{
 describe("Eve settings never say a change failed when only its answer couldn't be read", () => {
   describe.each(changes)(
     "$name",
-    ({ Screen, path, view, wrong, refused, unread, change }) => {
+    ({ Screen, path, view, wrong, refused, change }) => {
       it("says the change may have been saved, never a thrown render", async () => {
         answering(path, { body: view }, { body: wrong });
         show(Screen);
         await change();
         expect(
-          await screen.findAllByText(unread, { exact: false }),
+          await screen.findAllByText(UNKNOWN_CHANGE, { exact: false }),
         ).not.toHaveLength(0);
       });
 

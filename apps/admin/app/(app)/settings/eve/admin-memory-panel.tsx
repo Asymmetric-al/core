@@ -10,7 +10,6 @@ import {
   useLocaleFormat,
   type DateInput,
 } from "@asym/lib/hooks/use-locale-format";
-import { readErrorMessage } from "@asym/lib/http/fetch-result";
 import {
   Alert,
   AlertDescription,
@@ -79,10 +78,13 @@ import type {
 } from "@asym/api/eve/admin-memory/types";
 
 import {
-  readRouteAnswer,
-  UNREAD_CHANGE,
+  isUnknownOutcome,
+  readRefusalError,
+  readRoute,
   unreadAnswer,
+  writeRoute,
 } from "@/features/mission-control/route-answer";
+import { useRereadAfterUnknown } from "@/features/mission-control/use-reread-after-unknown";
 
 type ResponseBody = EveAdminMemoryAnswer;
 interface EntryMutationIntent {
@@ -126,33 +128,37 @@ const LABELS: Record<EveAdminMemoryCategory, string> = {
   decision: "Decisions",
 };
 
-async function requestMemory(
-  input?: Mutation,
-  fetcher = ownApiFetch,
-): Promise<ResponseBody> {
-  const response = await fetcher(
-    "/api/admin/eve/admin-memory",
-    input
-      ? {
-          method: input.method,
-          credentials: "same-origin",
-          headers: {
-            accept: "application/json",
-            "content-type": "application/json",
-          },
-          body: JSON.stringify(input.body),
-        }
-      : { credentials: "same-origin", headers: { accept: "application/json" } },
-  );
-  return readRouteAnswer(
-    response,
+const MEMORY_PATH = "/api/admin/eve/admin-memory";
+
+function loadMemory(): Promise<ResponseBody> {
+  return readRoute(
+    () =>
+      backgroundApiFetch(MEMORY_PATH, {
+        credentials: "same-origin",
+        headers: { accept: "application/json" },
+      }),
     eveAdminMemoryAnswerSchema,
     {
-      refused: input
-        ? "Could not update private Eve memory."
-        : "Could not load private Eve memory.",
-      unread: input ? UNREAD_CHANGE : unreadAnswer("Private Eve memory"),
+      refused: "Could not load private Eve memory.",
+      unread: unreadAnswer("Private Eve memory"),
     },
+  );
+}
+
+function changeMemory(input: Mutation): Promise<ResponseBody> {
+  return writeRoute(
+    () =>
+      ownApiFetch(MEMORY_PATH, {
+        method: input.method,
+        credentials: "same-origin",
+        headers: {
+          accept: "application/json",
+          "content-type": "application/json",
+        },
+        body: JSON.stringify(input.body),
+      }),
+    eveAdminMemoryAnswerSchema,
+    { refused: "Could not update private Eve memory." },
     memoryRefusal,
   );
 }
@@ -161,7 +167,7 @@ function memoryRefusal(payload: unknown): string | null {
   const notStored = eveAdminMemoryRefusalSchema.safeParse(payload);
   return notStored.success
     ? `Not stored: ${notStored.data.mutation.exclusions.join(", ")}.`
-    : readErrorMessage(payload);
+    : readRefusalError(payload);
 }
 
 const TIMESTAMP_FORMAT: Intl.DateTimeFormatOptions = {
@@ -336,27 +342,30 @@ export function EveAdminMemoryPanel() {
   const [deleteIntent, setDeleteIntent] = useState<EntryMutationIntent>();
   const query = useQuery({
     queryKey: QUERY_KEY,
-    queryFn: () => requestMemory(undefined, backgroundApiFetch),
+    queryFn: loadMemory,
     staleTime: 15_000,
     refetchInterval: 15_000,
     retry: false,
   });
+  const reread = useRereadAfterUnknown(QUERY_KEY, query);
   const mutation = useMutation({
-    mutationFn: (input?: Mutation) => requestMemory(input),
+    mutationFn: changeMemory,
     onSuccess(data, variables) {
       client.setQueryData(QUERY_KEY, data);
-      if (variables?.method === "PATCH" && variables.body.action === "edit") {
+      if (variables.method === "PATCH" && variables.body.action === "edit") {
         setEditingIntent(undefined);
       }
-      if (variables?.method === "DELETE") {
+      if (variables.method === "DELETE") {
         setDeleteIntent(undefined);
       }
-      if (variables?.method === "POST") {
+      if (variables.method === "POST") {
         setTitle("");
         setContent("");
       }
     },
+    onError: reread.afterWriteError,
   });
+  const busy = mutation.isPending || reread.unavailable;
   const normalizedQuery = queryText.trim().toLowerCase();
   const entries = (query.data?.entries ?? []).filter(
     (entry) =>
@@ -371,6 +380,7 @@ export function EveAdminMemoryPanel() {
     <section className="space-y-6" aria-labelledby="eve-memory-title">
       <MemoryProfileSection
         mutation={mutation}
+        busy={busy}
         title={title}
         setTitle={setTitle}
         category={category}
@@ -395,7 +405,7 @@ export function EveAdminMemoryPanel() {
             : ""}
       </p>
 
-      <MemoryCategorySettings query={query} mutation={mutation} />
+      <MemoryCategorySettings query={query} mutation={mutation} busy={busy} />
 
       <MemoryEntriesSection
         queryText={queryText}
@@ -406,6 +416,7 @@ export function EveAdminMemoryPanel() {
         entries={entries}
         editingIntent={editingIntent}
         mutation={mutation}
+        busy={busy}
         setEditingIntent={setEditingIntent}
         formatDateTime={formatDateTime}
         setDeleteIntent={setDeleteIntent}
@@ -419,6 +430,7 @@ export function EveAdminMemoryPanel() {
 
 function MemoryProfileSection({
   mutation,
+  busy,
   title,
   setTitle,
   category,
@@ -426,12 +438,8 @@ function MemoryProfileSection({
   content,
   setContent,
 }: {
-  mutation: UseMutationResult<
-    ResponseBody,
-    Error,
-    Mutation | undefined,
-    unknown
-  >;
+  mutation: UseMutationResult<ResponseBody, Error, Mutation, unknown>;
+  busy: boolean;
   title: string;
   setTitle: Dispatch<SetStateAction<string>>;
   category: "preference" | "project_context" | "decision";
@@ -447,7 +455,7 @@ function MemoryProfileSection({
   const errors: MemoryFieldErrors = showErrors
     ? memoryFieldErrors(title, content)
     : {};
-  const adding = mutation.isPending && mutation.variables?.method === "POST";
+  const adding = busy && mutation.variables?.method === "POST";
 
   return (
     <Card>
@@ -476,7 +484,11 @@ function MemoryProfileSection({
         </Alert>
         {mutation.error ? (
           <Alert variant="destructive">
-            <AlertTitle>Memory was not changed</AlertTitle>
+            <AlertTitle>
+              {isUnknownOutcome(mutation.error)
+                ? "Memory change not confirmed"
+                : "Memory was not changed"}
+            </AlertTitle>
             <AlertDescription>{mutation.error.message}</AlertDescription>
           </Alert>
         ) : null}
@@ -485,7 +497,7 @@ function MemoryProfileSection({
           className="space-y-5"
           onSubmit={(event) => {
             event.preventDefault();
-            if (mutation.isPending) return;
+            if (busy) return;
             const missing = memoryFieldErrors(title, content);
             if (missing.title || missing.content) {
               setShowErrors(true);
@@ -563,7 +575,7 @@ function MemoryProfileSection({
           </div>
           {/* A disabled submit Button is natively disabled and drops focus, so
               it is a plain button while pending; both branches keep one DOM node. */}
-          {mutation.isPending ? (
+          {busy ? (
             <Button type="button" focusableWhenDisabled={adding} disabled>
               Add private memory
             </Button>
@@ -579,14 +591,11 @@ function MemoryProfileSection({
 function MemoryCategorySettings({
   query,
   mutation,
+  busy,
 }: {
   query: UseQueryResult<ResponseBody, Error>;
-  mutation: UseMutationResult<
-    ResponseBody,
-    Error,
-    Mutation | undefined,
-    unknown
-  >;
+  mutation: UseMutationResult<ResponseBody, Error, Mutation, unknown>;
+  busy: boolean;
 }) {
   return (
     <Card>
@@ -619,12 +628,12 @@ function MemoryCategorySettings({
               variant={setting.autoSaveEnabled ? "outline" : "secondary"}
               aria-label={`${setting.autoSaveEnabled ? "Disable" : "Enable"} automatic save: ${LABELS[setting.category]}`}
               focusableWhenDisabled={
-                mutation.isPending &&
+                busy &&
                 mutation.variables?.method === "PATCH" &&
                 mutation.variables.body.action === "set_auto_save" &&
                 mutation.variables.body.category === setting.category
               }
-              disabled={mutation.isPending}
+              disabled={busy}
               onClick={() =>
                 mutation.mutate({
                   method: "PATCH",
@@ -654,6 +663,7 @@ function MemoryEntriesSection({
   entries,
   editingIntent,
   mutation,
+  busy,
   setEditingIntent,
   formatDateTime,
   setDeleteIntent,
@@ -666,12 +676,8 @@ function MemoryEntriesSection({
   query: UseQueryResult<ResponseBody, Error>;
   entries: EveAdminMemoryEntry[];
   editingIntent: EntryMutationIntent | undefined;
-  mutation: UseMutationResult<
-    ResponseBody,
-    Error,
-    Mutation | undefined,
-    unknown
-  >;
+  mutation: UseMutationResult<ResponseBody, Error, Mutation, unknown>;
+  busy: boolean;
   setEditingIntent: Dispatch<SetStateAction<EntryMutationIntent | undefined>>;
   formatDateTime: (
     value: DateInput,
@@ -765,9 +771,9 @@ function MemoryEntriesSection({
               {editingIntent?.entryId === entry.id ? (
                 <EntryEditor
                   entry={entry}
-                  pending={mutation.isPending}
+                  pending={busy}
                   saving={
-                    mutation.isPending &&
+                    busy &&
                     mutation.variables?.method === "PATCH" &&
                     mutation.variables.body.action === "edit" &&
                     mutation.variables.body.entryId === entry.id
@@ -836,7 +842,7 @@ function MemoryEntriesSection({
                       </Button>
                       <AlertDialog>
                         <AlertDialogTrigger
-                          disabled={mutation.isPending}
+                          disabled={busy}
                           onClick={() =>
                             setDeleteIntent({
                               entryId: entry.id,
@@ -850,7 +856,7 @@ function MemoryEntriesSection({
                               variant="destructive"
                               aria-label={`Delete: ${entry.title}`}
                               focusableWhenDisabled={
-                                mutation.isPending &&
+                                busy &&
                                 mutation.variables?.method === "DELETE" &&
                                 mutation.variables.body.entryId === entry.id
                               }
@@ -887,10 +893,10 @@ function MemoryEntriesSection({
                             </AlertDialogCancel>
                             <AlertDialogAction
                               variant="destructive"
-                              disabled={mutation.isPending}
+                              disabled={busy}
                               onClick={() => {
                                 if (
-                                  mutation.isPending ||
+                                  busy ||
                                   deleteIntent?.entryId !== entry.id
                                 ) {
                                   return;
