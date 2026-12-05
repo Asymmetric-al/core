@@ -380,6 +380,17 @@ describe("Eve settings read each route's answer through the route's schema (revi
           screen.queryAllByText("[object Object]", { exact: false }),
         ).toHaveLength(0);
       });
+
+      it("shows its own words for a refusal whose error is blank, never an empty alert", async () => {
+        answering(path, {
+          status: 500,
+          body: { error: "   ", requestId: "request-1" },
+        });
+        show(Screen);
+        expect(
+          await screen.findAllByText(refused, { exact: false }),
+        ).not.toHaveLength(0);
+      });
     },
   );
 });
