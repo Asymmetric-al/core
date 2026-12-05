@@ -313,6 +313,31 @@ describe("a website name is proved ready by its tested refusals (AL-2671 N5 part
     },
   );
 
+  it("the four refusal requests are sent together, and the evidence keeps their order whatever order they answer in", async () => {
+    const pending: Array<{ url: string; release: () => void }> = [];
+    probeRefusal.mockImplementation(
+      (input: { url: string }) =>
+        new Promise<RefusalProbeAnswer>((resolve) => {
+          pending.push({ url: input.url, release: () => resolve(REFUSED) });
+        }),
+    );
+    const handlers = createAdminDomainRouteHandlers({ ports });
+    const answer = handlers.checkPOST(
+      post("/api/admin/domains/check", { host: HOST }),
+    );
+    await vi.waitFor(() => expect(pending).toHaveLength(REFUSAL_PROBES.length));
+    for (const request of [...pending].reverse()) request.release();
+    expect((await answer).status).toBe(200);
+    const refusals = h.workerRecordCheck.mock.calls[0]![0].observations.at(-1);
+    expect(refusals).toMatchObject({ proofStep: "refusals", passed: true });
+    expect(
+      refusals.evidence.requests.map(
+        (request: { method: string; path: string }) =>
+          `${request.method} ${request.path}`,
+      ),
+    ).toEqual(REFUSAL_PROBES.map((probe) => `${probe.method} ${probe.path}`));
+  });
+
   it("a lookup outage on a refusal request answers 503 and records nothing, so it blocks activation without negative evidence", async () => {
     probeRefusal.mockResolvedValue({ kind: "lookup_outage" });
     const handlers = createAdminDomainRouteHandlers({ ports });
