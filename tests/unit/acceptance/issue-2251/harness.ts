@@ -138,13 +138,9 @@ const S_PATHS: Record<string, string> = {
   eve_launch_records: "eve/launch-readiness/store.ts",
   eve_launch_reviews: "eve/launch-readiness/store.ts",
   eve_model_policies: "eve/launch-readiness/store.ts eve/model-policy/store.ts",
-  eve_notification_channel_configs: "eve/notifications/store.ts",
   eve_notification_recipient_configs: "eve/notifications/store.ts",
-  eve_notification_records: "eve/notifications/store.ts",
   eve_policy_decisions: "eve/approval-budget/store.ts",
   eve_replay_artifacts: "eve/retention/control.ts eve/retention/store.ts",
-  eve_retention_holds: "eve/retention/store.ts",
-  eve_retention_lifecycle_events: "eve/retention/store.ts",
   eve_session_ownership: "eve/session-ownership/store.ts",
   eve_shared_context_claims: "eve/shared-context/store.ts",
   eve_shared_context_conflicts: "eve/shared-context/store.ts",
@@ -175,7 +171,7 @@ export const D = words(`
   contribution_operation_prompt_settings
   contribution_operation_user_preferences crm_table_preference_audit_events
   currency_rate_snapshots donor_merge_audit
-  donor_merge_redirects email_suppression_groups eve_notification_attempts
+  donor_merge_redirects email_suppression_groups
   eve_policy_permission_grants eve_policy_tracer_artifacts
   mission_control_automation_previews mission_control_automation_rule_versions
   mission_control_automation_test_runs mission_control_task_comments
@@ -187,6 +183,8 @@ export const F = words(`
   assets audit_logs campaigns crm_command_logs crm_notes donation_saga_outbox
   crm_record_links donation_crm_links donations donor_feed_preferences
   donor_pledges donors
+  eve_notification_attempts eve_notification_channel_configs
+  eve_notification_records eve_retention_holds eve_retention_lifecycle_events
   field_policies follows funds giving_reconciliation_runs
   member_care_activities member_care_goals member_care_private_notes
   member_care_requirements mission_control_task_links mission_control_tasks
