@@ -13,7 +13,7 @@ import {
   finding,
   hold,
   laneAdmin,
-  laneOrg,
+  retentionOrg,
   launchManifestCiting,
   lifecycleOf,
   recipient,
@@ -115,8 +115,8 @@ describe.skipIf(!ADMIN_URL)(
 
     beforeAll(async () => {
       await db.connect();
-      a = await laneOrg(db, "Retention A", null);
-      b = await laneOrg(db, "Retention B", null);
+      a = await retentionOrg(db, "Retention A");
+      b = await retentionOrg(db, "Retention B");
       orgs.push(a, b);
     });
 
@@ -448,7 +448,7 @@ describe.skipIf(!ADMIN_URL)(
       const leaver = randomUUID();
       await db.query("INSERT INTO auth.users (id) VALUES ($1)", [leaver]);
       await db.query(
-        "INSERT INTO public.profiles (id, user_id, tenant_id) VALUES ($1, $1, $2)",
+        "UPDATE public.profiles SET tenant_id = $2 WHERE id = $1",
         [leaver, a.tenant],
       );
       const held = await runSummary(db, leaver);
@@ -549,7 +549,7 @@ describe.skipIf(!ADMIN_URL)(
     it("no step of the run writes a lifecycle row without an organization", async () => {
       const event = await auditEvent(db, a.tenant);
       const summary = await runSummary(db, b.profile);
-      const artifact = await replayArtifact(db, b);
+      const artifact = await replayArtifact(db, a);
       const unowned = await unownedLifecycleCount(db);
 
       await service("SELECT public.expire_eve_audit_event($1) AS res", [event]);
@@ -573,7 +573,7 @@ describe.skipIf(!ADMIN_URL)(
       const owner = new Map([
         [event, a.tenant],
         [summary, b.tenant],
-        [artifact, b.tenant],
+        [artifact, a.tenant],
       ]);
       expect(rows).toHaveLength(4);
       for (const row of rows) {
@@ -822,11 +822,16 @@ describe.skipIf(!ADMIN_URL)(
         });
       }
 
-      const gone = await laneOrg(db, "Retention gone", null);
+      const gone = await retentionOrg(db, "Retention gone");
       orgs.push(gone);
       const goneSummary = await runSummary(db, gone.profile);
       straySummaries.push(goneSummary);
       expect(await rowOf(db, "eve_run_summaries", goneSummary)).toMatchObject({
+        tenant_id: gone.tenant,
+      });
+      await db.query("DELETE FROM auth.users WHERE id = $1", [gone.profile]);
+      expect(await rowOf(db, "eve_run_summaries", goneSummary)).toMatchObject({
+        initiated_by_profile_id: null,
         tenant_id: gone.tenant,
       });
       await db.query("DELETE FROM public.tenants WHERE id = $1", [gone.tenant]);
@@ -882,8 +887,8 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     it("the record list and the artifact list take each organization's oldest first, then each one's second, so one organization's backlog cannot hold up another's", async () => {
-      const c = await laneOrg(db, "Retention backlog", null);
-      const d = await laneOrg(db, "Retention waiting", null);
+      const c = await retentionOrg(db, "Retention backlog");
+      const d = await retentionOrg(db, "Retention waiting");
       orgs.push(c, d);
       const olderC = [
         await auditEvent(db, c.tenant, { expiresIn: -30 * 86_400 }),

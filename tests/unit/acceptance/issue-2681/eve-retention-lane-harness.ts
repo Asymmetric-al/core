@@ -2,6 +2,8 @@ import { createHash, randomUUID } from "node:crypto";
 
 import type pg from "pg";
 
+import { laneOrg, type LaneOrg } from "./notification-lane-harness";
+
 export {
   ADMIN_URL,
   IN_MIGRATE_JOB,
@@ -14,6 +16,18 @@ export {
 } from "./notification-lane-harness";
 
 const DAY = 86_400;
+
+export async function retentionOrg(
+  db: pg.Client,
+  label: string,
+): Promise<LaneOrg> {
+  const org = await laneOrg(db, label, null);
+  await db.query("UPDATE public.profiles SET tenant_id = $2 WHERE id = $1", [
+    org.profile,
+    org.tenant,
+  ]);
+  return org;
+}
 
 export type DueOptions = { expiresIn?: number; createdIn?: number };
 

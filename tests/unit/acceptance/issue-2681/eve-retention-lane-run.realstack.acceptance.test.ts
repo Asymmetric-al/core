@@ -6,7 +6,7 @@ import {
   IN_MIGRATE_JOB,
   auditEvent,
   hold,
-  laneOrg,
+  retentionOrg,
   lifecycleOf,
   removeRetentionOrgs,
   replayArtifact,
@@ -70,8 +70,8 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     it("one run expires, in each organization, exactly the artifacts and records whose time ended and that no hold of their organization covers, removes no record of a held organization, and writes no lifecycle row without an organization", async () => {
-      const a = await laneOrg(db, "Run A", null);
-      const b = await laneOrg(db, "Run B", null);
+      const a = await retentionOrg(db, "Run A");
+      const b = await retentionOrg(db, "Run B");
       orgs.push(a, b);
 
       const artifactA = await replayArtifact(db, a);
