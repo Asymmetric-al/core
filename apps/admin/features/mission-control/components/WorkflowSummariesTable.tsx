@@ -40,6 +40,8 @@ import { Copy, SearchX, Workflow } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
+import type { WorkflowSummaryRowAnswer } from "@asym/api/admin/workflows/summaries-answers";
+
 export type WorkflowRunState =
   | "dispatching"
   | "processing"
@@ -49,21 +51,7 @@ export type WorkflowRunState =
   | "failed"
   | "dead_letter";
 
-export interface WorkflowSummaryRow {
-  dispatchRequestId: string;
-  productArea: string;
-  workflowName: string;
-  subjectType: string;
-  subjectId: string;
-  state: WorkflowRunState;
-  attempts: number;
-  lastErrorCode: string | null;
-  createdAt: string;
-  notification: {
-    level: "urgent" | "visible";
-    reason: string;
-  };
-}
+export type WorkflowSummaryRow = WorkflowSummaryRowAnswer;
 
 type StateTone = {
   variant: "secondary" | "info" | "warning" | "success" | "destructive";
@@ -307,12 +295,12 @@ function WorkflowRecordId({ id }: { id: string }) {
 
 /** A state the client does not know yet still renders, as itself. */
 export function workflowStateTone(state: string): StateTone {
-  return (
-    STATE_TONES[state as WorkflowRunState] ?? {
-      variant: "secondary",
-      label: state.replaceAll("_", " "),
-    }
-  );
+  return Object.hasOwn(STATE_TONES, state)
+    ? STATE_TONES[state as WorkflowRunState]
+    : {
+        variant: "secondary",
+        label: state.replaceAll("_", " "),
+      };
 }
 
 const WORKFLOW_LABELS: Record<string, string> = {

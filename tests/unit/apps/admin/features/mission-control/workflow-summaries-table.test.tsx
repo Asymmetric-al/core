@@ -60,6 +60,7 @@ function summary(
     attempts: 2,
     lastErrorCode: "workflow_dispatch_failed",
     createdAt: "2026-06-11T00:00:00.000Z",
+    dispatchedAt: null,
     notification: {
       level: "visible",
       reason: "Routine retryable failure; automatic recovery continues.",

@@ -228,6 +228,7 @@
     "./workflows/summaries": "./src/workflows/summaries.ts",
     "./workflows/notification-policy": "./src/workflows/notification-policy.ts",
     "./admin/workflows/summaries": "./src/admin/workflows/summaries.ts",
+    "./admin/workflows/summaries-answers": "./src/admin/workflows/summaries-answers.ts",
     "./admin/workflows/notification-policy": "./src/admin/workflows/notification-policy.ts",
     "./eve/admin-memory": "./src/eve/admin-memory/index.ts",
     "./eve/admin-memory/answer": "./src/eve/admin-memory/answer.ts",
