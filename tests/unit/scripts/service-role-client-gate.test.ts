@@ -28,7 +28,7 @@ const FACTORY = "@asym/database/supabase/admin";
 const OP = 'import { withOperation } from "../shared/with-operation";\n';
 const PLATFORM =
   'import { withPlatformOperation } from "../shared/with-operation";\n';
-const FILE = "packages/api/src/posts/index.ts";
+const FILE = "packages/api/src/profile/index.ts";
 const lines = (text: string, file = "packages/api/src/admin/x.ts") =>
   scanSource(file, text).sites.map((s: { kind: string; line: number }) =>
     [s.kind, s.line].join(":"),
@@ -576,7 +576,7 @@ describe("evaluateServiceRoleClientGate", () => {
     );
     expect(result.failures).toEqual([
       expect.stringMatching(
-        /^REEXPORT admin_client .*posts\/index\.ts:1: .*never allowlisted/,
+        /^REEXPORT admin_client .*profile\/index\.ts:1: .*never allowlisted/,
       ),
     ]);
   });
