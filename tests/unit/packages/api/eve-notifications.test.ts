@@ -482,7 +482,7 @@ describe("Eve operator notifications", () => {
         } as unknown as AdminSupabaseClient,
         dependencies: { fetchDiscord },
       });
-    return { deliver, fetchDiscord, insertAudit, rpc };
+    return { consultPolicy, deliver, fetchDiscord, insertAudit, rpc };
   }
 
   it("item 5: a record claimed one second before its deadline whose delivery starts two seconds later is not sent: the database's answer and a monotonic clock decide, and it ends as today's deadline-passed outcome", async () => {
@@ -532,6 +532,48 @@ describe("Eve operator notifications", () => {
     expect(run.rpc.mock.calls.at(-1)![1]).toMatchObject({
       p_status: "delivered",
     });
+  });
+
+  it("item 5: a record whose time runs out while its policy is consulted is not sent: the time left is measured again just before the send", async () => {
+    const run = discordDelivery({
+      secondsLeft: 1,
+      measuredFromMs: performance.now(),
+    });
+    const monotonic = performance.now.bind(performance);
+    let elapsed = 0;
+    const spy = vi
+      .spyOn(performance, "now")
+      .mockImplementation(() => monotonic() + elapsed);
+    run.consultPolicy.mockImplementation(async () => {
+      elapsed += 2_000;
+      return {
+        actionId: "engineering.notification.deliver",
+        decision: "allow",
+        reason: "operational_policy_allowed",
+        trustZone: "engineering",
+        writeClass: "operational",
+      };
+    });
+    try {
+      await run.deliver();
+    } finally {
+      spy.mockRestore();
+    }
+
+    expect(run.consultPolicy).toHaveBeenCalledTimes(1);
+    expect(run.fetchDiscord).not.toHaveBeenCalled();
+    expect(run.rpc).toHaveBeenCalledTimes(1);
+    expect(run.rpc.mock.calls[0]![1]).toMatchObject({
+      p_status: "cancelled",
+      p_provider_response_class: "policy_suppressed",
+      p_retry_delay_seconds: null,
+    });
+    expect(run.insertAudit.mock.calls.at(-1)![0]).toEqual(
+      expect.objectContaining({ action: "notification.delivery_suppressed" }),
+    );
+    expect(JSON.stringify(run.insertAudit.mock.calls.at(-1)![0])).toContain(
+      "notification_expired",
+    );
   });
 
   it("item 5: a record whose time left was never answered is not sent and not completed", async () => {
