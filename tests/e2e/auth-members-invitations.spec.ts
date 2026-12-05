@@ -11,6 +11,7 @@ import {
   type AuthMailEnv,
 } from "./helpers/auth-mail";
 import { coreMailFor, pressCoreLink } from "./helpers/auth-mail-core";
+import { readBrowserStores } from "./helpers/browser-stores";
 import { proveStaffPassword } from "./helpers/staff-proof";
 import { withOwner } from "./helpers/request-scope-reads";
 import { DOORWAY_HEADERS } from "../../packages/api/src/auth/doorway-page";
@@ -415,13 +416,9 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
       }),
     ).toBeVisible();
     const reloadedHtml = await page.content();
-    const clientStorage = await page.evaluate(() =>
-      JSON.stringify({
-        local: { ...window.localStorage },
-        session: { ...window.sessionStorage },
-        cookies: document.cookie,
-      }),
-    );
+    const stores = await page.evaluate(readBrowserStores);
+    expect(stores.unreadable, "every browser store was read").toEqual([]);
+    const clientStorage = JSON.stringify(stores);
     const consoleBlob = adminConsoleLogs.join("\n");
     for (const secret of issuedSecrets) {
       expect(reloadedHtml).not.toContain(secret);
@@ -437,10 +434,15 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
           redirect: "manual",
         });
         expect(res.status, `${method} ${origin}${sent.path}`).toBe(200);
-        expect(res.headers.get("cache-control")).toBe(
-          DOORWAY_HEADERS["Cache-Control"],
-        );
-        expect(res.headers.get("referrer-policy")).toBe("no-referrer");
+        for (const name of [
+          "Cache-Control",
+          "CDN-Cache-Control",
+          "Vercel-CDN-Cache-Control",
+          "Referrer-Policy",
+        ])
+          expect(res.headers.get(name), `${method} ${name}`).toBe(
+            DOORWAY_HEADERS[name],
+          );
       }
       expect(
         await linkStatus(stack, sent.path),
