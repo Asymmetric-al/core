@@ -5,6 +5,13 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { protectedLinkFixtures } from "./protected-links-fixtures";
 
+import type * as EmailChangeRequest from "../../../../packages/api/src/auth/email-change-request";
+import type * as InvitationLink from "../../../../packages/api/src/auth/invitation-link";
+import type * as RecoveryRequest from "../../../../packages/api/src/auth/recovery-request";
+import type * as RegistrationRequest from "../../../../packages/api/src/auth/registration-request";
+import type * as SignInAnswers from "../../../../packages/api/src/auth/sign-in-answers";
+import type * as ServerClient from "@asym/database/supabase/server";
+
 const API = process.env.N4_SIGN_IN_IT_URL ?? "";
 const ANON = process.env.N4_SIGN_IN_IT_ANON_KEY ?? "";
 const SERVICE = process.env.N4_SIGN_IN_IT_SERVICE_KEY ?? "";
@@ -111,20 +118,13 @@ describe.skipIf(!READY)(
       DB_URL.replace("postgresql://postgres:", "postgresql://supabase_admin:"),
       "n4-unsent",
     );
-    let accountKey: (email: string) => string;
-    let issueRecovery: (request: Record<string, unknown>) => Promise<string>;
-    let register: (request: Request) => Promise<Response>;
-    let registrationSent: unknown;
-    let mailInvitation: (delivery: Record<string, unknown>) => Promise<string>;
-    let askChange: (request: Request) => Promise<Response>;
-    let serverClient: () => Promise<{
-      auth: {
-        signInWithPassword(credentials: {
-          email: string;
-          password: string;
-        }): Promise<{ error: unknown }>;
-      };
-    }>;
+    let accountKey: typeof SignInAnswers.signInAccountKey;
+    let issueRecovery: typeof RecoveryRequest.issueRecoveryLink;
+    let register: typeof RegistrationRequest.POST;
+    let registrationSent: typeof RegistrationRequest.REGISTRATION_SENT;
+    let mailInvitation: typeof InvitationLink.mailInvitationLink;
+    let askChange: typeof EmailChangeRequest.POST;
+    let serverClient: typeof ServerClient.createClient;
 
     beforeAll(async () => {
       vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", API);
@@ -144,25 +144,15 @@ describe.skipIf(!READY)(
       ({ signInAccountKey: accountKey } =
         await import("../../../../packages/api/src/auth/sign-in-answers"));
       ({ issueRecoveryLink: issueRecovery } =
-        (await import("../../../../packages/api/src/auth/recovery-request")) as unknown as {
-          issueRecoveryLink: (
-            request: Record<string, unknown>,
-          ) => Promise<string>;
-        });
+        await import("../../../../packages/api/src/auth/recovery-request"));
       ({ POST: register, REGISTRATION_SENT: registrationSent } =
         await import("../../../../packages/api/src/auth/registration-request"));
       ({ mailInvitationLink: mailInvitation } =
-        (await import("../../../../packages/api/src/auth/invitation-link")) as unknown as {
-          mailInvitationLink: (
-            delivery: Record<string, unknown>,
-          ) => Promise<string>;
-        });
+        await import("../../../../packages/api/src/auth/invitation-link"));
       ({ POST: askChange } =
         await import("../../../../packages/api/src/auth/email-change-request"));
       ({ createClient: serverClient } =
-        (await import("@asym/database/supabase/server")) as unknown as {
-          createClient: typeof serverClient;
-        });
+        await import("@asym/database/supabase/server"));
     });
 
     afterAll(async () => {
@@ -223,7 +213,7 @@ describe.skipIf(!READY)(
     ) {
       const jar = new Map<string, string>();
       h.jar = jar;
-      const client = await serverClient();
+      const client = await serverClient(null);
       expect((await client.auth.signInWithPassword(person)).error).toBeNull();
       vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
       const address = visitor();
@@ -290,6 +280,9 @@ describe.skipIf(!READY)(
         return outcome;
       },
       async recovery(email) {
+        const site = f.sites[f.tenantA];
+        if (!site)
+          throw new Error("the fixture holds no Site for organization A");
         const address = visitor();
         f.trackWindowKey(accountKey(email));
         f.trackWindowKey(address);
@@ -297,7 +290,7 @@ describe.skipIf(!READY)(
         return issueRecovery({
           email,
           tenantId: f.tenantA,
-          anchor: { site: f.sites[f.tenantA] },
+          anchor: { site },
           surface: "staff",
           basePath: "",
           address,
