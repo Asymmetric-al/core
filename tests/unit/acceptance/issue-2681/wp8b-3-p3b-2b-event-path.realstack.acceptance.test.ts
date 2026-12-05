@@ -705,7 +705,7 @@ describe.skipIf(!ADMIN_URL)(
           tenant_id: legacy.tenant,
           event_type: "email.bounced",
           bounce_type: "Permanent",
-          bounce_reason: "550 5.1.1 <[address]> see [link]",
+          bounce_reason: "Permanent 550 5.1.1",
           ...CLEAN,
         }),
       ]);
@@ -737,7 +737,7 @@ describe.skipIf(!ADMIN_URL)(
       expect(await eventsOf(owner.tenant)).toBe(0);
     });
 
-    it("an older build's direct insert for a receipt's message is refused, and the owner's insert keeps the bounce type and its text without the address or a link, and nothing else of the address", async () => {
+    it("an older build's direct insert for a receipt's message is refused, and the owner's insert keeps the bounce type and only the SMTP codes of its text, and nothing else of the address", async () => {
       const s = await side("OlderInsert");
       const sent = await receipt(s);
       const event = {
@@ -771,7 +771,7 @@ describe.skipIf(!ADMIN_URL)(
       expect(await eventRows(sent.messageId)).toEqual([
         expect.objectContaining({
           bounce_type: "Permanent",
-          bounce_reason: "550 <[address]> see [link]",
+          bounce_reason: "550",
           ...CLEAN,
         }),
       ]);

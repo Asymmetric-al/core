@@ -922,6 +922,7 @@ describe("api/email/webhooks/resend", () => {
       applyEventMock.mock.calls[0]?.[1] as { p_event: Record<string, unknown> }
     ).p_event;
     expect(Object.keys(sent).sort()).toEqual([
+      "bounce_sub_type",
       "bounce_type",
       "event_id",
       "legacy_event_id",

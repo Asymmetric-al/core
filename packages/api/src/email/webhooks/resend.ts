@@ -361,8 +361,17 @@ async function applyOutboundEvent(
       legacy_event_id: input.olderEventId,
       recipients: eventRecipients(eventData),
       bounce_type: asString(bounce.type) ?? asString(eventData.type),
+      bounce_sub_type: asString(bounce.subType),
       reason: withoutAddress(
-        asString(bounce.message) ?? asString(eventData.reason),
+        asString(bounce.message) ??
+          (Array.isArray(bounce.diagnosticCode)
+            ? asString(
+                bounce.diagnosticCode
+                  .filter((code): code is string => typeof code === "string")
+                  .join(" "),
+              )
+            : null) ??
+          asString(eventData.reason),
       ),
     },
     context,

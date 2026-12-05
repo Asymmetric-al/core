@@ -114,27 +114,35 @@ ALTER TABLE private.mail_event_holds ENABLE ROW LEVEL SECURITY;
 ALTER TABLE private.mail_event_holds FORCE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE private.mail_event_holds FROM PUBLIC, anon, authenticated, service_role;
 
-CREATE FUNCTION private.mail_text_without_address(p_text TEXT)
+CREATE FUNCTION private.mail_reason_tokens(p_text TEXT)
 RETURNS TEXT
 LANGUAGE sql
 IMMUTABLE
 SET search_path = ''
 AS $$
-  SELECT pg_catalog.regexp_replace(
-    pg_catalog.regexp_replace(
-      p_text,
-      '[a-z][a-z0-9+.-]*://[^[:space:]<>"'']+|[^[:space:]<>"'']*/auth/link/[^[:space:]<>"'']+',
-      '[link]',
-      'gi'
-    ),
-    '(?:"(?:[^"\\\r\n]|\\.)*"|[^][:space:]<>"(),;:[]+)(?:@|%(?:25)?40)(?:\[[^][:space:]]*\]|[^][:space:]<>"''(),;:[]+)',
-    '[address]',
-    'g'
-  );
+  SELECT pg_catalog.string_agg(k.token, ' ' ORDER BY k.first)
+    FROM (
+      SELECT w.token, pg_catalog.min(w.n) AS first
+        FROM (
+          SELECT pg_catalog.btrim(p.part, '.') AS token, p.n
+            FROM pg_catalog.regexp_split_to_table(
+                   COALESCE(p_text, ''), '[^0-9A-Za-z.]+'
+                 ) WITH ORDINALITY AS p(part, n)
+        ) AS w
+       WHERE w.token IN (
+               'Permanent', 'Transient', 'Temporary', 'Undetermined',
+               'General', 'NoEmail', 'Suppressed', 'OnAccountSuppressionList',
+               'MailboxFull', 'MessageTooLarge', 'ContentRejected',
+               'AttachmentRejected', 'MessageRejected'
+             )
+          OR w.token ~ '^[245][0-9]{2}$'
+          OR w.token ~ '^[245]\.[0-9]{1,3}\.[0-9]{1,3}$'
+       GROUP BY w.token
+    ) AS k;
 $$;
 
-ALTER FUNCTION private.mail_text_without_address(TEXT) OWNER TO postgres;
-REVOKE ALL ON FUNCTION private.mail_text_without_address(TEXT) FROM PUBLIC, anon, authenticated, service_role;
+ALTER FUNCTION private.mail_reason_tokens(TEXT) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.mail_reason_tokens(TEXT) FROM PUBLIC, anon, authenticated, service_role;
 
 CREATE FUNCTION private.email_events_keep_no_address()
 RETURNS TRIGGER
@@ -161,11 +169,15 @@ BEGIN
   NEW.user_agent := NULL;
   NEW.ip_address := NULL;
   NEW.raw_event := '{}'::JSONB;
+  NEW.campaign_id := NULL;
   IF NOT v_carried OR pg_catalog.starts_with(COALESCE(v_purpose, ''), 'auth_') THEN
     NEW.bounce_type := NULL;
     NEW.bounce_reason := NULL;
   ELSE
-    NEW.bounce_reason := private.mail_text_without_address(NEW.bounce_reason);
+    IF NEW.bounce_type NOT IN ('Permanent', 'Transient', 'Temporary', 'Undetermined') THEN
+      NEW.bounce_type := NULL;
+    END IF;
+    NEW.bounce_reason := private.mail_reason_tokens(NEW.bounce_reason);
   END IF;
   RETURN NEW;
 END;
@@ -227,6 +239,9 @@ BEGIN
         USING ERRCODE = '22023';
     END IF;
   END IF;
+  IF TG_OP = 'INSERT' OR NEW.reason IS DISTINCT FROM OLD.reason THEN
+    NEW.reason := private.mail_reason_tokens(NEW.reason);
+  END IF;
   RETURN NEW;
 END;
 $$;
@@ -235,7 +250,7 @@ ALTER FUNCTION private.email_suppressions_normal_form() OWNER TO postgres;
 REVOKE ALL ON FUNCTION private.email_suppressions_normal_form() FROM PUBLIC, anon, authenticated, service_role;
 
 CREATE TRIGGER email_suppressions_normal_form
-  BEFORE INSERT OR UPDATE OF email ON public.email_suppressions
+  BEFORE INSERT OR UPDATE OF email, reason ON public.email_suppressions
   FOR EACH ROW EXECUTE FUNCTION private.email_suppressions_normal_form();
 
 CREATE OR REPLACE FUNCTION public.mail_delivery_apply_event(
@@ -257,7 +272,9 @@ DECLARE
     NULLIF(p_event->>'occurred_at', '')::TIMESTAMPTZ,
     pg_catalog.clock_timestamp()
   );
-  v_reason TEXT := private.mail_text_without_address(NULLIF(p_event->>'reason', ''));
+  v_reason TEXT := private.mail_reason_tokens(pg_catalog.concat_ws(' ',
+    p_event->>'bounce_type', p_event->>'bounce_sub_type', p_event->>'reason'
+  ));
   v_recipients TEXT[];
   v_row public.email_send_logs%ROWTYPE;
   v_sign_in BOOLEAN;

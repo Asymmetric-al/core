@@ -95,6 +95,7 @@ DECLARE
   v_done INTEGER;
   v_events BIGINT := 0;
   v_test_sends BIGINT := 0;
+  v_event_errors BIGINT := 0;
   v_locked BIGINT := 0;
   v_failed BIGINT := 0;
   v_sqlstate TEXT;
@@ -125,7 +126,9 @@ BEGIN
              OR e.click_url IS NOT NULL
              OR e.user_agent IS NOT NULL
              OR e.ip_address IS NOT NULL
-             OR e.bounce_reason IS DISTINCT FROM private.mail_text_without_address(e.bounce_reason))
+             OR e.campaign_id IS NOT NULL
+             OR e.bounce_type NOT IN ('Permanent', 'Transient', 'Temporary', 'Undetermined')
+             OR e.bounce_reason IS DISTINCT FROM private.mail_reason_tokens(e.bounce_reason))
          ORDER BY e.id
          LIMIT v_rows
       ) AS x;
@@ -196,10 +199,48 @@ BEGIN
     END IF;
     SELECT pg_catalog.array_agg(x.id ORDER BY x.id) INTO v_ids
       FROM (
+        SELECT l.id
+          FROM public.email_send_logs AS l
+         WHERE (v_last IS NULL OR l.id > v_last)
+           AND l.error_code IN ('email.bounced', 'email.complained', 'email.suppressed')
+           AND l.error_message IS DISTINCT FROM private.mail_reason_tokens(l.error_message)
+         ORDER BY l.id
+         LIMIT v_rows
+      ) AS x;
+    EXIT WHEN v_ids IS NULL;
+    v_last := v_ids[pg_catalog.cardinality(v_ids)];
+    BEGIN
+      UPDATE public.email_send_logs AS l
+         SET error_message = private.mail_reason_tokens(l.error_message)
+       WHERE l.id IN (
+         SELECT y.id FROM public.email_send_logs AS y
+          WHERE y.id = ANY (v_ids)
+            FOR UPDATE SKIP LOCKED
+       );
+      GET DIAGNOSTICS v_done = ROW_COUNT;
+      v_event_errors := v_event_errors + v_done;
+      v_locked := v_locked + pg_catalog.cardinality(v_ids) - v_done;
+    EXCEPTION
+      WHEN OTHERS OR query_canceled THEN
+        v_failed := v_failed + pg_catalog.cardinality(v_ids);
+        v_sqlstate := SQLSTATE;
+    END;
+  END LOOP;
+
+  v_last := NULL;
+  LOOP
+    EXIT WHEN v_timed_out;
+    IF pg_catalog.clock_timestamp() >= v_until THEN
+      v_timed_out := true;
+      EXIT;
+    END IF;
+    SELECT pg_catalog.array_agg(x.id ORDER BY x.id) INTO v_ids
+      FROM (
         SELECT s.id
           FROM public.email_suppressions AS s
          WHERE (v_last IS NULL OR s.id > v_last)
-           AND s.email IS DISTINCT FROM public.normalize_email(private.mail_bare_address(s.email))
+           AND (s.email IS DISTINCT FROM public.normalize_email(private.mail_bare_address(s.email))
+             OR s.reason IS DISTINCT FROM private.mail_reason_tokens(s.reason))
          ORDER BY s.id
          LIMIT v_rows
       ) AS x;
@@ -220,6 +261,9 @@ BEGIN
         v_done := v_done + 1;
         v_key := public.normalize_email(private.mail_bare_address(v_suppression.email));
         IF v_key IS NULL THEN
+          UPDATE public.email_suppressions AS s
+             SET reason = private.mail_reason_tokens(s.reason)
+           WHERE s.id = v_suppression.id;
           v_batch_left := v_batch_left + 1;
         ELSIF EXISTS (
           SELECT 1 FROM public.email_suppressions AS o
@@ -233,7 +277,8 @@ BEGIN
           v_batch_merged := v_batch_merged + 1;
         ELSE
           UPDATE public.email_suppressions AS s
-             SET email = v_key
+             SET email = v_key,
+                 reason = private.mail_reason_tokens(s.reason)
            WHERE s.id = v_suppression.id;
           v_batch_rewritten := v_batch_rewritten + 1;
         END IF;
@@ -260,6 +305,7 @@ BEGIN
     'done', NOT v_timed_out AND v_locked = 0 AND v_failed = 0,
     'events', v_events,
     'test_sends', v_test_sends,
+    'event_errors', v_event_errors,
     'suppressions_rewritten', v_rewritten,
     'suppressions_merged', v_merged,
     'suppressions_left', v_left,
