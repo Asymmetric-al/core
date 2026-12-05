@@ -494,32 +494,13 @@ $$;
 DROP FUNCTION public.check_signed_in_repeat_gift(TEXT, TEXT, TEXT, JSONB, BIGINT, UUID, JSONB);
 DROP FUNCTION public.begin_checked_line_gift(TEXT, TEXT, TEXT, JSONB, BIGINT, TEXT, BOOLEAN, TEXT, JSONB, JSONB, UUID, TEXT);
 
-CREATE FUNCTION pg_temp.replace_once(p_signature regprocedure, p_old text, p_new text)
-RETURNS void LANGUAGE plpgsql AS $replace$
-DECLARE
-  v_definition text;
-  v_count integer;
-BEGIN
-  SELECT pg_catalog.pg_get_functiondef(p.oid) INTO STRICT v_definition
-    FROM pg_catalog.pg_proc p
-   WHERE p.oid = p_signature
-     AND p.prosecdef
-     AND p.proowner = 'tenant_guard'::regrole;
-  v_count := (pg_catalog.length(v_definition) - pg_catalog.length(pg_catalog.replace(v_definition, p_old, '')))
-             / pg_catalog.length(p_old);
-  IF v_count <> 1 THEN
-    RAISE EXCEPTION 'n5_2_pr2: % holds the replaced text % times, not once', p_signature, v_count;
-  END IF;
-  EXECUTE pg_catalog.replace(v_definition, p_old, p_new);
-END;
-$replace$;
-
 GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
 SET LOCAL ROLE tenant_guard;
 
-SELECT pg_temp.replace_once(
-  'tenant_guard.begin_line_gift(uuid,text,text,text,jsonb,bigint,text,boolean,text,jsonb,jsonb,uuid)'::regprocedure,
-  $old$    IF p_actor IS NOT NULL THEN
+DO $replace$
+DECLARE
+  v_signature CONSTANT regprocedure := 'tenant_guard.begin_line_gift(uuid,text,text,text,jsonb,bigint,text,boolean,text,jsonb,jsonb,uuid)';
+  v_old CONSTANT text := $old$    IF p_actor IS NOT NULL THEN
       PERFORM 1
          FROM public.donor_portal_hosts AS h
         WHERE h.tenant_id = p_tenant_id
@@ -535,17 +516,31 @@ SELECT pg_temp.replace_once(
           USING ERRCODE = '22023',
                 DETAIL = 'A signed-in gift names the verified signed-in giver.';
       END IF;
-    END IF;$old$,
-  $new$    IF p_actor IS NOT NULL THEN
+    END IF;$old$;
+  v_new CONSTANT text := $new$    IF p_actor IS NOT NULL THEN
       RAISE EXCEPTION 'actor_not_admitted'
         USING ERRCODE = '22023',
               DETAIL = 'A gift on a Site''s name is a guest''s; a signed-in gift is given on Core by its designation.';
-    END IF;$new$
-);
+    END IF;$new$;
+  v_definition text;
+BEGIN
+  SELECT pg_catalog.pg_get_functiondef(p.oid) INTO STRICT v_definition
+    FROM pg_catalog.pg_proc AS p
+   WHERE p.oid = v_signature
+     AND p.prosecdef
+     AND p.proowner = 'tenant_guard'::regrole;
+  IF (pg_catalog.length(v_definition) - pg_catalog.length(pg_catalog.replace(v_definition, v_old, '')))
+     / pg_catalog.length(v_old) <> 1 THEN
+    RAISE EXCEPTION 'n5_2_pr2: % does not hold the replaced text exactly once', v_signature;
+  END IF;
+  EXECUTE pg_catalog.replace(v_definition, v_old, v_new);
+END
+$replace$;
 
-SELECT pg_temp.replace_once(
-  'tenant_guard.begin_line_gift(uuid,text,text,text,jsonb,bigint,text,boolean,text,jsonb,jsonb,uuid)'::regprocedure,
-  $old$  ELSIF p_entry_surface = 'donor_account' THEN
+DO $replace$
+DECLARE
+  v_signature CONSTANT regprocedure := 'tenant_guard.begin_line_gift(uuid,text,text,text,jsonb,bigint,text,boolean,text,jsonb,jsonb,uuid)';
+  v_old CONSTANT text := $old$  ELSIF p_entry_surface = 'donor_account' THEN
     PERFORM 1
        FROM public.donor_portal_hosts AS h
       WHERE h.tenant_id = p_tenant_id
@@ -568,8 +563,8 @@ SELECT pg_temp.replace_once(
       RAISE EXCEPTION 'actor_required'
         USING ERRCODE = '22023',
               DETAIL = 'An account-area gift names the verified signed-in giver.';
-    END IF;$old$,
-  $new$  ELSIF p_entry_surface = 'donor_account' THEN
+    END IF;$old$;
+  v_new CONSTANT text := $new$  ELSIF p_entry_surface = 'donor_account' THEN
     IF (v_actor_user IS NOT NULL AND v_actor_confirmed IS NOT NULL) IS NOT TRUE THEN
       RAISE EXCEPTION 'actor_required'
         USING ERRCODE = '22023',
@@ -579,21 +574,49 @@ SELECT pg_temp.replace_once(
       RAISE EXCEPTION 'donor_assignment_required'
         USING ERRCODE = '42501',
               DETAIL = 'A signed-in gift needs a live donor assignment in the designation''s organization.';
-    END IF;$new$
-);
-
-SELECT pg_temp.replace_once(
-  'tenant_guard.check_signed_in_repeat_gift(uuid,text,text,jsonb,bigint,uuid,jsonb)'::regprocedure,
-  $old$      AND p_entry_surface IN ('website', 'donor_account')$old$,
-  $new$      AND p_entry_surface = 'donor_account'$new$
-);
-
-SELECT pg_temp.replace_once(
-  'tenant_guard.check_signed_in_repeat_gift(uuid,text,text,jsonb,bigint,uuid,jsonb)'::regprocedure,
-  $old$            DETAIL = 'Each line names one fund or worker and a whole number of cents above zero.';
+    END IF;$new$;
+  v_definition text;
+BEGIN
+  SELECT pg_catalog.pg_get_functiondef(p.oid) INTO STRICT v_definition
+    FROM pg_catalog.pg_proc AS p
+   WHERE p.oid = v_signature
+     AND p.prosecdef
+     AND p.proowner = 'tenant_guard'::regrole;
+  IF (pg_catalog.length(v_definition) - pg_catalog.length(pg_catalog.replace(v_definition, v_old, '')))
+     / pg_catalog.length(v_old) <> 1 THEN
+    RAISE EXCEPTION 'n5_2_pr2: % does not hold the replaced text exactly once', v_signature;
   END IF;
-$old$,
-  $new$            DETAIL = 'Each line names one fund or worker and a whole number of cents above zero.';
+  EXECUTE pg_catalog.replace(v_definition, v_old, v_new);
+END
+$replace$;
+
+DO $replace$
+DECLARE
+  v_signature CONSTANT regprocedure := 'tenant_guard.check_signed_in_repeat_gift(uuid,text,text,jsonb,bigint,uuid,jsonb)';
+  v_old CONSTANT text := $old$      AND p_entry_surface IN ('website', 'donor_account')$old$;
+  v_new CONSTANT text := $new$      AND p_entry_surface = 'donor_account'$new$;
+  v_definition text;
+BEGIN
+  SELECT pg_catalog.pg_get_functiondef(p.oid) INTO STRICT v_definition
+    FROM pg_catalog.pg_proc AS p
+   WHERE p.oid = v_signature
+     AND p.prosecdef
+     AND p.proowner = 'tenant_guard'::regrole;
+  IF (pg_catalog.length(v_definition) - pg_catalog.length(pg_catalog.replace(v_definition, v_old, '')))
+     / pg_catalog.length(v_old) <> 1 THEN
+    RAISE EXCEPTION 'n5_2_pr2: % does not hold the replaced text exactly once', v_signature;
+  END IF;
+  EXECUTE pg_catalog.replace(v_definition, v_old, v_new);
+END
+$replace$;
+
+DO $replace$
+DECLARE
+  v_signature CONSTANT regprocedure := 'tenant_guard.check_signed_in_repeat_gift(uuid,text,text,jsonb,bigint,uuid,jsonb)';
+  v_old CONSTANT text := $old$            DETAIL = 'Each line names one fund or worker and a whole number of cents above zero.';
+  END IF;
+$old$;
+  v_new CONSTANT text := $new$            DETAIL = 'Each line names one fund or worker and a whole number of cents above zero.';
   END IF;
 
   IF private.lock_donor_assignment(p_tenant_id, p_user_id) IS NOT TRUE THEN
@@ -601,15 +624,29 @@ $old$,
       USING ERRCODE = '42501',
             DETAIL = 'A signed-in gift needs a live donor assignment in the designation''s organization.';
   END IF;
-$new$
-);
-
-SELECT pg_temp.replace_once(
-  'tenant_guard.begin_checked_line_gift(uuid,text,text,text,jsonb,bigint,text,boolean,text,jsonb,jsonb,uuid,text)'::regprocedure,
-  $old$            DETAIL = 'A checked gift names the verified signed-in giver and a client key.';
+$new$;
+  v_definition text;
+BEGIN
+  SELECT pg_catalog.pg_get_functiondef(p.oid) INTO STRICT v_definition
+    FROM pg_catalog.pg_proc AS p
+   WHERE p.oid = v_signature
+     AND p.prosecdef
+     AND p.proowner = 'tenant_guard'::regrole;
+  IF (pg_catalog.length(v_definition) - pg_catalog.length(pg_catalog.replace(v_definition, v_old, '')))
+     / pg_catalog.length(v_old) <> 1 THEN
+    RAISE EXCEPTION 'n5_2_pr2: % does not hold the replaced text exactly once', v_signature;
   END IF;
-$old$,
-  $new$            DETAIL = 'A checked gift names the verified signed-in giver and a client key.';
+  EXECUTE pg_catalog.replace(v_definition, v_old, v_new);
+END
+$replace$;
+
+DO $replace$
+DECLARE
+  v_signature CONSTANT regprocedure := 'tenant_guard.begin_checked_line_gift(uuid,text,text,text,jsonb,bigint,text,boolean,text,jsonb,jsonb,uuid,text)';
+  v_old CONSTANT text := $old$            DETAIL = 'A checked gift names the verified signed-in giver and a client key.';
+  END IF;
+$old$;
+  v_new CONSTANT text := $new$            DETAIL = 'A checked gift names the verified signed-in giver and a client key.';
   END IF;
 
   IF p_entry_surface IS DISTINCT FROM 'donor_account' THEN
@@ -629,8 +666,21 @@ $old$,
       USING ERRCODE = '42501',
             DETAIL = 'A signed-in gift needs a live donor assignment in the designation''s organization.';
   END IF;
-$new$
-);
+$new$;
+  v_definition text;
+BEGIN
+  SELECT pg_catalog.pg_get_functiondef(p.oid) INTO STRICT v_definition
+    FROM pg_catalog.pg_proc AS p
+   WHERE p.oid = v_signature
+     AND p.prosecdef
+     AND p.proowner = 'tenant_guard'::regrole;
+  IF (pg_catalog.length(v_definition) - pg_catalog.length(pg_catalog.replace(v_definition, v_old, '')))
+     / pg_catalog.length(v_old) <> 1 THEN
+    RAISE EXCEPTION 'n5_2_pr2: % does not hold the replaced text exactly once', v_signature;
+  END IF;
+  EXECUTE pg_catalog.replace(v_definition, v_old, v_new);
+END
+$replace$;
 
 CREATE FUNCTION tenant_guard.signed_in_gift(
   p_tenant_id UUID,
@@ -645,7 +695,7 @@ SECURITY DEFINER
 SET search_path = ''
 AS $$
 DECLARE
-  v_uuid CONSTANT TEXT := '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$';
+  v_uuid TEXT;
   v_fund UUID;
   v_worker UUID;
   v_site UUID;
@@ -658,6 +708,7 @@ DECLARE
   v_config RECORD;
 BEGIN
   PERFORM tenant_guard.enter(p_tenant_id);
+  v_uuid := '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$';
 
   IF pg_catalog.current_setting('transaction_isolation') <> 'read committed' THEN
     RAISE EXCEPTION 'read_committed_required'
