@@ -50,16 +50,38 @@ describe.skipIf(!ADMIN_URL)(
       sides.push(made);
       return made;
     };
-    const staffSend = (s: MailSide, deps: ReturnType<typeof mailDeps>) =>
+    const observeSettles = () => {
+      const client = serviceClient(ADMIN_URL);
+      const settles: unknown[] = [];
+      return {
+        settles,
+        client: {
+          from: client.from,
+          rpc: async (name: string, params: Record<string, unknown> = {}) => {
+            const result = await client.rpc(name, params);
+            if (name === "mail_delivery_settle") settles.push(result.data);
+            return result;
+          },
+        },
+      };
+    };
+    const staffSend = (
+      s: MailSide,
+      deps: ReturnType<typeof mailDeps>,
+      client = serviceClient(ADMIN_URL),
+    ) =>
       sendStagedGiftReceipt({
-        supabaseAdmin: serviceClient(ADMIN_URL) as never,
+        supabaseAdmin: client as never,
         tenantId: s.tenant,
         stagedGiftId: s.gift,
         mail: deps,
       });
-    const mailPart = (deps: ReturnType<typeof mailDeps>) =>
+    const mailPart = (
+      deps: ReturnType<typeof mailDeps>,
+      client = serviceClient(ADMIN_URL),
+    ) =>
       runMailPart({
-        supabaseAdmin: serviceClient(ADMIN_URL) as never,
+        supabaseAdmin: client as never,
         deps,
         limit: 200,
       });
@@ -826,6 +848,7 @@ describe.skipIf(!ADMIN_URL)(
 
       it("a settle answers only for the claim that made its call: a refusal that comes back after the take-up called again does not end the record", async () => {
         const s = await side("Bound");
+        const observed = observeSettles();
         const taken = provider([noAnswer()]);
         const late = provider([
           async () => {
@@ -834,11 +857,19 @@ describe.skipIf(!ADMIN_URL)(
               "UPDATE public.email_send_logs SET claimed_at = pg_catalog.clock_timestamp() - INTERVAL '30 minutes' WHERE id = $1",
               [record!.id],
             );
-            await mailPart(mailDeps(ADMIN_URL, taken.send));
+            await mailPart(mailDeps(ADMIN_URL, taken.send), observed.client);
             return refused(422);
           },
         ]);
-        const answer = await staffSend(s, mailDeps(ADMIN_URL, late.send));
+        const answer = await staffSend(
+          s,
+          mailDeps(ADMIN_URL, late.send),
+          observed.client,
+        );
+        expect(observed.settles).toEqual([
+          expect.objectContaining({ current_claim: true }),
+          expect.objectContaining({ current_claim: false }),
+        ]);
         expect(callsFor(late, s)).toHaveLength(1);
         expect(callsFor(taken, s)).toHaveLength(1);
         expect(answer.status).toBe("in_progress");
@@ -848,11 +879,17 @@ describe.skipIf(!ADMIN_URL)(
         expect((await giftReceipt(db, s.gift)).receipt_status).toBe("pending");
       });
 
-      it.each(["refusal", "same message id", "different message id"] as const)(
+      it.each([
+        "refusal",
+        "lost answer",
+        "same message id",
+        "different message id",
+      ] as const)(
         "after a late success is kept, the newer claim's %s preserves the delivery and gift",
         async (reply) => {
           const s = await side("LateSuccess");
           const first = accepted();
+          const observed = observeSettles();
           const entered = Promise.withResolvers<void>();
           const release = Promise.withResolvers<ReturnType<typeof accepted>>();
           const newer = provider([
@@ -866,7 +903,10 @@ describe.skipIf(!ADMIN_URL)(
             async () => {
               const [record] = await firstReceipts(s);
               await age(record!.id, "submitting", 30);
-              takeUp = mailPart(mailDeps(ADMIN_URL, newer.send));
+              takeUp = mailPart(
+                mailDeps(ADMIN_URL, newer.send),
+                observed.client,
+              );
               await Promise.race([
                 entered.promise,
                 takeUp.then(() => {
@@ -877,7 +917,11 @@ describe.skipIf(!ADMIN_URL)(
             },
           ]);
           try {
-            await staffSend(s, mailDeps(ADMIN_URL, older.send));
+            await staffSend(
+              s,
+              mailDeps(ADMIN_URL, older.send),
+              observed.client,
+            );
             const delivery = await firstReceipts(s);
             const gift = await giftReceipt(db, s.gift);
             expect(delivery).toEqual([
@@ -894,11 +938,17 @@ describe.skipIf(!ADMIN_URL)(
             release.resolve(
               reply === "refusal"
                 ? refused()
-                : reply === "same message id"
-                  ? first
-                  : accepted(),
+                : reply === "lost answer"
+                  ? noAnswer()
+                  : reply === "same message id"
+                    ? first
+                    : accepted(),
             );
             await takeUp;
+            expect(observed.settles).toEqual([
+              expect.objectContaining({ current_claim: false, status: "sent" }),
+              expect.objectContaining({ current_claim: true, status: "sent" }),
+            ]);
             expect(await firstReceipts(s)).toEqual(delivery);
             expect(await giftReceipt(db, s.gift)).toEqual(gift);
             expect(callsFor(newer, s)).toHaveLength(1);
@@ -909,8 +959,41 @@ describe.skipIf(!ADMIN_URL)(
         },
       );
 
+      it("a late success keeps the different message id already recorded by the current claim", async () => {
+        const s = await side("EarlierMessage");
+        const observed = observeSettles();
+        const first = accepted();
+        const taken = provider([first]);
+        const late = provider([
+          async () => {
+            const [record] = await firstReceipts(s);
+            await age(record!.id, "submitting", 30);
+            await mailPart(mailDeps(ADMIN_URL, taken.send), observed.client);
+            return accepted();
+          },
+        ]);
+        await staffSend(s, mailDeps(ADMIN_URL, late.send), observed.client);
+        expect(observed.settles).toEqual([
+          expect.objectContaining({
+            current_claim: true,
+            message_id: first.messageId,
+          }),
+          expect.objectContaining({
+            current_claim: false,
+            message_id: first.messageId,
+          }),
+        ]);
+        expect(await firstReceipts(s)).toEqual([
+          expect.objectContaining({
+            status: "sent",
+            resend_message_id: first.messageId,
+          }),
+        ]);
+      });
+
       it("a settle that reports the mail sent is kept even after a take-up claimed the record again", async () => {
         const s = await side("BoundSent");
+        const observed = observeSettles();
         const taken = provider([noAnswer()]);
         const late = provider([
           async () => {
@@ -919,11 +1002,19 @@ describe.skipIf(!ADMIN_URL)(
               "UPDATE public.email_send_logs SET claimed_at = pg_catalog.clock_timestamp() - INTERVAL '30 minutes' WHERE id = $1",
               [record!.id],
             );
-            await mailPart(mailDeps(ADMIN_URL, taken.send));
+            await mailPart(mailDeps(ADMIN_URL, taken.send), observed.client);
             return accepted();
           },
         ]);
-        const answer = await staffSend(s, mailDeps(ADMIN_URL, late.send));
+        const answer = await staffSend(
+          s,
+          mailDeps(ADMIN_URL, late.send),
+          observed.client,
+        );
+        expect(observed.settles).toEqual([
+          expect.objectContaining({ current_claim: true }),
+          expect.objectContaining({ current_claim: false }),
+        ]);
         expect(answer.status).toBe("sent");
         expect(await firstReceipts(s)).toEqual([
           expect.objectContaining({ status: "sent", retry_count: 1 }),
