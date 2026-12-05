@@ -18,9 +18,7 @@ vi.mock("../../../../../packages/api/src/identity/domains", () => ({
 vi.mock(
   "../../../../../packages/auth/domain-probe",
   async (importOriginal) => ({
-    ...(await importOriginal<
-      typeof import("../../../../../packages/auth/domain-probe")
-    >()),
+    ...(await importOriginal<typeof DomainProbe>()),
     signDomainProbe: h.sign,
   }),
 );
@@ -29,6 +27,7 @@ import { domainRecordSchema } from "../../../../../packages/api/src/domains/cont
 import { EXPECTED_PROJECT_IDS } from "../../../../../packages/api/src/domains/host-validator";
 import {
   CHECK_DEADLINE_MS,
+  RECORD_DEADLINE_MS,
   verifyAndRecordLiveProofs,
 } from "../../../../../packages/api/src/domains/onboarding-service";
 import { PROBE_TIMEOUT_MS } from "../../../../../packages/api/src/domains/ports";
@@ -38,6 +37,7 @@ import type {
   DomainOnboardingPorts,
   RefusalProbeAnswer,
 } from "../../../../../packages/api/src/domains/ports";
+import type * as DomainProbe from "../../../../../packages/auth/domain-probe";
 
 const HOST = "hope-missions.org";
 const TENANT_A = "00000000-0000-4000-8000-0000000000a1";
@@ -87,9 +87,9 @@ describe("a slow check cannot lose its failure to the two-minute floor (AL-2671 
   let ports: DomainOnboardingPorts;
 
   beforeEach(async () => {
-    const probe = await vi.importActual<
-      typeof import("../../../../../packages/auth/domain-probe")
-    >("../../../../../packages/auth/domain-probe");
+    const probe = await vi.importActual<typeof DomainProbe>(
+      "../../../../../packages/auth/domain-probe",
+    );
     h.sign.mockReset();
     h.sign.mockImplementation(probe.signDomainProbe);
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
@@ -194,6 +194,13 @@ describe("a slow check cannot lose its failure to the two-minute floor (AL-2671 
     expect(signedProbe + refusalsTogether).toBeLessThan(CHECK_DEADLINE_MS);
   });
 
+  it("pins the record's own bound: a minute, written next to the deadline, so a check and its record end together by the two-minute floor", () => {
+    expect(RECORD_DEADLINE_MS).toBe(60_000);
+    expect(CHECK_DEADLINE_MS + RECORD_DEADLINE_MS).toBeLessThanOrEqual(
+      RECORD_FLOOR_MS,
+    );
+  });
+
   it("a start that is not answered by the deadline answers 503 CHECK_START_UNAVAILABLE and sends no request", async () => {
     h.issueStart.mockImplementation(() => never());
     const outcome = await atTheDeadline(check());
@@ -289,9 +296,9 @@ describe("a slow check cannot lose its failure to the two-minute floor (AL-2671 
   });
 
   it("a signing of the probe that answers in time goes on as before: the signed probe is sent with its header and the check is recorded ready", async () => {
-    const probe = await vi.importActual<
-      typeof import("../../../../../packages/auth/domain-probe")
-    >("../../../../../packages/auth/domain-probe");
+    const probe = await vi.importActual<typeof DomainProbe>(
+      "../../../../../packages/auth/domain-probe",
+    );
     const signed = await probe.signDomainProbe({
       host: HOST,
       target: "front",
@@ -356,6 +363,59 @@ describe("a slow check cannot lose its failure to the two-minute floor (AL-2671 
       expect.objectContaining({ path: "/api/auth/sign-in", passed: true }),
       expect.objectContaining({ path: "/donor-dashboard", passed: true }),
     ]);
+  });
+
+  async function recordAskedAt(ms: number) {
+    vi.mocked(ports.probeTransport.probeRefusal).mockImplementation(() =>
+      after(ms, REFUSED),
+    );
+    const run = check();
+    await refusalsSent();
+    await vi.advanceTimersByTimeAsync(ms);
+    await calledOnce(h.record);
+    return run;
+  }
+
+  it("a record that never answers ends at its own bound, a minute after it was asked even past the check's deadline, with 503 CHECK_RECORD_UNCONFIRMED, never saying that nothing was recorded", async () => {
+    h.record.mockImplementation(() => never());
+    const run = await recordAskedAt(30_000);
+    await vi.advanceTimersByTimeAsync(RECORD_DEADLINE_MS - 1);
+    expect(run.settled(), "still waiting just before the record's bound").toBe(
+      false,
+    );
+    await vi.advanceTimersByTimeAsync(1);
+    expect(run.settled(), "answered at the record's bound").toBe(true);
+    const outcome = await run.outcome;
+    expect(outcome).toMatchObject({
+      ok: false,
+      status: 503,
+      code: "CHECK_RECORD_UNCONFIRMED",
+      missingProof: "refusals",
+      message: expect.stringMatching(/may/),
+    });
+    expect(JSON.stringify(outcome)).not.toMatch(
+      /could not be recorded|nothing was recorded|not recorded/i,
+    );
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("a record that answers just inside its bound is kept, and the check is ready", async () => {
+    h.record.mockImplementation(() =>
+      after(RECORD_DEADLINE_MS - 1, {
+        recorded: true,
+        tenant_id: TENANT_A,
+        domain: { host: HOST, state: "ready" },
+      }),
+    );
+    const run = await recordAskedAt(30_000);
+    await vi.advanceTimersByTimeAsync(RECORD_DEADLINE_MS - 1);
+    expect(await run.outcome).toMatchObject({
+      ok: true,
+      phase: "ready",
+      domain: { host: HOST, state: "ready" },
+    });
+    expect(h.record).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it("a check that finishes before its deadline leaves no timer running", async () => {
