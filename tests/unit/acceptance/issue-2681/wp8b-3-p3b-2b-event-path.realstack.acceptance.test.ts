@@ -3,17 +3,24 @@ import { randomBytes, randomUUID } from "node:crypto";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
-const { authContextMock, verifyMock, dispatchMock, wiring } = vi.hoisted(
-  () => ({
-    authContextMock: vi.fn(),
-    verifyMock: vi.fn(),
-    dispatchMock: vi.fn(),
-    wiring: {
-      client: null as unknown,
-      send: null as unknown as (...args: unknown[]) => Promise<unknown>,
-    },
-  }),
-);
+const {
+  authContextMock,
+  verifyMock,
+  dispatchMock,
+  wiring,
+  validateMock,
+  listReceivedMock,
+} = vi.hoisted(() => ({
+  authContextMock: vi.fn(),
+  validateMock: vi.fn(),
+  listReceivedMock: vi.fn(),
+  verifyMock: vi.fn(),
+  dispatchMock: vi.fn(),
+  wiring: {
+    client: null as unknown,
+    send: null as unknown as (...args: unknown[]) => Promise<unknown>,
+  },
+}));
 
 vi.mock("@asym/auth/context", async (original) => ({
   ...(await original<typeof import("@asym/auth/context")>()),
@@ -27,6 +34,8 @@ vi.mock("@asym/database/supabase/admin", () => ({
 vi.mock("@asym/email", async (importActual) => ({
   ...(await importActual<typeof import("@asym/email")>()),
   sendEmail: (...args: unknown[]) => wiring.send(...args),
+  validateResendApiKey: validateMock,
+  listReceivedEmails: listReceivedMock,
   verifyResendWebhookSignature: verifyMock,
 }));
 
@@ -77,7 +86,10 @@ import {
   suppressionKey,
 } from "../../../../packages/api/src/email/consent";
 import { encryptResendApiKey } from "../../../../packages/api/src/email/crypto";
-import { GET as readConnection } from "../../../../packages/api/src/email/connect";
+import {
+  GET as readConnection,
+  POST as connectProvider,
+} from "../../../../packages/api/src/email/connect";
 import { POST } from "../../../../packages/api/src/email/webhooks/resend";
 import { sendStagedGiftReceipt } from "../../../../packages/api/src/giving/receipts";
 import {
@@ -174,6 +186,165 @@ describe.skipIf(!ADMIN_URL)("inbound mail settings on PostgreSQL", () => {
       status: "unproved",
       domain: "replacement.example.test",
     });
+  });
+  it("AL-2681 E3: proof recovers recent replies only for this tenant and its provider account, once", async () => {
+    const mine = randomUUID(),
+      theirs = randomUUID(),
+      separate = randomUUID(),
+      old = randomUUID();
+    const recent = new Date().toISOString();
+    const row = (id: string, recipient: string, created_at = recent) => ({
+      id,
+      created_at,
+      to: [],
+      cc: [`Team <help@${recipient}>`],
+      bcc: [],
+      from: "reply@example.invalid",
+      subject: "Reply",
+    });
+    const shared = [
+      row(mine, domain),
+      row(theirs, otherDomain),
+      row(old, domain, new Date(Date.now() - 31 * 86400000).toISOString()),
+    ];
+    const separateAccount = [row(separate, domain)];
+    listReceivedMock.mockImplementation(async (key: string) => {
+      if (key === "fixture-shared") return shared;
+      if (key === "fixture-other") return separateAccount;
+      throw new Error("Unknown fixture account");
+    });
+    const sender = vi.fn(async () => ({
+      dispatched: true,
+      eventIds: ["fixture-dispatch"],
+    }));
+    const ledger = await vi.importActual<
+      typeof import("../../../../packages/api/src/workflows/ledger")
+    >("../../../../packages/api/src/workflows/ledger");
+    dispatchMock.mockImplementation((deps, input) =>
+      ledger.requestWorkflowDispatch({ ...deps, dispatcher: sender }, input),
+    );
+    vi.stubEnv("RESEND_ENCRYPTION_KEY", randomBytes(32).toString("base64url"));
+    const connect = async (
+      tenant: string,
+      senderDomain: string,
+      apiKey: string,
+    ) => {
+      authContextMock.mockResolvedValueOnce({
+        isAuthenticated: true,
+        userId: randomUUID(),
+        tenantId: tenant,
+        role: "admin",
+        memberships: [
+          {
+            tenantId: tenant,
+            isActive: true,
+            role: "staff",
+            isTenantAdmin: true,
+          },
+        ],
+      });
+      validateMock.mockResolvedValueOnce({
+        valid: true,
+        domainAuthentication: [
+          { id: 1, domain: senderDomain, valid: true, records: [] },
+        ],
+        warnings: [],
+      });
+      const response = await connectProvider(
+        new Request("https://example.test/api/email/connect", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            apiKey,
+            defaultFromEmail: "help@" + senderDomain,
+            defaultFromName: "Team",
+          }),
+        }) as never,
+      );
+      const answer = await response.json();
+      expect(response.status).toBe(200);
+      expect(answer.inboundProof).toMatchObject({
+        status: "proved",
+        domain: senderDomain,
+      });
+      return answer;
+    };
+    const rows = async () =>
+      (
+        await db.query(
+          "SELECT resend_email_id, tenant_id FROM public.email_inbound_messages WHERE resend_email_id = ANY($1) ORDER BY tenant_id",
+          [[mine, theirs, old, separate]],
+        )
+      ).rows;
+    try {
+      await db.query(
+        "UPDATE public.tenant_email_settings SET default_from_email=$2, inbound_domain_proven=NULL WHERE tenant_id=$1",
+        [owner, "help@" + domain],
+      );
+      const held = await db.query(
+        "SELECT public.mail_inbound_store($1::jsonb) AS result",
+        [
+          {
+            resend_email_id: mine,
+            event_id: randomUUID(),
+            cc_recipients: shared[0]!.cc,
+          },
+        ],
+      );
+      expect(held.rows[0].result).toMatchObject({
+        held: true,
+        cause: "inbound_domain_unproved",
+      });
+      await connect(owner, domain, "fixture-shared");
+      expect(listReceivedMock).toHaveBeenCalledWith(
+        "fixture-shared",
+        expect.any(Number),
+      );
+      expect(await rows()).toEqual([
+        { resend_email_id: mine, tenant_id: owner },
+      ]);
+      expect(
+        (
+          await db.query(
+            "SELECT cause FROM private.mail_event_holds WHERE message_id=$1",
+            [mine],
+          )
+        ).rows,
+      ).toEqual([]);
+      await connect(other, otherDomain, "fixture-other");
+      expect(await rows()).toHaveLength(1);
+      await connect(other, otherDomain, "fixture-shared");
+      await connect(owner, domain, "fixture-shared");
+      expect(await rows()).toEqual(
+        expect.arrayContaining([
+          { resend_email_id: mine, tenant_id: owner },
+          { resend_email_id: theirs, tenant_id: other },
+        ]),
+      );
+      expect(await rows()).toHaveLength(2);
+      expect(sender).toHaveBeenCalledTimes(2);
+      expect(
+        (
+          await db.query(
+            "SELECT status, dispatch_attempts FROM public.workflow_dispatch_requests WHERE tenant_id=ANY($1) ORDER BY tenant_id",
+            [[owner, other]],
+          )
+        ).rows,
+      ).toEqual(Array(2).fill({ status: "dispatched", dispatch_attempts: 1 }));
+      listReceivedMock.mockRejectedValueOnce(
+        new Error("provider temporarily unavailable"),
+      );
+      const incomplete = await connect(owner, domain, "fixture-shared");
+      expect(incomplete.warnings).toContainEqual(
+        expect.objectContaining({ code: "INBOUND_RECOVERY_INCOMPLETE" }),
+      );
+    } finally {
+      vi.unstubAllEnvs();
+      await db.query(
+        "DELETE FROM private.mail_event_holds WHERE message_id=ANY($1)",
+        [[mine, theirs, old, separate]],
+      );
+    }
   });
 });
 
