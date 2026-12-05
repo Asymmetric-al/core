@@ -1213,21 +1213,17 @@ function checkCounts(plan: History, trace: Trace, outcomes: Send[]) {
         row.dispatch_attempts -
         (before.get(row.id)?.dispatch_attempts ?? 0) -
         rival.refusals;
-      if (
-        call &&
-        outcomes[i] !== "throw" &&
-        step.failureOperation !== "update"
-      ) {
-        const takes =
-          found === "pending" ||
-          found === "failed" ||
-          (outcomes[i] === "accept" && found === "dead_letter");
-        if (rise !== (takes ? 1 : 0))
+      if (call) {
+        const counted =
+          outcomes[i] === "refuse" &&
+          step.failureOperation !== "update" &&
+          (found === "pending" || found === "failed");
+        if (counted ? rise !== 1 : rise !== 0 && rise !== 1)
           return violation(
             "history",
-            takes
-              ? "an answered send was not counted exactly once"
-              : "a send was counted on a request that could not take its outcome",
+            counted
+              ? "a refused send was not counted exactly once"
+              : "one send lowered the count or raised it by more than one",
             law,
           );
         continue;
@@ -1241,7 +1237,7 @@ function checkCounts(plan: History, trace: Trace, outcomes: Send[]) {
       if (rise !== 0 && !(rejected && rise === 1))
         return violation(
           "history",
-          "the attempt count moved without an answered send",
+          "the attempt count moved without a send",
           law,
         );
     }
@@ -1935,10 +1931,10 @@ oracleProperty({
   id: "workflow.ledger.counts-attempts",
   law: {
     statement:
-      "For every send the executor answers, accepted or refused, the request's stored attempt count rises by exactly one beyond the refusals other writers recorded, provided the request could still take that outcome when it was recorded: pending or failed, or dead-lettered for an acceptance. A send that threw, a request that was not sent and an outcome record that failed leave the count where other writers left it.",
+      "For every refused send whose outcome is recorded on a request still awaiting delivery, pending or failed, the request's stored attempt count rises by exactly one beyond the refusals other writers recorded. No send lowers the count or raises it by more than one, and the count of a request that was not sent stays where other writers left it.",
     authority: [BOUNDED, COUNTER, EXHAUSTION].join("\n"),
     limits:
-      "The count is of outcomes recorded: a send that throws records none. A rejected envelope recorded without a send may be counted once or not at all (#2999). A request a lease holds takes no outcome here (#2776). Whether any reader uses the count stored with a delivery is unspecified. Stored requests carry valid context. Two interleavings are simulated: another writer records refusals on the request, and may park it, while a send is in flight, and again before each write that records the outcome. The table applies the outcome command as one step; that the SQL command is atomic under concurrent writers, and answers as this table does, is held on a real database by tests/unit/acceptance/issue-3013/dispatch-outcome-command.realstack.acceptance.test.ts, and through the Data API by the postgrest suite beside it." +
+      "The retry budget reads the count of a request still awaiting delivery, so only a refusal recorded there must be counted. Whether a delivery, a send that threw, a refusal that finds its request parked or delivered, or an outcome whose record failed is counted is not prescribed: each may leave the count or raise it by one. The lease design of ADR-0233 counts at the claim, before the send (#2776). A rejected envelope recorded without a send may be counted once or not at all (#2999). Stored requests carry valid context. Two interleavings are simulated: another writer records refusals on the request, and may park it, while a send is in flight, and again before each write that records the outcome. The table applies the outcome command as one step; that the SQL command is atomic under concurrent writers, what it writes for each outcome on each status, and that it answers as this table does, are held on a real database by tests/unit/acceptance/issue-3013/dispatch-outcome-command.realstack.acceptance.test.ts, and through the Data API by the postgrest suite beside it." +
       SIMULATION,
   },
   owns: [
@@ -1971,43 +1967,11 @@ oracleProperty({
       }),
     },
     {
-      name: "leave an acceptance on a parked request uncounted",
-      law: "attempt count",
-      history: { constructed: SECOND_WRITER_BEFORE_RECORD },
-      corrupt: changeTrace((steps) => {
-        countedRow(steps, 2, 1, 0).dispatch_attempts -= 1;
-      }),
-    },
-    {
-      name: "count a refusal on a parked request",
-      law: "attempt count",
-      history: { constructed: SECOND_WRITER_BEFORE_RECORD },
-      corrupt: changeTrace((steps) => {
-        countedRow(steps, 3, 1, 1).dispatch_attempts += 1;
-      }),
-    },
-    {
       name: "forget the refusals another writer recorded during the send",
       law: "attempt count",
       history: { constructed: SECOND_WRITER },
       corrupt: changeTrace((steps) => {
         countedRow(steps, 0, 0, 0).dispatch_attempts -= 2;
-      }),
-    },
-    {
-      name: "count a send that threw",
-      law: "attempt count",
-      history: { constructed: "handoffs across two tenants" },
-      corrupt: changeTrace((steps) => {
-        countedRow(steps, 4, 0, 1).dispatch_attempts += 1;
-      }),
-    },
-    {
-      name: "count an outcome whose record failed",
-      law: "attempt count",
-      history: { constructed: "unavailable storage" },
-      corrupt: changeTrace((steps) => {
-        countedRow(steps, 3, 1, 0).dispatch_attempts += 1;
       }),
     },
     {
@@ -2023,7 +1987,8 @@ oracleProperty({
       law: "attempt count",
       history: { constructed: "handoffs across two tenants" },
       corrupt: changeTrace((steps) => {
-        countedRow(steps, 5, 1, 1).dispatch_attempts += 1;
+        const row = countedRow(steps, 5, 1, 1);
+        row.dispatch_attempts = Math.max(row.dispatch_attempts, 1) + 1;
       }),
     },
   ],

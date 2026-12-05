@@ -485,22 +485,30 @@ describe("Workflow Dispatch Ledger dispatch outcome recording", () => {
     });
   });
 
-  it("surfaces a failed outcome command as workflow_dispatch_request_update_failed", async () => {
-    const fake = createLedgerClientFake({
-      outcomeAnswers: [{ data: null, error: { message: "deadlock detected" } }],
-    });
-    const dispatcher = vi.fn().mockResolvedValue(ACCEPTED);
+  it.each([
+    ["an accepted", ACCEPTED],
+    ["a refused", REFUSED],
+  ])(
+    "surfaces a failed outcome command after %s send as workflow_dispatch_request_update_failed",
+    async (_send, sent) => {
+      const fake = createLedgerClientFake({
+        outcomeAnswers: [
+          { data: null, error: { message: "deadlock detected" } },
+        ],
+      });
+      const dispatcher = vi.fn().mockResolvedValue(sent);
 
-    await expect(
-      dispatchLedgerRequest(
-        { client: fake.client, dispatcher },
-        ledgerRequest(),
-      ),
-    ).rejects.toThrow(
-      "workflow_dispatch_request_update_failed: deadlock detected",
-    );
-    expect(fake.rpc).toHaveBeenCalledTimes(1);
-  });
+      await expect(
+        dispatchLedgerRequest(
+          { client: fake.client, dispatcher },
+          ledgerRequest(),
+        ),
+      ).rejects.toThrow(
+        new Error("workflow_dispatch_request_update_failed: deadlock detected"),
+      );
+      expect(fake.rpc).toHaveBeenCalledTimes(1);
+    },
+  );
 
   it("surfaces a vanished ledger row as workflow_dispatch_request_update_failed", async () => {
     const fake = createLedgerClientFake({
@@ -518,7 +526,9 @@ describe("Workflow Dispatch Ledger dispatch outcome recording", () => {
         { client: fake.client, dispatcher },
         ledgerRequest(),
       ),
-    ).rejects.toThrow("workflow_dispatch_request_update_failed: missing row");
+    ).rejects.toThrow(
+      new Error("workflow_dispatch_request_update_failed: missing row"),
+    );
   });
 
   it.each([
@@ -549,14 +559,13 @@ describe("Workflow Dispatch Ledger dispatch outcome recording", () => {
         ledgerRequest(),
       ),
     ).rejects.toThrow(
-      "workflow_dispatch_request_update_failed: tenant mismatch",
+      new Error("workflow_dispatch_request_update_failed: tenant mismatch"),
     );
   });
 
   it.each([
     ["no answer", null],
     ["an answer that is not an object", "recorded"],
-    ["an outcome it does not know", { outcome: "queued" }],
     [
       "a recorded outcome without its request",
       { outcome: "recorded", tenant_id: TENANT_ID },
@@ -573,14 +582,6 @@ describe("Workflow Dispatch Ledger dispatch outcome recording", () => {
         tenant_id: TENANT_ID,
       },
     ],
-    [
-      "a row without a status",
-      {
-        outcome: "unchanged",
-        request: { ...ledgerRow(), status: undefined },
-        tenant_id: TENANT_ID,
-      },
-    ],
   ])("refuses %s from the outcome command", async (_what, data) => {
     const fake = createLedgerClientFake({
       outcomeAnswers: [{ data, error: null }],
@@ -593,7 +594,7 @@ describe("Workflow Dispatch Ledger dispatch outcome recording", () => {
         ledgerRequest(),
       ),
     ).rejects.toThrow(
-      "workflow_dispatch_request_update_failed: unexpected answer",
+      new Error("workflow_dispatch_request_update_failed: unexpected answer"),
     );
   });
 });

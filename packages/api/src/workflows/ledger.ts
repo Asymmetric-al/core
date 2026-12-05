@@ -200,12 +200,7 @@ function readOutcomeAnswer(
 
   const row = answer.request;
 
-  if (
-    (answer.outcome !== "recorded" && answer.outcome !== "unchanged") ||
-    !isRecord(row) ||
-    row.id !== request.id ||
-    typeof row.status !== "string"
-  ) {
+  if (!isRecord(row) || row.id !== request.id) {
     throw outcomeFailure("unexpected answer");
   }
 

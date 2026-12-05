@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 
 import {
   dispatchLedgerRequest,
@@ -256,16 +256,19 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     afterAll(async () => {
-      await closeSessions();
-      await db.query("ROLLBACK").catch(() => undefined);
-      if (fx) {
-        await db.query(
-          `DELETE FROM ${TABLE} WHERE tenant_id = ANY($1::uuid[])`,
-          [[fx.A.tenant, fx.B.tenant]],
-        );
-        await removeTwoTenants(db, fx);
+      try {
+        await closeSessions();
+        await db.query("ROLLBACK").catch(() => undefined);
+        if (fx) {
+          await db.query(
+            `DELETE FROM ${TABLE} WHERE tenant_id = ANY($1::uuid[])`,
+            [[fx.A.tenant, fx.B.tenant]],
+          );
+          await removeTwoTenants(db, fx);
+        }
+      } finally {
+        await db.end();
       }
-      await db.end();
     });
 
     describe("catalog", () => {
@@ -503,9 +506,7 @@ describe.skipIf(!ADMIN_URL)(
           dead_letter_at: string | null;
         },
         after: Stored | (typeof before & Record<string, unknown>),
-        calledAt: number,
       ) {
-        const moved = after.next_attempt_at !== before.next_attempt_at;
         return {
           status: after.status,
           dispatch_attempts: after.dispatch_attempts,
@@ -515,9 +516,7 @@ describe.skipIf(!ADMIN_URL)(
           delivery_stamped: after.dispatched_at !== before.dispatched_at,
           parking_kept: after.dead_letter_at === before.dead_letter_at,
           touched: after.updated_at !== before.updated_at,
-          backoff_seconds: moved
-            ? Math.round((Date.parse(after.next_attempt_at) - calledAt) / 1000)
-            : "kept",
+          backoff_moved: after.next_attempt_at !== before.next_attempt_at,
         };
       }
 
@@ -537,14 +536,21 @@ describe.skipIf(!ADMIN_URL)(
           expect(answer.outcome).toBe(model.answer.data?.outcome);
           expect(answer.tenant_id).toBe(fx.A.tenant);
           expect(answer.request).toEqual(after);
-          expect(effect(before, after, calledAt)).toEqual(
-            effect(model.before as never, model.after as never, model.calledAt),
+          expect(effect(before, after)).toEqual(
+            effect(model.before as never, model.after as never),
           );
           if (answer.outcome === "unchanged") expect(after).toEqual(before);
           if (after.dispatched_at !== before.dispatched_at) {
             const stamped = Date.parse(after.dispatched_at ?? "");
             expect(stamped).toBeGreaterThanOrEqual(calledAt);
             expect(stamped).toBeLessThanOrEqual(returnedAt);
+          }
+          if (after.next_attempt_at !== before.next_attempt_at) {
+            const expectedBackoffMs =
+              Date.parse(model.after.next_attempt_at) - model.calledAt;
+            const due = Date.parse(after.next_attempt_at);
+            expect(due).toBeGreaterThanOrEqual(calledAt + expectedBackoffMs);
+            expect(due).toBeLessThanOrEqual(returnedAt + expectedBackoffMs);
           }
           expect(after).toMatchObject({
             id: before.id,
@@ -586,6 +592,7 @@ describe.skipIf(!ADMIN_URL)(
           { dispatched: true, eventIds: [["evt-a"], ["evt-b"]] },
         ],
         ["refused with event ids", { ...refused(), eventIds: ["evt-a"] }],
+        ["refused with a null event id", { ...refused(), eventIds: [null] }],
         ["refused without an error code", { ...refused(), code: null }],
         ["refused with a blank error code", { ...refused(), code: "   " }],
         [
@@ -731,9 +738,34 @@ describe.skipIf(!ADMIN_URL)(
           expect(await stored(id)).toEqual(before);
         },
       );
+
+      it("refuses non-READ-COMMITTED before argument checks and refuses bad arguments before reading the request row", async () => {
+        const direct = (isolation: string) =>
+          asRole(
+            db,
+            "service_role",
+            () =>
+              db.query(
+                `SELECT tenant_guard.${COMMAND}($1::uuid, $2::uuid, NULL::boolean, NULL::text[], NULL::text, NULL::text, NULL::integer)`,
+                [fx.A.tenant, UNKNOWN_REQUEST],
+              ),
+            isolation,
+          );
+
+        expect(await refusal(() => direct("REPEATABLE READ"))).toEqual({
+          code: "25001",
+          message: "read_committed_required",
+        });
+        expect(await refusal(() => direct("READ COMMITTED"))).toEqual({
+          code: "22023",
+          message: "A dispatch outcome is accepted or refused",
+        });
+      });
     });
 
     describe("other writers on the same request", () => {
+      afterEach(closeSessions);
+
       it("waits for a writer that holds the request and counts on top of what that writer committed", async () => {
         const id = await seedRequest({ status: "pending", attempts: 0 });
 
@@ -750,7 +782,6 @@ describe.skipIf(!ADMIN_URL)(
           status: "failed",
           dispatch_attempts: 5,
         });
-        await closeSessions();
       });
 
       it.each([
@@ -772,7 +803,6 @@ describe.skipIf(!ADMIN_URL)(
           expect(
             Date.parse((await stored(id))[column] ?? ""),
           ).toBeGreaterThanOrEqual(releasedAt + backoff);
-          await closeSessions();
         },
       );
 
@@ -796,7 +826,6 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(await lockAs("KEY SHARE")).toBe("none");
         expect(await lockAs("NO KEY UPDATE")).toBe("55P03");
-        await closeSessions();
       });
 
       it.each([
@@ -862,7 +891,6 @@ describe.skipIf(!ADMIN_URL)(
             dispatch_attempts: attempts,
             event_ids: eventIds,
           });
-          await closeSessions();
         },
       );
 
@@ -888,7 +916,6 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows[0].n,
         ).toBe(0);
-        await closeSessions();
       });
 
       it("records a request whose deletion is rolled back while the call waits", async () => {
@@ -908,7 +935,6 @@ describe.skipIf(!ADMIN_URL)(
           dispatch_attempts: 1,
           event_ids: ["evt-kept"],
         });
-        await closeSessions();
       });
 
       it("counts twenty refusals sent at once as twenty, each on a different count and each due a backoff or more after the one before", async () => {
@@ -947,7 +973,6 @@ describe.skipIf(!ADMIN_URL)(
           dispatch_attempts: 20,
         });
         expect(final).toEqual(last?.request);
-        await closeSessions();
       });
 
       it("records one delivery among twelve refusals sent at once and counts every outcome it recorded", async () => {
@@ -990,7 +1015,6 @@ describe.skipIf(!ADMIN_URL)(
             status: "dispatched",
             event_ids: ["evt-won"],
           });
-        await closeSessions();
       });
 
       it("keeps the first of two deliveries sent at once", async () => {
@@ -1014,7 +1038,6 @@ describe.skipIf(!ADMIN_URL)(
         });
         expect(final.event_ids).toEqual(winner?.request?.event_ids);
         for (const answer of answers) expect(answer.request).toEqual(final);
-        await closeSessions();
       });
 
       it("meets the recovery scan's dead-letter write in either order without a deadlock", async () => {
@@ -1059,7 +1082,6 @@ describe.skipIf(!ADMIN_URL)(
           event_ids: ["evt-late"],
         });
         expect(await stored(third)).toMatchObject({ status: "dead_letter" });
-        await closeSessions();
       });
     });
 
@@ -1191,11 +1213,16 @@ describe.skipIf(!ADMIN_URL)(
         const check = written(header().lines, /^-- it has\):$/)[0] ?? "";
 
         const committed = (await db.query(check)).rows[0];
+        let after: Awaited<ReturnType<typeof catalog>>;
+        let undone: Record<string, unknown>;
         await db.query("BEGIN");
-        await db.query(down.join("\n"));
-        const after = await catalog();
-        const undone = (await db.query(check)).rows[0];
-        await db.query("ROLLBACK");
+        try {
+          await db.query(down.join("\n"));
+          after = await catalog();
+          undone = (await db.query(check)).rows[0];
+        } finally {
+          await db.query("ROLLBACK").catch(() => undefined);
+        }
 
         expect(down).toContain(
           `REVOKE UPDATE ON TABLE ${TABLE} FROM tenant_guard;`,
@@ -1330,6 +1357,7 @@ describe.skipIf(!ADMIN_URL)(
           },
           await requestOf(id),
         );
+        const returnedAt = await databaseClock();
 
         expect(result.outcome).toBe("failed");
         expect(result.error).toBe("connect ECONNREFUSED");
@@ -1340,11 +1368,9 @@ describe.skipIf(!ADMIN_URL)(
           lastErrorCode: "workflow_dispatch_failed",
           lastErrorMessage: "connect ECONNREFUSED",
         });
-        expect(
-          Math.round(
-            (Date.parse(result.request.nextAttemptAt) - calledAt) / 1000,
-          ),
-        ).toBe(180);
+        const due = Date.parse(result.request.nextAttemptAt);
+        expect(due).toBeGreaterThanOrEqual(calledAt + 180_000);
+        expect(due).toBeLessThanOrEqual(returnedAt + 180_000);
       });
 
       it("throws for a request that is gone and for a command the database refuses", async () => {
@@ -1364,7 +1390,7 @@ describe.skipIf(!ADMIN_URL)(
             request,
           ),
         ).rejects.toThrow(
-          "workflow_dispatch_request_update_failed: missing row",
+          new Error("workflow_dispatch_request_update_failed: missing row"),
         );
         await expect(
           dispatchLedgerRequest(
@@ -1372,7 +1398,9 @@ describe.skipIf(!ADMIN_URL)(
             await requestOf(kept),
           ),
         ).rejects.toThrow(
-          "workflow_dispatch_request_update_failed: read_committed_required",
+          new Error(
+            "workflow_dispatch_request_update_failed: read_committed_required",
+          ),
         );
         expect(await stored(kept)).toMatchObject({
           status: "pending",

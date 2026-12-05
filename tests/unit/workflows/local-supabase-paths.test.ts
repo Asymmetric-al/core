@@ -379,7 +379,14 @@ describe("AL-2671 N6 pull request 1: the session cookie journey starts the stack
   ])("starts the journeys when %s changes", (file) => {
     expect(paths).toContain(file);
   });
-  it("starts the dispatch outcome proof when the ledger that calls the command changes (AL-2973, issue 3013)", () => {
-    expect(paths).toContain("packages/api/src/workflows/ledger.ts");
+});
+
+describe("AL-2973 issue 3013: the dispatch outcome Data API proof starts when its caller or helpers change", () => {
+  it.each([
+    "packages/api/src/workflows/ledger.ts",
+    "packages/api/tests/oracles/workflow-ledger-table.ts",
+    "tests/unit/acceptance/issue-2681/wp8a-p2r1a-harness.ts",
+  ])("starts the proof when %s changes", (file) => {
+    expect(paths).toContain(file);
   });
 });

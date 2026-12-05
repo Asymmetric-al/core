@@ -1,5 +1,7 @@
--- AL-2973 (#3013): the live dispatch ledger records the outcome of a send in
--- one SQL command, so every outcome it records is counted exactly once.
+-- AL-2973 (#3013): the live dispatch ledger records each outcome in one SQL
+-- command — whether the executor answered a send or envelope validation
+-- rejected a request before any send — so every outcome it records is counted
+-- exactly once.
 --
 -- Until now packages/api/src/workflows/ledger.ts read a request, sent it, and
 -- wrote dispatch_attempts = (the count it had read) + 1 from TypeScript. Two

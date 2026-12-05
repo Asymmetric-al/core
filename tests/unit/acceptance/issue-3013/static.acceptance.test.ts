@@ -32,12 +32,15 @@ describe("#3013: the dispatch outcome command is proved where it runs", () => {
     expect(discoverSuites().get(POSTGREST)).toBe("contributions");
   });
 
-  it("ships one migration, whose header names its own version", () => {
+  it("ships one migration, whose header names its own version and whose end reloads the Data API schema cache", () => {
     const { names, text } = migration();
 
     expect(names).toHaveLength(1);
     expect(text).toContain(
       `this file's version,\n-- ${names[0]?.slice(0, 14)}.`,
+    );
+    expect(text.trimEnd()).toMatch(
+      /COMMIT;\s*SELECT pg_notify\('pgrst', 'reload schema'\);$/,
     );
   });
 });

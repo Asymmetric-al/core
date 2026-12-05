@@ -306,7 +306,9 @@ describe.skipIf(!ready)(
           },
           request,
         ),
-      ).rejects.toThrow("workflow_dispatch_request_update_failed: missing row");
+      ).rejects.toThrow(
+        new Error("workflow_dispatch_request_update_failed: missing row"),
+      );
       expect(sends).toBe(1);
     });
   },

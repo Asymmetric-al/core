@@ -783,47 +783,25 @@
       "reference": "packages/api/tests/unit/workflow-ledger.test.ts; tests/unit/acceptance/issue-3013/dispatch-outcome-command.realstack.acceptance.test.ts; tests/unit/acceptance/issue-3013/dispatch-outcome-command.postgrest.acceptance.test.ts"
     },
     {
-      "key": "src/workflows/ledger.ts#readOutcomeAnswer:if-false:if ( ( answer . outcome !== \"recorded\" && answer . outcome !== \"unchanged\" ) || ! isRecord ( row ) || row . id !== request . id || typeof row . status !== \"string\" ) { throw outcomeFailure ( \"unexpected answer\" ) ; }",
+      "key": "src/workflows/ledger.ts#readOutcomeAnswer:if-false:if ( ! isRecord ( row ) || row . id !== request . id ) { throw outcomeFailure ( \"unexpected answer\" ) ; }",
       "operator": "if-false",
-      "original": "(answer.outcome !== \"recorded\" && answer.outcome !== \"unchanged\") ||\n    !isRecord(row) ||\n    row.id !== request.id ||\n    typeof row.status !== \"string\"",
+      "original": "!isRecord(row) || row.id !== request.id",
       "replacement": "false",
       "outcome": "branch-never-taken",
       "law": "workflow.ledger.records-acceptance",
       "class": "outside-limits",
-      "reason": "Only an answer with an unknown outcome, without its request, with another request's row or with a row that has no status reaches this branch. The acceptance law's limits put an answer of that kind outside the driver: the oracle's table answers as the SQL command does for a request that exists. The example `refuses %s from the outcome command` holds each of those refusals.",
+      "reason": "Only an answer without its request, with a non-object request or with another request's row reaches this branch. The acceptance law's limits put an answer of that kind outside the driver: the oracle's table answers as the SQL command does for a request that exists. The example `refuses %s from the outcome command` holds each of those refusals.",
       "reference": "packages/api/tests/unit/workflow-ledger.test.ts"
     },
     {
-      "key": "src/workflows/ledger.ts#readOutcomeAnswer:binary-swap:if ( ( answer . outcome !== \"recorded\" && answer . outcome !== \"unchanged\" ) || ! isRecord ( row ) || row . id !== request . id || typeof row . status !== \"string\" ) { throw outcomeFailure ( \"unexpected answer\" ) ; }",
+      "key": "src/workflows/ledger.ts#readOutcomeAnswer:binary-swap:if ( ! isRecord ( row ) || row . id !== request . id ) { throw outcomeFailure ( \"unexpected answer\" ) ; }",
       "operator": "binary-swap",
       "original": "||",
       "replacement": "&&",
       "outcome": "not-distinguished",
       "law": "workflow.ledger.records-acceptance",
       "class": "outside-limits",
-      "reason": "The two connectives differ only for an answer that fails one of these checks and passes another: an unknown outcome, a missing request, another request's row, or a row with no status. The acceptance law's limits put an answer of that kind outside the driver: the oracle's table answers as the SQL command does for a request that exists. The example `refuses %s from the outcome command` gives each failing check its own case, so each connective is held there.",
-      "reference": "packages/api/tests/unit/workflow-ledger.test.ts"
-    },
-    {
-      "key": "src/workflows/ledger.ts#readOutcomeAnswer:binary-swap:if ( ( answer . outcome !== \"recorded\" && answer . outcome !== \"unchanged\" ) || ! isRecord ( row ) || row . id !== request . id || typeof row . status !== \"string\" ) { throw outcomeFailure ( \"unexpected answer\" ) ; }~2",
-      "operator": "binary-swap",
-      "original": "||",
-      "replacement": "&&",
-      "outcome": "not-distinguished",
-      "law": "workflow.ledger.records-acceptance",
-      "class": "outside-limits",
-      "reason": "The two connectives differ only for an answer that fails one of these checks and passes another: an unknown outcome, a missing request, another request's row, or a row with no status. The acceptance law's limits put an answer of that kind outside the driver: the oracle's table answers as the SQL command does for a request that exists. The example `refuses %s from the outcome command` gives each failing check its own case, so each connective is held there.",
-      "reference": "packages/api/tests/unit/workflow-ledger.test.ts"
-    },
-    {
-      "key": "src/workflows/ledger.ts#readOutcomeAnswer:binary-swap:if ( ( answer . outcome !== \"recorded\" && answer . outcome !== \"unchanged\" ) || ! isRecord ( row ) || row . id !== request . id || typeof row . status !== \"string\" ) { throw outcomeFailure ( \"unexpected answer\" ) ; }~3",
-      "operator": "binary-swap",
-      "original": "||",
-      "replacement": "&&",
-      "outcome": "not-distinguished",
-      "law": "workflow.ledger.records-acceptance",
-      "class": "outside-limits",
-      "reason": "The two connectives differ only for an answer that fails one of these checks and passes another: an unknown outcome, a missing request, another request's row, or a row with no status. The acceptance law's limits put an answer of that kind outside the driver: the oracle's table answers as the SQL command does for a request that exists. The example `refuses %s from the outcome command` gives each failing check its own case, so each connective is held there.",
+      "reason": "The two connectives differ only for an answer that fails one of these checks and passes the other: a missing or non-object request, or another request's row. The acceptance law's limits put an answer of that kind outside the driver: the oracle's table answers as the SQL command does for a request that exists. The example `refuses %s from the outcome command` gives each failing check its own case, so the connective is held there.",
       "reference": "packages/api/tests/unit/workflow-ledger.test.ts"
     },
     {
@@ -834,7 +812,7 @@
       "outcome": "unreached",
       "law": "workflow.ledger.records-acceptance",
       "class": "outside-limits",
-      "reason": "Only an answer with an unknown outcome, without its request, with another request's row or with a row that has no status reaches this throw. The acceptance law's limits put an answer of that kind outside the driver: the oracle's table answers as the SQL command does for a request that exists. The example `refuses %s from the outcome command` holds each of those refusals.",
+      "reason": "Only an answer without its request, with a non-object request or with another request's row reaches this throw. The acceptance law's limits put an answer of that kind outside the driver: the oracle's table answers as the SQL command does for a request that exists. The example `refuses %s from the outcome command` holds each of those refusals.",
       "reference": "packages/api/tests/unit/workflow-ledger.test.ts"
     },
     {

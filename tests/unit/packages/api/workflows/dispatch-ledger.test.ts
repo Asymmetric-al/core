@@ -909,7 +909,9 @@ describe("workflow dispatch ledger (#288)", () => {
       await expect(
         requestWorkflowDispatch({ client, dispatcher }, DISPATCH_INPUT),
       ).rejects.toThrow(
-        "workflow_dispatch_request_update_failed: scripted storage failure",
+        new Error(
+          "workflow_dispatch_request_update_failed: scripted storage failure",
+        ),
       );
 
       table.fault = undefined;
