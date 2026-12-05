@@ -100,14 +100,35 @@ export async function issueDomainCheckStart(
 }
 
 const DATABASE_TIMESTAMP =
-  /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?)(?:(Z)|([+-]\d{2})(?::?(\d{2}))?)$/;
+  /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2}):(\d{2})(?:\.\d{1,6})?(?:Z|[+-](\d{2})(?::?(\d{2}))?)$/;
+
+const DATABASE_OFFSET_HOURS_MAX = 15;
 
 function isDatabaseTimestamp(text: string): boolean {
   const parts = DATABASE_TIMESTAMP.exec(text);
   if (!parts) return false;
-  const [, date, time, zulu, hours, minutes] = parts;
-  const offset = zulu ? "Z" : `${hours}:${minutes ?? "00"}`;
-  return !Number.isNaN(Date.parse(`${date}T${time}${offset}`));
+  const [
+    year = 0,
+    month = 0,
+    day = 0,
+    hour = 0,
+    minute = 0,
+    second = 0,
+    offsetHours = 0,
+    offsetMinutes = 0,
+  ] = parts.slice(1).map((part) => Number(part ?? 0));
+  const date = new Date(0);
+  date.setUTCFullYear(year, month - 1, day);
+  return (
+    date.getUTCFullYear() === year &&
+    date.getUTCMonth() === month - 1 &&
+    date.getUTCDate() === day &&
+    hour <= 23 &&
+    minute <= 59 &&
+    second <= 59 &&
+    offsetHours <= DATABASE_OFFSET_HOURS_MAX &&
+    offsetMinutes <= 59
+  );
 }
 
 export async function recordDomainCheck(
