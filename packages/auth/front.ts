@@ -266,6 +266,7 @@ export async function routeToDashboard(
   headers.delete("x-forwarded-host");
   headers.delete(NAME_TENANT_HEADER);
   headers.delete(NAME_GENERATION_HEADER);
+  headers.delete(STAFF_DEADLINES_HEADER);
   for (const name of PROTECTION_BYPASS_HEADERS) {
     headers.delete(name);
   }
