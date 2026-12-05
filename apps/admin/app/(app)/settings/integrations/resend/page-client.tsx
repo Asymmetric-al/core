@@ -1,13 +1,10 @@
 "use client";
 
 import {
-  RESEND_TEST_SEND_UNANSWERED,
   resendConnectAnswerSchema,
   resendConnectionStateAnswerSchema,
   resendConnectRefusalSchema,
   resendDisconnectAnswerSchema,
-  resendTestSendAnswerSchema,
-  resendTestSendRefusalSchema,
   type ResendConnectionStateAnswer,
 } from "@asym/api/email/resend-answers";
 import { ownApiFetch } from "@asym/database/own-api";
@@ -34,17 +31,15 @@ import {
   isUnknownOutcome,
   readRoute,
   RefusedWrite,
-  UnknownOutcomeError,
   unreadAnswer,
   writeRoute,
   writeRouteWithRefusal,
 } from "@/features/mission-control/route-answer";
+import { writeTestSend } from "@/features/mission-control/test-send-answer";
 
 const UNREAD_SETTINGS = unreadAnswer("Email delivery settings");
 const UNKNOWN_CONNECT =
   "Resend may have been connected, but its answer couldn’t be read. What is stored is being read again: check it before you try again.";
-const UNKNOWN_TEST_SEND =
-  "The test email may have been sent, but its answer couldn’t be read. Check the inbox before you send another.";
 const UNKNOWN_DISCONNECT =
   "Resend may have been disconnected, but its answer couldn’t be read. What is stored is being read again: check it before you try again.";
 
@@ -130,26 +125,6 @@ function connectionFromRead(
     warnings: data.warnings || [],
     error: data.error,
   };
-}
-
-async function sendTestEmail(send: () => Promise<Response>) {
-  try {
-    return await writeRouteWithRefusal(
-      send,
-      resendTestSendAnswerSchema,
-      resendTestSendRefusalSchema,
-      { refused: "Failed to send test email", unknown: UNKNOWN_TEST_SEND },
-    );
-  } catch (caught) {
-    if (
-      caught instanceof RefusedWrite &&
-      resendTestSendRefusalSchema.safeParse(caught.payload).data?.code ===
-        RESEND_TEST_SEND_UNANSWERED
-    ) {
-      throw new UnknownOutcomeError(UNKNOWN_TEST_SEND);
-    }
-    throw caught;
-  }
 }
 
 export default function ResendSettingsPage() {
@@ -289,7 +264,7 @@ export default function ResendSettingsPage() {
       setTestError(null);
 
       try {
-        await sendTestEmail(() =>
+        await writeTestSend(() =>
           ownApiFetch("/api/email/test-send", {
             method: "POST",
             headers: JSON_HEADERS,

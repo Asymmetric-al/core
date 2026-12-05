@@ -26,6 +26,7 @@ import { Send } from "lucide-react";
 
 export interface EmailStudioTestSendDialogProps {
   error?: string | null;
+  outcomeUnknown?: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   toEmail: string;
@@ -36,6 +37,7 @@ export interface EmailStudioTestSendDialogProps {
 
 export function EmailStudioTestSendDialog({
   error,
+  outcomeUnknown = false,
   open,
   onOpenChange,
   toEmail,
@@ -49,7 +51,7 @@ export function EmailStudioTestSendDialog({
         <form
           onSubmit={(event) => {
             event.preventDefault();
-            onSend();
+            if (!outcomeUnknown) onSend();
           }}
         >
           <DialogHeader>
@@ -59,7 +61,12 @@ export function EmailStudioTestSendDialog({
               Resend connection.
             </DialogDescription>
           </DialogHeader>
-          {error ? (
+          {error && outcomeUnknown ? (
+            <Alert variant="warning">
+              <AlertTitle>The test email may have been sent</AlertTitle>
+              <AlertDescription>{error}</AlertDescription>
+            </Alert>
+          ) : error ? (
             <Alert variant="destructive">
               <AlertTitle>The test email could not be queued</AlertTitle>
               <AlertDescription>
@@ -99,7 +106,9 @@ export function EmailStudioTestSendDialog({
             <Button
               focusableWhenDisabled={isSending}
               type="submit"
-              disabled={isSending || toEmail.trim().length === 0}
+              disabled={
+                isSending || outcomeUnknown || toEmail.trim().length === 0
+              }
             >
               {isSending ? (
                 <Spinner data-icon="inline-start" />

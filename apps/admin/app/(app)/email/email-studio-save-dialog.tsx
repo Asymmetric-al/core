@@ -25,6 +25,7 @@ import type { EmailMetadata } from "./email-studio-types";
 
 export interface EmailStudioSaveDialogProps {
   isSaving: boolean;
+  isSaveHeld?: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   metadata: EmailMetadata;
@@ -33,6 +34,7 @@ export interface EmailStudioSaveDialogProps {
 
 export function EmailStudioSaveDialog({
   isSaving,
+  isSaveHeld = false,
   open,
   onOpenChange,
   metadata,
@@ -43,6 +45,7 @@ export function EmailStudioSaveDialog({
       {open ? (
         <EmailStudioSaveDialogFields
           isSaving={isSaving}
+          isSaveHeld={isSaveHeld}
           metadata={metadata}
           onOpenChange={onOpenChange}
           onConfirmSave={onConfirmSave}
@@ -54,6 +57,7 @@ export function EmailStudioSaveDialog({
 
 function EmailStudioSaveDialogFields({
   isSaving,
+  isSaveHeld = false,
   metadata,
   onOpenChange,
   onConfirmSave,
@@ -69,7 +73,9 @@ function EmailStudioSaveDialogFields({
       <form
         onSubmit={(event) => {
           event.preventDefault();
-          if (!isSaving && draft.name.trim()) onConfirmSave(draft);
+          if (!isSaving && !isSaveHeld && draft.name.trim()) {
+            onConfirmSave(draft);
+          }
         }}
       >
         <DialogHeader>
@@ -150,7 +156,7 @@ function EmailStudioSaveDialogFields({
           <Button
             focusableWhenDisabled={isSaving}
             type="submit"
-            disabled={!draft.name.trim() || isSaving}
+            disabled={!draft.name.trim() || isSaving || isSaveHeld}
           >
             {isSaving ? (
               <Spinner data-icon="inline-start" />

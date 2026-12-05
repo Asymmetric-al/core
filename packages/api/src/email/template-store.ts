@@ -6,6 +6,10 @@ import {
   isContributionCorrectionTemplateFamily,
   isContributionCorrectionTemplateVariantForFamily,
 } from "./contribution-correction-template-validation";
+import {
+  type EmailTemplateRowAnswer,
+  type EmailTemplateVersionRowAnswer,
+} from "./template-answers";
 import { ApiHttpError } from "../shared/http-errors";
 
 import type { EmailBuilderKind } from "@asym/email/email-builder-types";
@@ -61,47 +65,9 @@ type AdminSupabaseClient = NonNullable<
   ReturnType<typeof getAdminClient>["client"]
 >;
 
-export interface EmailTemplateRow {
-  id: string;
-  tenant_id: string;
-  name: string;
-  description: string | null;
-  category: EmailTemplateCategory;
-  builder: EmailBuilderKind;
-  builder_version: string | null;
-  design_json: Record<string, unknown>;
-  html_content: string | null;
-  html_exported_at: string | null;
-  text_content: string | null;
-  text_exported_at: string | null;
-  editor_metadata: Record<string, unknown>;
-  legacy_unlayer_project_id: number | null;
-  default_subject: string | null;
-  default_preheader: string | null;
-  is_active: boolean;
-  is_system: boolean;
-  version: number;
-  created_at: string;
-  updated_at: string;
-  created_by: string | null;
-}
+export type EmailTemplateRow = EmailTemplateRowAnswer;
 
-export interface EmailTemplateVersionRow {
-  id: string;
-  template_id: string;
-  tenant_id: string;
-  version: number;
-  builder: EmailBuilderKind;
-  builder_version: string | null;
-  design_json: Record<string, unknown>;
-  html_content: string | null;
-  text_content: string | null;
-  subject: string | null;
-  preheader: string | null;
-  editor_metadata: Record<string, unknown>;
-  created_at: string;
-  created_by: string | null;
-}
+export type EmailTemplateVersionRow = EmailTemplateVersionRowAnswer;
 
 export interface EmailTemplateMutationInput {
   name: string;
