@@ -3,9 +3,10 @@
 -- staff (finance, administrator) in A and a donor in B is read in each session
 -- state, acting in A and acting in B: those fourteen rows pass on the schema
 -- before the marking migration and after it. The last two rows say when a
--- session is judged: at the start of the statement, so one statement that
--- sleeps across the idle limit is still answered as current, and the next
--- statement is refused.
+-- session is judged: at the start of the statement. One statement sets the
+-- idle limit one second after its own start, sleeps across it and is still
+-- answered as current; the next statement is refused. Neither row depends on
+-- how long the runner takes to reach that statement.
 BEGIN;
 SELECT gen_random_uuid() AS a, gen_random_uuid() AS b, gen_random_uuid() AS person,
        gen_random_uuid() AS session \gset
@@ -80,16 +81,24 @@ BEGIN
   INSERT INTO outcomes VALUES
     (state||' acting in A', pg_temp.expect_in_a(current), pg_temp.answers(person,session,a,a,b));
 END $$;
+CREATE FUNCTION pg_temp.idle_limit_one_second_after_statement_start(session uuid)
+RETURNS void LANGUAGE sql SECURITY DEFINER AS $$
+  UPDATE private.staff_sessions
+     SET ended_at=NULL, last_seen_at=statement_timestamp()-interval '60 minutes'+interval '1 second'
+   WHERE session_id=session
+$$;
 CREATE FUNCTION pg_temp.record_in_a_after_sleep(state text, current boolean, person uuid, session uuid, a uuid, b uuid)
 RETURNS void LANGUAGE plpgsql AS $$
 BEGIN
-  PERFORM pg_sleep(3);
+  PERFORM pg_temp.idle_limit_one_second_after_statement_start(session);
+  PERFORM pg_sleep(2);
   PERFORM pg_temp.record_in_a(state, current, person, session, a, b);
 END $$;
 GRANT EXECUTE ON FUNCTION pg_temp.caller_assignment(uuid,authz.membership_role),
   pg_temp.answers(uuid,uuid,uuid,uuid,uuid), pg_temp.expect_in_a(boolean),
   pg_temp.expect_in_b(boolean), pg_temp.record_state(text,boolean,uuid,uuid,uuid,uuid),
   pg_temp.record_in_a(text,boolean,uuid,uuid,uuid,uuid),
+  pg_temp.idle_limit_one_second_after_statement_start(uuid),
   pg_temp.record_in_a_after_sleep(text,boolean,uuid,uuid,uuid,uuid) TO authenticated;
 
 SET LOCAL ROLE authenticated;
@@ -122,9 +131,6 @@ UPDATE private.staff_sessions SET ended_at=now() WHERE session_id=:'session';
 SET LOCAL ROLE authenticated;
 SELECT pg_temp.record_state('ended',false,:'person',:'session',:'a',:'b');
 RESET ROLE;
-UPDATE private.staff_sessions
-  SET ended_at=NULL, last_seen_at=clock_timestamp()-interval '60 minutes'+interval '2 seconds'
-  WHERE session_id=:'session';
 -- Time passing before the sleeping statement begins, as on a slow runner,
 -- changes neither of the last two rows.
 SELECT pg_sleep(2.5);
