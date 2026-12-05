@@ -1337,11 +1337,37 @@ describe("applyContributionCorrection", () => {
     });
 
     it.each([
-      ["in id order", false],
-      ["in reverse id order", true],
+      [
+        "at the same instant as",
+        "as recorded",
+        "adj-1",
+        "2026-06-01T00:00:00.000001Z",
+        false,
+      ],
+      [
+        "at the same instant as",
+        "in reverse",
+        "adj-1",
+        "2026-06-01T00:00:00.000001Z",
+        true,
+      ],
+      [
+        "one microsecond after, and under a lesser id than,",
+        "as recorded",
+        "adj-9",
+        "2026-06-01T00:00:00.000002Z",
+        false,
+      ],
+      [
+        "one microsecond after, and under a lesser id than,",
+        "in reverse",
+        "adj-9",
+        "2026-06-01T00:00:00.000002Z",
+        true,
+      ],
     ])(
-      "a keyed retry of a correction recorded at the same instant as the one that completed the payment is refused the same when the two rows are read %s",
-      async (_order, reversed) => {
+      "a keyed retry of a correction recorded %s the one that completed the payment is refused the same when the two rows are read %s",
+      async (_when, _order, completedId, retriedAt, reversed) => {
         connected();
         const tied = {
           tenant_id: TENANT_ID,
@@ -1354,7 +1380,7 @@ describe("applyContributionCorrection", () => {
         const rows = [
           {
             ...tied,
-            id: "adj-1",
+            id: completedId,
             adjustment_type: "payment_state_correction",
             effective_values: { paymentStatus: "completed" },
             reason: "Stripe state reconciled",
@@ -1363,6 +1389,7 @@ describe("applyContributionCorrection", () => {
           {
             ...tied,
             id: "adj-2",
+            created_at: retriedAt,
             adjustment_type: "amount_correction",
             effective_values: { amountCents: 20_000 },
             reason: "data entry error",

@@ -383,6 +383,8 @@ const LEFT_ALONE_BY_LATER =
 const SAME_MILLISECOND = "competing amounts a microsecond apart";
 const SAME_INSTANT = "competing amounts at the same instant";
 const THREE_AT_ONE_INSTANT = "three competing amounts at the same instant";
+const THREE_WRITTEN_ALIKE =
+  "three competing amounts at one instant, written alike";
 
 function precisionStates(plan: Plan): Array<string> {
   const states = new Set<string>();
@@ -836,11 +838,14 @@ oracleProperty({
 const TWO_READ_ORDERS = "two or more corrections read in opposite orders";
 const LINES_CORRECTED_TWICE = "two corrections that both carry lines";
 
-function tiedAmounts(plan: Plan): number {
-  const amounts = new Map<number, Set<number>>();
+function tiedAmounts(plan: Plan, writtenAlike = false): number {
+  const amounts = new Map<string, Set<number>>();
   for (const entry of plan.entries) {
     if (entry.status !== "applied" || entry.amountCents === undefined) continue;
-    const at = microsOf(entry);
+    const at = [
+      microsOf(entry),
+      ...(writtenAlike ? [entry.readKey % 2, entry.readKey % 3 === 0] : []),
+    ].join("/");
     amounts.set(at, (amounts.get(at) ?? new Set()).add(entry.amountCents));
   }
   return Math.max(0, ...[...amounts.values()].map((tied) => tied.size));
@@ -867,6 +872,7 @@ function readOrderStates(plan: Plan): Array<string> {
     ...precisionStates(plan),
     ...(plan.entries.length > 1 ? [TWO_READ_ORDERS] : []),
     ...(tiedAmounts(plan) > 2 ? [THREE_AT_ONE_INSTANT] : []),
+    ...(tiedAmounts(plan, true) > 2 ? [THREE_WRITTEN_ALIKE] : []),
     ...(plan.entries.some((entry) => entry.status === "reversed")
       ? [REVERSED_CORRECTION]
       : []),
@@ -948,6 +954,7 @@ oracleProperty({
       SAME_MILLISECOND,
       SAME_INSTANT,
       THREE_AT_ONE_INSTANT,
+      THREE_WRITTEN_ALIKE,
     ],
     constructed: [
       ...precisionHistories,
@@ -960,6 +967,23 @@ oracleProperty({
             { ...blank(0, 1), amountCents: 1 },
             { ...blank(0, 0), amountCents: 2 },
             { ...blank(0, 2), amountCents: 3 },
+          ],
+        }),
+      },
+      {
+        name: THREE_WRITTEN_ALIKE,
+        enters: [
+          TWO_READ_ORDERS,
+          SAME_INSTANT,
+          THREE_AT_ONE_INSTANT,
+          THREE_WRITTEN_ALIKE,
+        ],
+        build: (generated): History => ({
+          original: generated.original,
+          corrections: [
+            { ...blank(0, 4), amountCents: 1 },
+            { ...blank(0, 4), amountCents: 2 },
+            { ...blank(0, 4), amountCents: 3 },
           ],
         }),
       },
@@ -1026,6 +1050,30 @@ oracleProperty({
       name: "a fold that keeps the middle correction read at a three-way tie",
       law: "read order",
       history: { constructed: THREE_AT_ONE_INSTANT },
+      corrupt: (trace, plan) =>
+        replaceAt(
+          trace,
+          "reads",
+          readOrders(plan).map((order) => {
+            const amountCents = order[1]?.amountCents ?? 0;
+            return {
+              value: {
+                effective: { ...plan.original, amountCents },
+                effectiveDesignationLines: null,
+                changedFields:
+                  plan.original.amountCents === amountCents
+                    ? []
+                    : ["amountCents"],
+                materiallyDiffers: plan.original.amountCents !== amountCents,
+              },
+            };
+          }),
+        ),
+    },
+    {
+      name: "a fold that keeps the middle correction read when three tied timestamps are written alike",
+      law: "read order",
+      history: { constructed: THREE_WRITTEN_ALIKE },
       corrupt: (trace, plan) =>
         replaceAt(
           trace,

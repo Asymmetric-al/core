@@ -74,9 +74,9 @@
       "replacement": "",
       "outcome": "unreached",
       "law": "contribution.effective.latest-correction-wins",
-      "class": "outside-limits",
-      "reason": "This fractional component belongs to the fallback for an unreadable timestamp. No finite database timestamp can take that branch. The example suite checks ordering when both timestamps are unreadable.",
-      "reference": "supabase/migrations/20260611100000_contribution_adjustments.sql; contribution.effective.latest-correction-wins limits (finite database timestamps)."
+      "class": "redundant-code",
+      "reason": "No input distinguishes it. Against a readable instant the whole second of negative infinity decides the order, and the as-of check refuses an unreadable time before it reads the fraction. Two unreadable times subtract to NaN with or without the fraction, and the order falls to the id either way.",
+      "reference": "https://github.com/Asymmetric-al/core/issues/3006"
     },
     {
       "key": "src/admin/contribution-shared/effective-values.ts#orderContributionAdjustments:binary-swap:return adjustments . map ( ( adjustment ) => ( { adjustment , time : creationTime ( adjustment . createdAt ) , } ) ) . sort ( ( left , right ) => left . time . wholeSecond - right . time . wholeSecond || left . time . fraction - right . time . fraction || ( left . adjustment . id < right . adjustment . id ? - 1 : left . adjustment . id > right . adjustment . id ? 1 : 0 ) , ) . map ( ( { adjustment } ) => adjustment ) ;~3",
