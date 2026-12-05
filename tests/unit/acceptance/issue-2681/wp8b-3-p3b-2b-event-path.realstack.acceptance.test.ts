@@ -1520,6 +1520,43 @@ describe.skipIf(!ADMIN_URL)(
       expect(await inboundRows(mail.emailId)).toEqual([row]);
     });
 
+    it("a short scrub reaches dirty reasons after already-clean unreadable addresses", async () => {
+      const s = await side("UnreadableReasons");
+      const low = "00000000-0000-0000-0000-" + randomUUID().slice(-12);
+      const dirty = "ffffffff-ffff-ffff-ffff-" + randomUUID().slice(-12);
+      await db.query("BEGIN");
+      try {
+        await db.query("SET LOCAL session_replication_role = replica");
+        await db.query(
+          "INSERT INTO public.email_suppressions(id,tenant_id,email,suppression_type,reason) VALUES ($1,$3,'unreadable clean','manual',NULL),($2,$3,'unreadable dirty','manual','550 old text')",
+          [low, dirty, s.tenant],
+        );
+        await db.query("SET LOCAL session_replication_role = origin");
+        await db.query(
+          "CREATE FUNCTION pg_temp.slow_clean_reason() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_sleep(1.1); RETURN NEW; END $$",
+        );
+        await db.query(
+          "CREATE TRIGGER slow_clean_reason BEFORE UPDATE ON public.email_suppressions FOR EACH ROW WHEN (OLD.id = '" +
+            low +
+            "') EXECUTE FUNCTION pg_temp.slow_clean_reason()",
+        );
+        const result = await db.query(
+          "SELECT private.mail_addresses_scrub(1,1) AS r",
+        );
+        expect(result.rows[0].r).toMatchObject({ failed: 0, locked: 0 });
+        const kept = await db.query(
+          "SELECT email,reason FROM public.email_suppressions WHERE tenant_id=$1 ORDER BY id",
+          [s.tenant],
+        );
+        expect(kept.rows).toEqual([
+          { email: "unreadable clean", reason: null },
+          { email: "unreadable dirty", reason: "550" },
+        ]);
+      } finally {
+        await db.query("ROLLBACK");
+      }
+    });
+
     it("AL-2681 P3b-2b fix 6: the data step skips a row another session locks, cleans every available row, and answers that rows remain until the lock is gone", async () => {
       const s = await side("Locked");
       const locked = message();
