@@ -711,10 +711,21 @@ const payloadHistories = {
   }),
   runs: 20,
   fixedSeeds: [20261204],
-  fixed: payloads.filter(forbidden).map((payload) => ({
-    name: "reject " + payload + " before and after storage",
-    history: { commands: [request(0, 0, "accept", payload)], payload },
-  })),
+  fixed: [
+    ...payloads.filter(forbidden).map((payload) => ({
+      name: "reject " + payload + " before and after storage",
+      history: { commands: [request(0, 0, "accept", payload)], payload },
+    })),
+    {
+      name: "storage unavailable for a prohibited request",
+      history: {
+        commands: [
+          { ...request(0, 0, "accept", "emailBody"), fault: "insert" },
+        ],
+        payload: "emailBody",
+      } satisfies PayloadHistory,
+    },
+  ],
   states: ["new payload rejected", "stored payload rejected"],
   constructed: [
     {
@@ -1591,6 +1602,19 @@ oracleProperty({
         step.validationRejected = false;
         step.answer = null;
         step.thrown = "Error: unexpected failure";
+      }),
+    },
+    {
+      name: "conceal the storage error on a prohibited request",
+      law: "rejected content",
+      history: { fixed: "storage unavailable for a prohibited request" },
+      corrupt: changeTrace((steps) => {
+        const step = steps[0]!;
+        step.storageFailed = true;
+        step.failureOperation = "insert";
+        step.validationRejected = false;
+        step.answer = null;
+        step.thrown = null;
       }),
     },
     {
