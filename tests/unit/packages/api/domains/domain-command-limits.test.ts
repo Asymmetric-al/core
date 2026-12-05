@@ -6,6 +6,7 @@ const ADMIN_ROW = "00000000-0000-4000-8000-00000000a0a1";
 const USER_A = "00000000-0000-4000-9000-000000000001";
 const OP_USER = "00000000-0000-4000-9000-0000000000f1";
 const SITE_A = "00000000-0000-4000-8000-00000000c0c1";
+const ATTEMPT_A = "00000000-0000-4000-8000-00000000d0d1";
 const HOST = "hope-missions.org";
 const OPS_HOST = "ops.asymmetric.al";
 
@@ -47,6 +48,7 @@ vi.mock(
 vi.mock("../../../../../packages/api/src/identity/domains", () => ({
   claimVerifiedDomain: vi.fn(),
   recordDomainCheck: vi.fn(),
+  issueDomainCheckStart: vi.fn(async () => "2026-12-02T00:00:00.654321+00:00"),
 }));
 
 import { createAdminDomainRouteHandlers } from "../../../../../packages/api/src/domains/admin-routes";
@@ -66,7 +68,7 @@ const ports = {
   projectReadback: { readAttachment: vi.fn() },
   probeTransport: { fetchSignedProbe: vi.fn(), probeRefusal: vi.fn() },
   authMail: { isTenantMailReady: vi.fn(async () => true) },
-} as unknown as DomainOnboardingPorts;
+} satisfies DomainOnboardingPorts;
 
 function auth(): AuthContext {
   return {
@@ -139,11 +141,12 @@ function legacyRecord(
     routing_proved_at: "2026-12-01T00:02:00Z",
     https_proved_at: "2026-12-01T00:03:00Z",
     sign_in_ready_at: "2026-12-01T00:04:00Z",
+    refusals_check: null,
     activation_proved_at: state === "active" ? "2026-12-01T00:05:00Z" : null,
     claim_attempt_id: null,
     claim_challenge_record_name: null,
     claim_challenge_sha256: null,
-  } as DomainRecord;
+  };
 }
 
 describe("domain commands are limited to website names (AL-2671 N5 part 2 PR 1b, test 9)", () => {
@@ -208,6 +211,105 @@ describe("domain commands are limited to website names (AL-2671 N5 part 2 PR 1b,
       expect.objectContaining({ p_surfaces: ["website"] }),
     );
   });
+
+  it.each([
+    ["another surface", ["website", "donor_account"], "donor"],
+    ["another project", ["website"], "admin"],
+    ["a project the read does not show", ["website"], undefined],
+  ] as const)(
+    "a staff Check on a pending attempt for %s is refused with 409 before any DNS request and never touches the attempt",
+    async (_label, surfaces, project) => {
+      const token = "asym-verify=fixture-token";
+      vi.mocked(ports.dns.resolveTxt).mockReset().mockResolvedValue([token]);
+      rpc.mockImplementation(async (fn: string) => {
+        if (fn === "read_tenant_domain_onboarding") {
+          return {
+            data: {
+              onboarding_enabled: true,
+              home_primary_domain: null,
+              domains: [],
+              attempts: [
+                {
+                  id: ATTEMPT_A,
+                  environment: "production",
+                  host: HOST,
+                  site_id: SITE_A,
+                  surfaces,
+                  expected_project: project,
+                  challenge_record_name: `_asym-verify.${HOST}`,
+                  challenge_token: token,
+                  attempt_status: "pending",
+                  last_checked_at: null,
+                  expires_at: new Date(Date.now() + 86_400_000).toISOString(),
+                  created_at: new Date().toISOString(),
+                },
+              ],
+            },
+            error: null,
+          };
+        }
+        return {
+          data: null,
+          error: {
+            code: "23514",
+            message:
+              "touch_domain_verification_check: Core serves only website names",
+          },
+        };
+      });
+      const handlers = createAdminDomainRouteHandlers({ ports });
+      const res = await handlers.checkPOST(
+        staffPost("/api/admin/domains/check", { attemptId: ATTEMPT_A }),
+      );
+      expect(ports.dns.resolveTxt).not.toHaveBeenCalled();
+      expect(rpc).not.toHaveBeenCalledWith(
+        "touch_domain_verification_check",
+        expect.anything(),
+      );
+      expect(res.status).toBe(409);
+    },
+  );
+
+  it.each([
+    ["another surface", ["website", "donor_account"], "donor"],
+    ["another project", ["website"], "admin"],
+  ] as const)(
+    "activation of a ready name for %s with no mail sender ready answers 409 PROOF_RECORD_FAILED, not MAIL_SENDER_NOT_READY, and never reaches the command",
+    async (_label, surfaces, project) => {
+      vi.mocked(ports.authMail.isTenantMailReady)
+        .mockReset()
+        .mockResolvedValue(false);
+      rpc.mockImplementation(async (fn: string) => {
+        if (fn === "read_tenant_domain_onboarding") {
+          return {
+            data: {
+              onboarding_enabled: true,
+              home_primary_domain: null,
+              domains: [
+                {
+                  ...legacyRecord([...surfaces], "ready"),
+                  expected_project: project,
+                },
+              ],
+              attempts: [],
+            },
+            error: null,
+          };
+        }
+        return { data: null, error: { code: "23514" } };
+      });
+      const handlers = createAdminDomainRouteHandlers({ ports });
+      const res = await handlers.activatePOST(
+        staffPost("/api/admin/domains/activate", { host: HOST }),
+      );
+      expect(res.status).toBe(409);
+      expect((await res.json()).code).toBe("PROOF_RECORD_FAILED");
+      expect(rpc).not.toHaveBeenCalledWith(
+        "activate_domain",
+        expect.anything(),
+      );
+    },
+  );
 
   it("the operator's first challenge refuses any surface but the website with 400 before any command", async () => {
     const handlers = createOperatorDomainRouteHandlers({ ports });

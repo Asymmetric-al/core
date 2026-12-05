@@ -94,6 +94,7 @@
     "./domains/onboarding-service": "./src/domains/onboarding-service.ts",
     "./domains/admin-routes": "./src/domains/admin-routes.ts",
     "./domains/operator-routes": "./src/domains/operator-routes.ts",
+    "./domains/website-name": "./src/domains/website-name.ts",
     "./admin/contribution-shared": "./src/admin/contribution-shared/index.ts",
     "./admin/contribution-operations": "./src/admin/contribution-operations/index.ts",
     "./admin/contribution-operations/catalog": "./src/admin/contribution-operations/catalog.ts",
