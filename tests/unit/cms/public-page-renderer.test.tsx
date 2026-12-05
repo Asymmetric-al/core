@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest";
 
 import { renderPublicCmsPageContent } from "@asym/lib/cms/public-page-renderer";
 
+import { serializePageForPublish } from "../../../apps/admin/src/cms/publish-serializer";
+
 function renderLinkMarkup(url: unknown, fields?: Record<string, unknown>) {
   const content = {
     root: {
@@ -102,4 +104,48 @@ describe("renderPublicCmsPageContent", () => {
     expect(renderPublicCmsPageContent(null, "page_3")).toBeNull();
     expect(renderPublicCmsPageContent({ root: {} }, "page_3")).toBeNull();
   });
+});
+
+it("preserves published list structure, check states, tabs and separators", () => {
+  const item = (label: string, checked?: boolean) => ({
+    type: "listitem",
+    checked,
+    children: [{ type: "text", text: label }],
+  });
+  const children = [
+    {
+      type: "list",
+      listType: "number",
+      tag: "ol",
+      start: 4,
+      children: [item("Fourth")],
+    },
+    { type: "list", listType: "bullet", tag: "ul", children: [item("Bullet")] },
+    {
+      type: "list",
+      listType: "check",
+      tag: "ul",
+      children: [item("Done", true), item("Pending", false)],
+    },
+    { type: "horizontalrule" },
+    { type: "tab" },
+  ];
+  const { body } = serializePageForPublish(
+    {
+      slug: "notes",
+      title: "Notes",
+      legacyContentFallback: true,
+      content: { root: { type: "root", children } },
+    },
+    { sitePagePaths: new Map(), mediaAltById: new Map() },
+  );
+  const html = renderToStaticMarkup(
+    <>{renderPublicCmsPageContent(body.content, "notes")}</>,
+  );
+  expect(html).toContain('<ol start="4"><li>Fourth</li></ol>');
+  expect(html).toContain("<ul><li>Bullet</li></ul>");
+  expect(html.match(/type="checkbox"/g)).toHaveLength(2);
+  expect(html.match(/checked=""/g)).toHaveLength(1);
+  expect(html).toContain("<hr/>");
+  expect(html).toContain("\t");
 });
