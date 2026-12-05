@@ -1,0 +1,291 @@
+import { createHash, randomBytes } from "node:crypto";
+
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const h = vi.hoisted(() => ({
+  claim: vi.fn(),
+  record: vi.fn(),
+  issueStart: vi.fn(),
+}));
+
+vi.mock("../../../../../packages/api/src/identity/domains", () => ({
+  claimVerifiedDomain: h.claim,
+  recordDomainCheck: h.record,
+  issueDomainCheckStart: h.issueStart,
+}));
+
+import { domainRecordSchema } from "../../../../../packages/api/src/domains/contract";
+import { EXPECTED_PROJECT_IDS } from "../../../../../packages/api/src/domains/host-validator";
+import {
+  CHECK_DEADLINE_MS,
+  verifyAndRecordLiveProofs,
+} from "../../../../../packages/api/src/domains/onboarding-service";
+import { PROBE_TIMEOUT_MS } from "../../../../../packages/api/src/domains/ports";
+import { verifyDomainProbe } from "../../../../../packages/auth/domain-probe";
+
+import type {
+  DomainOnboardingPorts,
+  RefusalProbeAnswer,
+} from "../../../../../packages/api/src/domains/ports";
+
+const HOST = "hope-missions.org";
+const TENANT_A = "00000000-0000-4000-8000-0000000000a1";
+const USER_A = "00000000-0000-4000-9000-000000000001";
+const ADMIN_ROW = "00000000-0000-4000-8000-00000000a0a1";
+const RECORD_FLOOR_MS = 2 * 60_000;
+const CONTROL_TOKEN = `asym-verify=${"f".repeat(64)}`;
+const REFUSED: RefusalProbeAnswer = {
+  kind: "answered",
+  status: 404,
+  cacheControl: "no-store",
+  setCookieCount: 0,
+  location: null,
+};
+
+function never<T>(): Promise<T> {
+  return new Promise<T>(() => {});
+}
+
+function after<T>(ms: number, value: T): Promise<T> {
+  return new Promise<T>((resolve) => setTimeout(() => resolve(value), ms));
+}
+
+const domain = domainRecordSchema.parse({
+  host: HOST,
+  generation: 40,
+  site_id: "00000000-0000-4000-8000-00000000c0c1",
+  surfaces: ["website"],
+  expected_project: "donor",
+  state: "claimed",
+  is_home: false,
+  control_proved_at: "2026-12-01T00:00:00Z",
+  attached_at: "2026-12-01T00:01:00Z",
+  routing_proved_at: null,
+  https_proved_at: null,
+  sign_in_ready_at: null,
+  activation_proved_at: null,
+  claim_attempt_id: "00000000-0000-4000-8000-00000000d0d1",
+  claim_challenge_record_name: `_asym-verify.${HOST}`,
+  claim_challenge_sha256: createHash("sha256")
+    .update(CONTROL_TOKEN, "utf8")
+    .digest("hex"),
+});
+
+describe("a slow check cannot lose its failure to the two-minute floor (AL-2671 N5 part 2 PR 1c fix item 6)", () => {
+  let probeKey = "";
+  let ports: DomainOnboardingPorts;
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    probeKey = randomBytes(32).toString("hex").slice(0, 32);
+    h.issueStart.mockReset();
+    h.issueStart.mockResolvedValue("2026-12-05T10:00:00.123456+00:00");
+    h.record.mockReset();
+    h.record.mockResolvedValue({
+      recorded: true,
+      tenant_id: TENANT_A,
+      domain: { host: HOST, state: "ready" },
+    });
+    ports = {
+      dns: {
+        resolveTxt: vi.fn(async () => [CONTROL_TOKEN]),
+        resolveAddress: vi.fn(async () => ({
+          a: ["76.76.21.21"],
+          aaaa: [],
+          cname: [],
+        })),
+      },
+      projectReadback: {
+        readAttachment: vi.fn(async () => ({
+          kind: "attached" as const,
+          projectId: EXPECTED_PROJECT_IDS.donor,
+          verificationTxt: null,
+        })),
+      },
+      probeTransport: {
+        fetchSignedProbe: vi.fn(async ({ host, probeHeader }) => {
+          const verified = await verifyDomainProbe({
+            host,
+            target: "front",
+            header: probeHeader,
+            keys: { key: probeKey },
+          });
+          return verified.ok
+            ? {
+                ok: true as const,
+                status: 200,
+                digest: verified.digest,
+                tlsValid: true,
+                tlsHostMatched: true,
+              }
+            : { ok: false as const, reason: "did not verify" };
+        }),
+        probeRefusal: vi.fn(async () => REFUSED),
+      },
+      authMail: { isTenantMailReady: vi.fn(async () => true) },
+    };
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  function check(recheckControl = false) {
+    let settled = false;
+    const outcome = verifyAndRecordLiveProofs({
+      domain,
+      actor: { kind: "human", userId: USER_A, assignmentId: ADMIN_ROW },
+      ports,
+      recheckControl,
+      env: { FRONT_STAMP_KEY: probeKey },
+    }).finally(() => {
+      settled = true;
+    });
+    return { outcome, settled: () => settled };
+  }
+
+  async function refusalsSent() {
+    for (let turn = 0; turn < 10_000; turn += 1) {
+      if (vi.mocked(ports.probeTransport.probeRefusal).mock.calls.length === 4)
+        return;
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+    throw new Error("the four refusal requests were never sent");
+  }
+
+  async function atTheDeadline(run: ReturnType<typeof check>) {
+    await vi.advanceTimersByTimeAsync(CHECK_DEADLINE_MS - 1);
+    expect(run.settled(), "still waiting just before the deadline").toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    return run.outcome;
+  }
+
+  it("pins the bound: one deadline of 60 seconds from before the start is asked, which leaves the record a full minute under the two-minute floor and covers the bounded requests (signed probe and the four refusals, each a lookup and a request of 8 seconds)", () => {
+    expect(CHECK_DEADLINE_MS).toBe(60_000);
+    expect(RECORD_FLOOR_MS - CHECK_DEADLINE_MS).toBeGreaterThanOrEqual(60_000);
+    expect(PROBE_TIMEOUT_MS).toBe(8_000);
+    const signedProbe = 2 * PROBE_TIMEOUT_MS;
+    const refusalsTogether = 2 * PROBE_TIMEOUT_MS;
+    expect(signedProbe + refusalsTogether).toBeLessThan(CHECK_DEADLINE_MS);
+  });
+
+  it("a start that is not answered by the deadline answers 503 CHECK_START_UNAVAILABLE and sends no request", async () => {
+    h.issueStart.mockImplementation(() => never());
+    const outcome = await atTheDeadline(check());
+    expect(outcome).toMatchObject({
+      ok: false,
+      status: 503,
+      code: "CHECK_START_UNAVAILABLE",
+    });
+    expect(ports.projectReadback.readAttachment).not.toHaveBeenCalled();
+    expect(ports.dns.resolveAddress).not.toHaveBeenCalled();
+    expect(h.record).not.toHaveBeenCalled();
+  });
+
+  it("the deadline counts from before the start is asked: a start answered after 30 seconds leaves 30 for the rest, and an address lookup still open then answers 503 CHECK_DEADLINE_PASSED and records nothing", async () => {
+    h.issueStart.mockImplementation(() =>
+      after(30_000, "2026-12-05T10:00:00.123456+00:00"),
+    );
+    vi.mocked(ports.dns.resolveAddress).mockImplementation(() => never());
+    const outcome = await atTheDeadline(check());
+    expect(outcome).toMatchObject({
+      ok: false,
+      status: 503,
+      code: "CHECK_DEADLINE_PASSED",
+      missingProof: "routing",
+    });
+    expect(h.record).not.toHaveBeenCalled();
+  });
+
+  it("an attachment read still open at the deadline answers 503 CHECK_DEADLINE_PASSED and records nothing", async () => {
+    vi.mocked(ports.projectReadback.readAttachment).mockImplementation(() =>
+      never(),
+    );
+    expect(await atTheDeadline(check())).toMatchObject({
+      status: 503,
+      code: "CHECK_DEADLINE_PASSED",
+      missingProof: "routing",
+    });
+    expect(ports.dns.resolveAddress).not.toHaveBeenCalled();
+    expect(h.record).not.toHaveBeenCalled();
+  });
+
+  it("activation's control TXT lookup still open at the deadline answers 503 CHECK_DEADLINE_PASSED and records nothing", async () => {
+    vi.mocked(ports.dns.resolveTxt).mockImplementation(() => never());
+    expect(await atTheDeadline(check(true))).toMatchObject({
+      status: 503,
+      code: "CHECK_DEADLINE_PASSED",
+      missingProof: "control",
+    });
+    expect(ports.dns.resolveAddress).not.toHaveBeenCalled();
+    expect(h.record).not.toHaveBeenCalled();
+  });
+
+  it("a signed probe still open at the deadline answers 503 CHECK_DEADLINE_PASSED and records nothing, though routing had passed", async () => {
+    vi.mocked(ports.probeTransport.fetchSignedProbe).mockImplementation(() =>
+      never(),
+    );
+    expect(await atTheDeadline(check())).toMatchObject({
+      status: 503,
+      code: "CHECK_DEADLINE_PASSED",
+      missingProof: "https",
+    });
+    expect(ports.probeTransport.probeRefusal).not.toHaveBeenCalled();
+    expect(h.record).not.toHaveBeenCalled();
+  });
+
+  it("refusal requests that all refused but one still open at the deadline answer 503 CHECK_DEADLINE_PASSED and record nothing", async () => {
+    vi.mocked(ports.probeTransport.probeRefusal)
+      .mockResolvedValueOnce(REFUSED)
+      .mockResolvedValueOnce(REFUSED)
+      .mockImplementationOnce(() => never())
+      .mockResolvedValueOnce(REFUSED);
+    const run = check();
+    await refusalsSent();
+    expect(await atTheDeadline(run)).toMatchObject({
+      status: 503,
+      code: "CHECK_DEADLINE_PASSED",
+      missingProof: "refusals",
+    });
+    expect(h.record).not.toHaveBeenCalled();
+  });
+
+  it("a certain refusal failure is recorded at the deadline though another refusal request is still open, and the check answers the failure, not an outage", async () => {
+    vi.mocked(ports.probeTransport.probeRefusal)
+      .mockResolvedValueOnce({ ...REFUSED, status: 200 })
+      .mockImplementationOnce(() => never())
+      .mockResolvedValueOnce(REFUSED)
+      .mockResolvedValueOnce(REFUSED);
+    const run = check();
+    await refusalsSent();
+    await vi.advanceTimersByTimeAsync(CHECK_DEADLINE_MS - 1);
+    expect(h.record).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await run.outcome).toMatchObject({
+      ok: false,
+      status: 200,
+      code: "REFUSALS_PROOF_MISSING",
+      missingProof: "refusals",
+    });
+    expect(h.record).toHaveBeenCalledTimes(1);
+    const [payload] = h.record.mock.calls[0]!;
+    const refusals = payload.observations.find(
+      (o: { proofStep: string }) => o.proofStep === "refusals",
+    );
+    expect(refusals).toMatchObject({ passed: false });
+    expect(refusals.evidence.requests).toEqual([
+      expect.objectContaining({ path: "/login", passed: false, status: 200 }),
+      expect.objectContaining({ path: "/auth/callback", outage: true }),
+      expect.objectContaining({ path: "/api/auth/sign-in", passed: true }),
+      expect.objectContaining({ path: "/donor-dashboard", passed: true }),
+    ]);
+  });
+
+  it("a check that finishes before its deadline leaves no timer running", async () => {
+    const run = check();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(await run.outcome).toMatchObject({ ok: true, phase: "ready" });
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});
