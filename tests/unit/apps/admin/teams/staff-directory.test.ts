@@ -4,6 +4,8 @@ import {
   STAFF_SUBROLE_OPTIONS,
   loadStaffAccounts,
   memberRowKey,
+  readRouteRefusal,
+  routeErrorText,
   staffRoleLabel,
 } from "../../../../../apps/admin/app/(app)/settings/teams/staff-directory";
 
@@ -129,5 +131,52 @@ describe("staff-directory", () => {
     await expect(
       loadStaffAccounts(new AbortController().signal),
     ).rejects.toThrow("Could not load members.");
+  });
+});
+
+describe("the members routes' refusal envelope is read through one schema (CodeRabbit on pull request 3015, discussion r4812343470)", () => {
+  it("reads a text error and a text code", () => {
+    expect(
+      readRouteRefusal({
+        error: "Membership changed since you opened it.",
+        code: "CONCURRENT_MODIFICATION",
+        requestId: "request-1",
+      }),
+    ).toEqual({
+      error: "Membership changed since you opened it.",
+      code: "CONCURRENT_MODIFICATION",
+    });
+  });
+
+  it("keeps a text code when the error is not text, and a text error when the code is not text", () => {
+    expect(
+      readRouteRefusal({
+        error: { message: "not text" },
+        code: "CONCURRENT_MODIFICATION",
+      }),
+    ).toEqual({ error: null, code: "CONCURRENT_MODIFICATION" });
+    expect(readRouteRefusal({ error: "Role not changed.", code: 409 })).toEqual(
+      { error: "Role not changed.", code: null },
+    );
+  });
+
+  it("gives no error for a blank one, so the caller's fixed words show instead of an empty alert", () => {
+    expect(readRouteRefusal({ error: "   " }).error).toBeNull();
+    expect(routeErrorText({ error: "   " })).toBeNull();
+  });
+
+  it.each([null, undefined, "Forbidden", 403, ["error"], {}])(
+    "reads nothing from %j, never throws",
+    (payload) => {
+      expect(readRouteRefusal(payload)).toEqual({ error: null, code: null });
+      expect(routeErrorText(payload)).toBeNull();
+    },
+  );
+
+  it("routeErrorText is the envelope's error", () => {
+    expect(routeErrorText({ error: "Invitation already used." })).toBe(
+      "Invitation already used.",
+    );
+    expect(routeErrorText({ error: { message: "not text" } })).toBeNull();
   });
 });
