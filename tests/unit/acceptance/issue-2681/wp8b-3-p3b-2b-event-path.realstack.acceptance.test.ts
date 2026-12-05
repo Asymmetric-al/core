@@ -919,5 +919,34 @@ describe.skipIf(!ADMIN_URL)(
         ]),
       ).toBe(before);
     });
+
+    it("AL-2681 P3b-2b fix 2: a bounce whose recipient is written with a display name holding another address suppresses the real mailbox and nobody else", async () => {
+      const s = await side("Display");
+      const sent = await receipt(s);
+      const other = `other-${randomUUID().slice(0, 8)}@example.org`;
+      const answer = await deliver(
+        outbound("email.bounced", sent.messageId, {
+          to: [`"Evil <${other}>" <${s.email}>`],
+          tags: MARK,
+          bounce: { type: "Permanent", subType: "General", message: "550" },
+        }),
+      );
+      expect(answer.status).toBe(200);
+      expect(answer.body).toMatchObject({
+        accepted: true,
+        recordId: sent.record.id,
+      });
+      expect(await suppressionsOf(s.tenant)).toEqual([
+        { email: s.email, suppression_type: "bounce" },
+      ]);
+      expect(
+        (
+          await db.query(
+            "SELECT count(*)::int AS n FROM public.email_suppressions WHERE pg_catalog.strpos(email, $1) > 0",
+            [other],
+          )
+        ).rows[0].n,
+      ).toBe(0);
+    });
   },
 );

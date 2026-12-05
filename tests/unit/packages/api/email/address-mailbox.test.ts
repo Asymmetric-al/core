@@ -1,6 +1,40 @@
 import { describe, expect, it } from "vitest";
 
-import { isBareMailbox } from "../../../../../packages/api/src/email/address";
+import {
+  extractEmailAddress,
+  isBareMailbox,
+} from "../../../../../packages/api/src/email/address";
+
+describe("AL-2681 P3b-2b fix 2: one parser for an address in a header-style value: the last bracket group with only white space after it, else one bare mailbox, else nothing", () => {
+  it.each([
+    ['"Evil <other@example.org>" <real@example.org>', "real@example.org"],
+    ["Evil <other@example.org> <Real@Example.org>  ", "real@example.org"],
+    ["Name <real@example.org>", "real@example.org"],
+    ["Real@Example.org", "real@example.org"],
+    ["  real@example.org\t", "real@example.org"],
+  ])("reads %j as %j", (value, address) => {
+    expect(extractEmailAddress(value)).toBe(address);
+  });
+
+  it.each([
+    "Evil <other@example.org> real@example.org",
+    "<other@example.org> trailing",
+    "real@example.org, other@example.org",
+    "Name <not an address>",
+    "Name <>",
+    "real@localhost",
+    "",
+    "   ",
+  ])("reads nothing from %j", (value) => {
+    expect(extractEmailAddress(value)).toBeNull();
+  });
+
+  it("reads nothing from a value that is not text", () => {
+    expect(extractEmailAddress(42)).toBeNull();
+    expect(extractEmailAddress(null)).toBeNull();
+    expect(extractEmailAddress(["real@example.org"])).toBeNull();
+  });
+});
 
 describe("AL-2681 P3b-2a fix 1: a recipient is one bare mailbox, one rule for every sender", () => {
   it.each([
