@@ -328,6 +328,23 @@ test("a page whose address ends in a file extension's letters leaves the product
   }
 });
 
+test("transport URLs keep the published index prefix and encoded suffixes are refused", async () => {
+  const title = "Distinct nested index page";
+  await publishPlainPage(db, world, "/index/about-us", title);
+  const flight = await rawGet(world.host, "/index/about-us.rsc");
+  expect(flight.status).toBe(200);
+  expect(flight.body).toContain(title);
+  expect(flight.body).not.toContain(WORDS.aboutSummary);
+  for (const path of [
+    "/about-us%2ersc",
+    "/about-us%2esegments/_tree.segment.rsc",
+  ]) {
+    const refused = await rawGet(world.host, path);
+    expect(refused.status, path).toBe(404);
+    expect(refused.body, path).toBe("");
+  }
+});
+
 test("a release read that finds no row runs the real cacheLife of a miss and shows not found, and keeps nothing: the next request after the row is back is served", async ({
   page,
 }) => {

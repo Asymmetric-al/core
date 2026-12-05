@@ -151,6 +151,18 @@ describe("on: Next.js App Router transport paths", () => {
     );
     expect(normalizeDonorPath(`/login${rscSuffix}`)).toBe("/login");
     expect(normalizeDonorPath(`/index${rscSuffix}`)).toBe("/");
+    expect(normalizeDonorPath("/index/about-us.rsc")).toBe("/index/about-us");
+    expect(normalizeDonorPath(segPath("/index/about-us"))).toBe(
+      "/index/about-us",
+    );
+    for (const path of [
+      "/about-us%2ersc",
+      "/privacy%2Ersc",
+      "/about-us%2esegments/_tree.segment.rsc",
+      "/about-us.segments/_tree%2esegment.rsc",
+      "/about-us.segments/_tree.segment%2ersc",
+    ])
+      expect(normalizeDonorPath(path), path).toBeNull();
   });
 
   it("refuses account segment prefetch paths on site-a, second-a and home-a with 404, zero lookups and zero session reads", async () => {

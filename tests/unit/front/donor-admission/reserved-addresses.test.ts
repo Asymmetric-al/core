@@ -152,7 +152,14 @@ const RESERVED_TRANSPORT_ON_CORE = [
   "/web-studio/x.segments/_tree.segment.rsc",
 ];
 
-const RESERVED_THAT_DOES_NOT_RESOLVE = ["/workers/%2fx", "/workers//x"];
+const UNRESOLVABLE = [
+  "/workers/%2fx",
+  "/workers//x",
+  "/about%2fmore",
+  "/%ZZ",
+  "/about.rsc.rsc",
+  "/privacy%2ersc",
+];
 
 const CATCH_ALL_ONLY_ON_CORE = [
   "/about",
@@ -259,7 +266,7 @@ describe.each([
       "/admin",
       "/missionary/profile",
       "/%61dmin/x",
-      ...RESERVED_THAT_DOES_NOT_RESOLVE,
+      ...UNRESOLVABLE,
     ])(
       "%s, a reserved path that does not resolve, for every method",
       async (path) => {
@@ -370,7 +377,7 @@ async function expectCheckoutConfigPassed() {
 }
 
 describe("on: a reserved first segment no donor route serves answers 404 before the name lookup", () => {
-  it.each(RESERVED_THAT_DOES_NOT_RESOLVE)(
+  it.each(UNRESOLVABLE)(
     "%s, a reserved path that does not resolve, for every method",
     async (path) => {
       for (const init of METHODS) await expectReservedMiss(path, init);
