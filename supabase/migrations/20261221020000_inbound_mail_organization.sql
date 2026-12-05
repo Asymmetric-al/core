@@ -1,6 +1,11 @@
 -- Resolve received mail in PostgreSQL. The previous build supplies tenant_id as
 -- an additional restriction. It still stops before this call on an unresolved
 -- replay. Deploy the new webhook to retry a stored message after disconnection.
+-- Older readers ignore received_via_connection. Deploy the inbound workflow
+-- before enabling recovery at reconnect. The earlier worker uses its platform
+-- account for body and attachment reads and can fail on another account.
+-- On rollback, stop new recoveries and finish tenant-account retrievals with
+-- the new worker first. A new worker can still process earlier webhook rows.
 -- The previous webhook can read replies stored by either build and uses the
 -- same tenant-scoped dispatch key. No stored message or recipient is rewritten.
 -- Release: count connected organizations whose sender domain lacks proof.
@@ -9,7 +14,9 @@
 --   lower(s.inbound_domain_proven) IS DISTINCT FROM private.mail_inbound_domain(s.default_from_email));
 -- Down: deploy the earlier webhook, restore public.mail_inbound_store(jsonb)
 -- from 20261221010200 with CREATE OR REPLACE, then drop
--- private.mail_inbound_domain(text). Stored messages retain their owners.
+-- private.mail_inbound_domain(text) and the received_via_connection column on
+-- public.email_inbound_messages after draining recovery work. Owners and
+-- dispatch history survive. Earlier settings readers ignore recovery notices.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL ROLE postgres;
