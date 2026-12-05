@@ -190,11 +190,8 @@ export async function proxy(request: NextRequest) {
     return answerProbe(request);
   }
   const resolved = resolveDonorPath(request.nextUrl.pathname);
-  if (resolved === null) {
-    if (onPaths || isUnroutedReservedPath(request.nextUrl.pathname)) {
-      return frontNotFound();
-    }
-  } else if (
+  if (resolved === null) return frontNotFound();
+  if (
     resolved.pathname === DONOR_NOT_FOUND_ROUTE ||
     isUnroutedReservedPath(resolved.pathname) ||
     (resolved.pathname !== "/" && isCatchAllOnlyPath(resolved.pathname))

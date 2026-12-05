@@ -104,11 +104,7 @@ function matchesRoot(pathname: string, root: string): boolean {
 }
 
 function denormalizeTransportPagePath(pagePath: string): string {
-  if (pagePath === NEXT_ROOT_TRANSPORT_PATH) return "/";
-  if (pagePath.startsWith(`${NEXT_ROOT_TRANSPORT_PATH}/`)) {
-    return pagePath.slice(NEXT_ROOT_TRANSPORT_PATH.length);
-  }
-  return pagePath;
+  return pagePath === NEXT_ROOT_TRANSPORT_PATH ? "/" : pagePath;
 }
 
 export function carriesNameGeneration(normalizedPathname: string): boolean {
@@ -137,6 +133,7 @@ export function resolveDonorPath(pathname: string): ResolvedDonorPath | null {
     return null;
   }
   if (decoded.includes(SEGMENTS_MARKER)) {
+    if (!pathname.includes(SEGMENTS_MARKER)) return null;
     const idx = decoded.indexOf(SEGMENTS_MARKER);
     const pagePart = decoded.slice(0, idx);
     const rest = decoded.slice(idx + SEGMENTS_MARKER.length);
@@ -149,9 +146,9 @@ export function resolveDonorPath(pathname: string): ResolvedDonorPath | null {
       return null;
     }
     let segmentName: string;
-    if (rest.endsWith(NEXT_RSC_SEGMENT_SUFFIX)) {
+    if (pathname.endsWith(NEXT_RSC_SEGMENT_SUFFIX)) {
       segmentName = rest.slice(0, -NEXT_RSC_SEGMENT_SUFFIX.length);
-    } else if (rest.endsWith(NEXT_RSC_SEGMENT_STRIPPED_SUFFIX)) {
+    } else if (pathname.endsWith(NEXT_RSC_SEGMENT_STRIPPED_SUFFIX)) {
       segmentName = rest.slice(0, -NEXT_RSC_SEGMENT_STRIPPED_SUFFIX.length);
     } else {
       return null;
@@ -168,6 +165,7 @@ export function resolveDonorPath(pathname: string): ResolvedDonorPath | null {
     return { pathname: mapped, transport: "segment" };
   }
   if (decoded.endsWith(NEXT_RSC_SUFFIX)) {
+    if (!pathname.endsWith(NEXT_RSC_SUFFIX)) return null;
     const pagePart = decoded.slice(0, -NEXT_RSC_SUFFIX.length);
     if (
       !pagePart.startsWith("/") ||
