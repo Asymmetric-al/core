@@ -176,8 +176,8 @@ describe("the public page refuses before any read", () => {
   });
 
   it.each<[string, string[]]>([
-    ["a root file with a static extension", ["about-us.json"]],
-    ["the icon a browser asks for", ["favicon.ico"]],
+    ["the app icon, a file at the root", ["icon.svg"]],
+    ["the share image in public/", ["og-image.png"]],
     ["a path under /maplibre/", ["maplibre", "about-us"]],
     ["an empty segment", ["about-us", ""]],
     ["an encoded slash", ["about%2Fus"]],
@@ -220,6 +220,8 @@ describe("the public page reads its release by host, path and release ID", () =>
     ["the home", undefined, "/"],
     ["a page", ["about-us"], "/about-us"],
     ["a deeper page", ["about-us", "team"], "/about-us/team"],
+    ["a root file name no file holds", ["about-us.json"], "/about-us.json"],
+    ["the icon a browser asks for", ["favicon.ico"], "/favicon.ico"],
   ])("%s", async (_label, cmsSlug, path) => {
     const page = await loadPage();
     await page.default(propsFor(cmsSlug));

@@ -196,13 +196,25 @@ test("a path the proxy skips, sent with a forged live release ID after that rele
   expect(warm.status).toBe(200);
   expect(warm.body).toContain(WORDS.aboutSummary);
   const before = await databaseReads(db);
-  for (const path of ["/about-us.json", "/maplibre/about-us"]) {
+  for (const path of ["/maplibre/about-us", "/og-image.png"]) {
     const forged = await rawGet(world.host, path, {
       "x-asym-release-id": world.releases.about,
     });
     expect(forged.body, path).not.toContain(WORDS.aboutSummary);
   }
   expect(await databaseReads(db)).toEqual(before);
+});
+
+test("a root file name no file holds runs the proxy as any page path does: sent with a forged live release ID, it answers the empty 404 and reads no body", async () => {
+  const before = await databaseReads(db);
+  const forged = await rawGet(world.host, "/about-us.json", {
+    "x-asym-release-id": world.releases.about,
+  });
+  expect(forged.status).toBe(404);
+  expect(forged.body).toBe("");
+  expect((await databaseReads(db)).read_public_release).toBe(
+    before.read_public_release,
+  );
 });
 
 test("a failed admission answers 503 with no-store, and the next request after it mends is served: the failure was not cached", async ({

@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 test("the public not-found page leads to the donor portal", async ({
   page,
 }) => {
-  await page.goto("/missing-public-page-fixture.json");
+  await page.goto("/maplibre/missing-public-page-fixture");
   const main = page.getByRole("main");
   await expect(
     main.getByRole("heading", { name: "Page not found" }),

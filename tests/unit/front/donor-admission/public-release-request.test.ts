@@ -195,6 +195,7 @@ describe("the renderer's page path is the proxy's after decoding", () => {
     ["upper case", "/About-Us"],
     ["a trailing slash", "/about-us/"],
     ["a backslash", "/about%5Cus"],
+    ["a root file name no file holds", "/about-us.json"],
   ])("%s (%s)", (_label, raw) => {
     expect(releaseRequest.publicPagePath(nextParams(raw))).toBe(
       resolveDonorPath(raw)?.pathname ?? null,
@@ -202,7 +203,7 @@ describe("the renderer's page path is the proxy's after decoding", () => {
   });
 
   it.each([
-    ["a root file with a static extension", ["about-us.json"]],
+    ["a file at the root the proxy skips", ["og-image.png"]],
     ["a path under /maplibre/", ["maplibre", "about-us"]],
     ["an empty segment", ["about-us", ""]],
   ])("refuses %s", (_label, segments) => {

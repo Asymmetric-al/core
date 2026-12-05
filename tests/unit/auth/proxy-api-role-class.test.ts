@@ -64,9 +64,9 @@ const API_PATHS_WITH_EXTENSIONS = [
   "/api/manifest.webmanifest",
 ];
 
-const ASSET_PATHS = [
-  "/_next/static/chunks/main.js",
-  "/_next/image",
+const NEXT_ASSETS = ["/_next/static/chunks/main.js", "/_next/image"];
+
+const ROOT_FILE_NAMES = [
   "/favicon.ico",
   "/logo.png",
   "/robots.txt",
@@ -77,6 +77,12 @@ const ASSET_PATHS = [
   // root file name stands in its place.
   "/apple-touch-icon.png",
 ];
+
+const ASSET_PATHS: Record<App, string[]> = {
+  admin: [...NEXT_ASSETS, ...ROOT_FILE_NAMES],
+  donor: [...NEXT_ASSETS, "/icon.svg", "/og-image.png"],
+  missionary: [...NEXT_ASSETS, ...ROOT_FILE_NAMES],
+};
 
 beforeEach(() => {
   supabase.getSupabasePublicConfig.mockReturnValue({
@@ -100,7 +106,7 @@ describe.each(Object.keys(PROXIES) as App[])("the %s proxy", (app) => {
     expect(unstable_doesMiddlewareMatch({ config, url })).toBe(true);
   });
 
-  it.each(ASSET_PATHS)("still skips the asset path %s", async (url) => {
+  it.each(ASSET_PATHS[app])("still skips the asset path %s", async (url) => {
     const { config } = await PROXIES[app]();
     expect(unstable_doesMiddlewareMatch({ config, url })).toBe(false);
   });
@@ -124,4 +130,11 @@ describe.each(Object.keys(PROXIES) as App[])("the %s proxy", (app) => {
       ).toBe(SURFACE_CLASS[app]);
     },
   );
+});
+
+describe("the donor proxy on a root file name no file holds", () => {
+  it.each(ROOT_FILE_NAMES)("runs on %s", async (url) => {
+    const { config } = await PROXIES.donor();
+    expect(unstable_doesMiddlewareMatch({ config, url })).toBe(true);
+  });
 });
