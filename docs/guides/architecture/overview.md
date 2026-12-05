@@ -184,16 +184,25 @@ of the donor app's code routes (`isCatchAllOnlyPath` in
 such a path on an organization's name is the empty `404` before any lookup; a
 child of a code route that no route serves is the empty `404` on an
 organization's name in both modes; and on Core's own names every such path but
-`/` answers `404` with the application's not-found page, `app/global-not-found.tsx`.
-There the proxy rewrites a `GET` or `HEAD` to the framework's own `/_not-found`
-route before the auth proxy, with no session read, no lookup, none of the
-client's scope headers and `no-store`, and answers other methods and transport
-paths with the empty `404`. The status is the route's: the build records
-`/_not-found` as a prerendered route with status `404`, so it does not rest on
-the proxy's response or on how a host copies one. A server started with
-`--hostname 127.0.0.1` takes that rewrite as external, since the proxy's URL
-names `localhost`; the public-release server starts without `--hostname`. A reserved name no route serves keeps the empty
-`404` on Core's names too. The public not-found page shows only where the
+`/` answers `404` with the application's not-found page, the page
+`app/global-not-found.tsx` renders (`components/application-not-found.tsx`).
+There the proxy rewrites a `GET` or `HEAD` to `/help/not-found` before the auth
+proxy, with no session read, no lookup, none of the client's scope headers and
+`no-store`, and answers other methods and transport paths with the empty `404`.
+That route is a listed code route outside the public layouts: its page calls
+`notFound()` outside any boundary, and its own not-found boundary renders the
+application's not-found page. The status is the route's own: a `notFound()`
+before any byte is sent answers `404` in every render, and the build stores the
+route's prerender with status `404`, which `next start` serves and an adapter
+receives as the prerender's initial status, so it does not rest on the proxy's
+response or on how a host copies one. The server sends Next.js's error document
+with `noindex` and the page in its payload, and the browser renders the page.
+The framework's own `/_not-found` is not the target: `next dev` answers that
+address from the catch-all. On an organization's name `/help/not-found` is the
+empty `404` before any lookup. A server started with `--hostname 127.0.0.1`
+takes a same-origin rewrite as external, since the proxy's URL names
+`localhost`; the public-release server starts without `--hostname`. A reserved
+name no route serves keeps the empty `404` on Core's names too. The public not-found page shows only where the
 catch-all itself answers not found: a missing file under `/maplibre/`, or a
 release withdrawn between admission and render. A withdrawal in mid-render is
 left as it is: the page's `200` and `noindex` are sent before its body is read,
