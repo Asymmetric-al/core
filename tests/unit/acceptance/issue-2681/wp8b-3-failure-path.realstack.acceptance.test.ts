@@ -411,6 +411,45 @@ describe.skipIf(!ADMIN_URL)(
         }),
     );
 
+    it("queues a transient counter and an immediate hold for one gift", () =>
+      scenario(4600, async ({ id, donation, w, s }) => {
+        const before = await giftOf(db, donation);
+        expect(await failuresOf(id)).toEqual([]);
+        expect(await holdsOf(db, id)).toEqual([]);
+        // Pause the counter insert before its AFTER foreign-key check takes the gift lock.
+        await db.query(`CREATE FUNCTION p1_pause.pause_count() RETURNS trigger LANGUAGE plpgsql AS $$
+          BEGIN
+            PERFORM pg_catalog.pg_advisory_xact_lock_shared(${PAUSE_KEY});
+            RETURN NEW;
+          END $$`);
+        await db.query(`CREATE TRIGGER "A_pause_count" AFTER INSERT ON private.staged_gift_auto_post_failures
+          FOR EACH ROW EXECUTE FUNCTION p1_pause.pause_count()`);
+        await db.query("SELECT pg_advisory_lock($1)", [PAUSE_KEY]);
+        const transientPid = await pidOf(w);
+        const holdPid = await pidOf(s);
+        await prepare(w, id, "40001", false);
+        await prepare(s, id, "P0001", false);
+        const transient = finish(w, launch(w, AUTO_POST, [id]));
+        expect(await blockedBy(db, transientPid)).toBe(true);
+        const hold = finish(s, launch(s, AUTO_POST, [id]));
+        expect(await blockedBy(db, holdPid)).toBe(true);
+        await db.query("SELECT pg_advisory_unlock($1)", [PAUSE_KEY]);
+        expect(await Promise.all([transient, hold])).toEqual([
+          expect.objectContaining({ outcome: "failed", failed_runs: 1 }),
+          expect.objectContaining({ outcome: "held", failed_runs: 1 }),
+        ]);
+        expect(await failuresOf(id)).toEqual([
+          { failed_runs: 1, last_sqlstate: "40001" },
+        ]);
+        expect(await holdsOf(db, id)).toEqual([
+          expect.objectContaining({ reason: "auto_post_failed" }),
+        ]);
+        expect(await giftOf(db, donation)).toMatchObject({
+          status: before!.status,
+          review_reason: "held",
+        });
+      }));
+
     it("(F3) a hold a person has already resolved is not written again: a run whose post failed before an auto_post_failed hold was recorded and resolved ends held with nothing recorded", () =>
       scenario(4500, async ({ fx, financeA, id, donation, w, s }) => {
         await prepare(w, id, "40001", false);
