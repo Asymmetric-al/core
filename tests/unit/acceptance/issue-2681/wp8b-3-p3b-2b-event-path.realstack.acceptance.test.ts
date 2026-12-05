@@ -1460,5 +1460,44 @@ describe.skipIf(!ADMIN_URL)(
       expect(after).toMatchObject({ done: true, failed: 0 });
       expect(await eventRows(bad)).toEqual([expect.objectContaining(CLEAN)]);
     });
+
+    it("AL-2681 P3b-2b fix 7: the verified svix-id is the event's id: one notification delivered twice makes one row, two notifications with equal bodies make two, and a hold carries the svix-id", async () => {
+      const s = await side("Svix");
+      const sent = await receipt(s);
+      const event = outbound("email.delivered", sent.messageId, {
+        to: [s.email],
+        tags: MARK,
+      });
+      const first = eventId();
+      const second = eventId();
+      await deliver(event, first);
+      await deliver(event, first);
+      expect(
+        (await eventRows(sent.messageId)).map((row) => row.resend_event_id),
+      ).toEqual([first]);
+      await deliver(event, second);
+      expect(
+        (await eventRows(sent.messageId))
+          .map((row) => row.resend_event_id)
+          .sort(),
+      ).toEqual([first, second].sort());
+
+      const lost = message();
+      const lostSvix = eventId();
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      try {
+        await deliver(outbound("email.delivered", lost), lostSvix);
+      } finally {
+        warn.mockRestore();
+      }
+      expect(await holdsOf("message_id", lost)).toEqual([
+        {
+          provider_event_id: lostSvix,
+          message_id: lost,
+          event_type: "email.delivered",
+          cause: "no_record",
+        },
+      ]);
+    });
   },
 );

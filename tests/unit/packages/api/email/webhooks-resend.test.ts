@@ -484,6 +484,34 @@ describe("api/email/webhooks/resend", () => {
     }
   });
 
+  it("AL-2681 P3b-2b fix 7: the verified svix-id goes to the record function as the event's id, with the id the older build used as the older id", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    try {
+      applyEventMock.mockResolvedValueOnce(held("no_record"));
+      verifyResendWebhookSignatureMock.mockReturnValueOnce({
+        success: true,
+        event: {
+          type: "email.delivered",
+          created_at: "2026-12-05T10:00:00.000Z",
+          data: { resend_event_id: "evt_body", email_id: "msg_svix" },
+        },
+      });
+
+      const response = await POST(createWebhookRequest({ hello: "world" }));
+
+      expect(response.status).toBe(200);
+      expect(applyEventMock).toHaveBeenCalledWith("mail_delivery_apply_event", {
+        p_event: expect.objectContaining({
+          event_id: "evt_1",
+          legacy_event_id: "evt_body",
+          message_id: "msg_svix",
+        }),
+      });
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
   it("uses deterministic synthetic event ids when resend_event_id is missing", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     try {
