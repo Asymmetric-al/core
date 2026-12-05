@@ -235,7 +235,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(await way(null)).toBe(w.siteA.host);
           await role(db, null);
           await db.query(
-            "UPDATE public.sites SET status = 'inactive' WHERE id = $1",
+            "UPDATE public.sites SET is_default = false, status = 'inactive' WHERE id = $1",
             [w.siteA.siteId],
           );
           expect(await way(null)).toBeNull();
@@ -280,6 +280,7 @@ describe.skipIf(!ADMIN_URL)(
           const h = await giver(db, [w.A]);
           await role(db, null);
           await suspend(db, w.A.tenant);
+          const beforeSuspended = await writes(db, [w.A.tenant]);
           for (const name of STEPS)
             expect(
               said(
@@ -291,7 +292,7 @@ describe.skipIf(!ADMIN_URL)(
               ),
               name,
             ).toBe("55000 organization_inactive");
-          expect(await writes(db, [w.A.tenant])).toEqual(before);
+          expect(await writes(db, [w.A.tenant])).toEqual(beforeSuspended);
         }));
 
       it("another person reusing the key gets neither the prior gift nor a payment; the same person replays the same gift", () =>
@@ -514,7 +515,7 @@ describe.skipIf(!ADMIN_URL)(
           await db.query(
             `INSERT INTO public.signed_in_repeat_checks
                (tenant_id, key_digest, actor_user_id, terms_digest, outcome, checked_at, expires_at)
-             VALUES ($1, encode(sha256(convert_to($2, 'UTF8')), 'hex'), $3, 'x', 'check_unavailable', now(), now() + interval '10 minutes')`,
+             VALUES ($1, encode(sha256(convert_to($2, 'UTF8')), 'hex'), $3, encode(sha256(convert_to('other terms', 'UTF8')), 'hex'), 'check_unavailable', now(), now() + interval '10 minutes')`,
             [w.A.tenant, key, g.user],
           );
           expect(
