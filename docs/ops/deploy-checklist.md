@@ -52,11 +52,16 @@ not create or target one.
 - [ ] If syncing from GitHub Secrets, run `Sync Vercel Production Env` with
       `dry_run=true`, then with `dry_run=false` after the dry-run passes
 - [ ] Resend production webhook exists at
-      `https://admin.asymmetric.al/api/email/webhooks/resend`; if missing, run
-      `Configure Resend Production Webhook` with `dry_run=true`, then
-      `dry_run=false`
-- [ ] Stripe event destinations exist on admin at `/api/webhooks/stripe-connect`
-      and `/api/webhooks/stripe-payment-events`; the legacy per-app
+      `https://admin.asymmetric.al<prefix>/api/email/webhooks/resend`
+      (`<prefix>` is `/admin` when the admin build has
+      `CORE_SERVE_UNDER_PATHS=1`, and empty with the switch off; see
+      [Serving under paths](./release-job.md#serving-under-paths)); if missing,
+      run `Configure Resend Production Webhook` with `dry_run=true`, then
+      `dry_run=false`, giving that address as `endpoint` when the prefix is
+      not empty
+- [ ] Stripe event destinations exist on admin at
+      `<prefix>/api/webhooks/stripe-connect` and
+      `<prefix>/api/webhooks/stripe-payment-events`; the legacy per-app
       `/api/webhooks/stripe` endpoints were retired in AL-2681 part C-2b
 - [ ] Before Release 9 is promoted, and once legacy intake is quiet, each
       hosted database answers `0` to
