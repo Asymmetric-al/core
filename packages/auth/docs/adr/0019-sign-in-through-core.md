@@ -2,7 +2,9 @@
 
 **Status:** Recorded on 2026-11-28 with N4, pull request 1, of the Core CRM,
 CMS and database foundation program (AL-2671; `adopt-tenant-owned-domains`
-tasks 6.1 and 6.2), and brought to the rule as built by its fix round. It
+tasks 6.1 and 6.2), and brought to the rule as built by its fix round.
+Amended on 2026-12-05 (decision 3: an attempt in flight is counted apart from
+a refused one, so no clear forgets it; review of pull request 2875). It
 describes the code as it is and ratifies no product intent. Accepted platform
 intent is in [`docs/adr/`](../../../../docs/adr/README.md).
 
@@ -38,32 +40,58 @@ own password.
    clipboard only on a success, so the three apps' refusals are identical.
 
 3. **Limits per account and per address, in Postgres, reserved before the
-   provider is asked.** `public.take_sign_in_attempt` adds the attempt to both
-   counts of `private.sign_in_windows` in one statement, under the rows' own
-   locks, and refuses past 10 for the account or 30 for the address in a fixed
-   fifteen-minute window; a refused attempt takes no reservation, so a burst of
-   parallel guesses never sends more than the limit to the provider. A refused
-   password keeps its reservation, which is its count. The take answers the
-   window it reserved in, and every give-back names that window and changes no
-   other, however late it comes. A success gives the reservation back and
-   clears the account's count in that window
-   (`release_sign_in_attempt(…, cleared => true)`); an answer that was the
-   provider's own failure (a 429 or 5xx) gives it back without clearing; a
-   password saved through recovery clears the account (`clear_sign_in_account`).
-   Every function that holds both rows takes the account's first, and the trim
-   skips a row another call holds, so no two calls wait on each other.
-   A reservation that cannot be given back stays counted until its window ends
-   and is logged as `sign_in_release_failed`. Recovery never consults the
-   limits. The adapter is `packages/api/src/identity/sign-in-limits.ts`; the
-   functions are `SECURITY DEFINER`, owned by `postgres`, for `service_role`
-   only. What the table keeps and for how long is in
+   provider is asked.** Each row of `private.sign_in_windows` keeps two counts:
+   the attempts refused (`hits`) and the attempts still with the provider
+   (`in_flight`). `public.reserve_sign_in_attempt` adds the attempt in flight
+   to both rows in one statement, under the rows' own locks, and refuses past
+   10 for the account or 30 for the address in a fixed fifteen-minute window,
+   counting refused and in flight together; a refused attempt takes no
+   reservation, so a burst of parallel guesses never sends more than the limit
+   to the provider. The reservation answers the window it was taken in, and
+   `public.settle_sign_in_attempt` names that window and changes no other,
+   however late it comes. Every reservation is settled by the provider's
+   answer: a refused password (any refusal that is not the provider's own
+   failure) moves it from in flight to refused, in both rows; a success takes
+   it out of flight and clears what the account had refused in that window,
+   and nothing in flight; an answer that was the provider's own failure (a 429
+   or 5xx, or no answer the route could read) takes it out of flight. A
+   password saved through recovery clears the account's refused count in the
+   current window (`clear_sign_in_account`) and leaves the attempts in flight
+   counted. So a guess in flight when the owner signs in or recovers still
+   counts while it waits, and counts as refused when it is refused; a lone
+   success leaves zero. Every function that holds both rows takes the
+   account's first, and the trim skips a row another call holds, so no two
+   calls wait on each other. An attempt whose answer never arrives (the server
+   died before it settled, or its settlement could not reach the database)
+   stays in flight until its window ends, and no clear forgets it; a
+   settlement that fails is logged as `sign_in_release_failed`. Recovery never
+   consults the limits. The adapter is
+   `packages/api/src/identity/sign-in-limits.ts`; the functions are
+   `SECURITY DEFINER`, owned by `postgres`, for `service_role` only, and share
+   one body, `private.sign_in_reserve`, which no API role may execute. What
+   the table keeps and for how long is in
    [`docs/security/sign-in-limits.md`](../../../../docs/security/sign-in-limits.md).
+
+   **Until 2026-12-05** the table kept one count, and a refused password
+   made no call: its reservation was its count. A success
+   (`release_sign_in_attempt(…, cleared => true)`) and a recovery set that one
+   count to zero, so guesses in flight at that moment were forgotten and
+   counted for nothing when they were refused (review of pull request 2875).
+   The build before the migration that split the count still calls `take_sign_in_attempt`, `release_sign_in_attempt` and
+   `clear_sign_in_account` between the migration and the deploy and during an
+   app-only revert: they keep their signatures, read and write `hits` as
+   before, and its take refuses on both counts. In a window in which no
+   attempt of this build is in flight, every answer of those calls is the one
+   it gave before; while both builds serve, an attempt of this build in
+   flight counts against the older take and survives the older clears, and
+   the older build's attempts count as refused from the start.
 
    **A lever that stays until N6.** A stranger who knows an account's address
    can keep its password sign-in refused for as long as they keep at it: ten
    wrong passwords in each window, and the owner's correct password then gets
    the same `401`. That is what an account limit means (invariant 3); a success
-   and a recovery clear the count, and recovery always gets the owner in. The
+   and a recovery clear the refused count, and recovery always gets the owner
+   in. The
    remedy that removes it, exempting a browser that has signed in to that
    account before from the account count by a signed cookie, belongs to the
    package that owns the session cookies (N6).
@@ -166,6 +194,7 @@ PASSWORD_UNCONFIRMED`, and both forms say they could not confirm the change
   owner's step.
 - The browser's data client still holds a readable session token (N6).
 - Tests: the handlers' unit tests, the limiter's real-stack suite (bursts of 2
-  and 20 sessions included), a suite against the installed provider on the local
+  and 20 sessions included, and since 2026-12-05 guesses in flight across a
+  success, a recovery and two bursts), a suite against the installed provider on the local
   stack, and the auth-mail journeys (`auth-sign-in-through-core.spec.ts`,
   `auth-password-recovery.spec.ts`).

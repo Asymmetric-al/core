@@ -12,8 +12,9 @@ import {
   visitorAddress,
 } from "./sign-in-answers";
 import {
-  releaseSignInAttempt,
+  settleSignInAttempt,
   takeSignInAttempt,
+  type SignInOutcome,
   type SignInReservation,
 } from "../identity/sign-in-limits";
 import { ApiHttpError, ensureJsonBody } from "../shared/http-errors";
@@ -58,12 +59,12 @@ async function readCredentials(
   return { email, password };
 }
 
-async function giveBack(
+async function settle(
   reservation: SignInReservation,
-  outcome: { cleared: boolean },
+  outcome: SignInOutcome,
 ): Promise<void> {
   try {
-    await releaseSignInAttempt(reservation, outcome);
+    await settleSignInAttempt(reservation, outcome);
   } catch {
     console.error("[auth] sign_in_release_failed");
   }
@@ -99,16 +100,19 @@ export async function POST(request: Request) {
     });
     ({ error } = await supabase.auth.signInWithPassword(credentials));
   } catch {
-    await giveBack(reservation, { cleared: false });
+    await settle(reservation, "provider_failed");
     return unavailable();
   }
 
   if (error) {
-    if (!providerUnavailable(error)) return refused();
-    await giveBack(reservation, { cleared: false });
+    if (!providerUnavailable(error)) {
+      await settle(reservation, "refused");
+      return refused();
+    }
+    await settle(reservation, "provider_failed");
     return unavailable();
   }
 
-  await giveBack(reservation, { cleared: true });
+  await settle(reservation, "accepted");
   return markSharedOriginSessionChange(noStoreJson({ ok: true }));
 }

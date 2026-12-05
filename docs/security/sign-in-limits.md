@@ -1,18 +1,36 @@
 # Sign-in limits: what is kept, and for how long
 
 `private.sign_in_windows` (`supabase/migrations/20261127100000_n4_sign_in_limits.sql`,
-AL-2671 N4) holds the counts behind Core's sign-in limits: 10 refused passwords
-per account and 30 per client address, in fixed fifteen-minute windows. Row
-security is enabled and forced, and no API role holds a privilege; only the four
-`SECURITY DEFINER` functions listed in
-[`function-execute-grants.md`](function-execute-grants.md) touch it, for
-`service_role`.
+AL-2671 N4) holds the counts behind Core's sign-in limits: 10 attempts per
+account and 30 per client address, refused or still with the provider, in fixed
+fifteen-minute windows. Row security is enabled and forced, and no API role
+holds a privilege; only the `SECURITY DEFINER` functions listed in
+[`function-execute-grants.md`](function-execute-grants.md) and its
+[fragments](function-execute-grants/) touch it, for `service_role`.
 
 ## What a row holds
 
 A row holds a kind (`account` or `address`), an unsalted SHA-256 digest of its
-key, the start of its window, and a count. It holds no address, no client
-address, no organization and no login.
+key, the start of its window, and two counts: the attempts refused (`hits`) and
+the attempts still with the provider (`in_flight`). It holds no address, no
+client address, no organization and no login.
+
+- **Refused and in flight are kept apart** (review of pull request 2875). An
+  attempt is reserved in flight before the provider is asked; the provider's
+  answer settles it: a refused password moves it to refused, a success or the
+  provider's own failure takes it out. A success clears what the account had
+  refused in that window, and a password saved through recovery clears what it
+  had refused in the current window; neither forgets an attempt in flight, which
+  still counts while it waits and counts as refused when it is refused. A lone
+  success leaves zero. The limits count both together.
+- **An answer that never arrives** (the server died before it settled the
+  attempt, or the settlement could not reach the database) leaves the attempt
+  in flight: it counts until its window ends, and no clear forgets it.
+- **The older build** (between a release's Migrate step and its deploy, and
+  during an app-only revert) calls the three functions it called before. Its
+  attempts count as refused from the start, since it reports no refusal, and
+  every clear forgets them as before; while it alone serves, its counts and
+  answers are the ones it gave before the split.
 
 - **The account key** is the typed sign-in address, trimmed and case-folded.
   Only ASCII addresses reach the limits: any other is refused as an unknown
