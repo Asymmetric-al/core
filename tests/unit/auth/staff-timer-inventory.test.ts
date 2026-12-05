@@ -12,6 +12,12 @@ const reviewed = {
     "apps/admin/app/(app)/settings/eve/model-policy-panel.tsx#EveModelPolicyPanel refetchInterval",
     "apps/admin/app/(app)/settings/eve/notifications-panel.tsx#EveNotificationsPanel refetchInterval",
     "apps/admin/app/(app)/settings/eve/page-client.tsx#EveGovernancePage refetchInterval",
+    "apps/missionary/app/donors/use-donors-page-view.tsx#useDonorsPageView useAskAgainWhile",
+    "apps/missionary/app/feed/use-worker-feed-page-view.ts#useWorkerFeedPageView useAskAgainWhile",
+    "packages/lib/hooks/use-ask-again-while.ts#useAskAgainWhile setInterval",
+    "packages/lib/hooks/use-tasks.ts#useTasks useAskAgainWhile",
+  ],
+  "outside Core's staff proxy": [
     "apps/factory-console/src/components/console.tsx#Workspace refetchInterval",
     "apps/factory-console/src/components/data.ts#useChat refetchInterval",
     "apps/factory-console/src/components/data.ts#useConversation refetchInterval",
@@ -19,10 +25,6 @@ const reviewed = {
     "apps/factory-console/src/components/data.ts#useLedger refetchInterval",
     "apps/factory-console/src/components/data.ts#usePerformance refetchInterval",
     "apps/factory-console/src/components/data.ts#useRun refetchInterval",
-    "apps/missionary/app/donors/use-donors-page-view.tsx#useDonorsPageView useAskAgainWhile",
-    "apps/missionary/app/feed/use-worker-feed-page-view.ts#useWorkerFeedPageView useAskAgainWhile",
-    "packages/lib/hooks/use-ask-again-while.ts#useAskAgainWhile setInterval",
-    "packages/lib/hooks/use-tasks.ts#useTasks useAskAgainWhile",
   ],
   "makes no request": [
     "apps/admin/app/(app)/care/directory/[id]/page-client.tsx#subscribe setInterval",
