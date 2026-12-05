@@ -45,9 +45,12 @@ function parseArguments(argv: readonly string[]): ScriptArguments | null {
   return parsed;
 }
 
-function databaseHost(databaseUrl: string | undefined): string | null {
+function databaseAddress(databaseUrl: string | undefined): URL | null {
   if (!databaseUrl || !URL.canParse(databaseUrl)) return null;
-  return new URL(databaseUrl).hostname || null;
+  const address = new URL(databaseUrl);
+  return address.hostname && ["http:", "https:"].includes(address.protocol)
+    ? address
+    : null;
 }
 
 function hostOfProject(host: string, projectRef: string): boolean {
@@ -77,14 +80,19 @@ export async function runReencryption(input: {
     );
     return 1;
   }
-  const host = databaseHost(input.databaseUrl);
-  if (host === null) {
+  const address = databaseAddress(input.databaseUrl);
+  if (address === null) {
     input.write(
       `${STOPPED} NEXT_PUBLIC_SUPABASE_URL is missing or is not an address.`,
     );
     return 1;
   }
+  const host = address.hostname;
   input.write(`Database host: ${host}`);
+  if (address.protocol !== "https:" && !LOOPBACK_HOSTS.has(host)) {
+    input.write(`${STOPPED} a non-loopback database requires HTTPS.`);
+    return 1;
+  }
   const refusal = targetRefusal(parsed, host);
   if (refusal !== null) {
     input.write(refusal);
@@ -104,6 +112,15 @@ export async function runReencryption(input: {
     );
     return report.unreadable > 0 ? 1 : 0;
   } catch (error) {
+    if (
+      typeof error === "object" &&
+      error !== null &&
+      "code" in error &&
+      error.code === "MISSING_ROTATION_KEY"
+    ) {
+      input.write(`${STOPPED} RESEND_ENCRYPTION_KEY is missing.`);
+      return 1;
+    }
     input.write(
       `Re-encryption stopped: a read or write failed (${failureDetail(error)}).`,
     );
@@ -113,24 +130,28 @@ export async function runReencryption(input: {
 
 const EMAIL_SOURCE = "../../packages/api/src/email";
 
-if (import.meta.main) {
+async function reencrypt(options: {
+  write: boolean;
+}): Promise<ReencryptionReport> {
   const rotation = (await import(`${EMAIL_SOURCE}/key-rotation.ts`)) as {
     reencryptStoredTenantEmailKeys: (
       store: unknown,
       options: { write: boolean },
     ) => Promise<ReencryptionReport>;
   };
-  const settings = (await import(`${EMAIL_SOURCE}/settings-store.ts`)) as {
-    storedTenantEmailKeys: unknown;
-  };
+  return rotation.reencryptStoredTenantEmailKeys(async () => {
+    const settings = (await import(`${EMAIL_SOURCE}/settings-store.ts`)) as {
+      storedTenantEmailKeys: unknown;
+    };
+    return settings.storedTenantEmailKeys;
+  }, options);
+}
+
+if (import.meta.main) {
   process.exitCode = await runReencryption({
     argv: process.argv.slice(2),
     databaseUrl: process.env.NEXT_PUBLIC_SUPABASE_URL,
-    reencrypt: (options) =>
-      rotation.reencryptStoredTenantEmailKeys(
-        settings.storedTenantEmailKeys,
-        options,
-      ),
+    reencrypt,
     write: (line) => console.log(line),
   });
 }

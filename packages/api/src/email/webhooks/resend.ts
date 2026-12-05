@@ -303,9 +303,10 @@ function isRecordMarked(eventData: JsonRecord): boolean {
 }
 
 function eventRecipients(eventData: JsonRecord): string[] {
-  const listed = asStringArray(eventData.to);
-  const named = listed.length > 0 ? listed : asStringArray([eventData.email]);
-  return named;
+  if (Array.isArray(eventData.to) && eventData.to.length > 0) {
+    return eventData.to.map((entry) => asString(entry) ?? "");
+  }
+  return asStringArray([eventData.email]);
 }
 
 async function applyEvent(
@@ -355,6 +356,9 @@ async function applyOutboundEvent(
       event_id: input.eventId,
       legacy_event_id: input.olderEventId,
       recipients: eventRecipients(eventData),
+      ...(event.type === "email.failed" && isJsonRecord(eventData.failed)
+        ? { failure_reason: asString(eventData.failed.reason) }
+        : {}),
       bounce_type: asString(bounce.type) ?? asString(eventData.type),
       bounce_sub_type: asString(bounce.subType),
       reason: withoutAddress(

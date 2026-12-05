@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { createCipheriv, createHash, randomBytes } from "node:crypto";
 
 import { afterEach, describe, expect, it } from "vitest";
@@ -370,6 +371,23 @@ describe("issue 2760: tenant email keys read with a current and a previous key",
     }
   });
 
+  it("rejects non-base64url characters in each stored field before decrypting", () => {
+    const config = { current: newKey() };
+    const plain = newApiKey();
+    const legacy = v1Value(config.current, plain);
+    const current = as(config, () => encryptResendApiKey(plain));
+    for (const value of [legacy, current]) {
+      const fields = value.split(":");
+      for (let index = 1; index < fields.length; index++) {
+        const malformed = [...fields];
+        malformed[index] += "!";
+        expect(() =>
+          as(config, () => decryptResendApiKey(malformed.join(":"))),
+        ).toThrow("Stored tenant API key format is invalid.");
+      }
+    }
+  });
+
   it("still decrypts a value stored before the change (v1), under every configuration that holds the original key", () => {
     const steps = documentedSteps();
     const stored = v1Value(steps.before.current, "re_from_before");
@@ -415,6 +433,39 @@ describe("issue 2760: tenant email keys read with a current and a previous key",
         as(steps.after, () => decryptResendApiKey(table.rows.get(tenantId)!)),
       ).toBe(table.saved.get(tenantId));
     }
+  });
+
+  it("stops before the first store read when the current encryption key is missing", async () => {
+    const lines: string[] = [];
+    let reads = 0;
+    let writes = 0;
+    const store: StoredTenantEmailKeys = {
+      list: async () => {
+        reads++;
+        return [];
+      },
+      replace: async () => {
+        writes++;
+        return true;
+      },
+    };
+    const code = await asAsync({ current: "" }, () =>
+      runReencryption({
+        argv: WRITE_LOCAL,
+        databaseUrl: LOCAL_DATABASE,
+        reencrypt: (options) => reencryptStoredTenantEmailKeys(store, options),
+        write: (line) => lines.push(line),
+      }),
+    );
+    expect({ code, reads, writes, lines }).toEqual({
+      code: 1,
+      reads: 0,
+      writes: 0,
+      lines: [
+        LOCAL_HOST_LINE,
+        "Re-encryption stopped before any read: RESEND_ENCRYPTION_KEY is missing.",
+      ],
+    });
   });
 
   it("a damaged row that names the current key counts as unreadable, fails the script and is not rewritten", async () => {
@@ -640,6 +691,24 @@ describe("issue 2760: tenant email keys read with a current and a previous key",
     ]);
   });
 
+  it("refuses a hosted database over plain HTTP before scanning or writing", async () => {
+    const { table, before, lines, run, reads } = targetedRuns();
+    const address = HOSTED_DATABASE.replace("https:", "http:");
+    for (const args of [[], ["--write", "--project-ref", PROJECT_REF]]) {
+      expect(await run(args, address)).toBe(1);
+    }
+    expect(reads()).toBe(0);
+    expect(table.rows).toEqual(before);
+    const refusal =
+      "Re-encryption stopped before any read: a non-loopback database requires HTTPS.";
+    expect(lines).toEqual([
+      HOSTED_HOST_LINE,
+      refusal,
+      HOSTED_HOST_LINE,
+      refusal,
+    ]);
+  });
+
   it("with --project-ref naming the host's project, or local for a loopback host, --write writes, and a scan needs no reference", async () => {
     const { table, before, lines, run, reads } = targetedRuns();
 
@@ -671,6 +740,35 @@ describe("issue 2760: tenant email keys read with a current and a previous key",
     ]);
     expect(reads()).toBe(5);
   });
+
+  it.each([
+    { args: ["--unrecognized"], url: undefined, reason: USAGE },
+    { args: [], url: "invalid-fixture-address", reason: NO_ADDRESS },
+  ])(
+    "the CLI validates before loading the database store: $reason",
+    ({ args, url, reason }) => {
+      const run = spawnSync(
+        "bun",
+        [
+          "--no-env-file",
+          "scripts/email/reencrypt-tenant-email-keys.ts",
+          ...args,
+        ],
+        {
+          encoding: "utf8",
+          env: {
+            PATH: process.env.PATH,
+            NODE_ENV: "production",
+            NEXT_PUBLIC_SUPABASE_URL: url,
+          },
+        },
+      );
+      expect(run.error).toBeUndefined();
+      expect(run.status).toBe(1);
+      expect(run.stdout.trim()).toBe(reason);
+      expect(run.stderr).toBe("");
+    },
+  );
 
   it("stops before reading when the arguments are not understood or the database address is missing or not an address, and prints neither", async () => {
     const { table, before, lines, run, reads } = targetedRuns();

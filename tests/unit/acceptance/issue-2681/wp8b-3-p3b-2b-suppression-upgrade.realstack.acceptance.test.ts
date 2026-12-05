@@ -122,13 +122,40 @@ it.runIf(ADMIN_URL)(
         expect(() => run(...fileArgs(expand, expand + 1))).toThrow(
           /lock timeout/i,
         );
-        const state = await reader.query(
-          "SELECT to_regclass('private.mail_event_holds') AS deployed, count(*)::int AS rows FROM public.email_suppressions",
-        );
-        expect(state.rows[0]).toMatchObject({
-          deployed: null,
-          rows: legacy.length,
-        });
+        const assertUnchanged = async () => {
+          const state = await reader.query(
+            "SELECT to_regclass('private.mail_event_holds') AS deployed, count(*)::int AS rows FROM public.email_suppressions",
+          );
+          expect(state.rows[0]).toMatchObject({
+            deployed: null,
+            rows: legacy.length,
+          });
+          const { rows } = await reader.query(
+            "SELECT tenant_id, email, suppression_type FROM public.email_suppressions",
+          );
+          expect(rows).toEqual(
+            expect.arrayContaining(
+              legacy.map(([tenant_id, email, suppression_type]) => ({
+                tenant_id,
+                email,
+                suppression_type,
+              })),
+            ),
+          );
+        };
+        await reader.query("BEGIN");
+        try {
+          await reader.query(
+            "UPDATE public.email_suppressions SET email='altered@example.invalid' WHERE tenant_id=$1 AND email='ONE@example.invalid' AND suppression_type='manual'",
+            [a],
+          );
+          await expect(assertUnchanged()).rejects.toMatchObject({
+            name: "AssertionError",
+          });
+        } finally {
+          await reader.query("ROLLBACK");
+        }
+        await assertUnchanged();
       } finally {
         await locker.query("ROLLBACK");
       }

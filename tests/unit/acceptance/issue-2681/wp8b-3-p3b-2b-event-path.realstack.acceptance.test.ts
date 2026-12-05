@@ -106,6 +106,10 @@ it.runIf(ADMIN_URL)(
       ["literal percent", "A%B", "a%b", true],
       ["literal underscore", "A_B", "a_b", true],
       ["literal asterisk", "A*B", "a*b", true],
+      ["fullwidth asterisk", "A＊B", "a*b", true],
+      ["small asterisk", "A﹡B", "a*b", true],
+      ["Unicode domain", "reader@bücher.de", "reader@bücher.de", true, false],
+      ["compatibility ligature", "ﬁ", "fi", false, true, true],
       ["asterisk candidate", "axb", "a*b", false],
       ["accented letter", "É", "é", true],
       ["uppercase text", "ΟΣ", "ΟΣ", true],
@@ -123,33 +127,64 @@ it.runIf(ADMIN_URL)(
         "CREATE COLLATION pg_temp.legacy_accent (provider = icu, locale = 'en-u-ks-level2', deterministic = false)",
       );
       await db.query(String.raw`
-        CREATE FUNCTION pg_temp.legacy_match(stored text, recipient text) RETURNS boolean
+        CREATE FUNCTION pg_temp.legacy_candidate(stored text, recipient text) RETURNS boolean
         LANGUAGE sql AS $fn$
           SELECT stored ILIKE replace(replace(replace(replace(recipient,
                     E'\\', E'\\\\'), '%', E'\\%'), '_', E'\\_'), '*', '_')
+        $fn$;
+        CREATE FUNCTION pg_temp.legacy_match(stored text, recipient text) RETURNS boolean
+        LANGUAGE sql AS $fn$
+          SELECT pg_temp.legacy_candidate(stored, recipient)
              AND (strpos(recipient, '*') = 0 OR stored COLLATE pg_temp.legacy_accent = recipient)
         $fn$`);
-      for (const [label, stored, recipient, matched] of cases) {
+      const compare = async (
+        stored: string,
+        address: string,
+        label: string,
+      ) => {
+        const {
+          rows: [answer],
+        } = await db.query(
+          `SELECT pg_temp.legacy_candidate($1, $2) AS candidate,
+                  pg_temp.legacy_match($1, $2) AS matched,
+                  public.mail_suppression_key($1) AS rewritten`,
+          [stored, address],
+        );
+        if (address.includes("*")) {
+          const sameAddress =
+            stored.localeCompare(address, "en", { sensitivity: "accent" }) ===
+            0;
+          expect(answer.matched, label).toBe(answer.candidate && sameAddress);
+        }
+        return answer;
+      };
+      for (const [
+        label,
+        stored,
+        recipient,
+        matched,
+        sendable = true,
+        unreadable = false,
+      ] of cases) {
         const original = stored.includes("@")
           ? stored
           : stored + "@Example.invalid";
         const address = recipient.includes("@")
           ? recipient
           : recipient + "@example.invalid";
-        expect(isBareMailbox(address), label).toBe(true);
-        const { rows } = await db.query(
-          "SELECT pg_temp.legacy_match($1, $2) AS matched, public.mail_suppression_key($1) AS rewritten",
-          [original, address],
-        );
-        expect(rows[0].matched, label).toBe(matched);
-        if (matched) {
+        expect(isBareMailbox(address), label).toBe(sendable);
+        const before = await compare(original, address, label);
+        expect(before.matched, label).toBe(matched);
+        if (!sendable || unreadable) expect(before.rewritten, label).toBeNull();
+        if (matched && sendable) {
           const key = await suppressionKey(reader as never, address);
-          expect.soft(rows[0].rewritten, label).toBe(key);
-          const unchanged = await db.query(
-            "SELECT pg_temp.legacy_match($1, $2) AS visible, public.mail_suppression_key($1) AS key",
-            [rows[0].rewritten, address],
+          expect.soft(before.rewritten, label).toBe(key);
+          expect(await compare(before.rewritten, address, label)).toMatchObject(
+            {
+              matched: true,
+              rewritten: key,
+            },
           );
-          expect.soft(unchanged.rows[0], label).toEqual({ visible: true, key });
         }
       }
     } finally {
@@ -547,6 +582,43 @@ describe.skipIf(!ADMIN_URL)(
       expect(p.calls).toHaveLength(0);
       expect(await recordsOf(db, s.tenant)).toEqual([]);
     });
+
+    it.each(["not a mailbox", "", null])(
+      "keeps a mixed recipient list with an unreadable entry (%s) from suppressing an address",
+      async (invalid) => {
+        const s = await side("Mixed"),
+          sent = await receipt(s);
+        const warning = vi
+          .spyOn(console, "warn")
+          .mockImplementation(() => undefined);
+        try {
+          const bounced = await deliver(
+            outbound("email.bounced", sent.messageId, {
+              to: [s.email, invalid],
+            }),
+            eventId(),
+          );
+          expect(bounced.status).toBe(200);
+          expect(await suppressionsOf(s.tenant)).toEqual([]);
+          expect(warning).toHaveBeenCalledWith(
+            expect.stringMatching(/suppression skipped/i),
+            expect.objectContaining({ messageId: sent.messageId }),
+          );
+          const same = await deliver(
+            outbound("email.bounced", sent.messageId, {
+              to: [s.email, s.email.toUpperCase()],
+            }),
+            eventId(),
+          );
+          expect(same.status).toBe(200);
+          expect(await suppressionsOf(s.tenant)).toEqual([
+            { email: s.email, suppression_type: "bounce" },
+          ]);
+        } finally {
+          warning.mockRestore();
+        }
+      },
+    );
 
     it("a clicked recovery link: the event row keeps only its type, time, event id and message id, no hold keeps the link, the older build's call keeps none of it, and its direct insert and update are refused", async () => {
       const s = await side("Clicked");
@@ -1022,7 +1094,7 @@ describe.skipIf(!ADMIN_URL)(
       expect(await holdsOf("provider_event_id", young)).toHaveLength(1);
     });
 
-    it("the address scrub empties old event rows and old test sends of addresses, counts and leaves any other old row, and a second run finds nothing", async () => {
+    it("the address scrub empties old event rows and old test sends of addresses, leaves other old rows for an independent release count, and a second run finds nothing", async () => {
       const s = await side("Scrub");
       const oldMessage = message();
       const testSend = randomUUID();
@@ -1069,7 +1141,27 @@ describe.skipIf(!ADMIN_URL)(
 
       const first = await scrub();
       expect(first).toMatchObject({ done: true, locked: 0, failed: 0 });
-      expect(Number(first.others_left)).toBeGreaterThanOrEqual(1);
+      const diagnosticSql =
+        "SELECT count(*) AS others_left FROM public.email_send_logs WHERE purpose IS NULL AND strpos(metadata::text, '@') > 0";
+      const observer = new pg.Client({ connectionString: ADMIN_URL });
+      await observer.connect();
+      try {
+        await db.query("BEGIN");
+        await db.query(
+          "LOCK TABLE public.email_send_logs IN ACCESS EXCLUSIVE MODE",
+        );
+        await observer.query("SET statement_timeout = '100ms'");
+        await expect(observer.query(diagnosticSql)).rejects.toMatchObject({
+          code: "57014",
+        });
+      } finally {
+        await db.query("ROLLBACK");
+        await observer.end();
+      }
+      expect(
+        Number((await db.query(diagnosticSql)).rows[0].others_left),
+      ).toBeGreaterThanOrEqual(1);
+      expect(first).not.toHaveProperty("others_left");
       expect(Number(first.events)).toBeGreaterThanOrEqual(1);
       expect(Number(first.test_sends)).toBeGreaterThanOrEqual(1);
       expect(await eventRows(oldMessage)).toEqual([
