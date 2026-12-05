@@ -640,6 +640,24 @@ describe("issue 2760: tenant email keys read with a current and a previous key",
     ]);
   });
 
+  it("refuses a hosted database over plain HTTP before scanning or writing", async () => {
+    const { table, before, lines, run, reads } = targetedRuns();
+    const address = HOSTED_DATABASE.replace("https:", "http:");
+    for (const args of [[], ["--write", "--project-ref", PROJECT_REF]]) {
+      expect(await run(args, address)).toBe(1);
+    }
+    expect(reads()).toBe(0);
+    expect(table.rows).toEqual(before);
+    const refusal =
+      "Re-encryption stopped before any read: a non-loopback database requires HTTPS.";
+    expect(lines).toEqual([
+      HOSTED_HOST_LINE,
+      refusal,
+      HOSTED_HOST_LINE,
+      refusal,
+    ]);
+  });
+
   it("with --project-ref naming the host's project, or local for a loopback host, --write writes, and a scan needs no reference", async () => {
     const { table, before, lines, run, reads } = targetedRuns();
 
