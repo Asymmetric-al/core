@@ -2794,12 +2794,14 @@ test("@cms what was copied in another tab while the organization choice was on i
     },
   );
   try {
-    const choosing = chooseOrganization(page, SECOND);
-    await choicePosted;
-    await stale.getByRole("menuitem", { name: "Copy Field" }).click();
-    await expect.poll(() => clipboardOf(page)).not.toBeNull();
-    release();
-    await choosing;
+    await chooseOrganization(page, SECOND, {
+      whileChoosing: async () => {
+        await choicePosted;
+        await stale.getByRole("menuitem", { name: "Copy Field" }).click();
+        await expect.poll(() => clipboardOf(page)).not.toBeNull();
+        release();
+      },
+    });
     await page.waitForURL((url) => url.pathname === "/web-studio");
   } finally {
     release();

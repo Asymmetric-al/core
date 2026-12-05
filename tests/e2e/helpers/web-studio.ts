@@ -9,7 +9,13 @@ import {
 import { PAYLOAD_DB_FAILURE_MARKERS } from "../lib/payload-db-failure";
 
 import type { FixturePerson } from "./tenant-address";
-import type { APIResponse, BrowserContext, Page } from "@playwright/test";
+import type {
+  APIResponse,
+  BrowserContext,
+  Page,
+  Request,
+  Response,
+} from "@playwright/test";
 
 /**
  * Web Studio under its tenant cookie (plan 5.2; AL-2675, WP2b slice C).
@@ -121,15 +127,129 @@ export async function writeHeaders(page: Page, origin: string) {
   };
 }
 
-/** Picks an organization on the Web Studio chooser. */
-export async function chooseOrganization(page: Page, tenantId: string) {
-  const name = organizationLabel(tenantId);
-  await page
-    .getByRole("button", {
-      // Named once, as every chooser option is (slice A, council A13).
-      name: new RegExp(`^Open ${escape(name)}$`),
-    })
-    .click();
+export interface OrganizationChoiceOptions {
+  whileChoosing?: () => Promise<void>;
+}
+
+const SESSION_READ = /\/web-studio\/api\/principal-links\/me$/;
+const WEB_STUDIO_PAGE =
+  /(?:^|\/)web-studio(?:$|\/(?!(?:organization|api)(?:\/|$)))/;
+
+function watchLanding(page: Page) {
+  const seen = { document: false, load: false, sessionRead: false };
+  const sessionReads = new Set<Request>();
+  let check = () => {};
+  const onRequest = (request: Request) => {
+    const { pathname } = new URL(request.url());
+    if (!seen.document) {
+      seen.document =
+        request.isNavigationRequest() &&
+        request.frame() === page.mainFrame() &&
+        WEB_STUDIO_PAGE.test(pathname);
+      return;
+    }
+    if (SESSION_READ.test(pathname)) sessionReads.add(request);
+  };
+  const onResponse = (response: Response) => {
+    if (!sessionReads.has(response.request())) return;
+    seen.sessionRead = true;
+    check();
+  };
+  const onLoad = () => {
+    if (!seen.document) return;
+    seen.load = true;
+    check();
+  };
+  page.on("request", onRequest);
+  page.on("response", onResponse);
+  page.on("load", onLoad);
+
+  const missing = () =>
+    [
+      seen.document
+        ? "its document was requested"
+        : "no Web Studio page was requested",
+      ...(seen.load ? [] : ["no load"]),
+      ...(seen.sessionRead ? [] : ["no session read"]),
+    ].join(", ");
+
+  return {
+    landed: () =>
+      new Promise<void>((resolve, reject) => {
+        let failureCard = false;
+        void page
+          .getByRole("heading", { name: DATABASE_CONFIGURATION_CARD })
+          .or(
+            page.getByText(
+              new RegExp(PAYLOAD_DB_FAILURE_MARKERS.map(escape).join("|"), "i"),
+            ),
+          )
+          .first()
+          .waitFor({ timeout: HYDRATION_LIMIT_MS })
+          .then(
+            () => {
+              failureCard = true;
+              check();
+            },
+            () => {},
+          );
+        const limit = setTimeout(() => {
+          reject(
+            new Error(
+              `After the organization choice the page did not load again and start within ${HYDRATION_LIMIT_MS} ms: ${missing()}.`,
+            ),
+          );
+        }, HYDRATION_LIMIT_MS);
+        check = () => {
+          if (seen.load && (seen.sessionRead || failureCard)) {
+            clearTimeout(limit);
+            resolve();
+          }
+        };
+        check();
+      }),
+    stop: () => {
+      page.off("request", onRequest);
+      page.off("response", onResponse);
+      page.off("load", onLoad);
+    },
+  };
+}
+
+/**
+ * Picks an organization on the Web Studio chooser and returns once the page
+ * it lands on has loaded again and started: the app pushes that page, then
+ * loads the document again, and the browser never sends a navigation that
+ * starts while that load commits. `whileChoosing` holds what a case does
+ * between the click and that load.
+ */
+export async function chooseNamedOrganization(
+  page: Page,
+  name: string,
+  { whileChoosing }: OrganizationChoiceOptions = {},
+) {
+  const landing = watchLanding(page);
+  try {
+    await page
+      .getByRole("button", {
+        // Named once, as every chooser option is (slice A, council A13).
+        name: new RegExp(`^Open ${escape(name)}$`),
+      })
+      .click();
+    await whileChoosing?.();
+    await landing.landed();
+  } finally {
+    landing.stop();
+  }
+  await page.waitForFunction(() => document.readyState === "complete");
+}
+
+export async function chooseOrganization(
+  page: Page,
+  tenantId: string,
+  options: OrganizationChoiceOptions = {},
+) {
+  await chooseNamedOrganization(page, organizationLabel(tenantId), options);
 }
 
 function escape(value: string) {
@@ -146,38 +266,8 @@ export async function switchOrganization(
   await page.goto(
     `${baseURL}/web-studio/organization?next=${encodeURIComponent(next)}`,
   );
-  const hydrated = page.waitForResponse(
-    (response) => {
-      if (
-        new URL(response.url()).pathname !==
-        "/web-studio/api/principal-links/me"
-      ) {
-        return false;
-      }
-      const from = response.request().headers()["referer"];
-      return Boolean(from) && new URL(from!).pathname === next;
-    },
-    { timeout: HYDRATION_LIMIT_MS },
-  );
-  const unreachable = page
-    .getByRole("heading", { name: DATABASE_CONFIGURATION_CARD })
-    .or(
-      page.getByText(
-        new RegExp(PAYLOAD_DB_FAILURE_MARKERS.map(escape).join("|"), "i"),
-      ),
-    )
-    .first()
-    .waitFor({ timeout: HYDRATION_LIMIT_MS });
-  try {
-    await chooseOrganization(page, tenantId);
-    await page.waitForURL((url) => url.pathname === next);
-    await Promise.race([hydrated, unreachable]);
-    await page.waitForLoadState("load");
-    await page.waitForFunction(() => document.readyState === "complete");
-  } finally {
-    hydrated.catch(() => {});
-    unreachable.catch(() => {});
-  }
+  await chooseOrganization(page, tenantId);
+  await page.waitForURL((url) => url.pathname === next);
 }
 
 const EMPTY_RICH_TEXT = {

@@ -4,8 +4,8 @@ import path from "node:path";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { chooseOrganization } from "../../e2e/helpers/web-studio";
 import { TENANTS } from "../../e2e/helpers/tenant-address";
+import { chooseOrganization } from "../../e2e/helpers/web-studio";
 
 import type { Page } from "@playwright/test";
 
