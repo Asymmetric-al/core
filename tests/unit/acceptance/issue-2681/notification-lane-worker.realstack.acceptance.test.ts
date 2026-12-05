@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
+  asRole,
   laneAdmin,
   laneAttempts,
   laneOrg,
@@ -336,6 +337,46 @@ describe.skipIf(!ADMIN_URL)(
         await holder.query("ROLLBACK").catch(() => undefined);
         await holder.end();
         await pauseLaneOrgs(db, [w]);
+      }
+    });
+
+    it("late item 8: a direct expiry of a record that is absent or of another organization is refused with 42501 even when the mutex wait runs out, and a record of the entered organization still answers busy", async () => {
+      const w = await org("Mutex held");
+      const other = await org("Mutex other");
+      const mutex = new pg.Client({ connectionString: ADMIN_URL });
+      await mutex.connect();
+      try {
+        const own = await laneRecord(db, w.tenant, ENDED);
+        const foreign = await laneRecord(db, other.tenant, ENDED);
+        await mutex.query("BEGIN");
+        await mutex.query(
+          "SELECT pg_advisory_xact_lock(hashtextextended('eve_retention:record_hold_expiry', 0))",
+        );
+        const expire = (id: string) =>
+          asRole(
+            db,
+            "service_role",
+            "SELECT tenant_guard.expire_eve_notification_record($1, $2) AS res",
+            [w.tenant, id],
+          );
+        for (const id of [randomUUID(), foreign]) {
+          const answer = await expire(id);
+          expect({ id, code: answer.error?.code }).toEqual({
+            id,
+            code: "42501",
+          });
+        }
+        expect((await expire(own)).rows[0]?.res).toMatchObject({
+          tenant_id: w.tenant,
+          expired: false,
+          busy: true,
+        });
+        expect(await laneRow(db, own)).toBeDefined();
+        expect(await laneRow(db, foreign)).toBeDefined();
+      } finally {
+        await mutex.query("ROLLBACK").catch(() => undefined);
+        await mutex.end();
+        await pauseLaneOrgs(db, [w, other]);
       }
     });
 
