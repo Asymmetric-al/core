@@ -400,13 +400,18 @@ type ClaimReading =
   | { kind: "gone" }
   | { kind: "not_due" };
 
-function readClaim(data: unknown, notificationId: string): ClaimReading {
+function readClaim(
+  data: unknown,
+  notificationId: string,
+  anchorTenantId?: string,
+): ClaimReading {
   const answer = claimAnswerSchema.parse(data);
   if ("outcome" in answer) return { kind: "gone" };
   if (!answer.claimed) return { kind: "not_due" };
   const record = toRecord(answer.record);
   if (
     answer.tenant_id !== record.tenantId ||
+    (anchorTenantId !== undefined && answer.tenant_id !== anchorTenantId) ||
     answer.notification_id !== notificationId ||
     record.id !== notificationId
   )
@@ -460,7 +465,7 @@ export async function claimDueEveNotificationRecords(input: {
       continue;
     }
     try {
-      const reading = readClaim(answer.data, anchor.id);
+      const reading = readClaim(answer.data, anchor.id, anchor.tenant_id);
       if (reading.kind === "claimed") run.records.push(reading.record);
       else if (reading.kind === "gone") run.skipped += 1;
     } catch (readError) {
