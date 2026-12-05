@@ -111,17 +111,6 @@ function escapeLikePattern(value: string): string {
 
 const SUPPRESSION_CANDIDATES = 50;
 
-function suppressionPattern(address: string): string {
-  return escapeLikePattern(address).replace(/\*/g, "_");
-}
-
-function sameAddress(stored: unknown, address: string): boolean {
-  return (
-    typeof stored === "string" &&
-    stored.localeCompare(address, "en", { sensitivity: "accent" }) === 0
-  );
-}
-
 function rowsOrThrow(result: {
   data: unknown;
   error: { message: string } | null;
@@ -131,7 +120,12 @@ function rowsOrThrow(result: {
       `Failed to load donor consent flags: ${withoutAddress(result.error.message)}`,
     );
   }
-  return Array.isArray(result.data) ? result.data.filter(isRecord) : [];
+  if (!Array.isArray(result.data)) {
+    throw new Error(
+      "Failed to load donor consent flags: the read answered no list.",
+    );
+  }
+  return result.data.filter(isRecord);
 }
 
 const DONOR_FLAGS = "id, do_not_email, do_not_contact";
@@ -251,23 +245,44 @@ async function loadDonorConsentFlags(
   };
 }
 
+export async function suppressionKey(
+  supabaseAdmin: SupabaseAdminClient,
+  email: string,
+): Promise<string> {
+  const { data, error } = await supabaseAdmin.rpc("mail_suppression_key", {
+    raw: email,
+  });
+  if (error) {
+    throw new Error(
+      `Failed to load email suppression: ${withoutAddress(error.message)}`,
+    );
+  }
+  if (typeof data !== "string" || data === "") {
+    throw new Error(
+      "Failed to load email suppression: the address has no key.",
+    );
+  }
+  return data;
+}
+
 /**
  * Load every suppression recorded for this address. All rows are needed
  * (not just one) because an address can carry both a marketing `unsubscribe`
  * and a hard `bounce` — a transactional send must still be blocked by the
- * bounce. A star is a wildcard to the Data API, so it is asked as one
- * character and only the address is kept; past fifty rows the read throws.
+ * bounce. The read asks for the one key every writer stores: the normal form
+ * of the bare address. Past fifty rows the read throws.
  */
 async function loadSuppressions(input: {
   supabaseAdmin: SupabaseAdminClient;
   tenantId: string;
-  normalizedEmail: string;
+  email: string;
 }): Promise<Array<{ id: string | null; type: string }>> {
+  const key = await suppressionKey(input.supabaseAdmin, input.email);
   const { data, error } = await input.supabaseAdmin
     .from("email_suppressions")
-    .select("id, email, suppression_type")
+    .select("id, suppression_type")
     .eq("tenant_id", input.tenantId)
-    .ilike("email", suppressionPattern(input.normalizedEmail))
+    .eq("email", key)
     .limit(SUPPRESSION_CANDIDATES + 1);
 
   if (error) {
@@ -284,25 +299,27 @@ async function loadSuppressions(input: {
 
   if (data.length > SUPPRESSION_CANDIDATES) {
     throw new Error(
-      "Failed to load email suppression: more rows share the address's pattern than the read takes.",
+      "Failed to load email suppression: more rows carry the address than the read takes.",
     );
   }
 
-  const starred = input.normalizedEmail.includes("*");
-  return data
-    .filter(
-      (row) =>
-        !starred ||
-        (isRecord(row) && sameAddress(row.email, input.normalizedEmail)),
+  if (
+    !data.every(
+      (row) => isRecord(row) && typeof row.suppression_type === "string",
     )
-    .map((row) =>
-      isRecord(row)
-        ? { id: asString(row.id), type: asString(row.suppression_type) }
-        : null,
-    )
-    .filter((row): row is { id: string | null; type: string } =>
-      Boolean(row?.type),
+  ) {
+    throw new Error(
+      "Failed to load email suppression: a row has no readable type.",
     );
+  }
+
+  return data
+    .filter(isRecord)
+    .map((row) => ({
+      id: asString(row.id),
+      type: String(row.suppression_type),
+    }))
+    .filter((row) => row.type.length > 0);
 }
 
 export const EMAIL_CONSENT_RULE_VERSION = "2026-12-03";
@@ -342,7 +359,7 @@ export async function evaluateEmailConsentRecord(
     loadSuppressions({
       supabaseAdmin: input.supabaseAdmin,
       tenantId: input.tenantId,
-      normalizedEmail,
+      email: input.email,
     }),
   ]);
   const record = (
