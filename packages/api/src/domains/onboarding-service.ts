@@ -249,7 +249,25 @@ export async function verifyAndClaimAttempt(input: {
 
 export const CHECK_DEADLINE_MS = 60_000;
 
+export const RECORD_DEADLINE_MS = 60_000;
+
 const DEADLINE_PASSED = Symbol("check deadline passed");
+
+const RECORD_UNCONFIRMED = Symbol("check record not confirmed in time");
+
+async function withinRecordDeadline<T>(
+  work: () => PromiseLike<T>,
+): Promise<Awaited<T> | typeof RECORD_UNCONFIRMED> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const unconfirmed = new Promise<typeof RECORD_UNCONFIRMED>((resolve) => {
+    timer = setTimeout(() => resolve(RECORD_UNCONFIRMED), RECORD_DEADLINE_MS);
+  });
+  try {
+    return await Promise.race([work(), unconfirmed]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 type Within = <T>(
   work: () => PromiseLike<T>,
@@ -451,9 +469,24 @@ async function checkBeforeDeadline(
         observedAssignmentId: actor.assignmentId,
         observations,
       };
-      const recorded = input.workerClient
-        ? await recordDomainCheck(payload, input.workerClient)
-        : await recordDomainCheck(payload);
+      const recorded = await withinRecordDeadline(() =>
+        input.workerClient
+          ? recordDomainCheck(payload, input.workerClient)
+          : recordDomainCheck(payload),
+      );
+      if (recorded === RECORD_UNCONFIRMED) {
+        return {
+          ok: false,
+          outcome: {
+            ok: false,
+            status: 503,
+            code: "CHECK_RECORD_UNCONFIRMED",
+            missingProof: failedStep,
+            message:
+              "The check finished, but its record was not confirmed in time. It may still have been saved: reload this domain before you check again.",
+          },
+        };
+      }
       if (!recorded.recorded) {
         return {
           ok: false,
