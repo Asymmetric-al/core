@@ -483,6 +483,7 @@ function harness(
       apiUrl: "http://127.0.0.1:1",
       anonKey: "anon",
       serviceKey: "service",
+      secretKey: "secret",
       dbUrl: "postgresql://postgres:postgres@127.0.0.1:1/postgres",
     }),
     signingSecret: () => RUN_SIGNING,
