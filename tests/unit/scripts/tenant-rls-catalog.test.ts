@@ -3906,7 +3906,7 @@ describe("AL-2681 WP8b PR 2a posted tables ENABLE ALWAYS immutability gate", () 
     ).toContain("STALE_HAS_POLICY contribution_refund_attempts");
   });
 
-  it("A1 lane (AL-2681 notification lane fix round, item 1): excuses the lane's five tables only before 20261222010000, by a guard function that file creates and no policy can stand in for, and fails closed once it has run", () => {
+  it("A1 lane (AL-2681 notification lane fix round, item 1): excuses the lane's five tables only before 20261218020150, by a guard function that file creates and no policy can stand in for, and fails closed once it has run", () => {
     const lane = [
       "eve_notification_attempts",
       "eve_notification_channel_configs",
@@ -3925,7 +3925,7 @@ describe("AL-2681 WP8b PR 2a posted tables ENABLE ALWAYS immutability gate", () 
     for (const entry of entries) {
       expect(entry).toEqual({
         table: entry.table,
-        closedByMigration: "20261222010000_notification_lane_guard.sql",
+        closedByMigration: "20261218020150_notification_lane_guard.sql",
         closedMarkerSql:
           "to_regprocedure('tenant_guard.expire_eve_notification_record(uuid,uuid)') is not null",
       });

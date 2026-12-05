@@ -17,7 +17,7 @@
 | `public.defer_eve_notification_attempt(uuid, uuid, uuid, timestamptz, text)`                        | INVOKER  | none (dropped)                         |
 | `public.expire_eve_notification_records(integer)`                                                   | DEFINER  | none (dropped)                         |
 
-`20261222010000_notification_lane_guard.sql` moves the operator-notification
+`20261218020150_notification_lane_guard.sql` moves the operator-notification
 lane under the tenant guard's worker entry points. Each of the four guard
 commands enters the notification record's organization first and re-reads the
 record under the guard's policy with one row lock, refusing a record that is
