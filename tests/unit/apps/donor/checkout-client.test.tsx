@@ -350,11 +350,12 @@ function props(
       monthly: false,
       coverFees: false,
       sourceSiteId: null,
+      returnUrl: null,
     },
     surface: "website" as const,
-    isHome: false,
-    homeHost: null,
     siteId: null,
+    accountOrigin: null,
+    websiteHost: null,
     accountLinks: true,
     turnstileSiteKey: "1x00000000000000000000AA",
     ...over,
@@ -674,7 +675,7 @@ describe("AL-2681 B fix round X2: a fresh challenge after every answer, and a se
         <CheckoutPageClient
           {...props(
             status === 401
-              ? { isHome: true, signedInEmail: "dana@example.test" }
+              ? { surface: "donor_account", signedInEmail: "dana@example.test" }
               : {},
           )}
         />,
@@ -712,7 +713,10 @@ describe("AL-2681 B fix round X3: what the element is told never to collect, the
   it("a signed-in gift confirms with the e-mail the page shows, and is received", async () => {
     render(
       <CheckoutPageClient
-        {...props({ isHome: true, signedInEmail: "dana@example.test" })}
+        {...props({
+          surface: "donor_account",
+          signedInEmail: "dana@example.test",
+        })}
       />,
     );
     expect(await screen.findByText("Giving as dana@example.test")).toBeTruthy();
@@ -869,13 +873,13 @@ describe("AL-2681 B fix round X6: the hand-off and the sign-in keep the gift", (
       <CheckoutPageClient
         {...props({
           surface: "donor_account",
-          isHome: true,
           link: {
             target: { kind: "fund", id: FUND },
             amountCents: 4000,
             monthly: false,
             coverFees: true,
             sourceSiteId: SITE,
+            returnUrl: "https://www.hope-mission.org/about-us",
           },
         })}
       />,
@@ -893,7 +897,36 @@ describe("AL-2681 B fix round X6: the hand-off and the sign-in keep the gift", (
       amount: "40.00",
       coverFees: "1",
       sourceSiteId: SITE,
+      return: "https://www.hope-mission.org/about-us",
     });
+  });
+
+  it("signed out on Core with a monthly link, the monthly notice offers the sign-in link, and it keeps monthly (AL-2671 N5 part 2 PR 2, invariant 1)", async () => {
+    render(
+      <CheckoutPageClient
+        {...props({
+          surface: "donor_account",
+          link: {
+            target: { kind: "fund", id: FUND },
+            amountCents: 2500,
+            monthly: true,
+            coverFees: true,
+            sourceSiteId: SITE,
+            returnUrl: null,
+          },
+        })}
+      />,
+    );
+    const link = await screen.findByRole("link", {
+      name: "Sign in to give from your account",
+    });
+    const next = new URL(
+      link.getAttribute("href")!,
+      "https://give.asymmetric.al",
+    ).searchParams.get("next")!;
+    expect(next).toBe(
+      `/checkout?fund_id=${FUND}&amount=25.00&frequency=monthly&coverFees=1&sourceSiteId=${SITE}`,
+    );
   });
 
   it("on the account surface 'Give as a guest instead' goes to the Site the donor came from, with the gift's details; with no way back it is not offered", async () => {
@@ -907,7 +940,6 @@ describe("AL-2681 B fix round X6: the hand-off and the sign-in keep the gift", (
     };
     const accountProps = props({
       surface: "donor_account",
-      isHome: true,
       signedInEmail: "dana@example.test",
       link: {
         target: { kind: "fund", id: FUND },
@@ -963,7 +995,10 @@ describe("AL-2681 B fix round X6: the hand-off and the sign-in keep the gift", (
     donateAnswers = [{ status: 401, body: { error: "sign_in_required" } }];
     render(
       <CheckoutPageClient
-        {...props({ isHome: true, signedInEmail: "dana@example.test" })}
+        {...props({
+          surface: "donor_account",
+          signedInEmail: "dana@example.test",
+        })}
       />,
     );
     await screen.findByTestId("payment-element");
@@ -975,6 +1010,7 @@ describe("AL-2681 B fix round X6: the hand-off and the sign-in keep the gift", (
     fireEvent.click(giveButton());
     await screen.findByText(/Your sign-in has ended/);
     const again = screen.getByRole("link", { name: "Sign in again" });
+    expect(screen.queryByText(/give as a guest/)).toBeNull();
     const next = new URL(
       again.getAttribute("href")!,
       "https://home.example.test",
@@ -982,11 +1018,6 @@ describe("AL-2681 B fix round X6: the hand-off and the sign-in keep the gift", (
     expect(
       Object.fromEntries(new URL(next, "https://h.example.test").searchParams),
     ).toMatchObject({ fund_id: FUND, amount: "60.00", coverFees: "1" });
-    expect(
-      within(screen.getByRole("alert")).getByRole("button", {
-        name: "Give as a guest instead",
-      }),
-    ).toBeTruthy();
   });
 });
 
@@ -1309,12 +1340,12 @@ describe("AL-2681 closing round Q6: smaller things", () => {
     expect(screen.queryByText(/details are saved/)).toBeNull();
   });
 
-  it("(d) a shared home with no source Site still offers the sign-in link to a donor who is signed out", async () => {
-    render(<CheckoutPageClient {...props({ isHome: true })} />);
+  it("(d) on an organization's website no sign-in link is offered, signed out or not (AL-2671 N5 part 2 PR 2: giving signed in is the hand-off to Core)", async () => {
+    render(<CheckoutPageClient {...props()} />);
     await screen.findByTestId("payment-element");
     expect(
-      screen.getByRole("link", { name: "Sign in to give from your account" }),
-    ).toBeTruthy();
+      screen.queryByRole("link", { name: "Sign in to give from your account" }),
+    ).toBeNull();
   });
 
   it("(d) a 401 on the account surface with no guest way back does not offer to give as a guest", async () => {
@@ -1323,7 +1354,6 @@ describe("AL-2681 closing round Q6: smaller things", () => {
       <CheckoutPageClient
         {...props({
           surface: "donor_account",
-          isHome: true,
           signedInEmail: "dana@example.test",
         })}
       />,
@@ -1406,12 +1436,15 @@ describe("AL-2681 bounded addition R1: a key held for this gift with no payment 
     expect(donates()).toHaveLength(1);
   });
 
-  it("a 401 on a shared home, signed in, the gift's key held in a second tab: sign in only, no way to give as a guest", async () => {
+  it("a 401 on Core's account surface, signed in, the gift's key held in a second tab: sign in only, no way to give as a guest", async () => {
     donateAnswers = [
       created(),
       { status: 401, body: { error: "sign_in_required" } },
     ];
-    await secondTab({ isHome: true, signedInEmail: "dana@example.test" }, true);
+    await secondTab(
+      { surface: "donor_account", signedInEmail: "dana@example.test" },
+      true,
+    );
     const alert = await alerted();
     expect(alert.textContent).toContain(SIGN_IN_UNCONFIRMED);
     expect(
@@ -1437,7 +1470,6 @@ describe("AL-2681 bounded addition R1: a key held for this gift with no payment 
     await secondTab(
       {
         surface: "donor_account",
-        isHome: true,
         signedInEmail: "dana@example.test",
         link: {
           target: { kind: "fund", id: FUND },
@@ -1853,7 +1885,18 @@ describe("AL-2681 part C item 52: the cautious sentence only where a payment may
       notStarted,
       { status: 401, body: { error: "sign_in_required" } },
     ];
-    const signedIn = { isHome: true, signedInEmail: "dana@example.test" };
+    configAnswer = {
+      status: 200,
+      body: {
+        publishableKey: "pk_test_1",
+        connectedAccountId: "acct_1",
+        wayBackHost: "site-a.example.test",
+      },
+    };
+    const signedIn = {
+      surface: "donor_account" as const,
+      signedInEmail: "dana@example.test",
+    };
     const first = render(<CheckoutPageClient {...props(signedIn)} />);
     await giveIn(true);
     await screen.findByText(NOT_STARTED);
@@ -1879,7 +1922,7 @@ describe("AL-2681 part C item 52: the cautious sentence only where a payment may
 });
 
 describe("AL-2681 part C item 56: the fee choice end to end, from the hand-off link to the box", () => {
-  const { handOffHref, readCheckoutLink } = checkoutTargets;
+  const { giftHandOffHref, readCheckoutLink } = checkoutTargets;
   const boxFor = async (search: Record<string, string>) => {
     const link = readCheckoutLink({ fund_id: FUND, amount: "25", ...search });
     const view = render(<CheckoutPageClient {...props({ link })} />);
@@ -1893,12 +1936,14 @@ describe("AL-2681 part C item 56: the fee choice end to end, from the hand-off l
   it("the hand-off's own link, read back by the checkout, ticks the box exactly when the donor had ticked it", async () => {
     for (const coverFees of [true, false]) {
       const url = new URL(
-        handOffHref({
-          homeHost: "home.give.example.test",
+        giftHandOffHref({
+          accountOrigin: "https://give.asymmetric.al",
+          siteId: SITE,
           target: { kind: "fund", id: FUND },
           amountCents: 2500,
+          monthly: false,
           coverFees,
-          sourceSiteId: null,
+          returnUrl: null,
         }),
       );
       expect(await boxFor(Object.fromEntries(url.searchParams))).toBe(
@@ -2351,7 +2396,11 @@ describe("AL-2681 part C item zero: items 57, 62 to 64 and 67 to 69 on the page"
     });
     render(
       <CheckoutPageClient
-        {...props({ homeHost: "home.example.test", siteId: SITE })}
+        {...props({
+          accountOrigin: "https://give.asymmetric.al",
+          siteId: SITE,
+          websiteHost: "www.hope-mission.org",
+        })}
       />,
     );
     await waitFor(() => expect(calls.length).toBeGreaterThan(0));
@@ -2660,7 +2709,10 @@ describe("AL-2681 issue 2857 item 61: a signed-in repeat gift is asked about fir
   async function signedInGive() {
     render(
       <CheckoutPageClient
-        {...props({ isHome: true, signedInEmail: "dana@example.test" })}
+        {...props({
+          surface: "donor_account",
+          signedInEmail: "dana@example.test",
+        })}
       />,
     );
     await screen.findByTestId("payment-element");
@@ -2862,7 +2914,7 @@ describe("AL-2681 item 61 fix round: whatever changes the gift lets its key and 
     render(
       <CheckoutPageClient
         {...props({
-          isHome: true,
+          surface: "donor_account",
           signedInEmail: "dana@example.test",
           ...over,
         })}
@@ -3064,7 +3116,10 @@ describe("AL-2681 item 61 addendum: after Stop nothing is sent, a prompt belongs
   async function ready() {
     render(
       <CheckoutPageClient
-        {...props({ isHome: true, signedInEmail: "dana@example.test" })}
+        {...props({
+          surface: "donor_account",
+          signedInEmail: "dana@example.test",
+        })}
       />,
     );
     await screen.findByTestId("payment-element");
@@ -3310,7 +3365,10 @@ describe("AL-2681 item 61 last list: a dropped answer forgets no key, the gift's
     donateAnswers = [paidPause, created()];
     render(
       <CheckoutPageClient
-        {...props({ isHome: true, signedInEmail: "dana@example.test" })}
+        {...props({
+          surface: "donor_account",
+          signedInEmail: "dana@example.test",
+        })}
       />,
     );
     await screen.findByTestId("payment-element");
@@ -3350,7 +3408,10 @@ describe("AL-2681 item 61 last list: a dropped answer forgets no key, the gift's
     donateAnswers = [paidPause];
     const view = render(
       <CheckoutPageClient
-        {...props({ isHome: true, signedInEmail: "dana@example.test" })}
+        {...props({
+          surface: "donor_account",
+          signedInEmail: "dana@example.test",
+        })}
       />,
     );
     await screen.findByTestId("payment-element");
@@ -3361,7 +3422,10 @@ describe("AL-2681 item 61 last list: a dropped answer forgets no key, the gift's
     await waitFor(() => expect(gated.state.calls).toBe(1));
     view.rerender(
       <CheckoutPageClient
-        {...props({ isHome: true, signedInEmail: "other@example.test" })}
+        {...props({
+          surface: "donor_account",
+          signedInEmail: "other@example.test",
+        })}
       />,
     );
     gated.open();
@@ -3371,31 +3435,36 @@ describe("AL-2681 item 61 last list: a dropped answer forgets no key, the gift's
   });
 });
 
-describe("N5 part 2 invariant 4 (AL-2671): on an organization's name the checkout offers no signed-in giving and no sign-in link", () => {
-  it("'Give signed in' is not rendered, though the name has a home", async () => {
-    render(
-      <CheckoutPageClient
-        {...props({
-          accountLinks: false,
-          homeHost: "home.example.test",
-          siteId: SITE,
-        })}
-      />,
-    );
-    expect(await screen.findByLabelText("Amount (USD)")).toBeTruthy();
-    expect(screen.queryByRole("link", { name: "Give signed in" })).toBeNull();
+describe("N5 part 2 invariant 4 (AL-2671): on an organization's name the checkout offers no sign-in link, and giving signed in only by the hand-off to Core", () => {
+  it("'Give signed in' is not rendered without Core's address or without the Site", async () => {
+    for (const over of [
+      { accountOrigin: null, siteId: SITE },
+      { accountOrigin: "https://give.asymmetric.al", siteId: null },
+    ]) {
+      const view = render(
+        <CheckoutPageClient
+          {...props({
+            accountLinks: false,
+            websiteHost: "www.hope-mission.org",
+            ...over,
+          })}
+        />,
+      );
+      expect(await screen.findByLabelText("Amount (USD)")).toBeTruthy();
+      expect(
+        screen.queryByRole("link", { name: "Give signed in" }),
+        JSON.stringify(over),
+      ).toBeNull();
+      view.unmount();
+    }
   });
 
-  it("'Sign in to give from your account' is not rendered, on the home or on the account surface", async () => {
-    for (const over of [
-      { isHome: true },
-      { surface: "donor_account" as const },
-    ]) {
+  it("'Sign in to give from your account' is not rendered on an organization's name, on the website or on the account surface", async () => {
+    for (const over of [{}, { surface: "donor_account" as const }]) {
       const view = render(
         <CheckoutPageClient {...props({ accountLinks: false, ...over })} />,
       );
-      await waitFor(() => expect(calls.length).toBeGreaterThan(0));
-      await new Promise((resolve) => setTimeout(resolve, 80));
+      await new Promise((resolve) => setTimeout(resolve, 120));
       expect(
         screen.queryByRole("link", {
           name: "Sign in to give from your account",
@@ -3405,5 +3474,222 @@ describe("N5 part 2 invariant 4 (AL-2671): on an organization's name the checkou
       expect(document.querySelector('a[href^="/login"]')).toBeNull();
       view.unmount();
     }
+  });
+});
+
+describe("AL-2671 N5 part 2 PR 2: giving signed in on Core, and a giver with no donor account there", () => {
+  const ORIGIN = "https://give.asymmetric.al";
+  const WEBSITE = "www.hope-mission.org";
+
+  it("on the website, 'Give signed in' goes to Core's hand-off with the Site, the checkout, every term and the website's checkout as the public return", async () => {
+    render(
+      <CheckoutPageClient
+        {...props({
+          accountOrigin: ORIGIN,
+          siteId: SITE,
+          websiteHost: WEBSITE,
+          link: {
+            target: { kind: "fund", id: FUND },
+            amountCents: 2500,
+            monthly: false,
+            coverFees: true,
+            sourceSiteId: null,
+            returnUrl: null,
+          },
+        })}
+      />,
+    );
+    const link = await screen.findByRole("link", { name: "Give signed in" });
+    const url = new URL(link.getAttribute("href")!);
+    expect(url.origin + url.pathname).toBe(`${ORIGIN}/auth/hand-off`);
+    expect([...url.searchParams]).toEqual([
+      ["site", SITE],
+      ["to", "checkout"],
+      ["fund_id", FUND],
+      ["amount", "25.00"],
+      ["coverFees", "1"],
+      [
+        "return",
+        `https://${WEBSITE}/checkout?fund_id=${FUND}&amount=25.00&coverFees=1`,
+      ],
+    ]);
+  });
+
+  it("on the website with a monthly link, the monthly notice offers 'Give signed in', and it keeps monthly", async () => {
+    render(
+      <CheckoutPageClient
+        {...props({
+          accountOrigin: ORIGIN,
+          siteId: SITE,
+          websiteHost: WEBSITE,
+          link: {
+            target: { kind: "missionary", id: FUND },
+            amountCents: 2500,
+            monthly: true,
+            coverFees: false,
+            sourceSiteId: null,
+            returnUrl: null,
+          },
+        })}
+      />,
+    );
+    const link = await screen.findByRole("link", { name: "Give signed in" });
+    const url = new URL(link.getAttribute("href")!);
+    expect(url.searchParams.get("missionary_id")).toBe(FUND);
+    expect(url.searchParams.get("frequency")).toBe("monthly");
+    expect(url.searchParams.get("return")).toBe(
+      `https://${WEBSITE}/checkout?missionary_id=${FUND}&amount=25.00&frequency=monthly&coverFees=0`,
+    );
+  });
+
+  it("a 403 no_donor_account from the config says so and links to giving as a guest on the organization's website with the gift's terms; no payment form, nothing is sent", async () => {
+    configAnswer = {
+      status: 403,
+      body: { error: "no_donor_account", guestGivingHost: WEBSITE },
+    };
+    render(
+      <CheckoutPageClient
+        {...props({
+          surface: "donor_account",
+          signedInEmail: "dana@example.test",
+          link: {
+            target: { kind: "fund", id: FUND },
+            amountCents: 2500,
+            monthly: false,
+            coverFees: true,
+            sourceSiteId: SITE,
+            returnUrl: null,
+          },
+        })}
+      />,
+    );
+    expect(await screen.findByText(CHECKOUT_WORDS.noDonorAccount)).toBeTruthy();
+    const guest = screen.getByRole("link", {
+      name: `Give as a guest on ${WEBSITE}`,
+    });
+    expect(guest.getAttribute("href")).toBe(
+      `https://${WEBSITE}/checkout?fund_id=${FUND}&amount=25.00&coverFees=1`,
+    );
+    expect(screen.queryByTestId("payment-element")).toBeNull();
+    expect(stripe.loads).toEqual([]);
+    expect(donates()).toEqual([]);
+  });
+
+  it("a 403 no_donor_account with no website says so and offers no link", async () => {
+    configAnswer = {
+      status: 403,
+      body: { error: "no_donor_account", guestGivingHost: null },
+    };
+    render(
+      <CheckoutPageClient
+        {...props({
+          surface: "donor_account",
+          signedInEmail: "dana@example.test",
+        })}
+      />,
+    );
+    expect(await screen.findByText(CHECKOUT_WORDS.noDonorAccount)).toBeTruthy();
+    expect(screen.queryByRole("link", { name: /Give as a guest/ })).toBeNull();
+    expect(screen.queryByTestId("payment-element")).toBeNull();
+  });
+
+  it("a 403 no_donor_account from the intake (the account ended after the config read) says so with the guest link, and nothing is confirmed", async () => {
+    donateAnswers = [
+      {
+        status: 403,
+        body: { error: "no_donor_account", guestGivingHost: WEBSITE },
+      },
+    ];
+    render(
+      <CheckoutPageClient
+        {...props({
+          surface: "donor_account",
+          signedInEmail: "dana@example.test",
+        })}
+      />,
+    );
+    await screen.findByTestId("payment-element");
+    await waitFor(() =>
+      expect(giveButton()).not.toHaveProperty("disabled", true),
+    );
+    fireEvent.click(giveButton());
+    const alert = await alerted();
+    expect(alert.textContent).toContain(CHECKOUT_WORDS.noDonorAccount);
+    expect(
+      within(alert)
+        .getByRole("link", { name: `Give as a guest on ${WEBSITE}` })
+        .getAttribute("href"),
+    ).toBe(
+      `https://${WEBSITE}/checkout?fund_id=${FUND}&amount=25.00&coverFees=0`,
+    );
+    expect(stripe.confirms).toEqual([]);
+  });
+
+  it("after a gift on Core, the way back is the public return when it is on the organization's website", async () => {
+    configAnswer = {
+      status: 200,
+      body: {
+        publishableKey: "pk_test_1",
+        connectedAccountId: "acct_1",
+        wayBackHost: WEBSITE,
+      },
+    };
+    render(
+      <CheckoutPageClient
+        {...props({
+          surface: "donor_account",
+          signedInEmail: "dana@example.test",
+          link: {
+            target: { kind: "fund", id: FUND },
+            amountCents: 2500,
+            monthly: false,
+            coverFees: false,
+            sourceSiteId: SITE,
+            returnUrl: `https://${WEBSITE}/about-us`,
+          },
+        })}
+      />,
+    );
+    await screen.findByTestId("payment-element");
+    await waitFor(() =>
+      expect(giveButton()).not.toHaveProperty("disabled", true),
+    );
+    fireEvent.click(giveButton());
+    await screen.findByText("Your gift was received.");
+    expect(
+      screen
+        .getByRole("link", { name: `Back to ${WEBSITE}` })
+        .getAttribute("href"),
+    ).toBe(`https://${WEBSITE}/about-us`);
+  });
+
+  it("signed out on Core, the page asks for no config and offers the sign-in link with no unavailable notice", async () => {
+    render(<CheckoutPageClient {...props({ surface: "donor_account" })} />);
+    expect(
+      await screen.findByRole("link", {
+        name: "Sign in to give from your account",
+      }),
+    ).toBeTruthy();
+    expect(calls).toEqual([]);
+    expect(screen.queryByText(UNAVAILABLE)).toBeNull();
+  });
+
+  it("a config read that answers 401 (the sign-in ended) offers the sign-in link, not the unavailable notice", async () => {
+    configAnswer = { status: 401, body: { error: "sign_in_required" } };
+    render(
+      <CheckoutPageClient
+        {...props({
+          surface: "donor_account",
+          signedInEmail: "dana@example.test",
+        })}
+      />,
+    );
+    expect(
+      await screen.findByRole("link", {
+        name: "Sign in to give from your account",
+      }),
+    ).toBeTruthy();
+    expect(screen.queryByText(UNAVAILABLE)).toBeNull();
+    expect(screen.queryByTestId("payment-element")).toBeNull();
   });
 });

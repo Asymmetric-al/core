@@ -86,7 +86,7 @@ describe("AL-2681 part C item zero, item 57: the checkout page streams its reque
 });
 
 describe("N5 part 2 invariant 2, test 2 (AL-2671): on an organization's name the checkout page opens no session", () => {
-  it("a home name with a website and the account surface reads no user: zero getUser() calls, and the checkout gets no signed-in e-mail", async () => {
+  it("a name that serves a website and the account surface reads no user: zero getUser() calls, the checkout gets no signed-in e-mail, and it is the website's (AL-2671 N5 part 2 PR 2: no organization's name is the home of signed-in pages)", async () => {
     answers.rows = [
       {
         site_id: SITE,
@@ -105,11 +105,14 @@ describe("N5 part 2 invariant 2, test 2 (AL-2671): on an organization's name the
     const body = boundary.props.children as ReactElement<object>;
     const render = body.type as (props: object) => Promise<unknown>;
     const rendered = (await render(body.props)) as ReactElement<{
-      isHome: boolean;
+      surface: string;
+      siteId: string | null;
       signedInEmail?: string | null;
     }>;
     answers.rows = [];
-    expect(rendered.props.isHome).toBe(true);
+    expect(rendered.props).not.toHaveProperty("isHome");
+    expect(rendered.props.surface).toBe("website");
+    expect(rendered.props.siteId).toBe(SITE);
     expect(reads.user - before).toBe(0);
     expect(rendered.props.signedInEmail ?? null).toBeNull();
   });
