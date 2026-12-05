@@ -239,6 +239,15 @@ describe("workflow event envelope context safety (#288)", () => {
       "presign_url",
       "sasDownloadUrl",
       "SAS_URL",
+      "signedUri",
+      "signed_uri",
+      "sasUri",
+      "signedHref",
+      "signedURLv2",
+      "signedURLV2",
+      "signedUrlv2",
+      "signed_urlv2",
+      "sasURIv3",
     ]) {
       const parsed = workflowEventEnvelopeSchema.safeParse({
         ...baseEnvelope(),
@@ -267,6 +276,8 @@ describe("workflow event envelope context safety (#288)", () => {
     "designedDownloadUrl",
     "assignedReviewerLink",
     "preSignalCheck",
+    "assignedURLv2",
+    "designedUrlv2",
   ])(
     "accepts %s, which resembles the signed-URL family and names no signed URL",
     (key) => {
@@ -695,8 +706,10 @@ describe("workflow dispatch ledger (#288)", () => {
     expect(result.outcome).toBe("dispatched");
     expect(table.rows[0]).toMatchObject({
       status: "dispatched",
-      dispatch_attempts: 6,
+      dispatch_attempts: 5,
       event_ids: ["evt-late"],
+      last_error_code: null,
+      last_error_message: null,
     });
     const scanSender = vi.fn();
     await runDispatchRecoveryScan(
@@ -705,6 +718,39 @@ describe("workflow dispatch ledger (#288)", () => {
     );
     expect(scanSender).not.toHaveBeenCalled();
   });
+
+  it.each([
+    ["refused three more times", false, 8],
+    ["parked", true, 6],
+  ])(
+    "records an accepted send, and never lowers the attempt count, when the row is %s under its last write",
+    async (_what, parks, attempts) => {
+      const { table } = ledgerTable();
+      const client = refusingUnder(table, [2, 3, 4, 5], () => {
+        table.refusedElsewhere(table.rows[0]!.id, parks ? 1 : 3, parks);
+      });
+      const dispatcher = vi.fn(async () => {
+        table.refusedElsewhere(table.rows[0]!.id, 1, false);
+        return ACCEPTED;
+      });
+
+      const result = await requestWorkflowDispatch(
+        { client, dispatcher },
+        DISPATCH_INPUT,
+      );
+
+      expect(dispatcher).toHaveBeenCalledTimes(1);
+      expect(result.outcome).toBe("dispatched");
+      expect(result.request.eventIds).toEqual(["evt-late"]);
+      expect(table.rows[0]).toMatchObject({
+        status: "dispatched",
+        dispatch_attempts: attempts,
+        event_ids: ["evt-late"],
+        last_error_code: null,
+        last_error_message: null,
+      });
+    },
+  );
 
   it("stops with an error, and sends nothing again, when the attempt count moved under five writes of a refused send", async () => {
     const { table } = ledgerTable();

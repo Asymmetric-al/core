@@ -203,7 +203,7 @@ async function recordDispatchOutcome(
     const patch = result.dispatched
       ? {
           status: "dispatched" as const,
-          dispatch_attempts: attempts,
+          ...(countGuarded ? { dispatch_attempts: attempts } : {}),
           event_ids: result.eventIds,
           dispatched_at: now.toISOString(),
           last_error_code: null,
