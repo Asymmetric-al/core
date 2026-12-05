@@ -450,6 +450,43 @@ describe.skipIf(!ADMIN_URL)(
         });
       }));
 
+    it.each([0, 2])(
+      "an open hold of another reason preserves count %i",
+      (prior) =>
+        scenario(4700, async ({ fx, id, donation, w, s }) => {
+          for (let i = 0; i < prior; i++) {
+            await prepare(w, id, "40001", false);
+            await finish(w, launch(w, AUTO_POST, [id]));
+          }
+          const before = await failuresOf(id);
+          expect(before[0]?.failed_runs ?? 0).toBe(prior);
+          const gift = await giftOf(db, donation);
+          await s.query("BEGIN");
+          await s.query(
+            "SELECT id FROM public.staged_gifts WHERE id = $1 FOR UPDATE",
+            [id],
+          );
+          await replica(
+            s,
+            `INSERT INTO public.staged_gift_holds (tenant_id, staged_gift_id, donation_id, legal_entity_id, reason, details)
+          VALUES ($1, $2, $3, $4, 'possible_duplicate', '{}'::jsonb)`,
+            [fx.A.tenant, id, donation, fx.A.entity],
+          );
+          const { run } = await cancelBlockedPost(w, id);
+          await s.query("COMMIT");
+          expect(await finish(w, run)).toMatchObject({
+            outcome: "held",
+            recorded: [],
+          });
+          expect(await giftOf(db, donation)).toEqual(gift);
+          expect(await holdsOf(db, id)).toEqual([
+            expect.objectContaining({ reason: "possible_duplicate" }),
+          ]);
+          expect(await failuresOf(id)).toEqual(before);
+          expect(await heldAuditOf(id)).toEqual([]);
+        }),
+    );
+
     it("(F3) a hold a person has already resolved is not written again: a run whose post failed before an auto_post_failed hold was recorded and resolved ends held with nothing recorded", () =>
       scenario(4500, async ({ fx, financeA, id, donation, w, s }) => {
         await prepare(w, id, "40001", false);
