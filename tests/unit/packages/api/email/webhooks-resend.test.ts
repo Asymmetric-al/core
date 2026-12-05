@@ -675,6 +675,7 @@ describe("api/email/webhooks/resend", () => {
         {
           tenant_id: "tenant_inbound",
           default_from_email: "noreply@one.org",
+          inbound_domain_proven: "one.org",
         },
       ],
       error: null,
@@ -735,10 +736,12 @@ describe("api/email/webhooks/resend", () => {
           {
             tenant_id: "tenant_a",
             default_from_email: "support@shared.org",
+            inbound_domain_proven: "shared.org",
           },
           {
             tenant_id: "tenant_b",
             default_from_email: "noreply@shared.org",
+            inbound_domain_proven: "shared.org",
           },
         ],
         error: null,
@@ -987,6 +990,7 @@ describe("api/email/webhooks/resend", () => {
         {
           tenant_id: "tenant_inbound",
           default_from_email: "noreply@one.org",
+          inbound_domain_proven: "one.org",
         },
       ],
       error: null,
@@ -1054,6 +1058,7 @@ describe("api/email/webhooks/resend", () => {
         {
           tenant_id: "tenant_inbound",
           default_from_email: "noreply@one.org",
+          inbound_domain_proven: "one.org",
         },
       ],
       error: null,
@@ -1093,6 +1098,7 @@ describe("api/email/webhooks/resend", () => {
         {
           tenant_id: "tenant_inbound",
           default_from_email: "noreply@one.org",
+          inbound_domain_proven: "one.org",
         },
       ],
       error: null,
@@ -1129,6 +1135,7 @@ describe("api/email/webhooks/resend", () => {
         {
           tenant_id: "tenant_inbound",
           default_from_email: "noreply@one.org",
+          inbound_domain_proven: "one.org",
         },
       ],
       error: null,

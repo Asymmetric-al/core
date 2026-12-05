@@ -23,6 +23,7 @@ type AdminSupabaseClient = NonNullable<
 type TenantResolutionWarningCode =
   | "tenant_resolution_unresolved"
   | "tenant_resolution_ambiguous"
+  | "tenant_resolution_unproved"
   | "tenant_resolution_dependency_unavailable";
 
 interface TenantResolutionResult {
@@ -519,11 +520,12 @@ async function resolveTenantIdFromInboundRecipients(
 
   const matchedDomains = new Set<string>();
   const matchedTenantIds = new Set<string>();
+  const unprovedTenantIds = new Set<string>();
 
   for (const domain of recipientDomains) {
     const { data, error } = await supabaseAdmin
       .from("tenant_email_settings")
-      .select("tenant_id, default_from_email")
+      .select("tenant_id, default_from_email, inbound_domain_proven")
       .eq("is_connected", true)
       .ilike("default_from_email", `%@${domain}`);
 
@@ -554,7 +556,11 @@ async function resolveTenantIdFromInboundRecipients(
       }
 
       matchedDomains.add(domain);
-      matchedTenantIds.add(tenantId);
+      if (asString(row.inbound_domain_proven)?.toLowerCase() === domain) {
+        matchedTenantIds.add(tenantId);
+      } else {
+        unprovedTenantIds.add(tenantId);
+      }
     }
   }
 
@@ -575,6 +581,16 @@ async function resolveTenantIdFromInboundRecipients(
       warning:
         "Inbound recipients matched multiple connected tenants. Tenant resolution is ambiguous.",
       candidateTenantIds: resolvedTenantIds,
+      matchedDomains: resolvedDomains,
+    };
+  }
+
+  if (unprovedTenantIds.size > 0) {
+    return {
+      tenantId: null,
+      warningCode: "tenant_resolution_unproved",
+      warning:
+        "Inbound recipients matched only connected tenants that have not proved the domain.",
       matchedDomains: resolvedDomains,
     };
   }
@@ -622,7 +638,9 @@ async function receiveInboundEvent(
     const cause =
       tenantResolution.warningCode === "tenant_resolution_ambiguous"
         ? "inbound_many_organizations"
-        : "inbound_no_organization";
+        : tenantResolution.warningCode === "tenant_resolution_unproved"
+          ? "inbound_domain_unproved"
+          : "inbound_no_organization";
     const context = { eventType: event.type, emailId };
     const answer = await applyEvent(
       supabaseAdmin,
@@ -641,7 +659,7 @@ async function receiveInboundEvent(
     }
     if (answer.duplicate !== true) {
       console.warn(
-        "Resend inbound email held: its recipient domain maps to no single organization",
+        "Resend inbound email held: its recipient domain maps to no single organization that proved it",
         { ...context, cause },
       );
     }

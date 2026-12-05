@@ -99,7 +99,8 @@ CREATE TABLE private.mail_event_holds (
   cause TEXT NOT NULL
     CONSTRAINT mail_event_holds_cause_check CHECK (cause IN (
       'no_record', 'no_message', 'inbound_no_organization',
-      'inbound_many_organizations'
+      'inbound_many_organizations', 'inbound_domain_unproved',
+      'inbound_other_organization'
     )),
   occurred_at TIMESTAMPTZ NOT NULL,
   received_at TIMESTAMPTZ NOT NULL DEFAULT pg_catalog.clock_timestamp(),
@@ -109,6 +110,10 @@ CREATE TABLE private.mail_event_holds (
 
 CREATE INDEX mail_event_holds_received_at_idx
   ON private.mail_event_holds (received_at);
+
+ALTER TABLE public.tenant_email_settings
+  ADD COLUMN inbound_domain_proven TEXT,
+  ADD COLUMN inbound_domain_proven_at TIMESTAMPTZ;
 
 ALTER TABLE private.mail_event_holds ENABLE ROW LEVEL SECURITY;
 ALTER TABLE private.mail_event_holds FORCE ROW LEVEL SECURITY;
@@ -295,7 +300,10 @@ BEGIN
   IF v_type = 'email.received' THEN
     v_cause := NULLIF(p_event->>'hold_cause', '');
     IF v_cause IS NULL
-       OR v_cause NOT IN ('inbound_no_organization', 'inbound_many_organizations') THEN
+       OR v_cause NOT IN (
+         'inbound_no_organization', 'inbound_many_organizations',
+         'inbound_domain_unproved'
+       ) THEN
       RAISE EXCEPTION 'mail_event_invalid'
         USING ERRCODE = '22023';
     END IF;
