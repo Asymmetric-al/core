@@ -6,10 +6,12 @@
 -- and is marked STABLE PARALLEL SAFE, so every mark from the leaf upward is
 -- true. A session is judged at the start of the statement: a statement that
 -- starts before the 60-minute or 12-hour instant and is still running at it
--- is answered as current, and the next statement is refused. A statement
--- cannot outlive its role's statement timeout, so the limits move by at most
--- that much. The owner and grants are unchanged (CREATE OR REPLACE keeps
--- them); the catalog gate's rule pins the marks.
+-- is answered as current, and the next statement is refused. How long a
+-- statement may run is a hosted setting that this repository neither sets nor
+-- checks: the statement timeout of the role that runs it. With one, the limits
+-- move by at most that timeout; without one, by the statement's full run time.
+-- The owner and grants are unchanged (CREATE OR REPLACE keeps them); the
+-- catalog gate's rule pins the marks.
 BEGIN;
 
 CREATE OR REPLACE FUNCTION private.staff_session_is_current(p_user_id uuid, p_session_id uuid)
