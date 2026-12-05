@@ -617,7 +617,7 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
       data: { user },
     } = await supabase.auth.getUser();
     await session.settle();
-    if (user && carriesSession && !bearer) {
+    if (user && carriesSession) {
       const limited: { deadlines?: string } = {};
       const refusal = await staffSessionRefusal(request, supabase, {
         api: Boolean(isApi || isWebStudioPath(pathname) || isEve),
