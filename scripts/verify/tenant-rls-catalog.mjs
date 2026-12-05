@@ -2949,7 +2949,7 @@ export function runTenantRlsCatalogGate({
   const policyExceptions = readJson(root, TENANT_POLICY_EXCEPTIONS_PATH);
   const stdout = runPsqlQuery({
     databaseUrl,
-    sql: TENANT_RLS_CATALOG_SQL,
+    sql: TENANT_RLS_CATALOG_SQL.replace("\n", "\nset local jit = off;\n"),
     psqlBin,
     cwd: root,
   });

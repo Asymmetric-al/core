@@ -401,6 +401,8 @@ Two permanent, blocking checks from #2253 (slice 4 of #505) keep the tenant post
 
 `scripts/verify/tenant-rls-catalog.mjs` exports the catalog query (`TENANT_RLS_CATALOG_SQL`, marked `-- tenant-rls-catalog-gate:v1`), the pure evaluator `evaluateTenantRlsCatalog` and the runner `runTenantRlsCatalogGate`. `scripts/verify/supabase-migrations.mjs` runs it right after the field-policy census and before its `Verified N forward Supabase migrations` line, so the `Apply migrations` step of `migrate`, `test-e2e-smoke` and `test-e2e` all run it. On a pass it prints one counts line; on a failure it prints each violation as `CODE table: detail` and exits non-zero without the success line.
 
+The runner sends the query in one psql statement: the marker line, `set local jit = off;`, then the query unchanged (AL-2675). The query's estimated cost passes every JIT threshold. On a migrated database, Postgres 17 then spent about 12 of its 15 seconds compiling some 1,300 expressions before it read a catalog of a few thousand rows. `set local` lasts only for that statement's transaction: psql's implicit transaction when the statement runs alone, or the caller's open transaction, as in the real-database tests. So no pooled connection keeps it. The answer is the same byte for byte with JIT on or off. Code that sends `TENANT_RLS_CATALOG_SQL` by itself, such as the real-database tests that query it through node-postgres, still plans it with JIT.
+
 It fails with a stable code when:
 
 - a tenant table has RLS off (`RLS_DISABLED`) or not forced (`FORCE_MISSING`);
