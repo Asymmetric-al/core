@@ -369,7 +369,11 @@ const echoSchema = z.object({
 const claimAnswerSchema = z.union([
   unknownAnchorSchema,
   echoSchema.extend({ claimed: z.literal(false) }),
-  echoSchema.extend({ claimed: z.literal(true), record: recordRowSchema }),
+  echoSchema.extend({
+    claimed: z.literal(true),
+    delivery_seconds_left: z.number().optional(),
+    record: recordRowSchema,
+  }),
 ]);
 
 const reportAnswerSchema = z.union([unknownAnchorSchema, echoSchema]);
@@ -418,6 +422,12 @@ function readClaim(
     record.id !== notificationId
   )
     throw new Error("Notification claim answered for another organization.");
+  if (answer.delivery_seconds_left !== undefined) {
+    record.deliveryWindow = {
+      secondsLeft: answer.delivery_seconds_left,
+      measuredFromMs: performance.now(),
+    };
+  }
   return { kind: "claimed", record };
 }
 
@@ -564,7 +574,6 @@ export type EveNotificationExpiryRun = {
 
 export async function completeEveNotificationAttempt(input: {
   errorCode?: string;
-  nextAttemptAt?: string;
   providerMessageId?: string;
   providerResponseClass: string;
   record: EveNotificationRecord;
@@ -576,6 +585,7 @@ export async function completeEveNotificationAttempt(input: {
     | "suppressed"
     | "terminal_failed"
   >;
+  retryDelaySeconds?: number;
   supabaseAdmin: AdminSupabaseClient;
 }): Promise<void> {
   if (!input.record.leaseToken)
@@ -589,7 +599,7 @@ export async function completeEveNotificationAttempt(input: {
       p_provider_message_id: input.providerMessageId ?? null,
       p_provider_response_class: input.providerResponseClass,
       p_error_code: input.errorCode ?? null,
-      p_next_attempt_at: input.nextAttemptAt ?? null,
+      p_retry_delay_seconds: input.retryDelaySeconds ?? null,
     },
   );
   if (error) throw new Error(error.message);
@@ -597,7 +607,7 @@ export async function completeEveNotificationAttempt(input: {
 }
 
 export async function deferEveNotificationAttempt(input: {
-  nextAttemptAt: string;
+  delaySeconds: number;
   providerResponseClass: string;
   record: EveNotificationRecord;
   supabaseAdmin: AdminSupabaseClient;
@@ -609,7 +619,7 @@ export async function deferEveNotificationAttempt(input: {
     {
       p_notification_id: input.record.id,
       p_lease_token: input.record.leaseToken,
-      p_next_attempt_at: input.nextAttemptAt,
+      p_delay_seconds: input.delaySeconds,
       p_provider_response_class: input.providerResponseClass,
     },
   );

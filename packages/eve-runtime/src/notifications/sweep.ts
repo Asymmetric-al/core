@@ -25,7 +25,7 @@ function requireSweepSwitch(): void {
   }
 }
 
-export async function runEveNotificationSweep(now = new Date()) {
+export async function runEveNotificationSweep() {
   requireSweepSwitch();
   const { getAdminClient } = await import("@asym/database/supabase/admin");
   const admin = getAdminClient();
@@ -77,7 +77,6 @@ export async function runEveNotificationSweep(now = new Date()) {
           serviceId: "eve-notification-delivery",
           tenantId,
         }),
-        now,
         record,
         supabaseAdmin: admin.client,
       });
@@ -95,16 +94,15 @@ export async function runEveNotificationSweep(now = new Date()) {
         ? resolveEveNotificationAttemptState({
             attemptCount: record.attemptCount,
             maxAttempts: config.maxAttempts,
-            now,
             outcome: { retryable: true, success: false },
             retryBaseSeconds: config.retryBaseSeconds,
           })
-        : { nextAttemptAt: undefined, status: "terminal_failed" as const };
+        : { retryDelaySeconds: undefined, status: "terminal_failed" as const };
       await completeEveNotificationAttempt({
         errorCode: "notification_runtime_error",
-        nextAttemptAt: attempt.nextAttemptAt,
         providerResponseClass: "runtime_error",
         record,
+        retryDelaySeconds: attempt.retryDelaySeconds,
         status: attempt.status,
         supabaseAdmin: admin.client,
       }).catch(() => undefined);

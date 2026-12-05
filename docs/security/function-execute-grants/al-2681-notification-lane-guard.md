@@ -1,21 +1,21 @@
 ## Functions added or dropped by AL-2681 (the notification lane under the guard)
 
-| Function                                                                                                | Security | EXECUTE grantees (exact)               |
-| ------------------------------------------------------------------------------------------------------- | -------- | -------------------------------------- |
-| `tenant_guard.claim_eve_notification_record(uuid, uuid, integer)`                                       | DEFINER  | `tenant_guard` (owner), `service_role` |
-| `tenant_guard.complete_eve_notification_attempt(uuid, uuid, uuid, text, text, text, text, timestamptz)` | DEFINER  | `tenant_guard` (owner), `service_role` |
-| `tenant_guard.defer_eve_notification_attempt(uuid, uuid, uuid, timestamptz, text)`                      | DEFINER  | `tenant_guard` (owner), `service_role` |
-| `tenant_guard.expire_eve_notification_record(uuid, uuid)`                                               | DEFINER  | `tenant_guard` (owner), `service_role` |
-| `public.claim_eve_notification_record(uuid, integer)`                                                   | INVOKER  | `postgres` (owner), `service_role`     |
-| `public.complete_eve_notification_attempt(uuid, uuid, text, text, text, text, timestamptz)`             | INVOKER  | `postgres` (owner), `service_role`     |
-| `public.defer_eve_notification_attempt(uuid, uuid, timestamptz, text)`                                  | INVOKER  | `postgres` (owner), `service_role`     |
-| `public.expire_eve_notification_record(uuid)`                                                           | INVOKER  | `postgres` (owner), `service_role`     |
-| `public.due_eve_notification_records(integer)`                                                          | INVOKER  | `postgres` (owner), `service_role`     |
-| `public.expired_eve_notification_records(integer)`                                                      | INVOKER  | `postgres` (owner), `service_role`     |
-| `public.claim_due_eve_notification_records(uuid, timestamptz, integer, integer)`                        | DEFINER  | none (dropped)                         |
-| `public.complete_eve_notification_attempt(uuid, uuid, uuid, text, text, text, text, timestamptz)`       | DEFINER  | none (dropped)                         |
-| `public.defer_eve_notification_attempt(uuid, uuid, uuid, timestamptz, text)`                            | INVOKER  | none (dropped)                         |
-| `public.expire_eve_notification_records(integer)`                                                       | DEFINER  | none (dropped)                         |
+| Function                                                                                            | Security | EXECUTE grantees (exact)               |
+| --------------------------------------------------------------------------------------------------- | -------- | -------------------------------------- |
+| `tenant_guard.claim_eve_notification_record(uuid, uuid, integer)`                                   | DEFINER  | `tenant_guard` (owner), `service_role` |
+| `tenant_guard.complete_eve_notification_attempt(uuid, uuid, uuid, text, text, text, text, integer)` | DEFINER  | `tenant_guard` (owner), `service_role` |
+| `tenant_guard.defer_eve_notification_attempt(uuid, uuid, uuid, integer, text)`                      | DEFINER  | `tenant_guard` (owner), `service_role` |
+| `tenant_guard.expire_eve_notification_record(uuid, uuid)`                                           | DEFINER  | `tenant_guard` (owner), `service_role` |
+| `public.claim_eve_notification_record(uuid, integer)`                                               | INVOKER  | `postgres` (owner), `service_role`     |
+| `public.complete_eve_notification_attempt(uuid, uuid, text, text, text, text, integer)`             | INVOKER  | `postgres` (owner), `service_role`     |
+| `public.defer_eve_notification_attempt(uuid, uuid, integer, text)`                                  | INVOKER  | `postgres` (owner), `service_role`     |
+| `public.expire_eve_notification_record(uuid)`                                                       | INVOKER  | `postgres` (owner), `service_role`     |
+| `public.due_eve_notification_records(integer)`                                                      | INVOKER  | `postgres` (owner), `service_role`     |
+| `public.expired_eve_notification_records(integer)`                                                  | INVOKER  | `postgres` (owner), `service_role`     |
+| `public.claim_due_eve_notification_records(uuid, timestamptz, integer, integer)`                    | DEFINER  | none (dropped)                         |
+| `public.complete_eve_notification_attempt(uuid, uuid, uuid, text, text, text, text, timestamptz)`   | DEFINER  | none (dropped)                         |
+| `public.defer_eve_notification_attempt(uuid, uuid, uuid, timestamptz, text)`                        | INVOKER  | none (dropped)                         |
+| `public.expire_eve_notification_records(integer)`                                                   | DEFINER  | none (dropped)                         |
 
 `20261222010000_notification_lane_guard.sql` moves the operator-notification
 lane under the tenant guard's worker entry points. Each of the four guard

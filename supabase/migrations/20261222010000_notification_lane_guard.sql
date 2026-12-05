@@ -10,16 +10,22 @@
 --        channel enabled and not paused, the attempt due, the delivery
 --        deadline not passed, the record pending, retryable or with an ended
 --        lease) and leases a due record from that clock; a record not due is
---        answered claimed false and left as it was.
+--        answered claimed false and left as it was. A claimed record's answer
+--        holds the seconds left to its delivery deadline on that clock, so the
+--        worker measures the rest on a monotonic clock of its own and never
+--        compares the deadline with its wall clock.
 --      tenant_guard.complete_eve_notification_attempt(tenant, record, lease,
---        status, provider message, provider response class, error code, next
---        attempt) and tenant_guard.defer_eve_notification_attempt(tenant,
---        record, lease, next attempt, provider response class) accept a
---        report only under the record's current lease token while it is
---        sending (55000 stale_eve_notification_lease otherwise). A report
---        under the row's own token after its lease ended is accepted while no
---        other claim was made, as before. Completing counts the attempt and
---        writes its attempt row; deferring counts nothing.
+--        status, provider message, provider response class, error code, retry
+--        delay) and tenant_guard.defer_eve_notification_attempt(tenant,
+--        record, lease, delay, provider response class) accept a report only
+--        under the record's current lease token while it is sending (55000
+--        stale_eve_notification_lease otherwise). A report under the row's
+--        own token after its lease ended is accepted while no other claim was
+--        made, as before. Completing counts the attempt and writes its
+--        attempt row; deferring counts nothing. A delay is whole seconds from
+--        1 to 86400 (22023 invalid_eve_notification_delay otherwise) that the
+--        database adds to its own clock_timestamp() for the next attempt; a
+--        completion with no retry delay leaves the next attempt as it was.
 --      tenant_guard.expire_eve_notification_record(tenant, record) removes a
 --        record whose retention ended and that no active category hold of its
 --        organization covers, with its attempts, and writes one
@@ -81,12 +87,12 @@
 --   DROP FUNCTION public.due_eve_notification_records(integer);
 --   DROP FUNCTION public.expired_eve_notification_records(integer);
 --   DROP FUNCTION public.claim_eve_notification_record(uuid, integer);
---   DROP FUNCTION public.complete_eve_notification_attempt(uuid, uuid, text, text, text, text, timestamptz);
---   DROP FUNCTION public.defer_eve_notification_attempt(uuid, uuid, timestamptz, text);
+--   DROP FUNCTION public.complete_eve_notification_attempt(uuid, uuid, text, text, text, text, integer);
+--   DROP FUNCTION public.defer_eve_notification_attempt(uuid, uuid, integer, text);
 --   DROP FUNCTION public.expire_eve_notification_record(uuid);
 --   DROP FUNCTION tenant_guard.claim_eve_notification_record(uuid, uuid, integer);
---   DROP FUNCTION tenant_guard.complete_eve_notification_attempt(uuid, uuid, uuid, text, text, text, text, timestamptz);
---   DROP FUNCTION tenant_guard.defer_eve_notification_attempt(uuid, uuid, uuid, timestamptz, text);
+--   DROP FUNCTION tenant_guard.complete_eve_notification_attempt(uuid, uuid, uuid, text, text, text, text, integer);
+--   DROP FUNCTION tenant_guard.defer_eve_notification_attempt(uuid, uuid, uuid, integer, text);
 --   DROP FUNCTION tenant_guard.expire_eve_notification_record(uuid, uuid);
 --   DROP POLICY tenant_guard_isolation ON public.eve_notification_records;
 --   DROP POLICY tenant_guard_isolation ON public.eve_notification_attempts;
@@ -240,6 +246,7 @@ BEGIN
     'tenant_id', tenant_guard.current_tenant_id(),
     'notification_id', p_notification_id,
     'claimed', TRUE,
+    'delivery_seconds_left', EXTRACT(EPOCH FROM v_record.delivery_expires_at - v_now),
     'record', pg_catalog.to_jsonb(v_record)
   );
 END;
@@ -253,7 +260,7 @@ CREATE FUNCTION tenant_guard.complete_eve_notification_attempt(
   p_provider_message_id TEXT,
   p_provider_response_class TEXT,
   p_error_code TEXT,
-  p_next_attempt_at TIMESTAMPTZ
+  p_retry_delay_seconds INTEGER
 )
 RETURNS JSONB
 LANGUAGE plpgsql
@@ -270,6 +277,11 @@ BEGIN
     'suppressed', 'delivered', 'retryable_failed', 'terminal_failed', 'cancelled'
   ) THEN
     RAISE EXCEPTION 'invalid_eve_notification_status' USING ERRCODE = '22023';
+  END IF;
+
+  IF p_retry_delay_seconds IS NOT NULL
+     AND p_retry_delay_seconds NOT BETWEEN 1 AND 86400 THEN
+    RAISE EXCEPTION 'invalid_eve_notification_delay' USING ERRCODE = '22023';
   END IF;
 
   SELECT r.* INTO v_record
@@ -290,7 +302,11 @@ BEGIN
   UPDATE public.eve_notification_records AS r
      SET status = p_status,
          attempt_count = r.attempt_count + 1,
-         next_attempt_at = COALESCE(p_next_attempt_at, r.next_attempt_at),
+         next_attempt_at = CASE
+           WHEN p_retry_delay_seconds IS NULL THEN r.next_attempt_at
+           ELSE pg_catalog.clock_timestamp()
+                + pg_catalog.make_interval(secs => p_retry_delay_seconds)
+         END,
          provider_message_id = pg_catalog.left(p_provider_message_id, 300),
          provider_response_class = pg_catalog.left(p_provider_response_class, 100),
          last_error_code = pg_catalog.left(p_error_code, 100),
@@ -322,7 +338,7 @@ CREATE FUNCTION tenant_guard.defer_eve_notification_attempt(
   p_tenant_id UUID,
   p_notification_id UUID,
   p_lease_token UUID,
-  p_next_attempt_at TIMESTAMPTZ,
+  p_delay_seconds INTEGER,
   p_provider_response_class TEXT
 )
 RETURNS JSONB
@@ -337,8 +353,12 @@ BEGIN
   PERFORM tenant_guard.enter(p_tenant_id);
 
   IF p_notification_id IS NULL OR p_lease_token IS NULL
-     OR p_next_attempt_at IS NULL THEN
+     OR p_delay_seconds IS NULL THEN
     RAISE EXCEPTION 'invalid_eve_notification_deferral' USING ERRCODE = '22023';
+  END IF;
+
+  IF p_delay_seconds NOT BETWEEN 1 AND 86400 THEN
+    RAISE EXCEPTION 'invalid_eve_notification_delay' USING ERRCODE = '22023';
   END IF;
 
   SELECT r.* INTO v_record
@@ -357,7 +377,8 @@ BEGIN
 
   UPDATE public.eve_notification_records AS r
      SET status = CASE WHEN r.attempt_count = 0 THEN 'pending' ELSE 'retryable_failed' END,
-         next_attempt_at = p_next_attempt_at,
+         next_attempt_at = pg_catalog.clock_timestamp()
+                           + pg_catalog.make_interval(secs => p_delay_seconds),
          provider_response_class = pg_catalog.left(p_provider_response_class, 100),
          lease_token = NULL,
          lease_expires_at = NULL,
@@ -436,15 +457,15 @@ $$;
 
 REVOKE ALL ON FUNCTION
   tenant_guard.claim_eve_notification_record(UUID, UUID, INTEGER),
-  tenant_guard.complete_eve_notification_attempt(UUID, UUID, UUID, TEXT, TEXT, TEXT, TEXT, TIMESTAMPTZ),
-  tenant_guard.defer_eve_notification_attempt(UUID, UUID, UUID, TIMESTAMPTZ, TEXT),
+  tenant_guard.complete_eve_notification_attempt(UUID, UUID, UUID, TEXT, TEXT, TEXT, TEXT, INTEGER),
+  tenant_guard.defer_eve_notification_attempt(UUID, UUID, UUID, INTEGER, TEXT),
   tenant_guard.expire_eve_notification_record(UUID, UUID)
   FROM PUBLIC, anon, authenticated, service_role;
 
 GRANT EXECUTE ON FUNCTION
   tenant_guard.claim_eve_notification_record(UUID, UUID, INTEGER),
-  tenant_guard.complete_eve_notification_attempt(UUID, UUID, UUID, TEXT, TEXT, TEXT, TEXT, TIMESTAMPTZ),
-  tenant_guard.defer_eve_notification_attempt(UUID, UUID, UUID, TIMESTAMPTZ, TEXT),
+  tenant_guard.complete_eve_notification_attempt(UUID, UUID, UUID, TEXT, TEXT, TEXT, TEXT, INTEGER),
+  tenant_guard.defer_eve_notification_attempt(UUID, UUID, UUID, INTEGER, TEXT),
   tenant_guard.expire_eve_notification_record(UUID, UUID)
   TO service_role;
 
@@ -481,7 +502,7 @@ CREATE FUNCTION public.complete_eve_notification_attempt(
   p_provider_message_id TEXT,
   p_provider_response_class TEXT,
   p_error_code TEXT,
-  p_next_attempt_at TIMESTAMPTZ
+  p_retry_delay_seconds INTEGER
 )
 RETURNS JSONB
 LANGUAGE plpgsql
@@ -500,7 +521,7 @@ BEGIN
 
   RETURN tenant_guard.complete_eve_notification_attempt(
     v_tenant, p_notification_id, p_lease_token, p_status, p_provider_message_id,
-    p_provider_response_class, p_error_code, p_next_attempt_at
+    p_provider_response_class, p_error_code, p_retry_delay_seconds
   );
 END;
 $$;
@@ -508,7 +529,7 @@ $$;
 CREATE FUNCTION public.defer_eve_notification_attempt(
   p_notification_id UUID,
   p_lease_token UUID,
-  p_next_attempt_at TIMESTAMPTZ,
+  p_delay_seconds INTEGER,
   p_provider_response_class TEXT
 )
 RETURNS JSONB
@@ -527,7 +548,7 @@ BEGIN
   END IF;
 
   RETURN tenant_guard.defer_eve_notification_attempt(
-    v_tenant, p_notification_id, p_lease_token, p_next_attempt_at,
+    v_tenant, p_notification_id, p_lease_token, p_delay_seconds,
     p_provider_response_class
   );
 END;
@@ -618,8 +639,8 @@ $fn$;
 
 REVOKE ALL ON FUNCTION
   public.claim_eve_notification_record(UUID, INTEGER),
-  public.complete_eve_notification_attempt(UUID, UUID, TEXT, TEXT, TEXT, TEXT, TIMESTAMPTZ),
-  public.defer_eve_notification_attempt(UUID, UUID, TIMESTAMPTZ, TEXT),
+  public.complete_eve_notification_attempt(UUID, UUID, TEXT, TEXT, TEXT, TEXT, INTEGER),
+  public.defer_eve_notification_attempt(UUID, UUID, INTEGER, TEXT),
   public.expire_eve_notification_record(UUID),
   public.due_eve_notification_records(INTEGER),
   public.expired_eve_notification_records(INTEGER)
@@ -627,8 +648,8 @@ REVOKE ALL ON FUNCTION
 
 GRANT EXECUTE ON FUNCTION
   public.claim_eve_notification_record(UUID, INTEGER),
-  public.complete_eve_notification_attempt(UUID, UUID, TEXT, TEXT, TEXT, TEXT, TIMESTAMPTZ),
-  public.defer_eve_notification_attempt(UUID, UUID, TIMESTAMPTZ, TEXT),
+  public.complete_eve_notification_attempt(UUID, UUID, TEXT, TEXT, TEXT, TEXT, INTEGER),
+  public.defer_eve_notification_attempt(UUID, UUID, INTEGER, TEXT),
   public.expire_eve_notification_record(UUID),
   public.due_eve_notification_records(INTEGER),
   public.expired_eve_notification_records(INTEGER)

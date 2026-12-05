@@ -55,14 +55,31 @@ interface ProviderOutcome {
 
 const MAIL_TAKE_UP_WAIT_SECONDS = 660;
 
+const MIN_DELAY_SECONDS = 1;
+const MAX_DELAY_SECONDS = 86_400;
+
+function boundedDelaySeconds(seconds: number) {
+  return Math.min(
+    MAX_DELAY_SECONDS,
+    Math.max(MIN_DELAY_SECONDS, Math.ceil(seconds)),
+  );
+}
+
+function deliveryMsLeft(
+  window: NonNullable<EveNotificationRecord["deliveryWindow"]>,
+) {
+  return (
+    window.secondsLeft * 1_000 - (performance.now() - window.measuredFromMs)
+  );
+}
+
 export function resolveEveNotificationAttemptState(input: {
   attemptCount: number;
   maxAttempts: number;
-  now: Date;
   outcome: Pick<ProviderOutcome, "retryable" | "success" | "waitSeconds">;
   retryBaseSeconds: number;
 }): {
-  nextAttemptAt?: string;
+  retryDelaySeconds?: number;
   retryable: boolean;
   status: "delivered" | "retryable_failed" | "terminal_failed";
 } {
@@ -80,9 +97,7 @@ export function resolveEveNotificationAttemptState(input: {
     input.outcome.waitSeconds ?? 0,
   );
   return {
-    nextAttemptAt: new Date(
-      input.now.getTime() + waitSeconds * 1_000,
-    ).toISOString(),
+    retryDelaySeconds: boundedDelaySeconds(waitSeconds),
     retryable,
     status,
   };
@@ -515,7 +530,6 @@ export async function deliverEveNotificationRecord(input: {
   consultPolicy: (targetKey: string) => Promise<EvePolicyConsultResult>;
   governance: EveGovernanceSnapshot;
   identity: EveVerifiedAuditIdentity;
-  now: Date;
   record: EveNotificationRecord;
   supabaseAdmin: AdminSupabaseClient;
   dependencies?: EveNotificationDeliveryDependencies;
@@ -547,30 +561,39 @@ export async function deliverEveNotificationRecord(input: {
     });
     return;
   }
-  const gate = evaluateEveNotificationGate({
-    config: input.config,
-    expiresAt: input.record.deliveryExpiresAt,
-    governance: input.governance,
-    now: input.now.toISOString(),
-    severity: input.record.envelope.severity,
-    sourcePolicyVersion: input.record.envelope.policyVersion,
-  });
-  if (!gate.allowed) {
+  const window = input.record.deliveryWindow;
+  if (!window) {
+    throw new Error(
+      "Notification delivery window is unknown: only a claim's answer gives it.",
+    );
+  }
+  const endSuppressed = async (reason: string) => {
     await completeEveNotificationAttempt({
       providerResponseClass: "policy_suppressed",
       record: input.record,
-      status:
-        gate.reason === "notification_expired" ? "cancelled" : "suppressed",
+      status: reason === "notification_expired" ? "cancelled" : "suppressed",
       supabaseAdmin: input.supabaseAdmin,
     });
     await auditNotification({
       action: "notification.delivery_suppressed",
-      evidence: { channel: input.record.channel, reason: gate.reason },
+      evidence: { channel: input.record.channel, reason },
       identity: input.identity,
       recordId: input.record.id,
       result: "skipped",
       supabaseAdmin: input.supabaseAdmin,
     });
+  };
+  const gateNowMs = performance.timeOrigin + performance.now();
+  const gate = evaluateEveNotificationGate({
+    config: input.config,
+    expiresAt: new Date(gateNowMs + deliveryMsLeft(window)).toISOString(),
+    governance: input.governance,
+    now: new Date(gateNowMs).toISOString(),
+    severity: input.record.envelope.severity,
+    sourcePolicyVersion: input.record.envelope.policyVersion,
+  });
+  if (!gate.allowed) {
+    await endSuppressed(gate.reason);
     return;
   }
   let recipient: EveNotificationRecipient | undefined;
@@ -621,6 +644,10 @@ export async function deliverEveNotificationRecord(input: {
     result: "started",
     supabaseAdmin: input.supabaseAdmin,
   });
+  if (deliveryMsLeft(window) <= 0) {
+    await endSuppressed("notification_expired");
+    return;
+  }
   let outcome: ProviderOutcome;
   try {
     outcome =
@@ -670,12 +697,9 @@ export async function deliverEveNotificationRecord(input: {
     });
     return;
   }
-  const outcomeAt = clock();
   if (outcome.deferred) {
     await deferEveNotificationAttempt({
-      nextAttemptAt: new Date(
-        outcomeAt.getTime() + (outcome.waitSeconds ?? 0) * 1_000,
-      ).toISOString(),
+      delaySeconds: boundedDelaySeconds(outcome.waitSeconds ?? 0),
       providerResponseClass: outcome.responseClass,
       record: input.record,
       supabaseAdmin: input.supabaseAdmin,
@@ -698,16 +722,15 @@ export async function deliverEveNotificationRecord(input: {
   const attempt = resolveEveNotificationAttemptState({
     attemptCount: input.record.attemptCount,
     maxAttempts: input.config.maxAttempts,
-    now: outcomeAt,
     outcome,
     retryBaseSeconds: input.config.retryBaseSeconds,
   });
   await completeEveNotificationAttempt({
     errorCode: outcome.errorCode,
-    nextAttemptAt: attempt.nextAttemptAt,
     providerMessageId: outcome.messageId,
     providerResponseClass: outcome.responseClass,
     record: input.record,
+    retryDelaySeconds: attempt.retryDelaySeconds,
     status: attempt.status,
     supabaseAdmin: input.supabaseAdmin,
   });
