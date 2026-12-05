@@ -291,6 +291,53 @@ describe("AL-2671 N5 part 2 PR 2: a signed-in gift on Core enters by its designa
         expect(t.rpc).not.toHaveBeenCalled();
       }
     });
+
+    it("test 6: a guest gift on an organization's website takes the host's paths with the website surface and no actor or Site of its own, reads no session and sets no cookie", async () => {
+      const t = intake(
+        {
+          take_intake_attempt: ok({
+            admitted: true,
+            retry_after_seconds: null,
+          }),
+          begin_line_gift: ok(CREATED),
+        },
+        ACTOR,
+      );
+      const response = await t.handler(
+        post(
+          ORGANIZATION,
+          "/api/donate",
+          intakeBody({
+            mode: "guest",
+            surface: "website",
+            contact: {
+              email: "guest@example.test",
+              firstName: "Gale",
+              lastName: "Guest",
+            },
+            sourceSiteId: undefined,
+          }),
+        ),
+      );
+      expect(response.status).toBe(200);
+      expect(response.headers.get("set-cookie")).toBeNull();
+      expect(t.resolveActor).not.toHaveBeenCalled();
+      expect(t.calls.map((c) => c.fn)).toEqual([
+        "take_intake_attempt",
+        "begin_line_gift",
+      ]);
+      expect(t.calls[0]!.args).toMatchObject({
+        p_host: ORGANIZATION,
+        p_surface: "website",
+        p_user_id: null,
+      });
+      expect(t.calls[1]!.args).toMatchObject({
+        p_host: ORGANIZATION,
+        p_entry_surface: "website",
+        p_actor: null,
+        p_site_id: null,
+      });
+    });
   });
 
   describe("config", () => {
