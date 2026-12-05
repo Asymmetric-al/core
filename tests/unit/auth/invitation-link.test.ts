@@ -334,3 +334,11 @@ describe("AL-2671 N4 2b fix round F5 (ruling Q1), amended by N5 part 2: ready to
     });
   });
 });
+
+describe("AL-2681 P3b-2a fix 2: an invitation is mailed to the address its login is created under", () => {
+  it("checks and mails an address typed in mixed case as the lower-case address the identity provider creates the login under", async () => {
+    expect(await deliver({ email: "Invitee@Example.TEST" })).toBe("sent");
+    expect(h.refuse.mock.calls[0]![0].recipient.email).toBe(ADDRESS);
+    expect(h.deliver.mock.calls[0]![0].recipient.email).toBe(ADDRESS);
+  });
+});
