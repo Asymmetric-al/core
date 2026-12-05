@@ -5,10 +5,12 @@
 --    predicate that takes no lock and raises nothing. It answers true exactly
 --    when private.check_publish_worker_safety would not refuse the same
 --    workers, funds and reach: every fund is the organization's and not the
---    fee fund, no organization fund is closed or hidden, every worker (named,
---    and each fund's) is the organization's and has a party, and no party is
---    do-not-publish, unreviewed or, for a listed page, restricted or high
---    risk. A real-database test compares the two over a matrix and fails when
+--    fee fund; of a fund's state only an organization fund's closing or
+--    hiding is read (a closed or hidden project or worker fund does not
+--    refuse, as the publish check, 20261203020000, does not); every worker
+--    (named, and each fund's) is the organization's and has a party; and no
+--    party is do-not-publish, unreviewed or, for a listed page, restricted or
+--    high risk. A real-database test compares the two over a matrix and fails when
 --    they differ. No client role may execute it.
 -- 2. public.admit_public_request(p_host, p_path): the donor proxy's one read.
 --    The name, normalised as public.resolve_verified_host normalises it, must

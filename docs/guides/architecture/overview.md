@@ -146,13 +146,21 @@ is on (`packages/auth/docs/adr/0016-donor-organization-from-the-verified-name.md
 An organization's name serves only its public website: sign-in, registration,
 recovery, invitations, mailed links, session paths, account APIs and dashboards
 are refused there (`404` `no-store`) before any name lookup, and Core's own
-names keep them. With `PUBLIC_RELEASES_ENABLED` set to exactly `true`, the one
-lookup on an organization's name is the anonymous read
+names keep them. With `PUBLIC_RELEASES_ENABLED` set to exactly `true` (`false`
+or unset keeps the verified-name lookup, and any other value fails the build),
+the proxy's one lookup on an organization's name is the anonymous read
 `public.admit_public_request` (`packages/auth/release-admission.ts`,
-`apps/donor/lib/release-admission.ts`), in either routing mode: the
-organization and the Site come from the `host` header alone; a page path is
-admitted only when that Site has a live release of that page whose workers and
-funds may still be shown, and the proxy forwards that release's ID as
+`apps/donor/lib/release-admission.ts`), in either routing mode. That holds for
+the proxy alone: `/home` is redirected to `/` before it
+(`apps/donor/next.config.ts`), and the checkout page makes its own two name
+reads (`resolve_verified_host` and `resolve_home_host`). The organization and
+the Site come from the `host` header alone; a page path is admitted only when
+that Site has a live release of that page whose subject the publish check
+would still accept: its funds are the organization's and not the fee fund,
+and of their state only an organization fund's closing or hiding is read; its
+workers, named or owning those funds, are the organization's, and none is
+do-not-publish, unreviewed or, on a listed page, restricted or high risk. The
+proxy forwards that release's ID as
 `x-asym-release-id` (one sent by the client never passes). The read also
 answers whether that release is listed (null on a status read); the parser
 carries it, and nothing reads it yet. The donor app's own
