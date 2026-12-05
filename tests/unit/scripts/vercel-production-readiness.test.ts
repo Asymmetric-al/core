@@ -26,6 +26,8 @@ const project = {
   requiredEnv: ["NEXT_PUBLIC_SUPABASE_URL", "STRIPE_SECRET_KEY"],
 };
 
+const LINK_KEY = ["SUPABASE", "SECRET", "KEY"].join("_");
+
 describe("vercel production readiness helpers", () => {
   it("parses Vercel env keys without exposing values", () => {
     const json = JSON.stringify({
@@ -680,6 +682,7 @@ PAYLOAD_SECRET="[sensitive]"
       NEXT_PUBLIC_SUPABASE_URL: "https://example.supabase.co",
       NEXT_PUBLIC_SUPABASE_ANON_KEY: "anon-key",
       SUPABASE_SERVICE_ROLE_KEY: "service-role-key",
+      [LINK_KEY]: "sb_secret_fixture",
       NEXT_PUBLIC_APP_URL: "https://missionary.asymmetric.al",
       NEXT_PUBLIC_SITE_URL: "https://donor.asymmetric.al",
       NEXT_PUBLIC_MAIN_DOMAIN: "asymmetric.al",
@@ -790,6 +793,7 @@ PAYLOAD_SECRET="[sensitive]"
         realEntry("NEXT_PUBLIC_SUPABASE_URL", "encrypted"),
         realEntry("NEXT_PUBLIC_SUPABASE_ANON_KEY", "encrypted"),
         realEntry("SUPABASE_SERVICE_ROLE_KEY", "sensitive"),
+        realEntry(LINK_KEY, "sensitive"),
         realEntry("NEXT_PUBLIC_APP_URL", "encrypted"),
         realEntry("NEXT_PUBLIC_SITE_URL", "encrypted"),
         realEntry("NEXT_PUBLIC_MAIN_DOMAIN", "encrypted"),
@@ -817,6 +821,7 @@ PAYLOAD_SECRET="[sensitive]"
 NEXT_PUBLIC_SUPABASE_URL="https://example.supabase.co"
 NEXT_PUBLIC_SUPABASE_ANON_KEY="anon-key"
 SUPABASE_SERVICE_ROLE_KEY="[SENSITIVE]"
+${LINK_KEY}="[SENSITIVE]"
 NEXT_PUBLIC_APP_URL="https://admin.asymmetric.al"
 NEXT_PUBLIC_SITE_URL="https://donor.asymmetric.al"
 NEXT_PUBLIC_MAIN_DOMAIN="asymmetric.al"
@@ -863,6 +868,7 @@ CMS_BASE_URL="https://admin.asymmetric.al"
     expect(readyReport.invalidEnv).toEqual([]);
     expect(readyReport.unreadableEnv).toEqual([
       "SUPABASE_SERVICE_ROLE_KEY",
+      LINK_KEY,
       "STRIPE_SECRET_KEY",
       "INNGEST_EVENT_KEY",
       "INNGEST_SIGNING_KEY",

@@ -1,8 +1,4 @@
-import {
-  answerDomainProbe,
-  DOMAIN_PROBE_HEADER,
-  DOMAIN_PROBE_PATH,
-} from "@asym/auth/domain-probe";
+import { DOMAIN_PROBE_PATH } from "@asym/auth/domain-probe";
 import {
   admitExemptRequest,
   admitFromFront,
@@ -73,6 +69,7 @@ const authProxy = createAuthMiddleware({
 });
 
 export async function proxy(request: NextRequest) {
+  if (request.nextUrl.pathname === DOMAIN_PROBE_PATH) return frontNotFound();
   if (
     isOrganizationNameRequest(request, process.env) &&
     !(isServeUnderPathsEnabled() && carriesFrontStamp(request)) &&
@@ -81,10 +78,6 @@ export async function proxy(request: NextRequest) {
       (STAFF_EXEMPT_PATHS as readonly string[]).includes(
         request.nextUrl.pathname,
       )
-    ) &&
-    !(
-      !isServeUnderPathsEnabled() &&
-      request.nextUrl.pathname === DOMAIN_PROBE_PATH
     )
   ) {
     return organizationNameRefusal();
@@ -92,18 +85,6 @@ export async function proxy(request: NextRequest) {
   const operatorArea = await admitOperatorArea(request, process.env);
   if (operatorArea) return operatorArea;
   if (!isServeUnderPathsEnabled()) {
-    if (request.nextUrl.pathname === DOMAIN_PROBE_PATH) {
-      return answerDomainProbe({
-        method: request.method,
-        host: request.headers.get("host"),
-        target: "admin",
-        header: request.headers.get(DOMAIN_PROBE_HEADER),
-        keys: {
-          key: process.env.FRONT_STAMP_KEY,
-          previousKey: process.env.FRONT_STAMP_KEY_PREVIOUS,
-        },
-      });
-    }
     return authProxy(withoutFrontHeaders(request));
   }
   const operationsSignIn = await admitOperationsSignIn(request, process.env);
@@ -115,19 +96,6 @@ export async function proxy(request: NextRequest) {
     exempt: STAFF_EXEMPT_PATHS,
     readOnlyPrefixes: STAFF_READ_ONLY_EXEMPT_PREFIXES,
   });
-  if (request.nextUrl.pathname === DOMAIN_PROBE_PATH) {
-    if (admission.kind !== "stamped") return frontNotFound();
-    return answerDomainProbe({
-      method: request.method,
-      host: new URL(admission.origin).host,
-      target: "admin",
-      header: request.headers.get(DOMAIN_PROBE_HEADER),
-      keys: {
-        key: process.env.FRONT_STAMP_KEY,
-        previousKey: process.env.FRONT_STAMP_KEY_PREVIOUS,
-      },
-    });
-  }
   if (admission.kind === "refused") return frontRefusal();
   if (admission.kind === "exempt") {
     return admitExemptRequest(request, admission.pathname, "staff");
