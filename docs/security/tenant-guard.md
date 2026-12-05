@@ -412,7 +412,29 @@ Two permanent, blocking checks from #2253 (slice 4 of #505) keep the tenant post
 
 ### Tenant RLS catalog gate
 
-`scripts/verify/tenant-rls-catalog.mjs` exports the catalog query (`TENANT_RLS_CATALOG_SQL`, marked `-- tenant-rls-catalog-gate:v1`), the pure evaluator `evaluateTenantRlsCatalog` and the runner `runTenantRlsCatalogGate`. `scripts/verify/supabase-migrations.mjs` runs it right after the field-policy census and before its `Verified N forward Supabase migrations` line, so the `Apply migrations` step of `migrate`, `test-e2e-smoke` and `test-e2e` all run it. On a pass it prints one counts line; on a failure it prints each violation as `CODE table: detail` and exits non-zero without the success line.
+`scripts/verify/tenant-rls-catalog.mjs` exports the catalog query (`TENANT_RLS_CATALOG_SQL`, marked `-- tenant-rls-catalog-gate:v1`), the pure evaluator `evaluateTenantRlsCatalog`, the runner `runTenantRlsCatalogGate` and `queryTenantRlsCatalog`, which sends the query through node-postgres. `scripts/verify/supabase-migrations.mjs` runs it right after the field-policy census and before its `Verified N forward Supabase migrations` line, so the `Apply migrations` step of `migrate`, `test-e2e-smoke` and `test-e2e` all run it. On a pass it prints one counts line; on a failure it prints each violation as `CODE table: detail` and exits non-zero without the success line.
+
+The query is sent one way: one statement made of the marker line, `set local jit = off;`, then the query unchanged (AL-2675). The runner sends it through psql. `queryTenantRlsCatalog(client, { rowMode })` sends it through node-postgres, which answers a statement of two commands with two results. The helper checks that the first is the `SET`'s and the second the `SELECT`'s, by their command, throws otherwise, and gives back the query's, so callers read its rows as before.
+
+A unit guard in `tests/unit/scripts/tenant-rls-catalog-scan-time.test.ts` lists, with one `git grep` over the repository (tracked and untracked source files), the files that name `TENANT_RLS_CATALOG_SQL`, and reads only those, parsed with TypeScript so that a comment is never read and nothing after one is skipped:
+
+- in the module that defines it, the name may appear only as the name of its exported declaration and inside the one statement, compared by its whole text, that builds the gate's statement;
+- the three unit files that read the query's text may name it, but may hold no query call, no export, no import of a database driver or of the psql runner, and no psql program name;
+- any other file that names it fails the guard.
+
+A name put together at run time is not seen, as by any guard that reads text; such a miss costs a slow test, not a hole, since the gate reads the database the same way however the query is sent.
+
+JIT is off because the query's estimated cost passes every JIT threshold. On a migrated database, Postgres 17 then spent about 12 of its 15 seconds compiling some 1,300 expressions before it read a catalog of a few thousand rows. `set local` lasts only for the transaction the statement runs in. Sent alone, through psql or node-postgres, that is the statement's own implicit transaction. Sent inside an open transaction, as most real-database tests do, it lasts until that transaction ends or rolls back to an earlier savepoint. So no pooled connection keeps it. The answer is the same byte for byte with JIT on or off.
+
+Two recursions follow qualified calls: `policy_fn_reach` and the tenant helpers' `reach`. Each matches a reached function's body against a pattern built for every candidate function. A pair is answered `false` before its pattern is built when three things hold:
+
+- the schema name is a plain identifier (`^[a-z_][a-z0-9_]*$`);
+- so is the function name;
+- the body does not contain the function's name, under the same regex engine and flags.
+
+The full pattern then cannot match. Its only alternations sit inside groups, so every match contains the function's name. The two name tests come first, and the body test sits inside their `THEN` arm, since PostgreSQL evaluates a `CASE`'s arms in order. So a name that is not plain never reaches the body test, where it would be read as a pattern of its own. Names that are not plain go through the full pattern as before.
+
+The full pattern takes the schema and function names as they are written in a body (a double quote doubled, every character but a letter, a digit or `_` escaped), so a name with a `$`, a dot, a bracket, a backslash or a parenthesis is matched as itself, quoted or, where that is legal, unquoted; `tests/unit/acceptance/issue-2675/no-super-admin-gate.realstack.acceptance.test.ts` proves each on a real database.
 
 It fails with a stable code when:
 
