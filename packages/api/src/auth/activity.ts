@@ -3,9 +3,12 @@ import { readBearerStaffSession } from "@asym/auth/staff-bearer-session";
 import { readStaffSession } from "@asym/auth/staff-session";
 import { createClient } from "@asym/database/supabase/server";
 
+import { refuseUnlessCoreName } from "./core-name-only";
 import { noStoreJson } from "./sign-in-answers";
 
 async function answerDeadlines(request: Request) {
+  const refused = refuseUnlessCoreName(request);
+  if (refused) return refused;
   try {
     const bearer = getBearerToken(request);
     const state = bearer

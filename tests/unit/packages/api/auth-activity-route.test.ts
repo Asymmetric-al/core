@@ -15,9 +15,9 @@ const endsAt = "2026-12-05T20:00:00+00:00";
 const checkedAt = "2026-12-05T10:00:00+00:00";
 
 function request(method: "GET" | "POST", headers: Record<string, string> = {}) {
-  return new Request("http://admin.localhost/api/auth/activity", {
+  return new Request("https://admin.asymmetric.al/api/auth/activity", {
     method,
-    headers: { host: "admin.localhost", ...headers },
+    headers: { host: "admin.asymmetric.al", ...headers },
   });
 }
 
