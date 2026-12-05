@@ -99,7 +99,7 @@ function database(world: World, hooks: Hooks) {
   return {
     rpc: async (name: string, args: Row) => {
       if (hooks.failing === name) return { data: null, error: UNAVAILABLE };
-      if (name === "normalize_email")
+      if (name === "normalize_email" || name === "mail_suppression_key")
         return { data: keyOf(args.raw), error: null };
       if (name === "login_ids_at_address")
         return {
