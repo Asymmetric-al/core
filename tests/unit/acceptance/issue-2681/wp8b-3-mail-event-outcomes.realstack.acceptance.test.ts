@@ -551,6 +551,9 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
       expect(run.status, run.stderr).toBe(0);
       return run.stderr;
     };
+    const live = await receipt();
+    await apply(event("email.failed", live.message, 0));
+    await apply(event("email.bounced", live.message, 20));
     const first = rerun();
     expect((await recordsOf(db, failed.s.tenant))[0]).toMatchObject({
       status: "failed",
@@ -565,6 +568,13 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
     });
     expect(await recordsOf(db, delivered.s.tenant)).toEqual(proofBefore);
     expect(await recordsOf(db, bounced.s.tenant)).toEqual(bounceBefore);
+    const liveGift = await giftReceipt(db, live.s.gift);
+    expect(await giftReceipt(db, bounced.s.gift)).toMatchObject({
+      receipt_status: liveGift.receipt_status,
+      last_error_code: liveGift.last_error_code,
+      last_error_message: liveGift.last_error_message,
+      receipt_send_log_id: bounced.id,
+    });
     expect(await giftReceipt(db, delivered.s.gift)).toMatchObject({
       receipt_status: "sent",
     });
@@ -572,7 +582,7 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
       status: "sent",
     });
     expect(first).toContain(
-      `mail failure history: corrected 1, left ${beforeLeft + 1}`,
+      `mail failure history: corrected 2, left ${beforeLeft + 1}`,
     );
     const changedAt = async () =>
       (
