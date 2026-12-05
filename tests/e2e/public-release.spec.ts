@@ -325,6 +325,10 @@ test("a page whose address ends in a file extension's letters leaves the product
     const refused = await rawGet(world.host, refusedPath);
     expect(refused.status, refusedPath).toBe(404);
     expect(refused.headers["cache-control"], refusedPath).toBe("no-store");
+    await publishPlainPage(db, world, refusedPath, title);
+    const published = await rawGet(world.host, refusedPath);
+    expect(published.status, refusedPath).toBe(200);
+    expect(published.body, refusedPath).toContain(title);
   }
 });
 

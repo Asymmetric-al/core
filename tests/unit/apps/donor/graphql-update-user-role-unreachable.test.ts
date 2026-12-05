@@ -153,6 +153,7 @@ async function throughDonorProxy(clientHeaders: Record<string, string>) {
       authorization: `Bearer ${TOKEN}`,
       ...clientHeaders,
     }),
+    method: "POST",
     nextUrl: url,
     cookies: { getAll: () => [], set: vi.fn(), get: vi.fn() },
   } as never);
