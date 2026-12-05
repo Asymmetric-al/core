@@ -247,6 +247,42 @@ describe("the operator-notification lane's store calls (AL-2681)", () => {
     ).toEqual([R1, R1, R2, R2, R3]);
   });
 
+  it("item 4: a claim answered for another organization than the listed anchor's is not served: the record is reported as failed by the same check as the expiry, and the next record is still claimed", async () => {
+    const { supabaseAdmin } = client({
+      due_eve_notification_records: () => [
+        { id: R1, tenant_id: T1 },
+        { id: R2, tenant_id: T2 },
+      ],
+      claim_eve_notification_record: (args) =>
+        args.p_notification_id === R1
+          ? {
+              tenant_id: T2,
+              notification_id: R1,
+              claimed: true,
+              record: row(R1, T2),
+            }
+          : {
+              tenant_id: T2,
+              notification_id: R2,
+              claimed: true,
+              record: row(R2, T2),
+            },
+    });
+
+    const result = await claimDueEveNotificationRecords({
+      limit: 50,
+      supabaseAdmin,
+    });
+
+    expect(result.records.map((r) => r.id)).toEqual([R2]);
+    expect(result.failed).toEqual([
+      {
+        notificationId: R1,
+        reason: "Notification claim answered for another organization.",
+      },
+    ]);
+  });
+
   it("refuses a claim whose echo names another organization than the record it returns", async () => {
     const { supabaseAdmin } = client({
       claim_eve_notification_record: () => ({
