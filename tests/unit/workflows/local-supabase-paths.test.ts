@@ -379,4 +379,7 @@ describe("AL-2671 N6 pull request 1: the session cookie journey starts the stack
   ])("starts the journeys when %s changes", (file) => {
     expect(paths).toContain(file);
   });
+  it("starts the dispatch outcome proof when the ledger that calls the command changes (AL-2973, issue 3013)", () => {
+    expect(paths).toContain("packages/api/src/workflows/ledger.ts");
+  });
 });

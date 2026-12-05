@@ -287,6 +287,9 @@ on:
       - tests/unit/acceptance/issue-2681/wp8b-readers.postgrest.acceptance.test.ts
       - tests/unit/acceptance/issue-2675/no-super-admin-fixture.ts
       - tests/unit/acceptance/issue-2675/no-super-admin.postgrest.acceptance.test.ts
+      # The dispatch ledger's outcome command through the Data API (AL-2973,
+      # issue 3013): the one module that calls it.
+      - packages/api/src/workflows/ledger.ts
 
 permissions:
   contents: read
