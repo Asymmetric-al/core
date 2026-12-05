@@ -1,4 +1,4 @@
-import { isBackgroundRequest } from "@asym/database/session-activity";
+import { STAFF_DEADLINES_HEADER } from "@asym/database/session-activity";
 import {
   isSessionCookieName,
   sessionCookieClient,
@@ -54,7 +54,11 @@ import {
   matchesProtectedPrefix,
 } from "./route-matching";
 import { readBearerStaffSession } from "./staff-bearer-session";
-import { isCoreSessionHost, staffSessionRefusal } from "./staff-session";
+import {
+  isActivitySignal,
+  isCoreSessionHost,
+  staffSessionRefusal,
+} from "./staff-session";
 import {
   CHOOSER_PATH,
   isOutsideTenantSegment,
@@ -165,6 +169,7 @@ function forwardedRequestHeaders(
     if (isApiRequest && API_SCOPE_CLAIM_HEADERS.includes(header)) continue;
     requestHeaders.delete(header);
   }
+  requestHeaders.delete(STAFF_DEADLINES_HEADER);
   setVerifiedNameHeaders(requestHeaders, name);
   if (!name.nameTenantId && !isOrganizationNameRequest(request))
     setCoreNameHeader(requestHeaders);
@@ -460,12 +465,13 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
       request.cookies
         .getAll()
         .some(({ name }) => isSessionCookieName(gatePolicy, name));
-    const bearer = isApi || isStudioApi ? userBearer(request) : null;
+    const isEve = pathname.startsWith("/eve/");
+    const bearer = isApi || isStudioApi || isEve ? userBearer(request) : null;
     if (bearer) {
       const state = await readBearerStaffSession(
         bearer,
         null,
-        !isBackgroundRequest(request),
+        isActivitySignal(request, pathname),
       );
       if (state.state !== "active" && state.state !== "unrestricted") {
         const status = state.state === "unavailable" ? 503 : 401;
@@ -611,15 +617,30 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
       data: { user },
     } = await supabase.auth.getUser();
     await session.settle();
-    if (user && carriesSession) {
+    if (user && carriesSession && !bearer) {
+      const limited: { deadlines?: string } = {};
       const refusal = await staffSessionRefusal(request, supabase, {
-        api: Boolean(
-          isApi || isWebStudioPath(pathname) || pathname.startsWith("/eve/"),
-        ),
+        api: Boolean(isApi || isWebStudioPath(pathname) || isEve),
         policy,
+        touch: isActivitySignal(request, pathname),
         endSession: () => supabase.auth.signOut({ scope: "local" }),
+        onActive: ({ deadlines }) => {
+          if (deadlines) limited.deadlines = JSON.stringify(deadlines);
+        },
       });
       if (refusal) return refusal;
+      if (limited.deadlines && !isApi && !isStudioApi && !isEve) {
+        requestHeaders.set(STAFF_DEADLINES_HEADER, limited.deadlines);
+        const carried = supabaseResponse;
+        supabaseResponse = NextResponse.next({
+          request: { headers: requestHeaders },
+        });
+        for (const kept of carried.cookies.getAll())
+          supabaseResponse.cookies.set(kept);
+        refreshHeaders.forEach((value, name) => {
+          supabaseResponse.headers.set(name, value);
+        });
+      }
     }
     if (isApi || isStudioApi) return supabaseResponse;
     let userId = user?.id ?? null;

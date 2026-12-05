@@ -1,4 +1,9 @@
-import { isBackgroundRequest } from "@asym/database/session-activity";
+import {
+  STAFF_ACTIVITY_HEADER,
+  STAFF_ACTIVITY_PATH,
+  staffDeadlinesOf,
+  type StaffDeadlines,
+} from "@asym/database/session-activity";
 import {
   isLoopbackHost,
   SESSION_CACHE_HEADERS,
@@ -8,6 +13,7 @@ import {
 import { NextResponse, type NextRequest } from "next/server";
 
 import { isCoreName } from "./core-names";
+import { requestOrigin } from "./request-headers";
 
 interface Rpc {
   rpc(
@@ -16,24 +22,41 @@ interface Rpc {
   ): PromiseLike<{ data: unknown; error: unknown }>;
 }
 
+export type ActiveStaffSession = {
+  state: "active";
+  userId: string;
+  sessionId: string;
+  proof: string | null;
+  deadlines: StaffDeadlines | null;
+};
+
 export type StaffSessionState =
   | { state: "expired" | "forbidden" | "unrestricted" | "unavailable" }
-  | {
-      state: "active";
-      userId: string;
-      sessionId: string;
-      proof: string | null;
-    };
+  | ActiveStaffSession;
+
+export function isActivitySignal(request: Request, pathname: string): boolean {
+  if (request.method !== "POST" || pathname !== STAFF_ACTIVITY_PATH)
+    return false;
+  const { headers } = request;
+  if (headers.get(STAFF_ACTIVITY_HEADER) !== "1") return false;
+  const expected = requestOrigin(request);
+  if (!expected) return false;
+  const origin = headers.get("origin");
+  const site = headers.get("sec-fetch-site");
+  if (site !== null)
+    return site === "same-origin" && (origin === null || origin === expected);
+  return origin === expected;
+}
 
 export async function readStaffSession(
   client: Rpc,
   tenantId: string | null,
-  touch = true,
+  touch = false,
 ): Promise<StaffSessionState> {
   try {
     const { data, error } = await client.rpc("check_staff_session", {
       p_tenant_id: tenantId,
-      ...(touch ? {} : { p_touch: false }),
+      p_touch: touch,
     });
     if (!error && data && typeof data === "object" && "state" in data) {
       if (
@@ -55,6 +78,11 @@ export async function readStaffSession(
           userId: data.user_id,
           sessionId: data.session_id,
           proof: typeof proof === "string" ? proof : null,
+          deadlines: staffDeadlinesOf({
+            idleEndsAt: "idle_ends_at" in data ? data.idle_ends_at : null,
+            endsAt: "ends_at" in data ? data.ends_at : null,
+            checkedAt: "checked_at" in data ? data.checked_at : null,
+          }),
         };
       }
     }
@@ -90,14 +118,13 @@ export async function staffSessionRefusal(
   options: {
     api: boolean;
     policy: SessionCookiePolicy;
+    touch: boolean;
     endSession?: () => Promise<unknown>;
+    onActive?: (session: ActiveStaffSession) => void;
   },
 ): Promise<NextResponse | null> {
-  const decision = await readStaffSession(
-    client,
-    null,
-    !isBackgroundRequest(request),
-  );
+  const decision = await readStaffSession(client, null, options.touch);
+  if (decision.state === "active") options.onActive?.(decision);
   if (decision.state === "active" || decision.state === "unrestricted")
     return null;
   if (decision.state === "unavailable")

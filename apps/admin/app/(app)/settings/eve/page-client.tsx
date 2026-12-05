@@ -6,7 +6,7 @@ import {
   type EveKillSwitchKey,
   type EveKillSwitchMutationResult,
 } from "@asym/api/eve/governance/types";
-import { backgroundApiFetch, ownApiFetch } from "@asym/database/own-api";
+import { ownApiFetch } from "@asym/database/own-api";
 import { useLocaleFormat } from "@asym/lib/hooks/use-locale-format";
 import {
   MetricCard,
@@ -833,13 +833,21 @@ export default function EveGovernancePage() {
   const queryClient = useQueryClient();
   const query = useQuery({
     queryKey: EVE_GOVERNANCE_QUERY_KEY,
-    queryFn: () => loadEveGovernance(backgroundApiFetch),
+    queryFn: () => loadEveGovernance(),
     staleTime: 15_000,
     gcTime: 5 * 60_000,
     refetchInterval: 15_000,
     refetchOnWindowFocus: false,
     retry: false,
   });
+  const askNow = () =>
+    void queryClient
+      .fetchQuery({
+        queryKey: EVE_GOVERNANCE_QUERY_KEY,
+        queryFn: () => loadEveGovernance(ownApiFetch),
+        staleTime: 0,
+      })
+      .catch(() => undefined);
   const mutation = useMutation({
     mutationFn: updateEveKillSwitch,
     onSuccess(data) {
@@ -869,7 +877,7 @@ export default function EveGovernancePage() {
           query.isError ? (
             <EveGovernanceLoadError
               errorMessage={query.error?.message}
-              onRetry={() => void query.refetch()}
+              onRetry={askNow}
             />
           ) : query.data ? (
             <EveGovernanceStatusRow system={query.data.system} />
@@ -892,7 +900,7 @@ export default function EveGovernancePage() {
                   mutation.isPending ? mutation.variables?.switchKey : undefined
                 }
                 onConfirmKillSwitch={setKillSwitch}
-                onRetry={() => void query.refetch()}
+                onRetry={askNow}
               />
             </>
           ),

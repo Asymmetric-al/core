@@ -1725,12 +1725,12 @@ describe("evaluateTenantRlsCatalog: command schemas never use auth (A9)", () => 
 
 describe("TENANT_RLS_CATALOG_SQL", () => {
   it("reads SQL-standard bodies and search paths that name a command schema, and checks column grants", () => {
-    // Commands, wrappers and request-tenant helpers (AL-2675, record D-18) read
-    // the deparsed SQL-standard body; since AL-2671 N6 so does the digest that
-    // pins each session reader caller's body (one more reader, none fewer).
+    // Commands, wrappers, request-tenant helpers (AL-2675, D-18), the session
+    // reader callers' digest (AL-2671 N6) and the staff session reach's two
+    // reads (N6 tie-off) read the deparsed SQL-standard body; none fewer.
     expect(
       TENANT_RLS_CATALOG_SQL.match(/pg_get_function_sqlbody\(p\.oid\)/g),
-    ).toHaveLength(5);
+    ).toHaveLength(7);
     expect(TENANT_RLS_CATALOG_SQL).toMatch(
       /search_path=%' limit 1\) ~\* '\(tenant_guard\|platform\)'/,
     );

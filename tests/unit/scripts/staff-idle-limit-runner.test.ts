@@ -1,0 +1,67 @@
+import { readFileSync } from "node:fs";
+
+import { describe, expect, it } from "vitest";
+
+import { loadWorkflowJobs } from "../helpers/workflow-yaml";
+import {
+  runnerEnv,
+  runnerPorts,
+  specArguments,
+} from "../../../scripts/e2e/run-staff-idle-limit.mjs";
+
+describe("the staff idle limit runner", () => {
+  it("builds, serves and tests Mission Control against the stub on ports below 49152", () => {
+    const ports = runnerPorts({});
+    expect(ports).toEqual({ stub: 24397, admin: 24452 });
+    expect(
+      runnerPorts({
+        STAFF_IDLE_E2E_STUB_PORT: "34400",
+        STAFF_IDLE_E2E_ADMIN_PORT: "34410",
+      }),
+    ).toEqual({ stub: 34400, admin: 34410 });
+    expect(runnerEnv(ports, {})).toMatchObject({
+      NEXT_PUBLIC_SUPABASE_URL: "http://127.0.0.1:24397",
+      E2E_SUPABASE_STUB_URL: "http://127.0.0.1:24397",
+      PLAYWRIGHT_ADMIN_BASE_URL: "http://localhost:24452",
+      PLAYWRIGHT_REUSE_EXISTING_SERVER: "1",
+    });
+  });
+
+  it("drops the instant-nav job's VERCEL_ENV, which would name the session cookie the stub's sign-in does not set", () => {
+    const env = runnerEnv(runnerPorts({}), {
+      VERCEL_ENV: "preview",
+      EXPOSE_TESTING_API: "1",
+    });
+    expect(env).not.toHaveProperty("VERCEL_ENV");
+    expect(env).not.toHaveProperty("EXPOSE_TESTING_API");
+  });
+
+  it("runs its one spec in the Mission Control project, without retries", () => {
+    expect(specArguments(["--workers=1"])).toEqual(
+      expect.arrayContaining([
+        "playwright.admin.config.ts",
+        "tests/e2e/staff-idle-limit.spec.ts",
+        "--project=admin-boneyard",
+        "--retries=0",
+        "--workers=1",
+      ]),
+    );
+  });
+
+  it("runs in the instant-nav job on its own scope decision, by its package script", () => {
+    const scripts = JSON.parse(readFileSync("package.json", "utf8")).scripts;
+    expect(scripts["test:e2e:staff-idle-limit:production"]).toBe(
+      "node scripts/e2e/run-staff-idle-limit.mjs",
+    );
+    const steps =
+      loadWorkflowJobs(".github/workflows/ci-integration.yml")["instant-nav"]!
+        .steps ?? [];
+    const guards = steps.find((s) => s.name === "Instant navigation guards");
+    const idle = steps.find(
+      (s) => s.run === "bun run test:e2e:staff-idle-limit:production",
+    );
+    expect(idle?.if).toContain("steps.scope.outputs.idle != 'false'");
+    expect(idle?.if).not.toContain("steps.scope.outputs.run");
+    expect(guards?.if).not.toContain("steps.scope.outputs.idle");
+  });
+});

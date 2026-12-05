@@ -1,0 +1,300 @@
+/** @vitest-environment jsdom */
+
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+} from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const h = vi.hoisted(() => ({
+  ownApiFetch: vi.fn(),
+  reloadDocument: vi.fn(),
+  signOutOnServer: vi.fn(),
+}));
+vi.mock("@asym/database/own-api", () => ({ ownApiFetch: h.ownApiFetch }));
+vi.mock("@asym/database/document-reload", () => ({
+  reloadDocument: h.reloadDocument,
+}));
+vi.mock("@asym/auth/client-signout", () => ({
+  signOutOnServer: h.signOutOnServer,
+}));
+
+import {
+  lastSentAt,
+  STAFF_ACTIVITY_SENT_KEY,
+  StaffIdleLimit,
+} from "../../../../packages/ui/components/staff-idle-limit";
+
+const START = Date.parse("2026-12-05T10:00:00Z");
+const MINUTE = 60_000;
+const at = (minutes: number) =>
+  new Date(START + minutes * MINUTE).toISOString();
+
+function answer(
+  idleEndsAt: string,
+  endsAt: string | null = at(600),
+  checkedAt = new Date().toISOString(),
+) {
+  return Response.json({ idleEndsAt, endsAt, checkedAt });
+}
+
+function clockTime(time: number) {
+  return new Intl.DateTimeFormat(undefined, {
+    hour: "numeric",
+    minute: "2-digit",
+  }).format(time);
+}
+
+function calls(method: string) {
+  return h.ownApiFetch.mock.calls.filter(
+    ([path, init]) => path === "/api/auth/activity" && init?.method === method,
+  );
+}
+
+async function advance(ms: number) {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(ms);
+  });
+}
+
+async function closed() {
+  for (let frame = 0; frame < 30 && screen.queryByRole("alertdialog"); frame++)
+    await act(async () => {
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      await vi.advanceTimersByTimeAsync(50);
+    });
+  return screen.queryByRole("alertdialog");
+}
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+  vi.setSystemTime(START);
+  window.localStorage.clear();
+  h.ownApiFetch.mockReset().mockImplementation(async () => answer(at(60)));
+  h.reloadDocument.mockReset();
+  h.signOutOnServer.mockReset().mockResolvedValue({ ok: true });
+});
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
+
+describe("the staff idle limit on a page", () => {
+  it("stays quiet and sends nothing while the deadline is more than 5 minutes away", async () => {
+    render(
+      <StaffIdleLimit
+        appName="Mission Control"
+        deadlines={{ idleEndsAt: at(60), endsAt: at(600), checkedAt: at(0) }}
+      />,
+    );
+    await advance(54 * MINUTE);
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(h.ownApiFetch).not.toHaveBeenCalled();
+  });
+
+  it("sends no activity signal for input a script made", async () => {
+    render(
+      <StaffIdleLimit
+        appName="Mission Control"
+        deadlines={{ idleEndsAt: at(60), endsAt: at(600), checkedAt: at(0) }}
+      />,
+    );
+    await advance(10 * MINUTE);
+    fireEvent.pointerDown(document.body);
+    fireEvent.keyDown(document.body, { key: "a" });
+    fireEvent.click(document.body);
+    expect(calls("POST")).toEqual([]);
+  });
+
+  it("re-reads the deadline 5 minutes before it, then warns once with the app's name and counts down by the minute", async () => {
+    render(
+      <StaffIdleLimit
+        appName="Mission Control"
+        deadlines={{ idleEndsAt: at(60), endsAt: at(600), checkedAt: at(0) }}
+      />,
+    );
+    await advance(55 * MINUTE);
+    expect(calls("GET")).toHaveLength(1);
+    expect(calls("POST")).toEqual([]);
+    const dialog = screen.getByRole("alertdialog");
+    const description = dialog.querySelector(
+      "[data-slot=alert-dialog-description]",
+    )!.textContent;
+    expect(description).toContain("Mission Control");
+    expect(description).toContain("60 minutes without activity");
+    expect(screen.getByTestId("staff-idle-limit-countdown").textContent).toBe(
+      "5 minutes left",
+    );
+    const countdown = screen.getByTestId("staff-idle-limit-countdown");
+    expect(countdown.closest("[aria-live]")).toBeNull();
+    expect(countdown.getAttribute("role")).toBeNull();
+    await advance(MINUTE);
+    expect(countdown.textContent).toBe("4 minutes left");
+    expect(
+      dialog.querySelector("[data-slot=alert-dialog-description]")!.textContent,
+    ).toBe(description);
+  });
+
+  it("does not warn when the re-read finds work in another tab moved the deadline", async () => {
+    h.ownApiFetch.mockImplementation(async () => answer(at(90)));
+    render(
+      <StaffIdleLimit
+        appName="Mission Control"
+        deadlines={{ idleEndsAt: at(60), endsAt: at(600), checkedAt: at(0) }}
+      />,
+    );
+    await advance(55 * MINUTE);
+    expect(calls("GET")).toHaveLength(1);
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    await advance(30 * MINUTE);
+    expect(calls("GET")).toHaveLength(2);
+  });
+
+  it("Stay signed in sends the activity signal and returns focus where it was", async () => {
+    const before = document.createElement("button");
+    before.textContent = "Where I was";
+    document.body.append(before);
+    before.focus();
+    render(
+      <StaffIdleLimit
+        appName="Missionary Dashboard"
+        deadlines={{ idleEndsAt: at(60), endsAt: at(600), checkedAt: at(0) }}
+      />,
+    );
+    await advance(55 * MINUTE);
+    screen.getByRole("alertdialog");
+    h.ownApiFetch.mockImplementation(async () => answer(at(115)));
+    fireEvent.click(screen.getByRole("button", { name: "Stay signed in" }));
+    await advance(1000);
+    const [post] = calls("POST");
+    expect(new Headers(post![1].headers).get("x-asym-activity")).toBe("1");
+    expect(await closed()).toBeNull();
+    expect(document.activeElement).toBe(before);
+    await advance(10 * MINUTE);
+    expect(h.reloadDocument).not.toHaveBeenCalled();
+    before.remove();
+  });
+
+  it("reloads the page at the deadline when nobody answers", async () => {
+    render(
+      <StaffIdleLimit
+        appName="Mission Control"
+        deadlines={{ idleEndsAt: at(60), endsAt: at(600), checkedAt: at(0) }}
+      />,
+    );
+    await advance(59 * MINUTE);
+    expect(h.reloadDocument).not.toHaveBeenCalled();
+    await advance(MINUTE);
+    expect(h.reloadDocument).toHaveBeenCalledTimes(1);
+    expect(calls("POST")).toEqual([]);
+  });
+
+  it("warns of the 12-hour limit without offering to stay, and reloads at it", async () => {
+    render(
+      <StaffIdleLimit
+        appName="Mission Control"
+        deadlines={{ idleEndsAt: at(60), endsAt: at(30), checkedAt: at(0) }}
+      />,
+    );
+    await advance(25 * MINUTE);
+    const dialog = screen.getByRole("alertdialog");
+    expect(dialog.textContent).toContain("12 hours after you sign in");
+    expect(screen.queryByRole("button", { name: "Stay signed in" })).toBeNull();
+    expect(calls("GET")).toEqual([]);
+    await advance(5 * MINUTE);
+    expect(h.reloadDocument).toHaveBeenCalledTimes(1);
+  });
+
+  it("Sign out signs out on the server and reloads", async () => {
+    render(
+      <StaffIdleLimit
+        appName="Mission Control"
+        deadlines={{ idleEndsAt: at(60), endsAt: at(600), checkedAt: at(0) }}
+      />,
+    );
+    await advance(55 * MINUTE);
+    screen.getByRole("alertdialog");
+    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    await advance(0);
+    expect(h.signOutOnServer).toHaveBeenCalledTimes(1);
+    expect(h.reloadDocument).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("a device whose clock differs from the server's", () => {
+  it("10 minutes fast: warns 5 minutes before the server's deadline, names it on the device's clock, and reloads once", async () => {
+    vi.setSystemTime(START + 10 * MINUTE);
+    h.ownApiFetch.mockImplementation(async () =>
+      answer(at(60), at(600), new Date(Date.now() - 10 * MINUTE).toISOString()),
+    );
+    render(
+      <StaffIdleLimit
+        appName="Mission Control"
+        deadlines={{ idleEndsAt: at(60), endsAt: at(600), checkedAt: at(0) }}
+      />,
+    );
+    await advance(54 * MINUTE);
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(h.ownApiFetch).not.toHaveBeenCalled();
+    await advance(MINUTE);
+    expect(screen.getByRole("alertdialog").textContent).toContain(
+      `You will be signed out at ${clockTime(START + 70 * MINUTE)}.`,
+    );
+    expect(screen.getByTestId("staff-idle-limit-countdown").textContent).toBe(
+      "5 minutes left",
+    );
+    await advance(4 * MINUTE);
+    expect(h.reloadDocument).not.toHaveBeenCalled();
+    await advance(MINUTE + 1000);
+    expect(h.reloadDocument).toHaveBeenCalledTimes(1);
+    await advance(MINUTE);
+    expect(h.reloadDocument).toHaveBeenCalledTimes(1);
+  });
+
+  it("10 minutes slow: still warns 5 minutes before the server's deadline", async () => {
+    vi.setSystemTime(START - 10 * MINUTE);
+    h.ownApiFetch.mockImplementation(async () =>
+      answer(at(60), at(600), new Date(Date.now() + 10 * MINUTE).toISOString()),
+    );
+    render(
+      <StaffIdleLimit
+        appName="Mission Control"
+        deadlines={{ idleEndsAt: at(60), endsAt: at(600), checkedAt: at(0) }}
+      />,
+    );
+    await advance(55 * MINUTE);
+    expect(screen.getByRole("alertdialog").textContent).toContain(
+      `You will be signed out at ${clockTime(START + 50 * MINUTE)}.`,
+    );
+    await advance(5 * MINUTE + 1000);
+    expect(h.reloadDocument).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("the time of the last activity signal shared across tabs", () => {
+  it("takes a later time another tab stored", () => {
+    window.localStorage.setItem(STAFF_ACTIVITY_SENT_KEY, String(START - 1000));
+    expect(lastSentAt(START, START - 5000)).toBe(START - 1000);
+  });
+
+  it("ignores a stored time in the future", () => {
+    window.localStorage.setItem(
+      STAFF_ACTIVITY_SENT_KEY,
+      String(START + 60 * MINUTE),
+    );
+    expect(lastSentAt(START, START - 5000)).toBe(START - 5000);
+  });
+
+  it("falls back to its own time when the store cannot be read", () => {
+    const read = vi
+      .spyOn(Storage.prototype, "getItem")
+      .mockImplementation(() => {
+        throw new Error("blocked");
+      });
+    expect(lastSentAt(START, START - 5000)).toBe(START - 5000);
+    read.mockRestore();
+  });
+});
