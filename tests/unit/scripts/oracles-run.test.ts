@@ -66,6 +66,12 @@ describe("exploration draws fresh seeds and runs longer", () => {
     });
   });
 
+  it("drops a seed left in the caller's environment, so exploring is not one seed repeated", () => {
+    expect(oracleEnvironment({ ORACLE_SEED: "7", PATH: "/bin" }, true)).toEqual(
+      { PATH: "/bin", ORACLE_RUNS_MULTIPLIER: "10" },
+    );
+  });
+
   it("keeps a multiplier the caller set", () => {
     expect(
       oracleEnvironment({ ORACLE_RUNS_MULTIPLIER: "50" }, true)

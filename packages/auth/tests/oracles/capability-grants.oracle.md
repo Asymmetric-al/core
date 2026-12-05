@@ -161,9 +161,10 @@ capability that no applicable grant gave it, or loses a ratified grant.
   with one rule each (the tenant administrator, every staff sub-role, or the
   one hat the ADR names) and owes exactly those whose rule the assignment
   meets. `owedCare` and `owedNoWideningApproval` also allow refusal on
-  unspecialized staff (`staffRole: null`). `owedForAssignment` and
-  `owedDefaultHolders` also allow refusal for a donor or missionary row that
-  carries the flag.
+  unspecialized staff (`staffRole: null`). `owedForAssignment`,
+  `owedDefaultHolders`, `owedCare` and `owedNoWideningApproval` all allow
+  refusal for a donor or missionary row that carries the flag, so a resolver
+  that refuses that row passes every law and one that elevates it passes none.
 
 For the union, foreign, inactive, multi-assignment, unknown-subject,
 dormant-override and hat-and-flag laws, the bundle table
@@ -179,8 +180,10 @@ bundle table.
 - `localHistories` draws a tenant, an optional hat (donor, missionary or one of
   the five staff sub-roles), up to two tenant administration grants beside a
   staff row and the row's position among them. `localStates` reports no
-  sources, a member row, tenant administration beside a staff row, the same
-  grant twice and the row after a grant; a constructed history reaches each.
+  sources, a member row, tenant administration beside a staff row, tenant
+  administration named by two grants (two grants with different ids whose
+  capabilities are the same) and the row after a grant; a constructed history
+  reaches each.
 - `foreignHistories` adds one or two sources of another tenant at any
   position: a different tenant, the same name in another case, the same name
   with a trailing space, an empty tenant, a single-element array holding the
@@ -190,10 +193,13 @@ bundle table.
   capability, only foreign sources, and a single foreign assignment alone; a
   constructed history reaches each.
 - `inactiveHistories` marks at least one source as not active and writes its
-  flag as `false`, missing, `null`, `0` or the empty string. `inactiveStates`
-  reports an inactive assignment, an inactive named grant, an inactive source
-  that would add a capability, no active source, and a source whose flag is not
-  a boolean; a constructed history reaches the last with a missing flag.
+  flag as `false`, `null`, `0`, the empty string or an explicit `undefined`, or
+  leaves the property out of the source altogether. `inactiveStates` reports an
+  inactive assignment, an inactive named grant, an inactive source that would
+  add a capability, no active source, and a source whose flag is not a boolean;
+  a constructed history reaches the last with a source that has no flag
+  property, which is the case a resolver that reads an absent flag as active
+  gets wrong.
 - `rowsHistories` draws two or three assignments of any hats, with or without
   tenant administration. `rowsStates` reports the same hat twice, a staff row
   beside a member row, three rows, and rows with tenant administration.

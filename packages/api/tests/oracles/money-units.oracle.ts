@@ -253,7 +253,7 @@ oracleProperty({
     authority:
       'docs/adr/0208-currency-aware-minor-units.md :: "Parsing must preserve exact units and reject invalid precision or values rather than silently round or store floating major units."',
     limits:
-      "This law covers whole numeric major units within one billion of zero. The precision law exercises exactly representable binary fractions finer than the currency." +
+      "This law covers whole numeric major units within one billion of zero. Numbers with a fraction the currency counts exactly belong to money.parse.reads-exact-fractional-numbers. The precision law exercises exactly representable binary fractions finer than the currency." +
       REFUSAL_LIMIT,
   },
   owns: ["src/money/index.ts#parseMoneyToMinorUnits"],
@@ -289,6 +289,128 @@ oracleProperty({
       history: { constructed: WHOLE_NUMBER_IN_THREE_DECIMALS },
       corrupt: (trace, plan) =>
         replaceAt(trace, "parsed", { units: plan.whole }),
+    },
+  ],
+});
+
+type FractionalAmount = {
+  code: string;
+  whole: number;
+  numerator: number;
+  negative: boolean;
+};
+type FractionalPlan = FractionalAmount & { amount: number };
+
+const NUMERIC_QUARTER = "numeric 1.25 USD";
+const NEGATIVE_FRACTION = "a negative number with a fraction";
+const FRACTION_IN_THREE_DECIMALS = "a fraction in a three-decimal currency";
+const FRACTION_ALONE = "a fraction with no whole units";
+
+const fractionalAmounts: fc.Arbitrary<FractionalAmount> = fc.record({
+  code: fc.constantFrom(
+    ...SUPPORTED_CODES.filter((code) => tableExponent(code) > 0),
+  ),
+  whole: fc.integer({ min: 0, max: 1_000_000_000 }),
+  numerator: fc.integer({ min: 1, max: 15 }),
+  negative: fc.boolean(),
+});
+
+function planFractionalAmount(amount: FractionalAmount): FractionalPlan {
+  const parts = 2 ** tableExponent(amount.code);
+  const numerator = 1 + ((amount.numerator - 1) % (parts - 1));
+  return {
+    ...amount,
+    numerator,
+    amount: (amount.negative ? -1 : 1) * (amount.whole + numerator / parts),
+  };
+}
+
+function owedFractionalUnits(plan: FractionalPlan): Outcome {
+  const exponent = BigInt(tableExponent(plan.code));
+  const magnitude =
+    BigInt(plan.whole) * 10n ** exponent +
+    BigInt(plan.numerator) * 5n ** exponent;
+  return { units: Number(plan.negative ? -magnitude : magnitude) };
+}
+
+const fractionalStates = (plan: FractionalPlan): Array<string> => [
+  ...(plan.negative ? [NEGATIVE_FRACTION] : []),
+  ...(tableExponent(plan.code) === 3 ? [FRACTION_IN_THREE_DECIMALS] : []),
+  ...(plan.whole === 0 ? [FRACTION_ALONE] : []),
+];
+
+const parseFractionalNumber = (
+  plan: FractionalPlan,
+  observe: (checkpoint: string, value: unknown) => void,
+) =>
+  observe(
+    "parsed",
+    outcomeOf(() => parseMoneyToMinorUnits(plan.amount, plan.code)),
+  );
+
+const checkFractionalUnits = checkParsed("exact units");
+
+oracleProperty({
+  id: "money.parse.reads-exact-fractional-numbers",
+  law: {
+    statement:
+      "For every supported currency with a minor unit and every number of major units within one billion of zero whose fraction is a binary fraction the minor unit counts exactly, parsing returns that amount counted in minor units.",
+    authority:
+      'docs/adr/0208-currency-aware-minor-units.md :: "Parsing must preserve exact units and reject invalid precision or values rather than silently round or store floating major units."',
+    limits:
+      "Each number is a whole part plus halves, quarters, eighths or sixteenths, as far as the currency's exponent allows, so it has an exact binary value and an exact count of minor units: 1.25 USD is 125. A number such as 19.99 has no exact binary value. The accepted text does not say what the parser owes for it (#2994), and it is outside this law." +
+      REFUSAL_LIMIT,
+  },
+  owns: ["src/money/index.ts#parseMoneyToMinorUnits"],
+  histories: {
+    arbitrary: fractionalAmounts,
+    runs: 100,
+    fixedSeeds: [20261204],
+    states: [NEGATIVE_FRACTION, FRACTION_IN_THREE_DECIMALS, FRACTION_ALONE],
+    fixed: [
+      {
+        name: NUMERIC_QUARTER,
+        history: { code: "USD", whole: 1, numerator: 1, negative: false },
+      },
+    ],
+    constructed: [
+      {
+        name: NEGATIVE_FRACTION,
+        enters: [NEGATIVE_FRACTION],
+        build: (generated): FractionalAmount => ({
+          ...generated,
+          negative: true,
+        }),
+      },
+      {
+        name: FRACTION_IN_THREE_DECIMALS,
+        enters: [FRACTION_IN_THREE_DECIMALS],
+        build: (generated): FractionalAmount => ({ ...generated, code: "KWD" }),
+      },
+      {
+        name: FRACTION_ALONE,
+        enters: [FRACTION_ALONE],
+        build: (generated): FractionalAmount => ({ ...generated, whole: 0 }),
+      },
+    ],
+  },
+  resolve: planFractionalAmount,
+  model: owedFractionalUnits,
+  reached: fractionalStates,
+  driver: parseFractionalNumber,
+  check: checkFractionalUnits,
+  calibrations: [
+    {
+      name: "a parse that refuses every number with a fraction",
+      law: "exact units",
+      history: { fixed: NUMERIC_QUARTER },
+      corrupt: (trace) => replaceAt(trace, "parsed", REFUSED),
+    },
+    {
+      name: "a parse that drops the fraction of a number",
+      law: "exact units",
+      history: { constructed: FRACTION_ALONE },
+      corrupt: (trace) => replaceAt(trace, "parsed", { units: 0 }),
     },
   ],
 });

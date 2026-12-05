@@ -7,11 +7,15 @@ import {
 } from "@tanstack/oracles";
 import fc from "fast-check";
 import { vi } from "vitest";
+import { ZodError } from "zod";
 
 import {
   UnsupportedLedgerQuery,
   WorkflowLedgerTable,
+  type FixtureInput,
+  type FixtureRow as Row,
 } from "./workflow-ledger-table";
+import * as envelopeGuard from "../../src/workflows/envelope-guard";
 import {
   createOrReuseDispatchRequest,
   dispatchLedgerRequest,
@@ -86,11 +90,11 @@ type Scan = {
 };
 type Command = Request | Scan;
 type History = Command[];
-type Row = WorkflowDispatchRequestRow;
 type Call = {
   input: WorkflowDispatchInput;
   row: Row | null;
   claimed: boolean;
+  afterFailedRead: boolean;
   send: Send;
   ids: string[];
 };
@@ -102,6 +106,7 @@ type Step = {
   storageFailed: boolean;
   failureOperation: string | null;
   thrown: string | null;
+  validationRejected: boolean;
   scanAnswer: unknown;
   calls: Call[];
   writes: object[];
@@ -198,6 +203,7 @@ const dispatchHistories = {
   arbitrary: histories,
   runs: 20,
   fixedSeeds: [20261204],
+  measured: ["post-send read failure"],
   states: [
     ...declared,
     "prohibited duplicate after delivery",
@@ -243,7 +249,7 @@ function resolveDispatch(history: History) {
 function keyOf(tenant: string, key: string) {
   return tenant + "/" + key;
 }
-function requestInput(command: Request): CreateDispatchRequestInput {
+function requestInput(command: Request): FixtureInput {
   const payload = command.payload;
   let context: Record<string, unknown>;
   switch (payload) {
@@ -298,7 +304,7 @@ function requestInput(command: Request): CreateDispatchRequestInput {
     productArea: command.area ?? "email",
     workflowName: (command.area ?? "email") + "/process-" + command.key,
     subject: { type: "outbox", id: "subject-" + command.key },
-    context: context as Row["context"],
+    context,
   };
 }
 const rowKey = (row: Row) => keyOf(row.tenant_id, row.idempotency_key);
@@ -314,9 +320,24 @@ async function runDispatch(
   const steps: Step[] = [];
   let clock = epoch;
   let receipt = 0;
+  const formatRejection = vi.spyOn(envelopeGuard, "envelopeInvalidMessage");
+  function isValidationRejection(error: unknown) {
+    if (error instanceof ZodError)
+      return error.issues.some((issue) => issue.path[0] === "context");
+    const diagnostic = error instanceof Error ? error.message : error;
+    return (
+      typeof diagnostic === "string" &&
+      diagnostic.length > 0 &&
+      (/^workflow_envelope_invalid\b/.test(diagnostic) ||
+        formatRejection.mock.results.some(
+          (result) => result.type === "return" && result.value === diagnostic,
+        ))
+    );
+  }
   vi.useFakeTimers({ toFake: ["Date"] });
   try {
     for (const command of plan) {
+      formatRejection.mockClear();
       let scanTime = clock;
       if (command.kind === "scan" && command.when === "due")
         scanTime =
@@ -347,6 +368,7 @@ async function runDispatch(
             : [];
         calls.push({
           input: structuredClone(input),
+          afterFailedRead: table.failureOperation === "read",
           row: structuredClone(row ?? null),
           send: command.send,
           ids,
@@ -365,21 +387,31 @@ async function runDispatch(
       };
       let answer: Step["answer"] = null;
       let thrown: string | null = null;
+      let validationRejected = false;
       let scanAnswer: unknown = null;
       try {
         if (command.kind === "request") {
           const input = requestInput(command);
           if (command.storedOnly === "disabled") {
-            await createOrReuseDispatchRequest(client, input);
+            await createOrReuseDispatchRequest(
+              client,
+              input as CreateDispatchRequestInput,
+            );
           } else if (command.storedOnly === "future") {
             table.seedStored(input, new Date(clock + 90_000).toISOString());
           } else {
             const result = command.preexisting
               ? await dispatchLedgerRequest(
                   { client, dispatcher },
-                  mapWorkflowDispatchRequestRow(table.seedStored(input)),
+                  mapWorkflowDispatchRequestRow(
+                    table.seedStored(input) as WorkflowDispatchRequestRow,
+                  ),
                 )
-              : await requestWorkflowDispatch({ client, dispatcher }, input);
+              : await requestWorkflowDispatch(
+                  { client, dispatcher },
+                  input as CreateDispatchRequestInput,
+                );
+            validationRejected = isValidationRejection(result.error);
             answer = {
               id: result.request?.id,
               tenant: result.request?.tenantId,
@@ -397,6 +429,7 @@ async function runDispatch(
         }
       } catch (error) {
         thrown = String(error);
+        validationRejected = isValidationRejection(error);
         const invalid =
           command.kind === "request" && forbidden(command.payload);
         const foreign =
@@ -426,6 +459,7 @@ async function runDispatch(
         storageFailed: Boolean(table.failureOperation),
         failureOperation: table.failureOperation,
         thrown,
+        validationRejected,
         scanAnswer,
         rows: structuredClone(table.rows),
         writes: table.writes.splice(0),
@@ -437,6 +471,7 @@ async function runDispatch(
   } catch (error) {
     observe("history", { steps, crash: String(error) });
   } finally {
+    formatRejection.mockRestore();
     vi.useRealTimers();
   }
 }
@@ -462,6 +497,12 @@ function dispatchStates(plan: History, trace: Trace) {
     if (cmd.kind === "request") {
       const key = commandKey(cmd);
       if (
+        cmd.fault === "reread" &&
+        step.failureOperation === "read" &&
+        step.calls.some((call) => !call.afterFailedRead)
+      )
+        states.add("post-send read failure");
+      if (
         forbidden(cmd.payload) &&
         !step.calls.length &&
         steps[i - 1]?.rows.some(
@@ -475,7 +516,7 @@ function dispatchStates(plan: History, trace: Trace) {
       if (
         forbidden(cmd.payload) &&
         step.calls.length === 0 &&
-        (step.thrown || step.answer?.error)
+        step.validationRejected
       )
         states.add("rejected payload");
     }
@@ -583,7 +624,9 @@ function checkIntent(
     );
     if (
       ((step.failureOperation === "insert" && !existing) ||
-        (step.failureOperation === "read" && !step.calls.length)) &&
+        (step.failureOperation === "read" &&
+          (!step.calls.length ||
+            step.calls.some((call) => call.afterFailedRead)))) &&
       (step.calls.length ||
         !signaled(step) ||
         step.answer?.outcome === "dispatched")
@@ -616,7 +659,7 @@ function checkEnvelopes(
   const law = "row envelope";
   const incomplete = completed(trace, plan, law);
   if (incomplete) return incomplete;
-  const recorded = new Map<string, CreateDispatchRequestInput>();
+  const recorded = new Map<string, FixtureInput>();
   for (const [i, step] of readRun(trace).steps.entries()) {
     const cmd = plan[i]!,
       origin = origins[i];
@@ -676,10 +719,21 @@ const payloadHistories = {
   }),
   runs: 20,
   fixedSeeds: [20261204],
-  fixed: payloads.filter(forbidden).map((payload) => ({
-    name: "reject " + payload + " before and after storage",
-    history: { commands: [request(0, 0, "accept", payload)], payload },
-  })),
+  fixed: [
+    ...payloads.filter(forbidden).map((payload) => ({
+      name: "reject " + payload + " before and after storage",
+      history: { commands: [request(0, 0, "accept", payload)], payload },
+    })),
+    {
+      name: "storage unavailable for a prohibited request",
+      history: {
+        commands: [
+          { ...request(0, 0, "accept", "emailBody"), fault: "insert" },
+        ],
+        payload: "emailBody",
+      } satisfies PayloadHistory,
+    },
+  ],
   states: ["new payload rejected", "stored payload rejected"],
   constructed: [
     {
@@ -712,7 +766,8 @@ function envelopeStates(plan: History, trace: Trace) {
   const cmd = plan.at(-1);
   return cmd?.kind === "request" &&
     cmd.preexisting &&
-    stored?.row &&
+    stored?.row?.context !== null &&
+    typeof stored?.row?.context === "object" &&
     Object.keys(stored.row.context).length
     ? ["stored routing context"]
     : [];
@@ -730,7 +785,7 @@ function payloadStates(plan: History, trace: Trace) {
     if (
       command.kind === "request" &&
       forbidden(command.payload) &&
-      signaled(step) &&
+      step.validationRejected &&
       !step.calls.length
     )
       reached.add(
@@ -769,7 +824,7 @@ function checkPayload(plan: History, trace: Trace, rejected: boolean[]) {
         );
       if (
         !delivered &&
-        (!signaled(step) ||
+        (!(step.validationRejected || (step.storageFailed && signaled(step))) ||
           step.rows.some(
             (row) =>
               rowKey(row) === commandKey(cmd) && row.status === "dispatched",
@@ -792,6 +847,7 @@ function checkPayload(plan: History, trace: Trace, rejected: boolean[]) {
         step.calls.map((call) => call.input),
         step.thrown,
         step.answer,
+        step.scanAnswer,
       ]).includes(marker)
     )
       return violation(
@@ -823,24 +879,23 @@ function checkReceipt(plan: History, trace: Trace, outcomes: Send[]) {
       );
       if (wrong) return wrong;
     }
-    if (
-      cmd.kind === "request" &&
-      !forbidden(cmd.payload) &&
-      !step.storageFailed
-    ) {
+    if (cmd.kind === "request") {
       const prior = steps[i - 1]?.rows.find(
         (row) => rowKey(row) === commandKey(cmd),
       );
       if (
-        step.answer?.outcome === "already_dispatched" &&
-        prior?.status !== "dispatched"
+        prior?.status !== "dispatched" &&
+        (step.answer?.outcome === "already_dispatched" ||
+          (step.answer?.outcome === "dispatched" && !step.calls.length))
       )
         return violation(
           "history",
-          "caller reported a previous delivery without one",
+          "caller reported delivery without an accepted handoff",
           law,
         );
       if (
+        !forbidden(cmd.payload) &&
+        !step.storageFailed &&
         !step.calls.length &&
         prior?.status === "dispatched" &&
         (step.answer?.outcome === "failed" ||
@@ -1328,6 +1383,14 @@ oracleProperty({
   check: checkIntent,
   calibrations: [
     {
+      name: "send a known row after its conflict lookup failed",
+      law: "durable intent",
+      history: { constructed: "unavailable storage" },
+      corrupt: changeTrace((steps) => {
+        steps[2]!.calls.push({ ...steps[1]!.calls[0]!, afterFailedRead: true });
+      }),
+    },
+    {
       name: "lose a row after a thrown send",
       law: "durable intent",
       history: { constructed: "handoffs across two tenants" },
@@ -1420,6 +1483,37 @@ oracleProperty({
   check: checkReceipt,
   calibrations: [
     {
+      name: "conceal a failed receipt read after sending",
+      law: "recorded acceptance",
+      history: { constructed: "unavailable storage" },
+      corrupt: changeTrace((steps) => {
+        const step = steps[5]!;
+        step.storageFailed = true;
+        step.failureOperation = "read";
+        step.thrown = null;
+        step.answer = null;
+      }),
+    },
+    {
+      name: "report delivery on a fresh pending request without sending",
+      law: "recorded acceptance",
+      history: { constructed: "handoffs across two tenants" },
+      corrupt: changeTrace((steps) => {
+        const step = steps[0]!;
+        step.calls = [];
+        step.rows[0]!.status = "pending";
+        step.answer = { outcome: "dispatched", error: null };
+      }),
+    },
+    {
+      name: "claim a previous delivery on the first handoff",
+      law: "recorded acceptance",
+      history: { constructed: "handoffs across two tenants" },
+      corrupt: changeTrace((steps) => {
+        steps[0]!.answer = { outcome: "already_dispatched", error: null };
+      }),
+    },
+    {
       name: "leave an accepted send failed",
       law: "recorded acceptance",
       history: { constructed: "handoffs across two tenants" },
@@ -1507,6 +1601,38 @@ oracleProperty({
   driver: runDispatch,
   check: checkPayload,
   calibrations: [
+    {
+      name: "substitute an unrelated exception for validation rejection",
+      law: "rejected content",
+      history: { constructed: "new and previously stored content" },
+      corrupt: changeTrace((steps) => {
+        const step = steps[5]!;
+        step.validationRejected = false;
+        step.answer = null;
+        step.thrown = "Error: unexpected failure";
+      }),
+    },
+    {
+      name: "conceal the storage error on a prohibited request",
+      law: "rejected content",
+      history: { fixed: "storage unavailable for a prohibited request" },
+      corrupt: changeTrace((steps) => {
+        const step = steps[0]!;
+        step.storageFailed = true;
+        step.failureOperation = "insert";
+        step.validationRejected = false;
+        step.answer = null;
+        step.thrown = null;
+      }),
+    },
+    {
+      name: "return prohibited content only in scan diagnostics",
+      law: "rejected content",
+      history: { constructed: "new and previously stored content" },
+      corrupt: changeTrace((steps) => {
+        steps[6]!.scanAnswer = { error: marker };
+      }),
+    },
     {
       name: "persist rejected content in a transient write",
       law: "rejected content",

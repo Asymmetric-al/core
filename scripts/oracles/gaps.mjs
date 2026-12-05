@@ -86,7 +86,7 @@ function baselineProblems(report, expected) {
   return [...failures, ...coverage, ...flaky];
 }
 
-function ledgerComparison(results, ledger, sourcesInRun) {
+function ledgerComparison(results, ledger, judgedInFull) {
   const entries = new Map(ledger.map((entry) => [entry.key, entry]));
   const openKeys = new Set();
   const problems = [];
@@ -110,13 +110,12 @@ function ledgerComparison(results, ledger, sourcesInRun) {
         `listed gap changed (${result.id}): ${changed} was ${folded(entry[changed])}, now ${folded(observed[changed])}`,
       );
   }
-  for (const entry of ledger) {
-    if (openKeys.has(entry.key)) continue;
-    if (!sourcesInRun.has(ownedSource(entry.key))) continue;
-    problems.push(
-      `stale ledger entry (a law notices it now, or the code is gone): ${entry.key}`,
-    );
-  }
+  if (judgedInFull)
+    for (const entry of ledger)
+      if (!openKeys.has(entry.key))
+        problems.push(
+          `stale ledger entry (a law notices it now, the code is gone, or no oracle owns its file): ${entry.key}`,
+        );
   return { problems, unlisted, listed };
 }
 
@@ -175,10 +174,7 @@ export function judgeGapRun({
     for (const source of expected.sources)
       if (!owned.some((result) => result.source === source))
         problems.push(`${source}: no owned change was judged`);
-  const sourcesInRun = exploratory
-    ? new Set()
-    : new Set(results.map((result) => result.source));
-  const comparison = ledgerComparison(results, ledger, sourcesInRun);
+  const comparison = ledgerComparison(results, ledger, !exploratory);
   return {
     problems: [...problems, ...comparison.problems],
     unlisted: comparison.unlisted,

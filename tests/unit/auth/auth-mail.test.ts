@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const h = vi.hoisted(() => ({ settings: vi.fn(), send: vi.fn() }));
+const h = vi.hoisted(() => ({ settings: vi.fn() }));
 
 vi.mock("../../../packages/api/src/email/settings-store", () => ({
   readTenantEmailSettings: h.settings,
@@ -8,12 +8,10 @@ vi.mock("../../../packages/api/src/email/settings-store", () => ({
 vi.mock("../../../packages/api/src/email/crypto", () => ({
   decryptResendApiKey: (value: string) => `plain:${value}`,
 }));
-vi.mock("@asym/email/resend", () => ({ sendEmail: h.send }));
 
 import {
   readAuthSender,
   recoveryMail,
-  sendAuthMail,
 } from "../../../packages/api/src/auth/auth-mail";
 
 const READY = {
@@ -27,7 +25,6 @@ const READY = {
 
 beforeEach(() => {
   h.settings.mockReset();
-  h.send.mockReset();
 });
 
 describe("AL-2671 N4 2a: auth mail goes only from the organization's own ready sender (ADR-0029, ruling Q6)", () => {
@@ -60,41 +57,5 @@ describe("AL-2671 N4 2a: auth mail goes only from the organization's own ready s
     expect(mail.html).toContain("Give &lt;Hope&gt; &amp; Co");
     expect(mail.html).toContain(`href="${url}"`);
     expect(mail.html).not.toContain("<Hope>");
-  });
-
-  it("sends directly through the organization's key, to the one address, and answers whether it was accepted", async () => {
-    h.send.mockResolvedValue({ success: true });
-    const sender = {
-      apiKey: "k",
-      fromEmail: "care@a.example.test",
-      fromName: "Give Hope",
-      replyTo: null,
-    };
-    expect(
-      await sendAuthMail(
-        sender,
-        "known@example.test",
-        { subject: "s", text: "t", html: "h" },
-        "auth-link:selector",
-      ),
-    ).toBe(true);
-    expect(h.send).toHaveBeenCalledWith("k", {
-      from: { email: "care@a.example.test", name: "Give Hope" },
-      to: { email: "known@example.test" },
-      replyTo: undefined,
-      subject: "s",
-      text: "t",
-      html: "h",
-      idempotencyKey: "auth-link:selector",
-    });
-    h.send.mockResolvedValue({ success: false });
-    expect(
-      await sendAuthMail(
-        sender,
-        "known@example.test",
-        { subject: "s", text: "t", html: "h" },
-        "auth-link:selector",
-      ),
-    ).toBe(false);
   });
 });

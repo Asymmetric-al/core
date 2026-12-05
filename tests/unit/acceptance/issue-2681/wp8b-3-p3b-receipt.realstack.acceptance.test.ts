@@ -69,8 +69,14 @@ describe.skipIf(!ADMIN_URL)(
       );
     const firstReceipts = async (s: MailSide) =>
       (await recordsOf(db, s.tenant)).filter((r) => r.purpose === "receipt");
-    const ended = async (s: MailSide) => {
-      await staffSend(s, mailDeps(ADMIN_URL, provider([noAnswer()]).send));
+    const ended = async (s: MailSide, requestedMinutes: number) => {
+      const requestedAt = new Date(Date.now() - requestedMinutes * 60_000);
+      await staffSend(
+        s,
+        mailDeps(ADMIN_URL, provider([noAnswer()]).send, {
+          now: () => requestedAt,
+        }),
+      );
       const [record] = await firstReceipts(s);
       expect(record?.status).toBe("submitting");
       return record!;
@@ -79,16 +85,14 @@ describe.skipIf(!ADMIN_URL)(
       id: unknown,
       status: "pending" | "submitting",
       claimedMinutes: number | null,
-      requestedMinutes = 40,
     ) => {
       await db.query(
         `UPDATE public.email_send_logs
             SET status = $2,
-                requested_at = pg_catalog.clock_timestamp() - pg_catalog.make_interval(mins => $4::INTEGER),
                 claimed_at = CASE WHEN $3::INTEGER IS NULL THEN NULL
                                   ELSE pg_catalog.clock_timestamp() - pg_catalog.make_interval(mins => $3::INTEGER) END
           WHERE id = $1`,
-        [id, status, claimedMinutes, requestedMinutes],
+        [id, status, claimedMinutes],
       );
     };
     const serviceSession = async () => {
@@ -290,7 +294,7 @@ describe.skipIf(!ADMIN_URL)(
 
     it("pending: after a correction the mail part makes no call for the first receipt, which reads receipt_superseded, and the donor's one mail carries the corrected amount", async () => {
       const s = await side("Pending");
-      const first = await ended(s);
+      const first = await ended(s, 40);
       await age(first.id, "pending", null);
       const corrected = await correctWithReceipt(s, 2000);
       const part = provider();
@@ -319,7 +323,7 @@ describe.skipIf(!ADMIN_URL)(
 
     it("submitting: a first receipt left submitting is not sent again after a correction; it reads unknown under receipt_superseded, and the corrected receipt goes once", async () => {
       const s = await side("Submitting");
-      const first = await ended(s);
+      const first = await ended(s, 40);
       await age(first.id, "submitting", 30);
       const corrected = await correctWithReceipt(s, 1800);
       const part = provider();
@@ -394,8 +398,8 @@ describe.skipIf(!ADMIN_URL)(
 
     it("a correction with no corrected receipt, as the previous build leaves one, does not withhold the first receipt: the mail part sends it once, with the request its record was opened with", async () => {
       const s = await side("NoCorrectedReceipt");
-      const first = await ended(s);
-      await age(first.id, "pending", null, 3);
+      const first = await ended(s, 3);
+      await age(first.id, "pending", null);
       await correct(s, 2000);
       const part = provider();
       await mailPart(mailDeps(ADMIN_URL, part.send));
@@ -478,7 +482,7 @@ describe.skipIf(!ADMIN_URL)(
 
     it("a claim that holds the gift while a correction arrives: the correction waits for the claim; once the claim's lock is released its call goes once, with the amount the record was opened with, and its settle waits for the correction to commit before the gift reads sent", async () => {
       const s = await side("ClaimFirst");
-      const first = await ended(s);
+      const first = await ended(s, 40);
       await age(first.id, "pending", null);
       const p = provider();
       let release = () => undefined as void;
@@ -557,15 +561,16 @@ describe.skipIf(!ADMIN_URL)(
       "two corrections by email before any mail went, the first one's mail left %s: the provider double accepts one mail, the second correction's, and the amount it shows is the one the database holds for that correction",
       async (left) => {
         const s = await side(`TwoEmails${left}`);
-        const first = await ended(s);
+        const first = await ended(s, 40);
         await age(first.id, "pending", null);
         const older = await correctWithReceipt(s, 2100);
         const unanswered = provider([noAnswer()]);
+        const olderAt = new Date(Date.now() - 40 * 60_000);
         await sendCorrected(
           s,
           older.adjustment,
           older.snapshotId,
-          mailDeps(ADMIN_URL, unanswered.send),
+          mailDeps(ADMIN_URL, unanswered.send, { now: () => olderAt }),
         );
         const [olderMail] = (await recordsOf(db, s.tenant)).filter(
           (r) => r.purpose === "updated_receipt",
@@ -625,7 +630,7 @@ describe.skipIf(!ADMIN_URL)(
 
     it("two corrections before any mail has gone, the first by PDF and the second by email, still end in one mail, with the last amount", async () => {
       const s = await side("TwoCorrections");
-      const first = await ended(s);
+      const first = await ended(s, 40);
       await age(first.id, "pending", null);
       const older = await correct(s, 2100);
       const pdf = await snapshot(s, older, "pdf");
@@ -662,8 +667,8 @@ describe.skipIf(!ADMIN_URL)(
     describe("a refund before the corrected receipt is sent", () => {
       it("a refund committed between the choice and the send, while the first receipt has not gone: the corrected receipt makes no call and opens no record", async () => {
         const s = await side("RefundBeforeCorrected");
-        const first = await ended(s);
-        await age(first.id, "pending", null, 3);
+        const first = await ended(s, 3);
+        await age(first.id, "pending", null);
         const corrected = await correctWithReceipt(s, 2000);
         await db.query(
           "UPDATE public.staged_gifts SET status = 'refunded' WHERE id = $1",
@@ -701,7 +706,7 @@ describe.skipIf(!ADMIN_URL)(
     describe("the claim and the settle", () => {
       it("a refund that lands after the take-up's check and before its claim is seen in the claim: no call, and the record reads not_sent under gift_refunded", async () => {
         const s = await side("RefundLate");
-        const first = await ended(s);
+        const first = await ended(s, 40);
         await age(first.id, "pending", null);
         const part = provider();
         const deps = mailDeps(ADMIN_URL, part.send);

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 import { spawnSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -9,6 +9,7 @@ import {
   citationProblems,
   citedFiles,
   citedRequirement,
+  isPlainRepositoryPath,
   parseCitations,
 } from "./lib/authority.mjs";
 import { companionOf, companionProblems } from "./lib/companion.mjs";
@@ -40,17 +41,23 @@ function collect(root) {
   );
 }
 
+function ownedProblems(root, workspace, source) {
+  if (source === "") return ["an owns entry names no file"];
+  if (!isPlainRepositoryPath(source))
+    return [`owned path must be a plain path inside the workspace: ${source}`];
+  const file = path.join(root, workspace.dir, source);
+  if (!existsSync(file)) return [`owned file does not exist: ${source}`];
+  return statSync(file).isFile() ? [] : [`owned path is not a file: ${source}`];
+}
+
 async function propertyProblems(root, workspace, property) {
   const problems = [];
   if (!property.statement.startsWith("For every "))
     problems.push('the law must start "For every"');
   for (const citation of parseCitations(property.authority))
     problems.push(...(await citationProblems(root, citation)));
-  for (const entry of property.owns) {
-    const source = ownedSource(entry);
-    if (!existsSync(path.join(root, workspace.dir, source)))
-      problems.push(`owned file does not exist: ${source}`);
-  }
+  for (const entry of property.owns)
+    problems.push(...ownedProblems(root, workspace, ownedSource(entry)));
   return problems;
 }
 
@@ -217,18 +224,30 @@ export async function changedSourceNotes(root, changedFiles) {
   return [...new Set(notes)];
 }
 
-function changedSince(root, base) {
-  const diff = spawnSync("git", ["diff", "--name-only", base], {
+function git(root, args) {
+  const run = spawnSync("git", args, {
     cwd: root,
     encoding: "utf8",
     shell: false,
   });
-  if (diff.status !== 0)
-    throw new Error(`git diff --name-only ${base} failed: ${diff.stderr}`);
-  return diff.stdout.split("\n").filter(Boolean);
+  if (run.status !== 0)
+    throw new Error(`git ${args.join(" ")} failed: ${run.stderr}`);
+  return run.stdout.split("\n").filter(Boolean);
 }
 
-export async function main(argv, root = repositoryRoot) {
+export function changedSince(root, base) {
+  const [forkPoint] = git(root, ["merge-base", base, "HEAD"]);
+  return git(root, ["diff", "--name-only", forkPoint]);
+}
+
+const REVIEW_BASE_VARIABLE = "ORACLE_REVIEW_BASE";
+const NOTICE = "::notice title=Oracle law to read again::";
+
+export async function main(
+  argv,
+  root = repositoryRoot,
+  { env = process.env, changed = changedSince } = {},
+) {
   if (argv.includes("--list")) {
     for (const oracle of await listOracles(root)) {
       console.log(`${oracle.id}  (${oracle.file})`);
@@ -242,12 +261,14 @@ export async function main(argv, root = repositoryRoot) {
   }
   const { problems, files } = await verifyOracles(root);
   const baseIndex = argv.indexOf("--changed-since");
-  const base = baseIndex >= 0 ? argv[baseIndex + 1] : undefined;
-  const notes = await changedSourceNotes(
-    root,
-    base ? changedSince(root, base) : [],
-  );
-  for (const note of notes) console.log(`oracles: review ${note}`);
+  const base =
+    (baseIndex >= 0 ? argv[baseIndex + 1] : undefined) ||
+    env[REVIEW_BASE_VARIABLE];
+  const notes = await changedSourceNotes(root, base ? changed(root, base) : []);
+  for (const note of notes) {
+    console.log(`oracles: review ${note}`);
+    if (env.GITHUB_ACTIONS === "true") console.log(`${NOTICE}${note}`);
+  }
   for (const problem of problems) console.error(`oracles: FAIL ${problem}`);
   if (problems.length > 0) return 1;
   const properties = files.reduce(

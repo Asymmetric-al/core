@@ -343,7 +343,7 @@ const localHistories: fc.Arbitrary<LocalHistory> = fc.record({
 const NO_SOURCES = "no grant sources";
 const MEMBER_ROW = "a member row";
 const ADMINISTRATION_BESIDE_ROW = "tenant administration beside a staff row";
-const SAME_GRANT_TWICE = "the same named grant twice";
+const SAME_GRANT_TWICE = "tenant administration named by two grants";
 const ROW_AFTER_GRANT = "the row after a named grant";
 
 const planLocal = (history: LocalHistory) =>
@@ -723,24 +723,42 @@ type InactiveHistory = {
   spelling: number;
 };
 
-const NOT_ACTIVE: ReadonlyArray<unknown> = [false, undefined, null, 0, ""];
+const ABSENT = Symbol("no active flag");
+const NOT_ACTIVE: ReadonlyArray<unknown> = [
+  false,
+  ABSENT,
+  null,
+  0,
+  "",
+  undefined,
+];
 const SUSPENDED = 0;
 const NO_FLAG = 1;
 
 const activeFlagOf = (source: GrantSource): unknown =>
   source.kind === "assignment" ? source.isActive : source.active;
 
+const withActiveFlag = (source: GrantSource, flag: unknown): GrantSource => {
+  const name = source.kind === "assignment" ? "isActive" : "active";
+  const others = Object.fromEntries(
+    Object.entries(source).filter(([key]) => key !== name),
+  );
+  return (flag === ABSENT
+    ? others
+    : { ...others, [name]: flag }) as unknown as GrantSource;
+};
+
 function planInactive(history: InactiveHistory): ContextPlan {
   const local = localEntries(history);
   const forced = history.first % local.length;
   const entries = local.map((entry, index): Entry => {
     const active = !(history.off[index] === true || index === forced);
-    const flag = active
-      ? true
-      : NOT_ACTIVE[(history.spelling + index) % NOT_ACTIVE.length];
-    const source = (entry.source.kind === "assignment"
-      ? { ...entry.source, isActive: flag }
-      : { ...entry.source, active: flag }) as unknown as GrantSource;
+    const source = active
+      ? entry.source
+      : withActiveFlag(
+          entry.source,
+          NOT_ACTIVE[(history.spelling + index) % NOT_ACTIVE.length],
+        );
     return { source, subject: entry.subject, applies: active };
   });
   return planOf(history.tenant, entries);
@@ -788,7 +806,7 @@ oracleProperty({
       "For every context holding an assignment or named grant that is not active, whether suspended or carrying no active flag at all, resolution either refuses or grants exactly what its active sources grant: the source that is not active adds nothing.",
     authority: [ADR_0227_ACTIVE_ROW, ADR_0210_APPLICABLE].join("\n"),
     limits:
-      "Refusal and resolving only the active sources are both allowed; no specific error code is asserted. A source that is not active carries false, no flag, null, 0 or the empty string. A truthy flag that is not the boolean true (1, a non-empty string) is not generated: accepted text does not decide how such a value is read. Subtract-only floors are downstream of this resolver; the bundle table is trusted; getter-mutating inputs are not generated.",
+      "Refusal and resolving only the active sources are both allowed; no specific error code is asserted. A source that is not active carries false, no flag property at all, null, 0, the empty string or an explicit undefined. A truthy flag that is not the boolean true (1, a non-empty string) is not generated: accepted text does not decide how such a value is read. Subtract-only floors are downstream of this resolver; the bundle table is trusted; getter-mutating inputs are not generated.",
   },
   owns: ["capabilities/effective-capabilities.ts#resolveEffectiveCapabilities"],
   histories: {
@@ -2144,6 +2162,8 @@ const owedCare = (
   const hat = assignmentHatAt(history.hat);
   if (hat.role === "staff" && hat.staffRole === null)
     return [{ careAccess: false }, REFUSED];
+  if (history.flagged && hat.role !== "staff")
+    return [{ careAccess: false }, REFUSED];
   return [{ careAccess: hat.staffRole === "member_care" }];
 };
 
@@ -2160,7 +2180,7 @@ oracleProperty({
       ADR_0210_CARE_HOLDER,
     ].join("\n"),
     limits:
-      "Every legal hat and unspecialized staff (staffRole: null) in one tenant, flag on and off. The expected answer is stated directly from the cited text and does not read the bundle table. For unspecialized staff, refusal is also allowed because no accepted text decides whether staffRole: null resolves or is refused; granting care.access is never allowed. An explicit, audited self-assignment of the member-care sub-role is outside this resolver.",
+      "Every legal hat and unspecialized staff (staffRole: null) in one tenant, flag on and off. The expected answer is stated directly from the cited text and does not read the bundle table. For unspecialized staff, refusal is also allowed because no accepted text decides whether staffRole: null resolves or is refused; for a donor or missionary row that carries the flag, refusal is also allowed because the accepted text forbids the elevation and does not choose between refusing the row and ignoring the flag. Granting care.access is never allowed in either case. An explicit, audited self-assignment of the member-care sub-role is outside this resolver.",
   },
   owns: [
     "capabilities/effective-capabilities.ts#resolveAssignmentCapabilities",
@@ -2243,6 +2263,8 @@ const owedNoWideningApproval = (
   const hat = assignmentHatAt(history.hat);
   if (hat.role === "staff" && hat.staffRole === null)
     return [{ approvesWidening: false }, REFUSED];
+  if (history.flagged && hat.role !== "staff")
+    return [{ approvesWidening: false }, REFUSED];
   return [{ approvesWidening: false }];
 };
 
@@ -2255,7 +2277,7 @@ oracleProperty({
       "For every assignment of a legal hat or an unspecialized staff row, with or without the tenant administrator flag, permissions.approve_widening is never granted.",
     authority: ADR_0210_NO_WIDENING_HOLDER,
     limits:
-      "Every legal hat and unspecialized staff (staffRole: null) in one tenant, flag on and off. The expected answer is stated directly from ADR-0210 without reading the bundle table. For unspecialized staff, refusal is also allowed because no accepted text decides whether staffRole: null resolves or is refused. Phase 12 configurable grants are outside this resolver.",
+      "Every legal hat and unspecialized staff (staffRole: null) in one tenant, flag on and off. The expected answer is stated directly from ADR-0210 without reading the bundle table. For unspecialized staff, refusal is also allowed because no accepted text decides whether staffRole: null resolves or is refused; for a donor or missionary row that carries the flag, refusal is also allowed because the accepted text forbids the elevation and does not choose between refusing the row and ignoring the flag. Phase 12 configurable grants are outside this resolver.",
   },
   owns: [
     "capabilities/effective-capabilities.ts#resolveAssignmentCapabilities",

@@ -4,7 +4,12 @@ import { sendEmail } from "@asym/email";
 import { RESEND_ERROR_CODES } from "@asym/email/constants";
 import { logSystemAuditEvent } from "@asym/lib/audit/logger";
 
-import { evaluateEmailConsentRecord, type EmailConsentRecord } from "./consent";
+import { isBareMailbox, withoutAddress } from "./address";
+import {
+  EMAIL_CONSENT_RULE_VERSION,
+  evaluateEmailConsentRecord,
+  type EmailConsentRecord,
+} from "./consent";
 import { decryptResendApiKey } from "./crypto";
 import { readTenantEmailSettings } from "./settings-store";
 import { asString, isRecord } from "../shared/json-coerce";
@@ -12,6 +17,8 @@ import { asString, isRecord } from "../shared/json-coerce";
 import type { SendEmailOptions } from "@asym/email";
 import type { EmailSendResult } from "@asym/email/types";
 import type { SystemAuditLogEntry } from "@asym/lib/audit/logger";
+
+export { withoutAddress };
 
 export const MAIL_RECORD_MARK = { name: "asym_record", value: "1" } as const;
 
@@ -21,7 +28,13 @@ export type MailPurpose =
   | "correction_notice"
   | "approval_notice"
   | "test_send"
-  | "operator_notification";
+  | "operator_notification"
+  | "auth_recovery"
+  | "auth_registration"
+  | "auth_invitation"
+  | "auth_address_change_current"
+  | "auth_address_change_new"
+  | "auth_address_changed";
 
 export type MailSourceKind =
   | "staged_gift"
@@ -29,9 +42,11 @@ export type MailSourceKind =
   | "operation_audit_event"
   | "correction_request"
   | "test_request"
-  | "operator_notification";
+  | "operator_notification"
+  | "auth_request"
+  | "address_change";
 
-export type MailRecipientKind = "donor" | "profile" | "typed";
+export type MailRecipientKind = "donor" | "profile" | "typed" | "login";
 
 export type MailRecordStatus =
   | "pending"
@@ -101,6 +116,17 @@ export interface MailSubmission {
   content: (requestedAt: Date) => MailContent;
 }
 
+export type MailRefusal = Pick<
+  MailSubmission,
+  | "tenantId"
+  | "purpose"
+  | "source"
+  | "stagedGiftId"
+  | "recipient"
+  | "submissionKey"
+  | "metadata"
+>;
+
 export interface MailDependencies {
   sendEmail: (
     apiKey: string,
@@ -131,13 +157,6 @@ export interface MailOutcome {
 }
 
 type Verdict = "sent" | "failed" | "uncertain" | "unknown";
-
-const ADDRESS =
-  /(?:"(?:[^"\\\r\n]|\\.)*"|[^\s<>"'(),;:[\]]+)(?:@|%(?:25)?40)(?:\[[^\]\s]*\]|[^\s<>"'(),;:[\]]+)/g;
-
-export function withoutAddress(text: string | null | undefined) {
-  return typeof text === "string" ? text.replace(ADDRESS, "[address]") : null;
-}
 
 export function mailClient(client: unknown): MailRpcClient {
   return client as MailRpcClient;
@@ -299,9 +318,31 @@ function outcomeOf(
   };
 }
 
+function unaddressable(): MailOutcome {
+  return {
+    recordId: "",
+    status: "not_sent",
+    created: false,
+    called: false,
+    repaired: false,
+    messageId: null,
+    errorCode: "recipient_invalid",
+    errorMessage: null,
+    consent: {
+      allowed: false,
+      reason: null,
+      suppression_type: null,
+      flags: { donor_found: false, do_not_contact: false, do_not_email: false },
+      suppressions: [],
+      message_type: "transactional",
+      rule_version: EMAIL_CONSENT_RULE_VERSION,
+    },
+  };
+}
+
 async function auditSuppressed(
   deps: MailDependencies,
-  submission: MailSubmission,
+  submission: MailRefusal,
   consent: EmailConsentRecord,
   recordId: string | null,
 ) {
@@ -325,21 +366,77 @@ async function auditSuppressed(
   });
 }
 
+function consentInput(request: MailRefusal) {
+  return {
+    tenantId: request.tenantId,
+    email: request.recipient.email,
+    donorId: request.recipient.donorId,
+    ...(request.recipient.kind === "typed"
+      ? { everyDonorAtAddress: true }
+      : {}),
+  };
+}
+
+function refusalDigest(refusal: MailRefusal) {
+  return sha256(
+    canonical({
+      refusal: true,
+      purpose: refusal.purpose,
+      source: refusal.source,
+      recipient: { kind: refusal.recipient.kind, id: refusal.recipient.id },
+    }),
+  );
+}
+
+export async function refuseMail(
+  client: MailRpcClient,
+  refusal: MailRefusal,
+  deps: MailDependencies,
+): Promise<MailOutcome | null> {
+  if (!isBareMailbox(refusal.recipient.email)) return unaddressable();
+  const now = deps.now?.() ?? new Date();
+  const consent = await deps.evaluateConsent(consentInput(refusal));
+  if (consent.allowed) return null;
+  const opened = await call(client, "mail_delivery_open", {
+    p_tenant_id: refusal.tenantId,
+    p_request: {
+      purpose: refusal.purpose,
+      submission_key: refusal.submissionKey,
+      source_kind: refusal.source.kind,
+      source_id: refusal.source.id,
+      staged_gift_id: refusal.stagedGiftId,
+      recipient_kind: refusal.recipient.kind,
+      recipient_id: refusal.recipient.id,
+      follow_up: false,
+      resend_of: null,
+      consent,
+      sender_ready: false,
+      requested_at: now.toISOString(),
+      request_digest: refusalDigest(refusal),
+      metadata: refusal.metadata,
+      message_type: "transactional",
+      template_id: null,
+      template_version_id: null,
+      artifact_id: null,
+      refusal_message: null,
+    },
+  });
+  const created = opened.created === true;
+  if (created && asString(opened.status) === "suppressed") {
+    await auditSuppressed(deps, refusal, consent, asString(opened.id));
+  }
+  return outcomeOf(opened, consent, { created, called: false });
+}
+
 export async function deliverMail(
   client: MailRpcClient,
   submission: MailSubmission,
   deps: MailDependencies,
 ): Promise<MailOutcome> {
+  if (!isBareMailbox(submission.recipient.email)) return unaddressable();
   const now = deps.now?.() ?? new Date();
   const sender = await deps.readSender(submission.tenantId);
-  const consent = await deps.evaluateConsent({
-    tenantId: submission.tenantId,
-    email: submission.recipient.email,
-    donorId: submission.recipient.donorId,
-    ...(submission.recipient.kind === "typed"
-      ? { everyDonorAtAddress: true }
-      : {}),
-  });
+  const consent = await deps.evaluateConsent(consentInput(submission));
   if (submission.beforeOpen && !(await submission.beforeOpen())) {
     return {
       recordId: "",

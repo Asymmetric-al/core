@@ -38,6 +38,15 @@ const holdsQuote = (text, quote) =>
 
 const citedPath = (source) => source.split(" § ")[0].split("#")[0];
 
+export const isPlainRepositoryPath = (file) =>
+  file !== "" &&
+  !file.includes("\\") &&
+  !path.posix.isAbsolute(file) &&
+  !/^[A-Za-z]:/.test(file) &&
+  file !== ".." &&
+  !file.startsWith("../") &&
+  path.posix.normalize(file) === file;
+
 export function parseCitations(authority) {
   return authority
     .split("\n")
@@ -111,9 +120,11 @@ export async function citationProblems(root, citation) {
     const recorded =
       /^https:\/\/\S+$/.test(record) ||
       /^#\d+$/.test(record) ||
-      existsSync(path.join(root, record));
+      (isPlainRepositoryPath(record) && existsSync(path.join(root, record)));
     return recorded ? [] : [DECISION_FORM];
   }
+  if (!isPlainRepositoryPath(citation.path))
+    return [`cite a file by its plain repository path: ${citation.path}`];
   if (citation.path.startsWith("openspec/changes/"))
     return [`proposed text is not authority: ${citation.path}`];
   if (!existsSync(path.join(root, citation.path)))
