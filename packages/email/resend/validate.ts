@@ -553,7 +553,7 @@ export async function validateResendApiKey(
         warnings.push({
           code: "RESTRICTED_API_KEY",
           message:
-            "This API key cannot list domains. Sending can still work if the key has send permission and the default from-address domain is verified.",
+            "This API key cannot list domains. Sending can still work if the key has send permission and the default from-address domain is verified. Replies are not routed to this organization until the domain is checked with a key that can list domains.",
           severity: "warning",
           helpUrl: DELIVERABILITY_HELP_URLS.API_KEY,
         });

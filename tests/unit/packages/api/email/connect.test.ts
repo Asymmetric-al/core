@@ -136,6 +136,72 @@ describe("api/email/connect", () => {
     );
   });
 
+  it.each([
+    [
+      "the sender domain itself is listed as verified with the organization's key",
+      "Team@Example.COM",
+      verifiedResendValidationResult(),
+      "example.com",
+    ],
+    [
+      "the key cannot list domains",
+      "team@example.com",
+      verifiedResendValidationResult({
+        senderIdentities: [],
+        domainAuthentication: [],
+        deliverabilityScore: 40,
+        warnings: [
+          {
+            code: "RESTRICTED_API_KEY",
+            severity: "warning",
+            message: "This API key cannot list domains.",
+          },
+        ],
+      }),
+      null,
+    ],
+    [
+      "only a parent of the sender domain is verified",
+      "team@mail.example.com",
+      verifiedResendValidationResult(),
+      null,
+    ],
+    [
+      "the sender domain is listed but not verified",
+      "team@example.com",
+      verifiedResendValidationResult({
+        domainAuthentication: [
+          {
+            ...verifiedResendValidationResult().domainAuthentication![0]!,
+            valid: false,
+          },
+        ],
+      }),
+      null,
+    ],
+  ])(
+    "AL-2681 P3b-2b fix 4: connecting stores the inbound proof only when %s",
+    async (_case, defaultFromEmail, validation, proven) => {
+      validateResendApiKeyMock.mockResolvedValueOnce(validation);
+      encryptResendApiKeyMock.mockReturnValueOnce("encrypted-key");
+      upsertTenantEmailSettingsMock.mockResolvedValueOnce({});
+
+      const response = await POST(
+        createPostRequest({
+          apiKey: "re_live_1234",
+          defaultFromEmail,
+          defaultFromName: "From Team",
+        }),
+      );
+
+      expect(upsertTenantEmailSettingsMock).toHaveBeenCalledTimes(1);
+      expect(upsertTenantEmailSettingsMock).toHaveBeenCalledWith(
+        expect.objectContaining({ inboundDomainProven: proven }),
+      );
+      expect(response.status).toBeLessThan(500);
+    },
+  );
+
   it("hydrates disconnected state when settings do not exist", async () => {
     readTenantEmailSettingsMock.mockResolvedValueOnce(null);
 
