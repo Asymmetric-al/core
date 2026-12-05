@@ -75,7 +75,10 @@ describe("Mission Control payment accounts screen", () => {
       .mockResolvedValueOnce(
         new Response(
           JSON.stringify({
+            tenantId: "00000000-0000-0000-0000-000000000001",
             livemode: false,
+            liveModeRefused: false,
+            requestId: "req-accounts",
             configured: true,
             legalEntities: [entityA],
           }),
@@ -85,13 +88,14 @@ describe("Mission Control payment accounts screen", () => {
       .mockResolvedValueOnce(
         new Response(
           JSON.stringify({
-            binding: {
-              binding_id: "00000000-0000-0000-0000-000000000099",
-              version: 1,
-              status: "pending",
+            intent: {
+              id: "00000000-0000-0000-0000-000000000099",
+              replayed: false,
             },
+            providerAccountId: "acct_test123",
             onboardingUrl: "https://connect.stripe.com/setup/test-link",
             expiresAt: 1893456000,
+            requestId: "req-onboarding",
           }),
           { status: 201, headers: { "content-type": "application/json" } },
         ),
@@ -142,7 +146,10 @@ describe("Mission Control payment accounts screen", () => {
     mocks.ownApiFetch.mockResolvedValueOnce(
       new Response(
         JSON.stringify({
+          tenantId: "00000000-0000-0000-0000-000000000001",
           livemode: false,
+          liveModeRefused: false,
+          requestId: "req-accounts",
           configured: true,
           legalEntities: [
             {
@@ -178,7 +185,10 @@ describe("Mission Control payment accounts screen", () => {
     mocks.ownApiFetch.mockResolvedValueOnce(
       new Response(
         JSON.stringify({
+          tenantId: "00000000-0000-0000-0000-000000000001",
           livemode: false,
+          liveModeRefused: false,
+          requestId: "req-accounts",
           configured: false,
           legalEntities: [entityA],
         }),
@@ -198,7 +208,10 @@ describe("Mission Control payment accounts screen", () => {
     mocks.ownApiFetch.mockResolvedValueOnce(
       new Response(
         JSON.stringify({
+          tenantId: "00000000-0000-0000-0000-000000000001",
           livemode: false,
+          liveModeRefused: false,
+          requestId: "req-accounts",
           configured: true,
           legalEntities: [entityA],
         }),
@@ -218,7 +231,10 @@ describe("Mission Control payment accounts screen", () => {
       .mockResolvedValueOnce(
         new Response(
           JSON.stringify({
+            tenantId: "00000000-0000-0000-0000-000000000001",
             livemode: false,
+            liveModeRefused: false,
+            requestId: "req-accounts",
             configured: false,
             legalEntities: [{ ...entityA, tax_id: "11-1111111" }],
           }),
@@ -300,7 +316,10 @@ describe("Mission Control payment accounts screen", () => {
       .mockResolvedValueOnce(
         new Response(
           JSON.stringify({
+            tenantId: "00000000-0000-0000-0000-000000000001",
             livemode: false,
+            liveModeRefused: false,
+            requestId: "req-accounts",
             configured: true,
             legalEntities: [entityA],
           }),

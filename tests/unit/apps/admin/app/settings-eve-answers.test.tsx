@@ -236,13 +236,17 @@ describe("Eve settings read each route's answer through the route's schema (revi
       it("says an answer of the wrong shape couldn't be read, never a blank panel or a thrown render", async () => {
         answering(path, wrong);
         show(Screen);
-        expect(await screen.findByText(sentence)).toBeTruthy();
+        expect(
+          await screen.findAllByText(sentence, { exact: false }),
+        ).not.toHaveLength(0);
       });
 
       it(`says the same of an answer holding ${unknown.what} this screen does not know`, async () => {
         answering(path, unknown.body);
         show(Screen);
-        expect(await screen.findByText(sentence)).toBeTruthy();
+        expect(
+          await screen.findAllByText(sentence, { exact: false }),
+        ).not.toHaveLength(0);
       });
     },
   );

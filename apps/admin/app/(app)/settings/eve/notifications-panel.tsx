@@ -1,7 +1,7 @@
 "use client";
 
+import { eveNotificationsAnswerSchema } from "@asym/api/eve/notifications/answer";
 import { backgroundApiFetch, ownApiFetch } from "@asym/database/own-api";
-import { readJsonBody } from "@asym/lib/http/fetch-result";
 import { Alert, AlertDescription } from "@asym/ui/components/shadcn/alert";
 import { Badge } from "@asym/ui/components/shadcn/badge";
 import { Button } from "@asym/ui/components/shadcn/button";
@@ -18,14 +18,16 @@ import { BellRing } from "lucide-react";
 
 import { EveSectionEmpty, formatStatusLabel } from "./section-states";
 
-import type {
-  EveNotificationAdminView,
-  EveNotificationChannel,
-} from "@asym/api/eve/notifications";
+import type { EveNotificationChannel } from "@asym/api/eve/notifications";
+import type { EveNotificationsAnswer } from "@asym/api/eve/notifications/answer";
 
-interface NotificationResponse extends EveNotificationAdminView {
-  requestId: string;
-}
+import {
+  readRouteAnswer,
+  UNREAD_CHANGE,
+  unreadAnswer,
+} from "@/features/mission-control/route-answer";
+
+type NotificationResponse = EveNotificationsAnswer;
 
 const QUERY_KEY = ["admin", "eve", "notifications"] as const;
 
@@ -36,8 +38,10 @@ async function loadNotifications(
     credentials: "same-origin",
     headers: { accept: "application/json" },
   });
-  if (!response.ok) throw new Error("Could not load Eve notifications.");
-  return (await response.json()) as NotificationResponse;
+  return readRouteAnswer(response, eveNotificationsAnswerSchema, {
+    refused: "Could not load Eve notifications.",
+    unread: unreadAnswer("Eve notifications"),
+  });
 }
 
 async function updateChannel(input: {
@@ -51,13 +55,10 @@ async function updateChannel(input: {
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ kind: "channel", ...input }),
   });
-  const { ok, body } = await readJsonBody<
-    NotificationResponse | { error?: string }
-  >(response);
-  if (!ok) {
-    throw new Error(body && "error" in body ? body.error : "Update failed.");
-  }
-  return body as NotificationResponse;
+  return readRouteAnswer(response, eveNotificationsAnswerSchema, {
+    refused: "Update failed.",
+    unread: UNREAD_CHANGE,
+  });
 }
 
 async function updateRecipient(input: {
@@ -71,13 +72,10 @@ async function updateRecipient(input: {
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ kind: "recipient", ...input }),
   });
-  const { ok, body } = await readJsonBody<
-    NotificationResponse | { error?: string }
-  >(response);
-  if (!ok) {
-    throw new Error(body && "error" in body ? body.error : "Update failed.");
-  }
-  return body as NotificationResponse;
+  return readRouteAnswer(response, eveNotificationsAnswerSchema, {
+    refused: "Update failed.",
+    unread: UNREAD_CHANGE,
+  });
 }
 
 export function EveNotificationsPanel() {

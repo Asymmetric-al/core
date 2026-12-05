@@ -73,7 +73,9 @@ describe("staff-directory", () => {
         users: [
           {
             id: "person-1",
+            user_id: "person-1",
             membership_id: "mem-staff",
+            tenant_id: "tenant-1",
             display_name: "Alex Dual",
             email: "alex@example.org",
             role: "staff",
@@ -83,7 +85,9 @@ describe("staff-directory", () => {
           },
           {
             id: "person-1",
+            user_id: "person-1",
             membership_id: "mem-missionary",
+            tenant_id: "tenant-1",
             display_name: "Alex Dual",
             email: "alex@example.org",
             role: "missionary",
@@ -93,7 +97,9 @@ describe("staff-directory", () => {
           },
           {
             id: "donor-1",
+            user_id: "donor-1",
             membership_id: "mem-donor",
+            tenant_id: "tenant-1",
             display_name: "Dana Donor",
             email: "dana@example.org",
             role: "donor",

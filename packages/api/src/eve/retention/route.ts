@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 
+import { type EveRetentionAnswer } from "./answer";
 import {
   clearEveRetentionHold,
   createEveReplayDownload,
@@ -22,7 +23,7 @@ export const GET = withPlatformOperation(
           ownerProfileId: auth.profileId,
         })),
         requestId,
-      });
+      } satisfies EveRetentionAnswer);
     } catch (error) {
       return toErrorResponse(error, "Failed to load Eve retention.", requestId);
     }

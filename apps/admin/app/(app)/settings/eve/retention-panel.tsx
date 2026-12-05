@@ -1,7 +1,9 @@
 "use client";
 
+import { eveRetentionAnswerSchema } from "@asym/api/eve/retention/answer";
 import { ownApiFetch } from "@asym/database/own-api";
 import { useLocaleFormat } from "@asym/lib/hooks/use-locale-format";
+import { readErrorMessage } from "@asym/lib/http/fetch-result";
 import { Alert, AlertDescription } from "@asym/ui/components/shadcn/alert";
 import { Badge } from "@asym/ui/components/shadcn/badge";
 import { Button } from "@asym/ui/components/shadcn/button";
@@ -17,21 +19,22 @@ import { ArchiveRestore, Clock3, DatabaseZap, ShieldCheck } from "lucide-react";
 
 import { EveSectionEmpty, formatStatusLabel } from "./section-states";
 
-import type { EveRetentionAdminView } from "@asym/api/eve/retention/types";
-
-interface RetentionResponse extends EveRetentionAdminView {
-  requestId: string;
-}
+import {
+  readRouteAnswer,
+  unreadAnswer,
+} from "@/features/mission-control/route-answer";
 
 const QUERY_KEY = ["admin", "eve", "retention"] as const;
 
-async function loadRetention(): Promise<RetentionResponse> {
+async function loadRetention() {
   const response = await ownApiFetch("/api/admin/eve/retention", {
     credentials: "same-origin",
     headers: { accept: "application/json" },
   });
-  if (!response.ok) throw new Error("Could not load Eve retention state.");
-  return (await response.json()) as RetentionResponse;
+  return readRouteAnswer(response, eveRetentionAnswerSchema, {
+    refused: "Could not load Eve retention state.",
+    unread: unreadAnswer("Eve retention"),
+  });
 }
 
 async function mutateRetention(body: Record<string, unknown>) {
@@ -42,12 +45,11 @@ async function mutateRetention(body: Record<string, unknown>) {
     body: JSON.stringify(body),
   });
   if (!response.ok) {
-    const error = (await response.json().catch(() => null)) as {
-      error?: string;
-    } | null;
-    throw new Error(error?.error ?? "Could not apply the retention action.");
+    const payload: unknown = await response.json().catch(() => null);
+    throw new Error(
+      readErrorMessage(payload) ?? "Could not apply the retention action.",
+    );
   }
-  return response.json();
 }
 
 const TIMESTAMP_FORMAT: Intl.DateTimeFormatOptions = {

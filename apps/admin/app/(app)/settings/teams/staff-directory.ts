@@ -1,3 +1,4 @@
+import { directoryUsersAnswerSchema } from "@asym/api/admin/users-answer";
 import { ownApiFetch } from "@asym/database/own-api";
 
 export type StaffSubroleValue =
@@ -114,16 +115,15 @@ export async function loadStaffAccounts(
       headers: { Accept: "application/json" },
     });
     if (!response.ok) throw new Error("Could not load members.");
-    const payload = (await response.json()) as { users?: StaffAccount[] };
-    if (!Array.isArray(payload.users)) {
-      throw new Error("Could not load members.");
-    }
-    accounts.push(
-      ...payload.users.filter((account) =>
-        DISPLAYED_MEMBER_ROLES.has(account.role),
-      ),
+    const parsed = directoryUsersAnswerSchema.safeParse(
+      await response.json().catch(() => null),
     );
-    if (payload.users.length < 100) break;
+    if (!parsed.success) throw new Error("Could not load members.");
+    const { users } = parsed.data;
+    accounts.push(
+      ...users.filter((account) => DISPLAYED_MEMBER_ROLES.has(account.role)),
+    );
+    if (users.length < 100) break;
   }
   return [
     ...new Map(

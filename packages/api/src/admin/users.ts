@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 
+import { type DirectoryUsersAnswer } from "./users-answer";
 import { adminUsersListQuerySchema } from "../schemas/admin";
 import { withOperation } from "../shared/with-operation";
 
@@ -63,7 +64,8 @@ export const GET = withOperation(
     const { limit, offset, role } = parsed.data;
 
     const filters = roleLabelFilters(role);
-    if (!filters) return NextResponse.json({ users: [] });
+    if (!filters)
+      return NextResponse.json({ users: [] } satisfies DirectoryUsersAnswer);
 
     // Every request of the session client carries the resolved tenant and
     // assignment (WP2b, AL-2675), so the directory reads the row the
@@ -98,7 +100,7 @@ export const GET = withOperation(
         is_tenant_admin: row.is_tenant_admin,
         updated_at: row.updated_at,
       })),
-    });
+    } satisfies DirectoryUsersAnswer);
   },
   { roleClasses: ["staff"] },
 );

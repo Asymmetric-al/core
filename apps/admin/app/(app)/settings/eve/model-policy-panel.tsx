@@ -5,6 +5,7 @@ import {
   eveModelPolicyActions,
   eveModelPolicyDocumentSchema,
 } from "@asym/api/eve/model-policy";
+import { eveModelPolicyAnswerSchema } from "@asym/api/eve/model-policy/answer";
 import { backgroundApiFetch, ownApiFetch } from "@asym/database/own-api";
 import {
   Alert,
@@ -61,14 +62,19 @@ import { useRef, useState } from "react";
 
 import { EveUnavailableSections, useEveSectionReady } from "./section-states";
 
+import type { EveModelPolicyAnswer } from "@asym/api/eve/model-policy/answer";
 import type {
   EveModelPolicyAdminView,
   EveModelPolicyRecord,
 } from "@asym/api/eve/model-policy/types";
 
-interface EveModelPolicyResponse extends EveModelPolicyAdminView {
-  requestId: string;
-}
+import {
+  readRouteAnswer,
+  UNREAD_CHANGE,
+  unreadAnswer,
+} from "@/features/mission-control/route-answer";
+
+type EveModelPolicyResponse = EveModelPolicyAnswer;
 
 type EveModelPolicyMutation =
   | { method: "POST"; body: { policy: unknown } }
@@ -105,13 +111,10 @@ async function loadEveModelPolicy(
     credentials: "same-origin",
     headers: { accept: "application/json" },
   });
-  if (!response.ok) {
-    const body = (await response.json().catch(() => null)) as {
-      error?: string;
-    } | null;
-    throw new Error(body?.error ?? "Could not load Eve model policy.");
-  }
-  return (await response.json()) as EveModelPolicyResponse;
+  return readRouteAnswer(response, eveModelPolicyAnswerSchema, {
+    refused: "Could not load Eve model policy.",
+    unread: unreadAnswer("Eve model policy"),
+  });
 }
 
 async function mutateEveModelPolicy(
@@ -126,13 +129,10 @@ async function mutateEveModelPolicy(
     },
     body: JSON.stringify(mutation.body),
   });
-  if (!response.ok) {
-    const body = (await response.json().catch(() => null)) as {
-      error?: string;
-    } | null;
-    throw new Error(body?.error ?? "Could not update Eve model policy.");
-  }
-  return (await response.json()) as EveModelPolicyResponse;
+  return readRouteAnswer(response, eveModelPolicyAnswerSchema, {
+    refused: "Could not update Eve model policy.",
+    unread: UNREAD_CHANGE,
+  });
 }
 
 export function EveModelPolicyReadiness({

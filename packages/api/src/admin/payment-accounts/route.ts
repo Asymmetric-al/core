@@ -2,6 +2,10 @@ import { serverEnv } from "@asym/env";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
+import {
+  type PaymentAccountsAnswer,
+  type PaymentOnboardingAnswer,
+} from "./answer";
 import { databaseStaffRefusal } from "../../identity/staff-refusal";
 import { ensureJsonBody, toErrorResponse } from "../../shared/http-errors";
 import { withOperation } from "../../shared/with-operation";
@@ -232,7 +236,7 @@ export function createPaymentAccountsHandlers(
           liveModeRefused: keyState.kind === "live_refused",
           legalEntities,
           requestId,
-        });
+        } satisfies PaymentAccountsAnswer);
       } catch (error) {
         return toErrorResponse(
           error,
@@ -407,7 +411,7 @@ export function createPaymentAccountsHandlers(
             onboardingUrl: link.url,
             expiresAt: link.expiresAt,
             requestId,
-          },
+          } satisfies PaymentOnboardingAnswer,
           { status: intent.replayed ? 200 : 201 },
         );
       } catch (error) {

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 
+import { type EveGovernanceAnswer, type EveKillSwitchAnswer } from "./answer";
 import { eveKillSwitchMutationSchema, setEveKillSwitch } from "./control";
 import { loadEveGovernanceAdminView } from "./store";
 import { ensureJsonBody, toErrorResponse } from "../../shared/http-errors";
@@ -23,7 +24,11 @@ export const GET = withPlatformOperation(
           tenantId: auth.tenantId,
         }),
       ]);
-      return NextResponse.json({ ...governance, auditHistory, requestId });
+      return NextResponse.json({
+        ...governance,
+        auditHistory,
+        requestId,
+      } satisfies EveGovernanceAnswer);
     } catch (error) {
       return toErrorResponse(
         error,
@@ -105,7 +110,7 @@ export const PATCH = withPlatformOperation(
         auditHistory,
         mutation,
         requestId,
-      });
+      } satisfies EveKillSwitchAnswer);
     } catch (error) {
       return toErrorResponse(
         error,
