@@ -6,8 +6,9 @@ disabled and paused, and Eve's global release switch remains authoritative.
 
 ## Configuration
 
-1. Apply the Supabase migration and verify the `notification_record` retention
-   category, service-only RLS, and claim/complete functions.
+1. Apply the Supabase migrations and verify the `notification_record`
+   retention category, service-only RLS, and the guarded notification
+   commands (`20261222010000`).
 2. Configure tenant Resend settings through the existing server-side email
    connection flow. Never put a Resend key in browser configuration.
 3. Add `EVE_DISCORD_WEBHOOK_URL` only to the Eve runtime environment. Use an
@@ -24,7 +25,15 @@ disabled and paused, and Eve's global release switch remains authoritative.
 - Inspect delivery state and #419 audit events in Mission Control. Stored
   provider outcomes are classifications only; no response body is retained.
 - Retryable failures use exponential backoff and stop after three attempts or
-  envelope expiry. A one-minute static Eve schedule claims due rows atomically.
+  envelope expiry. A one-minute static Eve schedule lists the due records of
+  every organization and claims each one once, through the record itself.
+- `EVE_GITHUB_TENANT_ID` only turns the sweep on. Each record is served under
+  its own organization: that organization's channel settings, session and
+  audit identity. An organization gets a delivery only from a record of its
+  own, with its own channel enabled and not paused.
+- The retention run removes expired records one per call within a time
+  budget, reports how many it listed, expired and left, and writes one
+  `records.expired` lifecycle row per record in the record's organization.
 
 ## Rollback
 
