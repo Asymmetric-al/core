@@ -602,9 +602,12 @@ function PendingApprovalsSection({
         ) : (
           <ul className="divide-y">
             {query.data?.approvals.map((approval) => {
-              const actionLabel =
-                ACTION_LABELS[approval.actionId as EvePolicyActionId] ??
-                approval.actionId;
+              const actionLabel = Object.hasOwn(
+                ACTION_LABELS,
+                approval.actionId,
+              )
+                ? ACTION_LABELS[approval.actionId as EvePolicyActionId]
+                : approval.actionId;
               return (
                 <li
                   key={approval.id}
