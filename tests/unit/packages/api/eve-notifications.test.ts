@@ -416,18 +416,21 @@ describe("Eve operator notifications", () => {
     }
   });
 
-  function discordDelivery(deliveryWindow?: {
-    secondsLeft: number;
-    measuredFromMs: number;
-  }) {
+  function discordDelivery(
+    deliveryWindow?: {
+      secondsLeft: number;
+      measuredFromMs: number;
+    },
+    tenantId = TENANT_ID,
+  ) {
     vi.stubEnv(
       "EVE_DISCORD_WEBHOOK_URL",
       "https://discord.com/api/webhooks/123/notification-test",
     );
-    vi.stubEnv("EVE_GITHUB_TENANT_ID", TENANT_ID);
+    vi.stubEnv("EVE_GITHUB_TENANT_ID", tenantId);
     const insertAudit = vi.fn().mockResolvedValue({ error: null });
     const rpc = vi.fn(async (_name: string, args: Record<string, unknown>) => ({
-      data: { tenant_id: TENANT_ID, notification_id: args.p_notification_id },
+      data: { tenant_id: tenantId, notification_id: args.p_notification_id },
       error: null,
     }));
     const fetchDiscord = vi.fn();
@@ -445,7 +448,7 @@ describe("Eve operator notifications", () => {
         config: {
           ...createEveNotificationChannelDefaults({
             policyVersion: 7,
-            tenantId: TENANT_ID,
+            tenantId: tenantId,
           })[1]!,
           enabled: true,
           paused: false,
@@ -456,11 +459,11 @@ describe("Eve operator notifications", () => {
           initiatorId: recordId,
           initiatorType: "schedule",
           serviceId: "eve-notification-delivery",
-          tenantId: TENANT_ID,
+          tenantId: tenantId,
         }),
         record: {
           id: recordId,
-          tenantId: TENANT_ID,
+          tenantId: tenantId,
           channel: "discord",
           destinationClass: "discord:ops-primary",
           envelope,
@@ -574,6 +577,28 @@ describe("Eve operator notifications", () => {
     expect(JSON.stringify(run.insertAudit.mock.calls.at(-1)![0])).toContain(
       "notification_expired",
     );
+  });
+
+  it("late item 2: any spelling of EVE_GITHUB_TENANT_ID that turns the sweep on names the same organization for the Discord check: an uppercase id with spaces posts that organization's record", async () => {
+    const tenant = "abcdef12-3456-4abc-8def-abcdefabcdef";
+    const run = discordDelivery(
+      { secondsLeft: 600, measuredFromMs: performance.now() },
+      tenant,
+    );
+    vi.stubEnv("EVE_GITHUB_TENANT_ID", ` ${tenant.toUpperCase()} `);
+    run.fetchDiscord.mockResolvedValue(
+      new Response(JSON.stringify({ id: "provider-message" }), {
+        headers: { "content-type": "application/json" },
+        status: 200,
+      }),
+    );
+
+    await run.deliver();
+
+    expect(run.fetchDiscord).toHaveBeenCalledTimes(1);
+    expect(run.rpc.mock.calls.at(-1)![1]).toMatchObject({
+      p_status: "delivered",
+    });
   });
 
   it("item 5: a record whose time left was never answered is not sent and not completed", async () => {
