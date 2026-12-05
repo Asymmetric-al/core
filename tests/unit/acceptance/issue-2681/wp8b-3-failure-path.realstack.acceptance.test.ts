@@ -94,6 +94,7 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     async function committedGift(amount: number) {
+      await db.query("BEGIN");
       const fx = await seedTwoTenants(db);
       await db.query(
         "UPDATE public.legal_entities SET tax_id = $2 WHERE id = $1",
@@ -101,7 +102,6 @@ describe.skipIf(!ADMIN_URL)(
       );
       const adminA = await staff(db, fx.A, "admin");
       const financeA = await staff(db, fx.A, "finance");
-      await db.query("BEGIN");
       outcomeOf(
         await asCaller(
           db,
@@ -114,8 +114,10 @@ describe.skipIf(!ADMIN_URL)(
       await pay(db, intake);
       await role(db, null);
       for (const statement of GUARD_TEST_REVOKES) await db.query(statement);
+      const id = (await giftOf(db, intake.donationId))?.id;
+      if (typeof id !== "string")
+        throw new Error("Fixture did not stage a gift");
       await db.query("COMMIT");
-      const id = (await giftOf(db, intake.donationId))!.id as string;
       return { fx, financeA, id, donation: intake.donationId as string };
     }
 
