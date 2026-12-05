@@ -620,4 +620,52 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
       await db.query("ROLLBACK");
     }
   });
+  it("the scrub leaves a diagnostic reclassified between discovery and lock", async () => {
+    const { s, id } = await receipt();
+    const locker = new pg.Client({ connectionString: ADMIN_URL });
+    const scrubber = new pg.Client({ connectionString: ADMIN_URL });
+    await locker.connect();
+    await scrubber.connect();
+    let scrubbing: Promise<pg.QueryResult> | undefined;
+    try {
+      await db.query(
+        "UPDATE public.email_send_logs SET error_code='email.bounced', error_message='550 legacy text' WHERE id=$1",
+        [id],
+      );
+      const pid = (await scrubber.query("SELECT pg_backend_pid() AS pid"))
+        .rows[0].pid;
+      const blocker = (await locker.query("SELECT pg_backend_pid() AS pid"))
+        .rows[0].pid;
+      await locker.query("BEGIN");
+      await locker.query("LOCK TABLE public.email_send_logs IN SHARE MODE");
+      await locker.query(
+        "UPDATE public.email_send_logs SET error_code='manual_review',error_message='staff diagnostic' WHERE id=$1",
+        [id],
+      );
+      scrubbing = scrubber.query("SELECT private.mail_addresses_scrub(1,15)");
+      void scrubbing.catch(() => undefined);
+      let waiting = false;
+      for (let attempt = 0; attempt < 150 && !waiting; attempt++) {
+        waiting = (
+          await db.query("SELECT $1 = ANY(pg_blocking_pids($2)) AS blocked", [
+            blocker,
+            pid,
+          ])
+        ).rows[0].blocked;
+        if (!waiting) await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      expect(waiting).toBe(true);
+      await locker.query("COMMIT");
+      await scrubbing;
+      expect((await recordsOf(db, s.tenant))[0]).toMatchObject({
+        error_code: "manual_review",
+        error_message: "staff diagnostic",
+      });
+    } finally {
+      await locker.query("ROLLBACK");
+      await scrubbing?.catch(() => undefined);
+      await locker.end();
+      await scrubber.end();
+    }
+  });
 });
