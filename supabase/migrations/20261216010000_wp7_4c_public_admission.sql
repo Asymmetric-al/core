@@ -47,13 +47,50 @@
 -- Locks: CREATE FUNCTION and CREATE OR REPLACE FUNCTION; the field-policy
 -- step updates fifteen rows of public.field_policies (ROW EXCLUSIVE); the
 -- count reads public.site_release_heads once (ACCESS SHARE).
--- The way back (no rollback file ships; turn PUBLIC_RELEASES_ENABLED off
--- first, then run by hand):
+-- The function is callable by anyone with the publishable key from the
+-- moment this migration commits, whatever PUBLIC_RELEASES_ENABLED says; the
+-- reload after COMMIT makes the Data API see it at once.
+--
+-- The way back (no rollback file ships), in this order:
+-- 1. Deploy the donor app with PUBLIC_RELEASES_ENABLED unset or false and
+--    see it answer on an organization's name: a page and /privacy answer as
+--    before, by the verified-name lookup, with no admission read.
+-- 2. The drops, by hand, in one transaction (BEGIN; SET LOCAL lock_timeout
+--    = '5s'; ... COMMIT; then SELECT pg_notify('pgrst', 'reload schema');):
 --   DROP FUNCTION public.admit_public_request(text, text);
 --   DROP FUNCTION private.site_release_servable(uuid, uuid[], uuid[], text);
---   then re-create private.normalize_site_page_path(TEXT) as
---   20261202011100_wp7_3_publish_commands.sql defines it, with CREATE OR
---   REPLACE FUNCTION.
+--    re-create private.normalize_site_page_path(TEXT) as
+--    20261202011100_wp7_3_publish_commands.sql defines it, with CREATE OR
+--    REPLACE FUNCTION and its grants as that file restates them; and
+--      UPDATE public.field_policies
+--         SET sensitivity_category = 'internal',
+--             visible = (surface = 'mission_control')
+--       WHERE tenant_id IS NULL
+--         AND (record_type, field_key) IN (('site_releases', 'id'),
+--             ('site_releases', 'reach'), ('site_release_heads', 'release_id'));
+--    The repository does not change: step 3 sets those rows again.
+--    The drops leave the ledger row: supabase_migrations.schema_migrations
+--    still records 20261216010000. From here until step 3's dispatch,
+--    releases and preview rebuilds of that environment stay paused: a
+--    release would skip the recorded file and its catalog comparison with
+--    the CI replay would stop it (scripts/release/release-database.mjs,
+--    db push then the catalog gates).
+-- 3. Apply it again as docs/ops/release-job.md, "Applying it again after a
+--    rollback", does, once the cause is fixed: (a) read recorded (the ledger
+--    holds 20261216010000), applied (to_regprocedure(
+--    'public.admit_public_request(text,text)') is not null) and newest (it
+--    is the ledger's highest version). recorded t, applied f, newest t: go
+--    on. Both t: it is in place; stop. newest f: stop and remove nothing;
+--    the release job refuses a pending migration dated at or before the
+--    head as out of order. (b) Only while it is the newest:
+--    SUPABASE_CLI_FORCE_PINNED=1 bun run supabase -- migration repair
+--    --status reverted 20261216010000 --db-url "$DB" --yes, then see
+--    recorded and applied both f. (c) Dispatch Release for that
+--    environment: its db push applies this same file again, as a pending
+--    migration newer than the head, and the catalog gates compare it with
+--    the replay. The ledger row is removed by that repair alone, never in
+--    the drops' transaction, and the file is applied again forward as it
+--    is; this is the path the release job's checks accept.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
@@ -271,3 +308,4 @@ END
 $count$;
 
 COMMIT;
+SELECT pg_notify('pgrst', 'reload schema');
