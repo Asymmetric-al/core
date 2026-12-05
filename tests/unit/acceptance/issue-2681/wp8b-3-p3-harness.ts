@@ -243,15 +243,29 @@ export function serviceClient(url: string) {
         : value,
     );
     try {
-      const data = await run(
-        async (c) =>
+      const data = await run(async (c) => {
+        const setReturning = (
+          await c.query(
+            "SELECT bool_or(p.proretset) AS set FROM pg_catalog.pg_proc AS p JOIN pg_catalog.pg_namespace AS n ON n.oid = p.pronamespace WHERE n.nspname = 'public' AND p.proname = $1",
+            [name],
+          )
+        ).rows[0]?.set as boolean | null;
+        if (setReturning)
+          return (
+            await c.query(
+              `SELECT * FROM public.${ident(name)}(${args})`,
+              values,
+            )
+          ).rows;
+        return (
           (
             await c.query(
               `SELECT public.${ident(name)}(${args}) AS res`,
               values,
             )
-          ).rows[0]?.res ?? null,
-      );
+          ).rows[0]?.res ?? null
+        );
+      });
       return { data, error: null };
     } catch (error) {
       return { data: null, error: errorOf(error) };

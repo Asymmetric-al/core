@@ -184,7 +184,7 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     it("the configured organization's Discord record goes out on the webhook, each organization's email goes out with its own sender, key and recipient, each session and audit row is stored in the record's organization; an organization with no enabled channel gets nothing and its records, more than the list holds, do not hold up the others; a record past its deadline is never sent", async () => {
-      const a = await org("Sweep A", { maxAttempts: 3, policyVersion: 11 });
+      const a = await org("Sweep A", { maxAttempts: 3 });
       vi.stubEnv("EVE_GITHUB_TENANT_ID", a.tenant);
       const mailA = await mailOrg("MailA");
       const mailB = await mailOrg("MailB");
