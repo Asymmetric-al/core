@@ -281,6 +281,21 @@ describe("Eve notification runtime sweep", () => {
     }
   });
 
+  it("late item 4: a claim refusal of the whole run ends the sweep with its cause, after the records already claimed are served", async () => {
+    mocks.claimDueRecords.mockResolvedValueOnce({
+      records: [notificationRecord("22222222-2222-4222-8222-222222222222")],
+      failed: [],
+      skipped: 0,
+      refusal: "permission denied for function claim_eve_notification_record",
+    });
+    mocks.deliverRecord.mockClear();
+
+    await expect(runEveNotificationSweep()).rejects.toThrow(
+      "permission denied for function claim_eve_notification_record",
+    );
+    expect(mocks.deliverRecord).toHaveBeenCalledTimes(1);
+  });
+
   it("stays off without EVE_GITHUB_TENANT_ID and claims nothing", async () => {
     delete process.env.EVE_GITHUB_TENANT_ID;
     mocks.claimDueRecords.mockClear();

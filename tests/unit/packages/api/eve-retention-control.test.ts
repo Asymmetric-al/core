@@ -285,7 +285,13 @@ describe("Eve retention controls", () => {
         return { data: null, error: { message: `unexpected ${name}` } };
       const value = answer(args);
       return value instanceof Error
-        ? { data: null, error: { message: value.message } }
+        ? {
+            data: null,
+            error: {
+              message: value.message,
+              code: (value as Error & { code?: string }).code,
+            },
+          }
         : { data: value, error: null };
     });
   }
@@ -439,7 +445,7 @@ describe("Eve retention controls", () => {
     expect(result.failedSteps).toEqual([]);
   });
 
-  it("a record answered for another organization than its listed one is a failure of that record, and the run goes on", async () => {
+  it("late item 4: a record answered for another organization than its listed one ends the record step with that cause, asks no further record, and the run goes on to the next steps", async () => {
     const rpc = runRpc({
       ...quiet,
       expired_eve_retention_records: () => [
@@ -455,8 +461,36 @@ describe("Eve retention controls", () => {
 
     const result = await runWith(rpc);
 
-    expect(result.records).toMatchObject({ expired: 1, failed: 1 });
+    expect(result.records).toBeNull();
     expect(result.failedSteps).toEqual(["records"]);
+    expect(result.stepErrors.records).toContain("another organization");
+    expect(rpc).not.toHaveBeenCalledWith("expire_eve_audit_event", {
+      p_audit_event_id: "e2",
+    });
+    expect(rpc).toHaveBeenCalledWith("expire_eve_launch_manifests", {
+      p_limit: 100,
+    });
+  });
+
+  it("late item 4: the cause of a failed step is kept in the result: a notification step refused for the whole run names its refusal", async () => {
+    const rpc = runRpc({
+      ...quiet,
+      expired_eve_notification_records: () => [{ id: "n1", tenant_id: T }],
+      expire_eve_notification_record: () =>
+        Object.assign(
+          new Error(
+            "permission denied for function expire_eve_notification_record",
+          ),
+          { code: "42501" },
+        ),
+    });
+
+    const result = await runWith(rpc);
+
+    expect(result.failedSteps).toEqual(["notification_records"]);
+    expect(result.stepErrors.notification_records).toContain(
+      "permission denied",
+    );
   });
 
   it("one step's error never ends the run: when the artifact list fails, a record fails twice and the unowned step fails, the notification and launch steps still run and the result names each failed step", async () => {

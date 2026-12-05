@@ -242,6 +242,7 @@ describe("the operator-notification lane's store calls (AL-2681)", () => {
       expired: 1,
       skipped: 1,
       failed: 1,
+      failures: [{ notificationId: R2, reason: expect.stringContaining("") }],
     });
     expect(
       rpc.mock.calls
@@ -250,7 +251,7 @@ describe("the operator-notification lane's store calls (AL-2681)", () => {
     ).toEqual([R1, R1, R2, R2, R3]);
   });
 
-  it("item 4: a claim answered for another organization than the listed anchor's is not served: the record is reported as failed by the same check as the expiry, and the next record is still claimed", async () => {
+  it("late item 4: a claim answered for another organization than the listed anchor's ends the claims: nothing further is asked, and the refusal names its cause", async () => {
     const { supabaseAdmin } = client({
       due_eve_notification_records: () => [
         { id: R1, tenant_id: T1 },
@@ -277,13 +278,100 @@ describe("the operator-notification lane's store calls (AL-2681)", () => {
       supabaseAdmin,
     });
 
-    expect(result.records.map((r) => r.id)).toEqual([R2]);
-    expect(result.failed).toEqual([
-      {
-        notificationId: R1,
-        reason: "Notification claim answered for another organization.",
-      },
-    ]);
+    expect(result.records).toEqual([]);
+    expect(result.failed).toEqual([]);
+    expect(result.refusal).toBe(
+      "Notification claim answered for another organization.",
+    );
+  });
+
+  it("late item 4: a refusal of the whole run (permission denied, a function that does not exist) ends the claims after the records already claimed, with its cause, instead of being counted record by record", async () => {
+    for (const fault of [
+      { code: "42501", message: "permission denied for function claim" },
+      { code: "PGRST202", message: "Could not find the function" },
+    ]) {
+      const rpc = vi.fn(async (name: string, args: Record<string, unknown>) =>
+        name === "due_eve_notification_records"
+          ? {
+              data: [
+                { id: R1, tenant_id: T1 },
+                { id: R2, tenant_id: T1 },
+                { id: R3, tenant_id: T1 },
+              ],
+              error: null,
+            }
+          : args.p_notification_id === R1
+            ? {
+                data: {
+                  tenant_id: T1,
+                  notification_id: R1,
+                  claimed: true,
+                  record: row(R1, T1),
+                },
+                error: null,
+              }
+            : { data: null, error: fault },
+      );
+
+      const result = await claimDueEveNotificationRecords({
+        limit: 50,
+        supabaseAdmin: { rpc } as unknown as AdminSupabaseClient,
+      });
+
+      expect(result.records.map((r) => r.id)).toEqual([R1]);
+      expect(result.failed).toEqual([]);
+      expect(result.refusal).toBe(fault.message);
+      expect(
+        rpc.mock.calls.filter(
+          ([name, args]) =>
+            name === "claim_eve_notification_record" &&
+            args.p_notification_id === R3,
+        ),
+      ).toEqual([]);
+    }
+  });
+
+  it("late item 4: an expiry refused for the whole run, or answered for another organization, ends the run with its cause", async () => {
+    const refused = vi.fn(async (name: string) =>
+      name === "expired_eve_notification_records"
+        ? {
+            data: [
+              { id: R1, tenant_id: T1 },
+              { id: R2, tenant_id: T1 },
+            ],
+            error: null,
+          }
+        : {
+            data: null,
+            error: {
+              code: "42501",
+              message: "permission denied for function expire",
+            },
+          },
+    );
+    await expect(
+      expireEveNotificationRecords({
+        limit: 10,
+        supabaseAdmin: { rpc: refused } as unknown as AdminSupabaseClient,
+      }),
+    ).rejects.toThrow("permission denied for function expire");
+    expect(
+      refused.mock.calls.filter(
+        ([name]) => name === "expire_eve_notification_record",
+      ),
+    ).toHaveLength(1);
+
+    const { supabaseAdmin } = client({
+      expired_eve_notification_records: () => [{ id: R1, tenant_id: T1 }],
+      expire_eve_notification_record: () => ({
+        tenant_id: T2,
+        notification_id: R1,
+        expired: true,
+      }),
+    });
+    await expect(
+      expireEveNotificationRecords({ limit: 10, supabaseAdmin }),
+    ).rejects.toThrow("another organization");
   });
 
   it("item 5: a claim keeps the seconds the database answered as left to the delivery deadline, measured on a monotonic clock from when the answer came", async () => {
@@ -589,6 +677,7 @@ describe("the operator-notification lane's store calls (AL-2681)", () => {
       listed: 2,
       expired: 1,
       failed: 0,
+      failures: [],
       skipped: 1,
       remaining: true,
     });
