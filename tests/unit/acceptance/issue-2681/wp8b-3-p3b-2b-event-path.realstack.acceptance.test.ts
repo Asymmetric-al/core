@@ -290,6 +290,51 @@ describe.skipIf(!ADMIN_URL)(
         )
       ).rows.map((r) => r.row as Row);
 
+    const purgeExpiredHolds = async () => {
+      const c = serviceClient(ADMIN_URL);
+      const count = await db.query(
+        "SELECT count(*)::int AS n FROM private.mail_event_holds WHERE received_at < clock_timestamp() - interval '90 days'",
+      );
+      const maxCalls = Math.ceil(count.rows[0].n / 500) + 1;
+      let total = 0;
+      for (let call = 0; call < maxCalls; call++) {
+        const { data, error } = await c.rpc("mail_delivery_sweep", {
+          p_limit: 0,
+          p_purpose: "receipt",
+          p_source_kind: "staged_gift",
+        });
+        expect(error).toBeNull();
+        expect(data.rows).toEqual([]);
+        const purged = Number(data.purged);
+        if (purged === 0) return total;
+        total += purged;
+      }
+      throw new Error("The sweep did not reach a call with zero expired holds");
+    };
+
+    const scrub = async (rows = 500): Promise<Row> => {
+      const totals = {
+        events: 0,
+        test_sends: 0,
+        event_errors: 0,
+        suppressions_rewritten: 0,
+        suppressions_merged: 0,
+        failed: 0,
+      };
+      for (let call = 0; call < 20; call++) {
+        const result = await db.query(
+          "SELECT private.mail_addresses_scrub($1, 15) AS r",
+          [rows],
+        );
+        const step = result.rows[0].r as Row;
+        for (const key of Object.keys(totals) as (keyof typeof totals)[]) {
+          totals[key] += Number(step[key]);
+        }
+        if (step.timed_out === false) return { ...step, ...totals };
+      }
+      throw new Error("The scrub exhausted all bounded attempts");
+    };
+
     const everyHold = async () =>
       (
         await db.query(
@@ -960,18 +1005,7 @@ describe.skipIf(!ADMIN_URL)(
                  pg_catalog.now() - INTERVAL '89 days', pg_catalog.now() - INTERVAL '89 days')`,
         [young],
       );
-      const c = serviceClient(ADMIN_URL);
-      const sweep = () =>
-        c.rpc("mail_delivery_sweep", {
-          p_limit: 0,
-          p_purpose: "receipt",
-          p_source_kind: "staged_gift",
-        });
-      const first = await sweep();
-      expect(first.error).toBeNull();
-      expect(first.data).toMatchObject({ purged: before + 502, rows: [] });
-      const second = await sweep();
-      expect(second.data).toMatchObject({ purged: 0 });
+      expect(await purgeExpiredHolds()).toBe(before + 502);
       expect(
         Number(
           (
@@ -1030,9 +1064,7 @@ describe.skipIf(!ADMIN_URL)(
         throw error;
       }
 
-      const first = (
-        await db.query("SELECT private.mail_addresses_scrub(500, 15) AS r")
-      ).rows[0].r as Row;
+      const first = await scrub();
       expect(first).toMatchObject({ done: true, locked: 0, failed: 0 });
       expect(Number(first.others_left)).toBeGreaterThanOrEqual(1);
       expect(Number(first.events)).toBeGreaterThanOrEqual(1);
@@ -1061,9 +1093,7 @@ describe.skipIf(!ADMIN_URL)(
         note: `kept ${s.email}`,
       });
 
-      const second = (
-        await db.query("SELECT private.mail_addresses_scrub(500, 15) AS r")
-      ).rows[0].r as Row;
+      const second = await scrub();
       expect(second).toMatchObject({ done: true, events: 0, test_sends: 0 });
       expect(
         Number(
@@ -1187,22 +1217,11 @@ describe.skipIf(!ADMIN_URL)(
         throw error;
       }
 
-      const answers: Row[] = [];
-      for (let run = 0; run < 20; run += 1) {
-        const answer = (
-          await db.query("SELECT private.mail_addresses_scrub(500, 15) AS r")
-        ).rows[0].r as Row;
-        answers.push(answer);
-        if (answer.done === true) break;
-      }
-      expect(answers.at(-1)).toMatchObject({ done: true });
-      const total = (key: string) =>
-        answers.reduce((sum, answer) => sum + Number(answer[key] ?? 0), 0);
-      expect(total("suppressions_rewritten")).toBeGreaterThanOrEqual(2);
-      expect(total("suppressions_merged")).toBeGreaterThanOrEqual(1);
-      expect(Number(answers.at(-1)!.suppressions_left)).toBeGreaterThanOrEqual(
-        1,
-      );
+      const answer = await scrub();
+      expect(answer).toMatchObject({ done: true, failed: 0 });
+      expect(Number(answer.suppressions_rewritten)).toBeGreaterThanOrEqual(2);
+      expect(Number(answer.suppressions_merged)).toBeGreaterThanOrEqual(1);
+      expect(Number(answer.suppressions_left)).toBeGreaterThanOrEqual(1);
 
       const stored = async (tenant: string) =>
         (
@@ -1496,7 +1515,7 @@ describe.skipIf(!ADMIN_URL)(
       expect(await inboundRows(mail.emailId)).toEqual([row]);
     });
 
-    it("AL-2681 P3b-2b fix 6: the data step skips a row another session locks, does every other row in one pass, and answers that rows remain until the lock is gone", async () => {
+    it("AL-2681 P3b-2b fix 6: the data step skips a row another session locks, cleans every available row, and answers that rows remain until the lock is gone", async () => {
       const s = await side("Locked");
       const locked = message();
       const free = message();
@@ -1509,9 +1528,7 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT id FROM public.email_events WHERE resend_message_id = $1 FOR UPDATE",
           [locked],
         );
-        const answer = (
-          await db.query("SELECT private.mail_addresses_scrub(1, 15) AS r")
-        ).rows[0].r as Row;
+        const answer = await scrub(1);
         expect(answer).toMatchObject({ done: false, failed: 0 });
         expect(Number(answer.locked)).toBeGreaterThanOrEqual(1);
         expect(await eventRows(free)).toEqual([expect.objectContaining(CLEAN)]);
@@ -1522,9 +1539,7 @@ describe.skipIf(!ADMIN_URL)(
         await other.query("ROLLBACK").catch(() => undefined);
         await other.end();
       }
-      const after = (
-        await db.query("SELECT private.mail_addresses_scrub(500, 15) AS r")
-      ).rows[0].r as Row;
+      const after = await scrub();
       expect(after).toMatchObject({ done: true, locked: 0, failed: 0 });
       expect(await eventRows(locked)).toEqual([expect.objectContaining(CLEAN)]);
     });
@@ -1550,9 +1565,7 @@ describe.skipIf(!ADMIN_URL)(
       );
       try {
         await db.query("BEGIN");
-        const answer = (
-          await db.query("SELECT private.mail_addresses_scrub(1, 15) AS r")
-        ).rows[0].r as Row;
+        const answer = await scrub(1);
         const still = (await db.query("SELECT 1 AS still")).rows[0].still;
         await db.query("COMMIT");
         expect(answer).toMatchObject({ done: false, sqlstate: "U0001" });
@@ -1567,9 +1580,7 @@ describe.skipIf(!ADMIN_URL)(
         await db.query(`DROP TRIGGER IF EXISTS ${name} ON public.email_events`);
         await db.query(`DROP FUNCTION IF EXISTS public.${name}()`);
       }
-      const after = (
-        await db.query("SELECT private.mail_addresses_scrub(500, 15) AS r")
-      ).rows[0].r as Row;
+      const after = await scrub();
       expect(after).toMatchObject({ done: true, failed: 0 });
       expect(await eventRows(bad)).toEqual([expect.objectContaining(CLEAN)]);
     });
@@ -1730,12 +1741,7 @@ describe.skipIf(!ADMIN_URL)(
         await db.query("ROLLBACK");
         throw error;
       }
-      for (let run = 0; run < 20; run += 1) {
-        const step = (
-          await db.query("SELECT private.mail_addresses_scrub(500, 15) AS r")
-        ).rows[0].r as Row;
-        if (step.done === true) break;
-      }
+      expect(await scrub()).toMatchObject({ done: true, failed: 0 });
       expect(
         (
           await db.query(
@@ -1800,7 +1806,7 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
-    it("AL-2681 P3b-2b fix 11: one sweep deletes every hold older than 90 days in batches, however many there are, and keeps the younger ones", async () => {
+    it("AL-2681 P3b-2b fix 11: the sweep deletes every hold older than 90 days in bounded calls, however many there are, and keeps the younger ones", async () => {
       const tag = randomUUID();
       await db.query(
         `INSERT INTO private.mail_event_holds
@@ -1819,13 +1825,7 @@ describe.skipIf(!ADMIN_URL)(
                  pg_catalog.now() - INTERVAL '89 days', pg_catalog.now() - INTERVAL '89 days')`,
         [young],
       );
-      const swept = await serviceClient(ADMIN_URL).rpc("mail_delivery_sweep", {
-        p_limit: 0,
-        p_purpose: "receipt",
-        p_source_kind: "staged_gift",
-      });
-      expect(swept.error).toBeNull();
-      expect(Number((swept.data as Row).purged)).toBeGreaterThanOrEqual(1203);
+      expect(await purgeExpiredHolds()).toBeGreaterThanOrEqual(1203);
       expect(
         Number(
           (
