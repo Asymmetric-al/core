@@ -153,9 +153,15 @@ describe.skipIf(!ADMIN_URL)(
 
     afterAll(async () => {
       vi.unstubAllGlobals();
-      if (sides.length > 0) await removeMailSides(db, sides);
-      await releaseMailPart(db);
-      await db.end();
+      try {
+        if (sides.length > 0) await removeMailSides(db, sides);
+      } finally {
+        try {
+          await releaseMailPart(db);
+        } finally {
+          await db.end();
+        }
+      }
     });
 
     it("p3-webhook: a delivery and then a bounce for a record's message attach to that record in its organization; the bounce suppresses the event's one recipient and the gift stays sent (Q5); the send carried only the mark", async () => {

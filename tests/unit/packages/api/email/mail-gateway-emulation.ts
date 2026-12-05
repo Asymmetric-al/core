@@ -35,7 +35,6 @@ function answerOf(row: Row, extra: Row = {}) {
     resend_of: row.resend_of ?? null,
     request_digest: row.request_digest ?? null,
     error_code: row.error_code ?? null,
-    error_message: row.error_message ?? null,
     message_id: row.resend_message_id ?? null,
     requested_at: row.requested_at,
     ...extra,
@@ -243,10 +242,21 @@ async function claim(world: MailWorld, args: Row): Promise<Answer> {
   });
   if (!claimable) return unclaimed();
   const repeat = row.status === "submitting";
-  if (typeof args.p_withhold === "string") {
+  const refunded =
+    args.p_take_up === true &&
+    row.purpose === "receipt" &&
+    Boolean(row.staged_gift_id) &&
+    world.gift(row.tenant_id, row.staged_gift_id)?.status === "refunded";
+  const withhold =
+    typeof args.p_withhold === "string"
+      ? args.p_withhold
+      : refunded
+        ? "gift_refunded"
+        : null;
+  if (withhold !== null) {
     await writeLog(world, row, {
       status: repeat ? "unknown" : "not_sent",
-      error_code: args.p_withhold,
+      error_code: withhold,
       error_message: null,
     });
     const answer = unclaimed();
@@ -297,6 +307,7 @@ async function claim(world: MailWorld, args: Row): Promise<Answer> {
       status: row.status,
       repeat,
       submission_key: row.idempotency_key,
+      claimed_at: row.claimed_at,
     },
     error: null,
   };
@@ -309,6 +320,10 @@ async function settle(world: MailWorld, args: Row): Promise<Answer> {
   const row = recordOf(world, args);
   if (!row) return refuse("42501", "mail_record_not_found");
   const now = (world.now?.() ?? new Date()).toISOString();
+  const own =
+    row.status === "submitting" &&
+    typeof args.p_claimed_at === "string" &&
+    args.p_claimed_at === row.claimed_at;
   if (outcome === "sent") {
     if (row.status === "submitting" || row.status === "unknown") {
       await writeLog(world, row, {
@@ -321,7 +336,7 @@ async function settle(world: MailWorld, args: Row): Promise<Answer> {
       if (row.staged_gift_id) await writeGift(world, row, sentGift(row), false);
     }
   } else if (outcome === "failed") {
-    if (row.status === "submitting") {
+    if (own) {
       await writeLog(world, row, {
         status: "failed",
         error_code: args.p_error_code ?? null,
@@ -340,7 +355,7 @@ async function settle(world: MailWorld, args: Row): Promise<Answer> {
           true,
         );
     }
-  } else if (row.status === "submitting") {
+  } else if (own) {
     await writeLog(world, row, {
       ...(outcome === "unknown" ? { status: "unknown" } : {}),
       error_code: args.p_error_code ?? null,
@@ -389,6 +404,8 @@ export async function mailRpc(
       return settle(world, args);
     case "mail_delivery_repair":
       return repair(world, args);
+    case "normalize_email":
+      return { data: String(args.raw).trim().toLowerCase(), error: null };
     default:
       return null;
   }

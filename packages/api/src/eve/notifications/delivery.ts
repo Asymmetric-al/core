@@ -1,6 +1,13 @@
 import { sendEmail } from "@asym/email";
 
+import { evaluateEmailConsentRecord } from "../../email/consent";
 import { decryptResendApiKey } from "../../email/crypto";
+import {
+  deliverMail,
+  mailClient,
+  type MailOutcome,
+  type MailSender,
+} from "../../email/gateway";
 import {
   createEveAuditStore,
   createServiceEveAuditIdentity,
@@ -18,6 +25,7 @@ import { createEveNotificationChannelDefaults } from "./registry";
 import {
   completeEveNotificationAttempt,
   createEveNotificationRecord,
+  deferEveNotificationAttempt,
   ensureEveNotificationChannelConfigs,
   listEveNotificationRecipients,
   loadEveNotificationChannels,
@@ -40,13 +48,18 @@ interface ProviderOutcome {
   responseClass: string;
   messageId?: string;
   errorCode?: string;
+  suppressed?: true;
+  deferred?: true;
+  waitSeconds?: number;
 }
+
+const MAIL_TAKE_UP_WAIT_SECONDS = 660;
 
 export function resolveEveNotificationAttemptState(input: {
   attemptCount: number;
   maxAttempts: number;
   now: Date;
-  outcome: Pick<ProviderOutcome, "retryable" | "success">;
+  outcome: Pick<ProviderOutcome, "retryable" | "success" | "waitSeconds">;
   retryBaseSeconds: number;
 }): {
   nextAttemptAt?: string;
@@ -62,10 +75,13 @@ export function resolveEveNotificationAttemptState(input: {
       ? "retryable_failed"
       : "terminal_failed";
   if (!retryable) return { retryable, status };
+  const waitSeconds = Math.max(
+    input.retryBaseSeconds * 2 ** input.attemptCount,
+    input.outcome.waitSeconds ?? 0,
+  );
   return {
     nextAttemptAt: new Date(
-      input.now.getTime() +
-        input.retryBaseSeconds * 2 ** input.attemptCount * 1_000,
+      input.now.getTime() + waitSeconds * 1_000,
     ).toISOString(),
     retryable,
     status,
@@ -75,6 +91,7 @@ export function resolveEveNotificationAttemptState(input: {
 export interface EveNotificationDeliveryDependencies {
   sendEmail?: typeof sendEmail;
   fetchDiscord?: typeof fetch;
+  now?: () => Date;
 }
 
 function notificationIdentity(input: {
@@ -318,11 +335,145 @@ async function sendDiscordProvider(input: {
   };
 }
 
+function providerOutcomeOf(outcome: MailOutcome): ProviderOutcome {
+  const errorCode = outcome.errorCode ?? undefined;
+  switch (outcome.status) {
+    case "sent":
+    case "bounced":
+    case "complained":
+      return {
+        success: true,
+        retryable: false,
+        responseClass: "accepted",
+        messageId: outcome.messageId ?? undefined,
+      };
+    case "suppressed":
+      return {
+        success: false,
+        retryable: false,
+        suppressed: true,
+        responseClass: "consent_suppressed",
+        errorCode: errorCode ?? "consent_refused",
+      };
+    case "pending":
+    case "submitting":
+      if (outcome.status === "submitting" && !outcome.called)
+        return {
+          success: false,
+          retryable: true,
+          deferred: true,
+          responseClass: "provider_call_in_window",
+          errorCode: "provider_call_in_window",
+          waitSeconds: MAIL_TAKE_UP_WAIT_SECONDS,
+        };
+      return {
+        success: false,
+        retryable: true,
+        responseClass: "provider_unanswered",
+        errorCode: errorCode ?? "provider_unanswered",
+        waitSeconds: MAIL_TAKE_UP_WAIT_SECONDS,
+      };
+    case "failed":
+      return {
+        success: false,
+        retryable: false,
+        responseClass: "provider_rejected",
+        errorCode: errorCode ?? "resend_send_failed",
+      };
+    case "unknown":
+      return {
+        success: false,
+        retryable: false,
+        responseClass: "outcome_unknown",
+        errorCode: errorCode ?? "outcome_unknown",
+      };
+    case "not_sent":
+      return {
+        success: false,
+        retryable: false,
+        responseClass: "not_sent",
+        errorCode: errorCode ?? "not_sent",
+      };
+  }
+}
+
+export async function sendEveNotificationEmail(input: {
+  record: EveNotificationRecord;
+  recipient: EveNotificationRecipient;
+  send: typeof sendEmail;
+  sender: MailSender;
+  supabaseAdmin: AdminSupabaseClient;
+  now?: () => Date;
+}): Promise<ProviderOutcome> {
+  const rendered = renderEveEmailNotification(input.record.envelope);
+  let consentUnread = false;
+  const outcome = await deliverMail(
+    mailClient(input.supabaseAdmin),
+    {
+      tenantId: input.record.tenantId,
+      purpose: "operator_notification",
+      source: { kind: "operator_notification", id: input.record.id },
+      stagedGiftId: null,
+      recipient: {
+        kind: "profile",
+        id: input.recipient.profileId,
+        email: input.recipient.email,
+        name: input.recipient.displayName ?? null,
+        donorId: null,
+      },
+      submissionKey: input.record.idempotencyKey,
+      followUp: false,
+      metadata: {
+        source: "eve_operator_notification",
+        notificationId: input.record.id,
+      },
+      content: () => ({
+        subject: rendered.subject ?? "Eve operator notification",
+        html: rendered.html ?? `<p>${rendered.text}</p>`,
+        text: rendered.text,
+      }),
+    },
+    {
+      sendEmail: input.send,
+      readSender: async () => input.sender,
+      evaluateConsent: async (consent) => {
+        try {
+          return await evaluateEmailConsentRecord({
+            supabaseAdmin: input.supabaseAdmin,
+            tenantId: consent.tenantId,
+            email: consent.email,
+            donorId: consent.donorId,
+            hardSuppressionsOnly: true,
+            messageType: "transactional",
+          });
+        } catch (error) {
+          consentUnread = true;
+          throw error;
+        }
+      },
+      now: input.now,
+    },
+  ).catch((error: unknown) => {
+    if (consentUnread) return null;
+    throw error;
+  });
+  if (outcome === null) {
+    return {
+      success: false,
+      retryable: true,
+      responseClass: "consent_unavailable",
+      errorCode: "consent_read_failed",
+    };
+  }
+  return providerOutcomeOf(outcome);
+}
+
 async function sendEmailProvider(input: {
   record: EveNotificationRecord;
   recipient: EveNotificationRecipient;
   send: typeof sendEmail;
   supabaseAdmin: AdminSupabaseClient;
+  now: () => Date;
 }): Promise<ProviderOutcome> {
   const { data: settings, error } = await input.supabaseAdmin
     .from("tenant_email_settings")
@@ -344,48 +495,19 @@ async function sendEmailProvider(input: {
       errorCode: "resend_unavailable",
     };
   }
-  const rendered = renderEveEmailNotification(input.record.envelope);
-  const result = await input.send(
-    decryptResendApiKey(settings.resend_api_key_encrypted),
-    {
-      to: {
-        email: input.recipient.email,
-        name: input.recipient.displayName,
-      },
-      from: {
-        email: settings.default_from_email,
-        name: settings.default_from_name ?? "Asymmetric",
-      },
-      replyTo: settings.reply_to_email
-        ? { email: settings.reply_to_email }
-        : undefined,
-      subject: rendered.subject ?? "Eve operator notification",
-      html: rendered.html ?? `<p>${rendered.text}</p>`,
-      text: rendered.text,
-      idempotencyKey: input.record.idempotencyKey,
-      customArgs: {
-        source: "eve_operator_notification",
-        notificationId: input.record.id,
-      },
+  return sendEveNotificationEmail({
+    record: input.record,
+    recipient: input.recipient,
+    send: input.send,
+    sender: {
+      apiKey: decryptResendApiKey(settings.resend_api_key_encrypted),
+      fromEmail: settings.default_from_email,
+      fromName: settings.default_from_name ?? "Asymmetric",
+      replyToEmail: settings.reply_to_email ?? null,
     },
-  );
-  const errorCode = result.errors?.[0]?.code;
-  const retryable = result.rateLimited || errorCode === "server_error";
-  return result.success
-    ? {
-        success: true,
-        retryable: false,
-        responseClass: "accepted",
-        messageId: result.messageId,
-      }
-    : {
-        success: false,
-        retryable: Boolean(retryable),
-        responseClass: retryable
-          ? "transient_provider_error"
-          : "provider_rejected",
-        errorCode: errorCode ?? "resend_send_failed",
-      };
+    supabaseAdmin: input.supabaseAdmin,
+    now: input.now,
+  });
 }
 
 export async function deliverEveNotificationRecord(input: {
@@ -398,6 +520,7 @@ export async function deliverEveNotificationRecord(input: {
   supabaseAdmin: AdminSupabaseClient;
   dependencies?: EveNotificationDeliveryDependencies;
 }): Promise<void> {
+  const clock = input.dependencies?.now ?? (() => new Date());
   const gate = evaluateEveNotificationGate({
     config: input.config,
     expiresAt: input.record.deliveryExpiresAt,
@@ -486,6 +609,7 @@ export async function deliverEveNotificationRecord(input: {
             recipient: recipient!,
             send: input.dependencies?.sendEmail ?? sendEmail,
             supabaseAdmin: input.supabaseAdmin,
+            now: clock,
           });
   } catch {
     outcome = {
@@ -493,13 +617,62 @@ export async function deliverEveNotificationRecord(input: {
       retryable: true,
       responseClass: "network_error",
       errorCode: "provider_network_error",
+      ...(input.record.channel === "email"
+        ? { waitSeconds: MAIL_TAKE_UP_WAIT_SECONDS }
+        : {}),
     };
+  }
+  if (outcome.suppressed) {
+    await completeEveNotificationAttempt({
+      errorCode: outcome.errorCode,
+      providerResponseClass: outcome.responseClass,
+      record: input.record,
+      status: "suppressed",
+      supabaseAdmin: input.supabaseAdmin,
+    });
+    await auditNotification({
+      action: "notification.delivery_suppressed",
+      evidence: {
+        channel: input.record.channel,
+        reason: outcome.errorCode,
+        providerResponseClass: outcome.responseClass,
+      },
+      identity: input.identity,
+      recordId: input.record.id,
+      result: "skipped",
+      supabaseAdmin: input.supabaseAdmin,
+    });
+    return;
+  }
+  const outcomeAt = clock();
+  if (outcome.deferred) {
+    await deferEveNotificationAttempt({
+      nextAttemptAt: new Date(
+        outcomeAt.getTime() + (outcome.waitSeconds ?? 0) * 1_000,
+      ).toISOString(),
+      providerResponseClass: outcome.responseClass,
+      record: input.record,
+      supabaseAdmin: input.supabaseAdmin,
+    });
+    await auditNotification({
+      action: "notification.delivery_deferred",
+      evidence: {
+        attempt: input.record.attemptCount + 1,
+        channel: input.record.channel,
+        providerResponseClass: outcome.responseClass,
+      },
+      identity: input.identity,
+      recordId: input.record.id,
+      result: "skipped",
+      supabaseAdmin: input.supabaseAdmin,
+    });
+    return;
   }
   const attemptsAfter = input.record.attemptCount + 1;
   const attempt = resolveEveNotificationAttemptState({
     attemptCount: input.record.attemptCount,
     maxAttempts: input.config.maxAttempts,
-    now: input.now,
+    now: outcomeAt,
     outcome,
     retryBaseSeconds: input.config.retryBaseSeconds,
   });
