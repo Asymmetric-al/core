@@ -115,6 +115,27 @@ describe("Eve approval budget overrides", () => {
     await screen.findByText("No approval requests.");
   });
 
+  it("sends a person's Try again on the foreground transport while the timer's read stays background", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: false,
+        json: async () => ({ error: "Policy unavailable" }),
+      })
+      .mockResolvedValue(response(view));
+    vi.stubGlobal("fetch", fetchMock);
+    renderPanel();
+    await screen.findByText("Policy unavailable");
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await screen.findByText("No approval requests.");
+    const marks = fetchMock.mock.calls.map(([, init]) =>
+      new Headers((init as RequestInit | undefined)?.headers).get(
+        "x-asym-background",
+      ),
+    );
+    expect(marks).toEqual(["1", null]);
+  });
+
   it("marks cached policy lists stale after a failed refresh and preserves micro-dollar spend", async () => {
     getQueryClient().setQueryData(queryKey, {
       ...view,

@@ -85,8 +85,8 @@ function timerSites(file: string, source: string) {
   return sites;
 }
 
-it("classifies every timer in app and package sources", () => {
-  const paths = execFileSync(
+function sourceFiles(): string[] {
+  return execFileSync(
     "git",
     [
       "ls-files",
@@ -99,14 +99,31 @@ it("classifies every timer in app and package sources", () => {
       "packages",
     ],
     { encoding: "utf8", maxBuffer: 8_000_000 },
-  ).split("\0");
-  const actual = paths
+  )
+    .split("\0")
     .filter(
       (p) =>
         /\.[cm]?[jt]sx?$/.test(p) &&
         !/(?:^|\/)(?:tests|__tests__)\/|\.(?:test|spec)\./.test(p),
-    )
+    );
+}
+
+it("classifies every timer in app and package sources", () => {
+  const actual = sourceFiles()
     .flatMap((p) => timerSites(p, readFileSync(p, "utf8")))
     .sort();
   expect(actual).toEqual(Object.values(reviewed).flat().sort());
+});
+
+it("never lets a person's control re-run a timer's background read", () => {
+  const sites = sourceFiles().flatMap((p) => {
+    const source = readFileSync(p, "utf8");
+    if (!source.includes("backgroundApiFetch")) return [];
+    return source
+      .split("\n")
+      .flatMap((line, index) =>
+        /\.refetch\(\)/.test(line) ? [`${p}:${index + 1}`] : [],
+      );
+  });
+  expect(sites).toEqual([]);
 });
