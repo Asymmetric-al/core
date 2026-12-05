@@ -62,7 +62,9 @@ section 6 the second, section 7 the third.
 - [ ] 7.2 Order corrections by creation time at full precision and then id, as the receipt reader does; verify the oracle passes, the existing example tests pass, the original comparator as a mutant is rejected, and the gap gate passes.
 - [ ] 7.3 Dispatch ledger: add the law that every accepted send is recorded on its row, with the history of a dead-lettered key requested again; show it failing on unchanged production and keep the history as a fixed case.
 - [ ] 7.4 Record an accepted send on a dead-lettered row; verify the oracle passes, the existing ledger tests pass, the original update as a mutant is rejected, and the gap gate passes.
-- [ ] 7.5 Open the pull request with red and green runs for each repair and the owner question on resending a dead-lettered key.
+- [ ] 7.5 Workflow envelope: state the prohibited-payload law without its signed-URL exception for a key that names one; show it failing on unchanged production and keep the history as a fixed case.
+- [ ] 7.6 Add the signed-URL key family to the envelope validator; verify the oracle passes, the existing envelope tests pass with a new example, the original pattern as a mutant is rejected, and the gap gate passes.
+- [ ] 7.7 Open the pull request with red and green runs for each repair and the owner questions on resending a dead-lettered key and on inspecting context values.
 
 ## 8. Handback
 
@@ -74,4 +76,5 @@ section 6 the second, section 7 the third.
 - Promote the gap workflow to a required check when the owner rules (design Q3).
 - Contribution action authorization oracle; donor-visible money projections after it.
 - A single-agent fallback overlay for the vendored `code-review` skill.
-- Send the upstream maintainers the discrepancies found between the setup skill and the code.
+- Send the upstream maintainers the discrepancies found between the setup skill and the code, and the work-budget accounting of design D7.
+- Give the routine run a second distinct seed (design D6) and re-audit each gap ledger under it.

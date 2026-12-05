@@ -230,6 +230,13 @@ Alternative rejected: random seeds in required CI. A true counterexample
 would then fail an unrelated pull request and could not be reproduced by
 rerunning it.
 
+A known cost of this choice: every oracle's `fixedSeeds` holds the same value
+as the repository seed, so the routine run generates each campaign twice from
+one seed, once under the name "fixed seed" and once under "random seed". A
+second distinct value would double the generated cases of a routine run for
+the same time. It is not done here because a new seed can close or open gaps
+in every ledger and deserves its own look; it is listed under Follow-up.
+
 ### D7. The gap gate reads results and a ledger
 
 `oracle-gaps` exits 0 for any completed run: with gaps open, with a law
@@ -261,6 +268,24 @@ So a survivor that turns into a crash, a timeout or a setup error fails until
 someone looks, and an entry outlives neither its gap nor a change to it.
 Unit tests give the gate each failing shape from recorded results, including
 an omitted source and a survivor that became a crash.
+
+One verdict of the tool is not a law's verdict. The tool stops a changed copy
+whose tests do more than ten times the work of the unchanged run (with a
+floor of 100,000 calls) and records it as killed by its own `bounded work`
+law (`node_modules/@tanstack/oracles/oracle-gaps/check.mjs`, `workBudgetOf`).
+The budget counts each oracle file by its single most-working test, while the
+work held against it is summed over every test of the copy, so a file with
+many generated runs is cut on changes its laws would have judged. Measured on
+the capability oracle at 100 generated runs: three changes were recorded as
+killed by `bounded work` alone, and their ledger entries went stale without
+the oracle or the code having changed. No Core law judged those copies, and
+an unlisted gap could hide behind one. The gate therefore reads a result
+killed only by `bounded work`, in a run whose evidence counts a budget cut,
+as an open gap with the outcome `work-budget`. It needs a ledger entry like
+any other open gap, and the gate prints how many were stopped. A change that
+also failed a Core law keeps its kill, and so does a change the tool stopped
+for spinning. The remedy is in the oracle: lower the file's generated run
+count until no change is cut, which is why the capability oracle runs 40.
 
 Each oracle keeps its own ledger beside it, `<name>.oracle.gaps.json`, so an
 entry sits with the laws it is filed under and two oracles never edit one
@@ -383,16 +408,17 @@ Chosen by accepted authority, harm of a defect, recurrence of fixes, and
 whether the code can be driven in process. Each row names only laws that
 accepted text decides; what it does not decide is a limit.
 
-| Oracle                        | Owns                                                                                                                                                  | Authority (accepted)                                                                                                                                                                                                                            | Laws                                                                                                                                                                                                                                                                                             | Model and boundary                                                                                                                                                                                                                                                                               |
-| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Money units (the pilot)       | `packages/api/src/money/index.ts#parseMoneyToMinorUnits` and the provider conversions                                                                 | ADR-0208 (Accepted): "Parsing must preserve exact units and reject invalid precision or values rather than silently round"                                                                                                                      | Exact units survive a parse of their exact decimal; more fraction digits than the currency has, and unknown codes, are refused; a provider amount converts back to the units it came from.                                                                                                       | Exact arithmetic on strings and big integers over every currency in the metadata. Direct calls. Does not establish Stripe's own tables or any stored column.                                                                                                                                     |
-| Gift processing-fee quote     | `packages/api/src/donate/fee-policy.ts#quoteGiftProcessingFee`                                                                                        | ADR-0118 (Accepted): the rate per method "in integer cents"; without the flags the charge is the posted gift; cover is a gross-up (its own figure: 100 becomes 103.30)                                                                          | The estimate is the stated rate on the charge to the cent, either rounding; ACH never above its cap; wallet as card; without cover the charge is the gift; with cover the charge less an estimate the rate allows is the gift.                                                                   | Allowed sets, because the ADR does not fix the rounding. Direct calls. Does not establish what Stripe settles, the SQL bounds or the fee line. The ADR's stale parts (a removed file, a dollar request shape) are not used.                                                                      |
-| Capability grants             | `packages/auth/capabilities/effective-capabilities.ts#resolveEffectiveCapabilities`, `#resolveAssignmentCapabilities`                                 | ADR-0210 (Accepted): "Resolve only applicable grant sources inside one current server-validated Tenant Authorization Context… Unrelated memberships never union implicitly"; `identity-and-access` tenant isolation; `platform-boundaries` care | A source of another tenant, a second assignment or an unknown subject grants nothing at all; the result is the union of what each source grants, whatever their order; `care.access` only through the member-care sub-role, never through tenant administration.                                 | A short table of stated grants and denials plus set algebra. It does not copy the bundle composition. Direct calls. Does not establish that the SQL resolver agrees; the real-stack parity suite does.                                                                                           |
-| Contribution effective values | `packages/api/src/admin/contribution-shared/effective-values.ts#deriveEffectiveContribution` (the adjustment fold used for gifts not yet on postings) | `contribution-operations`: "they MUST show the same canonical gift truth", "derive from the same corrected contribution truth"; ADR-CD-004 (Accepted): "CRM, Hub, detail and reporting consume the same effective fold"                         | The effective values do not depend on the order corrections were read in; the later confirmed correction of a field is the one in effect, later meaning the order the receipt reader already uses (creation time at the database's precision, then id); the original values come back unchanged. | A map of the latest value per field under that order, and relations between runs. Direct calls. Does not establish which rows each reader loads, nor the per-line posting model, which is SQL and which the ADR makes the target.                                                                |
-| Workflow dispatch ledger      | `packages/api/src/workflows/ledger.ts#requestWorkflowDispatch`, `#dispatchLedgerRequest`, `recovery.ts#runDispatchRecoveryScan`                       | `workflow-orchestration`: "Every request to hand work to workflow orchestration MUST be recorded in the shared product-owned workflow dispatch ledger"; "duplicate handoffs are prevented by the ledger status"; the envelope requirement       | One row per tenant and key; a dispatched row is not sent again; every send the dispatcher accepted is recorded on its row; a failed handoff is completed by a later scan; a rejected payload is never sent or stored; each envelope carries its row's tenant.                                    | A state model: per key, a status and the sends accepted. Real functions over an in-memory table that implements exactly the query chains used and refuses others, a scripted dispatcher and a controlled clock. Does not establish Postgres atomicity, the claim SQL or Inngest's dedupe window. |
+| Oracle                        | Owns                                                                                                                                                  | Authority (accepted)                                                                                                                                                                                                                                                                                                                                                                                  | Laws                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | Model and boundary                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Money units (the pilot)       | `packages/api/src/money/index.ts#parseMoneyToMinorUnits` and the provider conversions                                                                 | ADR-0208 (Accepted): "Parsing must preserve exact units and reject invalid precision or values rather than silently round"                                                                                                                                                                                                                                                                            | Exact units survive a parse of their exact decimal; more fraction digits than the currency has, and unknown codes, are refused; a provider amount converts back to the units it came from.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | Exact arithmetic on strings and big integers over every currency in the metadata. Direct calls. Does not establish Stripe's own tables or any stored column.                                                                                                                                                                                                                                                                              |
+| Gift processing-fee quote     | `packages/api/src/donate/fee-policy.ts#quoteGiftProcessingFee`                                                                                        | ADR-0118 (Accepted): the rate per method "in integer cents"; without the flags the charge is the posted gift; cover is a gross-up (its own figure: 100 becomes 103.30)                                                                                                                                                                                                                                | The estimate is the stated rate on the charge to the cent, either rounding; ACH never above its cap; wallet as card; without cover the charge is the gift; with cover the charge less an estimate the rate allows is the gift.                                                                                                                                                                                                                                                                                                                                                                                                                                                       | Allowed sets, because the ADR does not fix the rounding. Direct calls. Does not establish what Stripe settles, the SQL bounds or the fee line. The ADR's stale parts (a removed file, a dollar request shape) are not used.                                                                                                                                                                                                               |
+| Capability grants             | `packages/auth/capabilities/effective-capabilities.ts#resolveEffectiveCapabilities`, `#resolveAssignmentCapabilities`                                 | ADR-0210 (Accepted): "Resolve only applicable grant sources inside one current server-validated Tenant Authorization Context… Unrelated memberships never union implicitly", and its lists of default holders; ADR-0227 (Accepted): "Authority is an active, unrevoked row", "A request that names no tenant returns nothing"; `identity-and-access` tenant isolation; `platform-boundaries` care     | A source of another tenant, a source that is not active, a second assignment, an unknown subject, an unnamed tenant or invalid assignment input grants nothing at all; the result is the union of what each source grants, whatever their order; an assignment grants its hat's bundles and, on a staff row only, the administrator's; `care.access` only through the member-care sub-role, never through tenant administration; the eleven capabilities ADR-0210 lists have exactly their listed default holders; nobody holds the widening approval before Phase 12; tenant overrides stay without effect.                                                                         | Set algebra over the sources, and a holder table written from ADR-0210's lists over the seven hats and the flag; neither reads the bundle table for the answer. Direct calls. Does not establish that the SQL resolver agrees (the real-stack parity suite does), who holds the contribution capabilities (#2983), or how a truthy flag that is not `true` is read (#3000).                                                               |
+| Contribution effective values | `packages/api/src/admin/contribution-shared/effective-values.ts#deriveEffectiveContribution` (the adjustment fold used for gifts not yet on postings) | `contribution-operations`: "they MUST show the same canonical gift truth", "derive from the same corrected contribution truth"; ADR-CD-004 (Accepted): "CRM, Hub, detail and reporting consume the same effective fold"                                                                                                                                                                               | The effective values do not depend on the order corrections were read in; the later confirmed correction of a field is the one in effect, later meaning the order the receipt reader already uses (creation time at the database's precision, then id); the original values come back unchanged.                                                                                                                                                                                                                                                                                                                                                                                     | A map of the latest value per field under that order, and relations between runs. Direct calls. Does not establish which rows each reader loads, nor the per-line posting model, which is SQL and which the ADR makes the target.                                                                                                                                                                                                         |
+| Workflow dispatch ledger      | `packages/api/src/workflows/ledger.ts#requestWorkflowDispatch`, `#dispatchLedgerRequest`, `recovery.ts#runDispatchRecoveryScan`                       | `workflow-orchestration`: "Every request to hand work to workflow orchestration MUST be recorded in the shared product-owned workflow dispatch ledger"; "duplicate handoffs are prevented by the ledger status"; the envelope requirement; "the dispatch recovery scan later finds the request and completes the handoff"; ADR-0233 (Accepted): "After a fixed number of attempts a row dead-letters" | One durable request per tenant and key, present before any send; one deduplication token per request, distinct across requests and tenants, and no send after a recorded delivery; every accepted send recorded on its row with its receipt ids, a refusal never recorded as delivered; the sent and stored envelope carry the originating request's tenant, subject and safe context; a prohibited payload is rejected before sending, reported, and never copied into a write, a diagnostic or a later send; a due outstanding request is retried by the scan under its tenant and subject claim, the claim is released, and delivered, future, held or exhausted work is skipped. | Obligations computed from the planned commands: which keys must exist, which sends are owed, what each receipt was. Real functions over an in-memory table that models rows, constraints, tenant matches and scripted storage faults and refuses what it does not model, a scripted dispatcher and a controlled clock. Does not establish Postgres atomicity, row security, concurrent writers, the claim SQL or Inngest's dedupe window. |
 
-Two of these laws fail on unchanged production. Each is a finding, and each
-is repaired oracle first in its own pull request (see Migration Plan):
+Three of these laws fail on unchanged production when stated in full. Each is
+a finding, each is held as a stated limit of its law in the first pull
+request, and each is repaired oracle first in the third (see Migration Plan):
 
 - **Effective values depend on read order.** Two corrections stored in the
   same millisecond tie in the TypeScript fold, which compares `Date` values,
@@ -400,8 +426,11 @@ is repaired oracle first in its own pull request (see Migration Plan):
   creation time and then id
   (`supabase/migrations/20261202020000_wp8b_2b_effective_view_and_readers.sql`).
   Measured: `…00.000101Z` and `…00.000901Z` in the two orders give 202 and 101
-  cents. Readers order rows differently, so two surfaces can show different
-  values for one gift. Repair: order by creation time at full precision, then
+  cents. Every current reader loads its rows ordered by `created_at` at full
+  precision and the sort is stable, so no live surface has been shown to
+  differ. An exact tie would split them, because some readers order by id
+  next and others leave it to the database. It is a defect of the function,
+  recorded as #2981. Repair: order by creation time at full precision, then
   id, as the receipt reader does.
 - **A send the ledger does not record.** A request that reuses the key of a
   dead-lettered row calls the dispatcher; when the send succeeds the row stays
@@ -409,35 +438,77 @@ is repaired oracle first in its own pull request (see Migration Plan):
   (`packages/api/src/workflows/ledger.ts:373-377` with `:206-212`). Repair:
   record an accepted send on that row. What is sent does not change. Whether
   such a key should be sendable at all is a narrower question for the owner
-  (Q1).
+  (Q1). The defect is #2979 and the question #2980.
+- **A signed URL passes the envelope validator.** The requirement lists
+  signed URLs among what the validator "MUST reject". The validator judges
+  context by key name and has no entry for one, so `signedUrl` is stored and
+  sent (`packages/api/src/workflows/events.ts:20-21`). No current caller
+  passes one. Repair: add the key family. A signed URL under a neutral key
+  cannot be told from routing text by its key; whether values are inspected
+  is left to the owner in #2998.
+
+Found by the oracles or their reviews, recorded and not changed here:
+
+- A request rejected for prohibited content leaves a request with empty
+  context that the next scan sends (#2999, an owner question: the text says
+  the event is rejected before dispatch and does not say what becomes of the
+  intent).
+- A prohibited request on an already delivered key returns no error, and the
+  scan's clock is not passed to the outcome it records (#3001).
+- The capability resolver accepts a whitespace-only tenant id and any truthy
+  administrator flag (#3000), grants `tenant_admin` from a named source with
+  no staff assignment beside it (#2991) and keeps an unreachable grant for a
+  staff row with no sub-role (#2990). None is reachable from a current
+  caller.
+
+One reading was disputed and went to a separate reader for a ruling: whether
+ADR-0210's lists of default holders are complete or only a floor. The first
+repair of the capability oracle read them as a floor, and a version that let
+a donor add partners passed. A reader given the ADR and the bundle table,
+and not the oracle, ruled that the lists are complete for all eleven
+capabilities across the seven named hats and the flag, that a staff row
+with no sub-role is outside them (#2990), and that the text gives a member
+row carrying the flag no elevation without choosing between refusing it
+and ignoring the flag. The law holds the lists exactly and allows both
+outcomes for that row.
 
 Not asserted, because accepted texts disagree or are silent:
 
 - Who holds `contributions.run_refunds` and `contributions.use_provider_actions`.
   The bound contribution contract says "not baseline finance staff"; ADR-0245
   (Accepted 2026-11-30) says the starter Finance role includes approval.
+  Asked in #2983. No accepted text names which staff sub-roles hold the other
+  contribution capabilities, so a version that gives a mobilizer the finance
+  bundle passes the capability oracle.
+- How an active flag or an administrator flag that is truthy and not `true`
+  is read.
+- Retry backoff, scan order, summary counters, returned tags and error
+  wording of the dispatch ledger, and whether an exhausted request held by
+  another claim dead-letters now or after release.
 - What a `reversed` adjustment does, and whole-array replacement of
   designation lines, which ADR-CD-004 now rules out for the target model.
+  Asked in #2982.
 - Which of two corrections with the same creation time and id order wins
   beyond agreement with the receipt reader.
 
 Waiting, and for what:
 
-| Candidate                                                                     | Why not now                                                                                                                                                                                              |
-| ----------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Money kernel, refunds' SQL commands, row security, sign-in limits             | SQL. The gap check changes TypeScript only.                                                                                                                                                              |
-| Contribution action authorization across the viewer, route and executor gates | Accepted, the most-fixed area, and next in line. A research probe found the viewer and executor gates disagree in 2,048 of 43,008 cases; that needs its own change, with the refund-holder text settled. |
-| Donor-visible money projections                                               | Accepted and valuable; after the above.                                                                                                                                                                  |
-| Missionary giving metrics, period arithmetic                                  | Month bucketing, comparison windows and rounding have no accepted statement. Two suspected defects need an owner rule first.                                                                             |
-| Mission Control CRM list paging and filters                                   | Completeness and filter meaning are proposed only. Two demonstrated findings are recorded as issues.                                                                                                     |
-| Safe return URLs                                                              | No accepted requirement states the origin rule; the records that do say they ratify no product intent.                                                                                                   |
-| Duplicate scoring, donor merge planners, fee metadata helpers                 | No production caller. An oracle would own dead code.                                                                                                                                                     |
+| Candidate                                                                     | Why not now                                                                                                                                                                                                             |
+| ----------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Money kernel, refunds' SQL commands, row security, sign-in limits             | SQL. The gap check changes TypeScript only.                                                                                                                                                                             |
+| Contribution action authorization across the viewer, route and executor gates | Accepted, the most-fixed area, and next in line. A research probe found the viewer and executor gates disagree in 2,048 of 43,008 cases; that needs its own change, with the refund-holder text settled (#2989, #2983). |
+| Donor-visible money projections                                               | Accepted and valuable; after the above.                                                                                                                                                                                 |
+| Missionary giving metrics, period arithmetic                                  | Month bucketing, comparison windows and rounding have no accepted statement. Two suspected defects need an owner rule first (#2986).                                                                                    |
+| Mission Control CRM list paging and filters                                   | Completeness and filter meaning are proposed only. Two demonstrated findings are recorded as issues (#2984, #2985).                                                                                                     |
+| Safe return URLs                                                              | No accepted requirement states the origin rule; the records that do say they ratify no product intent.                                                                                                                  |
+| Duplicate scoring, donor merge planners, fee metadata helpers                 | No production caller. An oracle would own dead code.                                                                                                                                                                    |
 
 Known implementation gaps found on the way, recorded as issues and not
 changed here: the default correction-approval mode (the accepted contract says
 `one_approver` and notes the code has not caught up; provisioning also writes
-`no_approval_required`); the accepted "Gift Intake Begin Command" requirement
-names a database function a later migration drops.
+`no_approval_required`; #2896 and #2911 track it); the accepted "Gift Intake
+Begin Command" requirement names a database function a later migration drops
+(#2987); and ADR-0118 still describes code that has been removed (#2988).
 
 ### D13. Reading a red result
 
@@ -497,6 +568,17 @@ not supervise child processes there.
 - **A wrong law looks like protection.** Mitigation: every law quotes its
   clause, every law has a calibration, and each oracle gets a review with the
   upstream review skill by a reader who starts from the requirement.
+- **A green oracle with a clean gap check can still be weak.** The first
+  reviews showed it in every oracle they read: with all gates green, each
+  accepted hand-made implementations the accepted text forbids. The causes
+  were samples where the text says all (one currency, one surface, one
+  amount range), values that never varied, a calibration that did not
+  exercise the check it was written for, a ledger reason that was false, and
+  laws that asserted more than the text. The gap check changes one statement
+  at a time and cannot see a case the histories never produce. Mitigation:
+  the reviewer writes wrong versions from the requirement before reading the
+  oracle and runs them; a repair re-runs every one of them and adds
+  neighbors. The rulebook makes this part of the method.
 - **The ledger could become a dump.** Mitigation: five classes only, each
   needing evidence; the count is printed on every run; stale and changed
   entries fail.
@@ -522,26 +604,26 @@ review:
 2. **Guidance.** The rulebook, the routing row, the edits of D11, the router
    skill with its mirrors and audit record, and the drift test. Stacked on the
    first. No product code.
-3. **Repairs, oracle first.** For each of the two findings: a commit that
-   adds the failing law and its smallest history, then the production change.
-   Stacked on the first.
+3. **Repairs, oracle first.** For each of the three findings: a commit that
+   states the law in full with its smallest history, failing on unchanged
+   production, then the production change. Stacked on the first.
 
 Rollback is a revert of each; the repairs stand without the tool.
 
 ## Open Questions
 
 For the owner. None blocks this change; each has a default that changes no
-product behavior beyond the two repairs above.
+product behavior beyond the three repairs above.
 
 - **Q1. May a dead-lettered dispatch be sent again when its key is reused?**
   Today it is. The repair keeps that and makes the ledger say so. Refusing it
-  would be a behavior change and needs a ruling.
+  would be a behavior change and needs a ruling. Asked in #2980.
 - **Q2. Law text in comments.** Keep D3, or exempt `*.oracle.ts` from the
-  comment ban.
+  comment ban. Q2, Q3 and Q4 are asked in #2995.
 - **Q3. When does the gap check become required?** Proposed: after 30
   consecutive clean `develop` runs.
 - **Q4. A definition of "independent review".** Proposed wording is in the
   research record; it would be an edit to `docs/ai/rules/general.md`.
 - **Q5. Who holds the refund and provider-action capabilities?** The bound
   contract and ADR-0245 point different ways for the starter Finance role.
-  No law is built on either until one text governs.
+  No law is built on either until one text governs. Asked in #2983.

@@ -98,11 +98,16 @@ function runWorkspace(root, workspace, env, passthrough) {
   });
 }
 
-async function main(argv) {
+export async function main(
+  argv,
+  {
+    root = repositoryRoot,
+    env: ambient = process.env,
+    run = runWorkspace,
+  } = {},
+) {
   const { workspaces: wanted, explore, passthrough } = parseRunArguments(argv);
-  const all = oracleWorkspaces(repositoryRoot).filter(
-    (workspace) => workspace.hasConfig,
-  );
+  const all = oracleWorkspaces(root).filter((workspace) => workspace.hasConfig);
   const unknown = wanted.filter((dir) => !all.some((one) => one.dir === dir));
   if (unknown.length > 0) {
     console.error(`oracles: no oracle workspace at ${unknown.join(", ")}`);
@@ -114,7 +119,7 @@ async function main(argv) {
     console.error("oracles: no oracle workspace found");
     return 1;
   }
-  const env = oracleEnvironment(process.env, explore);
+  const env = oracleEnvironment(ambient, explore);
   console.log(
     explore
       ? `oracles: exploring with random seeds and ${env.ORACLE_RUNS_MULTIPLIER} times the run budget; each property prints its seed`
@@ -129,12 +134,7 @@ async function main(argv) {
       continue;
     }
     console.log(`oracles: ${workspace.dir}`);
-    const code = await runWorkspace(
-      repositoryRoot,
-      workspace,
-      env,
-      passthrough,
-    );
+    const code = await run(root, workspace, env, passthrough);
     if (code !== 0) status = 1;
   }
   return status;

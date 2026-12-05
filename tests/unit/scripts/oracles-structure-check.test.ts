@@ -2,12 +2,13 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { contractDigest } from "../../../scripts/lib/openspec-contracts.mjs";
 import {
   changedSourceNotes,
   listOracles,
+  main,
   verifyOracles,
 } from "../../../scripts/oracles/verify.mjs";
 
@@ -16,6 +17,7 @@ const roots: string[] = [];
 afterEach(() => {
   for (const root of roots.splice(0))
     rmSync(root, { recursive: true, force: true });
+  vi.restoreAllMocks();
 });
 
 const CONTRACT_BODY =
@@ -180,9 +182,13 @@ describe("a law's citation must lead to accepted text that still holds its quote
     expect(await problemsOf(root)).toEqual([]);
   });
 
-  it("accepts an owner decision that names where it is recorded", async () => {
+  it.each([
+    ["an address", "https://github.com/Asymmetric-al/core/issues/2973"],
+    ["an issue number", "#2973"],
+    ["a file in the repository", "docs/adr/0001-units.md"],
+  ])("accepts an owner decision recorded in %s", async (_place, record) => {
     const root = withAuthority(
-      '"Decision by A. Owner (GitHub a-owner), 2026-12-04, recorded in https://github.com/Asymmetric-al/core/issues/2973: units stay exact."',
+      `"Decision by A. Owner (GitHub a-owner), 2026-12-04, recorded in ${record}: units stay exact."`,
     );
     expect(await problemsOf(root)).toEqual([]);
   });
@@ -224,8 +230,23 @@ describe("a law's citation must lead to accepted text that still holds its quote
       'quote not found in openspec/specs/money/spec.md § Units Stay Exact: "round half up"',
     ],
     [
+      "a quote an accepted ADR does not contain",
+      '`docs/adr/0001-units.md :: "Round half up."`',
+      'quote not found in docs/adr/0001-units.md: "Round half up."',
+    ],
+    [
+      "a quote the cited contract section does not contain",
+      `\`openspec/contracts/money.md#contract-${CONTRACT_ID} :: "Round half up."\``,
+      `quote not found in openspec/contracts/money.md#contract-${CONTRACT_ID}: "Round half up."`,
+    ],
+    [
       "an owner decision with no record",
       '"Decision by A. Owner (GitHub a-owner), 2026-12-04: units stay exact."',
+      "an owner decision must say where it is recorded",
+    ],
+    [
+      "an owner decision recorded in a file that does not exist",
+      '"Decision by A. Owner (GitHub a-owner), 2026-12-04, recorded in docs/decisions/gone.md: units stay exact."',
       "an owner decision must say where it is recorded",
     ],
     [
@@ -379,7 +400,113 @@ describe("the gap ledger is checked for form and for laws that exist", () => {
     expect(await problemsOf(root)).toEqual([]);
   });
 
-  it("refuses a class outside the four", async () => {
+  it.each([
+    "key",
+    "operator",
+    "original",
+    "outcome",
+    "law",
+    "reason",
+    "reference",
+  ])("refuses an entry whose %s is empty", async (field) => {
+    const root = repository({
+      "packages/p/tests/oracles/money.oracle.gaps.json": ledger({
+        ...entry,
+        [field]: " ",
+      }),
+    });
+    expect(await problemsOf(root)).toContain(
+      `packages/p/tests/oracles/money.oracle.gaps.json: gap 1: ${field} must be a non-empty string`,
+    );
+  });
+
+  it("refuses a replacement that is not text", async () => {
+    const root = repository({
+      "packages/p/tests/oracles/money.oracle.gaps.json": ledger({
+        ...entry,
+        replacement: null,
+      }),
+    });
+    expect(await problemsOf(root)).toEqual([
+      "packages/p/tests/oracles/money.oracle.gaps.json: gap 1: replacement must be a string",
+    ]);
+  });
+
+  it("refuses two entries for one gap", async () => {
+    const root = repository({
+      "packages/p/tests/oracles/money.oracle.gaps.json": JSON.stringify({
+        version: 1,
+        gaps: [entry, entry],
+      }),
+    });
+    expect(await problemsOf(root)).toEqual([
+      "packages/p/tests/oracles/money.oracle.gaps.json: gap 2: duplicate key",
+    ]);
+  });
+
+  it.each([
+    [
+      "of another version",
+      { version: 2, gaps: [] },
+      "the ledger version must be 1",
+    ],
+    ["with no list of gaps", { version: 1 }, "the ledger needs a gaps list"],
+    ["that is a list", [], "the ledger must be an object"],
+    [
+      "whose entry is not an object",
+      { version: 1, gaps: ["src/money.ts"] },
+      "gap 1: must be an object",
+    ],
+  ])("refuses a ledger %s", async (_case, content, message) => {
+    const root = repository({
+      "packages/p/tests/oracles/money.oracle.gaps.json":
+        JSON.stringify(content),
+    });
+    expect(await problemsOf(root)).toEqual([
+      `packages/p/tests/oracles/money.oracle.gaps.json: ${message}`,
+    ]);
+  });
+
+  it("refuses a ledger with no oracle file beside it", async () => {
+    const root = repository({
+      "packages/p/tests/oracles/gone.oracle.gaps.json": ledger(entry),
+    });
+    expect(await problemsOf(root)).toEqual([
+      "packages/p/tests/oracles/gone.oracle.gaps.json: no oracle file beside this ledger",
+    ]);
+  });
+
+  it("requires redundant code to name the issue that tracks it", async () => {
+    const root = repository({
+      "packages/p/tests/oracles/money.oracle.gaps.json": ledger({
+        ...entry,
+        class: "redundant-code",
+      }),
+    });
+    expect(await problemsOf(root)).toEqual([
+      "packages/p/tests/oracles/money.oracle.gaps.json: gap 1: a redundant-code entry must name the issue that tracks its removal",
+    ]);
+  });
+
+  it.each([
+    ["owner-question", "Asked in #2982."],
+    ["owner-question", "https://github.com/Asymmetric-al/core/issues/2982"],
+    ["redundant-code", "#2996"],
+  ])(
+    "accepts a %s entry that names its issue as %s",
+    async (kind, reference) => {
+      const root = repository({
+        "packages/p/tests/oracles/money.oracle.gaps.json": ledger({
+          ...entry,
+          class: kind,
+          reference,
+        }),
+      });
+      expect(await problemsOf(root)).toEqual([]);
+    },
+  );
+
+  it("refuses a class outside the listed ones", async () => {
     const root = repository({
       "packages/p/tests/oracles/money.oracle.gaps.json": ledger({
         ...entry,
@@ -447,5 +574,46 @@ describe("the listing and the notes for a reviewer", () => {
     expect(notes).toContain(
       'money.parse.exact cites "Units Stay Exact", which the active change add-rounding modifies',
     );
+  });
+});
+
+describe("the structure check's exit status", () => {
+  const quietConsole = () => ({
+    log: vi.spyOn(console, "log").mockImplementation(() => {}),
+    error: vi.spyOn(console, "error").mockImplementation(() => {}),
+  });
+
+  it("is 0 for a repository whose oracles are in order, and says what it counted", async () => {
+    const { log, error } = quietConsole();
+    expect(await main([], repository())).toBe(0);
+    expect(error).not.toHaveBeenCalled();
+    expect(log.mock.calls.flat()).toContain(
+      "oracles: 1 laws in 1 oracle files cite accepted text; companions and ledgers are well formed",
+    );
+  });
+
+  it("is 1 when one oracle has a problem, and prints the problem", async () => {
+    const { error } = quietConsole();
+    const root = repository({}, ["packages/p/tests/oracles/money.oracle.md"]);
+    expect(await main([], root)).toBe(1);
+    expect(error.mock.calls).toEqual([
+      [
+        "oracles: FAIL packages/p/tests/oracles/money.oracle.ts: companion packages/p/tests/oracles/money.oracle.md is missing",
+      ],
+    ]);
+  });
+
+  it("lists every law and its citations without judging them", async () => {
+    const { log, error } = quietConsole();
+    const root = repository({}, ["packages/p/tests/oracles/money.oracle.md"]);
+    expect(await main(["--list"], root)).toBe(0);
+    expect(error).not.toHaveBeenCalled();
+    expect(log.mock.calls.flat()).toEqual([
+      "money.parse.exact  (packages/p/tests/oracles/money.oracle.ts)",
+      "  law: For every amount, the units survive a parse.",
+      '  authority: openspec/specs/money/spec.md § Units Stay Exact :: "keep money as checked integer minor units"',
+      "  owns: src/money.ts#parse",
+      "  limits: Listed currencies only.",
+    ]);
   });
 });
