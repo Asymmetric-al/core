@@ -56,13 +56,16 @@
 -- until it answers "done": true. A locked count means another transaction
 -- held those rows: run it again. A failed count names the SQLSTATE of the
 -- batch that failed: mend that row, then run it again. Then verify the
--- counts; events, test_sends and event_errors are 0, and suppressions is the
--- last answer's suppressions_left (an operator decides on each such row):
+-- counts; events, test_sends, event_errors and suppression_reasons are 0,
+-- and suppressions is the last answer's suppressions_left (an operator
+-- decides on each such row):
 --   SELECT
 --     (SELECT pg_catalog.count(*) FROM public.email_events AS e
 --       WHERE e.recipient_email IS NOT NULL OR e.raw_event <> '{}'::jsonb
 --          OR e.click_url IS NOT NULL OR e.user_agent IS NOT NULL
---          OR e.ip_address IS NOT NULL OR e.campaign_id IS NOT NULL) AS events,
+--          OR e.ip_address IS NOT NULL OR e.campaign_id IS NOT NULL
+--          OR e.bounce_type NOT IN ('Permanent', 'Transient', 'Temporary', 'Undetermined')
+--          OR e.bounce_reason IS DISTINCT FROM private.mail_reason_tokens(e.bounce_reason)) AS events,
 --     (SELECT pg_catalog.count(*) FROM public.email_send_logs AS l
 --       WHERE l.purpose IS NULL
 --         AND l.metadata->>'source' IN ('admin_test_send', 'email_studio_template_test_send')
@@ -71,7 +74,9 @@
 --       WHERE l.error_code IN ('email.bounced', 'email.complained', 'email.suppressed')
 --         AND l.error_message IS DISTINCT FROM private.mail_reason_tokens(l.error_message)) AS event_errors,
 --     (SELECT pg_catalog.count(*) FROM public.email_suppressions AS s
---       WHERE s.email IS DISTINCT FROM public.normalize_email(private.mail_bare_address(s.email))) AS suppressions;
+--       WHERE s.email IS DISTINCT FROM public.normalize_email(private.mail_bare_address(s.email))) AS suppressions,
+--     (SELECT pg_catalog.count(*) FROM public.email_suppressions AS s
+--       WHERE s.reason IS DISTINCT FROM private.mail_reason_tokens(s.reason)) AS suppression_reasons;
 --
 -- Locks: REVOKE and GRANT change the catalog entries of the two tables (no
 -- table lock that blocks a read). The data step takes ROW EXCLUSIVE on
@@ -87,12 +92,15 @@
 --
 -- Down, an operator's last resort: emptied addresses, merged suppressions
 -- and reasons cut to tokens do not come back, by design. To give the
--- service key its writes again (the older build's webhook then writes a
--- suppression under the organization a payload names, for an event no
--- record carries, as before this pull request; the trigger of
--- 20261218010000 still drops its event insert):
+-- service key its three writes again, and nothing it did not hold before
+-- this file (the older build's webhook then stores inbound mail again,
+-- except a replay mapped to another organization, which the trigger of
+-- 20261218010000 refuses: 503; and it writes a suppression under the
+-- organization a payload names, for an event no record carries, as before
+-- this pull request; the trigger of 20261218010000 still drops its event
+-- insert):
 --   BEGIN;
---   GRANT ALL ON TABLE public.email_suppressions, public.email_events TO service_role;
+--   GRANT INSERT, UPDATE, DELETE ON TABLE public.email_suppressions, public.email_events TO service_role;
 --   DROP FUNCTION private.mail_addresses_scrub(integer, integer);
 --   COMMIT;
 

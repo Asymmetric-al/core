@@ -84,8 +84,15 @@
 --   - an outbound event with no message id: the function is not called
 --     (resend.ts:791), nothing is held, and it answers 200 with an
 --     organization in its payload, else 422 (resend.ts:850);
---   - inbound mail: its older path, unchanged, except that a replay mapped
---     to another organization is refused by the trigger: 503.
+--   - inbound mail that maps to an organization and carries an email id:
+--     the older path first inserts into public.email_events with the
+--     service key (resend.ts:850-867), and 20261218010100 refuses that
+--     insert (42501): 503, and the provider retries for about 27 hours.
+--     Promoted within that time, no inbound message is lost. After a
+--     rollback of the build alone no inbound mail is stored until
+--     20261218010100 is undone as its own header says;
+--   - inbound mail that maps to no organization: 503, as before
+--     (resend.ts:835).
 -- Its consent check still finds every rewritten suppression (it compares
 -- bare addresses without regard to case); its mail schedule reads the
 -- sweep's expired and rows, unchanged.
