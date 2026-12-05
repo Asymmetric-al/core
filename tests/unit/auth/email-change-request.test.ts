@@ -655,12 +655,28 @@ describe("the same class as the review of pull request 2993: a change-of-address
   );
 
   it.each(["suppressed", "not_sent", "failed"])(
-    "ends the current address's link after a %s answer to its mail, and nothing else",
+    "after a %s answer to the current address's mail, asks for no mail to the new address and ends both links, since the request can never complete",
     async (status) => {
       answerFor({ [CURRENT]: status });
       expect((await change()).status).toBe(200);
       await runAfter();
-      expect(h.end.mock.calls).toEqual([sideOf("current")]);
+      expect(
+        h.deliver.mock.calls.map(([request]) => request.recipient.email),
+      ).toEqual([CURRENT]);
+      expect(h.end.mock.calls).toEqual([sideOf("current"), sideOf("fresh")]);
+    },
+  );
+
+  it.each(["submitting", "unknown", "pending"])(
+    "still asks for the new address's mail when the current address's mail may have gone (%s)",
+    async (status) => {
+      answerFor({ [CURRENT]: status });
+      await change();
+      await runAfter();
+      expect(
+        h.deliver.mock.calls.map(([request]) => request.recipient.email),
+      ).toEqual([CURRENT, "next@example.test"]);
+      expect(h.end).not.toHaveBeenCalled();
     },
   );
 

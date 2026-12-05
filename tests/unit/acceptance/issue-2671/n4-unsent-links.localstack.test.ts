@@ -32,6 +32,8 @@ vi.mock("next/headers", () => ({
   headers: async () => new Headers({ host: "localhost:3000" }),
   cookies: async () => ({
     getAll: () => Array.from(h.jar, ([name, value]) => ({ name, value })),
+    get: (name: string) =>
+      h.jar.has(name) ? { name, value: h.jar.get(name)! } : undefined,
     set: (name: string, value: string, options?: { maxAge?: number }) => {
       if (!value || options?.maxAge === 0) h.jar.delete(name);
       else h.jar.set(name, value);
@@ -114,6 +116,15 @@ describe.skipIf(!READY)(
     let register: (request: Request) => Promise<Response>;
     let registrationSent: unknown;
     let mailInvitation: (delivery: Record<string, unknown>) => Promise<string>;
+    let askChange: (request: Request) => Promise<Response>;
+    let serverClient: () => Promise<{
+      auth: {
+        signInWithPassword(credentials: {
+          email: string;
+          password: string;
+        }): Promise<{ error: unknown }>;
+      };
+    }>;
 
     beforeAll(async () => {
       vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", API);
@@ -146,9 +157,19 @@ describe.skipIf(!READY)(
             delivery: Record<string, unknown>,
           ) => Promise<string>;
         });
+      ({ POST: askChange } =
+        await import("../../../../packages/api/src/auth/email-change-request"));
+      ({ createClient: serverClient } =
+        (await import("@asym/database/supabase/server")) as unknown as {
+          createClient: typeof serverClient;
+        });
     });
 
     afterAll(async () => {
+      await f.admin.query(
+        "delete from auth.sessions where user_id = any($1::uuid[])",
+        [f.users],
+      );
       await f.admin.query(
         "delete from public.email_send_logs where tenant_id = any($1::uuid[])",
         [f.tenants],
@@ -182,14 +203,53 @@ describe.skipIf(!READY)(
       const admin = createSupabase(API, SERVICE, {
         auth: { persistSession: false, autoRefreshToken: false },
       });
+      const password = `unsent ${randomBytes(12).toString("base64url")}`;
       const { data, error } = await admin.auth.admin.createUser({
         email,
         email_confirm: true,
-        password: `unsent ${randomBytes(12).toString("base64url")}`,
+        password,
       });
       expect(error).toBeNull();
       f.users.push(data.user!.id);
       await f.member({ user: data.user!.id, email }, f.tenantA);
+      f.trackWindowKey(accountKey(email));
+      f.trackLeaseAccount(email);
+      return { email, password };
+    }
+
+    async function askToChange(
+      person: { email: string; password: string },
+      newEmail: string,
+    ) {
+      const jar = new Map<string, string>();
+      h.jar = jar;
+      const client = await serverClient();
+      expect((await client.auth.signInWithPassword(person)).error).toBeNull();
+      vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
+      const address = visitor();
+      f.trackWindowKey(address);
+      try {
+        const answer = await askChange(
+          new Request(`http://${f.core.staff}/admin/api/auth/email-change`, {
+            method: "POST",
+            headers: {
+              "content-type": "application/json",
+              "x-forwarded-for": address,
+              "x-asym-front-visitor": address,
+              "x-asym-role-class": "staff",
+              "x-asym-name-tenant": "core",
+            },
+            body: JSON.stringify({
+              currentPassword: person.password,
+              newEmail,
+            }),
+          }),
+        );
+        expect(answer.status, await answer.clone().text()).toBe(200);
+        while (h.tasks.length) await h.tasks.shift()!();
+      } finally {
+        vi.stubEnv("CORE_APP_BASE_PATH", "");
+      }
     }
 
     async function invitationFor(email: string) {
@@ -283,7 +343,7 @@ describe.skipIf(!READY)(
       registration: () => registrationSent,
     };
 
-    const records = async (kind: Kind, email: string) =>
+    const records = async (kind: string, email: string) =>
       (
         await f.admin.query(
           `select selector, status, sealed_credential is null as unsealed
@@ -333,5 +393,40 @@ describe.skipIf(!READY)(
         expect(live.map((record) => record.selector)).toEqual(mailed);
       },
     );
+
+    it("change of e-mail: the current address's mail finds it suppressed, so the new address is not mailed, both links end, and the new address is free for another member's request at once", async () => {
+      const first = await staffMember(
+        `n4-unsent-change-a-${randomUUID()}@example.test`,
+      );
+      const second = await staffMember(
+        `n4-unsent-change-b-${randomUUID()}@example.test`,
+      );
+      const newEmail = `n4-unsent-change-new-${randomUUID()}@example.test`;
+
+      h.withdraw.add(first.email);
+      try {
+        await askToChange(first, newEmail);
+      } finally {
+        h.withdraw.delete(first.email);
+      }
+      expect(mailedSelectors(first.email)).toEqual([]);
+      expect(mailedSelectors(newEmail)).toEqual([]);
+      for (const [kind, email] of [
+        ["address_change_current", first.email],
+        ["address_change_new", newEmail],
+      ] as const)
+        expect(
+          (await records(kind, email)).map((record) => record.status),
+          kind,
+        ).toEqual(["replaced"]);
+
+      await askToChange(second, newEmail);
+      const mailed = mailedSelectors(newEmail);
+      expect(mailed).toHaveLength(1);
+      const live = (await records("address_change_new", newEmail)).filter(
+        (record) => record.status === "issued",
+      );
+      expect(live.map((record) => record.selector)).toEqual(mailed);
+    });
   },
 );
