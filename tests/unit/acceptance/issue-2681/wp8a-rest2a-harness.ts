@@ -189,7 +189,84 @@ export function beginArgs(r: GiftRequest) {
   ];
 }
 
+export const SIGNED_IN_SQL = {
+  fund: "SELECT public.signed_in_gift_for_fund($1::uuid, $2, $3::jsonb) AS r",
+  missionary:
+    "SELECT public.signed_in_gift_for_worker($1::uuid, $2, $3::jsonb) AS r",
+} as const;
+
+export function signedInRequest(
+  r: GiftRequest,
+  extra: Record<string, unknown> = {},
+) {
+  return {
+    host: r.host,
+    key: r.key ?? randomUUID(),
+    lines: r.lines.map((l) => ({
+      ...(l.fund === undefined ? {} : { fund_id: l.fund }),
+      ...(l.missionary === undefined ? {} : { missionary_id: l.missionary }),
+      amount: l.amount,
+    })),
+    fee_cover: r.fee ?? 0,
+    payment_method: r.method === undefined ? "card" : r.method,
+    is_anonymous: r.anonymous === undefined ? false : r.anonymous,
+    source_code: r.source ?? null,
+    contact: r.contact === null ? null : (r.contact ?? guestContact()),
+    actor: r.actor ?? null,
+    source_site: r.sourceSite ?? null,
+    address: "203.0.113.7",
+    ...extra,
+  };
+}
+
+export async function donorOfDesignation(db: pg.Client, r: GiftRequest) {
+  const first = r.lines[0];
+  const user = (r.actor as { user_id?: unknown } | null | undefined)?.user_id;
+  if (!first || typeof user !== "string") return;
+  await role(db, null);
+  await db.query(
+    `INSERT INTO authz.memberships (user_id, tenant_id, role, is_active)
+     SELECT $1::uuid, d.tenant_id, 'donor', true
+       FROM (SELECT f.tenant_id FROM public.funds AS f WHERE f.id = $2::uuid
+             UNION ALL
+             SELECT m.tenant_id FROM public.missionaries AS m WHERE m.id = $3::uuid) AS d
+      WHERE EXISTS (SELECT 1 FROM auth.users AS u WHERE u.id = $1::uuid)
+        AND NOT EXISTS (SELECT 1 FROM authz.memberships AS m
+                         WHERE m.user_id = $1::uuid AND m.tenant_id = d.tenant_id
+                           AND m.role = 'donor')`,
+    [user, first.fund ?? null, first.missionary ?? null],
+  );
+}
+
+export async function signedInStep(
+  db: pg.Client,
+  r: GiftRequest,
+  step: string,
+  extra: Record<string, unknown> = {},
+): Promise<Attempt> {
+  const first = r.lines[0]!;
+  await donorOfDesignation(db, r);
+  await role(db, null);
+  await db.query(
+    "SELECT pg_catalog.set_config('app.current_tenant_id', '', true)",
+  );
+  await role(db, "service_role");
+  const a = await attempt(
+    db,
+    first.fund !== undefined ? SIGNED_IN_SQL.fund : SIGNED_IN_SQL.missionary,
+    [
+      first.fund ?? first.missionary,
+      step,
+      JSON.stringify(signedInRequest(r, extra)),
+    ],
+  );
+  await role(db, null);
+  return a;
+}
+
 export async function begin(db: pg.Client, r: GiftRequest): Promise<Attempt> {
+  if (r.surface === "donor_account" && r.lines.length > 0)
+    return signedInStep(db, r, "begin");
   await role(db, null);
   await db.query(
     "SELECT pg_catalog.set_config('app.current_tenant_id', '', true)",
