@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import ts from "typescript";
 import { afterAll, describe, expect, it } from "vitest";
 
 import {
@@ -30,7 +31,9 @@ const TEXT_READERS = new Set([
   "tests/unit/scripts/tenant-rls-catalog-scan-time.test.ts",
   "tests/unit/scripts/tenant-rls-catalog.test.ts",
 ]);
-const SENDS = new RegExp(`(?:\\.query\\(|\\b(?:text|sql)\\s*:)\\s*${NAME}\\b`);
+const DATABASE_MODULE =
+  /^(?:pg|pg-.+|postgres|@supabase\/.+|@neondatabase\/.+|@vercel\/postgres)$|(?:^|\/)psql(?:\.mjs)?$/;
+const PSQL_PROGRAM = /(?:^|\/)psql$/;
 const BUILDS_THE_STATEMENT = new RegExp(
   `^(?:const CATALOG_STATEMENT =\\s*)?${NAME}\\.replace\\(`,
 );
@@ -86,6 +89,70 @@ function codeOf(line: string): string {
   return line.slice(line.indexOf(" ") + 1);
 }
 
+function parsed({ file, text }: Source): ts.SourceFile {
+  return ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
+}
+
+function lineOf(source: ts.SourceFile, node: ts.Node): number {
+  return source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1;
+}
+
+function isQueryCall(node: ts.Node): boolean {
+  if (!ts.isCallExpression(node)) return false;
+  const callee = node.expression;
+  return (
+    (ts.isPropertyAccessExpression(callee) && callee.name.text === "query") ||
+    (ts.isElementAccessExpression(callee) &&
+      ts.isStringLiteralLike(callee.argumentExpression) &&
+      callee.argumentExpression.text === "query")
+  );
+}
+
+function isModuleName(node: ts.StringLiteralLike): boolean {
+  const parent = node.parent;
+  return (
+    ((ts.isImportDeclaration(parent) || ts.isExportDeclaration(parent)) &&
+      parent.moduleSpecifier === node) ||
+    ts.isExternalModuleReference(parent) ||
+    (ts.isCallExpression(parent) &&
+      parent.arguments[0] === node &&
+      (parent.expression.kind === ts.SyntaxKind.ImportKeyword ||
+        (ts.isIdentifier(parent.expression) &&
+          parent.expression.text === "require")))
+  );
+}
+
+function isExport(node: ts.Node): boolean {
+  return (
+    ts.isExportDeclaration(node) ||
+    ts.isExportAssignment(node) ||
+    (ts.canHaveModifiers(node) &&
+      (ts.getModifiers(node) ?? []).some(
+        (modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword,
+      ))
+  );
+}
+
+function readerSends(reader: Source): string[] {
+  const source = parsed(reader);
+  const found: string[] = [];
+  const visit = (node: ts.Node): void => {
+    const what = isQueryCall(node)
+      ? "a query call"
+      : isExport(node)
+        ? "an export"
+        : ts.isStringLiteralLike(node) &&
+            ((isModuleName(node) && DATABASE_MODULE.test(node.text)) ||
+              PSQL_PROGRAM.test(node.text))
+          ? `a database client, "${node.text}"`
+          : null;
+    if (what) found.push(`${reader.file}:${lineOf(source, node)} ${what}`);
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  return found;
+}
+
 function offencesIn(sources: Source[]): string[] {
   return sources.flatMap((source) => {
     const named = linesNaming(source);
@@ -98,9 +165,7 @@ function offencesIn(sources: Source[]): string[] {
         );
       });
     }
-    if (TEXT_READERS.has(source.file)) {
-      return named.filter((line) => SENDS.test(codeOf(line)));
-    }
+    if (TEXT_READERS.has(source.file)) return readerSends(source);
     return named;
   });
 }
