@@ -1,7 +1,12 @@
+import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import {
+  isLoopbackDatabaseUrl,
+  psqlConnection,
+} from "../../../../scripts/lib/psql.mjs";
 import { runMailPart } from "../../../../packages/api/src/email/mail-part";
 import { sendStagedGiftReceipt } from "../../../../packages/api/src/giving/receipts";
 import {
@@ -495,5 +500,91 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
         [notification.event_id],
       );
     }
+  });
+  it("the migration corrects historical failure evidence once and reports unattached failures", async () => {
+    const failed = await receipt(),
+      delivered = await receipt(),
+      bounced = await receipt(),
+      orphan = await receipt();
+    const attempts = [failed, delivered, bounced, orphan];
+    const countLeft = async () =>
+      Number(
+        (
+          await db.query(
+            `SELECT count(*) FROM public.email_events e
+       WHERE e.event_type = 'email.failed' AND NOT EXISTS (
+         SELECT 1 FROM public.email_send_logs l WHERE l.tenant_id = e.tenant_id
+         AND l.resend_message_id = e.resend_message_id)`,
+          )
+        ).rows[0].count,
+      );
+    const beforeLeft = await countLeft();
+    for (const { s, message } of attempts) {
+      await db.query(
+        "INSERT INTO public.email_events (tenant_id,resend_event_id,resend_message_id,event_type,occurred_at) VALUES ($1,$2,$3,'email.failed','2026-01-01')",
+        [s.tenant, randomUUID(), message],
+      );
+    }
+    await apply(event("email.delivered", delivered.message, 20));
+    await apply(event("email.bounced", bounced.message, 20));
+    await db.query(
+      "UPDATE public.email_send_logs SET resend_message_id=NULL WHERE id=$1",
+      [orphan.id],
+    );
+    const proofBefore = await recordsOf(db, delivered.s.tenant);
+    const bounceBefore = await recordsOf(db, bounced.s.tenant);
+    const rerun = () => {
+      expect(isLoopbackDatabaseUrl(ADMIN_URL)).toBe(true);
+      const { connection, env } = psqlConnection(ADMIN_URL);
+      const run = spawnSync(
+        process.env.PSQL_BIN || "psql",
+        [
+          connection,
+          "-Xq",
+          "-v",
+          "ON_ERROR_STOP=1",
+          "-f",
+          "supabase/migrations/20261221010200_mail_event_outcomes.sql",
+        ],
+        { encoding: "utf8", env },
+      );
+      expect(run.status, run.stderr).toBe(0);
+      return run.stderr;
+    };
+    const first = rerun();
+    expect((await recordsOf(db, failed.s.tenant))[0]).toMatchObject({
+      status: "failed",
+      error_code: "email.failed",
+      error_message: null,
+    });
+    expect(await giftReceipt(db, failed.s.gift)).toMatchObject({
+      receipt_status: "failed",
+      receipt_send_log_id: failed.id,
+      last_error_code: "email.failed",
+      last_error_message: null,
+    });
+    expect(await recordsOf(db, delivered.s.tenant)).toEqual(proofBefore);
+    expect(await recordsOf(db, bounced.s.tenant)).toEqual(bounceBefore);
+    expect(await giftReceipt(db, delivered.s.gift)).toMatchObject({
+      receipt_status: "sent",
+    });
+    expect((await recordsOf(db, orphan.s.tenant))[0]).toMatchObject({
+      status: "sent",
+    });
+    expect(first).toContain(
+      `mail failure history: corrected 1, left ${beforeLeft + 1}`,
+    );
+    const changedAt = async () =>
+      (
+        await db.query(
+          "SELECT updated_at::text FROM public.staged_gifts WHERE id=$1",
+          [failed.s.gift],
+        )
+      ).rows[0].updated_at;
+    const originalTime = await changedAt();
+    expect(rerun()).toContain(
+      `mail failure history: corrected 0, left ${beforeLeft + 1}`,
+    );
+    expect(await changedAt()).toBe(originalTime);
   });
 });
