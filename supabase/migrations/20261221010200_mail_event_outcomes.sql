@@ -521,6 +521,14 @@ BEGIN
        WHERE e.id IN (
          SELECT y.id FROM public.email_events AS y
           WHERE y.id = ANY (v_ids)
+            AND (y.recipient_email IS NOT NULL
+             OR y.raw_event <> '{}'::JSONB
+             OR y.click_url IS NOT NULL
+             OR y.user_agent IS NOT NULL
+             OR y.ip_address IS NOT NULL
+             OR y.campaign_id IS NOT NULL
+             OR y.bounce_type NOT IN ('Permanent', 'Transient', 'Temporary', 'Undetermined')
+             OR y.bounce_reason IS DISTINCT FROM private.mail_reason_tokens(y.bounce_reason))
             FOR UPDATE SKIP LOCKED
        );
       GET DIAGNOSTICS v_done = ROW_COUNT;
@@ -559,6 +567,9 @@ BEGIN
        WHERE l.id IN (
          SELECT y.id FROM public.email_send_logs AS y
           WHERE y.id = ANY (v_ids)
+            AND y.purpose IS NULL
+           AND y.metadata->>'source' IN ('admin_test_send', 'email_studio_template_test_send')
+           AND (y.metadata ? 'toEmail' OR y.metadata ? 'fromEmail')
             FOR UPDATE SKIP LOCKED
        );
       GET DIAGNOSTICS v_done = ROW_COUNT;
@@ -596,6 +607,8 @@ BEGIN
        WHERE l.id IN (
          SELECT y.id FROM public.email_send_logs AS y
           WHERE y.id = ANY (v_ids)
+            AND y.error_code IN ('email.bounced', 'email.complained', 'email.suppressed')
+           AND private.mail_error_needs_scrub(y.error_message)
             FOR UPDATE SKIP LOCKED
        );
       GET DIAGNOSTICS v_done = ROW_COUNT;
@@ -637,6 +650,8 @@ BEGIN
         SELECT s.id, s.tenant_id, s.email, s.suppression_type
           FROM public.email_suppressions AS s
          WHERE s.id = ANY (v_ids)
+            AND ((public.mail_suppression_key(s.email) IS NOT NULL AND s.email IS DISTINCT FROM public.mail_suppression_key(s.email))
+             OR s.reason IS DISTINCT FROM private.mail_reason_tokens(s.reason))
          ORDER BY s.id
            FOR UPDATE SKIP LOCKED
       LOOP
