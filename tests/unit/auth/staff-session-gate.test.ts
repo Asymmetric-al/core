@@ -93,6 +93,48 @@ it.each([" ", "  "])(
   },
 );
 
+describe.each([false, true])(
+  "a valid bearer is the credential the request selected, paths=%s",
+  (on) => {
+    it.each(["/api/admin/reports", "/web-studio/api/pages"])(
+      "a stale staff cookie beside it on %s neither refuses the request nor is ended",
+      async (path) => {
+        vi.stubEnv("CORE_SERVE_UNDER_PATHS", on ? "1" : undefined);
+        bearer.mockResolvedValue({
+          state: "active",
+          userId: "user",
+          sessionId: "bearer-session",
+          proof: null,
+        });
+        const host = on ? "give-hope-demo.localhost" : "admin.localhost";
+        const claims = Buffer.from(
+          JSON.stringify({ role: "authenticated" }),
+        ).toString("base64url");
+        const response = await gate(
+          new NextRequest("http://" + host + path, {
+            headers: {
+              host,
+              authorization: "Bearer fixture." + claims + ".signature",
+              cookie: "sb-local-db-auth-token.0=fixture; asym-session=fixture",
+            },
+          }),
+          on ? { nameTenantId: tenant, nameGeneration: 1 } : {},
+        );
+        expect(response.status).toBe(200);
+        expect(session.signOut).not.toHaveBeenCalled();
+        expect(session.rpc).not.toHaveBeenCalledWith(
+          "check_staff_session",
+          expect.anything(),
+        );
+        expect(
+          response.cookies.get("sb-local-db-auth-token.0"),
+        ).toBeUndefined();
+        expect(response.cookies.get("asym-session")).toBeUndefined();
+      },
+    );
+  },
+);
+
 it("the admitted front keeps an expiry redirect on Core when the upstream is the Core login origin", async () => {
   const { rebaseLocation } = await import("../../../packages/auth/front");
   const upstream = "https://admin.asymmetric.al";
