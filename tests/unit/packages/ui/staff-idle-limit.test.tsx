@@ -422,6 +422,61 @@ describe("a device whose clock differs from the server's", () => {
   });
 });
 
+describe("closing the warning", () => {
+  it.each([
+    [
+      "Continue",
+      () => fireEvent.click(screen.getByRole("button", { name: "Continue" })),
+    ],
+    [
+      "Escape",
+      () =>
+        fireEvent.keyDown(screen.getByRole("alertdialog"), { key: "Escape" }),
+    ],
+  ])(
+    "acknowledges the 12-hour notice with %s: it does not open again for that end time, and the page still leaves then",
+    async (_label, close) => {
+      render(
+        <StaffIdleLimit
+          appName="Mission Control"
+          deadlines={{ idleEndsAt: at(60), endsAt: at(30), checkedAt: at(0) }}
+        />,
+      );
+      await advance(25 * MINUTE);
+      screen.getByRole("alertdialog");
+      close();
+      expect(await closed()).toBeNull();
+      await advance(2 * MINUTE);
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+      expect(h.reloadDocument).not.toHaveBeenCalled();
+      await advance(3 * MINUTE);
+      expect(h.reloadDocument).toHaveBeenCalledTimes(1);
+      expect(calls("POST")).toEqual([]);
+    },
+  );
+
+  it("by Escape on the idle warning does what Stay signed in does", async () => {
+    render(
+      <StaffIdleLimit
+        appName="Mission Control"
+        deadlines={{ idleEndsAt: at(60), endsAt: at(600), checkedAt: at(0) }}
+      />,
+    );
+    await advance(55 * MINUTE);
+    screen.getByRole("alertdialog");
+    h.ownApiFetch.mockImplementation(async () => answer(at(115)));
+    fireEvent.keyDown(screen.getByRole("alertdialog"), { key: "Escape" });
+    await advance(1000);
+    const posts = calls("POST");
+    expect(posts).toHaveLength(1);
+    expect(new Headers(posts[0]![1].headers).get("x-asym-activity")).toBe("1");
+    expect(await closed()).toBeNull();
+    await advance(10 * MINUTE);
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(h.reloadDocument).not.toHaveBeenCalled();
+  });
+});
+
 describe("a re-read of the deadlines that never answers", () => {
   it("still lets the warning open and the page leave at the deadline", async () => {
     h.ownApiFetch.mockImplementation(() => new Promise<Response>(() => {}));
