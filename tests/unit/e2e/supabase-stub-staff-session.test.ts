@@ -113,6 +113,7 @@ async function control(path: string, body?: object) {
 const deadlines = {
   idle_ends_at: expect.any(String),
   ends_at: expect.any(String),
+  checked_at: expect.any(String),
 };
 
 async function token(grant: "password" | "refresh_token", body: object) {
@@ -278,11 +279,13 @@ describe("the stub keeps each staff session's last activity, on a clock of its o
       state: "active",
       idle_ends_at: at(60 * MINUTE),
       ends_at: at(12 * 60 * MINUTE),
+      checked_at: at(0),
     });
     await advance(59 * MINUTE);
     expect((await checkStaffSession(session, null, false)).body).toMatchObject({
       state: "active",
       idle_ends_at: at(60 * MINUTE),
+      checked_at: at(59 * MINUTE),
     });
     await advance(MINUTE);
     expect((await checkStaffSession(session, null, false)).body).toEqual({

@@ -12,6 +12,7 @@ import { GET, POST } from "../../../../packages/api/src/auth/activity";
 
 const idleEndsAt = "2026-12-05T11:00:00+00:00";
 const endsAt = "2026-12-05T20:00:00+00:00";
+const checkedAt = "2026-12-05T10:00:00+00:00";
 
 function request(method: "GET" | "POST", headers: Record<string, string> = {}) {
   return new Request("http://admin.localhost/api/auth/activity", {
@@ -29,6 +30,7 @@ beforeEach(() => {
       proof: null,
       idle_ends_at: idleEndsAt,
       ends_at: endsAt,
+      checked_at: checkedAt,
     },
     error: null,
   });
@@ -43,7 +45,11 @@ describe.each([
     const response = await handler(request(_method));
     expect(response.status).toBe(200);
     expect(response.headers.get("cache-control")).toContain("no-store");
-    await expect(response.json()).resolves.toEqual({ idleEndsAt, endsAt });
+    await expect(response.json()).resolves.toEqual({
+      idleEndsAt,
+      endsAt,
+      checkedAt,
+    });
     expect(h.rpc).toHaveBeenCalledWith("check_staff_session", {
       p_tenant_id: null,
       p_touch: false,
@@ -82,13 +88,16 @@ describe.each([
       userId: "user",
       sessionId: "session",
       proof: null,
-      idleEndsAt,
-      endsAt,
+      deadlines: { idleEndsAt, endsAt, checkedAt },
     });
     const response = await handler(
       request(_method, { authorization: "Bearer token" }),
     );
-    await expect(response.json()).resolves.toEqual({ idleEndsAt, endsAt });
+    await expect(response.json()).resolves.toEqual({
+      idleEndsAt,
+      endsAt,
+      checkedAt,
+    });
     expect(h.bearer).toHaveBeenCalledWith("token", null, false);
     expect(h.rpc).not.toHaveBeenCalled();
   });

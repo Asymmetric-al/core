@@ -5,7 +5,10 @@ import { admitExemptRequest } from "../../../packages/auth/front";
 import { createAuthMiddleware } from "../../../packages/auth/middleware";
 import { carriesScopeOrFrontHeader } from "../../../packages/auth/operator-area";
 import { readStaffSession } from "../../../packages/auth/staff-session";
-import { readStaffDeadlines } from "../../../packages/database/session-activity";
+import {
+  readStaffDeadlines,
+  staffDeadlinesOf,
+} from "../../../packages/database/session-activity";
 
 const session = vi.hoisted(() => ({ rpc: vi.fn(), signOut: vi.fn() }));
 vi.mock("@supabase/ssr", () => ({
@@ -26,6 +29,7 @@ vi.mock("@asym/database/supabase/config", () => ({
 
 const idleEndsAt = "2026-12-05T11:00:00.123456+00:00";
 const endsAt = "2026-12-05T20:00:00+00:00";
+const checkedAt = "2026-12-05T10:00:00.000001+00:00";
 const cookie = "sb-local-db-auth-token.0=fixture; asym-session=fixture";
 const forwarded = "x-middleware-request-x-asym-staff-deadlines";
 const gate = createAuthMiddleware({
@@ -50,6 +54,7 @@ const active = {
   proof: null,
   idle_ends_at: idleEndsAt,
   ends_at: endsAt,
+  checked_at: checkedAt,
 };
 
 beforeEach(() => {
@@ -68,9 +73,15 @@ describe("the staff session's deadlines", () => {
       userId: "user",
       sessionId: "session",
       proof: null,
-      idleEndsAt,
-      endsAt,
+      deadlines: { idleEndsAt, endsAt, checkedAt },
     });
+  });
+
+  it("are none without the database's own clock reading", () => {
+    expect(staffDeadlinesOf({ idleEndsAt, endsAt })).toBeNull();
+    expect(
+      staffDeadlinesOf({ idleEndsAt, endsAt, checkedAt: "not a time" }),
+    ).toBeNull();
   });
 
   it("reach a page of a limited session through Proxy", async () => {
@@ -87,7 +98,7 @@ describe("the staff session's deadlines", () => {
           "x-asym-staff-deadlines": response.headers.get(forwarded) ?? "",
         }),
       ),
-    ).toEqual({ idleEndsAt, endsAt });
+    ).toEqual({ idleEndsAt, endsAt, checkedAt });
   });
 
   it.each([
@@ -110,7 +121,11 @@ describe("the staff session's deadlines", () => {
         headers: {
           host: "admin.localhost",
           cookie,
-          "x-asym-staff-deadlines": JSON.stringify({ idleEndsAt, endsAt }),
+          "x-asym-staff-deadlines": JSON.stringify({
+            idleEndsAt,
+            endsAt,
+            checkedAt,
+          }),
         },
       }),
     );
@@ -122,7 +137,11 @@ describe("the staff session's deadlines", () => {
     expect(
       carriesScopeOrFrontHeader(
         new Headers({
-          "x-asym-staff-deadlines": JSON.stringify({ idleEndsAt, endsAt }),
+          "x-asym-staff-deadlines": JSON.stringify({
+            idleEndsAt,
+            endsAt,
+            checkedAt,
+          }),
         }),
       ),
     ).toBe(false);
@@ -133,7 +152,11 @@ describe("the staff session's deadlines", () => {
       new NextRequest("http://admin.localhost/login", {
         headers: {
           host: "admin.localhost",
-          "x-asym-staff-deadlines": JSON.stringify({ idleEndsAt, endsAt }),
+          "x-asym-staff-deadlines": JSON.stringify({
+            idleEndsAt,
+            endsAt,
+            checkedAt,
+          }),
         },
       }),
       "/login",

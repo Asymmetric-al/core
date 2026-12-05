@@ -1,7 +1,8 @@
 -- AL-2671 N6 tie-off: public.check_staff_session with touch off writes
 -- nothing, with touch on renews the stored last activity, and an active answer
 -- names the two deadlines: the stored last activity plus 60 minutes, and the
--- earlier of the session's start plus 12 hours and the provider's own end.
+-- earlier of the session's start plus 12 hours and the provider's own end,
+-- with the time the function answered, so a page can keep the server's time.
 -- A donor's answer names none.
 BEGIN;
 DO $$
@@ -46,6 +47,10 @@ BEGIN
   IF (r->>'ends_at')::timestamptz IS DISTINCT FROM v_started + interval '12 hours' THEN
     RAISE EXCEPTION 'touch off: ends_at % is not the start plus 12 hours', r->>'ends_at';
   END IF;
+  IF (r->>'checked_at')::timestamptz IS NULL
+     OR (r->>'checked_at')::timestamptz NOT BETWEEN now() AND clock_timestamp() THEN
+    RAISE EXCEPTION 'touch off: checked_at % is not the time the function answered', r->>'checked_at';
+  END IF;
 
   SET LOCAL ROLE authenticated;
   r := public.check_staff_session(v_tenant, true);
@@ -70,6 +75,9 @@ BEGIN
   IF (r->>'ends_at')::timestamptz IS DISTINCT FROM v_started + interval '12 hours' THEN
     RAISE EXCEPTION 'touch on moved ends_at to %', r->>'ends_at';
   END IF;
+  IF (r->>'checked_at')::timestamptz IS DISTINCT FROM v_after_seen THEN
+    RAISE EXCEPTION 'touch on: checked_at % is not the renewed last activity', r->>'checked_at';
+  END IF;
 
   UPDATE auth.sessions SET not_after = v_started + interval '3 hours' WHERE id = v_session;
   SET LOCAL ROLE authenticated;
@@ -84,7 +92,7 @@ BEGIN
   SET LOCAL ROLE authenticated;
   r := public.check_staff_session(NULL, true);
   RESET ROLE;
-  IF r->>'state' IS DISTINCT FROM 'unrestricted' OR r ? 'idle_ends_at' OR r ? 'ends_at' THEN
+  IF r->>'state' IS DISTINCT FROM 'unrestricted' OR r ? 'idle_ends_at' OR r ? 'ends_at' OR r ? 'checked_at' THEN
     RAISE EXCEPTION 'a donor''s answer named a deadline: %', r;
   END IF;
   IF EXISTS (SELECT 1 FROM private.staff_sessions WHERE session_id = v_donor_session) THEN

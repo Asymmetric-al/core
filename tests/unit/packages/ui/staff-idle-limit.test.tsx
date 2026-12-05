@@ -33,8 +33,19 @@ const MINUTE = 60_000;
 const at = (minutes: number) =>
   new Date(START + minutes * MINUTE).toISOString();
 
-function answer(idleEndsAt: string, endsAt: string | null = at(600)) {
-  return Response.json({ idleEndsAt, endsAt });
+function answer(
+  idleEndsAt: string,
+  endsAt: string | null = at(600),
+  checkedAt = new Date().toISOString(),
+) {
+  return Response.json({ idleEndsAt, endsAt, checkedAt });
+}
+
+function clockTime(time: number) {
+  return new Intl.DateTimeFormat(undefined, {
+    hour: "numeric",
+    minute: "2-digit",
+  }).format(time);
 }
 
 function calls(method: string) {
@@ -76,7 +87,7 @@ describe("the staff idle limit on a page", () => {
     render(
       <StaffIdleLimit
         appName="Mission Control"
-        deadlines={{ idleEndsAt: at(60), endsAt: at(600) }}
+        deadlines={{ idleEndsAt: at(60), endsAt: at(600), checkedAt: at(0) }}
       />,
     );
     await advance(54 * MINUTE);
@@ -88,7 +99,7 @@ describe("the staff idle limit on a page", () => {
     render(
       <StaffIdleLimit
         appName="Mission Control"
-        deadlines={{ idleEndsAt: at(60), endsAt: at(600) }}
+        deadlines={{ idleEndsAt: at(60), endsAt: at(600), checkedAt: at(0) }}
       />,
     );
     await advance(10 * MINUTE);
@@ -102,7 +113,7 @@ describe("the staff idle limit on a page", () => {
     render(
       <StaffIdleLimit
         appName="Mission Control"
-        deadlines={{ idleEndsAt: at(60), endsAt: at(600) }}
+        deadlines={{ idleEndsAt: at(60), endsAt: at(600), checkedAt: at(0) }}
       />,
     );
     await advance(55 * MINUTE);
@@ -132,7 +143,7 @@ describe("the staff idle limit on a page", () => {
     render(
       <StaffIdleLimit
         appName="Mission Control"
-        deadlines={{ idleEndsAt: at(60), endsAt: at(600) }}
+        deadlines={{ idleEndsAt: at(60), endsAt: at(600), checkedAt: at(0) }}
       />,
     );
     await advance(55 * MINUTE);
@@ -150,7 +161,7 @@ describe("the staff idle limit on a page", () => {
     render(
       <StaffIdleLimit
         appName="Missionary Dashboard"
-        deadlines={{ idleEndsAt: at(60), endsAt: at(600) }}
+        deadlines={{ idleEndsAt: at(60), endsAt: at(600), checkedAt: at(0) }}
       />,
     );
     await advance(55 * MINUTE);
@@ -171,7 +182,7 @@ describe("the staff idle limit on a page", () => {
     render(
       <StaffIdleLimit
         appName="Mission Control"
-        deadlines={{ idleEndsAt: at(60), endsAt: at(600) }}
+        deadlines={{ idleEndsAt: at(60), endsAt: at(600), checkedAt: at(0) }}
       />,
     );
     await advance(59 * MINUTE);
@@ -185,7 +196,7 @@ describe("the staff idle limit on a page", () => {
     render(
       <StaffIdleLimit
         appName="Mission Control"
-        deadlines={{ idleEndsAt: at(60), endsAt: at(30) }}
+        deadlines={{ idleEndsAt: at(60), endsAt: at(30), checkedAt: at(0) }}
       />,
     );
     await advance(25 * MINUTE);
@@ -201,7 +212,7 @@ describe("the staff idle limit on a page", () => {
     render(
       <StaffIdleLimit
         appName="Mission Control"
-        deadlines={{ idleEndsAt: at(60), endsAt: at(600) }}
+        deadlines={{ idleEndsAt: at(60), endsAt: at(600), checkedAt: at(0) }}
       />,
     );
     await advance(55 * MINUTE);
@@ -209,6 +220,56 @@ describe("the staff idle limit on a page", () => {
     fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
     await advance(0);
     expect(h.signOutOnServer).toHaveBeenCalledTimes(1);
+    expect(h.reloadDocument).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("a device whose clock differs from the server's", () => {
+  it("10 minutes fast: warns 5 minutes before the server's deadline, names it on the device's clock, and reloads once", async () => {
+    vi.setSystemTime(START + 10 * MINUTE);
+    h.ownApiFetch.mockImplementation(async () =>
+      answer(at(60), at(600), new Date(Date.now() - 10 * MINUTE).toISOString()),
+    );
+    render(
+      <StaffIdleLimit
+        appName="Mission Control"
+        deadlines={{ idleEndsAt: at(60), endsAt: at(600), checkedAt: at(0) }}
+      />,
+    );
+    await advance(54 * MINUTE);
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(h.ownApiFetch).not.toHaveBeenCalled();
+    await advance(MINUTE);
+    expect(screen.getByRole("alertdialog").textContent).toContain(
+      `You will be signed out at ${clockTime(START + 70 * MINUTE)}.`,
+    );
+    expect(screen.getByTestId("staff-idle-limit-countdown").textContent).toBe(
+      "5 minutes left",
+    );
+    await advance(4 * MINUTE);
+    expect(h.reloadDocument).not.toHaveBeenCalled();
+    await advance(MINUTE + 1000);
+    expect(h.reloadDocument).toHaveBeenCalledTimes(1);
+    await advance(MINUTE);
+    expect(h.reloadDocument).toHaveBeenCalledTimes(1);
+  });
+
+  it("10 minutes slow: still warns 5 minutes before the server's deadline", async () => {
+    vi.setSystemTime(START - 10 * MINUTE);
+    h.ownApiFetch.mockImplementation(async () =>
+      answer(at(60), at(600), new Date(Date.now() + 10 * MINUTE).toISOString()),
+    );
+    render(
+      <StaffIdleLimit
+        appName="Mission Control"
+        deadlines={{ idleEndsAt: at(60), endsAt: at(600), checkedAt: at(0) }}
+      />,
+    );
+    await advance(55 * MINUTE);
+    expect(screen.getByRole("alertdialog").textContent).toContain(
+      `You will be signed out at ${clockTime(START + 50 * MINUTE)}.`,
+    );
+    await advance(5 * MINUTE + 1000);
     expect(h.reloadDocument).toHaveBeenCalledTimes(1);
   });
 });
