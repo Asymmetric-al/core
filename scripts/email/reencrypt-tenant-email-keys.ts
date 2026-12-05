@@ -112,6 +112,15 @@ export async function runReencryption(input: {
     );
     return report.unreadable > 0 ? 1 : 0;
   } catch (error) {
+    if (
+      typeof error === "object" &&
+      error !== null &&
+      "code" in error &&
+      error.code === "MISSING_ROTATION_KEY"
+    ) {
+      input.write(`${STOPPED} RESEND_ENCRYPTION_KEY is missing.`);
+      return 1;
+    }
     input.write(
       `Re-encryption stopped: a read or write failed (${failureDetail(error)}).`,
     );
@@ -130,13 +139,12 @@ async function reencrypt(options: {
       options: { write: boolean },
     ) => Promise<ReencryptionReport>;
   };
-  const settings = (await import(`${EMAIL_SOURCE}/settings-store.ts`)) as {
-    storedTenantEmailKeys: unknown;
-  };
-  return rotation.reencryptStoredTenantEmailKeys(
-    settings.storedTenantEmailKeys,
-    options,
-  );
+  return rotation.reencryptStoredTenantEmailKeys(async () => {
+    const settings = (await import(`${EMAIL_SOURCE}/settings-store.ts`)) as {
+      storedTenantEmailKeys: unknown;
+    };
+    return settings.storedTenantEmailKeys;
+  }, options);
 }
 
 if (import.meta.main) {
