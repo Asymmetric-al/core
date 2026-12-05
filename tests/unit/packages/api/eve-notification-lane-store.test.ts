@@ -400,7 +400,16 @@ describe("the operator-notification lane's store calls (AL-2681)", () => {
 
     await expect(
       expireEveNotificationRecords({ limit: 100, supabaseAdmin }),
-    ).resolves.toMatchObject({ listed: 3, expired: 1, failed: 0 });
+    ).resolves.toMatchObject({
+      listed: 3,
+      expired: 1,
+      failed: 0,
+      remaining: false,
+    });
+    expect(rpc.mock.calls[0]).toEqual([
+      "expired_eve_notification_records",
+      { p_limit: 101 },
+    ]);
     expect(rpc.mock.calls.slice(1)).toEqual([
       ["expire_eve_notification_record", { p_notification_id: R1 }],
       ["expire_eve_notification_record", { p_notification_id: R2 }],
@@ -431,7 +440,53 @@ describe("the operator-notification lane's store calls (AL-2681)", () => {
         budgetMs: 1_000,
         now: () => times.shift() ?? 9_999,
       }),
-    ).resolves.toMatchObject({ listed: 3, expired: 1, failed: 0 });
+    ).resolves.toMatchObject({
+      listed: 3,
+      expired: 1,
+      failed: 0,
+      remaining: true,
+    });
     expect(rpc).toHaveBeenCalledTimes(2);
+  });
+
+  it("item 7: the run asks for one row more than its page, expires only the page, and says whether records remain", async () => {
+    const { rpc, supabaseAdmin } = client({
+      expired_eve_notification_records: (args) =>
+        [
+          { id: R1, tenant_id: T1 },
+          { id: R2, tenant_id: T2 },
+          { id: R3, tenant_id: T1 },
+        ].slice(0, Number(args.p_limit)),
+      expire_eve_notification_record: (args) => ({
+        tenant_id: args.p_notification_id === R2 ? T2 : T1,
+        notification_id: args.p_notification_id,
+        expired: true,
+      }),
+    });
+
+    await expect(
+      expireEveNotificationRecords({ limit: 2, supabaseAdmin }),
+    ).resolves.toMatchObject({ listed: 2, expired: 2, remaining: true });
+    expect(rpc.mock.calls.map(([name, args]) => [name, args])).toEqual([
+      ["expired_eve_notification_records", { p_limit: 3 }],
+      ["expire_eve_notification_record", { p_notification_id: R1 }],
+      ["expire_eve_notification_record", { p_notification_id: R2 }],
+    ]);
+
+    rpc.mockClear();
+    await expect(
+      expireEveNotificationRecords({ limit: 3, supabaseAdmin }),
+    ).resolves.toMatchObject({ listed: 3, expired: 3, remaining: false });
+  });
+
+  it("item 7: a record left as it was (still failing after the second ask) means records remain", async () => {
+    const { supabaseAdmin } = client({
+      expired_eve_notification_records: () => [{ id: R1, tenant_id: T1 }],
+      expire_eve_notification_record: () => new RpcFault("connection reset"),
+    });
+
+    await expect(
+      expireEveNotificationRecords({ limit: 10, supabaseAdmin }),
+    ).resolves.toMatchObject({ listed: 1, failed: 1, remaining: true });
   });
 });

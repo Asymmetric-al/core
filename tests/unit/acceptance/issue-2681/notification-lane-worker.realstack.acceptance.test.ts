@@ -404,7 +404,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(await laneRow(db, cEnded)).toBeUndefined();
         expect(await laneAttempts(db, cEnded)).toEqual([]);
         expect(run.expired).toBeGreaterThanOrEqual(3);
-        expect(run.remaining).toBe(0);
+        expect(run.remaining).toBe(false);
 
         const lifecycle = (
           await db.query(
@@ -434,6 +434,35 @@ describe.skipIf(!ADMIN_URL)(
         );
       } finally {
         await pauseLaneOrgs(db, [a, b, c]);
+      }
+    });
+
+    it("item 7: a run whose page is smaller than what has expired says records remain, and a run that reaches them all says none remain", async () => {
+      const w = await org("Remaining");
+      try {
+        const mine: string[] = [];
+        for (let i = 0; i < 3; i += 1)
+          mine.push(
+            await laneRecord(db, w.tenant, {
+              ...ENDED,
+              retentionIn: -86_400 - i,
+            }),
+          );
+
+        const cut = await expireEveNotificationRecords({
+          limit: 2,
+          supabaseAdmin: supabaseAdmin(),
+        });
+        expect(cut).toMatchObject({ listed: 2, remaining: true });
+
+        const all = await expireEveNotificationRecords({
+          limit: 500,
+          supabaseAdmin: supabaseAdmin(),
+        });
+        expect(all.remaining).toBe(false);
+        for (const id of mine) expect(await laneRow(db, id)).toBeUndefined();
+      } finally {
+        await pauseLaneOrgs(db, [w]);
       }
     });
 
@@ -469,7 +498,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(run.listed).toBeGreaterThanOrEqual(5);
         expect(run.expired).toBe(2);
-        expect(run.remaining).toBe(run.listed - 2);
+        expect(run.remaining).toBe(true);
         const gone = [];
         for (const id of mine) {
           const row = await laneRow(db, id);

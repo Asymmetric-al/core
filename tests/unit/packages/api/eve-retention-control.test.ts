@@ -355,11 +355,12 @@ describe("Eve retention controls", () => {
     ).resolves.toMatchObject({
       claimedArtifacts: 2,
       expiredArtifacts: 1,
-      notificationRecords: { listed: 3, expired: 3, remaining: 0 },
+      notificationRecords: { listed: 3, expired: 3, remaining: false },
       launchManifests: 4,
+      failedSteps: [],
     });
     expect(rpc).toHaveBeenNthCalledWith(7, "expired_eve_notification_records", {
-      p_limit: 100,
+      p_limit: 101,
     });
     expect(rpc).toHaveBeenNthCalledWith(8, "expire_eve_notification_record", {
       p_notification_id: "n1",
