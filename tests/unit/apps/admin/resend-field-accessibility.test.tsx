@@ -91,6 +91,19 @@ describe("Resend connected surface", () => {
     warnings: [],
   };
 
+  it("preserves a session-only sender without offering to replace a saved key", () => {
+    render(
+      <ResendConnectedView
+        connection={{ ...connection, persisted: false }}
+        canSendTestEmail={false}
+        onDisconnect={vi.fn()}
+        onOpenTestDialog={vi.fn()}
+        onReconnect={vi.fn()}
+      />,
+    );
+    expect(screen.queryByRole("button", { name: "Reconnect" })).toBeNull();
+  });
+
   it("opens reconnection without disconnecting a working sender", () => {
     const onReconnect = vi.fn();
     const onDisconnect = vi.fn();
