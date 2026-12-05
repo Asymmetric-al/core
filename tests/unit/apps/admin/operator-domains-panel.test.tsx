@@ -58,7 +58,7 @@ describe("N5 PR 1 operator domain onboarding panel", () => {
               host: "first.hope-missions.org",
               generation: 51,
               site_id: SITE_A,
-              surfaces: ["website", "donor_account", "staff", "missionary"],
+              surfaces: ["website"],
               expected_project: "donor",
               state: "claimed",
               is_home: false,
@@ -261,7 +261,7 @@ describe("N5 PR 1 operator domain onboarding panel", () => {
               host: "first.hope-missions.org",
               generation: 51,
               site_id: SITE_A,
-              surfaces: ["website", "donor_account", "staff", "missionary"],
+              surfaces: ["website"],
               expected_project: "donor",
               state: "claimed",
               is_home: false,
@@ -308,7 +308,7 @@ describe("N5 PR 1 operator domain onboarding panel", () => {
     ).toBeTruthy();
   });
 
-  it("B6(T34): renders Designate first home only for a ready domain that serves all three home surfaces", async () => {
+  it("B6(T34): renders no first-home designation, even for a ready name that serves every surface, because Core never makes an organization's name its home", async () => {
     h.fetch.mockImplementation(async (url: string, init?: RequestInit) => {
       if (
         (init?.method ?? "GET") === "GET" &&
@@ -370,10 +370,9 @@ describe("N5 PR 1 operator domain onboarding panel", () => {
     fireEvent.click(view.getByRole("button", { name: /load domains/i }));
 
     await view.findByText("web-only.hope-missions.org");
-    const homeButtons = view.getAllByRole("button", {
-      name: /designate first home/i,
-    });
-    expect(homeButtons).toHaveLength(1);
+    expect(
+      view.queryAllByRole("button", { name: /designate first home/i }),
+    ).toHaveLength(0);
   });
 
   it("G3: hides loaded organization actions immediately when the Organization ID input is edited without loading", async () => {

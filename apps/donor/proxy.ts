@@ -1,5 +1,4 @@
 import {
-  ADMIN_DOMAIN_PROBE_PATH,
   answerDomainProbe,
   DOMAIN_PROBE_HEADER,
   DOMAIN_PROBE_PATH,
@@ -32,6 +31,7 @@ import {
 import {
   carriesNameGeneration,
   isGuestGivingOpen,
+  isReservedPathInAnotherCase,
   isUnroutedReservedPath,
   resolveDonorPath,
 } from "./lib/route-policy";
@@ -101,14 +101,9 @@ async function organizationName(request: NextRequest) {
   if (request.nextUrl.pathname === DOMAIN_PROBE_PATH) {
     return answerProbe(request);
   }
-  if (
-    request.nextUrl.pathname === ADMIN_DOMAIN_PROBE_PATH &&
-    isServeUnderPathsEnabled()
-  ) {
-    return (await routeToDashboard(request, process.env)) ?? frontNotFound();
-  }
   const resolved = resolveDonorPath(request.nextUrl.pathname);
   if (resolved === null) return organizationNameRefusal();
+  if (isReservedPathInAnotherCase(resolved.pathname)) return frontNotFound();
   const onPaths = isServeUnderPathsEnabled();
   const cleaned = withoutFrontHeaders(request, { stripForwardedHost: onPaths });
   if (
