@@ -194,10 +194,9 @@ export async function proxy(request: NextRequest) {
     if (onPaths || isUnroutedReservedPath(request.nextUrl.pathname)) {
       return frontNotFound();
     }
-  } else if (isUnroutedReservedPath(resolved.pathname)) {
-    return frontNotFound();
   } else if (
     resolved.pathname === DONOR_NOT_FOUND_ROUTE ||
+    isUnroutedReservedPath(resolved.pathname) ||
     (resolved.pathname !== "/" && isCatchAllOnlyPath(resolved.pathname))
   ) {
     return applicationNotFound(request, resolved, onPaths);
