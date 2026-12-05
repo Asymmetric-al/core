@@ -137,6 +137,7 @@
     "./admin/support": "./src/admin/support/index.ts",
     "./admin/support/loaders": "./src/admin/support/loaders.ts",
     "./admin/support/tickets": "./src/admin/support/tickets.ts",
+    "./admin/support/ticket-answers": "./src/admin/support/ticket-answers.ts",
     "./admin/support/tickets/ticket": "./src/admin/support/ticket.ts",
     "./admin/support/types": "./src/admin/support/types.ts",
     "./admin/locations": "./src/admin/locations/index.ts",

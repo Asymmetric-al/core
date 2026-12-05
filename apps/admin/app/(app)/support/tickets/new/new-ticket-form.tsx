@@ -1,8 +1,13 @@
 "use client";
 
+import { supportTicketCreatedAnswerSchema } from "@asym/api/admin/support/ticket-answers";
 import { TenantLink as Link } from "@asym/auth/tenant-navigation";
 import { ownApiFetch } from "@asym/database/own-api";
-import { Alert, AlertDescription } from "@asym/ui/components/shadcn/alert";
+import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+} from "@asym/ui/components/shadcn/alert";
 import {
   Button,
   ButtonLink,
@@ -33,6 +38,11 @@ import type {
   SupportTicketPriority,
 } from "@asym/database/collections/support-workspace";
 
+import {
+  isUnknownOutcome,
+  writeRoute,
+} from "@/features/mission-control/route-answer";
+
 interface NewTicketFormProps {
   contacts: {
     email: string;
@@ -44,6 +54,9 @@ interface NewTicketFormProps {
 
 const priorities: SupportTicketPriority[] = ["low", "normal", "high", "urgent"];
 const NEW_CONTACT = "new-contact";
+const CREATE_REFUSED = "Unable to create support ticket.";
+const UNKNOWN_TICKET_CREATE =
+  "The ticket may have been created, but its answer couldn’t be read. Check the support tickets before you create it again.";
 
 export function NewTicketForm({ contacts, queues }: NewTicketFormProps) {
   const pendingActionLabelId = useId();
@@ -74,6 +87,7 @@ export function NewTicketForm({ contacts, queues }: NewTicketFormProps) {
     setFieldErrors((previous) => ({ ...previous, [field]: undefined }));
   const [success, setSuccess] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [createHeld, setCreateHeld] = useState(false);
   const submissionInFlight = useRef(false);
   const [contactValue, setContactValue] = useState<string | null>(null);
   const typingContact = contacts.length === 0 || contactValue === NEW_CONTACT;
@@ -83,7 +97,7 @@ export function NewTicketForm({ contacts, queues }: NewTicketFormProps) {
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (submissionInFlight.current) return;
+    if (submissionInFlight.current || createHeld) return;
     const form = event.currentTarget;
     setError(null);
     setSuccess(null);
@@ -126,31 +140,31 @@ export function NewTicketForm({ contacts, queues }: NewTicketFormProps) {
     submissionInFlight.current = true;
     setIsSubmitting(true);
     try {
-      const response = await ownApiFetch("/api/admin/support/tickets", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          ...(typingContact ? {} : { contactId }),
-          contactEmail,
-          contactName,
-          priority,
-          queueId,
-          subject,
-          summary,
-        }),
-      });
-      const body = (await response.json()) as { error?: string; id?: string };
+      const ticket = await writeRoute(
+        () =>
+          ownApiFetch("/api/admin/support/tickets", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              ...(typingContact ? {} : { contactId }),
+              contactEmail,
+              contactName,
+              priority,
+              queueId,
+              subject,
+              summary,
+            }),
+          }),
+        supportTicketCreatedAnswerSchema,
+        { refused: CREATE_REFUSED, unknown: UNKNOWN_TICKET_CREATE },
+      );
 
-      if (!response.ok) {
-        setError(body.error ?? "Unable to create support ticket.");
-        return;
-      }
-
-      setCreatedId(body.id?.trim() ?? "");
-      setSuccess(`Created ticket ${body.id ?? ""}`.trim());
+      setCreatedId(ticket.id.trim());
+      setSuccess(`Created ticket ${ticket.id}`.trim());
       form.reset();
-    } catch {
-      setError("Unable to create support ticket.");
+    } catch (caught) {
+      if (isUnknownOutcome(caught)) setCreateHeld(true);
+      setError(caught instanceof Error ? caught.message : CREATE_REFUSED);
     } finally {
       submissionInFlight.current = false;
       setIsSubmitting(false);
@@ -168,7 +182,20 @@ export function NewTicketForm({ contacts, queues }: NewTicketFormProps) {
         setPriorityValue("normal");
       }}
     >
-      {error ? (
+      {error && createHeld ? (
+        <Alert variant="warning">
+          <AlertTitle>The ticket may have been created</AlertTitle>
+          <AlertDescription>
+            {error}
+            <Link
+              href={supportHubRoutes.tickets}
+              className={buttonVariants({ variant: "outline", size: "sm" })}
+            >
+              View tickets
+            </Link>
+          </AlertDescription>
+        </Alert>
+      ) : error ? (
         <Alert variant="destructive">
           <AlertDescription>{error}</AlertDescription>
         </Alert>
@@ -365,7 +392,7 @@ export function NewTicketForm({ contacts, queues }: NewTicketFormProps) {
         <Button
           aria-labelledby={`${pendingActionLabelId}-10`}
           focusableWhenDisabled={isSubmitting}
-          disabled={isSubmitting}
+          disabled={isSubmitting || createHeld}
           type="submit"
         >
           <span id={`${pendingActionLabelId}-10`}>
