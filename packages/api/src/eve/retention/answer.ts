@@ -56,3 +56,24 @@ export const eveRetentionAnswerSchema = z.object({
 });
 
 export type EveRetentionAnswer = z.infer<typeof eveRetentionAnswerSchema>;
+
+export const eveRetentionClearAnswerSchema = z.object({
+  result: z.object({ cleared: z.literal(true) }),
+  requestId: z.string(),
+});
+
+export type EveRetentionClearAnswer = z.infer<
+  typeof eveRetentionClearAnswerSchema
+>;
+
+export const eveRetentionExpiryAnswerSchema = z.object({
+  result: z.object({
+    claimedArtifacts: z.number(),
+    expiredArtifacts: z.number(),
+  }),
+  requestId: z.string(),
+});
+
+export type EveRetentionExpiryAnswer = z.infer<
+  typeof eveRetentionExpiryAnswerSchema
+>;
