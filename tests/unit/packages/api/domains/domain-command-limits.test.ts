@@ -214,6 +214,7 @@ describe("domain commands are limited to website names (AL-2671 N5 part 2 PR 1b,
   it.each([
     ["another surface", ["website", "donor_account"], "donor"],
     ["another project", ["website"], "admin"],
+    ["a project the read does not show", ["website"], undefined],
   ] as const)(
     "a staff Check on a pending attempt for %s is refused with 409 before any DNS request and never touches the attempt",
     async (_label, surfaces, project) => {

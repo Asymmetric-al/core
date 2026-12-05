@@ -56,6 +56,12 @@ function attempt(id: string, host: string, surfaces: string[]) {
   };
 }
 
+function withoutProject(record: Record<string, unknown>) {
+  return Object.fromEntries(
+    Object.entries(record).filter(([key]) => key !== "expected_project"),
+  );
+}
+
 function domain(
   host: string,
   state: "claimed" | "ready" | "active",
@@ -111,10 +117,10 @@ describe("the domain screens offer only website names (AL-2671 N5 part 2 PR 1b, 
     client.clear();
   });
 
-  function showSection() {
+  function showSection(state: unknown = STATE) {
     h.fetch.mockImplementation(async (url: string, init?: RequestInit) => {
       if ((init?.method ?? "GET") === "GET" && url === "/api/admin/domains") {
-        return jsonResponse(STATE);
+        return jsonResponse(state);
       }
       return jsonResponse({ ok: true });
     });
@@ -186,6 +192,61 @@ describe("the domain screens offer only website names (AL-2671 N5 part 2 PR 1b, 
         true,
       );
     }
+  });
+
+  it("Sites disables Check and Cancel for a website attempt whose project the read does not show, rather than reading it as the website's", async () => {
+    const view = showSection({
+      ...STATE,
+      attempts: [
+        withoutProject(
+          attempt(ATTEMPT_ID, "give.hope-missions.org", ["website"]),
+        ),
+      ],
+    });
+    await view.findByText("give.hope-missions.org");
+    const unknown = within(
+      view.getByRole("group", {
+        name: "Verification for give.hope-missions.org",
+      }),
+    );
+    for (const name of [/check again/i, /cancel/i]) {
+      expect(unknown.getByRole("button", { name })).toHaveProperty(
+        "disabled",
+        true,
+      );
+    }
+  });
+
+  it("Mission Control's operator panel disables Check TXT for a website attempt whose project the read does not show", async () => {
+    h.fetch.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (
+        (init?.method ?? "GET") === "GET" &&
+        url === `/api/operator/domains?tenantId=${TENANT_A}`
+      ) {
+        return jsonResponse({
+          ...STATE,
+          tenant_status: "active",
+          sites: [],
+          attempts: [
+            withoutProject(
+              attempt(ATTEMPT_ID, "give.hope-missions.org", ["website"]),
+            ),
+          ],
+          domains: [],
+        });
+      }
+      return jsonResponse({ ok: true });
+    });
+    const view = render(<OperatorDomainsPanel />);
+    fireEvent.change(view.getByLabelText(/organization id/i), {
+      target: { value: TENANT_A },
+    });
+    fireEvent.click(view.getByRole("button", { name: /load domains/i }));
+    await view.findByText("give.hope-missions.org");
+    expect(view.getByRole("button", { name: /check txt/i })).toHaveProperty(
+      "disabled",
+      true,
+    );
   });
 
   it("Sites shows proof status until activation, then links the active name to https://<host>/ and never to /admin", async () => {
