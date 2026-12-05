@@ -365,6 +365,12 @@ npx playwright show-report
   load goes in their `whileChoosing` option.
   `tests/unit/e2e/web-studio-organization-choice.test.ts` fails if a spec clicks
   a chooser option without them.
+- A helper leaves nothing of its own waiting on the page when it returns.
+  Playwright runs the `page.addLocatorHandler` check in every pending action,
+  `locator.waitFor` and `expect`. Two checks at once can both start the
+  handler: the second run then clicks a dialog the first one closed, or an
+  action waits for a run that never ends. Await every wait a helper starts; to
+  look once, use `isVisible()`.
 
 ## Unit and gate regression guards (required)
 

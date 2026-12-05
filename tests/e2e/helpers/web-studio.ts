@@ -6,12 +6,16 @@ import {
   signInAs,
   signsInThroughStub,
 } from "./tenant-address";
-import { PAYLOAD_DB_FAILURE_MARKERS } from "../lib/payload-db-failure";
+import {
+  PAYLOAD_DB_FAILURE_MARKERS,
+  textMatchesPayloadDbFailure,
+} from "../lib/payload-db-failure";
 
 import type { FixturePerson } from "./tenant-address";
 import type {
   APIResponse,
   BrowserContext,
+  ConsoleMessage,
   Page,
   Request,
   Response,
@@ -134,9 +138,18 @@ export interface OrganizationChoiceOptions {
 const SESSION_READ = /\/web-studio\/api\/principal-links\/me$/;
 const WEB_STUDIO_PAGE =
   /(?:^|\/)web-studio(?:$|\/(?!(?:organization|api)(?:\/|$)))/;
+const DATABASE_FAILURE_TEXT = new RegExp(
+  PAYLOAD_DB_FAILURE_MARKERS.map(escape).join("|"),
+  "i",
+);
 
 function watchLanding(page: Page) {
-  const seen = { document: false, load: false, sessionRead: false };
+  const seen = {
+    document: false,
+    load: false,
+    sessionRead: false,
+    failure: false,
+  };
   const sessionReads = new Set<Request>();
   let check = () => {};
   const onRequest = (request: Request) => {
@@ -160,9 +173,18 @@ function watchLanding(page: Page) {
     seen.load = true;
     check();
   };
+  const onFailure = (text: string) => {
+    if (!seen.document || !textMatchesPayloadDbFailure(text)) return;
+    seen.failure = true;
+    check();
+  };
+  const onConsole = (message: ConsoleMessage) => onFailure(message.text());
+  const onPageError = (error: Error) => onFailure(String(error));
   page.on("request", onRequest);
   page.on("response", onResponse);
   page.on("load", onLoad);
+  page.on("console", onConsole);
+  page.on("pageerror", onPageError);
 
   const missing = () =>
     [
@@ -173,45 +195,48 @@ function watchLanding(page: Page) {
       ...(seen.sessionRead ? [] : ["no session read"]),
     ].join(", ");
 
+  const reach = (done: () => boolean) =>
+    new Promise<void>((resolve) => {
+      check = () => {
+        if (done()) resolve();
+      };
+      check();
+    });
+
   return {
-    landed: () =>
-      new Promise<void>((resolve, reject) => {
-        let failureCard = false;
-        void page
-          .getByRole("heading", { name: DATABASE_CONFIGURATION_CARD })
-          .or(
-            page.getByText(
-              new RegExp(PAYLOAD_DB_FAILURE_MARKERS.map(escape).join("|"), "i"),
-            ),
-          )
-          .first()
-          .waitFor({ timeout: HYDRATION_LIMIT_MS })
-          .then(
-            () => {
-              failureCard = true;
-              check();
-            },
-            () => {},
-          );
-        const limit = setTimeout(() => {
+    landed: async () => {
+      let limit: ReturnType<typeof setTimeout> | undefined;
+      const late = new Promise<never>((_, reject) => {
+        limit = setTimeout(() => {
           reject(
             new Error(
               `After the organization choice the page did not load again and start within ${HYDRATION_LIMIT_MS} ms: ${missing()}.`,
             ),
           );
         }, HYDRATION_LIMIT_MS);
-        check = () => {
-          if (seen.load && (seen.sessionRead || failureCard)) {
-            clearTimeout(limit);
-            resolve();
-          }
-        };
-        check();
-      }),
+      });
+      try {
+        await Promise.race([reach(() => seen.load), late]);
+        if (seen.sessionRead || seen.failure) return;
+        const failureCard = page
+          .getByRole("heading", { name: DATABASE_CONFIGURATION_CARD })
+          .or(page.getByText(DATABASE_FAILURE_TEXT))
+          .first();
+        if (await Promise.race([failureCard.isVisible(), late])) return;
+        await Promise.race([
+          reach(() => seen.sessionRead || seen.failure),
+          late,
+        ]);
+      } finally {
+        clearTimeout(limit);
+      }
+    },
     stop: () => {
       page.off("request", onRequest);
       page.off("response", onResponse);
       page.off("load", onLoad);
+      page.off("console", onConsole);
+      page.off("pageerror", onPageError);
     },
   };
 }
@@ -221,7 +246,9 @@ function watchLanding(page: Page) {
  * it lands on has loaded again and started: the app pushes that page, then
  * loads the document again, and the browser never sends a navigation that
  * starts while that load commits. `whileChoosing` holds what a case does
- * between the click and that load.
+ * between the click and that load. It leaves nothing of its own waiting on
+ * the page when it returns: every pending Playwright wait checks the case's
+ * locator handlers, and two checks at once can run a handler twice.
  */
 export async function chooseNamedOrganization(
   page: Page,
