@@ -1137,7 +1137,7 @@ describe("api/email/webhooks/resend", () => {
     expect(body.code).toBe("workflow_dispatch_unrecorded");
   });
 
-  it("acknowledges a stored inbound event when other senders refuse the same handoff under every outcome write of its own refused send", async () => {
+  it("acknowledges a stored inbound event when another sender refuses the same handoff just before its own refused send is recorded, and counts both", async () => {
     const tenantId = "11111111-1111-4111-8111-111111111111";
     tenantSettingsIlikeMock.mockResolvedValueOnce({
       data: [
@@ -1159,7 +1159,7 @@ describe("api/email/webhooks/resend", () => {
         {
           client: table.client(),
           dispatcher: async () => {
-            table.underUpdate = () => {
+            table.beforeWrite = () => {
               table.refusedElsewhere(table.rows[0]!.id, 1, false);
             };
             return {
@@ -1196,7 +1196,7 @@ describe("api/email/webhooks/resend", () => {
     expect(table.rows).toHaveLength(1);
     expect(table.rows[0]).toMatchObject({
       status: "failed",
-      dispatch_attempts: 5,
+      dispatch_attempts: 2,
     });
   });
 
