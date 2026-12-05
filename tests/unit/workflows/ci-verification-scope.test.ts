@@ -199,6 +199,13 @@ describe("instant-nav runs on develop pull requests as a non-required job", () =
   const work = steps
     .slice(steps.indexOf(scope!) + 1)
     .filter((step) => step.if !== "always()");
+  const GUARD_STEPS = [
+    "Build donor with the testing API exposed",
+    "Start donor production server",
+    "Instant navigation guards",
+  ];
+  const IDLE_LIMIT_STEP =
+    "Staff idle limit on a production build of Mission Control";
 
   it("decides from the change set before building, with full history", () => {
     expect(scope?.id).toBeTruthy();
@@ -207,9 +214,8 @@ describe("instant-nav runs on develop pull requests as a non-required job", () =
     expect(work.map((step) => step.name)).toEqual(
       expect.arrayContaining([
         "Install Playwright Chromium",
-        "Build donor with the testing API exposed",
-        "Start donor production server",
-        "Instant navigation guards",
+        ...GUARD_STEPS,
+        IDLE_LIMIT_STEP,
       ]),
     );
   });
@@ -222,25 +228,43 @@ describe("instant-nav runs on develop pull requests as a non-required job", () =
   );
   it.each(
     RUNS_JOB.flatMap((scenario) =>
-      ["true", "false", ""].map(
-        (output) => [scenario.label, JSON.stringify(output), scenario] as const,
+      ["true", "false", ""].flatMap((run) =>
+        ["true", "false", ""].map(
+          (idle) =>
+            [
+              scenario.label,
+              JSON.stringify(run),
+              JSON.stringify(idle),
+              scenario,
+            ] as const,
+        ),
       ),
     ),
   )(
-    "%s with run=%s: only a develop pull request the script clears skips the guards",
-    (_label, output, scenario) => {
+    "%s with run=%s and idle=%s: only a develop pull request the script clears skips the guards, the idle limit spec, or both with their setup",
+    (_label, run, idle, scenario) => {
       const { event_name, base_ref } = github(scenario);
       const ctx = scenarioContext(scenario, {});
       ctx.contexts.steps = {
-        [scope!.id!]: { outputs: { run: JSON.parse(output) as string } },
+        [scope!.id!]: {
+          outputs: {
+            run: JSON.parse(run) as string,
+            idle: JSON.parse(idle) as string,
+          },
+        },
       };
-      const expected = !(
-        event_name === "pull_request" &&
-        base_ref === "develop" &&
-        output === '"false"'
-      );
-      for (const step of work)
+      const developPullRequest =
+        event_name === "pull_request" && base_ref === "develop";
+      const guards = !(developPullRequest && run === '"false"');
+      const idleLimit = !(developPullRequest && idle === '"false"');
+      for (const step of work) {
+        const expected = GUARD_STEPS.includes(step.name ?? "")
+          ? guards
+          : step.name === IDLE_LIMIT_STEP
+            ? idleLimit
+            : guards || idleLimit;
         expect(evaluateIfCondition(step.if, ctx), step.name).toBe(expected);
+      }
     },
   );
 
@@ -262,7 +286,9 @@ describe("instant-nav runs on develop pull requests as a non-required job", () =
     (_label, scenario) => {
       const ctx = scenarioContext(scenario, {});
       // It wrote nothing, which GitHub reads as ''.
-      ctx.contexts.steps = { [scope!.id!]: { outputs: { run: "" } } };
+      ctx.contexts.steps = {
+        [scope!.id!]: { outputs: { run: "", idle: "" } },
+      };
       ctx.status = { success: false, failure: true, cancelled: false };
       for (const step of work)
         expect(evaluateIfCondition(step.if, ctx), step.name).toBe(false);

@@ -48,7 +48,7 @@ describe("the staff idle limit runner", () => {
     );
   });
 
-  it("runs in the instant-nav job on the guards' condition, by its package script", () => {
+  it("runs in the instant-nav job on its own scope decision, by its package script", () => {
     const scripts = JSON.parse(readFileSync("package.json", "utf8")).scripts;
     expect(scripts["test:e2e:staff-idle-limit:production"]).toBe(
       "node scripts/e2e/run-staff-idle-limit.mjs",
@@ -60,6 +60,8 @@ describe("the staff idle limit runner", () => {
     const idle = steps.find(
       (s) => s.run === "bun run test:e2e:staff-idle-limit:production",
     );
-    expect(idle?.if).toBe(guards?.if);
+    expect(idle?.if).toContain("steps.scope.outputs.idle != 'false'");
+    expect(idle?.if).not.toContain("steps.scope.outputs.run");
+    expect(guards?.if).not.toContain("steps.scope.outputs.idle");
   });
 });
