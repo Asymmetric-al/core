@@ -451,4 +451,18 @@ describe("The payment accounts screen reads each answer through the route's sche
       ),
     );
   });
+
+  it("gives a refusal whose words are blank the screen's own words", async () => {
+    mocks.ownApiFetch
+      .mockResolvedValueOnce(json(accounts([entity])))
+      .mockResolvedValueOnce(json({ error: "   " }, 400));
+    render(<PaymentAccountsPage />);
+    await startOnboarding();
+    await waitFor(() =>
+      expect(mocks.toastError).toHaveBeenCalledWith(
+        "Unable to start Stripe onboarding",
+        { description: "Request failed." },
+      ),
+    );
+  });
 });
