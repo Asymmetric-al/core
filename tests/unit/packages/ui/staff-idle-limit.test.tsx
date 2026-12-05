@@ -422,6 +422,26 @@ describe("a device whose clock differs from the server's", () => {
   });
 });
 
+describe("a re-read of the deadlines that never answers", () => {
+  it("still lets the warning open and the page leave at the deadline", async () => {
+    h.ownApiFetch.mockImplementation(() => new Promise<Response>(() => {}));
+    render(
+      <StaffIdleLimit
+        appName="Mission Control"
+        deadlines={{ idleEndsAt: at(60), endsAt: at(600), checkedAt: at(0) }}
+      />,
+    );
+    await advance(55 * MINUTE);
+    expect(calls("GET")).toHaveLength(1);
+    await advance(30_000);
+    expect(screen.getByRole("alertdialog").textContent).toContain(
+      "60 minutes without activity",
+    );
+    await advance(5 * MINUTE);
+    expect(h.reloadDocument).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("the time an answer took to arrive", () => {
   it("never makes a passed deadline look ahead when the re-read answers late", async () => {
     h.ownApiFetch.mockImplementation((_path, init) =>
