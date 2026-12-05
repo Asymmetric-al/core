@@ -27,13 +27,15 @@
 --    the five baseline rows the chain seeded (20261202011000) and stops if
 --    any is not as the manifest records it.
 -- 4. public.web_studio_site_live_host(p_tenant_id, p_site_id): the Site's
---    primary name while the Site is active and that name is an active
---    website name, the name checkout's way back already links
---    (public.checkout_giving_config), so Web Studio's "View live page" opens
---    the live page there and not on Core's own donor name, where no release
---    is served. Only the caller's own organization, and only a Web Studio
---    editor, as public.web_studio_publish_hosts. authenticated alone may
---    execute it.
+--    primary name while it is this Site's name and admission answers it
+--    (public.admit_public_request(name, NULL): an active organization, an
+--    active Site and an active website name), the name checkout's way back
+--    already links (public.checkout_giving_config), so Web Studio's "View
+--    live page" opens the live page there and not on Core's own donor name,
+--    where no release is served; a suspended or closed organization's
+--    editor is offered no name, as none answers. Only the caller's own
+--    organization, and only a Web Studio editor, as
+--    public.web_studio_publish_hosts. authenticated alone may execute it.
 --
 -- Locks: CREATE FUNCTION (catalog only); CREATE TRIGGER takes SHARE ROW
 -- EXCLUSIVE on public.site_releases, which waits for running writes and
@@ -128,13 +130,15 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
       ON d.tenant_id = s.tenant_id
      AND d.site_id = s.id
      AND d.host = s.primary_domain
-     AND d.state = 'active'
-     AND 'website' = ANY (d.surfaces)
    WHERE s.tenant_id = p_tenant_id
      AND s.id = p_site_id
-     AND s.status = 'active'
      AND p_tenant_id = authz.current_tenant_id()
-     AND authz.assignment_holds('web_studio.edit');
+     AND authz.assignment_holds('web_studio.edit')
+     AND EXISTS (
+       SELECT 1
+         FROM public.admit_public_request(s.primary_domain, NULL) AS a
+        WHERE a.tenant_id = s.tenant_id
+     );
 $$;
 ALTER FUNCTION public.web_studio_site_live_host(uuid, uuid) OWNER TO postgres;
 REVOKE ALL ON FUNCTION public.web_studio_site_live_host(uuid, uuid)
