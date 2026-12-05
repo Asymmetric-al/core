@@ -159,7 +159,8 @@ run completes**: with gaps open, with a law failing on unchanged code, and
 for a partial run. `bun run oracles:gaps` reads its results file instead and
 fails unless the run completed, no law failed on unchanged code, every oracle
 file ran with nothing skipped, every owned source was judged, and every open
-gap matches a ledger entry.
+gap matches a ledger entry. It also counts as open a change that only the
+tool's work budget stopped (see "Open gaps").
 
 Run the gap check on Linux: CI, WSL or a Linux checkout. The tool does not
 supervise its child processes on native Windows. `test:oracles` and
@@ -190,6 +191,16 @@ There is no class for "equivalent" or "not worth it". A listed gap is an open
 gap that is reported. An entry whose change or outcome differs from what the
 run observed, or whose code is gone, fails the gate until someone looks. A
 crash, a timeout and a change that never ran are not kills.
+
+Neither is a change the tool stopped for doing too much work. The tool gives
+each changed copy a work budget (ten times the calls of the unchanged run,
+and at least 100,000) and records a copy that passes it as killed by its own
+`bounded work` law. No law of yours judged that copy. The gate reads a change
+killed by `bounded work` alone as an open gap with the outcome `work-budget`
+and prints how many were stopped. The remedy is in the oracle: lower the
+file's generated `runs` until no change is cut, and say so in the companion.
+The capability oracle runs 40 histories for this reason. Constructed and
+fixed histories stay.
 
 Do not shrink `owns`, lower `runs` to one, or drop a history to make a gap
 disappear.
@@ -311,6 +322,12 @@ disagree.
 
 ## Cost
 
-Laws run in milliseconds and a gap run in seconds per file. The cost of a gap
-run is changes tried times the time of the oracle file, so keep each file to
-a few seconds and lower `runs` before dropping a dimension of the histories.
+The laws of both workspaces run in a few seconds. A gap run of both takes
+about three minutes on a developer machine. The cost of a gap run is changes
+tried times the time of the oracle file, so keep each file to a few seconds
+and lower `runs` before dropping a dimension of the histories.
+
+Routine runs draw from one seed, and each oracle's `fixedSeeds` names that
+same seed, so a routine run tries each generated campaign twice with the same
+draws. New draws come only from `--explore`. Do not read a green routine run
+as evidence about histories the seed does not draw.
