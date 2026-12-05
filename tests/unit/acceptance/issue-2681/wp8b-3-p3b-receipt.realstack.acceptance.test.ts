@@ -754,6 +754,67 @@ describe.skipIf(!ADMIN_URL)(
         expect((await giftReceipt(db, s.gift)).receipt_status).toBe("pending");
       });
 
+      it.each(["refusal", "same message id", "different message id"] as const)(
+        "after a late success is kept, the newer claim's %s preserves the delivery and gift",
+        async (reply) => {
+          const s = await side("LateSuccess");
+          const first = accepted();
+          const entered = Promise.withResolvers<void>();
+          const release = Promise.withResolvers<ReturnType<typeof accepted>>();
+          const newer = provider([
+            async () => {
+              entered.resolve();
+              return release.promise;
+            },
+          ]);
+          let takeUp: ReturnType<typeof mailPart> | undefined;
+          const older = provider([
+            async () => {
+              const [record] = await firstReceipts(s);
+              await age(record!.id, "submitting", 30);
+              takeUp = mailPart(mailDeps(ADMIN_URL, newer.send));
+              await Promise.race([
+                entered.promise,
+                takeUp.then(() => {
+                  throw new Error("Take-up ended before calling the provider");
+                }),
+              ]);
+              return first;
+            },
+          ]);
+          try {
+            await staffSend(s, mailDeps(ADMIN_URL, older.send));
+            const delivery = await firstReceipts(s);
+            const gift = await giftReceipt(db, s.gift);
+            expect(delivery).toEqual([
+              expect.objectContaining({
+                status: "sent",
+                resend_message_id: first.messageId,
+                retry_count: 1,
+              }),
+            ]);
+            expect(gift).toMatchObject({
+              receipt_status: "sent",
+              receipt_send_log_id: delivery[0]!.id,
+            });
+            release.resolve(
+              reply === "refusal"
+                ? refused()
+                : reply === "same message id"
+                  ? first
+                  : accepted(),
+            );
+            await takeUp;
+            expect(await firstReceipts(s)).toEqual(delivery);
+            expect(await giftReceipt(db, s.gift)).toEqual(gift);
+            expect(callsFor(newer, s)).toHaveLength(1);
+          } finally {
+            release.resolve(noAnswer());
+            await takeUp;
+          }
+        },
+      );
+
       it("a settle that reports the mail sent is kept even after a take-up claimed the record again", async () => {
         const s = await side("BoundSent");
         const taken = provider([noAnswer()]);
