@@ -188,7 +188,9 @@ below record the set as #2256 froze it, not current authorization:
     `tenant_guard.revoke_membership`) write the membership and read no
     profile.
   - `set_eve_retention_hold`
-  - `expire_eve_retention_records`
+  - `derive_eve_run_summary_tenant` (DEFINER, in `private`): the trigger
+    that gives a run summary its initiator's organization since the
+    retention lane (AL-2681), which dropped `expire_eve_retention_records`.
   - `handle_new_user`: the writer. Since AL-2675 it gives the new login a
     donor membership (WP2 "Interim rules"), and since council round 1 on WP2a
     (F3) it writes that membership's tenant to the profile's tenant column

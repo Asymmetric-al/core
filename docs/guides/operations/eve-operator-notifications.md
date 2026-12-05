@@ -42,6 +42,14 @@ disabled and paused, and Eve's global release switch remains authoritative.
   one organization's backlog cannot hold up another's records. The hourly
   budget of 120 deliveries (`operator-notifications`) is one for the whole
   platform, and it is now shared in that same turn.
+- The monitor's enqueue writes through two guarded commands anchored on the
+  finding it stored (`20261223020000`): the organization is the finding's,
+  never an argument. They write the organization's two channel settings
+  where they are missing (disabled and paused, with the finding's policy
+  version; turning a channel on in Mission Control writes the current
+  version) and one record per destination, due at once, its delivery deadline
+  and retention set on the database's clock. The service key can only read
+  records.
 - Every time in the lane is the database's. Listing, claiming, the delivery
   deadline and the next attempt are all decided on the database's clock. A
   claim answers the seconds left to the record's delivery deadline; the
@@ -50,7 +58,13 @@ disabled and paused, and Eve's global release switch remains authoritative.
   seconds, from one second to one day, that the database adds to its own
   clock. A worker whose wall clock is wrong sends the same records at the
   same times.
-- The retention run removes expired records one per call within a time
+- The retention run (`20261223010000`) serves replay artifacts, audit events,
+  run summaries and notification records one per call, each under its own
+  organization, and records of no organization in one step of their own; one
+  step's failure never stops the others, and the run's result names each step
+  that failed. A run summary carries its initiator's organization, kept when
+  the initiator's login is deleted.
+- The notification step removes expired records one per call within a time
   budget, reports how many it listed, expired and left, and writes one
   `records.expired` lifecycle row per record in the record's organization.
   An expiry takes the lock a category hold takes, waiting at most two
