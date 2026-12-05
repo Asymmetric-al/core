@@ -113,6 +113,13 @@ afterEach(() => {
 });
 
 describe("AL-2671 N4 2b (invariants 5, 7 and 12), through the mail gateway (AL-2681 P3b-2a): mailing an invitation on the organization's name", () => {
+  it("answers unavailable for a Unicode recipient domain before issuing an invitation link", async () => {
+    expect(await deliver({ email: "reader@bücher.de" })).toBe("unavailable");
+    expect(h.refuse).not.toHaveBeenCalled();
+    expect(h.issue).not.toHaveBeenCalled();
+    expect(h.deliver).not.toHaveBeenCalled();
+  });
+
   it("asks the store whether to refuse before anything is admitted or issued, then mails through it a doorway link sealed to the invitation, as one typed record naming the inviting staff member", async () => {
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
     expect(await deliver()).toBe("sent");

@@ -730,6 +730,7 @@ describe("the same class as the review of pull request 2993: a change-of-address
 describe("AL-2681 P3b-2a fix 1: a new address is one bare mailbox", () => {
   it("refuses a new address that is not one bare mailbox with EMAIL_CHANGE_INVALID before any password is checked, and issues, records and mails nothing", async () => {
     for (const newEmail of [
+      "reader@bücher.de",
       "x<blocked@example.com>",
       "blocked@example.com>",
       "a,b@example.com",
