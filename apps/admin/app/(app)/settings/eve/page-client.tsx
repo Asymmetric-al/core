@@ -840,6 +840,14 @@ export default function EveGovernancePage() {
     refetchOnWindowFocus: false,
     retry: false,
   });
+  const askNow = () =>
+    void queryClient
+      .fetchQuery({
+        queryKey: EVE_GOVERNANCE_QUERY_KEY,
+        queryFn: () => loadEveGovernance(ownApiFetch),
+        staleTime: 0,
+      })
+      .catch(() => undefined);
   const mutation = useMutation({
     mutationFn: updateEveKillSwitch,
     onSuccess(data) {
@@ -869,7 +877,7 @@ export default function EveGovernancePage() {
           query.isError ? (
             <EveGovernanceLoadError
               errorMessage={query.error?.message}
-              onRetry={() => void query.refetch()}
+              onRetry={askNow}
             />
           ) : query.data ? (
             <EveGovernanceStatusRow system={query.data.system} />
@@ -892,7 +900,7 @@ export default function EveGovernancePage() {
                   mutation.isPending ? mutation.variables?.switchKey : undefined
                 }
                 onConfirmKillSwitch={setKillSwitch}
-                onRetry={() => void query.refetch()}
+                onRetry={askNow}
               />
             </>
           ),
