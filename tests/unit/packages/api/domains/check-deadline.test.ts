@@ -413,6 +413,46 @@ describe("a slow check cannot lose its failure to the two-minute floor (AL-2671 
     ]);
   });
 
+  function settlesOnAbort<T>(signal: AbortSignal | undefined, value: T) {
+    return new Promise<T>((resolve) => {
+      signal?.addEventListener("abort", () => resolve(value), { once: true });
+    });
+  }
+
+  it("domain check: the deadline is settled before its signal fires, so a probe port that answers from its abort listener does not win the race; the check answers 503 CHECK_DEADLINE_PASSED and records no failure it did not prove (AL-2671 N5 part 2 PR 2)", async () => {
+    vi.mocked(ports.probeTransport.fetchSignedProbe).mockImplementation(
+      (input) =>
+        settlesOnAbort(input.signal, {
+          ok: false as const,
+          reason: "The probe request was aborted.",
+        }),
+    );
+    const run = check();
+    await calledOnce(vi.mocked(ports.probeTransport.fetchSignedProbe));
+    expect(await atTheDeadline(run)).toMatchObject({
+      ok: false,
+      status: 503,
+      code: "CHECK_DEADLINE_PASSED",
+      missingProof: "https",
+    });
+    expect(h.record).not.toHaveBeenCalled();
+  });
+
+  it("domain check: refusal ports that answer from their abort listener do not win the race either; the check answers 503 CHECK_DEADLINE_PASSED and records nothing (AL-2671 N5 part 2 PR 2)", async () => {
+    vi.mocked(ports.probeTransport.probeRefusal).mockImplementation((input) =>
+      settlesOnAbort(input.signal, REFUSED),
+    );
+    const run = check();
+    await refusalsSent();
+    expect(await atTheDeadline(run)).toMatchObject({
+      ok: false,
+      status: 503,
+      code: "CHECK_DEADLINE_PASSED",
+      missingProof: "refusals",
+    });
+    expect(h.record).not.toHaveBeenCalled();
+  });
+
   async function recordAskedAt(ms: number) {
     vi.mocked(ports.probeTransport.probeRefusal).mockImplementation(() =>
       after(ms, REFUSED),
