@@ -9,6 +9,7 @@ import { createClient } from "@asym/database/supabase/server";
 import { clientEnv } from "@asym/env";
 import { pageMetadata } from "@asym/lib/seo";
 import { headers } from "next/headers";
+import { connection } from "next/server";
 import { Suspense } from "react";
 
 import { CheckoutPageClient } from "./checkout-client";
@@ -27,6 +28,7 @@ export const metadata: Metadata = {
 };
 
 async function signedInEmail(): Promise<string | null> {
+  await connection();
   try {
     const supabase = await createClient(null);
     const {

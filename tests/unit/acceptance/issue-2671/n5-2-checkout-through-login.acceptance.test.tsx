@@ -19,6 +19,11 @@ vi.mock("next/headers", () => ({
   headers: async () => new Headers({ host: state.host }),
 }));
 
+vi.mock("next/server", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  connection: async () => undefined,
+}));
+
 vi.mock("@asym/database/supabase/server", () => ({
   createAnonymousClient: () => ({
     rpc: async (fn: string, args: Record<string, unknown>) => {
