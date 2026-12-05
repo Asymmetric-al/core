@@ -298,4 +298,30 @@ describe("AL-2675: the catalog gate's scan time", () => {
       ),
     ).toEqual([]);
   });
+
+  it("reads the code after an inline comment, and drops only what is comment", () => {
+    const elsewhere = "tests/unit/elsewhere.test.ts";
+    const hidden = [
+      { file: elsewhere, text: `/* a note */ await db.query(${NAME});` },
+      {
+        file: elsewhere,
+        text: `/* a note */ import { ${NAME} as q } from "x";`,
+      },
+      {
+        file: DEFINER,
+        text: `export const ${NAME} = \`-- marker\`;\n/* a note */ await db.query(${NAME});`,
+      },
+    ];
+    expect(
+      hidden.filter((source) => offencesIn([source]).length === 0),
+    ).toEqual([]);
+    expect(
+      offencesIn([
+        {
+          file: elsewhere,
+          text: `/**\n * ${NAME} in prose\n */\n// and ${NAME} here\nconst x = 1; /* ${NAME} */`,
+        },
+      ]),
+    ).toEqual([]);
+  });
 });
