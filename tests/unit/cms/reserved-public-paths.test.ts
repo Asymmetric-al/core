@@ -2,6 +2,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import * as publicPage from "@asym/lib/cms/public-page";
+import { NON_PAGE_FIRST_SEGMENTS } from "@asym/lib/payments/checkout-designations";
 import { describe, expect, it, vi } from "vitest";
 
 const fetchPage = vi.hoisted(() =>
@@ -43,6 +44,51 @@ it("reserves every donor route and redirect while it owns that address", () => {
     expect(publicPage.isReservedPublicPageSlug(name!), name).toBe(true);
   for (const name of publicPage.TRANSIENT_PUBLIC_PAGE_SEGMENTS)
     expect(owned.has(name), name).toBe(true);
+});
+
+const MIGRATIONS = "supabase/migrations";
+const DEFINES_NORMALISER =
+  /CREATE (?:OR REPLACE )?FUNCTION private\.normalize_site_page_path\(p_slug TEXT\)[\s\S]*?\n\$\$;/g;
+
+function databaseReservedNames() {
+  const [definition] = readdirSync(MIGRATIONS)
+    .filter((name) => /^\d{14}_.+\.sql$/.test(name))
+    .sort()
+    .flatMap((name) => [
+      ...readFileSync(path.join(MIGRATIONS, name), "utf8").matchAll(
+        DEFINES_NORMALISER,
+      ),
+    ])
+    .map((match) => match[0])
+    .slice(-1);
+  const list = /v_first = ANY \(ARRAY\[([\s\S]*?)\]\)/.exec(definition ?? "");
+  return {
+    names: Array.from(list?.[1]?.matchAll(/'([^']+)'/g) ?? [], (m) => m[1]!),
+    giveDeeper: /OR \(v_first = 'give' AND v_deeper\)/.test(definition ?? ""),
+  };
+}
+
+describe("the database's page-address normaliser reserves the same names", () => {
+  it("refuses every name the link parsers never read as a page", () => {
+    const { names } = databaseReservedNames();
+    for (const name of NON_PAGE_FIRST_SEGMENTS)
+      expect(names, name).toContain(name);
+  });
+
+  it("holds exactly every name TypeScript reserves, permanent and transient, at any depth", () => {
+    const { names, giveDeeper } = databaseReservedNames();
+    expect(giveDeeper).toBe(false);
+    expect([...names].sort()).toEqual(
+      [
+        ...publicPage.PERMANENT_PUBLIC_PAGE_SEGMENTS,
+        ...publicPage.TRANSIENT_PUBLIC_PAGE_SEGMENTS,
+      ].sort(),
+    );
+    for (const name of publicPage.TRANSIENT_PUBLIC_PAGE_SEGMENTS)
+      expect(publicPage.PERMANENT_PUBLIC_PAGE_SEGMENTS, name).not.toContain(
+        name,
+      );
+  });
 });
 
 it("the route policy holds exactly the first segments a donor route serves", async () => {

@@ -96,6 +96,8 @@ export const NAME_TENANT_HEADER = "x-asym-name-tenant";
 
 export const NAME_GENERATION_HEADER = "x-asym-name-generation";
 
+export const RELEASE_ID_HEADER = "x-asym-release-id";
+
 export const PAGE_SCOPE_HEADERS = [
   TENANT_HEADER,
   ASSIGNMENT_HEADER,
@@ -104,6 +106,7 @@ export const PAGE_SCOPE_HEADERS = [
   NAME_TENANT_HEADER,
   NAME_GENERATION_HEADER,
   SCOPE_GENERATION_HEADER,
+  RELEASE_ID_HEADER,
 ] as const;
 
 export const API_SCOPE_CLAIM_HEADERS: readonly string[] = [
@@ -115,6 +118,7 @@ export const API_SCOPE_CLAIM_HEADERS: readonly string[] = [
 export interface VerifiedNameFacts {
   nameTenantId?: string;
   nameGeneration?: number;
+  releaseId?: string;
 }
 
 export const CORE_NAME_TENANT = "core";
@@ -126,8 +130,9 @@ export function setCoreNameHeader(headers: Headers): void {
 
 export function setVerifiedNameHeaders(
   headers: Headers,
-  { nameTenantId, nameGeneration }: VerifiedNameFacts,
+  { nameTenantId, nameGeneration, releaseId }: VerifiedNameFacts,
 ): void {
+  if (releaseId) headers.set(RELEASE_ID_HEADER, releaseId);
   if (!nameTenantId) return;
   headers.set(NAME_TENANT_HEADER, nameTenantId);
   if (nameGeneration !== undefined) {

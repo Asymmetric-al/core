@@ -68,7 +68,6 @@ export type PublicCmsReadCachePolicy = {
 export const TRANSIENT_PUBLIC_PAGE_SEGMENTS = [
   "donate",
   "give",
-  "help",
   "missionaries",
 ] as const;
 
@@ -79,7 +78,7 @@ const SEGMENTS_THE_LINK_PARSERS_NEVER_READ_AS_PAGES = [
   "workers",
 ] as const;
 
-const reservedPublicPageSegments = new Set<string>([
+export const PERMANENT_PUBLIC_PAGE_SEGMENTS = [
   "_next",
   "admin",
   "api",
@@ -88,6 +87,7 @@ const reservedPublicPageSegments = new Set<string>([
   "cookies",
   "donor-dashboard",
   "forgot-password",
+  "help",
   "home",
   "invite",
   "lang",
@@ -101,6 +101,10 @@ const reservedPublicPageSegments = new Set<string>([
   "terms",
   "web-studio",
   ...SEGMENTS_THE_LINK_PARSERS_NEVER_READ_AS_PAGES,
+] as const;
+
+const reservedPublicPageSegments = new Set<string>([
+  ...PERMANENT_PUBLIC_PAGE_SEGMENTS,
   ...TRANSIENT_PUBLIC_PAGE_SEGMENTS,
 ]);
 

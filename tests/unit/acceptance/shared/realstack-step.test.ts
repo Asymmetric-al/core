@@ -518,6 +518,7 @@ describe("required PostgREST suites run on the local Supabase stack (#2706)", ()
     "issue-2677/member-care",
     "issue-2679/media-storage",
     "issue-2680/review-routes",
+    "issue-2680/public-admission",
     "issue-2678/workspace",
     "issue-2681/wp8b-readers",
   ])(
