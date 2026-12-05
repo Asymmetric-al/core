@@ -515,6 +515,58 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
+    it("late item 11: the hourly limit of 120 deliveries (operator-notifications) is kept per organization: an organization that has used its hour is paused while another organization is still allowed", async () => {
+      const spent = await org("Hour spent");
+      const fresh = await org("Hour fresh");
+      const actor = "eve-notification-delivery";
+      const consult = async (tenant: string) => {
+        const session = `notification:${randomUUID()}:1`;
+        await db.query(
+          "INSERT INTO public.eve_session_ownership (session_id, tenant_id, owner_actor_id, identity_mode, initiator_type, initiator_id) VALUES ($1, $2, $3, 'service', 'schedule', $1)",
+          [session, tenant, actor],
+        );
+        return (
+          await db.query(
+            "SELECT public.consult_eve_runtime_budget_policy('engineering.notification.deliver', $1, gen_random_uuid(), gen_random_uuid(), $2, $3, $4) AS res",
+            [`eve_notification:${randomUUID()}:1`, session, actor, tenant],
+          )
+        ).rows[0].res as { decision: string; reason: string };
+      };
+      await db.query("BEGIN");
+      try {
+        await db.query(
+          "UPDATE public.eve_governance_state SET release_enabled = true, emergency_off = false, policy_status = 'ready' WHERE id = 'global'",
+        );
+        expect(await consult(spent.tenant)).toMatchObject({
+          decision: "allow",
+        });
+        await db.query(
+          `UPDATE public.eve_budget_usage_windows AS u
+              SET used_requests = b.max_requests
+             FROM public.eve_operational_budgets AS b
+            WHERE u.budget_id = b.id
+              AND b.scope_type = 'expensive_feature'
+              AND b.scope_id = 'operator-notifications'
+              AND u.tenant_id = $1`,
+          [spent.tenant],
+        );
+        expect(await consult(spent.tenant)).toMatchObject({
+          decision: "pause",
+          reason: "budget_exhausted",
+        });
+        expect(await consult(fresh.tenant)).toMatchObject({
+          decision: "allow",
+          reason: "operational_policy_allowed",
+        });
+        expect(await consult(spent.tenant)).toMatchObject({
+          decision: "pause",
+          reason: "budget_exhausted",
+        });
+      } finally {
+        await db.query("ROLLBACK");
+      }
+    });
+
     it("without EVE_GITHUB_TENANT_ID the sweep stays off and claims nothing", async () => {
       const w = await laneOrg(db, "Sweep switch");
       orgs.push(w);
