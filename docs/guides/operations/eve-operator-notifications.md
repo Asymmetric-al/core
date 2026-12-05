@@ -8,7 +8,7 @@ disabled and paused, and Eve's global release switch remains authoritative.
 
 1. Apply the Supabase migrations and verify the `notification_record`
    retention category, service-only RLS, and the guarded notification
-   commands (`20261222010000`).
+   commands (`20261218020150`).
 2. Configure tenant Resend settings through the existing server-side email
    connection flow. Never put a Resend key in browser configuration.
 3. Add `EVE_DISCORD_WEBHOOK_URL` only to the Eve runtime environment. Use an

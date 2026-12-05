@@ -88,7 +88,7 @@
 --   SELECT to_regprocedure('public.due_eve_notification_records(integer)') IS NOT NULL
 -- Then follow docs/ops/release-job.md, "If the migration committed but its
 -- ledger row is missing", with this check and this file's version,
--- 20261222010000.
+-- 20261218020150.
 --
 -- Down, an operator's last resort, only after the build that calls these
 -- functions is rolled back. Records, attempts and lifecycle rows written

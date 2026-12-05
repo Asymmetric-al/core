@@ -197,7 +197,7 @@ export const RETIRED_RLS_EXCEPTIONS = Object.freeze([
   ].map((table) =>
     Object.freeze({
       table,
-      closedByMigration: "20261222010000_notification_lane_guard.sql",
+      closedByMigration: "20261218020150_notification_lane_guard.sql",
       closedMarkerSql:
         "to_regprocedure('tenant_guard.expire_eve_notification_record(uuid,uuid)') is not null",
     }),
