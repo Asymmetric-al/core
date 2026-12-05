@@ -2509,3 +2509,228 @@ describe("AL-2681 the payments comparison pass (PR 2901 review, outcome 3): the 
     expect(abortSignal).toHaveBeenCalledWith(signal);
   });
 });
+
+describe("AL-2681 the payments comparison pass (PR 2901 review, outcome 2): one pass reads one window", () => {
+  const DAY = 24 * 60 * 60;
+  const WINDOW = 30 * DAY;
+  const T0 = 1_895_000_000;
+
+  const accountDue = (): Due => ({
+    kind: "account",
+    id: ACCOUNT_ROW,
+    tenant_id: TENANT,
+    detail: "acct_alpha1",
+  });
+
+  const intentAt = (id: string, created: number) => ({
+    id,
+    object: "payment_intent" as const,
+    status: "canceled",
+    amount: 2000,
+    amount_received: 0,
+    currency: "usd",
+    livemode: false,
+    created,
+  });
+
+  type Page = {
+    payments: Array<{ id: string }>;
+    complete: boolean;
+    next_cursor: string | null;
+    created_gte?: number;
+  };
+
+  function providerAndDatabase(
+    payments: Array<{ id: string; created: number }>,
+  ) {
+    const stored: { cursor: string | null; windowFrom: number | null } = {
+      cursor: null,
+      windowFrom: null,
+    };
+    const compared: string[] = [];
+    const rpc = vi.fn(async (fn: string, args: Record<string, unknown>) => {
+      if (fn === "money_due_work") return { data: [accountDue()], error: null };
+      if (fn === "reconcile_payment_account")
+        return {
+          data: {
+            outcome: "in_line",
+            binding_status: "active",
+            payments_cursor: stored.cursor,
+            payments_window_from: stored.windowFrom,
+            tenant_id: TENANT,
+          },
+          error: null,
+        };
+      if (fn === "compare_provider_payments") {
+        const page = args.p_page as Page;
+        compared.push(...page.payments.map((p) => p.id));
+        if (page.complete) {
+          stored.cursor = null;
+          stored.windowFrom = null;
+        } else {
+          stored.windowFrom =
+            (stored.cursor === null ? null : stored.windowFrom) ??
+            page.created_gte ??
+            null;
+          stored.cursor = page.next_cursor;
+        }
+        return comparedPage(args);
+      }
+      return { data: { outcome: "ok" }, error: null };
+    });
+    const list = vi.fn(
+      async (
+        _account: string,
+        page: { startingAfter?: string; createdGte: number },
+      ) => {
+        const listed = [...payments]
+          .sort((a, b) => b.created - a.created)
+          .filter((p) => p.created >= page.createdGte);
+        const start = page.startingAfter
+          ? listed.findIndex((p) => p.id === page.startingAfter) + 1
+          : 0;
+        return {
+          payments: listed
+            .slice(start, start + 1)
+            .map((p) => intentAt(p.id, p.created)),
+          hasMore: start + 1 < listed.length,
+        };
+      },
+    );
+    return { rpc, list, stored, compared };
+  }
+
+  async function tick(
+    world: ReturnType<typeof providerAndDatabase>,
+    pages: number,
+  ) {
+    let now = 0;
+    let listed = 0;
+    const list = vi.fn(
+      async (
+        account: string,
+        page: { startingAfter?: string; createdGte: number },
+      ) => {
+        listed += 1;
+        if (listed >= pages) now = 31_000;
+        return world.list(account, page);
+      },
+    );
+    await runMoneySchedule(
+      deps(
+        {
+          clock: () => now,
+          budgetMs: 45_000,
+          readerDeadlineMs: 10_000,
+          databaseDeadlineMs: 5_000,
+          paymentReader: () => ({ list }),
+        },
+        world.rpc as never,
+      ),
+    );
+    return list;
+  }
+
+  it("a pass that stops after its first page, then the clock moves past a tail payment's thirtieth day: the next tick still lists and compares that payment, from the bound the pass began with", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(T0 * 1000);
+      const world = providerAndDatabase([
+        { id: "pi_newest", created: T0 - DAY },
+        { id: "pi_tail", created: T0 - WINDOW + DAY / 2 },
+      ]);
+      const first = await tick(world, 1);
+      expect(first.mock.calls.map((c) => c[1].createdGte)).toEqual([
+        T0 - WINDOW,
+      ]);
+      expect(world.compared).toEqual(["pi_newest"]);
+      expect(world.stored.cursor).toBe("pi_newest");
+
+      vi.setSystemTime((T0 + DAY) * 1000);
+      const second = await tick(world, 1);
+      expect(second.mock.calls.map((c) => c[1])).toEqual([
+        { startingAfter: "pi_newest", createdGte: T0 - WINDOW },
+      ]);
+      expect(world.compared).toEqual(["pi_newest", "pi_tail"]);
+      expect(world.stored).toEqual({ cursor: null, windowFrom: null });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("every page carries its window's bound to the comparison: a new pass takes its bound from the clock, a resumed pass the stored one, and a pass an older build began (a cursor with no bound) the clock's, which its next page hands to the database", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(T0 * 1000);
+      const cases: Array<[unknown, number]> = [
+        [{ payments_cursor: null, payments_window_from: null }, T0 - WINDOW],
+        [
+          {
+            payments_cursor: "pi_resume1",
+            payments_window_from: T0 - 40 * DAY,
+          },
+          T0 - 40 * DAY,
+        ],
+        [{ payments_cursor: "pi_resume1" }, T0 - WINDOW],
+        [
+          { payments_cursor: null, payments_window_from: T0 - 40 * DAY },
+          T0 - WINDOW,
+        ],
+      ];
+      for (const [stored, bound] of cases) {
+        const { rpc, calls } = fakeRpc([accountDue()], {
+          reconcile_payment_account: {
+            data: {
+              outcome: "in_line",
+              binding_status: "active",
+              tenant_id: TENANT,
+              ...(stored as object),
+            },
+            error: null,
+          },
+          compare_provider_payments: comparedPage,
+        });
+        const list = vi.fn(async () => ({
+          payments: [intentAt("pi_page1", T0 - DAY)],
+          hasMore: false,
+        }));
+        await runMoneySchedule(deps({ paymentReader: () => ({ list }) }, rpc));
+        expect(list.mock.calls[0]![1].createdGte, JSON.stringify(stored)).toBe(
+          bound,
+        );
+        expect(
+          (
+            calls.find((c) => c.fn === "compare_provider_payments")!.args
+              .p_page as Page
+          ).created_gte,
+          JSON.stringify(stored),
+        ).toBe(bound);
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("a stored bound that is not whole seconds is no answer reconcile gives: it throws, and nothing is listed", async () => {
+    const { rpc } = fakeRpc([accountDue()], {
+      reconcile_payment_account: {
+        data: {
+          outcome: "in_line",
+          binding_status: "active",
+          payments_cursor: "pi_resume1",
+          payments_window_from: "1890000000",
+          tenant_id: TENANT,
+        },
+        error: null,
+      },
+    });
+    const list = vi.fn();
+    const result = await runMoneySchedule(
+      deps({ paymentReader: () => ({ list }) }, rpc),
+    );
+    expect(list).not.toHaveBeenCalled();
+    expect(
+      result.parts.find((p) => p.part === "reconciliation")!.error,
+    ).toMatch(/^reconcile_unrecognized_answer/);
+  });
+});
