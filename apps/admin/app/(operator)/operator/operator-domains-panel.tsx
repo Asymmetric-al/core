@@ -1,5 +1,6 @@
 "use client";
 
+import { isWebsiteName } from "@asym/api/domains/website-name";
 import { ownApiFetch } from "@asym/database/own-api";
 import {
   Alert,
@@ -64,17 +65,6 @@ interface OperatorDomainState {
     domains: number;
     attempts: number;
   };
-}
-
-function isWebsiteName(record: {
-  surfaces?: string[];
-  expected_project?: string;
-}): boolean {
-  return (
-    record.surfaces?.length === 1 &&
-    record.surfaces[0] === "website" &&
-    (record.expected_project ?? "donor") === "donor"
-  );
 }
 
 export function OperatorDomainsPanel() {

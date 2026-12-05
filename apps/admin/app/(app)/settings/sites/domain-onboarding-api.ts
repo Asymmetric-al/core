@@ -1,3 +1,4 @@
+import { isWebsiteName } from "@asym/api/domains/website-name";
 import { ownApiFetch } from "@asym/database/own-api";
 import { z } from "zod";
 
@@ -15,16 +16,7 @@ export const DOMAIN_SURFACES = [
 
 export type DomainSurface = (typeof DOMAIN_SURFACES)[number];
 
-export function isWebsiteName(record: {
-  surfaces: readonly DomainSurface[];
-  expected_project: string;
-}): boolean {
-  return (
-    record.surfaces.length === 1 &&
-    record.surfaces[0] === "website" &&
-    record.expected_project === "donor"
-  );
-}
+export { isWebsiteName };
 
 const pointingRecordSchema = z.object({
   type: z.enum(["A", "CNAME"]),
@@ -46,6 +38,14 @@ const domainViewSchema = z.object({
   routing_proved_at: z.string().nullable(),
   https_proved_at: z.string().nullable(),
   sign_in_ready_at: z.string().nullable(),
+  refusals_check: z
+    .object({
+      result: z.enum(["passed", "failed"]),
+      observed_at: z.string(),
+    })
+    .nullable()
+    .optional()
+    .default(null),
   activation_proved_at: z.string().nullable(),
   claim_attempt_id: z.string().nullable().optional(),
   pointing: z.object({
@@ -64,10 +64,7 @@ const attemptViewSchema = z.object({
   host: z.string(),
   site_id: z.string().nullable().optional().default(null),
   surfaces: z.array(z.enum(DOMAIN_SURFACES)).optional().default([]),
-  expected_project: z
-    .enum(["donor", "admin", "missionary"])
-    .optional()
-    .default("donor"),
+  expected_project: z.enum(["donor", "admin", "missionary"]).optional(),
   challenge_record_name: z.string(),
   challenge_token: z.string().nullable(),
   attempt_status: z.enum([

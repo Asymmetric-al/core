@@ -99,24 +99,71 @@ function CopyableCode({ label, value }: { label: string; value: string }) {
   );
 }
 
+type ProofItem =
+  { label: string; done: boolean } | { label: string; failedAt: string };
+
+const proofTimeFormat = new Intl.DateTimeFormat(undefined, {
+  dateStyle: "medium",
+  timeStyle: "short",
+});
+
+function signInProof(domain: DomainView): ProofItem {
+  const check = domain.refusals_check;
+  if (check?.result === "failed") {
+    return {
+      label: "Sign-in refusal check failed",
+      failedAt: check.observed_at,
+    };
+  }
+  if (check?.result === "passed") {
+    return {
+      label: "Sign-in refused",
+      done: Boolean(domain.sign_in_ready_at),
+    };
+  }
+  if (domain.sign_in_ready_at) {
+    return { label: "Earlier readiness check", done: true };
+  }
+  return { label: "Sign-in refused", done: false };
+}
+
+function ProofBadge({ item }: { item: ProofItem }) {
+  if ("failedAt" in item) {
+    const when = proofTimeFormat.format(new Date(item.failedAt));
+    return (
+      <Badge variant="destructive-subtle">
+        <span aria-hidden="true">
+          {item.label} <time dateTime={item.failedAt}>{when}</time>
+        </span>
+        <span className="sr-only">
+          {item.label}, {when}
+        </span>
+      </Badge>
+    );
+  }
+  return (
+    <Badge variant={item.done ? "secondary" : "outline"}>
+      <span aria-hidden="true">{item.label}</span>
+      <span className="sr-only">
+        {item.label}: {item.done ? "recorded" : "not recorded"}
+      </span>
+    </Badge>
+  );
+}
+
 function ProofChecklist({ domain }: { domain: DomainView }) {
-  const items = [
+  const items: ProofItem[] = [
     { label: "Control", done: Boolean(domain.control_proved_at) },
     { label: "Attached", done: Boolean(domain.attached_at) },
     { label: "Routing", done: Boolean(domain.routing_proved_at) },
     { label: "HTTPS", done: Boolean(domain.https_proved_at) },
-    { label: "Sign-in refused", done: Boolean(domain.sign_in_ready_at) },
+    signInProof(domain),
     { label: "Active", done: Boolean(domain.activation_proved_at) },
   ];
   return (
     <div className="flex flex-wrap gap-1.5">
       {items.map((item) => (
-        <Badge key={item.label} variant={item.done ? "secondary" : "outline"}>
-          <span aria-hidden="true">{item.label}</span>
-          <span className="sr-only">
-            {item.label}: {item.done ? "recorded" : "not recorded"}
-          </span>
-        </Badge>
+        <ProofBadge key={item.label} item={item} />
       ))}
     </div>
   );
@@ -510,6 +557,8 @@ export function DomainOnboardingSection({
                 return (
                   <div
                     key={attempt.id}
+                    role="group"
+                    aria-label={`Verification for ${attempt.host}`}
                     className="flex flex-col gap-3 rounded-lg border p-4"
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
