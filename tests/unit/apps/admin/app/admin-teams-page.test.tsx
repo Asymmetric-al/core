@@ -821,6 +821,43 @@ describe("Members screen", () => {
     await view.findByText("No members found");
   });
 
+  it.each([
+    ["a role", { role: "owner", staff_role: null }],
+    ["a staff subrole", { role: "staff", staff_role: "treasurer" }],
+  ])(
+    "says members couldn't be read when a person carries %s this screen does not know, never hiding that person or guessing their subrole",
+    async (_, values) => {
+      fetchMock.mockImplementation(async (url: string) => {
+        if (String(url).startsWith("/api/admin/members/invitations")) {
+          return { ok: true, json: async () => ({ invitations: [] }) };
+        }
+        return {
+          ok: true,
+          json: async () => ({
+            users: [
+              {
+                id: "p-other",
+                user_id: "u-other",
+                membership_id: "m-other",
+                tenant_id: "t-1",
+                display_name: "Sam Staff",
+                email: "sam@example.org",
+                is_tenant_admin: false,
+                updated_at: "2026-11-24T09:00:03.000Z",
+                ...values,
+              },
+            ],
+          }),
+        };
+      });
+
+      const view = show();
+      expect(await view.findByText("Could not load members")).toBeTruthy();
+      expect(view.queryByText("Sam Staff")).toBeNull();
+      expect(view.queryByText("No members found")).toBeNull();
+    },
+  );
+
   it("reads beyond the first 100-member page", async () => {
     fetchMock.mockImplementation(async (url: string) => {
       if (String(url).startsWith("/api/admin/members/invitations")) {
