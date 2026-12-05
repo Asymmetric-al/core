@@ -783,7 +783,10 @@ run cannot.
 - `explore` runs weekly (Monday 06:23 UTC) and on manual dispatch:
   `bun run test:oracles --explore` draws fresh seeds and runs ten times the
   histories. Each property's seed is written to the job summary. To replay
-  one, run `ORACLE_SEED=<seed> bun run test:oracles <workspace> -- -t <property id>`.
+  one, run `ORACLE_SEED=<seed> ORACLE_RUNS_MULTIPLIER=10 bun run test:oracles <workspace> -- -t <property id>`:
+  the multiplier repeats the whole ten-times campaign, where the default
+  count would stop before a history found late in it. A failure also prints
+  a `Core replay:` line that reruns its one failing history.
 
 A red `gaps` job is read before it is fixed. An unlisted gap is closed by a
 history, an observation or a law that accepted text supports, and listed only

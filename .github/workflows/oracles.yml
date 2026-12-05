@@ -115,7 +115,7 @@ jobs:
           {
             echo '### Oracle exploration seeds'
             echo
-            echo 'Replay a property with `ORACLE_SEED=<seed> bun run test:oracles <workspace> -- -t <property id>`.'
+            echo 'Replay a property with `ORACLE_SEED=<seed> ORACLE_RUNS_MULTIPLIER=10 bun run test:oracles <workspace> -- -t <property id>`.'
             echo
             echo '```'
             if [[ -f "$RUNNER_TEMP/oracle-explore.log" ]]; then
