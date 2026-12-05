@@ -32,7 +32,8 @@ export function withoutAddress(text: string | null | undefined) {
     : null;
 }
 
-const NOT_IN_MAILBOX = /[\s\p{Cc}<>()[\]\\,;:"]/u;
+const NOT_IN_MAILBOX = /[\s\p{Cc}\p{Cf}。<>()[\]\\,;:"]/u;
+const DOMAIN_LABEL = /^[A-Za-z0-9-]+$/;
 
 export function isBareMailbox(value: string): boolean {
   if (NOT_IN_MAILBOX.test(value) || value.normalize("NFKC") !== value)
@@ -42,7 +43,7 @@ export function isBareMailbox(value: string): boolean {
   const [local, domain] = parts;
   if (!local || !domain) return false;
   const labels = domain.split(".");
-  return labels.length > 1 && labels.every((label) => label.length > 0);
+  return labels.length > 1 && labels.every((label) => DOMAIN_LABEL.test(label));
 }
 
 export function typedMailbox(raw: string): string | null {

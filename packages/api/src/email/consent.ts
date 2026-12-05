@@ -131,7 +131,12 @@ function rowsOrThrow(result: {
       `Failed to load donor consent flags: ${withoutAddress(result.error.message)}`,
     );
   }
-  return Array.isArray(result.data) ? result.data.filter(isRecord) : [];
+  if (!Array.isArray(result.data)) {
+    throw new Error(
+      "Failed to load donor consent flags: the read answered no list.",
+    );
+  }
+  return result.data.filter(isRecord);
 }
 
 const DONOR_FLAGS = "id, do_not_email, do_not_contact";
@@ -288,6 +293,16 @@ async function loadSuppressions(input: {
     );
   }
 
+  if (
+    !data.every(
+      (row) => isRecord(row) && typeof row.suppression_type === "string",
+    )
+  ) {
+    throw new Error(
+      "Failed to load email suppression: a row has no readable type.",
+    );
+  }
+
   const starred = input.normalizedEmail.includes("*");
   return data
     .filter(
@@ -295,14 +310,11 @@ async function loadSuppressions(input: {
         !starred ||
         (isRecord(row) && sameAddress(row.email, input.normalizedEmail)),
     )
-    .map((row) =>
-      isRecord(row)
-        ? { id: asString(row.id), type: asString(row.suppression_type) }
-        : null,
-    )
-    .filter((row): row is { id: string | null; type: string } =>
-      Boolean(row?.type),
-    );
+    .map((row) => ({
+      id: asString(row.id),
+      type: String(row.suppression_type),
+    }))
+    .filter((row) => row.type.length > 0);
 }
 
 export const EMAIL_CONSENT_RULE_VERSION = "2026-12-03";
