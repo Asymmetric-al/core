@@ -50,27 +50,29 @@ describe("production readiness for serving under paths", () => {
     );
   });
   it.each(["admin", "missionary", "donor"])(
-    "%s needs the provider's secret key by name when it serves under paths, and only then (AL-2671 N4 2a)",
+    "%s needs the provider's secret key by name in both routing modes, because recovery, registration and invitations issue their links with it either way (AL-2671 N5 part 2 PR 1b)",
     (app) => {
       const key = ["SUPABASE", "SECRET", "KEY"].join("_");
+      for (const mode of [{}, { CORE_SERVE_UNDER_PATHS: "0" }]) {
+        expect(inspect(app, mode).missingEnv).toContain(key);
+      }
       expect(
         inspect(app, { CORE_SERVE_UNDER_PATHS: "1" }).missingEnv,
       ).toContain(key);
-      expect(
-        inspect(app, { CORE_SERVE_UNDER_PATHS: "0" }).missingEnv,
-      ).not.toContain(key);
-      expect(
-        inspect(app, {
-          CORE_SERVE_UNDER_PATHS: "1",
-          [key]: "not-a-secret-key",
-        }).invalidEnv.map((v: { key: string }) => v.key),
-      ).toContain(key);
-      expect(
-        inspect(app, {
-          CORE_SERVE_UNDER_PATHS: "1",
-          [key]: "sb_secret_fixture",
-        }).invalidEnv.map((v: { key: string }) => v.key),
-      ).not.toContain(key);
+      for (const mode of [{}, { CORE_SERVE_UNDER_PATHS: "1" }]) {
+        expect(
+          inspect(app, {
+            ...mode,
+            [key]: "not-a-secret-key",
+          }).invalidEnv.map((v: { key: string }) => v.key),
+        ).toContain(key);
+        expect(
+          inspect(app, {
+            ...mode,
+            [key]: "sb_secret_fixture",
+          }).invalidEnv.map((v: { key: string }) => v.key),
+        ).not.toContain(key);
+      }
     },
   );
   it("checks both donor origins and counts UTF-8 bytes for keys", () => {

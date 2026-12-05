@@ -513,10 +513,12 @@ describe("AL-2671 N4 2c (ruling D3): the address changes only through both links
     }
   });
 
-  it("refuses a landing the records refuse, and answers unavailable while the session cannot be read", async () => {
+  it("refuses a landing the records refuse (a moved name among them) before any provider call, and answers unavailable while the session cannot be read", async () => {
     h.record.mockResolvedValue({ status: "refused" });
     const refused = await (await landed("address_change_new")).confirm();
     expect(refused.status).toBe(410);
+    expect(h.setAddress).not.toHaveBeenCalled();
+    expect(h.finish).not.toHaveBeenCalled();
     h.sessionDown = true;
     const down = await (await landed("address_change_new")).confirm();
     expect(down.status).toBe(503);

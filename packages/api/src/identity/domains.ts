@@ -33,7 +33,7 @@ export type ClaimVerifiedDomainAnswer =
     };
 
 export interface DomainCheckObservationInput {
-  proofStep: "control" | "routing" | "https" | "sign_in_ready";
+  proofStep: "control" | "routing" | "https" | "refusals";
   passed: boolean;
   evidence: Record<string, unknown>;
 }

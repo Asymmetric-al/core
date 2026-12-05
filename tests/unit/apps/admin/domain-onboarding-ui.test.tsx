@@ -77,7 +77,7 @@ describe("N5 PR 1 Sites domain onboarding UI", () => {
     );
   }
 
-  it("shows Verify domain control with Geist Mono dir=ltr TXT copy actions, hides A/CNAME pre-attachment, shows pointing post-attachment, and labels 2nd TXT Verify with the hosting provider", async () => {
+  it("shows Verify domain control with Geist Mono dir=ltr TXT copy actions, hides A/CNAME pre-attachment, shows pointing post-attachment, labels 2nd TXT Verify with the hosting provider, and links no name before activation", async () => {
     h.fetch.mockImplementation(async (url: string, init?: RequestInit) => {
       if ((init?.method ?? "GET") === "GET" && url === "/api/admin/domains") {
         return jsonResponse({
@@ -122,10 +122,10 @@ describe("N5 PR 1 Sites domain onboarding UI", () => {
               host: "attached.hope-missions.org",
               generation: 11,
               site_id: SITE_ID,
-              surfaces: ["website", "donor_account", "staff", "missionary"],
+              surfaces: ["website"],
               expected_project: "donor",
               state: "ready",
-              is_home: true,
+              is_home: false,
               control_proved_at: "2026-12-01T00:00:00Z",
               attached_at: "2026-12-01T00:01:00Z",
               routing_proved_at: "2026-12-01T00:02:00Z",
@@ -137,7 +137,7 @@ describe("N5 PR 1 Sites domain onboarding UI", () => {
                 visible: true,
                 records: [{ type: "A", name: "@", value: "76.76.21.21" }],
               },
-              reviewUrl: "https://attached.hope-missions.org/admin",
+              reviewUrl: null,
             },
           ],
         });
@@ -167,12 +167,7 @@ describe("N5 PR 1 Sites domain onboarding UI", () => {
     expect(view.getByText("76.76.21.21")).toBeTruthy();
     expect(view.getByText(/awaiting attachment/i)).toBeTruthy();
 
-    const reviewLink = view.getByRole("link", {
-      name: /review on attached\.hope-missions\.org/i,
-    });
-    expect(reviewLink.getAttribute("href")).toBe(
-      "https://attached.hope-missions.org/admin",
-    );
+    expect(view.queryByRole("link")).toBeNull();
 
     const checkButtons = view.getAllByRole("button", { name: /check again/i });
     fireEvent.click(checkButtons[checkButtons.length - 1]!);
@@ -317,7 +312,7 @@ describe("N5 PR 1 Sites domain onboarding UI", () => {
     expect(view.getByText(/attached:\s*not recorded/i)).toBeTruthy();
     expect(view.getByText(/routing:\s*not recorded/i)).toBeTruthy();
     expect(view.getByText(/https:\s*not recorded/i)).toBeTruthy();
-    expect(view.getByText(/sign-in ready:\s*not recorded/i)).toBeTruthy();
+    expect(view.getByText(/sign-in refused:\s*not recorded/i)).toBeTruthy();
     expect(view.getByText(/active:\s*not recorded/i)).toBeTruthy();
   });
 
