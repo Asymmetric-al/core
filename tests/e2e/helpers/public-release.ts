@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { randomUUID, type UUID } from "node:crypto";
 import http from "node:http";
 
 import type pg from "pg";
@@ -227,7 +227,7 @@ function workerBody(path: string, name: string, worker: string) {
 }
 
 export type ReleaseWorld = {
-  user: string;
+  user: UUID;
   site: string;
   host: string;
   tenant: string;
@@ -235,7 +235,7 @@ export type ReleaseWorld = {
   restrictParty: string;
   restrictPath: string;
   workerPaths: string[];
-  assignment: string;
+  assignment: UUID;
 };
 
 export const EXTENSION_LIKE_PATHS = [
