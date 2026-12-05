@@ -36,6 +36,7 @@ import {
   paymentIntentsSince,
   portAnswering,
   processSweep,
+  readProofFile,
   readProofSettings,
   readStack,
   redactEvidence,
@@ -1377,5 +1378,78 @@ describe("AL-2674: every Stripe answer the proof reads is parsed with a schema",
     );
     expect(h.spawn).not.toHaveBeenCalled();
     expect(h.manifest().failure).toMatch(/GET \/v1\/account/);
+  });
+});
+
+describe("AL-2674: the proof's own readback and report files are read with a schema", () => {
+  const refusal = (run: () => unknown): string => {
+    try {
+      run();
+    } catch (error) {
+      return error instanceof Error ? error.message : String(error);
+    }
+    return "";
+  };
+
+  it("a file that is missing reads as missing, one that fits comes back as the schema reads it, and one that is not JSON or of another shape stops naming the file, with no value from it", () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), "ast-proof-file-"));
+    try {
+      const schema = z.object({ count: z.number() });
+      const file = path.join(dir, "evidence.json");
+      expect(readProofFile(file, schema, "evidence.json")).toBeNull();
+      writeFileSync(file, JSON.stringify({ count: 2, note: TEST_SECRET }));
+      expect(readProofFile(file, schema, "evidence.json")).toEqual({
+        count: 2,
+      });
+      writeFileSync(file, `{"count": ${TEST_SECRET}`);
+      const notJson = refusal(() =>
+        readProofFile(file, schema, "evidence.json"),
+      );
+      expect(notJson).toBe(
+        "evidence.json is not JSON, so the proof cannot read it",
+      );
+      writeFileSync(file, JSON.stringify({ count: TEST_SECRET }));
+      const wrong = refusal(() => readProofFile(file, schema, "evidence.json"));
+      expect(wrong).toBe(
+        "evidence.json is not the shape the proof reads (count)",
+      );
+      writeFileSync(file, JSON.stringify(TEST_SECRET));
+      expect(refusal(() => readProofFile(file, schema, "evidence.json"))).toBe(
+        "evidence.json is not the shape the proof reads (the whole file)",
+      );
+      for (const message of [notJson, wrong])
+        expect(message).not.toContain(TEST_SECRET);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("a database readback of another shape stops the run, naming the file and the fields, with no value from it", async () => {
+    const h = harness("ready", "pass", {
+      db: dbReadback([paidRow({ amount: "1100", currency: { TEST_SECRET } })]),
+      intents: { acct_1ProofA1: [succeeded()] },
+    });
+    const message = await main([], opted(), h.deps).then(
+      () => "",
+      (error: unknown) =>
+        error instanceof Error ? error.message : String(error),
+    );
+    expect(message).toBe(
+      "db-readback.json is not the shape the proof reads (rows.0.amount, rows.0.currency)",
+    );
+    expect(message).not.toContain(TEST_SECRET);
+    expect(h.manifest().failure).toMatch(/db-readback\.json/);
+  });
+
+  it("a Playwright report of another shape stops the run, naming the report and the field", async () => {
+    const h = harness("ready", "pass", {
+      db: dbReadback([paidRow()]),
+      intents: { acct_1ProofA1: [succeeded()] },
+      report: { suites: [{ specs: [{ title: 7, tests: [] }] }] },
+    });
+    await expect(main([], opted(), h.deps)).rejects.toThrow(
+      "Playwright's JSON report is not the shape the proof reads (suites.0.specs.0.title)",
+    );
+    expect(h.manifest().failure).toMatch(/Playwright's JSON report/);
   });
 });
