@@ -208,11 +208,12 @@ describe.skipIf(!ADMIN_URL)(
       const s = await sent("BounceThenTakeUp");
       const second = await mailGift(db, s);
       const ended = provider([noAnswer()]);
+      const requestedAt = new Date(Date.now() - 5 * 60_000);
       await sendStagedGiftReceipt({
         supabaseAdmin: serviceClient(ADMIN_URL) as never,
         tenantId: s.tenant,
         stagedGiftId: second.gift,
-        mail: mailDeps(ADMIN_URL, ended.send),
+        mail: mailDeps(ADMIN_URL, ended.send, { now: () => requestedAt }),
       });
       const opened = (await recordsOf(db, s.tenant)).find(
         (r) => r.source_id === second.gift,
@@ -220,8 +221,7 @@ describe.skipIf(!ADMIN_URL)(
       expect(opened.status).toBe("submitting");
       await db.query(
         `UPDATE public.email_send_logs
-            SET status = 'pending', claimed_at = NULL,
-                requested_at = pg_catalog.clock_timestamp() - INTERVAL '5 minutes'
+            SET status = 'pending', claimed_at = NULL
           WHERE id = $1`,
         [opened.id],
       );

@@ -2,7 +2,7 @@ import { createClient } from "@asym/database/supabase/server";
 import { after } from "next/server";
 
 import { setLoginAddress } from "./auth-links";
-import { addressChangedMail, readAuthSender, sendAuthMail } from "./auth-mail";
+import { addressChangedMail, readAuthSender } from "./auth-mail";
 import {
   clearLanding,
   doorwayRefused,
@@ -14,7 +14,7 @@ import {
 } from "./doorway-page";
 import { defaultHome, landingKey, signInPath } from "./doorway-password";
 import { providerUnavailable } from "./sign-in-answers";
-import { hasHardSuppression } from "../identity/auth-mail-store";
+import { deliverAuthMail } from "../identity/auth-mail-store";
 import {
   advanceLoginLinkEpoch,
   finishAddressChange,
@@ -125,20 +125,24 @@ async function applyLoginAddressChange(
 
 async function tellOldAddress(
   tenantId: string,
+  userId: string,
   oldEmail: string,
   requestId: string,
 ): Promise<void> {
   try {
-    if (await hasHardSuppression(tenantId, oldEmail)) return;
     const sender = await readAuthSender(tenantId);
     if (!sender) return;
-    const sent = await sendAuthMail(
-      sender,
-      oldEmail,
+    const told = await deliverAuthMail(
+      {
+        tenantId,
+        purpose: "auth_address_changed",
+        requestId,
+        recipient: { kind: "login", id: userId, email: oldEmail },
+      },
       addressChangedMail(sender.fromName),
-      `address-changed:${requestId}`,
     );
-    if (!sent) console.error("[auth] address_change_notice_not_sent");
+    if (told.status !== "sent" && told.status !== "suppressed")
+      console.error("[auth] address_change_notice_not_sent");
   } catch {
     console.error("[auth] address_change_notice_not_sent");
   }
@@ -186,7 +190,12 @@ function addressChangeProducer(kind: AddressChangeKind): DoorwayProducer {
       return done(context, unchangedView(context.surface));
     if (outcome !== "unavailable")
       after(() =>
-        tellOldAddress(context.tenantId, recorded.oldEmail, recorded.requestId),
+        tellOldAddress(
+          context.tenantId,
+          person.id,
+          recorded.oldEmail,
+          recorded.requestId,
+        ),
       );
     if (outcome === "applied")
       return done(context, changedView(recorded.newEmail, context.surface));

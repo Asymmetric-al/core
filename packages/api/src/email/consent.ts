@@ -35,6 +35,7 @@
  * is treated as marketing (the stricter policy).
  */
 
+import { withoutAddress } from "./address";
 import { asString, isRecord } from "../shared/json-coerce";
 import { findOwnDonor } from "../shared/queries";
 
@@ -108,13 +109,26 @@ function escapeLikePattern(value: string): string {
   return value.replace(/[\\%_]/g, (character) => `\\${character}`);
 }
 
+const SUPPRESSION_CANDIDATES = 50;
+
+function suppressionPattern(address: string): string {
+  return escapeLikePattern(address).replace(/\*/g, "_");
+}
+
+function sameAddress(stored: unknown, address: string): boolean {
+  return (
+    typeof stored === "string" &&
+    stored.localeCompare(address, "en", { sensitivity: "accent" }) === 0
+  );
+}
+
 function rowsOrThrow(result: {
   data: unknown;
   error: { message: string } | null;
 }): Record<string, unknown>[] {
   if (result.error) {
     throw new Error(
-      `Failed to load donor consent flags: ${result.error.message}`,
+      `Failed to load donor consent flags: ${withoutAddress(result.error.message)}`,
     );
   }
   return Array.isArray(result.data) ? result.data.filter(isRecord) : [];
@@ -130,7 +144,9 @@ async function addressKey(
     raw: typed,
   });
   if (error) {
-    throw new Error(`Failed to load donor consent flags: ${error.message}`);
+    throw new Error(
+      `Failed to load donor consent flags: ${withoutAddress(error.message)}`,
+    );
   }
   return typeof data === "string" && data !== "" ? data : null;
 }
@@ -152,20 +168,34 @@ async function ownDonorOf(
   return own.status === "found" ? [own.donor] : [];
 }
 
+async function loginIdsAt(
+  input: EvaluateEmailConsentInput,
+  key: string,
+): Promise<string[]> {
+  const { data, error } = await input.supabaseAdmin.rpc(
+    "login_ids_at_address",
+    { p_email: key },
+  );
+  if (error) {
+    throw new Error(
+      `Failed to load donor consent flags: ${withoutAddress(error.message)}`,
+    );
+  }
+  if (!Array.isArray(data)) {
+    throw new Error(
+      "Failed to load donor consent flags: the logins at the address are unreadable.",
+    );
+  }
+  return data.map(asString).filter((id): id is string => Boolean(id));
+}
+
 async function loadEveryDonorAtAddress(
   input: EvaluateEmailConsentInput,
   typed: string,
 ): Promise<DonorConsentFlags | null> {
   const key = await addressKey(input, typed);
   if (!key) return null;
-  const loginIds = rowsOrThrow(
-    await input.supabaseAdmin
-      .from("profiles")
-      .select("id")
-      .ilike("email", escapeLikePattern(key)),
-  )
-    .map((profile) => asString(profile.id))
-    .filter((id): id is string => Boolean(id));
+  const loginIds = await loginIdsAt(input, key);
   const donorsOfTenant = () =>
     input.supabaseAdmin
       .from("donors")
@@ -206,7 +236,9 @@ async function loadDonorConsentFlags(
   const { data, error } = await filteredQuery.limit(1).maybeSingle();
 
   if (error) {
-    throw new Error(`Failed to load donor consent flags: ${error.message}`);
+    throw new Error(
+      `Failed to load donor consent flags: ${withoutAddress(error.message)}`,
+    );
   }
 
   if (!isRecord(data)) {
@@ -223,8 +255,8 @@ async function loadDonorConsentFlags(
  * Load every suppression recorded for this address. All rows are needed
  * (not just one) because an address can carry both a marketing `unsubscribe`
  * and a hard `bounce` — a transactional send must still be blocked by the
- * bounce. The unique index on `(tenant_id, email, suppression_type)` bounds
- * this to at most four rows.
+ * bounce. A star is a wildcard to the Data API, so it is asked as one
+ * character and only the address is kept; past fifty rows the read throws.
  */
 async function loadSuppressions(input: {
   supabaseAdmin: SupabaseAdminClient;
@@ -233,20 +265,36 @@ async function loadSuppressions(input: {
 }): Promise<Array<{ id: string | null; type: string }>> {
   const { data, error } = await input.supabaseAdmin
     .from("email_suppressions")
-    .select("id, suppression_type")
+    .select("id, email, suppression_type")
     .eq("tenant_id", input.tenantId)
-    .ilike("email", escapeLikePattern(input.normalizedEmail))
-    .limit(10);
+    .ilike("email", suppressionPattern(input.normalizedEmail))
+    .limit(SUPPRESSION_CANDIDATES + 1);
 
   if (error) {
-    throw new Error(`Failed to load email suppression: ${error.message}`);
+    throw new Error(
+      `Failed to load email suppression: ${withoutAddress(error.message)}`,
+    );
   }
 
   if (!Array.isArray(data)) {
-    return [];
+    throw new Error(
+      "Failed to load email suppression: the read answered no list.",
+    );
   }
 
+  if (data.length > SUPPRESSION_CANDIDATES) {
+    throw new Error(
+      "Failed to load email suppression: more rows share the address's pattern than the read takes.",
+    );
+  }
+
+  const starred = input.normalizedEmail.includes("*");
   return data
+    .filter(
+      (row) =>
+        !starred ||
+        (isRecord(row) && sameAddress(row.email, input.normalizedEmail)),
+    )
     .map((row) =>
       isRecord(row)
         ? { id: asString(row.id), type: asString(row.suppression_type) }

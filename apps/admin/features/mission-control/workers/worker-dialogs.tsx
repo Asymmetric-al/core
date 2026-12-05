@@ -30,6 +30,11 @@ import { Textarea } from "@asym/ui/components/shadcn/textarea";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 
 import {
+  notMailedLine,
+  notMailedSentence,
+  notMailedTitle,
+} from "../invitation-not-mailed";
+import {
   DO_NOT_PUBLISH_NOTE,
   REASON_GUIDANCE,
   RestrictionEffects,
@@ -1169,14 +1174,14 @@ export function InviteDialog({ worker }: { worker: Worker }) {
         mailed === "mailed"
           ? "Invitation sent"
           : mailed === "not-mailed"
-            ? "Invitation not sent"
+            ? notMailedTitle(created?.reason)
             : `Invite ${worker.displayName} to sign in`
       }
       description={
         mailed === "mailed"
           ? "They accept from the email, on the organization’s own address."
           : mailed === "not-mailed"
-            ? "No email was sent."
+            ? notMailedLine(created?.reason)
             : "They accept with the account of this address and open their own record, with no claim step."
       }
       submitLabel={latch.pending ? "Creating…" : "Create invitation"}
@@ -1219,9 +1224,7 @@ export function InviteDialog({ worker }: { worker: Worker }) {
       {mailed === "mailed" ? null : mailed === "not-mailed" ? (
         <Alert variant="destructive" role="alert">
           <AlertDescription>
-            {
-              "The invitation was created, but its email couldn’t be sent. Revoke it and invite again in a few minutes."
-            }
+            {notMailedSentence(created?.reason)}
           </AlertDescription>
         </Alert>
       ) : (

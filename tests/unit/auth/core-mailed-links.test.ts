@@ -5,12 +5,12 @@ const h = vi.hoisted(() => ({
   entry: vi.fn(),
   sole: vi.fn(),
   sender: vi.fn(),
-  send: vi.fn(),
+  deliver: vi.fn(),
   token: vi.fn(),
   issue: vi.fn(),
   admit: vi.fn(),
   take: vi.fn(),
-  suppressed: vi.fn(),
+  consent: vi.fn(),
   lease: vi.fn(),
   extend: vi.fn(),
   release: vi.fn(),
@@ -28,7 +28,6 @@ vi.mock("../../../packages/api/src/auth/website-hand-off", () => ({
 vi.mock("../../../packages/api/src/auth/auth-mail", async (importActual) => ({
   ...(await importActual<Record<string, unknown>>()),
   readAuthSender: h.sender,
-  sendAuthMail: h.send,
 }));
 vi.mock("../../../packages/api/src/auth/auth-links", () => ({
   generateProviderToken: h.token,
@@ -43,7 +42,8 @@ vi.mock("../../../packages/api/src/identity/protected-links", () => ({
   extendLinkIssuanceLease: h.extend,
 }));
 vi.mock("../../../packages/api/src/identity/auth-mail-store", () => ({
-  hasHardSuppression: h.suppressed,
+  authMailConsent: h.consent,
+  deliverAuthMail: h.deliver,
 }));
 
 import { CORE_LINK_GENERATION } from "../../../packages/api/src/auth/link-seal";
@@ -120,9 +120,9 @@ async function answerOf(response: Response) {
   };
 }
 
-function mailedFrom(): string[] {
-  return h.send.mock.calls.map(
-    (call) => (call[0] as { fromEmail: string }).fromEmail,
+function mailedUnder(): string[] {
+  return h.deliver.mock.calls.map(
+    (call) => (call[0] as { tenantId: string }).tenantId,
   );
 }
 
@@ -152,11 +152,11 @@ describe.each([
     }));
     h.admit.mockResolvedValue(true);
     h.take.mockResolvedValue(true);
-    h.suppressed.mockResolvedValue(false);
+    h.consent.mockResolvedValue({ allowed: true });
     h.lease.mockResolvedValue(LEASE);
     h.extend.mockResolvedValue(true);
     h.release.mockResolvedValue(undefined);
-    h.send.mockResolvedValue(true);
+    h.deliver.mockResolvedValue({ status: "sent" });
     vi.spyOn(console, "error").mockImplementation(() => {});
   });
   afterEach(() => {
@@ -185,7 +185,13 @@ describe.each([
     expect(h.issue).toHaveBeenCalledWith(
       expect.objectContaining({ anchor: { site: SITE_A }, kind: "recovery" }),
     );
-    expect(mailedFrom()).toEqual(["care@a.example.test"]);
+    expect(mailedUnder()).toEqual([TENANT_A]);
+    expect(h.deliver.mock.calls[0]![0]).toEqual({
+      tenantId: TENANT_A,
+      purpose: "auth_recovery",
+      requestId: expect.stringMatching(/^[0-9a-f-]{36}$/),
+      recipient: { kind: "login", id: USER, email: "person@example.test" },
+    });
   });
 
   it.each(SURFACES)(
@@ -212,8 +218,8 @@ describe.each([
         kind: "recovery",
       });
       expect(issued).not.toHaveProperty("nameGeneration");
-      expect(mailedFrom()).toEqual(["care@b.example.test"]);
-      const mail = h.send.mock.calls[0]![2] as { text: string };
+      expect(mailedUnder()).toEqual([TENANT_B]);
+      const mail = h.deliver.mock.calls[0]![1] as { text: string };
       expect(mail.text).toContain(
         `https://${host}${paths ? base : ""}/auth/link/`,
       );
@@ -232,8 +238,8 @@ describe.each([
       })(),
     );
     await settle();
-    expect(h.send).toHaveBeenCalledTimes(1);
-    h.send.mockClear();
+    expect(h.deliver).toHaveBeenCalledTimes(1);
+    h.deliver.mockClear();
 
     const cases: Array<() => void> = [
       () => h.sole.mockResolvedValueOnce(null),
@@ -252,7 +258,7 @@ describe.each([
       expect(await answerOf(await ask(recovery))).toEqual(sent);
       await settle();
     }
-    expect(h.send).not.toHaveBeenCalled();
+    expect(h.deliver).not.toHaveBeenCalled();
     expect(JSON.parse(sent.body)).toEqual(RECOVERY_SENT);
     expect(RECOVERY_SENT.message).toMatch(/organization.s website/);
   });
@@ -267,7 +273,7 @@ describe.each([
       await ask(registration, { path: "/api/auth/registration" }),
     );
     await settle();
-    expect(h.send).not.toHaveBeenCalled();
+    expect(h.deliver).not.toHaveBeenCalled();
     expect(h.sole).not.toHaveBeenCalled();
 
     h.entry.mockResolvedValue({ siteId: SITE_A, tenantId: TENANT_A });
@@ -284,7 +290,11 @@ describe.each([
         kind: "registration",
       }),
     );
-    expect(mailedFrom()).toEqual(["care@a.example.test"]);
+    expect(mailedUnder()).toEqual([TENANT_A]);
+    expect(h.deliver.mock.calls[0]![0]).toMatchObject({
+      purpose: "auth_registration",
+      recipient: { kind: "login", id: USER },
+    });
   });
 
   it("an organization forged in a header, query value or body field changes neither delivery nor answer", async () => {
@@ -306,7 +316,10 @@ describe.each([
       expect(await answerOf(await ask(recovery, options))).toEqual(plain);
       await settle();
     }
-    expect(mailedFrom()).toEqual(Array(4).fill("care@b.example.test"));
+    expect(mailedUnder()).toEqual(Array(4).fill(TENANT_B));
+    expect(
+      h.consent.mock.calls.every(([asked]) => asked.tenantId === TENANT_B),
+    ).toBe(true);
     expect(h.sender.mock.calls.every(([t]) => t === TENANT_B)).toBe(true);
   });
 
@@ -325,7 +338,7 @@ describe.each([
       expect(response.status).toBe(404);
       expect(response.headers.get("cache-control")).toBe("no-store");
       await settle();
-      expect(h.send).not.toHaveBeenCalled();
+      expect(h.deliver).not.toHaveBeenCalled();
       expect(h.issue).not.toHaveBeenCalled();
       expect(h.entry).not.toHaveBeenCalled();
     },
