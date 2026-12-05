@@ -3906,7 +3906,7 @@ describe.skipIf(!ADMIN_URL)(
     const LATER_APPROVE_FILE =
       "supabase/migrations/20261206020000_wp8b_3_p1_item_zero.sql";
     const LATER_APPROVE_D18 =
-      "D-18, AL-2681 (WP8d PR 1, then WP8b PR 3 P1): 20261203010100 and then 20261206020000 later replace tenant_guard.approve_and_post_staged_gift with this file's text plus organization-fund restriction_class stamping and then facts lines from private.receipt_fact_lines, so this file's Up writes back exactly this file's own body of that function and leaves the rest of it, and every other function, exactly as before";
+      "D-18, AL-2681 (WP8d PR 1, then WP8b PR 3 P1): 20261203010100 and then 20261206020000 later replace tenant_guard.approve_and_post_staged_gift with this file's text plus organization-fund restriction_class stamping and then facts lines from private.receipt_fact_lines, so this file's Up writes back exactly this file's own body of that function and 20261221010100 later selects the leaf of the resend chain in the correction receipt claim. Reapplying this Up restores both original bodies and preserves all other definitions, owners and grants";
     const approveBody = (file: string) => {
       const s = readFileSync(resolve(process.cwd(), file), "utf8");
       const open =
@@ -4168,6 +4168,22 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         const before = await snapshot();
+        const claimAt = addedFns.indexOf(
+          "public.claim_correction_receipt_snapshot(uuid,uuid,uuid,text,jsonb,boolean,integer)",
+        );
+        const claimBefore = before.added[claimAt];
+        const leafOrder = `       AND NOT EXISTS (
+         SELECT 1 FROM public.email_send_logs AS successor
+          WHERE successor.tenant_id = l.tenant_id AND successor.resend_of = l.id
+       )
+     ORDER BY l.requested_at DESC, l.id DESC`;
+        expect(claimBefore?.definition).toContain(leafOrder);
+        const expectedAfterUp = structuredClone(before);
+        expectedAfterUp.added[claimAt].definition =
+          claimBefore.definition.replace(
+            leafOrder,
+            "     ORDER BY l.requested_at DESC",
+          );
         const approveBefore = await liveApproveBody();
         expect(approveBefore).toBe(approveBody(LATER_APPROVE_FILE));
 
@@ -4261,7 +4277,7 @@ describe.skipIf(!ADMIN_URL)(
         const approveAfter = await liveApproveBody();
         expect(approveAfter).toBe(approveBody(MIGRATION_FILE));
         expect(withoutApproveBody(after, approveAfter)).toEqual(
-          withoutApproveBody(before, approveBefore),
+          withoutApproveBody(expectedAfterUp, approveBefore),
         );
       }));
   },
