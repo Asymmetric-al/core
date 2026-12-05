@@ -7,6 +7,8 @@ import {
   render,
   screen,
 } from "@testing-library/react";
+import { hydrateRoot } from "react-dom/client";
+import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({
@@ -417,6 +419,64 @@ describe("a device whose clock differs from the server's", () => {
     );
     await advance(5 * MINUTE + 1000);
     expect(h.reloadDocument).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("the time an answer took to arrive", () => {
+  it("never makes a passed deadline look ahead when the re-read answers late", async () => {
+    h.ownApiFetch.mockImplementation((_path, init) =>
+      init?.method === "GET"
+        ? new Promise<Response>((resolve) =>
+            setTimeout(
+              () => resolve(answer(at(60), at(600), at(55))),
+              6 * MINUTE,
+            ),
+          )
+        : Promise.resolve(answer(at(60))),
+    );
+    render(
+      <StaffIdleLimit
+        appName="Mission Control"
+        deadlines={{ idleEndsAt: at(60), endsAt: at(600), checkedAt: at(0) }}
+      />,
+    );
+    await advance(61 * MINUTE);
+    expect(calls("GET")).toHaveLength(1);
+    expect(screen.queryByText("5 minutes left")).toBeNull();
+    expect(h.reloadDocument).toHaveBeenCalled();
+  });
+
+  it("counts the page's own deadlines from when the page was asked for, not from when it arrived", async () => {
+    const element = (
+      <StaffIdleLimit
+        appName="Mission Control"
+        deadlines={{ idleEndsAt: at(60), endsAt: at(3), checkedAt: at(0) }}
+      />
+    );
+    Object.defineProperty(performance, "timeOrigin", {
+      value: START,
+      configurable: true,
+    });
+    vi.spyOn(performance, "getEntriesByType").mockReturnValue([
+      { entryType: "navigation", requestStart: 1000 },
+    ] as unknown as PerformanceEntryList);
+    const container = document.createElement("div");
+    container.innerHTML = renderToString(element);
+    document.body.append(container);
+    await advance(6 * MINUTE);
+    let root: ReturnType<typeof hydrateRoot> | undefined;
+    try {
+      await act(async () => {
+        root = hydrateRoot(container, element);
+      });
+      await advance(0);
+      expect(h.reloadDocument).toHaveBeenCalledTimes(1);
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+    } finally {
+      act(() => root?.unmount());
+      container.remove();
+      delete (performance as { timeOrigin?: number }).timeOrigin;
+    }
   });
 });
 
