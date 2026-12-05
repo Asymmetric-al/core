@@ -18,6 +18,7 @@ import {
   oracleWorkspaces,
   ownedSource,
   readOracleFile,
+  runsOracles,
 } from "./lib/oracle-source.mjs";
 import { REPOSITORY_SEED } from "./lib/seed.mjs";
 
@@ -52,13 +53,44 @@ const isOpenGap = (result) =>
 const describeGap = (result) =>
   `${observedOutcome(result)} at ${result.source}:${result.line} (${result.id}): ${folded(result.original)} -> ${folded(result.replacement)}`;
 
-function resultsWithBudgetCuts(report) {
-  if (!((report.evidence?.budget ?? 0) > 0)) return report.results;
+const stoppedByToolAlone = (result) =>
+  result.outcome === "killed" &&
+  Array.isArray(result.laws) &&
+  result.laws.length > 0 &&
+  result.laws.every((law) => law === WORK_LIMIT_LAW);
+
+const cutsCounted = (report, kind) => report?.evidence?.[kind] ?? 0;
+
+export function unsettledCuts(report) {
+  if (!(cutsCounted(report, "budget") > 0 && cutsCounted(report, "spin") > 0))
+    return [];
+  return (report.results ?? [])
+    .filter(stoppedByToolAlone)
+    .map((result) => result.id);
+}
+
+const loopedAlone = (run, id) =>
+  run !== undefined &&
+  run.exitCode === 0 &&
+  DONE_COMPLETED.test(run.doneLine ?? "") &&
+  cutsCounted(run.report, "budget") === 0 &&
+  cutsCounted(run.report, "spin") > 0 &&
+  Array.isArray(run.report?.results) &&
+  run.report.results.some(
+    (result) => result.id === id && stoppedByToolAlone(result),
+  );
+
+export async function settleCuts(report, runAlone) {
+  const spun = [];
+  for (const id of unsettledCuts(report))
+    if (loopedAlone(await runAlone(id), id)) spun.push(id);
+  return spun;
+}
+
+function resultsWithBudgetCuts(report, spun) {
+  if (!(cutsCounted(report, "budget") > 0)) return report.results;
   return report.results.map((result) =>
-    result.outcome === "killed" &&
-    Array.isArray(result.laws) &&
-    result.laws.length > 0 &&
-    result.laws.every((law) => law === WORK_LIMIT_LAW)
+    stoppedByToolAlone(result) && !spun.includes(result.id)
       ? { ...result, outcome: WORK_BUDGET_OUTCOME }
       : result,
   );
@@ -126,6 +158,7 @@ export function judgeGapRun({
   expected,
   ledger,
   exploratory = false,
+  spun = [],
 }) {
   const empty = {
     unlisted: [],
@@ -166,7 +199,7 @@ export function judgeGapRun({
   problems.push(
     ...baselineProblems(report, exploratory ? { oracleFiles: [] } : expected),
   );
-  const results = resultsWithBudgetCuts(report);
+  const results = resultsWithBudgetCuts(report, spun);
   const owned = results.filter(
     (result) => result.outcome !== "unowned" && result.probeGuard !== true,
   );
@@ -292,26 +325,41 @@ async function gateWorkspace(root, workspace, only) {
   ];
   if (setupProblems.length > 0) return { problems: setupProblems };
   const out = mkdtempSync(path.join(tmpdir(), "core-oracle-gaps-"));
-  const logFile = path.join(out, "gate.log");
   console.log(`oracle gaps ${workspace.dir}: output ${out}`);
-  const run = await runGapCheck(
-    root,
-    gapRunArguments({
-      workspace: workspace.dir,
-      sources: plan.sources,
-      seed: REPOSITORY_SEED,
-      out,
-      contexts: contextCount(),
-      only,
-    }),
-    logFile,
-  );
+  const gapRun = (directory, chosen) =>
+    runGapCheck(
+      root,
+      gapRunArguments({
+        workspace: workspace.dir,
+        sources: plan.sources,
+        seed: REPOSITORY_SEED,
+        out: directory,
+        contexts: contextCount(),
+        only: chosen,
+      }),
+      path.join(directory, "gate.log"),
+    );
+  const run = await gapRun(out, only);
+  const report = readReport(out);
+  const exploratory = only.length > 0;
+  const unsettled = exploratory ? [] : unsettledCuts(report);
+  if (unsettled.length > 0)
+    console.log(
+      `oracle gaps ${workspace.dir}: the run had both loops and budget cuts, and its report does not say which change was stopped for which; running ${unsettled.length} change${unsettled.length === 1 ? "" : "s"} alone to see`,
+    );
+  const spun = exploratory
+    ? []
+    : await settleCuts(report, async (id) => {
+        const alone = mkdtempSync(path.join(tmpdir(), "core-oracle-gaps-"));
+        return { ...(await gapRun(alone, [id])), report: readReport(alone) };
+      });
   const verdict = judgeGapRun({
     ...run,
-    report: readReport(out),
+    report,
     expected: plan,
     ledger: ledger.gaps,
-    exploratory: only.length > 0,
+    exploratory,
+    spun,
   });
   console.log(
     `oracle gaps ${workspace.dir}: ${verdict.judged} owned changes judged, ${verdict.noticed} noticed by a law, ${verdict.listed} open and listed, ${verdict.unlisted.length} open and unlisted`,
@@ -349,7 +397,7 @@ export async function main(
     console.warn(
       "oracle gaps: upstream does not supervise child processes on native Windows; run the gap check on Linux (CI or WSL)",
     );
-  const all = oracleWorkspaces(root);
+  const all = oracleWorkspaces(root).filter(runsOracles);
   const unknown = wanted.filter((dir) => !all.some((one) => one.dir === dir));
   if (unknown.length > 0) {
     console.error(`oracle gaps: no oracle workspace at ${unknown.join(", ")}`);

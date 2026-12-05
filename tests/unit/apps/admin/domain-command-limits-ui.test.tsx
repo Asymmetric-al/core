@@ -1,0 +1,288 @@
+/** @vitest-environment jsdom */
+import { cleanup, fireEvent, render } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const h = vi.hoisted(() => ({
+  fetch: vi.fn(),
+}));
+
+vi.mock("@asym/database/own-api", () => ({
+  ownApiFetch: h.fetch,
+}));
+
+vi.mock("sonner", () => ({
+  toast: { success: vi.fn(), error: vi.fn() },
+}));
+
+import { DomainOnboardingSection } from "../../../../apps/admin/app/(app)/settings/sites/domain-onboarding-section";
+import { OperatorDomainsPanel } from "../../../../apps/admin/app/(operator)/operator/operator-domains-panel";
+import {
+  QueryClient,
+  QueryClientProvider,
+} from "../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
+
+const TENANT_A = "00000000-0000-4000-8000-0000000000a1";
+const SITE_ID = "00000000-0000-4000-8000-00000000c0c1";
+const ATTEMPT_ID = "00000000-0000-4000-8000-00000000d0d1";
+const LEGACY_ATTEMPT_ID = "00000000-0000-4000-8000-00000000d0d2";
+const ALL = ["website", "donor_account", "staff", "missionary"];
+
+function futureIso(daysFromNow: number): string {
+  return new Date(Date.now() + daysFromNow * 86_400_000).toISOString();
+}
+
+function jsonResponse(body: unknown, status = 200) {
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    json: async () => body,
+  };
+}
+
+function attempt(id: string, host: string, surfaces: string[]) {
+  return {
+    id,
+    environment: "production",
+    host,
+    site_id: SITE_ID,
+    surfaces,
+    expected_project: "donor",
+    challenge_record_name: `_asym-verify.${host}`,
+    challenge_token: `asym-verify=${"a".repeat(64)}`,
+    attempt_status: "pending",
+    last_checked_at: null,
+    expires_at: futureIso(7),
+    created_at: "2026-12-01T00:00:00Z",
+  };
+}
+
+function domain(
+  host: string,
+  state: "claimed" | "ready" | "active",
+  surfaces: string[],
+) {
+  const proved = state !== "claimed" ? "2026-12-01T00:04:00Z" : null;
+  return {
+    host,
+    generation: 10,
+    site_id: SITE_ID,
+    surfaces,
+    expected_project: "donor",
+    state,
+    is_home: false,
+    control_proved_at: "2026-12-01T00:00:00Z",
+    attached_at: "2026-12-01T00:01:00Z",
+    attached_by: null,
+    routing_proved_at: proved,
+    https_proved_at: proved,
+    sign_in_ready_at: proved,
+    activation_proved_at: state === "active" ? "2026-12-01T00:05:00Z" : null,
+    claim_attempt_id: ATTEMPT_ID,
+    pointing: { visible: true, records: [] },
+    reviewUrl: state === "active" ? `https://${host}/` : null,
+  };
+}
+
+const STATE = {
+  onboarding_enabled: true,
+  home_primary_domain: null,
+  attempts: [
+    attempt(ATTEMPT_ID, "give.hope-missions.org", ["website"]),
+    attempt(LEGACY_ATTEMPT_ID, "legacy.hope-missions.org", ALL),
+  ],
+  domains: [
+    domain("ready.hope-missions.org", "ready", ["website"]),
+    domain("active.hope-missions.org", "active", ["website"]),
+    domain("home.hope-missions.org", "ready", ALL),
+  ],
+  omitted_rows: { domains: 0, attempts: 0 },
+};
+
+describe("the domain screens offer only website names (AL-2671 N5 part 2 PR 1b, test 9)", () => {
+  let client: QueryClient;
+
+  beforeEach(() => {
+    h.fetch.mockReset();
+    client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  });
+
+  afterEach(() => {
+    cleanup();
+    client.clear();
+  });
+
+  function showSection() {
+    h.fetch.mockImplementation(async (url: string, init?: RequestInit) => {
+      if ((init?.method ?? "GET") === "GET" && url === "/api/admin/domains") {
+        return jsonResponse(STATE);
+      }
+      return jsonResponse({ ok: true });
+    });
+    return render(
+      <QueryClientProvider client={client}>
+        <DomainOnboardingSection
+          sites={[
+            {
+              id: SITE_ID,
+              name: "Default Site",
+              is_default: true,
+              status: "active",
+              primary_domain: null,
+            },
+          ]}
+          onSettled={async () => {}}
+        />
+      </QueryClientProvider>,
+    );
+  }
+
+  it("Sites offers no surface choice and adds a name for the website only", async () => {
+    const view = showSection();
+    await view.findByText("give.hope-missions.org");
+    expect(view.queryByRole("checkbox")).toBeNull();
+    fireEvent.change(view.getByLabelText(/domain name/i), {
+      target: { value: "new.hope-missions.org" },
+    });
+    fireEvent.click(view.getByRole("button", { name: /add domain/i }));
+    await vi.waitFor(() =>
+      expect(h.fetch).toHaveBeenCalledWith(
+        "/api/admin/domains",
+        expect.objectContaining({ method: "POST" }),
+      ),
+    );
+    const [, init] = h.fetch.mock.calls.find(
+      ([url, call]) => url === "/api/admin/domains" && call?.method === "POST",
+    )!;
+    expect(JSON.parse(String(init.body)).surfaces).toEqual(["website"]);
+  });
+
+  it("Sites shows no home designation, even for a ready name that serves every surface", async () => {
+    const view = showSection();
+    await view.findByText("home.hope-missions.org");
+    expect(view.queryByRole("button", { name: /designate/i })).toBeNull();
+    expect(view.queryByText(/designate/i)).toBeNull();
+  });
+
+  it("Sites disables Check and Cancel for an attempt Core no longer supports, and keeps them for a website attempt", async () => {
+    const view = showSection();
+    await view.findByText("legacy.hope-missions.org");
+    const supported = view
+      .getByText("give.hope-missions.org")
+      .closest("div.rounded-lg") as HTMLElement;
+    const legacy = view
+      .getByText("legacy.hope-missions.org")
+      .closest("div.rounded-lg") as HTMLElement;
+    for (const name of [/check again/i, /cancel/i]) {
+      const kept = Array.from(supported.querySelectorAll("button")).find((b) =>
+        name.test(b.textContent ?? ""),
+      )!;
+      const closed = Array.from(legacy.querySelectorAll("button")).find((b) =>
+        name.test(b.textContent ?? ""),
+      )!;
+      expect(kept.disabled).toBe(false);
+      expect(closed.disabled).toBe(true);
+    }
+  });
+
+  it("Sites shows proof status until activation, then links the active name to https://<host>/ and never to /admin", async () => {
+    const view = showSection();
+    await view.findByText("active.hope-missions.org");
+    const links = view.getAllByRole("link") as HTMLAnchorElement[];
+    expect(links.map((link) => link.getAttribute("href"))).toEqual([
+      "https://active.hope-missions.org/",
+    ]);
+    expect(view.getAllByText(/sign-in refused: recorded/i).length).toBe(3);
+  });
+
+  it("Mission Control's operator panel starts a first name for the website only and shows no first-home designation", async () => {
+    h.fetch.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (
+        (init?.method ?? "GET") === "GET" &&
+        url === `/api/operator/domains?tenantId=${TENANT_A}`
+      ) {
+        return jsonResponse({
+          ...STATE,
+          tenant_status: "active",
+          sites: [
+            {
+              id: SITE_ID,
+              name: "Default Site",
+              is_default: true,
+              status: "active",
+              primary_domain: null,
+            },
+          ],
+          attempts: [],
+          domains: [domain("home.hope-missions.org", "ready", ALL)],
+        });
+      }
+      return jsonResponse({ ok: true });
+    });
+    const view = render(<OperatorDomainsPanel />);
+    fireEvent.change(view.getByLabelText(/organization id/i), {
+      target: { value: TENANT_A },
+    });
+    fireEvent.click(view.getByRole("button", { name: /load domains/i }));
+    await view.findByText("home.hope-missions.org");
+    expect(view.queryByText(/first home/i)).toBeNull();
+    expect(view.queryByRole("button", { name: /designate/i })).toBeNull();
+  });
+
+  it("Mission Control's operator panel sends website-only surfaces when it starts the first challenge, and disables Check TXT for an unsupported attempt", async () => {
+    h.fetch.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (
+        (init?.method ?? "GET") === "GET" &&
+        url === `/api/operator/domains?tenantId=${TENANT_A}`
+      ) {
+        return jsonResponse({
+          ...STATE,
+          tenant_status: "active",
+          sites: [
+            {
+              id: SITE_ID,
+              name: "Default Site",
+              is_default: true,
+              status: "active",
+              primary_domain: null,
+            },
+          ],
+          attempts: [
+            attempt(LEGACY_ATTEMPT_ID, "legacy.hope-missions.org", ALL),
+          ],
+          domains: [],
+        });
+      }
+      return jsonResponse({ ok: true });
+    });
+    const view = render(<OperatorDomainsPanel />);
+    fireEvent.change(view.getByLabelText(/organization id/i), {
+      target: { value: TENANT_A },
+    });
+    fireEvent.click(view.getByRole("button", { name: /load domains/i }));
+    await view.findByText("legacy.hope-missions.org");
+    expect(
+      (view.getByRole("button", { name: /check txt/i }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(true);
+    fireEvent.change(view.getByLabelText(/first host/i), {
+      target: { value: "first.hope-missions.org" },
+    });
+    fireEvent.change(view.getByLabelText(/^reason$/i), {
+      target: { value: "First website name" },
+    });
+    fireEvent.click(
+      view.getByRole("button", { name: /start first challenge/i }),
+    );
+    await vi.waitFor(() =>
+      expect(h.fetch).toHaveBeenCalledWith(
+        "/api/operator/domains",
+        expect.objectContaining({ method: "POST" }),
+      ),
+    );
+    const [, init] = h.fetch.mock.calls.find(
+      ([url, call]) =>
+        url === "/api/operator/domains" && call?.method === "POST",
+    )!;
+    expect(JSON.parse(String(init.body)).surfaces).toEqual(["website"]);
+  });
+});

@@ -286,11 +286,12 @@ describe("R5 domain probe transport: single public resolution, pinned address, b
       }
       expect(fake.calls).toHaveLength(0);
 
-      const login = await port.checkStaffSignInPage({
-        url: "https://hope-missions.org/admin/login",
+      const refusal = await port.probeRefusal({
+        url: "https://hope-missions.org/login",
         host: "hope-missions.org",
+        method: "GET",
       });
-      expect(login.ok, entry.address).toBe(false);
+      expect(refusal.kind, entry.address).toBe("failed");
       expect(fake.calls).toHaveLength(0);
     }
   });
@@ -464,80 +465,6 @@ describe("R5 domain probe transport: single public resolution, pinned address, b
     const answer = await readback.readAttachment("hope-missions.org", "donor");
     expect(answer).toEqual({ kind: "manual_operator_record" });
     expect("projectId" in answer).toBe(false);
-  });
-
-  it("A10: checkStaffSignInPage refuses a bare 200 without Core's admin login HTML marker and accepts Core's staff login page", async () => {
-    const lookup = vi.fn<ProbeLookupFn>(async () => [
-      { address: "76.76.21.21", family: 4 },
-    ]);
-
-    const fakeBare200 = makeFakeHttpsRequest((_options, onResponse) => {
-      const { res } = makeFakeResponse({
-        statusCode: 200,
-        headers: { "content-type": "text/plain" },
-        chunks: [Buffer.from("ok")],
-        tlsAuthorized: true,
-        certCn: "hope-missions.org",
-      });
-      onResponse(res);
-    });
-    const barePort = createDefaultProbeTransportPort({
-      lookup,
-      request: fakeBare200.fn,
-    });
-    const bareResult = await barePort.checkStaffSignInPage({
-      url: "https://hope-missions.org/admin/login",
-      host: "hope-missions.org",
-    });
-    expect(bareResult.ok).toBe(false);
-
-    const fakeThirdPartyHtml = makeFakeHttpsRequest((_options, onResponse) => {
-      const { res } = makeFakeResponse({
-        statusCode: 200,
-        headers: { "content-type": "text/html; charset=utf-8" },
-        chunks: [
-          Buffer.from(
-            "<html><head><title>Other Site</title></head><body>Hello</body></html>",
-          ),
-        ],
-        tlsAuthorized: true,
-        certCn: "hope-missions.org",
-      });
-      onResponse(res);
-    });
-    const thirdPartyPort = createDefaultProbeTransportPort({
-      lookup,
-      request: fakeThirdPartyHtml.fn,
-    });
-    const thirdPartyResult = await thirdPartyPort.checkStaffSignInPage({
-      url: "https://hope-missions.org/admin/login",
-      host: "hope-missions.org",
-    });
-    expect(thirdPartyResult.ok).toBe(false);
-
-    const fakeCoreLogin = makeFakeHttpsRequest((_options, onResponse) => {
-      const { res } = makeFakeResponse({
-        statusCode: 200,
-        headers: { "content-type": "text/html; charset=utf-8" },
-        chunks: [
-          Buffer.from(
-            '<!doctype html><html><head><meta name="description" content="Sign in to the admin portal."/><meta name="asym-surface" content="admin-login"/></head><body>Sign in</body></html>',
-          ),
-        ],
-        tlsAuthorized: true,
-        certCn: "hope-missions.org",
-      });
-      onResponse(res);
-    });
-    const corePort = createDefaultProbeTransportPort({
-      lookup,
-      request: fakeCoreLogin.fn,
-    });
-    const coreResult = await corePort.checkStaffSignInPage({
-      url: "https://hope-missions.org/admin/login",
-      host: "hope-missions.org",
-    });
-    expect(coreResult).toEqual({ ok: true, status: 200 });
   });
 
   it("B5: createNodeDnsPort returns empty only on ENODATA/ENOTFOUND and rejects on resolver errors like ETIMEOUT or ESERVFAIL", async () => {

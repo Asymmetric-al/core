@@ -7,11 +7,6 @@ import { NextRequest, NextResponse } from "next/server";
 
 import { isCoreName } from "./core-names";
 import {
-  ADMIN_DOMAIN_PROBE_PATH,
-  DOMAIN_PROBE_HEADER,
-  verifyDomainProbe,
-} from "./domain-probe";
-import {
   FRONT_ORIGIN_HEADER,
   FRONT_STAMP_HEADER,
   FRONT_VISITOR_HEADER,
@@ -261,21 +256,7 @@ export async function routeToDashboard(
   if (destination === null) {
     return frontNotFound();
   }
-  const isAdminProbe = pathname === ADMIN_DOMAIN_PROBE_PATH;
-  if (isAdminProbe) {
-    if (request.method !== "GET") return frontNotFound();
-    const verified = await verifyDomainProbe({
-      host: new URL(origin).host,
-      target: "admin",
-      header: request.headers.get(DOMAIN_PROBE_HEADER),
-      keys: {
-        key: dashboard.key,
-        previousKey: env.FRONT_STAMP_KEY_PREVIOUS,
-      },
-      now,
-    });
-    if (!verified.ok) return frontNotFound();
-  } else if (!isCoreName(new URL(origin).host, env)) {
+  if (!isCoreName(new URL(origin).host, env)) {
     return frontNotFound();
   }
 

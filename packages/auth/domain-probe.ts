@@ -3,11 +3,10 @@ import { NextResponse } from "next/server";
 import { hasValidStampKey, type VerifyStampKeys } from "./front-stamp";
 
 export const DOMAIN_PROBE_PATH = "/_asym/domain-probe";
-export const ADMIN_DOMAIN_PROBE_PATH = "/admin/_asym/domain-probe";
 export const DOMAIN_PROBE_HEADER = "x-asym-domain-probe";
 export const DOMAIN_PROBE_DIGEST_HEADER = "x-asym-domain-probe-digest";
 
-export type DomainProbeTarget = "front" | "admin";
+export type DomainProbeTarget = "front";
 
 const PROBE_VERSION = "v1";
 const REQ_DOMAIN = "domain-probe-req:v1";

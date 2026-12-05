@@ -41,7 +41,6 @@ vi.mock("@supabase/ssr", () => ({
 }));
 
 const {
-  ADMIN_DOMAIN_PROBE_PATH,
   DOMAIN_PROBE_DIGEST_HEADER,
   DOMAIN_PROBE_HEADER,
   DOMAIN_PROBE_PATH,
@@ -130,7 +129,7 @@ describe("N5 PR 1 signed domain probe (R1)", () => {
     });
     const wrongTarget = await signDomainProbe({
       host: HOST,
-      target: "admin",
+      target: "admin" as unknown as "front",
       generation: 42,
       key,
       now,
@@ -196,18 +195,18 @@ describe("N5 PR 1 signed domain probe (R1)", () => {
     }
   });
 
-  it("rewrites a valid signed admin probe from front to admin with a fresh front stamp, and admin answers with only the keyed admin digest", async () => {
+  it("the admin probe is gone, because a website name is proved by its refusals: its old path is refused on the front and the admin app answers no probe, stamped or not", async () => {
     const now = Date.now();
     const signed = await signDomainProbe({
       host: HOST,
-      target: "admin",
+      target: "admin" as unknown as "front",
       generation: 77,
       key,
       now,
     });
 
     const frontRes = await donorProxy(
-      new NextRequest(`https://${HOST}${ADMIN_DOMAIN_PROBE_PATH}`, {
+      new NextRequest(`https://${HOST}/admin/_asym/domain-probe`, {
         method: "GET",
         headers: {
           host: HOST,
@@ -215,53 +214,15 @@ describe("N5 PR 1 signed domain probe (R1)", () => {
         },
       }),
     );
-    expect(frontRes.status).toBe(200);
-    const rewriteTarget = frontRes.headers.get("x-middleware-rewrite");
-    expect(rewriteTarget).toBe(
-      `https://admin-internal.asymmetric.al${ADMIN_DOMAIN_PROBE_PATH}`,
-    );
+    expect(frontRes.status).toBe(404);
+    expect(frontRes.headers.get("cache-control")).toBe("no-store");
+    expect(frontRes.headers.get("set-cookie")).toBeNull();
+    expect(frontRes.headers.get("x-middleware-rewrite")).toBeNull();
     expect(state.resolveCalls).toBe(0);
-
-    const forwardedOrigin = frontRes.headers.get(
-      "x-middleware-request-x-asym-front-origin",
-    );
-    const forwardedStamp = frontRes.headers.get(
-      "x-middleware-request-x-asym-front-stamp",
-    );
-    const forwardedProbe = frontRes.headers.get(
-      "x-middleware-request-x-asym-domain-probe",
-    );
-    expect(forwardedOrigin).toBe(`https://${HOST}`);
-    expect(forwardedStamp).toBeTruthy();
-    expect(forwardedProbe).toBe(signed.header);
 
     const adminRes = await adminProxy(
       new NextRequest(
-        `https://admin-internal.asymmetric.al${ADMIN_DOMAIN_PROBE_PATH}`,
-        {
-          method: "GET",
-          headers: {
-            host: "admin-internal.asymmetric.al",
-            "x-asym-front-origin": forwardedOrigin!,
-            "x-asym-front-stamp": forwardedStamp!,
-            [DOMAIN_PROBE_HEADER]: forwardedProbe!,
-          },
-          nextConfig: { basePath: "/admin" },
-        },
-      ),
-    );
-    expect(adminRes.status).toBe(200);
-    expect(adminRes.headers.get("cache-control")).toBe("no-store");
-    expect(adminRes.headers.get("set-cookie")).toBeNull();
-    expect(adminRes.headers.get(DOMAIN_PROBE_DIGEST_HEADER)).toBe(
-      signed.expectedDigest,
-    );
-    expect(await adminRes.json()).toEqual({ digest: signed.expectedDigest });
-    expect(state.resolveCalls).toBe(0);
-
-    const unstampedAdminRes = await adminProxy(
-      new NextRequest(
-        `https://admin-internal.asymmetric.al${ADMIN_DOMAIN_PROBE_PATH}`,
+        `https://admin-internal.asymmetric.al/admin${DOMAIN_PROBE_PATH}`,
         {
           method: "GET",
           headers: {
@@ -272,9 +233,133 @@ describe("N5 PR 1 signed domain probe (R1)", () => {
         },
       ),
     );
-    expect(unstampedAdminRes.status).toBe(404);
-    expect(unstampedAdminRes.headers.get("cache-control")).toBe("no-store");
+    expect(adminRes.status).toBe(404);
+    expect(adminRes.headers.get("cache-control")).toBe("no-store");
+    expect(adminRes.headers.get(DOMAIN_PROBE_DIGEST_HEADER)).toBeNull();
   });
+
+  it("with paths on, a ready home name answers 404 no-store on every staff and missionary path before its name is looked up or a session read (issue 2877 item 75)", async () => {
+    state.resolveRows = [
+      {
+        tenant_id: "00000000-0000-4000-8000-0000000000a1",
+        site_id: "00000000-0000-4000-8000-00000000c0c1",
+        generation: 42,
+        surfaces: ["website"],
+        state: "active",
+        is_home: true,
+      },
+    ];
+    for (const pathname of [
+      "/admin",
+      "/admin/login",
+      "/admin/auth/callback",
+      "/admin/api/admin/domains",
+      `/admin${DOMAIN_PROBE_PATH}`,
+      "/missionary",
+      "/missionary/login",
+      "/api/auth/sign-in",
+      "/donor-dashboard",
+    ]) {
+      const res = await donorProxy(
+        new NextRequest(`https://${HOST}${pathname}`, {
+          method: "GET",
+          headers: { host: HOST },
+        }),
+      );
+      expect(res.status, pathname).toBe(404);
+      expect(res.headers.get("cache-control"), pathname).toBe("no-store");
+      expect(res.headers.get("set-cookie"), pathname).toBeNull();
+      expect(res.headers.get("x-middleware-rewrite"), pathname).toBeNull();
+    }
+    expect(state.resolveCalls).toBe(0);
+    expect(state.sessionReads).toBe(0);
+  });
+
+  it.each([undefined, "1"] as const)(
+    "a routed path in another case, such as /Login, on an organization's name answers 404 no-store before its name is looked up, paths=%s (issue 2671 carry item 10)",
+    async (mode) => {
+      vi.stubEnv("CORE_SERVE_UNDER_PATHS", mode);
+      state.resolveRows = [
+        {
+          tenant_id: "00000000-0000-4000-8000-0000000000a1",
+          site_id: "00000000-0000-4000-8000-00000000c0c1",
+          generation: 42,
+          surfaces: ["website"],
+          state: "active",
+          is_home: true,
+        },
+      ];
+      for (const pathname of [
+        "/Login",
+        "/LOGIN",
+        "/Register",
+        "/Auth/callback",
+        "/Donor-Dashboard",
+        "/Checkout",
+      ]) {
+        const res = await donorProxy(
+          new NextRequest(`https://${HOST}${pathname}`, {
+            method: "GET",
+            headers: { host: HOST },
+          }),
+        );
+        expect(res.status, pathname).toBe(404);
+        expect(res.headers.get("cache-control"), pathname).toBe("no-store");
+        expect(res.headers.get("set-cookie"), pathname).toBeNull();
+      }
+      expect(state.resolveCalls).toBe(0);
+      expect(state.sessionReads).toBe(0);
+    },
+  );
+
+  it.each([
+    ["true", undefined],
+    ["true", "1"],
+    [undefined, undefined],
+    [undefined, "1"],
+  ] as const)(
+    "with public releases %s and paths %s, the sign-in paths on an organization's name answer 404 no-store with no session cookie before any admission call or name lookup",
+    async (releases, paths) => {
+      vi.stubEnv("PUBLIC_RELEASES_ENABLED", releases);
+      vi.stubEnv("CORE_SERVE_UNDER_PATHS", paths);
+      state.resolveRows = [
+        {
+          tenant_id: "00000000-0000-4000-8000-0000000000a1",
+          site_id: "00000000-0000-4000-8000-00000000c0c1",
+          generation: 42,
+          surfaces: ["website"],
+          state: "active",
+          is_home: true,
+        },
+      ];
+      for (const [method, pathname] of [
+        ["GET", "/Login"],
+        ["GET", "/login"],
+        ["GET", "/auth/callback"],
+        ["POST", "/api/auth/sign-in"],
+        ["GET", "/donor-dashboard"],
+      ] as const) {
+        const res = await donorProxy(
+          new NextRequest(`https://${HOST}${pathname}`, {
+            method,
+            headers: { host: HOST, cookie: "sb-example-auth-token=x" },
+          }),
+        );
+        expect(res.status, `${method} ${pathname}`).toBe(404);
+        expect(res.headers.get("cache-control"), pathname).toBe("no-store");
+        expect(res.headers.get("set-cookie"), pathname).toBeNull();
+      }
+      expect(state.resolveCalls).toBe(0);
+      expect(state.sessionReads).toBe(0);
+      await donorProxy(
+        new NextRequest(`https://${HOST}/about-us`, {
+          method: "GET",
+          headers: { host: HOST },
+        }),
+      );
+      expect(state.resolveCalls, "a website page is admitted once").toBe(1);
+    },
+  );
 
   it("refuses a generation mismatch when verifying the response digest and supports key rotation via previousKey", async () => {
     const now = Date.now();
@@ -307,7 +392,7 @@ describe("N5 PR 1 signed domain probe (R1)", () => {
     }
   });
 
-  it("A4: refuses claimed and ready non-active custom hosts with 404 no-store before auth across all three proxies when CORE_SERVE_UNDER_PATHS is unset or 0, while still answering the signed probe", async () => {
+  it("A4: refuses claimed and ready non-active custom hosts with 404 no-store before auth across all three proxies when CORE_SERVE_UNDER_PATHS is unset or 0, while the donor app alone answers the signed probe now that the admin probe is gone", async () => {
     for (const mode of [undefined, "0"] as const) {
       if (mode === undefined) {
         vi.stubEnv("CORE_SERVE_UNDER_PATHS", undefined);
@@ -388,26 +473,19 @@ describe("N5 PR 1 signed domain probe (R1)", () => {
           frontSigned.expectedDigest,
         );
 
-        const adminSigned = await signDomainProbe({
-          host: HOST,
-          target: "admin",
-          generation: 42,
-          key,
-          now,
-        });
         const adminProbeRes = await adminProxy(
           new NextRequest(`https://${HOST}${DOMAIN_PROBE_PATH}`, {
             method: "GET",
             headers: {
               host: HOST,
-              [DOMAIN_PROBE_HEADER]: adminSigned.header,
+              [DOMAIN_PROBE_HEADER]: frontSigned.header,
             },
           }),
         );
-        expect(adminProbeRes.status).toBe(200);
-        expect(adminProbeRes.headers.get(DOMAIN_PROBE_DIGEST_HEADER)).toBe(
-          adminSigned.expectedDigest,
-        );
+        expect(adminProbeRes.status).toBe(404);
+        expect(
+          adminProbeRes.headers.get(DOMAIN_PROBE_DIGEST_HEADER),
+        ).toBeNull();
       }
 
       state.resolveCalls = 0;
