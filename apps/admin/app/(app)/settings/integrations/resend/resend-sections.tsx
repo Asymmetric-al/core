@@ -78,8 +78,15 @@ import type {
   SenderIdentity,
 } from "@asym/email/types";
 
-type ConnectionStatus = "disconnected" | "connecting" | "connected" | "error";
-type TestEmailStatus = "idle" | "sending" | "success" | "error";
+type ConnectionStatus =
+  "disconnected" | "connecting" | "connected" | "error" | "unknown" | "unread";
+type TestEmailStatus = "idle" | "sending" | "success" | "error" | "unknown";
+
+const CONNECTION_NOTICE_TITLES: Partial<Record<ConnectionStatus, string>> = {
+  error: "Connection failed",
+  unknown: "Resend may have been connected",
+  unread: "Connection status couldn’t be read",
+};
 
 interface ConnectedConnectionSummary {
   apiKeyHint?: string;
@@ -95,11 +102,13 @@ interface ConnectedConnectionSummary {
 interface ResendConnectedViewProps {
   canSendTestEmail: boolean;
   connection: ConnectedConnectionSummary;
+  disconnectHeld?: boolean;
   onDisconnect: () => Promise<boolean>;
   onOpenTestDialog: () => void;
 }
 
 interface ResendDisconnectedViewProps {
+  connectHeld?: boolean;
   connectionError?: string;
   connectionWarnings: DeliverabilityWarning[];
   connectionStatus: ConnectionStatus;
@@ -181,12 +190,15 @@ function warningBody(title: string, message: string): string {
 }
 
 function warningTitle(code: string): string {
-  return WARNING_TITLES[code] ?? "Delivery setup notice";
+  return Object.hasOwn(WARNING_TITLES, code)
+    ? WARNING_TITLES[code]!
+    : "Delivery setup notice";
 }
 
 export function ResendConnectedView({
   canSendTestEmail,
   connection,
+  disconnectHeld = false,
   onDisconnect,
   onOpenTestDialog,
 }: ResendConnectedViewProps) {
@@ -281,7 +293,7 @@ export function ResendConnectedView({
                   </AlertDialogCancel>
                   <Button
                     variant="destructive"
-                    disabled={isDisconnecting}
+                    disabled={isDisconnecting || disconnectHeld}
                     aria-busy={isDisconnecting}
                     onClick={() => void handleDisconnect()}
                   >
@@ -443,6 +455,7 @@ export function ResendConnectedView({
 }
 
 export function ResendDisconnectedView({
+  connectHeld = false,
   connectionError,
   connectionWarnings,
   connectionStatus,
@@ -451,9 +464,11 @@ export function ResendDisconnectedView({
   onToggleApiKeyVisibility,
 }: ResendDisconnectedViewProps) {
   const pendingActionLabelId = useId();
+  const noticeTitle = CONNECTION_NOTICE_TITLES[connectionStatus];
 
   const resendCredentialFieldId = "resend-api-key";
   const handleConnectSubmit = () => {
+    if (connectHeld) return;
     void form.handleSubmit();
   };
 
@@ -593,10 +608,10 @@ export function ResendDisconnectedView({
             )}
           </form.AppField>
 
-          {connectionStatus === "error" && connectionError ? (
+          {noticeTitle && connectionError ? (
             <Alert variant="destructive">
               <XCircle className="size-4" />
-              <AlertTitle>Connection failed</AlertTitle>
+              <AlertTitle>{noticeTitle}</AlertTitle>
               <AlertDescription>{connectionError}</AlertDescription>
             </Alert>
           ) : null}
@@ -640,7 +655,7 @@ export function ResendDisconnectedView({
                   aria-labelledby={`${pendingActionLabelId}-8`}
                   focusableWhenDisabled={isSubmitting}
                   className="w-full"
-                  disabled={!canSubmit || isSubmitting}
+                  disabled={!canSubmit || isSubmitting || connectHeld}
                   onClick={handleConnectSubmit}
                   type="button"
                 >
@@ -675,8 +690,10 @@ export function ResendTestDialog({
   onOpenChange,
 }: ResendTestDialogProps) {
   const pendingActionLabelId = useId();
+  const sendHeld = testStatus === "unknown";
 
   const handleTestSubmit = () => {
+    if (sendHeld) return;
     void form.handleSubmit();
   };
 
@@ -741,6 +758,14 @@ export function ResendTestDialog({
                 <AlertDescription>{testError}</AlertDescription>
               </Alert>
             ) : null}
+
+            {testStatus === "unknown" && testError ? (
+              <Alert variant="warning">
+                <AlertTriangle className="size-4" />
+                <AlertTitle>The test email may have been sent</AlertTitle>
+                <AlertDescription>{testError}</AlertDescription>
+              </Alert>
+            ) : null}
           </div>
 
           <DialogFooter>
@@ -761,7 +786,7 @@ export function ResendTestDialog({
                 <Button
                   aria-labelledby={`${pendingActionLabelId}-9`}
                   focusableWhenDisabled={isSubmitting}
-                  disabled={!canSubmit || isSubmitting}
+                  disabled={!canSubmit || isSubmitting || sendHeld}
                   onClick={handleTestSubmit}
                   type="button"
                 >
