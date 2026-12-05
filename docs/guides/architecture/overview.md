@@ -12,7 +12,7 @@ separately define the behavior still to implement and qualify.
 | Mission Control      | `apps/admin`              | `/<tenant>`, `/<tenant>/crm`, `/<tenant>/contributions`, `/<tenant>/support`, `/web-studio`              | Staff operations and tenant administration |
 | Donor experience     | `apps/donor`              | `/donor-dashboard` and its `history`, `pledges` (recurring gifts), `wallet`, `feed` and `settings` pages | Authenticated donor self-service           |
 | Missionary workspace | `apps/missionary`         | `/<tenant>`, `/<tenant>/donors`, `/<tenant>/feed`, `/<tenant>/tasks`                                     | Role-scoped missionary work                |
-| Public website       | `apps/donor/app/(public)` | `/checkout`, `/privacy`, `/terms`, CMS catch-all                                                         | Existing public content and giving paths   |
+| Public website       | `apps/donor/app/(public)` | `/checkout`, `/privacy`, `/terms`, `/` and each page through the release catch-all                       | Existing public content and giving paths   |
 
 API routes are listed in [`runtime-map.md`](./runtime-map.md). The public route examples include prototype and partial implementations. Their
 existence does not establish the adopted Phase 22–26 privacy, publication,
@@ -162,11 +162,29 @@ workers, named or owning those funds, are the organization's, and none is
 do-not-publish, unreviewed or, on a listed page, restricted or high risk. The
 proxy forwards that release's ID as
 `x-asym-release-id` (one sent by the client never passes). The read also
-answers whether that release is listed (null on a status read); the parser
-carries it, and nothing reads it yet. The donor app's own
+answers whether that release is listed (null on a status read); the proxy
+answers a page that is not listed with `X-Robots-Tag: noindex`. The donor app's own
 routes (legal and help pages, checkout and its APIs, media, health) take the
 status read alone. Every refusal is the same `404` `no-store`, a failed read
 `503` `no-store`.
+
+The public catch-all `app/(public)/(solid)/[[...cmsSlug]]` serves `/` and every
+page path. With the switch on it reads the admitted release's body through
+`readPublicRelease` (`packages/api/src/cms/public/release.ts`, the anonymous
+`public.read_public_release(host, path, release ID)`), cached under those three
+for good: a release's body never changes (`site_releases_immutable` refuses
+every update), a republish is a new release ID, and admission runs on every
+request. It refuses every path the proxy skips and every reserved path before
+any read. The proxy tells a path only the catch-all would answer from one list
+of the donor app's code routes (`isCatchAllOnlyPath` in
+`apps/donor/lib/route-policy.ts`, tied to the route files by
+`tests/unit/front/donor-admission/code-routes.test.ts`). With the switch off,
+such a path on an organization's name is the empty `404` before any lookup; a
+child of a code route that no route serves is the empty `404` on an
+organization's name in both modes; and on Core's own names every such path but
+`/` is the empty `404` before the auth proxy. The public not-found page shows
+only where the catch-all itself answers not found: a path the proxy skips, or a
+release withdrawn between admission and render.
 
 The dashboards' static files go to the dashboards without the front's proxy.
 The donor matcher skips `/admin/_next/*` and `/missionary/_next/*` in every
@@ -292,8 +310,10 @@ is recorded separately in the owning retirement change.
 
 The prototype admin `/api/cms/public/*` routes and public reader adapters were
 retired in WP6 part 2a (AL-2679). `apps/donor/lib/cms/client.ts` is an empty
-reader returning not-found / empty updates with no network call until WP7
-implements the target public reader behind `packages/api/src/cms/public`.
+reader that no route imports; the public catch-all reads its release through
+`packages/api/src/cms/public/release.ts`, and
+`scripts/verify/cms-public-sole-entry.mjs` refuses a public route that calls
+the CMS over HTTP or reads the `cms` schema.
 
 The adopted Phase 22–24 Site/domain/locale serving specifications require their
 exact owner admission, immutable generation and qualification rules. Read the
