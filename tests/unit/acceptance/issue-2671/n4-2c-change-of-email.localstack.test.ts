@@ -520,7 +520,7 @@ describe.skipIf(!READY)(
       expect((await confirm(who, fresh)).status).toBe(410);
     });
 
-    it("presses and lands both links through the doorway only while the staff surface is mapped to the name they were issued for: after a move the press and the landing are refused and the address stays, and both work once the mapping comes back (issue 2671 carry item 10)", async () => {
+    it("presses and lands both links through the doorway only while the staff surface is mapped to the name they were issued for: after a move the press is refused and works once the mapping comes back, while a landing refused during the move stays ended and the address never changes (issue 2671 carry item 10)", async () => {
       const person = await staffWithPassword();
       const who = browser();
       await signIn(who, person.email, person.password);
@@ -550,10 +550,8 @@ describe.skipIf(!READY)(
         await move(f.core.staff);
       }
       expect(await emailOf(person.user)).toBe(person.email);
-      const done = await confirm(who, fresh);
-      expect(done.status).toBe(200);
-      expect(await done.text()).toContain("Your sign-in e-mail is changed");
-      expect(await emailOf(person.user)).toBe(newEmail);
+      expect((await confirm(who, fresh)).status).toBe(410);
+      expect(await emailOf(person.user)).toBe(person.email);
     });
 
     it("never combines the links of two requests, and a newer request ends the older (D3 rules 1 and 3)", async () => {

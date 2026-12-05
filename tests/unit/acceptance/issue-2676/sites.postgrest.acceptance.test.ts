@@ -295,7 +295,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       }
     });
 
-    it("runs each command for the administrator through PostgREST with both request headers", async () => {
+    it("runs each command for the administrator through PostgREST with both request headers, and refuses home designation, which is closed to organization names", async () => {
       const call = async (name: string) => {
         const response = await rpc(name, anon!, token, args()[name]!);
         const body = await response.json();
@@ -318,14 +318,18 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         tenant_id: tenant,
         display_name: "Renamed",
       });
-      expect(await call("designate_home")).toMatchObject({
-        id: home,
-        primary_domain: host,
-      });
+      const designated = await rpc(
+        "designate_home",
+        anon!,
+        token,
+        args().designate_home!,
+      );
+      expect(designated.status).toBe(403);
+      expect((await designated.json()).code).toBe("42501");
       const lookup = await rpc("resolve_verified_host", anon!, anon!, {
         p_host: host,
       });
-      expect(await lookup.json()).toMatchObject([{ is_home: true }]);
+      expect(await lookup.json()).not.toMatchObject([{ is_home: true }]);
     });
   },
 );
