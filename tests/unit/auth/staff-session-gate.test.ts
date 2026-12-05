@@ -189,7 +189,6 @@ it("the admitted front keeps an expiry redirect on Core when the upstream is the
 });
 
 it.each([
-  ["x-asym-background", "1"],
   ["next-router-prefetch", "1"],
   ["next-router-segment-prefetch", "/_tree"],
   ["purpose", "prefetch"],

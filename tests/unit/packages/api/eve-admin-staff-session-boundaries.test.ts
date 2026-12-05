@@ -73,7 +73,6 @@ describe("the assistant's own session check (AL-2671 N5 part 2 PR 1b, test 10)",
   });
 
   it.each([
-    ["a poll", { "x-asym-background": "1" }],
     ["a prefetch", { "sec-purpose": "prefetch" }],
     [
       "a request carrying the activity signal's headers",

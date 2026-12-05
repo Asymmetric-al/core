@@ -115,7 +115,7 @@ describe("Eve approval budget overrides", () => {
     await screen.findByText("No approval requests.");
   });
 
-  it("sends a person's Try again on the foreground transport while the timer's read stays background", async () => {
+  it("reads the policy again when a person chooses Try again", async () => {
     const fetchMock = vi
       .fn()
       .mockResolvedValueOnce({
@@ -128,12 +128,7 @@ describe("Eve approval budget overrides", () => {
     await screen.findByText("Policy unavailable");
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     await screen.findByText("No approval requests.");
-    const marks = fetchMock.mock.calls.map(([, init]) =>
-      new Headers((init as RequestInit | undefined)?.headers).get(
-        "x-asym-background",
-      ),
-    );
-    expect(marks).toEqual(["1", null]);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
   it("marks cached policy lists stale after a failed refresh and preserves micro-dollar spend", async () => {

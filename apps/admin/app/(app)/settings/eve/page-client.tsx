@@ -6,7 +6,7 @@ import {
   type EveKillSwitchKey,
   type EveKillSwitchMutationResult,
 } from "@asym/api/eve/governance/types";
-import { backgroundApiFetch, ownApiFetch } from "@asym/database/own-api";
+import { ownApiFetch } from "@asym/database/own-api";
 import { useLocaleFormat } from "@asym/lib/hooks/use-locale-format";
 import {
   MetricCard,
@@ -833,7 +833,7 @@ export default function EveGovernancePage() {
   const queryClient = useQueryClient();
   const query = useQuery({
     queryKey: EVE_GOVERNANCE_QUERY_KEY,
-    queryFn: () => loadEveGovernance(backgroundApiFetch),
+    queryFn: () => loadEveGovernance(),
     staleTime: 15_000,
     gcTime: 5 * 60_000,
     refetchInterval: 15_000,

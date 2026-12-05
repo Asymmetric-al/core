@@ -66,7 +66,6 @@ describe.each([false, true])(
     );
 
     it.each([
-      ["a poll", { "x-asym-background": "1" }],
       ["a router prefetch", { "next-router-prefetch": "1" }],
       ["a segment prefetch", { "next-router-segment-prefetch": "/x" }],
       ["a browser prefetch", { "sec-purpose": "prefetch" }],

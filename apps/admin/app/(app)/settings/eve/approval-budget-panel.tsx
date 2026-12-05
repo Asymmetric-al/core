@@ -1,7 +1,7 @@
 "use client";
 
 import { EVE_POLICY_ACTION_IDS } from "@asym/api/eve/approval-budget";
-import { backgroundApiFetch, ownApiFetch } from "@asym/database/own-api";
+import { ownApiFetch } from "@asym/database/own-api";
 import {
   useLocaleFormat,
   type DateInput,
@@ -162,7 +162,7 @@ export function EveApprovalBudgetPanel() {
   const [targetKey, setTargetKey] = useState("review:tracer");
   const query = useQuery({
     queryKey: QUERY_KEY,
-    queryFn: () => requestPolicy(undefined, backgroundApiFetch),
+    queryFn: () => requestPolicy(),
     staleTime: 15_000,
     refetchInterval: 15_000,
     retry: false,
