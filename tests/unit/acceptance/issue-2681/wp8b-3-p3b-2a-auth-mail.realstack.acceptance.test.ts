@@ -28,6 +28,10 @@ import {
   recoveryMail,
 } from "../../../../packages/api/src/auth/auth-mail";
 import { encryptResendApiKey } from "../../../../packages/api/src/email/crypto";
+import {
+  deliverMail,
+  mailClient,
+} from "../../../../packages/api/src/email/gateway";
 import { runMailPart } from "../../../../packages/api/src/email/mail-part";
 import {
   authMailConsent,
@@ -417,6 +421,76 @@ describe.skipIf(!ADMIN_URL)(
       expect(withLogin).toEqual(noDonor);
       expect(JSON.stringify(withLogin)).not.toContain(user);
       expect(await recordsOf(db, here.tenant)).toEqual([]);
+    });
+
+    it("fix 1: a recipient that is not one bare mailbox never reaches the provider, typed or login, sign-in or gift, and nothing stored keeps any part of it", async () => {
+      const s = await side("Bare");
+      const user = await login(s.email);
+      const p = useProvider();
+      const odd = [
+        "x<oddone@example.com>",
+        "oddtwo@example.com>",
+        "odd,three@example.com",
+        "odd;four@example.com",
+        '"oddfive"@example.com',
+        "odd six@example.com",
+        "oddseven\u0007@example.com",
+        "odd@eight@example.com",
+      ];
+      for (const email of odd) {
+        for (const [purpose, kind] of [
+          ["auth_invitation", "typed"],
+          ["auth_address_change_new", "typed"],
+          ["auth_recovery", "login"],
+        ] as const) {
+          const request = ask(s, purpose, { kind, id: user, email });
+          expect(await refuseAuthMail(request), email).toMatchObject({
+            status: "not_sent",
+            called: false,
+            recordId: "",
+          });
+          expect(
+            await deliverAuthMail(request, recoveryMail("Org Bare", LINK)),
+            email,
+          ).toMatchObject({ status: "not_sent", called: false, recordId: "" });
+        }
+        const gift = await deliverMail(
+          mailClient(serviceClient(ADMIN_URL)),
+          {
+            tenantId: s.tenant,
+            purpose: "receipt",
+            source: { kind: "staged_gift", id: s.gift },
+            stagedGiftId: s.gift,
+            recipient: {
+              kind: "donor",
+              id: s.donor,
+              email,
+              name: null,
+              donorId: s.donor,
+            },
+            submissionKey: `receipt/${s.tenant}/${s.gift}/${randomUUID()}`,
+            followUp: false,
+            metadata: { source: "p3b2a_fix" },
+            content: () => ({
+              subject: "Receipt",
+              html: "<p>R</p>",
+              text: "R",
+            }),
+          },
+          mailDeps(ADMIN_URL, p.send),
+        );
+        expect(gift, email).toMatchObject({
+          status: "not_sent",
+          called: false,
+          recordId: "",
+        });
+      }
+      expect(p.calls).toHaveLength(0);
+      const stored = JSON.stringify([
+        await recordsOf(db, s.tenant),
+        await auditsOf(s.tenant),
+      ]);
+      expect(stored).not.toMatch(/odd/);
     });
 
     it("a change of e-mail makes two records, the current address naming the login and the new address typed; a suppressed new address leaves its refusal and mails only the current one", async () => {

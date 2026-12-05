@@ -627,3 +627,30 @@ describe("AL-2671 N4 2c (ruling D3), amended by N5 part 2: asking to change a lo
     expect(h.check).not.toHaveBeenCalled();
   });
 });
+
+describe("AL-2681 P3b-2a fix 1: a new address is one bare mailbox", () => {
+  it("refuses a new address that is not one bare mailbox with EMAIL_CHANGE_INVALID before any password is checked, and issues, records and mails nothing", async () => {
+    for (const newEmail of [
+      "x<blocked@example.com>",
+      "blocked@example.com>",
+      "a,b@example.com",
+      "a;b@example.com",
+      '"a"@example.com',
+      "a(b)@example.com",
+      "a\u0007b@example.com",
+    ]) {
+      const response = await change(newEmail);
+      expect(response.status, newEmail).toBe(400);
+      expect(((await response.json()) as { code: string }).code).toBe(
+        "EMAIL_CHANGE_INVALID",
+      );
+    }
+    await runAfter();
+    expect(h.check).not.toHaveBeenCalled();
+    expect(h.take).not.toHaveBeenCalled();
+    expect(h.refuse).not.toHaveBeenCalled();
+    expect(h.issue).not.toHaveBeenCalled();
+    expect(h.deliver).not.toHaveBeenCalled();
+    expect(h.send).not.toHaveBeenCalled();
+  });
+});
