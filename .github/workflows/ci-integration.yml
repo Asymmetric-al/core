@@ -411,7 +411,7 @@ jobs:
       # implicit allowlist). A real Supabase project would require both.
       E2E_AUTH_BYPASS: "true"
       E2E_AUTH_TENANT_ID: "00000000-0000-0000-0000-000000000001"
-      PLAYWRIGHT_BASE_URL: "http://127.0.0.1:3005"
+      PLAYWRIGHT_BASE_URL: "http://localhost:3005"
       PLAYWRIGHT_REUSE_EXISTING_SERVER: "1"
       NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co
       NEXT_PUBLIC_SUPABASE_ANON_KEY: example-anon-key
@@ -459,7 +459,7 @@ jobs:
         timeout-minutes: 15
         env:
           CI: "1"
-          PLAYWRIGHT_BASE_URL: "http://127.0.0.1:3005"
+          PLAYWRIGHT_BASE_URL: "http://localhost:3005"
           PLAYWRIGHT_ADMIN_BASE_URL: "http://127.0.0.1:3030"
           PLAYWRIGHT_INCLUDE_ADMIN: "1"
         run: bun run test:e2e:smoke
@@ -521,7 +521,7 @@ jobs:
       # with no hosted Supabase secrets or DEMO_* accounts.
       E2E_AUTH_BYPASS: "true"
       E2E_AUTH_TENANT_ID: "00000000-0000-0000-0000-000000000001"
-      PLAYWRIGHT_BASE_URL: "http://127.0.0.1:3005"
+      PLAYWRIGHT_BASE_URL: "http://localhost:3005"
       CMS_BASE_URL: "http://127.0.0.1:3030"
       PLAYWRIGHT_ADMIN_BASE_URL: "http://127.0.0.1:3030"
       PLAYWRIGHT_INCLUDE_ADMIN: "1"
@@ -581,7 +581,7 @@ jobs:
         if: ${{ !cancelled() && steps.donor-ready.outcome == 'success' && steps.admin-ready.outcome == 'success' }}
         env:
           PLAYWRIGHT_REPORT_DIR: "playwright-report/auth-preflight"
-          PLAYWRIGHT_BASE_URL: "http://127.0.0.1:3005"
+          PLAYWRIGHT_BASE_URL: "http://localhost:3005"
         run: bun run test:e2e:auth-preflight
       - name: Run Playwright production gate
         if: ${{ !cancelled() && steps.donor-ready.outcome == 'success' && steps.admin-ready.outcome == 'success' }}
@@ -589,7 +589,7 @@ jobs:
         env:
           PLAYWRIGHT_REPORT_DIR: "playwright-report/production-gate"
           CI: "1"
-          PLAYWRIGHT_BASE_URL: "http://127.0.0.1:3005"
+          PLAYWRIGHT_BASE_URL: "http://localhost:3005"
         run: bun run test:e2e:production-gate
       - name: Boneyard smoke (admin app)
         if: ${{ !cancelled() && steps.admin-ready.outcome == 'success' }}
@@ -647,7 +647,7 @@ jobs:
         timeout-minutes: 6
         env:
           CI: "1"
-          PLAYWRIGHT_BASE_URL: "http://127.0.0.1:3005"
+          PLAYWRIGHT_BASE_URL: "http://localhost:3005"
           PLAYWRIGHT_MISSIONARY_BASE_URL: "http://127.0.0.1:4000"
           PLAYWRIGHT_REPORT_DIR: "playwright-report/layout-stability"
         run: bun run test:e2e:ui-sdk-real-apps --grep "@layout-stability"
@@ -682,7 +682,7 @@ jobs:
         env:
           PLAYWRIGHT_REPORT_DIR: "playwright-report/cms"
           CI: "1"
-          PLAYWRIGHT_BASE_URL: "http://127.0.0.1:3005"
+          PLAYWRIGHT_BASE_URL: "http://localhost:3005"
           PLAYWRIGHT_INCLUDE_ADMIN: "1"
           ASYM_E2E_REQUIRE_CMS_FIXTURES: "1"
         run: bun run test:e2e:cms --project=chromium
@@ -699,7 +699,7 @@ jobs:
         env:
           PLAYWRIGHT_REPORT_DIR: "playwright-report/web-studio-tenant"
           CI: "1"
-          PLAYWRIGHT_BASE_URL: "http://127.0.0.1:3005"
+          PLAYWRIGHT_BASE_URL: "http://localhost:3005"
           PLAYWRIGHT_INCLUDE_ADMIN: "1"
         run: bun run test:e2e:web-studio-tenant
       # Also when the job is cancelled, as GitHub cancels a job that reaches
