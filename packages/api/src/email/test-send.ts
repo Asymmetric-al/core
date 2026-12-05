@@ -6,10 +6,8 @@ import {
 import { getAdminClient } from "@asym/database/supabase/admin";
 import {
   getFirstBlockingDeliverabilityWarning,
-  RESEND_ERROR_CODES,
-  sendTestEmail,
+  testEmailContent,
   toTestSendBlockingErrorCode,
-  type TestSendEmailResponse,
   validateResendApiKey,
 } from "@asym/email";
 import { type NextRequest, NextResponse } from "next/server";
@@ -20,6 +18,7 @@ import {
   isTenantEmailSettingsStorageUnavailable,
   readTenantEmailSettings,
 } from "./settings-store";
+import { deliverTestSend, statusFromErrorCode } from "./test-send-mail";
 import {
   ApiHttpError,
   ensureJsonBody,
@@ -39,30 +38,6 @@ const sendTestEmailSchema = z.object({
     .max(120, "From name is too long")
     .optional(),
 });
-
-function statusFromErrorCode(errorCode?: string): number {
-  switch (errorCode) {
-    case RESEND_ERROR_CODES.UNAUTHORIZED:
-      return 401;
-    case RESEND_ERROR_CODES.FORBIDDEN:
-      return 403;
-    case RESEND_ERROR_CODES.RATE_LIMITED:
-      return 429;
-    case RESEND_ERROR_CODES.CONFLICT:
-      return 409;
-    case RESEND_ERROR_CODES.INVALID_EMAIL:
-    case RESEND_ERROR_CODES.VALIDATION_ERROR:
-    case RESEND_ERROR_CODES.INVALID_API_KEY:
-      return 400;
-    case RESEND_ERROR_CODES.DOMAIN_NOT_AUTHENTICATED:
-    case RESEND_ERROR_CODES.SENDER_NOT_VERIFIED:
-      return 422;
-    case RESEND_ERROR_CODES.SERVER_ERROR:
-      return 502;
-    default:
-      return 500;
-  }
-}
 
 export async function POST(request: NextRequest) {
   try {
@@ -139,91 +114,26 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const idempotencyKey = `test-send/${ctx.tenantId}/${crypto.randomUUID()}`;
-    const result = await sendTestEmail(
-      resolvedApiKey,
-      body.toEmail,
-      resolvedFromEmail,
-      resolvedFromName,
-      { idempotencyKey },
-    );
     const { client: supabaseAdmin } = getAdminClient();
-    let auditLogged = true;
-    let auditLogWarning: string | undefined;
-
-    if (supabaseAdmin) {
-      const { error: auditLogError } = await supabaseAdmin
-        .from("email_send_logs")
-        .insert({
-          tenant_id: ctx.tenantId,
-          idempotency_key: idempotencyKey,
-          correlation_id: result.correlationId,
-          status: result.success ? "sent" : "failed",
-          resend_message_id: result.messageId ?? null,
-          recipient_count: 1,
-          message_type: "transactional",
-          requested_at: new Date().toISOString(),
-          sent_at: result.success ? new Date().toISOString() : null,
-          error_code: result.errors?.[0]?.code ?? null,
-          error_message: result.errors?.[0]?.message ?? null,
-          retry_count: result.retryCount ?? 0,
-          metadata: {
-            toEmail: body.toEmail,
-            fromEmail: resolvedFromEmail,
-            fromName: resolvedFromName,
-            source: "admin_test_send",
-          },
-        });
-
-      if (auditLogError) {
-        auditLogged = false;
-        auditLogWarning =
-          "The test email was sent, but the audit log could not be saved. Check server logs before relying on audit history.";
-        console.error("Failed to persist Resend test email audit log", {
-          tenantId: ctx.tenantId,
-          correlationId: result.correlationId,
-          idempotencyKey,
-          code: auditLogError.code,
-          message: auditLogError.message,
-        });
-      }
-    } else {
-      auditLogged = false;
-      auditLogWarning =
-        "The test email was sent, but audit logging is unavailable in this environment.";
-      console.error("Failed to persist Resend test email audit log", {
-        tenantId: ctx.tenantId,
-        correlationId: result.correlationId,
-        idempotencyKey,
-        message: "Admin client unavailable",
-      });
-    }
-
-    if (!result.success) {
-      const firstError = result.errors?.[0];
-      return NextResponse.json(
-        {
-          success: false,
-          error: firstError?.message ?? "Failed to send test email",
-          code: firstError?.code,
-          correlationId: result.correlationId,
-          auditLogged,
-          warning: auditLogWarning,
-        } satisfies TestSendEmailResponse,
-        { status: statusFromErrorCode(firstError?.code) },
-      );
-    }
-
-    return NextResponse.json(
-      {
-        success: true,
-        messageId: result.messageId,
-        correlationId: result.correlationId,
-        auditLogged,
-        warning: auditLogWarning,
-      } satisfies TestSendEmailResponse,
-      { status: 200 },
-    );
+    return await deliverTestSend({
+      supabaseAdmin,
+      tenantId: ctx.tenantId,
+      askerId: ctx.profileId,
+      toEmail: body.toEmail,
+      sender: {
+        apiKey: resolvedApiKey,
+        fromEmail: resolvedFromEmail,
+        fromName: resolvedFromName,
+        replyToEmail: null,
+      },
+      keyPrefix: `test-send/${ctx.tenantId}`,
+      metadata: { source: "admin_test_send" },
+      content: testEmailContent({
+        fromEmail: resolvedFromEmail,
+        fromName: resolvedFromName,
+        toEmail: body.toEmail,
+      }),
+    });
   } catch (error) {
     return toErrorResponse(error);
   }

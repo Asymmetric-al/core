@@ -330,7 +330,11 @@ export async function sendEmail(
     }
 
     if (attempt < RETRY_CONFIG.maxRetries && isRetryable(lastError)) {
-      if (lastError.statusCode === undefined || lastError.statusCode >= 500) {
+      if (
+        lastError.statusCode === undefined ||
+        lastError.statusCode === 408 ||
+        lastError.statusCode >= 500
+      ) {
         unansweredAttempts += 1;
       }
       await sleep(calculateResendRetryDelayMs(attempt, lastError.retryAfter));
@@ -361,20 +365,16 @@ export async function sendEmail(
   };
 }
 
-export async function sendTestEmail(
-  apiKey: string,
-  toEmail: string,
-  fromEmail: string,
-  fromName: string,
-  options: SendTestEmailOptions = {},
-): Promise<EmailSendResult> {
-  const safeFromName = escapeHtmlValue(fromName);
-  const safeFromEmail = escapeHtmlValue(fromEmail);
-  const safeToEmail = escapeHtmlValue(toEmail);
+export function testEmailContent(input: {
+  fromEmail: string;
+  fromName: string;
+  toEmail: string;
+}): { subject: string; html: string; text: string } {
+  const safeFromName = escapeHtmlValue(input.fromName);
+  const safeFromEmail = escapeHtmlValue(input.fromEmail);
+  const safeToEmail = escapeHtmlValue(input.toEmail);
 
-  return sendEmail(apiKey, {
-    to: { email: toEmail },
-    from: { email: fromEmail, name: fromName },
+  return {
     subject: "Resend connection test",
     html: `
       <div style="font-family: Arial, sans-serif; max-width: 560px; margin: 0 auto; padding: 24px;">
@@ -386,6 +386,27 @@ export async function sendTestEmail(
         </p>
       </div>
     `,
+    text: [
+      "Resend integration is active",
+      "",
+      "This is a test email from your integration settings.",
+      `From: ${input.fromName} <${input.fromEmail}>`,
+      `To: ${input.toEmail}`,
+    ].join("\n"),
+  };
+}
+
+export async function sendTestEmail(
+  apiKey: string,
+  toEmail: string,
+  fromEmail: string,
+  fromName: string,
+  options: SendTestEmailOptions = {},
+): Promise<EmailSendResult> {
+  return sendEmail(apiKey, {
+    to: { email: toEmail },
+    from: { email: fromEmail, name: fromName },
+    ...testEmailContent({ fromEmail, fromName, toEmail }),
     idempotencyKey:
       options.idempotencyKey ?? `test-connection/${crypto.randomUUID()}`,
     tags: [

@@ -1,0 +1,202 @@
+import { RESEND_ERROR_CODES, type TestSendEmailResponse } from "@asym/email";
+import { NextResponse } from "next/server";
+
+import {
+  consentDecisionOf,
+  type EmailConsentDecision,
+  type EvaluateEmailConsentInput,
+} from "./consent";
+import {
+  defaultMailDependencies,
+  deliverMail,
+  mailClient,
+  type MailContent,
+  type MailOutcome,
+  type MailSender,
+  type MailSubmission,
+} from "./gateway";
+import { reportOperationFailure } from "../shared/http-errors";
+
+export function statusFromErrorCode(errorCode?: string | null): number {
+  switch (errorCode) {
+    case RESEND_ERROR_CODES.UNAUTHORIZED:
+      return 401;
+    case RESEND_ERROR_CODES.FORBIDDEN:
+      return 403;
+    case RESEND_ERROR_CODES.RATE_LIMITED:
+      return 429;
+    case RESEND_ERROR_CODES.CONFLICT:
+      return 409;
+    case RESEND_ERROR_CODES.INVALID_EMAIL:
+    case RESEND_ERROR_CODES.VALIDATION_ERROR:
+    case RESEND_ERROR_CODES.INVALID_API_KEY:
+      return 400;
+    case RESEND_ERROR_CODES.DOMAIN_NOT_AUTHENTICATED:
+    case RESEND_ERROR_CODES.SENDER_NOT_VERIFIED:
+      return 422;
+    case RESEND_ERROR_CODES.SERVER_ERROR:
+      return 502;
+    default:
+      return 500;
+  }
+}
+
+export function testSendConsentMessage(
+  decision: Extract<EmailConsentDecision, { allowed: false }>,
+): string {
+  switch (decision.reason) {
+    case "do_not_contact":
+      return "This recipient has opted out of all contact and cannot be emailed.";
+    case "do_not_email":
+      return "This recipient has opted out of marketing email, so this campaign-type test cannot be sent to them.";
+    case "suppressed":
+      return `This address is on the suppression list (${
+        decision.suppressionType ?? "suppressed"
+      }) and cannot be emailed.`;
+  }
+}
+
+function answer(body: TestSendEmailResponse, status: number) {
+  return NextResponse.json(body, { status });
+}
+
+function recordsUnavailable() {
+  return answer(
+    {
+      success: false,
+      error:
+        "Test emails cannot be sent here because their delivery record cannot be kept.",
+      code: "delivery_records_unavailable",
+      auditLogged: false,
+    },
+    503,
+  );
+}
+
+function mayStillArrive() {
+  return answer(
+    {
+      success: false,
+      error:
+        "The mail provider did not answer. The test email may still arrive; if it does not, send another test.",
+      code: "provider_unanswered",
+      auditLogged: true,
+    },
+    502,
+  );
+}
+
+function answerOf(outcome: MailOutcome, warnings?: unknown) {
+  switch (outcome.status) {
+    case "sent":
+      return NextResponse.json(
+        {
+          success: true,
+          messageId: outcome.messageId ?? undefined,
+          auditLogged: true,
+          ...(warnings === undefined ? {} : { warnings }),
+        },
+        { status: 200 },
+      );
+    case "suppressed": {
+      const decision = consentDecisionOf(outcome.consent);
+      if (!decision.allowed) {
+        return answer(
+          {
+            success: false,
+            error: testSendConsentMessage(decision),
+            code: `consent_${decision.reason}`,
+            auditLogged: true,
+          },
+          422,
+        );
+      }
+      break;
+    }
+    case "failed":
+      return answer(
+        {
+          success: false,
+          error: outcome.errorMessage ?? "Failed to send test email",
+          code: outcome.errorCode ?? undefined,
+          auditLogged: true,
+        },
+        statusFromErrorCode(outcome.errorCode),
+      );
+    case "pending":
+    case "submitting":
+    case "unknown":
+      return mayStillArrive();
+  }
+  return answer(
+    {
+      success: false,
+      error: "The test email was not sent.",
+      code: outcome.errorCode ?? undefined,
+      auditLogged: true,
+    },
+    500,
+  );
+}
+
+export async function deliverTestSend(input: {
+  supabaseAdmin: EvaluateEmailConsentInput["supabaseAdmin"] | null;
+  tenantId: string;
+  askerId: string;
+  toEmail: string;
+  sender: MailSender;
+  keyPrefix: string;
+  metadata: MailSubmission["metadata"];
+  templateId?: string | null;
+  templateVersionId?: string | null;
+  content: MailContent;
+  warnings?: unknown;
+}) {
+  const client = input.supabaseAdmin;
+  if (!client) return recordsUnavailable();
+  const request = crypto.randomUUID();
+  const dependencies = defaultMailDependencies(client);
+  let called = false;
+  let outcome: MailOutcome;
+  try {
+    outcome = await deliverMail(
+      mailClient(client),
+      {
+        tenantId: input.tenantId,
+        purpose: "test_send",
+        source: { kind: "test_request", id: request },
+        stagedGiftId: null,
+        recipient: {
+          kind: "typed",
+          id: input.askerId,
+          email: input.toEmail,
+          name: null,
+          donorId: null,
+        },
+        submissionKey: `${input.keyPrefix}/${request}`,
+        followUp: false,
+        templateId: input.templateId ?? null,
+        templateVersionId: input.templateVersionId ?? null,
+        metadata: input.metadata,
+        content: () => input.content,
+      },
+      {
+        ...dependencies,
+        readSender: async () => input.sender,
+        sendEmail: (...args) => {
+          called = true;
+          return dependencies.sendEmail(...args);
+        },
+      },
+    );
+  } catch (error) {
+    await reportOperationFailure(
+      called ? "email.test_send.settle" : "email.test_send.open",
+      error,
+      request,
+      called ? 502 : 503,
+    );
+    return called ? mayStillArrive() : recordsUnavailable();
+  }
+  return answerOf(outcome, input.warnings);
+}

@@ -12,7 +12,11 @@ import type { EmailSendResult } from "@asym/email/types";
 export { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2674/harness";
 
 type Row = Record<string, unknown>;
-type Filter = { op: "eq" | "neq" | "ilike" | "is"; col: string; val: unknown };
+type Filter = {
+  op: "eq" | "neq" | "ilike" | "is" | "in";
+  col: string;
+  val: unknown;
+};
 type Write =
   | { kind: "insert"; row: Row }
   | { kind: "upsert"; row: Row; onConflict: string }
@@ -35,6 +39,7 @@ function whereOf(filters: Filter[], values: unknown[]) {
   const where = filters.map((f) => {
     if (f.op === "is") return `${ident(f.col)} IS NULL`;
     values.push(f.val);
+    if (f.op === "in") return `${ident(f.col)} = ANY($${values.length})`;
     const op = f.op === "eq" ? "=" : f.op === "neq" ? "<>" : "ILIKE";
     return `${ident(f.col)} ${op} $${values.length}`;
   });
@@ -50,9 +55,22 @@ function errorOf(error: unknown) {
   };
 }
 
+const INT8 = 20;
+const NUMERIC = 1700;
+const TIMESTAMPTZ = 1184;
+
+const restTypes = {
+  getTypeParser: ((oid: number, format?: "text" | "binary") =>
+    oid === TIMESTAMPTZ
+      ? (value: string) => new Date(value).toISOString()
+      : oid === INT8 || oid === NUMERIC
+        ? (value: string) => Number(value)
+        : pg.types.getTypeParser(oid, format)) as typeof pg.types.getTypeParser,
+};
+
 export function serviceClient(url: string) {
   const run = async <T>(fn: (c: pg.Client) => Promise<T>) => {
-    const c = new pg.Client({ connectionString: url });
+    const c = new pg.Client({ connectionString: url, types: restTypes });
     await c.connect();
     try {
       await c.query("BEGIN");
@@ -174,6 +192,10 @@ export function serviceClient(url: string) {
       },
       is(col: string, val: null) {
         filters.push({ op: "is", col, val });
+        return chain;
+      },
+      in(col: string, val: unknown[]) {
+        filters.push({ op: "in", col, val });
         return chain;
       },
       order(col: string, options?: { ascending?: boolean }) {
@@ -305,12 +327,14 @@ export async function removeMailSides(db: pg.Client, sides: MailSide[]) {
   try {
     await db.query("SET LOCAL session_replication_role = replica");
     for (const table of [
+      "account_links",
       "email_events",
       "email_suppressions",
       "staged_gifts",
       "email_send_logs",
       "audit_logs",
       "contribution_receipt_snapshots",
+      "contribution_adjustments",
       "donations",
       "donors",
       "parties",
@@ -395,6 +419,7 @@ export function mailDeps(
         tenantId: input.tenantId,
         email: input.email,
         donorId: input.donorId,
+        everyDonorAtAddress: input.everyDonorAtAddress === true,
         messageType: "transactional",
       });
     },
