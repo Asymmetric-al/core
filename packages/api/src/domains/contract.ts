@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 
 import { expectedPointingRecords } from "./host-validator";
+import { isWebsiteName } from "./website-name";
 
 export const DOMAIN_SURFACES = [
   "website",
@@ -23,16 +24,7 @@ export const domainSurfaceSchema = z.enum(DOMAIN_SURFACES);
 export const WEBSITE_SURFACES = ["website"] as const;
 export const websiteSurfacesSchema = z.tuple([z.literal("website")]);
 
-export function isWebsiteName(record: {
-  surfaces: readonly string[];
-  expected_project: string;
-}): boolean {
-  return (
-    record.surfaces.length === 1 &&
-    record.surfaces[0] === "website" &&
-    record.expected_project === "donor"
-  );
-}
+export { isWebsiteName };
 export const domainEnvironmentSchema = z.enum(DOMAIN_ENVIRONMENTS);
 export const domainExpectedProjectSchema = z.enum(DOMAIN_EXPECTED_PROJECTS);
 export const uuidSchema = z.guid();
@@ -77,7 +69,7 @@ export const domainAttemptRecordSchema = z.object({
   host: z.string(),
   site_id: uuidSchema.nullable().optional().default(null),
   surfaces: z.array(domainSurfaceSchema).optional().default([]),
-  expected_project: domainExpectedProjectSchema.optional().default("donor"),
+  expected_project: domainExpectedProjectSchema.optional(),
   challenge_record_name: z.string(),
   challenge_token: z.string().nullable(),
   attempt_status: z.enum([
