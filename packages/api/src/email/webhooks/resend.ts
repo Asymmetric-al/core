@@ -344,6 +344,7 @@ async function applyOutboundEvent(
     eventData: JsonRecord;
     messageId: string | null;
     eventId: string;
+    olderEventId: string;
     occurredAt: string;
   },
 ): Promise<NextResponse> {
@@ -357,6 +358,7 @@ async function applyOutboundEvent(
       type: event.type,
       occurred_at: input.occurredAt,
       event_id: input.eventId,
+      legacy_event_id: input.olderEventId,
       recipients: eventRecipients(eventData),
       bounce_type: asString(bounce.type) ?? asString(eventData.type),
       reason: withoutAddress(
@@ -583,6 +585,7 @@ async function receiveInboundEvent(
     event: ResendWebhookEnvelope;
     eventData: JsonRecord;
     eventId: string;
+    olderEventId: string;
     occurredAt: string;
   },
 ): Promise<NextResponse> {
@@ -618,6 +621,7 @@ async function receiveInboundEvent(
         type: event.type,
         message_id: emailId,
         event_id: input.eventId,
+        legacy_event_id: input.olderEventId,
         occurred_at: occurredAt,
         hold_cause: cause,
       },
@@ -828,9 +832,10 @@ export async function POST(request: NextRequest) {
 
   const eventData = getEventData(event);
   const messageId = extractMessageId(event);
-  const eventId =
+  const olderEventId =
     extractEventId(event) ??
     buildSyntheticEventId(event, messageId, extractRecipientEmail(event));
+  const eventId = request.headers.get("svix-id") || olderEventId;
   const occurredAt = extractOccurredAt(event);
 
   try {
@@ -839,6 +844,7 @@ export async function POST(request: NextRequest) {
           event,
           eventData,
           eventId,
+          olderEventId,
           occurredAt,
         })
       : await applyOutboundEvent(supabaseAdmin, {
@@ -846,6 +852,7 @@ export async function POST(request: NextRequest) {
           eventData,
           messageId,
           eventId,
+          olderEventId,
           occurredAt,
         });
   } catch (error) {

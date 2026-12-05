@@ -332,7 +332,8 @@ describe("api/email/webhooks/resend", () => {
         p_event: expect.objectContaining({
           message_id: "msg_123",
           type: "email.bounced",
-          event_id: "evt_123",
+          event_id: "evt_1",
+          legacy_event_id: "evt_123",
         }),
       });
       expect(tableCalls()).toEqual([]);
@@ -411,7 +412,8 @@ describe("api/email/webhooks/resend", () => {
         p_event: expect.objectContaining({
           message_id: null,
           type: "email.complained",
-          event_id: "evt_no_message",
+          event_id: "evt_1",
+          legacy_event_id: "evt_no_message",
         }),
       });
       expect(tableCalls()).toEqual([]);
@@ -656,7 +658,8 @@ describe("api/email/webhooks/resend", () => {
       expect(secondResponse.status).toBe(200);
       const ids = applyEventMock.mock.calls.map(
         ([, args]) =>
-          (args as { p_event: { event_id?: string } }).p_event.event_id,
+          (args as { p_event: { legacy_event_id?: string } }).p_event
+            .legacy_event_id,
       );
       expect(ids).toHaveLength(2);
       expect(ids[0]).toMatch(/^synthetic_[a-f0-9]{64}$/);
@@ -771,7 +774,8 @@ describe("api/email/webhooks/resend", () => {
         p_event: expect.objectContaining({
           type: "email.received",
           message_id: "inbound_ambiguous_1",
-          event_id: "evt_inbound_ambiguous",
+          event_id: "evt_1",
+          legacy_event_id: "evt_inbound_ambiguous",
           hold_cause: "inbound_many_organizations",
         }),
       });
@@ -920,6 +924,7 @@ describe("api/email/webhooks/resend", () => {
     expect(Object.keys(sent).sort()).toEqual([
       "bounce_type",
       "event_id",
+      "legacy_event_id",
       "message_id",
       "occurred_at",
       "reason",

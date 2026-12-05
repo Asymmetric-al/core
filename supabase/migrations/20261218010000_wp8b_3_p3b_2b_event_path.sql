@@ -193,6 +193,7 @@ DECLARE
   v_message TEXT := NULLIF(p_event->>'message_id', '');
   v_type TEXT := NULLIF(p_event->>'type', '');
   v_event TEXT := NULLIF(p_event->>'event_id', '');
+  v_legacy TEXT := COALESCE(NULLIF(p_event->>'legacy_event_id', ''), NULLIF(p_event->>'event_id', ''));
   v_cause TEXT;
   v_occurred TIMESTAMPTZ := COALESCE(
     NULLIF(p_event->>'occurred_at', '')::TIMESTAMPTZ,
@@ -234,12 +235,17 @@ BEGIN
   END IF;
 
   IF v_cause IS NOT NULL THEN
-    INSERT INTO private.mail_event_holds (
-      provider_event_id, message_id, event_type, cause, occurred_at
-    )
-    VALUES (v_event, v_message, v_type, v_cause, v_occurred)
-    ON CONFLICT (provider_event_id) DO NOTHING
-    RETURNING id INTO v_held;
+    IF NOT EXISTS (
+      SELECT 1 FROM private.mail_event_holds AS h
+       WHERE h.provider_event_id = v_legacy
+    ) THEN
+      INSERT INTO private.mail_event_holds (
+        provider_event_id, message_id, event_type, cause, occurred_at
+      )
+      VALUES (v_event, v_message, v_type, v_cause, v_occurred)
+      ON CONFLICT (provider_event_id) DO NOTHING
+      RETURNING id INTO v_held;
+    END IF;
     RETURN pg_catalog.jsonb_build_object(
       'attached', false, 'held', true, 'duplicate', v_held IS NULL,
       'cause', v_cause
@@ -247,7 +253,7 @@ BEGIN
   END IF;
 
   DELETE FROM private.mail_event_holds AS h
-   WHERE h.provider_event_id = v_event;
+   WHERE h.provider_event_id IN (v_event, v_legacy);
 
   v_sign_in := pg_catalog.starts_with(COALESCE(v_row.purpose, ''), 'auth_');
 
@@ -257,6 +263,17 @@ BEGIN
       COALESCE(p_event->'recipients', '[]'::JSONB)
     ) AS r(value);
   v_recipients := COALESCE(v_recipients, ARRAY[]::TEXT[]);
+
+  IF EXISTS (
+    SELECT 1 FROM public.email_events AS e
+     WHERE e.tenant_id = v_row.tenant_id
+       AND e.resend_event_id IN (v_event, v_legacy)
+  ) THEN
+    RETURN pg_catalog.jsonb_build_object(
+      'attached', true, 'held', false, 'duplicate', true,
+      'tenant_id', v_row.tenant_id, 'id', v_row.id, 'status', v_row.status
+    );
+  END IF;
 
   INSERT INTO public.email_events (
     tenant_id, resend_event_id, resend_message_id, event_type,

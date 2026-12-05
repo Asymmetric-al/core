@@ -420,6 +420,7 @@ describe.skipIf(!ADMIN_URL)(
             timestamp: new Date().toISOString(),
           },
         }),
+        clickedId,
       );
       expect(clicked.status).toBe(200);
       expect(clicked.body).toMatchObject({
@@ -567,8 +568,8 @@ describe.skipIf(!ADMIN_URL)(
       });
       const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
       try {
-        const first = await deliver(event);
-        const again = await deliver(event);
+        const first = await deliver(event, lostId);
+        const again = await deliver(event, lostId);
         expect(first.status).toBe(200);
         expect(first.body).toEqual({
           accepted: true,
@@ -627,7 +628,7 @@ describe.skipIf(!ADMIN_URL)(
       });
       const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
       try {
-        const early = await deliver(event);
+        const early = await deliver(event, lateId);
         expect(early.status).toBe(503);
         expect(early.body).toMatchObject({ code: "mail_record_not_found" });
         expect(await holdsOf("provider_event_id", lateId)).toHaveLength(1);
@@ -635,7 +636,7 @@ describe.skipIf(!ADMIN_URL)(
           "UPDATE public.email_send_logs SET resend_message_id = $2 WHERE id = $1",
           [sent.record.id, late],
         );
-        const attached = await deliver(event);
+        const attached = await deliver(event, lateId);
         expect(attached.status).toBe(200);
         expect(attached.body).toMatchObject({
           accepted: true,
