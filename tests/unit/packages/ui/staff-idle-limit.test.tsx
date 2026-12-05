@@ -282,6 +282,92 @@ describe("a person's input", () => {
   });
 });
 
+describe("a renewal", () => {
+  const deadlines = { idleEndsAt: at(60), endsAt: at(600), checkedAt: at(0) };
+
+  it("that failed does not hold back the next one", async () => {
+    render(<StaffIdleLimit appName="Mission Control" deadlines={deadlines} />);
+    await advance(10 * MINUTE);
+    h.ownApiFetch.mockImplementation(
+      async () => new Response(null, { status: 503 }),
+    );
+    person("pointerdown");
+    await advance(0);
+    h.ownApiFetch.mockImplementation(async () => answer(at(71)));
+    await advance(MINUTE);
+    person("pointerdown");
+    await advance(0);
+    expect(calls("POST")).toHaveLength(2);
+  });
+
+  it("is told to other tabs only once it succeeded", async () => {
+    let renew: (response: Response) => void = () => {};
+    h.ownApiFetch.mockImplementation(
+      () =>
+        new Promise<Response>((resolve) => {
+          renew = resolve;
+        }),
+    );
+    render(<StaffIdleLimit appName="Mission Control" deadlines={deadlines} />);
+    await advance(10 * MINUTE);
+    person("pointerdown");
+    await advance(0);
+    expect(calls("POST")).toHaveLength(1);
+    expect(window.localStorage.getItem(STAFF_ACTIVITY_SENT_KEY)).toBeNull();
+    renew(answer(at(70)));
+    await advance(0);
+    expect(window.localStorage.getItem(STAFF_ACTIVITY_SENT_KEY)).toBe(
+      String(START + 10 * MINUTE),
+    );
+  });
+
+  it("that failed is told to no other tab", async () => {
+    h.ownApiFetch.mockImplementation(
+      async () => new Response(null, { status: 503 }),
+    );
+    render(<StaffIdleLimit appName="Mission Control" deadlines={deadlines} />);
+    await advance(10 * MINUTE);
+    person("pointerdown");
+    await advance(0);
+    expect(calls("POST")).toHaveLength(1);
+    expect(window.localStorage.getItem(STAFF_ACTIVITY_SENT_KEY)).toBeNull();
+  });
+
+  it("is not undone by an answer the server gave before it", async () => {
+    let answerRead: (response: Response) => void = () => {};
+    h.ownApiFetch.mockImplementation(async (_path, init) =>
+      init?.method === "GET"
+        ? new Promise<Response>((resolve) => {
+            answerRead = resolve;
+          })
+        : answer(at(110)),
+    );
+    render(<StaffIdleLimit appName="Mission Control" deadlines={deadlines} />);
+    await advance(50 * MINUTE);
+    act(() => {
+      window.dispatchEvent(
+        new StorageEvent("storage", {
+          key: STAFF_ACTIVITY_SENT_KEY,
+          newValue: String(Date.now()),
+        }),
+      );
+    });
+    await advance(1000);
+    expect(calls("GET")).toHaveLength(1);
+    person("pointerdown");
+    await advance(0);
+    expect(calls("POST")).toHaveLength(1);
+    answerRead(answer(at(60), at(600), at(50)));
+    await advance(0);
+    h.ownApiFetch.mockImplementation(async () => {
+      throw new TypeError("offline");
+    });
+    await advance(11 * MINUTE);
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(h.reloadDocument).not.toHaveBeenCalled();
+  });
+});
+
 describe("a device whose clock differs from the server's", () => {
   it("10 minutes fast: warns 5 minutes before the server's deadline, names it on the device's clock, and reloads once", async () => {
     vi.setSystemTime(START + 10 * MINUTE);
