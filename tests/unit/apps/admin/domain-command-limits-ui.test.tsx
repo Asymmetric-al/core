@@ -1,5 +1,5 @@
 /** @vitest-environment jsdom */
-import { cleanup, fireEvent, render } from "@testing-library/react";
+import { cleanup, fireEvent, render, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({
@@ -56,6 +56,12 @@ function attempt(id: string, host: string, surfaces: string[]) {
   };
 }
 
+function withoutProject(record: Record<string, unknown>) {
+  return Object.fromEntries(
+    Object.entries(record).filter(([key]) => key !== "expected_project"),
+  );
+}
+
 function domain(
   host: string,
   state: "claimed" | "ready" | "active",
@@ -76,6 +82,7 @@ function domain(
     routing_proved_at: proved,
     https_proved_at: proved,
     sign_in_ready_at: proved,
+    refusals_check: proved ? { result: "passed", observed_at: proved } : null,
     activation_proved_at: state === "active" ? "2026-12-01T00:05:00Z" : null,
     claim_attempt_id: ATTEMPT_ID,
     pointing: { visible: true, records: [] },
@@ -111,10 +118,10 @@ describe("the domain screens offer only website names (AL-2671 N5 part 2 PR 1b, 
     client.clear();
   });
 
-  function showSection() {
+  function showSection(state: unknown = STATE) {
     h.fetch.mockImplementation(async (url: string, init?: RequestInit) => {
       if ((init?.method ?? "GET") === "GET" && url === "/api/admin/domains") {
-        return jsonResponse(STATE);
+        return jsonResponse(state);
       }
       return jsonResponse({ ok: true });
     });
@@ -166,28 +173,123 @@ describe("the domain screens offer only website names (AL-2671 N5 part 2 PR 1b, 
   it("Sites disables Check and Cancel for an attempt Core no longer supports, and keeps them for a website attempt", async () => {
     const view = showSection();
     await view.findByText("legacy.hope-missions.org");
-    const supported = view
-      .getByText("give.hope-missions.org")
-      .closest("div.rounded-lg") as HTMLElement;
-    const legacy = view
-      .getByText("legacy.hope-missions.org")
-      .closest("div.rounded-lg") as HTMLElement;
+    const supported = within(
+      view.getByRole("group", {
+        name: "Verification for give.hope-missions.org",
+      }),
+    );
+    const legacy = within(
+      view.getByRole("group", {
+        name: "Verification for legacy.hope-missions.org",
+      }),
+    );
     for (const name of [/check again/i, /cancel/i]) {
-      const kept = Array.from(supported.querySelectorAll("button")).find((b) =>
-        name.test(b.textContent ?? ""),
-      )!;
-      const closed = Array.from(legacy.querySelectorAll("button")).find((b) =>
-        name.test(b.textContent ?? ""),
-      )!;
-      expect(kept.disabled).toBe(false);
-      expect(closed.disabled).toBe(true);
+      expect(supported.getByRole("button", { name })).toHaveProperty(
+        "disabled",
+        false,
+      );
+      expect(legacy.getByRole("button", { name })).toHaveProperty(
+        "disabled",
+        true,
+      );
     }
+  });
+
+  it("Sites disables Check and Cancel for a website attempt whose project the read does not show, rather than reading it as the website's", async () => {
+    const view = showSection({
+      ...STATE,
+      attempts: [
+        withoutProject(
+          attempt(ATTEMPT_ID, "give.hope-missions.org", ["website"]),
+        ),
+      ],
+    });
+    await view.findByText("give.hope-missions.org");
+    const unknown = within(
+      view.getByRole("group", {
+        name: "Verification for give.hope-missions.org",
+      }),
+    );
+    for (const name of [/check again/i, /cancel/i]) {
+      expect(unknown.getByRole("button", { name })).toHaveProperty(
+        "disabled",
+        true,
+      );
+    }
+  });
+
+  it("Mission Control's operator panel disables Check TXT for a website attempt whose project the read does not show", async () => {
+    h.fetch.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (
+        (init?.method ?? "GET") === "GET" &&
+        url === `/api/operator/domains?tenantId=${TENANT_A}`
+      ) {
+        return jsonResponse({
+          ...STATE,
+          tenant_status: "active",
+          sites: [],
+          attempts: [
+            withoutProject(
+              attempt(ATTEMPT_ID, "give.hope-missions.org", ["website"]),
+            ),
+          ],
+          domains: [],
+        });
+      }
+      return jsonResponse({ ok: true });
+    });
+    const view = render(<OperatorDomainsPanel />);
+    fireEvent.change(view.getByLabelText(/organization id/i), {
+      target: { value: TENANT_A },
+    });
+    fireEvent.click(view.getByRole("button", { name: /load domains/i }));
+    await view.findByText("give.hope-missions.org");
+    expect(view.getByRole("button", { name: /check txt/i })).toHaveProperty(
+      "disabled",
+      true,
+    );
+  });
+
+  it("Sites shows the refusal proof only for a name whose latest refusals check passed, a failed latest check with its time and never as done, and gives an older active name with no refusals check a neutral label", async () => {
+    const failedAt = "2026-12-03T09:30:00.123456+00:00";
+    const view = showSection({
+      ...STATE,
+      attempts: [],
+      domains: [
+        domain("checked.hope-missions.org", "active", ["website"]),
+        {
+          ...domain("failed.hope-missions.org", "active", ["website"]),
+          refusals_check: { result: "failed", observed_at: failedAt },
+        },
+        {
+          ...domain("older.hope-missions.org", "active", ["website"]),
+          refusals_check: null,
+        },
+      ],
+    });
+    await view.findByText("older.hope-missions.org");
+    expect(view.getAllByText(/sign-in refused: recorded/i)).toHaveLength(1);
+    expect(
+      view.getAllByText(/earlier readiness check: recorded/i),
+    ).toHaveLength(1);
+    const failed = view.getAllByText(/sign-in refusal check failed/i, {
+      selector: ".sr-only",
+    });
+    expect(failed).toHaveLength(1);
+    expect(failed[0]?.textContent).not.toMatch(/recorded/i);
+    const when = view.container.querySelectorAll(
+      `time[datetime="${failedAt}"]`,
+    );
+    expect(when).toHaveLength(1);
+    expect(when[0]?.parentElement?.textContent).toMatch(
+      /sign-in refusal check failed/i,
+    );
   });
 
   it("Sites shows proof status until activation, then links the active name to https://<host>/ and never to /admin", async () => {
     const view = showSection();
     await view.findByText("active.hope-missions.org");
-    const links = view.getAllByRole("link") as HTMLAnchorElement[];
+    const links = view.getAllByRole("link");
     expect(links.map((link) => link.getAttribute("href"))).toEqual([
       "https://active.hope-missions.org/",
     ]);
@@ -260,10 +362,10 @@ describe("the domain screens offer only website names (AL-2671 N5 part 2 PR 1b, 
     });
     fireEvent.click(view.getByRole("button", { name: /load domains/i }));
     await view.findByText("legacy.hope-missions.org");
-    expect(
-      (view.getByRole("button", { name: /check txt/i }) as HTMLButtonElement)
-        .disabled,
-    ).toBe(true);
+    expect(view.getByRole("button", { name: /check txt/i })).toHaveProperty(
+      "disabled",
+      true,
+    );
     fireEvent.change(view.getByLabelText(/first host/i), {
       target: { value: "first.hope-missions.org" },
     });
