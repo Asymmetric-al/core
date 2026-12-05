@@ -1,5 +1,5 @@
 /** @vitest-environment jsdom */
-import { cleanup, fireEvent, render } from "@testing-library/react";
+import { cleanup, fireEvent, render, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({
@@ -166,28 +166,32 @@ describe("the domain screens offer only website names (AL-2671 N5 part 2 PR 1b, 
   it("Sites disables Check and Cancel for an attempt Core no longer supports, and keeps them for a website attempt", async () => {
     const view = showSection();
     await view.findByText("legacy.hope-missions.org");
-    const supported = view
-      .getByText("give.hope-missions.org")
-      .closest("div.rounded-lg") as HTMLElement;
-    const legacy = view
-      .getByText("legacy.hope-missions.org")
-      .closest("div.rounded-lg") as HTMLElement;
+    const supported = within(
+      view.getByRole("group", {
+        name: "Verification for give.hope-missions.org",
+      }),
+    );
+    const legacy = within(
+      view.getByRole("group", {
+        name: "Verification for legacy.hope-missions.org",
+      }),
+    );
     for (const name of [/check again/i, /cancel/i]) {
-      const kept = Array.from(supported.querySelectorAll("button")).find((b) =>
-        name.test(b.textContent ?? ""),
-      )!;
-      const closed = Array.from(legacy.querySelectorAll("button")).find((b) =>
-        name.test(b.textContent ?? ""),
-      )!;
-      expect(kept.disabled).toBe(false);
-      expect(closed.disabled).toBe(true);
+      expect(supported.getByRole("button", { name })).toHaveProperty(
+        "disabled",
+        false,
+      );
+      expect(legacy.getByRole("button", { name })).toHaveProperty(
+        "disabled",
+        true,
+      );
     }
   });
 
   it("Sites shows proof status until activation, then links the active name to https://<host>/ and never to /admin", async () => {
     const view = showSection();
     await view.findByText("active.hope-missions.org");
-    const links = view.getAllByRole("link") as HTMLAnchorElement[];
+    const links = view.getAllByRole("link");
     expect(links.map((link) => link.getAttribute("href"))).toEqual([
       "https://active.hope-missions.org/",
     ]);
@@ -260,10 +264,10 @@ describe("the domain screens offer only website names (AL-2671 N5 part 2 PR 1b, 
     });
     fireEvent.click(view.getByRole("button", { name: /load domains/i }));
     await view.findByText("legacy.hope-missions.org");
-    expect(
-      (view.getByRole("button", { name: /check txt/i }) as HTMLButtonElement)
-        .disabled,
-    ).toBe(true);
+    expect(view.getByRole("button", { name: /check txt/i })).toHaveProperty(
+      "disabled",
+      true,
+    );
     fireEvent.change(view.getByLabelText(/first host/i), {
       target: { value: "first.hope-missions.org" },
     });
