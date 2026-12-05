@@ -39,5 +39,6 @@ export function publicPagePath(
   if (!parts.every(isPlainSegment)) return null;
   const path = `/${parts.join("/")}`;
   if (isProxySkippedPath(path)) return null;
-  return resolveDonorPath(path)?.pathname === path ? path : null;
+  const page = resolveDonorPath(path)?.pathname;
+  return page && !isProxySkippedPath(page) ? page : null;
 }
