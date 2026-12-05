@@ -814,6 +814,34 @@ describe("workflow dispatch ledger (#288)", () => {
     },
   );
 
+  it("keeps a delivery that leaves the attempt count unchanged and lands under the second write of a refused send", async () => {
+    const { table } = ledgerTable();
+    const client = refusingUnder(table, [1], () => {
+      Object.assign(table.rows[0]!, {
+        status: "dispatched",
+        event_ids: ["evt-other"],
+        dispatched_at: table.now,
+        last_error_code: null,
+        last_error_message: null,
+      });
+    });
+    const dispatcher = vi.fn(async () => REFUSED);
+
+    const result = await requestWorkflowDispatch(
+      { client, dispatcher },
+      DISPATCH_INPUT,
+    );
+
+    expect(dispatcher).toHaveBeenCalledTimes(1);
+    expect(result.outcome).toBe("dispatched");
+    expect(result.error).toBeNull();
+    expect(table.rows[0]).toMatchObject({
+      status: "dispatched",
+      dispatch_attempts: 1,
+      event_ids: ["evt-other"],
+    });
+  });
+
   it("keeps a delivery another sender recorded under the last write of an accepted send", async () => {
     const { table } = ledgerTable();
     const client = refusingUnder(table, [2, 3, 4, 5], () => {
