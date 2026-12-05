@@ -21,16 +21,32 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
 
-const RESERVED = ["care", "funds", "projects", "workers"] as const;
+const RESERVED = [
+  "care",
+  "donate",
+  "funds",
+  "give",
+  "missionaries",
+  "projects",
+  "workers",
+] as const;
+
+const RESERVED_HEAD_PATHS = [
+  "/workers",
+  "/missionaries",
+  "/give",
+  "/donate/monthly",
+] as const;
 
 const RESERVED_LIVE_HEADS = `select pg_catalog.count(*)::int as heads
    from public.site_release_heads
   where status = 'live'
     and doc_kind = 'page'
-    and pg_catalog.split_part(path, '/', 2) in ('care', 'funds', 'projects', 'workers')`;
+    and pg_catalog.split_part(path, '/', 2) in
+        ('care', 'donate', 'funds', 'give', 'missionaries', 'projects', 'workers')`;
 
 const NOTICE =
-  /^(\d+) live page heads sit under care, funds, projects or workers: left in place, never admitted\.$/;
+  /^(\d+) live page heads sit under care, donate, funds, give, missionaries, projects or workers: left in place, never admitted\.$/;
 
 type Outcome = { code: string | null; message: string; hint: string | null };
 
@@ -44,8 +60,7 @@ describe.skipIf(!ADMIN_URL)(
     const site = randomUUID();
     const host = `reserved.${id.TA}.example.org`;
     const notices: string[] = [];
-    let workersHead = "";
-    let workersRelease = "";
+    const reservedReleases = new Map<string, string>();
     let expected = 0;
     let applied: unknown = "not run";
 
@@ -128,21 +143,15 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       const publisher = { user: id.UST, assignment: id.mST };
-      for (const path of ["/about-us", "/workers"]) {
+      for (const path of ["/about-us", ...RESERVED_HEAD_PATHS]) {
         const release = await insertRelease(db, publisher, {
           tenant: id.TA,
           site,
           path,
           kind: "page",
         });
-        if (path === "/workers") workersRelease = release;
+        if (path !== "/about-us") reservedReleases.set(path, release);
       }
-      workersHead = (
-        await db.query<{ id: string }>(
-          "select id from public.site_release_heads where release_id = $1",
-          [workersRelease],
-        )
-      ).rows[0]!.id;
       expected = (await db.query<{ heads: number }>(RESERVED_LIVE_HEADS))
         .rows[0]!.heads;
 
@@ -164,7 +173,7 @@ describe.skipIf(!ADMIN_URL)(
 
     it("applies without raising and reports the live heads under those names with a NOTICE", () => {
       expect(applied).toBeNull();
-      expect(expected).toBeGreaterThanOrEqual(1);
+      expect(expected).toBeGreaterThanOrEqual(RESERVED_HEAD_PATHS.length);
       const counted = notices
         .map((message) => NOTICE.exec(message))
         .filter((match) => match !== null);
@@ -172,18 +181,33 @@ describe.skipIf(!ADMIN_URL)(
       expect(Number(counted[0]![1])).toBe(expected);
     });
 
-    it("leaves the head live on its release", async () => {
-      const { rows } = await db.query(
-        "select status, release_id, path from public.site_release_heads where id = $1",
-        [workersHead],
-      );
-      expect(rows).toEqual([
-        { status: "live", release_id: workersRelease, path: "/workers" },
-      ]);
+    it("counts in a bigint, so no count of heads can raise", () => {
+      const step = /DO \$count\$[\s\S]*?\$count\$;/.exec(text)?.[0] ?? "";
+      expect(step).toMatch(/v_heads bigint;/);
+      expect(step).not.toMatch(/::int/);
     });
 
-    it("does not admit the page at /workers, and still admits /about-us on the same Site (guard)", async () => {
-      expect(await admit("/workers")).toEqual([]);
+    it.each(RESERVED_HEAD_PATHS)(
+      "leaves the head at %s live on its release",
+      async (path) => {
+        const { rows } = await db.query(
+          "select status, release_id from public.site_release_heads where tenant_id = $1 and site_id = $2 and path = $3",
+          [id.TA, site, path],
+        );
+        expect(rows).toEqual([
+          { status: "live", release_id: reservedReleases.get(path) },
+        ]);
+      },
+    );
+
+    it.each(RESERVED_HEAD_PATHS)(
+      "does not admit the page at %s",
+      async (path) => {
+        expect(await admit(path)).toEqual([]);
+      },
+    );
+
+    it("still admits /about-us on the same Site (guard)", async () => {
       expect(await admit("/about-us")).toEqual([
         { tenant_id: id.TA, release_id: expect.any(String) },
       ]);
@@ -200,12 +224,18 @@ describe.skipIf(!ADMIN_URL)(
       },
     );
 
-    it("a republish of the page at /workers answers invalid_page_path; about-us is not refused at its address (guard)", async () => {
-      expect(await republish("workers")).toEqual({
-        code: "22023",
-        message: "Page address is invalid or reserved",
-        hint: "invalid_page_path",
-      });
+    it.each(RESERVED_HEAD_PATHS.map((path) => path.slice(1)))(
+      "a republish of the page at %s answers invalid_page_path",
+      async (slug) => {
+        expect(await republish(slug)).toEqual({
+          code: "22023",
+          message: "Page address is invalid or reserved",
+          hint: "invalid_page_path",
+        });
+      },
+    );
+
+    it("about-us is not refused at its address (guard)", async () => {
       expect((await republish("about-us")).hint).not.toBe("invalid_page_path");
     });
   },

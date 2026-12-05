@@ -68,21 +68,21 @@ function databaseReservedNames() {
   };
 }
 
-describe("the database's page-address normaliser reserves the same names for good", () => {
-  it("refuses every name the link parsers never read as a page, unless a donor route owns it for now", () => {
+describe("the database's page-address normaliser reserves the same names", () => {
+  it("refuses every name the link parsers never read as a page", () => {
     const { names } = databaseReservedNames();
-    const transient = new Set<string>(
-      publicPage.TRANSIENT_PUBLIC_PAGE_SEGMENTS,
-    );
     for (const name of NON_PAGE_FIRST_SEGMENTS)
-      if (!transient.has(name)) expect(names, name).toContain(name);
+      expect(names, name).toContain(name);
   });
 
-  it("holds exactly the TypeScript permanent names, plus give with a deeper segment", () => {
+  it("holds exactly every name TypeScript reserves, permanent and transient, at any depth", () => {
     const { names, giveDeeper } = databaseReservedNames();
-    expect(giveDeeper).toBe(true);
+    expect(giveDeeper).toBe(false);
     expect([...names].sort()).toEqual(
-      [...publicPage.PERMANENT_PUBLIC_PAGE_SEGMENTS].sort(),
+      [
+        ...publicPage.PERMANENT_PUBLIC_PAGE_SEGMENTS,
+        ...publicPage.TRANSIENT_PUBLIC_PAGE_SEGMENTS,
+      ].sort(),
     );
     for (const name of publicPage.TRANSIENT_PUBLIC_PAGE_SEGMENTS)
       expect(publicPage.PERMANENT_PUBLIC_PAGE_SEGMENTS, name).not.toContain(
