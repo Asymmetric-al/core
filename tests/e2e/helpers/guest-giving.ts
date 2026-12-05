@@ -408,6 +408,31 @@ export async function removeDonorLogin(id: string) {
   });
 }
 
+export const CORE_DONOR_HOST = "localhost";
+
+export async function joinAsDonor(db: pg.Client, user: string, tenant: string) {
+  await db.query(
+    `INSERT INTO authz.memberships (user_id, tenant_id, role, is_active)
+     VALUES ($1, $2, 'donor', true)`,
+    [user, tenant],
+  );
+}
+
+export async function signInOnCore(
+  page: Page,
+  email: string,
+  password: string,
+  next: string,
+) {
+  const core = origin(CORE_DONOR_HOST);
+  await page.goto(`${core}/login?next=${encodeURIComponent(next)}`);
+  await page.getByLabel("Email").fill(email);
+  await page.getByLabel("Password", { exact: true }).fill(password);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  const landing = new URL(next, core).pathname;
+  await page.waitForURL((url) => url.pathname === landing);
+}
+
 export const STRIPE_JS_STUB = `(() => {
   const log = (window.__stripeStub = window.__stripeStub || { loads: [], elements: [], paymentElements: [], confirms: [], refused: [], retrieves: 0 });
   const INTENTS = "__stripeStubIntents";
