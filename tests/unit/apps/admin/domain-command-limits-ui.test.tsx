@@ -82,7 +82,7 @@ function domain(
     routing_proved_at: proved,
     https_proved_at: proved,
     sign_in_ready_at: proved,
-    refusals_proved: proved !== null,
+    refusals_check: proved ? { result: "passed", observed_at: proved } : null,
     activation_proved_at: state === "active" ? "2026-12-01T00:05:00Z" : null,
     claim_attempt_id: ATTEMPT_ID,
     pointing: { visible: true, records: [] },
@@ -250,15 +250,20 @@ describe("the domain screens offer only website names (AL-2671 N5 part 2 PR 1b, 
     );
   });
 
-  it("Sites shows the refusal proof only for a name whose refusals were checked, and gives an older active name proved by the earlier sign-in check a neutral label", async () => {
+  it("Sites shows the refusal proof only for a name whose latest refusals check passed, a failed latest check with its time and never as done, and gives an older active name with no refusals check a neutral label", async () => {
+    const failedAt = "2026-12-03T09:30:00.123456+00:00";
     const view = showSection({
       ...STATE,
       attempts: [],
       domains: [
         domain("checked.hope-missions.org", "active", ["website"]),
         {
+          ...domain("failed.hope-missions.org", "active", ["website"]),
+          refusals_check: { result: "failed", observed_at: failedAt },
+        },
+        {
           ...domain("older.hope-missions.org", "active", ["website"]),
-          refusals_proved: false,
+          refusals_check: null,
         },
       ],
     });
@@ -267,6 +272,18 @@ describe("the domain screens offer only website names (AL-2671 N5 part 2 PR 1b, 
     expect(
       view.getAllByText(/earlier readiness check: recorded/i),
     ).toHaveLength(1);
+    const failed = view.getAllByText(/sign-in refusal check failed/i, {
+      selector: ".sr-only",
+    });
+    expect(failed).toHaveLength(1);
+    expect(failed[0]?.textContent).not.toMatch(/recorded/i);
+    const when = view.container.querySelectorAll(
+      `time[datetime="${failedAt}"]`,
+    );
+    expect(when).toHaveLength(1);
+    expect(when[0]?.parentElement?.textContent).toMatch(
+      /sign-in refusal check failed/i,
+    );
   });
 
   it("Sites shows proof status until activation, then links the active name to https://<host>/ and never to /admin", async () => {

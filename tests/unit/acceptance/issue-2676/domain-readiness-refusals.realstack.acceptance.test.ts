@@ -105,7 +105,60 @@ describe.skipIf(!ADMIN_URL)(
       });
     }
 
-    it("the organization's read says a name's refusals are proved only when a passing refusals observation is stored for its generation, so an older active name proved by the earlier sign-in check says false", async () => {
+    async function readOf(org: Org) {
+      const row = await w.inTx<{
+        result: { domains: Array<Record<string, unknown>> };
+      }>(
+        s1,
+        (c) => w.asStaff(c, org),
+        "select public.read_tenant_domain_onboarding($1) as result",
+        [org.tenantId],
+      );
+      return row.result.domains.find((domain) => domain.host === org.host);
+    }
+
+    async function latestRefusalsAt(org: Org) {
+      const res = await observer.query<{ at: string }>(
+        `select to_jsonb(e.observed_at) #>> '{}' as at
+           from public.site_domain_proof_evidence as e
+          where e.tenant_id = $1 and e.host = $2 and e.proof_step = 'refusals'
+          order by e.observed_at desc, e.passed asc, e.created_at desc, e.ctid desc
+          limit 1`,
+        [org.tenantId, org.host],
+      );
+      return res.rows[0]?.at;
+    }
+
+    it("the read follows the latest refusals check of an active name: a pass, then a later failure, then a later pass read passed, failed with its time, then passed", async () => {
+      const org = await w.seedReady("refusals-latest");
+      await w.activate(org);
+      const passedAt = await latestRefusalsAt(org);
+      expect(await readOf(org)).toMatchObject({
+        state: "active",
+        refusals_check: { result: "passed", observed_at: passedAt },
+      });
+
+      await w.record(s1, org, [FAIL_REFUSALS]);
+      const failedAt = await latestRefusalsAt(org);
+      expect(failedAt).not.toBe(passedAt);
+      const second = await readOf(org);
+      expect(second).toMatchObject({
+        state: "active",
+        refusals_check: { result: "failed", observed_at: failedAt },
+      });
+      expect(second?.sign_in_ready_at).not.toBeNull();
+
+      await w.record(s1, org, [PASS_REFUSALS]);
+      expect(await readOf(org)).toMatchObject({
+        state: "active",
+        refusals_check: {
+          result: "passed",
+          observed_at: await latestRefusalsAt(org),
+        },
+      });
+    });
+
+    it("the organization's read says a name's latest refusals check passed only when one is stored for its generation, so an older active name proved by the earlier sign-in check has none", async () => {
       const proved = await w.seedClaimedAndAttached("refusals-read");
       await recordThroughHttps(proved);
       await w.record(s1, proved, [PASS_REFUSALS]);
@@ -117,24 +170,16 @@ describe.skipIf(!ADMIN_URL)(
            clock_timestamp(),clock_timestamp(),clock_timestamp(),clock_timestamp(),clock_timestamp(),clock_timestamp())`,
         [older.host, older.tenantId, older.siteId],
       );
-      const readOf = async (org: Org) => {
-        const row = await w.inTx<{
-          result: { domains: Array<Record<string, unknown>> };
-        }>(
-          s1,
-          (c) => w.asStaff(c, org),
-          "select public.read_tenant_domain_onboarding($1) as result",
-          [org.tenantId],
-        );
-        return row.result.domains.find((domain) => domain.host === org.host);
-      };
       expect(await readOf(proved)).toMatchObject({
         state: "ready",
-        refusals_proved: true,
+        refusals_check: {
+          result: "passed",
+          observed_at: await latestRefusalsAt(proved),
+        },
       });
       expect(await readOf(older)).toMatchObject({
         state: "active",
-        refusals_proved: false,
+        refusals_check: null,
       });
     });
 
