@@ -291,7 +291,7 @@ describe("AL-2675: the catalog gate's scan time", () => {
     const set = { command: "SET", rows: [] };
     const select = { command: "SELECT", rows: [["{}"]] };
     const insert = { command: "INSERT", rows: [] };
-    const answers = [
+    const answers: { command?: string; rows: unknown[] }[][] = [
       [select, select],
       [set, set],
       [select, set],
