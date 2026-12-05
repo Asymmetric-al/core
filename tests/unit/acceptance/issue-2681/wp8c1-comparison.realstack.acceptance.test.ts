@@ -446,6 +446,97 @@ describe.skipIf(!ADMIN_URL)(
         });
       }));
 
+    const continuing = (
+      body: ReturnType<typeof page>,
+      createdGte: number,
+      startingAfter: unknown,
+    ) => ({ ...body, created_gte: createdGte, starting_after: startingAfter });
+
+    it("PR 2901 review, note 4: a page is taken only from the cursor the database holds: one from another cursor, or one that starts a pass while one is under way, is refused with nothing written; an older build's page, naming no cursor, is taken as before; a cursor that is no PaymentIntent is a malformed page", () =>
+      inTx(db, async () => {
+        const w = await rest2aWorld(db);
+        await role(db, null);
+        const accountRow = await accountRowOf(db, w.A.tenant);
+        const bound = now() - 30 * DAY;
+        const [a, b, c] = [1, 2, 3].map(() =>
+          payment({ status: "canceled", amount_received: 0 }),
+        );
+
+        expect(
+          await compare(
+            accountRow,
+            continuing(page([a!], false, a!.id), bound, null),
+          ),
+        ).toMatchObject({ outcome: "compared", payments_cursor: a!.id });
+
+        for (const stale of ["pi_elsewhere1", null])
+          expect(
+            await compare(
+              accountRow,
+              continuing(page([b!], false, b!.id), bound, stale),
+            ),
+            JSON.stringify(stale),
+          ).toEqual({ refusal: "22023 comparison_cursor_changed" });
+        expect(await windowOf(accountRow)).toEqual({
+          payments_cursor: a!.id,
+          window_from: bound,
+        });
+        expect(await comparisonCases(w.A.tenant)).toEqual([]);
+
+        expect(
+          await compare(accountRow, page([b!], false, b!.id)),
+        ).toMatchObject({ payments_cursor: b!.id });
+        expect(
+          await compare(accountRow, continuing(page([c!]), bound, b!.id)),
+        ).toMatchObject({ complete: true, payments_cursor: null });
+
+        for (const odd of ["ch_notapayment", 7, true])
+          expect(
+            await compare(
+              accountRow,
+              continuing(page([], false, a!.id), bound, odd),
+            ),
+            JSON.stringify(odd),
+          ).toEqual({ refusal: "22023 comparison_page_malformed" });
+      }));
+
+    it("two sessions (PR 2901 review, note 4): two ticks that continue a pass from the same stored cursor take the first page only; the second, from a cursor the database no longer holds, waits, is refused, and the stored cursor stays the first's", () =>
+      twoSessions(db, ADMIN_URL, async (s1, s2, fx) => {
+        const accountRow = await accountRowOf(db, fx.A.tenant);
+        const bound = now() - 30 * DAY;
+        const [first, second] = [1, 2].map(() =>
+          payment({ status: "canceled", amount_received: 0 }),
+        );
+        const sql =
+          "SELECT public.compare_provider_payments($1, $2::jsonb) AS r";
+        const body = (p: Payment) =>
+          JSON.stringify(continuing(page([p], false, p.id), bound, null));
+        const pid2 = await pidOf(s2);
+        await s1.query("BEGIN");
+        await s1.query("SET LOCAL ROLE service_role");
+        const taken = (await s1.query(sql, [accountRow, body(first!)])).rows[0]
+          .r as Outcome;
+        await s2.query("BEGIN");
+        await s2.query("SET LOCAL ROLE service_role");
+        const late = launch(s2, sql, [accountRow, body(second!)]);
+        const waited = await blockedBy(db, pid2);
+        await s1.query("COMMIT");
+        const answer = await late;
+        await s2.query("ROLLBACK");
+        expect(taken).toMatchObject({
+          outcome: "compared",
+          payments_cursor: first!.id,
+        });
+        expect({ waited, second: said(answer) }).toEqual({
+          waited: true,
+          second: "22023 comparison_cursor_changed",
+        });
+        expect(await windowOf(accountRow)).toEqual({
+          payments_cursor: first!.id,
+          window_from: bound,
+        });
+      }));
+
     it("PR 2901 review, as ruled: an account whose binding is no longer live answers no_binding from reconcile and is still compared, since an account that still answers the provider is where an unexpected payment arrives; a payment Core has no record of opens its case", () =>
       inTx(db, async () => {
         const w = await rest2aWorld(db);

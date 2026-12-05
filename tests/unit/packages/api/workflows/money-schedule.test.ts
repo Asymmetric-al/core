@@ -890,6 +890,7 @@ describe("AL-2681 WP8c pull request 1, issue 2857 items 20, 21, 27, 28 and 29: t
           next_cursor: "pi_page1b",
           listed_at: expect.any(Number),
           created_gte: expect.any(Number),
+          starting_after: "pi_resume1",
         },
       },
       {
@@ -900,12 +901,51 @@ describe("AL-2681 WP8c pull request 1, issue 2857 items 20, 21, 27, 28 and 29: t
           next_cursor: null,
           listed_at: expect.any(Number),
           created_gte: expect.any(Number),
+          starting_after: "pi_page1b",
         },
       },
     ]);
     expect(result.parts.find((p) => p.part === "reconciliation")).toMatchObject(
       { handled: 1, failures: 0 },
     );
+  });
+
+  it("PR 2901 review, note 4: every page names the cursor it continued from (none when it starts the pass), so the database takes it only from the cursor it holds; a refusal of a stale cursor is a refusal, as the window's is", async () => {
+    const { rpc, calls } = fakeRpc([accountDue()], {
+      reconcile_payment_account: {
+        data: { outcome: "in_line", payments_cursor: null },
+        error: null,
+      },
+      compare_provider_payments: (args: Record<string, unknown>) =>
+        (args.p_page as { starting_after?: unknown }).starting_after === null
+          ? comparedPage(args)
+          : {
+              data: null,
+              error: { code: "22023", message: "comparison_cursor_changed" },
+            },
+    });
+    const list = vi
+      .fn()
+      .mockResolvedValueOnce({ payments: [intent("pi_one")], hasMore: true })
+      .mockResolvedValueOnce({ payments: [intent("pi_two")], hasMore: false });
+    const result = await runMoneySchedule(
+      deps({ paymentReader: () => ({ list }) }, rpc),
+    );
+    expect(
+      calls
+        .filter((c) => c.fn === "compare_provider_payments")
+        .map(
+          (c) => (c.args.p_page as { starting_after?: unknown }).starting_after,
+        ),
+    ).toEqual([null, "pi_one"]);
+    const part = result.parts.find((p) => p.part === "reconciliation")!;
+    expect(part).toMatchObject({ handled: 0, failures: 1 });
+    expect(part.error).toMatch(
+      /^comparison_refused 22023 comparison_cursor_changed/,
+    );
+    await expect(
+      moneyScheduleHandler({ step: {} } as never, async () => result),
+    ).rejects.toThrow(/comparison_cursor_changed/);
   });
 
   it("item 20: a list interrupted by a failure keeps the cursor of the last compared page, and the next tick resumes there; a pass the budget cuts short does the same", async () => {
@@ -931,6 +971,7 @@ describe("AL-2681 WP8c pull request 1, issue 2857 items 20, 21, 27, 28 and 29: t
         next_cursor: "pi_one",
         listed_at: expect.any(Number),
         created_gte: expect.any(Number),
+        starting_after: null,
       },
     ]);
     expect(result.parts.find((p) => p.part === "reconciliation")).toMatchObject(
