@@ -36,6 +36,28 @@ const defaults = {
   subject: "",
   summary: "",
 };
+function created(id: string, fields: Record<string, unknown> = {}) {
+  return Response.json(
+    {
+      id,
+      subject: "Receipt help",
+      contactId: "contact-1",
+      contactEmail: "ada@example.test",
+      contactEmailSnapshot: "ada@example.test",
+      contactName: "Ada Lovelace",
+      contactNameSnapshot: "Ada Lovelace",
+      queueId: "donor_care",
+      status: "open",
+      priority: "urgent",
+      channel: "form",
+      updatedAt: "2026-12-06T00:00:00.000Z",
+      summary: "Please resend the receipt.",
+      tags: [],
+      ...fields,
+    },
+    { status: 201 },
+  );
+}
 beforeEach(() => {
   vi.stubGlobal("matchMedia", () => ({
     matches: false,
@@ -121,9 +143,7 @@ async function fillIntake() {
 }
 describe("support ticket intake", () => {
   it("offers Someone new alongside saved contacts and never posts its sentinel as a contact id", async () => {
-    const fetchMock = vi
-      .fn()
-      .mockResolvedValue(Response.json({ id: "ticket-new" }));
+    const fetchMock = vi.fn().mockResolvedValue(created("ticket-new"));
     vi.stubGlobal("fetch", fetchMock);
     const form = intake();
     await choose("Contact", "new-contact", "Someone new");
@@ -156,9 +176,7 @@ describe("support ticket intake", () => {
   });
 
   it("asks for name and email when there are no saved contacts and creates a snapshot-only ticket", async () => {
-    const fetchMock = vi
-      .fn()
-      .mockResolvedValue(Response.json({ id: "ticket-new" }));
+    const fetchMock = vi.fn().mockResolvedValue(created("ticket-new"));
     vi.stubGlobal("fetch", fetchMock);
     const form = getForm(
       render(<NewTicketForm contacts={[]} queues={queues} />).container,
@@ -232,7 +250,7 @@ describe("support ticket intake", () => {
     });
     expect(submit.hasAttribute("disabled")).toBe(true);
     expect(submit.getAttribute("aria-disabled")).not.toBe("true");
-    await act(async () => finish(Response.json({ id: "ticket-1" })));
+    await act(async () => finish(created("ticket-1")));
     expect(screen.getByText("Created ticket ticket-1")).toBeTruthy();
     expect(screen.queryByText("Unable to create support ticket.")).toBeNull();
     expect(Object.fromEntries(new FormData(form))).toEqual(defaults);
@@ -249,7 +267,7 @@ describe("support ticket intake", () => {
       .mockResolvedValueOnce(
         Response.json({ error: "Try again" }, { status: 400 }),
       )
-      .mockResolvedValueOnce(Response.json({ id: "ticket-2" }));
+      .mockResolvedValueOnce(created("ticket-2"));
     vi.stubGlobal("fetch", fetchMock);
     const form = intake();
     await fillIntake();
@@ -259,6 +277,90 @@ describe("support ticket intake", () => {
     expect(new FormData(form).get("priority")).toBe("urgent");
     fireEvent.submit(form);
     expect(await screen.findByText("Created ticket ticket-2")).toBeTruthy();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+});
+describe("The new ticket form reads the create's answer through its route's schema, and an unknown outcome holds Create (rule A)", () => {
+  const UNKNOWN_CREATE =
+    "The ticket may have been created, but its answer couldn’t be read. Check the support tickets before you create it again.";
+
+  async function submitAnswered(answer: () => Promise<Response>) {
+    const fetchMock = vi.fn(answer);
+    vi.stubGlobal("fetch", fetchMock);
+    const form = intake();
+    await fillIntake();
+    fireEvent.submit(form);
+    return { fetchMock, form };
+  }
+
+  async function expectCreateHeld(
+    fetchMock: ReturnType<typeof vi.fn>,
+    form: HTMLFormElement,
+  ) {
+    expect(
+      await screen.findByText("The ticket may have been created"),
+    ).toBeTruthy();
+    expect(screen.getByText(UNKNOWN_CREATE)).toBeTruthy();
+    expect(
+      screen.getByRole("link", { name: "View tickets" }).getAttribute("href"),
+    ).toBe("/support/tickets");
+    expect(screen.queryByText(/^Created ticket/)).toBeNull();
+    expect(screen.queryByText("Unable to create support ticket.")).toBeNull();
+    expect(
+      screen
+        .getByRole("button", { name: "Create ticket" })
+        .hasAttribute("disabled"),
+    ).toBe(true);
+    expect(new FormData(form).get("subject")).toBe("  Receipt help  ");
+    fireEvent.submit(form);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  }
+
+  it("says a ticket may have been created when the answer is of the wrong shape", async () => {
+    const { fetchMock, form } = await submitAnswered(async () =>
+      Response.json({ id: 7 }, { status: 201 }),
+    );
+    await expectCreateHeld(fetchMock, form);
+  });
+
+  it("says the same of a ticket status this screen does not know", async () => {
+    const { fetchMock, form } = await submitAnswered(async () =>
+      created("ticket-9", { status: "archived" }),
+    );
+    await expectCreateHeld(fetchMock, form);
+  });
+
+  it("says the same when the route fails with a 5xx", async () => {
+    const { fetchMock, form } = await submitAnswered(async () =>
+      Response.json(
+        { error: "The ticket couldn’t be saved. Try again." },
+        { status: 500 },
+      ),
+    );
+    await expectCreateHeld(fetchMock, form);
+  });
+
+  it("says the same when the request threw after it was sent", async () => {
+    const { fetchMock, form } = await submitAnswered(async () => {
+      throw new TypeError("Failed to fetch");
+    });
+    await expectCreateHeld(fetchMock, form);
+  });
+
+  it("shows a refusal in the screen's own words when the route's are not text, and leaves Create available", async () => {
+    const { fetchMock, form } = await submitAnswered(async () =>
+      Response.json({ error: { code: "invalid" } }, { status: 422 }),
+    );
+    expect(
+      await screen.findByText("Unable to create support ticket."),
+    ).toBeTruthy();
+    expect(screen.queryByText("The ticket may have been created")).toBeNull();
+    expect(
+      screen
+        .getByRole("button", { name: "Create ticket" })
+        .hasAttribute("disabled"),
+    ).toBe(false);
+    fireEvent.submit(form);
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 });
