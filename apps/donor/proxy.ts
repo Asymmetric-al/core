@@ -187,11 +187,11 @@ export const config = {
     // - `/maplibre/*`: the files of `public/maplibre`; any other path there
     //   is answered by the public pages' catch-all,
     //   `(public)/(solid)/[[...cmsSlug]]`;
-    // - one file name at the root with a static extension: the app icon
-    //   (`/icon.svg`), `public/og-image.png`, and the same catch-all for any
-    //   other (`/favicon.ico`, `/robots.txt`, `/x.json`).
+    // - the files at the root, and no other root file name: the app icon
+    //   (`/icon.svg`) and `public/og-image.png` (`DONOR_ROOT_STATIC_FILES`,
+    //   tied to the files by a test).
     // There the headers are the client's: the catch-all refuses every such
     // path before it reads one (`isProxySkippedPath`, the same paths).
-    "/((?!_next/|admin/_next/(?:(?:[^/.][^/]*|\\.[^/.][^/]*|\\.\\.[^/]+)(?:/|$))*$|missionary/_next/(?:(?:[^/.][^/]*|\\.[^/.][^/]*|\\.\\.[^/]+)(?:/|$))*$|maplibre/|[^/]+\\.(?:ico|svg|png|jpg|jpeg|gif|webp|webmanifest|json|txt|xml)$).*)",
+    "/((?!_next/|admin/_next/(?:(?:[^/.][^/]*|\\.[^/.][^/]*|\\.\\.[^/]+)(?:/|$))*$|missionary/_next/(?:(?:[^/.][^/]*|\\.[^/.][^/]*|\\.\\.[^/]+)(?:/|$))*$|maplibre/|(?:icon\\.svg|og-image\\.png)$).*)",
   ],
 };

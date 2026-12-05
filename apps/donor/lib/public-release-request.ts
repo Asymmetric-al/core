@@ -3,8 +3,14 @@ import { resolveDonorPath } from "./route-policy";
 const DASHBOARD_ASSET_PARTS =
   "(?:(?:[^/.][^/]*|\\.[^/.][^/]*|\\.\\.[^/]+)(?:/|$))*$";
 
+export const DONOR_ROOT_STATIC_FILES = ["icon.svg", "og-image.png"] as const;
+
+const ROOT_STATIC_FILES = DONOR_ROOT_STATIC_FILES.map((name) =>
+  name.replaceAll(".", "\\."),
+).join("|");
+
 const PROXY_SKIPPED = new RegExp(
-  `^/(?:_next/|admin/_next/${DASHBOARD_ASSET_PARTS}|missionary/_next/${DASHBOARD_ASSET_PARTS}|maplibre/|[^/]+\\.(?:ico|svg|png|jpg|jpeg|gif|webp|webmanifest|json|txt|xml)$)`,
+  `^/(?:_next/|admin/_next/${DASHBOARD_ASSET_PARTS}|missionary/_next/${DASHBOARD_ASSET_PARTS}|maplibre/|(?:${ROOT_STATIC_FILES})$)`,
 );
 
 export function isProxySkippedPath(pathname: string): boolean {
