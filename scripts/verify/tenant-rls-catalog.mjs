@@ -202,6 +202,23 @@ export const RETIRED_RLS_EXCEPTIONS = Object.freeze([
         "to_regprocedure('tenant_guard.expire_eve_notification_record(uuid,uuid)') is not null",
     }),
   ),
+  ...["eve_audit_events", "eve_replay_artifacts"].map((table) =>
+    Object.freeze({
+      table,
+      closedByMigration: "20261223010000_eve_retention_lane_guard.sql",
+      closedMarkerSql:
+        "to_regprocedure('tenant_guard.expire_eve_audit_event(uuid,uuid)') is not null",
+    }),
+  ),
+  ...["eve_engineering_findings", "eve_notification_recipient_configs"].map(
+    (table) =>
+      Object.freeze({
+        table,
+        closedByMigration: "20261223020000_eve_notification_enqueue_guard.sql",
+        closedMarkerSql:
+          "to_regprocedure('tenant_guard.enqueue_eve_notification_record(uuid,uuid,text,text,uuid,jsonb,text,text,integer)') is not null",
+      }),
+  ),
 ]);
 export const POSTED_IMMUTABILITY_FUNCTION =
   "private.refuse_posted_fact_mutation()";
