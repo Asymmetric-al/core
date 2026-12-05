@@ -341,28 +341,57 @@ export function createManualAttachmentReadbackPort(): HostingProjectReadbackPort
   };
 }
 
-async function defaultProbeLookup(
+export type NodeAddressLookupFn = (
   host: string,
+) => Promise<Array<{ address: string; family: number }>>;
+
+export function createNodeProbeLookup(
+  lookupFn?: NodeAddressLookupFn,
+): ProbeLookupFn {
+  const lookupAll =
+    lookupFn ??
+    ((host: string) => dns.lookup(host, { all: true, verbatim: true }));
+  return async (host) => {
+    const results = await resolveDnsRecordsOrEmpty(() => lookupAll(host));
+    return results
+      .filter((entry) => entry.family === 4 || entry.family === 6)
+      .map((entry) => ({
+        address: entry.address,
+        family: entry.family as 4 | 6,
+      }));
+  };
+}
+
+async function lookupWithin(
+  host: string,
+  lookup: ProbeLookupFn,
+  timeoutMs: number,
 ): Promise<ReadonlyArray<ResolvedAddress>> {
-  const results = await dns.lookup(host, { all: true, verbatim: true });
-  return results
-    .filter((entry) => entry.family === 4 || entry.family === 6)
-    .map((entry) => ({
-      address: entry.address,
-      family: entry.family as 4 | 6,
-    }));
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timedOut = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(
+      () => reject(new Error("The address lookup timed out.")),
+      timeoutMs,
+    );
+  });
+  try {
+    return await Promise.race([lookup(host), timedOut]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 async function resolvePinnedPublicAddress(
   host: string,
   lookup: ProbeLookupFn,
+  timeoutMs: number,
 ): Promise<
   | { ok: true; target: ResolvedAddress }
   | { ok: false; reason: string; outage?: true }
 > {
   let addresses: ReadonlyArray<ResolvedAddress>;
   try {
-    addresses = await lookup(host);
+    addresses = await lookupWithin(host, lookup, timeoutMs);
   } catch {
     return {
       ok: false,
@@ -422,7 +451,7 @@ function readHeaderString(
 export function createDefaultProbeTransportPort(
   options?: ProbeTransportOptions,
 ): DomainProbeTransportPort {
-  const lookup = options?.lookup ?? defaultProbeLookup;
+  const lookup = options?.lookup ?? createNodeProbeLookup();
   const httpsRequest =
     options?.request ?? (https.request as ProbeHttpsRequestFn);
   const timeoutMs = options?.timeoutMs ?? PROBE_TIMEOUT_MS;
@@ -440,7 +469,11 @@ export function createDefaultProbeTransportPort(
         return { ok: false, reason: "Probe URL must use HTTPS." };
       }
 
-      const resolved = await resolvePinnedPublicAddress(host, lookup);
+      const resolved = await resolvePinnedPublicAddress(
+        host,
+        lookup,
+        timeoutMs,
+      );
       if (!resolved.ok) {
         return resolved;
       }
@@ -585,7 +618,11 @@ export function createDefaultProbeTransportPort(
         return { kind: "failed", reason: "Refusal URL must use HTTPS." };
       }
 
-      const resolved = await resolvePinnedPublicAddress(host, lookup);
+      const resolved = await resolvePinnedPublicAddress(
+        host,
+        lookup,
+        timeoutMs,
+      );
       if (!resolved.ok) {
         return resolved.outage
           ? { kind: "lookup_outage" }
