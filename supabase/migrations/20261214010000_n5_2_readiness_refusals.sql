@@ -39,6 +39,7 @@
 --          'sign_in_ready', 'activation'));
 --   Names cleared by item 4 become ready again only by a new check.
 
+BEGIN;
 SET LOCAL lock_timeout = '5s';
 
 ALTER TABLE public.site_domain_proof_evidence
@@ -559,3 +560,5 @@ UPDATE public.site_domains
    SET sign_in_ready_at = NULL
  WHERE activation_proved_at IS NULL
    AND sign_in_ready_at IS NOT NULL;
+
+COMMIT;

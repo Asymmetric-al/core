@@ -30,7 +30,13 @@
 --      'Core serves only website names', with CREATE OR REPLACE as its
 --      owner (tenant_guard for the tenant_guard functions, postgres for the
 --      others). Grants are unchanged throughout.
+--   On a hosted database, where postgres is not a superuser, re-create the
+--   three tenant_guard functions in one transaction under GRANT CREATE ON
+--   SCHEMA tenant_guard TO tenant_guard and SET LOCAL ROLE tenant_guard,
+--   then RESET ROLE and REVOKE CREATE ON SCHEMA tenant_guard FROM
+--   tenant_guard.
 
+BEGIN;
 SET LOCAL lock_timeout = '5s';
 
 CREATE FUNCTION pg_temp.add_website_only_check(
@@ -149,3 +155,5 @@ $function$;
 
 RESET ROLE;
 REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
+
+COMMIT;
