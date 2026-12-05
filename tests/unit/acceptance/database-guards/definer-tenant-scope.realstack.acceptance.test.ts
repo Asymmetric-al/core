@@ -393,6 +393,25 @@ describe.skipIf(!ADMIN_URL)(
           }
         }));
 
+      it.each(["suspended", "closed"])(
+        "names nothing for a %s organization's Site, as admission answers none of its names",
+        (status) =>
+          inTx(db, async () => {
+            const w = await twoOrganizations();
+            const a = await siteWithHome(w.A, "Paused");
+            const before = await read(w.callerA, w.A.tenant, a.site);
+            expect(before.ok, refusal(before)).toBe(true);
+            expect(before.rows, "positive control").toEqual([{ host: a.host }]);
+            await db.query(
+              "UPDATE public.tenants SET status = $2 WHERE id = $1",
+              [w.A.tenant, status],
+            );
+            const after = await read(w.callerA, w.A.tenant, a.site);
+            expect(after.ok, refusal(after)).toBe(true);
+            expect(after.rows).toEqual([]);
+          }),
+      );
+
       it("is a STABLE definer with an empty search path that only authenticated may execute", async () => {
         const { rows } = await db.query(
           `SELECT p.prosecdef, p.provolatile, p.proconfig,
