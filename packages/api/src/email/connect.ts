@@ -24,10 +24,8 @@ import { z } from "zod";
 
 import { extractEmailAddress } from "./address";
 import { encryptResendApiKey } from "./crypto";
-import { recoverInboundReplies } from "./inbound-recovery";
 import {
   disconnectTenantEmailSettings,
-  finishInboundRecovery,
   isTenantEmailSettingsStorageUnavailable,
   readTenantEmailSettings,
   type TenantEmailSettingsRow,
@@ -141,6 +139,16 @@ const RECOVERY_PENDING: DeliverabilityWarning = {
     "Core is checking recent replies. If this notice persists, connect again to retry.",
 };
 
+function warningsForInboundRecovery(
+  status: string | null,
+): DeliverabilityWarning[] {
+  return status === "inbound_recovery_incomplete"
+    ? [RECOVERY_INCOMPLETE]
+    : status === "inbound_recovery_pending"
+      ? [RECOVERY_PENDING]
+      : [];
+}
+
 export async function GET(request: NextRequest) {
   try {
     const ctx = await requireAdminContext(request);
@@ -196,12 +204,9 @@ export async function GET(request: NextRequest) {
       storedSettings.validation_snapshot,
     );
 
-    const recoveryWarnings =
-      storedSettings.last_error === "inbound_recovery_incomplete"
-        ? [RECOVERY_INCOMPLETE]
-        : storedSettings.last_error === "inbound_recovery_pending"
-          ? [RECOVERY_PENDING]
-          : [];
+    const recoveryWarnings = warningsForInboundRecovery(
+      storedSettings.last_error,
+    );
     if (!validationSnapshot) {
       return NextResponse.json(
         {
@@ -283,7 +288,6 @@ export async function POST(request: NextRequest) {
 
     const validationSnapshot = createResendValidationSnapshot(validation);
     let proof: ResendInboundProof | undefined;
-    let verifiedAt: string | null = null;
     let persisted = true;
     let warnings = validationSnapshot.warnings;
 
@@ -306,7 +310,10 @@ export async function POST(request: NextRequest) {
         ),
       });
       proof = inboundProof(settings);
-      verifiedAt = settings.connection_verified_at;
+      warnings = [
+        ...warnings,
+        ...warningsForInboundRecovery(settings.last_error),
+      ];
     } catch (error) {
       if (!isTenantEmailSettingsStorageUnavailable(error)) {
         throw error;
@@ -316,20 +323,6 @@ export async function POST(request: NextRequest) {
       warnings = [...warnings, getStorageUnavailableWarning()];
     }
 
-    if (proof?.status === "proved" && verifiedAt) {
-      let complete = true;
-      try {
-        await recoverInboundReplies(ctx.tenantId, verifiedAt, body.apiKey);
-      } catch {
-        complete = false;
-        warnings = [...warnings, RECOVERY_INCOMPLETE];
-      }
-      try {
-        await finishInboundRecovery(ctx.tenantId, verifiedAt, complete);
-      } catch {
-        if (complete) warnings = [...warnings, RECOVERY_PENDING];
-      }
-    }
     return NextResponse.json(
       {
         success: true,

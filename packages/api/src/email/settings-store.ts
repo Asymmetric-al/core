@@ -1,6 +1,7 @@
 import { getAdminClient } from "@asym/database/supabase/admin";
 import { type ResendValidationSnapshot } from "@asym/email/types";
 
+import { decryptResendApiKey } from "./crypto";
 import { ApiHttpError } from "../shared/http-errors";
 
 import type { StoredTenantEmailKeys } from "./key-rotation";
@@ -229,21 +230,34 @@ export async function upsertTenantEmailSettings(
     throw new ApiHttpError(500, error.message);
   }
 
-  return data as unknown as TenantEmailSettingsRow;
-}
-
-export async function finishInboundRecovery(
-  tenantId: string,
-  verifiedAt: string,
-  complete: boolean,
-) {
-  const { error } = await getAdminSupabaseClient()
-    .from(TENANT_EMAIL_SETTINGS_TABLE)
-    .update({ last_error: complete ? null : "inbound_recovery_incomplete" })
-    .eq("tenant_id", tenantId)
-    .eq("connection_verified_at", verifiedAt);
-  if (error)
-    throw new ApiHttpError(503, "Could not record inbound recovery status.");
+  const saved = data as unknown as TenantEmailSettingsRow;
+  if (!saved.inbound_domain_proven || !saved.connection_verified_at)
+    return saved;
+  let recoveryError: string | null = null;
+  try {
+    const { recoverInboundReplies } = await import("./inbound-recovery");
+    await recoverInboundReplies(
+      supabaseAdmin,
+      saved.tenant_id,
+      saved.connection_verified_at,
+      decryptResendApiKey(input.encryptedApiKey),
+    );
+  } catch {
+    recoveryError = "inbound_recovery_incomplete";
+  }
+  try {
+    const result = await supabaseAdmin
+      .from(TENANT_EMAIL_SETTINGS_TABLE)
+      .update({ last_error: recoveryError })
+      .eq("tenant_id", saved.tenant_id)
+      .eq("connection_verified_at", saved.connection_verified_at)
+      .eq("last_error", "inbound_recovery_pending");
+    if (result.error)
+      return { ...saved, last_error: recoveryError ?? saved.last_error };
+  } catch {
+    return { ...saved, last_error: recoveryError ?? saved.last_error };
+  }
+  return { ...saved, last_error: recoveryError };
 }
 
 export async function disconnectTenantEmailSettings(

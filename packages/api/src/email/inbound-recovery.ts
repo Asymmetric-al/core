@@ -1,4 +1,3 @@
-import { getAdminClient } from "@asym/database/supabase/admin";
 import { listReceivedEmails } from "@asym/email";
 
 import {
@@ -7,16 +6,17 @@ import {
 } from "./inbound-delivery";
 import { isRecord } from "../shared/json-coerce";
 
+import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
+
 const MAX_MESSAGES = 25;
 const LOOKBACK_MS = 7 * 24 * 60 * 60 * 1000;
 
 export async function recoverInboundReplies(
+  client: AdminSupabaseClient,
   tenantId: string,
   verifiedAt: string,
   apiKey: string,
 ) {
-  const { client } = getAdminClient();
-  if (!client) throw new Error("Inbound storage unavailable");
   const messages = await listReceivedEmails(apiKey, MAX_MESSAGES);
   const cutoff = Date.now() - LOOKBACK_MS;
   let incomplete = false;
@@ -46,9 +46,9 @@ export async function recoverInboundReplies(
       );
       if (error || !isRecord(data))
         throw new Error("Inbound store unavailable");
-      if (data?.skipped === true) continue;
+      if (data.skipped === true) continue;
       if (
-        data?.stored !== true ||
+        data.stored !== true ||
         data.tenant_id !== tenantId ||
         typeof data.id !== "string"
       ) {

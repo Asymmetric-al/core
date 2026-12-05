@@ -1,13 +1,10 @@
-import { mailClient } from "./gateway";
 import { EMAIL_INBOUND_PROCESS_EVENT } from "../workflows/events";
 import { requestWorkflowDispatch } from "../workflows/ledger";
 
-import type { getAdminClient } from "@asym/database/supabase/admin";
-
-type AdminClient = NonNullable<ReturnType<typeof getAdminClient>["client"]>;
+import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 
 export function storeInboundMessage(
-  client: AdminClient,
+  client: AdminSupabaseClient,
   envelope: {
     id: string;
     from: string | null;
@@ -24,7 +21,7 @@ export function storeInboundMessage(
     recovery?: { tenantId: string; verifiedAt: string };
   },
 ) {
-  return mailClient(client).rpc("mail_inbound_store", {
+  return client.rpc("mail_inbound_store", {
     p_message: {
       resend_email_id: envelope.id,
       event_id: event.id,
@@ -43,7 +40,7 @@ export function storeInboundMessage(
 }
 
 export function dispatchInboundMessage(
-  client: AdminClient,
+  client: AdminSupabaseClient,
   tenantId: string,
   rowId: string,
   emailId: string,
