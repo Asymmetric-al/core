@@ -64,7 +64,10 @@ import {
 } from "./wp8b-3-p3-harness";
 import { recoveryMail } from "../../../../packages/api/src/auth/auth-mail";
 import { isBareMailbox } from "../../../../packages/api/src/email/address";
-import { suppressionKey } from "../../../../packages/api/src/email/consent";
+import {
+  evaluateEmailConsentRecord,
+  suppressionKey,
+} from "../../../../packages/api/src/email/consent";
 import { encryptResendApiKey } from "../../../../packages/api/src/email/crypto";
 import { POST } from "../../../../packages/api/src/email/webhooks/resend";
 import { sendStagedGiftReceipt } from "../../../../packages/api/src/giving/receipts";
@@ -462,6 +465,39 @@ describe.skipIf(!ADMIN_URL)(
           await db.end();
         }
       }
+    });
+
+    it("a sendable receipt stops before the provider when the database returns no suppression key", async () => {
+      const s = await side("MissingKey");
+      const client = serviceClient(ADMIN_URL);
+      const p = provider();
+      const noKey = {
+        ...client,
+        rpc: (name: string, args: Record<string, unknown>) =>
+          client.rpc(
+            name,
+            name === "mail_suppression_key" ? { raw: null } : args,
+          ),
+      };
+      await expect(
+        sendStagedGiftReceipt({
+          supabaseAdmin: client as never,
+          tenantId: s.tenant,
+          stagedGiftId: s.gift,
+          mail: {
+            ...mailDeps(ADMIN_URL, p.send),
+            evaluateConsent: (request) =>
+              evaluateEmailConsentRecord({
+                ...request,
+                supabaseAdmin: noKey as never,
+                messageType: "transactional",
+                hardSuppressionsOnly: true,
+              }),
+          },
+        }),
+      ).rejects.toThrow("the address has no key");
+      expect(p.calls).toHaveLength(0);
+      expect(await recordsOf(db, s.tenant)).toEqual([]);
     });
 
     it("a clicked recovery link: the event row keeps only its type, time, event id and message id, no hold keeps the link, the older build's call keeps none of it, and its direct insert and update are refused", async () => {

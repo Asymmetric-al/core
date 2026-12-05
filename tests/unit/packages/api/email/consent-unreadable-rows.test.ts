@@ -7,7 +7,7 @@ type Answers = Partial<Record<"donors" | "email_suppressions", unknown>>;
 function database(answers: Answers) {
   return {
     rpc: async (name: string, args: Record<string, unknown>) => {
-      if (name === "normalize_email") {
+      if (name === "normalize_email" || name === "mail_suppression_key") {
         return { data: String(args.raw).trim().toLowerCase(), error: null };
       }
       if (name === "login_ids_at_address") return { data: [], error: null };

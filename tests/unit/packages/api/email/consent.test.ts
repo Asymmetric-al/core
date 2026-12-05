@@ -19,7 +19,7 @@ function buildClient(handlers: Record<string, () => TableResult>) {
 
   const client = {
     rpc: vi.fn(async (name: string, args: { raw?: unknown }) =>
-      name === "normalize_email"
+      name === "normalize_email" || name === "mail_suppression_key"
         ? { data: String(args.raw).trim().toLowerCase(), error: null }
         : { data: null, error: { message: `unexpected ${name}` } },
     ),

@@ -24,8 +24,11 @@ function suppressionsTable(
   const client = {
     rpc: async (name: string, args: { raw: string }) => {
       calls.push(["rpc", name, args.raw]);
-      return name === "normalize_email" && !keyError
-        ? { data: keyOf(args.raw), error: null }
+      return name === "mail_suppression_key" && !keyError
+        ? {
+            data: keyOf(args.raw.match(/<([^<>]*)>\s*$/)?.[1] ?? args.raw),
+            error: null,
+          }
         : { data: null, error: keyError ?? { message: `unexpected ${name}` } };
     },
     from(table: string) {
@@ -183,7 +186,10 @@ describe("AL-2681 P3b-2b fix 3: the suppression read asks for exactly the key ev
 describe("AL-2681 P3b-2a fix 4: a suppression read that answers no list refuses", () => {
   const answering = (data: unknown) => ({
     rpc: async (name: string, args: Record<string, unknown>) => ({
-      data: name === "normalize_email" ? String(args.raw).toLowerCase() : [],
+      data:
+        name === "normalize_email" || name === "mail_suppression_key"
+          ? String(args.raw).toLowerCase()
+          : [],
       error: null,
     }),
     from(table: string) {

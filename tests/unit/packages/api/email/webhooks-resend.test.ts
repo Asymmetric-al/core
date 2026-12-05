@@ -923,7 +923,7 @@ describe("api/email/webhooks/resend", () => {
       p_event: expect.objectContaining({
         message_id: "msg_record",
         type: "email.delivered",
-        recipients: ["donor@example.com"],
+        recipients: ["Donor <Donor@Example.com>"],
       }),
     });
     const sent = (

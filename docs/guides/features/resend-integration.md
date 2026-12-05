@@ -295,8 +295,9 @@ Rationale: a transactional receipt is not stopped by a _marketing_ opt-out
 or a spam complaint always stops it — the last two also protect deliverability
 and honor Resend's terms. Because one address can carry both an `unsubscribe`
 and a `bounce`, the gate reads **all** suppression rows for the address, not
-just one. It reads them by the address's normal form, which it asks
-`public.normalize_email` for: the form every suppression is stored in.
+just one. PostgreSQL derives the suppression key from the original recipient field with
+`public.mail_suppression_key`. The webhook, row trigger, migration and consent
+lookup use that same function. A missing key stops the send before the provider call.
 
 ### Fail-closed
 

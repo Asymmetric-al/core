@@ -74,7 +74,7 @@
 --       WHERE l.error_code IN ('email.bounced', 'email.complained', 'email.suppressed')
 --         AND l.error_message IS DISTINCT FROM private.mail_reason_tokens(l.error_message)) AS event_errors,
 --     (SELECT pg_catalog.count(*) FROM public.email_suppressions AS s
---       WHERE s.email IS DISTINCT FROM public.normalize_email(private.mail_bare_address(s.email))) AS suppressions,
+--       WHERE s.email IS DISTINCT FROM public.mail_suppression_key(s.email)) AS suppressions,
 --     (SELECT pg_catalog.count(*) FROM public.email_suppressions AS s
 --       WHERE s.reason IS DISTINCT FROM private.mail_reason_tokens(s.reason)) AS suppression_reasons;
 --
@@ -272,7 +272,7 @@ BEGIN
         SELECT s.id
           FROM public.email_suppressions AS s
          WHERE (v_last IS NULL OR s.id > v_last)
-           AND (s.email IS DISTINCT FROM public.normalize_email(private.mail_bare_address(s.email))
+           AND (s.email IS DISTINCT FROM public.mail_suppression_key(s.email)
              OR s.reason IS DISTINCT FROM private.mail_reason_tokens(s.reason))
          ORDER BY s.id
          LIMIT v_rows
@@ -292,7 +292,7 @@ BEGIN
            FOR UPDATE SKIP LOCKED
       LOOP
         v_done := v_done + 1;
-        v_key := public.normalize_email(private.mail_bare_address(v_suppression.email));
+        v_key := public.mail_suppression_key(v_suppression.email);
         IF v_key IS NULL THEN
           UPDATE public.email_suppressions AS s
              SET reason = private.mail_reason_tokens(s.reason)

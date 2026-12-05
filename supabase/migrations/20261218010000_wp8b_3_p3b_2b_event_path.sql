@@ -25,8 +25,12 @@
 -- 3. private.mail_reason_tokens(text) keeps only the provider's bounce types
 --    and sub-types and the SMTP codes of a text, or answers NULL.
 --    private.mail_bare_address(text) reads one bare mailbox from a
---    header-style address as the TypeScript extractEmailAddress does, or
---    answers NULL.
+--    header-style address while keeping the original case, or answers NULL.
+--    public.mail_suppression_key(text) is the service-only key function.
+--    It asks public.normalize_email for the normal form and preserves a spelling
+--    the older ILIKE reader can still find when case conversion differs. For
+--    addresses with an asterisk that reader also compares at English accent
+--    strength, the comparison supplied by private.mail_legacy_star.
 -- 4. Row triggers:
 --    - email_events_keep_no_address (as its owner), before every insert and
 --      update of public.email_events, whose recipient_email may now be
@@ -39,7 +43,7 @@
 --      tokens.
 --    - email_suppressions_normal_form (as its owner), before an insert or a
 --      change of email or reason: the address becomes
---      public.normalize_email of its bare address, refused (22023) when none
+--      public.mail_suppression_key of the original field, refused (22023) when none
 --      can be read; the reason keeps its tokens.
 --    - email_inbound_messages_keep_organization (as the caller, so that it
 --      sees the caller), before an update of tenant_id: a change of
@@ -129,6 +133,8 @@
 -- public.mail_delivery_sweep(integer, text, text) with their bodies from
 -- 20261211010000_wp8b_3_p3_mail_gateway.sql, unchanged and SECURITY
 -- INVOKER, each followed by its REVOKE and GRANT lines from that file; then
+--   DROP FUNCTION public.mail_suppression_key(text);
+--   DROP COLLATION private.mail_legacy_star;
 --   DROP FUNCTION private.mail_bare_address(text);
 --   DROP FUNCTION private.mail_reason_tokens(text);
 --   ALTER TABLE public.tenant_email_settings
@@ -257,18 +263,17 @@ AS $$
   SELECT CASE
     WHEN c.candidate = '' THEN NULL
     WHEN c.candidate ~ '[][[:space:]\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000\uFEFF[:cntrl:]\u0080-\u009F\u00AD\u0600-\u0605\u061C\u06DD\u070F\u0890\u0891\u08E2\u180E\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u206F\uFEFF\uFFF9-\uFFFB\U000110BD\U000110CD\U00013430-\U0001343F\U0001BCA0-\U0001BCA3\U0001D173-\U0001D17A\U000E0001\U000E0020-\U000E007F\u3002<>()\\,;:"[]' THEN NULL
-    WHEN c.candidate IS NOT NFKC NORMALIZED THEN NULL
-    WHEN c.candidate !~ '^[^@]+@[a-z0-9-]+(\.[a-z0-9-]+)+$' THEN NULL
+    WHEN c.candidate !~ '^[^@]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$' THEN NULL
     ELSE c.candidate
   END
   FROM (
-    SELECT pg_catalog.lower(pg_catalog.regexp_replace(
+    SELECT pg_catalog.regexp_replace(
       COALESCE(
         pg_catalog.substring(t.trimmed, '<([^<>]*)>$'),
         t.trimmed
       ),
       '^[[:space:]\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000\uFEFF]+|[[:space:]\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000\uFEFF]+$', '', 'g'
-    )) AS candidate
+    ) AS candidate
     FROM (
       SELECT pg_catalog.regexp_replace(
         p_value, '^[[:space:]\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000\uFEFF]+|[[:space:]\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000\uFEFF]+$', '', 'g'
@@ -280,6 +285,51 @@ $$;
 ALTER FUNCTION private.mail_bare_address(TEXT) OWNER TO postgres;
 REVOKE ALL ON FUNCTION private.mail_bare_address(TEXT) FROM PUBLIC, anon, authenticated, service_role;
 
+CREATE COLLATION private.mail_legacy_star (
+  provider = icu, locale = 'en-u-ks-level2', deterministic = false
+);
+
+CREATE FUNCTION public.mail_suppression_key(raw TEXT)
+RETURNS TEXT
+LANGUAGE plpgsql
+IMMUTABLE
+STRICT
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_bare TEXT := private.mail_bare_address(raw);
+  v_normal TEXT := public.normalize_email(v_bare);
+  v_folded TEXT := pg_catalog.lower(v_bare);
+BEGIN
+  IF v_bare IS NULL THEN
+    RETURN NULL;
+  END IF;
+  IF pg_catalog.strpos(v_normal, '*') > 0 THEN
+    -- The older reader also compares starred mailboxes at English accent strength.
+    SELECT pg_catalog.string_agg(
+             CASE WHEN c.ch COLLATE private.mail_legacy_star = '*' THEN '*'
+                  WHEN c.ch COLLATE private.mail_legacy_star = pg_catalog.lower(c.ch)
+                    THEN pg_catalog.lower(c.ch)
+                  ELSE c.ch END, '' ORDER BY c.n
+           ) INTO v_folded
+      FROM pg_catalog.regexp_split_to_table(v_bare, '') WITH ORDINALITY AS c(ch, n);
+  END IF;
+  IF v_normal = v_folded THEN
+    RETURN v_normal;
+  END IF;
+  -- ILIKE keeps canonically decomposed lowercase text distinct on the old reader.
+  IF v_bare IS NFKC NORMALIZED OR normalize(v_folded, NFC) = normalize(v_folded, NFKC) THEN
+    RETURN v_folded;
+  END IF;
+  RETURN NULL;
+END;
+$$;
+
+ALTER FUNCTION public.mail_suppression_key(TEXT) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.mail_suppression_key(TEXT) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.mail_suppression_key(TEXT) TO service_role;
+
 CREATE FUNCTION private.email_suppressions_normal_form()
 RETURNS TRIGGER
 LANGUAGE plpgsql
@@ -289,7 +339,7 @@ SET search_path = ''
 AS $$
 BEGIN
   IF TG_OP = 'INSERT' OR NEW.email IS DISTINCT FROM OLD.email THEN
-    NEW.email := public.normalize_email(private.mail_bare_address(NEW.email));
+    NEW.email := public.mail_suppression_key(NEW.email);
     IF NEW.email IS NULL THEN
       RAISE EXCEPTION 'mail_suppression_address_invalid'
         USING ERRCODE = '22023';
@@ -481,11 +531,11 @@ BEGIN
   END;
 
   IF v_suppression_type IS NOT NULL THEN
-    IF v_row.recipient_count = 1
-       AND pg_catalog.cardinality(v_recipients) = 1 THEN
-      v_suppressed_address := public.normalize_email(
-        private.mail_bare_address(v_recipients[1])
-      );
+    IF v_row.recipient_count = 1 THEN
+      SELECT CASE WHEN pg_catalog.count(DISTINCT k.key) = 1 THEN pg_catalog.min(k.key) END
+        INTO v_suppressed_address
+        FROM pg_catalog.unnest(v_recipients) AS r(address)
+        CROSS JOIN LATERAL (SELECT public.mail_suppression_key(r.address) AS key) AS k;
     END IF;
     IF v_suppressed_address IS NOT NULL THEN
       INSERT INTO public.email_suppressions (

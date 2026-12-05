@@ -35,7 +35,7 @@
  * is treated as marketing (the stricter policy).
  */
 
-import { extractEmailAddress, withoutAddress } from "./address";
+import { withoutAddress } from "./address";
 import { asString, isRecord } from "../shared/json-coerce";
 import { findOwnDonor } from "../shared/queries";
 
@@ -249,8 +249,8 @@ export async function suppressionKey(
   supabaseAdmin: SupabaseAdminClient,
   email: string,
 ): Promise<string> {
-  const { data, error } = await supabaseAdmin.rpc("normalize_email", {
-    raw: extractEmailAddress(email) ?? email.trim(),
+  const { data, error } = await supabaseAdmin.rpc("mail_suppression_key", {
+    raw: email,
   });
   if (error) {
     throw new Error(
@@ -275,9 +275,9 @@ export async function suppressionKey(
 async function loadSuppressions(input: {
   supabaseAdmin: SupabaseAdminClient;
   tenantId: string;
-  normalizedEmail: string;
+  email: string;
 }): Promise<Array<{ id: string | null; type: string }>> {
-  const key = await suppressionKey(input.supabaseAdmin, input.normalizedEmail);
+  const key = await suppressionKey(input.supabaseAdmin, input.email);
   const { data, error } = await input.supabaseAdmin
     .from("email_suppressions")
     .select("id, suppression_type")
@@ -359,7 +359,7 @@ export async function evaluateEmailConsentRecord(
     loadSuppressions({
       supabaseAdmin: input.supabaseAdmin,
       tenantId: input.tenantId,
-      normalizedEmail,
+      email: input.email,
     }),
   ]);
   const record = (

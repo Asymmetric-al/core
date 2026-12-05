@@ -4,6 +4,7 @@
 | ---------------------------------------------------- | -------- | ---------------------------------- |
 | `public.mail_delivery_apply_event(jsonb)`            | DEFINER  | `postgres` (owner), `service_role` |
 | `public.mail_delivery_sweep(integer, text, text)`    | DEFINER  | `postgres` (owner), `service_role` |
+| `public.mail_suppression_key(text)`                  | DEFINER  | `postgres` (owner), `service_role` |
 | `public.mail_inbound_store(jsonb)`                   | DEFINER  | `postgres` (owner), `service_role` |
 | `private.mail_reason_tokens(text)`                   | INVOKER  | `postgres` (owner)                 |
 | `private.mail_bare_address(text)`                    | INVOKER  | `postgres` (owner)                 |
