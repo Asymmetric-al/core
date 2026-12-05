@@ -200,10 +200,31 @@ describe.skipIf(!ADMIN_URL)(
       ).rows.map((r) => r.details) as Row[];
     }
 
-    async function pausedRun(w: pg.Client, giftId: string, sqlstate = "P0001") {
+    async function cancelBlockedPost(w: pg.Client, id: string) {
+      const pid = await pidOf(w);
+      await prepare(w, id, "40001", false);
+      const run = launch(w, AUTO_POST, [id]);
+      const wait = async () =>
+        (
+          await db.query(
+            "SELECT waitstart::text FROM pg_locks WHERE pid = $1 AND NOT granted",
+            [pid],
+          )
+        ).rows[0]?.waitstart;
+      let first: string | undefined;
+      await vi.waitFor(async () => {
+        first = await wait();
+        expect(first).toBeTruthy();
+      });
+      await db.query("SELECT pg_cancel_backend($1)", [pid]);
+      await vi.waitFor(async () => expect(await wait()).not.toBe(first));
+      return { run };
+    }
+
+    async function pausedRun(w: pg.Client, giftId: string) {
       const worker = await pidOf(w);
       await db.query("SELECT pg_advisory_lock($1)", [PAUSE_KEY]);
-      await prepare(w, giftId, sqlstate, true);
+      await prepare(w, giftId, "P0001", true);
       const run = launch(w, AUTO_POST, [giftId]);
       expect(await blockedBy(db, worker)).toBe(true);
       return { worker, run };
@@ -346,16 +367,13 @@ describe.skipIf(!ADMIN_URL)(
           const before = await failuresOf(id);
           expect(before).toHaveLength(prior);
           const gift = await giftOf(db, donation);
-          const { run } = await pausedRun(w, id, "40001");
-          const other = await pidOf(s);
-          const suspended = launch(
-            s,
+          await s.query("BEGIN");
+          await s.query(
             "UPDATE public.tenants SET status = 'suspended' WHERE id = $1",
             [fx.A.tenant],
           );
-          expect(await blockedBy(db, other)).toBe(true);
-          await db.query("SELECT pg_advisory_unlock($1)", [PAUSE_KEY]);
-          expect(said(await suspended)).toBe("committed");
+          const { run } = await cancelBlockedPost(w, id);
+          await s.query("COMMIT");
           expect(await finish(w, run)).toMatchObject({
             outcome: "refused",
             refusal: "organization_inactive",
