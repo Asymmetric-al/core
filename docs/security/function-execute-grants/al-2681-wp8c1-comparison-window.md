@@ -13,7 +13,9 @@ between passes; the guard gets `UPDATE` of that column alone. The comparison
 stores a page's `created_gte` when the page starts a pass, keeps the stored
 bound while the pass goes on (a pass that has none takes the page's), refuses
 a page of the pass listed from another bound (`22023
-comparison_window_changed`) and clears the bound with the cursor when the pass
+comparison_window_changed`) or continued from a cursor it does not hold
+(`22023 comparison_cursor_changed`, for a page that names its
+`starting_after`), and clears the bound with the cursor when the pass
 completes. Every reconcile answer that carries the cursor also carries
 `payments_window_from`. The public wrappers are not replaced. No other grant
 changes.

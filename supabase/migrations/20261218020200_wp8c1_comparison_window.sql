@@ -23,16 +23,24 @@
 --    (no cursor stored), the stored bound when it continues a pass that has
 --    one, and the page's bound when it continues a pass that has none. A page
 --    of a pass whose bound is stored that was listed from another bound is
---    refused (22023 comparison_window_changed) with nothing written. The page
---    that completes the pass clears the cursor and the bound and stamps
---    payments_compared_at. Everything else is as before.
+--    refused (22023 comparison_window_changed) with nothing written. A page
+--    may also name starting_after, the cursor it continued from (null when
+--    it starts the pass); one that names it is taken only when it equals the
+--    stored cursor, and otherwise is refused (22023
+--    comparison_cursor_changed) with nothing written, so two ticks at once,
+--    or two builds, can neither move the cursor back nor complete a pass
+--    twice; a starting_after that is present and is neither null nor a
+--    PaymentIntent makes the page malformed. The page that completes the
+--    pass clears the cursor and the bound and stamps payments_compared_at.
+--    Everything else is as before.
 -- 3. tenant_guard.reconcile_payment_account(tenant, account, snapshot) is
 --    replaced with the same signature, owner, security and grantees: every
 --    answer that carries payments_cursor also carries payments_window_from,
 --    the stored bound in whole seconds since the epoch, or null.
 --
--- A build from before this file sends pages with no created_gte. They are
--- compared as before: a pass such a page starts stores no bound, and a pass it
+-- A build from before this file sends pages with no created_gte and no
+-- starting_after. They are compared as before, with no check of where they
+-- started: a pass such a page starts stores no bound, and a pass it
 -- continues keeps the bound it has. That build never reads
 -- payments_window_from and passes over the extra key in reconcile's answers.
 -- A pass it began (a cursor with no bound) is resumed by the newer build from
@@ -365,10 +373,21 @@ BEGIN
       AND (pg_catalog.jsonb_typeof(p_page -> 'created_gte') IS NULL
            OR pg_catalog.jsonb_typeof(p_page -> 'created_gte') = 'null'
            OR (pg_catalog.jsonb_typeof(p_page -> 'created_gte') = 'number'
-               AND (p_page ->> 'created_gte') ~ '^(0|[1-9][0-9]{0,10})$'))) IS NOT TRUE THEN
+               AND (p_page ->> 'created_gte') ~ '^(0|[1-9][0-9]{0,10})$'))
+      AND (pg_catalog.jsonb_typeof(p_page -> 'starting_after') IS NULL
+           OR pg_catalog.jsonb_typeof(p_page -> 'starting_after') = 'null'
+           OR (pg_catalog.jsonb_typeof(p_page -> 'starting_after') = 'string'
+               AND (p_page ->> 'starting_after') ~ '^pi_[A-Za-z0-9]+$'))) IS NOT TRUE THEN
     RAISE EXCEPTION 'comparison_page_malformed'
       USING ERRCODE = '22023',
-            DETAIL = 'A page holds at most 100 payments, a complete flag and a cursor that is null or a PaymentIntent; a page that is not complete names its cursor; every page says when it was listed; a page that names the bound it was listed from names whole seconds.';
+            DETAIL = 'A page holds at most 100 payments, a complete flag and a cursor that is null or a PaymentIntent; a page that is not complete names its cursor; every page says when it was listed; a page that names the bound it was listed from names whole seconds; a page that names the cursor it continued from names null or a PaymentIntent.';
+  END IF;
+
+  IF pg_catalog.jsonb_typeof(p_page -> 'starting_after') IS NOT NULL
+     AND (p_page ->> 'starting_after') IS DISTINCT FROM v_account.payments_cursor THEN
+    RAISE EXCEPTION 'comparison_cursor_changed'
+      USING ERRCODE = '22023',
+            DETAIL = 'A page continues a pass only from the cursor this database holds for it.';
   END IF;
 
   v_page_from := CASE

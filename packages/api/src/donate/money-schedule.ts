@@ -367,6 +367,7 @@ export async function runMoneySchedule(
           next_cursor: complete ? null : last,
           listed_at: listedAt,
           created_gte: createdGte,
+          starting_after: cursor,
         },
       });
       if (compared.error)
