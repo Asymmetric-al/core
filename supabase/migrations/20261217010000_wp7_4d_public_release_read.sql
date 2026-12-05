@@ -1,5 +1,5 @@
--- WP7 piece 4d (AL-2680): the public page's one body read, and a release
--- body that never changes.
+-- WP7 piece 4d (AL-2680): the public page's one body read, a release body
+-- that never changes, and the Site's live name for "View live page".
 --
 -- 1. public.read_public_release(p_host, p_path, p_release_id): the body of
 --    the release that public.admit_public_request answers for that name and
@@ -26,13 +26,21 @@
 --    floor exception follows. Table grants do not change. The step updates
 --    the five baseline rows the chain seeded (20261202011000) and stops if
 --    any is not as the manifest records it.
+-- 4. public.web_studio_site_live_host(p_tenant_id, p_site_id): the Site's
+--    primary name while the Site is active and that name is an active
+--    website name, the name checkout's way back already links
+--    (public.checkout_giving_config), so Web Studio's "View live page" opens
+--    the live page there and not on Core's own donor name, where no release
+--    is served. Only the caller's own organization, and only a Web Studio
+--    editor, as public.web_studio_publish_hosts. authenticated alone may
+--    execute it.
 --
 -- Locks: CREATE FUNCTION (catalog only); CREATE TRIGGER takes SHARE ROW
 -- EXCLUSIVE on public.site_releases, which waits for running writes and
 -- blocks publishes for the moment the trigger is added, within the 5s
 -- lock_timeout; the field-policy step updates five rows of
 -- public.field_policies (ROW EXCLUSIVE).
--- The function is callable by anyone with the publishable key from the
+-- The body read is callable by anyone with the publishable key from the
 -- moment this migration commits, whatever PUBLIC_RELEASES_ENABLED says; the
 -- reload after COMMIT makes the Data API see it at once.
 --
@@ -41,6 +49,7 @@
 --    see a page path on an organization's name answer 404 with no read.
 -- 2. The drops, by hand, in one transaction (BEGIN; SET LOCAL lock_timeout
 --    = '5s'; ... COMMIT; then SELECT pg_notify('pgrst', 'reload schema');):
+--   DROP FUNCTION public.web_studio_site_live_host(uuid, uuid);
 --   DROP FUNCTION public.read_public_release(text, text, uuid);
 --   DROP TRIGGER site_releases_immutable ON public.site_releases;
 --   DROP FUNCTION private.refuse_site_release_change();
@@ -109,6 +118,29 @@ REVOKE ALL ON FUNCTION private.refuse_site_release_change()
 CREATE TRIGGER site_releases_immutable
   BEFORE UPDATE ON public.site_releases
   FOR EACH ROW EXECUTE FUNCTION private.refuse_site_release_change();
+
+CREATE FUNCTION public.web_studio_site_live_host(p_tenant_id uuid, p_site_id uuid)
+RETURNS TABLE (host text)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
+  SELECT s.primary_domain
+    FROM public.sites AS s
+    JOIN public.site_domains AS d
+      ON d.tenant_id = s.tenant_id
+     AND d.site_id = s.id
+     AND d.host = s.primary_domain
+     AND d.state = 'active'
+     AND 'website' = ANY (d.surfaces)
+   WHERE s.tenant_id = p_tenant_id
+     AND s.id = p_site_id
+     AND s.status = 'active'
+     AND p_tenant_id = authz.current_tenant_id()
+     AND authz.assignment_holds('web_studio.edit');
+$$;
+ALTER FUNCTION public.web_studio_site_live_host(uuid, uuid) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.web_studio_site_live_host(uuid, uuid)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.web_studio_site_live_host(uuid, uuid)
+  TO authenticated;
 
 DO $policy$
 DECLARE
