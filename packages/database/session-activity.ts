@@ -1,3 +1,7 @@
+export const STAFF_ACTIVITY_PATH = "/api/auth/activity";
+
+export const STAFF_ACTIVITY_HEADER = "x-asym-activity";
+
 export const BACKGROUND_REQUEST_HEADER = "x-asym-background";
 
 export function isBackgroundRequest(request: Request): boolean {

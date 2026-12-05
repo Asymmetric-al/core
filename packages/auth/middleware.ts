@@ -1,4 +1,3 @@
-import { isBackgroundRequest } from "@asym/database/session-activity";
 import {
   isSessionCookieName,
   sessionCookieClient,
@@ -54,7 +53,11 @@ import {
   matchesProtectedPrefix,
 } from "./route-matching";
 import { readBearerStaffSession } from "./staff-bearer-session";
-import { isCoreSessionHost, staffSessionRefusal } from "./staff-session";
+import {
+  isActivitySignal,
+  isCoreSessionHost,
+  staffSessionRefusal,
+} from "./staff-session";
 import {
   CHOOSER_PATH,
   isOutsideTenantSegment,
@@ -466,7 +469,7 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
       const state = await readBearerStaffSession(
         bearer,
         null,
-        !isBackgroundRequest(request),
+        isActivitySignal(request, pathname),
       );
       if (state.state !== "active" && state.state !== "unrestricted") {
         const status = state.state === "unavailable" ? 503 : 401;
@@ -616,6 +619,7 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
       const refusal = await staffSessionRefusal(request, supabase, {
         api: Boolean(isApi || isWebStudioPath(pathname) || isEve),
         policy,
+        touch: isActivitySignal(request, pathname),
         endSession: () => supabase.auth.signOut({ scope: "local" }),
       });
       if (refusal) return refusal;

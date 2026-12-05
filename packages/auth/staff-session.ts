@@ -1,4 +1,7 @@
-import { isBackgroundRequest } from "@asym/database/session-activity";
+import {
+  STAFF_ACTIVITY_HEADER,
+  STAFF_ACTIVITY_PATH,
+} from "@asym/database/session-activity";
 import {
   isLoopbackHost,
   SESSION_CACHE_HEADERS,
@@ -8,6 +11,7 @@ import {
 import { NextResponse, type NextRequest } from "next/server";
 
 import { isCoreName } from "./core-names";
+import { requestOrigin } from "./request-headers";
 
 interface Rpc {
   rpc(
@@ -25,15 +29,29 @@ export type StaffSessionState =
       proof: string | null;
     };
 
+export function isActivitySignal(request: Request, pathname: string): boolean {
+  if (request.method !== "POST" || pathname !== STAFF_ACTIVITY_PATH)
+    return false;
+  const { headers } = request;
+  if (headers.get(STAFF_ACTIVITY_HEADER) !== "1") return false;
+  const expected = requestOrigin(request);
+  if (!expected) return false;
+  const origin = headers.get("origin");
+  const site = headers.get("sec-fetch-site");
+  if (site !== null)
+    return site === "same-origin" && (origin === null || origin === expected);
+  return origin === expected;
+}
+
 export async function readStaffSession(
   client: Rpc,
   tenantId: string | null,
-  touch = true,
+  touch = false,
 ): Promise<StaffSessionState> {
   try {
     const { data, error } = await client.rpc("check_staff_session", {
       p_tenant_id: tenantId,
-      ...(touch ? {} : { p_touch: false }),
+      p_touch: touch,
     });
     if (!error && data && typeof data === "object" && "state" in data) {
       if (
@@ -90,14 +108,11 @@ export async function staffSessionRefusal(
   options: {
     api: boolean;
     policy: SessionCookiePolicy;
+    touch: boolean;
     endSession?: () => Promise<unknown>;
   },
 ): Promise<NextResponse | null> {
-  const decision = await readStaffSession(
-    client,
-    null,
-    !isBackgroundRequest(request),
-  );
+  const decision = await readStaffSession(client, null, options.touch);
   if (decision.state === "active" || decision.state === "unrestricted")
     return null;
   if (decision.state === "unavailable")
