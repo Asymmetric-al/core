@@ -115,6 +115,44 @@ describe("the staff session leaf's markings (item 6)", () => {
     ).toEqual([]);
   });
 
+  it("reads auth.uid() as parallel safe, its unsafe mark being only Supabase's default, and no other function", () => {
+    const l = leaf(STABLE_SAFE);
+    const supabase = (name: string) => ({
+      function: name,
+      volatility: "s",
+      parallel: "u",
+    });
+    const reader = (name: string, callee: string): Entry => ({
+      function: name,
+      leaf: false,
+      ...STABLE_SAFE,
+      calls: [
+        { function: l.function, volatility: "s", parallel: "s" },
+        supabase(callee),
+      ],
+    });
+    expect(
+      problems([
+        l,
+        reader("authz.caller_tenant_ids()", "auth.uid()"),
+        reader("authz.caller_claims()", "auth.jwt()"),
+        reader("authz.caller_role()", "auth.uid(p_user uuid)"),
+      ]),
+    ).toEqual([
+      "STAFF_SESSION_PARALLEL_SAFER authz.caller_claims()",
+      "STAFF_SESSION_PARALLEL_SAFER authz.caller_role()",
+    ]);
+    expect(
+      problems([
+        l,
+        {
+          ...reader("authz.caller_tenant_ids()", "auth.uid()"),
+          calls: [{ function: "auth.uid()", volatility: "v", parallel: "u" }],
+        },
+      ]),
+    ).toEqual(["STAFF_SESSION_MARKED_STRICTER authz.caller_tenant_ids()"]);
+  });
+
   it("fails when the leaf is missing", () => {
     expect(problems([])).toEqual([`STAFF_SESSION_LEAF_MISSING ${LEAF}`]);
   });
