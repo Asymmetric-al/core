@@ -4,7 +4,15 @@ import { readFileSync } from "node:fs";
 import { createServer, type AddressInfo } from "node:net";
 import { fileURLToPath } from "node:url";
 
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import type { BrowserContext, Page } from "@playwright/test";
 
@@ -73,17 +81,39 @@ function unsignedToken(claims: Record<string, unknown>): string {
     .join(".");
 }
 
-async function checkStaffSession(token: string, tenant: string | null) {
+async function checkStaffSession(
+  token: string,
+  tenant: string | null,
+  touch?: boolean,
+) {
   const response = await fetch(`${base}/rest/v1/rpc/check_staff_session`, {
     method: "POST",
     headers: {
       authorization: `Bearer ${token}`,
       "content-type": "application/json",
     },
-    body: JSON.stringify({ p_tenant_id: tenant }),
+    body: JSON.stringify(
+      touch === undefined
+        ? { p_tenant_id: tenant }
+        : { p_tenant_id: tenant, p_touch: touch },
+    ),
   });
   return { status: response.status, body: (await response.json()) as unknown };
 }
+
+async function control(path: string, body?: object) {
+  const response = await fetch(`${base}${path}`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  return { status: response.status, body: (await response.json()) as unknown };
+}
+
+const deadlines = {
+  idle_ends_at: expect.any(String),
+  ends_at: expect.any(String),
+};
 
 async function token(grant: "password" | "refresh_token", body: object) {
   const response = await fetch(`${base}/auth/v1/token?grant_type=${grant}`, {
@@ -138,6 +168,7 @@ describe("the Supabase stub answers the staff session check as the database does
         user_id: TWO_TENANTS,
         session_id: sessionId,
         proof: null,
+        ...deadlines,
       },
     };
     expect(await checkStaffSession(session.access_token, null)).toEqual(active);
@@ -193,6 +224,7 @@ describe("the Supabase stub answers the staff session check as the database does
           user_id: TWO_TENANTS,
           session_id: claimsOf(minted).session_id,
           proof: null,
+          ...deadlines,
         },
       });
 
@@ -211,5 +243,104 @@ describe("the Supabase stub answers the staff session check as the database does
       vi.unstubAllEnvs();
       vi.resetModules();
     }
+  });
+});
+
+describe("the stub keeps each staff session's last activity, on a clock of its own", () => {
+  const T0 = Date.parse("2026-12-05T09:00:00.000Z");
+  const MINUTE = 60_000;
+  const at = (ms: number) => new Date(T0 + ms).toISOString();
+  const advance = (ms: number) => control("/__stub/clock", { advanceMs: ms });
+
+  beforeEach(async () => {
+    expect((await control("/__stub/reset")).status).toBe(200);
+    expect(await control("/__stub/clock", { at: at(0) })).toEqual({
+      status: 200,
+      body: { now: at(0) },
+    });
+  });
+  afterAll(async () => {
+    await control("/__stub/reset");
+  });
+
+  async function signIn() {
+    return (
+      await token("password", {
+        email: `${TWO_TENANTS}@example.test`,
+        password: "any",
+      })
+    ).access_token;
+  }
+
+  it("a check without touch writes nothing and names both deadlines; 60 minutes without one expires it", async () => {
+    const session = await signIn();
+    expect((await checkStaffSession(session, null, false)).body).toMatchObject({
+      state: "active",
+      idle_ends_at: at(60 * MINUTE),
+      ends_at: at(12 * 60 * MINUTE),
+    });
+    await advance(59 * MINUTE);
+    expect((await checkStaffSession(session, null, false)).body).toMatchObject({
+      state: "active",
+      idle_ends_at: at(60 * MINUTE),
+    });
+    await advance(MINUTE);
+    expect((await checkStaffSession(session, null, false)).body).toEqual({
+      state: "expired",
+    });
+    expect((await checkStaffSession(session, null, true)).body).toEqual({
+      state: "expired",
+    });
+  });
+
+  it("only a touch with no organization named renews it, and a check that names no touch touches, as the function's default does", async () => {
+    const session = await signIn();
+    await checkStaffSession(session, null, false);
+    await advance(20 * MINUTE);
+    expect((await checkStaffSession(session, DEMO, true)).body).toMatchObject({
+      state: "active",
+      idle_ends_at: at(60 * MINUTE),
+    });
+    expect((await checkStaffSession(session, null, true)).body).toMatchObject({
+      state: "active",
+      idle_ends_at: at(80 * MINUTE),
+    });
+    await advance(20 * MINUTE);
+    expect((await checkStaffSession(session, null)).body).toMatchObject({
+      state: "active",
+      idle_ends_at: at(100 * MINUTE),
+    });
+  });
+
+  it("ends a session 12 hours after it began, however often it is renewed", async () => {
+    const session = await signIn();
+    for (let minute = 0; minute <= 700; minute += 50) {
+      expect((await checkStaffSession(session, null, true)).body).toMatchObject(
+        {
+          state: "active",
+          ends_at: at(12 * 60 * MINUTE),
+        },
+      );
+      if (minute < 700) await advance(50 * MINUTE);
+    }
+    await advance(20 * MINUTE);
+    expect((await checkStaffSession(session, null, true)).body).toEqual({
+      state: "expired",
+    });
+  });
+
+  it("refuses a clock moved backwards or to no time, and its reset returns to the real time", async () => {
+    expect((await control("/__stub/clock", { advanceMs: -1 })).status).toBe(
+      400,
+    );
+    expect((await control("/__stub/clock", { at: "no time" })).status).toBe(
+      400,
+    );
+    expect((await control("/__stub/clock", {})).status).toBe(400);
+    await control("/__stub/reset");
+    const { body } = await advance(0);
+    expect(
+      Math.abs(Date.parse((body as { now: string }).now) - Date.now()),
+    ).toBeLessThan(5_000);
   });
 });
