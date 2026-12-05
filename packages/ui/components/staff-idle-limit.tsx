@@ -32,6 +32,7 @@ export const STAFF_ACTIVITY_SENT_KEY = "asym-staff-activity-sent";
 export const STAFF_ACTIVITY_EVERY_MS = 5 * 60_000;
 export const STAFF_WARNING_BEFORE_MS = 5 * 60_000;
 export const STAFF_REREAD_WAIT_MS = 10_000;
+const SIGN_OUT_FAILED = "Unable to sign out. Please try again.";
 
 const PERSON_INPUTS = [
   "pointerdown",
@@ -141,6 +142,10 @@ export function StaffIdleLimit({
   const warningOpen = useRef(false);
   const acknowledged = useRef(0);
   const signingOut = useRef(false);
+  const [signOutFailed, setSignOutFailed] = useState<{
+    endsAt: number;
+    message: string;
+  } | null>(null);
 
   useEffect(() => {
     warningOpen.current = warning !== null;
@@ -296,20 +301,34 @@ export function StaffIdleLimit({
   }, [ask, current]);
 
   const signOut = useCallback(async () => {
+    if (signingOut.current || !warning) return;
     signingOut.current = true;
-    await signOutOnServer();
-    reloadDocument();
-  }, []);
+    const result = await signOutOnServer();
+    if (result.ok) {
+      reloadDocument();
+      return;
+    }
+    signingOut.current = false;
+    setSignOutFailed({
+      endsAt: warning.endsAt,
+      message: result.message ?? SIGN_OUT_FAILED,
+    });
+  }, [warning]);
 
   const keep = useCallback(() => {
     if (signingOut.current || !warning) return;
     if (warning.kind === "absolute") acknowledged.current = warning.endsAt;
     else void signal(true);
+    setSignOutFailed(null);
     setWarning(null);
   }, [signal, warning]);
 
   const left = warning ? minutesLeft(warning.endsAt, now) : 0;
   const signedOutAt = warning ? clockTime(warning.onDeviceAt) : "";
+  const failure =
+    warning && signOutFailed?.endsAt === warning.endsAt
+      ? signOutFailed.message
+      : null;
   return (
     <AlertDialog
       open={warning !== null}
@@ -338,6 +357,11 @@ export function StaffIdleLimit({
         >
           {left === 1 ? "1 minute left" : `${left} minutes left`}
         </p>
+        {failure ? (
+          <p className="text-sm text-destructive" role="alert">
+            {failure}
+          </p>
+        ) : null}
         <AlertDialogFooter>
           <Button variant="outline" onClick={() => void signOut()}>
             Sign out
