@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
+  laneAdmin,
   laneAttempts,
   laneOrg,
   laneRecord,
@@ -502,6 +503,106 @@ describe.skipIf(!ADMIN_URL)(
           [[a.tenant, b.tenant]],
         );
         await pauseLaneOrgs(db, [a, b]);
+      }
+    });
+
+    it("item 8: expiry and a new hold cannot cross: a category hold that commits while an expiry waits on the hold's lock protects the record", async () => {
+      const w = await org("Hold while expiring");
+      const admin = await laneAdmin(db, w, "Hold");
+      const holder = new pg.Client({ connectionString: ADMIN_URL });
+      await holder.connect();
+      try {
+        const id = await laneRecord(db, w.tenant, ENDED);
+        await holder.query("BEGIN");
+        await holder.query(
+          `SELECT public.set_eve_retention_hold($1::uuid, $2::uuid, 'admin',
+             'legal', 'category', 'notification_record', 'Kept while expiring')`,
+          [w.tenant, admin.profile],
+        );
+        let settled = false;
+        const expiring = Promise.resolve(
+          supabaseAdmin().rpc("expire_eve_notification_record", {
+            p_notification_id: id,
+          }),
+        ).finally(() => {
+          settled = true;
+        });
+        expect(
+          await untilLockWait(
+            db,
+            "expire_eve_notification_record",
+            () => settled,
+          ),
+        ).toBe(true);
+        await holder.query("COMMIT");
+
+        const answer = await expiring;
+        expect(answer.error).toBeNull();
+        expect(answer.data).toMatchObject({
+          tenant_id: w.tenant,
+          notification_id: id,
+          expired: false,
+        });
+        expect(await laneRow(db, id)).toBeDefined();
+        expect(
+          (
+            await db.query(
+              "SELECT count(*)::int AS n FROM public.eve_retention_lifecycle_events WHERE target_id = $1",
+              [id],
+            )
+          ).rows[0].n,
+        ).toBe(0);
+      } finally {
+        await holder.query("ROLLBACK").catch(() => undefined);
+        await holder.end();
+        await pauseLaneOrgs(db, [w]);
+      }
+    });
+
+    it("item 11: an expiry never waits on another transaction's row lock: a record another session holds is answered busy at once, left as it was, and listed again", async () => {
+      const w = await org("Held row");
+      const holder = new pg.Client({ connectionString: ADMIN_URL });
+      await holder.connect();
+      try {
+        const id = await laneRecord(db, w.tenant, ENDED);
+        await holder.query("BEGIN");
+        await holder.query(
+          "SELECT 1 FROM public.eve_notification_records WHERE id = $1 FOR UPDATE",
+          [id],
+        );
+
+        const answer = await Promise.race([
+          Promise.resolve(
+            supabaseAdmin().rpc("expire_eve_notification_record", {
+              p_notification_id: id,
+            }),
+          ),
+          new Promise<"waited">((resolve) =>
+            setTimeout(() => resolve("waited"), 4_000),
+          ),
+        ]);
+        expect(answer).not.toBe("waited");
+        expect(answer).toMatchObject({
+          error: null,
+          data: {
+            tenant_id: w.tenant,
+            notification_id: id,
+            expired: false,
+            busy: true,
+          },
+        });
+        await holder.query("ROLLBACK");
+
+        expect(await laneRow(db, id)).toBeDefined();
+        const { data } = await supabaseAdmin().rpc(
+          "expired_eve_notification_records",
+          { p_limit: 2_000 },
+        );
+        expect((data as Array<{ id: string }>).map((a) => a.id)).toContain(id);
+      } finally {
+        await holder.query("ROLLBACK").catch(() => undefined);
+        await holder.end();
+        await pauseLaneOrgs(db, [w]);
       }
     });
 

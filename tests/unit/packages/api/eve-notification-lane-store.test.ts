@@ -533,4 +533,37 @@ describe("the operator-notification lane's store calls (AL-2681)", () => {
       expireEveNotificationRecords({ limit: 10, supabaseAdmin }),
     ).resolves.toMatchObject({ listed: 1, failed: 1, remaining: true });
   });
+
+  it("item 11: a record another transaction holds is answered busy: it is skipped without being asked again, the run goes on, and records remain for the next run", async () => {
+    const { rpc, supabaseAdmin } = client({
+      expired_eve_notification_records: () => [
+        { id: R1, tenant_id: T1 },
+        { id: R2, tenant_id: T2 },
+      ],
+      expire_eve_notification_record: (args) =>
+        args.p_notification_id === R1
+          ? {
+              tenant_id: T1,
+              notification_id: R1,
+              expired: false,
+              busy: true,
+            }
+          : { tenant_id: T2, notification_id: R2, expired: true },
+    });
+
+    await expect(
+      expireEveNotificationRecords({ limit: 10, supabaseAdmin }),
+    ).resolves.toEqual({
+      listed: 2,
+      expired: 1,
+      failed: 0,
+      skipped: 1,
+      remaining: true,
+    });
+    expect(
+      rpc.mock.calls
+        .filter(([name]) => name === "expire_eve_notification_record")
+        .map(([, args]) => args.p_notification_id),
+    ).toEqual([R1, R2]);
+  });
 });
