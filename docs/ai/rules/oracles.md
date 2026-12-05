@@ -124,8 +124,11 @@ text, not from the implementation.
   `id`, `owns` and the three `law` strings as literals, literals joined with
   `+` or `[...].join()`, or top-level `const` strings. A `let` binding is not
   read. A spread placed after any of them is refused, because it could replace
-  what was checked. A citation names its file by its plain repository path,
-  with no `./` or `..`.
+  what was checked. The same holds for a spread after `histories`,
+  `calibrations` or a part (`model`, `resolve`, `reached`, `driver`, `check`),
+  and for a computed key in the options or in `law`: write the key as a
+  literal. A citation names its file by its plain repository path, with no
+  `./` or `..`.
 - The name ends in `.oracle.ts`, never `.test.ts`, so the unit suite cannot
   collect it with a random seed.
 - **No comments** in the oracle file (`core/no-comments`). The sentence, the
