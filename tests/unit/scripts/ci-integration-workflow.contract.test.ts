@@ -54,6 +54,54 @@ function stepNames(jobYaml: string): string[] {
   );
 }
 
+function stepBlockOf(jobYaml: string, name: string): string {
+  const start = jobYaml.indexOf(`      - name: ${name}\n`);
+  expect(start, name).toBeGreaterThanOrEqual(0);
+  const next = jobYaml.indexOf("      - name: ", start + 1);
+  return jobYaml.slice(start, next === -1 ? undefined : next);
+}
+
+function devServerPort(jobYaml: string, app: string): string {
+  const port = new RegExp(`e2e-dev-server\\.sh ${app} start (\\d+)`).exec(
+    jobYaml,
+  )?.[1];
+  expect(port, app).toBeDefined();
+  return port!;
+}
+
+function serverReferences(jobYaml: string, app: string): string[] {
+  const port = devServerPort(jobYaml, app);
+  const addresses = [`127.0.0.1:${port}`, `localhost:${port}`];
+  const variables = [
+    ...jobYaml.matchAll(/^\s+([A-Z][A-Z0-9_]*): "?([^"\n]*)/gm),
+  ]
+    .filter((match) => addresses.some((address) => match[2]!.includes(address)))
+    .map((match) => match[1]!);
+  return [
+    `e2e-dev-server.sh ${app} `,
+    ...addresses,
+    ...variables.flatMap((name) => [`$${name}`, `\${${name}}`, `env.${name}`]),
+  ];
+}
+
+const ON_FAILURE_ONLY =
+  /^\s+if: \$\{\{ (?:failure\(\)|cancelled\(\))(?: \|\| (?:failure\(\)|cancelled\(\)))* \}\}\s*$/m;
+
+function laterStepsThatNeedServers(
+  jobYaml: string,
+  step: string,
+  apps: readonly string[],
+): string[] {
+  const references = apps.flatMap((app) => serverReferences(jobYaml, app));
+  const names = stepNames(jobYaml);
+  expect(names, step).toContain(step);
+  return names.slice(names.indexOf(step) + 1).filter((name) => {
+    const block = stepBlockOf(jobYaml, name);
+    if (ON_FAILURE_ONLY.test(block)) return false;
+    return references.some((reference) => block.includes(reference));
+  });
+}
+
 function listPlaywrightTests(args: string[]): string {
   const separator = args.indexOf("--");
   const optionEnd = separator === -1 ? args.length : separator;
@@ -594,6 +642,66 @@ describe("ci-integration workflow contract", () => {
     expect(scripts["test:e2e:cms"]).toContain(
       '--grep-invert "@manual|@cms-local|cms-web-studio-tenant\\.spec"',
     );
+  });
+
+  it("frees and measures the machine for the Web Studio step, and ends its run before the step's limit", () => {
+    const testE2e = jobBlock(workflow, "test-e2e");
+    const own = scripts["test:e2e:web-studio-tenant"]!;
+    const [wrapper, command] = own.split(" -- ");
+    expect(wrapper).toBe(
+      "node scripts/run-with-ci-env.mjs --stop-e2e-apps=donor,missionary --memory-report",
+    );
+    expect(command).toContain(" tests/e2e/cms-web-studio-tenant.spec.ts ");
+
+    const step = "Web Studio tenant (admin app)";
+    const stopped = ["donor", "missionary"] as const;
+    expect(laterStepsThatNeedServers(testE2e, step, stopped)).toEqual([]);
+
+    const withStep = (name: string, condition: string, run: string) =>
+      `${testE2e}      - name: ${name}\n        if: ${condition}\n        run: ${run}\n`;
+    const donorPort = devServerPort(testE2e, "donor");
+    const missionaryPort = devServerPort(testE2e, "missionary");
+    for (const harmless of [
+      withStep("Summarize the run", "${{ always() }}", 'echo "done"'),
+      withStep(
+        "Tail the donor log on failure",
+        "${{ failure() || cancelled() }}",
+        `curl -sf http://127.0.0.1:${donorPort}/api/health || true`,
+      ),
+    ]) {
+      expect(laterStepsThatNeedServers(harmless, step, stopped)).toEqual([]);
+    }
+    for (const [name, run] of [
+      [
+        "Wait for the donor again",
+        `bash scripts/github/e2e-dev-server.sh donor wait ${donorPort}`,
+      ],
+      [
+        "Probe the missionary app",
+        `curl -sf http://127.0.0.1:${missionaryPort}/login`,
+      ],
+      [
+        "Probe the donor by its variable",
+        'curl -sf "$PLAYWRIGHT_BASE_URL/api/health"',
+      ],
+    ] as const) {
+      expect(
+        laterStepsThatNeedServers(
+          withStep(name, "${{ !cancelled() }}", run),
+          step,
+          stopped,
+        ),
+      ).toEqual([name]);
+    }
+
+    const block = stepBlockOf(testE2e, step);
+    const stepMinutes = Number(/timeout-minutes: (\d+)/.exec(block)?.[1]);
+    const globalTimeout = Number(
+      / --global-timeout=(\d+)(?: |$)/.exec(command!)?.[1],
+    );
+    expect(stepMinutes).toBeGreaterThan(0);
+    expect(globalTimeout).toBeGreaterThan(0);
+    expect(globalTimeout).toBeLessThanOrEqual(stepMinutes * 60_000 - 60_000);
   });
 
   // Check of the fix lists, JR12. The Web Studio step counts on the CMS step
