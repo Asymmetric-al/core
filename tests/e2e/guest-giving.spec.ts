@@ -875,7 +875,7 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
           name: "Sign in to give from your account",
         });
         await expect(signInLink).toBeVisible();
-        await expect(page.getByLabel("Email")).toHaveCount(0);
+        await expect(page.locator("#checkout-email")).toHaveCount(0);
         await expect(
           page.getByRole("button", { name: /^Give \$/ }),
         ).toHaveCount(0);
@@ -895,7 +895,7 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
             url.searchParams.get("sourceSiteId") === world.sites.siteA,
         );
         await expect(page.getByText(`Giving as ${email}`)).toBeVisible();
-        await expect(page.getByLabel("Email")).toHaveCount(0);
+        await expect(page.locator("#checkout-email")).toHaveCount(0);
         await expect(
           page.getByRole("link", { name: "Give as a guest instead" }),
         ).toHaveAttribute(
