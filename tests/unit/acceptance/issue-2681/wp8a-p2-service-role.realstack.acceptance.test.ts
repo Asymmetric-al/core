@@ -763,7 +763,9 @@ describe.skipIf(!ADMIN_URL)(
             f.function ===
               "public.list_public_organization_funds(p_host text)" ||
             f.function ===
-              "public.check_website_hand_off(p_site_id uuid, p_host text)")) ||
+              "public.check_website_hand_off(p_site_id uuid, p_host text)" ||
+            f.function ===
+              "public.admit_public_request(p_host text, p_path text)")) ||
         ((f.code === "POLICY_SUPER_ADMIN_BRANCH" ||
           f.code === "TENANT_CONDITION_MISSING" ||
           f.code === "STAFF_READ_ON_BARE_STAFF_CHECK") &&

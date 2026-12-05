@@ -1,0 +1,177 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import {
+  donorRequest,
+  expectRefused,
+  forwarded,
+  NAME,
+  resetOnMode,
+  SITE_A,
+  TA,
+  UNKNOWN,
+} from "./fixtures";
+
+import type { Answer, Init } from "./fixtures";
+
+const GIVING_ENV = {
+  GUEST_GIVING_ENABLED: "true",
+  TURNSTILE_SECRET_KEY: "1x0000000000000000000000000000000AA",
+  NEXT_PUBLIC_TURNSTILE_SITE_KEY: "1x00000000000000000000AA",
+  NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: "pk_test_51giving",
+};
+
+const state = vi.hoisted(() => ({
+  userId: null as string | null,
+  rows: [] as unknown[],
+  refreshCookie: true,
+  sessionReads: 0,
+  lookups: [] as string[],
+  lookupClients: 0,
+  offMode: false,
+  answer: (() => ({ data: [], error: null })) as (
+    host: string,
+    callIndex: number,
+  ) => Answer,
+  admissionReads: 0,
+}));
+
+vi.mock("@asym/database/supabase/config", () => ({
+  getSupabasePublicConfig: () => ({
+    url: "https://example.supabase.co",
+    key: "anon-key",
+    keyType: "anon",
+  }),
+}));
+
+vi.mock("@supabase/ssr", () => ({
+  createServerClient: () => ({
+    auth: {
+      getUser: async () => {
+        state.sessionReads += 1;
+        return { data: { user: null } };
+      },
+    },
+    rpc: async (fn: string) => {
+      throw new Error(fn);
+    },
+  }),
+}));
+
+vi.mock("@supabase/supabase-js", () => ({
+  createClient: () => {
+    state.lookupClients += 1;
+    return {
+      rpc: (fn: string, args: { p_host: string }) => {
+        if (fn === "admit_public_request") {
+          state.admissionReads += 1;
+          throw new Error("no admission read while the switch is off");
+        }
+        if (fn !== "resolve_verified_host") throw new Error(fn);
+        state.lookups.push(args.p_host);
+        const answer = state.answer(args.p_host, state.lookups.length);
+        return { abortSignal: () => Promise.resolve(answer) };
+      },
+    };
+  },
+}));
+
+type Expected = "pass" | 404 | 503;
+
+const SAME_ORIGIN_POST: Init = {
+  method: "POST",
+  headers: {
+    "content-type": "application/json",
+    origin: `http://${SITE_A}`,
+  },
+  body: "{}",
+};
+
+async function loadProxy(givingOpen: boolean) {
+  vi.resetModules();
+  for (const [key, value] of Object.entries(GIVING_ENV)) {
+    vi.stubEnv(key, givingOpen ? value : undefined);
+  }
+  return (await import("../../../../apps/donor/proxy")).proxy;
+}
+
+beforeEach(() => {
+  resetOnMode(state);
+  state.admissionReads = 0;
+});
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
+describe.each([
+  ["unset", undefined],
+  ["false", "false"],
+] as const)("release admission %s", (_switchLabel, releases) => {
+  describe.each([
+    ["paths unset", undefined],
+    ["paths 0", "0"],
+    ["paths 1", "1"],
+  ] as const)("%s: an organization's name answers as before", (_l, paths) => {
+    const nameTenant = paths === "1" ? TA : null;
+
+    async function answerOf(
+      proxy: Awaited<ReturnType<typeof loadProxy>>,
+      host: string,
+      path: string,
+      init: Init,
+      expected: Expected,
+    ) {
+      vi.stubEnv("PUBLIC_RELEASES_ENABLED", releases);
+      vi.stubEnv("CORE_SERVE_UNDER_PATHS", paths);
+      const res = await proxy(donorRequest(host, path, init));
+      const label = `${init.method ?? "GET"} ${host}${path}`;
+      if (expected === "pass") {
+        expect(res.status, label).toBe(200);
+        expect(res.headers.get("x-middleware-next"), label).toBe("1");
+        expect(res.headers.get("cache-control"), label).toBeNull();
+        expect(res.headers.get("location"), label).toBeNull();
+        expect(res.headers.get("set-cookie"), label).toBeNull();
+        expect(forwarded(res, NAME), label).toBe(nameTenant);
+        expect(forwarded(res, "x-asym-release-id"), label).toBeNull();
+      } else {
+        await expectRefused(res, label, expected);
+      }
+      expect(state.admissionReads, label).toBe(0);
+      expect(state.sessionReads, label).toBe(0);
+    }
+
+    it.each<[string, string, Init, Expected]>([
+      [SITE_A, "/", {}, "pass"],
+      [SITE_A, "/about-us", {}, "pass"],
+      [SITE_A, "/about-us.rsc", {}, "pass"],
+      [SITE_A, "/about-us.segments/_tree.segment.rsc", {}, "pass"],
+      [SITE_A, "/give/x", {}, 404],
+      [SITE_A, "/workers", {}, 404],
+      [SITE_A, "/privacy", {}, "pass"],
+      [SITE_A, "/checkout", {}, "pass"],
+      [SITE_A, "/api/checkout/config", {}, "pass"],
+      [SITE_A, "/api/media/x", {}, "pass"],
+      [SITE_A, "/api/health", {}, "pass"],
+      [SITE_A, "/api/donate", SAME_ORIGIN_POST, "pass"],
+      [UNKNOWN, "/", {}, 404],
+    ])("giving open: %s%s", async (host, path, init, expected) => {
+      const proxy = await loadProxy(true);
+      await answerOf(proxy, host, path, init, expected);
+    });
+
+    it.each<[string, string, Init, Expected]>([
+      [SITE_A, "/checkout", {}, 404],
+      [SITE_A, "/api/checkout/config", {}, 404],
+      [SITE_A, "/about-us", {}, "pass"],
+    ])("giving closed: %s%s", async (host, path, init, expected) => {
+      const proxy = await loadProxy(false);
+      await answerOf(proxy, host, path, init, expected);
+    });
+
+    it("an unavailable lookup answers 503", async () => {
+      state.answer = () => ({ data: null, error: { message: "down" } });
+      const proxy = await loadProxy(true);
+      await answerOf(proxy, SITE_A, "/about-us", {}, 503);
+    });
+  });
+});
