@@ -24,6 +24,19 @@ type Result = {
 };
 type Operation = "read" | "insert" | "update" | "deadLetter";
 const tableName = "workflow_dispatch_requests";
+type UpsertOptions = { onConflict?: string; ignoreDuplicates?: boolean };
+type LedgerAdapter = {
+  from(table: typeof tableName): {
+    select(columns?: string): LedgerQuery;
+    update(fields: Fields): LedgerQuery;
+    insert(input: Fields): LedgerQuery;
+    upsert(input: Fields, options: UpsertOptions): LedgerQuery;
+  };
+  rpc(
+    name: "acquire_workflow_work_claim" | "release_workflow_work_claim",
+    args: Fields,
+  ): Result;
+};
 const lengths = {
   product_area: 64,
   workflow_name: 128,
@@ -288,10 +301,7 @@ export class WorkflowLedgerTable {
     validate(row);
     return row;
   }
-  private insert(
-    input: Fields,
-    options?: { onConflict?: string; ignoreDuplicates?: boolean },
-  ) {
+  private insert(input: Fields, options?: UpsertOptions) {
     if (options) {
       only(options, ["onConflict", "ignoreDuplicates"]);
       if (
@@ -421,7 +431,7 @@ export class WorkflowLedgerTable {
     };
   }
   client() {
-    return {
+    const adapter = {
       from: (table: string) => {
         if (table !== tableName)
           throw new UnsupportedLedgerQuery("unmodelled ledger table " + table);
@@ -435,6 +445,7 @@ export class WorkflowLedgerTable {
         };
       },
       rpc: this.rpc.bind(this),
-    } as unknown as RequestWorkflowDispatchDeps["client"];
+    } satisfies LedgerAdapter;
+    return adapter as unknown as RequestWorkflowDispatchDeps["client"];
   }
 }
