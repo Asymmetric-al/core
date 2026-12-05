@@ -502,6 +502,13 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
     }
   });
   it("the migration corrects historical failure evidence once and reports unattached failures", async () => {
+    const deployedStore = async () =>
+      (
+        await db.query(
+          "SELECT pg_get_functiondef('public.mail_inbound_store(jsonb)'::regprocedure) AS definition",
+        )
+      ).rows[0].definition;
+    const beforeReplay = await deployedStore();
     const failed = await receipt(),
       delivered = await receipt(),
       bounced = await receipt(),
@@ -596,6 +603,10 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
       `mail failure history: corrected 0, left ${beforeLeft + 1}`,
     );
     expect(await changedAt()).toBe(originalTime);
+    expect(
+      (await deployedStore()) === beforeReplay,
+      "the migration case preserves the active inbound store",
+    ).toBe(true);
   });
   it("a slow clean event stage leaves time to clean a later delivery diagnostic", async () => {
     const { s, id, message } = await receipt();
