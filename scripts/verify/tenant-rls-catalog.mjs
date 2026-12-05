@@ -669,7 +669,9 @@ select jsonb_build_object(
   -- narrower than every path to the leaf: it does not walk a view, a policy,
   -- a call left unqualified for the search path to resolve, or a quoted name
   -- outside [a-z0-9_$], so a function that reaches the leaf only through one
-  -- of those is not checked.
+  -- of those is not checked. auth.uid() is read as PARALLEL SAFE: its UNSAFE
+  -- mark is Supabase's default, and it reads only the two token settings a
+  -- parallel worker starts with (20261119135300, the reason recorded there).
   'staff_session_reach', ${STAFF_SESSION_REACH_SQL},
   'published', coalesce((
     select jsonb_agg(t.tablename::text order by t.tablename)
@@ -1190,6 +1192,12 @@ const PARALLEL = {
   u: { rank: 2, name: "PARALLEL UNSAFE" },
 };
 
+const PARALLEL_SAFE_DESPITE_DEFAULT_MARK = new Set(["auth.uid()"]);
+const parallelOf = (callee) =>
+  PARALLEL_SAFE_DESPITE_DEFAULT_MARK.has(callee.function)
+    ? "s"
+    : callee.parallel;
+
 export function staffSessionMarkingProblems(reach) {
   const leaf = reach.find((f) => f.leaf);
   if (!leaf)
@@ -1210,7 +1218,7 @@ export function staffSessionMarkingProblems(reach) {
           detail: `marked ${VOLATILITY[f.volatility].name} but calls ${callee.function}, marked ${VOLATILITY[callee.volatility].name}`,
         });
     for (const callee of f.calls)
-      if (PARALLEL[f.parallel].rank < PARALLEL[callee.parallel].rank)
+      if (PARALLEL[f.parallel].rank < PARALLEL[parallelOf(callee)].rank)
         problems.push({
           code: "STAFF_SESSION_PARALLEL_SAFER",
           function: f.function,
