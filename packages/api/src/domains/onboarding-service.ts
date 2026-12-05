@@ -275,6 +275,19 @@ type Within = <T>(
 
 type MissingProof = Extract<DomainCheckOutcome, { ok: false }>["missingProof"];
 
+const SQLSTATE = /^(?=.*\d)[0-9A-Z]{5}$/;
+
+function recordUnconfirmed(missingProof: MissingProof): DomainCheckOutcome {
+  return {
+    ok: false,
+    status: 503,
+    code: "CHECK_RECORD_UNCONFIRMED",
+    missingProof,
+    message:
+      "The check finished, but its record was not confirmed. It may still have been saved: reload this domain before you check again.",
+  };
+}
+
 function deadlinePassed(missingProof: MissingProof): DomainCheckOutcome {
   return {
     ok: false,
@@ -475,17 +488,7 @@ async function checkBeforeDeadline(
           : recordDomainCheck(payload),
       );
       if (recorded === RECORD_UNCONFIRMED) {
-        return {
-          ok: false,
-          outcome: {
-            ok: false,
-            status: 503,
-            code: "CHECK_RECORD_UNCONFIRMED",
-            missingProof: failedStep,
-            message:
-              "The check finished, but its record was not confirmed in time. It may still have been saved: reload this domain before you check again.",
-          },
-        };
+        return { ok: false, outcome: recordUnconfirmed(failedStep) };
       }
       if (!recorded.recorded) {
         return {
@@ -505,6 +508,9 @@ async function checkBeforeDeadline(
         typeof error === "object" && error !== null && "code" in error
           ? String((error as { code?: unknown }).code ?? "")
           : "";
+      if (!SQLSTATE.test(code)) {
+        return { ok: false, outcome: recordUnconfirmed(failedStep) };
+      }
       return {
         ok: false,
         outcome: {
