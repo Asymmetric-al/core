@@ -298,11 +298,11 @@ describe("evaluateEmailConsent", () => {
       "email",
       "ada\\_lovelace@example.com",
     ]);
-    expect(calls.email_suppressions.eq).toContainEqual([
+    expect(calls.email_suppressions?.eq).toContainEqual([
       "email",
       "ada_lovelace@example.com",
     ]);
-    expect(calls.email_suppressions.ilike).toEqual([]);
+    expect(calls.email_suppressions?.ilike).toEqual([]);
   });
 
   it("fails closed (throws) when the donor consent lookup errors", async () => {
