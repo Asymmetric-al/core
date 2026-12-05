@@ -183,14 +183,18 @@ if ! bounded_apt_install; then
   sleep 5
   APT_PRESERVE_ACTIVE_SOURCE=1
   export APT_PRESERVE_ACTIVE_SOURCE
-  bash scripts/github/prepare-apt.sh
+  refresh_status=0
+  bash scripts/github/prepare-apt.sh || refresh_status=$?
+  if [ "$refresh_status" -ne 0 ]; then
+    echo "apt-get install (canvas): apt index refresh failed (exit ${refresh_status}) using $(active_apt_source); retrying once on the current index" >&2
+  fi
 
   if [ "$need_repair" -eq 1 ]; then
     if ! resolve_install_timeout; then
       if [ "$clock_error" -eq 1 ]; then
         exit 1
       fi
-      exit 124
+      exit "$first_status"
     fi
     repair_status=0
     if sudo env DEBIAN_FRONTEND=noninteractive LC_ALL=C timeout --kill-after=10s "${attempt_timeout}s" apt-get install -f -y; then
@@ -213,9 +217,10 @@ if ! bounded_apt_install; then
     if [ "$clock_error" -eq 1 ]; then
       exit 1
     fi
-    if [ "$budget_exhausted" -eq 0 ]; then
-      echo "apt-get install (canvas) failed after index refresh retry using $(active_apt_source) (exit ${second_status})" >&2
+    if [ "$budget_exhausted" -eq 1 ]; then
+      exit "$first_status"
     fi
+    echo "apt-get install (canvas) failed after index refresh retry using $(active_apt_source) (exit ${second_status})" >&2
     exit "$second_status"
   fi
 fi
