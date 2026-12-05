@@ -47,4 +47,14 @@ describe("AL-2681 P3b-2a fix 1: a recipient is one bare mailbox, one rule for ev
   ])("accepts %j", (value) => {
     expect(isBareMailbox(value)).toBe(true);
   });
+
+  it.each([
+    "ｕser@example.test",
+    "ﬁle@example.test",
+    "user@ｅxample.test",
+    "user⁵@example.test",
+    "josé@example.org",
+  ])("refuses %j, which compatibility normalization would change", (value) => {
+    expect(isBareMailbox(value)).toBe(false);
+  });
 });
