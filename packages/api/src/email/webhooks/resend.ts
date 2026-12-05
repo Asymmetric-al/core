@@ -604,6 +604,52 @@ async function resolveTenantIdFromInboundRecipients(
   };
 }
 
+async function holdInbound(
+  supabaseAdmin: AdminSupabaseClient,
+  input: {
+    event: ResendWebhookEnvelope;
+    eventId: string;
+    olderEventId: string;
+    occurredAt: string;
+  },
+  emailId: string | null,
+  cause: string | null,
+): Promise<NextResponse> {
+  const { event } = input;
+  const context = { eventType: event.type, emailId };
+  const answer = await applyEvent(
+    supabaseAdmin,
+    {
+      type: event.type,
+      message_id: emailId,
+      event_id: input.eventId,
+      legacy_event_id: input.olderEventId,
+      occurred_at: input.occurredAt,
+      hold_cause: cause,
+    },
+    context,
+  );
+  if (answer.held !== true) {
+    throw heldNowhere(context);
+  }
+  if (answer.duplicate !== true) {
+    console.warn(
+      "Resend inbound email held: it has no message id or maps to no single organization that proved its domain",
+      { ...context, cause: asString(answer.cause) },
+    );
+  }
+  return NextResponse.json(
+    {
+      accepted: true,
+      held: true,
+      duplicate: answer.duplicate === true,
+      eventType: event.type,
+      emailId,
+    },
+    { status: 200 },
+  );
+}
+
 async function receiveInboundEvent(
   supabaseAdmin: AdminSupabaseClient,
   input: {
@@ -616,6 +662,9 @@ async function receiveInboundEvent(
 ): Promise<NextResponse> {
   const { event, eventData, occurredAt } = input;
   const emailId = getInboundEmailId(event);
+  if (!emailId) {
+    return holdInbound(supabaseAdmin, input, null, null);
+  }
   const tenantResolution = await resolveTenantIdFromInboundRecipients(
     supabaseAdmin,
     collectInboundRecipients(eventData),
@@ -641,68 +690,18 @@ async function receiveInboundEvent(
         : tenantResolution.warningCode === "tenant_resolution_unproved"
           ? "inbound_domain_unproved"
           : "inbound_no_organization";
-    const context = { eventType: event.type, emailId };
-    const answer = await applyEvent(
-      supabaseAdmin,
-      {
-        type: event.type,
-        message_id: emailId,
-        event_id: input.eventId,
-        legacy_event_id: input.olderEventId,
-        occurred_at: occurredAt,
-        hold_cause: cause,
-      },
-      context,
-    );
-    if (answer.held !== true) {
-      throw heldNowhere(context);
-    }
-    if (answer.duplicate !== true) {
-      console.warn(
-        "Resend inbound email held: its recipient domain maps to no single organization that proved it",
-        { ...context, cause },
-      );
-    }
-    return NextResponse.json(
-      {
-        accepted: true,
-        held: true,
-        duplicate: answer.duplicate === true,
-        eventType: event.type,
-        emailId,
-      },
-      { status: 200 },
-    );
+    return holdInbound(supabaseAdmin, input, emailId, cause);
   }
 
-  if (!emailId) {
-    return NextResponse.json(
-      {
-        accepted: true,
-        eventType: event.type,
-        tenantId,
-        resolutionSource: "inbound_recipients",
-        warning: "Inbound event did not include an email_id.",
-      },
-      { status: 202 },
-    );
-  }
-
-  // Inbound email placeholder: verified metadata only. The email body,
-  // rendered HTML, attachment bytes, signed attachment URLs, and Support
-  // Hub rows never enter the webhook path — the inbound email workflow
-  // loads content through the provider inside durable steps. Message
-  // headers are deliberately NOT written here: the workflow enriches
-  // them from provider-fetched headers, and a webhook redelivery must
-  // never clobber those enriched values back to event-data guesses
-  // (which would break future thread-reply routing).
-  const inboundWrite = await supabaseAdmin
-    .from("email_inbound_messages")
-    .upsert(
-      {
+  const context = { eventType: event.type, emailId, tenantId };
+  const { data, error } = await mailClient(supabaseAdmin).rpc(
+    "mail_inbound_store",
+    {
+      p_message: {
         tenant_id: tenantId,
         resend_email_id: emailId,
-        event_type: event.type,
+        event_id: input.eventId,
+        legacy_event_id: input.olderEventId,
         from_email: asString(eventData.from) ?? "unknown@example.invalid",
         subject: asString(eventData.subject),
         to_recipients: asStringArray(eventData.to),
@@ -711,20 +710,37 @@ async function receiveInboundEvent(
         received_at: occurredAt,
         payload: eventData,
       },
+    },
+  );
+  await assertSupabaseWrite("mail_inbound_store", { error }, context);
+  const stored = isJsonRecord(data) ? data : {};
+
+  if (stored.held === true) {
+    if (stored.duplicate !== true) {
+      console.warn(
+        "Resend inbound email held: another organization already stored it",
+        { eventType: event.type, emailId, cause: asString(stored.cause) },
+      );
+    }
+    return NextResponse.json(
       {
-        onConflict: "resend_email_id",
+        accepted: true,
+        held: true,
+        duplicate: stored.duplicate === true,
+        eventType: event.type,
+        emailId,
       },
-    )
-    .select("id")
-    .single();
+      { status: 200 },
+    );
+  }
 
-  await assertSupabaseWrite("email_inbound_messages.upsert", inboundWrite, {
-    eventType: event.type,
-    emailId,
-    tenantId,
-  });
+  if (stored.stored !== true) {
+    throw new WebhookPersistenceError("mail_inbound_store", context, {
+      message: "The inbound email was neither stored nor held.",
+    });
+  }
 
-  const inboundRowId = asString(inboundWrite.data?.id);
+  const inboundRowId = asString(stored.id);
 
   if (!inboundRowId) {
     return NextResponse.json(

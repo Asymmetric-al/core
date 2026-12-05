@@ -12,7 +12,7 @@ const {
   upsertSuppressionsMock,
   updateSendLogsMock,
   applyEventMock,
-  upsertInboundMock,
+  storeInboundMock,
   emailSendLogsSelectMock,
   emailSendLogsSelectLimitMock,
   tenantSettingsEqMock,
@@ -30,11 +30,15 @@ const {
   const upsertSuppressions = vi
     .fn()
     .mockResolvedValue({ data: null, error: null });
-  const inboundSingle = vi
-    .fn()
-    .mockResolvedValue({ data: { id: "inbound-row-1" }, error: null });
-  const inboundSelect = vi.fn(() => ({ single: inboundSingle }));
-  const upsertInbound = vi.fn(() => ({ select: inboundSelect }));
+  const storeInbound = vi.fn(async (_message: Record<string, unknown>) => ({
+    data: {
+      stored: true,
+      held: false,
+      created: true,
+      id: "inbound-row-1",
+    } as Record<string, unknown>,
+    error: null as { code?: string; message?: string } | null,
+  }));
   const emailSendLogsSelectLimit = vi
     .fn()
     .mockResolvedValue({ data: [], error: null });
@@ -82,11 +86,6 @@ const {
         update: updateSendLogs,
       };
     }
-    if (table === "email_inbound_messages") {
-      return {
-        upsert: upsertInbound,
-      };
-    }
     if (table === "tenant_email_settings") {
       return {
         select: tenantSettingsSelect,
@@ -109,7 +108,7 @@ const {
     updateSendLogsEqSecondMock: updateSendLogsEqSecond,
     updateSendLogsIsMock: updateSendLogsIs,
     applyEventMock: applyEvent,
-    upsertInboundMock: upsertInbound,
+    storeInboundMock: storeInbound,
     emailSendLogsSelectMock: emailSendLogsSelect,
     emailSendLogsSelectEqMock: emailSendLogsSelectEq,
     emailSendLogsSelectLimitMock: emailSendLogsSelectLimit,
@@ -208,7 +207,13 @@ describe("api/email/webhooks/resend", () => {
       error: null,
     });
     getAdminClientMock.mockReturnValue({
-      client: { from: fromMock, rpc: applyEventMock },
+      client: {
+        from: fromMock,
+        rpc: (fn: string, args: Record<string, unknown>) =>
+          fn === "mail_inbound_store"
+            ? storeInboundMock(args.p_message as Record<string, unknown>)
+            : applyEventMock(fn, args),
+      },
       error: null,
     });
   });
@@ -711,8 +716,8 @@ describe("api/email/webhooks/resend", () => {
       "default_from_email",
       "%@one.org",
     );
-    expect(upsertInboundMock).toHaveBeenCalledTimes(1);
-    const firstUpsertCall = upsertInboundMock.mock.calls[0];
+    expect(storeInboundMock).toHaveBeenCalledTimes(1);
+    const firstUpsertCall = storeInboundMock.mock.calls[0];
     expect(firstUpsertCall?.[0]).toMatchObject({
       tenant_id: "tenant_inbound",
       resend_email_id: "inbound_1",
@@ -834,7 +839,7 @@ describe("api/email/webhooks/resend", () => {
       });
       expect(tableCalls()).toEqual([]);
       expect(requestWorkflowDispatchMock).not.toHaveBeenCalled();
-      expect(upsertInboundMock).not.toHaveBeenCalled();
+      expect(storeInboundMock).not.toHaveBeenCalled();
     } finally {
       warn.mockRestore();
     }
@@ -868,7 +873,7 @@ describe("api/email/webhooks/resend", () => {
     expect(body.code).toBe("tenant_resolution_dependency_unavailable");
     expect(getReceivedEmailMock).not.toHaveBeenCalled();
     expect(listReceivedEmailAttachmentsMock).not.toHaveBeenCalled();
-    expect(upsertInboundMock).not.toHaveBeenCalled();
+    expect(storeInboundMock).not.toHaveBeenCalled();
   });
 
   it("AL-2681 P3: an outbound event goes to its delivery record first; the record's answer is the response and today's writes are skipped", async () => {
@@ -1023,8 +1028,8 @@ describe("api/email/webhooks/resend", () => {
     expect(listReceivedEmailAttachmentsMock).not.toHaveBeenCalled();
     expect(routeInboundToSupportHubMock).not.toHaveBeenCalled();
 
-    expect(upsertInboundMock).toHaveBeenCalledTimes(1);
-    const placeholder = upsertInboundMock.mock.calls[0]?.[0] as Record<
+    expect(storeInboundMock).toHaveBeenCalledTimes(1);
+    const placeholder = storeInboundMock.mock.calls[0]?.[0] as Record<
       string,
       unknown
     >;

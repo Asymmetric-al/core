@@ -297,7 +297,9 @@ BEGIN
       USING ERRCODE = '22023';
   END IF;
 
-  IF v_type = 'email.received' THEN
+  IF v_type = 'email.received' AND v_message IS NULL THEN
+    v_cause := 'no_message';
+  ELSIF v_type = 'email.received' THEN
     v_cause := NULLIF(p_event->>'hold_cause', '');
     IF v_cause IS NULL
        OR v_cause NOT IN (
@@ -460,6 +462,124 @@ BEGIN
 END;
 $$;
 
+CREATE FUNCTION public.mail_inbound_store(
+  p_message JSONB
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_tenant UUID := NULLIF(p_message->>'tenant_id', '')::UUID;
+  v_email TEXT := NULLIF(p_message->>'resend_email_id', '');
+  v_event TEXT := NULLIF(p_message->>'event_id', '');
+  v_legacy TEXT := COALESCE(
+    NULLIF(p_message->>'legacy_event_id', ''),
+    NULLIF(p_message->>'event_id', '')
+  );
+  v_received TIMESTAMPTZ := COALESCE(
+    NULLIF(p_message->>'received_at', '')::TIMESTAMPTZ,
+    pg_catalog.clock_timestamp()
+  );
+  v_id UUID;
+  v_owner UUID;
+  v_created BOOLEAN := false;
+  v_held UUID;
+BEGIN
+  IF v_tenant IS NULL OR v_email IS NULL OR v_event IS NULL THEN
+    RAISE EXCEPTION 'mail_inbound_invalid'
+      USING ERRCODE = '22023';
+  END IF;
+
+  INSERT INTO public.email_inbound_messages (
+    tenant_id, resend_email_id, event_type, from_email, subject,
+    to_recipients, cc_recipients, bcc_recipients, received_at, payload
+  )
+  VALUES (
+    v_tenant,
+    v_email,
+    'email.received',
+    COALESCE(NULLIF(p_message->>'from_email', ''), 'unknown@example.invalid'),
+    NULLIF(p_message->>'subject', ''),
+    ARRAY(SELECT pg_catalog.jsonb_array_elements_text(COALESCE(p_message->'to_recipients', '[]'::JSONB))),
+    ARRAY(SELECT pg_catalog.jsonb_array_elements_text(COALESCE(p_message->'cc_recipients', '[]'::JSONB))),
+    ARRAY(SELECT pg_catalog.jsonb_array_elements_text(COALESCE(p_message->'bcc_recipients', '[]'::JSONB))),
+    v_received,
+    COALESCE(p_message->'payload', '{}'::JSONB)
+  )
+  ON CONFLICT (resend_email_id) DO NOTHING
+  RETURNING id INTO v_id;
+
+  IF v_id IS NOT NULL THEN
+    v_created := true;
+    v_owner := v_tenant;
+  ELSE
+    SELECT m.id, m.tenant_id INTO v_id, v_owner
+      FROM public.email_inbound_messages AS m
+     WHERE m.resend_email_id = v_email;
+  END IF;
+
+  IF v_owner IS DISTINCT FROM v_tenant THEN
+    IF NOT EXISTS (
+      SELECT 1 FROM private.mail_event_holds AS h
+       WHERE h.provider_event_id IN (v_event, v_legacy)
+    ) THEN
+      INSERT INTO private.mail_event_holds (
+        provider_event_id, message_id, event_type, cause, occurred_at
+      )
+      VALUES (
+        v_event, v_email, 'email.received', 'inbound_other_organization',
+        v_received
+      )
+      ON CONFLICT (provider_event_id) DO NOTHING
+      RETURNING id INTO v_held;
+    END IF;
+    RETURN pg_catalog.jsonb_build_object(
+      'stored', false, 'held', true, 'duplicate', v_held IS NULL,
+      'cause', 'inbound_other_organization'
+    );
+  END IF;
+
+  DELETE FROM private.mail_event_holds AS h
+   WHERE h.provider_event_id IN (v_event, v_legacy)
+      OR (h.message_id = v_email AND h.event_type = 'email.received');
+
+  RETURN pg_catalog.jsonb_build_object(
+    'stored', true, 'held', false, 'created', v_created,
+    'id', v_id, 'tenant_id', v_owner
+  );
+END;
+$$;
+
+CREATE FUNCTION private.email_inbound_messages_keep_organization()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+VOLATILE
+SET search_path = ''
+AS $$
+BEGIN
+  IF NEW.tenant_id IS DISTINCT FROM OLD.tenant_id
+     AND CURRENT_USER <> (
+       SELECT pg_catalog.pg_get_userbyid(c.relowner)
+         FROM pg_catalog.pg_class AS c
+        WHERE c.oid = TG_RELID
+     ) THEN
+    RAISE EXCEPTION 'mail_inbound_organization_fixed'
+      USING ERRCODE = '42501';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+ALTER FUNCTION private.email_inbound_messages_keep_organization() OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.email_inbound_messages_keep_organization() FROM PUBLIC, anon, authenticated, service_role;
+
+CREATE TRIGGER email_inbound_messages_keep_organization
+  BEFORE UPDATE OF tenant_id ON public.email_inbound_messages
+  FOR EACH ROW EXECUTE FUNCTION private.email_inbound_messages_keep_organization();
+
 CREATE OR REPLACE FUNCTION public.mail_delivery_sweep(
   p_limit INTEGER,
   p_purpose TEXT,
@@ -532,10 +652,13 @@ $$;
 
 ALTER FUNCTION public.mail_delivery_apply_event(JSONB) OWNER TO postgres;
 ALTER FUNCTION public.mail_delivery_sweep(INTEGER, TEXT, TEXT) OWNER TO postgres;
+ALTER FUNCTION public.mail_inbound_store(JSONB) OWNER TO postgres;
 REVOKE ALL ON FUNCTION public.mail_delivery_apply_event(JSONB) FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION public.mail_delivery_sweep(INTEGER, TEXT, TEXT) FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION public.mail_inbound_store(JSONB) FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.mail_delivery_apply_event(JSONB) TO service_role;
 GRANT EXECUTE ON FUNCTION public.mail_delivery_sweep(INTEGER, TEXT, TEXT) TO service_role;
+GRANT EXECUTE ON FUNCTION public.mail_inbound_store(JSONB) TO service_role;
 
 COMMIT;
 
