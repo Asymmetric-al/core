@@ -228,9 +228,9 @@ function changedSince(root, base) {
   return diff.stdout.split("\n").filter(Boolean);
 }
 
-async function main(argv) {
+export async function main(argv, root = repositoryRoot) {
   if (argv.includes("--list")) {
-    for (const oracle of await listOracles()) {
+    for (const oracle of await listOracles(root)) {
       console.log(`${oracle.id}  (${oracle.file})`);
       console.log(`  law: ${oracle.statement}`);
       for (const citation of oracle.authority)
@@ -240,12 +240,12 @@ async function main(argv) {
     }
     return 0;
   }
-  const { problems, files } = await verifyOracles();
+  const { problems, files } = await verifyOracles(root);
   const baseIndex = argv.indexOf("--changed-since");
   const base = baseIndex >= 0 ? argv[baseIndex + 1] : undefined;
   const notes = await changedSourceNotes(
-    repositoryRoot,
-    base ? changedSince(repositoryRoot, base) : [],
+    root,
+    base ? changedSince(root, base) : [],
   );
   for (const note of notes) console.log(`oracles: review ${note}`);
   for (const problem of problems) console.error(`oracles: FAIL ${problem}`);
