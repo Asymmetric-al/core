@@ -681,6 +681,39 @@ BEGIN
        AND g.id = p_staged_gift_id
        FOR UPDATE;
 
+    IF v_gift.status = 'posted'
+       OR EXISTS (
+         SELECT 1
+           FROM public.posted_gifts AS pg
+          WHERE pg.tenant_id = p_tenant_id
+            AND (pg.staged_gift_id = p_staged_gift_id OR pg.donation_id = v_donation_id)
+       ) THEN
+      v_answer := pg_catalog.jsonb_build_object(
+        'outcome', 'already_posted',
+        'tenant_id', tenant_guard.current_tenant_id(),
+        'staged_gift_id', p_staged_gift_id
+      );
+      EXIT recover;
+    END IF;
+
+    IF EXISTS (
+      SELECT 1
+        FROM public.staged_gift_holds AS h
+       WHERE h.tenant_id = p_tenant_id
+         AND h.staged_gift_id = p_staged_gift_id
+         AND h.resolved_at IS NULL
+    ) THEN
+      v_answer := pg_catalog.jsonb_build_object(
+        'outcome', 'held',
+        'recorded', '[]'::JSONB,
+        'failed_sqlstate', v_failed_sqlstate,
+        'failed_runs', private.auto_post_failed_runs(p_tenant_id, p_staged_gift_id),
+        'tenant_id', tenant_guard.current_tenant_id(),
+        'staged_gift_id', p_staged_gift_id
+      );
+      EXIT recover;
+    END IF;
+
     v_failed_runs := private.count_auto_post_failure(
       p_tenant_id, p_staged_gift_id, v_seen, v_failed_sqlstate);
 
@@ -695,19 +728,7 @@ BEGIN
       EXIT recover;
     END IF;
 
-    IF v_gift.status = 'posted'
-       OR EXISTS (
-         SELECT 1
-           FROM public.posted_gifts AS pg
-          WHERE pg.tenant_id = p_tenant_id
-            AND (pg.staged_gift_id = p_staged_gift_id OR pg.donation_id = v_donation_id)
-       ) THEN
-      v_answer := pg_catalog.jsonb_build_object(
-        'outcome', 'already_posted',
-        'tenant_id', tenant_guard.current_tenant_id(),
-        'staged_gift_id', p_staged_gift_id
-      );
-    ELSIF EXISTS (
+    IF EXISTS (
       SELECT 1
         FROM public.staged_gift_holds AS h
        WHERE h.tenant_id = p_tenant_id
