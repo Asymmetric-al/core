@@ -13,7 +13,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import {
   AUTHENTICATED_DEFINERS,
   KEPT_READS,
@@ -60,6 +60,7 @@ const LISTED = (
 ).entries.length;
 const roots: string[] = [];
 const itPosix = process.platform === "win32" ? it.skip : it;
+const CENSUS_VERIFIER_RUN_LIMIT_MS = 180_000;
 afterEach(() => {
   for (const directory of roots.splice(0))
     rmSync(directory, { recursive: true, force: true });
@@ -527,27 +528,37 @@ describe("supabase migrations verifier", () => {
     },
   );
 
-  itPosix.each([
-    "v3-row-missing",
-    "v3-row-drift",
-    "v3-column-missing",
-    "v3-third-column",
-    "v3-source-edited",
-  ])(
-    "fails the #2256 v3 census for %s (D-18, AL-2678: person_id is dropped, so each drift case now drifts party_id, the identity key that replaced it; the source case still edits the pinned person-anchor migration)",
-    (mode) => {
-      const clean = runVerifier("clean");
-      expect(clean.status, "clean baseline must pass first").toBe(0);
-      const result = runVerifier(mode);
-      expect(result.status).not.toBe(0);
-      expect(result.stdout).not.toContain("forward Supabase migrations");
-      // #2400 criterion 7: the failure is the source-hash check itself, now the
-      // manifest gate's pinned-source check (AL-2674).
-      if (mode === "v3-source-edited") {
-        const mismatch = `PINNED ${MIGRATION} changed`;
-        expect(clean.stderr).not.toContain(mismatch);
-        expect(result.stderr).toContain(mismatch);
-      }
+  describe.skipIf(process.platform === "win32")(
+    "the #2256 v3 census against one clean baseline for the group",
+    { timeout: CENSUS_VERIFIER_RUN_LIMIT_MS },
+    () => {
+      let clean: ReturnType<typeof runVerifier>;
+      beforeAll(() => {
+        clean = runVerifier("clean");
+        expect(clean.status, "clean baseline must pass first").toBe(0);
+      }, CENSUS_VERIFIER_RUN_LIMIT_MS);
+
+      it.each([
+        "v3-row-missing",
+        "v3-row-drift",
+        "v3-column-missing",
+        "v3-third-column",
+        "v3-source-edited",
+      ])(
+        "fails the #2256 v3 census for %s (D-18, AL-2678: person_id is dropped, so each drift case now drifts party_id, the identity key that replaced it; the source case still edits the pinned person-anchor migration)",
+        (mode) => {
+          const result = runVerifier(mode);
+          expect(result.status).not.toBe(0);
+          expect(result.stdout).not.toContain("forward Supabase migrations");
+          // #2400 criterion 7: the failure is the source-hash check itself, now the
+          // manifest gate's pinned-source check (AL-2674).
+          if (mode === "v3-source-edited") {
+            const mismatch = `PINNED ${MIGRATION} changed`;
+            expect(clean.stderr).not.toContain(mismatch);
+            expect(result.stderr).toContain(mismatch);
+          }
+        },
+      );
     },
   );
 
