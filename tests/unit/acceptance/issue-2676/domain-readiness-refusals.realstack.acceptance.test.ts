@@ -323,21 +323,21 @@ describe.skipIf(!ADMIN_URL)(
       expect(await codeOf(w.activate(org))).toBe("23514");
     });
 
-    it("the database's back-dating floor is DATABASE_RECORD_FLOOR_MS, which the check's deadline and its record's bound add up to: two seconds past it is refused as back-dated, two seconds inside it is not", async () => {
+    it("the database's back-dating floor is DATABASE_RECORD_FLOOR_MS, which the check's deadline and its record's bound add up to: a failed refusals check five seconds past it is refused as back-dated, five seconds inside it is recorded", async () => {
       const org = await w.seedClaimedAndAttached("floor");
       const floorSeconds = DATABASE_RECORD_FLOOR_MS / 1_000;
       const refusalOf = async (seconds: number) => {
         try {
-          await w.recordShifted(s1, org, [THROUGH_HTTPS[0]!], seconds);
+          await w.recordShifted(s1, org, [FAIL_REFUSALS], seconds);
           return "";
         } catch (error) {
           return String((error as Error).message);
         }
       };
-      expect(await refusalOf(-(floorSeconds + 2))).toMatch(/cannot back-date/);
-      expect(await refusalOf(-(floorSeconds - 2))).not.toMatch(
-        /cannot back-date/,
+      expect(await refusalOf(-(floorSeconds + 5))).toBe(
+        "record_site_domain_check: cannot back-date proof evidence",
       );
+      expect(await refusalOf(-(floorSeconds - 5))).toBe("");
       expect(CHECK_DEADLINE_MS + RECORD_DEADLINE_MS).toBe(
         DATABASE_RECORD_FLOOR_MS,
       );
