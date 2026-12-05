@@ -22,12 +22,10 @@ const migration = () => {
 };
 
 describe("#3013: the dispatch outcome command is proved where it runs", () => {
-  it("runs its real-database suite as a blocking step of the required migrate job", () => {
-    expectRealstackStep(
-      "Verify dispatch outcome command (real stack)",
-      [REALSTACK],
-      { TENANT_GUARD_IT_ADMIN_DATABASE_URL: "${{ env.DATABASE_URL }}" },
-    );
+  it("runs its real-database suite in the tenant isolation step of the required migrate job", () => {
+    expectRealstackStep("Verify tenant isolation (real stack)", [REALSTACK], {
+      TENANT_GUARD_IT_ADMIN_DATABASE_URL: "${{ env.DATABASE_URL }}",
+    });
   });
 
   it("runs its Data API suite on the local Supabase stack with a service key and an anon key", () => {
