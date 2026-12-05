@@ -246,10 +246,59 @@ describe("the staff idle limit on a page", () => {
     );
     await advance(55 * MINUTE);
     screen.getByRole("alertdialog");
+    h.signOutOnServer.mockResolvedValue({ ok: true });
     fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
     await advance(0);
     expect(h.signOutOnServer).toHaveBeenCalledTimes(1);
     expect(h.reloadDocument).toHaveBeenCalledTimes(1);
+  });
+
+  it("a sign-out the server does not confirm is reported, can be tried again, and leaves the session kept", async () => {
+    render(
+      <StaffIdleLimit
+        appName="Mission Control"
+        deadlines={{ idleEndsAt: at(60), endsAt: at(600), checkedAt: at(0) }}
+      />,
+    );
+    await advance(55 * MINUTE);
+    screen.getByRole("alertdialog");
+    h.signOutOnServer.mockResolvedValue({
+      ok: false,
+      message: "Unable to sign out. Please try again.",
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    await advance(0);
+    expect(h.reloadDocument).not.toHaveBeenCalled();
+    screen.getByRole("alertdialog");
+    expect(screen.getByRole("alert").textContent).toBe(
+      "Unable to sign out. Please try again.",
+    );
+
+    h.signOutOnServer.mockResolvedValue({ ok: true });
+    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    await advance(0);
+    expect(h.signOutOnServer).toHaveBeenCalledTimes(2);
+    expect(h.reloadDocument).toHaveBeenCalledTimes(1);
+  });
+
+  it("after a failed sign-out, Stay signed in still keeps the session", async () => {
+    render(
+      <StaffIdleLimit
+        appName="Mission Control"
+        deadlines={{ idleEndsAt: at(60), endsAt: at(600), checkedAt: at(0) }}
+      />,
+    );
+    await advance(55 * MINUTE);
+    h.signOutOnServer.mockResolvedValue({ ok: false });
+    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    await advance(0);
+    h.ownApiFetch.mockImplementation(async () => answer(at(115)));
+    fireEvent.click(screen.getByRole("button", { name: "Stay signed in" }));
+    await advance(1000);
+    expect(calls("POST")).toHaveLength(1);
+    expect(await closed()).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(h.reloadDocument).not.toHaveBeenCalled();
   });
 });
 
