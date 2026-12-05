@@ -17,6 +17,7 @@ const h = vi.hoisted(() => ({
   admit: vi.fn(),
   epoch: vi.fn(),
   context: vi.fn(),
+  end: vi.fn(),
 }));
 
 vi.mock("next/server", async (importActual) => ({
@@ -57,6 +58,7 @@ vi.mock("../../../packages/api/src/identity/protected-links", () => ({
   issueAddressChange: h.issue,
   admitLinkRecipient: h.admit,
   readLoginLinkEpoch: h.epoch,
+  endUnsentProtectedLink: h.end,
 }));
 vi.mock("../../../packages/api/src/identity/auth-mail-store", () => ({
   refuseAuthMail: h.refuse,
@@ -141,8 +143,10 @@ beforeEach(() => {
     h.admit,
     h.epoch,
     h.context,
+    h.end,
   ])
     fn.mockReset();
+  h.end.mockResolvedValue(true);
   h.context.mockResolvedValue(holding("staff"));
   h.check.mockResolvedValue(null);
   h.sender.mockResolvedValue(SENDER);
@@ -625,6 +629,85 @@ describe("AL-2671 N4 2c (ruling D3), amended by N5 part 2: asking to change a lo
       ).status,
     ).toBe(404);
     expect(h.check).not.toHaveBeenCalled();
+  });
+});
+
+describe("the same class as the review of pull request 2993: a change-of-address link whose own mail certainly did not go is ended", () => {
+  const sideOf = (side: "current" | "fresh") => {
+    const link = h.issue.mock.calls.at(-1)![0][side];
+    return [link.selector, link.verifierDigest];
+  };
+  const answerFor = (statuses: Record<string, string>) =>
+    h.deliver.mockImplementation(
+      async (request: { recipient: { email: string } }) => ({
+        status: statuses[request.recipient.email] ?? "sent",
+      }),
+    );
+
+  it.each(["suppressed", "not_sent", "failed"])(
+    "ends the new address's link after a %s answer to its mail, and nothing else",
+    async (status) => {
+      answerFor({ "next@example.test": status });
+      expect((await change()).status).toBe(200);
+      await runAfter();
+      expect(h.end.mock.calls).toEqual([sideOf("fresh")]);
+    },
+  );
+
+  it.each(["suppressed", "not_sent", "failed"])(
+    "ends the current address's link after a %s answer to its mail, and nothing else",
+    async (status) => {
+      answerFor({ [CURRENT]: status });
+      expect((await change()).status).toBe(200);
+      await runAfter();
+      expect(h.end.mock.calls).toEqual([sideOf("current")]);
+    },
+  );
+
+  it.each(["submitting", "unknown", "pending", "sent"])(
+    "keeps both links when each mail may have gone (%s)",
+    async (status) => {
+      answerFor({ [CURRENT]: status, "next@example.test": status });
+      await change();
+      await runAfter();
+      expect(h.end).not.toHaveBeenCalled();
+    },
+  );
+
+  it("ends the links whose mail was never asked for: both when the lease is lost, the new one when the current mail's send threw", async () => {
+    h.extend.mockResolvedValueOnce(false);
+    await change();
+    await runAfter();
+    expect(h.end.mock.calls).toEqual([sideOf("current"), sideOf("fresh")]);
+
+    h.end.mockClear();
+    h.deliver.mockRejectedValueOnce(new Error("timeout"));
+    await change();
+    await runAfter();
+    expect(h.end.mock.calls).toEqual([sideOf("fresh")]);
+  });
+
+  it("ends nothing for a new address the issuance already ended because it is not to be mailed", async () => {
+    h.issue.mockResolvedValue({
+      host: "a.example.test",
+      expiresAt: "x",
+      deliverNew: false,
+    });
+    h.extend.mockResolvedValueOnce(false);
+    await change();
+    await runAfter();
+    expect(h.end.mock.calls).toEqual([sideOf("current")]);
+  });
+
+  it("reports an ending that fails with a countable code", async () => {
+    const errors = vi.mocked(console.error);
+    h.end.mockRejectedValueOnce(new Error("down"));
+    answerFor({ "next@example.test": "suppressed" });
+    await change();
+    await runAfter();
+    expect(errors.mock.calls.flat().join("\n")).toContain(
+      "address_change_link_not_ended",
+    );
   });
 });
 

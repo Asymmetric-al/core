@@ -18,6 +18,7 @@ const h = vi.hoisted(() => ({
   release: vi.fn(),
   entry: vi.fn(),
   sole: vi.fn(),
+  end: vi.fn(),
 }));
 
 vi.mock("next/server", async (importActual) => ({
@@ -44,6 +45,7 @@ vi.mock("../../../packages/api/src/identity/protected-links", () => ({
   releaseLinkIssuanceLease: h.release,
   extendLinkIssuanceLease: h.extend,
   readSoleRecoveryAssignment: h.sole,
+  endUnsentProtectedLink: h.end,
 }));
 vi.mock("../../../packages/api/src/identity/auth-mail-store", () => ({
   authMailConsent: h.consent,
@@ -111,8 +113,10 @@ beforeEach(() => {
     h.extend,
     h.entry,
     h.sole,
+    h.end,
   ])
     fn.mockReset();
+  h.end.mockResolvedValue(true);
   h.entry.mockResolvedValue(null);
   h.sole.mockResolvedValue({ membershipId: MEMBERSHIP, tenantId: TENANT });
   h.extend.mockResolvedValue(true);
@@ -428,6 +432,72 @@ describe("AL-2671 N4 2a, amended by N5 part 2: asking for a recovery link on Cor
       expect(response.status).toBe(404);
     }
     expect(h.after).toHaveLength(0);
+  });
+
+  describe("a recovery link whose mail certainly did not go is ended in the same request (review of pull request 2993)", () => {
+    beforeEach(() => {
+      h.token.mockResolvedValue({
+        userId: USER,
+        email: "known@example.test",
+        tokenHash: HASH,
+      });
+    });
+
+    const issuedLink = () => {
+      const issued = h.issue.mock.calls.at(-1)![0];
+      return [issued.selector, issued.verifierDigest];
+    };
+
+    it.each(["suppressed", "not_sent", "failed"])(
+      "ends the record after a %s answer, and the person is told what they were told before",
+      async (status) => {
+        h.deliver.mockResolvedValueOnce({ status });
+        const response = await ask("known@example.test");
+        await settle();
+        expect(await response.json()).toEqual(RECOVERY_SENT);
+        expect(h.end.mock.calls).toEqual([issuedLink()]);
+        expect(h.end.mock.invocationCallOrder[0]!).toBeGreaterThan(
+          h.deliver.mock.invocationCallOrder[0]!,
+        );
+      },
+    );
+
+    it.each(["submitting", "unknown", "pending", "sent"])(
+      "keeps the record when the mail may have gone (%s)",
+      async (status) => {
+        h.deliver.mockResolvedValueOnce({ status });
+        await ask("known@example.test");
+        await settle();
+        expect(h.end).not.toHaveBeenCalled();
+      },
+    );
+
+    it("keeps the record when the send threw, and ends it when the mail was never asked for because the lease was lost or could not be stretched", async () => {
+      h.deliver.mockRejectedValueOnce(new Error("timeout"));
+      await ask("known@example.test");
+      await settle();
+      expect(h.end).not.toHaveBeenCalled();
+
+      h.extend.mockResolvedValueOnce(false);
+      await ask("known@example.test");
+      await settle();
+      expect(h.end.mock.calls).toEqual([issuedLink()]);
+
+      h.extend.mockRejectedValueOnce(new Error("store down"));
+      await ask("known@example.test");
+      await settle();
+      expect(h.end).toHaveBeenCalledTimes(2);
+      expect(h.end.mock.calls[1]).toEqual(issuedLink());
+    });
+
+    it("reports an ending that fails with a countable code and no address", async () => {
+      h.end.mockRejectedValueOnce(new Error("down"));
+      h.deliver.mockResolvedValueOnce({ status: "suppressed" });
+      await ask("known@example.test");
+      await settle();
+      expect(logs.join("\n")).toContain("recovery_link_not_ended");
+      for (const line of logs) expect(line).not.toContain("known@example.test");
+    });
   });
 });
 
