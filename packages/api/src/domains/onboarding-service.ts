@@ -277,6 +277,8 @@ type MissingProof = Extract<DomainCheckOutcome, { ok: false }>["missingProof"];
 
 const SQLSTATE = /^(?=.*\d)[0-9A-Z]{5}$/;
 
+const OUTCOME_UNKNOWN = /^(?:08|57|58)|^40003$/;
+
 function recordUnconfirmed(missingProof: MissingProof): DomainCheckOutcome {
   return {
     ok: false,
@@ -508,7 +510,7 @@ async function checkBeforeDeadline(
         typeof error === "object" && error !== null && "code" in error
           ? String((error as { code?: unknown }).code ?? "")
           : "";
-      if (!SQLSTATE.test(code)) {
+      if (!SQLSTATE.test(code) || OUTCOME_UNKNOWN.test(code)) {
         return { ok: false, outcome: recordUnconfirmed(failedStep) };
       }
       return {
