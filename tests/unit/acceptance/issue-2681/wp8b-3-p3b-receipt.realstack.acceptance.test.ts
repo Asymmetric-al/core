@@ -314,6 +314,52 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
+    it("a failed correction and its bounced successor claim the successor regardless of their request clocks", async () => {
+      const s = await side("RetryOrder");
+      const { adjustment, snapshotId } = await correctWithReceipt(s, 2000);
+      const first = await sendCorrected(
+        s,
+        adjustment,
+        snapshotId,
+        mailDeps(ADMIN_URL, provider([refused()]).send),
+      );
+      expect(first.status).toBe("failed");
+      const successor = await sendCorrected(
+        s,
+        adjustment,
+        snapshotId,
+        mailDeps(ADMIN_URL, provider([accepted()]).send),
+      );
+      expect(successor.status).toBe("sent");
+      const log = (await recordsOf(db, s.tenant)).find(
+        (row) => row.resend_of === first.sendLogId,
+      )!;
+      expect(log.id).toBe(successor.sendLogId);
+      await db.query("SELECT public.mail_delivery_apply_event($1::jsonb)", [
+        JSON.stringify({
+          type: "email.bounced",
+          event_id: "bounce-" + log.id,
+          message_id: log.resend_message_id,
+        }),
+      ]);
+      for (const predecessorMs of [0, 1]) {
+        await db.query(
+          `UPDATE public.email_send_logs SET requested_at='2026-01-01'::timestamptz +
+         CASE WHEN id=$1 THEN $3::int * interval '1 millisecond' ELSE interval '0' END
+         WHERE id IN ($1,$2)`,
+          [first.sendLogId, successor.sendLogId, predecessorMs],
+        );
+        const claim = await db.query(
+          "SELECT outcome,last_send_status FROM public.claim_correction_receipt_snapshot($1,$2,$3,'email','{}',true,300000)",
+          [s.tenant, s.donation, adjustment],
+        );
+        expect(claim.rows[0]).toEqual({
+          outcome: "existing_terminal",
+          last_send_status: "bounced",
+        });
+      }
+    });
+
     it("pending: after a correction the mail part makes no call for the first receipt, which reads receipt_superseded, and the donor's one mail carries the corrected amount", async () => {
       const s = await side("Pending");
       const first = await ended(s, 40);
