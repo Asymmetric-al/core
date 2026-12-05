@@ -111,7 +111,7 @@ To avoid repeated research across parallel agents, handoffs, and review rounds â
 4. **Remaining uncertainty & caveats:** conditions not yet verified, disagreements, truncation limits, or degraded fallbacks used.
 5. **Local verification:** exact Core check run or required to prove the behavior locally.
 
-Put temporary task notes in gitignored `docs/ai/working-set.local.md` (see `docs/ai/working-set.example.md`) or thread/handoff summaries. Commit a permanent research note only when requested or when capturing a durable decision/ADR.
+Put temporary task notes in gitignored `docs/ai/working-set.local.md` (see `docs/ai/working-set.example.md`) or thread/handoff summaries. Commit a permanent research note only when the user asks for a durable report, ADR, or spec artifact.
 
 ### Degraded or Unavailable Behavior
 

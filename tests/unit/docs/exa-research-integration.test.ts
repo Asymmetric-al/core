@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 
 const REPO_ROOT = fileURLToPath(new URL("../../../", import.meta.url));
 const RUNTIME_SKILL_ROOTS = [
@@ -17,11 +18,47 @@ const EXPECTED_EXA_TOOLS = [
   "web_search_exa",
 ] as const;
 
+const recordSchema = z.record(z.string(), z.unknown());
+const tomlMcpConfigSchema = z.looseObject({
+  mcp_servers: z.record(z.string(), recordSchema).optional(),
+});
+const jsonMcpConfigSchema = z.looseObject({
+  mcpServers: z.record(z.string(), z.unknown()).optional(),
+});
+const jsonClientExampleSchema = z.object({
+  mcpServers: z.object({
+    exa: z.object({
+      type: z.string().optional(),
+      url: z.string(),
+      headers: z.record(z.string(), z.string()),
+    }),
+  }),
+});
+const skillAuditSchema = z.looseObject({
+  skills: z.array(
+    z.looseObject({
+      name: z.string(),
+      adaptations: z.array(z.string()).optional(),
+      reviewEvidence: z
+        .array(
+          z.looseObject({
+            kind: z.string(),
+            matchesAfterRepositoryMarkdownFormatting: z.boolean().optional(),
+            acceptedDifferences: z.array(z.string()).optional(),
+          }),
+        )
+        .optional(),
+    }),
+  ),
+});
+
 function readRepoFile(relativePath: string): string {
   return readFileSync(join(REPO_ROOT, relativePath), "utf8");
 }
 
-function parseToml(toml: string): Record<string, unknown> {
+function parseTomlMcpServers(
+  toml: string,
+): Record<string, Record<string, unknown>> {
   const stdout = execFileSync(
     "bun",
     [
@@ -30,22 +67,8 @@ function parseToml(toml: string): Record<string, unknown> {
     ],
     { input: toml, encoding: "utf8" },
   );
-  return JSON.parse(stdout) as Record<string, unknown>;
-}
-
-function parseTomlMcpServers(
-  toml: string,
-): Record<string, Record<string, unknown>> {
-  const parsed = parseToml(toml);
-  const rawServers = parsed.mcp_servers;
-  if (
-    !rawServers ||
-    typeof rawServers !== "object" ||
-    Array.isArray(rawServers)
-  ) {
-    return {};
-  }
-  return rawServers as Record<string, Record<string, unknown>>;
+  const parsed = tomlMcpConfigSchema.parse(JSON.parse(stdout));
+  return parsed.mcp_servers ?? {};
 }
 
 function assertCuratedExaUrl(rawUrl: unknown, label: string): void {
@@ -129,42 +152,28 @@ describe("Exa external research integration", () => {
       assertCuratedExaUrl(url, `docs/ai/exa.md URL #${index + 1}`);
     }
 
-    const claudeBlock = extractClientBlock(
-      exaGuide,
-      "Standalone Claude Code",
-      "json",
+    const claudeConfig = jsonClientExampleSchema.parse(
+      JSON.parse(
+        extractClientBlock(exaGuide, "Standalone Claude Code", "json"),
+      ),
     );
-    const claudeConfig = JSON.parse(claudeBlock) as {
-      mcpServers?: Record<
-        string,
-        { type?: string; url?: string; headers?: Record<string, string> }
-      >;
-    };
-    expect(claudeConfig.mcpServers?.exa?.type).toBe("http");
+    expect(claudeConfig.mcpServers.exa.type).toBe("http");
     assertCuratedExaUrl(
-      claudeConfig.mcpServers?.exa?.url ?? "",
+      claudeConfig.mcpServers.exa.url,
       "Standalone Claude Code url",
     );
-    expect(claudeConfig.mcpServers?.exa?.headers?.["x-api-key"]).toBe(
+    expect(claudeConfig.mcpServers.exa.headers["x-api-key"]).toBe(
       "${EXA_API_KEY}",
     );
 
-    const cursorBlock = extractClientBlock(
-      exaGuide,
-      "Standalone Cursor",
-      "json",
+    const cursorConfig = jsonClientExampleSchema.parse(
+      JSON.parse(extractClientBlock(exaGuide, "Standalone Cursor", "json")),
     );
-    const cursorConfig = JSON.parse(cursorBlock) as {
-      mcpServers?: Record<
-        string,
-        { url?: string; headers?: Record<string, string> }
-      >;
-    };
     assertCuratedExaUrl(
-      cursorConfig.mcpServers?.exa?.url ?? "",
+      cursorConfig.mcpServers.exa.url,
       "Standalone Cursor url",
     );
-    expect(cursorConfig.mcpServers?.exa?.headers?.["x-api-key"]).toBe(
+    expect(cursorConfig.mcpServers.exa.headers["x-api-key"]).toBe(
       "${env:EXA_API_KEY}",
     );
 
@@ -213,19 +222,9 @@ describe("Exa external research integration", () => {
       "npx skills add mattpocock/skills -y",
     );
 
-    const audit = JSON.parse(
-      readRepoFile("docs/ai/skill-source-audit.json"),
-    ) as {
-      skills: Array<{
-        name: string;
-        adaptations?: string[];
-        reviewEvidence?: Array<{
-          kind: string;
-          matchesAfterRepositoryMarkdownFormatting?: boolean;
-          acceptedDifferences?: string[];
-        }>;
-      }>;
-    };
+    const audit = skillAuditSchema.parse(
+      JSON.parse(readRepoFile("docs/ai/skill-source-audit.json")),
+    );
     const researchAudit = audit.skills.find(
       (entry) => entry.name === "research",
     );
@@ -253,9 +252,9 @@ describe("Exa external research integration", () => {
 
   it("keeps Exa out of every committed repo MCP config while documenting valid optional setup", () => {
     for (const configPath of [".mcp.json", ".cursor/mcp.json"] as const) {
-      const parsed = JSON.parse(readRepoFile(configPath)) as {
-        mcpServers?: Record<string, unknown>;
-      };
+      const parsed = jsonMcpConfigSchema.parse(
+        JSON.parse(readRepoFile(configPath)),
+      );
       for (const [serverName, serverConfig] of Object.entries(
         parsed.mcpServers ?? {},
       )) {
@@ -324,7 +323,7 @@ describe("Exa external research integration", () => {
     expect(contributing).toContain("docs/ai/skills/research/SKILL.md");
   });
 
-  it("parses escaped TOML keys, root inline tables, and ignores commented auth lines", () => {
+  it("parses escaped TOML keys, root inline tables, rejects non-object server entries, and ignores commented auth lines", () => {
     const escapedServers = parseTomlMcpServers(
       [
         '[mcp_servers."\\u0065xa"]',
@@ -343,5 +342,9 @@ describe("Exa external research integration", () => {
       'mcp_servers = { exa = { command = "local-wrapper" } }',
     );
     expect(inlineServers.exa?.command).toBe("local-wrapper");
+
+    expect(() =>
+      parseTomlMcpServers('mcp_servers = { other = "local-wrapper" }'),
+    ).toThrow();
   });
 });
