@@ -106,6 +106,10 @@ it.runIf(ADMIN_URL)(
       ["literal percent", "A%B", "a%b", true],
       ["literal underscore", "A_B", "a_b", true],
       ["literal asterisk", "A*B", "a*b", true],
+      ["fullwidth asterisk", "A＊B", "a*b", true],
+      ["small asterisk", "A﹡B", "a*b", true],
+      ["Unicode domain", "reader@bücher.de", "reader@bücher.de", true, false],
+      ["compatibility ligature", "ﬁ", "fi", false, true, true],
       ["asterisk candidate", "axb", "a*b", false],
       ["accented letter", "É", "é", true],
       ["uppercase text", "ΟΣ", "ΟΣ", true],
@@ -123,33 +127,64 @@ it.runIf(ADMIN_URL)(
         "CREATE COLLATION pg_temp.legacy_accent (provider = icu, locale = 'en-u-ks-level2', deterministic = false)",
       );
       await db.query(String.raw`
-        CREATE FUNCTION pg_temp.legacy_match(stored text, recipient text) RETURNS boolean
+        CREATE FUNCTION pg_temp.legacy_candidate(stored text, recipient text) RETURNS boolean
         LANGUAGE sql AS $fn$
           SELECT stored ILIKE replace(replace(replace(replace(recipient,
                     E'\\', E'\\\\'), '%', E'\\%'), '_', E'\\_'), '*', '_')
+        $fn$;
+        CREATE FUNCTION pg_temp.legacy_match(stored text, recipient text) RETURNS boolean
+        LANGUAGE sql AS $fn$
+          SELECT pg_temp.legacy_candidate(stored, recipient)
              AND (strpos(recipient, '*') = 0 OR stored COLLATE pg_temp.legacy_accent = recipient)
         $fn$`);
-      for (const [label, stored, recipient, matched] of cases) {
+      const compare = async (
+        stored: string,
+        address: string,
+        label: string,
+      ) => {
+        const {
+          rows: [answer],
+        } = await db.query(
+          `SELECT pg_temp.legacy_candidate($1, $2) AS candidate,
+                  pg_temp.legacy_match($1, $2) AS matched,
+                  public.mail_suppression_key($1) AS rewritten`,
+          [stored, address],
+        );
+        if (address.includes("*")) {
+          const sameAddress =
+            stored.localeCompare(address, "en", { sensitivity: "accent" }) ===
+            0;
+          expect(answer.matched, label).toBe(answer.candidate && sameAddress);
+        }
+        return answer;
+      };
+      for (const [
+        label,
+        stored,
+        recipient,
+        matched,
+        sendable = true,
+        unreadable = false,
+      ] of cases) {
         const original = stored.includes("@")
           ? stored
           : stored + "@Example.invalid";
         const address = recipient.includes("@")
           ? recipient
           : recipient + "@example.invalid";
-        expect(isBareMailbox(address), label).toBe(true);
-        const { rows } = await db.query(
-          "SELECT pg_temp.legacy_match($1, $2) AS matched, public.mail_suppression_key($1) AS rewritten",
-          [original, address],
-        );
-        expect(rows[0].matched, label).toBe(matched);
-        if (matched) {
+        expect(isBareMailbox(address), label).toBe(sendable);
+        const before = await compare(original, address, label);
+        expect(before.matched, label).toBe(matched);
+        if (!sendable || unreadable) expect(before.rewritten, label).toBeNull();
+        if (matched && sendable) {
           const key = await suppressionKey(reader as never, address);
-          expect.soft(rows[0].rewritten, label).toBe(key);
-          const unchanged = await db.query(
-            "SELECT pg_temp.legacy_match($1, $2) AS visible, public.mail_suppression_key($1) AS key",
-            [rows[0].rewritten, address],
+          expect.soft(before.rewritten, label).toBe(key);
+          expect(await compare(before.rewritten, address, label)).toMatchObject(
+            {
+              matched: true,
+              rewritten: key,
+            },
           );
-          expect.soft(unchanged.rows[0], label).toEqual({ visible: true, key });
         }
       }
     } finally {
