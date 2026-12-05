@@ -185,6 +185,8 @@ N5 part 2 pull request 1c (AL-2671, `20261216010200`) adds and replaces no `tena
 
 N5 part 2 pull request 1c (AL-2671, `20261216010300`) adds no `tenant_guard` command. It replaces `tenant_guard.start_domain_verification` as `tenant_guard` and `platform.start_first_domain_verification` as `postgres`, with signatures, owners and grants unchanged: neither resumes a live attempt whose stored surfaces are not `ARRAY['website']` or whose project is not `donor`; both refuse it with `23514` and leave it unchanged.
 
+N5 part 2 pull request 1c (AL-2671, `20261216010400`) adds no `tenant_guard` command and no grant. It replaces `tenant_guard.read_tenant_domain_onboarding` as `tenant_guard`, with its signature, owner and grants unchanged: each name now carries `refusals_proved`, true when a passing `refusals` observation is stored for its current generation, read from `public.site_domain_proof_evidence` (already selectable by `tenant_guard`).
+
 ### Adding a human entry point
 
 In one forward migration:

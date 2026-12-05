@@ -100,12 +100,19 @@ function CopyableCode({ label, value }: { label: string; value: string }) {
 }
 
 function ProofChecklist({ domain }: { domain: DomainView }) {
+  const earlierCheck =
+    Boolean(domain.sign_in_ready_at) && !domain.refusals_proved;
   const items = [
     { label: "Control", done: Boolean(domain.control_proved_at) },
     { label: "Attached", done: Boolean(domain.attached_at) },
     { label: "Routing", done: Boolean(domain.routing_proved_at) },
     { label: "HTTPS", done: Boolean(domain.https_proved_at) },
-    { label: "Sign-in refused", done: Boolean(domain.sign_in_ready_at) },
+    earlierCheck
+      ? { label: "Earlier readiness check", done: true }
+      : {
+          label: "Sign-in refused",
+          done: Boolean(domain.sign_in_ready_at) && domain.refusals_proved,
+        },
     { label: "Active", done: Boolean(domain.activation_proved_at) },
   ];
   return (

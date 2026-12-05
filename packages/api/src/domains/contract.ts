@@ -50,6 +50,7 @@ export const domainRecordSchema = z.object({
   routing_proved_at: z.string().nullable(),
   https_proved_at: z.string().nullable(),
   sign_in_ready_at: z.string().nullable(),
+  refusals_proved: z.boolean().optional().default(false),
   activation_proved_at: z.string().nullable(),
   claim_attempt_id: uuidSchema.nullable().optional(),
   claim_challenge_record_name: z.string().nullable().optional().default(null),
