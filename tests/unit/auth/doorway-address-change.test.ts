@@ -13,6 +13,7 @@ const h = vi.hoisted(() => ({
   sender: vi.fn(),
   send: vi.fn(),
   suppressed: vi.fn(),
+  deliver: vi.fn(),
   origin: vi.fn(),
 }));
 
@@ -58,10 +59,9 @@ vi.mock("../../../packages/api/src/auth/auth-links", () => ({
 vi.mock("../../../packages/api/src/auth/auth-mail", async (importActual) => ({
   ...(await importActual<Record<string, unknown>>()),
   readAuthSender: h.sender,
-  sendAuthMail: h.send,
 }));
 vi.mock("../../../packages/api/src/identity/auth-mail-store", () => ({
-  hasHardSuppression: h.suppressed,
+  deliverAuthMail: h.deliver,
 }));
 
 import { POST } from "../../../packages/api/src/auth/doorway";
@@ -202,6 +202,16 @@ beforeEach(() => {
   h.sender.mockResolvedValue(SENDER);
   h.send.mockResolvedValue(true);
   h.suppressed.mockResolvedValue(false);
+  h.deliver.mockReset();
+  h.deliver.mockImplementation(
+    async (
+      request: { tenantId: string; recipient: { email: string } },
+      mail: unknown,
+    ) =>
+      (await h.suppressed(request.tenantId, request.recipient.email))
+        ? { status: "suppressed" }
+        : { status: (await h.send(request, mail)) ? "sent" : "failed" },
+  );
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
 afterEach(() => {
@@ -344,9 +354,13 @@ describe("AL-2671 N4 2c (ruling D3): the address changes only through both links
     expect(h.send).not.toHaveBeenCalled();
     await runAfter();
     expect(h.send).toHaveBeenCalledOnce();
-    const [sender, to, mail] = h.send.mock.calls[0]!;
-    expect(sender).toEqual(SENDER);
-    expect(to).toBe(OLD);
+    const [request, mail] = h.send.mock.calls[0]!;
+    expect(request).toEqual({
+      tenantId: TENANT,
+      purpose: "auth_address_changed",
+      requestId: REQUEST,
+      recipient: { kind: "login", id: USER, email: OLD },
+    });
     expect(mail.subject).toBe("Your sign-in e-mail was changed");
     expect(mail.text).not.toMatch(/https?:\/\//);
     expect(mail.text).not.toContain(NEW);
@@ -454,11 +468,22 @@ describe("AL-2671 N4 2c (ruling D3): the address changes only through both links
     await (await landed("address_change_current")).confirm();
     await runAfter();
     expect(h.send).not.toHaveBeenCalled();
+    expect(h.deliver).toHaveBeenCalledWith(
+      {
+        tenantId: TENANT,
+        purpose: "auth_address_changed",
+        requestId: REQUEST,
+        recipient: { kind: "login", id: USER, email: OLD },
+      },
+      expect.anything(),
+    );
     h.suppressed.mockResolvedValue(false);
     h.sender.mockResolvedValue(null);
+    h.deliver.mockClear();
     await (await landed("address_change_current")).confirm();
     await runAfter();
     expect(h.send).not.toHaveBeenCalled();
+    expect(h.deliver).not.toHaveBeenCalled();
   });
 
   it("tells the address the request's current link went to, never the address the session reads after the provider's change, under one key for the request whichever attempt finishes it (R4)", async () => {
@@ -477,10 +502,14 @@ describe("AL-2671 N4 2c (ruling D3): the address changes only through both links
     expect(again.status).toBe(200);
     await runAfter();
     expect(h.send).toHaveBeenCalled();
-    for (const [, to, mail, key] of h.send.mock.calls) {
-      expect(to).toBe(OLD);
+    for (const [request, mail] of h.send.mock.calls) {
+      expect(request).toEqual({
+        tenantId: TENANT,
+        purpose: "auth_address_changed",
+        requestId: REQUEST,
+        recipient: { kind: "login", id: USER, email: OLD },
+      });
       expect(mail.subject).toBe("Your sign-in e-mail was changed");
-      expect(key).toBe(`address-changed:${REQUEST}`);
     }
   });
 

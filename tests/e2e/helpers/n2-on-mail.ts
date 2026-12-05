@@ -1,4 +1,9 @@
-import { createCipheriv, createHash, randomBytes } from "node:crypto";
+import {
+  createCipheriv,
+  createHash,
+  randomBytes,
+  randomUUID,
+} from "node:crypto";
 import { createServer } from "node:http";
 
 import { expect, test } from "@playwright/test";
@@ -39,6 +44,7 @@ function sentBody(raw: string): SentMail["body"] | null {
 export async function mailStub(address: string) {
   const sent: SentMail[] = [];
   const refused: string[] = [];
+  const refuseTo = new Set<string>();
   const server = createServer((request, response) => {
     const chunks: Buffer[] = [];
     request.on("data", (chunk: Buffer) => chunks.push(chunk));
@@ -55,6 +61,16 @@ export async function mailStub(address: string) {
           .end(JSON.stringify({ message: "invalid email request" }));
         return;
       }
+      if (body.to.some((to) => refuseTo.has(to))) {
+        response.writeHead(422, { "content-type": "application/json" }).end(
+          JSON.stringify({
+            statusCode: 422,
+            name: "validation_error",
+            message: "The provider refused this message.",
+          }),
+        );
+        return;
+      }
       sent.push({
         authorization: request.headers.authorization,
         idempotencyKey: request.headers["idempotency-key"] as
@@ -63,7 +79,7 @@ export async function mailStub(address: string) {
       });
       response
         .writeHead(200, { "content-type": "application/json" })
-        .end(JSON.stringify({ id: `n2-on-${sent.length}` }));
+        .end(JSON.stringify({ id: `n2-on-${randomUUID()}` }));
     });
   });
   const url = new URL(address);
@@ -74,6 +90,7 @@ export async function mailStub(address: string) {
   return {
     sent,
     refused,
+    refuseTo,
     close: () => new Promise<void>((resolve) => server.close(() => resolve())),
   };
 }
