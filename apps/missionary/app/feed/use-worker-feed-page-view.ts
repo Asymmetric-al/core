@@ -454,6 +454,11 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
       moveDraft(row.id, (list) => placeSavedPost(list, row, belongs)),
     [moveDraft],
   );
+  const removeDraft = useCallback(
+    (postId: string) =>
+      moveDraft(postId, (list) => list.filter((post) => post.id !== postId)),
+    [moveDraft],
+  );
   const beginDraftRead = useCallback(() => {
     draftReadsUnderWayRef.current += 1;
     return ++draftReadRef.current;
@@ -638,14 +643,14 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
     (postId: string, fresh: boolean) => {
       forget(postId);
       if (fresh) setPosts((prev) => prev.filter((item) => item.id !== postId));
-      placeDraft({ id: postId } as Post, false);
+      removeDraft(postId);
       const current = readDraft();
       if (current?.editingPostId !== postId) return;
       setLastSaved(null);
       retainDraft({ ...current, editingPostId: null }, { dirty: true });
       toast.info(GONE_NOTICE);
     },
-    [forget, placeDraft, readDraft, retainDraft, setLastSaved],
+    [forget, removeDraft, readDraft, retainDraft, setLastSaved],
   );
 
   const confirmSaved = useCallback(
@@ -1329,7 +1334,7 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
     setPendingDeleteId(null);
     forget(postId);
     setPosts((prev) => prev.filter((p) => p.id !== postId));
-    placeDraft({ id: postId } as Post, false);
+    removeDraft(postId);
     if (editingPostId === postId) cancelEditing();
     toast.success("Update deleted");
   };
