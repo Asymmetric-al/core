@@ -22,10 +22,10 @@ import {
 import {
   ANON_DEFINER_ALLOWLIST_PATH,
   TENANT_POLICY_EXCEPTIONS_PATH,
-  TENANT_RLS_CATALOG_SQL,
   SESSION_CLAIM_REVIEW_PATH,
   TENANT_RLS_EXCEPTIONS_PATH,
   evaluateTenantRlsCatalog,
+  queryTenantRlsCatalog,
   runTenantRlsCatalogGate,
 } from "../../../../scripts/verify/tenant-rls-catalog.mjs";
 import { postAssert } from "../issue-2674/harness";
@@ -415,8 +415,7 @@ describe.skipIf(!ADMIN_URL)(
         );
         const snapshot = JSON.parse(
           String(
-            (await db.query({ text: TENANT_RLS_CATALOG_SQL, rowMode: "array" }))
-              .rows[0][0],
+            (await queryTenantRlsCatalog(db, { rowMode: "array" })).rows[0][0],
           ),
         );
         const evaluated = evaluateTenantRlsCatalog(
@@ -459,8 +458,7 @@ describe.skipIf(!ADMIN_URL)(
         await db.query(plant);
         const snapshot = JSON.parse(
           String(
-            (await db.query({ text: TENANT_RLS_CATALOG_SQL, rowMode: "array" }))
-              .rows[0][0],
+            (await queryTenantRlsCatalog(db, { rowMode: "array" })).rows[0][0],
           ),
         );
         const evaluated = evaluateTenantRlsCatalog(
