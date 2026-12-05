@@ -1221,7 +1221,11 @@ describe.skipIf(!ADMIN_URL)(
       expect(answer).toMatchObject({ done: true, failed: 0 });
       expect(Number(answer.suppressions_rewritten)).toBeGreaterThanOrEqual(2);
       expect(Number(answer.suppressions_merged)).toBeGreaterThanOrEqual(1);
-      expect(Number(answer.suppressions_left)).toBeGreaterThanOrEqual(1);
+      const retained = await db.query(
+        "SELECT count(*)::int AS n FROM public.email_suppressions WHERE tenant_id=$1 AND public.mail_suppression_key(email) IS NULL",
+        [merged.tenant],
+      );
+      expect(retained.rows[0].n).toBe(1);
 
       const stored = async (tenant: string) =>
         (

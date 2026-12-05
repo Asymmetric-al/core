@@ -30,10 +30,11 @@
 --      email.suppressed: error_message keeps its tokens;
 --    - public.email_suppressions: 20261218010000 already normalized every
 --      readable key atomically. This loop still scrubs old reason text and
---      counts unreadable rows; any readable noncanonical row is repaired. The
+--      visits an unreadable row only while its reason needs cleanup. The
 --      reason keeps its tokens; a row whose normal form another row of the same
 --      organization and type already holds is deleted (merged); a row whose
---      address cannot be read keeps it and is counted as left.
+--      address cannot be read keeps it. suppressions_left counts unreadable
+--      rows whose reasons this call cleaned. The Release query counts all kept.
 --    A row another transaction holds is skipped and counted as locked. A
 --    batch that fails is undone alone and counted as failed, with its
 --    SQLSTATE. Past the seconds it stops (timed_out). It answers done (true
@@ -58,9 +59,8 @@
 -- until it answers "done": true. A locked count means another transaction
 -- held those rows: run it again. A failed count names the SQLSTATE of the
 -- batch that failed: mend that row, then run it again. Then verify the
--- counts; events, test_sends, event_errors and suppression_reasons are 0,
--- and suppressions is the last answer's suppressions_left (an operator
--- decides on each such row):
+-- counts. Events, test_sends, event_errors, readable_mismatches and
+-- suppression_reasons must be 0. unreadable is the number retained for review:
 --   SELECT
 --     (SELECT pg_catalog.count(*) FROM public.email_events AS e
 --       WHERE e.recipient_email IS NOT NULL OR e.raw_event <> '{}'::jsonb
@@ -76,7 +76,10 @@
 --       WHERE l.error_code IN ('email.bounced', 'email.complained', 'email.suppressed')
 --         AND l.error_message IS DISTINCT FROM private.mail_reason_tokens(l.error_message)) AS event_errors,
 --     (SELECT pg_catalog.count(*) FROM public.email_suppressions AS s
---       WHERE s.email IS DISTINCT FROM public.mail_suppression_key(s.email)) AS suppressions,
+--       WHERE public.mail_suppression_key(s.email) IS NOT NULL
+--         AND s.email IS DISTINCT FROM public.mail_suppression_key(s.email)) AS readable_mismatches,
+--     (SELECT pg_catalog.count(*) FROM public.email_suppressions AS s
+--       WHERE public.mail_suppression_key(s.email) IS NULL) AS unreadable,
 --     (SELECT pg_catalog.count(*) FROM public.email_suppressions AS s
 --       WHERE s.reason IS DISTINCT FROM private.mail_reason_tokens(s.reason)) AS suppression_reasons;
 --
@@ -273,8 +276,9 @@ BEGIN
       FROM (
         SELECT s.id
           FROM public.email_suppressions AS s
+          CROSS JOIN LATERAL (SELECT public.mail_suppression_key(s.email) AS key) AS k
          WHERE (v_last IS NULL OR s.id > v_last)
-           AND (s.email IS DISTINCT FROM public.mail_suppression_key(s.email)
+           AND ((k.key IS NOT NULL AND s.email IS DISTINCT FROM k.key)
              OR s.reason IS DISTINCT FROM private.mail_reason_tokens(s.reason))
          ORDER BY s.id
          LIMIT v_rows
