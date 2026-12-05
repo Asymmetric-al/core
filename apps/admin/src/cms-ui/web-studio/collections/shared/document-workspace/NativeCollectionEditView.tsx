@@ -759,6 +759,7 @@ export function NativeCollectionEditView({
   const publicPreviewURL = usePublishedPageURL(
     studioConfig,
     releaseHead.confirmedHead,
+    releaseHead.confirmedSiteHost,
   );
   const model = resolveNativeCollectionEditModel({
     collectionSlug,

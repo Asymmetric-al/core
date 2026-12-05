@@ -3,7 +3,14 @@ import path from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { donorRequest, expectRefused, resetOnMode } from "./fixtures";
+import { DONOR_CODE_ROUTE_PATHS } from "../../../../apps/donor/lib/route-policy";
+
+import {
+  donorRequest,
+  expectNotFoundPageRewrite,
+  expectRefused,
+  resetOnMode,
+} from "./fixtures";
 
 import type { Answer, Init } from "./fixtures";
 
@@ -116,14 +123,74 @@ const NEVER_READ_AS_PAGES = [
   "/workers",
   "/workers/x",
   "/%77orkers",
+  "/Workers",
+  "/WORKERS/x",
+  "/%57orkers",
 ];
 
-const NEVER_READ_AS_PAGES_TRANSPORT = [
+const RESERVED_ON_CORE = [
+  "/web-studio/x",
+  "/web-studio",
+  "/invite/x",
+  "/lang/en",
+  "/give/monthly",
+  "/Give/monthly",
+  "/home/x",
+  "/donate/x",
+  "/missionaries/x",
+  "/maplibre",
+  "/sign/example",
+];
+
+const RESERVED_TRANSPORT_ON_CORE = [
   "/care.segments/_tree.segment",
   "/funds.segments/_tree.segment",
   "/projects.segments/_tree.segment",
   "/workers.segments/_tree.segment",
+  "/workers.rsc",
+  "/invite/x.rsc",
+  "/web-studio/x.segments/_tree.segment.rsc",
 ];
+
+const RESERVED_THAT_DOES_NOT_RESOLVE = ["/workers/%2fx", "/workers//x"];
+
+const CATCH_ALL_ONLY_ON_CORE = [
+  "/about",
+  "/faq",
+  "/financials",
+  "/ways-to-give",
+  "/where-we-work",
+  "/about-us",
+  "/about-us/team",
+  "/LOGIN",
+  "/privacy/missing",
+  "/help",
+  "/api",
+  "/auth",
+  "/favicon.ico",
+  "/x.json",
+];
+
+const CATCH_ALL_ONLY_TRANSPORT_ON_CORE = [
+  "/about.rsc",
+  "/about.segments/_tree.segment.rsc",
+  "/help/not-found.rsc",
+  "/help/not-found.segments/_tree.segment.rsc",
+];
+
+const THE_NOT_FOUND_ROUTE_BY_ITS_OWN_ADDRESS = [
+  "/help/not-found",
+  "/help/not-found/",
+];
+
+const FORGED_SCOPE = {
+  "x-asym-release-id": "00000000-0000-4000-8000-0000000000a1",
+  "x-asym-name-tenant": "00000000-0000-0000-0000-000000000001",
+  "x-asym-tenant": "00000000-0000-0000-0000-000000000001",
+  "x-asym-role-class": "staff",
+  "x-asym-front-origin": "https://one.example.test",
+  "x-asym-front-stamp": "v1.1.forged",
+};
 
 async function expectReservedMiss(path: string, init: Init = {}) {
   state.sessionReads = 0;
@@ -137,6 +204,29 @@ async function expectReservedMiss(path: string, init: Init = {}) {
   expect(state.sessionReads, `${label}: the auth proxy ran`).toBe(0);
   expect(state.lookups, `${label}: the name was looked up`).toEqual([]);
   expect(state.lookupClients, `${label}: a lookup client was made`).toBe(0);
+}
+
+async function expectApplicationNotFound(path: string) {
+  for (const init of METHODS) {
+    const label = `${init.method ?? "GET"} ${path}`;
+    if (init.method !== undefined && init.method !== "HEAD") {
+      await expectReservedMiss(path, init);
+      continue;
+    }
+    state.sessionReads = 0;
+    state.lookups = [];
+    state.lookupClients = 0;
+    await expectNotFoundPageRewrite(
+      await donorModule.proxy(
+        donorRequest(CORE_DONOR, path, { ...init, headers: FORGED_SCOPE }),
+      ),
+      label,
+      `http://${CORE_DONOR}`,
+    );
+    expect(state.sessionReads, `${label}: the auth proxy ran`).toBe(0);
+    expect(state.lookups, `${label}: the name was looked up`).toEqual([]);
+    expect(state.lookupClients, `${label}: a lookup client was made`).toBe(0);
+  }
 }
 
 async function expectNotReservedMiss(path: string) {
@@ -165,51 +255,72 @@ describe.each([
     });
 
     it.each([
-      "/web-studio/x",
-      "/web-studio",
-      "/invite/x",
-      "/lang/en",
       "/admin/x",
       "/admin",
       "/missionary/profile",
       "/%61dmin/x",
-      "/give/monthly",
-      "/Give/monthly",
-      "/home/x",
-      "/donate/x",
-      "/missionaries/x",
-      "/maplibre",
-      "/invite/x.rsc",
-    ])("%s, for every method", async (path) => {
-      for (const init of METHODS) await expectReservedMiss(path, init);
-    });
-
-    it.each(NEVER_READ_AS_PAGES)(
-      "%s, a name the link parsers never read as a page, for every method",
+      ...RESERVED_THAT_DOES_NOT_RESOLVE,
+    ])(
+      "%s, a reserved path that does not resolve, for every method",
       async (path) => {
         for (const init of METHODS) await expectReservedMiss(path, init);
       },
     );
 
-    it("never refuses a first segment a donor route serves, nor an ordinary page (guard)", async () => {
+    it.each(RESERVED_ON_CORE)(
+      "%s, a reserved name no donor route serves: GET and HEAD get the application's not-found page with no client scope header, other methods the empty 404",
+      async (path) => {
+        await expectApplicationNotFound(path);
+      },
+    );
+
+    it.each(NEVER_READ_AS_PAGES)(
+      "%s, a name the link parsers never read as a page: GET and HEAD get the application's not-found page with no client scope header, other methods the empty 404",
+      async (path) => {
+        await expectApplicationNotFound(path);
+      },
+    );
+
+    it.each(RESERVED_TRANSPORT_ON_CORE)(
+      "%s, the transport path of a reserved name, for every method",
+      async (path) => {
+        for (const init of METHODS) await expectReservedMiss(path, init);
+      },
+    );
+
+    it.each(CATCH_ALL_ONLY_ON_CORE)(
+      "%s, a path only the public catch-all would answer: GET and HEAD get the application's not-found page with no client scope header, other methods the empty 404",
+      async (path) => {
+        await expectApplicationNotFound(path);
+      },
+    );
+
+    it.each(CATCH_ALL_ONLY_TRANSPORT_ON_CORE)(
+      "%s, the transport path of a page only the public catch-all would answer, for every method",
+      async (path) => {
+        for (const init of METHODS) await expectReservedMiss(path, init);
+      },
+    );
+
+    it.each(THE_NOT_FOUND_ROUTE_BY_ITS_OWN_ADDRESS)(
+      "%s, the application's not-found route asked for by its own address, is answered as a mistyped address is",
+      async (path) => {
+        await expectApplicationNotFound(path);
+      },
+    );
+
+    it("never refuses a path a donor route serves (guard)", async () => {
       expect(ROUTED).toEqual(
         expect.arrayContaining(["api", "auth", "checkout", "login"]),
       );
-      for (const segment of ROUTED) {
-        await expectNotReservedMiss(`/${segment}`);
-        await expectNotReservedMiss(`/${segment}/x`);
-      }
       for (const path of [
         "/",
+        ...DONOR_CODE_ROUTE_PATHS,
         "/api/health",
         "/api/health/migrations",
         "/auth/callback",
         "/api/nope",
         "/auth/nope",
-        "/about-us/x",
-        "/about-us",
-        "/administration",
-        "/privacy/x",
       ]) {
         await expectNotReservedMiss(path);
       }
@@ -259,24 +370,52 @@ async function expectCheckoutConfigPassed() {
 }
 
 describe("on: a reserved first segment no donor route serves answers 404 before the name lookup", () => {
-  it.each([
-    "/web-studio/x",
-    "/invite/x",
-    "/lang/en",
-    "/give/monthly",
-    "/Give/monthly",
-    "/home/x",
-    "/maplibre",
-    "/invite/x.rsc",
-    "/web-studio/x.segments/_tree.segment.rsc",
-  ])("%s, for every method", async (path) => {
-    for (const init of METHODS) await expectReservedMiss(path, init);
-  });
-
-  it.each([...NEVER_READ_AS_PAGES, ...NEVER_READ_AS_PAGES_TRANSPORT])(
-    "%s, a name the link parsers never read as a page, for every method",
+  it.each(RESERVED_THAT_DOES_NOT_RESOLVE)(
+    "%s, a reserved path that does not resolve, for every method",
     async (path) => {
       for (const init of METHODS) await expectReservedMiss(path, init);
+    },
+  );
+
+  it.each(RESERVED_ON_CORE)(
+    "%s, a reserved name no donor route serves: GET and HEAD get the application's not-found page with no client scope header, other methods the empty 404",
+    async (path) => {
+      await expectApplicationNotFound(path);
+    },
+  );
+
+  it.each(NEVER_READ_AS_PAGES)(
+    "%s, a name the link parsers never read as a page: GET and HEAD get the application's not-found page with no client scope header, other methods the empty 404",
+    async (path) => {
+      await expectApplicationNotFound(path);
+    },
+  );
+
+  it.each(RESERVED_TRANSPORT_ON_CORE)(
+    "%s, the transport path of a reserved name, for every method",
+    async (path) => {
+      for (const init of METHODS) await expectReservedMiss(path, init);
+    },
+  );
+
+  it.each(CATCH_ALL_ONLY_ON_CORE)(
+    "%s, a path only the public catch-all would answer: GET and HEAD get the application's not-found page with no client scope header, other methods the empty 404",
+    async (path) => {
+      await expectApplicationNotFound(path);
+    },
+  );
+
+  it.each(CATCH_ALL_ONLY_TRANSPORT_ON_CORE)(
+    "%s, the transport path of a page only the public catch-all would answer, for every method",
+    async (path) => {
+      for (const init of METHODS) await expectReservedMiss(path, init);
+    },
+  );
+
+  it.each(THE_NOT_FOUND_ROUTE_BY_ITS_OWN_ADDRESS)(
+    "%s, the application's not-found route asked for by its own address, is answered as a mistyped address is",
+    async (path) => {
+      await expectApplicationNotFound(path);
     },
   );
 
@@ -290,18 +429,14 @@ describe("on: a reserved first segment no donor route serves answers 404 before 
     }
   });
 
-  it("never refuses a first segment a donor route serves, nor an ordinary page (guard)", async () => {
-    for (const segment of ROUTED) {
-      await expectNotReservedMiss(`/${segment}`);
-      await expectNotReservedMiss(`/${segment}/x`);
-    }
+  it("never refuses a path a donor route serves (guard)", async () => {
     for (const path of [
       "/",
+      ...DONOR_CODE_ROUTE_PATHS,
       "/api/health",
       "/auth/callback",
-      "/about-us/x",
-      "/about-us",
-      "/privacy/x",
+      "/api/nope",
+      "/auth/nope",
     ]) {
       await expectNotReservedMiss(path);
     }

@@ -1,0 +1,332 @@
+import { randomUUID } from "node:crypto";
+
+import { expect, test, type Page } from "@playwright/test";
+import pg from "pg";
+
+import { publishedPageURL } from "../../apps/admin/src/cms-ui/web-studio/collections/shared/document-workspace/use-published-page-url";
+import {
+  createGivingWorld,
+  journeyAccounts,
+  removeGivingWorld,
+  type GivingWorld,
+} from "./helpers/guest-giving";
+import {
+  breakAdmission,
+  databaseReads,
+  liveHeads,
+  mendAdmission,
+  onLocalServer,
+  rawGet,
+  releaseOrigin,
+  restrictWorker,
+  SEED_WORKER_PAGES,
+  seedReleaseWorld,
+  wayBackHost,
+  withdrawPath,
+  WORDS,
+  type ReleaseWorld,
+} from "./helpers/public-release";
+
+const DB_URL = process.env.PUBLIC_RELEASE_E2E_DB_URL ?? "";
+
+let db: pg.Client;
+let giving: GivingWorld;
+let world: ReleaseWorld;
+
+const at = (path: string) => `${releaseOrigin(world.host)}${path}`;
+
+async function expectHome(page: Page) {
+  await expect(
+    page.getByRole("heading", { name: WORDS.homeHeadline }),
+  ).toBeVisible();
+}
+
+test.beforeAll(async () => {
+  if (!DB_URL)
+    throw new Error(
+      "PUBLIC_RELEASE_E2E_DB_URL is not set: run this through `bun run test:e2e:public-release`, which reads it from the local Supabase stack.",
+    );
+  db = new pg.Client({ connectionString: DB_URL });
+  await db.connect();
+  giving = await createGivingWorld(db, journeyAccounts());
+  world = await seedReleaseWorld(db, giving);
+});
+
+test.afterAll(async () => {
+  if (giving) await removeGivingWorld(db, giving);
+  if (world)
+    await db.query("DELETE FROM auth.users WHERE id = $1", [world.user]);
+  await db?.end();
+});
+
+test("the Site's home page is served at / from its live release, with its action written as the address the parse step judged", async ({
+  page,
+}) => {
+  const response = await page.goto(at("/"));
+  expect(response?.status()).toBe(200);
+  await expectHome(page);
+  await expect(
+    page.locator("#main-content").getByRole("link", { name: WORDS.homeAction }),
+  ).toHaveAttribute("href", "/about-us");
+  expect(response?.headers()["x-robots-tag"]).toBeUndefined();
+});
+
+test("a page renders its seven blocks through the registry: stored markup stays text, links come from the parse step, images are refused and an unknown block is dropped", async ({
+  page,
+}) => {
+  const response = await page.goto(at("/about-us"));
+  expect(response?.status()).toBe(200);
+  await expect(page).toHaveTitle(new RegExp(WORDS.aboutTitle));
+  const main = page.locator("#main-content");
+  await expect(
+    main.getByRole("heading", { level: 1, name: WORDS.aboutTitle }),
+  ).toBeVisible();
+  await expect(main.getByText(WORDS.aboutSummary)).toBeVisible();
+  for (const heading of [
+    WORDS.aboutHero,
+    WORDS.richHeading,
+    WORDS.featureTitle,
+    WORDS.ctaHeadline,
+    "Questions",
+    "Our reach",
+  ])
+    await expect(main.getByRole("heading", { name: heading })).toBeVisible();
+  await expect(main.getByText(WORDS.richParagraph)).toBeVisible();
+  await expect(main.getByText(WORDS.faqAnswer)).toBeVisible();
+  await expect(main.getByText(WORDS.statLabel)).toBeVisible();
+  await expect(main.getByText(WORDS.quote)).toBeVisible();
+  expect(
+    await page.evaluate(
+      () => (window as { __releaseMarkup?: number }).__releaseMarkup,
+    ),
+  ).toBeUndefined();
+  await expect(main.locator("b, iframe, img")).toHaveCount(0);
+  const outside = main.getByRole("link", { name: WORDS.outsideLink });
+  await expect(outside).toHaveAttribute("href", "https://example.org/partners");
+  await expect(outside).toHaveAttribute("target", "_blank");
+  await expect(outside).toHaveAttribute("rel", /noopener/);
+  await expect(main.getByText(WORDS.scriptLink)).toBeVisible();
+  await expect(main.getByRole("link", { name: WORDS.scriptLink })).toHaveCount(
+    0,
+  );
+  await expect(
+    main.getByRole("link", { name: WORDS.ctaLabel }),
+  ).toHaveAttribute("href", "/checkout?fund=general");
+});
+
+test("a link-only page is served with X-Robots-Tag noindex", async ({
+  page,
+}) => {
+  const response = await page.goto(at("/shared-by-link"));
+  expect(response?.status()).toBe(200);
+  expect(response?.headers()["x-robots-tag"]).toBe("noindex");
+  await expect(
+    page.getByRole("heading", { name: WORDS.linkOnlyHeadline }),
+  ).toBeVisible();
+});
+
+test("a page load reads admission once, each prefetch that reaches the Site reads it once, and a page on the catch-all is reached only at navigation, with one read", async ({
+  page,
+}) => {
+  const passed: { path: string; prefetch: boolean }[] = [];
+  await page.route(`${releaseOrigin(world.host)}/**`, async (route) => {
+    const url = new URL(route.request().url());
+    if (url.pathname.startsWith("/_next/")) return route.continue();
+    if (
+      url.pathname !== "/" &&
+      url.pathname !== "/privacy" &&
+      !url.pathname.startsWith("/about-us")
+    )
+      return route.abort();
+    passed.push({
+      path: url.pathname,
+      prefetch: route.request().headers()["next-router-prefetch"] === "1",
+    });
+    return route.continue();
+  });
+  const reached = (path: string) =>
+    passed.filter((request) => request.path.startsWith(path));
+  const readsSince = async (before: { admit_public_request: number }) =>
+    (await databaseReads(db)).admit_public_request -
+    before.admit_public_request;
+  const before = await databaseReads(db);
+  const response = await page.goto(at("/"));
+  expect(response?.status()).toBe(200);
+  await expectHome(page);
+  await expect
+    .poll(
+      () => reached("/privacy").filter((request) => request.prefetch).length,
+      { timeout: 15_000 },
+    )
+    .toBeGreaterThan(0);
+  await page.waitForLoadState("networkidle");
+  expect(reached("/about-us")).toHaveLength(0);
+  await expect
+    .poll(() => readsSince(before), {
+      message: `requests that reached the Site: ${JSON.stringify(passed)}`,
+    })
+    .toBe(passed.length);
+  await page
+    .locator("#main-content")
+    .getByRole("link", { name: WORDS.homeAction })
+    .click();
+  await expect(
+    page.getByRole("heading", { level: 1, name: WORDS.aboutTitle }),
+  ).toBeVisible();
+  expect(reached("/about-us")).toEqual([
+    { path: "/about-us", prefetch: false },
+  ]);
+  await page.waitForLoadState("networkidle");
+  await expect
+    .poll(() => readsSince(before), {
+      message: `requests that reached the Site: ${JSON.stringify(passed)}`,
+    })
+    .toBe(passed.length);
+});
+test("a refused address answers 404 and reads no body", async () => {
+  const before = await databaseReads(db);
+  expect((await rawGet(world.host, "/missing")).status).toBe(404);
+  expect((await databaseReads(db)).read_public_release).toBe(
+    before.read_public_release,
+  );
+});
+
+test("a path the proxy skips, sent with a forged live release ID after that release's page was read, renders nothing and reads nothing", async () => {
+  const warm = await rawGet(world.host, "/about-us");
+  expect(warm.status).toBe(200);
+  expect(warm.body).toContain(WORDS.aboutSummary);
+  const before = await databaseReads(db);
+  for (const path of ["/maplibre/about-us", "/og-image.png"]) {
+    const forged = await rawGet(world.host, path, {
+      "x-asym-release-id": world.releases.about,
+    });
+    expect(forged.body, path).not.toContain(WORDS.aboutSummary);
+  }
+  expect(await databaseReads(db)).toEqual(before);
+});
+
+test("a root file name no file holds runs the proxy as any page path does: sent with a forged live release ID, it answers the empty 404 and reads no body", async () => {
+  const before = await databaseReads(db);
+  const forged = await rawGet(world.host, "/about-us.json", {
+    "x-asym-release-id": world.releases.about,
+  });
+  expect(forged.status).toBe(404);
+  expect(forged.body).toBe("");
+  expect((await databaseReads(db)).read_public_release).toBe(
+    before.read_public_release,
+  );
+});
+
+test("on Core's own name, a mistyped address answers 404 with the application's not-found page, from the production build, with no admission and no body read", async ({
+  page,
+}) => {
+  const before = await databaseReads(db);
+  for (const path of [
+    "/missing-on-cores-name",
+    "/favicon.ico",
+    "/about-us",
+    "/help/not-found",
+  ]) {
+    const raw = await rawGet("localhost", path);
+    expect(raw.status, path).toBe(404);
+    expect(raw.headers["cache-control"], path).toBe("no-store");
+    expect(raw.body, path).toContain('<meta name="robots" content="noindex"/>');
+    expect(raw.body, path).not.toContain("Go to the donor portal");
+    expect(raw.body, path).not.toContain(WORDS.aboutSummary);
+  }
+  expect(await databaseReads(db)).toEqual(before);
+  const response = await page.goto(
+    `${releaseOrigin("localhost")}/missing-on-cores-name`,
+  );
+  expect(response?.status()).toBe(404);
+  expect(response?.request().redirectedFrom()).toBeNull();
+  expect(new URL(page.url()).pathname).toBe("/missing-on-cores-name");
+  await expect(page).toHaveTitle("Not Found | Give Hope");
+  const main = page.getByRole("main");
+  await expect(
+    main.getByRole("heading", { level: 1, name: "Page not found" }),
+  ).toBeVisible();
+  await expect(
+    main.getByRole("link", { name: "Go to the home page" }),
+  ).toHaveAttribute("href", "/");
+  await expect(page.locator("#__next_error__")).toHaveCount(0);
+});
+
+test("a failed admission answers 503 with no-store, and the next request after it mends is served: the failure was not cached", async ({
+  page,
+}) => {
+  expect((await page.goto(at("/about-us")))?.status()).toBe(200);
+  await breakAdmission(db);
+  try {
+    const failed = await page.goto(at("/about-us"));
+    expect(failed?.status()).toBe(503);
+    expect(failed?.headers()["cache-control"]).toContain("no-store");
+  } finally {
+    await mendAdmission(db);
+  }
+  expect((await page.goto(at("/about-us")))?.status()).toBe(200);
+  await expect(
+    page.getByRole("heading", { level: 1, name: WORDS.aboutTitle }),
+  ).toBeVisible();
+});
+
+test("checkout's way back from the organization's home to the Site the gift came from lands on the Site's home page", async ({
+  page,
+}) => {
+  const host = await wayBackHost(db, giving);
+  expect(host).toBe(world.host);
+  const response = await page.goto(onLocalServer(`https://${host}`));
+  expect(response?.status()).toBe(200);
+  await expectHome(page);
+});
+
+test("Web Studio's View live page for the live home page opens the Site's home page", async ({
+  page,
+}) => {
+  const url = publishedPageURL(
+    {
+      id: randomUUID(),
+      status: "live",
+      path: "/",
+      releaseId: world.releases.home,
+      headRevision: 1,
+      reach: "listed",
+      sourceVersionId: null,
+      sourceUpdatedAt: null,
+      withdrawalCause: null,
+      publishedAt: null,
+      updatedAt: null,
+    },
+    world.host,
+  );
+  expect(url).toBe(`https://${world.host}/`);
+  const response = await page.goto(onLocalServer(url!));
+  expect(response?.status()).toBe(200);
+  await expectHome(page);
+});
+
+test("a withdrawn page answers 404 on the next request, its body still cached", async ({
+  page,
+}) => {
+  const path = world.workerPaths[0]!;
+  expect((await page.goto(at(path)))?.status()).toBe(200);
+  expect((await page.goto(at(path)))?.status()).toBe(200);
+  await withdrawPath(db, world, path);
+  expect((await page.goto(at(path)))?.status()).toBe(404);
+});
+
+test(`one restriction re-screens the seed's ${SEED_WORKER_PAGES + 3} live heads with its time recorded, and the restricted worker's page answers 404 on the next request`, async ({
+  page,
+}) => {
+  expect((await page.goto(at(world.restrictPath)))?.status()).toBe(200);
+  await expect(
+    page.getByRole("heading", { name: "Worker Restricted" }).first(),
+  ).toBeVisible();
+  const heads = await liveHeads(db, world.tenant);
+  const elapsed = await restrictWorker(db, world);
+  test.info().annotations.push({
+    type: "restriction",
+    description: `${heads} live heads re-screened in ${Math.round(elapsed)} ms`,
+  });
+  expect((await page.goto(at(world.restrictPath)))?.status()).toBe(404);
+});

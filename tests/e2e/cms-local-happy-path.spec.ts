@@ -296,7 +296,7 @@ test.describe("@cms-local strict local CMS happy path", () => {
     await expect(page).toHaveURL(/next=%2Fweb-studio/);
   });
 
-  test("returns 404 on retired public CMS routes signed out and signed in and renders donor not-found page after WP6 part 2a", async ({
+  test("returns 404 on retired public CMS routes signed out and signed in, and the donor proxy's empty 404 for a page only the public catch-all would answer", async ({
     page,
     request,
   }) => {
@@ -305,11 +305,9 @@ test.describe("@cms-local strict local CMS happy path", () => {
     await signInAsLocalDemoAdmin(page);
     await expectRetiredPublicCms404(page.request, "signed-in");
 
-    await page.goto(`${donorBaseURL}/local-cms-home`);
-    await expect(page.getByRole("heading", { name: "404" })).toBeVisible();
-    await expect(
-      page.getByRole("heading", { name: "This page could not be found." }),
-    ).toBeVisible();
+    const missing = await page.goto(`${donorBaseURL}/local-cms-home`);
+    expect(missing?.status()).toBe(404);
+    expect(await missing?.text()).toBe("");
     await expect(
       page.getByRole("heading", { name: "Local CMS Home" }),
     ).toHaveCount(0);

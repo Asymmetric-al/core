@@ -18,6 +18,7 @@ type Page = {
   workers?: string[];
   funds?: string[];
   status?: "live" | "withdrawn";
+  body?: unknown;
 };
 
 const digest = (value: string) =>
@@ -182,11 +183,20 @@ export async function insertRelease(
         published_by, published_by_assignment_id)
      select $1, i.tenant_id, i.site_id, i.id, $2, $3, i.page_version_id, i.navigation_updated_at,
             'en', i.page_path, i.subject_kind, i.ministry_assignment_id, i.fund_id,
-            $4::uuid[], $5::uuid[], i.resolved_reach, $6, '{}'::jsonb,
+            $4::uuid[], $5::uuid[], i.resolved_reach, $6, $8::jsonb,
             i.requested_by, i.assignment_id
        from public.publish_intents as i
       where i.id = $7`,
-    [release, page.kind, doc, workers, funds, digest(release), intent],
+    [
+      release,
+      page.kind,
+      doc,
+      workers,
+      funds,
+      digest(release),
+      intent,
+      JSON.stringify(page.body ?? {}),
+    ],
   );
   await db.query(
     `insert into public.site_release_heads
