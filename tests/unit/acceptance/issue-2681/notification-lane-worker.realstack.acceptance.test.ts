@@ -16,13 +16,13 @@ import {
   type LaneOrg,
 } from "./notification-lane-harness";
 import {
-  claimDueEveNotificationRecords,
   claimEveNotificationRecord,
   completeEveNotificationAttempt,
   deferEveNotificationAttempt,
   expireEveNotificationRecords,
 } from "../../../../packages/api/src/eve/notifications/store";
 
+import type { EveNotificationRecord } from "../../../../packages/api/src/eve/notifications/types";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
@@ -45,13 +45,26 @@ describe.skipIf(!ADMIN_URL)(
       orgs.push(made);
       return made;
     };
-    const claimDue = async (mine: string[]) =>
-      (
-        await claimDueEveNotificationRecords({
-          limit: 50,
+    const claimDue = async (mine: string[]) => {
+      const claimed: EveNotificationRecord[] = [];
+      for (const id of mine) {
+        const record = await claimEveNotificationRecord({
+          notificationId: id,
           supabaseAdmin: supabaseAdmin(),
-        })
-      ).filter((record) => mine.includes(record.id));
+        });
+        if (record) claimed.push(record);
+      }
+      return claimed;
+    };
+    const listedDue = async (mine: string[]) => {
+      const { data, error } = await supabaseAdmin().rpc(
+        "due_eve_notification_records",
+        { p_limit: 100 },
+      );
+      expect(error).toBeNull();
+      const ids = (data as Array<{ id: string }>).map((anchor) => anchor.id);
+      return mine.filter((id) => ids.includes(id));
+    };
     const move = (id: string, column: string, seconds: number) =>
       db.query(
         `UPDATE public.eve_notification_records SET ${column} = now() + make_interval(secs => $2::double precision) WHERE id = $1`,
@@ -88,6 +101,9 @@ describe.skipIf(!ADMIN_URL)(
         const notYet = await laneRecord(db, w.tenant, { nextIn: 3_600 });
         const mine = [pending, retrying, lapsed, leased, notYet];
 
+        expect((await listedDue(mine)).sort()).toEqual(
+          [pending, retrying, lapsed].sort(),
+        );
         const first = await claimDue(mine);
         expect(first.map((r) => r.id).sort()).toEqual(
           [pending, retrying, lapsed].sort(),

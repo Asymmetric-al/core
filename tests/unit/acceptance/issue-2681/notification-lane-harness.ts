@@ -5,7 +5,7 @@ import type pg from "pg";
 export { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2674/harness";
 export { serviceClient } from "./wp8b-3-p3-harness";
 
-export type LaneOrg = { tenant: string; profile: string };
+export type LaneOrg = { tenant: string; profile: string; users?: string[] };
 
 export type ChannelOptions = {
   enabled?: boolean;
@@ -61,6 +61,8 @@ export type RecordOptions = {
   retentionIn?: number;
   leaseToken?: string | null;
   leaseIn?: number;
+  channel?: "discord" | "email";
+  recipientProfileId?: string;
 };
 
 export function laneEnvelope(id: string) {
@@ -89,13 +91,15 @@ export async function laneRecord(
 ): Promise<string> {
   const id = randomUUID();
   const lease = options.leaseToken ?? null;
+  const channel = options.channel ?? "discord";
   await db.query(
     `INSERT INTO public.eve_notification_records
        (id, tenant_id, channel, destination_class, safe_envelope, dedupe_key,
         idempotency_key, status, attempt_count, next_attempt_at,
         delivery_expires_at, lease_token, lease_expires_at,
-        retention_category, retention_expires_at, created_at)
-     VALUES ($1, $2, 'discord', 'discord:ops-primary', $3::jsonb, $4, $5, $6, $7,
+        retention_category, retention_expires_at, created_at,
+        recipient_profile_id)
+     VALUES ($1, $2, $14, $15, $3::jsonb, $4, $5, $6, $7,
         now() + make_interval(secs => $8::double precision),
         now() + make_interval(secs => $9::double precision),
         $10::uuid,
@@ -103,7 +107,8 @@ export async function laneRecord(
              ELSE now() + make_interval(secs => $11::double precision) END,
         'notification_record',
         now() + make_interval(secs => $12::double precision),
-        now() + make_interval(secs => $13::double precision))`,
+        now() + make_interval(secs => $13::double precision),
+        $16::uuid)`,
     [
       id,
       tenant,
@@ -118,6 +123,11 @@ export async function laneRecord(
       options.leaseIn ?? 120,
       options.retentionIn ?? 180 * 86_400,
       options.createdIn ?? -120,
+      channel,
+      channel === "discord"
+        ? "discord:ops-primary"
+        : `platform-owner:${options.recipientProfileId}`,
+      options.recipientProfileId ?? null,
     ],
   );
   return id;
@@ -179,27 +189,134 @@ export async function pauseLaneOrgs(db: pg.Client, orgs: LaneOrg[]) {
   );
 }
 
+export async function laneChannel(
+  db: pg.Client,
+  tenant: string,
+  channel: "discord" | "email",
+  options: ChannelOptions = {},
+) {
+  await db.query(
+    `INSERT INTO public.eve_notification_channel_configs
+       (tenant_id, channel, enabled, paused, minimum_severity, rich_detail_enabled,
+        destination_key, dedupe_window_seconds, max_attempts, retry_base_seconds,
+        policy_version)
+     VALUES ($1, $2, $3, $4, 'low', false, $5, 3600, $6, $7, $8)
+     ON CONFLICT (tenant_id, channel) DO UPDATE
+       SET enabled = EXCLUDED.enabled, paused = EXCLUDED.paused,
+           max_attempts = EXCLUDED.max_attempts,
+           retry_base_seconds = EXCLUDED.retry_base_seconds,
+           policy_version = EXCLUDED.policy_version`,
+    [
+      tenant,
+      channel,
+      options.enabled ?? true,
+      options.paused ?? false,
+      channel === "discord" ? "discord:ops-primary" : "platform-owners",
+      options.maxAttempts ?? 3,
+      options.retryBaseSeconds ?? 60,
+      options.policyVersion ?? 7,
+    ],
+  );
+}
+
+export async function laneSender(
+  db: pg.Client,
+  tenant: string,
+  sender: { fromEmail: string; fromName: string; sealedKey: string },
+) {
+  await db.query(
+    `INSERT INTO public.tenant_email_settings
+       (tenant_id, is_connected, default_from_email, default_from_name, resend_api_key_encrypted)
+     VALUES ($1, true, $2, $3, $4)`,
+    [tenant, sender.fromEmail, sender.fromName, sender.sealedKey],
+  );
+}
+
+export async function untilLockWait(
+  db: pg.Client,
+  fn: string,
+  settled: () => boolean,
+): Promise<boolean> {
+  for (let i = 0; i < 200 && !settled(); i += 1) {
+    const { rows } = await db.query(
+      `SELECT count(*)::int AS n FROM pg_catalog.pg_stat_activity
+        WHERE wait_event_type = 'Lock' AND query ILIKE $1`,
+      [`%${fn}%`],
+    );
+    if ((rows[0] as { n: number }).n > 0) return true;
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  return false;
+}
+
+export type LaneAdmin = { profile: string; email: string };
+
+export async function laneAdmin(
+  db: pg.Client,
+  org: LaneOrg,
+  label: string,
+): Promise<LaneAdmin> {
+  const profile = randomUUID();
+  const email = `lane-admin-${label.toLowerCase()}-${profile.slice(0, 8)}@example.test`;
+  await db.query(
+    `INSERT INTO auth.users (id, email, raw_app_meta_data)
+     VALUES ($1, $2, jsonb_build_object('tenant_id', $3::text))`,
+    [profile, email, org.tenant],
+  );
+  await db.query(
+    `UPDATE authz.memberships
+        SET role = 'staff', staff_role = 'development', is_tenant_admin = true, is_active = true
+      WHERE user_id = $1 AND tenant_id = $2`,
+    [profile, org.tenant],
+  );
+  await db.query(
+    "UPDATE public.profiles SET email = $2, full_name = $3 WHERE id = $1",
+    [profile, email, `Lane admin ${label}`],
+  );
+  await db.query(
+    `INSERT INTO public.eve_notification_recipient_configs
+       (tenant_id, profile_id, enabled, opted_out)
+     VALUES ($1, $2, true, false)`,
+    [org.tenant, profile],
+  );
+  org.users = [...(org.users ?? []), profile];
+  return { profile, email };
+}
+
 export async function removeLaneOrgs(db: pg.Client, orgs: LaneOrg[]) {
   const tenants = orgs.map((org) => org.tenant);
-  const profiles = orgs.map((org) => org.profile);
+  const users = orgs.flatMap((org) => [org.profile, ...(org.users ?? [])]);
   await db.query("BEGIN");
   try {
     await db.query("SET LOCAL session_replication_role = replica");
     for (const table of [
       "eve_notification_attempts",
       "eve_notification_records",
+      "eve_notification_recipient_configs",
       "eve_notification_channel_configs",
       "eve_retention_holds",
       "eve_retention_lifecycle_events",
-      "profiles",
+      "eve_session_ownership",
+      "eve_audit_events",
+      "email_send_logs",
+      "audit_logs",
+      "tenant_email_settings",
     ]) {
       await db.query(
         `DELETE FROM public.${table} WHERE tenant_id = ANY($1::uuid[])`,
         [tenants],
       );
     }
+    await db.query(
+      "DELETE FROM authz.memberships WHERE user_id = ANY($1::uuid[])",
+      [users],
+    );
+    await db.query(
+      "DELETE FROM public.profiles WHERE user_id = ANY($1::uuid[]) OR id = ANY($1::uuid[])",
+      [users],
+    );
     await db.query("DELETE FROM auth.users WHERE id = ANY($1::uuid[])", [
-      profiles,
+      users,
     ]);
     await db.query("DELETE FROM public.tenants WHERE id = ANY($1::uuid[])", [
       tenants,
