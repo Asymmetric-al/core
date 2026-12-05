@@ -489,6 +489,8 @@ describe.skipIf(!ADMIN_URL)(
 
     it("A2 Part 1 (realstack): narrowed UPDATE OF amount trigger, WHEN trigger, and renamed posted table are caught by catalog check and every-column owner probe", () =>
       inTx(db, async () => {
+        // Each mutation takes a fresh catalog snapshot. Compiling each plan dominates its runtime.
+        await db.query("SET LOCAL jit = off");
         const readSnapshot = async () => {
           const r = await db.query(TENANT_RLS_CATALOG_SQL);
           const raw = Object.values(r.rows[0]!)[0];
