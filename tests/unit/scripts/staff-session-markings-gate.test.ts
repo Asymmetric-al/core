@@ -63,6 +63,7 @@ describe("the staff session leaf's markings (item 6)", () => {
     const a = caller("authz.request_assignment()", STABLE_SAFE, l);
     expect(problems([l, a])).toEqual([
       "STAFF_SESSION_MARKED_STRICTER authz.request_assignment()",
+      "STAFF_SESSION_PARALLEL_SAFER authz.request_assignment()",
     ]);
   });
 
@@ -78,7 +79,23 @@ describe("the staff session leaf's markings (item 6)", () => {
     );
     expect(problems([l, a, b, c, d])).toEqual([
       "STAFF_SESSION_MARKED_STRICTER crm.read_note(uuid)",
+      "STAFF_SESSION_PARALLEL_SAFER crm.read_note(uuid)",
       "STAFF_SESSION_MARKED_STRICTER crm.note_page(uuid)",
+    ]);
+  });
+
+  it("fails any function in the reach marked safer for parallel workers than what it calls", () => {
+    const l = leaf(STABLE_SAFE);
+    const a = caller("authz.caller_tenant_ids()", STABLE_SAFE, l);
+    const b = caller(
+      "authz.staff_read()",
+      { volatility: "s", parallel: "r" },
+      a,
+    );
+    const c = caller("crm.note_page(uuid)", STABLE_SAFE, b);
+    const d = caller("crm.note_count(uuid)", STABLE_UNSAFE, b);
+    expect(problems([l, a, b, c, d])).toEqual([
+      "STAFF_SESSION_PARALLEL_SAFER crm.note_page(uuid)",
     ]);
   });
 
@@ -131,6 +148,9 @@ describe("the staff session leaf's markings (item 6)", () => {
         .map(
           (f: { code: string; function: string }) => `${f.code} ${f.function}`,
         ),
-    ).toEqual(["STAFF_SESSION_MARKED_STRICTER authz.caller_tenant_ids()"]);
+    ).toEqual([
+      "STAFF_SESSION_MARKED_STRICTER authz.caller_tenant_ids()",
+      "STAFF_SESSION_PARALLEL_SAFER authz.caller_tenant_ids()",
+    ]);
   });
 });
