@@ -153,7 +153,9 @@ lookup on an organization's name is the anonymous read
 organization and the Site come from the `host` header alone; a page path is
 admitted only when that Site has a live release of that page whose workers and
 funds may still be shown, and the proxy forwards that release's ID as
-`x-asym-release-id` (one sent by the client never passes); the donor app's own
+`x-asym-release-id` (one sent by the client never passes). The read also
+answers whether that release is listed (null on a status read); the parser
+carries it, and nothing reads it yet. The donor app's own
 routes (legal and help pages, checkout and its APIs, media, health) take the
 status read alone. Every refusal is the same `404` `no-store`, a failed read
 `503` `no-store`.

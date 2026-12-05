@@ -13,13 +13,14 @@
 -- 2. public.admit_public_request(p_host, p_path): the donor proxy's one read.
 --    The name, normalised as public.resolve_verified_host normalises it, must
 --    be active and serve the website; its organization and its Site must be
---    active. With no path it answers the organization and no release (status
---    alone, for the donor app's own routes). With a path it answers the
---    organization and the release of the live page head at that path of that
---    Site, in English, when the path is a page path the publish commands
---    would accept and the release's subject is servable. Anything else is
---    no row. The organization and the Site come from the name alone. It
---    returns no Site, generation, status or name. The donor proxy reads it
+--    active. With no path it answers the organization, no release and no
+--    listing (status alone, for the donor app's own routes). With a path it
+--    answers the organization, the release of the live page head at that
+--    path of that Site, in English, and whether that release is listed
+--    (its reach is 'listed'), when the path is a page path the publish
+--    commands would accept and the release's subject is servable. Anything
+--    else is no row. The organization and the Site come from the name alone.
+--    It returns no Site, generation, status or name. The donor proxy reads it
 --    with the anonymous key, so it is on docs/security/anon-definer-allowlist
 --    .json; anon holds no grant on the tables beneath it.
 -- 3. private.normalize_site_page_path also reserves care, funds, projects
@@ -109,7 +110,7 @@ REVOKE ALL ON FUNCTION private.site_release_servable(uuid, uuid[], uuid[], text)
   FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
 
 CREATE FUNCTION public.admit_public_request(p_host text, p_path text)
-RETURNS TABLE (tenant_id uuid, release_id uuid)
+RETURNS TABLE (tenant_id uuid, release_id uuid, listed boolean)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
   WITH admitted_name AS (
     SELECT d.tenant_id, d.site_id
@@ -124,11 +125,11 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
        AND d.state = 'active'
        AND 'website' = ANY (d.surfaces)
   )
-  SELECT n.tenant_id, NULL::uuid
+  SELECT n.tenant_id, NULL::uuid, NULL::boolean
     FROM admitted_name AS n
    WHERE p_path IS NULL
   UNION ALL
-  SELECT n.tenant_id, h.release_id
+  SELECT n.tenant_id, h.release_id, r.reach = 'listed'
     FROM admitted_name AS n
     JOIN public.site_release_heads AS h
       ON h.tenant_id = n.tenant_id

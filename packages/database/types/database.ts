@@ -165,7 +165,11 @@ export interface SiteFunctions {
   };
   admit_public_request: {
     Args: { p_host: string; p_path: string | null };
-    Returns: { tenant_id: string; release_id: string | null }[];
+    Returns: {
+      tenant_id: string;
+      release_id: string | null;
+      listed: boolean | null;
+    }[];
   };
   tenant_site_settings: {
     Args: { p_tenant_id: string };
