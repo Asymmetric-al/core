@@ -126,41 +126,64 @@ test("a link-only page is served with X-Robots-Tag noindex", async ({
   ).toBeVisible();
 });
 
-test("a page load reads admission once, and its prefetch of the page it links to reads it once more", async ({
+test("a page load reads admission once, each prefetch that reaches the Site reads it once, and a page on the catch-all is reached only at navigation, with one read", async ({
   page,
 }) => {
-  const reached: string[] = [];
+  const passed: { path: string; prefetch: boolean }[] = [];
   await page.route(`${releaseOrigin(world.host)}/**`, async (route) => {
     const url = new URL(route.request().url());
     if (url.pathname.startsWith("/_next/")) return route.continue();
-    if (url.pathname !== "/" && !url.pathname.startsWith("/about-us"))
+    if (
+      url.pathname !== "/" &&
+      url.pathname !== "/privacy" &&
+      !url.pathname.startsWith("/about-us")
+    )
       return route.abort();
-    reached.push(`${url.pathname}${url.search}`);
+    passed.push({
+      path: url.pathname,
+      prefetch: route.request().headers()["next-router-prefetch"] === "1",
+    });
     return route.continue();
   });
+  const reached = (path: string) =>
+    passed.filter((request) => request.path.startsWith(path));
+  const readsSince = async (before: { admit_public_request: number }) =>
+    (await databaseReads(db)).admit_public_request -
+    before.admit_public_request;
   const before = await databaseReads(db);
   const response = await page.goto(at("/"));
   expect(response?.status()).toBe(200);
   await expectHome(page);
   await expect
-    .poll(() => reached.filter((path) => path.startsWith("/about-us")).length, {
-      timeout: 15_000,
-    })
+    .poll(
+      () => reached("/privacy").filter((request) => request.prefetch).length,
+      { timeout: 15_000 },
+    )
     .toBeGreaterThan(0);
   await page.waitForLoadState("networkidle");
-  expect(reached.filter((path) => path.startsWith("/about-us"))).toHaveLength(
-    1,
-  );
+  expect(reached("/about-us")).toHaveLength(0);
   await expect
-    .poll(
-      async () =>
-        (await databaseReads(db)).admit_public_request -
-        before.admit_public_request,
-      { message: `requests that reached the Site: ${reached.join(", ")}` },
-    )
-    .toBe(2);
+    .poll(() => readsSince(before), {
+      message: `requests that reached the Site: ${JSON.stringify(passed)}`,
+    })
+    .toBe(passed.length);
+  await page
+    .locator("#main-content")
+    .getByRole("link", { name: WORDS.homeAction })
+    .click();
+  await expect(
+    page.getByRole("heading", { level: 1, name: WORDS.aboutTitle }),
+  ).toBeVisible();
+  expect(reached("/about-us")).toEqual([
+    { path: "/about-us", prefetch: false },
+  ]);
+  await page.waitForLoadState("networkidle");
+  await expect
+    .poll(() => readsSince(before), {
+      message: `requests that reached the Site: ${JSON.stringify(passed)}`,
+    })
+    .toBe(passed.length);
 });
-
 test("a refused address answers 404 and reads no body", async () => {
   const before = await databaseReads(db);
   expect((await rawGet(world.host, "/missing")).status).toBe(404);
