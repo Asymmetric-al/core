@@ -158,6 +158,10 @@ describe("Eve notification runtime sweep", () => {
 
     await runEveNotificationSweep(NOW);
 
+    expect(mocks.claimDueRecords).toHaveBeenCalledWith({
+      limit: 50,
+      supabaseAdmin: adminClient,
+    });
     expect(mocks.loadGovernance).toHaveBeenCalledTimes(2);
     expect(mocks.loadChannels).toHaveBeenCalledTimes(2);
     expect(mocks.deliverRecord).toHaveBeenNthCalledWith(
@@ -168,6 +172,48 @@ describe("Eve notification runtime sweep", () => {
         record: records[1],
       }),
     );
+  });
+
+  it("serves each claimed record under the record's own organization; EVE_GITHUB_TENANT_ID only turns the sweep on", async () => {
+    const other = "66666666-6666-4666-8666-666666666666";
+    const record = notificationRecord("22222222-2222-4222-8222-222222222222", {
+      tenantId: other,
+    });
+    const otherConfig = notificationConfig({ tenantId: other, maxAttempts: 5 });
+    mocks.claimDueRecords.mockResolvedValue([record]);
+    mocks.loadChannels.mockResolvedValue([otherConfig]);
+    mocks.claimSessionOwnership.mockClear();
+    mocks.loadChannels.mockClear();
+    mocks.deliverRecord.mockClear();
+
+    await runEveNotificationSweep(NOW);
+
+    expect(mocks.loadChannels).toHaveBeenCalledWith({
+      supabaseAdmin: adminClient,
+      tenantId: other,
+    });
+    expect(mocks.claimSessionOwnership).toHaveBeenCalledWith(
+      expect.objectContaining({
+        identity: expect.objectContaining({ tenantId: other }),
+      }),
+    );
+    expect(mocks.deliverRecord).toHaveBeenCalledWith(
+      expect.objectContaining({
+        config: otherConfig,
+        identity: expect.objectContaining({ tenantId: other }),
+        record,
+      }),
+    );
+  });
+
+  it("stays off without EVE_GITHUB_TENANT_ID and claims nothing", async () => {
+    delete process.env.EVE_GITHUB_TENANT_ID;
+    mocks.claimDueRecords.mockClear();
+
+    await expect(runEveNotificationSweep(NOW)).rejects.toThrow(
+      "Eve notification tenant configuration is unavailable.",
+    );
+    expect(mocks.claimDueRecords).not.toHaveBeenCalled();
   });
 
   it.each([
