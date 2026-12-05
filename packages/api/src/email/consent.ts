@@ -35,7 +35,7 @@
  * is treated as marketing (the stricter policy).
  */
 
-import { withoutAddress } from "./address";
+import { extractEmailAddress, withoutAddress } from "./address";
 import { asString, isRecord } from "../shared/json-coerce";
 import { findOwnDonor } from "../shared/queries";
 
@@ -110,17 +110,6 @@ function escapeLikePattern(value: string): string {
 }
 
 const SUPPRESSION_CANDIDATES = 50;
-
-function suppressionPattern(address: string): string {
-  return escapeLikePattern(address).replace(/\*/g, "_");
-}
-
-function sameAddress(stored: unknown, address: string): boolean {
-  return (
-    typeof stored === "string" &&
-    stored.localeCompare(address, "en", { sensitivity: "accent" }) === 0
-  );
-}
 
 function rowsOrThrow(result: {
   data: unknown;
@@ -256,23 +245,44 @@ async function loadDonorConsentFlags(
   };
 }
 
+export async function suppressionKey(
+  supabaseAdmin: SupabaseAdminClient,
+  email: string,
+): Promise<string> {
+  const { data, error } = await supabaseAdmin.rpc("normalize_email", {
+    raw: extractEmailAddress(email) ?? email.trim(),
+  });
+  if (error) {
+    throw new Error(
+      `Failed to load email suppression: ${withoutAddress(error.message)}`,
+    );
+  }
+  if (typeof data !== "string" || data === "") {
+    throw new Error(
+      "Failed to load email suppression: the address has no key.",
+    );
+  }
+  return data;
+}
+
 /**
  * Load every suppression recorded for this address. All rows are needed
  * (not just one) because an address can carry both a marketing `unsubscribe`
  * and a hard `bounce` — a transactional send must still be blocked by the
- * bounce. A star is a wildcard to the Data API, so it is asked as one
- * character and only the address is kept; past fifty rows the read throws.
+ * bounce. The read asks for the one key every writer stores: the normal form
+ * of the bare address. Past fifty rows the read throws.
  */
 async function loadSuppressions(input: {
   supabaseAdmin: SupabaseAdminClient;
   tenantId: string;
   normalizedEmail: string;
 }): Promise<Array<{ id: string | null; type: string }>> {
+  const key = await suppressionKey(input.supabaseAdmin, input.normalizedEmail);
   const { data, error } = await input.supabaseAdmin
     .from("email_suppressions")
-    .select("id, email, suppression_type")
+    .select("id, suppression_type")
     .eq("tenant_id", input.tenantId)
-    .ilike("email", suppressionPattern(input.normalizedEmail))
+    .eq("email", key)
     .limit(SUPPRESSION_CANDIDATES + 1);
 
   if (error) {
@@ -289,7 +299,7 @@ async function loadSuppressions(input: {
 
   if (data.length > SUPPRESSION_CANDIDATES) {
     throw new Error(
-      "Failed to load email suppression: more rows share the address's pattern than the read takes.",
+      "Failed to load email suppression: more rows carry the address than the read takes.",
     );
   }
 
@@ -303,13 +313,8 @@ async function loadSuppressions(input: {
     );
   }
 
-  const starred = input.normalizedEmail.includes("*");
   return data
-    .filter(
-      (row) =>
-        !starred ||
-        (isRecord(row) && sameAddress(row.email, input.normalizedEmail)),
-    )
+    .filter(isRecord)
     .map((row) => ({
       id: asString(row.id),
       type: String(row.suppression_type),

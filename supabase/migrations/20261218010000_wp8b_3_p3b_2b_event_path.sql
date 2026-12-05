@@ -180,6 +180,64 @@ CREATE TRIGGER email_events_keep_no_address
   BEFORE INSERT OR UPDATE ON public.email_events
   FOR EACH ROW EXECUTE FUNCTION private.email_events_keep_no_address();
 
+CREATE FUNCTION private.mail_bare_address(p_value TEXT)
+RETURNS TEXT
+LANGUAGE sql
+IMMUTABLE
+SET search_path = ''
+AS $$
+  SELECT CASE
+    WHEN c.candidate = '' THEN NULL
+    WHEN c.candidate ~ '[][[:space:]\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000\uFEFF[:cntrl:]\u0080-\u009F\u00AD\u0600-\u0605\u061C\u06DD\u070F\u0890\u0891\u08E2\u180E\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u206F\uFEFF\uFFF9-\uFFFB\U000110BD\U000110CD\U00013430-\U0001343F\U0001BCA0-\U0001BCA3\U0001D173-\U0001D17A\U000E0001\U000E0020-\U000E007F\u3002<>()\\,;:"[]' THEN NULL
+    WHEN c.candidate IS NOT NFKC NORMALIZED THEN NULL
+    WHEN c.candidate !~ '^[^@]+@[a-z0-9-]+(\.[a-z0-9-]+)+$' THEN NULL
+    ELSE c.candidate
+  END
+  FROM (
+    SELECT pg_catalog.lower(pg_catalog.regexp_replace(
+      COALESCE(
+        pg_catalog.substring(t.trimmed, '<([^<>]*)>$'),
+        t.trimmed
+      ),
+      '^[[:space:]\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000\uFEFF]+|[[:space:]\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000\uFEFF]+$', '', 'g'
+    )) AS candidate
+    FROM (
+      SELECT pg_catalog.regexp_replace(
+        p_value, '^[[:space:]\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000\uFEFF]+|[[:space:]\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000\uFEFF]+$', '', 'g'
+      ) AS trimmed
+    ) AS t
+  ) AS c;
+$$;
+
+ALTER FUNCTION private.mail_bare_address(TEXT) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.mail_bare_address(TEXT) FROM PUBLIC, anon, authenticated, service_role;
+
+CREATE FUNCTION private.email_suppressions_normal_form()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+BEGIN
+  IF TG_OP = 'INSERT' OR NEW.email IS DISTINCT FROM OLD.email THEN
+    NEW.email := public.normalize_email(private.mail_bare_address(NEW.email));
+    IF NEW.email IS NULL THEN
+      RAISE EXCEPTION 'mail_suppression_address_invalid'
+        USING ERRCODE = '22023';
+    END IF;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+ALTER FUNCTION private.email_suppressions_normal_form() OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.email_suppressions_normal_form() FROM PUBLIC, anon, authenticated, service_role;
+
+CREATE TRIGGER email_suppressions_normal_form
+  BEFORE INSERT OR UPDATE OF email ON public.email_suppressions
+  FOR EACH ROW EXECUTE FUNCTION private.email_suppressions_normal_form();
+
 CREATE OR REPLACE FUNCTION public.mail_delivery_apply_event(
   p_event JSONB
 )
@@ -206,6 +264,7 @@ DECLARE
   v_target TEXT;
   v_suppression_type TEXT;
   v_suppression TEXT;
+  v_suppressed_address TEXT;
   v_inserted UUID;
   v_duplicate BOOLEAN;
   v_held UUID;
@@ -345,14 +404,18 @@ BEGIN
 
   IF v_suppression_type IS NOT NULL THEN
     IF v_row.recipient_count = 1
-       AND pg_catalog.cardinality(v_recipients) = 1
-       AND pg_catalog.length(pg_catalog.btrim(v_recipients[1])) > 0 THEN
+       AND pg_catalog.cardinality(v_recipients) = 1 THEN
+      v_suppressed_address := public.normalize_email(
+        private.mail_bare_address(v_recipients[1])
+      );
+    END IF;
+    IF v_suppressed_address IS NOT NULL THEN
       INSERT INTO public.email_suppressions (
         tenant_id, email, suppression_type, source, reason
       )
       VALUES (
         v_row.tenant_id,
-        pg_catalog.btrim(v_recipients[1]),
+        v_suppressed_address,
         v_suppression_type,
         'resend',
         v_reason

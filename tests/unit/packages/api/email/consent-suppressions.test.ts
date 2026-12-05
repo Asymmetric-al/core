@@ -10,34 +10,27 @@ type Suppression = {
 
 const TENANT = "1f1e2d3c-4b5a-4968-8776-655443322110";
 
-function likeOf(pattern: string): RegExp {
-  let source = "";
-  for (let i = 0; i < pattern.length; i += 1) {
-    const character = pattern[i]!;
-    if (character === "\\" && i + 1 < pattern.length) {
-      source += pattern[(i += 1)]!.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    } else if (character === "%" || character === "*") {
-      source += ".*";
-    } else if (character === "_") {
-      source += ".";
-    } else {
-      source += character.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    }
-  }
-  return new RegExp(`^${source}$`, "i");
+function keyOf(raw: string): string | null {
+  const key = raw.normalize("NFKC").toLowerCase().trim();
+  return key === "" ? null : key;
 }
 
-function suppressionsTable(rows: Suppression[], error: unknown = null) {
+function suppressionsTable(
+  rows: Suppression[],
+  error: unknown = null,
+  keyError: unknown = null,
+) {
   const calls: unknown[][] = [];
   const client = {
-    rpc: async (name: string) => ({
-      data: null,
-      error: { message: `unexpected ${name}` },
-    }),
+    rpc: async (name: string, args: { raw: string }) => {
+      calls.push(["rpc", name, args.raw]);
+      return name === "normalize_email" && !keyError
+        ? { data: keyOf(args.raw), error: null }
+        : { data: null, error: keyError ?? { message: `unexpected ${name}` } };
+    },
     from(table: string) {
       calls.push(["from", table]);
-      let pattern = "";
-      let tenant: unknown = null;
+      const filters: Record<string, unknown> = {};
       let limit = Number.POSITIVE_INFINITY;
       const chain: Record<string, unknown> = {
         select: (columns: string) => {
@@ -46,12 +39,11 @@ function suppressionsTable(rows: Suppression[], error: unknown = null) {
         },
         eq: (column: string, value: unknown) => {
           calls.push(["eq", column, value]);
-          if (column === "tenant_id") tenant = value;
+          filters[column] = value;
           return chain;
         },
         ilike: (column: string, value: string) => {
           calls.push(["ilike", column, value]);
-          pattern = value;
           return chain;
         },
         limit: (count: number) => {
@@ -70,8 +62,8 @@ function suppressionsTable(rows: Suppression[], error: unknown = null) {
                   data: rows
                     .filter(
                       (row) =>
-                        (row.tenant_id ?? TENANT) === tenant &&
-                        likeOf(pattern).test(row.email),
+                        (row.tenant_id ?? TENANT) === filters.tenant_id &&
+                        row.email === filters.email,
                     )
                     .slice(0, limit)
                     .map((row, index) => ({ id: `s-${index}`, ...row })),
@@ -97,79 +89,69 @@ const consentOf = (
     messageType: "transactional",
   });
 
-const patternOf = (table: ReturnType<typeof suppressionsTable>) =>
-  table.calls.find(([method]) => method === "ilike")?.[2];
+const askedFor = (table: ReturnType<typeof suppressionsTable>) =>
+  table.calls.filter(
+    ([method, column]) => method === "eq" && column === "email",
+  );
 
-describe("AL-2681 P3b-2a: the suppression read matches the address exactly, apart from case, whatever characters it holds (the auth-mail store's own read, carried over)", () => {
-  it("never lets a star act as a wildcard: it asks with a one-character placeholder and keeps only the exact address", async () => {
-    const lookAlike = suppressionsTable([
-      { email: "axb@example.test", suppression_type: "bounce" },
-    ]);
-    expect(await consentOf(lookAlike, "a*b@example.test")).toMatchObject({
-      allowed: true,
-      suppressions: [],
-    });
-    expect(patternOf(lookAlike)).toBe("a_b@example.test");
-
-    const same = suppressionsTable([
-      { email: "A*B@Example.test", suppression_type: "bounce" },
-    ]);
-    expect(await consentOf(same, "a*b@example.test")).toMatchObject({
-      allowed: false,
-      reason: "suppressed",
-      suppression_type: "bounce",
-    });
-  });
-
+describe("AL-2681 P3b-2b fix 3: the suppression read asks for exactly the key every writer stores, the normal form of the bare address, whatever characters it holds", () => {
   it.each([
-    ["a%b@example.test", "a\\%b@example.test"],
-    ["a_b@example.test", "a\\_b@example.test"],
-    ["a\\b@example.test", "a\\\\b@example.test"],
+    ["a*b@example.test", "axb@example.test"],
+    ["a%b@example.test", "axb@example.test"],
+    ["a_b@example.test", "axb@example.test"],
   ])(
-    "escapes %s so the stored address alone matches",
-    async (address, escaped) => {
+    "matches %s only by its own key and never as a pattern",
+    async (address, lookAlike) => {
       const same = suppressionsTable([
-        { email: address.toUpperCase(), suppression_type: "spam" },
+        { email: address, suppression_type: "bounce" },
       ]);
-      expect(await consentOf(same, ` ${address} `)).toMatchObject({
-        allowed: false,
-        reason: "suppressed",
-      });
-      expect(patternOf(same)).toBe(escaped);
+      expect(await consentOf(same, ` ${address.toUpperCase()} `)).toMatchObject(
+        {
+          allowed: false,
+          reason: "suppressed",
+          suppression_type: "bounce",
+        },
+      );
+      expect(askedFor(same)).toEqual([["eq", "email", address]]);
       const other = suppressionsTable([
-        { email: address.replace(/[%_\\]/, "x"), suppression_type: "spam" },
+        { email: lookAlike, suppression_type: "bounce" },
       ]);
-      expect(await consentOf(other, address)).toMatchObject({ allowed: true });
+      expect(await consentOf(other, address)).toMatchObject({
+        allowed: true,
+        suppressions: [],
+      });
+      expect(other.calls.some(([method]) => method === "ilike")).toBe(false);
     },
   );
 
-  it("finds the address's hard suppression behind thirty look-alike opt-outs that share its pattern", async () => {
+  it.each([
+    ['"Name, Inc." <Ada@Example.TEST>'],
+    ["Ada <ada@example.test>  "],
+    ["  ADA@example.test\t"],
+  ])("reads %s under the bare address's key", async (spelling) => {
     const table = suppressionsTable([
-      ...Array.from({ length: 30 }, (_, i) => ({
-        email: `a${String.fromCharCode(97 + (i % 26))}b@example.test`,
-        suppression_type: "unsubscribe",
-      })),
-      { email: "a*b@example.test", suppression_type: "manual" },
+      { email: "ada@example.test", suppression_type: "spam" },
     ]);
-    expect(await consentOf(table, "a*b@example.test")).toMatchObject({
+    expect(await consentOf(table, spelling)).toMatchObject({
       allowed: false,
-      reason: "suppressed",
-      suppression_type: "manual",
+      suppression_type: "spam",
     });
+    expect(askedFor(table)).toEqual([["eq", "email", "ada@example.test"]]);
   });
 
-  it("refuses by throwing, never by missing one, when more look-alikes share the pattern than it reads", async () => {
-    const table = suppressionsTable([
-      ...Array.from({ length: 60 }, () => ({
-        email: "axb@example.test",
+  it("refuses by throwing, never by missing one, when more rows carry the key than it reads", async () => {
+    const table = suppressionsTable(
+      Array.from({ length: 60 }, () => ({
+        email: "ada@example.test",
         suppression_type: "unsubscribe",
       })),
-      { email: "a*b@example.test", suppression_type: "bounce" },
-    ]);
-    await expect(consentOf(table, "a*b@example.test")).rejects.toThrow();
+    );
+    await expect(consentOf(table, "ada@example.test")).rejects.toThrow(
+      "Failed to load email suppression",
+    );
   });
 
-  it("reads only this organization's suppressions, and throws when it cannot read them", async () => {
+  it("reads only this organization's suppressions, and throws when it cannot read them or cannot form the key", async () => {
     const elsewhere = suppressionsTable([
       {
         tenant_id: "another-organization",
@@ -188,7 +170,13 @@ describe("AL-2681 P3b-2a: the suppression read matches the address exactly, apar
     );
     await expect(
       consentOf(suppressionsTable([], { message: "down" }), "ada@example.test"),
-    ).rejects.toThrow();
+    ).rejects.toThrow("Failed to load email suppression");
+    await expect(
+      consentOf(
+        suppressionsTable([], null, { message: "key down" }),
+        "ada@example.test",
+      ),
+    ).rejects.toThrow("Failed to load email suppression");
   });
 });
 

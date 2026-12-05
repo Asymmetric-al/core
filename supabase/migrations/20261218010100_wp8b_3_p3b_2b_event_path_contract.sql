@@ -100,6 +100,14 @@ DECLARE
   v_sqlstate TEXT;
   v_timed_out BOOLEAN := false;
   v_others BIGINT;
+  v_rewritten BIGINT := 0;
+  v_merged BIGINT := 0;
+  v_left BIGINT := 0;
+  v_batch_rewritten BIGINT;
+  v_batch_merged BIGINT;
+  v_batch_left BIGINT;
+  v_key TEXT;
+  v_suppression RECORD;
 BEGIN
   v_last := NULL;
   LOOP
@@ -179,6 +187,68 @@ BEGIN
     END;
   END LOOP;
 
+  v_last := NULL;
+  LOOP
+    EXIT WHEN v_timed_out;
+    IF pg_catalog.clock_timestamp() >= v_until THEN
+      v_timed_out := true;
+      EXIT;
+    END IF;
+    SELECT pg_catalog.array_agg(x.id ORDER BY x.id) INTO v_ids
+      FROM (
+        SELECT s.id
+          FROM public.email_suppressions AS s
+         WHERE (v_last IS NULL OR s.id > v_last)
+           AND s.email IS DISTINCT FROM public.normalize_email(private.mail_bare_address(s.email))
+         ORDER BY s.id
+         LIMIT v_rows
+      ) AS x;
+    EXIT WHEN v_ids IS NULL;
+    v_last := v_ids[pg_catalog.cardinality(v_ids)];
+    BEGIN
+      v_done := 0;
+      v_batch_rewritten := 0;
+      v_batch_merged := 0;
+      v_batch_left := 0;
+      FOR v_suppression IN
+        SELECT s.id, s.tenant_id, s.email, s.suppression_type
+          FROM public.email_suppressions AS s
+         WHERE s.id = ANY (v_ids)
+         ORDER BY s.id
+           FOR UPDATE SKIP LOCKED
+      LOOP
+        v_done := v_done + 1;
+        v_key := public.normalize_email(private.mail_bare_address(v_suppression.email));
+        IF v_key IS NULL THEN
+          v_batch_left := v_batch_left + 1;
+        ELSIF EXISTS (
+          SELECT 1 FROM public.email_suppressions AS o
+           WHERE o.tenant_id = v_suppression.tenant_id
+             AND o.email = v_key
+             AND o.suppression_type = v_suppression.suppression_type
+             AND o.id <> v_suppression.id
+        ) THEN
+          DELETE FROM public.email_suppressions AS s
+           WHERE s.id = v_suppression.id;
+          v_batch_merged := v_batch_merged + 1;
+        ELSE
+          UPDATE public.email_suppressions AS s
+             SET email = v_key
+           WHERE s.id = v_suppression.id;
+          v_batch_rewritten := v_batch_rewritten + 1;
+        END IF;
+      END LOOP;
+      v_rewritten := v_rewritten + v_batch_rewritten;
+      v_merged := v_merged + v_batch_merged;
+      v_left := v_left + v_batch_left;
+      v_locked := v_locked + pg_catalog.cardinality(v_ids) - v_done;
+    EXCEPTION
+      WHEN OTHERS OR query_canceled THEN
+        v_failed := v_failed + pg_catalog.cardinality(v_ids);
+        v_sqlstate := SQLSTATE;
+    END;
+  END LOOP;
+
   IF NOT v_timed_out THEN
     SELECT pg_catalog.count(*) INTO v_others
       FROM public.email_send_logs AS x
@@ -190,6 +260,9 @@ BEGIN
     'done', NOT v_timed_out AND v_locked = 0 AND v_failed = 0,
     'events', v_events,
     'test_sends', v_test_sends,
+    'suppressions_rewritten', v_rewritten,
+    'suppressions_merged', v_merged,
+    'suppressions_left', v_left,
     'locked', v_locked,
     'failed', v_failed,
     'sqlstate', v_sqlstate,
