@@ -305,6 +305,28 @@ lookup use that same function. A missing key stops the send before the provider 
 
 Before promotion, the first event-path migration locks the suppression table and rewrites every readable historical row. Equal keys merge only within one organization and suppression type. A five-second lock timeout or a failed write rolls back the migration. The later privacy scrub cleans old reason text. The Release query counts retained unreadable addresses separately so they cannot consume later scrub passes.
 
+Run the release query after migration. The database push does not display counts returned by SELECT. If `unreadable` is above zero, review the matching rows in an owner session:
+
+```sql
+SELECT id, tenant_id, suppression_type, email
+FROM public.email_suppressions
+WHERE public.mail_suppression_key(email) IS NULL
+ORDER BY tenant_id, id;
+```
+
+A Unicode-letter domain, a malformed mailbox or an unsupported compatibility spelling can have no key. Such a row blocks no address the gateway can send to. The operator decides whether to retain or delete each row.
+
+If PostgreSQL reports a version change for the ICU collation after an upgrade, the owner refreshes the version and rebuilds stored keys with writers serialized. Run this in an interactive owner session to see the rewritten, merged and unreadable counts:
+
+```sql
+BEGIN;
+SET LOCAL lock_timeout = '5s';
+LOCK TABLE public.email_suppressions IN SHARE ROW EXCLUSIVE MODE;
+ALTER COLLATION private.mail_legacy_star REFRESH VERSION;
+SELECT private.mail_suppressions_normalize();
+COMMIT;
+```
+
 ### Fail-closed
 
 `evaluateEmailConsent()` **throws** if consent cannot be determined (a lookup
@@ -414,7 +436,9 @@ it is answered `200` with `ignored: true` and nothing is stored.
   `inbound_other_organization` and answers `200`; the database refuses a change
   of a stored message's organization to every role but the table's owner. A
   replay to the same organization changes no column and dispatches again, which
-  the dispatch ledger keeps idempotent. A stored message deletes its own holds.
+  the dispatch ledger keeps idempotent. A replay by the owning organization
+  preserves a conflict recorded for a different event. Once the mapping for
+  that event is repaired, its own replay clears the hold.
 - The recipients are the `to`, `cc` and `bcc` addresses the event shows. Resend
   sends no envelope recipient: its `received_for` is read from the `for` clause
   of the message's `Received` headers
@@ -428,6 +452,11 @@ it is answered `200` with `ignored: true` and nothing is stored.
   call of the function answers `503` so that Resend retries. A persistence
   failure answers `503` with `webhook_persistence_failed` and a correlation id;
   database context is logged server-side only.
+
+The owner can run the privacy scrub in bounded batches. After the scrub
+commits, count older delivery rows whose metadata may still contain an
+address in a separate query. The migration's Release instructions give the
+SQL. Cancelling this count preserves completed batches.
 
 ### Held events
 
@@ -471,10 +500,11 @@ to the record only when the call returns. Each send carries one constant tag,
   and the endpoint answers `200` with `resolutionSource: "record"`. An event
   that names another organization is logged, without any address, and not
   followed.
-- An event is one event under its verified `svix-id` or the id the build before
-  this one used (a body field, else a digest of the body). A repeat writes no
-  second row and applies the record's status, the gift and the suppression
-  again, which changes nothing.
+- The verified `svix-id` identifies a delivery of an event. A match on the
+  older build's id (a body field or a digest) also requires the same event
+  type. Before looking up the message, the database locks the provider event
+  id until commit. A redelivery sees the previous hold or attachment and can
+  finish a partially recorded event without adding another row.
 - The event's row in `email_events` keeps the organization, the event id, the
   message id, the event type and its time, and, for a record that is not a
   sign-in message, a known bounce type (`Permanent`, `Transient`, `Temporary`
@@ -486,15 +516,24 @@ to the record only when the call returns. Each send carries one constant tag,
   that no record in that organization carries. For a sign-in message (a
   purpose that starts with `auth_`) the bounce type and tokens are emptied too.
   `email_events.campaign_id` therefore stays empty; nothing writes it.
+- Resend identifies `email.failed` by `data.email_id` and supplies the reason
+  in `data.failed.reason`. The delivery and its current gift receipt become
+  `failed`. The error code is `email.failed`. Core keeps a reason only if it
+  matches `^[a-z][a-z0-9_]{0,63}$`. [Resend's failure event](https://resend.com/docs/webhooks/emails/failed).
+- A later delivery, open or click restores the failed delivery and receipt
+  to `sent`. Acceptance (`email.sent`) and delay leave a provider failure in
+  force. A bounced or complained delivery stays final. The mail schedule
+  skips failures. A staff retry opens one follow-up per failed attempt.
+  Scheduled and unrecognized outbound event types are recorded without
+  changing the delivery or gift.
 - A delivery moves the record to `sent`, and its gift to `sent` where it reads
   otherwise. A bounce or a complaint makes the record final and leaves the gift
   `sent`: nothing reads a bounced receipt as delivered, and a staff re-send of
   it answers bounced without a call.
 - A bounce, a complaint or Resend's own suppression suppresses the address
   only when the record has one recipient, the event names exactly one and its
-  bare address can be read. The address is stored in one normal form,
-  `public.normalize_email` of the bare address, which a row trigger enforces
-  for every writer. Otherwise nothing is suppressed, and the reason is logged
+  address has a key. The row trigger stores the key returned by
+  `public.mail_suppression_key` for every writer. Otherwise nothing is suppressed, and the reason is logged
   without the address. The record's error text and the suppression's reason
   keep the tokens only.
 - A marked event whose message no record carries yet is held, warns once and

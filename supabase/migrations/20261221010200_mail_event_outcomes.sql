@@ -1,6 +1,12 @@
 -- Provider delivery evidence and staged receipt outcomes.
 -- The earlier webhook supplies email_id but omits the nested failure reason.
--- It receives the same response and records a failure with a NULL reason.
+-- Its held responses (200, or 503 for a marked missing record) and attached
+-- response (200) are unchanged. The failure updates the delivery and current
+-- receipt with a NULL reason. Delivery, open or click can restore sent.
+-- Both builds submit verified and legacy IDs. Only the fallback match requires
+-- the event type. An owner replay preserves a different event's conflict hold.
+-- The old schedule selects pending or stale submitting rows and skips failures.
+-- No application reader uses the scrub result, which is owner-only.
 -- The key is hashtextextended('asym-mail-provider-event:' || event_id, 0).
 -- The prefix belongs to this class of locks. A collision makes two unrelated
 -- events run one after the other for one short transaction and changes no
@@ -14,7 +20,27 @@
 -- The count can time out without exceeding the scrub window or undoing its batches.
 -- SELECT count(*) AS others_left FROM public.email_send_logs
 --  WHERE purpose IS NULL AND strpos(metadata::text, '@') > 0;
--- Down: as postgres restore public.mail_delivery_apply_event(jsonb) from 20261218010000.
+-- If the Release count of unreadable suppressions from 20261218010100 is positive:
+-- SELECT id, tenant_id, suppression_type, email FROM public.email_suppressions
+--  WHERE public.mail_suppression_key(email) IS NULL ORDER BY tenant_id, id;
+-- A Unicode-letter domain, malformed mailbox or unsupported compatibility
+-- spelling blocks no sendable recipient. The owner decides which rows to retain.
+-- Database push omits SELECT results. After a PostgreSQL or ICU upgrade reports
+-- a change to the collation version, run interactively as owner and read all counts:
+-- BEGIN;
+-- SET LOCAL lock_timeout = '5s';
+-- LOCK TABLE public.email_suppressions IN SHARE ROW EXCLUSIVE MODE;
+-- ALTER COLLATION private.mail_legacy_star REFRESH VERSION;
+-- SELECT private.mail_suppressions_normalize();
+-- COMMIT;
+-- Recovery: if the release ledger entry is missing, verify the installed body:
+-- SELECT strpos(pg_get_functiondef('public.mail_delivery_apply_event(jsonb)'::regprocedure),
+--               'asym-mail-provider-event:') > 0;
+-- Follow docs/ops/release-job.md for a committed migration missing its ledger row.
+-- Down: as postgres in one transaction restore public.mail_delivery_apply_event
+-- and public.mail_inbound_store from 20261218010000, and private.mail_addresses_scrub
+-- from 20261218010100. Use CREATE OR REPLACE to preserve the existing grants.
+-- Delivery evidence and changes already applied to receipt status remain recorded.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL ROLE postgres;
