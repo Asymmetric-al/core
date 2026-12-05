@@ -311,6 +311,35 @@ describe("the operator-notification lane's store calls (AL-2681)", () => {
     expect(record?.deliveryWindow?.measuredFromMs).toBeLessThanOrEqual(after);
   });
 
+  it("late item 1: the time the worker believes is left never exceeds the true time left: the countdown starts when the claim is asked, so an answer that takes 60 ms to arrive is not counted as time still left", async () => {
+    const rpc = vi.fn(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      return {
+        data: {
+          tenant_id: T1,
+          notification_id: R1,
+          claimed: true,
+          delivery_seconds_left: 42.5,
+          record: row(R1, T1),
+        },
+        error: null,
+      };
+    });
+    const before = performance.now();
+
+    const record = await claimEveNotificationRecord({
+      notificationId: R1,
+      supabaseAdmin: { rpc } as unknown as AdminSupabaseClient,
+    });
+
+    const after = performance.now();
+    expect(after - before).toBeGreaterThanOrEqual(55);
+    expect(record?.deliveryWindow?.measuredFromMs).toBeGreaterThanOrEqual(
+      before,
+    );
+    expect(record?.deliveryWindow?.measuredFromMs).toBeLessThan(before + 30);
+  });
+
   it("refuses a claim whose echo names another organization than the record it returns", async () => {
     const { supabaseAdmin } = client({
       claim_eve_notification_record: () => ({
