@@ -1,7 +1,10 @@
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
+import path from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+const ROOT = path.resolve(__dirname, "../../..");
 
 const LOOPBACK_LITERAL = String.raw`(?:127(?:\.\d{1,3}){3}|\[::1\]|::1|0:0:0:0:0:0:0:1)`;
 
@@ -10,12 +13,7 @@ const BOUND_BY_A_FLAG = new RegExp(
   "g",
 );
 
-const BOUND_BY_A_BUILDER = new RegExp(
-  String.raw`(?:ServerCommand\([^)]*?|serverHostname:\s*)["']${LOOPBACK_LITERAL}["']`,
-  "g",
-);
-
-const START_SOURCES = [
+const LITERAL_START_SOURCES = [
   ".github/workflows/*.yml",
   "package.json",
   "apps/admin/package.json",
@@ -30,6 +28,7 @@ const START_SOURCES = [
   "tests/e2e/**/*.mjs",
   ".oss-scanner/*.sh",
   "instant-nav.rig.md",
+  "docs/ci.md",
 ];
 
 const BOUND_SO_ON_PURPOSE = new Map([
@@ -43,47 +42,90 @@ const BOUND_SO_ON_PURPOSE = new Map([
   ],
 ]);
 
-function startSources(): string[] {
+function literalStartSources(): string[] {
   return execFileSync(
     "git",
-    ["ls-files", "-z", "--", ...START_SOURCES.map((spec) => `:(glob)${spec}`)],
-    { encoding: "utf8" },
+    [
+      "ls-files",
+      "-z",
+      "--",
+      ...LITERAL_START_SOURCES.map((spec) => `:(glob)${spec}`),
+    ],
+    { cwd: ROOT, encoding: "utf8" },
   )
     .split("\0")
     .filter(Boolean);
 }
 
 function loopbackBinds(text: string): string[] {
-  return [BOUND_BY_A_FLAG, BOUND_BY_A_BUILDER].flatMap((pattern) =>
-    [...text.matchAll(pattern)].map((match) => {
-      const line = text.slice(0, match.index).split("\n").length;
-      return `${line}: ${match[0].replace(/\s+/g, " ")}`;
-    }),
-  );
+  return [...text.matchAll(BOUND_BY_A_FLAG)].map((match) => {
+    const line = text.slice(0, match.index).split("\n").length;
+    return `${line}: ${match[0].replace(/\s+/g, " ")}`;
+  });
 }
 
-describe("no start command binds a product app to a loopback IP literal, where Next sends the proxy's own-origin rewrite out of the server and the proxy answers 500 (record D-19)", () => {
-  it("reads the workflows, the apps' package scripts, the scripts, the Playwright configs, the end-to-end helpers, the OSS scanner and the instant-navigation rig", () => {
-    expect(startSources()).toEqual(
+const PLAYWRIGHT_CONFIGS = readdirSync(ROOT)
+  .filter((file) => /^playwright(?:\..+)?\.config\.ts$/.test(file))
+  .sort();
+
+type Start = { where: string; command: string };
+
+async function resolvedPlaywrightStarts(): Promise<Start[]> {
+  const starts: Start[] = [];
+  for (const file of PLAYWRIGHT_CONFIGS) {
+    const config = (await import(path.join(ROOT, file))).default as {
+      webServer?: { command: string } | Array<{ command: string }>;
+    };
+    const servers = Array.isArray(config.webServer)
+      ? config.webServer
+      : config.webServer
+        ? [config.webServer]
+        : [];
+    for (const server of servers)
+      starts.push({ where: file, command: server.command });
+  }
+  const shared = await import(path.join(ROOT, "tests/e2e/playwright-shared"));
+  for (const surface of [
+    shared.ADMIN_SURFACE,
+    shared.DONOR_SURFACE,
+    shared.MISSIONARY_SURFACE,
+  ]) {
+    const server = shared.defineBoneyardConfig(surface, process.env).webServer;
+    if (server)
+      starts.push({
+        where: `tests/e2e/playwright-shared.ts (${surface.app})`,
+        command: server.command,
+      });
+  }
+  return starts;
+}
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.resetModules();
+});
+
+describe("no start command binds a product app to a loopback IP literal, where Next sends the proxy's own-origin rewrite out of the server and the request answers 500 (record D-19)", () => {
+  it("reads the workflows, the apps' package scripts, the scripts, the end-to-end helpers, the OSS scanner, the instant-navigation rig and the CI guide", () => {
+    expect(literalStartSources()).toEqual(
       expect.arrayContaining([
         ".github/workflows/ci-integration.yml",
         "apps/donor/package.json",
         "scripts/github/e2e-dev-server.sh",
         "scripts/e2e/run-n2-on-proof.mts",
-        "playwright.guest-giving.config.ts",
-        "playwright.public-release.config.ts",
         "tests/e2e/playwright-shared.ts",
         ".oss-scanner/start-services.sh",
         "instant-nav.rig.md",
+        "docs/ci.md",
       ]),
     );
   });
 
-  it("finds none outside the servers bound so on purpose", () => {
-    const found = startSources()
+  it("finds no literal start bound so, outside the servers bound so on purpose", () => {
+    const found = literalStartSources()
       .filter((file) => !BOUND_SO_ON_PURPOSE.has(file))
       .flatMap((file) =>
-        loopbackBinds(readFileSync(file, "utf8")).map(
+        loopbackBinds(readFileSync(path.join(ROOT, file), "utf8")).map(
           (bind) => `${file}:${bind}`,
         ),
       );
@@ -93,8 +135,38 @@ describe("no start command binds a product app to a loopback IP literal, where N
   it.each([...BOUND_SO_ON_PURPOSE])(
     "lets %s bind one only while it still does (%s)",
     (file) => {
-      expect(startSources()).toContain(file);
-      expect(loopbackBinds(readFileSync(file, "utf8"))).not.toEqual([]);
+      expect(literalStartSources()).toContain(file);
+      expect(
+        loopbackBinds(readFileSync(path.join(ROOT, file), "utf8")),
+      ).not.toEqual([]);
+    },
+  );
+
+  it("reads every Playwright config at the root (guard)", () => {
+    expect(PLAYWRIGHT_CONFIGS).toEqual(
+      expect.arrayContaining([
+        "playwright.config.ts",
+        "playwright.auth-mail.config.ts",
+        "playwright.guest-giving.config.ts",
+        "playwright.public-release.config.ts",
+      ]),
+    );
+  });
+
+  it.each([
+    ["a developer's machine", {}],
+    ["CI", { CI: "1" }],
+  ] as const)(
+    "on %s, no server a Playwright config starts resolves to a loopback IP literal",
+    async (_label, env) => {
+      for (const [key, value] of Object.entries(env)) vi.stubEnv(key, value);
+      const starts = await resolvedPlaywrightStarts();
+      expect(starts.length).toBeGreaterThan(5);
+      expect(
+        starts.flatMap(({ where, command }) =>
+          loopbackBinds(command).map((bind) => `${where}: ${bind}`),
+        ),
+      ).toEqual([]);
     },
   );
 
@@ -104,8 +176,6 @@ describe("no start command binds a product app to a loopback IP literal, where N
     'spawn("bun", ["start", "--hostname",\n  "127.0.0.2"])',
     "next dev --hostname=::1",
     "next start -H [::1] -p 3000",
-    'command: builtServerCommand(\n  "donor",\n  PORT,\n  "127.0.0.1",\n)',
-    'serverHostname: "127.0.0.1",',
   ])("sees the loopback literal in %j (guard)", (text) => {
     expect(loopbackBinds(text)).toHaveLength(1);
   });
@@ -117,8 +187,6 @@ describe("no start command binds a product app to a loopback IP literal, where N
     "next dev --hostname 127.0.0.1.example.test",
     "-H 'X-GitHub-Api-Version: 2026-03-10'",
     "curl -sf http://127.0.0.1:3006/api/playwright-ready",
-    'serverHostname: "localhost",',
-    "function builtServerCommand(app: string, port: number, hostname: string) {",
   ])("leaves %j alone (guard)", (text) => {
     expect(loopbackBinds(text)).toEqual([]);
   });
