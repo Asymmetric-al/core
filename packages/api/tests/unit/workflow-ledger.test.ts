@@ -362,8 +362,8 @@ describe("Workflow Dispatch Ledger dispatch outcome recording", () => {
     // ledger re-reads and reports the winning dispatched state instead of
     // last-writer-wins downgrading it to failed.
     const fake = createLedgerClientFake({
-      updateResults: [queryResult(null), queryResult(null)],
-      singleResults: [queryResult(dispatchedRow), queryResult(dispatchedRow)],
+      updateResults: [queryResult(null)],
+      singleResults: [queryResult(dispatchedRow)],
     });
     const dispatcher = vi.fn().mockResolvedValue({
       dispatched: false,
@@ -382,8 +382,7 @@ describe("Workflow Dispatch Ledger dispatch outcome recording", () => {
     expect(result.request.eventIds).toEqual(["evt-winner"]);
     expect(fake.updateEq).toHaveBeenCalledWith("id", REQUEST_ID);
     expect(fake.updateEq).toHaveBeenCalledWith("dispatch_attempts", 0);
-    expect(fake.updateEq).toHaveBeenCalledWith("dispatch_attempts", 1);
-    expect(fake.update).toHaveBeenCalledTimes(2);
+    expect(fake.update).toHaveBeenCalledTimes(1);
     expect(fake.updateIn).toHaveBeenCalledWith("status", ["pending", "failed"]);
   });
 

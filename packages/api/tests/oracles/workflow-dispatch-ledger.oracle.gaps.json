@@ -957,6 +957,28 @@
       "class": "outside-limits",
       "reason": "This operand is read only after five outcome writes missed on the attempt count. The table simulates one move, during the send. Example tests on the same table move the count five times, for an accepted send and for a refused one.",
       "reference": "workflow.ledger.records-acceptance limits (one simulated second writer); tests/unit/packages/api/workflows/dispatch-ledger.test.ts, the two examples whose count moved under five writes."
+    },
+    {
+      "key": "src/workflows/ledger.ts#recordDispatchOutcome:binary-swap:if ( ! countGuarded || ! recordable . includes ( current . status ) || current . dispatchAttempts === basis . dispatchAttempts ) { return current ; }",
+      "operator": "binary-swap",
+      "original": "||",
+      "replacement": "&&",
+      "outcome": "not-judged",
+      "law": "workflow.ledger.records-acceptance",
+      "class": "outside-limits",
+      "reason": "With the status test joined to the count test by `&&`, a send still returns the same row, one write later, unless the row leaves the statuses the send may write while its attempt count also moves under the fifth guarded write; then a refused send stops with an error although nothing is left for it to record. The table simulates one move, during the send. Two example tests on the same table move the count under four writes and deliver or park the row under the fifth, and both fail under this change.",
+      "reference": "workflow.ledger.records-acceptance limits (one simulated second writer); tests/unit/packages/api/workflows/dispatch-ledger.test.ts, the refused send that finds another sender delivered or parked the row under its fifth write."
+    },
+    {
+      "key": "src/workflows/ledger.ts#recordDispatchOutcome:binary-swap:if ( ! countGuarded || ! recordable . includes ( current . status ) || current . dispatchAttempts === basis . dispatchAttempts ) { return current ; }~2",
+      "operator": "binary-swap",
+      "original": "||",
+      "replacement": "&&",
+      "outcome": "not-judged",
+      "law": "workflow.ledger.records-acceptance",
+      "class": "outside-limits",
+      "reason": "With the count-guard test joined to the status test by `&&`, a send still returns the same row, one write later, unless the row leaves the statuses the send may write while its attempt count also moves under the fifth guarded write; then a refused send stops with an error although nothing is left for it to record. The table simulates one move, during the send. Two example tests on the same table move the count under four writes and deliver or park the row under the fifth, and both fail under this change.",
+      "reference": "workflow.ledger.records-acceptance limits (one simulated second writer); tests/unit/packages/api/workflows/dispatch-ledger.test.ts, the refused send that finds another sender delivered or parked the row under its fifth write."
     }
   ]
 }

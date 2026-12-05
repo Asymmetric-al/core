@@ -260,7 +260,11 @@ async function recordDispatchOutcome(
       existing.data as WorkflowDispatchRequestRow,
     );
 
-    if (!countGuarded || current.dispatchAttempts === basis.dispatchAttempts) {
+    if (
+      !countGuarded ||
+      !recordable.includes(current.status) ||
+      current.dispatchAttempts === basis.dispatchAttempts
+    ) {
       return current;
     }
 

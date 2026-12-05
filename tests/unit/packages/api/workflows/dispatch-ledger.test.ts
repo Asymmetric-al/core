@@ -727,6 +727,47 @@ describe("workflow dispatch ledger (#288)", () => {
     });
   });
 
+  it.each([
+    ["delivered it", false, "dispatched", "dispatched", null],
+    ["parked it", true, "dead_letter", "failed", REFUSED.error],
+  ])(
+    "returns the row as it stands, with no thrown error, when a refused send finds another sender %s under its fifth write",
+    async (_what, parks, status, outcome, error) => {
+      const { table } = ledgerTable();
+      const client = refusingUnder(table, [2, 3, 4], () => {
+        const row = table.rows[0]!;
+        if (parks) {
+          table.refusedElsewhere(row.id, 1, true);
+          return;
+        }
+        Object.assign(row, {
+          status: "dispatched",
+          dispatch_attempts: row.dispatch_attempts + 1,
+          event_ids: ["evt-other"],
+          dispatched_at: table.now,
+        });
+      });
+      const dispatcher = vi.fn(async () => {
+        table.refusedElsewhere(table.rows[0]!.id, 1, false);
+        return REFUSED;
+      });
+
+      const result = await requestWorkflowDispatch(
+        { client, dispatcher },
+        DISPATCH_INPUT,
+      );
+
+      expect(dispatcher).toHaveBeenCalledTimes(1);
+      expect(result.outcome).toBe(outcome);
+      expect(result.error).toBe(error);
+      expect(result.request.status).toBe(status);
+      expect(table.rows[0]).toMatchObject({
+        status,
+        dispatch_attempts: 5,
+      });
+    },
+  );
+
   it("keeps a delivery another sender recorded under the last write of an accepted send", async () => {
     const { table } = ledgerTable();
     const client = refusingUnder(table, [2, 3, 4, 5], () => {
