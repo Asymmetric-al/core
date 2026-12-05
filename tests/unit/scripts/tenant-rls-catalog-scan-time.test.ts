@@ -1,7 +1,6 @@
 import { execFileSync } from "node:child_process";
 import {
   chmodSync,
-  existsSync,
   mkdtempSync,
   readFileSync,
   rmSync,
@@ -36,39 +35,74 @@ const BUILDS_THE_STATEMENT = new RegExp(
   `^(?:const CATALOG_STATEMENT =\\s*)?${NAME}\\.replace\\(`,
 );
 
-function sourcesUnder(...tops: string[]): string[] {
+const SOURCE_FILES = [
+  "*.ts",
+  "*.tsx",
+  "*.mts",
+  "*.cts",
+  "*.js",
+  "*.jsx",
+  "*.mjs",
+  "*.cjs",
+];
+
+type Source = { file: string; text: string };
+
+function sourcesNaming(name: string): Source[] {
   return execFileSync(
     "git",
     [
-      "ls-files",
-      "--cached",
-      "--others",
-      "--exclude-standard",
+      "grep",
+      "-l",
+      "-F",
       "-z",
+      "--untracked",
+      "-e",
+      name,
       "--",
-      ...tops,
+      ...SOURCE_FILES,
     ],
     { cwd: root, encoding: "utf8" },
   )
     .split("\0")
-    .filter(
-      (file) =>
-        /\.[cm]?[jt]sx?$/.test(file) && existsSync(path.join(root, file)),
-    );
+    .filter(Boolean)
+    .map((file) => ({
+      file,
+      text: readFileSync(path.join(root, file), "utf8"),
+    }));
 }
 
-function linesNaming(file: string): string[] {
-  return readFileSync(path.join(root, file), "utf8")
+function linesNaming({ file, text }: Source): string[] {
+  return text
     .split("\n")
-    .flatMap((text, index) =>
-      text.includes(NAME) && !/^\s*(?:\*|\/\/|\/\*)/.test(text)
-        ? [`${file}:${index + 1} ${text.trim()}`]
+    .flatMap((line, index) =>
+      line.includes(NAME) && !/^\s*(?:\*|\/\/|\/\*)/.test(line)
+        ? [`${file}:${index + 1} ${line.trim()}`]
         : [],
     );
 }
 
 function codeOf(line: string): string {
   return line.slice(line.indexOf(" ") + 1);
+}
+
+function offencesIn(sources: Source[]): string[] {
+  return sources.flatMap((source) => {
+    const named = linesNaming(source);
+    if (source.file === DEFINER) {
+      return named.filter((line) => {
+        const code = codeOf(line);
+        return (
+          !code.startsWith(`export const ${NAME} = \``) &&
+          !BUILDS_THE_STATEMENT.test(code)
+        );
+      });
+    }
+    if (TEXT_READERS.has(source.file)) {
+      return named.filter((line) => SENDS.test(codeOf(line)));
+    }
+    return named;
+  });
 }
 
 function catalogStatement(): string {
@@ -174,23 +208,9 @@ describe("AL-2675: the catalog gate's scan time", () => {
     expect(accepted).toEqual([]);
   });
 
-  it("lets no file under tests/ or scripts/ send the catalog query except through that statement", () => {
-    const offences = sourcesUnder("tests", "scripts").flatMap((file) => {
-      const named = linesNaming(file);
-      if (file === DEFINER) {
-        return named.filter((line) => {
-          const code = codeOf(line);
-          return (
-            !code.startsWith(`export const ${NAME} = \``) &&
-            !BUILDS_THE_STATEMENT.test(code)
-          );
-        });
-      }
-      if (TEXT_READERS.has(file)) {
-        return named.filter((line) => SENDS.test(codeOf(line)));
-      }
-      return named;
-    });
-    expect(offences).toEqual([]);
+  it("lets no source file in the repository send the catalog query except through that statement, reading only the files that name it", () => {
+    const sources = sourcesNaming(NAME);
+    expect(sources.map((source) => source.file)).toContain(DEFINER);
+    expect(offencesIn(sources)).toEqual([]);
   });
 });
