@@ -15,6 +15,7 @@ const h = vi.hoisted(() => ({
   session: vi.fn(),
   workerClaim: vi.fn(),
   workerRecordCheck: vi.fn(),
+  workerIssueStart: vi.fn(),
 }));
 
 vi.mock("@asym/auth/staff-session", () => ({
@@ -50,7 +51,10 @@ vi.mock(
 vi.mock("../../../../../packages/api/src/identity/domains", () => ({
   claimVerifiedDomain: h.workerClaim,
   recordDomainCheck: h.workerRecordCheck,
+  issueDomainCheckStart: h.workerIssueStart,
 }));
+
+const ISSUED_START = "2026-12-05T10:00:00.123456+00:00";
 
 import { createAdminDomainRouteHandlers } from "../../../../../packages/api/src/domains/admin-routes";
 import {
@@ -162,6 +166,8 @@ describe("a website name is proved ready by its tested refusals (AL-2671 N5 part
     vi.stubEnv("FRONT_STAMP_KEY", probeKey);
     vi.stubEnv("OPERATIONS_NAMES", "ops.asymmetric.al");
     h.auth.mockResolvedValue(auth());
+    h.workerIssueStart.mockReset();
+    h.workerIssueStart.mockResolvedValue(ISSUED_START);
     h.workerRecordCheck.mockReset();
     h.workerRecordCheck.mockResolvedValue({
       recorded: true,
@@ -456,6 +462,69 @@ describe("a website name is proved ready by its tested refusals (AL-2671 N5 part
       );
     },
   );
+
+  function outboundPorts() {
+    return [
+      ports.dns.resolveTxt,
+      ports.dns.resolveAddress,
+      ports.projectReadback.readAttachment,
+      fetchSignedProbe,
+      probeRefusal,
+    ] as Array<ReturnType<typeof vi.fn>>;
+  }
+
+  function expectAskedBeforeEveryPort() {
+    expect(h.workerIssueStart).toHaveBeenCalledTimes(1);
+    const asked = h.workerIssueStart.mock.invocationCallOrder[0]!;
+    const portCalls = outboundPorts().flatMap(
+      (port) => port.mock.invocationCallOrder,
+    );
+    expect(portCalls.length).toBeGreaterThan(0);
+    for (const order of portCalls) {
+      expect(order).toBeGreaterThan(asked);
+    }
+  }
+
+  it("a check asks the database for its start before any DNS, hosting, probe or refusal request, and records every observation with that one value", async () => {
+    const handlers = createAdminDomainRouteHandlers({ ports });
+    const res = await handlers.checkPOST(
+      post("/api/admin/domains/check", { host: HOST }),
+    );
+    expect((await res.json()).ok).toBe(true);
+    expectAskedBeforeEveryPort();
+    expect(h.workerRecordCheck).toHaveBeenCalledTimes(1);
+    expect(h.workerRecordCheck.mock.calls[0]![0].observedAt).toBe(ISSUED_START);
+  });
+
+  it("activation asks the database for its start before its TXT request and every other request, and records its check with that one value", async () => {
+    const handlers = createAdminDomainRouteHandlers({ ports });
+    const res = await handlers.activatePOST(
+      post("/api/admin/domains/activate", { host: HOST }),
+    );
+    expect(res.status).toBe(200);
+    expect(ports.dns.resolveTxt).toHaveBeenCalledTimes(1);
+    expectAskedBeforeEveryPort();
+    expect(h.workerRecordCheck).toHaveBeenCalledTimes(1);
+    expect(h.workerRecordCheck.mock.calls[0]![0].observedAt).toBe(ISSUED_START);
+  });
+
+  it("when the database cannot be asked for the start, the check and activation answer 503 and send no request", async () => {
+    h.workerIssueStart.mockRejectedValue(new Error("database unavailable"));
+    const handlers = createAdminDomainRouteHandlers({ ports });
+    const res = await handlers.checkPOST(
+      post("/api/admin/domains/check", { host: HOST }),
+    );
+    expect(res.status).toBe(503);
+    expect((await res.json()).code).toBe("CHECK_START_UNAVAILABLE");
+    const activate = await handlers.activatePOST(
+      post("/api/admin/domains/activate", { host: HOST }),
+    );
+    expect(activate.status).toBe(503);
+    expect((await activate.json()).code).toBe("CHECK_START_UNAVAILABLE");
+    expect(outboundCalls()).toBe(0);
+    expect(h.workerRecordCheck).not.toHaveBeenCalled();
+    expect(rpc).not.toHaveBeenCalledWith("activate_domain", expect.anything());
+  });
 
   it("activation runs the same refusal requests on the website origin before the command, and none of them is the admin probe", async () => {
     const handlers = createAdminDomainRouteHandlers({ ports });
