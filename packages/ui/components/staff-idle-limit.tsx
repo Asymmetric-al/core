@@ -9,7 +9,13 @@ import {
   staffDeadlinesOf,
   type StaffDeadlines,
 } from "@asym/database/session-activity";
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 
 import {
   AlertDialog,
@@ -73,15 +79,30 @@ function minutesLeft(endsAt: number, now: number): number {
   return Math.max(1, Math.ceil((endsAt - now) / 60_000));
 }
 
-type Anchor = { server: number; wall: number; elapsed: number };
+type Sent = { wall: number; elapsed: number };
+type Anchor = Sent & { server: number };
 
-function anchorAt(checkedAt: string): Anchor {
-  return {
-    server: Date.parse(checkedAt),
-    wall: Date.now(),
-    elapsed: performance.now(),
-  };
+function sentNow(): Sent {
+  return { wall: Date.now(), elapsed: performance.now() };
 }
+
+function documentRequestSent(): Sent | null {
+  try {
+    const [entry] = performance.getEntriesByType("navigation") as
+      PerformanceNavigationTiming[] | [];
+    const elapsed = entry?.requestStart ?? 0;
+    const wall = performance.timeOrigin + elapsed;
+    return Number.isFinite(wall) ? { wall, elapsed } : null;
+  } catch {
+    return null;
+  }
+}
+
+function anchorAt(checkedAt: string, sent: Sent): Anchor {
+  return { server: Date.parse(checkedAt), ...sent };
+}
+
+const subscribeNever = () => () => {};
 
 function serverNow(anchor: Anchor): number {
   return (
@@ -101,7 +122,17 @@ export function StaffIdleLimit({
   const currentRef = useRef(deadlines);
   const latestCheck = useRef(Date.parse(deadlines.checkedAt));
   const [warning, setWarning] = useState<Warning>(null);
-  const [firstAnchor] = useState(() => anchorAt(deadlines.checkedAt));
+  const hydrating = useSyncExternalStore(
+    subscribeNever,
+    () => false,
+    () => true,
+  );
+  const [firstAnchor] = useState(() =>
+    anchorAt(
+      deadlines.checkedAt,
+      (hydrating && documentRequestSent()) || sentNow(),
+    ),
+  );
   const anchor = useRef(firstAnchor);
   const [now, setNow] = useState(() => serverNow(firstAnchor));
   const sentAt = useRef(0);
@@ -112,12 +143,12 @@ export function StaffIdleLimit({
     warningOpen.current = warning !== null;
   }, [warning]);
 
-  const accept = useCallback((next: StaffDeadlines | null) => {
+  const accept = useCallback((next: StaffDeadlines | null, sent: Sent) => {
     if (!next) return;
     const checked = Date.parse(next.checkedAt);
     if (checked < latestCheck.current) return;
     latestCheck.current = checked;
-    anchor.current = anchorAt(next.checkedAt);
+    anchor.current = anchorAt(next.checkedAt, sent);
     const earlier = currentRef.current;
     if (
       earlier.idleEndsAt === next.idleEndsAt &&
@@ -130,6 +161,7 @@ export function StaffIdleLimit({
 
   const ask = useCallback(
     async (method: "GET" | "POST"): Promise<StaffDeadlines | null> => {
+      const sent = sentNow();
       try {
         const response = await ownApiFetch(STAFF_ACTIVITY_PATH, {
           method,
@@ -141,7 +173,7 @@ export function StaffIdleLimit({
         });
         if (!response.ok) return null;
         const next = staffDeadlinesOf(await response.json());
-        accept(next);
+        accept(next, sent);
         return next;
       } catch {
         return null;
