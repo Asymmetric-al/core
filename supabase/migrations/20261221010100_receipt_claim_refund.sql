@@ -164,6 +164,7 @@ BEGIN
   RETURN pg_catalog.jsonb_build_object(
     'id', v_row.id, 'claimed', true, 'status', v_row.status,
     'repeat', v_repeat, 'submission_key', v_row.idempotency_key,
+    'address_format', v_row.metadata->'address_format',
     'claimed_at', v_row.claimed_at
   );
 END;

@@ -154,6 +154,7 @@ describe.skipIf(!ADMIN_URL)(
               : Response.json(
                   {
                     name: "invalid_idempotent_request",
+                    statusCode: 409,
                     message: "Different payload for this key",
                   },
                   { status: 409 },
