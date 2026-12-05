@@ -805,4 +805,33 @@ describe("the operator-notification lane's store calls (AL-2681)", () => {
       }),
     ).rejects.toThrow("another organization");
   });
+  it("late item 6: the expiry starts no call, first or repeat, once its time budget has passed: an item whose first call failed past the budget is not asked again, is counted failed, and records remain", async () => {
+    let clock = 0;
+    const rpc = vi.fn(async (name: string) => {
+      if (name === "expired_eve_notification_records")
+        return {
+          data: [
+            { id: R1, tenant_id: T1 },
+            { id: R2, tenant_id: T1 },
+          ],
+          error: null,
+        };
+      clock += 25_000;
+      return { data: null, error: { message: "connection reset" } };
+    });
+
+    const result = await expireEveNotificationRecords({
+      budgetMs: 20_000,
+      limit: 10,
+      now: () => clock,
+      supabaseAdmin: { rpc } as unknown as AdminSupabaseClient,
+    });
+
+    expect(
+      rpc.mock.calls
+        .filter(([name]) => name === "expire_eve_notification_record")
+        .map(([, args]) => args),
+    ).toEqual([{ p_notification_id: R1 }]);
+    expect(result).toMatchObject({ failed: 1, remaining: true });
+  });
 });
