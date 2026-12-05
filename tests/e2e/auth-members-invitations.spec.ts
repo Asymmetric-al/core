@@ -200,11 +200,6 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
           [regularStaff!.userId, tenantId],
         );
         regularStaff!.membershipId = insertedStaff.rows[0]!.id;
-        await db.query(
-          `insert into authz.memberships (user_id, tenant_id, role, staff_role, is_tenant_admin)
-           values ($1, $2, 'staff', 'development', true)`,
-          [reasonAdmin!.userId, tenantId],
-        );
         await db.query("commit");
       } catch (error) {
         await db.query("rollback");
@@ -742,6 +737,11 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
     const party = randomUUID();
     await withOwner(stack, async (db) => {
       await db.query(
+        `insert into authz.memberships (user_id, tenant_id, role, staff_role, is_tenant_admin)
+         values ($1, $2, 'staff', 'development', true)`,
+        [reasonAdmin!.userId, tenantId],
+      );
+      await db.query(
         "insert into public.parties (id, tenant_id, display_name) values ($1, $2, 'P3b-2a donor')",
         [party, tenantId],
       );
@@ -841,5 +841,12 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
       reason: "Invite again once the request is lifted",
     });
     expect((await mail.link(noContact)).subject).toMatch(/invit/i);
+
+    await withOwner(stack, (db) =>
+      db.query(
+        "delete from authz.memberships where tenant_id = $1 and user_id = $2",
+        [tenantId, reasonAdmin!.userId],
+      ),
+    );
   });
 });

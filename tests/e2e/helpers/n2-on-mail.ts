@@ -1,4 +1,9 @@
-import { createCipheriv, createHash, randomBytes } from "node:crypto";
+import {
+  createCipheriv,
+  createHash,
+  randomBytes,
+  randomUUID,
+} from "node:crypto";
 import { createServer } from "node:http";
 
 import { expect, test } from "@playwright/test";
@@ -74,7 +79,7 @@ export async function mailStub(address: string) {
       });
       response
         .writeHead(200, { "content-type": "application/json" })
-        .end(JSON.stringify({ id: `n2-on-${sent.length}` }));
+        .end(JSON.stringify({ id: `n2-on-${randomUUID()}` }));
     });
   });
   const url = new URL(address);
