@@ -422,15 +422,16 @@ describe("The payment accounts screen reads each answer through the route's sche
   it("says onboarding may have started when its answer cannot be read", async () => {
     mocks.ownApiFetch
       .mockResolvedValueOnce(json(accounts([entity])))
-      .mockResolvedValueOnce(json({ onboarding: "elsewhere" }, 201));
+      .mockResolvedValueOnce(json({ onboarding: "elsewhere" }, 201))
+      .mockResolvedValueOnce(json(accounts([entity])));
     render(<PaymentAccountsPage />);
     await startOnboarding();
     await waitFor(() =>
       expect(mocks.toastError).toHaveBeenCalledWith(
-        "Unable to start Stripe onboarding",
+        "Stripe onboarding may have started",
         {
           description:
-            "Stripe onboarding may have started, but its answer couldn’t be read. Reload the page before you try again.",
+            "Stripe onboarding may have started, but its answer couldn’t be read. What is stored is being read again: check it before you try again.",
         },
       ),
     );

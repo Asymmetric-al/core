@@ -3,13 +3,13 @@
 import {
   paymentAccountsAnswerSchema,
   paymentOnboardingAnswerSchema,
+  paymentTaxIdAnswerSchema,
   type PaymentAccountsAnswer,
   type PaymentBindingStatus,
   type PaymentLegalEntity,
 } from "@asym/api/admin/payment-accounts/answer";
 import { loadDocument } from "@asym/database/document-reload";
 import { ownApiFetch } from "@asym/database/own-api";
-import { readErrorMessage } from "@asym/lib/http/fetch-result";
 import { PageShell } from "@asym/ui/components/primitives/page-shell";
 import {
   Alert,
@@ -44,21 +44,40 @@ import {
 } from "lucide-react";
 import {
   useEffect,
+  useRef,
   useState,
   useSyncExternalStore,
   type FormEvent,
 } from "react";
 import { toast } from "sonner";
 
-import { unreadAnswer } from "@/features/mission-control/route-answer";
+import {
+  isUnknownOutcome,
+  readRoute,
+  UNKNOWN_CHANGE,
+  UnknownOutcomeError,
+  unreadAnswer,
+  writeRoute,
+} from "@/features/mission-control/route-answer";
 
 type BindingStatus = PaymentBindingStatus;
 type LegalEntityPaymentAccount = PaymentLegalEntity;
 type PaymentAccountsResponse = PaymentAccountsAnswer;
 
 const UNREAD_ACCOUNTS = unreadAnswer("Payment accounts");
-const UNREAD_ONBOARDING =
-  "Stripe onboarding may have started, but its answer couldn’t be read. Reload the page before you try again.";
+const UNKNOWN_ONBOARDING =
+  "Stripe onboarding may have started, but its answer couldn’t be read. What is stored is being read again: check it before you try again.";
+
+type HeldAct = "onboarding" | "taxId";
+
+const heldKey = (act: HeldAct, entityId: string) => `${act}:${entityId}`;
+
+type TaxIdInputs =
+  { reset: "all" } | { reset: "none" } | { reset: "entity"; entityId: string };
+
+function failureText(caught: unknown, fallback: string): string {
+  return caught instanceof Error ? caught.message : fallback;
+}
 
 const STATUS_LABELS: Record<BindingStatus, string> = {
   pending: "Onboarding pending",
@@ -86,26 +105,18 @@ type FetchPaymentAccountsResult =
 
 async function fetchPaymentAccounts(): Promise<FetchPaymentAccountsResult> {
   try {
-    const response = await ownApiFetch("/api/admin/payment-accounts", {
-      method: "GET",
-      headers: { "Content-Type": "application/json" },
-    });
-    const payload: unknown = await response.json().catch(() => null);
-    if (!response.ok) {
-      return {
-        ok: false,
-        error: readErrorMessage(payload) ?? "Unable to load payment accounts.",
-      };
-    }
-    const parsed = paymentAccountsAnswerSchema.safeParse(payload);
-    return parsed.success
-      ? { ok: true, data: parsed.data }
-      : { ok: false, error: UNREAD_ACCOUNTS };
-  } catch {
-    return {
-      ok: false,
-      error: "Network error while loading payment accounts.",
-    };
+    const data = await readRoute(
+      () =>
+        ownApiFetch("/api/admin/payment-accounts", {
+          method: "GET",
+          headers: { "Content-Type": "application/json" },
+        }),
+      paymentAccountsAnswerSchema,
+      { refused: "Unable to load payment accounts.", unread: UNREAD_ACCOUNTS },
+    );
+    return { ok: true, data };
+  } catch (caught) {
+    return { ok: false, error: failureText(caught, UNREAD_ACCOUNTS) };
   }
 }
 
@@ -132,37 +143,80 @@ export default function PaymentAccountsPage() {
   const [taxIdReasons, setTaxIdReasons] = useState<Record<string, string>>({});
   const [taxIdErrors, setTaxIdErrors] = useState<Record<string, string>>({});
   const [savingTaxIdFor, setSavingTaxIdFor] = useState<string | null>(null);
+  const [heldUntilRead, setHeldUntilRead] = useState<Record<string, number>>(
+    {},
+  );
+  const readSeq = useRef(0);
+  const appliedRead = useRef(0);
   const onboardingNotice = useSyncExternalStore(
     subscribeLocationSearch,
     getOnboardingNoticeSnapshot,
     getServerOnboardingNoticeSnapshot,
   );
 
-  const applyAccountsResult = (result: FetchPaymentAccountsResult) => {
+  const applyAccountsResult = (
+    seq: number,
+    result: FetchPaymentAccountsResult,
+    inputs: TaxIdInputs,
+  ) => {
+    if (seq < appliedRead.current) return;
+    appliedRead.current = seq;
     if (!result.ok) {
       setLoadError(result.error);
       setLoading(false);
       return;
     }
-    const nextEntities = result.data.legalEntities ?? [];
-    setConfigured(Boolean(result.data.configured));
-    setLivemode(Boolean(result.data.livemode));
+    const nextEntities = result.data.legalEntities;
+    const stored = Object.fromEntries(
+      nextEntities.map((entity) => [entity.id, entity.tax_id ?? ""]),
+    );
+    setConfigured(result.data.configured);
+    setLivemode(result.data.livemode);
     setEntities(nextEntities);
-    setTaxIds(
+    if (inputs.reset === "all") {
+      setTaxIds(stored);
+      setTaxIdErrors({});
+    } else if (inputs.reset === "entity") {
+      setTaxIds((prev) => ({
+        ...prev,
+        [inputs.entityId]: stored[inputs.entityId] ?? "",
+      }));
+    }
+    setHeldUntilRead((prev) =>
       Object.fromEntries(
-        nextEntities.map((entity) => [entity.id, entity.tax_id ?? ""]),
+        Object.entries(prev).filter(([, readAfter]) => readAfter > seq),
       ),
     );
-    setTaxIdErrors({});
     setLoadError(null);
     setLoading(false);
   };
 
+  const readAccounts = async (inputs: TaxIdInputs) => {
+    const seq = ++readSeq.current;
+    applyAccountsResult(seq, await fetchPaymentAccounts(), inputs);
+  };
+
+  const rereadAfterUnknown = (
+    act: HeldAct,
+    entityId: string,
+    inputs: TaxIdInputs,
+  ) => {
+    const seq = ++readSeq.current;
+    setHeldUntilRead((prev) => ({ ...prev, [heldKey(act, entityId)]: seq }));
+    void fetchPaymentAccounts().then((result) =>
+      applyAccountsResult(seq, result, inputs),
+    );
+  };
+
+  const isHeld = (act: HeldAct, entityId: string) =>
+    Object.hasOwn(heldUntilRead, heldKey(act, entityId));
+
   useEffect(() => {
     let active = true;
+    const seq = ++readSeq.current;
     void fetchPaymentAccounts().then((result) => {
       if (!active) return;
-      applyAccountsResult(result);
+      applyAccountsResult(seq, result, { reset: "all" });
     });
     return () => {
       active = false;
@@ -172,8 +226,7 @@ export default function PaymentAccountsPage() {
   const handleRefresh = async () => {
     setLoading(true);
     setLoadError(null);
-    const result = await fetchPaymentAccounts();
-    applyAccountsResult(result);
+    await readAccounts({ reset: "all" });
   };
 
   const handleStartOnboarding = async (entity: LegalEntityPaymentAccount) => {
@@ -188,32 +241,30 @@ export default function PaymentAccountsPage() {
 
     setSubmittingId(entity.id);
     try {
-      const response = await ownApiFetch("/api/admin/payment-accounts", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          legal_entity_id: entity.id,
-          reason,
-        }),
-      });
-      const payload: unknown = await response.json().catch(() => null);
-      if (!response.ok) {
-        toast.error("Unable to start Stripe onboarding", {
-          description: readErrorMessage(payload) ?? "Request failed.",
+      const answer = await writeRoute(
+        () =>
+          ownApiFetch("/api/admin/payment-accounts", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              legal_entity_id: entity.id,
+              reason,
+            }),
+          }),
+        paymentOnboardingAnswerSchema,
+        { refused: "Request failed.", unknown: UNKNOWN_ONBOARDING },
+      );
+      loadDocument(answer.onboardingUrl);
+    } catch (caught) {
+      if (isUnknownOutcome(caught)) {
+        toast.error("Stripe onboarding may have started", {
+          description: caught.message,
         });
+        rereadAfterUnknown("onboarding", entity.id, { reset: "none" });
         return;
       }
-      const parsed = paymentOnboardingAnswerSchema.safeParse(payload);
-      if (!parsed.success) {
-        toast.error("Unable to start Stripe onboarding", {
-          description: UNREAD_ONBOARDING,
-        });
-        return;
-      }
-      loadDocument(parsed.data.onboardingUrl);
-    } catch {
       toast.error("Unable to start Stripe onboarding", {
-        description: "Network error. Please try again.",
+        description: failureText(caught, "Request failed."),
       });
     } finally {
       setSubmittingId(null);
@@ -247,37 +298,41 @@ export default function PaymentAccountsPage() {
     });
     setSavingTaxIdFor(entity.id);
     try {
-      const response = await ownApiFetch("/api/admin/payment-accounts/tax-id", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          legalEntityId: entity.id,
-          taxId,
-          reason,
-        }),
-      });
-      const payload: unknown = await response.json().catch(() => null);
-      if (!response.ok) {
-        const message = readErrorMessage(payload) ?? "Request failed.";
-        setTaxIdErrors((prev) => ({ ...prev, [entity.id]: message }));
-        toast.error("Unable to save tax identifier", {
-          description: message,
-        });
-        return;
-      }
-      setEntities((prev) =>
-        prev.map((item) =>
-          item.id === entity.id ? { ...item, tax_id: taxId } : item,
-        ),
+      const receipt = await writeRoute(
+        () =>
+          ownApiFetch("/api/admin/payment-accounts/tax-id", {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              legalEntityId: entity.id,
+              taxId,
+              reason,
+            }),
+          }),
+        paymentTaxIdAnswerSchema,
+        { refused: "Request failed." },
       );
-      setTaxIds((prev) => ({ ...prev, [entity.id]: taxId }));
+      if (receipt.result.legal_entity_id !== entity.id) {
+        throw new UnknownOutcomeError(UNKNOWN_CHANGE);
+      }
       setTaxIdReasons((prev) => ({ ...prev, [entity.id]: "" }));
       toast.success("Tax identifier saved", {
         description: `Updated receipt tax identifier for ${entity.legal_name}.`,
       });
-    } catch {
-      const message = "Network error. Please try again.";
+      void readAccounts({ reset: "entity", entityId: entity.id });
+    } catch (caught) {
+      const message = failureText(caught, "Request failed.");
       setTaxIdErrors((prev) => ({ ...prev, [entity.id]: message }));
+      if (isUnknownOutcome(caught)) {
+        toast.error("Tax identifier may have been saved", {
+          description: message,
+        });
+        rereadAfterUnknown("taxId", entity.id, {
+          reset: "entity",
+          entityId: entity.id,
+        });
+        return;
+      }
       toast.error("Unable to save tax identifier", {
         description: message,
       });
@@ -396,6 +451,8 @@ export default function PaymentAccountsPage() {
                   const taxIdErrorId = `tax-id-error-${entity.id}`;
                   const taxIdError = taxIdErrors[entity.id] ?? null;
                   const savingTaxId = savingTaxIdFor === entity.id;
+                  const taxIdHeld = isHeld("taxId", entity.id);
+                  const onboardingHeld = isHeld("onboarding", entity.id);
 
                   return (
                     <Card key={entity.id}>
@@ -525,7 +582,7 @@ export default function PaymentAccountsPage() {
                               type="submit"
                               variant="outline"
                               size="sm"
-                              disabled={savingTaxId}
+                              disabled={savingTaxId || taxIdHeld}
                             >
                               {savingTaxId ? (
                                 <Loader2
@@ -563,7 +620,9 @@ export default function PaymentAccountsPage() {
                         <CardFooter>
                           <Button
                             type="button"
-                            disabled={submittingId === entity.id}
+                            disabled={
+                              submittingId === entity.id || onboardingHeld
+                            }
                             onClick={() => void handleStartOnboarding(entity)}
                           >
                             {submittingId === entity.id ? (

@@ -40,11 +40,36 @@ export const paymentAccountsAnswerSchema = z.object({
   requestId: z.string(),
 });
 
+const onboardingIntent = z.object({
+  intent_id: z.string(),
+  tenant_id: z.string(),
+  legal_entity_id: z.string(),
+  livemode: z.boolean(),
+  version: z.number(),
+  status: z.enum(["open", "confirmed"]),
+  provider_account_id: z.string().nullable(),
+  binding_id: z.string().nullable(),
+  binding_status: z.enum(PAYMENT_BINDING_STATUSES).nullable(),
+  created_at: z.string().nullable(),
+  replayed: z.boolean(),
+});
+
 export const paymentOnboardingAnswerSchema = z.object({
-  intent: z.unknown(),
+  intent: onboardingIntent,
   providerAccountId: z.string(),
-  onboardingUrl: z.string().min(1),
-  expiresAt: z.unknown(),
+  onboardingUrl: z.url({ protocol: /^https$/ }),
+  expiresAt: z.string(),
+  requestId: z.string(),
+});
+
+export const paymentTaxIdAnswerSchema = z.object({
+  result: z.object({
+    tenant_id: z.string(),
+    legal_entity_id: z.string(),
+    country_code: z.string(),
+    has_tax_id: z.literal(true),
+    changed: z.boolean(),
+  }),
   requestId: z.string(),
 });
 
@@ -52,5 +77,7 @@ export type PaymentAccountsAnswer = z.infer<typeof paymentAccountsAnswerSchema>;
 export type PaymentOnboardingAnswer = z.infer<
   typeof paymentOnboardingAnswerSchema
 >;
+export type PaymentOnboardingIntent = z.infer<typeof onboardingIntent>;
+export type PaymentTaxIdAnswer = z.infer<typeof paymentTaxIdAnswerSchema>;
 export type PaymentLegalEntity = z.infer<typeof legalEntity>;
 export type PaymentBindingStatus = (typeof PAYMENT_BINDING_STATUSES)[number];
