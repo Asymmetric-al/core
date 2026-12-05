@@ -154,7 +154,7 @@ export async function expectNotFoundPageRewrite(
 ) {
   expect(response.status, label).toBe(200);
   expect(response.headers.get("x-middleware-rewrite"), label).toBe(
-    `${origin}/_not-found`,
+    `${origin}/help/not-found`,
   );
   expect(response.headers.get("cache-control"), label).toBe("no-store");
   expect(await response.text(), label).toBe("");

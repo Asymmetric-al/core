@@ -314,6 +314,18 @@ describe.each([
       },
     );
 
+    it.each(["/help/not-found", "/help/not-found/", "/help/not-found.rsc"])(
+      "%s, the application's not-found route, which only Core's names are rewritten to, is the empty 404 with no admission read",
+      async (path) => {
+        await expectRefused(
+          await donorModule.proxy(donorRequest(SITE_A, path)),
+          path,
+        );
+        expect(state.calls, path).toEqual([]);
+        expect(state.sessionReads, path).toBe(0);
+      },
+    );
+
     it.each([
       "/workers",
       "/home",

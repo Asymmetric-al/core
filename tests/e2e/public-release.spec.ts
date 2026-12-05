@@ -221,12 +221,18 @@ test("on Core's own name, a mistyped address answers 404 with the application's 
   page,
 }) => {
   const before = await databaseReads(db);
-  for (const path of ["/missing-on-cores-name", "/favicon.ico", "/about-us"]) {
+  for (const path of [
+    "/missing-on-cores-name",
+    "/favicon.ico",
+    "/about-us",
+    "/help/not-found",
+  ]) {
     const raw = await rawGet("localhost", path);
     expect(raw.status, path).toBe(404);
     expect(raw.headers["cache-control"], path).toBe("no-store");
-    expect(raw.body, path).toContain("<title>Not Found | Give Hope</title>");
-    expect(raw.body, path).toContain("Go to the home page");
+    expect(raw.body, path).toContain('<meta name="robots" content="noindex"/>');
+    expect(raw.body, path).not.toContain("Go to the donor portal");
+    expect(raw.body, path).not.toContain(WORDS.aboutSummary);
   }
   expect(await databaseReads(db)).toEqual(before);
   const response = await page.goto(
@@ -243,6 +249,7 @@ test("on Core's own name, a mistyped address answers 404 with the application's 
   await expect(
     main.getByRole("link", { name: "Go to the home page" }),
   ).toHaveAttribute("href", "/");
+  await expect(page.locator("#__next_error__")).toHaveCount(0);
 });
 
 test("a failed admission answers 503 with no-store, and the next request after it mends is served: the failure was not cached", async ({

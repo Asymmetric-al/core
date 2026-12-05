@@ -1,7 +1,9 @@
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { readdirSync } from "node:fs";
 import path from "node:path";
 
-import { UNDERSCORE_NOT_FOUND_ROUTE } from "next/dist/shared/lib/entry-constants";
+import { isReservedPublicPageSlug } from "@asym/lib/cms/public-page";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -9,6 +11,7 @@ import {
   DONOR_CODE_ROUTE_PREFIXES,
   DONOR_NOT_FOUND_ROUTE,
   isCatchAllOnlyPath,
+  isCodeOwnedPath,
 } from "../../../../apps/donor/lib/route-policy";
 
 const PUBLIC_CATCH_ALL = "[[...cmsSlug]]";
@@ -84,20 +87,52 @@ describe("the donor app's code routes are the list the proxy reads", () => {
 });
 
 describe("the application's not-found route, which Core's names are rewritten to", () => {
-  it("is the framework's own not-found route, which renders app/global-not-found.tsx", () => {
-    expect(DONOR_NOT_FOUND_ROUTE).toBe(UNDERSCORE_NOT_FOUND_ROUTE);
-    expect(existsSync("apps/donor/app/global-not-found.tsx")).toBe(true);
-    expect(readFileSync("apps/donor/next.config.ts", "utf8")).toMatch(
-      /\bglobalNotFound:\s*true\b/,
-    );
-  });
-
-  it("is no route file and no listed path, so an organization's name answers it as any missing page", () => {
-    expect(ROUTES.map(asPath)).not.toContain(DONOR_NOT_FOUND_ROUTE);
-    expect(DONOR_CODE_ROUTE_PATHS as readonly string[]).not.toContain(
+  it("is a listed static code route under a first segment the donor app routes and no organization's page can take", () => {
+    expect(DONOR_NOT_FOUND_ROUTE).toBe("/help/not-found");
+    expect(CODE_ROUTES.map(asPath)).toContain(DONOR_NOT_FOUND_ROUTE);
+    expect(DONOR_CODE_ROUTE_PATHS as readonly string[]).toContain(
       DONOR_NOT_FOUND_ROUTE,
     );
-    expect(isCatchAllOnlyPath(DONOR_NOT_FOUND_ROUTE)).toBe(true);
+    expect(isCatchAllOnlyPath(DONOR_NOT_FOUND_ROUTE)).toBe(false);
+    expect(isCodeOwnedPath(DONOR_NOT_FOUND_ROUTE)).toBe(true);
+    expect(isReservedPublicPageSlug(DONOR_NOT_FOUND_ROUTE)).toBe(true);
+  });
+
+  it("sits outside the public pages' layouts, with no layout or boundary of its own but the not-found one beside its page", () => {
+    const files = readdirSync("apps/donor/app/help/not-found").sort();
+    expect(files).toEqual(["not-found.tsx", "page.tsx"]);
+  });
+
+  it("calls notFound() in its page, outside any boundary that would catch it on the server, so every render answers 404 before any byte is sent, under the application's not-found title", async () => {
+    const page = await import("../../../../apps/donor/app/help/not-found/page");
+    const globalPage =
+      await import("../../../../apps/donor/app/global-not-found");
+    expect(() => page.default()).toThrow(
+      expect.objectContaining({ digest: "NEXT_HTTP_ERROR_FALLBACK;404" }),
+    );
+    expect(page.metadata).toEqual(globalPage.metadata);
+    expect(page.metadata.title).toEqual({ absolute: "Not Found | Give Hope" });
+    expect(page.metadata.robots).toEqual({ index: false });
+  });
+
+  it("is a blocking route, since instant navigation cannot be validated on a segment that is never found", async () => {
+    const page = await import("../../../../apps/donor/app/help/not-found/page");
+    expect(page.instant).toBe(false);
+  });
+
+  it("renders in its boundary the very page app/global-not-found.tsx renders in its body", async () => {
+    const boundary =
+      await import("../../../../apps/donor/app/help/not-found/not-found");
+    const globalPage =
+      await import("../../../../apps/donor/app/global-not-found");
+    const inBoundary = renderToStaticMarkup(createElement(boundary.default));
+    const inGlobal = renderToStaticMarkup(createElement(globalPage.default));
+    expect(inBoundary).toMatch(/^<main[\s>]/);
+    expect(inBoundary).toContain("Page not found");
+    expect(inBoundary).toContain('href="/"');
+    expect(inGlobal).toContain(
+      `<body class="m-0 bg-background font-sans text-foreground">${inBoundary}</body>`,
+    );
   });
 });
 
@@ -122,6 +157,7 @@ describe("isCatchAllOnlyPath", () => {
   it.each([
     "/privacy",
     "/help/about",
+    "/help/not-found",
     "/checkout",
     "/forgot-password/callback",
     "/donor-dashboard/wallet",

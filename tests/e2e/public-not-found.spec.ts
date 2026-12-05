@@ -21,6 +21,7 @@ test("a mistyped address on Core's own name answers 404 with the application's n
   for (const address of [
     "/missing-public-page-fixture.json",
     "/missing-public-page-fixture",
+    "/help/not-found",
   ]) {
     const response = await page.goto(address);
     expect(response?.status(), address).toBe(404);

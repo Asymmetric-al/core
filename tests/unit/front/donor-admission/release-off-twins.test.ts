@@ -161,6 +161,16 @@ describe.each([
       },
     );
 
+    it.each(["/help/not-found", "/help/not-found.rsc"])(
+      "%s, the application's not-found route, which only Core's names are rewritten to, is the empty 404 with no lookup",
+      async (path) => {
+        const proxy = await loadProxy(true);
+        await answerOf(proxy, SITE_A, path, {}, 404);
+        expect(state.lookups, path).toEqual([]);
+        expect(state.lookupClients, path).toBe(0);
+      },
+    );
+
     it.each<[string, string, Init, Expected]>([
       [SITE_A, "/give/x", {}, 404],
       [SITE_A, "/workers", {}, 404],

@@ -152,6 +152,13 @@ const CATCH_ALL_ONLY_ON_CORE = [
 const CATCH_ALL_ONLY_TRANSPORT_ON_CORE = [
   "/about.rsc",
   "/about.segments/_tree.segment.rsc",
+  "/help/not-found.rsc",
+  "/help/not-found.segments/_tree.segment.rsc",
+];
+
+const THE_NOT_FOUND_ROUTE_BY_ITS_OWN_ADDRESS = [
+  "/help/not-found",
+  "/help/not-found/",
 ];
 
 const FORGED_SCOPE = {
@@ -266,6 +273,13 @@ describe.each([
       },
     );
 
+    it.each(THE_NOT_FOUND_ROUTE_BY_ITS_OWN_ADDRESS)(
+      "%s, the application's not-found route asked for by its own address, is answered as a mistyped address is",
+      async (path) => {
+        await expectApplicationNotFound(path);
+      },
+    );
+
     it("never refuses a path a donor route serves (guard)", async () => {
       expect(ROUTED).toEqual(
         expect.arrayContaining(["api", "auth", "checkout", "login"]),
@@ -359,6 +373,13 @@ describe("on: a reserved first segment no donor route serves answers 404 before 
     "%s, the transport path of a page only the public catch-all would answer, for every method",
     async (path) => {
       for (const init of METHODS) await expectReservedMiss(path, init);
+    },
+  );
+
+  it.each(THE_NOT_FOUND_ROUTE_BY_ITS_OWN_ADDRESS)(
+    "%s, the application's not-found route asked for by its own address, is answered as a mistyped address is",
+    async (path) => {
+      await expectApplicationNotFound(path);
     },
   );
 

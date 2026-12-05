@@ -200,7 +200,7 @@ describe("front routing in apps/donor/proxy.ts when switch is ON", () => {
         }),
       );
       expect(res.headers.get("x-middleware-rewrite")).toBe(
-        `${FRONT_ONE}/_not-found`,
+        `${FRONT_ONE}/help/not-found`,
       );
       expect(res.status).toBe(200);
       expect(res.headers.get("cache-control")).toBe("no-store");
