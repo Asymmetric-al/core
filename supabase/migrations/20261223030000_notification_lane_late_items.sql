@@ -14,6 +14,13 @@
 --    organization with 42501, as it does when it gets the mutex; only a
 --    record of the entered organization is answered busy. Its signature,
 --    owner and grants do not change.
+-- 3. tenant_guard.complete_eve_notification_attempt always leaves a record
+--    reported as retryable_failed due later than the database's clock: the
+--    given delay (1 to 86400 seconds) after clock_timestamp(), or 60 seconds
+--    after it when the caller sends none. Before, a retry with no delay kept
+--    the record's past next attempt and was due again at once. Every other
+--    status keeps its next attempt when no delay is sent. Its signature,
+--    owner and grants do not change.
 --
 -- Locks: the replaced functions only (CREATE OR REPLACE takes no table
 -- lock). lock_timeout = '5s'.
@@ -23,8 +30,9 @@
 --
 -- Down, only after the build that relies on these answers is rolled back:
 -- re-run, verbatim, the CREATE FUNCTION of
--- tenant_guard.claim_eve_notification_record and
--- tenant_guard.expire_eve_notification_record from 20261218020150 as
+-- tenant_guard.claim_eve_notification_record,
+-- tenant_guard.expire_eve_notification_record and
+-- tenant_guard.complete_eve_notification_attempt from 20261218020150 as
 -- CREATE OR REPLACE FUNCTION, under SET LOCAL ROLE tenant_guard with
 -- GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard before it and REVOKE
 -- after, in one transaction.
@@ -222,6 +230,91 @@ BEGIN
     'tenant_id', tenant_guard.current_tenant_id(),
     'notification_id', p_notification_id,
     'expired', TRUE
+  );
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION tenant_guard.complete_eve_notification_attempt(
+  p_tenant_id UUID,
+  p_notification_id UUID,
+  p_lease_token UUID,
+  p_status TEXT,
+  p_provider_message_id TEXT,
+  p_provider_response_class TEXT,
+  p_error_code TEXT,
+  p_retry_delay_seconds INTEGER
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_record public.eve_notification_records;
+BEGIN
+  PERFORM tenant_guard.enter(p_tenant_id);
+
+  IF p_status IS NULL OR p_status NOT IN (
+    'suppressed', 'delivered', 'retryable_failed', 'terminal_failed', 'cancelled'
+  ) THEN
+    RAISE EXCEPTION 'invalid_eve_notification_status' USING ERRCODE = '22023';
+  END IF;
+
+  IF p_retry_delay_seconds IS NOT NULL
+     AND p_retry_delay_seconds NOT BETWEEN 1 AND 86400 THEN
+    RAISE EXCEPTION 'invalid_eve_notification_delay' USING ERRCODE = '22023';
+  END IF;
+
+  SELECT r.* INTO v_record
+    FROM public.eve_notification_records AS r
+   WHERE r.id = p_notification_id
+   FOR NO KEY UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'complete_eve_notification_attempt: notification not found'
+      USING ERRCODE = '42501';
+  END IF;
+
+  IF v_record.status <> 'sending'
+     OR p_lease_token IS NULL
+     OR v_record.lease_token IS DISTINCT FROM p_lease_token THEN
+    RAISE EXCEPTION 'stale_eve_notification_lease' USING ERRCODE = '55000';
+  END IF;
+
+  UPDATE public.eve_notification_records AS r
+     SET status = p_status,
+         attempt_count = r.attempt_count + 1,
+         next_attempt_at = CASE
+           WHEN p_retry_delay_seconds IS NOT NULL
+             THEN pg_catalog.clock_timestamp()
+                  + pg_catalog.make_interval(secs => p_retry_delay_seconds)
+           WHEN p_status = 'retryable_failed'
+             THEN pg_catalog.clock_timestamp() + INTERVAL '60 seconds'
+           ELSE r.next_attempt_at
+         END,
+         provider_message_id = pg_catalog.left(p_provider_message_id, 300),
+         provider_response_class = pg_catalog.left(p_provider_response_class, 100),
+         last_error_code = pg_catalog.left(p_error_code, 100),
+         lease_token = NULL,
+         lease_expires_at = NULL,
+         updated_at = pg_catalog.now()
+   WHERE r.id = p_notification_id
+  RETURNING r.* INTO v_record;
+
+  INSERT INTO public.eve_notification_attempts (
+    tenant_id, notification_id, attempt_number, status,
+    provider_response_class, error_code
+  ) VALUES (
+    v_record.tenant_id, v_record.id, v_record.attempt_count, p_status,
+    pg_catalog.left(p_provider_response_class, 100),
+    pg_catalog.left(p_error_code, 100)
+  );
+
+  RETURN pg_catalog.jsonb_build_object(
+    'tenant_id', tenant_guard.current_tenant_id(),
+    'notification_id', p_notification_id,
+    'status', v_record.status,
+    'attempt_number', v_record.attempt_count
   );
 END;
 $$;
