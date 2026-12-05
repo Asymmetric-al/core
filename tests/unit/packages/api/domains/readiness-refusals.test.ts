@@ -329,6 +329,62 @@ describe("a website name is proved ready by its tested refusals (AL-2671 N5 part
     expect(h.workerRecordCheck).not.toHaveBeenCalled();
   });
 
+  it.each([
+    [
+      "finds no address, then a later one times out at lookup",
+      "/login",
+      "/api/auth/sign-in",
+    ],
+    [
+      "times out at lookup, then a later one finds no address",
+      "/api/auth/sign-in",
+      "/login",
+    ],
+  ] as const)(
+    "when one refusal request %s, the certain failure is recorded and the check and activation answer a failed check, not a 503",
+    async (_label, noAddressPath, outagePath) => {
+      probeRefusal.mockImplementation(
+        async (input: { url: string }): Promise<RefusalProbeAnswer> => {
+          if (input.url.endsWith(noAddressPath)) {
+            return { kind: "failed", reason: "The name has no address." };
+          }
+          if (input.url.endsWith(outagePath)) return { kind: "lookup_outage" };
+          return REFUSED;
+        },
+      );
+      const handlers = createAdminDomainRouteHandlers({ ports });
+      const res = await handlers.checkPOST(
+        post("/api/admin/domains/check", { host: HOST }),
+      );
+      expect(res.status).toBe(200);
+      expect(await res.json()).toMatchObject({
+        ok: false,
+        missingProof: "refusals",
+      });
+      expect(h.workerRecordCheck).toHaveBeenCalledTimes(1);
+      const refusals =
+        h.workerRecordCheck.mock.calls[0]![0].observations.at(-1);
+      expect(refusals).toMatchObject({ proofStep: "refusals", passed: false });
+      expect(refusals.evidence.requests).toContainEqual(
+        expect.objectContaining({
+          path: noAddressPath,
+          passed: false,
+          reason: "The name has no address.",
+        }),
+      );
+
+      const activate = await handlers.activatePOST(
+        post("/api/admin/domains/activate", { host: HOST }),
+      );
+      expect(activate.status).toBe(409);
+      expect(h.workerRecordCheck).toHaveBeenCalledTimes(2);
+      expect(rpc).not.toHaveBeenCalledWith(
+        "activate_domain",
+        expect.anything(),
+      );
+    },
+  );
+
   it("a lookup outage on the signed front probe answers 503 and records nothing", async () => {
     fetchSignedProbe.mockResolvedValue({
       ok: false,
