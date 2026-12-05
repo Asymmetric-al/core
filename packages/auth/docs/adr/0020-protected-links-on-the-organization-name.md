@@ -334,7 +334,13 @@ link of the same kind for the address replaced it as any other.
    only while it waits to be pressed and only for the holder of its verifier,
    as an issuance ends the link it replaces (`replaced`, `ended_at`, no
    sealed credential). The invitation, recovery and registration issuers do
-   so, and each side of a change of e-mail for its own mail. What the person
+   so, and each side of a change of e-mail for its own mail. When the
+   current address's mail certainly did not go, the request can never
+   complete: the new address is not mailed and its link is ended too, the
+   end the issuer already gives when it knows beforehand that the current
+   address cannot be mailed. A new-address mail that did not go ends only
+   the new link, as when the new address is known to be refused, since the
+   current address's mail is also the owner's notice of the request. What the person
    or the staff member is told does not change; an ending that fails, or finds
    nothing live, is logged as `<kind>_link_not_ended`, and the record then
    ends at its expiry as before.

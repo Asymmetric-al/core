@@ -213,10 +213,10 @@ async function issueAndSend(issue: AddressChangeIssue): Promise<string> {
         toCurrent,
         addressChangeCurrentMail(issue.sender.fromName, urlOf(current)),
       );
-      if (mailNotSent(toCurrentMail))
-        await endUnsentLink(current.link, "address_change");
+      const currentUnsent = mailNotSent(toCurrentMail);
+      if (currentUnsent) await endUnsentLink(current.link, "address_change");
       const statuses = [toCurrentMail.status];
-      if (mailsNew) {
+      if (mailsNew && !currentUnsent) {
         askedNew = true;
         const toNewMail = await deliverAuthMail(
           toNew,
