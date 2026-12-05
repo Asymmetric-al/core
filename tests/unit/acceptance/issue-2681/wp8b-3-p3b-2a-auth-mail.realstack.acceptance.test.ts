@@ -638,7 +638,7 @@ describe.skipIf(!ADMIN_URL)(
                 pg_catalog.pg_get_function_identity_arguments(p.oid) AS arguments,
                 pg_catalog.pg_get_function_result(p.oid) AS result,
                 ARRAY(SELECT CASE WHEN a.grantee = 0 THEN 'PUBLIC'
-                                  ELSE pg_catalog.pg_get_userbyid(a.grantee) END
+                                  ELSE pg_catalog.pg_get_userbyid(a.grantee)::TEXT END
                         FROM pg_catalog.aclexplode(p.proacl) AS a
                        WHERE a.privilege_type = 'EXECUTE'
                        ORDER BY 1) AS grantees

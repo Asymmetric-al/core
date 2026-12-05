@@ -92,8 +92,9 @@ not mailed, and the route answers 422 with the reason (`consent_do_not_contact`
 or `consent_suppressed`) so staff see why nothing was mailed. Marketing
 opt-outs do not stop a test send, even of a campaign template. A typed
 address is checked against every donor of the organization reachable at it,
-by the donor's own address or by its linked profile's, and any one of them
-that asked for no contact refuses the send. The mail
+by the donor's own address or through a login whose current address at the
+identity provider has the same key, and any one of them that asked for no
+contact refuses the send. The mail
 schedule never takes up a `typed` record, since it cannot be rebuilt: a test
 send the provider did not answer is reported as one that may still arrive,
 its record stays open until it expires `unknown`, and the person sends again.
@@ -126,8 +127,12 @@ holds it. The mail schedule never takes up an auth record.
 
 An invitation takes the transactional rule, do-not-contact included, over
 every donor of the organization reachable at the address, by the donor's own
-address or by its linked profile's; the profile read selects ids only, and
-the donors are then read inside the organization. Every other auth message
+address or through a login whose current address at the identity provider
+has the same `normalize_email` key. `public.login_ids_at_address`, which only
+the service path may execute, answers those logins' ids and nothing else,
+from the provider's own record rather than the profile's stored address, which
+a change of sign-in e-mail leaves behind; the donors are then read inside the
+organization. Every other auth message
 refuses only on a hard suppression in the organization (bounce, spam
 complaint, or a manual block). What a refusal leaves:
 

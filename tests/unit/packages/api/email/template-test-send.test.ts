@@ -173,11 +173,11 @@ vi.mock("../../../../../packages/api/src/email/template-store", () => ({
 }));
 
 import { mailRpc } from "./mail-gateway-emulation";
-import { strictTableClient } from "../../../../../packages/api/tests/fixtures/strict-table-client";
 import {
   POST,
   POST_STORED_TEMPLATE,
 } from "../../../../../packages/api/src/email/template-test-send";
+import { strictTableClient } from "../../../../../packages/api/tests/fixtures/strict-table-client";
 
 const RECIPIENT_KEY = "recipient@example.com";
 

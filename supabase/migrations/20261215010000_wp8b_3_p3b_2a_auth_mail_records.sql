@@ -17,14 +17,29 @@
 -- change names the person asking (recipient kind typed, as a test send
 -- does): the address was typed for the one send and is never stored. No
 -- auth record names a gift. Every record still holds no address in its
--- metadata or its consent. No function changes: the gateway's open, claim
--- and settle take these records as they take a test send's, and the mail
--- schedule never takes one up, since it asks only for receipts.
+-- metadata or its consent. The gateway's open, claim and settle are
+-- unchanged: they take these records as they take a test send's, and the
+-- mail schedule never takes one up, since it asks only for receipts.
+--
+-- It creates public.login_ids_at_address(TEXT): the ids, and nothing else,
+-- of every login whose address in the identity provider's own record
+-- (auth.users) has the same public.normalize_email key as the given
+-- address, as an array, empty when there is none. SSO and deleted logins
+-- are included: the consent of a typed address reads the donors of these
+-- logins in the organization, so one more login can only refuse more. The
+-- profile's stored address is not read, since a change of sign-in e-mail
+-- leaves it behind. SECURITY DEFINER, owned by postgres, with an empty
+-- search path; EXECUTE is revoked from PUBLIC, anon, authenticated and
+-- service_role by name, then granted to service_role alone. It reads
+-- auth.users by a scan, since the key is taken of each stored address: an
+-- invitation, the new address of a change and a test send each call it
+-- once.
 --
 -- Locks: the two ALTER TABLE statements take ACCESS EXCLUSIVE on
 -- email_send_logs until COMMIT, through one scan of its rows against the
--- added checks, which every row already meets. lock_timeout = '5s'. A
--- build from before this file never opens these records.
+-- added checks, which every row already meets. lock_timeout = '5s'. The
+-- function takes no lock on a table. A build from before this file never
+-- opens these records and never calls the function.
 --
 -- Recovery. Every statement can run again. This file has committed when
 -- this read-only check is true (false, never an error, before it has):
@@ -34,9 +49,12 @@
 -- 20261215010000.
 --
 -- Down, an operator's last resort, only after the build that sends auth
--- mail through the gateway is rolled back. While any record of the six
--- purposes exists, keep the wider checks: the older build never writes
--- them and never reads them. Once none exists (SELECT count(*) FROM
+-- mail through the gateway is rolled back: the older build never calls
+-- the function, so it can be dropped at once:
+--   DROP FUNCTION IF EXISTS public.login_ids_at_address(TEXT);
+-- While any record of the six purposes exists, keep the wider checks: the
+-- older build never writes them and never reads them. Once none exists
+-- (SELECT count(*) FROM
 -- public.email_send_logs WHERE purpose IN ('auth_recovery',
 -- 'auth_registration', 'auth_invitation', 'auth_address_change_current',
 -- 'auth_address_change_new', 'auth_address_changed') is 0):
@@ -105,5 +123,21 @@ ALTER TABLE public.email_send_logs
         AND pg_catalog.strpos(consent::TEXT, '@') = 0
       )
     );
+
+CREATE OR REPLACE FUNCTION public.login_ids_at_address(p_email TEXT)
+RETURNS UUID[]
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+  SELECT COALESCE(pg_catalog.array_agg(u.id ORDER BY u.id), ARRAY[]::UUID[])
+    FROM auth.users AS u
+   WHERE public.normalize_email(u.email) = public.normalize_email(p_email);
+$$;
+
+ALTER FUNCTION public.login_ids_at_address(TEXT) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.login_ids_at_address(TEXT) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.login_ids_at_address(TEXT) TO service_role;
 
 COMMIT;

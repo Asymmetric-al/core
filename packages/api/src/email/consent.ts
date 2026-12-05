@@ -165,20 +165,32 @@ async function ownDonorOf(
   return own.status === "found" ? [own.donor] : [];
 }
 
+async function loginIdsAt(
+  input: EvaluateEmailConsentInput,
+  key: string,
+): Promise<string[]> {
+  const { data, error } = await input.supabaseAdmin.rpc(
+    "login_ids_at_address",
+    { p_email: key },
+  );
+  if (error) {
+    throw new Error(`Failed to load donor consent flags: ${error.message}`);
+  }
+  if (!Array.isArray(data)) {
+    throw new Error(
+      "Failed to load donor consent flags: the logins at the address are unreadable.",
+    );
+  }
+  return data.map(asString).filter((id): id is string => Boolean(id));
+}
+
 async function loadEveryDonorAtAddress(
   input: EvaluateEmailConsentInput,
   typed: string,
 ): Promise<DonorConsentFlags | null> {
   const key = await addressKey(input, typed);
   if (!key) return null;
-  const loginIds = rowsOrThrow(
-    await input.supabaseAdmin
-      .from("profiles")
-      .select("id")
-      .ilike("email", escapeLikePattern(key)),
-  )
-    .map((profile) => asString(profile.id))
-    .filter((id): id is string => Boolean(id));
+  const loginIds = await loginIdsAt(input, key);
   const donorsOfTenant = () =>
     input.supabaseAdmin
       .from("donors")
