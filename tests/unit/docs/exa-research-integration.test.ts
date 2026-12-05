@@ -48,7 +48,10 @@ function parseTomlMcpServers(
   return rawServers as Record<string, Record<string, unknown>>;
 }
 
-function assertCuratedExaUrl(rawUrl: string, label: string): void {
+function assertCuratedExaUrl(rawUrl: unknown, label: string): void {
+  if (typeof rawUrl !== "string") {
+    expect.fail(`${label}: expected string URL, got ${typeof rawUrl}`);
+  }
   const parsed = new URL(rawUrl);
   expect(parsed.protocol, label).toBe("https:");
   expect(parsed.hostname, label).toBe("mcp.exa.ai");
@@ -168,10 +171,7 @@ describe("Exa external research integration", () => {
     const codexBlock = extractClientBlock(exaGuide, "Standalone Codex", "toml");
     const codexExampleServers = parseTomlMcpServers(codexBlock);
     expect(codexExampleServers.exa).toBeDefined();
-    assertCuratedExaUrl(
-      String(codexExampleServers.exa?.url ?? ""),
-      "Standalone Codex url",
-    );
+    assertCuratedExaUrl(codexExampleServers.exa?.url, "Standalone Codex url");
     expect(codexExampleServers.exa?.bearer_token_env_var).toBe("EXA_API_KEY");
 
     for (const token of [
@@ -311,7 +311,7 @@ describe("Exa external research integration", () => {
     const parsedExampleServers = parseTomlMcpServers(uncommentedExample);
     expect(parsedExampleServers.exa).toBeDefined();
     assertCuratedExaUrl(
-      String(parsedExampleServers.exa?.url ?? ""),
+      parsedExampleServers.exa?.url,
       "docs/mcp-config.example.toml",
     );
     expect(parsedExampleServers.exa?.bearer_token_env_var).toBe("EXA_API_KEY");
