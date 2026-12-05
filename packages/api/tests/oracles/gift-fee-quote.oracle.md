@@ -116,6 +116,15 @@ and an invalid fraction that was rounded and quoted.
   include every safe charge that balances under either adjacent-cent estimate
   at the published rate. This includes the ACH cap transition. The reported
   estimate may differ from the applied cover.
+- The exact 10,330-cent charge is a reading of ADR-0118, which names $103.30
+  as the grossed total of a $100 card gift. A charge of 10,329 cents also
+  nets $100 when its estimate is rounded down, and the rule applied to every
+  other gift would allow it. The law holds the ADR's figure because it is
+  the one charge the accepted text states. The change
+  `guest-giving-gift-processing-fee-policy` states the same 10330 cents in a
+  scenario; it is not accepted yet, so the law does not cite it. If the
+  figure is ruled an illustration, this comparison and its calibration go
+  and the general rule covers the example.
 - With cover off, the cover field is unspecified. Where a possible covered
   charge would overflow, a policy refusal is allowed with either cover choice.
 - Positive safe-integer gifts and non-safe-integer numbers are exercised.
