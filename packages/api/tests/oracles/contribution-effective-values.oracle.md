@@ -2,148 +2,66 @@
 
 ## What this oracle owns
 
-The promise that a gift's effective values are one fold of its original values
-and its corrections: the latest correction of each field is in effect, the
-original and the correction records are never rewritten, and the result does
-not depend on the order the corrections were read in. It owns
-`deriveEffectiveContribution` in
-`src/admin/contribution-shared/effective-values.ts`, the fold used for gifts
-not yet on postings.
+`deriveEffectiveContribution` in `src/admin/contribution-shared/effective-values.ts` derives a legacy gift's current scalars, designation lines and before/after summary from its original values and recorded adjustments. A read preserves the supplied records. Hub, CRM and receipt readers can supply the same records in different orders.
 
 ## The contract at a glance
 
-```ts
-deriveEffectiveContribution({
-  original,
-  adjustments: [laterAmount, earlierAmount],
-});
-// → effective.amountCents is laterAmount's value, whatever the order supplied
-// → original and every adjustment record are unchanged
-// → the same whole result for [earlierAmount, laterAmount]
-// → changedFields lists exactly the fields whose effective value differs from original
-deriveEffectiveContribution({ original, adjustments: [{ fundId: null }] }); // → effective.fundId is null: a cleared fund is a correction
-```
+| Adjustments supplied to the fold                                                           | Observation                                                                |
+| ------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------- |
+| A CRM amount correction of 259 cents on an original gift of 101 cents                      | The effective amount is 259 cents. The original still says 101.            |
+| No correction supplies designation lines                                                   | The fold returns `null`, so the caller uses its staged split.              |
+| One correction supplies 40 cents for C and 61 for B, followed by a payment-only correction | Both corrected lines remain in effect.                                     |
+| A scalar changes and an allocation is supplied                                             | The summary includes the changed scalar and reports a material difference. |
+| The same rows in reverse read order                                                        | The gift, allocations, change flag and changed-field membership agree.     |
 
 ## Where it is easy to get wrong
 
-Why can a gift show two amounts? Readers hand the fold their rows in different
-orders, and the fold sorts by creation time. A fold that applies corrections in
-the order it receives them, or keeps the first value it meets, gives each
-surface its own answer. The second trap is "not set": a correction that clears
-the fund carries `null`, and a correction of zero cents carries `0`; a fold
-that tests truthiness drops both. The third is a later correction that touches
-another field: it must leave the earlier correction of this field in effect,
-not reset it to the original.
+An amount recorded from CRM carries the same authority as an amount recorded from the Hub. An allocation can also outlive a newer adjustment to another field. Returning a default line for an uncorrected gift discards its staged split. Treating an absent field as a reset discards a prior correction. Zero cents and a cleared fund or missionary are values that a record can explicitly supply.
 
 ## Laws
 
-- `contribution.effective.latest-correction-wins`: each scalar field in effect
-  is the value of the latest-created applied correction that sets it, or the
-  original value when none does, whatever order the corrections are supplied
-  in. ADR-CD-004 makes corrections an append-only ledger with one effective
-  fold, and the contribution-operations requirement says every read model
-  derives from the same corrected truth.
-- `contribution.effective.original-unchanged`: the fold leaves the original
-  values and every correction record, applied or reversed, as they were.
-  ADR-CD-004: "Never patch settled money"; the requirement: a correction is
-  recorded "rather than silently overwriting money or allocation truth".
-- `contribution.effective.read-order-independent`: the whole result, designation
-  lines and summary included, is the same in either read order. ADR-CD-004:
-  "CRM, Hub, detail and reporting consume the same effective fold"; the entry
-  points requirement: the two surfaces "MUST show the same canonical gift
-  truth".
-- `contribution.effective.changed-fields-match`: the changed-field summary
-  lists exactly the scalar fields whose effective value differs from the
-  original, and reports a difference exactly when it lists one. ADR-CD-004
-  exposes "original versus effective values"; the requirement keeps the
-  original "explainable through before/after summary".
-
-When a law breaks, a staff surface, a donor surface and a report show different
-money or designation for one gift, or the record of what the donor first gave
-is lost.
+- `contribution.effective.latest-correction-wins` owes the latest supplied value per scalar across applied adjustments from every generated source and action. A field with no supplier retains its original value. ADR-CD-004 requires one effective fold, and the bound Contribution Operations Core contract requires the same canonical contribution truth across Hub and CRM.
+- `contribution.effective.original-unchanged` preserves the original scalars and every supplied record, including reversed adjustments and nested lines. ADR-CD-004 and the contribution corrections requirement preserve original money and allocation truth.
+- `contribution.effective.read-order-independent` compares effective scalars, designation lines, the difference flag and the multiset of field names across two reads. ADR-CD-004 requires CRM, Hub, detail and reporting to consume the same effective fold.
+- `contribution.effective.single-allocation` owes the staged fallback until an applied correction supplies a designation set. A sole supplied set survives scalar-only corrections. ADR-CD-008 treats the complete designation set as financial truth. The contribution corrections requirement extends corrected allocation truth to staff and donor read models.
+- `contribution.effective.changed-fields-match` owes exactly the changed scalar names, each once, and a true difference flag whenever any scalar changes. With no supplied lines, the flag is true exactly when a scalar changes. ADR-CD-004 and the contribution corrections requirement call for explainable original and effective values.
 
 ## Model
 
-No expected value comes from sorting the corrections and folding them as
-production does.
+`planReads` assigns record IDs by input position and derives delivery order from a separate read key. Creation times are whole milliseconds encoded as timestamp text with six fractional digits.
 
-- `planReads` gives each correction an id from its generated position and a
-  read order from its generated read key, so the order supplied to the fold is
-  independent of creation time.
-- `owedEffective` derives each field directly: `latestValue` scans the
-  corrections once in generated order and keeps the value whose creation time
-  is the largest among those that set the field, else the original value. It
-  is a maximum per field, not a sorted replay.
-- `owedStoredRecords` rebuilds the original values and every correction record
-  from the plan, which is what must still be there after the fold.
-- `owedOneTruth` states the relation: one result in every read order. The
-  check compares the two reads with each other.
-- `owedSummary` lists the scalar fields where `owedEffective` differs from the
-  original, and owes a difference exactly when the list is not empty.
-
-Creation times are built as text with microseconds (`instantText`), all whole
-milliseconds in these histories.
+- `owedEffective` takes a maximum creation time separately for each supplied field. This matches the receipt reader's chronology within the stated time limit. Adjustment type and source surface have no role in selecting a value.
+- `owedStoredRecords` rebuilds the original data and records from the plan for comparison after the read.
+- `owedOneTruth` requires agreement between reads. It needs no preferred winner for competing allocation corrections.
+- `owedAllocations` finds the supplied sets in each read prefix. Zero suppliers owe `null`, one owes the full set. `allocationSet` sorts copies by all five line attributes for comparison, preserving duplicate lines. Exact predictions stop at the second supplier.
+- `owedSummary` compares each independently predicted scalar with its original value. Line labels play no part in deciding which scalar names are owed.
 
 ## Histories
 
-- `appliedHistories`, `mixedHistories` and `linelessHistories` draw a gift and
-  up to six corrections with distinct creation times in whole milliseconds
-  over ten days; each correction sets each field or leaves it alone, may set a
-  fund or missionary to `null`, and may carry one to three designation lines.
-  `appliedHistories` (latest correction) has applied corrections only,
-  `mixedHistories` (original kept, read order) adds reversed ones, and
-  `linelessHistories` (summary) has no lines.
-- `foldStates` reports: no corrections; a later correction of a field read
-  before an earlier one; a fund cleared to `null`; an amount corrected to
-  zero; and a later correction that leaves an earlier corrected field alone.
-  Each has a constructed history, so every run reaches it.
-- `storedStates` reports an amount changed, lines carried and a reversed
-  correction; `readOrderStates` reports two read orders, a reversed correction
-  and two corrections with lines; `summaryStates` reports no corrections, a
-  correction that restates the original value, and a changed field. Each
-  required state has a constructed history.
+`appliedHistories` and `mixedHistories` generate up to six records at distinct whole milliseconds over ten days. Fields can be absent or explicitly supplied. Fund and missionary references include UUIDs, named fixtures, and explicit nulls. Each supplied allocation contains one to three lines. Amounts range from zero through `Number.MAX_SAFE_INTEGER` cents.
+
+The writer supplies its action type and source surface independently to the adjustment RPC. Generated records vary the five supported correction types and the five source surfaces independently of the supplied after-images. The writer's exported surface list and payment-status type are trusted as vocabulary. The exhaustive `priorPaymentStatus` table supplies a distinct starting value for every admitted payment status. The generator and model call no writer, admission or validation logic.
+
+- `writerHistories` adds writer-shaped fixed cases for each surface, including a designation change to a different fund UUID, an explicit clear, a missionary allocation, every admitted payment status, 259 cents, 100,000,001 cents and the maximum safe integer.
+- `foldStates` requires an empty history, late-before-early delivery, a cleared fund, zero cents and a retained earlier field. `storedStates` requires a changed amount, supplied lines and a reversed record.
+- `readOrderStates` requires opposite delivery orders, a reversed adjustment and two corrections supplying lines. The two-supplier construction uses distinct sets.
+- `allocationStates` and `summaryStates` both exercise `splitAndPayment`. An amount correction precedes a balanced two-line allocation with distinct destinations, then a payment-only correction follows it.
+- `summaryHistories` mixes the original `linelessHistories` with `appliedHistories` carrying optional allocations. Fixed histories retain the 40/61-cent split followed by a payment correction, the 101-to-99-cent change followed by an allocation, and two changed names encountered in opposite orders. Its constructions retain an empty history and a field explicitly restored to its original value.
 
 ## Driver and check
 
-Every driver calls the real `deriveEffectiveContribution` with fresh objects
-built from the plan and records either the result or the name of the error
-thrown, so a crash is an observation the check rejects.
+Every driver calls the real fold with fresh records and records exceptions so that failure to return cannot count as agreement.
 
-- `readEffectiveValues` folds in the plan's read order and records `effective`;
-  `checkEffectiveValues` compares it with `owedEffective`.
-- `foldThenRereadRecords` keeps the objects it passed in and records them after
-  the fold; `checkStoredRecords` compares them with `owedStoredRecords`.
-- `readInTwoOrders` folds in the read order and in its reverse and records both
-  results; `checkOneTruth` requires the first to be a result and the second to
-  equal it.
-- `readSummary` records the sorted changed fields and the difference flag;
-  `checkSummary` compares them with `owedSummary`.
-
-Calibrations plant the wrong answers a tired implementer would give: the last
-correction read wins, a `null` fund read as no correction, a later correction
-that resets the fields it leaves alone, a corrected amount written into the
-original, a correction stripped of its lines, lines that follow the read order,
-a summary listing every touched field, and a difference reported with nothing
-changed.
+- `readEffectiveValues` records the effective scalars. `checkEffectiveValues` compares them with the per-field predictions. Calibrations substitute the last value delivered, ignore a null fund and reset an independently corrected missionary.
+- `foldThenRereadRecords` retains the input objects. `checkStoredRecords` compares their full post-read contents with the model. Calibrations overwrite the original amount and strip lines from a supplied record.
+- `readInTwoOrders` folds a generated order and its reverse, sorting a copy of each returned changed-field list. `checkOneTruth` compares successful results including duplicate field names. Its calibration supplies two distinct line sets on otherwise identical results.
+- `readAllocations` folds each prefix, including the empty prefix. `checkAllocations` checks each predicted fallback or complete set. Its calibration restores staged allocations after the payment-only correction.
+- `readSummary` records sorted names and the difference flag. With supplied lines it projects the scalar names, retaining duplicates. `checkSummary` compares those observations with the before/after prediction. When only the allocation might differ, either boolean flag is allowed. Calibrations list a restated field, report a difference for an empty history, and hide a changed amount behind an allocation label.
 
 ## Limits
 
-- Creation times are distinct and at least one millisecond apart in every
-  history. The fold compares creation times as `Date` values, which keep only
-  milliseconds, and does not break equal instants by id; the receipt reader
-  (`supabase/migrations/20261202020000_wp8b_2b_effective_view_and_readers.sql`)
-  orders by creation time at full precision and then id. Two corrections less
-  than a millisecond apart therefore fold by read order. That is a known
-  finding; the unrestricted law lands with its repair in a later change.
-- What a reversed correction contributes is not asserted: no accepted text says.
-  Reversed corrections appear only where the law does not depend on it.
-- Replacement designation lines are not asserted beyond read-order independence
-  and being left unchanged. ADR-CD-004 rules out replacing a whole line array;
-  this fold does that for gifts not yet on postings, and the posting model is
-  SQL.
-- Which rows each reader loads, and the order it loads them in, is outside this
-  function. `mapContributionAdjustmentRow` is not owned.
-- Open gaps are in `contribution-effective-values.oracle.gaps.json`: six
-  changes to the designation-line path (which lines are in effect, and whether
-  the summary lists them), all one owner question, because no accepted text
-  says what this fold owes for lines.
+- Every history separates creation times by at least one millisecond. The TypeScript fold compares `Date` milliseconds. The receipt reader orders by full creation time and then ID in `supabase/migrations/20261202020000_wp8b_2b_effective_view_and_readers.sql`. The already recorded same-millisecond discrepancy belongs to its separate repair.
+- Exact value and allocation predictions use applied records. Reversed records are exercised for preservation and consistency between reads. Their financial effect is an open owner question.
+- ADR-CD-004 directs posted corrections through exact per-line/source postings and forbids replacing a whole line array. It leaves open how the legacy fold should reconcile two or more supplied sets, including whole-array selection versus per-line merging. The allocation law covers an absent set and a single nonempty set. An explicitly empty array has no decided legacy clearing semantics.
+- The fold receives no staged lines for comparing before and after. The accepted text leaves open how to label a line-only change and what material-difference flag to report for it. The two entries in `contribution-effective-values.oracle.gaps.json` cover omission of the designation label. The presentation order of changed-field names is also unspecified.
+- The boundary is the in-memory fold. Database row loading and ordering, `mapContributionAdjustmentRow`, the detail projection, posting SQL, refund admission and donor identity changes have their own seams.
