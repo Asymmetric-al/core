@@ -1,10 +1,17 @@
 "use client";
 
-import { eveRetentionAnswerSchema } from "@asym/api/eve/retention/answer";
+import {
+  eveRetentionAnswerSchema,
+  eveRetentionClearAnswerSchema,
+  eveRetentionExpiryAnswerSchema,
+} from "@asym/api/eve/retention/answer";
 import { ownApiFetch } from "@asym/database/own-api";
 import { useLocaleFormat } from "@asym/lib/hooks/use-locale-format";
-import { readErrorMessage } from "@asym/lib/http/fetch-result";
-import { Alert, AlertDescription } from "@asym/ui/components/shadcn/alert";
+import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+} from "@asym/ui/components/shadcn/alert";
 import { Badge } from "@asym/ui/components/shadcn/badge";
 import { Button } from "@asym/ui/components/shadcn/button";
 import {
@@ -20,36 +27,52 @@ import { ArchiveRestore, Clock3, DatabaseZap, ShieldCheck } from "lucide-react";
 import { EveSectionEmpty, formatStatusLabel } from "./section-states";
 
 import {
-  readRouteAnswer,
+  isUnknownOutcome,
+  readRoute,
   unreadAnswer,
+  writeRoute,
 } from "@/features/mission-control/route-answer";
+import { useRereadAfterUnknown } from "@/features/mission-control/use-reread-after-unknown";
 
 const QUERY_KEY = ["admin", "eve", "retention"] as const;
+const RETENTION_ROUTE = "/api/admin/eve/retention";
 
-async function loadRetention() {
-  const response = await ownApiFetch("/api/admin/eve/retention", {
-    credentials: "same-origin",
-    headers: { accept: "application/json" },
-  });
-  return readRouteAnswer(response, eveRetentionAnswerSchema, {
-    refused: "Could not load Eve retention state.",
-    unread: unreadAnswer("Eve retention"),
-  });
+function loadRetention() {
+  return readRoute(
+    () =>
+      ownApiFetch(RETENTION_ROUTE, {
+        credentials: "same-origin",
+        headers: { accept: "application/json" },
+      }),
+    eveRetentionAnswerSchema,
+    {
+      refused: "Could not load Eve retention state.",
+      unread: unreadAnswer("Eve retention"),
+    },
+  );
 }
 
-async function mutateRetention(body: Record<string, unknown>) {
-  const response = await ownApiFetch("/api/admin/eve/retention", {
-    method: "POST",
-    credentials: "same-origin",
-    headers: { accept: "application/json", "content-type": "application/json" },
-    body: JSON.stringify(body),
-  });
-  if (!response.ok) {
-    const payload: unknown = await response.json().catch(() => null);
-    throw new Error(
-      readErrorMessage(payload) ?? "Could not apply the retention action.",
-    );
+type RetentionAct =
+  | { action: "run_expiry"; limit: number }
+  | { action: "clear_hold"; holdId: string; reason: string };
+
+async function mutateRetention(act: RetentionAct) {
+  const send = () =>
+    ownApiFetch(RETENTION_ROUTE, {
+      method: "POST",
+      credentials: "same-origin",
+      headers: {
+        accept: "application/json",
+        "content-type": "application/json",
+      },
+      body: JSON.stringify(act),
+    });
+  const words = { refused: "Could not apply the retention action." };
+  if (act.action === "clear_hold") {
+    await writeRoute(send, eveRetentionClearAnswerSchema, words);
+    return;
   }
+  await writeRoute(send, eveRetentionExpiryAnswerSchema, words);
 }
 
 const TIMESTAMP_FORMAT: Intl.DateTimeFormatOptions = {
@@ -66,12 +89,15 @@ export function EveRetentionPanel() {
     staleTime: 15_000,
     retry: false,
   });
+  const reread = useRereadAfterUnknown(QUERY_KEY, query);
   const mutation = useMutation({
     mutationFn: mutateRetention,
     async onSuccess() {
       await queryClient.invalidateQueries({ queryKey: QUERY_KEY });
     },
+    onError: reread.afterWriteError,
   });
+  const actsUnavailable = mutation.isPending || reread.unavailable;
 
   return (
     <Card id="eve-retention">
@@ -96,6 +122,11 @@ export function EveRetentionPanel() {
         ) : null}
         {mutation.isError ? (
           <Alert variant="destructive">
+            <AlertTitle>
+              {isUnknownOutcome(mutation.error)
+                ? "Retention action not confirmed"
+                : "Retention action not applied"}
+            </AlertTitle>
             <AlertDescription>{mutation.error.message}</AlertDescription>
           </Alert>
         ) : null}
@@ -146,7 +177,7 @@ export function EveRetentionPanel() {
                 mutation.isPending &&
                 mutation.variables?.action === "run_expiry"
               }
-              disabled={mutation.isPending}
+              disabled={actsUnavailable}
               onClick={() =>
                 mutation.mutate({ action: "run_expiry", limit: 100 })
               }
@@ -228,7 +259,7 @@ export function EveRetentionPanel() {
                         mutation.variables?.action === "clear_hold" &&
                         mutation.variables.holdId === hold.id
                       }
-                      disabled={mutation.isPending}
+                      disabled={actsUnavailable}
                       onClick={() =>
                         mutation.mutate({
                           action: "clear_hold",

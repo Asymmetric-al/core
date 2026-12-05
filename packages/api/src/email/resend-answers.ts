@@ -51,15 +51,21 @@ const validation = {
 };
 
 export const resendConnectAnswerSchema = z.object({
-  success: z.boolean(),
+  success: z.literal(true),
   sendReady: z.boolean(),
   connectionId: z.string().optional(),
-  account: z.unknown().optional(),
   ...validation,
 });
 
+export const resendConnectRefusalSchema = z.object({
+  success: z.literal(false),
+  sendReady: z.literal(false),
+  error: z.string(),
+  warnings: z.array(warning).optional(),
+});
+
 export const resendConnectionStateAnswerSchema = z.object({
-  success: z.boolean(),
+  success: z.literal(true),
   connected: z.boolean(),
   sendReady: z.boolean(),
   defaultFromEmail: z.string().nullable().optional(),
@@ -68,19 +74,38 @@ export const resendConnectionStateAnswerSchema = z.object({
   ...validation,
 });
 
+export const resendDisconnectAnswerSchema = z.object({
+  success: z.literal(true),
+  connected: z.literal(false),
+  sendReady: z.literal(false),
+  persisted: z.boolean(),
+});
+
 export const resendTestSendAnswerSchema = z.object({
-  success: z.boolean(),
+  success: z.literal(true),
   messageId: z.string().optional(),
-  correlationId: z.string().optional(),
-  code: z.string().optional(),
-  error: z.string().optional(),
-  auditLogged: z.boolean().optional(),
-  warning: z.string().optional(),
+  auditLogged: z.literal(true),
   warnings: z.unknown().optional(),
 });
 
-export type ResendConnectAnswer = z.infer<typeof resendConnectAnswerSchema>;
+export const resendTestSendRefusalSchema = z.object({
+  success: z.literal(false),
+  error: z.string(),
+  code: z.string().optional(),
+  auditLogged: z.boolean().optional(),
+});
+
+export const RESEND_TEST_SEND_UNANSWERED = "provider_unanswered";
+
+export type ResendConnectAnswer =
+  | z.infer<typeof resendConnectAnswerSchema>
+  | z.infer<typeof resendConnectRefusalSchema>;
 export type ResendConnectionStateAnswer = z.infer<
   typeof resendConnectionStateAnswerSchema
 >;
-export type ResendTestSendAnswer = z.infer<typeof resendTestSendAnswerSchema>;
+export type ResendDisconnectAnswer = z.infer<
+  typeof resendDisconnectAnswerSchema
+>;
+export type ResendTestSendAnswer =
+  | z.infer<typeof resendTestSendAnswerSchema>
+  | z.infer<typeof resendTestSendRefusalSchema>;

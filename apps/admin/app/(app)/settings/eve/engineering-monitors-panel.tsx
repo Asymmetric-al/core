@@ -18,21 +18,25 @@ import { Activity } from "lucide-react";
 import { EveSectionEmpty, formatStatusLabel } from "./section-states";
 
 import {
-  readRouteAnswer,
+  readRoute,
   unreadAnswer,
 } from "@/features/mission-control/route-answer";
 
 const QUERY_KEY = ["admin", "eve", "engineering-monitors"] as const;
 
-async function loadMonitors(fetcher = ownApiFetch) {
-  const response = await fetcher("/api/admin/eve/engineering-monitors", {
-    credentials: "same-origin",
-    headers: { accept: "application/json" },
-  });
-  return readRouteAnswer(response, eveEngineeringMonitorsAnswerSchema, {
-    refused: "Could not load engineering monitors.",
-    unread: unreadAnswer("Engineering monitors"),
-  });
+function loadMonitors(fetcher = ownApiFetch) {
+  return readRoute(
+    () =>
+      fetcher("/api/admin/eve/engineering-monitors", {
+        credentials: "same-origin",
+        headers: { accept: "application/json" },
+      }),
+    eveEngineeringMonitorsAnswerSchema,
+    {
+      refused: "Could not load engineering monitors.",
+      unread: unreadAnswer("Engineering monitors"),
+    },
+  );
 }
 
 function label(value: string): string {

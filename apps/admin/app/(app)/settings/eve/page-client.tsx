@@ -77,10 +77,12 @@ import type { EveAuditEventRecord } from "@asym/api/eve/audit/types";
 import type { LocaleFormatters } from "@asym/lib/hooks/use-locale-format";
 
 import {
-  readRouteAnswer,
-  UNREAD_CHANGE,
+  isUnknownOutcome,
+  readRoute,
   unreadAnswer,
+  writeRoute,
 } from "@/features/mission-control/route-answer";
+import { useRereadAfterUnknown } from "@/features/mission-control/use-reread-after-unknown";
 
 export interface EveGovernancePageData extends EveGovernanceAdminView {
   auditHistory: EveAuditEventRecord[];
@@ -132,42 +134,46 @@ const KILL_SWITCH_COPY: Record<
   },
 };
 
-async function loadEveGovernance(
-  fetcher = ownApiFetch,
-): Promise<EveGovernanceResponse> {
-  const response = await fetcher("/api/admin/eve/governance", {
-    credentials: "same-origin",
-    headers: { accept: "application/json" },
-  });
-  return readRouteAnswer(response, eveGovernanceAnswerSchema, {
-    refused: "Could not load Eve governance state.",
-    unread: unreadAnswer("Eve governance"),
-  });
+const GOVERNANCE_PATH = "/api/admin/eve/governance";
+
+function loadEveGovernance(): Promise<EveGovernanceResponse> {
+  return readRoute(
+    () =>
+      backgroundApiFetch(GOVERNANCE_PATH, {
+        credentials: "same-origin",
+        headers: { accept: "application/json" },
+      }),
+    eveGovernanceAnswerSchema,
+    {
+      refused: "Could not load Eve governance state.",
+      unread: unreadAnswer("Eve governance"),
+    },
+  );
 }
 
-async function updateEveKillSwitch(input: {
+function updateEveKillSwitch(input: {
   switchKey: EveKillSwitchKey;
   enabled: boolean;
   expectedStateVersion: number;
 }): Promise<EveKillSwitchAnswer> {
   const label = KILL_SWITCH_COPY[input.switchKey].label;
-  const response = await ownApiFetch("/api/admin/eve/governance", {
-    method: "PATCH",
-    credentials: "same-origin",
-    headers: {
-      accept: "application/json",
-      "content-type": "application/json",
-    },
-    body: JSON.stringify({
-      ...input,
-      reason: `${input.enabled ? "Engage" : "Clear"} ${label} from Eve Governance.`,
-    }),
-  });
-
-  return readRouteAnswer(response, eveKillSwitchAnswerSchema, {
-    refused: "Could not update the Eve kill switch.",
-    unread: UNREAD_CHANGE,
-  });
+  return writeRoute(
+    () =>
+      ownApiFetch(GOVERNANCE_PATH, {
+        method: "PATCH",
+        credentials: "same-origin",
+        headers: {
+          accept: "application/json",
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({
+          ...input,
+          reason: `${input.enabled ? "Engage" : "Clear"} ${label} from Eve Governance.`,
+        }),
+      }),
+    eveKillSwitchAnswerSchema,
+    { refused: "Could not update the Eve kill switch." },
+  );
 }
 
 function formatPolicyStatus(status: string): string {
@@ -379,8 +385,8 @@ function EveGovernanceLoadError({
       <AlertTriangle aria-hidden="true" className="size-4" />
       <AlertTitle>Could not load Eve governance state</AlertTitle>
       <AlertDescription>
-        {errorMessage ?? "Eve's safety settings could not be reached."} Eve
-        stays switched off until they load.
+        {errorMessage ?? "Eve's safety settings could not be reached."} This
+        page can’t show whether Eve is switched on until they load.
         <Button variant="outline" size="sm" onClick={onRetry}>
           Try again
         </Button>
@@ -707,7 +713,9 @@ export function EveGovernanceView({
   isError,
   isLoading,
   mutationError,
+  mutationOutcomeUnknown = false,
   mutationPendingKey,
+  switchesHeld = false,
   onConfirmKillSwitch,
   onSetKillSwitch,
   onRetry,
@@ -719,7 +727,9 @@ export function EveGovernanceView({
   isError: boolean;
   isLoading: boolean;
   mutationError?: string;
+  mutationOutcomeUnknown?: boolean;
   mutationPendingKey?: EveKillSwitchKey;
+  switchesHeld?: boolean;
   onConfirmKillSwitch?: (request: KillSwitchConfirmationRequest) => void;
   onSetKillSwitch?: (switchKey: EveKillSwitchKey, enabled: boolean) => void;
   onRetry?: () => void;
@@ -777,7 +787,11 @@ export function EveGovernanceView({
       {mutationError ? (
         <Alert variant="destructive">
           <AlertTriangle aria-hidden="true" className="size-4" />
-          <AlertTitle>Kill-switch update failed</AlertTitle>
+          <AlertTitle>
+            {mutationOutcomeUnknown
+              ? "Kill-switch update not confirmed"
+              : "Kill-switch update failed"}
+          </AlertTitle>
           <AlertDescription>{mutationError}</AlertDescription>
         </Alert>
       ) : null}
@@ -801,7 +815,7 @@ export function EveGovernanceView({
               <KillSwitchControl
                 key={switchKey}
                 switchKey={switchKey}
-                disabled={mutationPendingKey !== undefined}
+                disabled={mutationPendingKey !== undefined || switchesHeld}
                 enabled={system.killSwitchState[switchKey]}
                 isPending={mutationPendingKey === switchKey}
                 onConfirm={confirmKillSwitch}
@@ -829,18 +843,20 @@ export default function EveGovernancePage() {
   const queryClient = useQueryClient();
   const query = useQuery({
     queryKey: EVE_GOVERNANCE_QUERY_KEY,
-    queryFn: () => loadEveGovernance(backgroundApiFetch),
+    queryFn: loadEveGovernance,
     staleTime: 15_000,
     gcTime: 5 * 60_000,
     refetchInterval: 15_000,
     refetchOnWindowFocus: false,
     retry: false,
   });
+  const reread = useRereadAfterUnknown(EVE_GOVERNANCE_QUERY_KEY, query);
   const mutation = useMutation({
     mutationFn: updateEveKillSwitch,
     onSuccess(data) {
       queryClient.setQueryData(EVE_GOVERNANCE_QUERY_KEY, data);
     },
+    onError: reread.afterWriteError,
   });
 
   const setKillSwitch = (request: KillSwitchConfirmationRequest) => {
@@ -884,9 +900,11 @@ export default function EveGovernancePage() {
                 isError={query.isError}
                 isLoading={query.isLoading}
                 mutationError={mutation.error?.message}
+                mutationOutcomeUnknown={isUnknownOutcome(mutation.error)}
                 mutationPendingKey={
                   mutation.isPending ? mutation.variables?.switchKey : undefined
                 }
+                switchesHeld={reread.unavailable}
                 onConfirmKillSwitch={setKillSwitch}
                 onRetry={() => void query.refetch()}
               />

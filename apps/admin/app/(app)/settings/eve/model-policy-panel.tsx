@@ -69,10 +69,12 @@ import type {
 } from "@asym/api/eve/model-policy/types";
 
 import {
-  readRouteAnswer,
-  UNREAD_CHANGE,
+  isUnknownOutcome,
+  readRoute,
   unreadAnswer,
+  writeRoute,
 } from "@/features/mission-control/route-answer";
+import { useRereadAfterUnknown } from "@/features/mission-control/use-reread-after-unknown";
 
 type EveModelPolicyResponse = EveModelPolicyAnswer;
 
@@ -104,35 +106,40 @@ type EveModelPolicyMutation =
 
 const MODEL_POLICY_QUERY_KEY = ["admin", "eve", "model-policy"] as const;
 
-async function loadEveModelPolicy(
-  fetcher = ownApiFetch,
-): Promise<EveModelPolicyResponse> {
-  const response = await fetcher("/api/admin/eve/model-policy", {
-    credentials: "same-origin",
-    headers: { accept: "application/json" },
-  });
-  return readRouteAnswer(response, eveModelPolicyAnswerSchema, {
-    refused: "Could not load Eve model policy.",
-    unread: unreadAnswer("Eve model policy"),
-  });
+const MODEL_POLICY_PATH = "/api/admin/eve/model-policy";
+
+function loadEveModelPolicy(): Promise<EveModelPolicyResponse> {
+  return readRoute(
+    () =>
+      backgroundApiFetch(MODEL_POLICY_PATH, {
+        credentials: "same-origin",
+        headers: { accept: "application/json" },
+      }),
+    eveModelPolicyAnswerSchema,
+    {
+      refused: "Could not load Eve model policy.",
+      unread: unreadAnswer("Eve model policy"),
+    },
+  );
 }
 
-async function mutateEveModelPolicy(
+function mutateEveModelPolicy(
   mutation: EveModelPolicyMutation,
 ): Promise<EveModelPolicyResponse> {
-  const response = await ownApiFetch("/api/admin/eve/model-policy", {
-    method: mutation.method,
-    credentials: "same-origin",
-    headers: {
-      accept: "application/json",
-      "content-type": "application/json",
-    },
-    body: JSON.stringify(mutation.body),
-  });
-  return readRouteAnswer(response, eveModelPolicyAnswerSchema, {
-    refused: "Could not update Eve model policy.",
-    unread: UNREAD_CHANGE,
-  });
+  return writeRoute(
+    () =>
+      ownApiFetch(MODEL_POLICY_PATH, {
+        method: mutation.method,
+        credentials: "same-origin",
+        headers: {
+          accept: "application/json",
+          "content-type": "application/json",
+        },
+        body: JSON.stringify(mutation.body),
+      }),
+    eveModelPolicyAnswerSchema,
+    { refused: "Could not update Eve model policy." },
+  );
 }
 
 export function EveModelPolicyReadiness({
@@ -840,7 +847,11 @@ function EveModelPolicyLoadedView({
           {mutation.error || draftError ? (
             <Alert variant="destructive" className="mb-4">
               <AlertTriangle aria-hidden="true" className="size-4" />
-              <AlertTitle>Model-policy update failed</AlertTitle>
+              <AlertTitle>
+                {!draftError && isUnknownOutcome(mutation.error)
+                  ? "Model-policy update not confirmed"
+                  : "Model-policy update failed"}
+              </AlertTitle>
               <AlertDescription>
                 {draftError ?? mutation.error?.message}
               </AlertDescription>
@@ -905,17 +916,19 @@ export function EveModelPolicyPanel() {
   const [overrideReason, setOverrideReason] = useState("");
   const query = useQuery({
     queryKey: MODEL_POLICY_QUERY_KEY,
-    queryFn: () => loadEveModelPolicy(backgroundApiFetch),
+    queryFn: loadEveModelPolicy,
     staleTime: 15_000,
     refetchInterval: 15_000,
     retry: false,
   });
+  const reread = useRereadAfterUnknown(MODEL_POLICY_QUERY_KEY, query);
   const mutation = useMutation({
     mutationFn: mutateEveModelPolicy,
     onSuccess(data) {
       setDraftError(undefined);
       queryClient.setQueryData(MODEL_POLICY_QUERY_KEY, data);
     },
+    onError: reread.afterWriteError,
   });
 
   useEveSectionReady(query.isSuccess, MODEL_POLICY_SECTIONS);
@@ -981,7 +994,11 @@ export function EveModelPolicyPanel() {
       data={data}
       draftError={draftError}
       draftText={draftText}
-      mutation={mutation}
+      mutation={{
+        error: mutation.error,
+        isPending: mutation.isPending || reread.unavailable,
+        mutate: mutation.mutate,
+      }}
       overrideMinutes={overrideMinutes}
       overrideReason={overrideReason}
       overrideRequests={overrideRequests}

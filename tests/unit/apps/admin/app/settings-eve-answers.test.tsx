@@ -19,8 +19,8 @@ import { QueryProvider } from "../../../../../packages/database/providers/query-
 import type { ComponentType } from "react";
 
 const AT = "2026-12-05T00:00:00.000Z";
-const UNREAD_CHANGE =
-  "The change may have been saved, but its answer couldn’t be read. Reload the page before you try again.";
+const UNKNOWN_CHANGE =
+  "The change may have been made, but its answer couldn’t be read. What is stored is being read again: check it before you try again.";
 
 interface Answer {
   status?: number;
@@ -475,7 +475,7 @@ describe("Eve settings never say a change failed when only its answer couldn't b
         show(Screen);
         await change();
         expect(
-          await screen.findAllByText(UNREAD_CHANGE, { exact: false }),
+          await screen.findAllByText(UNKNOWN_CHANGE, { exact: false }),
         ).not.toHaveLength(0);
       });
 
@@ -483,7 +483,7 @@ describe("Eve settings never say a change failed when only its answer couldn't b
         answering(
           path,
           { body: view },
-          { status: 500, body: { error: { message: "not text" } } },
+          { status: 400, body: { error: { message: "not text" } } },
         );
         show(Screen);
         await change();

@@ -79,6 +79,7 @@
     "./admin/users": "./src/admin/users.ts",
     "./admin/users-answer": "./src/admin/users-answer.ts",
     "./admin/members/invitations": "./src/admin/members/invitations.ts",
+    "./admin/members/command-answers": "./src/admin/members/command-answers.ts",
     "./admin/members/invitation-answer": "./src/admin/members/invitation-answer.ts",
     "./admin/members/revoke-invitation": "./src/admin/members/revoke-invitation.ts",
     "./admin/members/role": "./src/admin/members/role.ts",

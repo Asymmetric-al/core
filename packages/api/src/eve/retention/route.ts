@@ -1,6 +1,10 @@
 import { NextResponse } from "next/server";
 
-import { type EveRetentionAnswer } from "./answer";
+import {
+  type EveRetentionAnswer,
+  type EveRetentionClearAnswer,
+  type EveRetentionExpiryAnswer,
+} from "./answer";
 import {
   clearEveRetentionHold,
   createEveReplayDownload,
@@ -64,16 +68,20 @@ export const POST = withPlatformOperation(
           break;
         case "clear_hold":
           await clearEveRetentionHold({ auth, supabaseAdmin, ...mutation });
-          result = { cleared: true };
-          break;
+          return NextResponse.json({
+            result: { cleared: true },
+            requestId,
+          } satisfies EveRetentionClearAnswer);
         case "run_expiry":
-          result = await runEveRetentionExpiry({
-            auth,
-            platformOperator: await isPlatformOperator(),
-            supabaseAdmin,
-            ...mutation,
-          });
-          break;
+          return NextResponse.json({
+            result: await runEveRetentionExpiry({
+              auth,
+              platformOperator: await isPlatformOperator(),
+              supabaseAdmin,
+              ...mutation,
+            }),
+            requestId,
+          } satisfies EveRetentionExpiryAnswer);
       }
       return NextResponse.json({ result, requestId });
     } catch (error) {

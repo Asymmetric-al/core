@@ -22,71 +22,74 @@ import type { EveNotificationChannel } from "@asym/api/eve/notifications";
 import type { EveNotificationsAnswer } from "@asym/api/eve/notifications/answer";
 
 import {
-  readRouteAnswer,
-  UNREAD_CHANGE,
+  readRoute,
   unreadAnswer,
+  writeRoute,
 } from "@/features/mission-control/route-answer";
+import { useRereadAfterUnknown } from "@/features/mission-control/use-reread-after-unknown";
 
 type NotificationResponse = EveNotificationsAnswer;
 
 const QUERY_KEY = ["admin", "eve", "notifications"] as const;
+const NOTIFICATIONS_PATH = "/api/admin/eve/notifications";
 
-async function loadNotifications(
-  fetcher = ownApiFetch,
-): Promise<NotificationResponse> {
-  const response = await fetcher("/api/admin/eve/notifications", {
-    credentials: "same-origin",
-    headers: { accept: "application/json" },
-  });
-  return readRouteAnswer(response, eveNotificationsAnswerSchema, {
-    refused: "Could not load Eve notifications.",
-    unread: unreadAnswer("Eve notifications"),
-  });
+function loadNotifications(): Promise<NotificationResponse> {
+  return readRoute(
+    () =>
+      backgroundApiFetch(NOTIFICATIONS_PATH, {
+        credentials: "same-origin",
+        headers: { accept: "application/json" },
+      }),
+    eveNotificationsAnswerSchema,
+    {
+      refused: "Could not load Eve notifications.",
+      unread: unreadAnswer("Eve notifications"),
+    },
+  );
 }
 
-async function updateChannel(input: {
+function patchNotifications(
+  body: Record<string, unknown>,
+): Promise<NotificationResponse> {
+  return writeRoute(
+    () =>
+      ownApiFetch(NOTIFICATIONS_PATH, {
+        method: "PATCH",
+        credentials: "same-origin",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      }),
+    eveNotificationsAnswerSchema,
+    { refused: "Update failed." },
+  );
+}
+
+function updateChannel(input: {
   channel: EveNotificationChannel;
   enabled?: boolean;
   paused?: boolean;
 }): Promise<NotificationResponse> {
-  const response = await ownApiFetch("/api/admin/eve/notifications", {
-    method: "PATCH",
-    credentials: "same-origin",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ kind: "channel", ...input }),
-  });
-  return readRouteAnswer(response, eveNotificationsAnswerSchema, {
-    refused: "Update failed.",
-    unread: UNREAD_CHANGE,
-  });
+  return patchNotifications({ kind: "channel", ...input });
 }
 
-async function updateRecipient(input: {
+function updateRecipient(input: {
   profileId: string;
   enabled: boolean;
   optedOut: boolean;
 }): Promise<NotificationResponse> {
-  const response = await ownApiFetch("/api/admin/eve/notifications", {
-    method: "PATCH",
-    credentials: "same-origin",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ kind: "recipient", ...input }),
-  });
-  return readRouteAnswer(response, eveNotificationsAnswerSchema, {
-    refused: "Update failed.",
-    unread: UNREAD_CHANGE,
-  });
+  return patchNotifications({ kind: "recipient", ...input });
 }
 
 export function EveNotificationsPanel() {
   const queryClient = useQueryClient();
   const query = useQuery({
     queryKey: QUERY_KEY,
-    queryFn: () => loadNotifications(backgroundApiFetch),
+    queryFn: loadNotifications,
     staleTime: 15_000,
     refetchInterval: 30_000,
     retry: false,
   });
+  const reread = useRereadAfterUnknown(QUERY_KEY, query);
   const mutation = useMutation({
     mutationFn: (
       input:
@@ -97,7 +100,9 @@ export function EveNotificationsPanel() {
     onSuccess(data) {
       queryClient.setQueryData(QUERY_KEY, data);
     },
+    onError: reread.afterWriteError,
   });
+  const busy = mutation.isPending || reread.unavailable;
 
   return (
     <Card id="eve-notifications">
@@ -169,12 +174,12 @@ export function EveNotificationsPanel() {
                       variant="outline"
                       aria-label={`${channel.enabled ? "Disable" : "Enable"}: ${channelLabel}`}
                       focusableWhenDisabled={
-                        mutation.isPending &&
+                        busy &&
                         mutation.variables?.kind === "channel" &&
                         mutation.variables.channel === channel.channel &&
                         mutation.variables.enabled !== undefined
                       }
-                      disabled={mutation.isPending}
+                      disabled={busy}
                       onClick={() =>
                         mutation.mutate({
                           kind: "channel",
@@ -190,12 +195,12 @@ export function EveNotificationsPanel() {
                       variant="outline"
                       aria-label={`${channel.paused ? "Resume" : "Pause"}: ${channelLabel}`}
                       focusableWhenDisabled={
-                        mutation.isPending &&
+                        busy &&
                         mutation.variables?.kind === "channel" &&
                         mutation.variables.channel === channel.channel &&
                         mutation.variables.paused !== undefined
                       }
-                      disabled={mutation.isPending || !channel.enabled}
+                      disabled={busy || !channel.enabled}
                       onClick={() =>
                         mutation.mutate({
                           kind: "channel",
@@ -244,11 +249,11 @@ export function EveNotificationsPanel() {
                     variant="outline"
                     aria-label={`${verb}: ${recipient.email}`}
                     focusableWhenDisabled={
-                      mutation.isPending &&
+                      busy &&
                       mutation.variables?.kind === "recipient" &&
                       mutation.variables.profileId === recipient.profileId
                     }
-                    disabled={mutation.isPending}
+                    disabled={busy}
                     onClick={() =>
                       mutation.mutate({
                         kind: "recipient",

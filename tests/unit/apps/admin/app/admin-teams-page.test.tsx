@@ -548,7 +548,7 @@ describe("Members screen", () => {
       const view = await invite();
       expect(
         await view.findByText(
-          "The invitation may have been created, but its answer couldn’t be read. Reload this page and check Pending invitations before you invite again.",
+          "The invitation may have been created, but its answer couldn’t be read. Pending invitations are being read again: check them before you invite again.",
         ),
       ).toBeTruthy();
       expect(view.queryByText("Could not create invitation.")).toBeNull();
@@ -635,11 +635,33 @@ describe("Members screen", () => {
       ) {
         return {
           ok: true,
-          json: async () => ({ result: { status: "revoked" } }),
+          json: async () => ({
+            result: {
+              invitation_id: "inv-pending-1",
+              tenant_id: "t-1",
+              status: "revoked",
+              revoked_at: "2026-11-23T10:00:00.000Z",
+            },
+          }),
         };
       }
       if (String(url) === "/api/admin/members/role" && method === "POST") {
-        return { ok: true, json: async () => ({ result: { changed: true } }) };
+        return {
+          ok: true,
+          json: async () => ({
+            result: {
+              changed: true,
+              tenant_id: "t-1",
+              user_id: "u-other",
+              membership_id: "00000000-0000-4000-8000-00000000a0a4",
+              previous_membership_id: "00000000-0000-4000-8000-00000000a0a3",
+              role: "staff",
+              staff_role: "finance",
+              is_tenant_admin: false,
+              updated_at: "2026-11-23T10:00:00.000Z",
+            },
+          }),
+        };
       }
       return {
         ok: true,
@@ -799,6 +821,43 @@ describe("Members screen", () => {
     await view.findByText("No members found");
   });
 
+  it.each([
+    ["a role", { role: "owner", staff_role: null }],
+    ["a staff subrole", { role: "staff", staff_role: "treasurer" }],
+  ])(
+    "says members couldn't be read when a person carries %s this screen does not know, never hiding that person or guessing their subrole",
+    async (_, values) => {
+      fetchMock.mockImplementation(async (url: string) => {
+        if (String(url).startsWith("/api/admin/members/invitations")) {
+          return { ok: true, json: async () => ({ invitations: [] }) };
+        }
+        return {
+          ok: true,
+          json: async () => ({
+            users: [
+              {
+                id: "p-other",
+                user_id: "u-other",
+                membership_id: "m-other",
+                tenant_id: "t-1",
+                display_name: "Sam Staff",
+                email: "sam@example.org",
+                is_tenant_admin: false,
+                updated_at: "2026-11-24T09:00:03.000Z",
+                ...values,
+              },
+            ],
+          }),
+        };
+      });
+
+      const view = show();
+      expect(await view.findByText("Could not load members")).toBeTruthy();
+      expect(view.queryByText("Sam Staff")).toBeNull();
+      expect(view.queryByText("No members found")).toBeNull();
+    },
+  );
+
   it("reads beyond the first 100-member page", async () => {
     fetchMock.mockImplementation(async (url: string) => {
       if (String(url).startsWith("/api/admin/members/invitations")) {
@@ -945,5 +1004,200 @@ describe("Members screen", () => {
       expect(await view.findByText("Role not changed.")).toBeTruthy();
       expect(view.queryByRole("button", { name: "Reload members" })).toBeNull();
     });
+  });
+});
+
+describe("a members write whose outcome is unknown is never offered again until the list has been read (rule A)", () => {
+  const UNKNOWN_CHANGE =
+    "The change may have been made, but its answer couldn’t be read. What is stored is being read again: check it before you try again.";
+  const UNKNOWN_INVITATION =
+    "The invitation may have been created, but its answer couldn’t be read. Pending invitations are being read again: check them before you invite again.";
+
+  const sam = (staffRole: string) => ({
+    id: "u-other",
+    membership_id: "00000000-0000-4000-8000-00000000a0a3",
+    user_id: "u-other",
+    tenant_id: "t-1",
+    display_name: "Sam Staff",
+    email: "sam@example.org",
+    role: "staff",
+    staff_role: staffRole,
+    is_tenant_admin: false,
+    updated_at: "2026-11-23T09:12:34.567890+00:00",
+  });
+
+  const pending = {
+    id: "inv-pending-1",
+    tenant_id: "t-1",
+    email: "pending@example.org",
+    role: "missionary",
+    staff_role: null,
+    is_tenant_admin: false,
+    purpose: "member_invite",
+    delivery_mode: "email",
+    status: "issued",
+    expires_at: "2099-01-01T00:00:00.000Z",
+    created_at: "2026-11-23T09:00:00.000Z",
+  };
+
+  function unavailable(element: HTMLElement) {
+    return (
+      (element as HTMLButtonElement).disabled ||
+      element.getAttribute("aria-disabled") === "true"
+    );
+  }
+
+  function serving(write: {
+    url: string;
+    answer: () => Promise<unknown>;
+    secondUsers?: Promise<unknown>;
+    secondInvitations?: Promise<unknown>;
+  }) {
+    const reads = { users: 0, invitations: 0 };
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      const method = init?.method ?? "GET";
+      if (String(url) === write.url && method === "POST") return write.answer();
+      if (String(url).startsWith("/api/admin/members/invitations")) {
+        reads.invitations += 1;
+        if (reads.invitations > 1 && write.secondInvitations)
+          return write.secondInvitations;
+        return { ok: true, json: async () => ({ invitations: [pending] }) };
+      }
+      reads.users += 1;
+      if (reads.users > 1 && write.secondUsers) return write.secondUsers;
+      return { ok: true, json: async () => ({ users: [sam("finance")] }) };
+    });
+    return reads;
+  }
+
+  function cutOff() {
+    return Promise.resolve({
+      ok: true,
+      status: 200,
+      json: async () => {
+        throw new SyntaxError("Unexpected end of JSON input");
+      },
+    });
+  }
+
+  function thrown(): Promise<unknown> {
+    return Promise.reject(new TypeError("Failed to fetch"));
+  }
+
+  async function changeRole() {
+    const view = show();
+    fireEvent.click(
+      await view.findByRole("button", { name: "Change role for Sam Staff" }),
+    );
+    fireEvent.change(view.getByLabelText("Reason"), {
+      target: { value: "Promote Sam" },
+    });
+    fireEvent.click(view.getByRole("button", { name: /save role/i }));
+    return view;
+  }
+
+  it("keeps the role change open and unavailable after a cut-off answer, reads the list again at once, then offers it once the read succeeds", async () => {
+    let answerUsers: (value: unknown) => void = () => {};
+    const reads = serving({
+      url: "/api/admin/members/role",
+      answer: cutOff,
+      secondUsers: new Promise((resolve) => {
+        answerUsers = resolve;
+      }),
+    });
+    const view = await changeRole();
+
+    await waitFor(() => expect(reads.users).toBe(2));
+    expect(unavailable(view.getByRole("button", { name: /save role/i }))).toBe(
+      true,
+    );
+    expect(await view.findByText(UNKNOWN_CHANGE)).toBeTruthy();
+
+    answerUsers({ ok: true, json: async () => ({ users: [sam("hr")] }) });
+
+    await waitFor(() =>
+      expect(
+        unavailable(view.getByRole("button", { name: /save role/i })),
+      ).toBe(false),
+    );
+  });
+
+  it("says a role change that threw after it was sent may have been made, never the exception's words or a plain retry", async () => {
+    const reads = serving({ url: "/api/admin/members/role", answer: thrown });
+    const view = await changeRole();
+
+    expect(await view.findByText(UNKNOWN_CHANGE)).toBeTruthy();
+    expect(view.queryByText("Failed to fetch")).toBeNull();
+    expect(
+      view.queryByText("Could not reach the server. Try again."),
+    ).toBeNull();
+    await waitFor(() => expect(reads.users).toBe(2));
+  });
+
+  it("says a revoke that threw after it was sent may have been made, and reads the list again", async () => {
+    const reads = serving({ url: "/api/admin/members/revoke", answer: thrown });
+    const view = show();
+    fireEvent.click(
+      await view.findByRole("button", { name: "Revoke Sam Staff" }),
+    );
+    fireEvent.change(view.getByLabelText("Reason"), {
+      target: { value: "Left the organization" },
+    });
+    fireEvent.click(view.getByRole("button", { name: "Revoke membership" }));
+
+    expect(await view.findByText(UNKNOWN_CHANGE)).toBeTruthy();
+    expect(
+      view.queryByText("Could not reach the server. Try again."),
+    ).toBeNull();
+    await waitFor(() => expect(reads.users).toBe(2));
+  });
+
+  it("says an invitation revoke that threw after it was sent may have been made, and reads the invitations again", async () => {
+    const reads = serving({
+      url: "/api/admin/members/invitations/inv-pending-1/revoke",
+      answer: thrown,
+    });
+    const view = show();
+    fireEvent.click(
+      await view.findByRole("button", {
+        name: "Revoke invitation for pending@example.org",
+      }),
+    );
+    fireEvent.change(view.getByLabelText("Reason"), {
+      target: { value: "Mistyped address" },
+    });
+    fireEvent.click(view.getByRole("button", { name: /^revoke invitation$/i }));
+
+    expect(await view.findByText(UNKNOWN_CHANGE)).toBeTruthy();
+    expect(
+      view.queryByText("Could not reach the server. Try again."),
+    ).toBeNull();
+    await waitFor(() => expect(reads.invitations).toBe(2));
+  });
+
+  it("says an invitation that threw after it was sent may have been created, and reads the invitations again", async () => {
+    vi.stubEnv("CORE_SERVE_UNDER_PATHS", "");
+    vi.stubEnv("CORE_APP_BASE_PATH", "");
+    const reads = serving({
+      url: "/api/admin/members/invitations",
+      answer: thrown,
+    });
+    const view = show();
+    fireEvent.click(
+      await view.findByRole("button", { name: /invite member/i }),
+    );
+    fireEvent.change(view.getByLabelText("Email address"), {
+      target: { value: "new@example.org" },
+    });
+    fireEvent.change(view.getByLabelText("Reason"), {
+      target: { value: "Joining the team" },
+    });
+    fireEvent.click(view.getByRole("button", { name: /create invitation/i }));
+
+    expect(await view.findByText(UNKNOWN_INVITATION)).toBeTruthy();
+    expect(
+      view.queryByText("Could not reach the server. Try again."),
+    ).toBeNull();
+    await waitFor(() => expect(reads.invitations).toBe(2));
   });
 });
