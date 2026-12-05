@@ -103,6 +103,7 @@ describe("the start of a domain check is issued by the database (AL-2671 N5 part
     ],
     ["an offset minute of 60", "2026-12-05T10:00:00+05:60"],
     ["seven fraction digits", "2026-12-05T10:00:00.1234567Z"],
+    ["year zero, which the database has not", "0000-01-01T00:00:00Z"],
   ])(
     "throws when the start is not a real instant: %s",
     async (_label, data) => {
