@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { createCipheriv, createHash, randomBytes } from "node:crypto";
 
 import { afterEach, describe, expect, it } from "vitest";
@@ -689,6 +690,35 @@ describe("issue 2760: tenant email keys read with a current and a previous key",
     ]);
     expect(reads()).toBe(5);
   });
+
+  it.each([
+    { args: ["--unrecognized"], url: undefined, reason: USAGE },
+    { args: [], url: "invalid-fixture-address", reason: NO_ADDRESS },
+  ])(
+    "the CLI validates before loading the database store: $reason",
+    ({ args, url, reason }) => {
+      const run = spawnSync(
+        "bun",
+        [
+          "--no-env-file",
+          "scripts/email/reencrypt-tenant-email-keys.ts",
+          ...args,
+        ],
+        {
+          encoding: "utf8",
+          env: {
+            PATH: process.env.PATH,
+            NODE_ENV: "production",
+            NEXT_PUBLIC_SUPABASE_URL: url,
+          },
+        },
+      );
+      expect(run.error).toBeUndefined();
+      expect(run.status).toBe(1);
+      expect(run.stdout.trim()).toBe(reason);
+      expect(run.stderr).toBe("");
+    },
+  );
 
   it("stops before reading when the arguments are not understood or the database address is missing or not an address, and prints neither", async () => {
     const { table, before, lines, run, reads } = targetedRuns();
