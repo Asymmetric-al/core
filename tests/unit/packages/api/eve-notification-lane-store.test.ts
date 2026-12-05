@@ -64,6 +64,7 @@ class RpcFault {
 
 function client(
   answers: Record<string, (args: Record<string, unknown>) => unknown>,
+  stored: Record<string, string> = { [R1]: T1 },
 ) {
   const rpc = vi.fn(async (name: string, args: Record<string, unknown>) => {
     const answer = answers[name];
@@ -74,7 +75,20 @@ function client(
       return { data: null, error: { message: data.message } };
     return { data, error: null };
   });
-  return { rpc, supabaseAdmin: { rpc } as unknown as AdminSupabaseClient };
+  const from = vi.fn((table: string) => ({
+    select: () => ({
+      eq: (_column: string, id: string) => ({
+        maybeSingle: async () =>
+          table === "eve_notification_records" && stored[id]
+            ? { data: { tenant_id: stored[id] }, error: null }
+            : { data: null, error: null },
+      }),
+    }),
+  }));
+  return {
+    rpc,
+    supabaseAdmin: { from, rpc } as unknown as AdminSupabaseClient,
+  };
 }
 
 function sequence(...answers: unknown[]) {
@@ -443,7 +457,7 @@ describe("the operator-notification lane's store calls (AL-2681)", () => {
     ).rejects.toThrow("organization");
   });
 
-  it("completes and defers through the record alone, and refuses an echo of another organization or a record that is gone", async () => {
+  it("completes and defers through the record alone, refuses a record that names another organization than its stored one before the database is asked to change it, and refuses a record that is gone", async () => {
     const { rpc, supabaseAdmin } = client({
       complete_eve_notification_attempt: () => ({
         tenant_id: T1,
@@ -518,6 +532,15 @@ describe("the operator-notification lane's store calls (AL-2681)", () => {
         supabaseAdmin,
       }),
     ).rejects.toThrow("organization");
+    await expect(
+      deferEveNotificationAttempt({
+        delaySeconds: 900,
+        providerResponseClass: "rate_limited",
+        record: leased(T2),
+        supabaseAdmin,
+      }),
+    ).rejects.toThrow("organization");
+    expect(rpc).toHaveBeenCalledTimes(3);
 
     const gone = client({
       complete_eve_notification_attempt: () => ({

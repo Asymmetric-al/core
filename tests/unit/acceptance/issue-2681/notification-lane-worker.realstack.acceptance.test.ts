@@ -409,6 +409,53 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
+    it("late item 7: a completion or deferral refused because the record names another organization leaves the record and its attempts unchanged, and the true record still reports", async () => {
+      const w = await org("Report owner");
+      const other = await org("Report other");
+      try {
+        const id = await laneRecord(db, w.tenant);
+        const [claimed] = await claimDue([id]);
+        const before = await laneRow(db, id);
+        const named = { ...claimed!, tenantId: other.tenant };
+
+        await expect(
+          completeEveNotificationAttempt({
+            providerResponseClass: "accepted",
+            record: named,
+            status: "delivered",
+            supabaseAdmin: supabaseAdmin(),
+          }),
+        ).rejects.toThrow("organization");
+        await expect(
+          deferEveNotificationAttempt({
+            delaySeconds: 600,
+            providerResponseClass: "rate_limited",
+            record: named,
+            supabaseAdmin: supabaseAdmin(),
+          }),
+        ).rejects.toThrow("organization");
+        expect(await laneRow(db, id)).toEqual(before);
+        expect(before).toMatchObject({
+          status: "sending",
+          attempt_count: 0,
+          lease_token: claimed!.leaseToken,
+        });
+        expect(await laneAttempts(db, id)).toEqual([]);
+
+        await completeEveNotificationAttempt({
+          providerResponseClass: "accepted",
+          record: claimed!,
+          status: "delivered",
+          supabaseAdmin: supabaseAdmin(),
+        });
+        expect(await laneAttempts(db, id)).toEqual([
+          { tenant_id: w.tenant, attempt_number: 1, status: "delivered" },
+        ]);
+      } finally {
+        await pauseLaneOrgs(db, [w, other]);
+      }
+    });
+
     it("an expired record is not claimed", async () => {
       const w = await org("Expired");
       try {
