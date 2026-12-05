@@ -512,6 +512,57 @@ describe("api/email/webhooks/resend", () => {
     }
   });
 
+  it("AL-2681 P3b-2b fix 9: a failure is logged by its operation and SQLSTATE, and a message only without an address", async () => {
+    const error = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => undefined);
+    try {
+      const marked = {
+        success: true,
+        event: {
+          type: "email.delivered",
+          created_at: "2026-12-05T10:00:00.000Z",
+          data: { email_id: "msg_logged", tags: { asym_record: "1" } },
+        },
+      };
+      applyEventMock.mockResolvedValueOnce({
+        data: null,
+        error: {
+          code: "23505",
+          message:
+            'duplicate key value (email)=(donor@example.org) violates "x"',
+          details: "Key (email)=(donor@example.org) already exists.",
+        },
+      });
+      verifyResendWebhookSignatureMock.mockReturnValueOnce(marked);
+
+      const refused = await POST(createWebhookRequest({ hello: "world" }));
+
+      expect(refused.status).toBe(503);
+      expect(error).toHaveBeenCalledWith(
+        expect.any(String),
+        expect.objectContaining({
+          operation: "mail_delivery_apply_event",
+          sqlstate: "23505",
+        }),
+      );
+
+      applyEventMock.mockRejectedValueOnce(
+        new Error("socket closed while writing for donor@example.org"),
+      );
+      verifyResendWebhookSignatureMock.mockReturnValueOnce(marked);
+
+      const thrown = await POST(createWebhookRequest({ hello: "world" }));
+
+      expect(thrown.status).toBe(503);
+      const logged = JSON.stringify(error.mock.calls);
+      expect(logged).not.toContain("@");
+      expect(logged).not.toContain("donor");
+    } finally {
+      error.mockRestore();
+    }
+  });
+
   it("uses deterministic synthetic event ids when resend_event_id is missing", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     try {
