@@ -5,11 +5,22 @@ import { resolveAsyncElement } from "../../helpers/resolve-async-element";
 
 const reads = vi.hoisted(() => ({ headers: 0, host: 0, user: 0 }));
 const answers = vi.hoisted(() => ({ rows: [] as unknown[] }));
+const request = vi.hoisted(() => ({
+  host: "give.example.test",
+  order: [] as string[],
+}));
 
 vi.mock("next/headers", () => ({
   headers: async () => {
     reads.headers += 1;
-    return new Headers({ host: "give.example.test" });
+    return new Headers({ host: request.host });
+  },
+}));
+
+vi.mock("next/server", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  connection: async () => {
+    request.order.push("connection");
   },
 }));
 
@@ -24,6 +35,7 @@ vi.mock("@asym/database/supabase/server", () => ({
     auth: {
       getUser: async () => {
         reads.user += 1;
+        request.order.push("user");
         return { data: { user: null } };
       },
     },
@@ -116,4 +128,25 @@ describe("N5 part 2 invariant 2, test 2 (AL-2671): on an organization's name the
     expect(reads.user - before).toBe(0);
     expect(rendered.props.signedInEmail ?? null).toBeNull();
   });
+});
+
+describe("AL-2671 N5 part 2 PR 2: on Core's donor name the checkout reads the signed-in person only at request time", () => {
+  it.each(["on", "off"])(
+    "with paths %s, waits for the request with connection() before it reads the session, so a prefetch's prerender, which resolves the request's headers, never reads the session or the clock",
+    async (paths) => {
+      vi.stubEnv("CORE_SERVE_UNDER_PATHS", paths === "on" ? "1" : "");
+      request.host = "give.asymmetric.al";
+      request.order.length = 0;
+      try {
+        const boundary = suspenseIn(
+          CheckoutPage({ searchParams: Promise.resolve({ fund_id: FUND }) }),
+        )!;
+        await resolveAsyncElement(boundary);
+      } finally {
+        request.host = "give.example.test";
+        vi.unstubAllEnvs();
+      }
+      expect(request.order).toEqual(["connection", "user"]);
+    },
+  );
 });
