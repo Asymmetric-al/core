@@ -38,9 +38,12 @@
 -- 3. Two read-only lists for the worker, with money_due_work's security and
 --    grants, each a JSON array of {id, tenant_id}:
 --      public.due_eve_notification_records(limit), at most 100, the due rule
---        of item 1 in full, oldest attempt first;
+--        of item 1 in full;
 --      public.expired_eve_notification_records(limit), at most 2000, records
 --        whose retention ended and that no active category hold covers.
+--    Organizations take turns in both: each organization's oldest record
+--    first (oldest attempt, oldest retention end), then each one's second,
+--    and so on, so one organization's backlog cannot hold up another's.
 -- 4. The four old functions, which took the organization from their caller
 --    (or none), are dropped: claim_due_eve_notification_records(uuid,
 --    timestamptz, integer, integer), complete_eve_notification_attempt(uuid,
@@ -584,12 +587,16 @@ AS $fn$
   SELECT COALESCE(
            pg_catalog.jsonb_agg(
              pg_catalog.jsonb_build_object('id', d.id, 'tenant_id', d.tenant_id)
-             ORDER BY d.next_attempt_at, d.created_at, d.id
+             ORDER BY d.turn, d.next_attempt_at, d.created_at, d.id
            ),
            '[]'::JSONB
          )
     FROM (
-      SELECT r.id, r.tenant_id, r.next_attempt_at, r.created_at
+      SELECT r.id, r.tenant_id, r.next_attempt_at, r.created_at,
+             pg_catalog.row_number() OVER (
+               PARTITION BY r.tenant_id
+               ORDER BY r.next_attempt_at, r.created_at, r.id
+             ) AS turn
         FROM public.eve_notification_records AS r
         JOIN public.eve_notification_channel_configs AS c
           ON c.tenant_id = r.tenant_id AND c.channel = r.channel
@@ -601,7 +608,7 @@ AS $fn$
            r.status IN ('pending', 'retryable_failed')
            OR (r.status = 'sending' AND r.lease_expires_at <= pg_catalog.clock_timestamp())
          )
-       ORDER BY r.next_attempt_at, r.created_at, r.id
+       ORDER BY turn, r.next_attempt_at, r.created_at, r.id
        LIMIT LEAST(GREATEST(COALESCE(p_limit, 1), 1), 100)
     ) AS d
 $fn$;
@@ -616,12 +623,16 @@ AS $fn$
   SELECT COALESCE(
            pg_catalog.jsonb_agg(
              pg_catalog.jsonb_build_object('id', e.id, 'tenant_id', e.tenant_id)
-             ORDER BY e.retention_expires_at, e.id
+             ORDER BY e.turn, e.retention_expires_at, e.id
            ),
            '[]'::JSONB
          )
     FROM (
-      SELECT r.id, r.tenant_id, r.retention_expires_at
+      SELECT r.id, r.tenant_id, r.retention_expires_at,
+             pg_catalog.row_number() OVER (
+               PARTITION BY r.tenant_id
+               ORDER BY r.retention_expires_at, r.id
+             ) AS turn
         FROM public.eve_notification_records AS r
        WHERE r.retention_expires_at <= pg_catalog.clock_timestamp()
          AND NOT EXISTS (
@@ -632,7 +643,7 @@ AS $fn$
               AND h.scope_type = 'category'
               AND h.target_id = r.retention_category
          )
-       ORDER BY r.retention_expires_at, r.id
+       ORDER BY turn, r.retention_expires_at, r.id
        LIMIT LEAST(GREATEST(COALESCE(p_limit, 1), 1), 2000)
     ) AS e
 $fn$;
