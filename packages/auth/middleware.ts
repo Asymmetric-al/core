@@ -460,7 +460,8 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
       request.cookies
         .getAll()
         .some(({ name }) => isSessionCookieName(gatePolicy, name));
-    const bearer = isApi || isStudioApi ? userBearer(request) : null;
+    const isEve = pathname.startsWith("/eve/");
+    const bearer = isApi || isStudioApi || isEve ? userBearer(request) : null;
     if (bearer) {
       const state = await readBearerStaffSession(
         bearer,
@@ -611,11 +612,9 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
       data: { user },
     } = await supabase.auth.getUser();
     await session.settle();
-    if (user && carriesSession) {
+    if (user && carriesSession && !bearer) {
       const refusal = await staffSessionRefusal(request, supabase, {
-        api: Boolean(
-          isApi || isWebStudioPath(pathname) || pathname.startsWith("/eve/"),
-        ),
+        api: Boolean(isApi || isWebStudioPath(pathname) || isEve),
         policy,
         endSession: () => supabase.auth.signOut({ scope: "local" }),
       });
