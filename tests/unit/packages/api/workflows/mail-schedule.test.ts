@@ -128,6 +128,7 @@ function recordingClient(
     },
     profiles: { email: "giver@example.test", display_name: "Giver" },
     email_suppressions: [],
+    contribution_adjustments: [],
     ...overrides.tables,
   };
   const answers: Record<string, Record<string, unknown>> = {
@@ -184,6 +185,7 @@ function recordingClient(
 const unique = (values: unknown[]) => [...new Set(values)].sort();
 
 const READ_TABLES = [
+  "contribution_adjustments",
   "donors",
   "email_suppressions",
   "profiles",
@@ -343,6 +345,7 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
       "ilike",
       "limit",
       "maybeSingle",
+      "order",
       "select",
       "single",
     ]);
@@ -561,6 +564,7 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
       ]);
       expect(writesOf(client)).toEqual([]);
       expect(unique(client.reads.map((read) => read.table))).toEqual([
+        "contribution_adjustments",
         "staged_gifts",
       ]);
       expect(result).toMatchObject({

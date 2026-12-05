@@ -9,6 +9,20 @@ export class ProtectedLinksUnavailableError extends Error {
 
 export type ProtectedSurface = "donor_account" | "staff" | "missionary";
 
+export type LinkAnchor =
+  | { readonly site: string }
+  | { readonly membership: string }
+  | { readonly invitation: string };
+
+const CANONICAL_ID =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+const SURFACES: readonly ProtectedSurface[] = [
+  "donor_account",
+  "staff",
+  "missionary",
+];
+
 const bytea = (bytes: Buffer) => `\\x${bytes.toString("hex")}`;
 
 const base64Bytes = (value: unknown): Buffer | null =>
@@ -45,7 +59,7 @@ async function answerOf(
 }
 
 export async function issueProtectedLink(link: {
-  nameGeneration: number;
+  anchor: { readonly site: string } | { readonly membership: string };
   surface: ProtectedSurface;
   kind: string;
   recipientUserId: string | null;
@@ -55,17 +69,24 @@ export async function issueProtectedLink(link: {
   sealedCredential: Buffer;
   lifetimeSeconds: number;
 }): Promise<{ host: string; expiresAt: string } | null> {
-  const answer = await answerOf("issue_protected_link", {
-    p_name_generation: link.nameGeneration,
-    p_surface: link.surface,
-    p_kind: link.kind,
-    p_recipient_user_id: link.recipientUserId,
-    p_recipient_email: link.recipientEmail,
-    p_selector: link.selector,
-    p_verifier_digest: bytea(link.verifierDigest),
-    p_sealed_credential: bytea(link.sealedCredential),
-    p_lifetime_seconds: link.lifetimeSeconds,
-  });
+  const answer = await answerOf(
+    "site" in link.anchor
+      ? "issue_site_protected_link"
+      : "issue_membership_protected_link",
+    {
+      ...("site" in link.anchor
+        ? { p_site_id: link.anchor.site }
+        : { p_membership_id: link.anchor.membership }),
+      p_surface: link.surface,
+      p_kind: link.kind,
+      p_recipient_user_id: link.recipientUserId,
+      p_recipient_email: link.recipientEmail,
+      p_selector: link.selector,
+      p_verifier_digest: bytea(link.verifierDigest),
+      p_sealed_credential: bytea(link.sealedCredential),
+      p_lifetime_seconds: link.lifetimeSeconds,
+    },
+  );
   if (answer.issued !== true) return null;
   const host = text(answer.host);
   const expiresAt = text(answer.expires_at);
@@ -74,7 +95,6 @@ export async function issueProtectedLink(link: {
 }
 
 export async function issueInvitationLink(link: {
-  nameGeneration: number;
   surface: ProtectedSurface;
   recipientUserId: string | null;
   recipientEmail: string;
@@ -85,7 +105,6 @@ export async function issueInvitationLink(link: {
   lifetimeSeconds: number;
 }): Promise<{ host: string; expiresAt: string } | null> {
   const answer = await answerOf("issue_invitation_link", {
-    p_name_generation: link.nameGeneration,
     p_surface: link.surface,
     p_recipient_user_id: link.recipientUserId,
     p_recipient_email: link.recipientEmail,
@@ -323,25 +342,6 @@ export async function openProtectedLanding(
   return { status: "refused" };
 }
 
-export async function nameHomeGeneration(
-  nameGeneration: number,
-  surface: ProtectedSurface,
-): Promise<number | null> {
-  const answer = await callLinks("name_home_generation", {
-    p_name_generation: nameGeneration,
-    p_surface: surface,
-  });
-  const generation =
-    typeof answer === "string" && /^[1-9][0-9]*$/.test(answer)
-      ? Number(answer)
-      : answer;
-  return typeof generation === "number" &&
-    Number.isSafeInteger(generation) &&
-    generation > 0
-    ? generation
-    : null;
-}
-
 export async function confirmProtectedLanding(
   key: LandingKey,
   kind: string,
@@ -390,7 +390,7 @@ export interface AddressChangeLink {
 }
 
 export async function issueAddressChange(request: {
-  nameGeneration: number;
+  membershipId: string;
   surface: ProtectedSurface;
   userId: string;
   currentEmail: string;
@@ -402,7 +402,7 @@ export async function issueAddressChange(request: {
   expectedEpoch: number;
 }): Promise<{ host: string; expiresAt: string; deliverNew: boolean } | null> {
   const answer = await answerOf("issue_address_change", {
-    p_name_generation: request.nameGeneration,
+    p_membership_id: request.membershipId,
     p_surface: request.surface,
     p_user_id: request.userId,
     p_current_email: request.currentEmail,
@@ -475,32 +475,76 @@ export async function finishAddressChange(
     : "refused";
 }
 
-export async function admitRecoveryRecipient(
-  nameGeneration: number,
-  email: string,
-): Promise<boolean> {
-  return (
-    (await callLinks("admit_recovery_recipient", {
-      p_name_generation: nameGeneration,
-      p_email: email,
-    })) === true
-  );
-}
-
 export async function admitLinkRecipient(
-  nameGeneration: number,
+  anchor: LinkAnchor,
   surface: ProtectedSurface,
   kind: string,
   email: string,
 ): Promise<boolean> {
-  return (
-    (await callLinks("admit_link_recipient", {
-      p_name_generation: nameGeneration,
-      p_surface: surface,
-      p_kind: kind,
-      p_email: email,
-    })) === true
+  const answer =
+    "invitation" in anchor
+      ? await callLinks("admit_invitation_link_recipient", {
+          p_invitation_selector: anchor.invitation,
+          p_surface: surface,
+          p_email: email,
+        })
+      : await callLinks(
+          "site" in anchor
+            ? "admit_site_link_recipient"
+            : "admit_membership_link_recipient",
+          {
+            ...("site" in anchor
+              ? { p_site_id: anchor.site }
+              : { p_membership_id: anchor.membership }),
+            p_surface: surface,
+            p_kind: kind,
+            p_email: email,
+          },
+        );
+  return answer === true;
+}
+
+function oneRow(data: unknown): Record<string, unknown> | null {
+  if (!Array.isArray(data)) throw new ProtectedLinksUnavailableError();
+  if (data.length === 0) return null;
+  const row: unknown = data[0];
+  if (data.length !== 1 || !row || typeof row !== "object")
+    throw new ProtectedLinksUnavailableError();
+  return row as Record<string, unknown>;
+}
+
+const canonicalId = (value: unknown): string | null =>
+  typeof value === "string" && CANONICAL_ID.test(value) ? value : null;
+
+export async function readSoleRecoveryAssignment(
+  email: string,
+): Promise<{ membershipId: string; tenantId: string } | null> {
+  const row = oneRow(
+    await callLinks("sole_recovery_membership", { p_email: email }),
   );
+  if (!row) return null;
+  if (row.membership_id === null && row.tenant_id === null) return null;
+  const membershipId = canonicalId(row.membership_id);
+  const tenantId = canonicalId(row.tenant_id);
+  if (!membershipId || !tenantId) throw new ProtectedLinksUnavailableError();
+  return { membershipId, tenantId };
+}
+
+export async function readProtectedLinkOrigin(selector: string): Promise<{
+  tenantId: string;
+  host: string;
+  surface: ProtectedSurface;
+} | null> {
+  const row = oneRow(
+    await callLinks("protected_link_origin", { p_selector: selector }),
+  );
+  if (!row) return null;
+  const tenantId = canonicalId(row.tenant_id);
+  const host = text(row.host);
+  const surface = SURFACES.find((candidate) => candidate === row.surface);
+  if (!tenantId || !host || !surface)
+    throw new ProtectedLinksUnavailableError();
+  return { tenantId, host, surface };
 }
 
 const LEASE_TOKEN =

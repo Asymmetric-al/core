@@ -133,17 +133,12 @@ describe("demo-only card", () => {
 });
 
 describe("registration", () => {
-  it("uses sentence-case labels and describes the password rule", () => {
+  it("uses sentence-case labels and asks for the address alone", () => {
     render(<RegisterScreen appId="donor" enabled />);
-    expect(screen.getByLabelText("First name")).toBeTruthy();
-    expect(screen.getByLabelText("Last name")).toBeTruthy();
+    expect(screen.getByLabelText("Email")).toBeTruthy();
+    expect(screen.queryByLabelText("Password")).toBeNull();
     expect(screen.getByRole("button", { name: "Create account" })).toBeTruthy();
     expect(screen.getByRole("link", { name: "Sign in" })).toBeTruthy();
-    const password = screen.getByLabelText("Password");
-    const hint = document.getElementById(
-      password.getAttribute("aria-describedby") ?? "",
-    );
-    expect(hint?.textContent).toBe("At least 8 characters.");
   });
 
   it("explains closed registration as a notice", () => {

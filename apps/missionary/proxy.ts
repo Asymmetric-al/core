@@ -1,8 +1,8 @@
 import {
   admitExemptRequest,
   admitFromFront,
+  carriesFrontStamp,
   asStampedRequest,
-  frontNotFound,
   frontRefusal,
   MISSIONARY_EXEMPT_PATHS,
   rebaseLocation,
@@ -10,13 +10,12 @@ import {
 } from "@asym/auth/front";
 import { answerAdmittedRedirect } from "@asym/auth/legacy-redirects";
 import { createAuthMiddleware } from "@asym/auth/middleware";
-import { resolveUserRoleFromDatabase } from "@asym/auth/resolve-user-role";
-import { refusesAddressOnName } from "@asym/auth/tenant-address";
 import {
-  lookUpVerifiedName,
-  refuseInactiveCustomHost,
-  verifiedNameUnavailable,
-} from "@asym/auth/verified-name";
+  isCoreFrontOrigin,
+  isOrganizationNameRequest,
+  organizationNameRefusal,
+} from "@asym/auth/organization-name";
+import { resolveUserRoleFromDatabase } from "@asym/auth/resolve-user-role";
 import {
   APP_BASE_PATHS,
   isServeUnderPathsEnabled,
@@ -51,9 +50,19 @@ const authProxy = createAuthMiddleware({
 });
 
 export async function proxy(request: NextRequest) {
+  if (
+    isOrganizationNameRequest(request, process.env) &&
+    !(isServeUnderPathsEnabled() && carriesFrontStamp(request)) &&
+    !(
+      isServeUnderPathsEnabled() &&
+      (MISSIONARY_EXEMPT_PATHS as readonly string[]).includes(
+        request.nextUrl.pathname,
+      )
+    )
+  ) {
+    return organizationNameRefusal();
+  }
   if (!isServeUnderPathsEnabled()) {
-    const inactive = await refuseInactiveCustomHost(request, process.env);
-    if (inactive) return inactive;
     return authProxy(withoutFrontHeaders(request));
   }
   const admission = await admitFromFront(request, {
@@ -66,14 +75,8 @@ export async function proxy(request: NextRequest) {
   if (admission.kind === "exempt") {
     return admitExemptRequest(request, admission.pathname, "missionary");
   }
-  const name = await lookUpVerifiedName(
-    new URL(admission.origin).host,
-    "missionary",
-  );
-  if (name.kind === "refused") return frontNotFound();
-  if (name.kind === "unavailable") return verifiedNameUnavailable();
-  if (refusesAddressOnName(request.nextUrl.pathname, "missionary")) {
-    return frontNotFound();
+  if (!isCoreFrontOrigin(admission.origin, process.env)) {
+    return organizationNameRefusal();
   }
   const response =
     answerAdmittedRedirect(
@@ -83,10 +86,6 @@ export async function proxy(request: NextRequest) {
     ) ??
     (await authProxy(
       asStampedRequest(request, admission.origin, admission.visitor),
-      {
-        nameTenantId: name.tenantId,
-        nameGeneration: name.generation,
-      },
     ));
   return rebaseLocation(response, request.nextUrl.origin, admission.origin);
 }

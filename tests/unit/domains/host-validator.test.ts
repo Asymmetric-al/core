@@ -363,8 +363,21 @@ describe("N5 PR 1 domain host, TXT, reason and reserved-host validation", () => 
       "prod-core.custom-core.org",
     ];
 
+    const NOT_CORE = new Set([
+      "demo.localhost",
+      "vercel.app",
+      "core.vercel.app",
+      "app.test",
+      "app.example",
+      "app.invalid",
+      "app.local",
+      "app.internal",
+      "in-addr.arpa",
+    ]);
     for (const host of exemptCandidates) {
-      expect(isLegacyPlatformHost(host, env), `exempt: ${host}`).toBe(true);
+      expect(isLegacyPlatformHost(host, env), `Core name: ${host}`).toBe(
+        !NOT_CORE.has(host),
+      );
       expect(
         validateDomainHostForOnboarding(host, env).ok,
         `onboarding must refuse exempt host ${host}`,

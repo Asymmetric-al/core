@@ -13,6 +13,13 @@ const TB = "00000000-0000-0000-0000-000000000002";
 const TC = "00000000-0000-0000-0000-000000000003";
 const state = vi.hoisted(() => ({
   signedIn: null as unknown,
+  headers: new Map<string, string>(),
+}));
+
+vi.mock("next/headers", () => ({
+  headers: async () => ({
+    get: (name: string) => state.headers.get(name) ?? null,
+  }),
 }));
 
 vi.mock("server-only", () => ({}));
@@ -40,6 +47,7 @@ function assignment(
 }
 
 beforeEach(() => {
+  vi.stubEnv("CORE_SERVE_UNDER_PATHS", "");
   state.signedIn = {
     kind: "signed_in",
     userId: "u",
@@ -137,6 +145,24 @@ describe("loadOrganizationChoices", () => {
     expect(result.kind === "ok" && result.organizations[0]!.options).toEqual([
       { subRole: "development", href: `/${TB}/contributions` },
     ]);
+  });
+
+  it("with the switch on, on Core's name, keeps the page the next address names under each row's address", async () => {
+    vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
+    state.headers = new Map([["x-asym-name-tenant", "core"]]);
+    try {
+      const result = await loadOrganizationChoices({
+        roleClass: "staff",
+        tenantId: TB,
+        next: `/${TA}~finance/contributions`,
+      });
+      expect(result.kind === "ok" && result.organizations[0]!.options).toEqual([
+        { subRole: "development", href: `/${TB}/contributions` },
+      ]);
+    } finally {
+      state.headers = new Map();
+      vi.unstubAllEnvs();
+    }
   });
 
   it("names an organization the name list leaves out, such as an E2E bypass identity's, by a short form of its id", async () => {

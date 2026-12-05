@@ -243,7 +243,11 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           ["administrator", anon!, token],
           ["service_role", service!, service!],
         ] as [string, string, string][]) {
-          if (label === "service_role" && table === "site_domains") continue;
+          if (
+            label === "service_role" &&
+            (table === "site_domains" || table === "sites")
+          )
+            continue;
           const response = await api(
             `rest/v1/${table}?select=tenant_id&tenant_id=eq.${tenant}`,
             key,
@@ -265,6 +269,24 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       for (const columns of ["host", "*", "tenant_id,host"]) {
         const response = await api(
           `rest/v1/site_domains?select=${columns}&tenant_id=eq.${tenant}`,
+          service!,
+          service!,
+        );
+        expect(response.status, columns).not.toBe(200);
+        expect((await response.json()).code, columns).toBe("42501");
+      }
+    });
+
+    it("lets service_role read only the id and organization of a Site, nothing else of it (AL-2671 N5 part 2: the anchor of a mailed link asked for from an entry Site; base: every column refused, 42501)", async () => {
+      const granted = await api(
+        `rest/v1/sites?select=id,tenant_id&tenant_id=eq.${tenant}`,
+        service!,
+        service!,
+      );
+      expect(granted.status).toBe(200);
+      for (const columns of ["name", "*", "tenant_id,status"]) {
+        const response = await api(
+          `rest/v1/sites?select=${columns}&tenant_id=eq.${tenant}`,
           service!,
           service!,
         );

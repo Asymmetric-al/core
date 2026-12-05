@@ -16,15 +16,22 @@ import type { SystemAuditLogEntry } from "@asym/lib/audit/logger";
 export const MAIL_RECORD_MARK = { name: "asym_record", value: "1" } as const;
 
 export type MailPurpose =
-  "receipt" | "updated_receipt" | "correction_notice" | "approval_notice";
+  | "receipt"
+  | "updated_receipt"
+  | "correction_notice"
+  | "approval_notice"
+  | "test_send"
+  | "operator_notification";
 
 export type MailSourceKind =
   | "staged_gift"
   | "receipt_snapshot"
   | "operation_audit_event"
-  | "correction_request";
+  | "correction_request"
+  | "test_request"
+  | "operator_notification";
 
-export type MailRecipientKind = "donor" | "profile";
+export type MailRecipientKind = "donor" | "profile" | "typed";
 
 export type MailRecordStatus =
   | "pending"
@@ -83,11 +90,12 @@ export interface MailSubmission {
   recipient: MailRecipient;
   submissionKey: string;
   followUp: boolean;
+  takeUp?: boolean;
   resendOf?: string | null;
   templateId?: string | null;
   templateVersionId?: string | null;
   artifactId?: string | null;
-  metadata: Record<string, string | null>;
+  metadata: Record<string, string | number | string[] | null>;
   refusalMessage?: (consent: EmailConsentRecord) => string | null;
   beforeOpen?: () => Promise<boolean>;
   content: (requestedAt: Date) => MailContent;
@@ -103,6 +111,7 @@ export interface MailDependencies {
     tenantId: string;
     email: string;
     donorId: string | null;
+    everyDonorAtAddress?: boolean;
   }) => Promise<EmailConsentRecord>;
   audit?: (entry: SystemAuditLogEntry) => Promise<void>;
   now?: () => Date;
@@ -124,7 +133,7 @@ export interface MailOutcome {
 type Verdict = "sent" | "failed" | "uncertain" | "unknown";
 
 const ADDRESS =
-  /(?:"(?:[^"\\\r\n]|\\.)*"|[^\s<>"'(),;:[\]]+)@[^\s<>"'(),;:[\]]+/g;
+  /(?:"(?:[^"\\\r\n]|\\.)*"|[^\s<>"'(),;:[\]]+)(?:@|%(?:25)?40)(?:\[[^\]\s]*\]|[^\s<>"'(),;:[\]]+)/g;
 
 export function withoutAddress(text: string | null | undefined) {
   return typeof text === "string" ? text.replace(ADDRESS, "[address]") : null;
@@ -164,6 +173,7 @@ export function defaultMailDependencies(
         tenantId: input.tenantId,
         email: input.email,
         donorId: input.donorId,
+        everyDonorAtAddress: input.everyDonorAtAddress === true,
         messageType: "transactional",
       }),
     audit: logSystemAuditEvent,
@@ -240,6 +250,7 @@ function verdictOf(
     (typeof status === "number" &&
       status >= 400 &&
       status < 500 &&
+      status !== 408 &&
       status !== 409 &&
       status !== 429);
   if (refused) {
@@ -325,6 +336,9 @@ export async function deliverMail(
     tenantId: submission.tenantId,
     email: submission.recipient.email,
     donorId: submission.recipient.donorId,
+    ...(submission.recipient.kind === "typed"
+      ? { everyDonorAtAddress: true }
+      : {}),
   });
   if (submission.beforeOpen && !(await submission.beforeOpen())) {
     return {
@@ -392,6 +406,7 @@ export async function deliverMail(
     p_request_digest: claimDigest,
     p_consent: consent,
     p_refusal_message: refusalMessage,
+    p_take_up: submission.takeUp === true,
   });
   if (claim.refused === true) {
     await auditSuppressed(deps, submission, consent, asString(claim.id));
@@ -423,15 +438,20 @@ export async function deliverMail(
   const verdict = verdictOf(result, claim.repeat === true);
   const error = result.errors?.[0];
   const sent = verdict.outcome === "sent";
+  const errorMessage = sent ? null : withoutAddress(error?.message);
   const settled = await call(client, "mail_delivery_settle", {
     p_tenant_id: submission.tenantId,
     p_id: opened.id,
     p_outcome: verdict.outcome,
     p_message_id: result.messageId ?? null,
     p_error_code: sent ? null : (verdict.code ?? error?.code ?? "unknown"),
-    p_error_message: sent ? null : withoutAddress(error?.message),
+    p_error_message: errorMessage,
+    p_claimed_at: asString(claim.claimed_at),
   });
-  return outcomeOf(settled, consent, { created, called: true });
+  return {
+    ...outcomeOf(settled, consent, { created, called: true }),
+    errorMessage,
+  };
 }
 
 export async function abandonMail(

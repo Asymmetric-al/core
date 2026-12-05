@@ -5,6 +5,7 @@ import {
 } from "@asym/env/front-origin";
 import { NextRequest, NextResponse } from "next/server";
 
+import { isCoreName } from "./core-names";
 import {
   ADMIN_DOMAIN_PROBE_PATH,
   DOMAIN_PROBE_HEADER,
@@ -28,7 +29,6 @@ import {
   TENANT_REWRITE_HEADER,
 } from "./request-headers";
 import { isStaffExpiryRedirect } from "./staff-session";
-import { lookUpVerifiedName, verifiedNameUnavailable } from "./verified-name";
 
 export {
   FRONT_ORIGIN_HEADER,
@@ -275,13 +275,8 @@ export async function routeToDashboard(
       now,
     });
     if (!verified.ok) return frontNotFound();
-  } else {
-    const name = await lookUpVerifiedName(
-      new URL(origin).host,
-      prefix === APP_BASE_PATHS.admin ? "staff" : "missionary",
-    );
-    if (name.kind === "unavailable") return verifiedNameUnavailable();
-    if (name.kind !== "admitted") return frontNotFound();
+  } else if (!isCoreName(new URL(origin).host, env)) {
+    return frontNotFound();
   }
 
   const headers = new Headers(request.headers);
@@ -427,6 +422,13 @@ export function rebaseLocation<T extends Response>(
     `${publicOrigin}${url.pathname}${url.search}${url.hash}`,
   );
   return response;
+}
+
+export function carriesFrontStamp(request: NextRequest): boolean {
+  return (
+    request.headers.has(FRONT_STAMP_HEADER) ||
+    request.headers.has(FRONT_ORIGIN_HEADER)
+  );
 }
 
 export function frontRefusal(): NextResponse {

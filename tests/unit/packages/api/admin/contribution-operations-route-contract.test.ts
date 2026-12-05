@@ -154,19 +154,6 @@ describe("admin/contribution-operations route contract", () => {
     });
   });
 
-  it("attaches receipt delivery context and per-request decision projection on GET", () => {
-    const getSection = routeSource.slice(
-      routeSource.indexOf("export const GET ="),
-      routeSource.indexOf("export const POST ="),
-    );
-
-    expect(getSection).toContain("projectCorrectionRequestsForViewer(");
-    expect(getSection).toContain('detail.shared.receiptStatus === "sent"');
-    expect(getSection).toContain("buildContributionReceiptDeliveryView(");
-    expect(getSection).toContain("loadReceiptDeliveryContext(");
-    expect(getSection).toContain("receiptDelivery,");
-  });
-
   it("gates the receipt snapshot PDF route on the tenant pdf capability and streams binary", () => {
     const pdfSection = routeSource.slice(
       routeSource.indexOf("export const GET_RECEIPT_SNAPSHOT_PDF ="),
@@ -299,6 +286,62 @@ describe("admin/contribution-operations GET payload projections", () => {
     expect(
       receiptDelivery.options.find((option) => option.choice === "email"),
     ).toMatchObject({ available: false });
+  });
+
+  it.each(["pending", "failed"])(
+    "while the first receipt reads %s, the receiptDelivery block asks for email or PDF and refuses deferring",
+    (receiptStatus) => {
+      const receiptDelivery = buildContributionReceiptDeliveryView({
+        policy: resolveTenantReceiptDeliveryPolicy(null),
+        donor: { email: "donor@example.com", doNotEmail: false },
+        viewerCapabilities: ["contributions.manage_receipts"],
+        receiptStatus,
+      });
+
+      expect(receiptDelivery.requireDeliveryAction).toBe(true);
+      expect(
+        receiptDelivery.options.find((option) => option.choice === "defer"),
+      ).toMatchObject({
+        available: false,
+        blockedReason: expect.stringMatching(
+          /no receipt has gone to the donor/i,
+        ),
+      });
+      expect(
+        receiptDelivery.options
+          .filter((option) => option.available)
+          .map((option) => option.choice),
+      ).toEqual(["email", "pdf"]);
+    },
+  );
+
+  it("lists the receipt corrections a viewer with no delivery option can only request, whose approver chooses; none for a viewer with an option (AL-2681)", () => {
+    const view = (viewerCapabilities: string[]) =>
+      buildContributionReceiptDeliveryView({
+        policy: resolveTenantReceiptDeliveryPolicy(null),
+        donor: { email: "donor@example.com", doNotEmail: false },
+        viewerCapabilities,
+        receiptStatus: "pending",
+        approvalPolicy: resolveCorrectionApprovalPolicy({
+          suppressed_gates: ["fund_correction"],
+        }),
+      });
+
+    const requester = view([
+      "contributions.view_detail",
+      "contributions.request_corrections",
+    ]);
+    expect(requester.options.some((option) => option.available)).toBe(false);
+    expect(requester).toMatchObject({
+      requireDeliveryAction: true,
+      approverChoosesFor: ["amount_correction"],
+    });
+    expect(
+      view([
+        "contributions.request_corrections",
+        "contributions.manage_receipts",
+      ]).approverChoosesFor,
+    ).toEqual([]);
   });
 
   it("keeps the concurrency revision stable when display-only receipt fields change", () => {

@@ -110,6 +110,32 @@ describe("AL-2681 P3 F3: the transport reports the attempts for a key that ended
     });
   });
 
+  it("a 408, then a 422: the provider did not answer the 408 in time, so it is reported", async () => {
+    const send = vi
+      .fn()
+      .mockResolvedValueOnce({
+        data: null,
+        error: {
+          name: "request_timeout",
+          message: "The request timed out.",
+          statusCode: 408,
+          retryAfter: 0,
+        },
+      })
+      .mockResolvedValueOnce(refusal(422));
+    mockCreateResendClientInstance.mockReturnValue({ emails: { send } });
+
+    const result = await sendEmail("re_test_key", BASE_SEND);
+
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(result).toMatchObject({
+      success: false,
+      providerStatus: 422,
+      retryCount: 1,
+      unansweredAttempts: 1,
+    });
+  });
+
   it("a 422 on the first attempt reports none", async () => {
     const send = vi.fn().mockResolvedValueOnce(refusal(422));
     mockCreateResendClientInstance.mockReturnValue({ emails: { send } });

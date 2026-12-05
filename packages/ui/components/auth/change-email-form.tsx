@@ -1,6 +1,5 @@
 "use client";
 
-import { isServeUnderPathsEnabled } from "@asym/database/app-base-path";
 import { ownApiFetch } from "@asym/database/own-api";
 import { readJsonBody } from "@asym/lib/http/fetch-result";
 import * as React from "react";
@@ -90,8 +89,6 @@ export function ChangeEmailForm({ className }: { className?: string }) {
     if (isSending) return;
     if (document.activeElement === formRef.current) submitRef.current?.focus();
   }, [isSending]);
-
-  if (!isServeUnderPathsEnabled()) return null;
 
   const focusField = (field: Field) => {
     const control = formRef.current?.elements.namedItem(FIELD_NAMES[field]);

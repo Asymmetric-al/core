@@ -51,12 +51,35 @@ import { postAuthorName } from "../../../../packages/database/hooks/donor-feed-p
 import { createGraphQLHandler } from "../../../../packages/graphql/handler";
 
 import type { Person } from "./worker-record.postgrest-fixture";
+import type * as InvitationLinkModule from "../../../../packages/api/src/auth/invitation-link";
 import type * as AuthModule from "../../../../packages/auth/context";
 import type * as EnvModule from "../../../../packages/env";
 import type { DocRaptorClient } from "@asym/docraptor-client";
 import type pg from "pg";
 
 const s = vi.hoisted(() => ({ auth: null as unknown }));
+const mailed = vi.hoisted(
+  () =>
+    [] as Array<{
+      email: string;
+      invitation: { selector: string; verifier: string };
+    }>,
+);
+vi.mock("../../../../packages/api/src/auth/invitation-link", async (orig) => ({
+  ...(await orig<typeof InvitationLinkModule>()),
+  readyToInvite: async () => ({
+    sender: {
+      apiKey: "re_worker_record",
+      fromEmail: "accounts@worker-record.test",
+      fromName: "Worker record",
+      replyTo: null,
+    },
+  }),
+  mailInvitationLink: async (delivery: (typeof mailed)[number]) => {
+    mailed.push(delivery);
+    return "sent";
+  },
+}));
 vi.mock("@asym/auth/context", async (orig) => ({
   ...(await orig<typeof AuthModule>()),
   getAuthContext: async () => s.auth,
@@ -915,9 +938,11 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       const response = await invite(assignmentId, email);
       const body = (await response.json()) as Record<string, unknown>;
       expect(response.status, JSON.stringify(body)).toBe(201);
-      const parts = /^\/invite\/([^#]+)#(.+)$/.exec(String(body.invitePath));
-      expect(parts, "the invite path").not.toBeNull();
-      return { body, link: { selector: parts![1]!, verifier: parts![2]! } };
+      expect(body.delivery, "the invitation is mailed").toBe("mailed");
+      const sent = mailed.filter((one) => one.email === email);
+      expect(sent, "one invitation mailed to the address").toHaveLength(1);
+      const { selector, verifier } = sent[0]!.invitation;
+      return { body, link: { selector, verifier } };
     }
     async function accept(
       bearer: string,
@@ -995,7 +1020,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       expect(await issued()).toBe(1);
     });
 
-    it("W7 (fix round of 2869): through the invite route with A's real token, a worker with no login is invited: 201 with the link, no-store and no referrer, and one issued missionary invitation naming the worker's Party; R, who has a login, is refused 409 HAS_LOGIN and nothing is issued (guard: the route was proven against mocks only)", async () => {
+    it("W7 (fix round of 2869; AL-2671: the link is mailed in both modes, never answered): through the invite route with A's real token, a worker with no login is invited: 201 with the link mailed, no-store and no referrer, and one issued missionary invitation naming the worker's Party; R, who has a login, is refused 409 HAS_LOGIN and nothing is issued (guard: the route was proven against mocks only)", async () => {
       const w = await newWorker("Worker Ibis");
       const email = `r2b1-ibis-${randomUUID()}@example.test`;
       const response = await invite(w.worker, email);
@@ -1004,7 +1029,9 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       expect(response.headers.get("cache-control")).toBe("no-store");
       expect(response.headers.get("referrer-policy")).toBe("no-referrer");
       expect(body.invitation).toMatchObject({ email });
-      expect(String(body.invitePath)).toMatch(/^\/invite\/[^#]+#.+$/);
+      expect(body.delivery).toBe("mailed");
+      expect(body).not.toHaveProperty("invitePath");
+      expect(mailed.filter((one) => one.email === email)).toHaveLength(1);
       expect(
         (
           await db.query(
@@ -1066,7 +1093,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       });
     });
 
-    it("AL-2671 N4 1b fix round R8: with the switch on, the accept route sends the verified name's organization through the data API; on another organization's name the command refuses the invitation (403 INVITATION_INVALID) and nothing is written, and on its own name it accepts (N4 2b: the invitation is made with the switch off, since with it on the route mails the link and answers none)", async () => {
+    it("AL-2671 N4 1b fix round R8: with the switch on, the accept route sends the verified name's organization through the data API; on another organization's name the command refuses the invitation (403 INVITATION_INVALID) and nothing is written, and on its own name it accepts (N4 2b: AL-2671: the invitation is mailed in both modes, and the test reads it from the mail)", async () => {
       const previous = process.env.CORE_SERVE_UNDER_PATHS;
       try {
         const w = await newWorker("Worker Limpkin");

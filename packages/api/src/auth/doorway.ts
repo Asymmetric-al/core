@@ -1,10 +1,11 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
 
 import {
-  readNameGeneration,
-  readNameTenantState,
-  requestOrigin,
-} from "@asym/auth/request-headers";
+  isOrganizationNameRequest,
+  organizationNameRefusalResponse,
+  requestHost,
+} from "@asym/auth/organization-name";
+import { requestOrigin } from "@asym/auth/request-headers";
 import {
   appBasePath,
   isServeUnderPathsEnabled,
@@ -19,11 +20,13 @@ import {
   LANDING_COOKIE,
   refusedView,
   replayedView,
-  surfaceOfBase,
+  surfaceOfRequest,
   type DoorwayContext,
+  type DoorwaySurface,
 } from "./doorway-page";
 import { doorwayProducer } from "./doorway-producers";
 import {
+  CORE_LINK_GENERATION,
   isLinkSecret,
   landingDigest,
   newLandingId,
@@ -34,6 +37,7 @@ import {
 import {
   pressProtectedLink,
   readProtectedLanding,
+  readProtectedLinkOrigin,
 } from "../identity/protected-links";
 
 const CSRF_SECONDS = 30 * 60;
@@ -57,31 +61,23 @@ function sameText(a: string, b: string): boolean {
 }
 
 function paths(selector: string) {
-  const base = appBasePath();
+  const base = isServeUnderPathsEnabled() ? appBasePath() : "";
   return {
     path: `${base}/auth/link/${selector}`,
     recoveryPath: `${base}/forgot-password`,
-    surface: surfaceOfBase(base),
   };
 }
 
-function served(
-  request: Request,
-): { tenantId: string; nameGeneration: number } | null {
-  if (!isServeUnderPathsEnabled()) return null;
-  const name = readNameTenantState(request.headers);
-  if (name.kind !== "valid") return null;
-  const generation = readNameGeneration(request.headers);
-  return generation.kind === "valid"
-    ? { tenantId: name.tenantId, nameGeneration: generation.generation }
-    : null;
+function served(request: Request): DoorwaySurface | null {
+  if (isOrganizationNameRequest(request)) return null;
+  return surfaceOfRequest(request);
 }
 
 type Selector = { params: Promise<{ selector: string }> };
 
 export async function GET(request: Request, route: Selector) {
   const { selector } = await route.params;
-  if (served(request) === null) return new Response(null, { status: 404 });
+  if (served(request) === null) return organizationNameRefusalResponse();
   const { path } = paths(isLinkSecret(selector) ? selector : "invalid");
   const csrf = randomBytes(32).toString("base64url");
   return doorwayResponse(
@@ -103,7 +99,7 @@ export async function GET(request: Request, route: Selector) {
 }
 
 export async function HEAD(request: Request) {
-  if (served(request) === null) return new Response(null, { status: 404 });
+  if (served(request) === null) return organizationNameRefusalResponse();
   return doorwayResponse(null);
 }
 
@@ -134,9 +130,9 @@ function trustedPost(request: Request, form: URLSearchParams): boolean {
 
 export async function POST(request: Request, route: Selector) {
   const { selector } = await route.params;
-  const name = served(request);
-  if (name === null) return new Response(null, { status: 404 });
-  const { path, recoveryPath, surface } = paths(selector);
+  const surface = served(request);
+  if (surface === null) return organizationNameRefusalResponse();
+  const { path, recoveryPath } = paths(selector);
   const form = await readForm(request);
   if (!form || !isLinkSecret(selector) || !trustedPost(request, form))
     return doorwayResponse(refusedView(recoveryPath), { status: 403 });
@@ -149,19 +145,30 @@ export async function POST(request: Request, route: Selector) {
       status: 410,
       cookies: [clearLanding(path)],
     });
-  const contextFor = (landingId: string): DoorwayContext => ({
-    request,
-    selector,
-    path,
-    recoveryPath,
-    tenantId: name.tenantId,
-    nameGeneration: name.nameGeneration,
-    surface,
-    landingId,
-    csrf,
-  });
-
   try {
+    const origin = await readProtectedLinkOrigin(selector);
+    if (
+      !origin ||
+      origin.host !== requestHost(request).toLowerCase() ||
+      origin.surface !== surface
+    )
+      return refused();
+    const name = {
+      tenantId: origin.tenantId,
+      nameGeneration: CORE_LINK_GENERATION,
+    };
+    const contextFor = (landingId: string): DoorwayContext => ({
+      request,
+      selector,
+      path,
+      recoveryPath,
+      tenantId: name.tenantId,
+      nameGeneration: name.nameGeneration,
+      surface,
+      landingId,
+      csrf,
+    });
+
     if (step === "redeem") {
       const verifier = form.get("verifier") ?? "";
       if (!isLinkSecret(verifier))

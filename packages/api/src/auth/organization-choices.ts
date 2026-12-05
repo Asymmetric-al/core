@@ -18,7 +18,6 @@ import {
   listNameAddressChoices,
 } from "@asym/auth/tenant-address-decisions";
 import { readServerNameTenantState } from "@asym/auth/tenant-server";
-import { isServeUnderPathsEnabled } from "@asym/database/app-base-path";
 
 import type { MembershipRole, StaffSubrole } from "@asym/database/types";
 
@@ -62,15 +61,17 @@ function chooserRetryHref(input: {
  * carried, or the organization's home page for anything that is not a
  * signed-in page address of this app.
  */
-function choicePath(next: string | null | undefined): string {
+function choicePath(
+  next: string | null | undefined,
+  onOrganizationName: boolean,
+): string {
   const safe = safeNextParam(next ?? null);
   if (!safe) return "/";
   const url = new URL(safe, "http://localhost");
   const pathname = stripTenantAddress(url.pathname);
   if (
-    isServeUnderPathsEnabled() &&
-    (startsWithOrganizationId(url.pathname) ||
-      startsWithOrganizationId(pathname))
+    startsWithOrganizationId(pathname) ||
+    (onOrganizationName && startsWithOrganizationId(url.pathname))
   ) {
     return "/";
   }
@@ -182,7 +183,7 @@ export async function loadOrganizationChoices(input: {
       });
   const tenantIds = [...new Set(choices.map((choice) => choice.tenantId))];
   const names = signedIn.organizationNames;
-  const path = choicePath(input.next);
+  const path = choicePath(input.next, nameTenantId !== null);
 
   return {
     kind: "ok",

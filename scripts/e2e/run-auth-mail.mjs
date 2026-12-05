@@ -12,6 +12,7 @@
  * to read a stack started with `--workdir` (a scratch copy with its own ports).
  */
 import { spawnSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -36,6 +37,8 @@ const STATUS_NAMES = {
   DB_URL: "E2E_AUTH_MAIL_DB_URL",
 };
 
+const LINK_ISSUER_NAMES = { SECRET_KEY: "SUPABASE_SECRET_KEY" };
+
 const START_HINT =
   "Start the local stack first: `bun run supabase -- start` (see docs/guides/development/getting-started.md).";
 
@@ -46,14 +49,17 @@ export function statusArguments(env = process.env) {
 }
 
 /** The suite's environment from `supabase status -o env` output. Throws, naming no value. */
-export function authMailEnvFromStatus(output) {
+export function authMailEnvFromStatus(output, { linkIssuers = false } = {}) {
+  const names = linkIssuers
+    ? { ...STATUS_NAMES, ...LINK_ISSUER_NAMES }
+    : STATUS_NAMES;
   const reported = {};
   for (const line of String(output).split(/\r?\n/)) {
     const match = /^([A-Z_]+)="?(.*?)"?$/.exec(line.trim());
     if (match) reported[match[1]] = match[2];
   }
 
-  const missing = Object.keys(STATUS_NAMES).filter((name) => !reported[name]);
+  const missing = Object.keys(names).filter((name) => !reported[name]);
   if (missing.length > 0) {
     throw new Error(
       `the local Supabase stack did not report ${missing.join(", ")}. ${START_HINT}`,
@@ -77,8 +83,17 @@ export function authMailEnvFromStatus(output) {
   }
 
   return Object.fromEntries(
-    Object.entries(STATUS_NAMES).map(([from, to]) => [to, reported[from]]),
+    Object.entries(names).map(([from, to]) => [to, reported[from]]),
   );
+}
+
+export function authMailDeliveryEnv(env = process.env) {
+  return {
+    AUTH_MAIL_RESEND_ENCRYPTION_KEY:
+      env.AUTH_MAIL_RESEND_ENCRYPTION_KEY?.trim() ||
+      randomBytes(32).toString("hex"),
+    AUTH_MAIL_MAIL_PORT: env.AUTH_MAIL_MAIL_PORT?.trim() || "3199",
+  };
 }
 
 function main(args) {
@@ -96,7 +111,7 @@ function main(args) {
 
   let suiteEnv;
   try {
-    suiteEnv = authMailEnvFromStatus(status.stdout);
+    suiteEnv = authMailEnvFromStatus(status.stdout, { linkIssuers: true });
   } catch (error) {
     console.error(`error: ${error instanceof Error ? error.message : error}`);
     return 1;
@@ -113,7 +128,7 @@ function main(args) {
     ],
     {
       cwd: repoRoot,
-      env: { ...process.env, ...suiteEnv },
+      env: { ...process.env, ...suiteEnv, ...authMailDeliveryEnv() },
       stdio: "inherit",
       shell: false,
     },

@@ -4,7 +4,10 @@
 CMS and database foundation program (AL-2671; `adopt-tenant-owned-domains`
 tasks 6.1 and 6.2), and amended on 2026-11-30 with pull request 2b
 (registration and invitations; ruling D4) and pull request 2c (change of
-e-mail, ruling D3; issue 2877 items 31 to 53). It describes the code as it is
+e-mail, ruling D3; issue 2877 items 31 to 53), and amended on 2026-12-04 with
+N5 part 2, pull request 1 (AL-2671; tasks 7.3(a) and 7.3(d)): see "Amendment
+of 2026-12-04" below, which replaces decisions 1 to 3 where they differ. It
+describes the code as it is
 and ratifies no product intent. Accepted platform intent is in
 [`docs/adr/`](../../../../docs/adr/README.md); this record carries out
 [ADR 0025](../../../../docs/adr/0025-producer-owned-protected-actions.md) and
@@ -267,6 +270,43 @@ person meets changes: the provider's mail, the browser's sign-up,
     interface. A reviewer of a
     change that touches a login's address looks for the classes above. With
     the switch off the settings keep the read-only address and their sentence.
+
+## Amendment of 2026-12-04: links open only on Core's names
+
+N5 part 2, pull request 1, moves every mailed link from the organization's
+name to Core's own names. Decisions 1 to 3 change as follows; the rest stand.
+
+1. **Host (decision 1).** The doorway, and the recovery, registration and
+   change-of-e-mail requests, serve on Core's names only, in both positions of
+   the serve-under-paths switch. An organization's name answers them `404`,
+   `no-store`, before it reads anything. The doorway's surface is the serving
+   app's (the proxy's role class), not the address prefix, so an unprefixed
+   app with the switch off answers its own surface. The `POST` reads the
+   stored link's organization, Core host and surface
+   (`public.protected_link_origin`) and refuses a request on any other host or
+   surface before it presses. `GET` and `HEAD` still read nothing. The donor
+   proxy no longer forwards a name generation to any of these routes.
+
+2. **Generation (decision 2).** `private.core_surface_hosts` maps each surface
+   to the one Core name that serves it, independent of `site_domains`,
+   `donor_portal_hosts` and every name generation; an operator inserts each
+   environment's rows. `private.protected_link_host` reads only that mapping,
+   and only for Core's link generation, 0, which every new link stores and
+   seals as its generation. The organization is bound by a stored row, never
+   by a name: the website hand-off's entry Site, the one live assignment of
+   the address's person (recovery asked for on Core without an entry Site),
+   the stored invitation, or the signed-in assignment (change of e-mail). A
+   request header, query value or body field never selects it. Registration
+   needs an entry Site. Recovery and registration answer every outcome with
+   the same status and words, which direct the person to their
+   organization's website; the organization's verified sender sends, or
+   nothing is sent.
+
+3. **What ends a link (decision 3).** "Its own name's current generation"
+   becomes "Core's mapped host for its surface and Core's link generation": a
+   link issued under an organization's name generation is no longer live. The
+   rest of decision 3 (replacement, epoch, expiry, single use, constant-time
+   digests, the one-statement press) is unchanged.
 
 ## Consequences
 

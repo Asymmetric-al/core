@@ -7,6 +7,8 @@ import {
 } from "@asym/database/session-cookie";
 import { NextResponse, type NextRequest } from "next/server";
 
+import { isCoreName } from "./core-names";
+
 interface Rpc {
   rpc(
     name: "check_staff_session",
@@ -61,30 +63,7 @@ export async function readStaffSession(
 }
 
 export function isCoreSessionHost(host: string): boolean {
-  try {
-    const address = new URL("https://" + host);
-    if (
-      address.host !== host.toLowerCase() ||
-      address.username ||
-      address.password
-    )
-      return false;
-    return (
-      isLoopbackHost(host) ||
-      ["asymmetric.al", "asymmetrical.org"].some(
-        (suffix) =>
-          address.hostname === suffix ||
-          address.hostname.endsWith("." + suffix),
-      ) ||
-      [
-        process.env.VERCEL_URL,
-        process.env.VERCEL_BRANCH_URL,
-        process.env.VERCEL_PROJECT_PRODUCTION_URL,
-      ].some((value) => value && value.toLowerCase() === address.host)
-    );
-  } catch {
-    return false;
-  }
+  return isCoreName(host, process.env);
 }
 
 const expiryRedirects = new WeakSet<Response>();

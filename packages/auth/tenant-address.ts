@@ -122,9 +122,9 @@ export function refusesAddressOnName(
 function pageAddressOf(
   pathname: string,
 ): { prefix: string; innerPathname: string } | null {
-  return isServeUnderPathsEnabled()
-    ? parseSubRoleAddress(pathname)
-    : parseTenantAddress(pathname);
+  const address = parseTenantAddress(pathname);
+  if (address || !isServeUnderPathsEnabled()) return address;
+  return parseSubRoleAddress(pathname);
 }
 
 export function stripTenantAddress(pathname: string): string {

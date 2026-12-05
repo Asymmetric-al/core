@@ -1,7 +1,6 @@
 "use client";
 
 import { useRoutePathname } from "@asym/auth/tenant-navigation";
-import { isServeUnderPathsEnabled } from "@asym/database/document-reload";
 import { ownApiFetch } from "@asym/database/own-api";
 import { useMC } from "@asym/lib/mission-control/context";
 import {
@@ -55,7 +54,7 @@ import {
   SelectValue,
 } from "@asym/ui/components/shadcn/select";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, Copy, UserPlus } from "lucide-react";
+import { UserPlus } from "lucide-react";
 import {
   useCallback,
   useEffect,
@@ -77,8 +76,6 @@ import {
   type StaffAccount,
   type StaffSubroleValue,
 } from "./staff-directory";
-
-import { formatInvitationAddress } from "@/features/mission-control/invitations/invitation-address";
 
 function isStaffSubrole(
   value: string | null | undefined,
@@ -107,8 +104,7 @@ type CreatedInviteBanner = {
   role: "staff" | "missionary";
   staffRole: string | null;
   isTenantAdmin: boolean;
-  invitePath: string | null;
-  delivery: "mailed" | "not-mailed" | null;
+  delivery: "mailed" | "not-mailed";
   expiresAt: string;
 };
 
@@ -590,8 +586,6 @@ function MembersDirectory({
   );
 }
 
-export { formatInvitationAddress };
-
 function InviteMemberDialog({
   open,
   onOpenChange,
@@ -606,7 +600,6 @@ function InviteMemberDialog({
   const subroleId = useId();
   const adminId = useId();
   const reasonId = useId();
-  const linkId = useId();
 
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<"staff" | "missionary">("staff");
@@ -616,7 +609,6 @@ function InviteMemberDialog({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [created, setCreated] = useState<CreatedInviteBanner | null>(null);
-  const [copied, setCopied] = useState(false);
   const pathname = useRoutePathname();
   const initialPathnameRef = useRef(pathname);
   const requestIdRef = useRef(0);
@@ -631,7 +623,6 @@ function InviteMemberDialog({
     setSubmitting(false);
     setError(null);
     setCreated(null);
-    setCopied(false);
   }, []);
 
   useEffect(() => {
@@ -684,7 +675,6 @@ function InviteMemberDialog({
       if (requestIdRef.current !== requestId) return;
       const payload = (await response.json().catch(() => ({}))) as {
         error?: string;
-        invitePath?: string;
         delivery?: "mailed" | "not-mailed";
         invitation?: {
           expires_at: string;
@@ -694,11 +684,7 @@ function InviteMemberDialog({
         };
       };
       if (requestIdRef.current !== requestId) return;
-      if (
-        !response.ok ||
-        (!payload.invitePath && !payload.delivery) ||
-        !payload.invitation
-      ) {
+      if (!response.ok || !payload.delivery || !payload.invitation) {
         setError(payload.error || "Could not create invitation.");
         return;
       }
@@ -707,8 +693,7 @@ function InviteMemberDialog({
         role: payload.invitation.role,
         staffRole: payload.invitation.staff_role,
         isTenantAdmin: payload.invitation.is_tenant_admin,
-        invitePath: payload.invitePath ?? null,
-        delivery: payload.delivery ?? null,
+        delivery: payload.delivery,
         expiresAt: payload.invitation.expires_at,
       });
       onInvited();
@@ -723,32 +708,6 @@ function InviteMemberDialog({
     }
   };
 
-  const invitationAddress = created?.invitePath
-    ? formatInvitationAddress(
-        { role: created.role, invitePath: created.invitePath },
-        typeof window !== "undefined" ? window.location.origin : "",
-      )
-    : "";
-
-  const isMissionaryInvitation = created?.role === "missionary";
-  const isMissionaryPathOnly =
-    isMissionaryInvitation && !isServeUnderPathsEnabled();
-  const invitationLabel = isMissionaryInvitation
-    ? isMissionaryPathOnly
-      ? "Missionary workspace invitation path"
-      : "Missionary workspace invitation link"
-    : "Invitation link";
-
-  const handleCopy = async () => {
-    if (!created || !invitationAddress) return;
-    try {
-      await navigator.clipboard.writeText(invitationAddress);
-      setCopied(true);
-    } catch {
-      setCopied(false);
-    }
-  };
-
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent>
@@ -758,34 +717,26 @@ function InviteMemberDialog({
               ? "Invitation sent"
               : created?.delivery === "not-mailed"
                 ? "Invitation not sent"
-                : created
-                  ? "Invitation link created"
-                  : "Invite member"}
+                : "Invite member"}
           </DialogTitle>
           <DialogDescription>
             {created?.delivery === "mailed"
               ? "The invited person accepts from the email, on the organization’s own address."
               : created?.delivery === "not-mailed"
                 ? "No email was sent."
-                : created
-                  ? "Share this one-time link with the invited person. It is shown once."
-                  : isServeUnderPathsEnabled()
-                    ? "Invite a staff member or missionary. We’ll email them a link to accept."
-                    : "Invite a staff member or missionary who already has a Core account."}
+                : "Invite a staff member or missionary. We’ll email them a link to accept."}
           </DialogDescription>
         </DialogHeader>
 
-        {isServeUnderPathsEnabled() ? (
-          <p
-            role="status"
-            className={created?.delivery === "mailed" ? "text-sm" : "sr-only"}
-          >
-            {created?.delivery === "mailed"
-              ? `We’ve emailed ${created.email} a link to accept the invitation. It works once, until the invitation expires.`
-              : ""}
-          </p>
-        ) : null}
-        {created?.delivery ? (
+        <p
+          role="status"
+          className={created?.delivery === "mailed" ? "text-sm" : "sr-only"}
+        >
+          {created?.delivery === "mailed"
+            ? `We’ve emailed ${created.email} a link to accept the invitation. It works once, until the invitation expires.`
+            : ""}
+        </p>
+        {created ? (
           <div className="flex flex-col gap-4">
             {created.delivery === "mailed" ? null : (
               <Alert variant="destructive" role="alert">
@@ -796,55 +747,6 @@ function InviteMemberDialog({
                 </AlertDescription>
               </Alert>
             )}
-            <DialogFooter>
-              <Button type="button" onClick={() => handleOpenChange(false)}>
-                Done
-              </Button>
-            </DialogFooter>
-          </div>
-        ) : created ? (
-          <div className="flex flex-col gap-4">
-            <Alert role="status">
-              <AlertTitle>Shown once</AlertTitle>
-              <AlertDescription>
-                No email was sent. Copy this link now; it cannot be shown again.
-              </AlertDescription>
-            </Alert>
-            <div data-sentry-block="" className="flex flex-col gap-1.5">
-              <Label htmlFor={linkId}>{invitationLabel}</Label>
-              <div className="flex gap-2">
-                <Input
-                  id={linkId}
-                  readOnly
-                  autoComplete="off"
-                  data-sentry-mask="true"
-                  value={invitationAddress}
-                  aria-label={invitationLabel}
-                />
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => void handleCopy()}
-                >
-                  {copied ? (
-                    <Check aria-hidden="true" className="size-4" />
-                  ) : (
-                    <Copy aria-hidden="true" className="size-4" />
-                  )}
-                  {copied
-                    ? "Copied"
-                    : isMissionaryPathOnly
-                      ? "Copy path"
-                      : "Copy link"}
-                </Button>
-              </div>
-              {isMissionaryPathOnly ? (
-                <p className="text-xs text-muted-foreground">
-                  Open this path on your missionary workspace address. Opening
-                  it on Mission Control will land in the wrong app.
-                </p>
-              ) : null}
-            </div>
             <DialogFooter>
               <Button type="button" onClick={() => handleOpenChange(false)}>
                 Done

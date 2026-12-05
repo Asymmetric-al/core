@@ -19,6 +19,14 @@ type StoredRow = {
   seal_version: unknown;
 };
 
+export const CORE = 0;
+export type Surface = "staff" | "missionary" | "donor_account";
+const DEFAULT_CORE_HOSTS: Record<Surface, string> = {
+  staff: "app.asymmetric.al",
+  missionary: "field.asymmetric.al",
+  donor_account: "give.asymmetric.al",
+};
+
 export const digest = (text: string) =>
   createHash("sha256").update(text).digest();
 export const newSelector = () => randomBytes(32).toString("base64url");
@@ -59,6 +67,12 @@ export function protectedLinkFixtures(adminUrl: string, label: string) {
   const windowKeys = new Set<string>();
   const leaseAccounts = new Set<string>();
   const g = { A: 0, A2: 0, B: 0, C: 0, claimed: 0 };
+  const core: Record<Surface, string> = { ...DEFAULT_CORE_HOSTS };
+  const sites: Record<string, string> = {
+    [tenantA]: randomUUID(),
+    [tenantB]: randomUUID(),
+    [tenantC]: randomUUID(),
+  };
 
   async function name(
     host: string,
@@ -119,6 +133,15 @@ export function protectedLinkFixtures(adminUrl: string, label: string) {
 
   const staff = async (tenant = tenantA) => member(await login(), tenant);
 
+  async function assignmentOf(who: Login, tenant = tenantA): Promise<string> {
+    const { rows } = await admin.query(
+      `select id from authz.memberships where user_id = $1 and tenant_id = $2
+        order by is_active desc, created_at desc limit 1`,
+      [who.user, tenant],
+    );
+    return (rows[0]?.id as string | undefined) ?? randomUUID();
+  }
+
   async function asService<T>(run: (c: pg.Client) => Promise<T>) {
     const c = new pg.Client({ connectionString: adminUrl });
     await c.connect();
@@ -146,7 +169,9 @@ export function protectedLinkFixtures(adminUrl: string, label: string) {
   async function issue(
     who: Login,
     options: {
-      generation?: number;
+      tenant?: string;
+      site?: string;
+      membership?: string;
       surface?: string;
       kind?: string;
       lifetime?: number;
@@ -159,10 +184,13 @@ export function protectedLinkFixtures(adminUrl: string, label: string) {
       verifier: randomBytes(32),
       surface,
     };
+    const anchored = options.membership !== undefined;
     const answer = await call(
-      "select public.issue_protected_link($1, $2, $3, $4, $5, $6, $7, $8, $9) as r",
+      `select public.${anchored ? "issue_membership_protected_link" : "issue_site_protected_link"}($1, $2, $3, $4, $5, $6, $7, $8, $9) as r`,
       [
-        options.generation ?? g.A,
+        anchored
+          ? options.membership
+          : (options.site ?? sites[options.tenant ?? tenantA]),
         surface,
         options.kind ?? "recovery",
         who.user,
@@ -246,7 +274,7 @@ export function protectedLinkFixtures(adminUrl: string, label: string) {
         link.selector,
         options.surface ?? link.surface,
         digest(`v:${(options.verifier ?? link.verifier).toString("hex")}`),
-        options.generation ?? g.A,
+        options.generation ?? CORE,
         options.existing ?? null,
         fresh,
         options.sealed ?? null,
@@ -257,8 +285,7 @@ export function protectedLinkFixtures(adminUrl: string, label: string) {
     who: Login,
     invitationSelector: string,
     options: {
-      generation?: number;
-      surface?: "staff" | "missionary" | "donor_account";
+      surface?: Surface;
       lifetime?: number;
       email?: string;
       recipient?: string | null;
@@ -271,9 +298,8 @@ export function protectedLinkFixtures(adminUrl: string, label: string) {
       surface,
     };
     const answer = await call(
-      "select public.issue_invitation_link($1, $2, $3, $4, $5, $6, $7, $8, $9) as r",
+      "select public.issue_invitation_link($1, $2, $3, $4, $5, $6, $7, $8) as r",
       [
-        options.generation ?? g.A,
         surface,
         options.recipient === undefined ? who.user : options.recipient,
         options.email ?? who.email,
@@ -291,7 +317,8 @@ export function protectedLinkFixtures(adminUrl: string, label: string) {
     who: Login,
     newEmail: string,
     options: {
-      generation?: number;
+      tenant?: string;
+      membership?: string;
       surface?: string;
       lifetime?: number;
       current?: string;
@@ -320,7 +347,7 @@ export function protectedLinkFixtures(adminUrl: string, label: string) {
       surface,
     };
     const params = [
-      options.generation ?? g.A,
+      options.membership ?? (await assignmentOf(who, options.tenant)),
       surface,
       who.user,
       options.current ?? who.email,
@@ -347,7 +374,7 @@ export function protectedLinkFixtures(adminUrl: string, label: string) {
     mine: Buffer,
     kind: "address_change_current" | "address_change_new",
     who: Login,
-    generation = g.A,
+    generation = CORE,
   ) =>
     call("select public.record_address_change($1, $2, $3, $4, $5, $6) as r", [
       link.selector,
@@ -372,7 +399,7 @@ export function protectedLinkFixtures(adminUrl: string, label: string) {
         link.selector,
         link.surface,
         mine,
-        g.A,
+        CORE,
         kind,
         who.user,
         request,
@@ -380,25 +407,30 @@ export function protectedLinkFixtures(adminUrl: string, label: string) {
       ],
     );
 
-  const admit = (generation: number, email: string) =>
+  const admit = (
+    tenant: string,
+    email: string,
+    surface: Surface = "staff",
+    kind = "recovery",
+  ) =>
     asService(
       async (c) =>
         (
-          await c.query("select public.admit_recovery_recipient($1, $2) as r", [
-            generation,
-            email,
-          ])
+          await c.query(
+            "select public.admit_site_link_recipient($1, $2, $3, $4) as r",
+            [sites[tenant] ?? randomUUID(), surface, kind, email],
+          )
         ).rows[0].r as boolean,
     );
 
   async function redeemedAndSealed(who: Login) {
     const link = await issue(who);
     const mine = landing();
-    expect(await redeem(link, g.A, mine)).toMatchObject({
+    expect(await redeem(link, CORE, mine)).toMatchObject({
       status: "redeemed",
     });
     const resealed = randomBytes(70);
-    expect(await seal(link, mine, g.A, [resealed])).toEqual({
+    expect(await seal(link, mine, CORE, [resealed])).toEqual({
       status: "sealed",
     });
     return { link, mine, resealed };
@@ -485,6 +517,27 @@ export function protectedLinkFixtures(adminUrl: string, label: string) {
       true,
     );
     g.claimed = await name(hostClaimed, tenantA, ["staff"], "claimed", false);
+    for (const [tenant, site] of Object.entries(sites)) {
+      await admin.query(
+        "insert into public.sites (id, tenant_id, name) values ($1, $2, $3)",
+        [site, tenant, `${label} entry`],
+      );
+      await admin.query(
+        `insert into public.site_domains (host, tenant_id, site_id, surfaces, expected_project, control_proved_at,
+                                          attached_at, routing_proved_at, https_proved_at, sign_in_ready_at, activation_proved_at)
+         values ($1, $2, $3, array['website'], 'donor', now(), now(), now(), now(), now(), now())`,
+        [`${label}-w-${tenant.slice(0, 8)}.example.test`, tenant, site],
+      );
+    }
+    for (const [surface, host] of Object.entries(DEFAULT_CORE_HOSTS))
+      await admin.query(
+        "insert into private.core_surface_hosts (surface, host) values ($1, $2) on conflict (surface) do nothing",
+        [surface, host],
+      );
+    const mapped = await admin.query(
+      "select surface, host from private.core_surface_hosts",
+    );
+    for (const row of mapped.rows) core[row.surface as Surface] = row.host;
   }
 
   async function teardown() {
@@ -525,6 +578,10 @@ export function protectedLinkFixtures(adminUrl: string, label: string) {
         "delete from public.site_domains where tenant_id = any($1::uuid[])",
         [tenants],
       );
+      await admin.query(
+        "delete from public.sites where tenant_id = any($1::uuid[])",
+        [tenants],
+      );
       await admin.query("delete from auth.users where id = any($1::uuid[])", [
         users,
       ]);
@@ -554,6 +611,9 @@ export function protectedLinkFixtures(adminUrl: string, label: string) {
     hostClaimed,
     users,
     g,
+    core,
+    sites,
+    assignmentOf,
     name,
     login,
     member,

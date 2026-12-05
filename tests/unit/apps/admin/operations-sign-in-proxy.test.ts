@@ -263,10 +263,12 @@ describe("on: an operations address admits sign-in, and nothing else, unstamped"
       ),
       "forwarded elsewhere",
     );
-    expectRefused(
-      await proxy(onRequest("/login", { host: "unlisted.test" })),
-      "unlisted host",
+    const unlisted = await proxy(
+      onRequest("/login", { host: "unlisted.test" }),
     );
+    expect(unlisted.status).toBe(404);
+    expect(unlisted.headers.get("cache-control")).toBe("no-store");
+    expect(state.getUserCalls).toBe(0);
   });
 
   it("still answers the staff project's explicit exempt list there (guard)", async () => {
@@ -282,7 +284,7 @@ describe("on: an operations address admits sign-in, and nothing else, unstamped"
     );
   });
 
-  it("leaves a request with a front header to the front's admission, as today (guard)", async () => {
+  it("refuses a stamp that names an organization's origin, with no lookup (N5 part 2, AL-2671)", async () => {
     const origin = "https://a.test";
     const stamp = await signFrontStamp(
       origin,
@@ -294,7 +296,7 @@ describe("on: an operations address admits sign-in, and nothing else, unstamped"
         headers: { "x-asym-front-origin": origin, "x-asym-front-stamp": stamp },
       }),
     );
-    expect(state.lookups).toBe(1);
+    expect(state.lookups).toBe(0);
     expect(response.status).toBe(404);
   });
 });

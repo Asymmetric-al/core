@@ -1,6 +1,7 @@
-import { buttonVariants } from "@asym/ui/components/shadcn/button";
 import { Empty, EmptyHeader } from "@asym/ui/components/shadcn/empty";
-import Link from "next/link";
+import { Suspense } from "react";
+
+import { NotFoundPortalLink } from "../website-portal-link";
 
 export default function PublicPageNotFound() {
   return (
@@ -14,11 +15,9 @@ export default function PublicPageNotFound() {
             This page may have moved or may no longer be available.
           </p>
         </EmptyHeader>
-        <div className="flex flex-wrap justify-center gap-2">
-          <Link href="/donor-dashboard" className={buttonVariants()}>
-            Go to the donor portal
-          </Link>
-        </div>
+        <Suspense fallback={null}>
+          <NotFoundPortalLink />
+        </Suspense>
       </Empty>
     </div>
   );

@@ -1,109 +1,106 @@
 import { expect, test } from "@playwright/test";
 
 import {
+  AUTH_MAIL_TENANT_ID,
   deleteUser,
   findUserIdByEmail,
   passwordSignInStatus,
   readAuthMailEnv,
   uniqueTestEmail,
-  waitForAuthEmailLink,
   waitForHydratedForm,
-  warmUpAuthMailer,
   warmUpRoutes,
 } from "./helpers/auth-mail";
+import {
+  coreMailFor,
+  entrySiteOf,
+  pressCoreLink,
+} from "./helpers/auth-mail-core";
 
 /**
- * WP1.4 acceptance, on the local stack: a new address registers, receives
- * the confirmation and lands signed in on the host it registered on, shown on
- * two hosts of the donor portal (the one app with open registration). Runs
- * under `playwright.auth-mail.config.ts`; skipped anywhere else.
+ * WP1.4 acceptance, AL-2671, on the local stack with the switch off: a new
+ * address arrives from the organization's website, registers with its address
+ * alone, receives the organization's mail with Core's link, and lands signed
+ * in on the donor portal after choosing a password. Registration is open in
+ * the donor portal only. Runs under `playwright.auth-mail.config.ts`; skipped
+ * anywhere else.
  */
 
 const env = readAuthMailEnv();
+const mail = coreMailFor(env, () => [AUTH_MAIL_TENANT_ID]);
 
 test.beforeAll(async () => {
   const { project } = test.info();
   if (env && project.name === "auth-mail-donor" && project.use.baseURL) {
-    await warmUpAuthMailer(env);
-    await warmUpRoutes(project.use.baseURL, [
-      "/register",
-      "/auth/callback",
-      "/donor-dashboard",
-    ]);
+    await warmUpRoutes(project.use.baseURL, ["/register", "/donor-dashboard"]);
   }
 });
 
-// The server listens on 127.0.0.1; localhost reaches the same server under a
-// different host, with its own cookies.
-const HOSTS = ["localhost", "127.0.0.1"] as const;
+const authCookie = (cookies: Array<{ name: string }>) =>
+  cookies.some((cookie) => /^sb-.+-auth-token(\.\d+)?$/.test(cookie.name));
 
-for (const host of HOSTS) {
-  test(`a new address confirms by email and lands signed in on ${host}`, async ({
-    browser,
-  }, testInfo) => {
-    test.skip(
-      testInfo.project.name !== "auth-mail-donor",
-      "Registration is open in the donor portal only.",
-    );
-    test.skip(!env, "Needs a local Supabase stack and its mail catcher.");
-    if (!env) return;
+test("a new address registers only after arriving from the organization's website, by Core's mailed link, and lands signed in", async ({
+  browser,
+}, testInfo) => {
+  test.skip(
+    testInfo.project.name !== "auth-mail-donor",
+    "Registration is open in the donor portal only.",
+  );
+  test.skip(!env, "Needs a local Supabase stack.");
+  if (!env) return;
+  const baseURL = testInfo.project.use.baseURL;
+  if (!baseURL) throw new Error("The donor project has no base URL.");
+  const origin = new URL(baseURL).origin;
 
-    const projectBase = testInfo.project.use.baseURL;
-    if (!projectBase) throw new Error("The donor project has no base URL.");
-    const base = new URL(projectBase);
-    base.hostname = host;
-    const origin = base.origin;
-    const otherOrigin = new URL(projectBase);
-    otherOrigin.hostname = host === "localhost" ? "127.0.0.1" : "localhost";
+  const email = uniqueTestEmail("wp1-4-signup");
+  const password = "confirm me phrase";
+  const siteId = await entrySiteOf(env, AUTH_MAIL_TENANT_ID);
+  const asking = await browser.newContext({ baseURL: origin });
+  const pressing = await browser.newContext({ baseURL: origin });
 
-    const email = uniqueTestEmail(`wp1-4-signup-${host.replace(/\W/g, "-")}`);
-    const password = "confirm me phrase";
-    const context = await browser.newContext({ baseURL: origin });
-    const page = await context.newPage();
-
-    try {
+  try {
+    const page = await asking.newPage();
+    const register = async () => {
       await page.goto("/register");
       await waitForHydratedForm(page);
-      await page.getByLabel("First name").fill("Wp");
-      await page.getByLabel("Last name").fill("Confirm");
+      await expect(page.locator('input[type="password"]')).toHaveCount(0);
       await page.getByLabel("Email").fill(email);
-      await page.getByLabel("Password", { exact: true }).fill(password);
       await page.getByRole("button", { name: "Create account" }).click();
       await expect(
-        page
-          .getByRole("status")
-          .filter({ hasText: `we’ve sent a link to ${email}` }),
+        page.getByText(`If ${email} can register here, we’ve sent it a link`),
       ).toBeVisible();
+    };
+    await register();
+    await page.goto(`/auth/hand-off?site=${siteId}&to=login`);
+    await expect(page).toHaveURL(`${origin}/login`);
+    await register();
+    expect(authCookie(await asking.cookies(origin))).toBe(false);
+    expect(await passwordSignInStatus(env, email, password)).toBe(400);
 
-      // Confirmation is required: no session yet, and no password sign-in.
-      await expect(page).toHaveURL(`${origin}/register`);
-      expect(await passwordSignInStatus(env, email, password)).toBe(400);
+    const sent = await mail.link(email);
+    expect(sent.subject).toBe("Finish creating your account");
+    expect(new URL(sent.link).origin).toBe(origin);
 
-      // The email returns to the callback on the host the person registered on.
-      const link = await waitForAuthEmailLink(env, {
-        to: email,
-        subject: /confirm/i,
-      });
-      expect(link.searchParams.get("type")).toBe("signup");
-      expect(link.searchParams.get("redirect_to")).toBe(
-        `${origin}/auth/callback`,
-      );
+    const press = await pressing.newPage();
+    expect(await pressCoreLink(press, sent.link, sent.path)).toBe(200);
+    await expect(
+      press.getByRole("heading", { name: "Finish creating your account" }),
+    ).toBeVisible();
+    await press.getByLabel("Password").fill(password);
+    await press.getByRole("button", { name: "Create account" }).click();
+    await expect(press).toHaveURL(`${origin}/donor-dashboard`);
+    expect(authCookie(await pressing.cookies(origin))).toBe(true);
+    expect(await passwordSignInStatus(env, email, password)).toBe(200);
 
-      await page.goto(link.toString());
-      await expect(page).toHaveURL(`${origin}/donor-dashboard`);
-
-      // Signed in on this host; the other host holds no session.
-      const authCookie = (cookies: Array<{ name: string }>) =>
-        cookies.some((cookie) =>
-          /^sb-.+-auth-token(\.\d+)?$/.test(cookie.name),
-        );
-      expect(authCookie(await context.cookies(origin))).toBe(true);
-      expect(authCookie(await context.cookies(otherOrigin.origin))).toBe(false);
-      expect(await passwordSignInStatus(env, email, password)).toBe(200);
-    } finally {
-      await context.close();
-      const userId = await findUserIdByEmail(env, email);
-      if (userId) await deleteUser(env, userId);
-    }
-  });
-}
+    const replay = await asking.newPage();
+    expect(await pressCoreLink(replay, sent.link, sent.path)).toBe(409);
+    expect(
+      mail.stub().sent.filter((one) => one.body.to[0] === email),
+      "the request without the website's hand-off mailed nothing",
+    ).toHaveLength(1);
+  } finally {
+    await asking.close();
+    await pressing.close();
+    const userId = await findUserIdByEmail(env, email);
+    if (userId) await deleteUser(env, userId);
+  }
+});

@@ -13,8 +13,8 @@ import {
 import pg from "pg";
 
 import {
-  createDonorLogin,
   createGivingWorld,
+  GUEST_GIVING_PORTS,
   givingCounts,
   givingReadback,
   JOURNEY_INTERNAL_FUND_NOTE,
@@ -22,10 +22,8 @@ import {
   journeyAccounts,
   origin,
   paymentIntentsOn,
-  removeDonorLogin,
   removeGivingWorld,
   removeLeftWorlds,
-  signInOnHome,
   stubStripeAtTheNetwork,
   type GivingAccounts,
   type GivingWorld,
@@ -45,8 +43,6 @@ const WORDS = {
   received: "Your gift was received.",
   alreadyReceived:
     "A gift with these details was already received, so nothing was charged this time. Choose Give again to make another gift.",
-  signInUnconfirmed:
-    "Your sign-in has ended, and we could not confirm what happened to your payment. Check your card or bank statement before you sign in again to give.",
   claim: "Verify your email to claim your giving history.",
   lostConnection:
     "We lost the connection before we could confirm your payment. Reload this page to see whether your gift went through before you try again.",
@@ -314,6 +310,31 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
     await page.keyboard.press("Tab");
     await expect(page.getByLabel("Last name")).toBeFocused();
     await expectNoSeriousAxeViolations(page);
+  });
+
+  test("the website's Donor Portal hands off to Core's donor name for the name's entry Site, the page links to no path the name refuses, and the hand-off takes a signed-out visitor to Core's sign-in (AL-2671 N5 part 2 PR 1, invariant 4)", async ({
+    page,
+  }) => {
+    const core = `http://localhost:${GUEST_GIVING_PORTS.donor}`;
+    await page.goto(
+      checkoutUrl(world.hosts.siteA, `fund_id=${world.funds.A1}&amount=25`),
+    );
+    const portal = page.getByRole("link", { name: "Donor Portal" });
+    await expect(portal).toHaveAttribute(
+      "href",
+      `${core}/auth/hand-off?site=${world.sites.siteA}&to=portal`,
+    );
+    await expect(
+      page.getByRole("link", { name: "Give signed in" }),
+    ).toHaveCount(0);
+    await expect(
+      page.locator(
+        'a[href^="/login"], a[href^="/register"], a[href^="/donor-dashboard"], a[href^="/auth"]',
+      ),
+    ).toHaveCount(0);
+    await portal.click();
+    await expect(page).toHaveURL(new RegExp(`^${core}/login(?:[?]|$)`));
+    await expect(page.getByRole("heading", { name: "Sign In" })).toBeVisible();
   });
 
   test("item 48: before Give the page names the recipient the server admitted: a worker's public name, an active public fund's name without internal notes, the general line for an unpublished worker or unsafe fund name, and unavailable with no name for hidden/closed/fee-cover funds", async ({
@@ -768,51 +789,37 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
     await expect(page.getByText(WORDS.claim)).toHaveCount(0);
   });
 
-  test("a hand-off from a website to the home is the account surface, and its sign-in keeps the gift", async ({
+  test("the website offers no signed-in giving, and the website's gift opened on the organization's home finds the account surface closed: no sign-in, no e-mail field and no payment, and sign-in on the home answers 404 with no session (AL-2671 N5 part 2 PR 1; PR 2 carries the gift through Core's sign-in)", async ({
     page,
   }) => {
+    const query = `fund_id=${world.funds.A1}&amount=29`;
+    await page.goto(checkoutUrl(world.hosts.siteA, query));
+    await expect(page.getByLabel("Email")).toBeVisible();
+    await expect(
+      page.getByRole("link", { name: "Give signed in" }),
+    ).toHaveCount(0);
+    const posts = donatePosts(page);
     await page.goto(
-      checkoutUrl(world.hosts.siteA, `fund_id=${world.funds.A1}&amount=29`),
+      checkoutUrl(
+        world.hosts.homeA,
+        `${query}&coverFees=0&sourceSiteId=${world.sites.siteA}`,
+      ),
     );
-    const handOff = page.getByRole("link", { name: "Give signed in" });
-    await expect(handOff).toBeVisible();
-    const target = new URL((await handOff.getAttribute("href"))!);
-    expect(target.host).toBe(world.hosts.homeA);
-    expect(target.searchParams.get("sourceSiteId")).toBe(world.sites.siteA);
-    const reads: Array<Record<string, unknown>> = [];
-    page.on("request", (request) => {
-      const url = new URL(request.url());
-      if (
-        url.pathname === "/api/checkout/config" &&
-        url.hostname === world.hosts.homeA
-      )
-        reads.push(JSON.parse(request.postData() ?? "{}"));
-    });
-    await page.goto(
-      `${origin(world.hosts.homeA)}${target.pathname}${target.search}`,
-    );
-    const signIn = page.getByRole("link", {
-      name: "Sign in to give from your account",
-    });
-    await expect(signIn).toBeVisible();
+    await expect(page.getByText(WORDS.configUnavailable)).toBeVisible();
+    await expect(
+      page.getByRole("link", { name: "Sign in to give from your account" }),
+    ).toHaveCount(0);
     await expect(page.getByLabel("Email")).toHaveCount(0);
-    const next = new URL(
-      (await signIn.getAttribute("href"))!,
-      origin(world.hosts.homeA),
-    ).searchParams.get("next")!;
+    expect(posts).toEqual([]);
+    expect((await stubLog(page)).confirms).toEqual([]);
+    const signIn = await page.goto(`${origin(world.hosts.homeA)}/login`);
+    expect(signIn?.status()).toBe(404);
+    expect(await signIn?.headerValue("cache-control")).toBe("no-store");
     expect(
-      Object.fromEntries(new URL(next, origin(world.hosts.homeA)).searchParams),
-    ).toEqual({
-      fund_id: world.funds.A1,
-      amount: "29.00",
-      coverFees: "0",
-      sourceSiteId: world.sites.siteA,
-    });
-    await expect.poll(() => reads.length).toBeGreaterThan(0);
-    expect(reads[0]).toMatchObject({
-      surface: "donor_account",
-      sourceSiteId: world.sites.siteA,
-    });
+      ((await signIn?.headersArray()) ?? []).filter(
+        (h) => h.name.toLowerCase() === "set-cookie",
+      ),
+    ).toEqual([]);
   });
 
   test("a gift that completed in a closed tab, then this gift again in a new tab: the page says a gift with these details was already received, and Give again makes a second gift under a second key with a second payment", async ({
@@ -921,246 +928,6 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
     const held = page.getByRole("status").filter({ hasText: WORDS.received });
     await expect(held).toBeInViewport();
     await expect(held).toBeFocused();
-  });
-
-  test("a gift's key held from a closed tab and no payment in this one: a 401 says we could not confirm and offers sign-in only", async ({
-    page,
-  }) => {
-    const email = `held-401-${Date.now()}@example.test`;
-    const password = `Journey-${Date.now()}-pass!`;
-    const login = await createDonorLogin(email, password);
-    try {
-      await answerIntake(page, world.accounts.A1, {
-        status: 401,
-        error: "sign_in_required",
-      });
-      await signInOnHome(page, world.hosts.homeA, email, password);
-      const url = checkoutUrl(
-        world.hosts.homeA,
-        `fund_id=${world.funds.A1}&amount=33`,
-      );
-      const first = await page.context().newPage();
-      await planStripe(first, { confirms: [LOST] }, true);
-      const firstPosts = donatePosts(first);
-      await first.goto(url);
-      await expect(first.getByText(`Giving as ${email}`)).toBeVisible();
-      await waitForChallenge(first);
-      await first.getByRole("button", { name: /^Give \$/ }).click();
-      await expect(first.getByText(WORDS.lostConnection)).toBeVisible();
-      await first.close();
-      const posts = donatePosts(page);
-      await page.goto(url);
-      await expect(page.getByText(`Giving as ${email}`)).toBeVisible();
-      await expect(
-        page.getByRole("button", { name: "Give as a guest instead" }),
-      ).toBeVisible();
-      await waitForChallenge(page);
-      await page.getByRole("button", { name: /^Give \$/ }).click();
-      await expect(page.getByText(WORDS.signInUnconfirmed)).toBeVisible();
-      await expect(
-        page.getByRole("link", { name: "Sign in again" }),
-      ).toBeVisible();
-      await expect(page.getByText("Give as a guest instead")).toHaveCount(0);
-      await expect(page.getByText(/wasn't charged/)).toHaveCount(0);
-      expect(posts[0]?.key).toBe(firstPosts[0]?.key);
-    } finally {
-      await removeDonorLogin(login);
-    }
-  });
-
-  test("a signed-in gift on the home confirms with the e-mail the page shows, and is received", async ({
-    page,
-  }) => {
-    const email = `signed-in-${Date.now()}@example.test`;
-    const password = `Journey-${Date.now()}-pass!`;
-    const login = await createDonorLogin(email, password);
-    try {
-      await answerIntake(page, world.accounts.A1);
-      const posts = donatePosts(page);
-      await signInOnHome(page, world.hosts.homeA, email, password);
-      await page.goto(
-        checkoutUrl(world.hosts.homeA, `fund_id=${world.funds.A1}&amount=31`),
-      );
-      await expect(page.getByText(`Giving as ${email}`)).toBeVisible();
-      await waitForChallenge(page);
-      await page.getByRole("button", { name: /^Give \$/ }).click();
-      await expect(page.getByText(WORDS.received)).toBeVisible();
-      expect(posts[0]).toMatchObject({ mode: "signed_in", contact: { email } });
-      const log = await stubLog(page);
-      expect(log.refused).toEqual([]);
-    } finally {
-      await removeDonorLogin(login);
-    }
-  });
-
-  test("item 61: a signed-in repeat gift is asked about on the page; Escape takes no payment and lets the key go; Give again with the same key and a fresh challenge confirms once", async ({
-    page,
-  }) => {
-    const email = `repeat-${Date.now()}@example.test`;
-    const password = `Journey-${Date.now()}-pass!`;
-    const login = await createDonorLogin(email, password);
-    try {
-      await page.context().route("**/api/donate", (route) => {
-        if (route.request().method() !== "POST") return route.continue();
-        const body = JSON.parse(route.request().postData() ?? "{}") as {
-          repeatDecision?: string;
-          lines?: Array<{ amountCents?: number }>;
-        };
-        const cents = body.lines?.[0]?.amountCents ?? 0;
-        return route.fulfill({
-          status: 200,
-          contentType: "application/json",
-          body: JSON.stringify(
-            body.repeatDecision
-              ? {
-                  intakeId: "00000000-0000-4000-8000-000000000061",
-                  clientSecret: "pi_j61_secret_journey",
-                  connectedAccountId: world.accounts.A1,
-                  amountCents: cents,
-                }
-              : {
-                  repeatCheck: {
-                    state: "paid",
-                    priorAmountCents: cents,
-                    minutesAgo: 3,
-                    amountCents: cents,
-                  },
-                },
-          ),
-        });
-      });
-      const posts = donatePosts(page);
-      await signInOnHome(page, world.hosts.homeA, email, password);
-      await page.goto(
-        checkoutUrl(world.hosts.homeA, `fund_id=${world.funds.A1}&amount=33`),
-      );
-      await waitForChallenge(page);
-      const give = page.getByRole("button", { name: /^Give \$[\d.,]+$/ });
-      await give.click();
-      const panel = page.getByRole("region", {
-        name: "About your earlier gift",
-      });
-      await expect(panel).toBeVisible();
-      await expect(panel).toBeFocused();
-      await expect(panel).toContainText(
-        /We received a \$33(\.00)? gift to .+ about 3 minutes ago\. This page hasn't taken another payment\./,
-      );
-      await expect(give).toBeDisabled();
-      await page.keyboard.press("Escape");
-      await expect(
-        page.getByText("This page didn't take another payment."),
-      ).toBeVisible();
-      await expect(panel).toBeHidden();
-
-      await waitForChallenge(page);
-      await give.click();
-      await expect(panel).toBeVisible();
-      await waitForChallenge(page);
-      await panel
-        .getByRole("button", { name: /^Give \$[\d.,]+ again$/ })
-        .click();
-      await expect(page.getByText(WORDS.received)).toBeVisible();
-      await expect.poll(() => posts.length).toBe(3);
-      expect(posts[1]?.key).not.toBe(posts[0]?.key);
-      expect(posts[2]?.key).toBe(posts[1]?.key);
-      expect(posts[2]?.repeatDecision).toBe("confirmed_repeat");
-      expect(posts[2]?.challengeToken).toBeTruthy();
-      const log = await stubLog(page);
-      expect(log.confirms).toHaveLength(1);
-    } finally {
-      await removeDonorLogin(login);
-    }
-  });
-
-  test("item 61 fix round: each of the prompt's three states and the busy state (last list C2) is clean under axe; Tab goes to Confirm then Stop; Stop and Escape give focus back to Give and take no payment", async ({
-    page,
-  }) => {
-    const email = `repeat3-${Date.now()}@example.test`;
-    const password = `Journey-${Date.now()}-pass!`;
-    const login = await createDonorLogin(email, password);
-    let releaseFirst = () => {};
-    const firstAnswer = new Promise<void>((resolve) => {
-      releaseFirst = resolve;
-    });
-    try {
-      const states = [
-        {
-          state: "paid",
-          priorAmountCents: 3300,
-          minutesAgo: 3,
-          amountCents: 3300,
-        },
-        {
-          state: "processing",
-          priorAmountCents: 3300,
-          minutesAgo: 1,
-          amountCents: 3300,
-        },
-        { state: "unavailable", amountCents: 3300 },
-      ];
-      let answered = 0;
-      await page.context().route("**/api/donate", async (route) => {
-        if (route.request().method() !== "POST") return route.continue();
-        const repeatCheck = states[Math.min(answered, states.length - 1)];
-        answered += 1;
-        if (answered === 1) await firstAnswer;
-        return route.fulfill({
-          status: 200,
-          contentType: "application/json",
-          body: JSON.stringify({ repeatCheck }),
-        });
-      });
-      await signInOnHome(page, world.hosts.homeA, email, password);
-      await page.goto(
-        checkoutUrl(world.hosts.homeA, `fund_id=${world.funds.A1}&amount=33`),
-      );
-      const give = page.getByRole("button", { name: /^Give \$[\d.,]+$/ });
-      const panel = page.getByRole("region", {
-        name: "About your earlier gift",
-      });
-      for (const [stop, key] of [
-        ["Don't give again", "Enter"],
-        ["Don't give again", "Escape"],
-        ["Stop here", "Enter"],
-      ] as const) {
-        await waitForChallenge(page);
-        await give.click();
-        if (answered <= 1) {
-          try {
-            await expect(
-              page.locator('[data-checkout-gift][aria-busy="true"]'),
-            ).toBeAttached();
-            await expect(give).toHaveAttribute("aria-disabled", "true");
-            await expect(page.locator("#checkout-amount")).toBeDisabled();
-            await expectNoSeriousAxeViolations(page);
-          } finally {
-            releaseFirst();
-          }
-        }
-        await expect(panel).toBeVisible();
-        await expect(panel).toBeFocused();
-        await waitForChallenge(page);
-        const confirm = panel.getByRole("button").first();
-        await expect(confirm).toBeEnabled();
-        await expectNoSeriousAxeViolations(page);
-        await page.keyboard.press("Tab");
-        await expect(confirm).toBeFocused();
-        await page.keyboard.press("Tab");
-        await expect(panel.getByRole("button", { name: stop })).toBeFocused();
-        await page.keyboard.press(key);
-        await expect(panel).toBeHidden();
-        await expect(
-          page.getByText("This page didn't take another payment."),
-        ).toBeVisible();
-        await expect(give).toBeFocused();
-      }
-      expect(answered).toBe(3);
-      const log = await stubLog(page);
-      expect(log.confirms).toHaveLength(0);
-    } finally {
-      releaseFirst();
-      await removeDonorLogin(login);
-    }
   });
 
   test("a world an interrupted proof left behind is removed before the next run, and an account bound in a tenant the proof did not make stops it with a sentence", async () => {
@@ -1587,32 +1354,6 @@ test.describe("Level 2: the real Payment Element on Stripe TEST accounts", () =>
       );
     expect(page.url()).not.toContain("client_secret");
     await expectRecordedPaid(answers, world.accounts.A1, 1);
-  });
-
-  test("C30 a signed-in gift on the home is received @level2", async ({
-    page,
-  }) => {
-    const email = `c30-${Date.now()}@example.test`;
-    const password = `Proof-${Date.now()}-pass!`;
-    const login = await createDonorLogin(email, password);
-    const answers = intakeAnswers(page);
-    try {
-      await signInOnHome(page, world.hosts.homeA, email, password);
-      await page.goto(
-        checkoutUrl(world.hosts.homeA, `fund_id=${world.funds.A1}&amount=17`),
-      );
-      await expect(page.getByText(`Giving as ${email}`)).toBeVisible();
-      await enterCard(page, "4242424242424242");
-      await waitForChallenge(page);
-      await page.getByRole("button", { name: /^Give \$/ }).click();
-      await expect(page.getByText(WORDS.received)).toBeVisible({
-        timeout: 120_000,
-      });
-      await shot(page, "c30-signed-in");
-      await expectRecordedPaid(answers, world.accounts.A1, 1);
-    } finally {
-      await removeDonorLogin(login);
-    }
   });
 
   test("C31 a typed amount is the amount charged, and a reload after success shows the same thank-you @level2", async ({

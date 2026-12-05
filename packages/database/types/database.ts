@@ -159,6 +159,10 @@ export interface SiteFunctions {
     Args: { p_host: string };
     Returns: { primary_domain: string }[];
   };
+  check_website_hand_off: {
+    Args: { p_site_id: string; p_host: string | null };
+    Returns: { tenant_id: string; host_admitted: boolean }[];
+  };
   tenant_site_settings: {
     Args: { p_tenant_id: string };
     Returns: {

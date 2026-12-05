@@ -1,5 +1,8 @@
-import { readNameGeneration } from "@asym/auth/request-headers";
-import { APP_BASE_PATHS } from "@asym/database/app-base-path";
+import { isOrganizationNameRequest } from "@asym/auth/organization-name";
+import {
+  APP_BASE_PATHS,
+  isServeUnderPathsEnabled,
+} from "@asym/database/app-base-path";
 
 import { generateProviderToken } from "./auth-links";
 import {
@@ -9,12 +12,16 @@ import {
   type AuthSender,
 } from "./auth-mail";
 import { linkOrigin } from "./link-request";
-import { newLinkSecrets, sealWithVerifier, verifierDigest } from "./link-seal";
+import {
+  CORE_LINK_GENERATION,
+  newLinkSecrets,
+  sealWithVerifier,
+  verifierDigest,
+} from "./link-seal";
 import { hasHardSuppression } from "../identity/auth-mail-store";
 import {
   admitLinkRecipient,
   extendLinkIssuanceLease,
-  nameHomeGeneration,
   issueInvitationLink,
   releaseLinkIssuanceLease,
   takeLinkIssuanceLease,
@@ -30,7 +37,6 @@ export interface InvitationDelivery {
   invitation: { selector: string; verifier: string; expiresAt: string };
   visitor: string | null;
   sender: AuthSender;
-  homeGeneration: number;
 }
 
 export type InvitationMailOutcome = "sent" | "not-sent" | "unavailable";
@@ -45,15 +51,10 @@ export const INVITATION_SENDER_REFUSALS = {
     error: "We can’t send invitations right now. Try again in a few minutes.",
     code: "INVITATION_UNAVAILABLE",
   },
-  staffHome: {
+  organizationName: {
     error:
-      "Your organization’s home address isn’t ready for staff yet, so staff can’t be invited. Finish setting up the address first.",
-    code: "INVITATION_HOME_NOT_READY",
-  },
-  missionaryHome: {
-    error:
-      "Your organization’s home address isn’t active for missionaries yet, so missionaries can’t be invited. Finish setting up the address first.",
-    code: "INVITATION_HOME_NOT_READY",
+      "Invitations are sent from Core, not from an organization’s website.",
+    code: "INVITATION_NOT_HERE",
   },
 } as const;
 
@@ -69,29 +70,15 @@ const refuseInvitation = (
 export async function readyToInvite(
   request: Request,
   tenantId: string,
-  role: "staff" | "missionary",
-): Promise<{ sender: AuthSender; homeGeneration: number } | InvitationRefusal> {
+  _role: "staff" | "missionary",
+): Promise<{ sender: AuthSender } | InvitationRefusal> {
+  if (isOrganizationNameRequest(request))
+    return refuseInvitation(404, INVITATION_SENDER_REFUSALS.organizationName);
   const sender = await readInvitationSender(tenantId);
   if (sender === "unavailable")
     return refuseInvitation(503, INVITATION_SENDER_REFUSALS.unavailable);
   if (!sender) return refuseInvitation(503, INVITATION_SENDER_REFUSALS.unready);
-  const generation = readNameGeneration(request.headers);
-  if (generation.kind !== "valid")
-    return refuseInvitation(503, INVITATION_SENDER_REFUSALS.unavailable);
-  let homeGeneration: number | null;
-  try {
-    homeGeneration = await nameHomeGeneration(generation.generation, role);
-  } catch {
-    return refuseInvitation(503, INVITATION_SENDER_REFUSALS.unavailable);
-  }
-  if (!homeGeneration)
-    return refuseInvitation(
-      409,
-      role === "staff"
-        ? INVITATION_SENDER_REFUSALS.staffHome
-        : INVITATION_SENDER_REFUSALS.missionaryHome,
-    );
-  return { sender, homeGeneration };
+  return { sender };
 }
 
 export async function readInvitationSender(
@@ -120,13 +107,12 @@ export async function mailInvitationLink(
   const surface = delivery.role === "staff" ? "staff" : "missionary";
   const lifetimeSeconds = lifetimeOf(delivery.invitation.expiresAt);
   if (lifetimeSeconds < 60) return "not-sent";
-  const generation = delivery.homeGeneration;
   try {
     if (await hasHardSuppression(delivery.tenantId, delivery.email))
       return "not-sent";
     if (
       !(await admitLinkRecipient(
-        generation,
+        { invitation: delivery.invitation.selector },
         surface,
         "invitation",
         delivery.email,
@@ -144,7 +130,6 @@ export async function mailInvitationLink(
       if (login === "unavailable") return "unavailable";
       const { selector, verifier } = newLinkSecrets();
       const issued = await issueInvitationLink({
-        nameGeneration: generation,
         surface,
         recipientUserId: login?.userId ?? null,
         recipientEmail: delivery.email,
@@ -160,7 +145,7 @@ export async function mailInvitationLink(
           verifier,
           {
             tenantId: delivery.tenantId,
-            nameGeneration: generation,
+            nameGeneration: CORE_LINK_GENERATION,
             surface,
             kind: "invitation",
             selector,
@@ -169,8 +154,11 @@ export async function mailInvitationLink(
         lifetimeSeconds,
       });
       if (!issued) return "not-sent";
-      const base =
-        surface === "staff" ? APP_BASE_PATHS.admin : APP_BASE_PATHS.missionary;
+      const base = !isServeUnderPathsEnabled()
+        ? ""
+        : surface === "staff"
+          ? APP_BASE_PATHS.admin
+          : APP_BASE_PATHS.missionary;
       const url = `${linkOrigin(issued.host)}${base}/auth/link/${selector}#v1.${verifier}`;
       if (
         !(await extendLinkIssuanceLease(

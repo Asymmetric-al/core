@@ -1,0 +1,547 @@
+import { createHash, randomUUID } from "node:crypto";
+
+import pg from "pg";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+
+import {
+  ADMIN_URL,
+  IN_MIGRATE_JOB,
+  MAIL_PART_WAIT_MS,
+  accepted,
+  holdMailPart,
+  mailDeps,
+  mailSide,
+  noAnswer,
+  provider,
+  recordsOf,
+  releaseMailPart,
+  removeMailSides,
+  serviceClient,
+  type MailSide,
+} from "./wp8b-3-p3-harness";
+import { evaluateEmailConsentRecord } from "../../../../packages/api/src/email/consent";
+import {
+  deliverMail,
+  mailClient,
+  type MailSubmission,
+} from "../../../../packages/api/src/email/gateway";
+import { runMailPart } from "../../../../packages/api/src/email/mail-part";
+
+it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+  "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
+  () => expect(ADMIN_URL).not.toBe(""),
+);
+
+describe.skipIf(!ADMIN_URL)(
+  "AL-2681 WP8b 3 P3b: a test send and an operator notification each have one delivery record (real stack)",
+  () => {
+    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const sides: MailSide[] = [];
+    const users: string[] = [];
+    const side = async (label: string) => {
+      const made = await mailSide(db, label);
+      sides.push(made);
+      return made;
+    };
+    const mailPart = (deps: ReturnType<typeof mailDeps>) =>
+      runMailPart({
+        supabaseAdmin: serviceClient(ADMIN_URL) as never,
+        deps,
+        limit: 200,
+      });
+    const callsFor = (p: ReturnType<typeof provider>, s: MailSide) =>
+      p.calls.filter((c) =>
+        String(c.options.idempotencyKey ?? "").includes(s.tenant),
+      );
+    const testSend = (
+      s: MailSide,
+      asker: string,
+      email = s.email,
+    ): MailSubmission => {
+      const request = randomUUID();
+      return {
+        tenantId: s.tenant,
+        purpose: "test_send",
+        source: { kind: "test_request", id: request },
+        stagedGiftId: null,
+        recipient: {
+          kind: "typed",
+          id: asker,
+          email,
+          name: null,
+          donorId: null,
+        },
+        submissionKey: `test-send/${s.tenant}/${request}`,
+        followUp: false,
+        metadata: { source: "admin_test_send" },
+        content: () => ({
+          subject: "Resend connection test",
+          html: "<p>Resend integration is active</p>",
+          text: "Resend integration is active",
+        }),
+      };
+    };
+
+    const login = async (email: string) => {
+      const user = randomUUID();
+      users.push(user);
+      await db.query(
+        "INSERT INTO auth.users (id, email, email_confirmed_at) VALUES ($1, $2, now())",
+        [user, email],
+      );
+      await db.query(
+        "INSERT INTO public.profiles (id, email) VALUES ($1, $2) ON CONFLICT (id) DO NOTHING",
+        [user, email],
+      );
+      return user;
+    };
+    const linkAccount = async (tenant: string, user: string, donor: string) => {
+      await db.query(
+        `INSERT INTO public.account_links (tenant_id, user_id, party_id, linked_via)
+         SELECT d.tenant_id, $2, d.party_id, 'account_claim'
+           FROM public.donors AS d
+          WHERE d.tenant_id = $1 AND d.id = $3`,
+        [tenant, user, donor],
+      );
+    };
+
+    beforeAll(async () => {
+      vi.stubGlobal("fetch", () => {
+        throw new Error("Unexpected external fetch in realstack test");
+      });
+      await db.connect();
+      await holdMailPart(db);
+    }, MAIL_PART_WAIT_MS);
+
+    afterAll(async () => {
+      vi.unstubAllGlobals();
+      try {
+        if (sides.length > 0) await removeMailSides(db, sides);
+        if (users.length > 0) {
+          await db.query(
+            "DELETE FROM public.profiles WHERE id = ANY($1::uuid[])",
+            [users],
+          );
+          await db.query("DELETE FROM auth.users WHERE id = ANY($1::uuid[])", [
+            users,
+          ]);
+        }
+      } finally {
+        try {
+          await releaseMailPart(db);
+        } finally {
+          await db.end();
+        }
+      }
+    });
+
+    it("a test send's record names the asker as a typed recipient and holds no address; left unanswered, the mail schedule never takes it up, and it expires unknown", async () => {
+      const s = await side("TestSend");
+      const asker = randomUUID();
+      const first = provider([noAnswer()]);
+      const outcome = await deliverMail(
+        mailClient(serviceClient(ADMIN_URL)),
+        testSend(s, asker),
+        mailDeps(ADMIN_URL, first.send),
+      );
+      expect(outcome).toMatchObject({ called: true, status: "submitting" });
+      const [record] = await recordsOf(db, s.tenant);
+      expect(record).toMatchObject({
+        purpose: "test_send",
+        source_kind: "test_request",
+        recipient_kind: "typed",
+        recipient_id: asker,
+        staged_gift_id: null,
+      });
+      expect(JSON.stringify(record)).not.toContain(s.email);
+      await db.query(
+        "UPDATE public.email_send_logs SET claimed_at = pg_catalog.clock_timestamp() - INTERVAL '30 minutes' WHERE id = $1",
+        [record!.id],
+      );
+      const part = provider();
+      await mailPart(mailDeps(ADMIN_URL, part.send));
+      expect(callsFor(part, s)).toHaveLength(0);
+      expect((await recordsOf(db, s.tenant))[0]).toMatchObject({
+        status: "submitting",
+      });
+      await db.query(
+        "UPDATE public.email_send_logs SET requested_at = pg_catalog.clock_timestamp() - INTERVAL '24 hours' WHERE id = $1",
+        [record!.id],
+      );
+      const later = provider();
+      await mailPart(mailDeps(ADMIN_URL, later.send));
+      expect(callsFor(later, s)).toHaveLength(0);
+      expect((await recordsOf(db, s.tenant))[0]).toMatchObject({
+        status: "unknown",
+      });
+    });
+
+    it("a test send to an address whose donor asked for no contact makes no call and leaves a suppressed record", async () => {
+      const s = await side("TestSendRefused");
+      await db.query(
+        "UPDATE public.donors SET do_not_contact = true WHERE id = $1",
+        [s.donor],
+      );
+      const p = provider();
+      const outcome = await deliverMail(
+        mailClient(serviceClient(ADMIN_URL)),
+        testSend(s, randomUUID()),
+        mailDeps(ADMIN_URL, p.send),
+      );
+      expect(p.calls).toHaveLength(0);
+      expect(outcome).toMatchObject({
+        called: false,
+        status: "suppressed",
+        errorCode: "do_not_contact",
+      });
+      expect(await recordsOf(db, s.tenant)).toEqual([
+        expect.objectContaining({ purpose: "test_send", status: "suppressed" }),
+      ]);
+    });
+
+    it("a test send to an address held only on the linked profile of a donor who asked for no contact makes no call", async () => {
+      const s = await side("TestSendProfile");
+      const user = randomUUID();
+      users.push(user);
+      await db.query(
+        "INSERT INTO auth.users (id, email, email_confirmed_at) VALUES ($1, $2, now())",
+        [user, s.email],
+      );
+      await db.query(
+        "INSERT INTO public.profiles (id, email) VALUES ($1, $2) ON CONFLICT (id) DO NOTHING",
+        [user, s.email],
+      );
+      await db.query(
+        "UPDATE public.donors SET email = NULL, profile_id = $2, do_not_contact = true WHERE id = $1",
+        [s.donor, user],
+      );
+      const p = provider();
+      const outcome = await deliverMail(
+        mailClient(serviceClient(ADMIN_URL)),
+        testSend(s, randomUUID()),
+        mailDeps(ADMIN_URL, p.send),
+      );
+      expect(p.calls).toHaveLength(0);
+      expect(outcome).toMatchObject({
+        called: false,
+        status: "suppressed",
+        errorCode: "do_not_contact",
+      });
+    });
+
+    it("a test send to an address two donors share, the one who asked for no contact holding it on a linked profile, makes no call", async () => {
+      const s = await side("TestSendShared");
+      const user = randomUUID();
+      users.push(user);
+      await db.query(
+        "INSERT INTO auth.users (id, email, email_confirmed_at) VALUES ($1, $2, now())",
+        [user, s.email.toUpperCase()],
+      );
+      await db.query(
+        "INSERT INTO public.profiles (id, email) VALUES ($1, $2) ON CONFLICT (id) DO NOTHING",
+        [user, s.email.toUpperCase()],
+      );
+      const party = randomUUID();
+      await db.query(
+        "INSERT INTO public.parties (id, tenant_id, display_name) VALUES ($1, $2, 'Giver Shared Two')",
+        [party, s.tenant],
+      );
+      await db.query(
+        `INSERT INTO public.donors (tenant_id, party_id, name, profile_id, do_not_contact)
+         VALUES ($1, $2, 'Giver Shared Two', $3, true)`,
+        [s.tenant, party, user],
+      );
+      const p = provider();
+      const outcome = await deliverMail(
+        mailClient(serviceClient(ADMIN_URL)),
+        testSend(s, randomUUID()),
+        mailDeps(ADMIN_URL, p.send),
+      );
+      expect(p.calls).toHaveLength(0);
+      expect(outcome).toMatchObject({
+        called: false,
+        status: "suppressed",
+        errorCode: "do_not_contact",
+      });
+    });
+
+    it.each([
+      ["surrounding spaces", (email: string) => `  ${email.toUpperCase()} `],
+      [
+        "full-width letters",
+        (email: string) =>
+          email.replace(/[!-~]/g, (c) =>
+            String.fromCharCode(c.charCodeAt(0) + 0xfee0),
+          ),
+      ],
+    ])(
+      "a test send to an address whose donor holds it with %s and asked for no contact makes no call",
+      async (_, stored) => {
+        const s = await side("TestSendStored");
+        await db.query(
+          "UPDATE public.donors SET email = $2, do_not_contact = true WHERE id = $1",
+          [s.donor, stored(s.email)],
+        );
+        const p = provider();
+        const outcome = await deliverMail(
+          mailClient(serviceClient(ADMIN_URL)),
+          testSend(s, randomUUID()),
+          mailDeps(ADMIN_URL, p.send),
+        );
+        expect(p.calls).toHaveLength(0);
+        expect(outcome).toMatchObject({
+          called: false,
+          status: "suppressed",
+          errorCode: "do_not_contact",
+        });
+      },
+    );
+
+    it("a test send to a login's address, whose donor has no address of its own and is linked through the login's account link and asked for no contact, makes no call", async () => {
+      const s = await side("TestSendLinked");
+      const user = await login(s.email);
+      await db.query(
+        "UPDATE public.donors SET email = NULL, do_not_contact = true WHERE id = $1",
+        [s.donor],
+      );
+      await linkAccount(s.tenant, user, s.donor);
+      const p = provider();
+      const outcome = await deliverMail(
+        mailClient(serviceClient(ADMIN_URL)),
+        testSend(s, randomUUID()),
+        mailDeps(ADMIN_URL, p.send),
+      );
+      expect(p.calls).toHaveLength(0);
+      expect(outcome).toMatchObject({
+        called: false,
+        status: "suppressed",
+        errorCode: "do_not_contact",
+      });
+    });
+
+    it("a test send to a login whose only donor is in another organization is not refused, and its answer and consent record are those of an address with no donor", async () => {
+      const s = await side("TestSendHere");
+      const elsewhere = await side("TestSendElsewhere");
+      const address = `p3-login-${s.tenant.slice(0, 8)}@example.test`;
+      const user = await login(address);
+      await db.query(
+        "UPDATE public.donors SET profile_id = $2, do_not_contact = true, do_not_email = true WHERE id = $1",
+        [elsewhere.donor, user],
+      );
+      await linkAccount(elsewhere.tenant, user, elsewhere.donor);
+      const p = provider();
+      const send = (to: string) =>
+        deliverMail(
+          mailClient(serviceClient(ADMIN_URL)),
+          testSend(s, randomUUID(), to),
+          mailDeps(ADMIN_URL, p.send),
+        );
+      const answer = (outcome: Awaited<ReturnType<typeof send>>) => ({
+        called: outcome.called,
+        status: outcome.status,
+        errorCode: outcome.errorCode,
+        errorMessage: outcome.errorMessage,
+        consent: outcome.consent,
+      });
+      const linked = answer(await send(address));
+      const nobody = answer(
+        await send(`p3-nobody-${s.tenant.slice(0, 8)}@example.test`),
+      );
+      expect(p.calls).toHaveLength(2);
+      expect(linked).toEqual(nobody);
+      expect(linked).toMatchObject({
+        called: true,
+        status: "sent",
+        consent: {
+          allowed: true,
+          flags: {
+            donor_found: false,
+            do_not_contact: false,
+            do_not_email: false,
+          },
+        },
+      });
+      const records = await recordsOf(db, s.tenant);
+      expect(records).toHaveLength(2);
+      expect(records[0]!.consent).toEqual(records[1]!.consent);
+    });
+
+    it.each([
+      [
+        "held with surrounding spaces",
+        async (s: MailSide) => {
+          await db.query(
+            "UPDATE public.donors SET email = $2, do_not_email = true WHERE id = $1",
+            [s.donor, `  ${s.email.toUpperCase()} `],
+          );
+        },
+      ],
+      [
+        "linked through the login's account link",
+        async (s: MailSide) => {
+          const user = await login(s.email);
+          await db.query(
+            "UPDATE public.donors SET email = NULL, do_not_email = true WHERE id = $1",
+            [s.donor],
+          );
+          await linkAccount(s.tenant, user, s.donor);
+        },
+      ],
+    ])(
+      "for marketing, a typed address whose donor is %s and opted out of e-mail is refused for the opt-out",
+      async (_, arrange) => {
+        const s = await side("Marketing");
+        await arrange(s);
+        const record = await evaluateEmailConsentRecord({
+          supabaseAdmin: serviceClient(ADMIN_URL) as never,
+          tenantId: s.tenant,
+          email: s.email,
+          everyDonorAtAddress: true,
+          messageType: "marketing",
+        });
+        expect(record).toMatchObject({
+          allowed: false,
+          reason: "do_not_email",
+          flags: {
+            donor_found: true,
+            do_not_email: true,
+            do_not_contact: false,
+          },
+        });
+      },
+    );
+
+    it.each([
+      [0, "pending"],
+      [1, "retryable_failed"],
+    ])(
+      "a deferral puts a leased notification with %i attempts back as %s, due at the time given, with no attempt counted; a stale lease token is refused and changes nothing",
+      async (attempts, status) => {
+        const s = await side("Deferral");
+        const id = randomUUID();
+        const lease = randomUUID();
+        const due = "2027-01-02T03:04:05.000Z";
+        await db.query(
+          `INSERT INTO public.eve_notification_records
+             (id, tenant_id, channel, destination_class, safe_envelope, dedupe_key,
+              idempotency_key, status, attempt_count, next_attempt_at,
+              delivery_expires_at, lease_token, lease_expires_at,
+              retention_category, retention_expires_at)
+           VALUES ($1, $2, 'discord', 'engineering', $3::jsonb, $4, $5, 'sending',
+              $6, now(), now() + interval '1 day', $7, now() + interval '5 minutes',
+              'notification_record', now() + interval '180 days')`,
+          [
+            id,
+            s.tenant,
+            JSON.stringify({
+              version: "eve-notification-v1",
+              sourceKind: "engineering_monitor",
+              redactionVersion: "eve-notification-redaction-v1",
+            }),
+            createHash("sha256").update(id).digest("hex"),
+            `eve-notification/${id}`,
+            attempts,
+            lease,
+          ],
+        );
+        try {
+          const row = async () =>
+            (
+              await db.query(
+                "SELECT status, attempt_count, next_attempt_at, lease_token, lease_expires_at, provider_response_class FROM public.eve_notification_records WHERE id = $1",
+                [id],
+              )
+            ).rows[0];
+          const defer = (token: string) =>
+            serviceClient(ADMIN_URL).rpc("defer_eve_notification_attempt", {
+              p_tenant_id: s.tenant,
+              p_notification_id: id,
+              p_lease_token: token,
+              p_next_attempt_at: due,
+              p_provider_response_class: "rate_limited",
+            });
+          const leased = await row();
+
+          const stale = await defer(randomUUID());
+          expect(stale.error?.message).toContain(
+            "stale_eve_notification_lease",
+          );
+          expect(await row()).toEqual(leased);
+
+          expect((await defer(lease)).error).toBeNull();
+          const deferred = await row();
+          expect(deferred).toMatchObject({
+            status,
+            attempt_count: attempts,
+            lease_token: null,
+            lease_expires_at: null,
+            provider_response_class: "rate_limited",
+          });
+          expect(new Date(deferred.next_attempt_at).toISOString()).toBe(due);
+          expect(
+            (
+              await db.query(
+                "SELECT count(*)::int AS n FROM public.eve_notification_attempts WHERE notification_id = $1",
+                [id],
+              )
+            ).rows[0].n,
+          ).toBe(0);
+        } finally {
+          await db.query(
+            "DELETE FROM public.eve_notification_records WHERE id = $1",
+            [id],
+          );
+        }
+      },
+    );
+
+    it("an operator notification's record names the notification and the recipient's profile, and its key is the notification's", async () => {
+      const s = await side("Notice");
+      const notification = randomUUID();
+      const profile = randomUUID();
+      const p = provider([accepted()]);
+      const outcome = await deliverMail(
+        mailClient(serviceClient(ADMIN_URL)),
+        {
+          tenantId: s.tenant,
+          purpose: "operator_notification",
+          source: { kind: "operator_notification", id: notification },
+          stagedGiftId: null,
+          recipient: {
+            kind: "profile",
+            id: profile,
+            email: s.email,
+            name: null,
+            donorId: null,
+          },
+          submissionKey: `eve-notification/${s.tenant}/${notification}`,
+          followUp: false,
+          metadata: {
+            source: "eve_operator_notification",
+            notificationId: notification,
+          },
+          content: () => ({
+            subject: "Eve operator notification",
+            html: "<p>Finding</p>",
+            text: "Finding",
+          }),
+        },
+        mailDeps(ADMIN_URL, p.send),
+      );
+      expect(outcome).toMatchObject({ called: true, status: "sent" });
+      expect(p.calls[0]!.options.idempotencyKey).toBe(
+        `eve-notification/${s.tenant}/${notification}`,
+      );
+      expect(await recordsOf(db, s.tenant)).toEqual([
+        expect.objectContaining({
+          purpose: "operator_notification",
+          source_kind: "operator_notification",
+          source_id: notification,
+          recipient_kind: "profile",
+          recipient_id: profile,
+          status: "sent",
+        }),
+      ]);
+    });
+  },
+);

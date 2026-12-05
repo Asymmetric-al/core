@@ -7,25 +7,21 @@ import {
   passwordSignInStatus,
   readAuthMailEnv,
   uniqueTestEmail,
-  waitForAuthEmailLink,
   waitForHydratedForm,
-  warmUpAuthMailer,
   warmUpRoutes,
   type AuthMailMembership,
 } from "./helpers/auth-mail";
+import { coreMailFor, pressCoreLink } from "./helpers/auth-mail-core";
 import { buildTenantPrefix } from "../../packages/auth/tenant-address";
 
 /**
- * WP0b acceptance: a password recovery email round trip succeeds in each
- * app. Runs under `playwright.auth-mail.config.ts`, against a local Supabase
- * stack and its mail catcher; skipped anywhere else.
+ * WP0b acceptance, AL-2671: a password recovery round trip succeeds in each
+ * app with the switch off. The organization's own sender mails Core's link,
+ * which opens on the app's own name; a deliberate press leads to a new
+ * password and a signed-in home. Runs under `playwright.auth-mail.config.ts`,
+ * against a local Supabase stack; skipped anywhere else.
  */
 
-/**
- * Each app's person holds the membership that app admits, in the demo
- * organization. Mission Control and the missionary workspace land a person
- * with one row of their class on that organization's tenant address (AL-2675).
- */
 const TENANT_HOME = buildTenantPrefix(AUTH_MAIL_TENANT_ID, null);
 const SURFACES: Record<
   string,
@@ -50,8 +46,8 @@ const SURFACES: Record<
 };
 
 const env = readAuthMailEnv();
+const mail = coreMailFor(env, () => [AUTH_MAIL_TENANT_ID]);
 
-/** On a tenant address, the page rendered with that address's document scope. */
 async function expectTenantPage(page: Page, homePath: string) {
   if (homePath !== TENANT_HOME) return;
   await expect(page.locator("[data-tenant-scope]")).toHaveCount(1);
@@ -65,24 +61,22 @@ test.beforeAll(async () => {
   const { project } = test.info();
   const surface = SURFACES[project.name];
   if (env && surface && project.use.baseURL) {
-    await warmUpAuthMailer(env);
     await warmUpRoutes(project.use.baseURL, [
       "/login",
       "/forgot-password",
-      "/forgot-password/reset",
       surface.homePath,
     ]);
   }
 });
 
-test("a recovery email round trip ends signed in with the new password", async ({
+test("a recovery link mailed by the organization ends signed in with the new password, and works once", async ({
   browser,
   page,
   baseURL,
 }, testInfo) => {
   const surface = SURFACES[testInfo.project.name];
   test.skip(!surface, "Runs only under playwright.auth-mail.config.ts.");
-  test.skip(!env, "Needs a local Supabase stack and its mail catcher.");
+  test.skip(!env, "Needs a local Supabase stack.");
   if (!surface || !env || !baseURL) return;
 
   const email = uniqueTestEmail(`wp0b-recovery-${surface.membership.role}`);
@@ -96,56 +90,41 @@ test("a recovery email round trip ends signed in with the new password", async (
   const home = new URL(surface.homePath, baseURL).toString();
 
   try {
-    // Ask for the link from the sign-in screen.
     await page.goto("/login");
     await waitForHydratedForm(page);
     await page.getByRole("link", { name: "Forgot password?" }).click();
     await expect(page).toHaveURL(/\/forgot-password$/);
     await waitForHydratedForm(page);
-    // By role, which skips hidden elements: Next keeps the sign-in screen
-    // mounted but hidden after the client navigation, with its own Email field.
     await page.getByRole("textbox", { name: "Email" }).fill(email);
     await page.getByRole("button", { name: "Send reset link" }).click();
     await expect(
-      page
-        .getByRole("status")
-        .filter({ hasText: `If an account uses ${email}` }),
+      page.getByText(`If an account uses ${email}, we’ve sent it a link`),
     ).toBeVisible();
 
-    // The email returns to the callback on the host it was asked from.
-    const link = await waitForAuthEmailLink(env, {
-      to: email,
-      subject: /reset/i,
-    });
-    expect(link.searchParams.get("type")).toBe("recovery");
-    expect(link.searchParams.get("redirect_to")).toBe(
-      new URL("/forgot-password/callback", baseURL).toString(),
+    const sent = await mail.link(email);
+    expect(sent.subject).toBe("Reset your password");
+    expect(new URL(sent.link).origin, "the link opens on this app").toBe(
+      new URL(baseURL).origin,
     );
 
-    await page.goto(link.toString());
-    await expect(page).toHaveURL(/\/forgot-password\/reset$/);
-    await expect(
-      page.getByRole("heading", { name: "Choose a new password" }),
-    ).toBeVisible();
-    await expect(
-      page.getByRole("main").getByText(`For ${email}.`),
-    ).toBeVisible();
-    await waitForHydratedForm(page);
-    await page.getByLabel("New password", { exact: true }).fill(newPassword);
-    await page.getByLabel("Confirm new password").fill(newPassword);
-    await page.getByRole("button", { name: "Save new password" }).click();
+    const pressing = await browser.newContext({ baseURL });
+    try {
+      const press = await pressing.newPage();
+      expect(await pressCoreLink(press, sent.link, sent.path)).toBe(200);
+      await expect(
+        press.getByRole("heading", { name: "Choose a new password" }),
+      ).toBeVisible();
+      await press.getByLabel("New password").fill(newPassword);
+      await press.getByRole("button", { name: "Save new password" }).click();
+      await expect(press).toHaveURL(home);
+      await expectTenantPage(press, surface.homePath);
 
-    // Signed in, in the app, on the same host, and the page rendered in the
-    // organization its address names: a 500 there would keep the URL
-    // (council round 1, A23).
-    await expect(page).toHaveURL(home);
-    await expectTenantPage(page, surface.homePath);
+      expect(await passwordSignInStatus(env, email, newPassword)).toBe(200);
+      expect(await passwordSignInStatus(env, email, oldPassword)).toBe(400);
+    } finally {
+      await pressing.close();
+    }
 
-    // The new password works and the old one no longer does.
-    expect(await passwordSignInStatus(env, email, newPassword)).toBe(200);
-    expect(await passwordSignInStatus(env, email, oldPassword)).toBe(400);
-
-    // A fresh browser signs in through the app with the new password.
     const fresh = await browser.newContext({ baseURL });
     try {
       const signIn = await fresh.newPage();
@@ -157,22 +136,11 @@ test("a recovery email round trip ends signed in with the new password", async (
       await expect(signIn).toHaveURL(home);
       await expectTenantPage(signIn, surface.homePath);
 
-      // The link works once: opened again, in a browser with no recovery
-      // session, it explains and offers a new link.
-      const reuse = await fresh.newPage();
-      await fresh.clearCookies();
-      await reuse.goto(link.toString());
-      // Auth reports the used link in the fragment, which survives the
-      // redirect. The fragment is required: without it this browser would
-      // reach the same page only because it holds no recovery session, and
-      // the journey would pass with a link that works twice.
-      await expect(reuse).toHaveURL(/\/forgot-password\/reset#error=.*$/);
+      const replay = await fresh.newPage();
+      expect(await pressCoreLink(replay, sent.link, sent.path)).toBe(409);
       await expect(
-        reuse.getByRole("heading", { name: "This link has expired" }),
+        replay.getByRole("heading", { name: "This link was already opened" }),
       ).toBeVisible();
-      await expect(
-        reuse.getByRole("link", { name: "Send a new link" }),
-      ).toHaveAttribute("href", "/forgot-password");
     } finally {
       await fresh.close();
     }

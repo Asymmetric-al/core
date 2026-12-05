@@ -23,7 +23,7 @@ vi.mock("../../../../packages/api/src/auth/password", () => ({
 const email = "staff@localhost.test";
 const handlers = () =>
   import("../../../../packages/api/src/auth/staff-password-proof");
-function req(path: string, body?: unknown, host = "admin.localhost") {
+function req(path: string, body?: unknown, host = "localhost:3130") {
   return new NextRequest(
     "http://" + host + "/api/admin/staff-session/" + path,
     {
