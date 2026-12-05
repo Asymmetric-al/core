@@ -110,22 +110,19 @@ describe("AL-2675: the catalog gate's scan time", () => {
     expect(sent).toBe([marker, "set local jit = off;", ...query].join("\n"));
   });
 
-  it("looks for a plain function name in the body before it builds that call's pattern, in both recursions", () => {
+  it("tests both names before it reads the body for the plain name, and both arms end in the same full pattern, in both recursions", () => {
     const plain = "'^[a-z_][a-z0-9_]*$'";
     const body = "(rp.prosrc || coalesce(pg_get_function_sqlbody(rp.oid), ''))";
-    const shortCut = new RegExp(
-      [
-        `case when q.proname ~ ${plain} and qn.nspname ~ ${plain}`,
-        `and ${body} !~* q.proname`,
-        "then false",
-        `else ${body}`,
-        `~* ('(^|[^a-z0-9_$."])"?' || qn.nspname || '"?`,
-      ]
-        .map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
-        .join("\\s+"),
+    const literal = (text: string) =>
+      text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const construction = new RegExp(
+      `${literal(
+        `case when q.proname ~ ${plain} and qn.nspname ~ ${plain} then case when ${body} !~* q.proname then false else `,
+      )}(${literal(`${body} ~* (`)}.+?\\)) end else \\1 end`,
       "g",
     );
-    expect(TENANT_RLS_CATALOG_SQL.match(shortCut) ?? []).toHaveLength(2);
+    const flat = TENANT_RLS_CATALOG_SQL.replace(/\s+/g, " ");
+    expect(flat.match(construction) ?? []).toHaveLength(2);
   });
 
   it("sends the gate's statement through node-postgres and gives back the catalog query's result, not the SET's", async () => {
