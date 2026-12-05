@@ -52,6 +52,7 @@ describe.skipIf(!ADMIN_URL)(
       surfaces: string[],
       project: string,
       expired = false,
+      startedBy: "human" | "operator" = "human",
     ): Promise<string> {
       const token = `asym-verify=${randomBytes(32).toString("hex")}`;
       const inserted = await observer.query<{ id: string }>(
@@ -60,7 +61,7 @@ describe.skipIf(!ADMIN_URL)(
            challenge_record_name,challenge_token,challenge_sha256,
            started_by_kind,started_by,started_assignment_id,created_at,expires_at)
          values ($1,'production',$2,$3,$4::text[],$5,'_asym-verify.' || $2,$6,
-           sha256(convert_to($6,'UTF8')),'human',$7,$8,
+           sha256(convert_to($6,'UTF8')),$10,$7,$8,
            clock_timestamp() - ($9::int * interval '1 day'),
            clock_timestamp() + ((7 - $9::int) * interval '1 day'))
          returning id`,
@@ -71,12 +72,21 @@ describe.skipIf(!ADMIN_URL)(
           surfaces,
           project,
           token,
-          org.userId,
-          org.membershipId,
+          startedBy === "human" ? org.userId : org.operatorId,
+          startedBy === "human" ? org.membershipId : null,
           expired ? 8 : 0,
+          startedBy,
         ],
       );
       return inserted.rows[0]!.id;
+    }
+
+    async function attemptRow(attemptId: string) {
+      const res = await observer.query<{ row: Record<string, unknown> }>(
+        "select to_jsonb(a) as row from public.site_domain_verification_attempts a where a.id=$1",
+        [attemptId],
+      );
+      return res.rows[0]!.row;
     }
 
     async function seedOlderName(
@@ -263,6 +273,56 @@ describe.skipIf(!ADMIN_URL)(
         expect((await attemptState(lapsedId))!.attempt_status).toBe("expired");
       },
     );
+
+    it("a live website attempt for another project is not resumed: both first challenges refuse it with 23514 and leave it unchanged", async () => {
+      const staffOrg = await w.seedOrganization("resume-staff");
+      const staffAttempt = await seedOlderAttempt(
+        staffOrg,
+        ["website"],
+        "admin",
+      );
+      const staffBefore = await attemptRow(staffAttempt);
+      expect(
+        await websiteOnlyRefusal(
+          w.inTx(
+            s1,
+            (c) => w.asStaff(c, staffOrg),
+            "select public.start_domain_verification($1,$2,$3,array['website']::text[],'production')",
+            [staffOrg.tenantId, staffOrg.host, staffOrg.siteId],
+          ),
+        ),
+        "staff first challenge",
+      ).toBe("23514 website only");
+      expect(await attemptRow(staffAttempt)).toEqual(staffBefore);
+
+      const opOrg = await w.seedOrganization("resume-op");
+      const opAttempt = await seedOlderAttempt(
+        opOrg,
+        ["website"],
+        "admin",
+        false,
+        "operator",
+      );
+      const opBefore = await attemptRow(opAttempt);
+      expect(
+        await websiteOnlyRefusal(
+          w.inTx(
+            s1,
+            (c) => w.asOperator(c, opOrg),
+            "select public.start_first_domain_verification($1,$2,$3,array['website']::text[],'production','first name')",
+            [opOrg.tenantId, opOrg.host, opOrg.siteId],
+          ),
+        ),
+        "operator first challenge",
+      ).toBe("23514 website only");
+      expect(await attemptRow(opAttempt)).toEqual(opBefore);
+
+      const attempts = await observer.query<{ c: number }>(
+        "select count(*)::int as c from public.site_domain_verification_attempts where tenant_id = any($1::uuid[])",
+        [[staffOrg.tenantId, opOrg.tenantId]],
+      );
+      expect(attempts.rows[0]!.c).toBe(2);
+    });
 
     it("staff and operators can start only a website name; any other surface is refused with 23514", async () => {
       const staffOrg = await w.seedOrganization("start-staff");
