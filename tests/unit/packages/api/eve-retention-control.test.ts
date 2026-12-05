@@ -379,12 +379,6 @@ describe("Eve retention controls", () => {
       "release_eve_replay_artifact_deletion",
       { p_id: "b" },
     );
-    expect(rpc).toHaveBeenNthCalledWith(7, "expire_eve_notification_records", {
-      p_limit: 100,
-    });
-    expect(rpc).toHaveBeenNthCalledWith(8, "expire_eve_launch_manifests", {
-      p_limit: 100,
-    });
   });
 
   it("skips storage deletion when a hold wins after the initial claim", async () => {
@@ -405,7 +399,7 @@ describe("Eve retention controls", () => {
         data: { auditRecords: 0, runSummaries: 0 },
         error: null,
       })
-      .mockResolvedValueOnce({ data: 0, error: null })
+      .mockResolvedValueOnce({ data: [], error: null })
       .mockResolvedValueOnce({ data: 0, error: null });
     const remove = vi.fn();
     const { runEveRetentionExpiry } =

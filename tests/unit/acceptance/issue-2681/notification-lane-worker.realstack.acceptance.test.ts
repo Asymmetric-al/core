@@ -218,23 +218,24 @@ describe.skipIf(!ADMIN_URL)(
     it("the retention run removes exactly the records whose retention ended and that no hold covers, in each organization, and writes one lifecycle row per record in its organization", async () => {
       const a = await org("Retention A");
       const b = await org("Retention B");
+      const c = await org("Retention C");
       try {
         const ended = {
           createdIn: -3 * 86_400,
           deliveryIn: -2 * 86_400,
           retentionIn: -86_400,
         };
-        const aEnded = await laneRecord(db, a.tenant, ended);
         const aHeld = await laneRecord(db, a.tenant, ended);
         const aLive = await laneRecord(db, a.tenant);
         const bEnded = await laneRecord(db, b.tenant, ended);
         const bCleared = await laneRecord(db, b.tenant, ended);
         const bLive = await laneRecord(db, b.tenant);
+        const cEnded = await laneRecord(db, c.tenant, ended);
         await db.query(
           `INSERT INTO public.eve_notification_attempts
              (tenant_id, notification_id, attempt_number, status, provider_response_class)
            VALUES ($1, $2, 1, 'delivered', 'accepted'), ($3, $4, 1, 'delivered', 'accepted')`,
-          [a.tenant, aEnded, a.tenant, aHeld],
+          [c.tenant, cEnded, a.tenant, aHeld],
         );
         await db.query(
           `INSERT INTO public.eve_retention_holds
@@ -256,14 +257,14 @@ describe.skipIf(!ADMIN_URL)(
           supabaseAdmin: supabaseAdmin(),
         });
 
-        expect(await laneRow(db, aEnded)).toBeUndefined();
-        expect(await laneAttempts(db, aEnded)).toEqual([]);
         expect(await laneRow(db, aHeld)).toBeDefined();
         expect(await laneAttempts(db, aHeld)).toHaveLength(1);
         expect(await laneRow(db, aLive)).toBeDefined();
         expect(await laneRow(db, bEnded)).toBeUndefined();
         expect(await laneRow(db, bCleared)).toBeUndefined();
         expect(await laneRow(db, bLive)).toBeDefined();
+        expect(await laneRow(db, cEnded)).toBeUndefined();
+        expect(await laneAttempts(db, cEnded)).toEqual([]);
         expect(run.expired).toBeGreaterThanOrEqual(3);
         expect(run.remaining).toBe(0);
 
@@ -273,13 +274,13 @@ describe.skipIf(!ADMIN_URL)(
                FROM public.eve_retention_lifecycle_events
               WHERE action = 'records.expired' AND tenant_id = ANY($1::uuid[])
               ORDER BY target_id`,
-            [[a.tenant, b.tenant]],
+            [[a.tenant, b.tenant, c.tenant]],
           )
         ).rows;
         const expected = [
-          { tenant: a.tenant, id: aEnded },
           { tenant: b.tenant, id: bEnded },
           { tenant: b.tenant, id: bCleared },
+          { tenant: c.tenant, id: cEnded },
         ].sort((x, y) => x.id.localeCompare(y.id));
         expect(lifecycle).toEqual(
           expected.map(({ tenant, id }) => ({
@@ -294,7 +295,7 @@ describe.skipIf(!ADMIN_URL)(
           })),
         );
       } finally {
-        await pauseLaneOrgs(db, [a, b]);
+        await pauseLaneOrgs(db, [a, b, c]);
       }
     });
 
