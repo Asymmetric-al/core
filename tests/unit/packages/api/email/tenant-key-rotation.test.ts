@@ -371,6 +371,23 @@ describe("issue 2760: tenant email keys read with a current and a previous key",
     }
   });
 
+  it("rejects non-base64url characters in each stored field before decrypting", () => {
+    const config = { current: newKey() };
+    const plain = newApiKey();
+    const legacy = v1Value(config.current, plain);
+    const current = as(config, () => encryptResendApiKey(plain));
+    for (const value of [legacy, current]) {
+      const fields = value.split(":");
+      for (let index = 1; index < fields.length; index++) {
+        const malformed = [...fields];
+        malformed[index] += "!";
+        expect(() =>
+          as(config, () => decryptResendApiKey(malformed.join(":"))),
+        ).toThrow("Stored tenant API key format is invalid.");
+      }
+    }
+  });
+
   it("still decrypts a value stored before the change (v1), under every configuration that holds the original key", () => {
     const steps = documentedSteps();
     const stored = v1Value(steps.before.current, "re_from_before");
