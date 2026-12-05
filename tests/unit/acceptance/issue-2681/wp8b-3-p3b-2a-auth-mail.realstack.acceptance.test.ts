@@ -567,6 +567,55 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
+    it("fix 8: a notice whose attempt failed is tried once more when the change is confirmed again, and a sent or submitting notice is answered as it is", async () => {
+      const s = await side("NoticeAgain");
+      const user = await login(s.email);
+      const notice = (changeId: string): AuthMailRequest => ({
+        tenantId: s.tenant,
+        purpose: "auth_address_changed",
+        requestId: changeId,
+        recipient: { kind: "login", id: user, email: s.email },
+      });
+      const failedOnce = randomUUID();
+      const unanswered = randomUUID();
+      const p = useProvider([refused(422), accepted(), noAnswer()]);
+      const press = (changeId: string) =>
+        deliverAuthMail(notice(changeId), addressChangedMail("Org"));
+
+      const first = await press(failedOnce);
+      expect(first).toMatchObject({ status: "failed", called: true });
+      const again = await press(failedOnce);
+      expect(again).toMatchObject({
+        status: "sent",
+        created: true,
+        called: true,
+      });
+      expect(again.recordId).not.toBe(first.recordId);
+      expect(await press(failedOnce)).toMatchObject({
+        status: "sent",
+        called: false,
+        recordId: again.recordId,
+      });
+
+      expect(await press(unanswered)).toMatchObject({
+        status: "submitting",
+        called: true,
+      });
+      expect(await press(unanswered)).toMatchObject({
+        status: "submitting",
+        called: false,
+      });
+
+      expect(p.calls).toHaveLength(3);
+      const records = await recordsOf(db, s.tenant);
+      const ofFailed = records.filter((r) => r.source_id === failedOnce);
+      expect(ofFailed.map((r) => r.status)).toEqual(["failed", "sent"]);
+      expect(ofFailed[1]!.resend_of).toBe(ofFailed[0]!.id);
+      expect(
+        records.filter((r) => r.source_id === unanswered).map((r) => r.status),
+      ).toEqual(["submitting"]);
+    });
+
     it("an auth record left unanswered is never taken up by the mail schedule, and expires unknown", async () => {
       const s = await side("NoTakeUp");
       const user = await login(s.email);
