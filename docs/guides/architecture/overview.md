@@ -135,8 +135,10 @@ performs one uncached `resolve_verified_host` lookup of the `host` header for
 never reach the proxy and still answer on any name (owned by WP7): paths
 excluded by `config.matcher` in `apps/donor/proxy.ts` (`/_next/*`,
 `/admin/_next/*` and `/missionary/_next/*` without an empty, `.` or `..`
-segment, `/maplibre/*`, and single root filenames ending in `.ico`, `.svg`, `.png`, `.jpg`, `.jpeg`, `.gif`, `.webp`,
-`.webmanifest`, `.json`, `.txt`, or `.xml`) and the configuration redirects in
+segment, `/maplibre/*`, and the two files at the root, `/icon.svg` and
+`/og-image.png`, listed as `DONOR_ROOT_STATIC_FILES` and tied to the files by
+`tests/unit/front/front-static-matcher.test.ts`; every other root file name runs
+the proxy) and the configuration redirects in
 `apps/donor/next.config.ts` (answered before the proxy). Account, shared legal, and website paths admit only matching active
 surfaces (`404` `no-store` when refused, `503` `no-store` when unavailable),
 `x-asym-name-tenant` scopes the donor's membership and `readPortalDocumentScope`
@@ -182,9 +184,21 @@ of the donor app's code routes (`isCatchAllOnlyPath` in
 such a path on an organization's name is the empty `404` before any lookup; a
 child of a code route that no route serves is the empty `404` on an
 organization's name in both modes; and on Core's own names every such path but
-`/` is the empty `404` before the auth proxy. The public not-found page shows
-only where the catch-all itself answers not found: a path the proxy skips, or a
-release withdrawn between admission and render.
+`/` answers `404` with the application's not-found page, `app/global-not-found.tsx`.
+There the proxy rewrites a `GET` or `HEAD` to the framework's own `/_not-found`
+route before the auth proxy, with no session read, no lookup, none of the
+client's scope headers and `no-store`, and answers other methods and transport
+paths with the empty `404`. The status is the route's: the build records
+`/_not-found` as a prerendered route with status `404`, so it does not rest on
+the proxy's response or on how a host copies one. A server started with
+`--hostname 127.0.0.1` takes that rewrite as external, since the proxy's URL
+names `localhost`; the public-release server starts without `--hostname`. A reserved name no route serves keeps the empty
+`404` on Core's names too. The public not-found page shows only where the
+catch-all itself answers not found: a missing file under `/maplibre/`, or a
+release withdrawn between admission and render. A withdrawal in mid-render is
+left as it is: the page's `200` and `noindex` are sent before its body is read,
+the body says not found, and the next request gets the true `404` from
+admission; the cure would make every page wait for its read.
 
 The dashboards' static files go to the dashboards without the front's proxy.
 The donor matcher skips `/admin/_next/*` and `/missionary/_next/*` in every
