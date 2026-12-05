@@ -72,7 +72,7 @@
 -- to_regprocedure('public.settle_sign_in_attempt(text,text,timestamptz,text)')
 -- IS NOT NULL. Then follow docs/ops/release-job.md, "If the migration
 -- committed but its ledger row is missing", with this check and this file's
--- version, 20261217010000.
+-- version, 20261218020000.
 --
 -- Down (only after the build that calls them is rolled back; in one
 -- transaction): DROP FUNCTION public.settle_sign_in_attempt(text, text,

@@ -45,7 +45,7 @@
 -- to_regprocedure('public.end_unsent_protected_link(text,bytea)') IS NOT
 -- NULL. Then follow docs/ops/release-job.md, "If the migration committed but
 -- its ledger row is missing", with this check and this file's version,
--- 20261217010100.
+-- 20261218020100.
 --
 -- Down (only after the build that calls them is rolled back; in one
 -- transaction): DROP FUNCTION public.end_unsent_protected_link(text, bytea),
