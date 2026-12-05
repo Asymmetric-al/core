@@ -45,9 +45,12 @@ function parseArguments(argv: readonly string[]): ScriptArguments | null {
   return parsed;
 }
 
-function databaseHost(databaseUrl: string | undefined): string | null {
+function databaseAddress(databaseUrl: string | undefined): URL | null {
   if (!databaseUrl || !URL.canParse(databaseUrl)) return null;
-  return new URL(databaseUrl).hostname || null;
+  const address = new URL(databaseUrl);
+  return address.hostname && ["http:", "https:"].includes(address.protocol)
+    ? address
+    : null;
 }
 
 function hostOfProject(host: string, projectRef: string): boolean {
@@ -77,14 +80,19 @@ export async function runReencryption(input: {
     );
     return 1;
   }
-  const host = databaseHost(input.databaseUrl);
-  if (host === null) {
+  const address = databaseAddress(input.databaseUrl);
+  if (address === null) {
     input.write(
       `${STOPPED} NEXT_PUBLIC_SUPABASE_URL is missing or is not an address.`,
     );
     return 1;
   }
+  const host = address.hostname;
   input.write(`Database host: ${host}`);
+  if (address.protocol !== "https:" && !LOOPBACK_HOSTS.has(host)) {
+    input.write(`${STOPPED} a non-loopback database requires HTTPS.`);
+    return 1;
+  }
   const refusal = targetRefusal(parsed, host);
   if (refusal !== null) {
     input.write(refusal);
