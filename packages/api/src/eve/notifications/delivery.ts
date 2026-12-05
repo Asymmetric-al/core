@@ -521,6 +521,32 @@ export async function deliverEveNotificationRecord(input: {
   dependencies?: EveNotificationDeliveryDependencies;
 }): Promise<void> {
   const clock = input.dependencies?.now ?? (() => new Date());
+  if (
+    input.record.channel === "discord" &&
+    input.record.tenantId !== process.env.EVE_GITHUB_TENANT_ID?.trim()
+  ) {
+    await completeEveNotificationAttempt({
+      errorCode: "discord_channel_of_another_organization",
+      providerResponseClass: "configuration_error",
+      record: input.record,
+      status: "terminal_failed",
+      supabaseAdmin: input.supabaseAdmin,
+    });
+    await auditNotification({
+      action: "notification.delivery_failed",
+      evidence: {
+        attempt: input.record.attemptCount + 1,
+        channel: input.record.channel,
+        providerResponseClass: "configuration_error",
+        retryable: false,
+      },
+      identity: input.identity,
+      recordId: input.record.id,
+      result: "failed",
+      supabaseAdmin: input.supabaseAdmin,
+    });
+    return;
+  }
   const gate = evaluateEveNotificationGate({
     config: input.config,
     expiresAt: input.record.deliveryExpiresAt,

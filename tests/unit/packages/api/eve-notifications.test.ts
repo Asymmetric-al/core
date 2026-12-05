@@ -248,7 +248,7 @@ describe("Eve operator notifications", () => {
       finding: { ...finding, tenantId: other },
       now: NOW,
     });
-    const recordId = "99999999-9999-4999-8999-999999999999";
+    const recordId = "abcdefab-cdef-4abc-8def-abcdefabcdef";
     const fetchDiscord = vi.fn();
     const consultPolicy = vi.fn();
 

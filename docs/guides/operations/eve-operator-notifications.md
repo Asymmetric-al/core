@@ -31,6 +31,12 @@ disabled and paused, and Eve's global release switch remains authoritative.
   its own organization: that organization's channel settings, session and
   audit identity. An organization gets a delivery only from a record of its
   own, with its own channel enabled and not paused.
+- `EVE_DISCORD_WEBHOOK_URL` is the Discord channel of the organization that
+  `EVE_GITHUB_TENANT_ID` names, and of no other. Another organization's
+  Discord record is never posted: it ends as a terminal failure with the
+  reason `discord_channel_of_another_organization`, which names no content,
+  is audited in that organization, and is not listed again. Email is served
+  for every organization with its own sender and recipients.
 - The retention run removes expired records one per call within a time
   budget, reports how many it listed, expired and left, and writes one
   `records.expired` lifecycle row per record in the record's organization.
