@@ -1335,7 +1335,7 @@ describe("AL-2681 WP8c fix round: the schedule's comparison, access loss and can
     );
   });
 
-  it("R3: an account reconciled with budget for a page compares at least that page, even if the reconcile itself took time", async () => {
+  it("R3, as the comparison pass now reads it (PR 2901 review, outcome 3): a tick begins no page it cannot finish, so an account whose reconcile returns with less time than a list and its comparison is deferred, with its pass where the database has it", async () => {
     let now = 0;
     const base = fakeRpc([accountDue()], {
       compare_provider_payments: comparedPage,
@@ -1356,17 +1356,21 @@ describe("AL-2681 WP8c fix round: the schedule's comparison, access loss and can
           clock: () => now,
           budgetMs: 45_000,
           readerDeadlineMs: 10_000,
+          databaseDeadlineMs: 5_000,
           paymentReader: () => ({ list }),
         },
         rpc as never,
       ),
     );
-    expect(list).toHaveBeenCalledTimes(1);
+    expect(
+      base.calls.filter((c) => c.fn === "reconcile_payment_account"),
+    ).toHaveLength(1);
+    expect(list).not.toHaveBeenCalled();
     expect(
       base.calls.filter((c) => c.fn === "compare_provider_payments"),
-    ).toHaveLength(1);
+    ).toHaveLength(0);
     expect(result.parts.find((p) => p.part === "reconciliation")).toMatchObject(
-      { handled: 1, deferred: 0 },
+      { handled: 0, failures: 0, deferred: 1 },
     );
   });
 
@@ -2297,5 +2301,210 @@ describe("AL-2681 the money schedule's other commands (PR 2901 review, the class
       handled: 0,
       failures: 2,
     });
+  });
+});
+
+describe("AL-2681 the payments comparison pass (PR 2901 review, outcome 3): the whole step is inside the budget", () => {
+  const SECOND_ACCOUNT = "99999999-9999-4999-8999-999999999999";
+
+  const accountDue = (id = ACCOUNT_ROW, detail = "acct_alpha1"): Due => ({
+    kind: "account",
+    id,
+    tenant_id: TENANT,
+    detail,
+  });
+
+  const intent = (id: string) => ({
+    id,
+    object: "payment_intent" as const,
+    status: "succeeded",
+    amount: 2000,
+    amount_received: 2000,
+    currency: "usd",
+    livemode: false,
+    created: 1_895_000_000,
+  });
+
+  type Options = { signal?: AbortSignal };
+
+  function slowly(
+    base: ReturnType<typeof fakeRpc>,
+    slowFn: string,
+    signals: AbortSignal[],
+  ) {
+    return vi.fn(
+      async (fn: string, args: Record<string, unknown>, options?: Options) => {
+        if (fn !== slowFn) return base.rpc(fn, args);
+        if (options?.signal) signals.push(options.signal);
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        return base.rpc(fn, args);
+      },
+    );
+  }
+
+  const reconciledIds = (base: ReturnType<typeof fakeRpc>) =>
+    base.calls
+      .filter((c) => c.fn === "reconcile_payment_account")
+      .map((c) => c.args.p_account_id);
+
+  it("a slow comparison: the call is bounded and abandoned at its bound, the account fails as unfinished with its pass where the database has it, and the tick begins no further account", async () => {
+    const base = fakeRpc(
+      [accountDue(), accountDue(SECOND_ACCOUNT, "acct_beta2")],
+      { compare_provider_payments: comparedPage },
+    );
+    const signals: AbortSignal[] = [];
+    const list = vi.fn(async () => ({
+      payments: [intent("pi_one")],
+      hasMore: false,
+    }));
+    const result = await runMoneySchedule(
+      deps(
+        { databaseDeadlineMs: 25, paymentReader: () => ({ list }) },
+        slowly(base, "compare_provider_payments", signals) as never,
+      ),
+    );
+    expect(signals).toHaveLength(1);
+    expect(signals[0]!.aborted).toBe(true);
+    expect(list).toHaveBeenCalledTimes(1);
+    expect(reconciledIds(base)).toEqual([ACCOUNT_ROW]);
+    const part = result.parts.find((p) => p.part === "reconciliation")!;
+    expect(part).toMatchObject({ handled: 0, failures: 1, deferred: 1 });
+    expect(part.error).toMatch(/^comparison_unfinished deadline/);
+    await expect(
+      moneyScheduleHandler({ step: {} } as never, async () => result),
+    ).resolves.toBe(result);
+  });
+
+  it("a slow reconcile (the class): the call is bounded and abandoned at its bound, nothing is listed, and the tick begins no further account", async () => {
+    const base = fakeRpc([
+      accountDue(),
+      accountDue(SECOND_ACCOUNT, "acct_beta2"),
+    ]);
+    const signals: AbortSignal[] = [];
+    const list = vi.fn();
+    const result = await runMoneySchedule(
+      deps(
+        { databaseDeadlineMs: 25, paymentReader: () => ({ list }) },
+        slowly(base, "reconcile_payment_account", signals) as never,
+      ),
+    );
+    expect(signals).toHaveLength(1);
+    expect(signals[0]!.aborted).toBe(true);
+    expect(list).not.toHaveBeenCalled();
+    expect(reconciledIds(base)).toEqual([ACCOUNT_ROW]);
+    const part = result.parts.find((p) => p.part === "reconciliation")!;
+    expect(part).toMatchObject({ handled: 0, failures: 1, deferred: 1 });
+    expect(part.error).toMatch(/^reconcile_unfinished deadline/);
+  });
+
+  it("a list that returns with less time left than its comparison's bound: the page is not compared, nothing is stored, and the account is deferred for the next tick", async () => {
+    let now = 0;
+    const { rpc, calls } = fakeRpc([accountDue()], {
+      compare_provider_payments: comparedPage,
+    });
+    const list = vi.fn(async () => {
+      now = 41_000;
+      return { payments: [intent("pi_one")], hasMore: true };
+    });
+    const result = await runMoneySchedule(
+      deps(
+        {
+          clock: () => now,
+          budgetMs: 45_000,
+          readerDeadlineMs: 10_000,
+          databaseDeadlineMs: 5_000,
+          paymentReader: () => ({ list }),
+        },
+        rpc,
+      ),
+    );
+    expect(list).toHaveBeenCalledTimes(1);
+    expect(
+      calls.filter((c) => c.fn === "compare_provider_payments"),
+    ).toHaveLength(0);
+    expect(result.parts.find((p) => p.part === "reconciliation")).toMatchObject(
+      { handled: 0, failures: 0, deferred: 1 },
+    );
+  });
+
+  it("a page is begun only with time for its list and its comparison, and a pass the budget leaves unfinished is deferred, not counted done", async () => {
+    let now = 0;
+    const { rpc, calls } = fakeRpc([accountDue()], {
+      compare_provider_payments: comparedPage,
+    });
+    const list = vi.fn(async () => {
+      now += 31_000;
+      return { payments: [intent(`pi_n${now}`)], hasMore: true };
+    });
+    const result = await runMoneySchedule(
+      deps(
+        {
+          clock: () => now,
+          budgetMs: 45_000,
+          readerDeadlineMs: 10_000,
+          databaseDeadlineMs: 5_000,
+          paymentReader: () => ({ list }),
+        },
+        rpc,
+      ),
+    );
+    expect(list).toHaveBeenCalledTimes(1);
+    expect(
+      calls.filter((c) => c.fn === "compare_provider_payments"),
+    ).toHaveLength(1);
+    expect(result.parts.find((p) => p.part === "reconciliation")).toMatchObject(
+      { handled: 0, failures: 0, deferred: 1 },
+    );
+  });
+
+  it("an account whose read leaves less than reconcile's bound and one whole page is deferred before reconcile, so it keeps its place", async () => {
+    let now = 0;
+    const base = fakeRpc([accountDue()]);
+    const rpc = vi.fn(async (fn: string, args: Record<string, unknown>) => {
+      const answer = await base.rpc(fn, args);
+      if (fn === "money_due_work") now = 30_000;
+      return answer;
+    });
+    const list = vi.fn();
+    const result = await runMoneySchedule(
+      deps(
+        {
+          clock: () => now,
+          budgetMs: 45_000,
+          readerDeadlineMs: 10_000,
+          databaseDeadlineMs: 5_000,
+          paymentReader: () => ({ list }),
+        },
+        rpc as never,
+      ),
+    );
+    expect(reconciledIds(base)).toEqual([]);
+    expect(list).not.toHaveBeenCalled();
+    expect(result.parts.find((p) => p.part === "reconciliation")).toMatchObject(
+      { handled: 0, failures: 0, deferred: 1 },
+    );
+  });
+
+  it("the schedule's own runtime hands the bound to the database call as an abort signal", async () => {
+    adminClient.rpc.mockClear();
+    const signal = new AbortController().signal;
+    const abortSignal = vi.fn(async () => ({
+      data: { ok: true },
+      error: null,
+    }));
+    adminClient.rpc.mockImplementationOnce(() => ({ abortSignal }) as never);
+    const { scheduleRpc } =
+      await import("../../../../../packages/api/src/workflows/functions/money-schedule");
+    await expect(
+      scheduleRpc()(
+        "compare_provider_payments",
+        { p_account_id: ACCOUNT_ROW },
+        { signal },
+      ),
+    ).resolves.toEqual({ data: { ok: true }, error: null });
+    expect(adminClient.rpc).toHaveBeenCalledWith("compare_provider_payments", {
+      p_account_id: ACCOUNT_ROW,
+    });
+    expect(abortSignal).toHaveBeenCalledWith(signal);
   });
 });
