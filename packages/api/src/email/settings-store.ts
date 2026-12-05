@@ -21,6 +21,7 @@ export interface TenantEmailSettingsRow {
   tenant_id: string;
   is_connected: boolean;
   connection_verified_at: string | null;
+  last_error: string | null;
   inbound_domain_proven: string | null;
   inbound_domain_proven_at: string | null;
   default_from_email: string | null;
@@ -106,6 +107,7 @@ export async function readTenantEmailSettings(
         "tenant_id",
         "is_connected",
         "connection_verified_at",
+        "last_error",
         "inbound_domain_proven",
         "inbound_domain_proven_at",
         "default_from_email",
@@ -170,7 +172,9 @@ export async function upsertTenantEmailSettings(
         tenant_id: input.tenantId,
         is_connected: true,
         connection_verified_at: new Date().toISOString(),
-        last_error: null,
+        last_error: input.inboundDomainProven
+          ? "inbound_recovery_pending"
+          : null,
         default_from_email: input.defaultFromEmail,
         default_from_name: input.defaultFromName,
         reply_to_email: input.replyToEmail ?? null,
@@ -198,6 +202,7 @@ export async function upsertTenantEmailSettings(
         "tenant_id",
         "is_connected",
         "connection_verified_at",
+        "last_error",
         "inbound_domain_proven",
         "inbound_domain_proven_at",
         "default_from_email",
@@ -225,6 +230,20 @@ export async function upsertTenantEmailSettings(
   }
 
   return data as unknown as TenantEmailSettingsRow;
+}
+
+export async function finishInboundRecovery(
+  tenantId: string,
+  verifiedAt: string,
+  complete: boolean,
+) {
+  const { error } = await getAdminSupabaseClient()
+    .from(TENANT_EMAIL_SETTINGS_TABLE)
+    .update({ last_error: complete ? null : "inbound_recovery_incomplete" })
+    .eq("tenant_id", tenantId)
+    .eq("connection_verified_at", verifiedAt);
+  if (error)
+    throw new ApiHttpError(503, "Could not record inbound recovery status.");
 }
 
 export async function disconnectTenantEmailSettings(
@@ -255,6 +274,7 @@ export async function disconnectTenantEmailSettings(
         "tenant_id",
         "is_connected",
         "connection_verified_at",
+        "last_error",
         "inbound_domain_proven",
         "inbound_domain_proven_at",
         "default_from_email",

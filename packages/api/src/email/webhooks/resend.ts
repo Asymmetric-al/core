@@ -10,10 +10,12 @@ import {
 import { serverEnv } from "@asym/env";
 import { type NextRequest, NextResponse } from "next/server";
 
-import { EMAIL_INBOUND_PROCESS_EVENT } from "../../workflows/events";
-import { requestWorkflowDispatch } from "../../workflows/ledger";
 import { withoutAddress } from "../address";
 import { MAIL_RECORD_MARK, mailClient } from "../gateway";
+import {
+  dispatchInboundMessage,
+  storeInboundMessage,
+} from "../inbound-delivery";
 
 type JsonRecord = Record<string, unknown>;
 type AdminSupabaseClient = NonNullable<
@@ -505,22 +507,18 @@ async function receiveInboundEvent(
     return holdInbound(supabaseAdmin, input, null, null);
   }
   const context = { eventType: event.type, emailId };
-  const { data, error } = await mailClient(supabaseAdmin).rpc(
-    "mail_inbound_store",
+  const { data, error } = await storeInboundMessage(
+    supabaseAdmin,
     {
-      p_message: {
-        resend_email_id: emailId,
-        event_id: input.eventId,
-        legacy_event_id: input.olderEventId,
-        from_email: asString(eventData.from) ?? "unknown@example.invalid",
-        subject: asString(eventData.subject),
-        to_recipients: asStringArray(eventData.to),
-        cc_recipients: asStringArray(eventData.cc),
-        bcc_recipients: asStringArray(eventData.bcc),
-        received_at: occurredAt,
-        payload: eventData,
-      },
+      id: emailId,
+      from: asString(eventData.from),
+      subject: asString(eventData.subject),
+      to: asStringArray(eventData.to),
+      cc: asStringArray(eventData.cc),
+      bcc: asStringArray(eventData.bcc),
+      receivedAt: occurredAt,
     },
+    { id: input.eventId, legacyId: input.olderEventId, payload: eventData },
   );
   if (error?.code === "MI001") {
     return NextResponse.json(
@@ -584,15 +582,11 @@ async function receiveInboundEvent(
   // an already accepted event.
   let dispatchOutcome: string;
   try {
-    const dispatch = await requestWorkflowDispatch(
-      { client: supabaseAdmin },
-      {
-        tenantId,
-        productArea: "email",
-        workflowName: EMAIL_INBOUND_PROCESS_EVENT,
-        subject: { type: "email_inbound_message", id: inboundRowId },
-        idempotencyKey: `inbound-email/${emailId}`,
-      },
+    const dispatch = await dispatchInboundMessage(
+      supabaseAdmin,
+      tenantId,
+      inboundRowId,
+      emailId,
     );
     dispatchOutcome = dispatch.outcome;
   } catch {

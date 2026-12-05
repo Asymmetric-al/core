@@ -103,9 +103,7 @@ describe("Resend connected surface", () => {
         onReconnect={onReconnect}
       />,
     );
-    fireEvent.click(
-      screen.getByRole("button", { name: "Reconnect", exact: true }),
-    );
+    fireEvent.click(screen.getByRole("button", { name: "Reconnect" }));
     expect(onReconnect).toHaveBeenCalledOnce();
     expect(onDisconnect).not.toHaveBeenCalled();
   });

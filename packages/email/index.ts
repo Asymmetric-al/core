@@ -14,6 +14,7 @@ export {
   verifyResendWebhookSignature,
   getReceivedEmail,
   listReceivedEmailAttachments,
+  listReceivedEmails,
   createResendClient,
   type ResendValidationResult,
   type SendEmailOptions,

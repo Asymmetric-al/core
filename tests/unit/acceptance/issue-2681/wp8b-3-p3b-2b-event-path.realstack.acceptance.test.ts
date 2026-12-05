@@ -134,6 +134,16 @@ describe.skipIf(!ADMIN_URL)("inbound mail settings on PostgreSQL", () => {
   });
   afterAll(async () => {
     try {
+      for (const table of [
+        "workflow_dispatch_requests",
+        "email_inbound_messages",
+        "tenant_email_settings",
+      ]) {
+        await db.query(
+          `DELETE FROM public.${table} WHERE tenant_id=ANY($1::uuid[])`,
+          [[owner, other]],
+        );
+      }
       await db.query("DELETE FROM public.tenants WHERE id=ANY($1::uuid[])", [
         [owner, other],
       ]);
@@ -311,6 +321,36 @@ describe.skipIf(!ADMIN_URL)("inbound mail settings on PostgreSQL", () => {
           )
         ).rows,
       ).toEqual([]);
+      expect(
+        (
+          await db.query(
+            "SELECT received_via_connection FROM public.email_inbound_messages WHERE resend_email_id=$1",
+            [mine],
+          )
+        ).rows,
+      ).toEqual([{ received_via_connection: true }]);
+      const staleId = randomUUID();
+      const stale = await db.query(
+        "SELECT public.mail_inbound_store($1::jsonb) AS result",
+        [
+          {
+            event_id: randomUUID(),
+            resend_email_id: staleId,
+            cc_recipients: shared[0]!.cc,
+            recovery_tenant_id: owner,
+            recovery_verified_at: "2001-01-01T00:00:00Z",
+          },
+        ],
+      );
+      expect(stale.rows[0].result).toEqual({ skipped: true });
+      expect(
+        (
+          await db.query(
+            "SELECT id FROM public.email_inbound_messages WHERE resend_email_id=$1",
+            [staleId],
+          )
+        ).rowCount,
+      ).toBe(0);
       await connect(other, otherDomain, "fixture-other");
       expect(await rows()).toHaveLength(1);
       await connect(other, otherDomain, "fixture-shared");
@@ -338,6 +378,39 @@ describe.skipIf(!ADMIN_URL)("inbound mail settings on PostgreSQL", () => {
       expect(incomplete.warnings).toContainEqual(
         expect.objectContaining({ code: "INBOUND_RECOVERY_INCOMPLETE" }),
       );
+      expect(
+        (
+          await db.query(
+            "SELECT last_error FROM public.tenant_email_settings WHERE tenant_id=$1",
+            [owner],
+          )
+        ).rows,
+      ).toEqual([{ last_error: "inbound_recovery_incomplete" }]);
+      const afterLimit = randomUUID();
+      const unrelated = row(randomUUID(), otherDomain);
+      listReceivedMock.mockImplementationOnce(
+        async (_key: string, limit: number) => [
+          ...Array(limit).fill(unrelated),
+          row(afterLimit, domain),
+        ],
+      );
+      await connect(owner, domain, "fixture-shared");
+      expect(
+        (
+          await db.query(
+            "SELECT id FROM public.email_inbound_messages WHERE resend_email_id=$1",
+            [afterLimit],
+          )
+        ).rowCount,
+      ).toBe(0);
+      expect(
+        (
+          await db.query(
+            "SELECT last_error FROM public.tenant_email_settings WHERE tenant_id=$1",
+            [owner],
+          )
+        ).rows,
+      ).toEqual([{ last_error: null }]);
     } finally {
       vi.unstubAllEnvs();
       await db.query(

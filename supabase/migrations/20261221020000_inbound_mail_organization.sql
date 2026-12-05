@@ -14,6 +14,8 @@ BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL ROLE postgres;
 
+ALTER TABLE public.email_inbound_messages ADD COLUMN received_via_connection BOOLEAN NOT NULL DEFAULT false;
+
 CREATE FUNCTION private.mail_inbound_domain(p_address TEXT)
 RETURNS TEXT LANGUAGE sql IMMUTABLE STRICT SET search_path = '' AS $$
   SELECT CASE WHEN mailbox IS NFKC NORMALIZED
@@ -35,6 +37,9 @@ DECLARE
   v_bcc TEXT[] := ARRAY(SELECT pg_catalog.jsonb_array_elements_text(p_message->'bcc_recipients'));
   v_owner UUID;
   v_id UUID;
+  v_recovery UUID := NULLIF(p_message->>'recovery_tenant_id', '')::UUID;
+  v_verified_at TIMESTAMPTZ := NULLIF(p_message->>'recovery_verified_at', '')::TIMESTAMPTZ;
+  v_current BOOLEAN;
   v_matches INTEGER;
   v_proved UUID[];
   v_cause TEXT;
@@ -53,21 +58,30 @@ BEGIN
 
   SELECT id, tenant_id INTO v_id, v_owner FROM public.email_inbound_messages
    WHERE resend_email_id = v_email;
-  IF v_id IS NULL THEN
+  IF v_id IS NULL OR v_recovery IS NOT NULL THEN
     BEGIN
       WITH domains AS (
         SELECT DISTINCT private.mail_inbound_domain(address) AS domain
           FROM pg_catalog.unnest(v_to || v_cc || v_bcc) AS recipients(address)
       )
       SELECT count(*), pg_catalog.array_agg(s.tenant_id)
-             FILTER (WHERE pg_catalog.lower(s.inbound_domain_proven) = d.domain)
-        INTO v_matches, v_proved
+             FILTER (WHERE pg_catalog.lower(s.inbound_domain_proven) = d.domain),
+             pg_catalog.bool_or(s.tenant_id = v_recovery AND s.connection_verified_at = v_verified_at)
+        INTO v_matches, v_proved, v_current
         FROM public.tenant_email_settings AS s JOIN domains AS d
           ON d.domain = private.mail_inbound_domain(s.default_from_email)
        WHERE s.is_connected;
     EXCEPTION WHEN OTHERS THEN
       RAISE EXCEPTION 'mail_inbound_resolution_unavailable' USING ERRCODE = 'MI001', DETAIL = SQLSTATE;
     END;
+    -- Recovery reads a provider account, which can be shared. Only the saved
+    -- connection with this revision and the sole matching proof may import.
+    IF v_recovery IS NOT NULL AND (
+      v_current IS NOT TRUE OR v_proved IS DISTINCT FROM ARRAY[v_recovery]
+      OR (v_id IS NOT NULL AND v_owner IS DISTINCT FROM v_recovery)
+    ) THEN
+      RETURN pg_catalog.jsonb_build_object('skipped',true);
+    END IF;
     CASE COALESCE(pg_catalog.cardinality(v_proved), 0)
       WHEN 1 THEN v_owner := v_proved[1];
       WHEN 0 THEN v_cause := CASE WHEN v_matches = 0 THEN 'inbound_no_organization'
@@ -90,10 +104,10 @@ BEGIN
 
   IF v_id IS NULL THEN
     INSERT INTO public.email_inbound_messages(tenant_id, resend_email_id, event_type,
-      from_email, subject, to_recipients, cc_recipients, bcc_recipients, received_at, payload)
+      from_email, subject, to_recipients, cc_recipients, bcc_recipients, received_at, payload, received_via_connection)
     VALUES (v_owner, v_email, 'email.received',
       COALESCE(NULLIF(p_message->>'from_email',''), 'unknown@example.invalid'),
-      NULLIF(p_message->>'subject',''), v_to, v_cc, v_bcc, v_received, COALESCE(p_message->'payload','{}'::jsonb))
+      NULLIF(p_message->>'subject',''), v_to, v_cc, v_bcc, v_received, COALESCE(p_message->'payload','{}'::jsonb), v_recovery IS NOT NULL)
     RETURNING id INTO v_id;
     v_created := true;
   END IF;

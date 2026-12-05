@@ -18,6 +18,14 @@ function invalidEmailId(emailId: string) {
   };
 }
 
+export async function listReceivedEmails(apiKey: string, limit: number) {
+  const response = await createResendClientInstance(
+    apiKey,
+  ).emails.receiving.list({ limit });
+  if (response.error) throw new Error("Received mail could not be listed");
+  return response.data.data;
+}
+
 export async function getReceivedEmail(
   apiKey: string,
   emailId: string,

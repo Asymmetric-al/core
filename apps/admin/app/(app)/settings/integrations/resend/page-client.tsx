@@ -59,6 +59,11 @@ export default function ResendSettingsPage() {
   });
   const [isHydratingConnection, setIsHydratingConnection] = useState(true);
 
+  const [previousConnection, setPreviousConnection] = useState<{
+    connection: ConnectionState;
+    sender: { fromEmail: string; fromName: string; replyToEmail: string };
+  } | null>(null);
+
   const connectForm = useResendConnectForm({
     onSubmit: async (value) => {
       setConnection((prev) => ({
@@ -90,6 +95,7 @@ export default function ResendSettingsPage() {
           return;
         }
 
+        setPreviousConnection(null);
         setConnection({
           status: "connected",
           inboundProof: data.inboundProof,
@@ -267,12 +273,41 @@ export default function ResendSettingsPage() {
           <ResendConnectedView
             canSendTestEmail={canSendTestEmail}
             connection={connection}
+            onReconnect={() => {
+              setPreviousConnection({
+                connection,
+                sender: {
+                  fromEmail: connectForm.getFieldValue("fromEmail"),
+                  fromName: connectForm.getFieldValue("fromName"),
+                  replyToEmail: connectForm.getFieldValue("replyToEmail") ?? "",
+                },
+              });
+              setConnection({
+                ...connection,
+                status: "disconnected",
+                error: undefined,
+              });
+              setShowApiKey(false);
+            }}
             onDisconnect={handleDisconnect}
             onOpenTestDialog={() => handleTestDialogOpenChange(true)}
           />
         ) : (
           <ResendDisconnectedView
             connectionWarnings={connection.warnings}
+            onCancelReconnect={
+              previousConnection
+                ? () => {
+                    connectForm.reset({
+                      ...previousConnection.sender,
+                      apiKey: "",
+                    });
+                    setConnection(previousConnection.connection);
+                    setPreviousConnection(null);
+                    setShowApiKey(false);
+                  }
+                : undefined
+            }
             connectionError={connection.error}
             connectionStatus={connection.status}
             form={connectForm}

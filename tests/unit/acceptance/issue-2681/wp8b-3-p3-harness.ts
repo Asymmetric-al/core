@@ -92,8 +92,22 @@ export function serviceClient(url: string) {
     let limit: number | null = null;
     let order: { col: string; ascending: boolean } | null = null;
     let write: Write | null = null;
-    const execWrite = async (w: Write, returning = false) => {
-      const projection = returning ? " RETURNING " + cols : "";
+    type ReadMode = "many" | "single" | "maybeSingle";
+    const selectResult = (rows: Row[], mode: ReadMode) => {
+      if (mode === "many") return { data: rows, error: null };
+      if (rows.length === 1) return { data: rows[0], error: null };
+      if (rows.length === 0 && mode === "maybeSingle")
+        return { data: null, error: null };
+      return {
+        data: null,
+        error: {
+          code: "PGRST116",
+          message: "JSON object requested, multiple (or no) rows returned",
+        },
+      };
+    };
+    const execWrite = async (w: Write, mode?: ReadMode) => {
+      const projection = mode ? " RETURNING " + cols : "";
       try {
         const result = await run(async (c) => {
           const keys = Object.keys(w.row).map(ident);
@@ -125,15 +139,14 @@ export function serviceClient(url: string) {
             values,
           );
         });
-        return {
-          data: returning ? (result.rows[0] ?? null) : null,
-          error: null,
-        };
+        return mode
+          ? selectResult(result.rows, mode)
+          : { data: null, error: null };
       } catch (error) {
         return { data: null, error: errorOf(error) };
       }
     };
-    const exec = async (mode: "many" | "single" | "maybeSingle") => {
+    const exec = async (mode: ReadMode) => {
       try {
         const rows = await run(async (c) => {
           const values: unknown[] = [];
@@ -147,17 +160,7 @@ export function serviceClient(url: string) {
           ].join(" ");
           return (await c.query(sql, values)).rows as Row[];
         });
-        if (mode === "many") return { data: rows, error: null };
-        if (rows.length === 1) return { data: rows[0], error: null };
-        if (rows.length === 0 && mode === "maybeSingle")
-          return { data: null, error: null };
-        return {
-          data: null,
-          error: {
-            code: "PGRST116",
-            message: "JSON object requested, multiple (or no) rows returned",
-          },
-        };
+        return selectResult(rows, mode);
       } catch (error) {
         return { data: null, error: errorOf(error) };
       }
@@ -216,8 +219,9 @@ export function serviceClient(url: string) {
         limit = n;
         return chain;
       },
-      single: () => (write ? execWrite(write, true) : exec("single")),
-      maybeSingle: () => (write ? execWrite(write, true) : exec("maybeSingle")),
+      single: () => (write ? execWrite(write, "single") : exec("single")),
+      maybeSingle: () =>
+        write ? execWrite(write, "maybeSingle") : exec("maybeSingle"),
       then<A, B>(
         resolve: (value: { data: unknown; error: unknown }) => A,
         reject?: (reason: unknown) => B,

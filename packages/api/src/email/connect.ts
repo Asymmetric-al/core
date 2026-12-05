@@ -24,8 +24,10 @@ import { z } from "zod";
 
 import { extractEmailAddress } from "./address";
 import { encryptResendApiKey } from "./crypto";
+import { recoverInboundReplies } from "./inbound-recovery";
 import {
   disconnectTenantEmailSettings,
+  finishInboundRecovery,
   isTenantEmailSettingsStorageUnavailable,
   readTenantEmailSettings,
   type TenantEmailSettingsRow,
@@ -126,6 +128,19 @@ function getRevalidationRequiredWarning(): DeliverabilityWarning {
   };
 }
 
+const RECOVERY_INCOMPLETE: DeliverabilityWarning = {
+  code: "INBOUND_RECOVERY_INCOMPLETE",
+  severity: "warning",
+  message:
+    "Recent replies could not all be recovered. Connect again with a full-access key to retry.",
+};
+const RECOVERY_PENDING: DeliverabilityWarning = {
+  code: "INBOUND_RECOVERY_PENDING",
+  severity: "info",
+  message:
+    "Core is checking recent replies. If this notice persists, connect again to retry.",
+};
+
 export async function GET(request: NextRequest) {
   try {
     const ctx = await requireAdminContext(request);
@@ -181,6 +196,12 @@ export async function GET(request: NextRequest) {
       storedSettings.validation_snapshot,
     );
 
+    const recoveryWarnings =
+      storedSettings.last_error === "inbound_recovery_incomplete"
+        ? [RECOVERY_INCOMPLETE]
+        : storedSettings.last_error === "inbound_recovery_pending"
+          ? [RECOVERY_PENDING]
+          : [];
     if (!validationSnapshot) {
       return NextResponse.json(
         {
@@ -192,7 +213,7 @@ export async function GET(request: NextRequest) {
           defaultFromEmail: storedSettings.default_from_email,
           defaultFromName: storedSettings.default_from_name,
           replyToEmail: storedSettings.reply_to_email,
-          warnings: [getRevalidationRequiredWarning()],
+          warnings: [getRevalidationRequiredWarning(), ...recoveryWarnings],
           persisted: true,
         } satisfies ResendConnectionStateResponse,
         { status: 200 },
@@ -213,7 +234,7 @@ export async function GET(request: NextRequest) {
         senderIdentities: validationSnapshot.senderIdentities,
         domainAuthentication: validationSnapshot.domainAuthentication,
         deliverabilityScore: validationSnapshot.deliverabilityScore,
-        warnings: validationSnapshot.warnings,
+        warnings: [...validationSnapshot.warnings, ...recoveryWarnings],
         persisted: true,
       } satisfies ResendConnectionStateResponse,
       { status: 200 },
@@ -262,6 +283,7 @@ export async function POST(request: NextRequest) {
 
     const validationSnapshot = createResendValidationSnapshot(validation);
     let proof: ResendInboundProof | undefined;
+    let verifiedAt: string | null = null;
     let persisted = true;
     let warnings = validationSnapshot.warnings;
 
@@ -284,6 +306,7 @@ export async function POST(request: NextRequest) {
         ),
       });
       proof = inboundProof(settings);
+      verifiedAt = settings.connection_verified_at;
     } catch (error) {
       if (!isTenantEmailSettingsStorageUnavailable(error)) {
         throw error;
@@ -293,6 +316,20 @@ export async function POST(request: NextRequest) {
       warnings = [...warnings, getStorageUnavailableWarning()];
     }
 
+    if (proof?.status === "proved" && verifiedAt) {
+      let complete = true;
+      try {
+        await recoverInboundReplies(ctx.tenantId, verifiedAt, body.apiKey);
+      } catch {
+        complete = false;
+        warnings = [...warnings, RECOVERY_INCOMPLETE];
+      }
+      try {
+        await finishInboundRecovery(ctx.tenantId, verifiedAt, complete);
+      } catch {
+        if (complete) warnings = [...warnings, RECOVERY_PENDING];
+      }
+    }
     return NextResponse.json(
       {
         success: true,
@@ -320,7 +357,6 @@ export async function POST(request: NextRequest) {
 export async function DELETE(request: NextRequest) {
   try {
     const ctx = await requireAdminContext(request);
-    let proof: ResendInboundProof | undefined;
     let persisted = true;
 
     try {
