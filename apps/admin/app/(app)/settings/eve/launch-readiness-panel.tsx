@@ -1,9 +1,9 @@
 "use client";
 
 import { EVE_LAUNCH_CANARY_IDS } from "@asym/api/eve/launch-readiness";
+import { eveLaunchReadinessAnswerSchema } from "@asym/api/eve/launch-readiness/answer";
 import { backgroundApiFetch, ownApiFetch } from "@asym/database/own-api";
 import { useLocaleFormat } from "@asym/lib/hooks/use-locale-format";
-import { readJsonBody } from "@asym/lib/http/fetch-result";
 import { Alert, AlertDescription } from "@asym/ui/components/shadcn/alert";
 import {
   AlertDialog,
@@ -43,16 +43,19 @@ import { EVE_GOVERNANCE_QUERY_KEY } from "./query-keys";
 
 import type { EveGovernanceSnapshot } from "@asym/api/eve/governance/types";
 import type {
-  EveLaunchAdminView,
   EveLaunchManifestDocument,
   EveLaunchPermission,
 } from "@asym/api/eve/launch-readiness";
+import type { EveLaunchReadinessAnswer } from "@asym/api/eve/launch-readiness/answer";
 import type { LocaleFormatters } from "@asym/lib/hooks/use-locale-format";
 
-interface LaunchReadinessResponse extends EveLaunchAdminView {
-  governance: EveGovernanceSnapshot | null;
-  requestId: string;
-}
+import {
+  readRouteAnswer,
+  UNREAD_CHANGE,
+  unreadAnswer,
+} from "@/features/mission-control/route-answer";
+
+type LaunchReadinessResponse = EveLaunchReadinessAnswer;
 
 const QUERY_KEY = ["admin", "eve", "launch-readiness"] as const;
 const COMPLETE_CANARY_RESULTS = Object.fromEntries(
@@ -69,17 +72,10 @@ async function loadReadiness(
     credentials: "same-origin",
     headers: { accept: "application/json" },
   });
-  const { ok, body } = await readJsonBody<
-    LaunchReadinessResponse | { error?: string }
-  >(response);
-  if (!ok) {
-    throw new Error(
-      body && "error" in body
-        ? body.error
-        : "Could not load Eve launch readiness.",
-    );
-  }
-  return body as LaunchReadinessResponse;
+  return readRouteAnswer(response, eveLaunchReadinessAnswerSchema, {
+    refused: "Could not load Eve launch readiness.",
+    unread: unreadAnswer("Eve launch readiness"),
+  });
 }
 
 async function mutateReadiness(
@@ -91,17 +87,10 @@ async function mutateReadiness(
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
   });
-  const { ok, body: result } = await readJsonBody<
-    LaunchReadinessResponse | { error?: string }
-  >(response);
-  if (!ok) {
-    throw new Error(
-      result && "error" in result
-        ? result.error
-        : "Eve launch operation failed.",
-    );
-  }
-  return result as LaunchReadinessResponse;
+  return readRouteAnswer(response, eveLaunchReadinessAnswerSchema, {
+    refused: "Eve launch operation failed.",
+    unread: UNREAD_CHANGE,
+  });
 }
 
 function launchStatusVariant(status: string) {

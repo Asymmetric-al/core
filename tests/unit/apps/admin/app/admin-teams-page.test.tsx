@@ -93,6 +93,8 @@ describe("Members screen", () => {
             {
               id: "u-dual",
               membership_id: "m-dual-fin",
+              user_id: "u-dual",
+              tenant_id: "t-1",
               display_name: "Alex Dual",
               email: "alex@example.org",
               role: "staff",
@@ -103,6 +105,8 @@ describe("Members screen", () => {
             {
               id: "u-dual",
               membership_id: "m-dual-miss",
+              user_id: "u-dual",
+              tenant_id: "t-1",
               display_name: "Alex Dual",
               email: "alex@example.org",
               role: "missionary",
@@ -113,6 +117,8 @@ describe("Members screen", () => {
             {
               id: "u-self",
               membership_id: "m-self",
+              user_id: "u-self",
+              tenant_id: "t-1",
               display_name: "Ada Admin",
               email: "ada@example.org",
               role: "admin",
@@ -152,6 +158,8 @@ describe("Members screen", () => {
           {
             id: "u-1",
             membership_id: "m-1",
+            user_id: "u-1",
+            tenant_id: "t-1",
             display_name: "Zoe Staff",
             email: "zoe@example.org",
             role: "staff",
@@ -640,6 +648,8 @@ describe("Members screen", () => {
             {
               id: "u-other",
               membership_id: "00000000-0000-4000-8000-00000000a0a3",
+              user_id: "u-other",
+              tenant_id: "t-1",
               display_name: "Sam Staff",
               email: "sam@example.org",
               role: "staff",
@@ -710,6 +720,7 @@ describe("Members screen", () => {
               id: "p-self",
               user_id: "u-self",
               membership_id: "m-self",
+              tenant_id: "t-1",
               display_name: "Ada Admin",
               email: "ada@example.org",
               role: "admin",
@@ -721,6 +732,7 @@ describe("Members screen", () => {
               id: "p-self",
               user_id: "u-self",
               membership_id: "m-self-care",
+              tenant_id: "t-1",
               display_name: "Ada Admin",
               email: "ada@example.org",
               role: "staff",
@@ -732,6 +744,7 @@ describe("Members screen", () => {
               id: "p-self",
               user_id: "u-self",
               membership_id: "m-self-miss",
+              tenant_id: "t-1",
               display_name: "Ada Admin",
               email: "ada@example.org",
               role: "missionary",
@@ -743,6 +756,7 @@ describe("Members screen", () => {
               id: "p-other",
               user_id: "u-other",
               membership_id: "m-other",
+              tenant_id: "t-1",
               display_name: "Sam Staff",
               email: "sam@example.org",
               role: "staff",
@@ -797,17 +811,27 @@ describe("Members screen", () => {
             ? Array.from({ length: 100 }, (_, i) => ({
                 id: `s${i}`,
                 membership_id: `m${i}`,
-                full_name: `Staff ${i}`,
+                user_id: `s${i}`,
+                tenant_id: "t-1",
+                display_name: `Staff ${i}`,
+                email: `staff${i}@example.org`,
                 role: "staff",
                 staff_role: "development",
+                is_tenant_admin: false,
+                updated_at: "2026-11-23T09:00:00.000Z",
               }))
             : [
                 {
                   id: "last",
                   membership_id: "m-last",
-                  full_name: "Last staff",
+                  user_id: "last",
+                  tenant_id: "t-1",
+                  display_name: "Last staff",
+                  email: "last@example.org",
                   role: "staff",
                   staff_role: "finance",
+                  is_tenant_admin: false,
+                  updated_at: "2026-11-23T09:00:00.000Z",
                 },
               ],
         }),
@@ -821,5 +845,105 @@ describe("Members screen", () => {
         ),
       ).toBe(true),
     );
+  });
+
+  describe("a refused role change is read through the members routes' refusal envelope (CodeRabbit on pull request 3015, discussion r4812343470)", () => {
+    function refusingRoleChange(answer: { status: number; body: unknown }) {
+      fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+        if (
+          String(url) === "/api/admin/members/role" &&
+          init?.method === "POST"
+        )
+          return {
+            ok: false,
+            status: answer.status,
+            json: async () => answer.body,
+          };
+        if (String(url).startsWith("/api/admin/members/invitations"))
+          return { ok: true, json: async () => ({ invitations: [] }) };
+        return {
+          ok: true,
+          json: async () => ({
+            users: [
+              {
+                id: "u-other",
+                membership_id: "00000000-0000-4000-8000-00000000a0a3",
+                user_id: "u-other",
+                tenant_id: "t-1",
+                display_name: "Sam Staff",
+                email: "sam@example.org",
+                role: "staff",
+                staff_role: "finance",
+                is_tenant_admin: false,
+                updated_at: "2026-11-23T09:12:34.567890+00:00",
+              },
+            ],
+          }),
+        };
+      });
+    }
+
+    async function changeRole() {
+      const view = show();
+      fireEvent.click(
+        await view.findByRole("button", { name: "Change role for Sam Staff" }),
+      );
+      fireEvent.change(view.getByLabelText("Reason"), {
+        target: { value: "Promote Sam" },
+      });
+      fireEvent.click(view.getByRole("button", { name: /save role/i }));
+      return view;
+    }
+
+    it("offers Reload members for a 409 whose code is CONCURRENT_MODIFICATION, in the route's words", async () => {
+      refusingRoleChange({
+        status: 409,
+        body: {
+          error: "This membership changed since you opened it.",
+          code: "CONCURRENT_MODIFICATION",
+        },
+      });
+      const view = await changeRole();
+      expect(
+        await view.findByText("This membership changed since you opened it."),
+      ).toBeTruthy();
+      expect(view.getByRole("button", { name: "Reload members" })).toBeTruthy();
+    });
+
+    it("still offers Reload members when the conflict's error is not text, with the dialog's own words", async () => {
+      refusingRoleChange({
+        status: 409,
+        body: {
+          error: { message: "not text" },
+          code: "CONCURRENT_MODIFICATION",
+        },
+      });
+      const view = await changeRole();
+      expect(
+        await view.findByText("Could not update member role."),
+      ).toBeTruthy();
+      expect(view.getByRole("button", { name: "Reload members" })).toBeTruthy();
+    });
+
+    it.each([
+      [
+        "a code that is not text",
+        409,
+        {
+          error: "Role not changed.",
+          code: { value: "CONCURRENT_MODIFICATION" },
+        },
+      ],
+      [
+        "the conflict code on another status",
+        400,
+        { error: "Role not changed.", code: "CONCURRENT_MODIFICATION" },
+      ],
+    ])("offers no Reload members for %s", async (_case, status, body) => {
+      refusingRoleChange({ status, body });
+      const view = await changeRole();
+      expect(await view.findByText("Role not changed.")).toBeTruthy();
+      expect(view.queryByRole("button", { name: "Reload members" })).toBeNull();
+    });
   });
 });

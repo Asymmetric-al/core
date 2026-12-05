@@ -1,7 +1,15 @@
 "use client";
 
+import {
+  paymentAccountsAnswerSchema,
+  paymentOnboardingAnswerSchema,
+  type PaymentAccountsAnswer,
+  type PaymentBindingStatus,
+  type PaymentLegalEntity,
+} from "@asym/api/admin/payment-accounts/answer";
 import { loadDocument } from "@asym/database/document-reload";
 import { ownApiFetch } from "@asym/database/own-api";
+import { readErrorMessage } from "@asym/lib/http/fetch-result";
 import { PageShell } from "@asym/ui/components/primitives/page-shell";
 import {
   Alert,
@@ -42,38 +50,15 @@ import {
 } from "react";
 import { toast } from "sonner";
 
-type BindingStatus = "pending" | "active" | "restricted" | "disconnected";
+import { unreadAnswer } from "@/features/mission-control/route-answer";
 
-interface PaymentAccountBindingSummary {
-  id: string;
-  version: number;
-  status: BindingStatus;
-  provider_account_ref: string;
-  livemode: boolean;
-  activated_at: string | null;
-  restricted_at: string | null;
-  disconnected_at: string | null;
-  created_at: string;
-  updated_at: string;
-}
+type BindingStatus = PaymentBindingStatus;
+type LegalEntityPaymentAccount = PaymentLegalEntity;
+type PaymentAccountsResponse = PaymentAccountsAnswer;
 
-interface LegalEntityPaymentAccount {
-  id: string;
-  name: string;
-  legal_name: string;
-  country_code: string;
-  currency: string;
-  tax_id: string | null;
-  currentBinding: PaymentAccountBindingSummary | null;
-  bindings: PaymentAccountBindingSummary[];
-}
-
-interface PaymentAccountsResponse {
-  livemode: boolean;
-  configured: boolean;
-  legalEntities: LegalEntityPaymentAccount[];
-  error?: string;
-}
+const UNREAD_ACCOUNTS = unreadAnswer("Payment accounts");
+const UNREAD_ONBOARDING =
+  "Stripe onboarding may have started, but its answer couldn’t be read. Reload the page before you try again.";
 
 const STATUS_LABELS: Record<BindingStatus, string> = {
   pending: "Onboarding pending",
@@ -105,14 +90,17 @@ async function fetchPaymentAccounts(): Promise<FetchPaymentAccountsResult> {
       method: "GET",
       headers: { "Content-Type": "application/json" },
     });
-    const data = (await response.json()) as PaymentAccountsResponse;
+    const payload: unknown = await response.json().catch(() => null);
     if (!response.ok) {
       return {
         ok: false,
-        error: data.error ?? "Unable to load payment accounts.",
+        error: readErrorMessage(payload) ?? "Unable to load payment accounts.",
       };
     }
-    return { ok: true, data };
+    const parsed = paymentAccountsAnswerSchema.safeParse(payload);
+    return parsed.success
+      ? { ok: true, data: parsed.data }
+      : { ok: false, error: UNREAD_ACCOUNTS };
   } catch {
     return {
       ok: false,
@@ -208,17 +196,21 @@ export default function PaymentAccountsPage() {
           reason,
         }),
       });
-      const data = (await response.json()) as {
-        onboardingUrl?: string;
-        error?: string;
-      };
-      if (!response.ok || !data.onboardingUrl) {
+      const payload: unknown = await response.json().catch(() => null);
+      if (!response.ok) {
         toast.error("Unable to start Stripe onboarding", {
-          description: data.error ?? "Request failed.",
+          description: readErrorMessage(payload) ?? "Request failed.",
         });
         return;
       }
-      loadDocument(data.onboardingUrl);
+      const parsed = paymentOnboardingAnswerSchema.safeParse(payload);
+      if (!parsed.success) {
+        toast.error("Unable to start Stripe onboarding", {
+          description: UNREAD_ONBOARDING,
+        });
+        return;
+      }
+      loadDocument(parsed.data.onboardingUrl);
     } catch {
       toast.error("Unable to start Stripe onboarding", {
         description: "Network error. Please try again.",
@@ -264,11 +256,9 @@ export default function PaymentAccountsPage() {
           reason,
         }),
       });
-      const data = (await response.json().catch(() => ({}))) as {
-        error?: string;
-      };
+      const payload: unknown = await response.json().catch(() => null);
       if (!response.ok) {
-        const message = data.error ?? "Request failed.";
+        const message = readErrorMessage(payload) ?? "Request failed.";
         setTaxIdErrors((prev) => ({ ...prev, [entity.id]: message }));
         toast.error("Unable to save tax identifier", {
           description: message,

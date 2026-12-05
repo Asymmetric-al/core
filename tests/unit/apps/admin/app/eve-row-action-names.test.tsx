@@ -21,6 +21,17 @@ import type { ReactElement } from "react";
 
 const timestamp = "2026-11-01T12:00:00.000Z";
 
+const channelConfig = {
+  tenantId: "tenant-1",
+  minimumSeverity: "high",
+  richDetailEnabled: false,
+  destinationKey: "admins",
+  dedupeWindowSeconds: 3600,
+  maxAttempts: 3,
+  retryBaseSeconds: 60,
+  policyVersion: 1,
+};
+
 function stubJson(body: unknown) {
   vi.stubGlobal(
     "fetch",
@@ -51,6 +62,7 @@ describe("Eve per-row action names", () => {
         {
           actionId: "engineering.review_artifact.write",
           approvalLevel: "zone",
+          createdAt: timestamp,
           expiresAt: timestamp,
           id: "approval-1",
           status: "pending",
@@ -146,8 +158,8 @@ describe("Eve per-row action names", () => {
   it("labels each notification channel card and names its actions and recipients", async () => {
     stubJson({
       channels: [
-        { channel: "email", enabled: true, paused: false },
-        { channel: "discord", enabled: false, paused: true },
+        { ...channelConfig, channel: "email", enabled: true, paused: false },
+        { ...channelConfig, channel: "discord", enabled: false, paused: true },
       ],
       recentNotifications: [],
       recipients: [
@@ -157,7 +169,7 @@ describe("Eve per-row action names", () => {
           enabled: true,
           optedOut: false,
           profileId: "profile-1",
-          role: "super_admin",
+          role: "tenant_admin",
           tenantId: "tenant-1",
         },
         {
@@ -165,7 +177,7 @@ describe("Eve per-row action names", () => {
           enabled: false,
           optedOut: true,
           profileId: "profile-2",
-          role: "super_admin",
+          role: "tenant_admin",
           tenantId: "tenant-1",
         },
       ],
@@ -206,7 +218,7 @@ describe("Eve per-row action names", () => {
           holdType: "legal",
           id: "hold-1",
           reason: "Counsel request",
-          scopeType: "run",
+          scopeType: "run_summary",
           status: "active",
           targetId: "run-1",
         },
@@ -216,7 +228,9 @@ describe("Eve per-row action names", () => {
     renderWithQuery(<EveRetentionPanel />);
 
     expect(
-      await screen.findByRole("button", { name: "Clear hold: Legal · Run" }),
+      await screen.findByRole("button", {
+        name: /^Clear hold: Legal · Run summary$/i,
+      }),
     ).toBeTruthy();
   });
 

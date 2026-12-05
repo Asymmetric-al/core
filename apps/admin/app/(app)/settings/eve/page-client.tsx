@@ -1,10 +1,15 @@
 "use client";
 
 import {
+  eveGovernanceAnswerSchema,
+  eveKillSwitchAnswerSchema,
+  type EveGovernanceAnswer,
+  type EveKillSwitchAnswer,
+} from "@asym/api/eve/governance/answer";
+import {
   EVE_KILL_SWITCH_KEYS,
   type EveGovernanceAdminView,
   type EveKillSwitchKey,
-  type EveKillSwitchMutationResult,
 } from "@asym/api/eve/governance/types";
 import { backgroundApiFetch, ownApiFetch } from "@asym/database/own-api";
 import { useLocaleFormat } from "@asym/lib/hooks/use-locale-format";
@@ -71,17 +76,17 @@ import {
 import type { EveAuditEventRecord } from "@asym/api/eve/audit/types";
 import type { LocaleFormatters } from "@asym/lib/hooks/use-locale-format";
 
+import {
+  readRouteAnswer,
+  UNREAD_CHANGE,
+  unreadAnswer,
+} from "@/features/mission-control/route-answer";
+
 export interface EveGovernancePageData extends EveGovernanceAdminView {
   auditHistory: EveAuditEventRecord[];
 }
 
-interface EveGovernanceResponse extends EveGovernancePageData {
-  requestId: string;
-}
-
-interface EveKillSwitchResponse extends EveGovernanceResponse {
-  mutation: EveKillSwitchMutationResult;
-}
+type EveGovernanceResponse = EveGovernanceAnswer;
 
 interface KillSwitchConfirmationRequest {
   switchKey: EveKillSwitchKey;
@@ -134,22 +139,17 @@ async function loadEveGovernance(
     credentials: "same-origin",
     headers: { accept: "application/json" },
   });
-
-  if (!response.ok) {
-    const body = (await response.json().catch(() => null)) as {
-      error?: string;
-    } | null;
-    throw new Error(body?.error ?? "Could not load Eve governance state.");
-  }
-
-  return (await response.json()) as EveGovernanceResponse;
+  return readRouteAnswer(response, eveGovernanceAnswerSchema, {
+    refused: "Could not load Eve governance state.",
+    unread: unreadAnswer("Eve governance"),
+  });
 }
 
 async function updateEveKillSwitch(input: {
   switchKey: EveKillSwitchKey;
   enabled: boolean;
   expectedStateVersion: number;
-}): Promise<EveKillSwitchResponse> {
+}): Promise<EveKillSwitchAnswer> {
   const label = KILL_SWITCH_COPY[input.switchKey].label;
   const response = await ownApiFetch("/api/admin/eve/governance", {
     method: "PATCH",
@@ -164,14 +164,10 @@ async function updateEveKillSwitch(input: {
     }),
   });
 
-  if (!response.ok) {
-    const body = (await response.json().catch(() => null)) as {
-      error?: string;
-    } | null;
-    throw new Error(body?.error ?? "Could not update the Eve kill switch.");
-  }
-
-  return (await response.json()) as EveKillSwitchResponse;
+  return readRouteAnswer(response, eveKillSwitchAnswerSchema, {
+    refused: "Could not update the Eve kill switch.",
+    unread: UNREAD_CHANGE,
+  });
 }
 
 function formatPolicyStatus(status: string): string {

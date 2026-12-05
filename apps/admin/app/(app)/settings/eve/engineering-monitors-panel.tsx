@@ -1,5 +1,6 @@
 "use client";
 
+import { eveEngineeringMonitorsAnswerSchema } from "@asym/api/eve/engineering-monitors/answer";
 import { backgroundApiFetch, ownApiFetch } from "@asym/database/own-api";
 import { Alert, AlertDescription } from "@asym/ui/components/shadcn/alert";
 import { Badge } from "@asym/ui/components/shadcn/badge";
@@ -16,26 +17,22 @@ import { Activity } from "lucide-react";
 
 import { EveSectionEmpty, formatStatusLabel } from "./section-states";
 
-import type { EveEngineeringMonitorAdminView } from "@asym/api/eve/engineering-monitors";
-
-interface MonitorResponse extends EveEngineeringMonitorAdminView {
-  requestId: string;
-}
+import {
+  readRouteAnswer,
+  unreadAnswer,
+} from "@/features/mission-control/route-answer";
 
 const QUERY_KEY = ["admin", "eve", "engineering-monitors"] as const;
 
-async function loadMonitors(fetcher = ownApiFetch): Promise<MonitorResponse> {
+async function loadMonitors(fetcher = ownApiFetch) {
   const response = await fetcher("/api/admin/eve/engineering-monitors", {
     credentials: "same-origin",
     headers: { accept: "application/json" },
   });
-  if (!response.ok) {
-    const body = (await response.json().catch(() => null)) as {
-      error?: string;
-    } | null;
-    throw new Error(body?.error ?? "Could not load engineering monitors.");
-  }
-  return (await response.json()) as MonitorResponse;
+  return readRouteAnswer(response, eveEngineeringMonitorsAnswerSchema, {
+    refused: "Could not load engineering monitors.",
+    unread: unreadAnswer("Engineering monitors"),
+  });
 }
 
 function label(value: string): string {

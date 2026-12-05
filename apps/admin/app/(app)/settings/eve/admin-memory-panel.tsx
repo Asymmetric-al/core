@@ -1,12 +1,16 @@
 "use client";
 
 import { EVE_ADMIN_MEMORY_CATEGORIES } from "@asym/api/eve/admin-memory";
+import {
+  eveAdminMemoryAnswerSchema,
+  eveAdminMemoryRefusalSchema,
+} from "@asym/api/eve/admin-memory/answer";
 import { backgroundApiFetch, ownApiFetch } from "@asym/database/own-api";
 import {
   useLocaleFormat,
   type DateInput,
 } from "@asym/lib/hooks/use-locale-format";
-import { readJsonBody } from "@asym/lib/http/fetch-result";
+import { readErrorMessage } from "@asym/lib/http/fetch-result";
 import {
   Alert,
   AlertDescription,
@@ -68,15 +72,19 @@ import {
 
 import { EveSectionEmpty } from "./section-states";
 
+import type { EveAdminMemoryAnswer } from "@asym/api/eve/admin-memory/answer";
 import type {
-  EveAdminMemoryAdminView,
   EveAdminMemoryCategory,
   EveAdminMemoryEntry,
 } from "@asym/api/eve/admin-memory/types";
 
-interface ResponseBody extends EveAdminMemoryAdminView {
-  requestId: string;
-}
+import {
+  readRouteAnswer,
+  UNREAD_CHANGE,
+  unreadAnswer,
+} from "@/features/mission-control/route-answer";
+
+type ResponseBody = EveAdminMemoryAnswer;
 interface EntryMutationIntent {
   entryId: string;
   expectedVersion: number;
@@ -136,19 +144,24 @@ async function requestMemory(
         }
       : { credentials: "same-origin", headers: { accept: "application/json" } },
   );
-  const { ok, body } = await readJsonBody<
-    ResponseBody & { error?: string; mutation?: { exclusions?: string[] } }
-  >(response);
-  if (!ok) {
-    const exclusions = body?.mutation?.exclusions?.join(", ");
-    throw new Error(
-      exclusions
-        ? `Not stored: ${exclusions}.`
-        : (body?.error ?? "Could not update private Eve memory."),
-    );
-  }
-  if (!body) throw new Error("Private Eve memory returned no response.");
-  return body;
+  return readRouteAnswer(
+    response,
+    eveAdminMemoryAnswerSchema,
+    {
+      refused: input
+        ? "Could not update private Eve memory."
+        : "Could not load private Eve memory.",
+      unread: input ? UNREAD_CHANGE : unreadAnswer("Private Eve memory"),
+    },
+    memoryRefusal,
+  );
+}
+
+function memoryRefusal(payload: unknown): string | null {
+  const notStored = eveAdminMemoryRefusalSchema.safeParse(payload);
+  return notStored.success
+    ? `Not stored: ${notStored.data.mutation.exclusions.join(", ")}.`
+    : readErrorMessage(payload);
 }
 
 const TIMESTAMP_FORMAT: Intl.DateTimeFormatOptions = {
