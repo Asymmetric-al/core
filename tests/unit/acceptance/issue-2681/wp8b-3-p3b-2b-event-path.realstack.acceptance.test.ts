@@ -1846,6 +1846,14 @@ describe.skipIf(!ADMIN_URL)(
           },
         );
         expect(error).toBeNull();
+        if (data.held === true) {
+          expect(data.cause).toBe("inbound_no_organization");
+          expect(await inboundRows(email)).toEqual([]);
+          expect(await holdsOf("message_id", email)).toEqual([
+            expect.objectContaining({ cause: "inbound_no_organization" }),
+          ]);
+          return null;
+        }
         expect(data).toMatchObject({ stored: true });
         expect(await inboundRows(email)).toEqual([
           expect.objectContaining({ tenant_id: data.tenant_id }),
@@ -1861,10 +1869,25 @@ describe.skipIf(!ADMIN_URL)(
         expect(await store()).toBe(first.tenant);
         const [racing] = await Promise.all([store(), db.query("COMMIT")]);
         expect([first.tenant, next.tenant]).toContain(racing);
-      } finally {
+      } catch (error) {
         await db.query("ROLLBACK");
+        throw error;
       }
       expect(await store()).toBe(next.tenant);
+      await db.query("BEGIN");
+      try {
+        await db.query(
+          "UPDATE public.tenant_email_settings SET is_connected=false WHERE tenant_id=$1",
+          [next.tenant],
+        );
+        expect(await store()).toBe(next.tenant);
+        const [racing] = await Promise.all([store(), db.query("COMMIT")]);
+        expect([next.tenant, null]).toContain(racing);
+      } catch (error) {
+        await db.query("ROLLBACK");
+        throw error;
+      }
+      expect(await store()).toBeNull();
     });
 
     it("AL-2681 P3b-2b fix 4: inbound mail to a domain whose only setting has no proof is held with a cause of its own, stored nowhere and dispatched nowhere", async () => {
