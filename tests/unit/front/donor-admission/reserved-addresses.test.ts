@@ -123,14 +123,36 @@ const NEVER_READ_AS_PAGES = [
   "/workers",
   "/workers/x",
   "/%77orkers",
+  "/Workers",
+  "/WORKERS/x",
+  "/%57orkers",
 ];
 
-const NEVER_READ_AS_PAGES_TRANSPORT = [
+const RESERVED_ON_CORE = [
+  "/web-studio/x",
+  "/web-studio",
+  "/invite/x",
+  "/lang/en",
+  "/give/monthly",
+  "/Give/monthly",
+  "/home/x",
+  "/donate/x",
+  "/missionaries/x",
+  "/maplibre",
+  "/sign/example",
+];
+
+const RESERVED_TRANSPORT_ON_CORE = [
   "/care.segments/_tree.segment",
   "/funds.segments/_tree.segment",
   "/projects.segments/_tree.segment",
   "/workers.segments/_tree.segment",
+  "/workers.rsc",
+  "/invite/x.rsc",
+  "/web-studio/x.segments/_tree.segment.rsc",
 ];
+
+const RESERVED_THAT_DOES_NOT_RESOLVE = ["/workers/%2fx", "/workers//x"];
 
 const CATCH_ALL_ONLY_ON_CORE = [
   "/about",
@@ -233,27 +255,34 @@ describe.each([
     });
 
     it.each([
-      "/web-studio/x",
-      "/web-studio",
-      "/invite/x",
-      "/lang/en",
       "/admin/x",
       "/admin",
       "/missionary/profile",
       "/%61dmin/x",
-      "/give/monthly",
-      "/Give/monthly",
-      "/home/x",
-      "/donate/x",
-      "/missionaries/x",
-      "/maplibre",
-      "/invite/x.rsc",
-    ])("%s, for every method", async (path) => {
-      for (const init of METHODS) await expectReservedMiss(path, init);
-    });
+      ...RESERVED_THAT_DOES_NOT_RESOLVE,
+    ])(
+      "%s, a reserved path that does not resolve, for every method",
+      async (path) => {
+        for (const init of METHODS) await expectReservedMiss(path, init);
+      },
+    );
+
+    it.each(RESERVED_ON_CORE)(
+      "%s, a reserved name no donor route serves: GET and HEAD get the application's not-found page with no client scope header, other methods the empty 404",
+      async (path) => {
+        await expectApplicationNotFound(path);
+      },
+    );
 
     it.each(NEVER_READ_AS_PAGES)(
-      "%s, a name the link parsers never read as a page, for every method",
+      "%s, a name the link parsers never read as a page: GET and HEAD get the application's not-found page with no client scope header, other methods the empty 404",
+      async (path) => {
+        await expectApplicationNotFound(path);
+      },
+    );
+
+    it.each(RESERVED_TRANSPORT_ON_CORE)(
+      "%s, the transport path of a reserved name, for every method",
       async (path) => {
         for (const init of METHODS) await expectReservedMiss(path, init);
       },
@@ -341,22 +370,29 @@ async function expectCheckoutConfigPassed() {
 }
 
 describe("on: a reserved first segment no donor route serves answers 404 before the name lookup", () => {
-  it.each([
-    "/web-studio/x",
-    "/invite/x",
-    "/lang/en",
-    "/give/monthly",
-    "/Give/monthly",
-    "/home/x",
-    "/maplibre",
-    "/invite/x.rsc",
-    "/web-studio/x.segments/_tree.segment.rsc",
-  ])("%s, for every method", async (path) => {
-    for (const init of METHODS) await expectReservedMiss(path, init);
-  });
+  it.each(RESERVED_THAT_DOES_NOT_RESOLVE)(
+    "%s, a reserved path that does not resolve, for every method",
+    async (path) => {
+      for (const init of METHODS) await expectReservedMiss(path, init);
+    },
+  );
 
-  it.each([...NEVER_READ_AS_PAGES, ...NEVER_READ_AS_PAGES_TRANSPORT])(
-    "%s, a name the link parsers never read as a page, for every method",
+  it.each(RESERVED_ON_CORE)(
+    "%s, a reserved name no donor route serves: GET and HEAD get the application's not-found page with no client scope header, other methods the empty 404",
+    async (path) => {
+      await expectApplicationNotFound(path);
+    },
+  );
+
+  it.each(NEVER_READ_AS_PAGES)(
+    "%s, a name the link parsers never read as a page: GET and HEAD get the application's not-found page with no client scope header, other methods the empty 404",
+    async (path) => {
+      await expectApplicationNotFound(path);
+    },
+  );
+
+  it.each(RESERVED_TRANSPORT_ON_CORE)(
+    "%s, the transport path of a reserved name, for every method",
     async (path) => {
       for (const init of METHODS) await expectReservedMiss(path, init);
     },

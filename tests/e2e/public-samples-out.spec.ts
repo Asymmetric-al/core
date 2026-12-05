@@ -17,16 +17,12 @@ const DELETED = new Set<string>(SAMPLE_ADDRESSES);
 
 const MISSING_PAGE = "/missing-public-page-fixture";
 
-const REFUSED_BY_THE_DONOR_PROXY = new Set<string>([
-  "/workers",
-  "/workers/miss-001",
-]);
+const SIGNING_PREVIEW = "/sign/example";
 
 const THE_APPLICATIONS_NOT_FOUND_PAGE = new Set<string>([
-  ...SAMPLE_ADDRESSES.filter(
-    (path) => path !== "/" && !REFUSED_BY_THE_DONOR_PROXY.has(path),
-  ),
+  ...SAMPLE_ADDRESSES.filter((path) => path !== "/"),
   MISSING_PAGE,
+  SIGNING_PREVIEW,
 ]);
 
 const LINKS_OF_THE_NOT_FOUND_PAGE = ["/"];
@@ -100,20 +96,6 @@ async function settle(page: Page) {
   await expect(page.locator("#__next_error__")).toHaveCount(0);
 }
 
-async function expectRefusedByTheDonorProxy(
-  page: Page,
-  address: string,
-  response: Response | null,
-) {
-  expect(response, address).not.toBeNull();
-  expect(response!.request().redirectedFrom(), address).toBeNull();
-  expect(new URL(page.url()).pathname, address).toBe(address);
-  expect(response!.status(), address).toBe(404);
-  expect(response!.headers()["cache-control"], address).toBe("no-store");
-  expect(await response!.text(), address).toBe("");
-  await expect(page.locator("#__next_error__")).toHaveCount(0);
-}
-
 async function expectTheApplicationsNotFoundPage(
   page: Page,
   address: string,
@@ -171,18 +153,6 @@ test("Core's donor root sends a signed-in donor to the dashboard", async ({
 });
 
 test.describe("the other sample addresses answer not found", () => {
-  for (const address of REFUSED_BY_THE_DONOR_PROXY) {
-    test(`${address}, a reserved name, answers the donor proxy's empty 404, with no redirect, no error page and no sample content`, async ({
-      page,
-    }) => {
-      await expectRefusedByTheDonorProxy(
-        page,
-        address,
-        await page.goto(address),
-      );
-    });
-  }
-
   for (const address of THE_APPLICATIONS_NOT_FOUND_PAGE) {
     test(`${address} answers 404 with the application's not-found page, with no redirect, no error page and no sample content`, async ({
       page,
@@ -194,15 +164,6 @@ test.describe("the other sample addresses answer not found", () => {
       );
     });
   }
-
-  test("the sample signing preview answers not found, with no redirect", async ({
-    page,
-  }) => {
-    const response = await page.goto("/sign/example");
-    expect(response).not.toBeNull();
-    expect(response!.request().redirectedFrom()).toBeNull();
-    expect(response!.status()).toBe(404);
-  });
 });
 
 test.describe("what must still answer", () => {
@@ -263,9 +224,7 @@ test.describe("no page that is left links to a deleted address", () => {
   for (const path of PUBLIC_PAGES_LEFT) {
     test(`${path} links to no sample address`, async ({ page }) => {
       const response = await page.goto(path);
-      if (REFUSED_BY_THE_DONOR_PROXY.has(path)) {
-        await expectRefusedByTheDonorProxy(page, path, response);
-      } else if (THE_APPLICATIONS_NOT_FOUND_PAGE.has(path)) {
+      if (THE_APPLICATIONS_NOT_FOUND_PAGE.has(path)) {
         await expectTheApplicationsNotFoundPage(page, path, response);
       } else {
         await settle(page);
