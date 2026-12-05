@@ -17,17 +17,19 @@ import type {
   SendTestEmailOptions,
 } from "./types";
 
-const DISPLAY_NAME_SPECIAL_CHARS = /[()<>[\]:;@\\,."]/;
+const DISPLAY_NAME_SPECIAL_CHARS = /[()[\]:;@\\,."]/;
 const DISPLAY_NAME_CONTROL_CHARS = /[\u0000-\u001F\u007F-\u009F]/;
+const DISPLAY_NAME_DROPPED_CHARS = /[<>\p{Cc}]/gu;
 
 function formatAddress(email: string, name?: string): string {
-  if (!name) {
+  const shown = name?.replace(DISPLAY_NAME_DROPPED_CHARS, "").trim();
+  if (!shown) {
     return email;
   }
-  if (!DISPLAY_NAME_SPECIAL_CHARS.test(name)) {
-    return `${name} <${email}>`;
+  if (!DISPLAY_NAME_SPECIAL_CHARS.test(shown)) {
+    return `${shown} <${email}>`;
   }
-  const escaped = name.replaceAll("\\", "\\\\").replaceAll('"', '\\"');
+  const escaped = shown.replaceAll("\\", "\\\\").replaceAll('"', '\\"');
   return `"${escaped}" <${email}>`;
 }
 

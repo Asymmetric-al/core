@@ -11,15 +11,10 @@ const {
   insertEmailEventsMock,
   upsertSuppressionsMock,
   updateSendLogsMock,
-  updateSendLogsEqFirstMock,
-  updateSendLogsEqSecondMock,
-  updateSendLogsIsMock,
   applyEventMock,
-  upsertInboundMock,
+  storeInboundMock,
   emailSendLogsSelectMock,
-  emailSendLogsSelectEqMock,
   emailSendLogsSelectLimitMock,
-  tenantSettingsSelectMock,
   tenantSettingsEqMock,
   tenantSettingsIlikeMock,
   routeInboundToSupportHubMock,
@@ -35,11 +30,15 @@ const {
   const upsertSuppressions = vi
     .fn()
     .mockResolvedValue({ data: null, error: null });
-  const inboundSingle = vi
-    .fn()
-    .mockResolvedValue({ data: { id: "inbound-row-1" }, error: null });
-  const inboundSelect = vi.fn(() => ({ single: inboundSingle }));
-  const upsertInbound = vi.fn(() => ({ select: inboundSelect }));
+  const storeInbound = vi.fn(async (_message: Record<string, unknown>) => ({
+    data: {
+      stored: true,
+      held: false,
+      created: true,
+      id: "inbound-row-1",
+    } as Record<string, unknown>,
+    error: null as { code?: string; message?: string } | null,
+  }));
   const emailSendLogsSelectLimit = vi
     .fn()
     .mockResolvedValue({ data: [], error: null });
@@ -87,11 +86,6 @@ const {
         update: updateSendLogs,
       };
     }
-    if (table === "email_inbound_messages") {
-      return {
-        upsert: upsertInbound,
-      };
-    }
     if (table === "tenant_email_settings") {
       return {
         select: tenantSettingsSelect,
@@ -114,7 +108,7 @@ const {
     updateSendLogsEqSecondMock: updateSendLogsEqSecond,
     updateSendLogsIsMock: updateSendLogsIs,
     applyEventMock: applyEvent,
-    upsertInboundMock: upsertInbound,
+    storeInboundMock: storeInbound,
     emailSendLogsSelectMock: emailSendLogsSelect,
     emailSendLogsSelectEqMock: emailSendLogsSelectEq,
     emailSendLogsSelectLimitMock: emailSendLogsSelectLimit,
@@ -183,6 +177,14 @@ function createWebhookRequest(payload: unknown): NextRequest {
 describe("api/email/webhooks/resend", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    verifyResendWebhookSignatureMock.mockReset();
+    tenantSettingsIlikeMock.mockReset();
+    requestWorkflowDispatchMock.mockReset();
+    applyEventMock.mockReset();
+    applyEventMock.mockResolvedValue({
+      data: { attached: false },
+      error: null,
+    });
     serverEnvMock.RESEND_WEBHOOK_SECRET = "whsec_test";
     serverEnvMock.RESEND_API_KEY = "re_test";
     getReceivedEmailMock.mockResolvedValue({
@@ -208,7 +210,13 @@ describe("api/email/webhooks/resend", () => {
       error: null,
     });
     getAdminClientMock.mockReturnValue({
-      client: { from: fromMock, rpc: applyEventMock },
+      client: {
+        from: fromMock,
+        rpc: (fn: string, args: Record<string, unknown>) =>
+          fn === "mail_inbound_store"
+            ? storeInboundMock(args.p_message as Record<string, unknown>)
+            : applyEventMock(fn, args),
+      },
       error: null,
     });
   });
@@ -288,76 +296,158 @@ describe("api/email/webhooks/resend", () => {
     }
   });
 
-  it("prefers payload tenant_id over metadata and tags", async () => {
-    verifyResendWebhookSignatureMock.mockReturnValueOnce({
-      success: true,
-      event: {
-        type: "email.delivered",
-        created_at: "2026-02-23T10:00:00.000Z",
-        data: {
-          tenant_id: "tenant_direct",
-          metadata: {
-            tenant_id: "tenant_metadata",
-          },
-          tags: [{ name: "tenant_id", value: "tenant_tag" }],
-          resend_event_id: "evt_123",
-          email_id: "msg_123",
-          email: "recipient@example.com",
-        },
-      },
-    });
-
-    const response = await POST(createWebhookRequest({ hello: "world" }));
-    const body = await response.json();
-
-    expect(response.status).toBe(200);
-    expect(body.accepted).toBe(true);
-    expect(body.eventType).toBe("email.delivered");
-    expect(body.tenantId).toBe("tenant_direct");
-    expect(body.resolutionSource).toBe("payload");
-    expect(emailSendLogsSelectMock).not.toHaveBeenCalled();
-    expect(tenantSettingsSelectMock).not.toHaveBeenCalled();
-    expect(insertEmailEventsMock).toHaveBeenCalledTimes(1);
-    expect(updateSendLogsMock).toHaveBeenCalledTimes(1);
-    expect(updateSendLogsEqFirstMock).toHaveBeenCalledWith(
-      "tenant_id",
-      "tenant_direct",
-    );
-    expect(updateSendLogsEqSecondMock).toHaveBeenCalledWith(
-      "resend_message_id",
-      "msg_123",
-    );
-    expect(updateSendLogsIsMock).toHaveBeenCalledWith("purpose", null);
-    expect(applyEventMock).toHaveBeenCalledWith("mail_delivery_apply_event", {
-      p_event: expect.objectContaining({
-        message_id: "msg_123",
-        type: "email.delivered",
-      }),
-    });
-    expect(upsertSuppressionsMock).not.toHaveBeenCalled();
-    expect(upsertInboundMock).not.toHaveBeenCalled();
-    expect(upsertEmailEventsMock).not.toHaveBeenCalled();
+  const held = (cause: string, duplicate = false) => ({
+    data: { attached: false, held: true, duplicate, cause },
+    error: null,
   });
 
-  it("returns 503 when core event persistence fails", async () => {
-    const consoleErrorSpy = vi
+  const tableCalls = () => fromMock.mock.calls.map(([table]) => table);
+
+  it("AL-2681 P3b-2b: an outbound event naming an organization in its payload, metadata and tags, whose message no record carries, is held by the record function and never written under that organization", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    try {
+      applyEventMock.mockResolvedValueOnce(held("no_record"));
+      verifyResendWebhookSignatureMock.mockReturnValueOnce({
+        success: true,
+        event: {
+          type: "email.bounced",
+          created_at: "2026-12-05T10:00:00.000Z",
+          data: {
+            tenant_id: "tenant_direct",
+            metadata: { tenant_id: "tenant_metadata" },
+            tags: [{ name: "tenant_id", value: "tenant_tag" }],
+            resend_event_id: "evt_123",
+            email_id: "msg_123",
+            to: ["recipient@example.com"],
+            subject: "Quarterly letter",
+          },
+        },
+      });
+
+      const response = await POST(createWebhookRequest({ hello: "world" }));
+      const body = await response.json();
+
+      expect(response.status).toBe(200);
+      expect(body).toEqual({
+        accepted: true,
+        held: true,
+        duplicate: false,
+        eventType: "email.bounced",
+        messageId: "msg_123",
+      });
+      expect(applyEventMock).toHaveBeenCalledTimes(1);
+      expect(applyEventMock).toHaveBeenCalledWith("mail_delivery_apply_event", {
+        p_event: expect.objectContaining({
+          message_id: "msg_123",
+          type: "email.bounced",
+          event_id: "evt_1",
+          legacy_event_id: "evt_123",
+        }),
+      });
+      expect(tableCalls()).toEqual([]);
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringMatching(/held/i),
+        expect.objectContaining({
+          eventType: "email.bounced",
+          messageId: "msg_123",
+          cause: "no_record",
+        }),
+      );
+      const logged = JSON.stringify(warn.mock.calls);
+      expect(logged).not.toContain("@");
+      expect(logged).not.toContain("Quarterly letter");
+      expect(logged).not.toContain("tenant_direct");
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it("AL-2681 P3b-2b: a held event delivered again answers duplicate and writes no second warning", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    try {
+      applyEventMock.mockResolvedValueOnce(held("no_record", true));
+      verifyResendWebhookSignatureMock.mockReturnValueOnce({
+        success: true,
+        event: {
+          type: "email.delivered",
+          created_at: "2026-12-05T10:00:00.000Z",
+          data: { resend_event_id: "evt_again", email_id: "msg_again" },
+        },
+      });
+
+      const response = await POST(createWebhookRequest({ hello: "world" }));
+
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({
+        accepted: true,
+        held: true,
+        duplicate: true,
+      });
+      expect(warn).not.toHaveBeenCalled();
+      expect(tableCalls()).toEqual([]);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it("AL-2681 P3b-2b: an outbound event with no message id goes to the record function and is held there", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    try {
+      applyEventMock.mockResolvedValueOnce(held("no_message"));
+      verifyResendWebhookSignatureMock.mockReturnValueOnce({
+        success: true,
+        event: {
+          type: "email.complained",
+          created_at: "2026-12-05T10:00:00.000Z",
+          data: {
+            tenant_id: "tenant_direct",
+            resend_event_id: "evt_no_message",
+            email: "recipient@example.com",
+          },
+        },
+      });
+
+      const response = await POST(createWebhookRequest({ hello: "world" }));
+
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({
+        accepted: true,
+        held: true,
+        messageId: null,
+      });
+      expect(applyEventMock).toHaveBeenCalledWith("mail_delivery_apply_event", {
+        p_event: expect.objectContaining({
+          message_id: null,
+          type: "email.complained",
+          event_id: "evt_1",
+          legacy_event_id: "evt_no_message",
+        }),
+      });
+      expect(tableCalls()).toEqual([]);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it("AL-2681 P3b-2b: an answer that neither attaches nor holds the event makes the provider retry, and nothing is written", async () => {
+    const error = vi
       .spyOn(console, "error")
       .mockImplementation(() => undefined);
     try {
-      insertEmailEventsMock.mockResolvedValueOnce({
-        data: null,
-        error: { code: "XX000", message: "event write failed" },
+      applyEventMock.mockResolvedValueOnce({
+        data: { attached: false },
+        error: null,
       });
       verifyResendWebhookSignatureMock.mockReturnValueOnce({
         success: true,
         event: {
           type: "email.delivered",
-          created_at: "2026-02-23T10:00:00.000Z",
+          created_at: "2026-12-05T10:00:00.000Z",
           data: {
             tenant_id: "tenant_direct",
-            resend_event_id: "evt_123",
-            email_id: "msg_123",
-            email: "recipient@example.com",
+            resend_event_id: "evt_lost",
+            email_id: "msg_lost",
           },
         },
       });
@@ -366,213 +456,234 @@ describe("api/email/webhooks/resend", () => {
       const body = await response.json();
 
       expect(response.status).toBe(503);
-      expect(body.accepted).toBe(false);
-      expect(body.code).toBe("webhook_persistence_failed");
-      expect(body.error).toBe("Failed to persist Resend webhook event.");
-      expect(body.correlationId).toEqual(expect.any(String));
-      expect(body.operation).toBeUndefined();
-      expect(body.messageId).toBeUndefined();
-      expect(updateSendLogsMock).not.toHaveBeenCalled();
+      expect(body).toMatchObject({ accepted: false });
+      expect(tableCalls()).toEqual([]);
     } finally {
-      consoleErrorSpy.mockRestore();
+      error.mockRestore();
     }
   });
 
-  it("treats duplicate Resend event inserts as idempotent replays", async () => {
-    insertEmailEventsMock.mockResolvedValueOnce({
-      data: null,
-      error: {
-        code: "23505",
-        message: "duplicate key value violates unique constraint",
-      },
-    });
-    verifyResendWebhookSignatureMock.mockReturnValueOnce({
-      success: true,
-      event: {
-        type: "email.delivered",
-        created_at: "2026-02-23T10:00:00.000Z",
-        data: {
-          tenant_id: "tenant_direct",
-          resend_event_id: "evt_duplicate",
-          email_id: "msg_duplicate",
-          email: "recipient@example.com",
+  it("AL-2681 P3b-2b: a marked event the record function holds answers 503 so the provider retries until the record carries its message", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    try {
+      applyEventMock.mockResolvedValueOnce(held("no_record"));
+      verifyResendWebhookSignatureMock.mockReturnValueOnce({
+        success: true,
+        event: {
+          type: "email.delivered",
+          created_at: "2026-12-05T10:00:00.000Z",
+          data: {
+            resend_event_id: "evt_early",
+            email_id: "msg_early",
+            tags: { asym_record: "1" },
+          },
         },
-      },
-    });
+      });
 
-    const response = await POST(createWebhookRequest({ hello: "world" }));
-    const body = await response.json();
+      const response = await POST(createWebhookRequest({ hello: "world" }));
 
-    expect(response.status).toBe(200);
-    expect(body.accepted).toBe(true);
-    expect(insertEmailEventsMock).toHaveBeenCalledTimes(1);
-    expect(updateSendLogsMock).toHaveBeenCalledTimes(1);
-    expect(upsertEmailEventsMock).not.toHaveBeenCalled();
+      expect(response.status).toBe(503);
+      expect(await response.json()).toMatchObject({
+        accepted: false,
+        code: "mail_record_not_found",
+        messageId: "msg_early",
+      });
+      expect(tableCalls()).toEqual([]);
+    } finally {
+      warn.mockRestore();
+    }
   });
 
-  it("falls back to email_send_logs tenant lookup for outbound events", async () => {
-    emailSendLogsSelectLimitMock.mockResolvedValueOnce({
-      data: [{ tenant_id: "tenant_lookup" }],
-      error: null,
-    });
-    verifyResendWebhookSignatureMock.mockReturnValueOnce({
-      success: true,
-      event: {
-        type: "email.delivered",
-        created_at: "2026-02-23T10:00:00.000Z",
-        data: {
-          resend_event_id: "evt_lookup",
-          email_id: "msg_lookup",
-          email: "recipient@example.com",
+  it("AL-2681 P3b-2b fix 7: the verified svix-id goes to the record function as the event's id, with the id the older build used as the older id", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    try {
+      applyEventMock.mockResolvedValueOnce(held("no_record"));
+      verifyResendWebhookSignatureMock.mockReturnValueOnce({
+        success: true,
+        event: {
+          type: "email.delivered",
+          created_at: "2026-12-05T10:00:00.000Z",
+          data: { resend_event_id: "evt_body", email_id: "msg_svix" },
         },
-      },
-    });
+      });
 
-    const response = await POST(createWebhookRequest({ hello: "world" }));
-    const body = await response.json();
+      const response = await POST(createWebhookRequest({ hello: "world" }));
 
-    expect(response.status).toBe(200);
-    expect(body.tenantId).toBe("tenant_lookup");
-    expect(body.resolutionSource).toBe("send_logs");
-    expect(emailSendLogsSelectEqMock).toHaveBeenCalledWith(
-      "resend_message_id",
-      "msg_lookup",
-    );
-    expect(updateSendLogsEqFirstMock).toHaveBeenCalledWith(
-      "tenant_id",
-      "tenant_lookup",
-    );
+      expect(response.status).toBe(200);
+      expect(applyEventMock).toHaveBeenCalledWith("mail_delivery_apply_event", {
+        p_event: expect.objectContaining({
+          event_id: "evt_1",
+          legacy_event_id: "evt_body",
+          message_id: "msg_svix",
+        }),
+      });
+    } finally {
+      warn.mockRestore();
+    }
   });
+
+  it("AL-2681 P3b-2b fix 9: a failure is logged by its operation and SQLSTATE, and a message only without an address", async () => {
+    const error = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => undefined);
+    try {
+      const marked = {
+        success: true,
+        event: {
+          type: "email.delivered",
+          created_at: "2026-12-05T10:00:00.000Z",
+          data: { email_id: "msg_logged", tags: { asym_record: "1" } },
+        },
+      };
+      applyEventMock.mockResolvedValueOnce({
+        data: null,
+        error: {
+          code: "23505",
+          message:
+            'duplicate key value (email)=(donor@example.org) violates "x"',
+          details: "Key (email)=(donor@example.org) already exists.",
+        },
+      });
+      verifyResendWebhookSignatureMock.mockReturnValueOnce(marked);
+
+      const refused = await POST(createWebhookRequest({ hello: "world" }));
+
+      expect(refused.status).toBe(503);
+      expect(error).toHaveBeenCalledWith(
+        expect.any(String),
+        expect.objectContaining({
+          operation: "mail_delivery_apply_event",
+          sqlstate: "23505",
+        }),
+      );
+
+      applyEventMock.mockRejectedValueOnce(
+        new Error("socket closed while writing for donor@example.org"),
+      );
+      verifyResendWebhookSignatureMock.mockReturnValueOnce(marked);
+
+      const thrown = await POST(createWebhookRequest({ hello: "world" }));
+
+      expect(thrown.status).toBe(503);
+      const logged = JSON.stringify(error.mock.calls);
+      expect(logged).not.toContain("@");
+      expect(logged).not.toContain("donor");
+    } finally {
+      error.mockRestore();
+    }
+  });
+
+  it("AL-2681 P3b-2b fix 11: a marked event that is already held answers 503 again without a second warning", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    try {
+      applyEventMock.mockResolvedValueOnce(held("no_record", true));
+      verifyResendWebhookSignatureMock.mockReturnValueOnce({
+        success: true,
+        event: {
+          type: "email.delivered",
+          created_at: "2026-12-05T10:00:00.000Z",
+          data: { email_id: "msg_still_early", tags: { asym_record: "1" } },
+        },
+      });
+
+      const response = await POST(createWebhookRequest({ hello: "world" }));
+
+      expect(response.status).toBe(503);
+      expect(await response.json()).toMatchObject({
+        code: "mail_record_not_found",
+      });
+      expect(warn).not.toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it.each(["domain.updated", "contact.created"])(
+    "AL-2681 P3b-2b fix 12: a %s notification is not mail: it is answered 200 as ignored, with one log line, no hold and no write",
+    async (type) => {
+      const info = vi
+        .spyOn(console, "info")
+        .mockImplementation(() => undefined);
+      const warn = vi
+        .spyOn(console, "warn")
+        .mockImplementation(() => undefined);
+      try {
+        verifyResendWebhookSignatureMock.mockReturnValueOnce({
+          success: true,
+          event: {
+            type,
+            created_at: "2026-12-05T10:00:00.000Z",
+            data: { id: "d_1", name: "example.org", email: "a@example.org" },
+          },
+        });
+
+        const response = await POST(createWebhookRequest({ hello: "world" }));
+
+        expect(response.status).toBe(200);
+        expect(await response.json()).toEqual({
+          accepted: true,
+          ignored: true,
+          eventType: type,
+        });
+        expect(applyEventMock).not.toHaveBeenCalled();
+        expect(tableCalls()).toEqual([]);
+        expect(info).toHaveBeenCalledTimes(1);
+        expect(JSON.stringify(info.mock.calls)).not.toContain("@");
+        expect(warn).not.toHaveBeenCalled();
+      } finally {
+        info.mockRestore();
+        warn.mockRestore();
+      }
+    },
+  );
 
   it("uses deterministic synthetic event ids when resend_event_id is missing", async () => {
-    verifyResendWebhookSignatureMock.mockReturnValue({
-      success: true,
-      event: {
-        type: "email.delivered",
-        created_at: "2026-02-23T10:00:00.000Z",
-        data: {
-          tenant_id: "tenant_direct",
-          email_id: "msg_synthetic_1",
-          email: "recipient@example.com",
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    try {
+      applyEventMock
+        .mockResolvedValueOnce(held("no_record"))
+        .mockResolvedValueOnce(held("no_record", true));
+      verifyResendWebhookSignatureMock.mockReturnValue({
+        success: true,
+        event: {
+          type: "email.delivered",
+          created_at: "2026-02-23T10:00:00.000Z",
+          data: {
+            email_id: "msg_synthetic_1",
+            email: "recipient@example.com",
+          },
         },
-      },
-    });
+      });
 
-    const firstResponse = await POST(createWebhookRequest({ hello: "world" }));
-    const secondResponse = await POST(createWebhookRequest({ hello: "world" }));
-    const firstBody = await firstResponse.json();
-    const secondBody = await secondResponse.json();
+      const firstResponse = await POST(
+        createWebhookRequest({ hello: "world" }),
+      );
+      const secondResponse = await POST(
+        createWebhookRequest({ hello: "world" }),
+      );
 
-    expect(firstResponse.status).toBe(200);
-    expect(secondResponse.status).toBe(200);
-    expect(firstBody.accepted).toBe(true);
-    expect(secondBody.accepted).toBe(true);
-    expect(insertEmailEventsMock).toHaveBeenCalledTimes(2);
-    const firstEventPayload = insertEmailEventsMock.mock.calls[0]?.[0] as
-      { resend_event_id?: string } | undefined;
-    const secondEventPayload = insertEmailEventsMock.mock.calls[1]?.[0] as
-      { resend_event_id?: string } | undefined;
-    expect(firstEventPayload?.resend_event_id).toMatch(
-      /^synthetic_[a-f0-9]{64}$/,
-    );
-    expect(secondEventPayload?.resend_event_id).toBe(
-      firstEventPayload?.resend_event_id,
-    );
-    expect(upsertEmailEventsMock).not.toHaveBeenCalled();
+      expect(firstResponse.status).toBe(200);
+      expect(secondResponse.status).toBe(200);
+      const ids = applyEventMock.mock.calls.map(
+        ([, args]) =>
+          (args as { p_event: { legacy_event_id?: string } }).p_event
+            .legacy_event_id,
+      );
+      expect(ids).toHaveLength(2);
+      expect(ids[0]).toMatch(/^synthetic_[a-f0-9]{64}$/);
+      expect(ids[1]).toBe(ids[0]);
+    } finally {
+      warn.mockRestore();
+    }
   });
 
-  it("returns sorted candidate tenant ids for ambiguous outbound send-log lookup", async () => {
-    emailSendLogsSelectLimitMock.mockResolvedValueOnce({
-      data: [{ tenant_id: "tenant_z" }, { tenant_id: "tenant_a" }],
-      error: null,
-    });
-    verifyResendWebhookSignatureMock.mockReturnValueOnce({
-      success: true,
-      event: {
-        type: "email.delivered",
-        created_at: "2026-02-23T10:00:00.000Z",
-        data: {
-          resend_event_id: "evt_outbound_ambiguous",
-          email_id: "msg_outbound_ambiguous",
-          email: "recipient@example.com",
-        },
-      },
-    });
-
-    const response = await POST(createWebhookRequest({ hello: "world" }));
-    const body = await response.json();
-
-    expect(response.status).toBe(422);
-    expect(body.accepted).toBe(false);
-    expect(body.code).toBe("tenant_resolution_ambiguous");
-    expect(body.candidateTenantIds).toEqual(["tenant_a", "tenant_z"]);
-    expect(upsertEmailEventsMock).not.toHaveBeenCalled();
-    expect(insertEmailEventsMock).not.toHaveBeenCalled();
-    expect(updateSendLogsMock).not.toHaveBeenCalled();
-  });
-
-  it("returns 422 for outbound events when tenant cannot be resolved", async () => {
-    verifyResendWebhookSignatureMock.mockReturnValueOnce({
-      success: true,
-      event: {
-        type: "email.delivered",
-        created_at: "2026-02-23T10:00:00.000Z",
-        data: {
-          resend_event_id: "evt_unresolved",
-          email_id: "msg_unresolved",
-          email: "recipient@example.com",
-        },
-      },
-    });
-
-    const response = await POST(createWebhookRequest({ hello: "world" }));
-    const body = await response.json();
-
-    expect(response.status).toBe(422);
-    expect(body.accepted).toBe(false);
-    expect(body.code).toBe("tenant_resolution_unresolved");
-    expect(body.messageId).toBe("msg_unresolved");
-    expect(upsertEmailEventsMock).not.toHaveBeenCalled();
-    expect(insertEmailEventsMock).not.toHaveBeenCalled();
-    expect(updateSendLogsMock).not.toHaveBeenCalled();
-    expect(upsertSuppressionsMock).not.toHaveBeenCalled();
-    expect(upsertInboundMock).not.toHaveBeenCalled();
-  });
-
-  it("returns 503 for retryable outbound tenant lookup failures", async () => {
-    emailSendLogsSelectLimitMock.mockResolvedValueOnce({
-      data: null,
-      error: { message: "database unavailable" },
-    });
-    verifyResendWebhookSignatureMock.mockReturnValueOnce({
-      success: true,
-      event: {
-        type: "email.delivered",
-        created_at: "2026-02-23T10:00:00.000Z",
-        data: {
-          resend_event_id: "evt_lookup_error",
-          email_id: "msg_lookup_error",
-          email: "recipient@example.com",
-        },
-      },
-    });
-
-    const response = await POST(createWebhookRequest({ hello: "world" }));
-    const body = await response.json();
-
-    expect(response.status).toBe(503);
-    expect(body.accepted).toBe(false);
-    expect(body.code).toBe("tenant_resolution_dependency_unavailable");
-    expect(upsertEmailEventsMock).not.toHaveBeenCalled();
-    expect(insertEmailEventsMock).not.toHaveBeenCalled();
-  });
-
-  it("resolves inbound tenant from recipient domain", async () => {
+  it("resolves inbound tenant from recipient domain, ignoring an organization the payload names, and stores no provider event row", async () => {
     tenantSettingsIlikeMock.mockResolvedValueOnce({
       data: [
         {
           tenant_id: "tenant_inbound",
           default_from_email: "noreply@one.org",
+          inbound_domain_proven: "one.org",
         },
       ],
       error: null,
@@ -583,6 +694,9 @@ describe("api/email/webhooks/resend", () => {
         type: "email.received",
         created_at: "2026-02-23T10:00:00.000Z",
         data: {
+          tenant_id: "tenant_payload",
+          metadata: { tenant_id: "tenant_metadata" },
+          tags: [{ name: "tenant_id", value: "tenant_tag" }],
           resend_event_id: "evt_inbound",
           email_id: "inbound_1",
           from: "sender@example.com",
@@ -605,81 +719,133 @@ describe("api/email/webhooks/resend", () => {
       "default_from_email",
       "%@one.org",
     );
-    expect(upsertInboundMock).toHaveBeenCalledTimes(1);
-    const firstUpsertCall = upsertInboundMock.mock.calls[0];
+    expect(storeInboundMock).toHaveBeenCalledTimes(1);
+    const firstUpsertCall = storeInboundMock.mock.calls[0];
     expect(firstUpsertCall?.[0]).toMatchObject({
       tenant_id: "tenant_inbound",
       resend_email_id: "inbound_1",
     });
-  });
-
-  it("returns 503 for inbound events when tenant resolution is ambiguous", async () => {
-    tenantSettingsIlikeMock.mockResolvedValueOnce({
-      data: [
-        {
-          tenant_id: "tenant_a",
-          default_from_email: "support@shared.org",
-        },
-        {
-          tenant_id: "tenant_b",
-          default_from_email: "noreply@shared.org",
-        },
-      ],
-      error: null,
-    });
-    verifyResendWebhookSignatureMock.mockReturnValueOnce({
-      success: true,
-      event: {
-        type: "email.received",
-        created_at: "2026-02-23T10:00:00.000Z",
-        data: {
-          resend_event_id: "evt_inbound_ambiguous",
-          email_id: "inbound_ambiguous_1",
-          from: "sender@example.com",
-          to: ["user@shared.org"],
-          subject: "ambiguous",
-        },
-      },
-    });
-
-    const response = await POST(createWebhookRequest({ hello: "world" }));
-    const body = await response.json();
-
-    expect(response.status).toBe(503);
-    expect(body.accepted).toBe(false);
-    expect(body.code).toBe("tenant_resolution_ambiguous");
-    expect(upsertEmailEventsMock).not.toHaveBeenCalled();
+    expect(requestWorkflowDispatchMock).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ tenantId: "tenant_inbound" }),
+    );
     expect(insertEmailEventsMock).not.toHaveBeenCalled();
-    expect(getReceivedEmailMock).not.toHaveBeenCalled();
-    expect(listReceivedEmailAttachmentsMock).not.toHaveBeenCalled();
-    expect(upsertInboundMock).not.toHaveBeenCalled();
+    expect(upsertEmailEventsMock).not.toHaveBeenCalled();
+    expect(applyEventMock).not.toHaveBeenCalled();
+    expect(JSON.stringify(body)).not.toContain("tenant_payload");
   });
 
-  it("returns 503 for inbound events when recipient domain is invalid", async () => {
-    verifyResendWebhookSignatureMock.mockReturnValueOnce({
-      success: true,
-      event: {
-        type: "email.received",
-        created_at: "2026-02-23T10:00:00.000Z",
-        data: {
-          email_id: "inbound_invalid_1",
-          from: "sender@example.com",
-          to: ["not-an-email"],
-          subject: "invalid recipient",
+  it("AL-2681 P3b-2b: an inbound email whose recipient domain maps to two organizations is held, answered 200, stored nowhere and dispatched nowhere", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    try {
+      applyEventMock.mockResolvedValueOnce(held("inbound_many_organizations"));
+      tenantSettingsIlikeMock.mockResolvedValueOnce({
+        data: [
+          {
+            tenant_id: "tenant_a",
+            default_from_email: "support@shared.org",
+            inbound_domain_proven: "shared.org",
+          },
+          {
+            tenant_id: "tenant_b",
+            default_from_email: "noreply@shared.org",
+            inbound_domain_proven: "shared.org",
+          },
+        ],
+        error: null,
+      });
+      verifyResendWebhookSignatureMock.mockReturnValueOnce({
+        success: true,
+        event: {
+          type: "email.received",
+          created_at: "2026-02-23T10:00:00.000Z",
+          data: {
+            tenant_id: "tenant_a",
+            resend_event_id: "evt_inbound_ambiguous",
+            email_id: "inbound_ambiguous_1",
+            from: "sender@example.com",
+            to: ["user@shared.org"],
+            subject: "ambiguous",
+          },
         },
-      },
-    });
+      });
 
-    const response = await POST(createWebhookRequest({ hello: "world" }));
-    const body = await response.json();
+      const response = await POST(createWebhookRequest({ hello: "world" }));
+      const body = await response.json();
 
-    expect(response.status).toBe(503);
-    expect(body.accepted).toBe(false);
-    expect(body.code).toBe("tenant_resolution_unresolved");
-    expect(tenantSettingsSelectMock).not.toHaveBeenCalled();
-    expect(getReceivedEmailMock).not.toHaveBeenCalled();
-    expect(listReceivedEmailAttachmentsMock).not.toHaveBeenCalled();
-    expect(upsertInboundMock).not.toHaveBeenCalled();
+      expect(response.status).toBe(200);
+      expect(body).toEqual({
+        accepted: true,
+        held: true,
+        duplicate: false,
+        eventType: "email.received",
+        emailId: "inbound_ambiguous_1",
+      });
+      expect(applyEventMock).toHaveBeenCalledWith("mail_delivery_apply_event", {
+        p_event: expect.objectContaining({
+          type: "email.received",
+          message_id: "inbound_ambiguous_1",
+          event_id: "evt_1",
+          legacy_event_id: "evt_inbound_ambiguous",
+          hold_cause: "inbound_many_organizations",
+        }),
+      });
+      expect(JSON.stringify(applyEventMock.mock.calls)).not.toContain("@");
+      expect(tableCalls()).toEqual(["tenant_email_settings"]);
+      expect(requestWorkflowDispatchMock).not.toHaveBeenCalled();
+      expect(getReceivedEmailMock).not.toHaveBeenCalled();
+      expect(listReceivedEmailAttachmentsMock).not.toHaveBeenCalled();
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringMatching(/held/i),
+        expect.objectContaining({ cause: "inbound_many_organizations" }),
+      );
+      expect(JSON.stringify(warn.mock.calls)).not.toContain("@");
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it("AL-2681 P3b-2b: an inbound email whose recipient domain maps to no organization is held, answered 200, stored nowhere and dispatched nowhere", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    try {
+      applyEventMock.mockResolvedValueOnce(held("inbound_no_organization"));
+      verifyResendWebhookSignatureMock.mockReturnValueOnce({
+        success: true,
+        event: {
+          type: "email.received",
+          created_at: "2026-02-23T10:00:00.000Z",
+          data: {
+            tenant_id: "tenant_payload",
+            email_id: "inbound_invalid_1",
+            from: "sender@example.com",
+            to: ["not-an-email"],
+            subject: "invalid recipient",
+          },
+        },
+      });
+
+      const response = await POST(createWebhookRequest({ hello: "world" }));
+      const body = await response.json();
+
+      expect(response.status).toBe(200);
+      expect(body).toMatchObject({
+        accepted: true,
+        held: true,
+        emailId: "inbound_invalid_1",
+      });
+      expect(applyEventMock).toHaveBeenCalledWith("mail_delivery_apply_event", {
+        p_event: expect.objectContaining({
+          type: "email.received",
+          message_id: "inbound_invalid_1",
+          hold_cause: "inbound_no_organization",
+        }),
+      });
+      expect(tableCalls()).toEqual([]);
+      expect(requestWorkflowDispatchMock).not.toHaveBeenCalled();
+      expect(storeInboundMock).not.toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   it("returns 503 for retryable inbound tenant lookup failures", async () => {
@@ -710,7 +876,7 @@ describe("api/email/webhooks/resend", () => {
     expect(body.code).toBe("tenant_resolution_dependency_unavailable");
     expect(getReceivedEmailMock).not.toHaveBeenCalled();
     expect(listReceivedEmailAttachmentsMock).not.toHaveBeenCalled();
-    expect(upsertInboundMock).not.toHaveBeenCalled();
+    expect(storeInboundMock).not.toHaveBeenCalled();
   });
 
   it("AL-2681 P3: an outbound event goes to its delivery record first; the record's answer is the response and today's writes are skipped", async () => {
@@ -734,6 +900,14 @@ describe("api/email/webhooks/resend", () => {
           email_id: "msg_record",
           to: ["Donor <Donor@Example.com>"],
           tags: { asym_record: "1" },
+          url: "https://staff.example.test/auth/link/selP3b#v1.verP3b",
+          click: {
+            link: "https://staff.example.test/auth/link/selP3b#v1.verP3b",
+            userAgent: "Fixture Agent",
+            ipAddress: "203.0.113.7",
+          },
+          useragent: "Fixture Agent",
+          ip: "203.0.113.7",
         },
       },
     });
@@ -752,9 +926,26 @@ describe("api/email/webhooks/resend", () => {
       p_event: expect.objectContaining({
         message_id: "msg_record",
         type: "email.delivered",
-        recipients: ["donor@example.com"],
+        recipients: ["Donor <Donor@Example.com>"],
       }),
     });
+    const sent = (
+      applyEventMock.mock.calls[0]?.[1] as { p_event: Record<string, unknown> }
+    ).p_event;
+    expect(Object.keys(sent).sort()).toEqual([
+      "bounce_sub_type",
+      "bounce_type",
+      "event_id",
+      "legacy_event_id",
+      "message_id",
+      "occurred_at",
+      "reason",
+      "recipients",
+      "type",
+    ]);
+    expect(JSON.stringify(sent)).not.toMatch(
+      /selP3b|verP3b|Fixture Agent|203\.0\.113\.7/,
+    );
     expect(emailSendLogsSelectMock).not.toHaveBeenCalled();
     expect(insertEmailEventsMock).not.toHaveBeenCalled();
     expect(upsertSuppressionsMock).not.toHaveBeenCalled();
@@ -784,10 +975,16 @@ describe("api/email/webhooks/resend", () => {
       const body = await response.json();
 
       expect(response.status).toBe(503);
-      expect(body).toMatchObject({
+      expect(body).toEqual({
         accepted: false,
         code: "webhook_persistence_failed",
+        correlationId: expect.stringMatching(
+          /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
+        ),
+        error: "Failed to persist Resend webhook event.",
       });
+      expect(body).not.toHaveProperty("operation");
+      expect(body).not.toHaveProperty("messageId");
       expect(insertEmailEventsMock).not.toHaveBeenCalled();
       expect(updateSendLogsMock).not.toHaveBeenCalled();
     } finally {
@@ -801,6 +998,7 @@ describe("api/email/webhooks/resend", () => {
         {
           tenant_id: "tenant_inbound",
           default_from_email: "noreply@one.org",
+          inbound_domain_proven: "one.org",
         },
       ],
       error: null,
@@ -833,8 +1031,8 @@ describe("api/email/webhooks/resend", () => {
     expect(listReceivedEmailAttachmentsMock).not.toHaveBeenCalled();
     expect(routeInboundToSupportHubMock).not.toHaveBeenCalled();
 
-    expect(upsertInboundMock).toHaveBeenCalledTimes(1);
-    const placeholder = upsertInboundMock.mock.calls[0]?.[0] as Record<
+    expect(storeInboundMock).toHaveBeenCalledTimes(1);
+    const placeholder = storeInboundMock.mock.calls[0]?.[0] as Record<
       string,
       unknown
     >;
@@ -868,6 +1066,7 @@ describe("api/email/webhooks/resend", () => {
         {
           tenant_id: "tenant_inbound",
           default_from_email: "noreply@one.org",
+          inbound_domain_proven: "one.org",
         },
       ],
       error: null,
@@ -907,6 +1106,7 @@ describe("api/email/webhooks/resend", () => {
         {
           tenant_id: "tenant_inbound",
           default_from_email: "noreply@one.org",
+          inbound_domain_proven: "one.org",
         },
       ],
       error: null,
@@ -1000,6 +1200,7 @@ describe("api/email/webhooks/resend", () => {
         {
           tenant_id: "tenant_inbound",
           default_from_email: "noreply@one.org",
+          inbound_domain_proven: "one.org",
         },
       ],
       error: null,
