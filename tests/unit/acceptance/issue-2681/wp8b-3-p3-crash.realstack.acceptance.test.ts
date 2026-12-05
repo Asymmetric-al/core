@@ -234,7 +234,7 @@ describe.skipIf(!ADMIN_URL)(
       expect((await giftReceipt(db, s.gift)).receipt_status).toBe("pending");
     });
 
-    it("F2: a receipt opened, then its gift refunded in full, is not called at take-up; a pending record leaves the sweep as not_sent and a submitting one as unknown, both gift_refunded; the gift keeps its own status, and the staff send keeps its rule", async () => {
+    it("F2: a receipt opened, then its gift refunded in full, is not called at take-up; a pending record leaves the sweep as not_sent and a submitting one as unknown, both gift_refunded; the gift keeps its own status, and a new staff attempt also withholds the refunded receipt", async () => {
       const s = await side("RefundedPending");
       const record = await ended(s, 5);
       await age(record.id, "pending", null);
@@ -289,11 +289,19 @@ describe.skipIf(!ADMIN_URL)(
       expect(staffAfterUnknown.calls).toHaveLength(0);
       const staff = provider([accepted()]);
       const answer = await send(s, mailDeps(ADMIN_URL, staff.send));
-      expect(answer.status).toBe("sent");
-      expect(staff.calls).toHaveLength(1);
-      expect(staff.calls[0]!.options.idempotencyKey).toBe(
-        `${record.idempotency_key}/after/${record.id}`,
-      );
+      expect(answer.status).toBe("not_sent");
+      expect(staff.calls).toHaveLength(0);
+      expect(await recordsOf(db, s.tenant)).toMatchObject([
+        { id: record.id, status: "not_sent", error_code: "gift_refunded" },
+        {
+          id: answer.sendLogId,
+          status: "not_sent",
+          error_code: "gift_refunded",
+          resend_of: record.id,
+          idempotency_key: `${record.idempotency_key}/after/${record.id}`,
+        },
+      ]);
+      expect(await giftReceipt(db, s.gift)).toEqual(receipts[0]);
     });
 
     it("F3: a refusal on a repeat never reads failed: a record taken back after a call that had no answer gets 401, reads unknown (refused_after_unanswered) under its own key, the gift stays pending, and a staff send answers unknown with no call", async () => {

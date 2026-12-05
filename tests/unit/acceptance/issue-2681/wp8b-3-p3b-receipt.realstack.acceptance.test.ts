@@ -755,7 +755,7 @@ describe.skipIf(!ADMIN_URL)(
       });
 
       it.each(["accepted", "lost"] as const)(
-        "a refund during an %s call leaves the same receipt as a later refund",
+        "when the answer is %s, a refund during the call leaves the same receipt as a later refund",
         async (answer) => {
           for (const timing of ["after", "during"]) {
             const s = await side("RefundAfterClaim");
