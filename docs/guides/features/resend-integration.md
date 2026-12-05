@@ -11,6 +11,10 @@ API key and verified sending domain.
 2. Create a key with at least **sending access**
 3. Copy the key (starts with `re_`)
 
+A key with sending access only cannot list domains. Its setting sends, but
+inbound mail is held until the organization connects with a key that can list
+domains ([Webhook Organization Resolution](#webhook-organization-resolution)).
+
 ### 2) Verify a domain in Resend
 
 1. Open [Resend Domains](https://resend.com/domains)
@@ -151,8 +155,11 @@ complaint, or a manual block). What a refusal leaves:
 - Anything the gateway refuses or fails after the link is issued is a record
   like every other sender's.
 
-`POST /api/email/webhooks/resend` verifies Svix signatures before branching by
-event type and persisting event/suppression/inbound metadata.
+`POST /api/email/webhooks/resend` verifies Svix signatures and keeps each event
+under its verified `svix-id`, then sends every outbound event to
+`mail_delivery_apply_event` and stores inbound metadata only under the one
+organization that proved its recipient domain
+([Webhook Organization Resolution](#webhook-organization-resolution)).
 
 ## Email Studio Template Sends
 
@@ -249,6 +256,10 @@ Do not expose these as `NEXT_PUBLIC_*` variables or log their values.
 
 ## Sending Contract
 
+Core sends to one bare mailbox. Its domain has two or more labels made of ASCII letters, digits or hyphens. An address such as `reader@bücher.de` is refused. Core does not convert the domain to Punycode.
+
+The invitation and change-of-email entry points validate typed addresses with `typedMailbox`. It calls the same `isBareMailbox` check as both gateway paths. An invalid invitation recipient returns `unavailable` before link issuance. A change of email returns HTTP 400 and `EMAIL_CHANGE_INVALID` before password verification. The gateway returns `not_sent` with `recipient_invalid` and makes no provider call.
+
 All production Resend sends must include a stable idempotency key. Use a
 deterministic `<event-type>/<entity-id>` key for single sends and a
 `batch-<event-type>/<batch-id>` key for future batch sends. Resend idempotency
@@ -288,7 +299,11 @@ Rationale: a transactional receipt is not stopped by a _marketing_ opt-out
 or a spam complaint always stops it — the last two also protect deliverability
 and honor Resend's terms. Because one address can carry both an `unsubscribe`
 and a `bounce`, the gate reads **all** suppression rows for the address, not
-just one.
+just one. PostgreSQL derives the suppression key from the original recipient field with
+`public.mail_suppression_key`. The webhook, row trigger, migration and consent
+lookup use that same function. A missing key stops the send before the provider call.
+
+Before promotion, the first event-path migration locks the suppression table and rewrites every readable historical row. Equal keys merge only within one organization and suppression type. A five-second lock timeout or a failed write rolls back the migration. The later privacy scrub cleans old reason text. The Release query counts retained unreadable addresses separately so they cannot consume later scrub passes.
 
 ### Fail-closed
 
@@ -360,30 +375,87 @@ The Resend hardening pass adds foundational tables for analytics/compliance:
 - `email_inbound_messages`
 
 These tables are server-only. RLS is enabled, `anon` and `authenticated` grants
-are revoked, and the service role is granted table access. Application code must
-continue to access these tables only through server-side `@asym/api` handlers
-using the Supabase admin client.
+are revoked, and the service role is granted table access, except that it only
+reads `email_suppressions` and `email_events` (`20261218010100`). Application
+code must continue to access these tables only through server-side `@asym/api`
+handlers using the Supabase admin client. `email_events` and
+`email_suppressions` are written only by `mail_delivery_apply_event`, and an
+inbound message is stored only by `mail_inbound_store`; both run as their owner.
 
-## Webhook Tenant Resolution Behavior
+## Webhook Organization Resolution
 
-`POST /api/email/webhooks/resend` uses deterministic tenant resolution with hybrid
-strictness:
+`POST /api/email/webhooks/resend` never takes an organization from the event:
+not from its payload, its metadata or its tags. A signed event whose type does
+not start with `email.`, such as a domain or contact event, is not about mail:
+it is answered `200` with `ignored: true` and nothing is stored.
 
-- Outbound events (`email.delivered`, `email.bounced`, etc.) whose message has
-  no delivery record (see
-  [Webhook Events for Delivery Records](#webhook-events-for-delivery-records))
-  must resolve a tenant from payload (`tenant_id`) or `email_send_logs` lookup
-  by `resend_message_id`. If unresolved, the endpoint returns `422`. This path
-  updates only `email_send_logs` rows with no `purpose`, and never a gift.
-- Dependency failures such as unavailable Supabase admin access or failed lookup
-  queries return `503` so Resend can retry rather than treating the event as a
-  permanent bad payload.
-- Inbound events (`email.received`) can resolve from payload or connected sender
-  domains. If unresolved or ambiguous, the endpoint returns `503` so Resend
-  retries after the tenant/domain configuration issue is fixed. The webhook does
-  not store inbound metadata without a tenant assignment.
-- Core persistence failures return `503` with `webhook_persistence_failed` and a
-  correlation id. Detailed database context is logged server-side only.
+- Every outbound event (`email.sent`, `email.delivered`, `email.bounced` and the
+  rest) goes to `mail_delivery_apply_event`. It finds the delivery record that
+  carries the event's message, whatever its purpose, and writes in that
+  record's organization
+  ([Webhook Events for Delivery Records](#webhook-events-for-delivery-records)).
+  An event with no message id, or whose message no record carries, is held.
+- Inbound mail (`email.received`) takes its organization from the connected
+  settings whose proved domain (`tenant_email_settings.inbound_domain_proven`)
+  equals one of its recipients' domains. The connect route writes the proof,
+  with the service key, only when Resend lists the sender domain as verified
+  for the key being saved; nothing else writes it, and `anon` and
+  `authenticated` hold no grant on the table. A setting saved with a key that
+  cannot list domains, or before the proof existed, has none: it still sends,
+  and its inbound mail is held with the cause `inbound_domain_unproved` until
+  an administrator connects again with a key that can list domains. Recipients
+  that match no organization, or more than one, are held with the cause
+  `inbound_no_organization` or `inbound_many_organizations`, and an inbound
+  event with no message id as `no_message`. Each answers `200`. The webhook
+  stores no inbound metadata without exactly one organization.
+- An inbound message is stored by `mail_inbound_store`, once: the first
+  organization to store it keeps it. A replay that maps to another organization
+  changes nothing, dispatches nothing, is held with the cause
+  `inbound_other_organization` and answers `200`; the database refuses a change
+  of a stored message's organization to every role but the table's owner. A
+  replay to the same organization changes no column and dispatches again, which
+  the dispatch ledger keeps idempotent. A stored message deletes its own holds.
+- The recipients are the `to`, `cc` and `bcc` addresses the event shows. Resend
+  sends no envelope recipient: its `received_for` is read from the `for` clause
+  of the message's `Received` headers
+  ([received emails](https://resend.com/docs/webhooks/emails/received)), which
+  any earlier hop can write, so it is no more authority than the visible
+  headers
+  ([ADR 0025](../../features/support-hub/docs/adr/0025-equal-path-qualified-support-inbox-setup.md)).
+  A message whose only recipient on a proved domain is a blind copy the event
+  does not show is held, not guessed.
+- A failed lookup of the sender domains, unavailable admin access, or a failed
+  call of the function answers `503` so that Resend retries. A persistence
+  failure answers `503` with `webhook_persistence_failed` and a correlation id;
+  database context is logged server-side only.
+
+### Held events
+
+`private.mail_event_holds` keeps one row per signed event that attached to
+nothing: the event's verified `svix-id` (unique, so a replay is held once), the
+message id, the event type, the cause (`no_record`, `no_message`,
+`inbound_no_organization`, `inbound_many_organizations`,
+`inbound_domain_unproved` or `inbound_other_organization`), when the event
+happened and when it came. It has no organization, no address, no link and no
+payload. Row security is forced with no policy and no API role holds a grant,
+so neither staff nor the service key can read it. The webhook logs one warning
+for each new hold, with the event type, the message id and the cause only; a
+retry of a held event, marked or not, logs none. When a record later carries
+the message, the event attaches on its next delivery and its hold is deleted.
+The mail schedule's sweep deletes holds received more than 90 days ago, 500 at
+a time until none are left or 3 seconds pass.
+
+A held event means mail sent outside the gateway, such as a bounce or a
+complaint about mail sent before the gateway (it suppresses nothing), or an
+event for another account. An operator reads the holds as the database owner
+and looks each one up in the Resend dashboard by its event id, the `svix-id`
+of the delivery; Core replays none of them:
+
+```sql
+select provider_event_id, message_id, event_type, cause, occurred_at, received_at
+from private.mail_event_holds
+order by received_at;
+```
 
 ## Webhook Events for Delivery Records
 
@@ -398,22 +470,43 @@ to the record only when the call returns. Each send carries one constant tag,
   the record and its gift in one transaction, in the record's organization,
   and the endpoint answers `200` with `resolutionSource: "record"`. An event
   that names another organization is logged, without any address, and not
-  followed. Such an event never takes the path above.
+  followed.
+- An event is one event under its verified `svix-id` or the id the build before
+  this one used (a body field, else a digest of the body). A repeat writes no
+  second row and applies the record's status, the gift and the suppression
+  again, which changes nothing.
+- The event's row in `email_events` keeps the organization, the event id, the
+  message id, the event type and its time, and, for a record that is not a
+  sign-in message, a known bounce type (`Permanent`, `Transient`, `Temporary`
+  or `Undetermined`) and the bounce's tokens: Resend's bounce types and
+  sub-types and the SMTP codes, nothing else of its text. It never keeps the
+  recipient's address, the clicked link, the user agent, the network address,
+  a campaign or the provider's payload (`raw_event` is `{}`): a row trigger
+  empties them on every insert and update, whoever writes, and drops an insert
+  that no record in that organization carries. For a sign-in message (a
+  purpose that starts with `auth_`) the bounce type and tokens are emptied too.
+  `email_events.campaign_id` therefore stays empty; nothing writes it.
 - A delivery moves the record to `sent`, and its gift to `sent` where it reads
   otherwise. A bounce or a complaint makes the record final and leaves the gift
   `sent`: nothing reads a bounced receipt as delivered, and a staff re-send of
   it answers bounced without a call.
-- A bounce suppresses the address only when the record has one recipient and
-  the event names exactly one. Otherwise nothing is suppressed, and the reason
-  is logged without the address. Bounce text is stored without any address.
-- A marked event whose message no record carries yet answers `503` with
-  `mail_record_not_found` and writes nothing, so that Resend tries it again:
-  the event can arrive before the call returns. Resend retries a message
+- A bounce, a complaint or Resend's own suppression suppresses the address
+  only when the record has one recipient, the event names exactly one and its
+  bare address can be read. The address is stored in one normal form,
+  `public.normalize_email` of the bare address, which a row trigger enforces
+  for every writer. Otherwise nothing is suppressed, and the reason is logged
+  without the address. The record's error text and the suppression's reason
+  keep the tokens only.
+- A marked event whose message no record carries yet is held, warns once and
+  answers `503` with `mail_record_not_found`, so that Resend tries it again: the event can
+  arrive before the call returns. Once the record carries the message, the
+  next delivery attaches and deletes the hold. Resend retries a message
   immediately, then after 5 seconds, 5 minutes, 30 minutes, 2 hours, 5 hours,
   10 hours and 10 hours, each period starting when the attempt before it fails
   ([retries and replays](https://resend.com/docs/webhooks/retries-and-replays)),
   so about 27 hours in all.
-- An unmarked event whose message has no record takes the path above.
+- An unmarked event whose message has no record is held and answered `200`
+  ([Held events](#held-events)).
 
 A send that ended part way is taken up by the mail schedule
 (`packages/api/src/workflows/functions/mail-schedule.ts`, every 30 minutes),
@@ -433,8 +526,8 @@ so a record is called again only within 23 hours of its request. After that it
 reads `unknown` and nothing calls for it again: its gift stays `pending`, and a
 person decides. A record that ends `unknown` after a call never learns Resend's
 id for its message, so the events Resend sends for that message find no record
-and are lost once their retries run out: they cannot show whether that receipt
-went out.
+and are held, with no organization: they cannot show whether that receipt went
+out.
 
 ## Key Rotation Runbooks
 
@@ -559,26 +652,29 @@ each rollback.
 Webhook replay is supported and intended to be idempotent for core ingestion
 tables:
 
-- `email_events`: upsert on `(tenant_id, resend_event_id)`.
-- `email_suppressions`: upsert on `(tenant_id, email, suppression_type)`.
-- `email_inbound_messages`: upsert on `resend_email_id`.
+- `email_events`: one row per `(tenant_id, resend_event_id)`, written by
+  `mail_delivery_apply_event`. The event id is the verified `svix-id`, which
+  Resend keeps across the retries of one event, so a retry stays one event and
+  two events with equal bodies stay two.
+- `email_suppressions`: one row per `(tenant_id, email, suppression_type)`, the
+  address in its normal form, written by `mail_delivery_apply_event`.
+- `private.mail_event_holds`: one row per event id.
+- `email_inbound_messages`: one row per `resend_email_id`, stored by
+  `mail_inbound_store`; the first organization keeps it.
 
-Operational caveat:
-
-- If provider `resend_event_id` is missing, ingestion derives a deterministic
-  synthetic event id and still upserts. This is replay-safe for identical
-  payloads.
-- If upstream retries mutate payload fields between deliveries, synthetic ids can
-  differ and create separate event rows (treat as distinct event snapshots).
+The id the build before this one used (a body field, else a digest of the
+body) is passed beside the `svix-id` only so that a replay of an event it
+stored makes no second row.
 
 ## Known Current Limits
 
-- Outbound events without resolvable tenant context still fail closed with `422`.
-- Inbound events with unresolved/ambiguous tenant resolution fail retryably with
-  `503`; this is the planned tenant-safe behavior for the first Inngest email
-  workflow slice as well. Do not guess a tenant, create a fake tenant, route to
-  Support Hub, or dispatch tenant workflow work until exactly one tenant is
-  known.
+- An outbound event whose message no delivery record carries is held, never
+  written under an organization its payload names.
+- Inbound mail whose recipient domains map to no organization that proved its
+  domain, or to more than one, is held and answered `200`; this is the planned tenant-safe behavior for
+  the first Inngest email workflow slice as well. Do not guess a tenant, create
+  a fake tenant, route to Support Hub, or dispatch tenant workflow work until
+  exactly one tenant is known.
 - Inbound events that are verified, tenant-safe, and durably stored should still
   return `200 OK` if immediate Inngest dispatch fails. The product-owned
   dispatch recovery path retries the workflow handoff instead of making Resend
@@ -596,13 +692,15 @@ Operational caveat:
 Every send response includes a `correlationId`, `recipientCount`, and
 `retryCount`; provider message ids are persisted when available. Webhook
 processing logs structured failures for tenant resolution, core persistence, and
-unexpected processing errors without logging API keys or webhook secrets.
+unexpected processing errors without logging API keys or webhook secrets, and
+one warning for each new held event, with no address and no payload.
 
 Retention policy:
 
 - Keep `email_send_logs` and `email_events` for 400 days by default so donor
   receipt, annual statement, and deliverability investigations can cover the
   prior giving year.
+- Held events are deleted 90 days after they came.
 - Keep `email_inbound_messages.parsed_text` and `parsed_html` for 90 days by
   default, then archive or purge parsed content while preserving event metadata
   needed for audit.
