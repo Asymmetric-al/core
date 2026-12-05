@@ -180,8 +180,11 @@ emphasis, code marks and list markers, so a re-wrapped paragraph still
 matches.
 
 What this check establishes, and what it does not: it is provenance. It shows
-that each law points at accepted text that still contains the words it rests
-on. It does not show that the law is a correct reading, and it cannot see an
+that each law citing a requirement, a contract section or an ADR points at
+accepted text that still contains the words it rests on. For an owner decision
+it shows only that the citation names a record: a GitHub issue, an HTTPS
+address or a repository path that exists. It does not read that record. It
+does not show that the law is a correct reading, and it cannot see an
 exception added elsewhere in the requirement. So the check also prints, for
 the diff under review, every law whose cited requirement, contract section or
 ADR changed anywhere in its text, and every active change whose delta
