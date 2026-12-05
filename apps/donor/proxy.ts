@@ -124,6 +124,7 @@ async function organizationName(request: NextRequest) {
     return organizationNameRefusal();
   }
   if (
+    resolved.pathname === DONOR_NOT_FOUND_ROUTE ||
     isUnroutedReservedPath(resolved.pathname) ||
     (isCodeOwnedPath(resolved.pathname) &&
       isCatchAllOnlyPath(resolved.pathname))
@@ -196,8 +197,8 @@ export async function proxy(request: NextRequest) {
   } else if (isUnroutedReservedPath(resolved.pathname)) {
     return frontNotFound();
   } else if (
-    resolved.pathname !== "/" &&
-    isCatchAllOnlyPath(resolved.pathname)
+    resolved.pathname === DONOR_NOT_FOUND_ROUTE ||
+    (resolved.pathname !== "/" && isCatchAllOnlyPath(resolved.pathname))
   ) {
     return applicationNotFound(request, resolved, onPaths);
   }

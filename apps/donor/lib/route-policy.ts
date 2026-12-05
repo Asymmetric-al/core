@@ -36,6 +36,7 @@ export const DONOR_CODE_ROUTE_PATHS = [
   "/forgot-password/callback",
   "/forgot-password/reset",
   "/help/about",
+  "/help/not-found",
   "/login",
   "/no-access",
   "/privacy",
@@ -45,7 +46,7 @@ export const DONOR_CODE_ROUTE_PATHS = [
 
 export const DONOR_CODE_ROUTE_PREFIXES = ["/api/", "/auth/"] as const;
 
-export const DONOR_NOT_FOUND_ROUTE = "/_not-found";
+export const DONOR_NOT_FOUND_ROUTE = "/help/not-found";
 
 export const DONOR_EXEMPT_PATHS = [
   "/api/health",
