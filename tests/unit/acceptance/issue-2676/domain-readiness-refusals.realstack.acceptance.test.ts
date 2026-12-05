@@ -246,31 +246,26 @@ describe.skipIf(!ADMIN_URL)(
       expect(await codeOf(w.activate(org))).toBe("23514");
     });
 
-    it("an observation time more than five seconds ahead fails with 23514, and one within five seconds is recorded, readies the name at no later than the database's time and admits activation at once", async () => {
+    it("a supplied time ahead of the database's own fails with 23514, even by one second, and leaves the name unready; a time the database issued is recorded and admits activation", async () => {
       const org = await w.seedClaimedAndAttached("future");
       await recordThroughHttps(org);
       const now = Date.parse(await w.clock());
-      expect(
-        await codeOf(
-          w.record(
-            s1,
-            org,
-            [PASS_REFUSALS],
-            new Date(now + 30_000).toISOString(),
+      for (const ahead of [1_000, 30_000]) {
+        expect(
+          await codeOf(
+            w.record(
+              s1,
+              org,
+              [PASS_REFUSALS],
+              new Date(now + ahead).toISOString(),
+            ),
           ),
-        ),
-      ).toBe("23514");
-      await w.record(
-        s1,
-        org,
-        [PASS_REFUSALS],
-        new Date(now + 2_000).toISOString(),
-      );
-      const ready = await observer.query<{ ahead: boolean }>(
-        "select sign_in_ready_at > clock_timestamp() as ahead from public.site_domains where tenant_id=$1 and host=$2",
-        [org.tenantId, org.host],
-      );
-      expect(ready.rows[0]!.ahead).toBe(false);
+          `${ahead} ms ahead`,
+        ).toBe("23514");
+      }
+      expect((await w.domainRow(org)).sign_in_ready_at).toBeNull();
+      await w.record(s1, org, [PASS_REFUSALS], await w.clock());
+      expect((await w.domainRow(org)).state).toBe("ready");
       await w.activate(org);
       expect((await w.domainRow(org)).activation_proved_at).not.toBeNull();
     });
