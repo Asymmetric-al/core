@@ -19,11 +19,19 @@
 --    is an ordinary one: a session that sets session_replication_role to
 --    replica on purpose (the owner's own maintenance and tests) passes it.
 --    DELETE is not refused: removing an organization removes its releases.
+-- 3. The field policy records what the read (1.) returns: site_releases.body
+--    becomes category public, visible on Mission Control and the public
+--    surface, never editable or exportable, as docs/security/field-policies
+--    /manifest.json records it. It is the only column of its name, so no
+--    floor exception follows. Table grants do not change. The step updates
+--    the five baseline rows the chain seeded (20261202011000) and stops if
+--    any is not as the manifest records it.
 --
 -- Locks: CREATE FUNCTION (catalog only); CREATE TRIGGER takes SHARE ROW
 -- EXCLUSIVE on public.site_releases, which waits for running writes and
 -- blocks publishes for the moment the trigger is added, within the 5s
--- lock_timeout.
+-- lock_timeout; the field-policy step updates five rows of
+-- public.field_policies (ROW EXCLUSIVE).
 -- The function is callable by anyone with the publishable key from the
 -- moment this migration commits, whatever PUBLIC_RELEASES_ENABLED says; the
 -- reload after COMMIT makes the Data API see it at once.
@@ -36,6 +44,12 @@
 --   DROP FUNCTION public.read_public_release(text, text, uuid);
 --   DROP TRIGGER site_releases_immutable ON public.site_releases;
 --   DROP FUNCTION private.refuse_site_release_change();
+--      UPDATE public.field_policies
+--         SET sensitivity_category = 'internal',
+--             visible = (surface = 'mission_control')
+--       WHERE tenant_id IS NULL
+--         AND record_type = 'site_releases' AND field_key = 'body';
+--    The repository does not change: step 3 sets those rows again.
 --    The drops leave the ledger row: supabase_migrations.schema_migrations
 --    still records 20261217010000. From here until step 3's dispatch,
 --    releases and preview rebuilds of that environment stay paused: a
@@ -95,6 +109,33 @@ REVOKE ALL ON FUNCTION private.refuse_site_release_change()
 CREATE TRIGGER site_releases_immutable
   BEFORE UPDATE ON public.site_releases
   FOR EACH ROW EXECUTE FUNCTION private.refuse_site_release_change();
+
+DO $policy$
+DECLARE
+  v_rows bigint;
+BEGIN
+  UPDATE public.field_policies
+     SET sensitivity_category = 'public',
+         visible = surface IN ('mission_control', 'public')
+   WHERE tenant_id IS NULL
+     AND record_type = 'site_releases'
+     AND field_key = 'body';
+  SELECT pg_catalog.count(*)
+    INTO v_rows
+    FROM public.field_policies AS p
+   WHERE p.tenant_id IS NULL
+     AND p.record_type = 'site_releases'
+     AND p.field_key = 'body'
+     AND p.surface IN ('mission_control', 'donor', 'missionary', 'public', 'export')
+     AND p.sensitivity_category = 'public'
+     AND p.visible = (p.surface IN ('mission_control', 'public'))
+     AND p.editable IS FALSE
+     AND p.exportable IS FALSE;
+  IF v_rows <> 5 THEN
+    RAISE EXCEPTION 'release body field policy: % of 5 baseline rows are public as the manifest records', v_rows;
+  END IF;
+END
+$policy$;
 
 COMMIT;
 SELECT pg_notify('pgrst', 'reload schema');

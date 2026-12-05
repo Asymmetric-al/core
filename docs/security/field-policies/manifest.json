@@ -6169,11 +6169,11 @@
       "body": {
         "type": "jsonb",
         "nullable": false,
-        "category": "internal",
+        "category": "public",
         "mission_control": "v--",
         "donor": "---",
         "missionary": "---",
-        "public": "---",
+        "public": "v--",
         "export": "---"
       },
       "screened_text": {
