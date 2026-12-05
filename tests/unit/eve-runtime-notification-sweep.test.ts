@@ -239,6 +239,48 @@ describe("Eve notification runtime sweep", () => {
     expect(mocks.deliverRecord).toHaveBeenCalledTimes(2);
   });
 
+  it("late item 3: a sweep with failed claims leaves one warning an operator can find, with the count and the record ids and no reason; a sweep without failures stays quiet", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    try {
+      mocks.claimDueRecords.mockResolvedValueOnce({
+        records: [],
+        failed: [
+          {
+            notificationId: "77777777-7777-4777-8777-777777777777",
+            reason: "permission denied for something private",
+          },
+          {
+            notificationId: "88888888-8888-4888-8888-888888888888",
+            reason: "connection reset",
+          },
+        ],
+        skipped: 0,
+      });
+
+      await runEveNotificationSweep();
+
+      expect(warn).toHaveBeenCalledTimes(1);
+      const line = String(warn.mock.calls[0]![0]);
+      expect(line).toContain("[eve/notifications]");
+      expect(line).toContain("2");
+      expect(line).toContain("77777777-7777-4777-8777-777777777777");
+      expect(line).toContain("88888888-8888-4888-8888-888888888888");
+      expect(line).not.toContain("permission denied");
+      expect(line).not.toContain("connection reset");
+
+      warn.mockClear();
+      mocks.claimDueRecords.mockResolvedValueOnce({
+        records: [],
+        failed: [],
+        skipped: 0,
+      });
+      await runEveNotificationSweep();
+      expect(warn).not.toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
   it("stays off without EVE_GITHUB_TENANT_ID and claims nothing", async () => {
     delete process.env.EVE_GITHUB_TENANT_ID;
     mocks.claimDueRecords.mockClear();
