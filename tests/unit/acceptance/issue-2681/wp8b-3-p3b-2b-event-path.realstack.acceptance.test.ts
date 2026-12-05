@@ -830,7 +830,7 @@ describe.skipIf(!ADMIN_URL)(
           await asRole(role, "SELECT count(*) FROM private.mail_event_holds"),
         ).toMatchObject({ code: "42501" });
         expect(
-          await asRole(role, "SELECT private.mail_addresses_scrub(1)"),
+          await asRole(role, "SELECT private.mail_addresses_scrub(1, 1)"),
         ).toMatchObject({ code: "42501" });
       }
     });
@@ -932,8 +932,10 @@ describe.skipIf(!ADMIN_URL)(
       }
 
       const first = (
-        await db.query("SELECT private.mail_addresses_scrub(500) AS r")
+        await db.query("SELECT private.mail_addresses_scrub(500, 15) AS r")
       ).rows[0].r as Row;
+      expect(first).toMatchObject({ done: true, locked: 0, failed: 0 });
+      expect(Number(first.others_left)).toBeGreaterThanOrEqual(1);
       expect(Number(first.events)).toBeGreaterThanOrEqual(1);
       expect(Number(first.test_sends)).toBeGreaterThanOrEqual(1);
       expect(await eventRows(oldMessage)).toEqual([
@@ -961,9 +963,9 @@ describe.skipIf(!ADMIN_URL)(
       });
 
       const second = (
-        await db.query("SELECT private.mail_addresses_scrub(500) AS r")
+        await db.query("SELECT private.mail_addresses_scrub(500, 15) AS r")
       ).rows[0].r as Row;
-      expect(second).toEqual({ events: 0, test_sends: 0 });
+      expect(second).toMatchObject({ done: true, events: 0, test_sends: 0 });
       expect(
         Number(
           (

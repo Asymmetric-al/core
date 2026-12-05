@@ -79,7 +79,7 @@ GRANT SELECT ON TABLE public.email_suppressions TO service_role;
 REVOKE ALL ON TABLE public.email_events FROM service_role;
 GRANT SELECT ON TABLE public.email_events TO service_role;
 
-CREATE FUNCTION private.mail_addresses_scrub(p_limit INTEGER)
+CREATE FUNCTION private.mail_addresses_scrub(p_rows INTEGER, p_seconds INTEGER)
 RETURNS JSONB
 LANGUAGE plpgsql
 VOLATILE
@@ -87,93 +87,130 @@ SECURITY INVOKER
 SET search_path = ''
 AS $$
 DECLARE
-  v_limit INTEGER := GREATEST(COALESCE(p_limit, 500), 1);
-  v_events INTEGER;
-  v_test_sends INTEGER;
+  v_rows INTEGER := GREATEST(COALESCE(p_rows, 500), 1);
+  v_until TIMESTAMPTZ := pg_catalog.clock_timestamp()
+    + pg_catalog.make_interval(secs => GREATEST(COALESCE(p_seconds, 15), 1));
+  v_last UUID;
+  v_ids UUID[];
+  v_done INTEGER;
+  v_events BIGINT := 0;
+  v_test_sends BIGINT := 0;
+  v_locked BIGINT := 0;
+  v_failed BIGINT := 0;
+  v_sqlstate TEXT;
+  v_timed_out BOOLEAN := false;
+  v_others BIGINT;
 BEGIN
-  UPDATE public.email_events AS e
-     SET recipient_email = NULL
-   WHERE e.id IN (
-     SELECT x.id
-       FROM public.email_events AS x
-      WHERE x.recipient_email IS NOT NULL
-         OR x.raw_event <> '{}'::JSONB
-         OR x.click_url IS NOT NULL
-         OR x.user_agent IS NOT NULL
-         OR x.ip_address IS NOT NULL
-         OR x.bounce_reason IS DISTINCT FROM private.mail_text_without_address(x.bounce_reason)
-      ORDER BY x.id
-      LIMIT v_limit
-        FOR UPDATE SKIP LOCKED
-   );
-  GET DIAGNOSTICS v_events = ROW_COUNT;
+  v_last := NULL;
+  LOOP
+    IF pg_catalog.clock_timestamp() >= v_until THEN
+      v_timed_out := true;
+      EXIT;
+    END IF;
+    SELECT pg_catalog.array_agg(x.id ORDER BY x.id) INTO v_ids
+      FROM (
+        SELECT e.id
+          FROM public.email_events AS e
+         WHERE (v_last IS NULL OR e.id > v_last)
+           AND (e.recipient_email IS NOT NULL
+             OR e.raw_event <> '{}'::JSONB
+             OR e.click_url IS NOT NULL
+             OR e.user_agent IS NOT NULL
+             OR e.ip_address IS NOT NULL
+             OR e.bounce_reason IS DISTINCT FROM private.mail_text_without_address(e.bounce_reason))
+         ORDER BY e.id
+         LIMIT v_rows
+      ) AS x;
+    EXIT WHEN v_ids IS NULL;
+    v_last := v_ids[pg_catalog.cardinality(v_ids)];
+    BEGIN
+      UPDATE public.email_events AS e
+         SET recipient_email = NULL
+       WHERE e.id IN (
+         SELECT y.id FROM public.email_events AS y
+          WHERE y.id = ANY (v_ids)
+            FOR UPDATE SKIP LOCKED
+       );
+      GET DIAGNOSTICS v_done = ROW_COUNT;
+      v_events := v_events + v_done;
+      v_locked := v_locked + pg_catalog.cardinality(v_ids) - v_done;
+    EXCEPTION
+      WHEN OTHERS OR query_canceled THEN
+        v_failed := v_failed + pg_catalog.cardinality(v_ids);
+        v_sqlstate := SQLSTATE;
+    END;
+  END LOOP;
 
-  UPDATE public.email_send_logs AS l
-     SET metadata = l.metadata - 'toEmail' - 'fromEmail'
-   WHERE l.id IN (
-     SELECT x.id
-       FROM public.email_send_logs AS x
-      WHERE x.purpose IS NULL
-        AND x.metadata->>'source' IN ('admin_test_send', 'email_studio_template_test_send')
-        AND (x.metadata ? 'toEmail' OR x.metadata ? 'fromEmail')
-      ORDER BY x.id
-      LIMIT v_limit
-        FOR UPDATE SKIP LOCKED
-   );
-  GET DIAGNOSTICS v_test_sends = ROW_COUNT;
+  v_last := NULL;
+  LOOP
+    EXIT WHEN v_timed_out;
+    IF pg_catalog.clock_timestamp() >= v_until THEN
+      v_timed_out := true;
+      EXIT;
+    END IF;
+    SELECT pg_catalog.array_agg(x.id ORDER BY x.id) INTO v_ids
+      FROM (
+        SELECT l.id
+          FROM public.email_send_logs AS l
+         WHERE (v_last IS NULL OR l.id > v_last)
+           AND l.purpose IS NULL
+           AND l.metadata->>'source' IN ('admin_test_send', 'email_studio_template_test_send')
+           AND (l.metadata ? 'toEmail' OR l.metadata ? 'fromEmail')
+         ORDER BY l.id
+         LIMIT v_rows
+      ) AS x;
+    EXIT WHEN v_ids IS NULL;
+    v_last := v_ids[pg_catalog.cardinality(v_ids)];
+    BEGIN
+      UPDATE public.email_send_logs AS l
+         SET metadata = l.metadata - 'toEmail' - 'fromEmail'
+       WHERE l.id IN (
+         SELECT y.id FROM public.email_send_logs AS y
+          WHERE y.id = ANY (v_ids)
+            FOR UPDATE SKIP LOCKED
+       );
+      GET DIAGNOSTICS v_done = ROW_COUNT;
+      v_test_sends := v_test_sends + v_done;
+      v_locked := v_locked + pg_catalog.cardinality(v_ids) - v_done;
+    EXCEPTION
+      WHEN OTHERS OR query_canceled THEN
+        v_failed := v_failed + pg_catalog.cardinality(v_ids);
+        v_sqlstate := SQLSTATE;
+    END;
+  END LOOP;
+
+  IF NOT v_timed_out THEN
+    SELECT pg_catalog.count(*) INTO v_others
+      FROM public.email_send_logs AS x
+     WHERE x.purpose IS NULL
+       AND pg_catalog.strpos(x.metadata::TEXT, '@') > 0;
+  END IF;
 
   RETURN pg_catalog.jsonb_build_object(
-    'events', v_events, 'test_sends', v_test_sends
+    'done', NOT v_timed_out AND v_locked = 0 AND v_failed = 0,
+    'events', v_events,
+    'test_sends', v_test_sends,
+    'locked', v_locked,
+    'failed', v_failed,
+    'sqlstate', v_sqlstate,
+    'timed_out', v_timed_out,
+    'others_left', v_others
   );
 END;
 $$;
 
-ALTER FUNCTION private.mail_addresses_scrub(INTEGER) OWNER TO postgres;
-REVOKE ALL ON FUNCTION private.mail_addresses_scrub(INTEGER) FROM PUBLIC, anon, authenticated, service_role;
+ALTER FUNCTION private.mail_addresses_scrub(INTEGER, INTEGER) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.mail_addresses_scrub(INTEGER, INTEGER) FROM PUBLIC, anon, authenticated, service_role;
 
 DO $$
 DECLARE
-  v_started TIMESTAMPTZ := pg_catalog.clock_timestamp();
-  v_step JSONB;
-  v_events BIGINT := 0;
-  v_test_sends BIGINT := 0;
-  v_events_left BIGINT;
-  v_test_sends_left BIGINT;
-  v_others BIGINT;
+  v_answer JSONB;
 BEGIN
-  WHILE pg_catalog.clock_timestamp() - v_started < INTERVAL '20 seconds' LOOP
-    BEGIN
-      v_step := private.mail_addresses_scrub(500);
-    EXCEPTION
-      WHEN lock_not_available OR query_canceled THEN
-        EXIT;
-    END;
-    v_events := v_events + (v_step->>'events')::BIGINT;
-    v_test_sends := v_test_sends + (v_step->>'test_sends')::BIGINT;
-    EXIT WHEN (v_step->>'events')::BIGINT = 0
-          AND (v_step->>'test_sends')::BIGINT = 0;
-  END LOOP;
-
-  SELECT pg_catalog.count(*) INTO v_events_left
-    FROM public.email_events AS x
-   WHERE x.recipient_email IS NOT NULL
-      OR x.raw_event <> '{}'::JSONB
-      OR x.click_url IS NOT NULL
-      OR x.user_agent IS NOT NULL
-      OR x.ip_address IS NOT NULL
-      OR x.bounce_reason IS DISTINCT FROM private.mail_text_without_address(x.bounce_reason);
-  SELECT pg_catalog.count(*) INTO v_test_sends_left
-    FROM public.email_send_logs AS x
-   WHERE x.purpose IS NULL
-     AND x.metadata->>'source' IN ('admin_test_send', 'email_studio_template_test_send')
-     AND (x.metadata ? 'toEmail' OR x.metadata ? 'fromEmail');
-  SELECT pg_catalog.count(*) INTO v_others
-    FROM public.email_send_logs AS x
-   WHERE x.purpose IS NULL
-     AND pg_catalog.strpos(x.metadata::TEXT, '@') > 0;
-
-  RAISE NOTICE 'mail address scrub: % event rows and % test-send rows emptied; % event rows and % test-send rows left; % rows written before the gateway whose metadata holds an address, left unchanged',
-    v_events, v_test_sends, v_events_left, v_test_sends_left, v_others;
+  v_answer := private.mail_addresses_scrub(500, 15);
+  RAISE NOTICE 'mail address scrub: %', v_answer;
+EXCEPTION
+  WHEN OTHERS OR query_canceled OR assert_failure THEN
+    RAISE NOTICE 'mail address scrub stopped with SQLSTATE %; rows may remain', SQLSTATE;
 END;
 $$;
 
