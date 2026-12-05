@@ -138,9 +138,10 @@ function createScanClientMock(options: ScanClientOptions) {
         onRejected,
       ),
   }));
-  const updateEq = { in: statusIn };
+  const updateEq = vi.fn();
+  updateEq.mockReturnValue({ eq: updateEq, in: statusIn });
   const update = vi.fn().mockReturnValue({
-    eq: vi.fn().mockReturnValue(updateEq),
+    eq: updateEq,
     in: batchIn,
   });
 

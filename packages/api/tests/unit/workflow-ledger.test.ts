@@ -96,7 +96,7 @@ interface LedgerFakeOptions {
  * chains the ledger uses:
  *   from().upsert().select().maybeSingle()
  *   from().select("*").eq()...eq().single()
- *   from().update().eq().in().select().maybeSingle()
+ *   from().update().eq().eq().in().select().maybeSingle()
  */
 function createLedgerClientFake(options: LedgerFakeOptions = {}) {
   const upsertMaybeSingle = vi
@@ -115,7 +115,8 @@ function createLedgerClientFake(options: LedgerFakeOptions = {}) {
   const updateIn = vi.fn().mockReturnValue({
     select: vi.fn().mockReturnValue({ maybeSingle: updateMaybeSingle }),
   });
-  const updateEq = vi.fn().mockReturnValue({ in: updateIn });
+  const updateEq = vi.fn();
+  updateEq.mockReturnValue({ eq: updateEq, in: updateIn });
   const update = vi.fn().mockReturnValue({ eq: updateEq });
 
   const singleQueue = [...(options.singleResults ?? [])];
@@ -315,6 +316,7 @@ describe("Workflow Dispatch Ledger dispatch outcome recording", () => {
       last_error_message: null,
     });
     expect(fake.updateEq).toHaveBeenCalledWith("id", REQUEST_ID);
+    expect(fake.updateEq).toHaveBeenCalledWith("dispatch_attempts", 2);
   });
 
   it("records a failed dispatch outcome with linear backoff so the recovery scan can retry", async () => {
@@ -360,8 +362,8 @@ describe("Workflow Dispatch Ledger dispatch outcome recording", () => {
     // ledger re-reads and reports the winning dispatched state instead of
     // last-writer-wins downgrading it to failed.
     const fake = createLedgerClientFake({
-      updateResults: [queryResult(null)],
-      singleResults: [queryResult(dispatchedRow)],
+      updateResults: [queryResult(null), queryResult(null)],
+      singleResults: [queryResult(dispatchedRow), queryResult(dispatchedRow)],
     });
     const dispatcher = vi.fn().mockResolvedValue({
       dispatched: false,
@@ -379,6 +381,9 @@ describe("Workflow Dispatch Ledger dispatch outcome recording", () => {
     expect(result.request.status).toBe("dispatched");
     expect(result.request.eventIds).toEqual(["evt-winner"]);
     expect(fake.updateEq).toHaveBeenCalledWith("id", REQUEST_ID);
+    expect(fake.updateEq).toHaveBeenCalledWith("dispatch_attempts", 0);
+    expect(fake.updateEq).toHaveBeenCalledWith("dispatch_attempts", 1);
+    expect(fake.update).toHaveBeenCalledTimes(2);
     expect(fake.updateIn).toHaveBeenCalledWith("status", ["pending", "failed"]);
   });
 
@@ -441,6 +446,74 @@ describe("Workflow Dispatch Ledger dispatch outcome recording", () => {
         ledgerRequest(),
       ),
     ).rejects.toThrow("workflow_dispatch_request_update_failed: missing row");
+  });
+
+  it("writes again on the count another writer left and records the acceptance", async () => {
+    const fake = createLedgerClientFake({
+      updateResults: [
+        queryResult(null),
+        queryResult(
+          ledgerRow({
+            status: "dispatched",
+            dispatch_attempts: 4,
+            event_ids: ["evt-late"],
+          }),
+        ),
+      ],
+      singleResults: [
+        queryResult(ledgerRow({ status: "failed", dispatch_attempts: 3 })),
+      ],
+    });
+    const dispatcher = vi.fn().mockResolvedValue({
+      dispatched: true,
+      eventIds: ["evt-late"],
+      error: null,
+    });
+
+    const result = await dispatchLedgerRequest(
+      { client: fake.client, dispatcher },
+      ledgerRequest(),
+    );
+
+    expect(result.outcome).toBe("dispatched");
+    expect(result.request.eventIds).toEqual(["evt-late"]);
+    expect(result.request.dispatchAttempts).toBe(4);
+    expect(fake.update).toHaveBeenCalledTimes(2);
+    expect(fake.update).toHaveBeenLastCalledWith(
+      expect.objectContaining({ status: "dispatched", dispatch_attempts: 4 }),
+    );
+    expect(fake.updateEq).toHaveBeenCalledWith("dispatch_attempts", 3);
+    expect(fake.updateIn).toHaveBeenCalledWith("status", [
+      "pending",
+      "failed",
+      "dead_letter",
+    ]);
+  });
+
+  it("stops after five writes when the attempt count changes under every one", async () => {
+    const fake = createLedgerClientFake({
+      singleResults: [1, 2, 3, 4, 5, 6].map((attempts) =>
+        queryResult(
+          ledgerRow({ status: "failed", dispatch_attempts: attempts }),
+        ),
+      ),
+    });
+    const dispatcher = vi.fn().mockResolvedValue({
+      dispatched: false,
+      eventIds: [],
+      error: "connect ECONNREFUSED",
+    });
+
+    await expect(
+      dispatchLedgerRequest(
+        { client: fake.client, dispatcher },
+        ledgerRequest(),
+      ),
+    ).rejects.toThrow(
+      "workflow_dispatch_request_update_failed: the attempt count changed under every write",
+    );
+    expect(fake.update).toHaveBeenCalledTimes(5);
+    expect(fake.single).toHaveBeenCalledTimes(5);
   });
 });
 

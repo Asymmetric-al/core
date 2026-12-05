@@ -80,6 +80,7 @@ type Request = {
   payload: Payload;
   variant: number;
   send: Send;
+  rival?: { refusals: number; parks: boolean };
 };
 type Scan = {
   when: "current" | "due";
@@ -110,6 +111,7 @@ type Step = {
   thrown: string | null;
   validationRejected: boolean;
   scanAnswer: unknown;
+  movedElsewhere: boolean;
   calls: Call[];
   writes: object[];
   answer: {
@@ -156,6 +158,13 @@ const requests: fc.Arbitrary<Request> = fc.oneof(
     ...requestFields,
     fault: fc.constantFrom("insert", "read", "update", "reread"),
   }),
+  fc.record({
+    ...requestFields,
+    rival: fc.record({
+      refusals: fc.integer({ min: 1, max: 4 }),
+      parks: fc.boolean(),
+    }),
+  }),
 );
 const scans: fc.Arbitrary<Scan> = fc.record({
   when: fc.constantFrom("current", "due"),
@@ -193,6 +202,8 @@ const mainHistory = (base: History): History => {
     scan(1),
   ];
 };
+const MOVED_DURING_SEND = "row moved by another writer during a send";
+const SECOND_WRITER = "another writer moves the row during a send";
 const declared = [
   "repeated key",
   "same key across tenants",
@@ -210,6 +221,7 @@ const dispatchHistories = {
     ...declared,
     "prohibited duplicate after delivery",
     "storage failure",
+    MOVED_DURING_SEND,
   ],
   fixed: [
     {
@@ -243,6 +255,20 @@ const dispatchHistories = {
         request(0, 0, "refuse", "emailBody"),
         scan(),
         request(0, 0, "accept", "empty"),
+        ...base.slice(0, 2),
+      ],
+    },
+    {
+      name: SECOND_WRITER,
+      enters: [MOVED_DURING_SEND],
+      build: (base: History): History => [
+        { ...request(0, 0, "accept"), rival: { refusals: 2, parks: false } },
+        { ...request(0, 1, "refuse"), rival: { refusals: 1, parks: false } },
+        {
+          ...request(1, 0, "accept", "empty"),
+          rival: { refusals: 4, parks: true },
+        },
+        { ...request(1, 1, "throw"), rival: { refusals: 3, parks: false } },
         ...base.slice(0, 2),
       ],
     },
@@ -283,6 +309,9 @@ function requestInput(command: Request): FixtureInput {
         active: true,
         origin: "manual",
         page: null,
+        retryKind: "route",
+        requestedBy: "staff-" + command.variant,
+        resumedByRouteId: "route-" + command.variant,
       };
       break;
     case "signedAttachment":
@@ -381,6 +410,7 @@ async function runDispatch(
       table.fault = command.fault === "reread" ? undefined : command.fault;
       table.failureOperation = null;
       const calls: Call[] = [];
+      let movedElsewhere = false;
       const injected = new Error("scripted transport exception");
       const dispatcher = async (
         input: WorkflowDispatchInput,
@@ -405,6 +435,12 @@ async function runDispatch(
               [row.tenant_id, row.subject_type, row.subject_id].join("/"),
             ),
         });
+        if (command.kind === "request" && command.rival && row)
+          movedElsewhere = table.refusedElsewhere(
+            row.id,
+            command.rival.refusals,
+            command.rival.parks,
+          );
         if (command.send === "throw") throw injected;
         return {
           dispatched: command.send === "accept",
@@ -488,6 +524,7 @@ async function runDispatch(
         thrown,
         validationRejected,
         scanAnswer,
+        movedElsewhere,
         rows: structuredClone(table.rows),
         writes: table.writes.splice(0),
         calls,
@@ -521,6 +558,7 @@ function dispatchStates(plan: History, trace: Trace) {
   for (const [i, step] of steps.entries()) {
     const cmd = plan[i]!;
     if (step.storageFailed) states.add("storage failure");
+    if (step.movedElsewhere) states.add(MOVED_DURING_SEND);
     if (cmd.kind === "request") {
       const key = commandKey(cmd);
       if (
@@ -1048,6 +1086,7 @@ type Recovery = {
   first: Send | "disabled";
   second: Send | "disabled";
   scenario?: "neighbors" | "storage";
+  rival?: number;
   scans: Scan[];
 };
 const recoveryCases: fc.Arbitrary<Recovery> = fc.record(
@@ -1056,6 +1095,7 @@ const recoveryCases: fc.Arbitrary<Recovery> = fc.record(
     second: fc.constantFrom("accept", "refuse", "throw", "disabled"),
     scans: fc.array(scans, { minLength: 1, maxLength: 8 }),
     scenario: fc.constantFrom("neighbors", "storage"),
+    rival: fc.integer({ min: 1, max: 3 }),
   },
   { requiredKeys: ["first", "second", "scans"] },
 );
@@ -1079,13 +1119,20 @@ function resolveRecovery(history: Recovery): History {
           ]
         : [];
   return [
-    initial(0, history.first),
+    {
+      ...initial(0, history.first),
+      ...(history.rival !== undefined && {
+        rival: { refusals: history.rival, parks: false },
+      }),
+    },
     initial(1, history.second),
     ...extra,
     ...history.scans,
   ];
 }
 
+const TWO_WRITERS_EXHAUST = "refusals from two writers exhaust the budget";
+const SECOND_WRITER_BUDGET = "a second writer's refusals count";
 const recoveryEdges = [
   "claimed elsewhere",
   "recovered after refusal",
@@ -1104,8 +1151,19 @@ const recoveryHistories = {
     "different subject available",
     "recovery threw",
     "storage failure",
+    TWO_WRITERS_EXHAUST,
   ],
   constructed: [
+    {
+      name: SECOND_WRITER_BUDGET,
+      enters: [TWO_WRITERS_EXHAUST],
+      build: (base: Recovery): Recovery => ({
+        first: "refuse",
+        second: "accept",
+        rival: 2,
+        scans: [scan(3), ...base.scans.slice(0, 2)],
+      }),
+    },
     {
       name: "claims and the last attempt",
       enters: recoveryEdges,
@@ -1208,8 +1266,15 @@ function recoveryStates(plan: History, trace: Trace) {
         !call &&
         (row.status === "failed" || row.status === "pending") &&
         step.rows.some((r) => r.id === row.id && r.status === "dead_letter")
-      )
+      ) {
         states.add("attempt budget exhausted");
+        if (
+          origin?.kind === "request" &&
+          origin.rival &&
+          row.dispatch_attempts - origin.rival.refusals < cmd.budget
+        )
+          states.add(TWO_WRITERS_EXHAUST);
+      }
     }
   }
   return states;
@@ -1231,7 +1296,9 @@ function recoveryObligations(plan: History, trace: Trace) {
       if (!cmd.storedOnly && cmd.send === "accept") delivered.add(key);
       else
         outstanding.set(key, {
-          attempts: !cmd.storedOnly && cmd.send === "refuse" ? 1 : 0,
+          attempts: cmd.storedOnly
+            ? 0
+            : (cmd.send === "refuse" ? 1 : 0) + (cmd.rival?.refusals ?? 0),
           tenant: cmd.tenant,
           subject: cmd.key,
         });
@@ -1473,10 +1540,10 @@ oracleProperty({
   id: "workflow.ledger.records-acceptance",
   law: {
     statement:
-      "For every accepted handoff, a successful receipt write records delivery and the event IDs returned by the executor. A refusal cannot record delivery. A failed receipt write surfaces an error. Any reported result must agree with its durable record.",
+      "For every accepted handoff, the row records delivery and the event IDs returned by the executor, including when another writer recorded refusals on the row or parked it while the send was in flight. A refusal cannot record delivery. A failed receipt write surfaces an error. Any reported result must agree with its durable record.",
     authority: [OUTCOME, RECORD, DEDUPE].join("\n"),
     limits:
-      "Whether a dead-lettered key may be sent again is open (#2980); when it is sent and accepted, the row records it. A refused or thrown send on such a row has no prescribed record. Exact return fields and diagnostic wording are unspecified. Malformed single-row responses are outside the driver." +
+      "Whether a dead-lettered key may be sent again is open (#2980); when it is sent and accepted, the row records it. A refused or thrown send on such a row has no prescribed record. Exact return fields and diagnostic wording are unspecified. Malformed single-row responses are outside the driver. One interleaving is simulated: another writer records refusals on the row, and may park it, while a send is in flight. Other races are outside. The attempt count stored with a delivery is unspecified." +
       SIMULATION,
   },
   owns: [
@@ -1521,6 +1588,17 @@ oracleProperty({
       history: { constructed: "handoffs across two tenants" },
       corrupt: changeTrace((steps) => {
         steps[0]!.answer = { outcome: "already_dispatched", error: null };
+      }),
+    },
+    {
+      name: "lose an acceptance that arrived after another writer's refusals",
+      law: "recorded acceptance",
+      history: { constructed: SECOND_WRITER },
+      corrupt: changeTrace((steps) => {
+        const row = steps[0]!.rows[0]!;
+        row.status = "failed";
+        row.event_ids = [];
+        steps[0]!.answer = { outcome: "failed", error: "executor refused" };
       }),
     },
     {
@@ -1666,7 +1744,7 @@ oracleProperty({
   id: "workflow.ledger.recovers-eligible-requests",
   law: {
     statement:
-      "For every due outstanding money-area handoff, recovery retries under its tenant and subject claim, including pending work after interruption or disabled dispatch. It releases acquired claims after acceptance, refusal or exception and skips delivered, future, held or exhausted work.",
+      "For every due outstanding money-area handoff, recovery retries under its tenant and subject claim, including pending work after interruption or disabled dispatch. It releases acquired claims after acceptance, refusal or exception and skips delivered, future, held or exhausted work. Refusals another writer records on a request during a send count toward its budget.",
     authority: [
       REPAIR,
       RESUME,
@@ -1677,7 +1755,7 @@ oracleProperty({
       BOUNDED,
     ].join("\n"),
     limits:
-      "The caller supplies a budget and sufficient batch capacity. An exhausted, externally held row may dead-letter now or after release. The law leaves backoff, scan order and counters, continuation after a thrown send, business effects and notifications open. Storage errors may surface in any form. Malformed claim RPC responses outside the SQL success/ID pairing are excluded." +
+      "The caller supplies a budget and sufficient batch capacity. An exhausted, externally held row may dead-letter now or after release. The law leaves backoff, scan order and counters, continuation after a thrown send, business effects and notifications open. Storage errors may surface in any form. Malformed claim RPC responses outside the SQL success/ID pairing are excluded. One interleaving is simulated: another writer records refusals on a request while its send is in flight. Other races are outside." +
       SIMULATION,
   },
   owns: [
@@ -1697,6 +1775,16 @@ oracleProperty({
       history: { constructed: "claims and the last attempt" },
       corrupt: changeTrace((steps) => {
         steps[4]!.calls.push(steps[2]!.calls[0]!);
+      }),
+    },
+    {
+      name: "forget the refusals another writer recorded",
+      law: "claimed bounded recovery",
+      history: { constructed: SECOND_WRITER_BUDGET },
+      corrupt: changeTrace((steps) => {
+        steps[2]!.rows.find((row) => row.status === "dead_letter")!.status =
+          "failed";
+        steps[2]!.calls.push({ ...steps[0]!.calls[0]!, claimed: true });
       }),
     },
     {

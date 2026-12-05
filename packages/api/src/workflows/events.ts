@@ -18,7 +18,16 @@ export const EMAIL_INBOUND_PROCESS_EVENT =
  * workflow context is for identifiers and safe routing metadata only.
  */
 const SENSITIVE_CONTEXT_KEY_PATTERN =
-  /body|html|secret|token|password|credential|signature|signed.?url|pre.?signed|attachment|payload|raw|bank|iban|routing.?number|account.?number|card|ssn|document/i;
+  /body|html|secret|token|password|credential|signature|attachment|payload|raw|bank|iban|routing.?number|account.?number|card|ssn|document/i;
+
+const SIGNED_URL_KEY_PATTERN =
+  /(?:^|[^a-z])(?:pre[^a-z0-9]?signed|(?:signed|sas)[^a-z0-9]?(?:url|uri|link|href)s?(?![a-z]))/;
+
+function namesSignedUrl(key: string): boolean {
+  return SIGNED_URL_KEY_PATTERN.test(
+    key.replace(/([a-z0-9])([A-Z])/g, "$1_$2").toLowerCase(),
+  );
+}
 
 const MAX_CONTEXT_KEYS = 16;
 const MAX_CONTEXT_VALUE_LENGTH = 256;
@@ -45,7 +54,7 @@ const safeContextSchema = z
     }
 
     for (const key of keys) {
-      if (SENSITIVE_CONTEXT_KEY_PATTERN.test(key)) {
+      if (SENSITIVE_CONTEXT_KEY_PATTERN.test(key) || namesSignedUrl(key)) {
         ctx.addIssue({
           code: "custom",
           message: `context key "${key}" looks like sensitive content and is not allowed in workflow events`,
