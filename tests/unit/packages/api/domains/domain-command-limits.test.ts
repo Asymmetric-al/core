@@ -68,7 +68,7 @@ const ports = {
   projectReadback: { readAttachment: vi.fn() },
   probeTransport: { fetchSignedProbe: vi.fn(), probeRefusal: vi.fn() },
   authMail: { isTenantMailReady: vi.fn(async () => true) },
-} as unknown as DomainOnboardingPorts;
+} satisfies DomainOnboardingPorts;
 
 function auth(): AuthContext {
   return {
@@ -141,11 +141,12 @@ function legacyRecord(
     routing_proved_at: "2026-12-01T00:02:00Z",
     https_proved_at: "2026-12-01T00:03:00Z",
     sign_in_ready_at: "2026-12-01T00:04:00Z",
+    refusals_proved: false,
     activation_proved_at: state === "active" ? "2026-12-01T00:05:00Z" : null,
     claim_attempt_id: null,
     claim_challenge_record_name: null,
     claim_challenge_sha256: null,
-  } as DomainRecord;
+  };
 }
 
 describe("domain commands are limited to website names (AL-2671 N5 part 2 PR 1b, test 9)", () => {
