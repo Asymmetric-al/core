@@ -9,6 +9,7 @@ import {
 } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import ts from "typescript";
 import { afterEach, describe, expect, it } from "vitest";
 
 const roots: string[] = [];
@@ -661,6 +662,166 @@ describe("the files under scripts/ that start psql (review M4)", () => {
       expect(text).not.toMatch(/\bthree files start `?psql/i);
     },
   );
+});
+
+const CHILD_STARTERS = new Set([
+  "spawn",
+  "spawnSync",
+  "execFile",
+  "execFileSync",
+]);
+const ADDRESS_LIKE = /url|uri(?![a-z])|dsn|postgres(?:ql)?:\/\//i;
+
+function testFilesNamingPsql(): string[] {
+  return execFileSync(
+    "git",
+    [
+      "grep",
+      "-l",
+      "-i",
+      "psql",
+      "--",
+      ...["ts", "tsx", "mts", "cts", "js", "mjs", "cjs"].map(
+        (extension) => `tests/*.${extension}`,
+      ),
+    ],
+    { encoding: "utf8" },
+  )
+    .split("\n")
+    .filter(Boolean);
+}
+
+function psqlAddressArguments(file: string, source: string): string[] {
+  const parsed = ts.createSourceFile(
+    file,
+    source,
+    ts.ScriptTarget.Latest,
+    true,
+  );
+  const initializers = new Map<string, ts.Expression[]>();
+  const collect = (node: ts.Node) => {
+    if (
+      (ts.isVariableDeclaration(node) || ts.isParameter(node)) &&
+      ts.isIdentifier(node.name) &&
+      node.initializer
+    )
+      initializers.set(node.name.text, [
+        ...(initializers.get(node.name.text) ?? []),
+        node.initializer,
+      ]);
+    ts.forEachChild(node, collect);
+  };
+  collect(parsed);
+  const text = (node: ts.Node) => node.getText(parsed);
+  const startsPsql = (program: ts.Expression) =>
+    /psql/i.test(text(program)) ||
+    (ts.isIdentifier(program) &&
+      (initializers.get(program.text) ?? []).some((value) =>
+        /psql/i.test(text(value)),
+      ));
+  const elements = (
+    list: ts.Expression,
+    seen: Set<string> = new Set(),
+  ): ts.Expression[] => {
+    if (ts.isParenthesizedExpression(list))
+      return elements(list.expression, seen);
+    if (ts.isConditionalExpression(list))
+      return [
+        ...elements(list.whenTrue, seen),
+        ...elements(list.whenFalse, seen),
+      ];
+    if (ts.isArrayLiteralExpression(list))
+      return list.elements.flatMap((element) =>
+        ts.isSpreadElement(element)
+          ? elements(element.expression, seen)
+          : [element],
+      );
+    if (
+      ts.isIdentifier(list) &&
+      !seen.has(list.text) &&
+      initializers.has(list.text)
+    ) {
+      seen.add(list.text);
+      return initializers
+        .get(list.text)!
+        .flatMap((value) => elements(value, seen));
+    }
+    return [list];
+  };
+  const problems: string[] = [];
+  const visit = (node: ts.Node) => {
+    if (ts.isCallExpression(node)) {
+      const callee = node.expression;
+      const name = ts.isIdentifier(callee)
+        ? callee.text
+        : ts.isPropertyAccessExpression(callee)
+          ? callee.name.text
+          : "";
+      const [program, list] = node.arguments;
+      if (CHILD_STARTERS.has(name) && program && list && startsPsql(program))
+        for (const element of elements(list))
+          if (ADDRESS_LIKE.test(text(element)))
+            problems.push(
+              `${file}:${parsed.getLineAndCharacterOfPosition(node.getStart(parsed)).line + 1}: psql gets ${text(element)} among its arguments`,
+            );
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(parsed);
+  return [...new Set(problems)];
+}
+
+describe("no test hands psql a database address among its arguments, where every process list shows the password (AL-2674)", () => {
+  it.each([
+    ["a URL first", 'spawnSync("psql", [url, "-X"]);'],
+    [
+      "a URL in an argument list built beforehand",
+      'const args = [targetUrl, "-X"];\nspawnSync(psqlBin, args);',
+    ],
+    [
+      "a URL behind a spread in either branch",
+      'const args = [url, "-X"];\nspawnSync(PSQL, file ? [...args, "-f", file] : [...args]);',
+    ],
+    [
+      "a psql program held in a parameter's default",
+      'const run = (file, bin = psqlBin) => spawn(bin, [ADMIN_URL, "-f", file]);',
+    ],
+    [
+      "a URL object's string",
+      'spawnSync(process.env.PSQL_BIN?.trim() || "psql", [this.url.toString(), "-X"]);',
+    ],
+    ["a URL after -d", 'spawnSync("psql", ["-X", "-d", databaseUrl]);'],
+    [
+      "a literal address",
+      'execFileSync("psql", ["postgresql://u:p@127.0.0.1/db", "-c", "select 1"]);',
+    ],
+  ])("refuses %s", (_case, source) => {
+    expect(psqlAddressArguments("tests/x/planted.ts", source)).toHaveLength(1);
+  });
+
+  it.each([
+    [
+      "the connection psqlConnection builds, with the password in its environment",
+      'const { connection, env } = psqlConnection(url);\nspawnSync("psql", [connection, "-X"], { env });',
+    ],
+    [
+      "psql inside a container, reached with no address",
+      'spawnSync("docker", ["exec", id, "psql", "-U", "postgres"]);',
+    ],
+    ["a version check", 'spawnSync(PSQL, ["--version"]);'],
+  ])("accepts %s", (_case, source) => {
+    expect(psqlAddressArguments("tests/x/planted.ts", source)).toEqual([]);
+  });
+
+  it("every test file that starts psql hands it the connection psqlConnection builds (scripts/lib/psql.mjs), never an address", () => {
+    const files = testFilesNamingPsql();
+    expect(files.length).toBeGreaterThan(20);
+    expect(
+      files.flatMap((file) =>
+        psqlAddressArguments(file, readFileSync(file, "utf8")),
+      ),
+    ).toEqual([]);
+  });
 });
 
 // Review N2: the remaining outlier keeps its own check for now, so the documents
