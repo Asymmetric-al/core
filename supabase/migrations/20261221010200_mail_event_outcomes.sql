@@ -79,7 +79,8 @@ BEGIN
   IF v_cause IS NOT NULL THEN
     IF NOT EXISTS (
       SELECT 1 FROM private.mail_event_holds AS h
-       WHERE h.provider_event_id = v_legacy
+       WHERE h.provider_event_id = v_event
+          OR (h.provider_event_id = v_legacy AND h.event_type = v_type)
     ) THEN
       INSERT INTO private.mail_event_holds (
         provider_event_id, message_id, event_type, cause, occurred_at
@@ -95,7 +96,8 @@ BEGIN
   END IF;
 
   DELETE FROM private.mail_event_holds AS h
-   WHERE h.provider_event_id IN (v_event, v_legacy);
+   WHERE h.provider_event_id = v_event
+      OR (h.provider_event_id = v_legacy AND h.event_type = v_type);
 
   v_sign_in := pg_catalog.starts_with(COALESCE(v_row.purpose, ''), 'auth_');
 
@@ -109,7 +111,8 @@ BEGIN
   v_duplicate := EXISTS (
     SELECT 1 FROM public.email_events AS e
      WHERE e.tenant_id = v_row.tenant_id
-       AND e.resend_event_id IN (v_event, v_legacy)
+       AND (e.resend_event_id = v_event
+            OR (e.resend_event_id = v_legacy AND e.event_type = v_type))
   );
 
   IF NOT v_duplicate THEN
@@ -307,7 +310,8 @@ BEGIN
   IF v_owner IS DISTINCT FROM v_tenant THEN
     IF NOT EXISTS (
       SELECT 1 FROM private.mail_event_holds AS h
-       WHERE h.provider_event_id IN (v_event, v_legacy)
+       WHERE h.provider_event_id = v_event
+      OR (h.provider_event_id = v_legacy AND h.event_type = 'email.received')
     ) THEN
       INSERT INTO private.mail_event_holds (
         provider_event_id, message_id, event_type, cause, occurred_at
@@ -326,7 +330,8 @@ BEGIN
   END IF;
 
   DELETE FROM private.mail_event_holds AS h
-   WHERE h.provider_event_id IN (v_event, v_legacy)
+   WHERE h.provider_event_id = v_event
+      OR (h.provider_event_id = v_legacy AND h.event_type = 'email.received')
       OR (h.message_id = v_email AND h.event_type = 'email.received'
           AND h.cause <> 'inbound_other_organization');
 
