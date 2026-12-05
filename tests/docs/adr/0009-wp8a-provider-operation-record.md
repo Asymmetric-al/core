@@ -581,8 +581,8 @@ source_site)` admits a website ask only on an active Site's website name
     continued from (`starting_after`, none when it starts the pass), and
     the database refuses a page of the pass listed from another bound
     (`comparison_window_changed`) or continued from a cursor it does not
-    hold (`comparison_cursor_changed`), so two ticks at once, or two
-    builds, can neither move the cursor back nor complete a pass twice. Only
+    hold (`comparison_cursor_changed`). The cursor check applies to pages
+    that supply `starting_after`. Older pages omit it and are accepted. Only
     a page the database answers `compared` completes a pass or moves the
     cursor, and only to the cursor it stored; `unknown_anchor` fails the
     account (`comparison_unfinished unknown_anchor`), for the next tick;

@@ -27,10 +27,10 @@
 --    may also name starting_after, the cursor it continued from (null when
 --    it starts the pass); one that names it is taken only when it equals the
 --    stored cursor, and otherwise is refused (22023
---    comparison_cursor_changed) with nothing written, so two ticks at once,
---    or two builds, can neither move the cursor back nor complete a pass
---    twice; a starting_after that is present and is neither null nor a
---    PaymentIntent makes the page malformed. The page that completes the
+--    comparison_cursor_changed) with nothing written. An overlapping page
+--    that names a previous cursor is therefore refused after the cursor
+--    changes. A non-null starting_after must name a PaymentIntent or the
+--    page is malformed. The page that completes the
 --    pass clears the cursor and the bound and stamps payments_compared_at.
 --    Everything else is as before.
 -- 3. tenant_guard.reconcile_payment_account(tenant, account, snapshot) is
