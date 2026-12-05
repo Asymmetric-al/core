@@ -133,6 +133,7 @@ const reconcileAnswer = z.union([
       "drift_flagged",
     ]),
     payments_cursor: paymentsCursor,
+    payments_window_from: z.number().int().nonnegative().nullable().optional(),
   }),
 ]);
 
@@ -307,8 +308,11 @@ export async function runMoneySchedule(
   ): Promise<StepResult> {
     if (!paymentReader) return true;
     let cursor = reconciled.payments_cursor;
+    const storedBound = reconciled.payments_window_from ?? null;
     const createdGte =
-      Math.floor(Date.now() / 1000) - PAYMENT_COMPARISON_WINDOW_SECONDS;
+      cursor !== null && storedBound !== null
+        ? storedBound
+        : Math.floor(Date.now() / 1000) - PAYMENT_COMPARISON_WINDOW_SECONDS;
     while (withinBudget(pageReserve)) {
       let page: Awaited<ReturnType<PaymentReader["list"]>>;
       const listedAt = Date.now() / 1000;
@@ -343,6 +347,7 @@ export async function runMoneySchedule(
             complete,
             next_cursor: complete ? null : last,
             listed_at: listedAt,
+            created_gte: createdGte,
           },
         },
         "comparison",

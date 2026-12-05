@@ -886,6 +886,7 @@ describe("AL-2681 WP8c pull request 1, issue 2857 items 20, 21, 27, 28 and 29: t
           complete: false,
           next_cursor: "pi_page1b",
           listed_at: expect.any(Number),
+          created_gte: expect.any(Number),
         },
       },
       {
@@ -895,6 +896,7 @@ describe("AL-2681 WP8c pull request 1, issue 2857 items 20, 21, 27, 28 and 29: t
           complete: true,
           next_cursor: null,
           listed_at: expect.any(Number),
+          created_gte: expect.any(Number),
         },
       },
     ]);
@@ -925,6 +927,7 @@ describe("AL-2681 WP8c pull request 1, issue 2857 items 20, 21, 27, 28 and 29: t
         complete: false,
         next_cursor: "pi_one",
         listed_at: expect.any(Number),
+        created_gte: expect.any(Number),
       },
     ]);
     expect(result.parts.find((p) => p.part === "reconciliation")).toMatchObject(
