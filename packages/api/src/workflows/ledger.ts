@@ -187,17 +187,13 @@ async function recordDispatchOutcome(
   const recordable: WorkflowDispatchRequestStatus[] = result.dispatched
     ? ["pending", "failed", "dead_letter"]
     : ["pending", "failed"];
+  const lastWrite = result.dispatched
+    ? OUTCOME_WRITE_ATTEMPTS + 1
+    : OUTCOME_WRITE_ATTEMPTS;
   let basis = request;
 
-  for (let attempt = 1; ; attempt += 1) {
+  for (let attempt = 1; attempt <= lastWrite; attempt += 1) {
     const countGuarded = attempt <= OUTCOME_WRITE_ATTEMPTS;
-
-    if (!countGuarded && !result.dispatched) {
-      throw new Error(
-        "workflow_dispatch_request_update_failed: the attempt count changed under every write",
-      );
-    }
-
     const attempts = basis.dispatchAttempts + 1;
 
     const patch = result.dispatched
@@ -260,16 +256,18 @@ async function recordDispatchOutcome(
       existing.data as WorkflowDispatchRequestRow,
     );
 
-    if (
-      !countGuarded ||
-      !recordable.includes(current.status) ||
-      current.dispatchAttempts === basis.dispatchAttempts
-    ) {
+    const settled =
+      current.status === "dispatched" ||
+      (current.status === "dead_letter" && !result.dispatched);
+
+    if (settled || current.dispatchAttempts === basis.dispatchAttempts) {
       return current;
     }
 
     basis = current;
   }
+
+  return basis;
 }
 
 export type WorkflowDispatchOutcome =

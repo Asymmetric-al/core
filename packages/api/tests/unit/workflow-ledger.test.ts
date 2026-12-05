@@ -489,7 +489,7 @@ describe("Workflow Dispatch Ledger dispatch outcome recording", () => {
     ]);
   });
 
-  it("stops after five writes when the attempt count changes under every one", async () => {
+  it("stops after five writes, and returns the row without throwing, when the attempt count changes under every one of a refused send", async () => {
     const fake = createLedgerClientFake({
       singleResults: [1, 2, 3, 4, 5, 6].map((attempts) =>
         queryResult(
@@ -503,14 +503,16 @@ describe("Workflow Dispatch Ledger dispatch outcome recording", () => {
       error: "connect ECONNREFUSED",
     });
 
-    await expect(
-      dispatchLedgerRequest(
-        { client: fake.client, dispatcher },
-        ledgerRequest(),
-      ),
-    ).rejects.toThrow(
-      "workflow_dispatch_request_update_failed: the attempt count changed under every write",
+    const result = await dispatchLedgerRequest(
+      { client: fake.client, dispatcher },
+      ledgerRequest(),
     );
+
+    expect(result.outcome).toBe("failed");
+    expect(result.error).toBe("connect ECONNREFUSED");
+    expect(result.request.status).toBe("failed");
+    expect(result.request.dispatchAttempts).toBe(5);
+    expect(dispatcher).toHaveBeenCalledTimes(1);
     expect(fake.update).toHaveBeenCalledTimes(5);
     expect(fake.single).toHaveBeenCalledTimes(5);
   });

@@ -70,6 +70,7 @@ const payloads = [
 ] as const;
 type Payload = (typeof payloads)[number];
 type Send = "accept" | "refuse" | "throw";
+type Under = "refuse" | "park";
 type Request = {
   kind: "request";
   preexisting?: boolean;
@@ -81,7 +82,7 @@ type Request = {
   payload: Payload;
   variant: number;
   send: Send;
-  rival?: { refusals: number; parks: boolean };
+  rival?: { refusals: number; parks: boolean; under?: Under[] };
 };
 type Scan = {
   when: "current" | "due";
@@ -113,6 +114,7 @@ type Step = {
   validationRejected: boolean;
   scanAnswer: unknown;
   movedElsewhere: boolean;
+  movedUnderWrites: number;
   returnedContext: unknown;
   calls: Call[];
   writes: object[];
@@ -162,10 +164,17 @@ const faults = fc.constantFrom<NonNullable<Request["fault"]>>(
   "update",
   "reread",
 );
-const rivals = fc.record({
-  refusals: fc.integer({ min: 1, max: 4 }),
-  parks: fc.boolean(),
-});
+const rivals = fc.record(
+  {
+    refusals: fc.integer({ min: 1, max: 4 }),
+    parks: fc.boolean(),
+    under: fc.array(fc.constantFrom<Under>("refuse", "park"), {
+      minLength: 1,
+      maxLength: 6,
+    }),
+  },
+  { requiredKeys: ["refusals", "parks"] },
+);
 const requests: fc.Arbitrary<Request> = fc.oneof(
   fc.record(requestFields),
   fc.record({ ...requestFields, fault: faults }),
@@ -210,6 +219,14 @@ const mainHistory = (base: History): History => {
 };
 const MOVED_DURING_SEND = "row moved by another writer during a send";
 const SECOND_WRITER = "another writer moves the row during a send";
+const MOVED_UNDER_WRITES =
+  "row moved by another writer under five successive outcome writes";
+const SECOND_WRITER_UNDER_WRITES =
+  "another writer moves the row under every outcome write";
+const refusedUnder = (writes: number, last?: Under): Under[] => [
+  ...Array.from({ length: writes }, (): Under => "refuse"),
+  ...(last ? [last] : []),
+];
 const declared = [
   "repeated key",
   "same key across tenants",
@@ -228,6 +245,7 @@ const dispatchHistories = {
     "prohibited duplicate after delivery",
     "storage failure",
     MOVED_DURING_SEND,
+    MOVED_UNDER_WRITES,
   ],
   fixed: [
     {
@@ -244,6 +262,24 @@ const dispatchHistories = {
         request(0, 0, "refuse"),
         scan(1),
         request(0, 0, "refuse", "empty"),
+      ],
+    },
+    {
+      name: "refused send whose row is refused again under each of its writes",
+      history: [
+        {
+          ...request(0, 0, "refuse"),
+          rival: { refusals: 1, parks: false, under: refusedUnder(5) },
+        },
+      ],
+    },
+    {
+      name: "accepted send whose row is refused again under each of its writes",
+      history: [
+        {
+          ...request(0, 0, "accept"),
+          rival: { refusals: 1, parks: false, under: refusedUnder(6) },
+        },
       ],
     },
   ],
@@ -275,6 +311,34 @@ const dispatchHistories = {
           rival: { refusals: 4, parks: true },
         },
         { ...request(1, 1, "throw"), rival: { refusals: 3, parks: false } },
+        ...base.slice(0, 2),
+      ],
+    },
+    {
+      name: SECOND_WRITER_UNDER_WRITES,
+      enters: [MOVED_UNDER_WRITES],
+      build: (base: History): History => [
+        {
+          ...request(0, 0, "accept"),
+          rival: { refusals: 1, parks: false, under: refusedUnder(6) },
+        },
+        {
+          ...request(0, 1, "refuse"),
+          rival: { refusals: 1, parks: false, under: refusedUnder(5) },
+        },
+        {
+          ...request(1, 0, "accept", "empty"),
+          rival: { refusals: 2, parks: false, under: refusedUnder(5, "park") },
+        },
+        {
+          ...request(1, 1, "refuse"),
+          rival: { refusals: 1, parks: false, under: refusedUnder(4, "park") },
+        },
+        {
+          ...request(1, 2, "accept"),
+          rival: { refusals: 1, parks: false, under: refusedUnder(1, "park") },
+        },
+        scan(),
         ...base.slice(0, 2),
       ],
     },
@@ -421,8 +485,10 @@ async function runDispatch(
           : null;
       table.fault = command.fault === "reread" ? undefined : command.fault;
       table.failureOperation = null;
+      table.underUpdate = null;
       const calls: Call[] = [];
       let movedElsewhere = false;
+      let movedUnderWrites = 0;
       const injected = new Error("scripted transport exception");
       const dispatcher = async (
         input: WorkflowDispatchInput,
@@ -447,12 +513,26 @@ async function runDispatch(
               [row.tenant_id, row.subject_type, row.subject_id].join("/"),
             ),
         });
-        if (command.kind === "request" && command.rival && row)
+        if (command.kind === "request" && command.rival && row) {
           movedElsewhere = table.refusedElsewhere(
             row.id,
             command.rival.refusals,
             command.rival.parks,
           );
+          const under = [...(command.rival.under ?? [])];
+          table.underUpdate = () => {
+            const move = under.shift();
+            if (
+              move &&
+              table.refusedElsewhere(
+                row.id,
+                move === "park" ? 0 : 1,
+                move === "park",
+              )
+            )
+              movedUnderWrites += 1;
+          };
+        }
         if (command.send === "throw") throw injected;
         return {
           dispatched: command.send === "accept",
@@ -544,6 +624,7 @@ async function runDispatch(
         validationRejected,
         scanAnswer,
         movedElsewhere,
+        movedUnderWrites,
         returnedContext,
         rows: structuredClone(table.rows),
         writes: table.writes.splice(0),
@@ -579,6 +660,7 @@ function dispatchStates(plan: History, trace: Trace) {
     const cmd = plan[i]!;
     if (step.storageFailed) states.add("storage failure");
     if (step.movedElsewhere) states.add(MOVED_DURING_SEND);
+    if (step.movedUnderWrites >= 5) states.add(MOVED_UNDER_WRITES);
     if (cmd.kind === "request") {
       const key = commandKey(cmd);
       if (
@@ -1620,10 +1702,10 @@ oracleProperty({
   id: "workflow.ledger.records-acceptance",
   law: {
     statement:
-      "For every accepted handoff, the row records delivery and the event IDs returned by the executor, including when another writer recorded refusals on the row or parked it while the send was in flight. A refusal cannot record delivery. A failed receipt write surfaces an error. Any reported result must agree with its durable record.",
+      "For every accepted handoff, the row records delivery and the event IDs returned by the executor, including when another writer recorded refusals on the row or parked it while the send was in flight or under the writes that record its outcome. A refusal cannot record delivery. A failed receipt write surfaces an error. Any reported result must agree with its durable record.",
     authority: [OUTCOME, RECORD, DEDUPE].join("\n"),
     limits:
-      "Whether a dead-lettered key may be sent again is open (#2980); when it is sent and accepted, the row records it. A refused or thrown send on such a row has no prescribed record. Exact return fields and diagnostic wording are unspecified. Malformed single-row responses are outside the driver. One interleaving is simulated: another writer records refusals on the row, and may park it, while a send is in flight. Other races are outside. The attempt count stored with a delivery is unspecified." +
+      "Whether a dead-lettered key may be sent again is open (#2980); when it is sent and accepted, the row records it. A refused or thrown send on such a row has no prescribed record. Exact return fields and diagnostic wording are unspecified. Malformed single-row responses are outside the driver. Two interleavings are simulated: another writer records refusals on the row, and may park it, while a send is in flight, and again under each of the outcome writes that follow. A writer that delivers, claims or releases the row between those writes is outside and held by example tests. The attempt count stored with a delivery is unspecified." +
       SIMULATION,
   },
   owns: [

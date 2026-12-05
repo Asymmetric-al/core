@@ -946,6 +946,16 @@ oracleProperty({
           ],
         },
       },
+      {
+        name: "two amounts recorded a microsecond apart in one millisecond",
+        history: {
+          original: writerOriginal,
+          corrections: [
+            { ...blank(0, 0), micro: 1, amountCents: 259 },
+            { ...blank(0, 1), amountCents: 311 },
+          ],
+        },
+      },
     ],
     states: [
       TWO_READ_ORDERS,

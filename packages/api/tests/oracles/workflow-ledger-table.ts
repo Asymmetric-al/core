@@ -238,6 +238,7 @@ export class WorkflowLedgerTable {
   now = "";
   fault?: Operation;
   failureOperation: Operation | null = null;
+  underUpdate: (() => void) | null = null;
   private sequence = 0;
   private outstanding = 0;
   assertComplete() {
@@ -254,6 +255,7 @@ export class WorkflowLedgerTable {
         this.failureOperation = op;
         return { data: null, error: { message: "scripted storage failure" } };
       }
+      if (op === "update") this.underUpdate?.();
       const matched = this.rows.filter(matches);
       if (op === "read")
         this.readTenants.push(...matched.map((row) => row.tenant_id));

@@ -273,7 +273,7 @@
       "outcome": "not-judged",
       "law": "workflow.ledger.records-acceptance",
       "class": "outside-limits",
-      "reason": "The workflow summary reads this column and shows it to operators. Without the write a delivered request shows no delivery time. The receipt law leaves the column open: delivery status and the accepted event IDs identify the recorded acceptance. The summary is outside this oracle's owned code and its laws. A ledger unit test holds the write.",
+      "reason": "The workflow summary reads this column and returns it to its callers as `dispatchedAt`; the Mission Control table does not display it today. Without the write a delivered request carries no delivery time in that projection. The receipt law leaves the column open: delivery status and the accepted event IDs identify the recorded acceptance. The summary is outside this oracle's owned code and its laws. A ledger unit test holds the write.",
       "reference": "packages/api/tests/unit/workflow-ledger.test.ts"
     },
     {
@@ -284,7 +284,7 @@
       "outcome": "not-judged",
       "law": "workflow.ledger.records-acceptance",
       "class": "outside-limits",
-      "reason": "The workflow summary reads this column and shows it to operators. Without the write a delivered request shows no delivery time. The receipt law leaves the column open: delivery status and the accepted event IDs identify the recorded acceptance. The summary is outside this oracle's owned code and its laws. A ledger unit test holds the write.",
+      "reason": "The workflow summary reads this column and returns it to its callers as `dispatchedAt`; the Mission Control table does not display it today. Without the write a delivered request carries no delivery time in that projection. The receipt law leaves the column open: delivery status and the accepted event IDs identify the recorded acceptance. The summary is outside this oracle's owned code and its laws. A ledger unit test holds the write.",
       "reference": "packages/api/tests/unit/workflow-ledger.test.ts"
     },
     {
@@ -930,55 +930,44 @@
       "operator": "binary-swap",
       "original": "<=",
       "replacement": "<",
-      "outcome": "not-infected",
+      "outcome": "not-judged",
       "law": "workflow.ledger.records-acceptance",
       "class": "allowed-alternative",
-      "reason": "No accepted text sets how many times an outcome write is guarded on the attempt count while that count keeps changing. Four guarded writes and five both record every outcome the simulated second writer leaves. Example tests pin five.",
+      "reason": "No accepted text sets how many times an outcome write is guarded on the attempt count while that count keeps changing. Four guarded writes and five both record every outcome the simulated second writer leaves, during the send and under each write. Example tests pin five.",
       "reference": "openspec/specs/workflow-orchestration/spec.md § Durable Work Uses Product Claims And A Shared Dispatch Ledger; packages/api/tests/unit/workflow-ledger.test.ts; tests/unit/packages/api/workflows/dispatch-ledger.test.ts"
     },
     {
-      "key": "src/workflows/ledger.ts#recordDispatchOutcome:if-false:if ( ! countGuarded && ! result . dispatched ) { throw new Error ( \"workflow_dispatch_request_update_failed: the attempt count changed under every write\" , ) ; }",
+      "key": "src/workflows/ledger.ts#recordDispatchOutcome:binary-swap:const settled = current . status === \"dispatched\" || ( current . status === \"dead_letter\" && ! result . dispatched ) ;",
+      "operator": "binary-swap",
+      "original": "||",
+      "replacement": "&&",
+      "outcome": "not-judged",
+      "law": "workflow.ledger.records-acceptance",
+      "class": "allowed-alternative",
+      "reason": "With `&&` a send no longer stops on a row another sender delivered, or a refused send on a parked one. It rereads and writes again, guarded on a status the row has left, so each further write matches no row and the send returns the same row after its last write. No accepted text sets the number of outcome writes, and nothing outside this function reads it. `never downgrades a dispatched request when a late failure recording loses the race` in `packages/api/tests/unit/workflow-ledger.test.ts` pins one write and fails under this change.",
+      "reference": "openspec/specs/workflow-orchestration/spec.md § Durable Work Uses Product Claims And A Shared Dispatch Ledger; packages/api/tests/unit/workflow-ledger.test.ts"
+    },
+    {
+      "key": "src/workflows/ledger.ts#recordDispatchOutcome:if-false:if ( settled || current . dispatchAttempts === basis . dispatchAttempts ) { return current ; }",
       "operator": "if-false",
-      "original": "!countGuarded && !result.dispatched",
+      "original": "settled || current.dispatchAttempts === basis.dispatchAttempts",
       "replacement": "false",
-      "outcome": "branch-never-taken",
+      "outcome": "not-judged",
       "law": "workflow.ledger.records-acceptance",
-      "class": "outside-limits",
-      "reason": "Only a refused send whose row's attempt count moves under five successive outcome writes reaches this branch. The table simulates one move, during the send. An example test on the same table moves the count five times and requires the error.",
-      "reference": "workflow.ledger.records-acceptance limits (one simulated second writer); tests/unit/packages/api/workflows/dispatch-ledger.test.ts, the refused send whose count moved under five writes."
+      "class": "allowed-alternative",
+      "reason": "Without this return a send whose write matched no row keeps rereading and writing until its last write. On a delivered row, and on a parked row for a refused send, those writes match no row and the send returns the same row. On a row a claim holds, a further write lands only if the claim releases the row meanwhile, which no accepted text forbids (#3010). No accepted text sets the number of outcome writes, and nothing outside this function reads it. `never downgrades a dispatched request when a late failure recording loses the race` in `packages/api/tests/unit/workflow-ledger.test.ts` pins one write and fails under this change.",
+      "reference": "openspec/specs/workflow-orchestration/spec.md § Durable Work Uses Product Claims And A Shared Dispatch Ledger; packages/api/tests/unit/workflow-ledger.test.ts"
     },
     {
-      "key": "src/workflows/ledger.ts#recordDispatchOutcome:drop-not:if ( ! countGuarded && ! result . dispatched ) { throw new Error ( \"workflow_dispatch_request_update_failed: the attempt count changed under every write\" , ) ; }~2",
-      "operator": "drop-not",
-      "original": "!",
-      "replacement": "",
-      "outcome": "unreached",
-      "law": "workflow.ledger.records-acceptance",
-      "class": "outside-limits",
-      "reason": "This operand is read only after five outcome writes missed on the attempt count. The table simulates one move, during the send. Example tests on the same table move the count five times, for an accepted send and for a refused one.",
-      "reference": "workflow.ledger.records-acceptance limits (one simulated second writer); tests/unit/packages/api/workflows/dispatch-ledger.test.ts, the two examples whose count moved under five writes."
-    },
-    {
-      "key": "src/workflows/ledger.ts#recordDispatchOutcome:binary-swap:if ( ! countGuarded || ! recordable . includes ( current . status ) || current . dispatchAttempts === basis . dispatchAttempts ) { return current ; }",
+      "key": "src/workflows/ledger.ts#recordDispatchOutcome:binary-swap:if ( settled || current . dispatchAttempts === basis . dispatchAttempts ) { return current ; }",
       "operator": "binary-swap",
       "original": "||",
       "replacement": "&&",
       "outcome": "not-judged",
       "law": "workflow.ledger.records-acceptance",
-      "class": "outside-limits",
-      "reason": "With the status test joined to the count test by `&&`, a send still returns the same row, one write later, unless the row leaves the statuses the send may write while its attempt count also moves under the fifth guarded write; then a refused send stops with an error although nothing is left for it to record. The table simulates one move, during the send. Two example tests on the same table move the count under four writes and deliver or park the row under the fifth, and both fail under this change.",
-      "reference": "workflow.ledger.records-acceptance limits (one simulated second writer); tests/unit/packages/api/workflows/dispatch-ledger.test.ts, the refused send that finds another sender delivered or parked the row under its fifth write."
-    },
-    {
-      "key": "src/workflows/ledger.ts#recordDispatchOutcome:binary-swap:if ( ! countGuarded || ! recordable . includes ( current . status ) || current . dispatchAttempts === basis . dispatchAttempts ) { return current ; }~2",
-      "operator": "binary-swap",
-      "original": "||",
-      "replacement": "&&",
-      "outcome": "not-judged",
-      "law": "workflow.ledger.records-acceptance",
-      "class": "outside-limits",
-      "reason": "With the count-guard test joined to the status test by `&&`, a send still returns the same row, one write later, unless the row leaves the statuses the send may write while its attempt count also moves under the fifth guarded write; then a refused send stops with an error although nothing is left for it to record. The table simulates one move, during the send. Two example tests on the same table move the count under four writes and deliver or park the row under the fifth, and both fail under this change.",
-      "reference": "workflow.ledger.records-acceptance limits (one simulated second writer); tests/unit/packages/api/workflows/dispatch-ledger.test.ts, the refused send that finds another sender delivered or parked the row under its fifth write."
+      "class": "allowed-alternative",
+      "reason": "With `&&` a send stops early only on a delivered or parked row whose attempt count is also unchanged, and otherwise writes again. On a delivered row, and on a parked row for a refused send, the further writes match no row and the send returns the same row. No accepted text sets the number of outcome writes, and nothing outside this function reads it. `never downgrades a dispatched request when a late failure recording loses the race` in `packages/api/tests/unit/workflow-ledger.test.ts` pins one write and fails under this change.",
+      "reference": "openspec/specs/workflow-orchestration/spec.md § Durable Work Uses Product Claims And A Shared Dispatch Ledger; packages/api/tests/unit/workflow-ledger.test.ts"
     }
   ]
 }
