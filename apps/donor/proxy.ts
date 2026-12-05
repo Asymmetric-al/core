@@ -25,6 +25,7 @@ import {
 } from "@asym/auth/verified-name";
 import { isServeUnderPathsEnabled } from "@asym/database/document-reload";
 
+import { publicRequestHost } from "./lib/public-release-request";
 import {
   admitOnOrganizationName,
   isPublicReleaseAdmissionOn,
@@ -119,7 +120,7 @@ async function organizationName(request: NextRequest) {
     return organizationNameRefusal();
   }
   if (isUnroutedReservedPath(resolved.pathname)) return frontNotFound();
-  const host = request.headers.get("host")?.trim();
+  const host = publicRequestHost(request.headers);
   if (!host) return organizationNameRefusal();
   if (isPublicReleaseAdmissionOn()) {
     return admitOnOrganizationName(cleaned, host, resolved.pathname, onPaths);
