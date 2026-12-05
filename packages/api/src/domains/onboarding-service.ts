@@ -580,15 +580,20 @@ export async function verifyAndRecordLiveProofs(input: {
     },
   });
 
+  const answers = await Promise.all(
+    REFUSAL_PROBES.map((probe) =>
+      ports.probeTransport.probeRefusal({
+        url: `https://${domain.host}${probe.path}`,
+        host: domain.host,
+        method: probe.method,
+      }),
+    ),
+  );
   const requests: Array<Record<string, unknown>> = [];
   let refused = true;
   let outage = false;
-  for (const probe of REFUSAL_PROBES) {
-    const answer = await ports.probeTransport.probeRefusal({
-      url: `https://${domain.host}${probe.path}`,
-      host: domain.host,
-      method: probe.method,
-    });
+  for (const [index, probe] of REFUSAL_PROBES.entries()) {
+    const answer = answers[index]!;
     if (answer.kind === "lookup_outage") {
       outage = true;
       requests.push({ method: probe.method, path: probe.path, outage: true });
