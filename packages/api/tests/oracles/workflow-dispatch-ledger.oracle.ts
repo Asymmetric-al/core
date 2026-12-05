@@ -58,6 +58,8 @@ const payloads = [
   "longKey",
   "emptyKey",
   "signedAttachment",
+  "signedUrl",
+  "presignedLink",
   "paymentInternals",
   "fullRecordArray",
 ] as const;
@@ -280,6 +282,12 @@ function requestInput(command: Request): CreateDispatchRequestInput {
     case "signedAttachment":
       context = {
         attachmentUrl: "https://example.invalid/file?X-Amz-Signature=" + marker,
+      };
+      break;
+    case "signedUrl":
+    case "presignedLink":
+      context = {
+        [payload]: "https://example.invalid/file?X-Amz-Signature=" + marker,
       };
       break;
     case "paymentInternals":
@@ -1495,7 +1503,7 @@ oracleProperty({
       ENVELOPE + '"the rejection is observable in tests and error reporting"',
     ].join("\n"),
     limits:
-      "Signed URLs in otherwise admissible scalar context bypass validation (#2998). The validator observes key families, size and structure: the meaning of an opaque scalar under a neutral key (including a secret, payment detail, email body, rendered text or encoded bytes) is indistinguishable from routing text. A small flat full record or CRM projection with neutral scalar keys has no record-type discriminator here. Already-delivered duplicates can suppress the rejection diagnostic (#3001). Storage and future dispatch of sanitized intent are undecided (#2999)." +
+      "The validator observes key families, size and structure: the meaning of an opaque scalar under a neutral key (including a signed URL, a secret, payment detail, email body, rendered text or encoded bytes) is indistinguishable from routing text; #2998 asks whether values are inspected. A signed URL under a key that names one is generated and must be rejected. A small flat full record or CRM projection with neutral scalar keys has no record-type discriminator here. Already-delivered duplicates can suppress the rejection diagnostic (#3001). Storage and future dispatch of sanitized intent are undecided (#2999)." +
       SIMULATION,
   },
   owns: [

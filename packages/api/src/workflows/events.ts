@@ -18,7 +18,7 @@ export const EMAIL_INBOUND_PROCESS_EVENT =
  * workflow context is for identifiers and safe routing metadata only.
  */
 const SENSITIVE_CONTEXT_KEY_PATTERN =
-  /body|html|secret|token|password|credential|signature|attachment|payload|raw|bank|iban|routing.?number|account.?number|card|ssn|document/i;
+  /body|html|secret|token|password|credential|signature|signed.?url|pre.?signed|attachment|payload|raw|bank|iban|routing.?number|account.?number|card|ssn|document/i;
 
 const MAX_CONTEXT_KEYS = 16;
 const MAX_CONTEXT_VALUE_LENGTH = 256;

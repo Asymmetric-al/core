@@ -122,6 +122,34 @@ describe("workflow event envelope context safety (#288)", () => {
     }
   });
 
+  it("rejects a context key that names a signed URL (#2998)", () => {
+    for (const key of [
+      "signedUrl",
+      "signed_url",
+      "receiptSignedURL",
+      "presignedLink",
+      "pre_signed_download",
+    ]) {
+      const parsed = workflowEventEnvelopeSchema.safeParse({
+        ...baseEnvelope(),
+        context: {
+          [key]: "https://files.example/receipt.pdf?X-Amz-Signature=abc",
+        },
+      });
+
+      expect(parsed.success, `expected ${key} to be rejected`).toBe(false);
+    }
+  });
+
+  it("still accepts routing keys that only resemble the signed-URL family", () => {
+    const parsed = workflowEventEnvelopeSchema.safeParse({
+      ...baseEnvelope(),
+      context: { assignedTo: "queue-a", designedFor: "retry", urlKind: "none" },
+    });
+
+    expect(parsed.success).toBe(true);
+  });
+
   it("rejects oversized context values that could smuggle record snapshots", () => {
     const parsed = workflowEventEnvelopeSchema.safeParse({
       ...baseEnvelope(),
