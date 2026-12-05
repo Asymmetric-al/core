@@ -1,0 +1,253 @@
+"use client";
+
+import { signOutOnServer } from "@asym/auth/client-signout";
+import { reloadDocument } from "@asym/database/document-reload";
+import { ownApiFetch } from "@asym/database/own-api";
+import {
+  STAFF_ACTIVITY_HEADER,
+  STAFF_ACTIVITY_PATH,
+  staffDeadlinesOf,
+  type StaffDeadlines,
+} from "@asym/database/session-activity";
+import { useCallback, useEffect, useRef, useState } from "react";
+
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "./shadcn/alert-dialog";
+
+export const STAFF_ACTIVITY_SENT_KEY = "asym-staff-activity-sent";
+export const STAFF_ACTIVITY_EVERY_MS = 5 * 60_000;
+export const STAFF_WARNING_BEFORE_MS = 5 * 60_000;
+
+const PERSON_INPUTS = [
+  "pointerdown",
+  "keydown",
+  "touchstart",
+  "wheel",
+  "click",
+] as const;
+
+type Warning = { kind: "idle" | "absolute"; endsAt: number } | null;
+
+function timeOf(value: string | null | undefined): number | null {
+  if (!value) return null;
+  const time = Date.parse(value);
+  return Number.isFinite(time) ? time : null;
+}
+
+export function lastSentAt(now: number, own: number): number {
+  try {
+    const stored = Number(window.localStorage.getItem(STAFF_ACTIVITY_SENT_KEY));
+    if (Number.isFinite(stored) && stored > own && stored <= now) return stored;
+  } catch {}
+  return own;
+}
+
+function recordSentAt(at: number) {
+  try {
+    window.localStorage.setItem(STAFF_ACTIVITY_SENT_KEY, String(at));
+  } catch {}
+}
+
+function clockTime(at: number): string {
+  return new Intl.DateTimeFormat(undefined, {
+    hour: "numeric",
+    minute: "2-digit",
+  }).format(at);
+}
+
+function minutesLeft(endsAt: number, now: number): number {
+  return Math.max(1, Math.ceil((endsAt - now) / 60_000));
+}
+
+export function StaffIdleLimit({
+  deadlines,
+  appName,
+}: {
+  deadlines: StaffDeadlines;
+  appName: string;
+}) {
+  const [current, setCurrent] = useState(deadlines);
+  const [warning, setWarning] = useState<Warning>(null);
+  const [now, setNow] = useState(() => Date.now());
+  const sentAt = useRef(0);
+  const inFlight = useRef<Promise<unknown> | null>(null);
+
+  const accept = useCallback((next: StaffDeadlines | null) => {
+    if (!next) return;
+    setCurrent((earlier) =>
+      earlier.idleEndsAt === next.idleEndsAt && earlier.endsAt === next.endsAt
+        ? earlier
+        : next,
+    );
+  }, []);
+
+  const ask = useCallback(
+    async (method: "GET" | "POST"): Promise<StaffDeadlines | null> => {
+      try {
+        const response = await ownApiFetch(STAFF_ACTIVITY_PATH, {
+          method,
+          keepalive: method === "POST",
+          headers:
+            method === "POST"
+              ? { [STAFF_ACTIVITY_HEADER]: "1", accept: "application/json" }
+              : { accept: "application/json" },
+        });
+        if (!response.ok) return null;
+        const next = staffDeadlinesOf(await response.json());
+        accept(next);
+        return next;
+      } catch {
+        return null;
+      }
+    },
+    [accept],
+  );
+
+  const signal = useCallback(
+    (force: boolean) => {
+      if (inFlight.current) return inFlight.current;
+      const at = Date.now();
+      if (
+        !force &&
+        at - lastSentAt(at, sentAt.current) < STAFF_ACTIVITY_EVERY_MS
+      )
+        return Promise.resolve();
+      sentAt.current = at;
+      recordSentAt(at);
+      const sending = ask("POST").finally(() => {
+        inFlight.current = null;
+      });
+      inFlight.current = sending;
+      return sending;
+    },
+    [ask],
+  );
+
+  useEffect(() => {
+    const onInput = (event: Event) => {
+      if (!event.isTrusted || document.visibilityState !== "visible") return;
+      void signal(false);
+    };
+    for (const name of PERSON_INPUTS)
+      window.addEventListener(name, onInput, { capture: true, passive: true });
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === STAFF_ACTIVITY_SENT_KEY) void ask("GET");
+    };
+    window.addEventListener("storage", onStorage);
+    return () => {
+      for (const name of PERSON_INPUTS)
+        window.removeEventListener(name, onInput, { capture: true });
+      window.removeEventListener("storage", onStorage);
+    };
+  }, [ask, signal]);
+
+  useEffect(() => {
+    const idleEndsAt = timeOf(current.idleEndsAt)!;
+    const endsAt = timeOf(current.endsAt);
+    const deadline =
+      endsAt === null ? idleEndsAt : Math.min(idleEndsAt, endsAt);
+    const absolute = endsAt !== null && endsAt <= idleEndsAt;
+    let timer = 0;
+    let rereadFor = 0;
+    const evaluate = () => {
+      window.clearTimeout(timer);
+      const at = Date.now();
+      setNow(at);
+      if (at >= deadline) {
+        reloadDocument();
+        return;
+      }
+      const warnAt = deadline - STAFF_WARNING_BEFORE_MS;
+      if (at < warnAt) {
+        setWarning(null);
+        timer = window.setTimeout(evaluate, warnAt - at);
+        return;
+      }
+      if (!absolute && rereadFor !== deadline) {
+        rereadFor = deadline;
+        void ask("GET").then((next) => {
+          const moved =
+            next !== null &&
+            (next.idleEndsAt !== current.idleEndsAt ||
+              next.endsAt !== current.endsAt);
+          if (rereadFor === deadline && !moved) evaluate();
+        });
+        return;
+      }
+      setWarning((earlier) =>
+        earlier?.endsAt === deadline
+          ? earlier
+          : { kind: absolute ? "absolute" : "idle", endsAt: deadline },
+      );
+      timer = window.setTimeout(evaluate, (deadline - at) % 60_000 || 60_000);
+    };
+    evaluate();
+    const onVisible = () => {
+      if (document.visibilityState === "visible") evaluate();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      rereadFor = -1;
+      window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [ask, current]);
+
+  const signOut = useCallback(async () => {
+    await signOutOnServer();
+    reloadDocument();
+  }, []);
+
+  const left = warning ? minutesLeft(warning.endsAt, now) : 0;
+  return (
+    <AlertDialog
+      open={warning !== null}
+      onOpenChange={(open) => {
+        if (!open) setWarning(null);
+      }}
+    >
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>
+            {warning?.kind === "absolute"
+              ? "Your session ends soon"
+              : "Are you still there?"}
+          </AlertDialogTitle>
+          <AlertDialogDescription>
+            {warning
+              ? warning.kind === "absolute"
+                ? `You will be signed out at ${clockTime(warning.endsAt)}. For security, ${appName} signs you out 12 hours after you sign in. Save your work, then sign in again.`
+                : `You will be signed out at ${clockTime(warning.endsAt)}. For security, ${appName} signs you out after 60 minutes without activity.`
+              : null}
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <p
+          className="text-sm font-medium text-foreground"
+          data-testid="staff-idle-limit-countdown"
+        >
+          {left === 1 ? "1 minute left" : `${left} minutes left`}
+        </p>
+        <AlertDialogFooter>
+          <AlertDialogCancel onClick={() => void signOut()}>
+            Sign out
+          </AlertDialogCancel>
+          {warning?.kind === "absolute" ? (
+            <AlertDialogAction>Continue</AlertDialogAction>
+          ) : (
+            <AlertDialogAction onClick={() => void signal(true)}>
+              Stay signed in
+            </AlertDialogAction>
+          )}
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}

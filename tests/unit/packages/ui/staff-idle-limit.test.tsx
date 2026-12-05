@@ -49,6 +49,15 @@ async function advance(ms: number) {
   });
 }
 
+async function closed() {
+  for (let frame = 0; frame < 30 && screen.queryByRole("alertdialog"); frame++)
+    await act(async () => {
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      await vi.advanceTimersByTimeAsync(50);
+    });
+  return screen.queryByRole("alertdialog");
+}
+
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
   vi.setSystemTime(START);
@@ -99,7 +108,7 @@ describe("the staff idle limit on a page", () => {
     await advance(55 * MINUTE);
     expect(calls("GET")).toHaveLength(1);
     expect(calls("POST")).toEqual([]);
-    const dialog = await screen.findByRole("alertdialog");
+    const dialog = screen.getByRole("alertdialog");
     const description = dialog.querySelector(
       "[data-slot=alert-dialog-description]",
     )!.textContent;
@@ -129,7 +138,7 @@ describe("the staff idle limit on a page", () => {
     await advance(55 * MINUTE);
     expect(calls("GET")).toHaveLength(1);
     expect(screen.queryByRole("alertdialog")).toBeNull();
-    await advance(29 * MINUTE);
+    await advance(30 * MINUTE);
     expect(calls("GET")).toHaveLength(2);
   });
 
@@ -145,13 +154,13 @@ describe("the staff idle limit on a page", () => {
       />,
     );
     await advance(55 * MINUTE);
-    await screen.findByRole("alertdialog");
+    screen.getByRole("alertdialog");
     h.ownApiFetch.mockImplementation(async () => answer(at(115)));
     fireEvent.click(screen.getByRole("button", { name: "Stay signed in" }));
     await advance(1000);
     const [post] = calls("POST");
     expect(new Headers(post![1].headers).get("x-asym-activity")).toBe("1");
-    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(await closed()).toBeNull();
     expect(document.activeElement).toBe(before);
     await advance(10 * MINUTE);
     expect(h.reloadDocument).not.toHaveBeenCalled();
@@ -180,7 +189,7 @@ describe("the staff idle limit on a page", () => {
       />,
     );
     await advance(25 * MINUTE);
-    const dialog = await screen.findByRole("alertdialog");
+    const dialog = screen.getByRole("alertdialog");
     expect(dialog.textContent).toContain("12 hours after you sign in");
     expect(screen.queryByRole("button", { name: "Stay signed in" })).toBeNull();
     expect(calls("GET")).toEqual([]);
@@ -196,7 +205,7 @@ describe("the staff idle limit on a page", () => {
       />,
     );
     await advance(55 * MINUTE);
-    await screen.findByRole("alertdialog");
+    screen.getByRole("alertdialog");
     fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
     await advance(0);
     expect(h.signOutOnServer).toHaveBeenCalledTimes(1);
