@@ -435,7 +435,7 @@ describe.skipIf(!ADMIN_URL)(
       expect(await codeOf(activate(org))).toBe("23514");
     });
 
-    it("an observation time more than five seconds ahead fails with 23514, and one within five seconds is stored as the database's time", async () => {
+    it("an observation time more than five seconds ahead fails with 23514, and one within five seconds is recorded, readies the name at no later than the database's time and admits activation at once", async () => {
       const org = await seedClaimedAndAttached("future");
       await recordThroughHttps(org);
       const now = Date.parse(await clock());
@@ -455,11 +455,47 @@ describe.skipIf(!ADMIN_URL)(
         [PASS_REFUSALS],
         new Date(now + 2_000).toISOString(),
       );
-      const stored = await observer.query<{ ahead: boolean }>(
-        "select max(observed_at) > clock_timestamp() as ahead from public.site_domain_proof_evidence where tenant_id=$1 and proof_step='refusals'",
-        [org.tenantId],
+      const ready = await observer.query<{ ahead: boolean }>(
+        "select sign_in_ready_at > clock_timestamp() as ahead from public.site_domains where tenant_id=$1 and host=$2",
+        [org.tenantId, org.host],
       );
-      expect(stored.rows[0]!.ahead).toBe(false);
+      expect(ready.rows[0]!.ahead).toBe(false);
+      await activate(org);
+      expect((await domainRow(org)).activation_proved_at).not.toBeNull();
+    });
+
+    it("with the app clock 4 seconds ahead, a check stamped earlier that passes after a later-stamped check failed is refused, and activation fails with 23514", async () => {
+      const org = await seedClaimedAndAttached("skew");
+      await recordThroughHttps(org);
+      const stampA = new Date(Date.parse(await clock()) + 4_000).toISOString();
+      await observer.query("select pg_sleep(1)");
+      const stampB = new Date(Date.parse(await clock()) + 4_000).toISOString();
+      await record(s2, org, [FAIL_REFUSALS], stampB);
+      expect(await codeOf(record(s1, org, [PASS_REFUSALS], stampA))).toBe(
+        "23514",
+      );
+      expect((await domainRow(org)).sign_in_ready_at).toBeNull();
+      expect(await codeOf(activate(org))).toBe("23514");
+    });
+
+    it("a pass with the same observation time as the step's last failure is refused, so a failure wins a tie, and activation fails with 23514", async () => {
+      const org = await seedClaimedAndAttached("tie");
+      await recordThroughHttps(org);
+      const at = await clock();
+      await record(s2, org, [FAIL_REFUSALS], at);
+      expect(await codeOf(record(s1, org, [PASS_REFUSALS], at))).toBe("23514");
+      expect((await domainRow(org)).sign_in_ready_at).toBeNull();
+      expect(await codeOf(activate(org))).toBe("23514");
+    });
+
+    it("a failure with the same observation time as the step's last pass is recorded and clears readiness, and activation fails with 23514", async () => {
+      const org = await seedClaimedAndAttached("tie-fail");
+      await recordThroughHttps(org);
+      const at = await clock();
+      await record(s1, org, [PASS_REFUSALS], at);
+      await record(s2, org, [FAIL_REFUSALS], at);
+      expect((await domainRow(org)).sign_in_ready_at).toBeNull();
+      expect(await codeOf(activate(org))).toBe("23514");
     });
 
     it("an older success begun in session 1 and committed after session 2 commits a newer failure is refused, and activation fails with 23514", async () => {
