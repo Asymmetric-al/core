@@ -94,6 +94,43 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 );
 
 it.runIf(ADMIN_URL)(
+  "AL-2681 E1: a recipient without a connected organization is held by the store itself",
+  async () => {
+    const email = randomUUID();
+    const client = new pg.Client({ connectionString: ADMIN_URL });
+    await client.connect();
+    try {
+      await client.query("BEGIN");
+      const { rows } = await client.query(
+        "SELECT public.mail_inbound_store($1::jsonb) AS answer",
+        [
+          {
+            event_id: randomUUID(),
+            resend_email_id: email,
+            to_recipients: [`reply@${randomUUID()}.invalid`],
+          },
+        ],
+      );
+      expect(rows[0].answer).toMatchObject({
+        held: true,
+        cause: "inbound_no_organization",
+      });
+      expect(
+        (
+          await client.query(
+            "SELECT cause FROM private.mail_event_holds WHERE message_id=$1",
+            [email],
+          )
+        ).rows,
+      ).toEqual([{ cause: "inbound_no_organization" }]);
+    } finally {
+      await client.query("ROLLBACK");
+      await client.end();
+    }
+  },
+);
+
+it.runIf(ADMIN_URL)(
   "a suppression rewrite preserves the base reader's mailbox comparison",
   async () => {
     const db = new pg.Client({ connectionString: ADMIN_URL });
@@ -1387,6 +1424,119 @@ describe.skipIf(!ADMIN_URL)(
           [s.tenant],
         ),
       ).toMatchObject({ code: "22023" });
+    });
+
+    it("AL-2681 E1: the store resolves the envelope in one database decision", async () => {
+      const owner = await side("DomainOwner");
+      const domain = domainOf();
+      await settle(owner, domain, domain.toUpperCase());
+      for (const [field, recipient, valid] of [
+        ["to_recipients", ` Reply <reply@${domain.toUpperCase()}> `, true],
+        ["cc_recipients", `A <first@elsewhere.org> <copy@${domain}>`, true],
+        ["bcc_recipients", `hidden@${domain}`, true],
+        ["to_recipients", `bad address@${domain}`, false],
+        ["to_recipients", `Help <help@${domain}> trailing`, false],
+        ["cc_recipients", `Ａ@${domain}`, false],
+        ["bcc_recipients", "not-an-email", false],
+      ] as const) {
+        const email = message();
+        const result = await serviceClient(ADMIN_URL).rpc(
+          "mail_inbound_store",
+          {
+            p_message: {
+              event_id: eventId(),
+              resend_email_id: email,
+              [field]: [recipient],
+            },
+          },
+        );
+        expect(result.error).toBeNull();
+        expect(result.data).toMatchObject(
+          valid
+            ? { stored: true, tenant_id: owner.tenant }
+            : { held: true, cause: "inbound_no_organization" },
+        );
+        expect(await inboundRows(email)).toHaveLength(valid ? 1 : 0);
+      }
+    });
+
+    it("AL-2681 E1: a disconnected owner receives its stored message after the ledger recovers", async () => {
+      const owner = await side("LedgerRetry");
+      const domain = domainOf();
+      await settle(owner, domain, domain);
+      const mail = inbound(domain);
+      const event = eventId();
+      dispatchMock
+        .mockClear()
+        .mockRejectedValueOnce(new Error("Ledger unavailable"));
+      const first = await deliver(mail.event, event);
+      expect(first.status).toBe(503);
+      expect(first.body.code).toBe("workflow_dispatch_unrecorded");
+      const [stored] = await inboundRows(mail.emailId);
+      expect(stored).toMatchObject({ tenant_id: owner.tenant });
+      await db.query(
+        "UPDATE public.tenant_email_settings SET is_connected=false WHERE tenant_id=$1",
+        [owner.tenant],
+      );
+      const retry = await deliver(mail.event, event);
+      expect(retry.status).toBe(200);
+      expect(retry.body).toMatchObject({
+        tenantId: owner.tenant,
+        inboundEmailRowId: stored!.id,
+        dispatch: "dispatched",
+      });
+      expect(await inboundRows(mail.emailId)).toEqual([stored]);
+      expect(await holdsOf("message_id", mail.emailId)).toEqual([]);
+      expect(dispatched()).toEqual([owner.tenant, owner.tenant]);
+      expect(
+        dispatchMock.mock.calls.map(([, request]) => request.idempotencyKey),
+      ).toEqual(Array(2).fill(`inbound-email/${mail.emailId}`));
+    });
+
+    it("AL-2681 E1: a store racing an atomic domain handover sees one connected owner", async () => {
+      const first = await side("HandoverFirst");
+      const next = await side("HandoverNext");
+      const a = domainOf();
+      const b = domainOf();
+      await settle(first, a, a);
+      await settle(next, b, b);
+      await db.query(
+        "UPDATE public.tenant_email_settings SET is_connected=false WHERE tenant_id=$1",
+        [next.tenant],
+      );
+      const store = async () => {
+        const email = message();
+        const { data, error } = await serviceClient(ADMIN_URL).rpc(
+          "mail_inbound_store",
+          {
+            p_message: {
+              event_id: eventId(),
+              resend_email_id: email,
+              to_recipients: [`help@${a}`],
+              cc_recipients: [`help@${b}`],
+            },
+          },
+        );
+        expect(error).toBeNull();
+        expect(data).toMatchObject({ stored: true });
+        expect(await inboundRows(email)).toEqual([
+          expect.objectContaining({ tenant_id: data.tenant_id }),
+        ]);
+        return data.tenant_id;
+      };
+      await db.query("BEGIN");
+      try {
+        await db.query(
+          "UPDATE public.tenant_email_settings SET is_connected = tenant_id=$2 WHERE tenant_id IN ($1,$2)",
+          [first.tenant, next.tenant],
+        );
+        expect(await store()).toBe(first.tenant);
+        const [racing] = await Promise.all([store(), db.query("COMMIT")]);
+        expect([first.tenant, next.tenant]).toContain(racing);
+      } finally {
+        await db.query("ROLLBACK");
+      }
+      expect(await store()).toBe(next.tenant);
     });
 
     it("AL-2681 P3b-2b fix 4: inbound mail to a domain whose only setting has no proof is held with a cause of its own, stored nowhere and dispatched nowhere", async () => {
