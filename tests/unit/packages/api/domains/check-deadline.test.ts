@@ -418,6 +418,64 @@ describe("a slow check cannot lose its failure to the two-minute floor (AL-2671 
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it("a record call that ends with no answer from the database (a dropped connection, a timed-out request, an error after the send) answers as the bound does: 503 CHECK_RECORD_UNCONFIRMED, never that nothing was recorded", async () => {
+    const withoutAnswer = [
+      Object.assign(new Error("TypeError: fetch failed"), { code: "" }),
+      Object.assign(new Error("write EPIPE"), { code: "EPIPE" }),
+      Object.assign(new Error("AbortError: The operation was aborted"), {
+        code: "20",
+      }),
+      Object.assign(new Error("Timed out acquiring a connection"), {
+        code: "PGRST003",
+      }),
+      new Error("Invalid check answer."),
+    ];
+    for (const thrown of withoutAnswer) {
+      h.record.mockReset();
+      h.record.mockRejectedValue(thrown);
+      const run = check();
+      await vi.advanceTimersByTimeAsync(0);
+      const outcome = await run.outcome;
+      expect(outcome, thrown.message).toMatchObject({
+        ok: false,
+        status: 503,
+        code: "CHECK_RECORD_UNCONFIRMED",
+        missingProof: "refusals",
+        message: expect.stringMatching(/may/),
+      });
+      expect(JSON.stringify(outcome), thrown.message).not.toMatch(
+        /could not be recorded|nothing was recorded|not recorded/i,
+      );
+    }
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("a record the database refuses keeps its definite answer: 409 PROOF_RECORD_FAILED for its own refusal, 403 FORBIDDEN for 42501", async () => {
+    const refusals = [
+      ["23514", 409, "PROOF_RECORD_FAILED"],
+      ["P0001", 409, "PROOF_RECORD_FAILED"],
+      ["XX000", 409, "PROOF_RECORD_FAILED"],
+      ["42501", 403, "FORBIDDEN"],
+    ] as const;
+    for (const [sqlstate, status, code] of refusals) {
+      h.record.mockReset();
+      h.record.mockRejectedValue(
+        Object.assign(new Error("refused by the database"), {
+          code: sqlstate,
+        }),
+      );
+      const run = check();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(await run.outcome, sqlstate).toMatchObject({
+        ok: false,
+        status,
+        code,
+        missingProof: "refusals",
+      });
+    }
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it("a check that finishes before its deadline leaves no timer running", async () => {
     const run = check();
     await vi.advanceTimersByTimeAsync(0);
