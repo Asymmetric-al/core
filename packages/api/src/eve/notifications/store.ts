@@ -434,6 +434,7 @@ type ClaimReading =
 function readClaim(
   data: unknown,
   notificationId: string,
+  askedAtMs: number,
   anchorTenantId?: string,
 ): ClaimReading {
   const answer = claimAnswerSchema.parse(data);
@@ -450,7 +451,7 @@ function readClaim(
   if (answer.delivery_seconds_left !== undefined) {
     record.deliveryWindow = {
       secondsLeft: answer.delivery_seconds_left,
-      measuredFromMs: performance.now(),
+      measuredFromMs: askedAtMs,
     };
   }
   return { kind: "claimed", record };
@@ -460,12 +461,13 @@ export async function claimEveNotificationRecord(input: {
   notificationId: string;
   supabaseAdmin: AdminSupabaseClient;
 }): Promise<EveNotificationRecord | null> {
+  const askedAt = performance.now();
   const { data, error } = await askClaim(
     input.supabaseAdmin,
     input.notificationId,
   );
   if (error) throw new Error(error.message);
-  const reading = readClaim(data, input.notificationId);
+  const reading = readClaim(data, input.notificationId, askedAt);
   return reading.kind === "claimed" ? reading.record : null;
 }
 
@@ -491,9 +493,11 @@ export async function claimDueEveNotificationRecords(input: {
   if (error) throw new Error(error.message);
   const run: EveNotificationClaimRun = { failed: [], records: [], skipped: 0 };
   for (const anchor of anchorListSchema.parse(data ?? [])) {
-    const answer = await askOnceMore(() =>
-      askClaim(input.supabaseAdmin, anchor.id),
-    );
+    let askedAt = performance.now();
+    const answer = await askOnceMore(() => {
+      askedAt = performance.now();
+      return askClaim(input.supabaseAdmin, anchor.id);
+    });
     if (answer.error) {
       run.failed.push({
         notificationId: anchor.id,
@@ -502,7 +506,12 @@ export async function claimDueEveNotificationRecords(input: {
       continue;
     }
     try {
-      const reading = readClaim(answer.data, anchor.id, anchor.tenant_id);
+      const reading = readClaim(
+        answer.data,
+        anchor.id,
+        askedAt,
+        anchor.tenant_id,
+      );
       if (reading.kind === "claimed") run.records.push(reading.record);
       else if (reading.kind === "gone") run.skipped += 1;
     } catch (readError) {
