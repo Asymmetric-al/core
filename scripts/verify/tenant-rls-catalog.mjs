@@ -772,6 +772,21 @@ select jsonb_build_object(
     ) g), '[]'::jsonb)
 )::text;`;
 
+const CATALOG_STATEMENT = TENANT_RLS_CATALOG_SQL.replace(
+  "\n",
+  "\nset local jit = off;\n",
+);
+
+export async function queryTenantRlsCatalog(client, { rowMode } = {}) {
+  const results = await client.query({ text: CATALOG_STATEMENT, rowMode });
+  if (!Array.isArray(results) || results.length !== 2) {
+    throw new Error(
+      "the catalog statement should answer two results, the SET's and the query's",
+    );
+  }
+  return results[1];
+}
+
 /**
  * A function body with its comments removed and, with `blankStrings`, the
  * contents of every string literal removed too (quoted, E'' and dollar
@@ -2954,7 +2969,7 @@ export function runTenantRlsCatalogGate({
   const policyExceptions = readJson(root, TENANT_POLICY_EXCEPTIONS_PATH);
   const stdout = runPsqlQuery({
     databaseUrl,
-    sql: TENANT_RLS_CATALOG_SQL.replace("\n", "\nset local jit = off;\n"),
+    sql: CATALOG_STATEMENT,
     psqlBin,
     cwd: root,
   });
