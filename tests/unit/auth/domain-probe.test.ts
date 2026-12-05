@@ -322,15 +322,19 @@ describe("N5 PR 1 signed domain probe (R1)", () => {
     async (releases, paths) => {
       vi.stubEnv("PUBLIC_RELEASES_ENABLED", releases);
       vi.stubEnv("CORE_SERVE_UNDER_PATHS", paths);
+      const tenant = "00000000-0000-4000-8000-0000000000a1";
+      const release = "00000000-0000-4000-8000-00000000e1e1";
       state.resolveRows = [
-        {
-          tenant_id: "00000000-0000-4000-8000-0000000000a1",
-          site_id: "00000000-0000-4000-8000-00000000c0c1",
-          generation: 42,
-          surfaces: ["website"],
-          state: "active",
-          is_home: true,
-        },
+        releases === "true"
+          ? { tenant_id: tenant, release_id: release, listed: true }
+          : {
+              tenant_id: tenant,
+              site_id: "00000000-0000-4000-8000-00000000c0c1",
+              generation: 42,
+              surfaces: ["website"],
+              state: "active",
+              is_home: true,
+            },
       ];
       for (const [method, pathname] of [
         ["GET", "/Login"],
@@ -352,13 +356,24 @@ describe("N5 PR 1 signed domain probe (R1)", () => {
       expect(state.resolveCalls).toBe(0);
       expect(state.sessionReads).toBe(0);
       const lookedUp = releases === "true" ? "/about-us" : "/cookies";
-      await donorProxy(
+      const page = await donorProxy(
         new NextRequest(`https://${HOST}${lookedUp}`, {
           method: "GET",
           headers: { host: HOST },
         }),
       );
-      expect(state.resolveCalls, `${lookedUp} is looked up once`).toBe(1);
+      expect(state.resolveCalls, `${lookedUp} is admitted once`).toBe(1);
+      expect(page.status).toBe(200);
+      expect(page.headers.get("x-middleware-next")).toBe("1");
+      expect(page.headers.get("x-middleware-request-x-asym-name-tenant")).toBe(
+        paths === "1" ? tenant : null,
+      );
+      expect(page.headers.get("x-middleware-request-x-asym-release-id")).toBe(
+        releases === "true" ? release : null,
+      );
+      expect(
+        page.headers.get("x-middleware-request-x-asym-name-generation"),
+      ).toBeNull();
     },
   );
 
