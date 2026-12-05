@@ -384,6 +384,33 @@ describe.skipIf(!ADMIN_URL)(
         }),
     );
 
+    it.each([0, 2])(
+      "disabled automatic posting preserves count %i and adds no hold",
+      (prior) =>
+        scenario(4400, async ({ fx, id, donation, w, s }) => {
+          for (let i = 0; i < prior; i++) {
+            await prepare(w, id, "40001", false);
+            await finish(w, launch(w, AUTO_POST, [id]));
+          }
+          const before = await failuresOf(id);
+          expect(before[0]?.failed_runs ?? 0).toBe(prior);
+          const gift = await giftOf(db, donation);
+          await s.query("BEGIN");
+          await s.query(
+            "UPDATE public.contribution_approval_policies SET auto_posting_enabled = false WHERE tenant_id = $1",
+            [fx.A.tenant],
+          );
+          const { run } = await cancelBlockedPost(w, id);
+          await s.query("COMMIT");
+          expect(await finish(w, run)).toMatchObject({
+            outcome: "auto_posting_off",
+          });
+          expect(await giftOf(db, donation)).toEqual(gift);
+          expect(await holdsOf(db, id)).toEqual([]);
+          expect(await failuresOf(id)).toEqual(before);
+        }),
+    );
+
     it("(F3) a hold a person has already resolved is not written again: a run whose post failed before an auto_post_failed hold was recorded and resolved ends held with nothing recorded", () =>
       scenario(4500, async ({ fx, financeA, id, donation, w, s }) => {
         await prepare(w, id, "40001", false);
