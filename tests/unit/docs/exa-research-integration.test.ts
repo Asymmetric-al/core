@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -18,6 +19,33 @@ const EXPECTED_EXA_TOOLS = [
 
 function readRepoFile(relativePath: string): string {
   return readFileSync(join(REPO_ROOT, relativePath), "utf8");
+}
+
+function parseToml(toml: string): Record<string, unknown> {
+  const stdout = execFileSync(
+    "bun",
+    [
+      "-e",
+      "process.stdout.write(JSON.stringify(Bun.TOML.parse(await Bun.stdin.text())))",
+    ],
+    { input: toml, encoding: "utf8" },
+  );
+  return JSON.parse(stdout) as Record<string, unknown>;
+}
+
+function parseTomlMcpServers(
+  toml: string,
+): Record<string, Record<string, unknown>> {
+  const parsed = parseToml(toml);
+  const rawServers = parsed.mcp_servers;
+  if (
+    !rawServers ||
+    typeof rawServers !== "object" ||
+    Array.isArray(rawServers)
+  ) {
+    return {};
+  }
+  return rawServers as Record<string, Record<string, unknown>>;
 }
 
 function assertCuratedExaUrl(rawUrl: string, label: string): void {
@@ -42,175 +70,6 @@ function assertCuratedExaUrl(rawUrl: string, label: string): void {
       /key|token|secret/,
     );
   }
-}
-
-function stripTomlComment(line: string): string {
-  let inDouble = false;
-  let inSingle = false;
-  let escaped = false;
-
-  for (let index = 0; index < line.length; index += 1) {
-    const ch = line[index];
-    if (inDouble) {
-      if (escaped) {
-        escaped = false;
-      } else if (ch === "\\") {
-        escaped = true;
-      } else if (ch === '"') {
-        inDouble = false;
-      }
-      continue;
-    }
-    if (inSingle) {
-      if (ch === "'") {
-        inSingle = false;
-      }
-      continue;
-    }
-    if (ch === '"') {
-      inDouble = true;
-    } else if (ch === "'") {
-      inSingle = true;
-    } else if (ch === "#") {
-      return line.slice(0, index);
-    }
-  }
-  return line;
-}
-
-function unquoteTomlScalar(raw: string): string {
-  const trimmed = raw.trim();
-  if (trimmed.startsWith('"') && trimmed.endsWith('"') && trimmed.length >= 2) {
-    return trimmed.slice(1, -1).replace(/\\"/g, '"').replace(/\\\\/g, "\\");
-  }
-  if (trimmed.startsWith("'") && trimmed.endsWith("'") && trimmed.length >= 2) {
-    return trimmed.slice(1, -1);
-  }
-  return trimmed;
-}
-
-function splitTomlKeyPath(rawPath: string): string[] {
-  const segments: string[] = [];
-  let current = "";
-  let inDouble = false;
-  let inSingle = false;
-  let escaped = false;
-
-  for (let index = 0; index < rawPath.length; index += 1) {
-    const ch = rawPath[index]!;
-    if (inDouble) {
-      current += ch;
-      if (escaped) {
-        escaped = false;
-      } else if (ch === "\\") {
-        escaped = true;
-      } else if (ch === '"') {
-        inDouble = false;
-      }
-      continue;
-    }
-    if (inSingle) {
-      current += ch;
-      if (ch === "'") {
-        inSingle = false;
-      }
-      continue;
-    }
-    if (ch === '"') {
-      inDouble = true;
-      current += ch;
-    } else if (ch === "'") {
-      inSingle = true;
-      current += ch;
-    } else if (ch === ".") {
-      segments.push(unquoteTomlScalar(current));
-      current = "";
-    } else {
-      current += ch;
-    }
-  }
-  if (current.trim().length > 0) {
-    segments.push(unquoteTomlScalar(current));
-  }
-  return segments;
-}
-
-function findUnquotedEquals(line: string): number {
-  let inDouble = false;
-  let inSingle = false;
-  let escaped = false;
-
-  for (let index = 0; index < line.length; index += 1) {
-    const ch = line[index];
-    if (inDouble) {
-      if (escaped) {
-        escaped = false;
-      } else if (ch === "\\") {
-        escaped = true;
-      } else if (ch === '"') {
-        inDouble = false;
-      }
-      continue;
-    }
-    if (inSingle) {
-      if (ch === "'") {
-        inSingle = false;
-      }
-      continue;
-    }
-    if (ch === '"') {
-      inDouble = true;
-    } else if (ch === "'") {
-      inSingle = true;
-    } else if (ch === "=") {
-      return index;
-    }
-  }
-  return -1;
-}
-
-function parseTomlMcpServers(
-  toml: string,
-): Record<string, Record<string, string>> {
-  const servers: Record<string, Record<string, string>> = {};
-  let currentSection: string[] = [];
-
-  for (const rawLine of toml.split(/\r?\n/)) {
-    const line = stripTomlComment(rawLine).trim();
-    if (!line) {
-      continue;
-    }
-
-    if (line.startsWith("[") && line.endsWith("]")) {
-      const headerBody =
-        line.startsWith("[[") && line.endsWith("]]")
-          ? line.slice(2, -2)
-          : line.slice(1, -1);
-      currentSection = splitTomlKeyPath(headerBody);
-      if (currentSection[0] === "mcp_servers" && currentSection[1]) {
-        servers[currentSection[1]] ??= {};
-      }
-      continue;
-    }
-
-    const eqIndex = findUnquotedEquals(line);
-    if (eqIndex <= 0) {
-      continue;
-    }
-
-    const keySegments = splitTomlKeyPath(line.slice(0, eqIndex));
-    const fullPath = [...currentSection, ...keySegments];
-    if (fullPath[0] !== "mcp_servers" || !fullPath[1]) {
-      continue;
-    }
-
-    const serverName = fullPath[1];
-    servers[serverName] ??= {};
-    const fieldName = fullPath.slice(2).join(".") || "__inline__";
-    servers[serverName][fieldName] = unquoteTomlScalar(line.slice(eqIndex + 1));
-  }
-
-  return servers;
 }
 
 function extractClientBlock(
@@ -310,7 +169,7 @@ describe("Exa external research integration", () => {
     const codexExampleServers = parseTomlMcpServers(codexBlock);
     expect(codexExampleServers.exa).toBeDefined();
     assertCuratedExaUrl(
-      codexExampleServers.exa?.url ?? "",
+      String(codexExampleServers.exa?.url ?? ""),
       "Standalone Codex url",
     );
     expect(codexExampleServers.exa?.bearer_token_env_var).toBe("EXA_API_KEY");
@@ -430,7 +289,18 @@ describe("Exa external research integration", () => {
 
     const exampleToml = readRepoFile("docs/mcp-config.example.toml");
     const activeExampleServers = parseTomlMcpServers(exampleToml);
-    expect(activeExampleServers.exa).toBeUndefined();
+    for (const [serverName, serverConfig] of Object.entries(
+      activeExampleServers,
+    )) {
+      expect(
+        serverName.toLowerCase(),
+        `docs/mcp-config.example.toml:${serverName}`,
+      ).not.toBe("exa");
+      expect(
+        JSON.stringify(serverConfig),
+        `docs/mcp-config.example.toml:${serverName}`,
+      ).not.toMatch(/mcp\.exa\.ai|exa-mcp-server|EXA_API_KEY|exaApiKey/i);
+    }
 
     const exaExampleStart = exampleToml.indexOf("# [mcp_servers.exa]");
     expect(exaExampleStart).toBeGreaterThanOrEqual(0);
@@ -441,7 +311,7 @@ describe("Exa external research integration", () => {
     const parsedExampleServers = parseTomlMcpServers(uncommentedExample);
     expect(parsedExampleServers.exa).toBeDefined();
     assertCuratedExaUrl(
-      parsedExampleServers.exa?.url ?? "",
+      String(parsedExampleServers.exa?.url ?? ""),
       "docs/mcp-config.example.toml",
     );
     expect(parsedExampleServers.exa?.bearer_token_env_var).toBe("EXA_API_KEY");
@@ -454,10 +324,10 @@ describe("Exa external research integration", () => {
     expect(contributing).toContain("docs/ai/skills/research/SKILL.md");
   });
 
-  it("parses quoted TOML server keys and ignores commented auth lines", () => {
-    const quotedServers = parseTomlMcpServers(
+  it("parses escaped TOML keys, root inline tables, and ignores commented auth lines", () => {
+    const escapedServers = parseTomlMcpServers(
       [
-        '[mcp_servers."exa"]',
+        '[mcp_servers."\\u0065xa"]',
         'command = "local-wrapper"',
         "[mcp_servers.'other']",
         '# bearer_token_env_var = "EXA_API_KEY"',
@@ -465,8 +335,13 @@ describe("Exa external research integration", () => {
       ].join("\n"),
     );
 
-    expect(quotedServers.exa?.command).toBe("local-wrapper");
-    expect(quotedServers.other?.url).toBe("https://example.com/mcp");
-    expect(quotedServers.other?.bearer_token_env_var).toBeUndefined();
+    expect(escapedServers.exa?.command).toBe("local-wrapper");
+    expect(escapedServers.other?.url).toBe("https://example.com/mcp");
+    expect(escapedServers.other?.bearer_token_env_var).toBeUndefined();
+
+    const inlineServers = parseTomlMcpServers(
+      'mcp_servers = { exa = { command = "local-wrapper" } }',
+    );
+    expect(inlineServers.exa?.command).toBe("local-wrapper");
   });
 });
