@@ -418,6 +418,53 @@ describe("a device whose clock differs from the server's", () => {
   });
 });
 
+describe("a device clock moved back while the page is open", () => {
+  const HOURS = 60 * MINUTE;
+
+  it("does not hold back a present person's next input", async () => {
+    render(
+      <StaffIdleLimit
+        appName="Mission Control"
+        deadlines={{ idleEndsAt: at(60), endsAt: at(600), checkedAt: at(0) }}
+      />,
+    );
+    await advance(10 * MINUTE);
+    person("pointerdown");
+    await advance(0);
+    expect(calls("POST")).toHaveLength(1);
+    vi.setSystemTime(Date.now() - 3 * HOURS);
+    await advance(MINUTE);
+    person("pointerdown");
+    await advance(0);
+    expect(calls("POST")).toHaveLength(2);
+  });
+
+  it("still warns 5 minutes before the server's deadline and reloads at it", async () => {
+    vi.useFakeTimers({
+      toFake: ["setTimeout", "clearTimeout", "Date", "performance"],
+    });
+    vi.setSystemTime(START);
+    h.ownApiFetch.mockImplementation(async () =>
+      answer(at(60), at(600), new Date(Date.now() + 3 * HOURS).toISOString()),
+    );
+    render(
+      <StaffIdleLimit
+        appName="Mission Control"
+        deadlines={{ idleEndsAt: at(60), endsAt: at(600), checkedAt: at(0) }}
+      />,
+    );
+    await advance(MINUTE);
+    vi.setSystemTime(Date.now() - 3 * HOURS);
+    await advance(54 * MINUTE);
+    expect(screen.getByRole("alertdialog").textContent).toContain(
+      `You will be signed out at ${clockTime(START + 60 * MINUTE - 3 * HOURS)}.`,
+    );
+    expect(h.reloadDocument).not.toHaveBeenCalled();
+    await advance(5 * MINUTE);
+    expect(h.reloadDocument).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("the time of the last activity signal shared across tabs", () => {
   it("takes a later time another tab stored", () => {
     window.localStorage.setItem(STAFF_ACTIVITY_SENT_KEY, String(START - 1000));
@@ -430,6 +477,10 @@ describe("the time of the last activity signal shared across tabs", () => {
       String(START + 60 * MINUTE),
     );
     expect(lastSentAt(START, START - 5000)).toBe(START - 5000);
+  });
+
+  it("ignores its own time when the device clock now reads earlier", () => {
+    expect(lastSentAt(START, START + 60 * MINUTE)).toBe(0);
   });
 
   it("falls back to its own time when the store cannot be read", () => {
