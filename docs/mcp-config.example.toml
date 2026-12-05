@@ -63,6 +63,18 @@
 
 ###
 
+# Exa hosted MCP (external research). In T3 Code, prefer project-scoped
+# Settings -> Tools with T3's secret store (see docs/ai/exa.md) instead of
+# duplicating credentials in personal files. For standalone Codex, export
+# EXA_API_KEY in the process environment; never commit credentials or pass
+# ?exaApiKey= in a URL. The curated URL excludes separately billed agent_run
+# and fails closed on missing auth via &login.
+# [mcp_servers.exa]
+# url = "https://mcp.exa.ai/mcp?tools=web_search_exa,web_fetch_exa,web_search_advanced_exa&dynamicHighlights=true&login"
+# bearer_token_env_var = "EXA_API_KEY"
+
+###
+
 # [mcp_servers.vercel]
 # url = "https://mcp.vercel.com"
 

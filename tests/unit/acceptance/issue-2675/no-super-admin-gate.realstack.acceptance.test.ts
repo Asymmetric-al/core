@@ -52,7 +52,11 @@ const named = (r: Result) =>
 const TENANT = "tenant_id = (select authz.current_tenant_id())";
 const ROOT = (body: string) =>
   `create function authz.current_tenant_id(p uuid) returns uuid language sql stable set search_path = '' as $f$ ${body} $f$;`;
-const READS_TENANT_CLAIM = `create function private.acc2675b_token_tenant() returns uuid language sql stable as $f$ select (current_setting('request.jwt.claims', true)::jsonb ->> 'tenant_id')::uuid $f$;`;
+const READS_CLAIM_AS = (name: string) =>
+  `create function private.${name}() returns uuid language sql stable as $f$ select (current_setting('request.jwt.claims', true)::jsonb ->> 'tenant_id')::uuid $f$;`;
+const READS_TENANT_CLAIM = READS_CLAIM_AS("acc2675b_token_tenant");
+const READS_CLAIM = (signature: string) =>
+  `TENANT_HELPER_READS_CLAIM private.${signature}`;
 
 describe.skipIf(!ADMIN_URL)(
   "AL-2675 WP2c rest B: the catalog gate's query sees what the rules need (real stack)",
@@ -178,6 +182,93 @@ describe.skipIf(!ADMIN_URL)(
         ).toEqual([
           "TENANT_HELPER_READS_CLAIM private.acc2675b_token_tenant()",
         ]);
+    });
+
+    it("(h) by call class: follows a helper's call written in upper case to a plain name", () => {
+      expect(
+        named(
+          gate(
+            `${READS_TENANT_CLAIM} ${ROOT("select PRIVATE.ACC2675B_TOKEN_TENANT()")}`,
+          ),
+        ),
+      ).toEqual([READS_CLAIM("acc2675b_token_tenant()")]);
+    });
+
+    it("(h) by call class: follows a helper's call with the schema and the name quoted", () => {
+      expect(
+        named(
+          gate(
+            `${READS_TENANT_CLAIM} ${ROOT('select "private"."acc2675b_token_tenant"()')}`,
+          ),
+        ),
+      ).toEqual([READS_CLAIM("acc2675b_token_tenant()")]);
+    });
+
+    it("(h) by call class: follows a call to a function whose name is not plain, in upper case or with a leading digit, by the full pattern", () => {
+      expect(
+        named(
+          gate(`${READS_CLAIM_AS('"Acc2675b_Token_Tenant"')} ${READS_CLAIM_AS('"2675b_token_tenant"')}
+            ${ROOT('select coalesce(private."Acc2675b_Token_Tenant"(), private."2675b_token_tenant"())')}`),
+        ),
+      ).toEqual([
+        READS_CLAIM('"2675b_token_tenant"()'),
+        READS_CLAIM('"Acc2675b_Token_Tenant"()'),
+      ]);
+    });
+
+    it("(h) by call class: matches a quoted name that holds a pattern character or a doubled quote as itself, in the function and in the schema, and does not throw", () => {
+      const names = [
+        '"acc2675b.token"',
+        '"acc2675b[1]"',
+        '"acc2675b\\"',
+        '"acc2675b(x"',
+        '"acc2675b["',
+        '"acc2675b$token"',
+        '"acc2675b""q"',
+      ];
+      expect(
+        named(
+          gate(`${names.map((name) => READS_CLAIM_AS(name)).join(" ")}
+            create schema "acc2675b.s";
+            create function "acc2675b.s".acc2675b_reader() returns uuid language sql stable as $f$ select (current_setting('request.jwt.claims', true)::jsonb ->> 'tenant_id')::uuid $f$;
+            ${ROOT(`select coalesce(${names.map((name) => `private.${name}()`).join(", ")}, "acc2675b.s".acc2675b_reader())`)}`),
+        ),
+      ).toEqual(
+        [
+          ...names.map((name) => READS_CLAIM(`${name}()`)),
+          'TENANT_HELPER_READS_CLAIM "acc2675b.s".acc2675b_reader()',
+        ].sort(),
+      );
+    });
+
+    it("(h) by call class: matches an unquoted name with a dollar sign as itself, in the function and in the schema, and a dot in a name matches only a dot", () => {
+      expect(
+        named(
+          gate(`${READS_CLAIM_AS("acc2675b$token")} ${READS_CLAIM_AS('"acc2675b.token"')}
+            create function private.acc2675bxtoken() returns uuid language sql stable as $f$ select null::uuid $f$;
+            create schema acc2675b$s;
+            create function acc2675b$s.acc2675b_reader() returns uuid language sql stable as $f$ select (current_setting('request.jwt.claims', true)::jsonb ->> 'tenant_id')::uuid $f$;
+            ${ROOT("select coalesce(private.acc2675b$token(), acc2675b$s.acc2675b_reader(), private.acc2675bxtoken())")}`),
+        ),
+      ).toEqual(
+        [
+          READS_CLAIM('"acc2675b$token"()'),
+          'TENANT_HELPER_READS_CLAIM "acc2675b$s".acc2675b_reader()',
+        ].sort(),
+      );
+    });
+
+    it("(h) by call class: follows a call from a helper with an SQL-standard body, BEGIN ATOMIC and RETURN", () => {
+      expect(
+        named(
+          gate(`${READS_TENANT_CLAIM} ${READS_CLAIM_AS("acc2675b_token_tenant_ret")}
+            create function authz.current_tenant_id(p uuid) returns uuid language sql stable set search_path = '' begin atomic select private.acc2675b_token_tenant(); end;
+            create function authz.current_tenant_id(p text) returns uuid language sql stable set search_path = '' return private.acc2675b_token_tenant_ret();`),
+        ),
+      ).toEqual([
+        READS_CLAIM("acc2675b_token_tenant()"),
+        READS_CLAIM("acc2675b_token_tenant_ret()"),
+      ]);
     });
 
     it("(b) fails a function a helper reaches that sets a search path that is not empty; auth.uid(), which sets none, passes", () => {
