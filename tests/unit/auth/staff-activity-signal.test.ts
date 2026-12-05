@@ -377,3 +377,66 @@ describe("a request the activity handler does not answer renews nothing", () => 
     },
   );
 });
+
+describe("Proxy renews only the credential the activity handler reads", () => {
+  const host = "admin.localhost";
+  const anon = Buffer.from(JSON.stringify({ role: "anon" })).toString(
+    "base64url",
+  );
+
+  it.each([
+    ["a malformed bearer", "Bearer junk"],
+    ["a bearer of another role", "Bearer fixture." + anon + ".signature"],
+  ])(
+    "%s beside a valid cookie: the handler answers on the bearer, so the cookie is not renewed",
+    async (_label, authorization) => {
+      await gate(
+        new NextRequest("http://" + host + "/api/auth/activity", {
+          method: "POST",
+          headers: { host, ...signal(host), authorization, cookie },
+        }),
+      );
+      expect(touches()).toEqual([false]);
+    },
+  );
+
+  it("a user's bearer beside a valid cookie: the bearer is renewed and the cookie only checked", async () => {
+    await gate(
+      new NextRequest("http://" + host + "/api/auth/activity", {
+        method: "POST",
+        headers: { host, ...signal(host), authorization: userBearer, cookie },
+      }),
+    );
+    expect(bearer).toHaveBeenCalledWith(expect.any(String), null, true);
+    expect(touches()).toEqual([false]);
+  });
+});
+
+describe("an Eve call with a valid bearer", () => {
+  const host = "admin.localhost";
+
+  it.each([
+    ["alone", {}],
+    ["beside a valid cookie", { cookie }],
+  ])(
+    "%s reaches the Eve handler, not a redirect",
+    async (_label, credentials) => {
+      const response = await gate(
+        new NextRequest("http://" + host + "/eve/v1/session", {
+          method: "POST",
+          headers: {
+            host,
+            origin: "http://" + host,
+            "content-type": "application/json",
+            authorization: userBearer,
+            ...credentials,
+          },
+          body: "{}",
+        }),
+      );
+      expect(response.status).toBe(200);
+      expect(response.headers.get("x-middleware-next")).toBe("1");
+      expect(response.headers.get("location")).toBeNull();
+    },
+  );
+});
