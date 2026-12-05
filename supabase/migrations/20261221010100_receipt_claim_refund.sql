@@ -1,0 +1,170 @@
+-- Both first claims and receipt take-ups serialize with a staged gift refund.
+-- Rollback: restore the seven-argument public.mail_delivery_claim definition
+-- from 20261213010000_wp8b_3_p3b_1_mail_senders.sql as postgres.
+BEGIN;
+SET LOCAL ROLE postgres;
+
+CREATE OR REPLACE FUNCTION public.mail_delivery_claim(
+  p_tenant_id UUID,
+  p_id UUID,
+  p_request_digest TEXT,
+  p_consent JSONB DEFAULT NULL,
+  p_refusal_message TEXT DEFAULT NULL,
+  p_withhold TEXT DEFAULT NULL,
+  p_take_up BOOLEAN DEFAULT FALSE
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+VOLATILE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+DECLARE
+  v_row public.email_send_logs%ROWTYPE;
+  v_now TIMESTAMPTZ;
+  v_repeat BOOLEAN;
+  v_error TEXT;
+  v_withhold TEXT := p_withhold;
+  v_donation UUID;
+  v_gift_status TEXT;
+BEGIN
+  IF (p_consent IS NOT NULL AND (
+    pg_catalog.jsonb_typeof(p_consent) IS DISTINCT FROM 'object'
+    OR pg_catalog.jsonb_typeof(p_consent->'allowed') IS DISTINCT FROM 'boolean'
+  )) OR (
+    p_withhold IS NOT NULL AND p_withhold NOT IN ('gift_refunded', 'gift_not_posted')
+  ) THEN
+    RAISE EXCEPTION 'mail_request_invalid'
+      USING ERRCODE = '22023';
+  END IF;
+
+  SELECT l.* INTO v_row
+    FROM public.email_send_logs AS l
+   WHERE l.tenant_id = p_tenant_id
+     AND l.id = p_id
+     AND l.purpose IS NOT NULL
+     FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'mail_record_not_found'
+      USING ERRCODE = '42501';
+  END IF;
+
+  IF v_row.purpose = 'receipt' AND v_row.staged_gift_id IS NOT NULL THEN
+    SELECT g.donation_id, g.status INTO v_donation, v_gift_status
+      FROM public.staged_gifts AS g
+     WHERE g.tenant_id = p_tenant_id
+       AND g.id = v_row.staged_gift_id
+       FOR SHARE;
+  END IF;
+
+  v_now := pg_catalog.clock_timestamp();
+
+  IF NOT (
+    v_row.requested_at > v_now - INTERVAL '23 hours'
+    AND (
+      v_row.status = 'pending'
+      OR (
+        v_row.status = 'submitting'
+        AND v_row.claimed_at < v_now - INTERVAL '10 minutes'
+      )
+    )
+  ) THEN
+    RETURN pg_catalog.jsonb_build_object(
+      'id', v_row.id, 'claimed', false, 'status', v_row.status,
+      'error_code', v_row.error_code, 'message_id', v_row.resend_message_id
+    );
+  END IF;
+
+  v_repeat := v_row.status = 'submitting';
+
+  IF v_withhold IS NULL AND v_gift_status = 'refunded' THEN
+    v_withhold := 'gift_refunded';
+  END IF;
+
+  IF v_withhold IS NULL AND v_donation IS NOT NULL AND EXISTS (
+    SELECT 1
+      FROM public.contribution_receipt_snapshots AS s
+      JOIN public.contribution_adjustments AS a
+        ON a.tenant_id = s.tenant_id
+       AND a.id = s.adjustment_id
+     WHERE s.tenant_id = p_tenant_id
+       AND s.donation_id = v_donation
+       AND a.donation_id = v_donation
+       AND a.status = 'applied'
+  ) THEN
+    v_withhold := 'receipt_superseded';
+  END IF;
+
+  IF v_withhold IS NOT NULL THEN
+    UPDATE public.email_send_logs AS l
+       SET status = CASE WHEN v_repeat THEN 'unknown' ELSE 'not_sent' END,
+           error_code = v_withhold,
+           error_message = NULL
+     WHERE l.id = v_row.id
+    RETURNING l.* INTO v_row;
+    RETURN pg_catalog.jsonb_build_object(
+      'id', v_row.id, 'claimed', false, 'withheld', true,
+      'status', v_row.status, 'error_code', v_row.error_code,
+      'message_id', v_row.resend_message_id
+    );
+  END IF;
+
+  IF p_request_digest IS DISTINCT FROM v_row.request_digest THEN
+    UPDATE public.email_send_logs AS l
+       SET status = 'unknown',
+           error_code = 'request_changed',
+           error_message = NULL
+     WHERE l.id = v_row.id
+    RETURNING l.* INTO v_row;
+    RETURN pg_catalog.jsonb_build_object(
+      'id', v_row.id, 'claimed', false, 'status', v_row.status,
+      'error_code', v_row.error_code, 'message_id', v_row.resend_message_id
+    );
+  END IF;
+
+  IF (p_consent->>'allowed')::BOOLEAN IS FALSE THEN
+    v_error := CASE
+      WHEN v_repeat THEN 'refused_after_call'
+      ELSE COALESCE(p_consent->>'reason', 'consent_refused')
+    END;
+    UPDATE public.email_send_logs AS l
+       SET status = CASE WHEN v_repeat THEN 'unknown' ELSE 'suppressed' END,
+           error_code = v_error,
+           error_message = NULL,
+           consent = p_consent || pg_catalog.jsonb_build_object('at_open', l.consent)
+     WHERE l.id = v_row.id
+    RETURNING l.* INTO v_row;
+    IF NOT v_repeat AND v_row.staged_gift_id IS NOT NULL THEN
+      UPDATE public.staged_gifts AS g
+         SET receipt_status = 'suppressed',
+             receipt_send_log_id = NULL,
+             last_error_code = v_error,
+             last_error_message = NULLIF(p_refusal_message, ''),
+             updated_at = pg_catalog.clock_timestamp()
+       WHERE g.tenant_id = p_tenant_id
+         AND g.id = v_row.staged_gift_id
+         AND g.receipt_status IS DISTINCT FROM 'sent';
+    END IF;
+    RETURN pg_catalog.jsonb_build_object(
+      'id', v_row.id, 'claimed', false, 'refused', true,
+      'status', v_row.status, 'error_code', v_row.error_code,
+      'message_id', v_row.resend_message_id
+    );
+  END IF;
+
+  UPDATE public.email_send_logs AS l
+     SET status = 'submitting',
+         claimed_at = v_now,
+         retry_count = l.retry_count + CASE WHEN v_repeat THEN 1 ELSE 0 END
+   WHERE l.id = v_row.id
+  RETURNING l.* INTO v_row;
+
+  RETURN pg_catalog.jsonb_build_object(
+    'id', v_row.id, 'claimed', true, 'status', v_row.status,
+    'repeat', v_repeat, 'submission_key', v_row.idempotency_key,
+    'claimed_at', v_row.claimed_at
+  );
+END;
+$$;
+
+COMMIT;
