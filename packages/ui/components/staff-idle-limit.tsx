@@ -89,6 +89,11 @@ export function StaffIdleLimit({
   const [now, setNow] = useState(() => Date.now() + firstOffset);
   const sentAt = useRef(0);
   const inFlight = useRef<Promise<unknown> | null>(null);
+  const warningOpen = useRef(false);
+
+  useEffect(() => {
+    warningOpen.current = warning !== null;
+  }, [warning]);
 
   const accept = useCallback((next: StaffDeadlines | null) => {
     if (!next) return;
@@ -144,7 +149,12 @@ export function StaffIdleLimit({
 
   useEffect(() => {
     const onInput = (event: Event) => {
-      if (!event.isTrusted || document.visibilityState !== "visible") return;
+      if (
+        !event.isTrusted ||
+        warningOpen.current ||
+        document.visibilityState !== "visible"
+      )
+        return;
       void signal(false);
     };
     for (const name of PERSON_INPUTS)

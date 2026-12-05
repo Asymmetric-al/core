@@ -48,9 +48,19 @@ async function openHome(page: Page) {
   await expect(
     page.getByRole("heading", { level: 1, name: "Mission Control" }),
   ).toBeVisible();
+  await untilTheShellHasHydrated(page);
 }
 
-/** Moves the stub's clock, then the page's, by the same time. */
+async function untilTheShellHasHydrated(page: Page) {
+  await page.waitForFunction(() => {
+    const main = document.getElementById("mission-control-content");
+    return (
+      main !== null &&
+      Object.keys(main).some((key) => key.startsWith("__reactFiber$"))
+    );
+  });
+}
+
 async function passTime(page: Page, ms: number) {
   await stub("clock", { advanceMs: ms });
   await page.clock.fastForward(ms);
