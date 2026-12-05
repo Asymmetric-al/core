@@ -301,7 +301,7 @@ describe.skipIf(!ADMIN_URL)(
       return (
         await db.query(
           `SELECT payments_cursor,
-                  pg_catalog.extract(epoch FROM payments_window_from)::double precision AS window_from
+                  EXTRACT(EPOCH FROM payments_window_from)::double precision AS window_from
              FROM public.payment_provider_accounts WHERE id = $1`,
           [accountRow],
         )
