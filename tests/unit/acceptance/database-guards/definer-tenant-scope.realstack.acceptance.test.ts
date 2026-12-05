@@ -307,5 +307,114 @@ describe.skipIf(!ADMIN_URL)(
           ).toEqual([]);
         }));
     });
+
+    describe("public.web_studio_site_live_host(uuid, uuid)", () => {
+      const read = (
+        who: Staff,
+        tenant: string,
+        site: string,
+        headers?: Record<string, string>,
+      ) =>
+        asCaller(
+          db,
+          who,
+          "SELECT host FROM public.web_studio_site_live_host($1::uuid, $2::uuid)",
+          [tenant, site],
+          headers,
+        );
+
+      async function siteWithHome(side: Tenant, label: string) {
+        const site = await createSite(side, label);
+        const host = `live-${label.toLowerCase()}-${side.tenant.slice(0, 8)}.guard.example.org`;
+        await db.query(
+          `INSERT INTO public.site_domains
+             (host, tenant_id, site_id, surfaces, expected_project, control_proved_at, attached_at,
+              routing_proved_at, https_proved_at, sign_in_ready_at, activation_proved_at)
+           VALUES ($1, $2, $3, ARRAY['website'], 'donor', now(), now(), now(), now(), now(), now())`,
+          [host, side.tenant, site],
+        );
+        await db.query(
+          "UPDATE public.sites SET primary_domain = $3 WHERE tenant_id = $1 AND id = $2",
+          [side.tenant, site, host],
+        );
+        return { site, host };
+      }
+
+      it("names the Site's live website name to its own organization's editor, as checkout's way back does, and nothing to another organization", () =>
+        inTx(db, async () => {
+          const w = await twoOrganizations();
+          const a = await siteWithHome(w.A, "A");
+          const b = await siteWithHome(w.B, "B");
+
+          const ownA = await read(w.callerA, w.A.tenant, a.site);
+          expect(ownA.ok, refusal(ownA)).toBe(true);
+          expect(ownA.rows, "positive control").toEqual([{ host: a.host }]);
+
+          const ownB = await read(w.callerB, w.B.tenant, b.site);
+          expect(ownB.ok, refusal(ownB)).toBe(true);
+          expect(ownB.rows).toEqual([{ host: b.host }]);
+
+          const crossed = await read(w.callerB, w.A.tenant, a.site);
+          expect(crossed.ok, refusal(crossed)).toBe(true);
+          expect(crossed.rows, "B's staff naming tenant A").toEqual([]);
+
+          const foreignSite = await read(w.callerB, w.B.tenant, a.site);
+          expect(foreignSite.ok, refusal(foreignSite)).toBe(true);
+          expect(foreignSite.rows, "B's tenant with A's site").toEqual([]);
+
+          const spoofed = await read(
+            w.callerB,
+            w.A.tenant,
+            a.site,
+            claiming(w.callerB, w.A.tenant),
+          );
+          expect(spoofed.ok, refusal(spoofed)).toBe(true);
+          expect(spoofed.rows, "B naming A in the header").toEqual([]);
+        }));
+
+      it("names nothing for an inactive Site, a name not yet active, or a Site with no primary name", () =>
+        inTx(db, async () => {
+          const w = await twoOrganizations();
+          const inactive = await siteWithHome(w.A, "Inactive");
+          await db.query(
+            "UPDATE public.sites SET status = 'inactive' WHERE id = $1",
+            [inactive.site],
+          );
+          const unproved = await siteWithHome(w.A, "Unproved");
+          await db.query(
+            "UPDATE public.site_domains SET activation_proved_at = NULL WHERE host = $1",
+            [unproved.host],
+          );
+          const nameless = await createSite(w.A, "Nameless");
+          for (const site of [inactive.site, unproved.site, nameless]) {
+            const answer = await read(w.callerA, w.A.tenant, site);
+            expect(answer.ok, refusal(answer)).toBe(true);
+            expect(answer.rows, site).toEqual([]);
+          }
+        }));
+
+      it("is a STABLE definer with an empty search path that only authenticated may execute", async () => {
+        const { rows } = await db.query(
+          `SELECT p.prosecdef, p.provolatile, p.proconfig,
+                  pg_catalog.pg_get_userbyid(p.proowner) AS owner,
+                  pg_catalog.has_function_privilege('anon', p.oid, 'EXECUTE') AS anon,
+                  pg_catalog.has_function_privilege('authenticated', p.oid, 'EXECUTE') AS authenticated,
+                  pg_catalog.has_function_privilege('service_role', p.oid, 'EXECUTE') AS service_role
+             FROM pg_catalog.pg_proc AS p
+            WHERE p.oid = 'public.web_studio_site_live_host(uuid, uuid)'::regprocedure`,
+        );
+        expect(rows).toEqual([
+          {
+            prosecdef: true,
+            provolatile: "s",
+            proconfig: ['search_path=""'],
+            owner: "postgres",
+            anon: false,
+            authenticated: true,
+            service_role: false,
+          },
+        ]);
+      });
+    });
   },
 );
