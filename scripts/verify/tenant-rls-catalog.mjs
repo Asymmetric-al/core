@@ -227,10 +227,19 @@ const normalizePostedBody = (body) =>
 
 const quoted = (names) => names.map((s) => `'${s}'`).join(", ");
 const CALL_GAP = `(\\s|/\\*.*\\*/|--[^\\n]*\\n)*`;
+const CALL_BODY = `(rp.prosrc || coalesce(pg_get_function_sqlbody(rp.oid), ''))`;
+const PLAIN_NAME = `'^[a-z_][a-z0-9_]*$'`;
+const NAME_AS_WRITTEN = (name) =>
+  `regexp_replace(replace(${name}, '"', '""'), '([^[:alnum:]_])', '\\\\\\1', 'g')`;
+const CALL_PATTERN = `${CALL_BODY}
+                      ~* ('(^|[^a-z0-9_$."])"?' || ${NAME_AS_WRITTEN("qn.nspname")} || '"?${CALL_GAP}\\.${CALL_GAP}"?' || ${NAME_AS_WRITTEN("q.proname")} || '"?${CALL_GAP}\\(')`;
 const CALL_MATCH = `qn.nspname not in ('pg_catalog', 'information_schema')
         and qn.nspname not like 'pg\\_%'
-        and (rp.prosrc || coalesce(pg_get_function_sqlbody(rp.oid), ''))
-            ~* ('(^|[^a-z0-9_$."])"?' || qn.nspname || '"?${CALL_GAP}\\.${CALL_GAP}"?' || q.proname || '"?${CALL_GAP}\\(')`;
+        and case when q.proname ~ ${PLAIN_NAME} and qn.nspname ~ ${PLAIN_NAME}
+                 then case when ${CALL_BODY} !~* q.proname
+                           then false
+                           else ${CALL_PATTERN} end
+                 else ${CALL_PATTERN} end`;
 const PARENT_SCOPED_SQL = `with recursive scoped(oid) as (
       select fk.conrelid
         from pg_constraint fk
@@ -780,6 +789,26 @@ select jsonb_build_object(
          and a.privilege_type in ('UPDATE', 'DELETE', 'TRUNCATE')
     ) g), '[]'::jsonb)
 )::text;`;
+
+const CATALOG_STATEMENT = TENANT_RLS_CATALOG_SQL.replace(
+  "\n",
+  "\nset local jit = off;\n",
+);
+
+export async function queryTenantRlsCatalog(client, { rowMode } = {}) {
+  const results = await client.query({ text: CATALOG_STATEMENT, rowMode });
+  if (
+    !Array.isArray(results) ||
+    results.length !== 2 ||
+    results[0]?.command !== "SET" ||
+    results[1]?.command !== "SELECT"
+  ) {
+    throw new Error(
+      "the catalog statement should answer two results, the SET's and then the query's",
+    );
+  }
+  return results[1];
+}
 
 /**
  * A function body with its comments removed and, with `blankStrings`, the
@@ -2963,7 +2992,7 @@ export function runTenantRlsCatalogGate({
   const policyExceptions = readJson(root, TENANT_POLICY_EXCEPTIONS_PATH);
   const stdout = runPsqlQuery({
     databaseUrl,
-    sql: TENANT_RLS_CATALOG_SQL,
+    sql: CATALOG_STATEMENT,
     psqlBin,
     cwd: root,
   });
