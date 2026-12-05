@@ -1,6 +1,7 @@
 import {
   STAFF_ACTIVITY_HEADER,
   STAFF_ACTIVITY_PATH,
+  staffDeadlinesOf,
 } from "@asym/database/session-activity";
 import {
   isLoopbackHost,
@@ -20,14 +21,18 @@ interface Rpc {
   ): PromiseLike<{ data: unknown; error: unknown }>;
 }
 
+export type ActiveStaffSession = {
+  state: "active";
+  userId: string;
+  sessionId: string;
+  proof: string | null;
+  idleEndsAt: string | null;
+  endsAt: string | null;
+};
+
 export type StaffSessionState =
   | { state: "expired" | "forbidden" | "unrestricted" | "unavailable" }
-  | {
-      state: "active";
-      userId: string;
-      sessionId: string;
-      proof: string | null;
-    };
+  | ActiveStaffSession;
 
 export function isActivitySignal(request: Request, pathname: string): boolean {
   if (request.method !== "POST" || pathname !== STAFF_ACTIVITY_PATH)
@@ -68,11 +73,17 @@ export async function readStaffSession(
         typeof data.session_id === "string"
       ) {
         const proof = "proof" in data ? data.proof : null;
+        const deadlines = staffDeadlinesOf({
+          idleEndsAt: "idle_ends_at" in data ? data.idle_ends_at : null,
+          endsAt: "ends_at" in data ? data.ends_at : null,
+        });
         return {
           state: "active",
           userId: data.user_id,
           sessionId: data.session_id,
           proof: typeof proof === "string" ? proof : null,
+          idleEndsAt: deadlines?.idleEndsAt ?? null,
+          endsAt: deadlines?.endsAt ?? null,
         };
       }
     }
@@ -110,9 +121,11 @@ export async function staffSessionRefusal(
     policy: SessionCookiePolicy;
     touch: boolean;
     endSession?: () => Promise<unknown>;
+    onActive?: (session: ActiveStaffSession) => void;
   },
 ): Promise<NextResponse | null> {
   const decision = await readStaffSession(client, null, options.touch);
+  if (decision.state === "active") options.onActive?.(decision);
   if (decision.state === "active" || decision.state === "unrestricted")
     return null;
   if (decision.state === "unavailable")

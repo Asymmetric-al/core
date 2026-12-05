@@ -1,3 +1,4 @@
+import { STAFF_DEADLINES_HEADER } from "@asym/database/session-activity";
 import {
   isSessionCookieName,
   sessionCookieClient,
@@ -616,13 +617,30 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
     } = await supabase.auth.getUser();
     await session.settle();
     if (user && carriesSession && !bearer) {
+      const limited: { deadlines?: string } = {};
       const refusal = await staffSessionRefusal(request, supabase, {
         api: Boolean(isApi || isWebStudioPath(pathname) || isEve),
         policy,
         touch: isActivitySignal(request, pathname),
         endSession: () => supabase.auth.signOut({ scope: "local" }),
+        onActive: ({ idleEndsAt, endsAt }) => {
+          if (idleEndsAt)
+            limited.deadlines = JSON.stringify({ idleEndsAt, endsAt });
+        },
       });
       if (refusal) return refusal;
+      if (limited.deadlines && !isApi && !isStudioApi && !isEve) {
+        requestHeaders.set(STAFF_DEADLINES_HEADER, limited.deadlines);
+        const carried = supabaseResponse;
+        supabaseResponse = NextResponse.next({
+          request: { headers: requestHeaders },
+        });
+        for (const kept of carried.cookies.getAll())
+          supabaseResponse.cookies.set(kept);
+        refreshHeaders.forEach((value, name) => {
+          supabaseResponse.headers.set(name, value);
+        });
+      }
     }
     if (isApi || isStudioApi) return supabaseResponse;
     let userId = user?.id ?? null;

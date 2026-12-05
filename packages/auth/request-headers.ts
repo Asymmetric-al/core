@@ -8,6 +8,7 @@ import {
   SCOPE_REFUSED_HEADER,
   TENANT_HEADER,
 } from "@asym/database/request-scope-headers";
+import { STAFF_DEADLINES_HEADER } from "@asym/database/session-activity";
 
 import { getBearerToken } from "./bearer";
 
@@ -107,6 +108,7 @@ export const PAGE_SCOPE_HEADERS = [
   NAME_GENERATION_HEADER,
   SCOPE_GENERATION_HEADER,
   RELEASE_ID_HEADER,
+  STAFF_DEADLINES_HEADER,
 ] as const;
 
 export const API_SCOPE_CLAIM_HEADERS: readonly string[] = [
