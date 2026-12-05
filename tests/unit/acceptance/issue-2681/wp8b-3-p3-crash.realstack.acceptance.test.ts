@@ -56,8 +56,14 @@ describe.skipIf(!ADMIN_URL)(
       p.calls.filter((c) =>
         String(c.options.idempotencyKey ?? "").includes(s.tenant),
       );
-    const ended = async (s: MailSide) => {
-      await send(s, mailDeps(ADMIN_URL, provider([noAnswer()]).send));
+    const ended = async (s: MailSide, requestedMinutes: number) => {
+      const requestedAt = new Date(Date.now() - requestedMinutes * 60_000);
+      await send(
+        s,
+        mailDeps(ADMIN_URL, provider([noAnswer()]).send, {
+          now: () => requestedAt,
+        }),
+      );
       const [record] = await recordsOf(db, s.tenant);
       expect(record?.status).toBe("submitting");
       return record!;
@@ -65,17 +71,28 @@ describe.skipIf(!ADMIN_URL)(
     const age = async (
       id: unknown,
       status: "pending" | "submitting",
-      requestedMinutes: number,
       claimedMinutes: number | null,
     ) => {
       await db.query(
         `UPDATE public.email_send_logs
             SET status = $2,
-                requested_at = pg_catalog.clock_timestamp() - pg_catalog.make_interval(mins => $3),
-                claimed_at = CASE WHEN $4::INTEGER IS NULL THEN NULL
-                                  ELSE pg_catalog.clock_timestamp() - pg_catalog.make_interval(mins => $4::INTEGER) END
+                claimed_at = CASE WHEN $3::INTEGER IS NULL THEN NULL
+                                  ELSE pg_catalog.clock_timestamp() - pg_catalog.make_interval(mins => $3::INTEGER) END
           WHERE id = $1`,
-        [id, status, requestedMinutes, claimedMinutes],
+        [id, status, claimedMinutes],
+      );
+    };
+    const pastTheDay = async (
+      id: unknown,
+      status: "pending" | "submitting",
+      claimedMinutes: number | null,
+    ) => {
+      await age(id, status, claimedMinutes);
+      await db.query(
+        `UPDATE public.email_send_logs
+            SET requested_at = pg_catalog.clock_timestamp() - INTERVAL '23 hours 30 minutes'
+          WHERE id = $1`,
+        [id],
       );
     };
 
@@ -126,8 +143,8 @@ describe.skipIf(!ADMIN_URL)(
 
     it("p3-crash, ended after open and before the call: the mail part sends the pending record once, with the record's key, and the gift reads sent", async () => {
       const s = await side("BeforeCall");
-      const record = await ended(s);
-      await age(record.id, "pending", 5, null);
+      const record = await ended(s, 5);
+      await age(record.id, "pending", null);
       const p = provider([accepted()]);
       const result = await mailPart(mailDeps(ADMIN_URL, p.send));
       expect(result.failures).toBe(0);
@@ -151,15 +168,15 @@ describe.skipIf(!ADMIN_URL)(
 
     it("p3-crash, ended after the call within 24 hours: the mail part repeats the identical request with the same key, and a record claimed a moment ago is left to its sender", async () => {
       const s = await side("AfterCall");
-      const record = await ended(s);
-      await age(record.id, "submitting", 3, 1);
+      const record = await ended(s, 60);
+      await age(record.id, "submitting", 1);
       const early = provider();
       await mailPart(mailDeps(ADMIN_URL, early.send));
       expect(callsFor(early, s)).toHaveLength(0);
       expect((await recordsOf(db, s.tenant))[0]).toMatchObject({
         status: "submitting",
       });
-      await age(record.id, "submitting", 60, 30);
+      await age(record.id, "submitting", 30);
       const p = provider([accepted()]);
       await mailPart(mailDeps(ADMIN_URL, p.send));
       const calls = callsFor(p, s);
@@ -177,8 +194,8 @@ describe.skipIf(!ADMIN_URL)(
 
     it("p3-crash (Q3), past 24 hours: the record becomes unknown with no call, the gift stays pending, and neither the mail part nor a staff send calls again", async () => {
       const s = await side("PastDay");
-      const record = await ended(s);
-      await age(record.id, "submitting", 23 * 60 + 30, 23 * 60 + 30);
+      const record = await ended(s, 0);
+      await pastTheDay(record.id, "submitting", 23 * 60 + 30);
       const p = provider();
       const result = await mailPart(mailDeps(ADMIN_URL, p.send));
       expect(result.expired).toBeGreaterThanOrEqual(1);
@@ -204,8 +221,8 @@ describe.skipIf(!ADMIN_URL)(
 
     it("p3-crash, a pending record past 23 hours is not taken up either: it becomes unknown with no call, and the gift stays pending", async () => {
       const s = await side("PendingDay");
-      const record = await ended(s);
-      await age(record.id, "pending", 23 * 60 + 30, null);
+      const record = await ended(s, 0);
+      await pastTheDay(record.id, "pending", null);
       const p = provider();
       await mailPart(mailDeps(ADMIN_URL, p.send));
       expect(callsFor(p, s)).toHaveLength(0);
@@ -219,11 +236,11 @@ describe.skipIf(!ADMIN_URL)(
 
     it("F2: a receipt opened, then its gift refunded in full, is not called at take-up; a pending record leaves the sweep as not_sent and a submitting one as unknown, both gift_refunded; the gift keeps its own status, and the staff send keeps its rule", async () => {
       const s = await side("RefundedPending");
-      const record = await ended(s);
-      await age(record.id, "pending", 5, null);
+      const record = await ended(s, 5);
+      await age(record.id, "pending", null);
       const t = await side("RefundedSubmitting");
-      const second = await ended(t);
-      await age(second.id, "submitting", 60, 30);
+      const second = await ended(t, 60);
+      await age(second.id, "submitting", 30);
       await db.query(
         "UPDATE public.staged_gifts SET status = 'refunded' WHERE id = ANY($1::uuid[])",
         [[s.gift, t.gift]],
@@ -281,8 +298,8 @@ describe.skipIf(!ADMIN_URL)(
 
     it("F3: a refusal on a repeat never reads failed: a record taken back after a call that had no answer gets 401, reads unknown (refused_after_unanswered) under its own key, the gift stays pending, and a staff send answers unknown with no call", async () => {
       const s = await side("RefusedOnRepeat");
-      const record = await ended(s);
-      await age(record.id, "submitting", 60, 30);
+      const record = await ended(s, 60);
+      await age(record.id, "submitting", 30);
       const p = provider([refused(401)]);
       await mailPart(mailDeps(ADMIN_URL, p.send));
       const calls = callsFor(p, s);
@@ -305,8 +322,8 @@ describe.skipIf(!ADMIN_URL)(
 
     it("F3: a local refusal on a repeat reads unknown too, and so does a first call's refusal after an attempt the transport reports unanswered; a refusal whose every attempt was answered still reads failed", async () => {
       const local = await side("LocalOnRepeat");
-      const localRecord = await ended(local);
-      await age(localRecord.id, "submitting", 60, 30);
+      const localRecord = await ended(local, 60);
+      await age(localRecord.id, "submitting", 30);
       const p = provider([
         {
           ...refused(422),
@@ -358,8 +375,8 @@ describe.skipIf(!ADMIN_URL)(
 
     it("F5: the sweep's limit counts only what the schedule can take up: behind 25 older open notices a pending receipt is listed and sent, and a notice past 23 hours still becomes unknown", async () => {
       const s = await side("BehindNotices");
-      const record = await ended(s);
-      await age(record.id, "pending", 5, null);
+      const record = await ended(s, 5);
+      await age(record.id, "pending", null);
       await db.query(
         `INSERT INTO public.email_send_logs
            (tenant_id, idempotency_key, correlation_id, status, recipient_count,
@@ -412,7 +429,7 @@ describe.skipIf(!ADMIN_URL)(
       );
       const [record] = await recordsOf(db, s.tenant);
       const id = record!.id;
-      await age(id, "pending", 23 * 60 + 30, null);
+      await age(id, "pending", null);
       const staff = provider([accepted()]);
       const answer = await send(s, mailDeps(ADMIN_URL, staff.send));
       expect(staff.calls).toHaveLength(0);
@@ -430,8 +447,8 @@ describe.skipIf(!ADMIN_URL)(
 
     it("p3-crash (Q2), a changed address: the rebuilt request is not the stored one, so nothing is called, the record becomes unknown and the gift stays pending", async () => {
       const s = await side("Moved");
-      const record = await ended(s);
-      await age(record.id, "pending", 5, null);
+      const record = await ended(s, 5);
+      await age(record.id, "pending", null);
       await db.query("UPDATE public.donors SET email = $2 WHERE id = $1", [
         s.donor,
         `moved-${s.tenant.slice(0, 8)}@example.test`,
@@ -451,8 +468,8 @@ describe.skipIf(!ADMIN_URL)(
         receipt_status: "pending",
       });
       const moved = await side("MovedSubmitting");
-      const second = await ended(moved);
-      await age(second.id, "submitting", 60, 30);
+      const second = await ended(moved, 60);
+      await age(second.id, "submitting", 30);
       await db.query("UPDATE public.donors SET email = $2 WHERE id = $1", [
         moved.donor,
         `moved-${moved.tenant.slice(0, 8)}@example.test`,
@@ -468,8 +485,8 @@ describe.skipIf(!ADMIN_URL)(
 
     it("p3-crash: a gift moved to another donor after its record was opened is not sent, even to the same name and address; the record becomes unknown", async () => {
       const s = await side("Rematched");
-      const record = await ended(s);
-      await age(record.id, "pending", 5, null);
+      const record = await ended(s, 5);
+      await age(record.id, "pending", null);
       await db.query("UPDATE public.donors SET email = $2 WHERE id = $1", [
         s.donor,
         `p3-former-${s.tenant.slice(0, 8)}@example.test`,
@@ -503,11 +520,11 @@ describe.skipIf(!ADMIN_URL)(
 
     it("W8-R42 (item 1): a do-not-contact set after open and before the take-up is decided afresh: no call, the record becomes suppressed by the road a refusal at open takes, and the gift reads as a refused first send leaves it; an unchanged recipient beside it is sent once under its stored key", async () => {
       const s = await side("RefusedLater");
-      const record = await ended(s);
-      await age(record.id, "pending", 5, null);
+      const record = await ended(s, 5);
+      await age(record.id, "pending", null);
       const kept = await side("KeptLater");
-      const keptRecord = await ended(kept);
-      await age(keptRecord.id, "pending", 5, null);
+      const keptRecord = await ended(kept, 5);
+      await age(keptRecord.id, "pending", null);
       const first = await side("RefusedFirst");
       await db.query(
         "UPDATE public.donors SET do_not_contact = true WHERE id = ANY($1::uuid[])",
@@ -567,8 +584,8 @@ describe.skipIf(!ADMIN_URL)(
 
     it("W8-R42 (item 1): a refusal decided afresh for a send that may already have reached the provider (submitting, left for ten minutes) makes no call; the record becomes unknown, not suppressed, the gift stays pending, and a staff send calls nothing", async () => {
       const s = await side("RefusedAfterCall");
-      const record = await ended(s);
-      await age(record.id, "submitting", 60, 30);
+      const record = await ended(s, 60);
+      await age(record.id, "submitting", 30);
       await db.query(
         "UPDATE public.donors SET do_not_contact = true WHERE id = $1",
         [s.donor],
@@ -598,14 +615,14 @@ describe.skipIf(!ADMIN_URL)(
     it("W8-R42: a record of one organization whose source is another organization's gift is not rebuilt from that gift, its donor or its profile; nothing is sent, the record is left, and past 23 hours it becomes unknown", async () => {
       const a = await side("OwnOrganization");
       const b = await side("OtherOrganization");
-      const record = await ended(a);
+      const record = await ended(a, 5);
       await db.query(
         `UPDATE public.email_send_logs
             SET source_id = $2, staged_gift_id = $2, recipient_id = $3
           WHERE id = $1`,
         [record.id, b.gift, b.donor],
       );
-      await age(record.id, "pending", 5, null);
+      await age(record.id, "pending", null);
       const otherGift = await giftReceipt(db, b.gift);
       const p = provider();
       const result = await mailPart(mailDeps(ADMIN_URL, p.send));
@@ -621,7 +638,7 @@ describe.skipIf(!ADMIN_URL)(
       });
       expect(await recordsOf(db, b.tenant)).toHaveLength(0);
       expect(await giftReceipt(db, b.gift)).toEqual(otherGift);
-      await age(record.id, "pending", 23 * 60 + 30, null);
+      await pastTheDay(record.id, "pending", null);
       const later = provider();
       await mailPart(mailDeps(ADMIN_URL, later.send));
       expect(callsFor(later, a)).toHaveLength(0);
