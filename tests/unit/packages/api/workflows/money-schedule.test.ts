@@ -3061,6 +3061,119 @@ describe("AL-2681 every database call of the money schedule is bounded (PR 2901 
       expect(part.error).toMatch(/^deadline_passed purge_intake_attempts/);
     }
   });
+
+  const unfinishedEvent = (result: Result, fn: string) => {
+    expect(partOf(result, "events")).toMatchObject({
+      handled: 0,
+      failures: 0,
+      unfinished: 1,
+      deferred: 1,
+    });
+    expect(partOf(result, "events").error).toMatch(
+      new RegExp(`^deadline_passed ${fn}`),
+    );
+  };
+
+  it("guard (PR 2901 review, point 7): a slow deferral of a refund event is abandoned at its bound, counted unfinished, and ends the tick", async () => {
+    const base = fakeRpc([
+      paymentEvent(EVENT, "charge.refunded"),
+      paymentEvent(OP2),
+    ]);
+    const signals: AbortSignal[] = [];
+    const result = await runMoneySchedule(
+      deps(
+        { databaseDeadlineMs: 25 },
+        slowOn(base, "defer_payment_event", signals) as never,
+      ),
+    );
+    abandoned(signals);
+    expect(called(base, "claim_provider_event")).toBe(1);
+    expect(called(base, "record_provider_event_failure")).toBe(0);
+    unfinishedEvent(result, "defer_payment_event");
+  });
+
+  it("guard (PR 2901 review, point 7): a slow apply of an account event is abandoned at its bound, counted unfinished, and ends the tick", async () => {
+    const base = fakeRpc([
+      {
+        kind: "account_event",
+        id: ACCOUNT_EVENT,
+        tenant_id: TENANT,
+        detail: "v2.core.account.updated|acct_alpha1",
+      },
+      paymentEvent(OP2),
+    ]);
+    const signals: AbortSignal[] = [];
+    const result = await runMoneySchedule(
+      deps(
+        { databaseDeadlineMs: 25 },
+        slowOn(base, "apply_account_event", signals) as never,
+      ),
+    );
+    abandoned(signals);
+    expect(called(base, "claim_provider_event")).toBe(1);
+    expect(called(base, "record_provider_event_failure")).toBe(0);
+    unfinishedEvent(result, "apply_account_event");
+  });
+
+  it("guard (PR 2901 review, point 7): a slow failure record after a failed apply is abandoned at its bound, counted unfinished, and ends the tick", async () => {
+    const base = fakeRpc([paymentEvent(EVENT), paymentEvent(OP2)], {
+      apply_payment_outcome: {
+        data: null,
+        error: { code: "XX000", message: "boom" },
+      },
+    });
+    const signals: AbortSignal[] = [];
+    const result = await runMoneySchedule(
+      deps(
+        { databaseDeadlineMs: 25 },
+        slowOn(base, "record_provider_event_failure", signals) as never,
+      ),
+    );
+    abandoned(signals);
+    expect(called(base, "claim_provider_event")).toBe(1);
+    expect(called(base, "record_provider_event_failure")).toBe(1);
+    unfinishedEvent(result, "record_provider_event_failure");
+  });
+
+  it("guard (PR 2901 review, point 7): a slow result report of an operation is abandoned at its bound, counted unfinished, and ends the tick", async () => {
+    const base = fakeRpc([operation(OP), operation(OP2)]);
+    const signals: AbortSignal[] = [];
+    const rpc = vi.fn(
+      async (fn: string, args: Record<string, unknown>, options?: Options) => {
+        if (fn === "claim_provider_operation") {
+          base.calls.push({ fn, args });
+          return {
+            data: {
+              outcome: "claimed",
+              attempt: 1,
+              operation_id: args.p_operation_id,
+            },
+            error: null,
+          };
+        }
+        const answer = await base.rpc(fn, args);
+        if (fn !== "record_provider_operation_result") return answer;
+        if (options?.signal) signals.push(options.signal);
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        return answer;
+      },
+    );
+    const result = await runMoneySchedule(
+      deps({ databaseDeadlineMs: 25 }, rpc as never),
+    );
+    abandoned(signals);
+    expect(called(base, "claim_provider_operation")).toBe(1);
+    expect(called(base, "record_provider_operation_result")).toBe(1);
+    expect(partOf(result, "worker")).toMatchObject({
+      handled: 0,
+      failures: 0,
+      unfinished: 1,
+      deferred: 1,
+    });
+    expect(partOf(result, "worker").error).toMatch(
+      /^deadline_passed record_provider_operation_result/,
+    );
+  });
 });
 
 describe("AL-2681 an account whose binding is no longer live is still compared (PR 2901 review, as ruled)", () => {
