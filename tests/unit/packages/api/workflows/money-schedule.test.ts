@@ -2336,8 +2336,9 @@ describe("AL-2681 the payments comparison pass (PR 2901 review, outcome 3): the 
       async (fn: string, args: Record<string, unknown>, options?: Options) => {
         if (fn !== slowFn) return base.rpc(fn, args);
         if (options?.signal) signals.push(options.signal);
+        const answer = await base.rpc(fn, args);
         await new Promise((resolve) => setTimeout(resolve, 300));
-        return base.rpc(fn, args);
+        return answer;
       },
     );
   }
