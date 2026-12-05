@@ -588,6 +588,45 @@ describe("api/email/webhooks/resend", () => {
     }
   });
 
+  it.each(["domain.updated", "contact.created"])(
+    "AL-2681 P3b-2b fix 12: a %s notification is not mail: it is answered 200 as ignored, with one log line, no hold and no write",
+    async (type) => {
+      const info = vi
+        .spyOn(console, "info")
+        .mockImplementation(() => undefined);
+      const warn = vi
+        .spyOn(console, "warn")
+        .mockImplementation(() => undefined);
+      try {
+        verifyResendWebhookSignatureMock.mockReturnValueOnce({
+          success: true,
+          event: {
+            type,
+            created_at: "2026-12-05T10:00:00.000Z",
+            data: { id: "d_1", name: "example.org", email: "a@example.org" },
+          },
+        });
+
+        const response = await POST(createWebhookRequest({ hello: "world" }));
+
+        expect(response.status).toBe(200);
+        expect(await response.json()).toEqual({
+          accepted: true,
+          ignored: true,
+          eventType: type,
+        });
+        expect(applyEventMock).not.toHaveBeenCalled();
+        expect(tableCalls()).toEqual([]);
+        expect(info).toHaveBeenCalledTimes(1);
+        expect(JSON.stringify(info.mock.calls)).not.toContain("@");
+        expect(warn).not.toHaveBeenCalled();
+      } finally {
+        info.mockRestore();
+        warn.mockRestore();
+      }
+    },
+  );
+
   it("uses deterministic synthetic event ids when resend_event_id is missing", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     try {
