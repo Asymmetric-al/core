@@ -825,6 +825,30 @@ describe("Core's password route (AL-2671 N4 PR 1)", () => {
       },
     );
 
+    it("a check the provider answers 200 naming someone else counts as refused for this person, and never clears what they had refused (review of the auth pull request, note 1)", async () => {
+      answering({ checkUser: "another" });
+      withSession("password");
+      await change({ currentPassword: CURRENT, newPassword: NEXT });
+      expect(fixture.settle.mock.calls).toEqual([
+        [
+          { account: USER.email, address: "198.51.100.9", window: WINDOW },
+          "refused",
+        ],
+      ]);
+    });
+
+    it("a check the provider answers 200 naming no one is an answer the route cannot read, so it counts for nothing and clears nothing (guard)", async () => {
+      answering({ checkUser: "none" });
+      withSession("password");
+      await change({ currentPassword: CURRENT, newPassword: NEXT });
+      expect(fixture.settle.mock.calls).toEqual([
+        [
+          { account: USER.email, address: "198.51.100.9", window: WINDOW },
+          "provider_failed",
+        ],
+      ]);
+    });
+
     it("a wrong current password is still named as wrong (guard)", async () => {
       withSession("password");
       const response = await change({

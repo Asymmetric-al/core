@@ -135,6 +135,32 @@ describe.skipIf(!ADMIN_URL)(
       ).toEqual({ ended: false });
     });
 
+    it("the guard ends nothing for another organization's id, nor for a missing verifier digest, and leaves the link as it was (review of the auth pull request, note 3)", async () => {
+      const who = await staff();
+      const link = await issue(who);
+      expect(link.answer).toMatchObject({ issued: true });
+      const before = await stored(link);
+      expect(
+        await call(
+          "select tenant_guard.end_unsent_protected_link($1, $2, $3) as r",
+          [
+            f.tenantB,
+            link.selector,
+            digest(`v:${link.verifier.toString("hex")}`),
+          ],
+        ),
+      ).toEqual({ ended: false, tenant_id: f.tenantB });
+      expect(await stored(link)).toEqual(before);
+      expect(
+        await call("select public.end_unsent_protected_link($1, $2) as r", [
+          link.selector,
+          null,
+        ]),
+      ).toEqual({ ended: false, tenant_id: tenantA });
+      expect(await stored(link)).toEqual(before);
+      expect(before.status).toBe("issued");
+    });
+
     it("only service_role may end a link; the guard's command is the guard's own, for service_role alone", async () => {
       const { rows } = await admin.query(
         `select r,
