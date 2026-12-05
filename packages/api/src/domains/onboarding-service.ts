@@ -283,6 +283,30 @@ export async function verifyAndRecordLiveProofs(input: {
     };
   }
 
+  const recordName = domain.claim_challenge_record_name;
+  const challengeSha = domain.claim_challenge_sha256;
+  if (input.recheckControl && (!recordName || !challengeSha)) {
+    return {
+      ok: false,
+      status: 409,
+      code: "CONTROL_PROOF_MISSING",
+      missingProof: "control",
+      message:
+        "Domain control proof cannot be re-verified for this attempt. Start a new verification before activating.",
+    };
+  }
+
+  const frontKey = resolveProbeKey(env);
+  if (!frontKey) {
+    return {
+      ok: false,
+      status: 200,
+      code: "PROBE_UNAVAILABLE",
+      missingProof: "https",
+      message: "Domain verification probe signing key is unavailable.",
+    };
+  }
+
   let observedAt: string;
   try {
     observedAt = input.workerClient
@@ -399,19 +423,7 @@ export async function verifyAndRecordLiveProofs(input: {
 
   const observations: DomainCheckObservationInput[] = [];
 
-  if (input.recheckControl) {
-    const recordName = domain.claim_challenge_record_name;
-    const challengeSha = domain.claim_challenge_sha256;
-    if (!recordName || !challengeSha) {
-      return {
-        ok: false,
-        status: 409,
-        code: "CONTROL_PROOF_MISSING",
-        missingProof: "control",
-        message:
-          "Domain control proof cannot be re-verified for this attempt. Start a new verification before activating.",
-      };
-    }
+  if (input.recheckControl && recordName && challengeSha) {
     let controlTxt: string[];
     try {
       controlTxt = await ports.dns.resolveTxt(recordName);
@@ -517,17 +529,6 @@ export async function verifyAndRecordLiveProofs(input: {
     passed: true,
     evidence: routingEvidence,
   });
-
-  const frontKey = resolveProbeKey(env);
-  if (!frontKey) {
-    return {
-      ok: false,
-      status: 200,
-      code: "PROBE_UNAVAILABLE",
-      missingProof: "https",
-      message: "Domain verification probe signing key is unavailable.",
-    };
-  }
 
   const frontProbe = await signDomainProbe({
     host: domain.host,
