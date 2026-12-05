@@ -3,8 +3,9 @@ import { randomBytes, randomUUID } from "node:crypto";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
-const { verifyMock, wiring } = vi.hoisted(() => ({
+const { verifyMock, dispatchMock, wiring } = vi.hoisted(() => ({
   verifyMock: vi.fn(),
+  dispatchMock: vi.fn(),
   wiring: {
     client: null as unknown,
     send: null as unknown as (...args: unknown[]) => Promise<unknown>,
@@ -20,6 +21,16 @@ vi.mock("@asym/email", async (importActual) => ({
   sendEmail: (...args: unknown[]) => wiring.send(...args),
   verifyResendWebhookSignature: verifyMock,
 }));
+
+vi.mock(
+  "../../../../packages/api/src/workflows/ledger",
+  async (importActual) => ({
+    ...(await importActual<
+      typeof import("../../../../packages/api/src/workflows/ledger")
+    >()),
+    requestWorkflowDispatch: dispatchMock,
+  }),
+);
 
 vi.mock("@asym/env", async (importActual) => {
   const actual = await importActual<typeof import("@asym/env")>();
@@ -237,6 +248,51 @@ describe.skipIf(!ADMIN_URL)(
         )
       ).rows[0].n as number;
 
+    const domainOf = () => `in-${randomUUID().slice(0, 8)}.example.test`;
+
+    const settle = (s: MailSide, domain: string, proven: string | null) =>
+      db.query(
+        `UPDATE public.tenant_email_settings
+            SET default_from_email = $2, inbound_domain_proven = $3
+          WHERE tenant_id = $1`,
+        [s.tenant, `team@${domain}`, proven],
+      );
+
+    const inbound = (domain: string, data: Row = {}) => {
+      const emailId = `inb_${randomUUID()}`;
+      messages.push(emailId);
+      return {
+        emailId,
+        event: {
+          type: "email.received",
+          created_at: new Date().toISOString(),
+          data: {
+            email_id: emailId,
+            created_at: new Date().toISOString(),
+            from: "sender@elsewhere.example",
+            to: [`Help <help@${domain}>`],
+            cc: [],
+            bcc: [],
+            subject: "A reply",
+            ...data,
+          },
+        },
+      };
+    };
+
+    const inboundRows = async (emailId: string) =>
+      (
+        await db.query(
+          "SELECT pg_catalog.to_jsonb(m) AS row FROM public.email_inbound_messages AS m WHERE m.resend_email_id = $1",
+          [emailId],
+        )
+      ).rows.map((r) => r.row as Row);
+
+    const dispatched = () =>
+      dispatchMock.mock.calls.map(
+        ([, request]) => (request as { tenantId: string }).tenantId,
+      );
+
     const asRole = async (
       role: string,
       sql: string,
@@ -266,6 +322,12 @@ describe.skipIf(!ADMIN_URL)(
         randomBytes(32).toString("base64url"),
       );
       wiring.client = serviceClient(ADMIN_URL);
+      dispatchMock.mockResolvedValue({
+        outcome: "dispatched",
+        request: { id: "fixture-dispatch" },
+        reused: false,
+        error: null,
+      });
       await db.connect();
       await holdMailPart(db);
     }, MAIL_PART_WAIT_MS);
@@ -285,6 +347,10 @@ describe.skipIf(!ADMIN_URL)(
             [messages, eventIds],
           );
         }
+        await db.query(
+          "DELETE FROM public.email_inbound_messages WHERE resend_email_id = ANY($1)",
+          [messages],
+        );
         if (sides.length > 0) {
           await db.query(
             "DELETE FROM public.tenant_email_settings WHERE tenant_id = ANY($1::uuid[])",
@@ -1065,6 +1131,92 @@ describe.skipIf(!ADMIN_URL)(
           [s.tenant],
         ),
       ).toMatchObject({ code: "22023" });
+    });
+
+    it("AL-2681 P3b-2b fix 4: inbound mail to a domain whose only setting has no proof is held with a cause of its own, stored nowhere and dispatched nowhere", async () => {
+      const domain = domainOf();
+      const unproved = await side("Unproved");
+      await settle(unproved, domain, null);
+      const mail = inbound(domain);
+      const svix = eventId();
+      dispatchMock.mockClear();
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      try {
+        const answer = await deliver(mail.event, svix);
+        expect(answer.status).toBe(200);
+        expect(answer.body).toEqual({
+          accepted: true,
+          held: true,
+          duplicate: false,
+          eventType: "email.received",
+          emailId: mail.emailId,
+        });
+        expect(await holdsOf("provider_event_id", svix)).toEqual([
+          {
+            provider_event_id: svix,
+            message_id: mail.emailId,
+            event_type: "email.received",
+            cause: "inbound_domain_unproved",
+          },
+        ]);
+        expect(await inboundRows(mail.emailId)).toEqual([]);
+        expect(dispatched()).toEqual([]);
+      } finally {
+        warn.mockRestore();
+      }
+    });
+
+    it("AL-2681 P3b-2b fix 4: of an unproved and a proved setting on one domain the proved one receives the mail, matched in any case; two proved settings hold it", async () => {
+      const domain = domainOf();
+      const unproved = await side("UnprovedX");
+      const proved = await side("ProvedY");
+      await settle(unproved, domain, null);
+      await settle(proved, domain, domain.toUpperCase());
+      const mail = inbound(domain);
+      dispatchMock.mockClear();
+      const answer = await deliver(mail.event);
+      expect(answer.status).toBe(200);
+      expect(answer.body).toMatchObject({
+        accepted: true,
+        tenantId: proved.tenant,
+        emailId: mail.emailId,
+      });
+      expect(await inboundRows(mail.emailId)).toEqual([
+        expect.objectContaining({ tenant_id: proved.tenant }),
+      ]);
+      expect(dispatched()).toEqual([proved.tenant]);
+
+      const second = await side("ProvedZ");
+      await settle(second, domain, domain);
+      const contested = inbound(domain);
+      const svix = eventId();
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      try {
+        const held = await deliver(contested.event, svix);
+        expect(held.status).toBe(200);
+        expect(held.body).toMatchObject({ accepted: true, held: true });
+        expect(await holdsOf("provider_event_id", svix)).toEqual([
+          expect.objectContaining({ cause: "inbound_many_organizations" }),
+        ]);
+        expect(await inboundRows(contested.emailId)).toEqual([]);
+      } finally {
+        warn.mockRestore();
+      }
+    });
+
+    it("AL-2681 P3b-2b fix 4: no browser role may write the inbound proof", async () => {
+      for (const role of ["anon", "authenticated"]) {
+        for (const privilege of ["INSERT", "UPDATE"]) {
+          expect(
+            (
+              await db.query(
+                "SELECT pg_catalog.has_column_privilege($1, 'public.tenant_email_settings', 'inbound_domain_proven', $2) AS allowed",
+                [role, privilege],
+              )
+            ).rows[0].allowed,
+          ).toBe(false);
+        }
+      }
     });
   },
 );

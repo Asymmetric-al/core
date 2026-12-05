@@ -884,6 +884,41 @@ describe("@asym/email resend service", () => {
     expect(fetchSpy).toHaveBeenCalledTimes(RETRY_CONFIG.maxRetries + 1);
   });
 
+  it("AL-2681 P3b-2b fix 4: the restricted-key warning says replies are not routed until the domain is checked with a key that can list domains", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    fetchSpy.mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.includes("/domains?")) {
+        return new Response(
+          JSON.stringify({
+            name: "restricted_api_key",
+            message: "This API key is restricted to sending.",
+          }),
+          { status: 403, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      if (url.includes("/api-keys")) {
+        return new Response(JSON.stringify({ data: [] }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      throw new Error(`Unexpected fetch ${url}`);
+    });
+
+    const result = await validateResendApiKey("re_test_key", {
+      defaultFromEmail: "from@example.com",
+    });
+
+    const restricted = result.warnings?.find(
+      (warning) => warning.code === "RESTRICTED_API_KEY",
+    );
+    expect(restricted?.message).toContain(
+      "Replies are not routed to this organization until the domain is checked with a key that can list domains.",
+    );
+    expect(result.domainAuthentication).toEqual([]);
+  });
+
   it("treats restricted_api_key domain list failures as a warning", async () => {
     const fetchSpy = vi.spyOn(globalThis, "fetch");
     fetchSpy.mockImplementation(async (input) => {
