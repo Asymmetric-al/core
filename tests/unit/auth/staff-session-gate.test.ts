@@ -132,6 +132,42 @@ describe.each([false, true])(
         expect(response.cookies.get("asym-session")).toBeUndefined();
       },
     );
+
+    it("a stale staff cookie beside it on an Eve path, whose handler also reads the bearer first, neither refuses the request nor is ended", async () => {
+      vi.stubEnv("CORE_SERVE_UNDER_PATHS", on ? "1" : undefined);
+      bearer.mockResolvedValue({
+        state: "active",
+        userId: "user",
+        sessionId: "bearer-session",
+        proof: null,
+      });
+      const host = on ? "give-hope-demo.localhost" : "admin.localhost";
+      const claims = Buffer.from(
+        JSON.stringify({ role: "authenticated" }),
+      ).toString("base64url");
+      const response = await gate(
+        new NextRequest("http://" + host + "/eve/v1/session", {
+          method: "POST",
+          headers: {
+            host,
+            origin: "http://" + host,
+            "content-type": "application/json",
+            authorization: "Bearer fixture." + claims + ".signature",
+            cookie: "sb-local-db-auth-token.0=fixture; asym-session=fixture",
+          },
+        }),
+        on ? { nameTenantId: tenant, nameGeneration: 1 } : {},
+      );
+      expect(bearer).toHaveBeenCalled();
+      expect(response.status).not.toBe(401);
+      expect(session.signOut).not.toHaveBeenCalled();
+      expect(session.rpc).not.toHaveBeenCalledWith(
+        "check_staff_session",
+        expect.anything(),
+      );
+      expect(response.cookies.get("sb-local-db-auth-token.0")).toBeUndefined();
+      expect(response.cookies.get("asym-session")).toBeUndefined();
+    });
   },
 );
 
