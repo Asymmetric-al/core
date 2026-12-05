@@ -249,6 +249,12 @@ function kinds(host: string): [string, Kind, boolean][] {
   ];
 }
 
+const REFUSED_BEFORE_THE_CHECK = new Set([
+  "the activity signal from another site",
+  "the activity signal from another site that sends no Fetch Metadata",
+  "the activity signal with neither Fetch Metadata nor Origin",
+]);
+
 function touches(): boolean[] {
   return session.rpc.mock.calls
     .filter(([name]) => name === "check_staff_session")
@@ -259,21 +265,29 @@ describe.each([false, true])(
   "only a person's activity signal renews the idle limit, paths=%s",
   (on) => {
     const host = "admin.localhost";
-    it.each(kinds(host))("%s", async (_label, kind, renews) => {
+    it.each(kinds(host))("%s", async (label, kind, renews) => {
       vi.stubEnv("CORE_SERVE_UNDER_PATHS", on ? "1" : undefined);
-      await gate(
+      const response = await gate(
         new NextRequest("http://" + host + kind.path, {
           method: kind.method ?? "GET",
           headers: { host, cookie, ...kind.headers },
           body: kind.body,
         }),
       );
-      expect(touches()).not.toContain(!renews);
-      if (renews) expect(touches()).toEqual([true]);
-      else
-        for (const [name, args] of session.rpc.mock.calls)
-          if (name === "check_staff_session")
-            expect(args).toEqual({ p_tenant_id: null, p_touch: false });
+      if (REFUSED_BEFORE_THE_CHECK.has(label)) {
+        expect(response.status).toBe(403);
+        expect(touches()).toEqual([]);
+        return;
+      }
+      expect(touches()).toEqual([renews]);
+      if (!renews)
+        expect(
+          session.rpc.mock.calls.filter(
+            ([name]) => name === "check_staff_session",
+          ),
+        ).toEqual([
+          ["check_staff_session", { p_tenant_id: null, p_touch: false }],
+        ]);
     });
   },
 );
