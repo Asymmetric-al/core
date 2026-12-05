@@ -81,17 +81,57 @@ export function mapContributionAdjustmentRow(
   };
 }
 
+function creationTime(createdAt: string) {
+  const fraction = /\.\d+/.exec(createdAt)?.[0] ?? "";
+  const wholeSecond = Date.parse(createdAt.replace(fraction, ""));
+  if (Number.isNaN(wholeSecond)) {
+    return { wholeSecond: -Infinity, fraction: 0 };
+  }
+  return { wholeSecond, fraction: Number(fraction) };
+}
+
+export function orderContributionAdjustments(
+  adjustments: ContributionAdjustmentRecord[],
+): ContributionAdjustmentRecord[] {
+  return adjustments
+    .map((adjustment) => ({
+      adjustment,
+      time: creationTime(adjustment.createdAt),
+    }))
+    .sort(
+      (left, right) =>
+        left.time.wholeSecond - right.time.wholeSecond ||
+        left.time.fraction - right.time.fraction ||
+        (left.adjustment.id < right.adjustment.id
+          ? -1
+          : left.adjustment.id > right.adjustment.id
+            ? 1
+            : 0),
+    )
+    .map(({ adjustment }) => adjustment);
+}
+
+export function contributionAdjustmentRecordedBy(
+  adjustment: Pick<ContributionAdjustmentRecord, "createdAt">,
+  instant: Date,
+): boolean {
+  const { wholeSecond, fraction } = creationTime(adjustment.createdAt);
+  const second = Math.floor(instant.getTime() / 1000) * 1000;
+  return (
+    wholeSecond !== -Infinity &&
+    (wholeSecond < second ||
+      (wholeSecond === second &&
+        fraction <= (instant.getTime() - second) / 1000))
+  );
+}
+
 export function deriveEffectiveContribution(input: {
   original: OriginalContributionValues;
   adjustments: ContributionAdjustmentRecord[];
 }): EffectiveContributionResult {
-  const applied = input.adjustments
-    .filter((adjustment) => adjustment.status === "applied")
-    .sort(
-      (left, right) =>
-        new Date(left.createdAt).getTime() -
-        new Date(right.createdAt).getTime(),
-    );
+  const applied = orderContributionAdjustments(
+    input.adjustments.filter((adjustment) => adjustment.status === "applied"),
+  );
 
   const effective: OriginalContributionValues = { ...input.original };
   let effectiveDesignationLines: EffectiveContributionResult["effectiveDesignationLines"] =

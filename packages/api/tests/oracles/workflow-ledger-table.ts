@@ -238,6 +238,7 @@ export class WorkflowLedgerTable {
   now = "";
   fault?: Operation;
   failureOperation: Operation | null = null;
+  underUpdate: (() => void) | null = null;
   private sequence = 0;
   private outstanding = 0;
   assertComplete() {
@@ -254,6 +255,7 @@ export class WorkflowLedgerTable {
         this.failureOperation = op;
         return { data: null, error: { message: "scripted storage failure" } };
       }
+      if (op === "update") this.underUpdate?.();
       const matched = this.rows.filter(matches);
       if (op === "read")
         this.readTenants.push(...matched.map((row) => row.tenant_id));
@@ -335,6 +337,27 @@ export class WorkflowLedgerTable {
       this.writes.push(structuredClone(row));
       return [row];
     });
+  }
+  refusedElsewhere(id: string, refusals: number, parks: boolean) {
+    const row = this.rows.find((item) => item.id === id);
+    if (!row || (row.status !== "pending" && row.status !== "failed"))
+      return false;
+    const attempts = row.dispatch_attempts + refusals;
+    const moved = {
+      ...row,
+      status: parks ? "dead_letter" : "failed",
+      dispatch_attempts: attempts,
+      last_error_code: "workflow_dispatch_failed",
+      last_error_message: "executor refused",
+      next_attempt_at: new Date(
+        Date.parse(this.now) + 60_000 * attempts,
+      ).toISOString(),
+      dead_letter_at: parks ? this.now : row.dead_letter_at,
+      updated_at: this.now,
+    };
+    validate(moved);
+    Object.assign(row, moved);
+    return true;
   }
   seedStored(input: FixtureInput, due = this.now) {
     const row = this.candidate({

@@ -62,11 +62,15 @@ const payloads = [
   "longKey",
   "emptyKey",
   "signedAttachment",
+  "signedUrl",
+  "presignedLink",
+  "signedDownloadUrl",
   "paymentInternals",
   "fullRecordArray",
 ] as const;
 type Payload = (typeof payloads)[number];
 type Send = "accept" | "refuse" | "throw";
+type Under = "refuse" | "park";
 type Request = {
   kind: "request";
   preexisting?: boolean;
@@ -78,6 +82,7 @@ type Request = {
   payload: Payload;
   variant: number;
   send: Send;
+  rival?: { refusals: number; parks: boolean; under?: Under[] };
 };
 type Scan = {
   when: "current" | "due";
@@ -108,6 +113,8 @@ type Step = {
   thrown: string | null;
   validationRejected: boolean;
   scanAnswer: unknown;
+  movedElsewhere: boolean;
+  movedUnderWrites: number;
   returnedContext: unknown;
   calls: Call[];
   writes: object[];
@@ -151,12 +158,28 @@ const requestFields = {
   payload: fc.constantFrom(...payloads),
   variant: fc.integer({ min: 0, max: 2 }),
 } as const;
+const faults = fc.constantFrom<NonNullable<Request["fault"]>>(
+  "insert",
+  "read",
+  "update",
+  "reread",
+);
+const rivals = fc.record(
+  {
+    refusals: fc.integer({ min: 1, max: 4 }),
+    parks: fc.boolean(),
+    under: fc.array(fc.constantFrom<Under>("refuse", "park"), {
+      minLength: 1,
+      maxLength: 6,
+    }),
+  },
+  { requiredKeys: ["refusals", "parks"] },
+);
 const requests: fc.Arbitrary<Request> = fc.oneof(
   fc.record(requestFields),
-  fc.record({
-    ...requestFields,
-    fault: fc.constantFrom("insert", "read", "update", "reread"),
-  }),
+  fc.record({ ...requestFields, fault: faults }),
+  fc.record({ ...requestFields, rival: rivals }),
+  fc.record({ ...requestFields, fault: faults, rival: rivals }),
 );
 const scans: fc.Arbitrary<Scan> = fc.record({
   when: fc.constantFrom("current", "due"),
@@ -194,6 +217,16 @@ const mainHistory = (base: History): History => {
     scan(1),
   ];
 };
+const MOVED_DURING_SEND = "row moved by another writer during a send";
+const SECOND_WRITER = "another writer moves the row during a send";
+const MOVED_UNDER_WRITES =
+  "row moved by another writer under five successive outcome writes";
+const SECOND_WRITER_UNDER_WRITES =
+  "another writer moves the row under every outcome write";
+const refusedUnder = (writes: number, last?: Under): Under[] => [
+  ...Array.from({ length: writes }, (): Under => "refuse"),
+  ...(last ? [last] : []),
+];
 const declared = [
   "repeated key",
   "same key across tenants",
@@ -211,6 +244,44 @@ const dispatchHistories = {
     ...declared,
     "prohibited duplicate after delivery",
     "storage failure",
+    MOVED_DURING_SEND,
+    MOVED_UNDER_WRITES,
+  ],
+  fixed: [
+    {
+      name: "accepted send on a dead-lettered key",
+      history: [
+        request(0, 0, "refuse"),
+        scan(1),
+        request(0, 0, "accept", "empty"),
+      ],
+    },
+    {
+      name: "refused send on a dead-lettered key",
+      history: [
+        request(0, 0, "refuse"),
+        scan(1),
+        request(0, 0, "refuse", "empty"),
+      ],
+    },
+    {
+      name: "refused send whose row is refused again under each of its writes",
+      history: [
+        {
+          ...request(0, 0, "refuse"),
+          rival: { refusals: 1, parks: false, under: refusedUnder(5) },
+        },
+      ],
+    },
+    {
+      name: "accepted send whose row is refused again under each of its writes",
+      history: [
+        {
+          ...request(0, 0, "accept"),
+          rival: { refusals: 1, parks: false, under: refusedUnder(6) },
+        },
+      ],
+    },
   ],
   constructed: [
     {
@@ -230,6 +301,48 @@ const dispatchHistories = {
       ],
     },
     {
+      name: SECOND_WRITER,
+      enters: [MOVED_DURING_SEND],
+      build: (base: History): History => [
+        { ...request(0, 0, "accept"), rival: { refusals: 2, parks: false } },
+        { ...request(0, 1, "refuse"), rival: { refusals: 1, parks: false } },
+        {
+          ...request(1, 0, "accept", "empty"),
+          rival: { refusals: 4, parks: true },
+        },
+        { ...request(1, 1, "throw"), rival: { refusals: 3, parks: false } },
+        ...base.slice(0, 2),
+      ],
+    },
+    {
+      name: SECOND_WRITER_UNDER_WRITES,
+      enters: [MOVED_UNDER_WRITES],
+      build: (base: History): History => [
+        {
+          ...request(0, 0, "accept"),
+          rival: { refusals: 1, parks: false, under: refusedUnder(6) },
+        },
+        {
+          ...request(0, 1, "refuse"),
+          rival: { refusals: 1, parks: false, under: refusedUnder(5) },
+        },
+        {
+          ...request(1, 0, "accept", "empty"),
+          rival: { refusals: 2, parks: false, under: refusedUnder(5, "park") },
+        },
+        {
+          ...request(1, 1, "refuse"),
+          rival: { refusals: 1, parks: false, under: refusedUnder(4, "park") },
+        },
+        {
+          ...request(1, 2, "accept"),
+          rival: { refusals: 1, parks: false, under: refusedUnder(1, "park") },
+        },
+        scan(),
+        ...base.slice(0, 2),
+      ],
+    },
+    {
       name: "unavailable storage",
       enters: ["storage failure"],
       build: (base: History): History => [
@@ -238,6 +351,12 @@ const dispatchHistories = {
         { ...request(0, 1), fault: "read" },
         { ...request(1, 0), fault: "update" },
         scan(1),
+        {
+          ...request(1, 2, "refuse"),
+          fault: "reread",
+          rival: { refusals: 1, parks: false },
+        },
+        { ...request(0, 1, "refuse"), fault: "reread" },
         { ...request(0, 1), fault: "reread" },
         ...base.slice(0, 2),
       ],
@@ -265,11 +384,21 @@ function requestInput(command: Request): FixtureInput {
         active: true,
         origin: "manual",
         page: null,
+        retryKind: "route",
+        requestedBy: "staff-" + command.variant,
+        resumedByRouteId: "route-" + command.variant,
       };
       break;
     case "signedAttachment":
       context = {
         attachmentUrl: "https://example.invalid/file?X-Amz-Signature=" + marker,
+      };
+      break;
+    case "signedUrl":
+    case "presignedLink":
+    case "signedDownloadUrl":
+      context = {
+        [payload]: "https://example.invalid/file?X-Amz-Signature=" + marker,
       };
       break;
     case "paymentInternals":
@@ -356,7 +485,10 @@ async function runDispatch(
           : null;
       table.fault = command.fault === "reread" ? undefined : command.fault;
       table.failureOperation = null;
+      table.underUpdate = null;
       const calls: Call[] = [];
+      let movedElsewhere = false;
+      let movedUnderWrites = 0;
       const injected = new Error("scripted transport exception");
       const dispatcher = async (
         input: WorkflowDispatchInput,
@@ -381,6 +513,26 @@ async function runDispatch(
               [row.tenant_id, row.subject_type, row.subject_id].join("/"),
             ),
         });
+        if (command.kind === "request" && command.rival && row) {
+          movedElsewhere = table.refusedElsewhere(
+            row.id,
+            command.rival.refusals,
+            command.rival.parks,
+          );
+          const under = [...(command.rival.under ?? [])];
+          table.underUpdate = () => {
+            const move = under.shift();
+            if (
+              move &&
+              table.refusedElsewhere(
+                row.id,
+                move === "park" ? 0 : 1,
+                move === "park",
+              )
+            )
+              movedUnderWrites += 1;
+          };
+        }
         if (command.send === "throw") throw injected;
         return {
           dispatched: command.send === "accept",
@@ -471,6 +623,8 @@ async function runDispatch(
         thrown,
         validationRejected,
         scanAnswer,
+        movedElsewhere,
+        movedUnderWrites,
         returnedContext,
         rows: structuredClone(table.rows),
         writes: table.writes.splice(0),
@@ -505,6 +659,8 @@ function dispatchStates(plan: History, trace: Trace) {
   for (const [i, step] of steps.entries()) {
     const cmd = plan[i]!;
     if (step.storageFailed) states.add("storage failure");
+    if (step.movedElsewhere) states.add(MOVED_DURING_SEND);
+    if (step.movedUnderWrites >= 5) states.add(MOVED_UNDER_WRITES);
     if (cmd.kind === "request") {
       const key = commandKey(cmd);
       if (
@@ -957,7 +1113,6 @@ function checkReceipt(plan: History, trace: Trace, outcomes: Send[]) {
     for (const call of step.calls) {
       const id = call.input.envelope.dispatchRequestId;
       const row = step.rows.find((item) => item.id === id);
-      const prior = steps[i - 1]?.rows.find((item) => item.id === id);
       if (!row)
         return violation("history", "handoff lost its durable row", law);
       if (step.storageFailed && !signaled(step))
@@ -986,22 +1141,6 @@ function checkReceipt(plan: History, trace: Trace, outcomes: Send[]) {
           return violation(
             "history",
             "unaccepted send reported as delivered",
-            law,
-          );
-        continue;
-      }
-      if (
-        cmd.kind === "request" &&
-        prior?.status === "dead_letter" &&
-        rowKey(prior) === commandKey(cmd) &&
-        row.status === "dead_letter"
-      ) {
-        const changed = differs("history", law, row, prior);
-        if (changed) return changed;
-        if (step.answer?.outcome === "dispatched")
-          return violation(
-            "history",
-            "caller reported a receipt absent from the ledger",
             law,
           );
         continue;
@@ -1091,6 +1230,7 @@ type Recovery = {
   first: Send | "disabled";
   second: Send | "disabled";
   scenario?: "neighbors" | "storage";
+  rival?: number;
   scans: Scan[];
 };
 const recoveryCases: fc.Arbitrary<Recovery> = fc.record(
@@ -1099,6 +1239,7 @@ const recoveryCases: fc.Arbitrary<Recovery> = fc.record(
     second: fc.constantFrom("accept", "refuse", "throw", "disabled"),
     scans: fc.array(scans, { minLength: 1, maxLength: 8 }),
     scenario: fc.constantFrom("neighbors", "storage"),
+    rival: fc.integer({ min: 1, max: 3 }),
   },
   { requiredKeys: ["first", "second", "scans"] },
 );
@@ -1122,13 +1263,20 @@ function resolveRecovery(history: Recovery): History {
           ]
         : [];
   return [
-    initial(0, history.first),
+    {
+      ...initial(0, history.first),
+      ...(history.rival !== undefined && {
+        rival: { refusals: history.rival, parks: false },
+      }),
+    },
     initial(1, history.second),
     ...extra,
     ...history.scans,
   ];
 }
 
+const TWO_WRITERS_EXHAUST = "refusals from two writers exhaust the budget";
+const SECOND_WRITER_BUDGET = "a second writer's refusals count";
 const recoveryEdges = [
   "claimed elsewhere",
   "recovered after refusal",
@@ -1147,8 +1295,19 @@ const recoveryHistories = {
     "different subject available",
     "recovery threw",
     "storage failure",
+    TWO_WRITERS_EXHAUST,
   ],
   constructed: [
+    {
+      name: SECOND_WRITER_BUDGET,
+      enters: [TWO_WRITERS_EXHAUST],
+      build: (base: Recovery): Recovery => ({
+        first: "refuse",
+        second: "accept",
+        rival: 2,
+        scans: [scan(3), ...base.scans.slice(0, 2)],
+      }),
+    },
     {
       name: "claims and the last attempt",
       enters: recoveryEdges,
@@ -1251,8 +1410,15 @@ function recoveryStates(plan: History, trace: Trace) {
         !call &&
         (row.status === "failed" || row.status === "pending") &&
         step.rows.some((r) => r.id === row.id && r.status === "dead_letter")
-      )
+      ) {
         states.add("attempt budget exhausted");
+        if (
+          origin?.kind === "request" &&
+          origin.rival &&
+          row.dispatch_attempts - origin.rival.refusals < cmd.budget
+        )
+          states.add(TWO_WRITERS_EXHAUST);
+      }
     }
   }
   return states;
@@ -1274,7 +1440,9 @@ function recoveryObligations(plan: History, trace: Trace) {
       if (!cmd.storedOnly && cmd.send === "accept") delivered.add(key);
       else
         outstanding.set(key, {
-          attempts: !cmd.storedOnly && cmd.send === "refuse" ? 1 : 0,
+          attempts: cmd.storedOnly
+            ? 0
+            : (cmd.send === "refuse" ? 1 : 0) + (cmd.rival?.refusals ?? 0),
           tenant: cmd.tenant,
           subject: cmd.key,
         });
@@ -1534,10 +1702,10 @@ oracleProperty({
   id: "workflow.ledger.records-acceptance",
   law: {
     statement:
-      "For every accepted handoff, a successful receipt write records delivery and the event IDs returned by the executor. A refusal cannot record delivery. A failed receipt write surfaces an error. Any reported result must agree with its durable record.",
+      "For every accepted handoff, the row records delivery and the event IDs returned by the executor, including when another writer recorded refusals on the row or parked it while the send was in flight or under the writes that record its outcome. A refusal cannot record delivery. A failed receipt write surfaces an error. Any reported result must agree with its durable record.",
     authority: [OUTCOME, RECORD, DEDUPE].join("\n"),
     limits:
-      "For an immediate send on a previously dead-lettered row, #2979 permits the unchanged row and a non-success report until receipt recording is fixed. Resend eligibility is open (#2980). Exact return fields and diagnostic wording are unspecified. Malformed single-row responses are outside the driver." +
+      "Whether a dead-lettered key may be sent again is open (#2980); when it is sent and accepted, the row records it. A refused or thrown send on such a row has no prescribed record. Exact return fields and diagnostic wording are unspecified. Malformed single-row responses are outside the driver. Two interleavings are simulated: another writer records refusals on the row, and may park it, while a send is in flight, and again under each of the outcome writes that follow. A writer that delivers, claims or releases the row between those writes is outside and held by example tests. The attempt count stored with a delivery is unspecified." +
       SIMULATION,
   },
   owns: [
@@ -1608,6 +1776,29 @@ oracleProperty({
       history: { constructed: "handoffs across two tenants" },
       corrupt: changeTrace((steps) => {
         steps[0]!.answer = { outcome: "already_dispatched", error: null };
+      }),
+    },
+    {
+      name: "lose an acceptance that arrived after another writer's refusals",
+      law: "recorded acceptance",
+      history: { constructed: SECOND_WRITER },
+      corrupt: changeTrace((steps) => {
+        const row = steps[0]!.rows[0]!;
+        row.status = "failed";
+        row.event_ids = [];
+        steps[0]!.answer = { outcome: "failed", error: "executor refused" };
+      }),
+    },
+    {
+      name: "return a status the row does not hold after another writer moved it under every write",
+      law: "recorded acceptance",
+      history: { constructed: SECOND_WRITER_UNDER_WRITES },
+      corrupt: changeTrace((steps) => {
+        const step = steps[1]!;
+        step.answer = {
+          ...(step.answer ?? { error: null }),
+          status: "pending",
+        };
       }),
     },
     {
@@ -1694,7 +1885,7 @@ oracleProperty({
       ENVELOPE + '"the rejection is observable in tests and error reporting"',
     ].join("\n"),
     limits:
-      "Signed URLs in otherwise admissible scalar context bypass validation (#2998). The validator observes key families, size and structure: the meaning of an opaque scalar under a neutral key (including a secret, payment detail, email body, rendered text or encoded bytes) is indistinguishable from routing text. A small flat full record or CRM projection with neutral scalar keys has no record-type discriminator here. Already-delivered duplicates can suppress the rejection diagnostic (#3001). Storage and future dispatch of sanitized intent are undecided (#2999)." +
+      "The validator observes key families, size and structure: the meaning of an opaque scalar under a neutral key (including a signed URL, a secret, payment detail, email body, rendered text or encoded bytes) is indistinguishable from routing text; #2998 asks whether values are inspected. A key that names a signed URL is generated in three spellings (signedUrl, presignedLink and signedDownloadUrl) and must be rejected. Which further spellings name one is the validator's own rule, held by its example tests. A small flat full record or CRM projection with neutral scalar keys has no record-type discriminator here. Already-delivered duplicates can suppress the rejection diagnostic (#3001). Storage and future dispatch of sanitized intent are undecided (#2999)." +
       SIMULATION,
   },
   owns: [
@@ -1795,7 +1986,7 @@ oracleProperty({
   id: "workflow.ledger.recovers-eligible-requests",
   law: {
     statement:
-      "For every due outstanding money-area handoff, recovery retries under its tenant and subject claim, including pending work after interruption or disabled dispatch. It releases acquired claims after acceptance, refusal or exception and skips delivered, future, held or exhausted work.",
+      "For every due outstanding money-area handoff, recovery retries under its tenant and subject claim, including pending work after interruption or disabled dispatch. It releases acquired claims after acceptance, refusal or exception and skips delivered, future, held or exhausted work. Refusals another writer records on a request during a send count toward its budget.",
     authority: [
       REPAIR,
       RESUME,
@@ -1806,7 +1997,7 @@ oracleProperty({
       BOUNDED,
     ].join("\n"),
     limits:
-      "The caller supplies a budget and sufficient batch capacity. An exhausted, externally held row may dead-letter now or after release. The law leaves backoff, scan order and counters, continuation after a thrown send, business effects and notifications open. Storage errors may surface in any form. Malformed claim RPC responses outside the SQL success/ID pairing are excluded." +
+      "The caller supplies a budget and sufficient batch capacity. An exhausted, externally held row may dead-letter now or after release. The law leaves backoff, scan order and counters, continuation after a thrown send, business effects and notifications open. Storage errors may surface in any form. Malformed claim RPC responses outside the SQL success/ID pairing are excluded. One interleaving is simulated: another writer records refusals on a request while its send is in flight. Other races are outside." +
       SIMULATION,
   },
   owns: [
@@ -1826,6 +2017,16 @@ oracleProperty({
       history: { constructed: "claims and the last attempt" },
       corrupt: changeTrace((steps) => {
         steps[4]!.calls.push(steps[2]!.calls[0]!);
+      }),
+    },
+    {
+      name: "forget the refusals another writer recorded",
+      law: "claimed bounded recovery",
+      history: { constructed: SECOND_WRITER_BUDGET },
+      corrupt: changeTrace((steps) => {
+        steps[2]!.rows.find((row) => row.status === "dead_letter")!.status =
+          "failed";
+        steps[2]!.calls.push({ ...steps[0]!.calls[0]!, claimed: true });
       }),
     },
     {

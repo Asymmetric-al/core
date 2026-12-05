@@ -1,6 +1,7 @@
 import { loadStagedGiftById } from "./staged-gifts";
 import { UNPOSTED_LINE_BASED_RECEIPT_REASON } from "../admin/contribution-operations/catalog";
 import {
+  contributionAdjustmentRecordedBy,
   deriveEffectiveContribution,
   mapContributionAdjustmentRow,
   type ContributionAdjustmentRecord,
@@ -332,7 +333,7 @@ function correctedAt(gift: ReceiptGift, at: Date | null) {
     },
     adjustments: (gift.corrections ?? []).filter(
       (correction) =>
-        at === null || new Date(correction.createdAt).getTime() <= at.getTime(),
+        at === null || contributionAdjustmentRecordedBy(correction, at),
     ),
   }).effective;
 }
@@ -345,7 +346,7 @@ async function loadReceiptGift(input: {
   const gift = await loadStagedGiftById(input);
   const { data, error } = await input.supabaseAdmin
     .from("contribution_adjustments")
-    .select("status, effective_values, created_at")
+    .select("id, status, effective_values, created_at")
     .eq("tenant_id", gift.tenantId)
     .eq("donation_id", gift.donationId)
     .eq("status", "applied")

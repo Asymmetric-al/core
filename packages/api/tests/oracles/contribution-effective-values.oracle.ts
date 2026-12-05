@@ -2,6 +2,7 @@ import {
   differs,
   oracleProperty,
   pass,
+  violation,
   type Observation,
 } from "@tanstack/oracles";
 import fc from "fast-check";
@@ -116,10 +117,10 @@ function correctionsOf(
   statuses: ReadonlyArray<Status>,
   lines: fc.Arbitrary<Array<Line> | undefined>,
 ): fc.Arbitrary<Array<Correction>> {
-  return fc.uniqueArray(
+  return fc.array(
     fc.record({
-      at: fc.integer({ min: 0, max: LAST_MILLISECOND }),
-      micro: fc.constant(0),
+      at: fc.oneof(fc.constant(0), fc.nat({ max: LAST_MILLISECOND })),
+      micro: fc.oneof(fc.nat({ max: 1 }), fc.nat({ max: 999 })),
       readKey: fc.nat({ max: 99 }),
       status: fc.constantFrom(...statuses),
       adjustmentType: fc.constantFrom(...ADJUSTMENT_TYPES),
@@ -130,7 +131,7 @@ function correctionsOf(
       paymentStatus: fc.option(fc.constantFrom(...PAYMENT_STATUSES), untouched),
       lines,
     }),
-    { selector: (correction) => correction.at, maxLength: 6 },
+    { maxLength: 6 },
   );
 }
 
@@ -157,13 +158,21 @@ const linelessHistories: fc.Arbitrary<History> = fc.record({
 const pad = (value: number, width: number) =>
   String(value).padStart(width, "0");
 
-function instantText(micros: number): string {
-  const day = Math.floor(micros / MICROS_PER_DAY);
-  const inDay = micros % MICROS_PER_DAY;
+function instantText(
+  micros: number,
+  compact: boolean,
+  offsetHours: number,
+): string {
+  const wall = micros + offsetHours * 3_600_000_000;
+  const day = Math.floor(wall / MICROS_PER_DAY);
+  const inDay = wall % MICROS_PER_DAY;
   const hours = Math.floor(inDay / 3_600_000_000);
   const minutes = Math.floor(inDay / 60_000_000) % 60;
   const seconds = Math.floor(inDay / 1_000_000) % 60;
-  return `2026-12-${pad(day + 1, 2)}T${pad(hours, 2)}:${pad(minutes, 2)}:${pad(seconds, 2)}.${pad(inDay % 1_000_000, 6)}Z`;
+  const fraction = pad(inDay % 1_000_000, 6);
+  const digits = compact ? fraction.replace(/0+$/, "") : fraction;
+  const zone = offsetHours === 0 ? "Z" : `+${pad(offsetHours, 2)}:00`;
+  return `2026-12-${pad(day + 1, 2)}T${pad(hours, 2)}:${pad(minutes, 2)}:${pad(seconds, 2)}${digits && `.${digits}`}${zone}`;
 }
 
 const microsOf = (entry: Entry) => entry.at * 1000 + entry.micro;
@@ -191,7 +200,11 @@ function adjustmentRecord(entry: Entry): ContributionAdjustmentRecord {
     reason: "staff correction",
     actorProfileId: "staff-1",
     sourceSurface: entry.sourceSurface,
-    createdAt: instantText(microsOf(entry)),
+    createdAt: instantText(
+      microsOf(entry),
+      entry.readKey % 2 === 1,
+      entry.readKey % 3 === 0 ? 7 : 0,
+    ),
   };
 }
 
@@ -238,23 +251,6 @@ const replaceAt = (
       : observation,
   );
 
-function latestValue<T>(
-  entries: ReadonlyArray<Entry>,
-  valueOf: (entry: Entry) => T | undefined,
-  original: T,
-): T {
-  let owed = original;
-  let latestAt = -1;
-  for (const entry of entries) {
-    const value = valueOf(entry);
-    if (value !== undefined && entry.at > latestAt) {
-      owed = value;
-      latestAt = entry.at;
-    }
-  }
-  return owed;
-}
-
 const SCALAR_FIELDS = [
   "amountCents",
   "fundId",
@@ -264,29 +260,39 @@ const SCALAR_FIELDS = [
 
 type ScalarField = (typeof SCALAR_FIELDS)[number];
 
-function owedEffective(plan: Plan): OriginalContributionValues {
-  return {
-    amountCents: latestValue(
-      plan.entries,
-      (entry) => entry.amountCents,
-      plan.original.amountCents,
-    ),
-    fundId: latestValue(
-      plan.entries,
-      (entry) => entry.fundId,
-      plan.original.fundId,
-    ),
-    missionaryId: latestValue(
-      plan.entries,
-      (entry) => entry.missionaryId,
-      plan.original.missionaryId,
-    ),
-    paymentStatus: latestValue(
-      plan.entries,
-      (entry) => entry.paymentStatus,
-      plan.original.paymentStatus,
-    ),
-  };
+function latestSuppliers(plan: Plan, field: ScalarField) {
+  const suppliers = plan.entries.filter((entry) => entry[field] !== undefined);
+  const latest = Math.max(...suppliers.map(microsOf));
+  return suppliers.filter((entry) => microsOf(entry) === latest);
+}
+
+function owedEffective(plan: Plan): Array<OriginalContributionValues> {
+  let allowed = [plan.original];
+  for (const field of SCALAR_FIELDS) {
+    const suppliers = latestSuppliers(plan, field);
+    if (suppliers.length === 0) continue;
+    const values = new Set(suppliers.map((entry) => entry[field]));
+    allowed = allowed.flatMap((candidate) =>
+      [...values].map((value) => ({ ...candidate, [field]: value })),
+    );
+  }
+  return allowed;
+}
+
+function checkAllowed(
+  checkpoint: string,
+  law: string,
+  observed: unknown,
+  allowed: ReadonlyArray<unknown>,
+) {
+  return allowed.some(
+    (candidate) => !differs(checkpoint, law, observed, candidate),
+  )
+    ? pass
+    : violation(checkpoint, "the observation is outside the allowed set", law, {
+        actual: observed,
+        expected: allowed,
+      });
 }
 
 const touches = (entry: Entry, field: ScalarField) =>
@@ -374,33 +380,86 @@ const CORRECTED_TO_ZERO = "a correction to zero cents";
 const LEFT_ALONE_BY_LATER =
   "a later correction that leaves an earlier corrected field alone";
 
+const SAME_MILLISECOND = "competing amounts a microsecond apart";
+const SAME_INSTANT = "competing amounts at the same instant";
+const THREE_AT_ONE_INSTANT = "three competing amounts at the same instant";
+const THREE_WRITTEN_ALIKE =
+  "three competing amounts at one instant, written alike";
+
+function precisionStates(plan: Plan): Array<string> {
+  const states = new Set<string>();
+  for (const [index, entry] of plan.entries.entries()) {
+    if (entry.status !== "applied" || entry.amountCents === undefined) continue;
+    for (const other of plan.entries.slice(index + 1)) {
+      if (
+        other.status === "applied" &&
+        other.amountCents !== undefined &&
+        other.amountCents !== entry.amountCents &&
+        other.at === entry.at
+      ) {
+        if (other.micro === entry.micro) states.add(SAME_INSTANT);
+        if (Math.abs(other.micro - entry.micro) === 1)
+          states.add(SAME_MILLISECOND);
+      }
+    }
+  }
+  return [...states];
+}
+
+const precisionHistories = [
+  {
+    name: SAME_MILLISECOND,
+    enters: [SAME_MILLISECOND],
+    build: (generated: History): History => ({
+      original: generated.original,
+      corrections: [
+        { ...blank(0, 0), micro: 1, amountCents: 0 },
+        { ...blank(0, 1), amountCents: 1 },
+      ],
+    }),
+  },
+  {
+    name: SAME_INSTANT,
+    enters: [SAME_INSTANT],
+    build: (generated: History): History => ({
+      original: generated.original,
+      corrections: [
+        { ...blank(0, 0), amountCents: 0 },
+        { ...blank(0, 0), amountCents: 1 },
+      ],
+    }),
+  },
+];
+
 function foldStates(
   plan: Plan,
   _trace: ReadonlyArray<Observation>,
-  owed: OriginalContributionValues,
+  owed: Array<OriginalContributionValues>,
 ): Array<string> {
-  const latestAt = Math.max(-1, ...plan.entries.map((entry) => entry.at));
+  const latestAt = Math.max(-1, ...plan.entries.map(microsOf));
   const laterReadFirst = SCALAR_FIELDS.some((field) => {
     const read = plan.readOrder.filter((entry) => touches(entry, field));
     return read.some((entry, position) =>
-      read.slice(position + 1).some((after) => after.at < entry.at),
+      read
+        .slice(position + 1)
+        .some((after) => microsOf(after) < microsOf(entry)),
     );
   });
   const leftAlone = SCALAR_FIELDS.some((field) => {
-    const supplier = latestValue<Entry | null>(
-      plan.entries,
-      (entry) => (touches(entry, field) ? entry : undefined),
-      null,
+    return latestSuppliers(plan, field).some(
+      (entry) => microsOf(entry) < latestAt,
     );
-    return supplier !== null && supplier.at < latestAt;
   });
   return [
     ...(plan.entries.length === 0 ? [NO_CORRECTIONS] : []),
+    ...precisionStates(plan),
     ...(laterReadFirst ? [LATER_READ_FIRST] : []),
-    ...(owed.fundId === null && plan.original.fundId !== null
+    ...(owed.every((values) => values.fundId === null) &&
+    plan.original.fundId !== null
       ? [CLEARED_TO_NULL]
       : []),
-    ...(owed.amountCents === 0 && plan.original.amountCents !== 0
+    ...(owed.every((values) => values.amountCents === 0) &&
+    plan.original.amountCents !== 0
       ? [CORRECTED_TO_ZERO]
       : []),
     ...(leftAlone ? [LEFT_ALONE_BY_LATER] : []),
@@ -419,17 +478,20 @@ const readEffectiveValues = (
 const checkEffectiveValues = (
   _plan: Plan,
   trace: ReadonlyArray<Observation>,
-  owed: OriginalContributionValues,
+  owed: Array<OriginalContributionValues>,
 ) =>
-  differs("effective", "latest correction", seenAt(trace, "effective"), {
-    value: owed,
-  }) ?? pass;
+  checkAllowed(
+    "effective",
+    "latest correction",
+    seenAt(trace, "effective"),
+    owed.map((value) => ({ value })),
+  );
 
 oracleProperty({
   id: "contribution.effective.latest-correction-wins",
   law: {
     statement:
-      "For every gift and every list of applied corrections with distinct creation times at least one millisecond apart, supplied in any order from any correction action or source surface, each of the amount, fund, missionary and payment status in effect is the value set by the correction created latest among those that set it, and the original value when none sets it.",
+      "For every gift and every list of applied corrections supplied in any order from any correction action or source surface, each of the amount, fund, missionary and payment status in effect is one of the values supplied at the latest creation instant for that field, and the original value when none sets it.",
     authority: [
       'openspec/contracts/contribution-operations.md#contract-72571c0077f0d8d5eb90 :: "they MUST call the same backend contribution action layer and return the same canonical contribution truth after mutation."',
       'docs/features/mission-control/contribution-detail/docs/adr/0004-adjustment-records-for-corrections.md :: "Corrections use the canonical append-only contribution ledger"',
@@ -437,9 +499,11 @@ oracleProperty({
       'openspec/specs/contribution-operations/spec.md § Contribution Corrections Preserve Money And Identity Truth :: "related donor-visible and staff-visible read models derive from the same corrected contribution truth"',
     ].join("\n"),
     limits:
-      "Creation times are distinct and at least one millisecond apart. The fold compares creation times as Date values, which keep milliseconds, and does not break equal instants by id, while the receipt reader orders by creation time at full precision and then id; corrections less than a millisecond apart are a known finding, repaired with its law in a later change. Only applied corrections are generated: no accepted text says what a reversed correction contributes. This law checks scalar values. The allocation law covers the unambiguous designation sets.",
+      "Histories use finite database timestamps at microsecond precision and distinct record IDs. Equally recent suppliers may contribute any of their supplied values for that field. Only applied corrections are generated: no accepted text says what a reversed correction contributes. This law checks scalar values. The allocation law covers the unambiguous designation sets.",
   },
   owns: [
+    "src/admin/contribution-shared/effective-values.ts#creationTime",
+    "src/admin/contribution-shared/effective-values.ts#orderContributionAdjustments",
     "src/admin/contribution-shared/effective-values.ts#deriveEffectiveContribution",
   ],
   histories: {
@@ -450,11 +514,14 @@ oracleProperty({
     states: [
       NO_CORRECTIONS,
       LATER_READ_FIRST,
+      SAME_MILLISECOND,
+      SAME_INSTANT,
       CLEARED_TO_NULL,
       CORRECTED_TO_ZERO,
       LEFT_ALONE_BY_LATER,
     ],
     constructed: [
+      ...precisionHistories,
       {
         name: NO_CORRECTIONS,
         enters: [NO_CORRECTIONS],
@@ -525,13 +592,31 @@ oracleProperty({
   check: checkEffectiveValues,
   calibrations: [
     {
+      name: "a fold that loses a microsecond",
+      law: "latest correction",
+      history: { constructed: SAME_MILLISECOND },
+      corrupt: (trace, plan) =>
+        replaceAt(trace, "effective", {
+          value: { ...plan.original, amountCents: 1 },
+        }),
+    },
+    {
+      name: "a tie returns an amount neither correction supplied",
+      law: "latest correction",
+      history: { constructed: SAME_INSTANT },
+      corrupt: (trace, plan) =>
+        replaceAt(trace, "effective", {
+          value: { ...plan.original, amountCents: 2 },
+        }),
+    },
+    {
       name: "a fold that keeps the last correction read",
       law: "latest correction",
       history: { constructed: LATER_READ_FIRST },
       corrupt: (trace, plan) =>
         replaceAt(trace, "effective", {
           value: {
-            ...owedEffective(plan),
+            ...owedEffective(plan)[0],
             amountCents: 2000 + (plan.original.amountCents % 1000),
           },
         }),
@@ -542,7 +627,7 @@ oracleProperty({
       history: { constructed: CLEARED_TO_NULL },
       corrupt: (trace, plan) =>
         replaceAt(trace, "effective", {
-          value: { ...owedEffective(plan), fundId: "fund-schools" },
+          value: { ...owedEffective(plan)[0], fundId: "fund-schools" },
         }),
     },
     {
@@ -551,7 +636,7 @@ oracleProperty({
       history: { constructed: LEFT_ALONE_BY_LATER },
       corrupt: (trace, plan) =>
         replaceAt(trace, "effective", {
-          value: { ...owedEffective(plan), missionaryId: "missionary-a" },
+          value: { ...owedEffective(plan)[0], missionaryId: "missionary-a" },
         }),
     },
   ],
@@ -640,7 +725,7 @@ oracleProperty({
       'openspec/specs/contribution-operations/spec.md § Contribution Corrections Preserve Money And Identity Truth :: "the platform records a correction rather than silently overwriting money or allocation truth"',
     ].join("\n"),
     limits:
-      "Checks the objects handed to the fold, not any stored row: which rows each reader loads is outside this function. The list handed over must still hold every record, unchanged; the order the fold leaves that list in is not checked, because no accepted text fixes it. Creation times are distinct and at least one millisecond apart, for the reason stated under contribution.effective.latest-correction-wins.",
+      "Checks the objects handed to the fold, not any stored row: which rows each reader loads is outside this function. The list handed over must still hold every record, unchanged; the order the fold leaves that list in is not checked, because no accepted text fixes it.",
   },
   owns: [
     "src/admin/contribution-shared/effective-values.ts#deriveEffectiveContribution",
@@ -753,12 +838,41 @@ oracleProperty({
 const TWO_READ_ORDERS = "two or more corrections read in opposite orders";
 const LINES_CORRECTED_TWICE = "two corrections that both carry lines";
 
+function tiedAmounts(plan: Plan, writtenAlike = false): number {
+  const amounts = new Map<string, Set<number>>();
+  for (const entry of plan.entries) {
+    if (entry.status !== "applied" || entry.amountCents === undefined) continue;
+    const at = [
+      microsOf(entry),
+      ...(writtenAlike ? [entry.readKey % 2, entry.readKey % 3 === 0] : []),
+    ].join("/");
+    amounts.set(at, (amounts.get(at) ?? new Set()).add(entry.amountCents));
+  }
+  return Math.max(0, ...[...amounts.values()].map((tied) => tied.size));
+}
+
+const rotations = (order: ReadonlyArray<Entry>): Array<Array<Entry>> =>
+  order.length === 0
+    ? [[]]
+    : order.map((_entry, start) => [
+        ...order.slice(start),
+        ...order.slice(0, start),
+      ]);
+
+const readOrders = (plan: Plan): Array<Array<Entry>> => [
+  ...rotations(plan.readOrder),
+  ...rotations([...plan.readOrder].reverse()),
+];
+
 const owedOneTruth = (): "the same result in every read order" =>
   "the same result in every read order";
 
 function readOrderStates(plan: Plan): Array<string> {
   return [
+    ...precisionStates(plan),
     ...(plan.entries.length > 1 ? [TWO_READ_ORDERS] : []),
+    ...(tiedAmounts(plan) > 2 ? [THREE_AT_ONE_INSTANT] : []),
+    ...(tiedAmounts(plan, true) > 2 ? [THREE_WRITTEN_ALIKE] : []),
     ...(plan.entries.some((entry) => entry.status === "reversed")
       ? [REVERSED_CORRECTION]
       : []),
@@ -773,24 +887,29 @@ function readOrderResult(plan: Plan, order: Array<Entry>) {
   return { ...result, changedFields: [...result.changedFields].sort() };
 }
 
-const readInTwoOrders = (
+const readInEveryRotation = (
   plan: Plan,
   observe: (checkpoint: string, value: unknown) => void,
 ) =>
-  observe("reads", [
-    outcomeOf(() => readOrderResult(plan, plan.readOrder)),
-    outcomeOf(() => readOrderResult(plan, [...plan.readOrder].reverse())),
-  ]);
+  observe(
+    "reads",
+    readOrders(plan).map((order) =>
+      outcomeOf(() => readOrderResult(plan, order)),
+    ),
+  );
 
 function checkOneTruth(_plan: Plan, trace: ReadonlyArray<Observation>) {
   const reads = seenAt(trace, "reads");
-  const [first, second]: Array<unknown> = Array.isArray(reads) ? reads : [];
+  const [first, ...others]: Array<unknown> = Array.isArray(reads) ? reads : [];
   const returned =
     typeof first === "object" && first !== null && "value" in first;
   const owed = returned ? first : { value: "a returned result" };
+  const compared = others.length === 0 ? [undefined] : others;
   return (
     differs("reads", "read order", first, owed) ??
-    differs("reads", "read order", second, first) ??
+    compared
+      .map((read) => differs("reads", "read order", read, first))
+      .find((difference) => difference !== undefined) ??
     pass
   );
 }
@@ -799,15 +918,17 @@ oracleProperty({
   id: "contribution.effective.read-order-independent",
   law: {
     statement:
-      "For every gift and every list of corrections, applied or reversed, with distinct creation times at least one millisecond apart, effective values, designation lines, the difference flag and the changed-field names with their multiplicities agree whichever order the corrections are read in.",
+      "For every gift and every list of corrections, applied or reversed, effective values, designation lines, the difference flag and the changed-field names with their multiplicities agree whichever order the corrections are read in.",
     authority: [
       'docs/features/mission-control/contribution-detail/docs/adr/0004-adjustment-records-for-corrections.md :: "CRM, Hub, detail and reporting consume the same effective fold"',
       'openspec/specs/contribution-operations/spec.md § Mission Control Contribution Operations Has Gift-First And Donor-First Entry Points :: "they MUST show the same canonical gift truth"',
     ].join("\n"),
     limits:
-      "Creation times are distinct and at least one millisecond apart: two corrections less than a millisecond apart are the known finding stated under contribution.effective.latest-correction-wins. Each history is read in two orders, a generated one and its reverse. The presentation order of changed-field names is free. This relation requires agreement without selecting the monetary effect of a reversed correction or a policy for competing allocation corrections.",
+      "Histories use finite database timestamps and distinct record IDs. Agreement includes corrections within one millisecond and at exactly one instant. Each history is read in a generated order, its reverse and every rotation of both, which for three corrections is every order; longer histories are read in twice their length of orders, not all. The presentation order of changed-field names is free. This relation requires agreement without selecting the monetary effect of a reversed correction or a policy for competing allocation corrections.",
   },
   owns: [
+    "src/admin/contribution-shared/effective-values.ts#creationTime",
+    "src/admin/contribution-shared/effective-values.ts#orderContributionAdjustments",
     "src/admin/contribution-shared/effective-values.ts#deriveEffectiveContribution",
   ],
   histories: {
@@ -825,9 +946,57 @@ oracleProperty({
           ],
         },
       },
+      {
+        name: "two amounts recorded a microsecond apart in one millisecond",
+        history: {
+          original: writerOriginal,
+          corrections: [
+            { ...blank(0, 0), micro: 1, amountCents: 259 },
+            { ...blank(0, 1), amountCents: 311 },
+          ],
+        },
+      },
     ],
-    states: [TWO_READ_ORDERS, REVERSED_CORRECTION, LINES_CORRECTED_TWICE],
+    states: [
+      TWO_READ_ORDERS,
+      REVERSED_CORRECTION,
+      LINES_CORRECTED_TWICE,
+      SAME_MILLISECOND,
+      SAME_INSTANT,
+      THREE_AT_ONE_INSTANT,
+      THREE_WRITTEN_ALIKE,
+    ],
     constructed: [
+      ...precisionHistories,
+      {
+        name: THREE_AT_ONE_INSTANT,
+        enters: [TWO_READ_ORDERS, SAME_INSTANT, THREE_AT_ONE_INSTANT],
+        build: (generated): History => ({
+          original: generated.original,
+          corrections: [
+            { ...blank(0, 1), amountCents: 1 },
+            { ...blank(0, 0), amountCents: 2 },
+            { ...blank(0, 2), amountCents: 3 },
+          ],
+        }),
+      },
+      {
+        name: THREE_WRITTEN_ALIKE,
+        enters: [
+          TWO_READ_ORDERS,
+          SAME_INSTANT,
+          THREE_AT_ONE_INSTANT,
+          THREE_WRITTEN_ALIKE,
+        ],
+        build: (generated): History => ({
+          original: generated.original,
+          corrections: [
+            { ...blank(0, 4), amountCents: 1 },
+            { ...blank(0, 4), amountCents: 2 },
+            { ...blank(0, 4), amountCents: 3 },
+          ],
+        }),
+      },
       {
         name: LINES_CORRECTED_TWICE,
         enters: [TWO_READ_ORDERS, LINES_CORRECTED_TWICE],
@@ -884,9 +1053,78 @@ oracleProperty({
   resolve: planReads,
   model: owedOneTruth,
   reached: readOrderStates,
-  driver: readInTwoOrders,
+  driver: readInEveryRotation,
   check: checkOneTruth,
   calibrations: [
+    {
+      name: "a fold that keeps the middle correction read at a three-way tie",
+      law: "read order",
+      history: { constructed: THREE_AT_ONE_INSTANT },
+      corrupt: (trace, plan) =>
+        replaceAt(
+          trace,
+          "reads",
+          readOrders(plan).map((order) => {
+            const amountCents = order[1]?.amountCents ?? 0;
+            return {
+              value: {
+                effective: { ...plan.original, amountCents },
+                effectiveDesignationLines: null,
+                changedFields:
+                  plan.original.amountCents === amountCents
+                    ? []
+                    : ["amountCents"],
+                materiallyDiffers: plan.original.amountCents !== amountCents,
+              },
+            };
+          }),
+        ),
+    },
+    {
+      name: "a fold that keeps the middle correction read when three tied timestamps are written alike",
+      law: "read order",
+      history: { constructed: THREE_WRITTEN_ALIKE },
+      corrupt: (trace, plan) =>
+        replaceAt(
+          trace,
+          "reads",
+          readOrders(plan).map((order) => {
+            const amountCents = order[1]?.amountCents ?? 0;
+            return {
+              value: {
+                effective: { ...plan.original, amountCents },
+                effectiveDesignationLines: null,
+                changedFields:
+                  plan.original.amountCents === amountCents
+                    ? []
+                    : ["amountCents"],
+                materiallyDiffers: plan.original.amountCents !== amountCents,
+              },
+            };
+          }),
+        ),
+    },
+    {
+      name: "equally recent corrections follow delivery order",
+      law: "read order",
+      history: { constructed: SAME_INSTANT },
+      corrupt: (trace, plan) =>
+        replaceAt(
+          trace,
+          "reads",
+          [0, 1].map((amountCents) => ({
+            value: {
+              effective: { ...plan.original, amountCents },
+              effectiveDesignationLines: null,
+              changedFields:
+                plan.original.amountCents === amountCents
+                  ? []
+                  : ["amountCents"],
+              materiallyDiffers: plan.original.amountCents !== amountCents,
+            },
+          })),
+        ),
+    },
     {
       name: "a fold whose lines follow the read order",
       law: "read order",
@@ -974,7 +1212,7 @@ function hasSplitAndPayment(plan: Plan) {
         .slice(index + 1)
         .some(
           (later) =>
-            later.at > entry.at &&
+            microsOf(later) > microsOf(entry) &&
             later.paymentStatus !== undefined &&
             later.lines === undefined &&
             SCALAR_FIELDS.every(
@@ -1055,14 +1293,14 @@ oracleProperty({
   id: "contribution.effective.single-allocation",
   law: {
     statement:
-      "For every read of applied corrections at least one millisecond apart, staged allocations stand until a correction supplies a designation set. When exactly one correction supplies lines, its complete set remains in effect across all scalar-only corrections.",
+      "For every read of applied corrections, staged allocations stand until a correction supplies a designation set. When exactly one correction supplies lines, its complete set remains in effect across all scalar-only corrections.",
     authority: [
       'openspec/specs/contribution-operations/spec.md § Contribution Corrections Preserve Money And Identity Truth :: "related donor-visible and staff-visible read models derive from the same corrected contribution truth"',
       'docs/features/mission-control/contribution-detail/docs/adr/0008-multiple-designations-first-class-equal.md :: "Contribution detail treats the gift\'s complete designation set as financial truth"',
       'docs/features/mission-control/contribution-detail/docs/adr/0008-multiple-designations-first-class-equal.md :: "Designation corrections operate on the designation/allocation set"',
     ].join("\n"),
     limits:
-      "Applied records only, with distinct creation times at least one millisecond apart. The fold returns null when the staged lines stand. Check zero or one supplied nonempty designation set, including multiplicities, without prescribing its presentation order. Competing line-bearing corrections and explicitly empty arrays have no decided legacy interpretation.",
+      "Applied records only. The fold returns null when the staged lines stand. Check zero or one supplied nonempty designation set, including multiplicities, without prescribing its presentation order. Competing line-bearing corrections and explicitly empty arrays have no decided legacy interpretation.",
   },
   owns: [
     "src/admin/contribution-shared/effective-values.ts#deriveEffectiveContribution",
@@ -1116,27 +1354,40 @@ type Summary = { changed: Array<string>; differs: boolean };
 const RESTATED_VALUE = "a correction that restates the original value";
 const FIELD_CHANGED = "a field whose effective value differs";
 
-function owedSummary(plan: Plan): Summary {
-  const effective = owedEffective(plan);
-  const changed = SCALAR_FIELDS.filter(
-    (field) => effective[field] !== plan.original[field],
+function changedScalars(
+  original: OriginalContributionValues,
+  effective: OriginalContributionValues,
+) {
+  return SCALAR_FIELDS.filter(
+    (field) => effective[field] !== original[field],
   ).sort();
-  return { changed, differs: changed.length > 0 };
+}
+
+function owedSummary(plan: Plan) {
+  return owedEffective(plan).flatMap((effective) => {
+    const changed = changedScalars(plan.original, effective);
+    const summary: Summary = { changed, differs: changed.length > 0 };
+    const allowed = [summary];
+    if (carriesLines(plan) && !summary.differs) {
+      allowed.push({ changed, differs: true });
+    }
+    return allowed;
+  });
 }
 
 function summaryStates(plan: Plan): Array<string> {
-  const effective = owedEffective(plan);
+  const summaries = owedSummary(plan);
   return [
     ...(hasSplitAndPayment(plan) ? [SPLIT_AND_PAYMENT] : []),
     ...(plan.entries.length === 0 ? [NO_CORRECTIONS] : []),
     ...(SCALAR_FIELDS.some(
       (field) =>
         plan.entries.some((entry) => touches(entry, field)) &&
-        effective[field] === plan.original[field],
+        summaries.every(({ changed }) => !changed.includes(field)),
     )
       ? [RESTATED_VALUE]
       : []),
-    ...(SCALAR_FIELDS.some((field) => effective[field] !== plan.original[field])
+    ...(summaries.every(({ changed }) => changed.length > 0)
       ? [FIELD_CHANGED]
       : []),
   ];
@@ -1155,6 +1406,10 @@ const readSummary = (
     "summary",
     outcomeOf(() => {
       const result = fold(plan, plan.readOrder);
+      observe(
+        "changes in returned scalars",
+        changedScalars(plan.original, result.effective),
+      );
       return {
         changed: (carriesLines(plan)
           ? result.changedFields.filter((name) =>
@@ -1168,35 +1423,35 @@ const readSummary = (
   );
 
 function checkSummary(
-  plan: Plan,
+  _plan: Plan,
   trace: ReadonlyArray<Observation>,
-  owed: Summary,
+  owed: ReturnType<typeof owedSummary>,
 ) {
-  const observation = seenAt(trace, "summary");
-  const exact = differs("summary", "before and after", observation, {
-    value: owed,
-  });
-  if (exact && carriesLines(plan) && !owed.differs) {
-    return (
-      differs("summary", "before and after", observation, {
-        value: { ...owed, differs: true },
-      }) ?? pass
-    );
-  }
-  return exact ?? pass;
+  return checkAllowed(
+    "summary",
+    "before and after",
+    {
+      changed: seenAt(trace, "changes in returned scalars"),
+      summary: seenAt(trace, "summary"),
+    },
+    owed.map(({ changed, differs: flag }) => ({
+      changed,
+      summary: { value: { changed, differs: flag } },
+    })),
+  );
 }
 
 oracleProperty({
   id: "contribution.effective.changed-fields-match",
   law: {
     statement:
-      "For every list of applied corrections with distinct creation times at least one millisecond apart, the summary lists each changed scalar exactly once and reports a difference whenever a scalar differs from the original. With no supplied designation lines, it lists only those scalars and reports a difference exactly when one changes.",
+      "For every list of applied corrections, the summary lists each changed scalar exactly once and reports a difference whenever a scalar differs from the original. With no supplied designation lines, it lists only those scalars and reports a difference exactly when one changes.",
     authority: [
       'docs/features/mission-control/contribution-detail/docs/adr/0004-adjustment-records-for-corrections.md :: "expose original versus effective values when useful"',
       'openspec/specs/contribution-operations/spec.md § Contribution Corrections Preserve Money And Identity Truth :: "the original gift remains explainable through before/after summary"',
     ].join("\n"),
     limits:
-      "The fold cannot compare supplied lines with the staged allocation. The line label and the difference flag for a line-only change are open. Field-name order is free. Creation times are distinct and at least one millisecond apart, for the reason stated under contribution.effective.latest-correction-wins.",
+      "The fold cannot compare supplied lines with the staged allocation. The line label and the difference flag for a line-only change are open. Field-name order is free.",
   },
   owns: [
     "src/admin/contribution-shared/effective-values.ts#deriveEffectiveContribution",
