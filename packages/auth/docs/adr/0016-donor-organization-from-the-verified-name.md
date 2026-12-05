@@ -263,6 +263,15 @@ organizations (the interim single-organization fallback until WP3).
      `referrer-policy: no-referrer` meet `apps/donor/next.config.ts`'s
      headers (locally `next start` applies the proxy's last), and the footer
      click across two HTTPS origins.
+   - **Note, 2026-12-05 (AL-2680, WP7 piece 4c): decision 7 is superseded.**
+     Since AL-2671 N5 part 2 pull request 1, an organization's name serves
+     only its public website: `/register`, `/forgot-password`,
+     `/auth/callback` and `/donor-dashboard` are refused there before any
+     lookup, so no request reaches this redirect. Its code is deleted:
+     `apps/donor/lib/home-redirect.ts`, `packages/auth/home-name.ts`
+     (`@asym/auth/home-name`), `DONOR_HOME_REDIRECT_ROOTS` and
+     `isHomeRedirectPath`, with their tests. `public.resolve_home_host` stays,
+     because the checkout page reads it. The text above stays as the record.
 
 ## Owned elsewhere
 

@@ -13,40 +13,40 @@ section 6 the second, section 7 the third.
 
 ## 2. Tooling
 
-- [ ] 2.1 Add the three exact pins and the lockfile entries; verify with `bun run verify:bun-lock-drift` and `bun run verify:workspace-contract`.
-- [ ] 2.2 Add `vitest.oracle.shared.mts`, the `packages/api` and `packages/auth` oracle configurations and the `.oracle-gaps-*` ignore entries; verify that the unit run lists no oracle file and that each oracle configuration lists only oracle files.
-- [ ] 2.3 Write failing unit tests for the gap gate, one per condition of design D7, from recorded `results.json` shapes, including an omitted source, a skipped baseline test, a nondeterministic test and a listed survivor that became a crash; verify they fail before the gate exists.
-- [ ] 2.4 Implement `scripts/oracles/gaps.mjs`; verify its unit tests pass and that it fails on a real run with an unlisted gap.
-- [ ] 2.5 Write failing unit tests for the structure check (missing path, proposed-only path, missing heading, unbound contract section, ADR not accepted, owner decision with no record, quote not found, quote found across a re-wrapped and emphasized clause, missing companion, companion that omits a named part, bad ledger entry) and verify they fail before the check exists.
-- [ ] 2.6 Implement `scripts/oracles/verify.mjs` with `--list` and the changed-source lines for a diff; verify its unit tests pass.
-- [ ] 2.7 Implement `scripts/oracles/run.mjs` (fixed seed, `--explore`, workspace filter, Core replay line); verify by unit tests of its invocation and by two runs printing the same seed.
-- [ ] 2.8 Make a law fail on purpose in a scratch copy and run the printed Core replay line; verify it reproduces the same failure, then discard the copy.
-- [ ] 2.9 Add the root scripts `test:oracles`, `oracles:gaps` and `verify:oracles`; verify each runs from the root.
-- [ ] 2.10 Add the narrowed lint preset to the shared ESLint base and the suppression guard; verify a planted raw `fc.assert` in an oracle file fails lint and that the three existing files named `oracle` lint as before.
-- [ ] 2.11 Teach `scripts/verify/tests-naming-changes.mjs` that an oracle file naming a changed file is printed with its command; verify by its unit tests and by `--run` for a change in each workspace.
+- [x] 2.1 Add the three exact pins and the lockfile entries; verify with `bun run verify:bun-lock-drift` and `bun run verify:workspace-contract`.
+- [x] 2.2 Add `vitest.oracle.shared.mts`, the `packages/api` and `packages/auth` oracle configurations and the `.oracle-gaps-*` ignore entries; verify that the unit run lists no oracle file and that each oracle configuration lists only oracle files.
+- [x] 2.3 Write failing unit tests for the gap gate, one per condition of design D7, from recorded `results.json` shapes, including an omitted source, a skipped baseline test, a nondeterministic test and a listed survivor that became a crash; verify they fail before the gate exists.
+- [x] 2.4 Implement `scripts/oracles/gaps.mjs`; verify its unit tests pass and that it fails on a real run with an unlisted gap.
+- [x] 2.5 Write failing unit tests for the structure check (missing path, proposed-only path, missing heading, unbound contract section, ADR not accepted, owner decision with no record, quote not found, quote found across a re-wrapped and emphasized clause, missing companion, companion that omits a named part, bad ledger entry) and verify they fail before the check exists.
+- [x] 2.6 Implement `scripts/oracles/verify.mjs` with `--list` and the changed-source lines for a diff; verify its unit tests pass.
+- [x] 2.7 Implement `scripts/oracles/run.mjs` (fixed seed, `--explore`, workspace filter, Core replay line); verify by unit tests of its invocation and by two runs printing the same seed.
+- [x] 2.8 Make a law fail on purpose in a scratch copy and run the printed Core replay line; verify it reproduces the same failure, then discard the copy.
+- [x] 2.9 Add the root scripts `test:oracles`, `oracles:gaps` and `verify:oracles`; verify each runs from the root.
+- [x] 2.10 Add the narrowed lint preset to the shared ESLint base and the suppression guard; verify a planted raw `fc.assert` in an oracle file fails lint and that the three existing files named `oracle` lint as before.
+- [x] 2.11 Teach `scripts/verify/tests-naming-changes.mjs` that an oracle file naming a changed file is printed with its command; verify by its unit tests and by `--run` for a change in each workspace.
 
 ## 3. Pilot oracle: money units
 
-- [ ] 3.1 Write the laws from ADR-0208 with their quotes, the model, histories, driver, check and calibrations; verify `bun run test:oracles` passes and each calibration is rejected under its law.
-- [ ] 3.2 Run the gap gate and close each gap by a history, an observation or a law the ADR states; record the rest in the oracle's ledger with class, reason and outcome; verify the gate passes and prints the ledger count.
-- [ ] 3.3 Write the companion file; verify with `bun run verify:oracles`.
+- [x] 3.1 Write the laws from ADR-0208 with their quotes, the model, histories, driver, check and calibrations; verify `bun run test:oracles` passes and each calibration is rejected under its law.
+- [x] 3.2 Run the gap gate and close each gap by a history, an observation or a law the ADR states; record the rest in the oracle's ledger with class, reason and outcome; verify the gate passes and prints the ledger count.
+- [x] 3.3 Write the companion file; verify with `bun run verify:oracles`.
 
 ## 4. The other oracles, laws that hold today
 
-- [ ] 4.1 Gift processing-fee quote: laws from ADR-0118 with rounding as an allowed set; gap closure; companion; verify as 3.1 to 3.3.
-- [ ] 4.2 Capability grants: laws from ADR-0210 and the accepted identity and boundary text; no law on the refund holders; gap closure; companion; verify as 3.1 to 3.3.
-- [ ] 4.3 Contribution effective values: the original-unchanged law and the later-correction law over creation times a millisecond or more apart; gap closure; companion; verify as 3.1 to 3.3.
-- [ ] 4.4 Workflow dispatch ledger: the in-memory table that refuses unknown query chains, the state model, the laws that hold today; gap closure; companion; verify as 3.1 to 3.3.
-- [ ] 4.5 File the findings, disagreements and owner questions of design D12 as issues and link them from the ledgers and companions; verify every `owner-question` entry names an issue.
-- [ ] 4.6 Review each oracle with the installed review skill by a reader who starts from the cited requirement; evaluate the findings with the installed evaluation skill; verify by the ledger of findings in the pull request.
+- [x] 4.1 Gift processing-fee quote: laws from ADR-0118 with rounding as an allowed set; gap closure; companion; verify as 3.1 to 3.3.
+- [x] 4.2 Capability grants: laws from ADR-0210 and the accepted identity and boundary text; no law on the refund holders; gap closure; companion; verify as 3.1 to 3.3.
+- [x] 4.3 Contribution effective values: the original-unchanged law and the later-correction law over creation times a millisecond or more apart; gap closure; companion; verify as 3.1 to 3.3.
+- [x] 4.4 Workflow dispatch ledger: the in-memory table that refuses unknown query chains, the state model, the laws that hold today; gap closure; companion; verify as 3.1 to 3.3.
+- [x] 4.5 File the findings, disagreements and owner questions of design D12 as issues and link them from the ledgers and companions; verify every `owner-question` entry names an issue.
+- [x] 4.6 Review each oracle with the installed review skill by a reader who starts from the cited requirement; evaluate the findings with the installed evaluation skill; verify by the ledger of findings in the pull request.
 
 ## 5. CI
 
-- [ ] 5.1 Add the `test:oracles` step to `acceptance-tests`, the matching full-profile preflight stage and `verify:oracles` to `integrity` and the preflight verifiers; update the tests that pin the stage order and count; verify with the pin tests named by `node scripts/verify/tests-naming-changes.mjs --run`.
-- [ ] 5.2 Add `.github/workflows/oracles.yml` (advisory, read-only, SHA-pinned actions, no secrets, the weekly `--explore` run with its seeds in the job summary); verify the workflow-convention tests, the Node and Bun version guards and the self-hosted-runner guard pass with it present.
-- [ ] 5.3 Update `docs/ci.md` (commands, the local-check lookup for oracle files, the step and the workflow); verify with `bunx vitest run tests/unit/docs` and the preflight contract test.
-- [ ] 5.4 Run on Linux: the tests added or changed, `node scripts/verify/tests-naming-changes.mjs --run`, `bun run test:oracles`, `bun run oracles:gaps`, `bun run verify:oracles`, `bun run openspec:validate`, `bun run verify:openspec-deltas`, lint and typecheck of `@asym/api`, `@asym/auth` and `@asym/eslint-config`, then `bun run ci:preflight -- --fast`.
-- [ ] 5.5 Run `bun run test:oracles` once on native Windows and record the result.
+- [x] 5.1 Add the `test:oracles` step to `acceptance-tests`, the matching full-profile preflight stage and `verify:oracles` to `integrity` and the preflight verifiers; update the tests that pin the stage order and count; verify with the pin tests named by `node scripts/verify/tests-naming-changes.mjs --run`.
+- [x] 5.2 Add `.github/workflows/oracles.yml` (advisory, read-only, SHA-pinned actions, no secrets, the weekly `--explore` run with its seeds in the job summary); verify the workflow-convention tests, the Node and Bun version guards and the self-hosted-runner guard pass with it present.
+- [x] 5.3 Update `docs/ci.md` (commands, the local-check lookup for oracle files, the step and the workflow); verify with `bunx vitest run tests/unit/docs` and the preflight contract test.
+- [x] 5.4 Run on Linux: the tests added or changed, `node scripts/verify/tests-naming-changes.mjs --run`, `bun run test:oracles`, `bun run oracles:gaps`, `bun run verify:oracles`, `bun run openspec:validate`, `bun run verify:openspec-deltas`, lint and typecheck of `@asym/api`, `@asym/auth` and `@asym/eslint-config`, then `bun run ci:preflight -- --fast`. Run at `8a507ef3c`, the last change to code: every step passed.
+- [x] 5.5 Run `bun run test:oracles` once on native Windows and record the result. Windows 11, Bun 1.4.3, Node 24.22.3, at `8a507ef3c`: 802 and 292 tests passed in 28 seconds.
 - [ ] 5.6 Open the pull request with the evidence blocks (law, reach, calibration, gaps, limits) per oracle, the review-class note and what was not exercised; observe its first runs on GitHub and record their durations.
 
 ## 6. Guidance (second pull request, no product code)
@@ -62,7 +62,9 @@ section 6 the second, section 7 the third.
 - [ ] 7.2 Order corrections by creation time at full precision and then id, as the receipt reader does; verify the oracle passes, the existing example tests pass, the original comparator as a mutant is rejected, and the gap gate passes.
 - [ ] 7.3 Dispatch ledger: add the law that every accepted send is recorded on its row, with the history of a dead-lettered key requested again; show it failing on unchanged production and keep the history as a fixed case.
 - [ ] 7.4 Record an accepted send on a dead-lettered row; verify the oracle passes, the existing ledger tests pass, the original update as a mutant is rejected, and the gap gate passes.
-- [ ] 7.5 Open the pull request with red and green runs for each repair and the owner question on resending a dead-lettered key.
+- [ ] 7.5 Workflow envelope: state the prohibited-payload law without its signed-URL exception for a key that names one; show it failing on unchanged production and keep the history as a fixed case.
+- [ ] 7.6 Add the signed-URL key family to the envelope validator; verify the oracle passes, the existing envelope tests pass with a new example, the original pattern as a mutant is rejected, and the gap gate passes.
+- [ ] 7.7 Open the pull request with red and green runs for each repair and the owner questions on resending a dead-lettered key and on inspecting context values.
 
 ## 8. Handback
 
@@ -74,4 +76,5 @@ section 6 the second, section 7 the third.
 - Promote the gap workflow to a required check when the owner rules (design Q3).
 - Contribution action authorization oracle; donor-visible money projections after it.
 - A single-agent fallback overlay for the vendored `code-review` skill.
-- Send the upstream maintainers the discrepancies found between the setup skill and the code.
+- Send the upstream maintainers the discrepancies found between the setup skill and the code, and the work-budget accounting of design D7.
+- Give the routine run a second distinct seed (design D6) and re-audit each gap ledger under it.

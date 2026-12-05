@@ -27,6 +27,8 @@ const GAP_CLI = "node_modules/@tanstack/oracles/oracle-gaps/index.mjs";
 const DONE_COMPLETED = /^oracle-gaps: done completed, \d+ gaps?/;
 const CLOSING_OUTCOMES = new Set(["killed", "unowned"]);
 const COMPARED_FIELDS = ["operator", "original", "replacement"];
+const WORK_LIMIT_LAW = "bounded work";
+const WORK_BUDGET_OUTCOME = "work-budget";
 
 const folded = (text) => String(text).replace(/\s+/g, " ").trim();
 
@@ -49,6 +51,18 @@ const isOpenGap = (result) =>
 
 const describeGap = (result) =>
   `${observedOutcome(result)} at ${result.source}:${result.line} (${result.id}): ${folded(result.original)} -> ${folded(result.replacement)}`;
+
+function resultsWithBudgetCuts(report) {
+  if (!((report.evidence?.budget ?? 0) > 0)) return report.results;
+  return report.results.map((result) =>
+    result.outcome === "killed" &&
+    Array.isArray(result.laws) &&
+    result.laws.length > 0 &&
+    result.laws.every((law) => law === WORK_LIMIT_LAW)
+      ? { ...result, outcome: WORK_BUDGET_OUTCOME }
+      : result,
+  );
+}
 
 function baselineProblems(report, expected) {
   const oracleRuns = (report.baseline ?? []).filter((run) => !run.ordinary);
@@ -114,7 +128,13 @@ export function judgeGapRun({
   ledger,
   exploratory = false,
 }) {
-  const empty = { unlisted: [], listed: 0, judged: 0, noticed: 0 };
+  const empty = {
+    unlisted: [],
+    listed: 0,
+    judged: 0,
+    noticed: 0,
+    budgetCuts: 0,
+  };
   const problems = [];
   if (exitCode !== 0)
     problems.push(`the gap check exited with status ${exitCode}`);
@@ -147,7 +167,8 @@ export function judgeGapRun({
   problems.push(
     ...baselineProblems(report, exploratory ? { oracleFiles: [] } : expected),
   );
-  const owned = report.results.filter(
+  const results = resultsWithBudgetCuts(report);
+  const owned = results.filter(
     (result) => result.outcome !== "unowned" && result.probeGuard !== true,
   );
   if (!exploratory)
@@ -156,14 +177,16 @@ export function judgeGapRun({
         problems.push(`${source}: no owned change was judged`);
   const sourcesInRun = exploratory
     ? new Set()
-    : new Set(report.results.map((result) => result.source));
-  const comparison = ledgerComparison(report.results, ledger, sourcesInRun);
+    : new Set(results.map((result) => result.source));
+  const comparison = ledgerComparison(results, ledger, sourcesInRun);
   return {
     problems: [...problems, ...comparison.problems],
     unlisted: comparison.unlisted,
     listed: comparison.listed,
     judged: owned.length,
     noticed: owned.filter((result) => result.outcome === "killed").length,
+    budgetCuts: owned.filter((result) => result.outcome === WORK_BUDGET_OUTCOME)
+      .length,
   };
 }
 
@@ -297,6 +320,10 @@ async function gateWorkspace(root, workspace, only) {
   console.log(
     `oracle gaps ${workspace.dir}: ${verdict.judged} owned changes judged, ${verdict.noticed} noticed by a law, ${verdict.listed} open and listed, ${verdict.unlisted.length} open and unlisted`,
   );
+  if (verdict.budgetCuts > 0)
+    console.log(
+      `oracle gaps ${workspace.dir}: the gap check stopped ${verdict.budgetCuts} change${verdict.budgetCuts === 1 ? "" : "s"} at its work budget, so no law judged ${verdict.budgetCuts === 1 ? "it" : "them"}; lower the oracle file's generated run count until none is stopped, then rerun for each change's own outcome`,
+    );
   if (verdict.unlisted.length > 0) {
     const skeletons = path.join(out, "unlisted-gaps.json");
     writeFileSync(
@@ -317,13 +344,16 @@ async function gateWorkspace(root, workspace, only) {
   return verdict;
 }
 
-async function main(argv) {
+export async function main(
+  argv,
+  { root = repositoryRoot, gate = gateWorkspace } = {},
+) {
   const { workspaces: wanted, only } = parseGapArguments(argv);
   if (process.platform === "win32")
     console.warn(
       "oracle gaps: upstream does not supervise child processes on native Windows; run the gap check on Linux (CI or WSL)",
     );
-  const all = oracleWorkspaces(repositoryRoot);
+  const all = oracleWorkspaces(root);
   const unknown = wanted.filter((dir) => !all.some((one) => one.dir === dir));
   if (unknown.length > 0) {
     console.error(`oracle gaps: no oracle workspace at ${unknown.join(", ")}`);
@@ -337,7 +367,7 @@ async function main(argv) {
   }
   let failed = false;
   for (const workspace of selected) {
-    const verdict = await gateWorkspace(repositoryRoot, workspace, only);
+    const verdict = await gate(root, workspace, only);
     for (const problem of verdict.problems)
       console.error(`oracle gaps ${workspace.dir}: FAIL ${problem}`);
     if (verdict.problems.length > 0) failed = true;

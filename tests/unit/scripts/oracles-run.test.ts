@@ -1,12 +1,45 @@
-import { describe, expect, it } from "vitest";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   coreReplayLine,
   emptyWorkspaceProblem,
+  main,
   oracleEnvironment,
   oracleVitestArguments,
   parseRunArguments,
 } from "../../../scripts/oracles/run.mjs";
+
+const roots: string[] = [];
+
+afterEach(() => {
+  for (const root of roots.splice(0))
+    rmSync(root, { recursive: true, force: true });
+  vi.restoreAllMocks();
+});
+
+function repository(workspaces: Record<string, string[]>) {
+  const root = mkdtempSync(path.join(os.tmpdir(), "oracle-run-"));
+  roots.push(root);
+  for (const [dir, oracleFiles] of Object.entries(workspaces)) {
+    const files: Record<string, string> = {
+      [`${dir}/package.json`]: '{ "name": "fixture" }\n',
+      [`${dir}/vitest.oracle.config.mjs`]: "export default {};\n",
+      ...Object.fromEntries(
+        oracleFiles.map((name) => [`${dir}/tests/oracles/${name}`, "\n"]),
+      ),
+    };
+    for (const [file, content] of Object.entries(files)) {
+      const target = path.join(root, file);
+      mkdirSync(path.dirname(target), { recursive: true });
+      writeFileSync(target, content);
+    }
+  }
+  return root;
+}
 
 describe("the routine oracle run is a function of the commit", () => {
   it("pins the repository seed when the caller sets none", () => {
@@ -117,5 +150,115 @@ describe("a workspace with an oracle configuration and no oracle file", () => {
         oracleFiles: ["tests/oracles/money-units.oracle.ts"],
       }),
     ).toBeNull();
+  });
+});
+
+describe("the run's exit status", () => {
+  type Run = { dir: string; seed: string | undefined; passthrough: string[] };
+
+  function runner(failing: string[] = []) {
+    const runs: Run[] = [];
+    const run = async (
+      _root: string,
+      workspace: { dir: string },
+      env: Record<string, string | undefined>,
+      passthrough: string[],
+    ) => {
+      runs.push({ dir: workspace.dir, seed: env.ORACLE_SEED, passthrough });
+      return failing.includes(workspace.dir) ? 1 : 0;
+    };
+    return { runs, run };
+  }
+
+  const quietConsole = () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    return vi.spyOn(console, "error").mockImplementation(() => {});
+  };
+
+  const twoWorkspaces = () =>
+    repository({
+      "packages/a": ["a.oracle.ts"],
+      "packages/b": ["b.oracle.ts"],
+    });
+
+  it("is 0 when every workspace passes, each run with the repository seed", async () => {
+    quietConsole();
+    const { runs, run } = runner();
+    expect(await main([], { root: twoWorkspaces(), env: {}, run })).toBe(0);
+    expect(runs).toEqual([
+      { dir: "packages/a", seed: "20261204", passthrough: [] },
+      { dir: "packages/b", seed: "20261204", passthrough: [] },
+    ]);
+  });
+
+  it("is 1 when one workspace fails, and the later one still runs", async () => {
+    quietConsole();
+    const { runs, run } = runner(["packages/a"]);
+    expect(await main([], { root: twoWorkspaces(), env: {}, run })).toBe(1);
+    expect(runs.map((one) => one.dir)).toEqual(["packages/a", "packages/b"]);
+  });
+
+  it("runs only the workspace that was named and hands Vitest what follows --", async () => {
+    quietConsole();
+    const { runs, run } = runner();
+    const status = await main(["packages/b", "--", "-t", "money"], {
+      root: twoWorkspaces(),
+      env: { ORACLE_SEED: "7" },
+      run,
+    });
+    expect(status).toBe(0);
+    expect(runs).toEqual([
+      { dir: "packages/b", seed: "7", passthrough: ["-t", "money"] },
+    ]);
+  });
+
+  it("is 1 for a path that is no oracle workspace, and runs nothing", async () => {
+    const errors = quietConsole();
+    const { runs, run } = runner();
+    const status = await main(["packages/none"], {
+      root: twoWorkspaces(),
+      env: {},
+      run,
+    });
+    expect(status).toBe(1);
+    expect(runs).toEqual([]);
+    expect(errors.mock.calls).toEqual([
+      ["oracles: no oracle workspace at packages/none"],
+    ]);
+  });
+
+  it("is 1 when the repository holds no oracle workspace", async () => {
+    const errors = quietConsole();
+    const { run } = runner();
+    expect(await main([], { root: repository({}), env: {}, run })).toBe(1);
+    expect(errors.mock.calls).toEqual([["oracles: no oracle workspace found"]]);
+  });
+
+  it("is 1 for a workspace with a configuration and no oracle file, and still runs the others", async () => {
+    const errors = quietConsole();
+    const { runs, run } = runner();
+    const root = repository({
+      "packages/a": [],
+      "packages/b": ["b.oracle.ts"],
+    });
+    expect(await main([], { root, env: {}, run })).toBe(1);
+    expect(runs.map((one) => one.dir)).toEqual(["packages/b"]);
+    expect(errors.mock.calls).toEqual([
+      [
+        "oracles: FAIL packages/a: vitest.oracle.config.mjs is present and tests/oracles holds no oracle file",
+      ],
+    ]);
+  });
+
+  it("does not pin a seed for an exploring run", async () => {
+    quietConsole();
+    const { runs, run } = runner();
+    const status = await main(["--explore"], {
+      root: twoWorkspaces(),
+      env: {},
+      run,
+    });
+    expect(status).toBe(0);
+    expect(runs.map((one) => one.seed)).toEqual([undefined, undefined]);
   });
 });

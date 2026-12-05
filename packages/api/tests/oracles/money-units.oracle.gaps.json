@@ -35,17 +35,6 @@
       "reference": "packages/api/src/money/metadata.ts: every currency has equal stripeChargeExponent and stripePayoutExponent"
     },
     {
-      "key": "src/money/index.ts#convertUnits:if-false:if ( fromExponent > toExponent && integer % factor !== 0n ) { throw new MoneyError ( \"Provider representation would lose minor units.\" ) ; }",
-      "operator": "if-false",
-      "original": "fromExponent > toExponent && integer % factor !== 0n",
-      "replacement": "false",
-      "outcome": "branch-never-taken",
-      "law": "money.provider.sends-the-same-value",
-      "class": "outside-limits",
-      "reason": "The branch refuses a conversion to a coarser unit that would lose minor units. It needs a currency whose provider exponent is below its own, or a provider multiple smaller than the step between the exponents; the metadata table has neither.",
-      "reference": "packages/api/src/money/metadata.ts: no currency has a provider exponent below its ISO exponent, and each multiple covers the step"
-    },
-    {
       "key": "src/money/index.ts#convertUnits:binary-swap:if ( fromExponent > toExponent && integer % factor !== 0n ) { throw new MoneyError ( \"Provider representation would lose minor units.\" ) ; }~2",
       "operator": "binary-swap",
       "original": ">",
@@ -76,7 +65,7 @@
       "law": "money.provider.reads-the-same-value",
       "class": "redundant-code",
       "reason": "The same safe-integer check runs again at the start of the conversion, and an unsafe or fractional amount is refused there or by the multiple rule. Removing this call changes no result.",
-      "reference": "https://github.com/Asymmetric-al/core/issues/2973"
+      "reference": "https://github.com/Asymmetric-al/core/issues/2996"
     }
   ]
 }

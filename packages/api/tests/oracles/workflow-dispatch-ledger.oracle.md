@@ -1,0 +1,61 @@
+# Workflow dispatch ledger
+
+## What this oracle owns
+
+Core records each valid handoff before contacting the executor. The ledger identifies the originating tenant, carries the safe route, and records the executor's receipt. The oracle drives `requestWorkflowDispatch`, `createOrReuseDispatchRequest`, `dispatchLedgerRequest` and `runDispatchRecoveryScan`, including the internal `recordDispatchOutcome` path.
+
+## The contract at a glance
+
+```text
+request(A, key, refuse)       → one durable request remains for A
+request(B, key, accept)       → B's distinct request records its receipt
+scan(due, accept)             → A's outstanding request records its own receipt
+request(A, key, accept)       → no further send
+request(A, other, emailBody)  → observable rejection without exposing the body
+```
+
+## Where it is easy to get wrong
+
+A key can recur across tenants. An unscoped lookup can match both tenants before the client even tries to decode a single result. A held claim blocks one subject in one tenant. A second subject in that tenant remains eligible. A row can also be pending because the immediate sender threw or because dispatch was disabled when the request was recorded. Recovery owes both rows a handoff when they become due.
+
+## Laws
+
+- `workflow.ledger.records-intent` checks durable identity across commands, the row present before transport, the tenant of each row matched by an immediate lookup, and the absence of fabricated handoff after a failed insert or lookup. A rejected envelope can leave no row (#2999).
+- `workflow.ledger.deduplicates-handoffs` checks the token across attempts, across tenants, and before each call within a command. A recorded delivery bars another send.
+- `workflow.ledger.records-acceptance` checks status and event IDs against each executor receipt, including at subsequent checkpoints. A refusal cannot record delivery. A failed receipt write must surface an error. Immediate reuse of an already dead-lettered row can leave that exact row unchanged under #2979.
+- `workflow.ledger.sends-recorded-envelope` compares the recorded and sent identifiers and safe context with the originating plan, including pre-existing work. Supplying the same fabricated route to the store and sender fails.
+- `workflow.ledger.rejects-prohibited-payload` checks both validation entry points, writes, durable rows, transport inputs and caller diagnostics, including after a scan. The two demonstrated exceptions appear under Limits.
+- `workflow.ledger.recovers-eligible-requests` checks the set of due handoffs, each tenant and subject claim at send time, and claim release on return or exception. It checks exhaustion against the supplied budget for money-area handoffs.
+
+## Model
+
+`resolveDispatch` preserves the command sequence. `requestedKeys` distinguishes required valid intents from permitted sanitized records. `firstRequests` supplies inputs from the plan. The first request that created a durable key determines its route. For an invalid origin, the input reaching a later handoff can only contain sanitized context. The oracle uses the row's generated ID to relate observations. Its expected context always comes from the plan.
+
+`prohibitedAt` labels invalid shapes. `scriptedOutcomes` supplies transport outcomes, with distinct receipts for each accepted call. `resolvePayload` appends a pre-existing row on a fresh key and drives the stored-envelope boundary.
+
+`resolveRecovery` starts two tenants with the same key and can introduce a sibling subject, a future row, and failed storage operations. `recoveryObligations` counts scripted refusals, removes delivered work, and compares outstanding work to the supplied budget. It uses the prior recorded due time as the schedule the scan must honor. Backoff itself is open. When exhaustion overlaps someone else's claim, either immediate dead-lettering or deferral is admitted. A thrown send can interrupt traversal in any order. No production validator, status classifier, claim filter or retry formula supplies expected results.
+
+## Histories
+
+`dispatchHistories` generates requests, retries, key collisions and scans. The constructed handoffs vary the route by base, and the prohibited-duplicate and storage constructions include generated continuations. `dispatchStates` confirms actual outcomes, including thrown sends and storage errors.
+
+`recoveryHistories` varies initial refusal, acceptance, exception or disabled dispatch. Constructions reach the last available attempt, a held claim, a different subject in the same tenant, an eligible pending row from either origin, a future row, a throwing scan, and failures reading the queue or writing an exhausted batch. `recoveryStates` checks those witnesses at the command boundary.
+
+`recordedEnvelopeHistories` supplies a safe, populated row after a generated prefix. `envelopeStates` confirms that the sender observed it. `payloadHistories` includes a fresh and stored case for every prohibited shape in the grammar, alongside seeded campaigns. These cover nested records, lists, payment and CRM data, field count, key and value lengths, empty keys, and each sensitive key family. A signed attachment URL under an independently prohibited key is covered. `payloadStates` checks both validation paths. Generated histories use 20 runs, seed 20261204 and the library default of five constructed bases.
+
+## Driver and check
+
+`runDispatch` calls the production entry points with a deterministic clock, transport and in-memory table. It records matched tenants, transient writes, durable rows, the pre-send row and held claim at each transport call, the remaining claims, errors and returned handoff information. Scripted storage faults occur before mutation. A scan may use an explicit instant later than the wall clock. A disabled handoff uses the real record-only entry point. A scheduled fixture starts with a specified due instant.
+
+`checkIntent` checks tenant isolation, possible and required key sets, and stable row identity. `checkDuplicates` observes calls in order. `checkReceipt` checks durable status and the exact receipt from the corresponding send, and rejects contradictory caller information. `checkEnvelopes` judges both storage and transport against the planned route. `checkPayload` searches for the prohibited value across persistence, sends and diagnostics. A malformed pre-existing row is input to the low-level call. Its original contents are excluded from new writes. `checkRecovery` checks eligible sends, terminal states, scoped claims, release and surfaced storage failures.
+
+The calibrations corrupt observations at these checkpoints. They include dropping a row after a throw, sending before insert, duplicating a send within a command, colliding tokens, losing accepted status or IDs, fabricating matching stored and sent context, leaking a transient value, dispatching rejected content, retrying exhausted work and using another subject's claim.
+
+## Limits
+
+- #2979 applies only to an accepted immediate send on a row already dead-lettered before that command. The unchanged row is permitted; a new transition into dead letter or corruption of that row is observable. #2980 asks whether reusing that key should send at all.
+- #2998 covers a signed URL under an otherwise admissible scalar key. Key names, structure and size expose many prohibited inputs. An opaque scalar under a neutral key has no independently observable meaning here. This includes payment credentials, text from an email or rendered document, or bytes encoded as a short string. Structured full records, CRM lists, nested payment data and identifiable sensitive fields have concrete rejection cases. A small flat record of ordinary scalar keys has no record-type discriminator at this boundary.
+- On a prohibited duplicate of an already delivered key, production can omit the rejection diagnostic (#3001). Immediate sends and content leaks are still checked. #2999 leaves storage of a sanitized request and its subsequent eligibility open.
+- Returned tags, optional receipt projections, counters, error messages, retry intervals and default budgets have no prescribed representation. An explicit result must agree with the durable handoff. A storage failure must become observable without claiming a recorded delivery.
+- The table models serial reads, writes, single-row cardinality, unique tenant/key conflicts, omitted undefined fields, ledger defaults, status and required-field constraints, millisecond timestamp instants, and guarded acquire/release arguments. The status constraint admits `processing`. The ledger code under test does not use that state or WP8a's `lease_expires_at` and `max_attempts` columns. Unsupported columns, operators, RPCs and tables fail. Migrations `20260611134500`, `20260611181000`, `20261024150000` and `20261123030300` describe the database and claim rules.
+- The table does not run Postgres, RLS, foreign keys, transactions, concurrent writers, claim expiry, malformed RPC responses, service configuration, or Inngest retention. Simulated scans have capacity for all due rows. Business effects and staff notification delivery need their own evidence.

@@ -7,10 +7,17 @@ import {
 import fc from "fast-check";
 
 import {
+  CONTRIBUTION_SOURCE_SURFACES,
+  type ContributionActionType,
+  type ContributionSourceSurface,
+} from "../../src/admin/contribution-operations/types";
+import {
   deriveEffectiveContribution,
   type ContributionAdjustmentRecord,
   type OriginalContributionValues,
 } from "../../src/admin/contribution-shared/effective-values";
+
+import type { PaymentStateCorrectionStatus } from "../../src/admin/contribution-operations/payment-status-allowlist";
 
 type Status = "applied" | "reversed";
 
@@ -27,6 +34,8 @@ type Correction = {
   micro: number;
   readKey: number;
   status: Status;
+  adjustmentType: AdjustmentType;
+  sourceSurface: ContributionSourceSurface;
   amountCents: number | undefined;
   fundId: string | null | undefined;
   missionaryId: string | null | undefined;
@@ -51,16 +60,38 @@ type Outcome<T> = { value: T } | { refused: string };
 
 const FUNDS = ["fund-general", "fund-relief", "fund-schools"];
 const MISSIONARIES = ["missionary-a", "missionary-b", "missionary-c"];
-const PAYMENT_STATUSES = ["succeeded", "pending", "refunded", "failed"];
+const ADJUSTMENT_TYPES = [
+  "amount_correction",
+  "designation_correction",
+  "fund_correction",
+  "allocation_correction",
+  "payment_state_correction",
+] as const satisfies ReadonlyArray<ContributionActionType>;
+type AdjustmentType = (typeof ADJUSTMENT_TYPES)[number];
+
+const priorPaymentStatus = {
+  pending: "processing",
+  processing: "pending",
+  completed: "pending",
+  failed: "pending",
+  refunded: "succeeded",
+  success: "processing",
+  succeeded: "processing",
+} satisfies Record<PaymentStateCorrectionStatus, PaymentStateCorrectionStatus>;
+const PAYMENT_STATUSES = Object.keys(priorPaymentStatus);
 const LAST_MILLISECOND = 863_999_999;
-const LARGEST_AMOUNT = 100_000_000;
 const MICROS_PER_DAY = 86_400_000_000;
 
-const fundIds = fc.option(fc.constantFrom(...FUNDS), { nil: null });
-const missionaryIds = fc.option(fc.constantFrom(...MISSIONARIES), {
+const fundIds = fc.option(fc.oneof(fc.constantFrom(...FUNDS), fc.uuid()), {
   nil: null,
 });
-const amounts = fc.integer({ min: 0, max: LARGEST_AMOUNT });
+const missionaryIds = fc.option(
+  fc.oneof(fc.constantFrom(...MISSIONARIES), fc.uuid()),
+  {
+    nil: null,
+  },
+);
+const amounts = fc.maxSafeNat();
 
 const designationLine: fc.Arbitrary<Line> = fc.record({
   id: fc.constantFrom("line-1", "line-2", "line-3"),
@@ -91,6 +122,8 @@ function correctionsOf(
       micro: fc.constant(0),
       readKey: fc.nat({ max: 99 }),
       status: fc.constantFrom(...statuses),
+      adjustmentType: fc.constantFrom(...ADJUSTMENT_TYPES),
+      sourceSurface: fc.constantFrom(...CONTRIBUTION_SOURCE_SURFACES),
       amountCents: fc.option(amounts, untouched),
       fundId: fc.option(fundIds, untouched),
       missionaryId: fc.option(missionaryIds, untouched),
@@ -138,7 +171,7 @@ const microsOf = (entry: Entry) => entry.at * 1000 + entry.micro;
 function adjustmentRecord(entry: Entry): ContributionAdjustmentRecord {
   return {
     id: entry.id,
-    adjustmentType: "correction",
+    adjustmentType: entry.adjustmentType,
     status: entry.status,
     effectiveValues: {
       ...(entry.amountCents === undefined
@@ -157,7 +190,7 @@ function adjustmentRecord(entry: Entry): ContributionAdjustmentRecord {
     },
     reason: "staff correction",
     actorProfileId: "staff-1",
-    sourceSurface: "contribution_hub",
+    sourceSurface: entry.sourceSurface,
     createdAt: instantText(microsOf(entry)),
   };
 }
@@ -259,12 +292,18 @@ function owedEffective(plan: Plan): OriginalContributionValues {
 const touches = (entry: Entry, field: ScalarField) =>
   entry[field] !== undefined;
 
-function blank(at: number, readKey: number): Correction {
+function blank(
+  at: number,
+  readKey: number,
+  adjustmentType: AdjustmentType = "amount_correction",
+): Correction {
   return {
     at,
     micro: 0,
     readKey,
     status: "applied",
+    adjustmentType,
+    sourceSurface: "contribution_hub",
     amountCents: undefined,
     fundId: undefined,
     missionaryId: undefined,
@@ -272,6 +311,57 @@ function blank(at: number, readKey: number): Correction {
     lines: undefined,
   };
 }
+
+const writerOriginal: OriginalContributionValues = {
+  amountCents: 101,
+  fundId: "aa364b57-821c-402a-8ffc-ce49301001c2",
+  missionaryId: "missionary-a",
+  paymentStatus: "pending",
+};
+
+const writerHistories = CONTRIBUTION_SOURCE_SURFACES.flatMap(
+  (sourceSurface) => {
+    const cases = [
+      { ...blank(0, 0), amountCents: 259 },
+      { ...blank(0, 0), amountCents: 100_000_001 },
+      { ...blank(0, 0), amountCents: Number.MAX_SAFE_INTEGER },
+      {
+        ...blank(0, 0, "designation_correction"),
+        fundId: "ab368b57-821c-402a-8ffc-ce49301001c3",
+      },
+      { ...blank(0, 0, "fund_correction"), fundId: null },
+      {
+        ...blank(0, 0, "allocation_correction"),
+        fundId: null,
+        missionaryId: "missionary-b",
+      },
+    ];
+    return [
+      ...cases.map((correction) => ({
+        name: `${sourceSurface} ${correction.adjustmentType} ${correction.amountCents ?? "destination"}`,
+        history: {
+          original: writerOriginal,
+          corrections: [{ ...correction, sourceSurface }],
+        },
+      })),
+      ...Object.entries(priorPaymentStatus).map(
+        ([paymentStatus, originalStatus]) => ({
+          name: `${sourceSurface} payment state corrected to ${paymentStatus}`,
+          history: {
+            original: { ...writerOriginal, paymentStatus: originalStatus },
+            corrections: [
+              {
+                ...blank(0, 0, "payment_state_correction"),
+                sourceSurface,
+                paymentStatus,
+              },
+            ],
+          },
+        }),
+      ),
+    ];
+  },
+);
 
 const firstAt = (history: History) =>
   Math.min(history.corrections[0]?.at ?? 0, LAST_MILLISECOND - 1);
@@ -339,20 +429,22 @@ oracleProperty({
   id: "contribution.effective.latest-correction-wins",
   law: {
     statement:
-      "For every gift and every list of applied corrections with distinct creation times at least one millisecond apart, supplied in any order, each of the amount, fund, missionary and payment status in effect is the value set by the correction created latest among those that set it, and the original value when none sets it.",
+      "For every gift and every list of applied corrections with distinct creation times at least one millisecond apart, supplied in any order from any correction action or source surface, each of the amount, fund, missionary and payment status in effect is the value set by the correction created latest among those that set it, and the original value when none sets it.",
     authority: [
+      'openspec/contracts/contribution-operations.md#contract-72571c0077f0d8d5eb90 :: "they MUST call the same backend contribution action layer and return the same canonical contribution truth after mutation."',
       'docs/features/mission-control/contribution-detail/docs/adr/0004-adjustment-records-for-corrections.md :: "Corrections use the canonical append-only contribution ledger"',
       'docs/features/mission-control/contribution-detail/docs/adr/0004-adjustment-records-for-corrections.md :: "CRM, Hub, detail and reporting consume the same effective fold"',
       'openspec/specs/contribution-operations/spec.md § Contribution Corrections Preserve Money And Identity Truth :: "related donor-visible and staff-visible read models derive from the same corrected contribution truth"',
     ].join("\n"),
     limits:
-      "Creation times are distinct and at least one millisecond apart. The fold compares creation times as Date values, which keep milliseconds, and does not break equal instants by id, while the receipt reader orders by creation time at full precision and then id; corrections less than a millisecond apart are a known finding, repaired with its law in a later change. Only applied corrections are generated: no accepted text says what a reversed correction contributes. Replacement designation lines are not asserted: ADR-CD-004 rules out replacing a whole line array, and this fold does exactly that for gifts not yet on postings.",
+      "Creation times are distinct and at least one millisecond apart. The fold compares creation times as Date values, which keep milliseconds, and does not break equal instants by id, while the receipt reader orders by creation time at full precision and then id; corrections less than a millisecond apart are a known finding, repaired with its law in a later change. Only applied corrections are generated: no accepted text says what a reversed correction contributes. This law checks scalar values. The allocation law covers the unambiguous designation sets.",
   },
   owns: [
     "src/admin/contribution-shared/effective-values.ts#deriveEffectiveContribution",
   ],
   histories: {
     arbitrary: appliedHistories,
+    fixed: writerHistories,
     runs: 100,
     fixedSeeds: [20261204],
     states: [
@@ -657,13 +749,18 @@ function readOrderStates(plan: Plan): Array<string> {
   ];
 }
 
+function readOrderResult(plan: Plan, order: Array<Entry>) {
+  const result = fold(plan, order);
+  return { ...result, changedFields: [...result.changedFields].sort() };
+}
+
 const readInTwoOrders = (
   plan: Plan,
   observe: (checkpoint: string, value: unknown) => void,
 ) =>
   observe("reads", [
-    outcomeOf(() => fold(plan, plan.readOrder)),
-    outcomeOf(() => fold(plan, [...plan.readOrder].reverse())),
+    outcomeOf(() => readOrderResult(plan, plan.readOrder)),
+    outcomeOf(() => readOrderResult(plan, [...plan.readOrder].reverse())),
   ]);
 
 function checkOneTruth(_plan: Plan, trace: ReadonlyArray<Observation>) {
@@ -683,13 +780,13 @@ oracleProperty({
   id: "contribution.effective.read-order-independent",
   law: {
     statement:
-      "For every gift and every list of corrections, applied or reversed, with distinct creation times at least one millisecond apart, the whole result of the fold, effective values, designation lines and the changed-field summary, is the same whichever order the corrections are read in.",
+      "For every gift and every list of corrections, applied or reversed, with distinct creation times at least one millisecond apart, effective values, designation lines, the difference flag and the changed-field names with their multiplicities agree whichever order the corrections are read in.",
     authority: [
       'docs/features/mission-control/contribution-detail/docs/adr/0004-adjustment-records-for-corrections.md :: "CRM, Hub, detail and reporting consume the same effective fold"',
       'openspec/specs/contribution-operations/spec.md § Mission Control Contribution Operations Has Gift-First And Donor-First Entry Points :: "they MUST show the same canonical gift truth"',
     ].join("\n"),
     limits:
-      "Creation times are distinct and at least one millisecond apart: two corrections less than a millisecond apart are the known finding stated under contribution.effective.latest-correction-wins. Each history is read in two orders, a generated one and its reverse. The law says nothing about what a reversed correction or a line array contributes, only that it does not depend on read order.",
+      "Creation times are distinct and at least one millisecond apart: two corrections less than a millisecond apart are the known finding stated under contribution.effective.latest-correction-wins. Each history is read in two orders, a generated one and its reverse. The presentation order of changed-field names is free. This relation requires agreement without selecting the monetary effect of a reversed correction or a policy for competing allocation corrections.",
   },
   owns: [
     "src/admin/contribution-shared/effective-values.ts#deriveEffectiveContribution",
@@ -698,6 +795,18 @@ oracleProperty({
     arbitrary: mixedHistories,
     runs: 100,
     fixedSeeds: [20261204],
+    fixed: [
+      {
+        name: "amount then fund and fund then amount",
+        history: {
+          original: writerOriginal,
+          corrections: [
+            { ...blank(0, 0), amountCents: 259 },
+            { ...blank(1, 1, "fund_correction"), fundId: "fund-relief" },
+          ],
+        },
+      },
+    ],
     states: [TWO_READ_ORDERS, REVERSED_CORRECTION, LINES_CORRECTED_TWICE],
     constructed: [
       {
@@ -767,19 +876,218 @@ oracleProperty({
         const reads = seenAt(trace, "reads");
         const first: unknown = Array.isArray(reads) ? reads[0] : undefined;
         const result =
-          typeof first === "object" && first !== null && "value" in first
+          typeof first === "object" &&
+          first !== null &&
+          "value" in first &&
+          typeof first.value === "object" &&
+          first.value !== null
             ? first.value
             : {};
-        return replaceAt(trace, "reads", [
-          first,
-          {
-            value: {
-              ...(typeof result === "object" ? result : {}),
-              effectiveDesignationLines: plan.entries[0]?.lines ?? null,
-            },
-          },
-        ]);
+        return replaceAt(
+          trace,
+          "reads",
+          plan.entries.map((entry) => ({
+            value: { ...result, effectiveDesignationLines: entry.lines },
+          })),
+        );
       },
+    },
+  ],
+});
+
+const SPLIT_AND_PAYMENT =
+  "a corrected split followed by a payment-only correction";
+
+function splitCorrection(
+  at: number,
+  readKey: number,
+  moved: number,
+): Correction {
+  return {
+    ...blank(at, readKey, "allocation_correction"),
+    sourceSurface: "donor_crm_record",
+    lines: [
+      {
+        id: "line-1",
+        amountCents: moved,
+        fundId: "fund-schools",
+        missionaryId: null,
+        memo: "in memory",
+      },
+      {
+        id: "line-2",
+        amountCents: 61,
+        fundId: "fund-relief",
+        missionaryId: "missionary-b",
+        memo: null,
+      },
+    ],
+  };
+}
+
+function splitAndPayment(generated: History): History {
+  const moved = 40 + (generated.original.amountCents % 1000);
+  const amountCents = moved + 61;
+  const at = Math.min(firstAt(generated), LAST_MILLISECOND - 2);
+  return {
+    original: {
+      ...generated.original,
+      amountCents: amountCents + 2,
+      paymentStatus: "pending",
+    },
+    corrections: [
+      { ...blank(at, 0), amountCents },
+      splitCorrection(at + 1, 1, moved),
+      {
+        ...blank(at + 2, 2, "payment_state_correction"),
+        paymentStatus: "completed",
+      },
+    ],
+  };
+}
+
+function hasSplitAndPayment(plan: Plan) {
+  return plan.readOrder.some(
+    (entry, index) =>
+      entry.lines !== undefined &&
+      entry.lines.length > 1 &&
+      plan.readOrder
+        .slice(index + 1)
+        .some(
+          (later) =>
+            later.at > entry.at &&
+            later.paymentStatus !== undefined &&
+            later.lines === undefined &&
+            SCALAR_FIELDS.every(
+              (field) => field === "paymentStatus" || !touches(later, field),
+            ),
+        ),
+  );
+}
+
+function lineKey(line: Line) {
+  return JSON.stringify([
+    line.id,
+    line.amountCents,
+    line.fundId,
+    line.missionaryId,
+    line.memo,
+  ]);
+}
+
+const allocationSet = (lines: Array<Line> | null) =>
+  Array.isArray(lines)
+    ? [...lines].sort((left, right) =>
+        lineKey(left).localeCompare(lineKey(right)),
+      )
+    : lines;
+
+function owedAllocations(plan: Plan) {
+  const allocations: Array<Array<Line> | null> = [];
+  for (let count = 0; count <= plan.readOrder.length; count++) {
+    const sets = plan.readOrder
+      .slice(0, count)
+      .flatMap((entry) => (entry.lines === undefined ? [] : [entry.lines]));
+    if (sets.length > 1) break;
+    allocations.push(allocationSet(sets[0] ?? null));
+  }
+  return allocations;
+}
+
+function allocationStates(plan: Plan) {
+  return hasSplitAndPayment(plan) ? [SPLIT_AND_PAYMENT] : [];
+}
+
+function readAllocations(
+  plan: Plan,
+  observe: (checkpoint: string, value: unknown) => void,
+) {
+  for (let count = 0; count <= plan.readOrder.length; count++) {
+    observe(
+      `allocation after ${count}`,
+      outcomeOf(() =>
+        allocationSet(
+          fold(plan, plan.readOrder.slice(0, count)).effectiveDesignationLines,
+        ),
+      ),
+    );
+  }
+}
+
+function checkAllocations(
+  _plan: Plan,
+  trace: ReadonlyArray<Observation>,
+  owed: Array<Array<Line> | null>,
+) {
+  for (const [count, lines] of owed.entries()) {
+    const checkpoint = `allocation after ${count}`;
+    const violation = differs(
+      checkpoint,
+      "effective allocation",
+      seenAt(trace, checkpoint),
+      { value: lines },
+    );
+    if (violation) return violation;
+  }
+  return pass;
+}
+
+oracleProperty({
+  id: "contribution.effective.single-allocation",
+  law: {
+    statement:
+      "For every read of applied corrections at least one millisecond apart, staged allocations stand until a correction supplies a designation set. When exactly one correction supplies lines, its complete set remains in effect across all scalar-only corrections.",
+    authority: [
+      'openspec/specs/contribution-operations/spec.md § Contribution Corrections Preserve Money And Identity Truth :: "related donor-visible and staff-visible read models derive from the same corrected contribution truth"',
+      'docs/features/mission-control/contribution-detail/docs/adr/0008-multiple-designations-first-class-equal.md :: "Contribution detail treats the gift\'s complete designation set as financial truth"',
+      'docs/features/mission-control/contribution-detail/docs/adr/0008-multiple-designations-first-class-equal.md :: "Designation corrections operate on the designation/allocation set"',
+    ].join("\n"),
+    limits:
+      "Applied records only, with distinct creation times at least one millisecond apart. The fold returns null when the staged lines stand. Check zero or one supplied nonempty designation set, including multiplicities, without prescribing its presentation order. Competing line-bearing corrections and explicitly empty arrays have no decided legacy interpretation.",
+  },
+  owns: [
+    "src/admin/contribution-shared/effective-values.ts#deriveEffectiveContribution",
+  ],
+  histories: {
+    arbitrary: appliedHistories,
+    runs: 100,
+    fixedSeeds: [20261204],
+    fixed: [
+      {
+        name: "40 and 61 cents stay allocated after a payment correction",
+        history: {
+          original: writerOriginal,
+          corrections: [
+            splitCorrection(0, 0, 40),
+            {
+              ...blank(1, 1, "payment_state_correction"),
+              paymentStatus: "completed",
+            },
+          ],
+        },
+      },
+    ],
+    states: [SPLIT_AND_PAYMENT],
+    constructed: [
+      {
+        name: SPLIT_AND_PAYMENT,
+        enters: [SPLIT_AND_PAYMENT],
+        build: splitAndPayment,
+      },
+    ],
+  },
+  resolve: planReads,
+  model: owedAllocations,
+  reached: allocationStates,
+  driver: readAllocations,
+  check: checkAllocations,
+  calibrations: [
+    {
+      name: "a payment-only correction restores the staged split",
+      law: "effective allocation",
+      history: { constructed: SPLIT_AND_PAYMENT },
+      corrupt: (trace) =>
+        replaceAt(trace, "allocation after 3", { value: null }),
     },
   ],
 });
@@ -800,6 +1108,7 @@ function owedSummary(plan: Plan): Summary {
 function summaryStates(plan: Plan): Array<string> {
   const effective = owedEffective(plan);
   return [
+    ...(hasSplitAndPayment(plan) ? [SPLIT_AND_PAYMENT] : []),
     ...(plan.entries.length === 0 ? [NO_CORRECTIONS] : []),
     ...(SCALAR_FIELDS.some(
       (field) =>
@@ -814,6 +1123,11 @@ function summaryStates(plan: Plan): Array<string> {
   ];
 }
 
+const summaryHistories = fc.oneof(linelessHistories, appliedHistories);
+
+const carriesLines = (plan: Plan) =>
+  plan.entries.some((entry) => entry.lines !== undefined);
+
 const readSummary = (
   plan: Plan,
   observe: (checkpoint: string, value: unknown) => void,
@@ -823,42 +1137,74 @@ const readSummary = (
     outcomeOf(() => {
       const result = fold(plan, plan.readOrder);
       return {
-        changed: [...result.changedFields].sort(),
+        changed: (carriesLines(plan)
+          ? result.changedFields.filter((name) =>
+              SCALAR_FIELDS.some((field) => field === name),
+            )
+          : [...result.changedFields]
+        ).sort(),
         differs: result.materiallyDiffers,
       };
     }),
   );
 
-const checkSummary = (
-  _plan: Plan,
+function checkSummary(
+  plan: Plan,
   trace: ReadonlyArray<Observation>,
   owed: Summary,
-) =>
-  differs("summary", "before and after", seenAt(trace, "summary"), {
+) {
+  const observation = seenAt(trace, "summary");
+  const exact = differs("summary", "before and after", observation, {
     value: owed,
-  }) ?? pass;
+  });
+  if (exact && carriesLines(plan) && !owed.differs) {
+    return (
+      differs("summary", "before and after", observation, {
+        value: { ...owed, differs: true },
+      }) ?? pass
+    );
+  }
+  return exact ?? pass;
+}
 
 oracleProperty({
   id: "contribution.effective.changed-fields-match",
   law: {
     statement:
-      "For every gift and every list of applied corrections without designation lines, with distinct creation times at least one millisecond apart, the result lists as changed exactly the fields whose effective value differs from the original, and reports a difference exactly when it lists one.",
+      "For every list of applied corrections with distinct creation times at least one millisecond apart, the summary lists each changed scalar exactly once and reports a difference whenever a scalar differs from the original. With no supplied designation lines, it lists only those scalars and reports a difference exactly when one changes.",
     authority: [
       'docs/features/mission-control/contribution-detail/docs/adr/0004-adjustment-records-for-corrections.md :: "expose original versus effective values when useful"',
       'openspec/specs/contribution-operations/spec.md § Contribution Corrections Preserve Money And Identity Truth :: "the original gift remains explainable through before/after summary"',
     ].join("\n"),
     limits:
-      "Only the amount, fund, missionary and payment status. Corrections that carry designation lines are not generated: the fold cannot compare them with the staged lines, and ADR-CD-004 rules out whole-array replacement. The order of the listed fields is not asserted. Creation times are distinct and at least one millisecond apart, for the reason stated under contribution.effective.latest-correction-wins.",
+      "The fold cannot compare supplied lines with the staged allocation. The line label and the difference flag for a line-only change are open. Field-name order is free. Creation times are distinct and at least one millisecond apart, for the reason stated under contribution.effective.latest-correction-wins.",
   },
   owns: [
     "src/admin/contribution-shared/effective-values.ts#deriveEffectiveContribution",
   ],
   histories: {
-    arbitrary: linelessHistories,
+    arbitrary: summaryHistories,
+    fixed: [
+      {
+        name: "a 101 to 99 cent correction followed by an allocation",
+        history: {
+          original: writerOriginal,
+          corrections: [
+            { ...blank(0, 0), amountCents: 99 },
+            splitCorrection(1, 1, 38),
+          ],
+        },
+      },
+    ],
     runs: 100,
     fixedSeeds: [20261204],
-    states: [NO_CORRECTIONS, RESTATED_VALUE, FIELD_CHANGED],
+    states: [NO_CORRECTIONS, RESTATED_VALUE, FIELD_CHANGED, SPLIT_AND_PAYMENT],
     constructed: [
+      {
+        name: SPLIT_AND_PAYMENT,
+        enters: [SPLIT_AND_PAYMENT, FIELD_CHANGED],
+        build: splitAndPayment,
+      },
       {
         name: NO_CORRECTIONS,
         enters: [NO_CORRECTIONS],
@@ -890,6 +1236,15 @@ oracleProperty({
   driver: readSummary,
   check: checkSummary,
   calibrations: [
+    {
+      name: "an allocation label hides a corrected amount",
+      law: "before and after",
+      history: { constructed: SPLIT_AND_PAYMENT },
+      corrupt: (trace) =>
+        replaceAt(trace, "summary", {
+          value: { changed: ["paymentStatus"], differs: true },
+        }),
+    },
     {
       name: "a summary that lists every field a correction touched",
       law: "before and after",
