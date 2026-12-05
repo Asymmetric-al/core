@@ -106,6 +106,7 @@ it.runIf(ADMIN_URL)(
       ["accented letter", "É", "é", true],
       ["uppercase text", "ΟΣ", "ΟΣ", true],
       ["upper dotted letter", "İ", "İ", true],
+      ["starred uppercase letter", "İ*", "İ*", true],
       ["same stored letter, lowercase lookup", "İ", "i", true],
       ["combining mark", "J\u030C", "J\u030C", true],
       ["surrounding space", " gift", "gift", false],
@@ -114,28 +115,35 @@ it.runIf(ADMIN_URL)(
     ] as const;
     await db.connect();
     try {
+      await db.query(
+        "CREATE COLLATION pg_temp.legacy_accent (provider = icu, locale = 'en-u-ks-level2', deterministic = false)",
+      );
+      await db.query(String.raw`
+        CREATE FUNCTION pg_temp.legacy_match(stored text, recipient text) RETURNS boolean
+        LANGUAGE sql AS $fn$
+          SELECT stored ILIKE replace(replace(replace(replace(recipient,
+                    E'\\', E'\\\\'), '%', E'\\%'), '_', E'\\_'), '*', '_')
+             AND (strpos(recipient, '*') = 0 OR stored COLLATE pg_temp.legacy_accent = recipient)
+        $fn$`);
       for (const [label, stored, recipient, matched] of cases) {
         const original = stored.endsWith(">")
           ? stored
           : stored + "@Example.invalid";
         const address = recipient + "@example.invalid";
         expect(isBareMailbox(address), label).toBe(true);
-        const pattern = address
-          .replace(/[\\%_]/g, (ch) => "\\" + ch)
-          .replace(/\*/g, "_");
         const { rows } = await db.query(
-          "SELECT $1::text ILIKE $2 AS candidate, public.normalize_email(private.mail_bare_address($1)) AS rewritten",
-          [original, pattern],
+          "SELECT pg_temp.legacy_match($1, $2) AS matched, public.mail_suppression_key($1) AS rewritten",
+          [original, address],
         );
-        const baseMatch =
-          rows[0].candidate &&
-          (!address.includes("*") ||
-            original.localeCompare(address, "en", { sensitivity: "accent" }) ===
-              0);
-        expect(baseMatch, label).toBe(matched);
-        if (baseMatch) {
+        expect(rows[0].matched, label).toBe(matched);
+        if (matched) {
           const key = await suppressionKey(reader as never, address);
           expect.soft(rows[0].rewritten, label).toBe(key);
+          const unchanged = await db.query(
+            "SELECT pg_temp.legacy_match($1, $2) AS visible, public.mail_suppression_key($1) AS key",
+            [rows[0].rewritten, address],
+          );
+          expect.soft(unchanged.rows[0], label).toEqual({ visible: true, key });
         }
       }
     } finally {
