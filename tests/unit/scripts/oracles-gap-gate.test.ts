@@ -1,13 +1,86 @@
-import { describe, expect, it } from "vitest";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   gapRunArguments,
   judgeGapRun,
   ledgerSkeleton,
+  main,
   observedOutcome,
+  parseGapArguments,
+  planGapRun,
 } from "../../../scripts/oracles/gaps.mjs";
+import { readWorkspaceLedgers } from "../../../scripts/oracles/lib/ledger.mjs";
+import { oracleWorkspaces } from "../../../scripts/oracles/lib/oracle-source.mjs";
 
 const DONE = "oracle-gaps: done completed, 0 gaps, report /tmp/x/summary.md";
+
+const roots: string[] = [];
+
+afterEach(() => {
+  for (const root of roots.splice(0))
+    rmSync(root, { recursive: true, force: true });
+  vi.restoreAllMocks();
+});
+
+type Files = Record<string, string>;
+
+function repository(files: Files) {
+  const root = mkdtempSync(path.join(os.tmpdir(), "oracle-gap-gate-"));
+  roots.push(root);
+  for (const [file, content] of Object.entries(files)) {
+    const target = path.join(root, file);
+    mkdirSync(path.dirname(target), { recursive: true });
+    writeFileSync(target, content);
+  }
+  return root;
+}
+
+const oracleText = (
+  id: string,
+  owns: string,
+) => `import { oracleProperty } from "@tanstack/oracles";
+
+oracleProperty({
+  id: "${id}",
+  law: {
+    statement: "For every amount, the units survive a parse.",
+    authority: 'docs/adr/0001-units.md :: "exact units"',
+    limits: "Listed currencies only.",
+  },
+  owns: ${owns},
+  histories: { enumerated: [] },
+  model: () => 1,
+  driver: () => {},
+  check: () => ({ kind: "pass" }),
+});
+`;
+
+const workspaceFiles = (
+  dir: string,
+  oracles: Files,
+  { config = true }: { config?: boolean } = {},
+): Files => ({
+  [`${dir}/package.json`]: '{ "name": "fixture" }\n',
+  ...(config
+    ? { [`${dir}/vitest.oracle.config.mjs`]: "export default {};\n" }
+    : {}),
+  ...Object.fromEntries(
+    Object.entries(oracles).map(([name, text]) => [
+      `${dir}/tests/oracles/${name}`,
+      text,
+    ]),
+  ),
+});
+
+function quietConsole() {
+  vi.spyOn(console, "log").mockImplementation(() => {});
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+  return vi.spyOn(console, "error").mockImplementation(() => {});
+}
 
 const expected = {
   oracleFiles: ["tests/oracles/money-units.oracle.ts"],
@@ -89,6 +162,24 @@ describe("the gap gate decides from the recorded results, never from the exit st
       judge({ report: { status: "refused", cause: "no oracle file" } })
         .problems,
     ).toContain("the gap check wrote no completed results (refused)");
+  });
+
+  it("fails a run that wrote no results file", () => {
+    expect(judge({ report: undefined }).problems).toEqual([
+      "the gap check wrote no results",
+    ]);
+  });
+
+  it("fails a report that carries a status beside its results", () => {
+    expect(judge({ report: report({ status: "crashed" }) }).problems).toEqual([
+      "the gap check wrote no completed results (crashed)",
+    ]);
+  });
+
+  it("fails a report with no results list", () => {
+    expect(judge({ report: { options: {} } }).problems).toEqual([
+      "the gap check wrote no completed results (no results)",
+    ]);
   });
 
   it("fails a provisional report: a law fails on unchanged code and the tool still exits 0", () => {
@@ -241,6 +332,64 @@ describe("the gap gate decides from the recorded results, never from the exit st
   });
 });
 
+describe("a change the tool cut for doing too much work was judged by no law", () => {
+  const other = result({
+    id: "money/index.ts:M2",
+    key: "src/money/index.ts#parse:drop-not:if ( ! exact )",
+    laws: ["exact units"],
+  });
+  const cut = (laws: string[]) => result({ laws });
+  const overBudget = (results: unknown[], budget = 1) =>
+    report({ evidence: { budget, spin: 0 }, results });
+
+  it("counts a work-budget cut as an open gap, never as noticed", () => {
+    const verdict = judge({
+      report: overBudget([other, cut(["bounded work"])]),
+    });
+    expect(verdict.problems).toEqual([
+      "unlisted gap work-budget at src/money/index.ts:10 (money/index.ts:M1): < -> <=",
+    ]);
+    expect(verdict.noticed).toBe(1);
+    expect(verdict.unlisted.map(ledgerSkeleton)).toEqual([
+      expect.objectContaining({ outcome: "work-budget" }),
+    ]);
+  });
+
+  it("accepts a work-budget cut the ledger lists with that outcome", () => {
+    const verdict = judge({
+      report: overBudget([other, cut(["bounded work"])]),
+      ledger: [entry({ outcome: "work-budget", class: "tool-limitation" })],
+    });
+    expect(verdict.problems).toEqual([]);
+    expect(verdict.listed).toBe(1);
+  });
+
+  it("keeps a kill that a law of the oracle shares with the built-in law", () => {
+    const verdict = judge({
+      report: overBudget([cut(["bounded work", "exact units"])]),
+    });
+    expect(verdict.problems).toEqual([]);
+    expect(verdict.noticed).toBe(1);
+  });
+
+  it("keeps a loop the tool stopped when no copy passed the work budget", () => {
+    const verdict = judge({
+      report: report({
+        evidence: { budget: 0, spin: 1 },
+        results: [cut(["bounded work"])],
+      }),
+    });
+    expect(verdict.problems).toEqual([]);
+    expect(verdict.noticed).toBe(1);
+  });
+
+  it("reads a report without the evidence counts as it did before", () => {
+    expect(
+      judge({ report: report({ results: [cut(["bounded work"])] }) }).problems,
+    ).toEqual([]);
+  });
+});
+
 describe("the observed outcome of a result", () => {
   it("is the survivor's class when it has one, otherwise its outcome", () => {
     expect(
@@ -308,5 +457,231 @@ describe("the gap check invocation", () => {
         only: ["a.ts:M3"],
       }).slice(-2),
     ).toEqual(["--only", "a.ts:M3"]);
+  });
+});
+
+describe("the gate's own arguments", () => {
+  it("reads the workspaces before -- and the ids after --only", () => {
+    expect(
+      parseGapArguments(["packages/api", "--", "--only", "a.ts:M3,b.ts:M1"]),
+    ).toEqual({ workspaces: ["packages/api"], only: ["a.ts:M3", "b.ts:M1"] });
+  });
+
+  it("gates every workspace in full when nothing is named", () => {
+    expect(parseGapArguments([])).toEqual({ workspaces: [], only: [] });
+  });
+
+  it("reads --only with no id as a full run", () => {
+    expect(parseGapArguments(["--", "--only"]).only).toEqual([]);
+  });
+});
+
+describe("the gate's plan for a workspace", () => {
+  it("gathers the owned sources of every oracle file, each once, in order", () => {
+    const root = repository(
+      workspaceFiles("packages/p", {
+        "b.oracle.ts": oracleText("b.law", '["src/z.ts#f", "src/a.ts#g"]'),
+        "a.oracle.ts": oracleText("a.law", '["src/a.ts#h", "src/m.ts"]'),
+      }),
+    );
+    const [workspace] = oracleWorkspaces(root);
+    expect(planGapRun(root, workspace)).toEqual({
+      oracleFiles: ["tests/oracles/a.oracle.ts", "tests/oracles/b.oracle.ts"],
+      sources: ["src/a.ts", "src/m.ts", "src/z.ts"],
+      problems: [],
+    });
+  });
+
+  it("reports a property it cannot read under the property's file", () => {
+    const root = repository(
+      workspaceFiles("packages/p", {
+        "a.oracle.ts": oracleText("a.law", '["src/a.ts#h"]'),
+        "b.oracle.ts": oracleText("b.law", "[]"),
+      }),
+    );
+    const [workspace] = oracleWorkspaces(root);
+    expect(planGapRun(root, workspace).problems).toEqual([
+      "tests/oracles/b.oracle.ts: line 3: owns must be a non-empty list of string literals",
+    ]);
+  });
+});
+
+describe("the gate reads every ledger of the workspace", () => {
+  const ledgerText = (...gaps: unknown[]) =>
+    JSON.stringify({ version: 1, gaps });
+  const threeOracles = (ledgers: Files) =>
+    repository({
+      ...workspaceFiles("packages/p", {
+        "a.oracle.ts": oracleText("a.law", '["src/a.ts#f"]'),
+        "b.oracle.ts": oracleText("b.law", '["src/b.ts#g"]'),
+        "c.oracle.ts": oracleText("c.law", '["src/c.ts#h"]'),
+      }),
+      ...Object.fromEntries(
+        Object.entries(ledgers).map(([name, text]) => [
+          `packages/p/tests/oracles/${name}`,
+          text,
+        ]),
+      ),
+    });
+  const read = (root: string) =>
+    readWorkspaceLedgers(root, oracleWorkspaces(root)[0]);
+
+  it("joins the entries of each oracle file's ledger and skips a file with none", () => {
+    const ledgers = read(
+      threeOracles({
+        "a.oracle.gaps.json": ledgerText(entry({ key: "src/a.ts#f:one" })),
+        "b.oracle.gaps.json": ledgerText(entry({ key: "src/b.ts#g:two" })),
+      }),
+    );
+    expect(ledgers.problems).toEqual([]);
+    expect(ledgers.gaps.map((gap: { key: string }) => gap.key)).toEqual([
+      "src/a.ts#f:one",
+      "src/b.ts#g:two",
+    ]);
+  });
+
+  it("refuses a gap that two ledgers list", () => {
+    const ledgers = read(
+      threeOracles({
+        "a.oracle.gaps.json": ledgerText(entry({ key: "src/a.ts#f:one" })),
+        "b.oracle.gaps.json": ledgerText(entry({ key: "src/a.ts#f:one" })),
+      }),
+    );
+    expect(ledgers.problems).toEqual([
+      "tests/oracles/b.oracle.gaps.json: src/a.ts#f:one is already listed in tests/oracles/a.oracle.gaps.json",
+    ]);
+    expect(ledgers.gaps).toHaveLength(1);
+  });
+
+  it("reports a malformed ledger under its file", () => {
+    const ledgers = read(
+      threeOracles({
+        "a.oracle.gaps.json": JSON.stringify({ version: 2, gaps: [] }),
+      }),
+    );
+    expect(ledgers.problems).toEqual([
+      "tests/oracles/a.oracle.gaps.json: the ledger version must be 1",
+    ]);
+  });
+});
+
+describe("the gate's exit status", () => {
+  const twoWorkspaces = () =>
+    repository({
+      ...workspaceFiles("packages/a", {
+        "a.oracle.ts": oracleText("a.law", '["src/a.ts#f"]'),
+      }),
+      ...workspaceFiles("packages/b", {
+        "b.oracle.ts": oracleText("b.law", '["src/b.ts#g"]'),
+      }),
+    });
+
+  it("is 0 when every workspace passes, and each one was gated", async () => {
+    quietConsole();
+    const gated: string[] = [];
+    const status = await main([], {
+      root: twoWorkspaces(),
+      gate: async (_root, workspace) => {
+        gated.push(workspace.dir);
+        return { problems: [] };
+      },
+    });
+    expect(status).toBe(0);
+    expect(gated).toEqual(["packages/a", "packages/b"]);
+  });
+
+  it("is 1 when one workspace has a problem, and the later one is still gated", async () => {
+    const errors = quietConsole();
+    const gated: string[] = [];
+    const status = await main([], {
+      root: twoWorkspaces(),
+      gate: async (_root, workspace) => {
+        gated.push(workspace.dir);
+        return {
+          problems: workspace.dir === "packages/a" ? ["unlisted gap x"] : [],
+        };
+      },
+    });
+    expect(status).toBe(1);
+    expect(gated).toEqual(["packages/a", "packages/b"]);
+    expect(errors.mock.calls).toEqual([
+      ["oracle gaps packages/a: FAIL unlisted gap x"],
+    ]);
+  });
+
+  it("gates only the workspace that was named, with the ids after --only", async () => {
+    quietConsole();
+    const gated: unknown[] = [];
+    const status = await main(["packages/b", "--", "--only", "b.ts:M1"], {
+      root: twoWorkspaces(),
+      gate: async (_root, workspace, only) => {
+        gated.push([workspace.dir, only]);
+        return { problems: [] };
+      },
+    });
+    expect(status).toBe(0);
+    expect(gated).toEqual([["packages/b", ["b.ts:M1"]]]);
+  });
+
+  it("is 1 for a path that is no oracle workspace, and gates nothing", async () => {
+    const errors = quietConsole();
+    const gated: string[] = [];
+    const status = await main(["packages/none"], {
+      root: twoWorkspaces(),
+      gate: async (_root, workspace) => {
+        gated.push(workspace.dir);
+        return { problems: [] };
+      },
+    });
+    expect(status).toBe(1);
+    expect(gated).toEqual([]);
+    expect(errors.mock.calls).toEqual([
+      ["oracle gaps: no oracle workspace at packages/none"],
+    ]);
+  });
+
+  it("is 1 when the repository holds no oracle workspace", async () => {
+    const errors = quietConsole();
+    const root = repository({ "packages/p/package.json": "{}\n" });
+    expect(await main([], { root })).toBe(1);
+    expect(errors.mock.calls).toEqual([
+      ["oracle gaps: no oracle workspace found"],
+    ]);
+  });
+});
+
+describe("the gate stops before the tool runs when a workspace is not ready", () => {
+  const oneOracle = { "a.oracle.ts": oracleText("a.law", '["src/a.ts#f"]') };
+
+  it.each([
+    [
+      "has no oracle configuration",
+      workspaceFiles("packages/p", oneOracle, { config: false }),
+      "vitest.oracle.config.mjs is missing",
+    ],
+    [
+      "holds a malformed ledger",
+      {
+        ...workspaceFiles("packages/p", oneOracle),
+        "packages/p/tests/oracles/a.oracle.gaps.json": JSON.stringify({
+          version: 2,
+          gaps: [],
+        }),
+      },
+      "tests/oracles/a.oracle.gaps.json: the ledger version must be 1",
+    ],
+    [
+      "holds an oracle whose owned code the gate cannot read",
+      workspaceFiles("packages/p", {
+        "a.oracle.ts": oracleText("a.law", "[]"),
+      }),
+      "tests/oracles/a.oracle.ts: line 3: owns must be a non-empty list of string literals",
+    ],
+  ])("fails a workspace that %s", async (_case, files, message) => {
+    const errors = quietConsole();
+    expect(await main([], { root: repository(files) })).toBe(1);
+    expect(errors.mock.calls.flat()).toContain(
+      `oracle gaps packages/p: FAIL ${message}`,
+    );
   });
 });
