@@ -121,7 +121,9 @@ export async function runReencryption(input: {
 
 const EMAIL_SOURCE = "../../packages/api/src/email";
 
-if (import.meta.main) {
+async function reencrypt(options: {
+  write: boolean;
+}): Promise<ReencryptionReport> {
   const rotation = (await import(`${EMAIL_SOURCE}/key-rotation.ts`)) as {
     reencryptStoredTenantEmailKeys: (
       store: unknown,
@@ -131,14 +133,17 @@ if (import.meta.main) {
   const settings = (await import(`${EMAIL_SOURCE}/settings-store.ts`)) as {
     storedTenantEmailKeys: unknown;
   };
+  return rotation.reencryptStoredTenantEmailKeys(
+    settings.storedTenantEmailKeys,
+    options,
+  );
+}
+
+if (import.meta.main) {
   process.exitCode = await runReencryption({
     argv: process.argv.slice(2),
     databaseUrl: process.env.NEXT_PUBLIC_SUPABASE_URL,
-    reencrypt: (options) =>
-      rotation.reencryptStoredTenantEmailKeys(
-        settings.storedTenantEmailKeys,
-        options,
-      ),
+    reencrypt,
     write: (line) => console.log(line),
   });
 }
