@@ -77,6 +77,7 @@ import {
   contractFunction,
 } from "./document-cutover-contract";
 import { PHASE_18_PROTOTYPE_DOCUMENT_TABLES } from "../../../../packages/api/src/document-cutover";
+import { psqlConnection } from "../../../../scripts/lib/psql.mjs";
 
 const ADMIN_URL = process.env.DOCUMENT_CUTOVER_IT_ADMIN_DATABASE_URL ?? "";
 const PSQL = process.env.PSQL_BIN || "psql";
@@ -97,12 +98,12 @@ interface PsqlResult {
 }
 
 function psql(url: string, script: string, password?: string): PsqlResult {
-  const env: Record<string, string | undefined> = {
+  const { connection, env } = psqlConnection(url, {
     PATH: process.env.PATH,
     HOME: process.env.HOME,
-    PGCONNECT_TIMEOUT: "10",
-  };
-  if (password !== undefined) env.PGPASSWORD = password;
+    ...(password === undefined ? {} : { PGPASSWORD: password }),
+  });
+  env.PGCONNECT_TIMEOUT = "10";
   const child = spawnSync(
     PSQL,
     [
@@ -118,7 +119,7 @@ function psql(url: string, script: string, password?: string): PsqlResult {
       "-v",
       "VERBOSITY=verbose",
       "-d",
-      url,
+      connection,
       "-f",
       "-",
     ],

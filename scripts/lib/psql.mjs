@@ -12,7 +12,9 @@
 // - scripts/lib/psql.mjs, this file (runPsqlQuery or spawnPsql: the parsed
 //   parts as libpq keywords, never the raw string, -X, the password in
 //   PGPASSWORD). psqlConnection builds their argument and environment and
-//   starts nothing; it is exported for its tests, not for a script to spawn
+//   starts nothing; it is exported for its tests and for every test that
+//   starts psql, which takes no address among its arguments (AL-2674;
+//   tests/unit/scripts/psql-inventory.test.ts), not for a script to spawn
 //   psql with, since such a spawn would skip the version floor below. The
 //   catalog gate, the field-policy gate, the environment marker, the
 //   local-database helper, the migration verifier and seed verify run

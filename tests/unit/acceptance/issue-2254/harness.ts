@@ -11,6 +11,8 @@ import path from "node:path";
 
 import { expect } from "vitest";
 
+import { psqlConnection } from "../../../../scripts/lib/psql.mjs";
+
 export const ROOT = process.cwd();
 export const MIGRATIONS = "supabase/migrations";
 /**
@@ -100,13 +102,14 @@ export const NEW_ROWS = Object.entries(VISIBLE).flatMap(([field_key, on]) =>
 export const PSQL = process.env.PSQL_BIN || "psql";
 /** Runs SQL (stdin) or a file through psql; `sqlstate` from the first ERROR. */
 export function psql(url: string, sql: string, file?: string) {
-  const args = [url, "-X", "-q", "-At", "-v", "ON_ERROR_STOP=1"];
+  const { connection, env } = psqlConnection(url);
+  const args = [connection, "-X", "-q", "-At", "-v", "ON_ERROR_STOP=1"];
   const r = spawnSync(
     PSQL,
     file
       ? [...args, "-v", "VERBOSITY=verbose", "-f", file]
       : [...args, "-v", "VERBOSITY=verbose"],
-    { cwd: ROOT, encoding: "utf8", input: file ? undefined : sql },
+    { cwd: ROOT, encoding: "utf8", env, input: file ? undefined : sql },
   );
   const sqlstate = /ERROR:\s+([0-9A-Z]{5}):/.exec(r.stderr ?? "")?.[1];
   return {
