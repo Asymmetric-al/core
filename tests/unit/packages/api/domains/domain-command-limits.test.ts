@@ -268,6 +268,47 @@ describe("domain commands are limited to website names (AL-2671 N5 part 2 PR 1b,
     },
   );
 
+  it.each([
+    ["another surface", ["website", "donor_account"], "donor"],
+    ["another project", ["website"], "admin"],
+  ] as const)(
+    "activation of a ready name for %s with no mail sender ready answers 409 PROOF_RECORD_FAILED, not MAIL_SENDER_NOT_READY, and never reaches the command",
+    async (_label, surfaces, project) => {
+      vi.mocked(ports.authMail.isTenantMailReady)
+        .mockReset()
+        .mockResolvedValue(false);
+      rpc.mockImplementation(async (fn: string) => {
+        if (fn === "read_tenant_domain_onboarding") {
+          return {
+            data: {
+              onboarding_enabled: true,
+              home_primary_domain: null,
+              domains: [
+                {
+                  ...legacyRecord([...surfaces], "ready"),
+                  expected_project: project,
+                },
+              ],
+              attempts: [],
+            },
+            error: null,
+          };
+        }
+        return { data: null, error: { code: "23514" } };
+      });
+      const handlers = createAdminDomainRouteHandlers({ ports });
+      const res = await handlers.activatePOST(
+        staffPost("/api/admin/domains/activate", { host: HOST }),
+      );
+      expect(res.status).toBe(409);
+      expect((await res.json()).code).toBe("PROOF_RECORD_FAILED");
+      expect(rpc).not.toHaveBeenCalledWith(
+        "activate_domain",
+        expect.anything(),
+      );
+    },
+  );
+
   it("the operator's first challenge refuses any surface but the website with 400 before any command", async () => {
     const handlers = createOperatorDomainRouteHandlers({ ports });
     const res = await handlers.startFirstPOST(
