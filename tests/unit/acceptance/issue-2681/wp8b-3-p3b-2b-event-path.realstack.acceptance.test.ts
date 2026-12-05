@@ -1689,5 +1689,44 @@ describe.skipIf(!ADMIN_URL)(
         error: null,
       });
     });
+
+    it("AL-2681 P3b-2b fix 11: one sweep deletes every hold older than 90 days in batches, however many there are, and keeps the younger ones", async () => {
+      const tag = randomUUID();
+      await db.query(
+        `INSERT INTO private.mail_event_holds
+           (provider_event_id, message_id, event_type, cause, occurred_at, received_at)
+         SELECT $1 || '/' || g, $1 || '/' || g, 'email.delivered', 'no_record',
+                pg_catalog.now() - INTERVAL '91 days', pg_catalog.now() - INTERVAL '91 days'
+           FROM pg_catalog.generate_series(1, 1203) AS g`,
+        [`many/${tag}`],
+      );
+      const young = `many-young/${tag}`;
+      eventIds.push(young);
+      await db.query(
+        `INSERT INTO private.mail_event_holds
+           (provider_event_id, message_id, event_type, cause, occurred_at, received_at)
+         VALUES ($1, $1, 'email.delivered', 'no_record',
+                 pg_catalog.now() - INTERVAL '89 days', pg_catalog.now() - INTERVAL '89 days')`,
+        [young],
+      );
+      const swept = await serviceClient(ADMIN_URL).rpc("mail_delivery_sweep", {
+        p_limit: 0,
+        p_purpose: "receipt",
+        p_source_kind: "staged_gift",
+      });
+      expect(swept.error).toBeNull();
+      expect(Number((swept.data as Row).purged)).toBeGreaterThanOrEqual(1203);
+      expect(
+        Number(
+          (
+            await db.query(
+              "SELECT count(*) AS n FROM private.mail_event_holds WHERE provider_event_id LIKE $1",
+              [`many/${tag}/%`],
+            )
+          ).rows[0].n,
+        ),
+      ).toBe(0);
+      expect(await holdsOf("provider_event_id", young)).toHaveLength(1);
+    });
   },
 );

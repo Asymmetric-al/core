@@ -563,6 +563,31 @@ describe("api/email/webhooks/resend", () => {
     }
   });
 
+  it("AL-2681 P3b-2b fix 11: a marked event that is already held answers 503 again without a second warning", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    try {
+      applyEventMock.mockResolvedValueOnce(held("no_record", true));
+      verifyResendWebhookSignatureMock.mockReturnValueOnce({
+        success: true,
+        event: {
+          type: "email.delivered",
+          created_at: "2026-12-05T10:00:00.000Z",
+          data: { email_id: "msg_still_early", tags: { asym_record: "1" } },
+        },
+      });
+
+      const response = await POST(createWebhookRequest({ hello: "world" }));
+
+      expect(response.status).toBe(503);
+      expect(await response.json()).toMatchObject({
+        code: "mail_record_not_found",
+      });
+      expect(warn).not.toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
   it("uses deterministic synthetic event ids when resend_event_id is missing", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     try {
