@@ -60,21 +60,21 @@
 --         AND record_type = 'site_releases' AND field_key = 'body';
 --    The repository does not change: step 3 sets those rows again.
 --    The drops leave the ledger row: supabase_migrations.schema_migrations
---    still records 20261217010000. From here until step 3's dispatch,
+--    still records 20261218040000. From here until step 3's dispatch,
 --    releases and preview rebuilds of that environment stay paused: a
 --    release would skip the recorded file and its catalog comparison with
 --    the CI replay would stop it (scripts/release/release-database.mjs,
 --    db push then the catalog gates).
 -- 3. Apply it again as docs/ops/release-job.md, "Applying it again after a
 --    rollback", does, once the cause is fixed: (a) read recorded (the ledger
---    holds 20261217010000), applied (to_regprocedure(
+--    holds 20261218040000), applied (to_regprocedure(
 --    'public.read_public_release(text,text,uuid)') is not null) and newest
 --    (it is the ledger's highest version). recorded t, applied f, newest t:
 --    go on. Both t: it is in place; stop. newest f: stop and remove nothing;
 --    the release job refuses a pending migration dated at or before the
 --    head as out of order. (b) Only while it is the newest:
 --    SUPABASE_CLI_FORCE_PINNED=1 bun run supabase -- migration repair
---    --status reverted 20261217010000 --db-url "$DB" --yes, then see
+--    --status reverted 20261218040000 --db-url "$DB" --yes, then see
 --    recorded and applied both f. (c) Dispatch Release for that
 --    environment: its db push applies this same file again, as a pending
 --    migration newer than the head, and the catalog gates compare it with
