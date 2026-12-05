@@ -21,7 +21,7 @@
       "law": "gift.fee-quote.cover-nets-the-gift",
       "class": "redundant-code",
       "reason": "Only equality with the 500-cent cap can select a different branch. For the uncapped charge C and gift g, rounding gives |0.992C − g| ≤ 0.496 and at equality |0.008C − 500| ≤ 0.5. Hence the integers C and g + 500 differ by less than one cent and are equal. Equality occurs only near 62,500 charged cents, where floating-point error is smaller than the remaining 0.004-cent margin. Across gifts 1 through 200,000, all 124 equality cases return the same charge.",
-      "reference": "#2973 (placeholder until a dedicated issue replaces it)"
+      "reference": "#2996"
     },
     {
       "key": "src/donate/fee-policy.ts#grossUpChargedCents:value-undefined:throw new GiftProcessingFeePolicyError ( `Unknown fee schedule: ${ String ( exhaustive ) } `,\n      );",
