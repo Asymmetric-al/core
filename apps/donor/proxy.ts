@@ -33,6 +33,7 @@ import {
 import {
   carriesNameGeneration,
   isCatchAllOnlyPath,
+  isCodeOwnedPath,
   isGuestGivingOpen,
   isUnroutedReservedPath,
   resolveDonorPath,
@@ -120,7 +121,13 @@ async function organizationName(request: NextRequest) {
   ) {
     return organizationNameRefusal();
   }
-  if (isUnroutedReservedPath(resolved.pathname)) return frontNotFound();
+  if (
+    isUnroutedReservedPath(resolved.pathname) ||
+    (isCodeOwnedPath(resolved.pathname) &&
+      isCatchAllOnlyPath(resolved.pathname))
+  ) {
+    return frontNotFound();
+  }
   const host = publicRequestHost(request.headers);
   if (!host) return organizationNameRefusal();
   if (isPublicReleaseAdmissionOn()) {
