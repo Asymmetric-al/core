@@ -44,9 +44,199 @@ function assertCuratedExaUrl(rawUrl: string, label: string): void {
   }
 }
 
-function extractFencedBlocks(markdown: string, language: string): string[] {
-  const regex = new RegExp("```" + language + "\\r?\\n([\\s\\S]*?)```", "g");
-  return Array.from(markdown.matchAll(regex), (match) => match[1] ?? "");
+function stripTomlComment(line: string): string {
+  let inDouble = false;
+  let inSingle = false;
+  let escaped = false;
+
+  for (let index = 0; index < line.length; index += 1) {
+    const ch = line[index];
+    if (inDouble) {
+      if (escaped) {
+        escaped = false;
+      } else if (ch === "\\") {
+        escaped = true;
+      } else if (ch === '"') {
+        inDouble = false;
+      }
+      continue;
+    }
+    if (inSingle) {
+      if (ch === "'") {
+        inSingle = false;
+      }
+      continue;
+    }
+    if (ch === '"') {
+      inDouble = true;
+    } else if (ch === "'") {
+      inSingle = true;
+    } else if (ch === "#") {
+      return line.slice(0, index);
+    }
+  }
+  return line;
+}
+
+function unquoteTomlScalar(raw: string): string {
+  const trimmed = raw.trim();
+  if (trimmed.startsWith('"') && trimmed.endsWith('"') && trimmed.length >= 2) {
+    return trimmed.slice(1, -1).replace(/\\"/g, '"').replace(/\\\\/g, "\\");
+  }
+  if (trimmed.startsWith("'") && trimmed.endsWith("'") && trimmed.length >= 2) {
+    return trimmed.slice(1, -1);
+  }
+  return trimmed;
+}
+
+function splitTomlKeyPath(rawPath: string): string[] {
+  const segments: string[] = [];
+  let current = "";
+  let inDouble = false;
+  let inSingle = false;
+  let escaped = false;
+
+  for (let index = 0; index < rawPath.length; index += 1) {
+    const ch = rawPath[index]!;
+    if (inDouble) {
+      current += ch;
+      if (escaped) {
+        escaped = false;
+      } else if (ch === "\\") {
+        escaped = true;
+      } else if (ch === '"') {
+        inDouble = false;
+      }
+      continue;
+    }
+    if (inSingle) {
+      current += ch;
+      if (ch === "'") {
+        inSingle = false;
+      }
+      continue;
+    }
+    if (ch === '"') {
+      inDouble = true;
+      current += ch;
+    } else if (ch === "'") {
+      inSingle = true;
+      current += ch;
+    } else if (ch === ".") {
+      segments.push(unquoteTomlScalar(current));
+      current = "";
+    } else {
+      current += ch;
+    }
+  }
+  if (current.trim().length > 0) {
+    segments.push(unquoteTomlScalar(current));
+  }
+  return segments;
+}
+
+function findUnquotedEquals(line: string): number {
+  let inDouble = false;
+  let inSingle = false;
+  let escaped = false;
+
+  for (let index = 0; index < line.length; index += 1) {
+    const ch = line[index];
+    if (inDouble) {
+      if (escaped) {
+        escaped = false;
+      } else if (ch === "\\") {
+        escaped = true;
+      } else if (ch === '"') {
+        inDouble = false;
+      }
+      continue;
+    }
+    if (inSingle) {
+      if (ch === "'") {
+        inSingle = false;
+      }
+      continue;
+    }
+    if (ch === '"') {
+      inDouble = true;
+    } else if (ch === "'") {
+      inSingle = true;
+    } else if (ch === "=") {
+      return index;
+    }
+  }
+  return -1;
+}
+
+function parseTomlMcpServers(
+  toml: string,
+): Record<string, Record<string, string>> {
+  const servers: Record<string, Record<string, string>> = {};
+  let currentSection: string[] = [];
+
+  for (const rawLine of toml.split(/\r?\n/)) {
+    const line = stripTomlComment(rawLine).trim();
+    if (!line) {
+      continue;
+    }
+
+    if (line.startsWith("[") && line.endsWith("]")) {
+      const headerBody =
+        line.startsWith("[[") && line.endsWith("]]")
+          ? line.slice(2, -2)
+          : line.slice(1, -1);
+      currentSection = splitTomlKeyPath(headerBody);
+      if (currentSection[0] === "mcp_servers" && currentSection[1]) {
+        servers[currentSection[1]] ??= {};
+      }
+      continue;
+    }
+
+    const eqIndex = findUnquotedEquals(line);
+    if (eqIndex <= 0) {
+      continue;
+    }
+
+    const keySegments = splitTomlKeyPath(line.slice(0, eqIndex));
+    const fullPath = [...currentSection, ...keySegments];
+    if (fullPath[0] !== "mcp_servers" || !fullPath[1]) {
+      continue;
+    }
+
+    const serverName = fullPath[1];
+    servers[serverName] ??= {};
+    const fieldName = fullPath.slice(2).join(".") || "__inline__";
+    servers[serverName][fieldName] = unquoteTomlScalar(line.slice(eqIndex + 1));
+  }
+
+  return servers;
+}
+
+function extractClientBlock(
+  markdown: string,
+  sectionLabel: string,
+  language: string,
+): string {
+  const startIndex = markdown.indexOf(sectionLabel);
+  expect(startIndex, `missing section ${sectionLabel}`).toBeGreaterThanOrEqual(
+    0,
+  );
+  const rest = markdown.slice(startIndex);
+  const nextHeadingOffset = rest
+    .slice(sectionLabel.length)
+    .search(/\r?\n(?:Standalone |#{1,6}\s)/);
+  const sectionSlice =
+    nextHeadingOffset >= 0
+      ? rest.slice(0, sectionLabel.length + nextHeadingOffset)
+      : rest;
+  const regex = new RegExp("```" + language + "\\r?\\n([\\s\\S]*?)```");
+  const match = regex.exec(sectionSlice);
+  expect(
+    match?.[1],
+    `missing ${language} block for ${sectionLabel}`,
+  ).toBeDefined();
+  return match?.[1] ?? "";
 }
 
 describe("Exa external research integration", () => {
@@ -67,7 +257,7 @@ describe("Exa external research integration", () => {
     expect(routing).toContain("docs/ai/exa.md");
   });
 
-  it("enforces the curated fail-closed Exa MCP URL and auth structure across every documented client example", () => {
+  it("enforces the curated fail-closed Exa MCP URL and client-specific auth syntax across every documented example", () => {
     const guideUrls = Array.from(
       exaGuide.matchAll(/https:\/\/mcp\.exa\.ai\/[^\s`'")]+/g),
       (match) => match[0],
@@ -77,40 +267,53 @@ describe("Exa external research integration", () => {
       assertCuratedExaUrl(url, `docs/ai/exa.md URL #${index + 1}`);
     }
 
-    const jsonBlocks = extractFencedBlocks(exaGuide, "json");
-    expect(jsonBlocks.length).toBeGreaterThanOrEqual(2);
-    for (const [index, block] of jsonBlocks.entries()) {
-      const parsed = JSON.parse(block) as {
-        mcpServers?: Record<
-          string,
-          { url?: string; headers?: Record<string, string> }
-        >;
-      };
-      const exaServer = parsed.mcpServers?.exa;
-      expect(exaServer, `json example #${index + 1}`).toBeDefined();
-      assertCuratedExaUrl(
-        exaServer?.url ?? "",
-        `json example #${index + 1} url`,
-      );
-      expect(
-        exaServer?.headers?.["x-api-key"],
-        `json example #${index + 1} auth header`,
-      ).toMatch(/^\$\{(?:env:)?EXA_API_KEY\}$/);
-    }
+    const claudeBlock = extractClientBlock(
+      exaGuide,
+      "Standalone Claude Code",
+      "json",
+    );
+    const claudeConfig = JSON.parse(claudeBlock) as {
+      mcpServers?: Record<
+        string,
+        { type?: string; url?: string; headers?: Record<string, string> }
+      >;
+    };
+    expect(claudeConfig.mcpServers?.exa?.type).toBe("http");
+    assertCuratedExaUrl(
+      claudeConfig.mcpServers?.exa?.url ?? "",
+      "Standalone Claude Code url",
+    );
+    expect(claudeConfig.mcpServers?.exa?.headers?.["x-api-key"]).toBe(
+      "${EXA_API_KEY}",
+    );
 
-    const tomlBlocks = extractFencedBlocks(exaGuide, "toml");
-    expect(tomlBlocks.length).toBeGreaterThanOrEqual(1);
-    for (const [index, block] of tomlBlocks.entries()) {
-      expect(block, `toml example #${index + 1}`).toContain(
-        "[mcp_servers.exa]",
-      );
-      const urlMatch = /url\s*=\s*"([^"]+)"/.exec(block);
-      expect(urlMatch?.[1], `toml example #${index + 1} url`).toBeDefined();
-      assertCuratedExaUrl(urlMatch?.[1] ?? "", `toml example #${index + 1}`);
-      expect(block, `toml example #${index + 1} auth`).toMatch(
-        /bearer_token_env_var\s*=\s*"EXA_API_KEY"/,
-      );
-    }
+    const cursorBlock = extractClientBlock(
+      exaGuide,
+      "Standalone Cursor",
+      "json",
+    );
+    const cursorConfig = JSON.parse(cursorBlock) as {
+      mcpServers?: Record<
+        string,
+        { url?: string; headers?: Record<string, string> }
+      >;
+    };
+    assertCuratedExaUrl(
+      cursorConfig.mcpServers?.exa?.url ?? "",
+      "Standalone Cursor url",
+    );
+    expect(cursorConfig.mcpServers?.exa?.headers?.["x-api-key"]).toBe(
+      "${env:EXA_API_KEY}",
+    );
+
+    const codexBlock = extractClientBlock(exaGuide, "Standalone Codex", "toml");
+    const codexExampleServers = parseTomlMcpServers(codexBlock);
+    expect(codexExampleServers.exa).toBeDefined();
+    assertCuratedExaUrl(
+      codexExampleServers.exa?.url ?? "",
+      "Standalone Codex url",
+    );
+    expect(codexExampleServers.exa?.bearer_token_env_var).toBe("EXA_API_KEY");
 
     for (const token of [
       "web_search_exa",
@@ -209,28 +412,61 @@ describe("Exa external research integration", () => {
     }
 
     const codexToml = readRepoFile(".codex/config.toml");
-    expect(codexToml).not.toMatch(/^\[mcp_servers\.exa\]/m);
+    const codexServers = parseTomlMcpServers(codexToml);
+    expect(Object.keys(codexServers).length).toBeGreaterThan(0);
+    for (const [serverName, serverConfig] of Object.entries(codexServers)) {
+      expect(
+        serverName.toLowerCase(),
+        `.codex/config.toml:${serverName}`,
+      ).not.toBe("exa");
+      expect(
+        JSON.stringify(serverConfig),
+        `.codex/config.toml:${serverName}`,
+      ).not.toMatch(/mcp\.exa\.ai|exa-mcp-server|EXA_API_KEY|exaApiKey/i);
+    }
     expect(codexToml).not.toMatch(
       /mcp\.exa\.ai|exa-mcp-server|EXA_API_KEY|exaApiKey/i,
     );
 
     const exampleToml = readRepoFile("docs/mcp-config.example.toml");
+    const activeExampleServers = parseTomlMcpServers(exampleToml);
+    expect(activeExampleServers.exa).toBeUndefined();
+
+    const exaExampleStart = exampleToml.indexOf("# [mcp_servers.exa]");
+    expect(exaExampleStart).toBeGreaterThanOrEqual(0);
+    const uncommentedExample = exampleToml
+      .slice(exaExampleStart)
+      .split(/\r?\n\r?\n/)[0]!
+      .replace(/^#\s?/gm, "");
+    const parsedExampleServers = parseTomlMcpServers(uncommentedExample);
+    expect(parsedExampleServers.exa).toBeDefined();
+    assertCuratedExaUrl(
+      parsedExampleServers.exa?.url ?? "",
+      "docs/mcp-config.example.toml",
+    );
+    expect(parsedExampleServers.exa?.bearer_token_env_var).toBe("EXA_API_KEY");
+    expect(exampleToml).toContain("docs/ai/exa.md");
+
     const contributing = readRepoFile(
       "docs/guides/development/contributing.md",
     );
-
-    expect(exampleToml).toContain("# [mcp_servers.exa]");
-    const exampleUrlMatch = /#\s*url\s*=\s*"([^"]+)"/.exec(
-      exampleToml.slice(exampleToml.indexOf("# [mcp_servers.exa]")),
-    );
-    expect(exampleUrlMatch?.[1]).toBeDefined();
-    assertCuratedExaUrl(
-      exampleUrlMatch?.[1] ?? "",
-      "docs/mcp-config.example.toml",
-    );
-    expect(exampleToml).toContain('bearer_token_env_var = "EXA_API_KEY"');
-    expect(exampleToml).toContain("docs/ai/exa.md");
     expect(contributing).toContain("docs/ai/exa.md");
     expect(contributing).toContain("docs/ai/skills/research/SKILL.md");
+  });
+
+  it("parses quoted TOML server keys and ignores commented auth lines", () => {
+    const quotedServers = parseTomlMcpServers(
+      [
+        '[mcp_servers."exa"]',
+        'command = "local-wrapper"',
+        "[mcp_servers.'other']",
+        '# bearer_token_env_var = "EXA_API_KEY"',
+        'url = "https://example.com/mcp"',
+      ].join("\n"),
+    );
+
+    expect(quotedServers.exa?.command).toBe("local-wrapper");
+    expect(quotedServers.other?.url).toBe("https://example.com/mcp");
+    expect(quotedServers.other?.bearer_token_env_var).toBeUndefined();
   });
 });
