@@ -301,6 +301,44 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
+    it("late item 5: a due record whose row another transaction holds does not delay the others in the same sweep: its claim answers busy at once, the others are claimed, and a later claim takes it", async () => {
+      const w = await org("Held claim");
+      const holder = new pg.Client({ connectionString: ADMIN_URL });
+      await holder.connect();
+      try {
+        const held = await laneRecord(db, w.tenant, { nextIn: -60 });
+        const free = await laneRecord(db, w.tenant, { nextIn: -30 });
+        await holder.query("BEGIN");
+        await holder.query(
+          "SELECT 1 FROM public.eve_notification_records WHERE id = $1 FOR UPDATE",
+          [held],
+        );
+
+        const result = await Promise.race([
+          claimDueEveNotificationRecords({
+            limit: 50,
+            supabaseAdmin: listedOnly([held, free]),
+          }),
+          new Promise<"waited">((resolve) =>
+            setTimeout(() => resolve("waited"), 4_000),
+          ),
+        ]);
+        expect(result).not.toBe("waited");
+        const run = result as Exclude<typeof result, "waited">;
+        expect(run.records.map((record) => record.id)).toEqual([free]);
+        expect(run.failed).toEqual([]);
+        expect(run.skipped).toBe(1);
+
+        await holder.query("ROLLBACK");
+        const [later] = await claimDue([held]);
+        expect(later?.id).toBe(held);
+      } finally {
+        await holder.query("ROLLBACK").catch(() => undefined);
+        await holder.end();
+        await pauseLaneOrgs(db, [w]);
+      }
+    });
+
     it("an expired record is not claimed", async () => {
       const w = await org("Expired");
       try {
