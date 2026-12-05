@@ -52,6 +52,15 @@ If you use Nia for repo search, follow the canonical policy in [`docs/ai/nia.md`
 - Always scope Nia tool calls to `Asymmetric-al/core`; if you must search outside, justify it and then run a scoped pass back inside this repo.
 - Do not commit `.nia-sync/` or local Nia config; current local sync uses the `nia` CLI from `npx nia-wizard@latest`, not the deprecated `nia-sync` package.
 
+### Exa (MCP) usage (external research)
+
+If you use Exa for external technical or nonprofit/missions domain research, follow the canonical workflow in [`docs/ai/exa.md`](../../ai/exa.md) and the Core overlay in [`docs/ai/skills/research/SKILL.md`](../../ai/skills/research/SKILL.md). Short version:
+
+- Configure Exa personally (T3 Code **Settings → Tools** on the Core project with T3's secret store is preferred; standalone client examples live in `docs/ai/exa.md` and `docs/mcp-config.example.toml`). Do not add `exa` to committed `.mcp.json`, `.cursor/mcp.json`, or `.codex/config.toml`, and never pass `?exaApiKey=` in a URL.
+- Use the curated fail-closed endpoint (`?tools=web_search_exa,web_fetch_exa,web_search_advanced_exa&dynamicHighlights=true&login`) so separately billed `agent_run` stays disabled and missing credentials fail closed.
+- Prefer local Core source, OpenSpec, installed framework docs (`node_modules/next/dist/docs/`, `node_modules/@tanstack/*/skills`), and specialized MCP/CLI tools first; use Exa when discovery, live freshness (`maxAgeHours`), corroboration, JS/PDF extraction, or domain research adds value.
+- Treat external findings as evidence to verify locally, never as accepted Core requirements.
+
 ---
 
 ## Development Workflow

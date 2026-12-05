@@ -50,7 +50,7 @@ When repository sources conflict, use this order:
 
 For intent conflicts, follow the owning contract and explicit supersession, not file age or directory alone. Current source, tests and runtime establish what exists; ratification or document publication does not establish activation.
 
-Prefer verifiable local evidence over remembered APIs. When runtime state matters and a relevant tool is actually registered and available, inspect it rather than guessing. Optional helpers such as Nia are never required for basic repository correctness; the conditional Nia workflow lives in `docs/ai/nia.md`.
+Prefer verifiable local evidence over remembered APIs. When runtime state matters and a relevant tool is actually registered and available, inspect it rather than guessing. Optional helpers such as Nia (`docs/ai/nia.md`) and Exa (`docs/ai/exa.md`) are never required for basic repository correctness; use them conditionally alongside local source and installed docs.
 
 ## Scoped instructions
 

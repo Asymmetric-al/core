@@ -22,8 +22,9 @@ import {
 } from "../identity/protected-links";
 import {
   clearSignInAccount,
-  releaseSignInAttempt,
+  settleSignInAttempt,
   takeSignInAttempt,
+  type SignInOutcome,
   type SignInReservation,
 } from "../identity/sign-in-limits";
 import { ApiHttpError, ensureJsonBody } from "../shared/http-errors";
@@ -173,12 +174,12 @@ async function readChange(request: Request): Promise<PasswordChange | Refusal> {
   return { current, next };
 }
 
-async function giveBack(
+async function settle(
   reservation: SignInReservation,
-  outcome: { cleared: boolean },
+  outcome: SignInOutcome,
 ): Promise<void> {
   try {
-    await releaseSignInAttempt(reservation, outcome);
+    await settleSignInAttempt(reservation, outcome);
   } catch {
     console.error("[auth] sign_in_release_failed");
   }
@@ -206,7 +207,7 @@ export async function checkCurrentPassword(
     fetch: visitorForwardingFetch(visitorAddress(request)),
   });
   if (!verifier) {
-    await giveBack(reservation, { cleared: false });
+    await settle(reservation, "provider_failed");
     return REFUSALS.unavailable;
   }
   let checked;
@@ -216,29 +217,32 @@ export async function checkCurrentPassword(
       password: current,
     });
   } catch {
-    await giveBack(reservation, { cleared: false });
+    await settle(reservation, "provider_failed");
     return REFUSALS.unavailable;
   }
   if (checked.error?.name === "AuthInvalidTokenResponseError") {
-    await giveBack(reservation, { cleared: false });
+    await settle(reservation, "provider_failed");
     return REFUSALS.checkRefused;
   }
   if (checked.error) {
-    if (!providerUnavailable(checked.error))
+    if (!providerUnavailable(checked.error)) {
+      await settle(reservation, "refused");
       return checked.error.code === "invalid_credentials"
         ? REFUSALS.currentRefused
         : REFUSALS.checkRefused;
-    await giveBack(reservation, { cleared: false });
+    }
+    await settle(reservation, "provider_failed");
     return REFUSALS.unavailable;
   }
-  await giveBack(reservation, { cleared: true });
+  const ownSubject = checked.data.user?.id === subject;
+  await settle(reservation, ownSubject ? "accepted" : "refused");
 
   await endSession(
     verifier,
     checked.data.session?.access_token ?? null,
     "password_check_session_not_ended",
   );
-  return checked.data.user?.id === subject ? null : REFUSALS.checkRefused;
+  return ownSubject ? null : REFUSALS.checkRefused;
 }
 
 type SessionWriter = {

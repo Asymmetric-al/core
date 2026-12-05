@@ -5,6 +5,10 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { protectedLinkFixtures } from "./protected-links-fixtures";
 
+import type * as AuthLinks from "../../../../packages/api/src/auth/auth-links";
+import type * as Doorway from "../../../../packages/api/src/auth/doorway";
+import type * as ServerClient from "@asym/database/supabase/server";
+
 const API = process.env.N4_SIGN_IN_IT_URL ?? "";
 const ANON = process.env.N4_SIGN_IN_IT_ANON_KEY ?? "";
 const SERVICE = process.env.N4_SIGN_IN_IT_SERVICE_KEY ?? "";
@@ -92,32 +96,12 @@ describe.skipIf(!READY)(
     );
     let register: Handler;
     let askChange: Handler;
-    let doorwayGet: Handler;
-    let doorwayPost: Handler;
+    let doorwayGet: typeof Doorway.GET;
+    let doorwayPost: typeof Doorway.POST;
     let accountKey: (email: string) => string;
     let csrfCookie = "";
-    let serverClient: () => Promise<{
-      auth: {
-        signInWithPassword(credentials: {
-          email: string;
-          password: string;
-        }): Promise<{ error: unknown }>;
-      };
-    }>;
-    let links: {
-      generateProviderToken: (
-        kind: "signup",
-        email: string,
-        visitor: string | null,
-      ) => Promise<
-        { userId: string; email: string; tokenHash: string } | null | string
-      >;
-      redeemProviderToken: (
-        kind: "signup",
-        tokenHash: string,
-        visitor: string | null,
-      ) => Promise<unknown>;
-    };
+    let serverClient: typeof ServerClient.createClient;
+    let links: typeof AuthLinks;
 
     beforeAll(async () => {
       vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", API);
@@ -133,20 +117,14 @@ describe.skipIf(!READY)(
       ({ POST: askChange } =
         await import("../../../../packages/api/src/auth/email-change-request"));
       ({ GET: doorwayGet, POST: doorwayPost } =
-        (await import("../../../../packages/api/src/auth/doorway")) as unknown as {
-          GET: Handler;
-          POST: Handler;
-        });
+        await import("../../../../packages/api/src/auth/doorway"));
       ({ signInAccountKey: accountKey } =
         await import("../../../../packages/api/src/auth/sign-in-answers"));
       ({ CSRF_COOKIE: csrfCookie } =
         await import("../../../../packages/api/src/auth/doorway-page"));
       ({ createClient: serverClient } =
-        (await import("@asym/database/supabase/server")) as unknown as {
-          createClient: typeof serverClient;
-        });
-      links =
-        (await import("../../../../packages/api/src/auth/auth-links")) as unknown as typeof links;
+        await import("@asym/database/supabase/server"));
+      links = await import("../../../../packages/api/src/auth/auth-links");
     });
 
     afterAll(async () => {
@@ -234,7 +212,7 @@ describe.skipIf(!READY)(
 
     async function signIn(who: Browser, email: string, password: string) {
       h.jar = who.jar;
-      const client = await serverClient();
+      const client = await serverClient(null);
       const { error } = await client.auth.signInWithPassword({
         email,
         password,
