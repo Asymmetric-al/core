@@ -781,9 +781,14 @@ const CATALOG_STATEMENT = TENANT_RLS_CATALOG_SQL.replace(
 
 export async function queryTenantRlsCatalog(client, { rowMode } = {}) {
   const results = await client.query({ text: CATALOG_STATEMENT, rowMode });
-  if (!Array.isArray(results) || results.length !== 2) {
+  if (
+    !Array.isArray(results) ||
+    results.length !== 2 ||
+    results[0]?.command !== "SET" ||
+    results[1]?.command !== "SELECT"
+  ) {
     throw new Error(
-      "the catalog statement should answer two results, the SET's and the query's",
+      "the catalog statement should answer two results, the SET's and then the query's",
     );
   }
   return results[1];
