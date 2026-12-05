@@ -4,6 +4,7 @@ import {
 } from "@asym/api/admin/members/invitation-answer";
 import { directoryUsersAnswerSchema } from "@asym/api/admin/users-answer";
 import { ownApiFetch } from "@asym/database/own-api";
+import { z } from "zod";
 
 export type StaffSubroleValue =
   "development" | "finance" | "hr" | "member_care" | "mobilizer";
@@ -25,9 +26,25 @@ export interface StaffAccount {
 
 export type PendingInvitation = MembershipInvitationSummary;
 
+const routeRefusalSchema = z.object({
+  error: z.string().optional().catch(undefined),
+  code: z.string().optional().catch(undefined),
+});
+
+export interface RouteRefusal {
+  error: string | null;
+  code: string | null;
+}
+
+export function readRouteRefusal(payload: unknown): RouteRefusal {
+  const parsed = routeRefusalSchema.safeParse(payload);
+  if (!parsed.success) return { error: null, code: null };
+  const { error, code } = parsed.data;
+  return { error: error?.trim() ? error : null, code: code ?? null };
+}
+
 export function routeErrorText(payload: unknown): string | null {
-  const error = (payload as { error?: unknown } | null)?.error;
-  return typeof error === "string" && error.trim() ? error : null;
+  return readRouteRefusal(payload).error;
 }
 
 export const STAFF_SUBROLE_OPTIONS: ReadonlyArray<{

@@ -62,6 +62,7 @@ describe("Eve per-row action names", () => {
         {
           actionId: "engineering.review_artifact.write",
           approvalLevel: "zone",
+          createdAt: timestamp,
           expiresAt: timestamp,
           id: "approval-1",
           status: "pending",

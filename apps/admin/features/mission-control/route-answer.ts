@@ -12,9 +12,13 @@ export async function readRouteAnswer<Schema extends z.ZodType>(
   response: Response,
   schema: Schema,
   words: { refused: string; unread: string },
+  readRefusal: (payload: unknown) => string | null = readErrorMessage,
 ): Promise<z.output<Schema>> {
   const payload: unknown = await response.json().catch(() => null);
-  if (!response.ok) throw new Error(readErrorMessage(payload) ?? words.refused);
+  if (!response.ok) {
+    const said = readRefusal(payload);
+    throw new Error(said?.trim() ? said : words.refused);
+  }
   const parsed = schema.safeParse(payload);
   if (!parsed.success) throw new Error(words.unread);
   return parsed.data;

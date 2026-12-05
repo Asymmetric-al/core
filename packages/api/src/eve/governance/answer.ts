@@ -15,7 +15,7 @@ const runStatus = z.enum([
   "stopped",
 ]);
 
-const snapshot = z.object({
+export const eveGovernanceSnapshotSchema = z.object({
   source: z.enum(["missing", "persisted"]),
   releaseEnabled: z.boolean(),
   emergencyOff: z.boolean(),
@@ -74,7 +74,7 @@ const killSwitchMutation = z.object({
 });
 
 export const eveGovernanceAnswerSchema = z.object({
-  system: snapshot,
+  system: eveGovernanceSnapshotSchema,
   recentRuns: z.array(runSummary),
   auditHistory: z.array(auditEvent),
   requestId: z.string(),

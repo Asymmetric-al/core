@@ -422,7 +422,9 @@ const changes: Array<{
     refused: "Eve launch operation failed.",
     async change() {
       fireEvent.change(
-        await screen.findByLabelText("Signed-off launch evidence (JSON)"),
+        await screen.findByRole("textbox", {
+          name: "Signed-off launch evidence (JSON)",
+        }),
         { target: { value: "{}" } },
       );
       fireEvent.click(

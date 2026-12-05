@@ -1,12 +1,12 @@
 "use client";
 
 import { EVE_POLICY_ACTION_IDS } from "@asym/api/eve/approval-budget";
+import { eveApprovalBudgetAnswerSchema } from "@asym/api/eve/approval-budget/answer";
 import { backgroundApiFetch, ownApiFetch } from "@asym/database/own-api";
 import {
   useLocaleFormat,
   type DateInput,
 } from "@asym/lib/hooks/use-locale-format";
-import { readJsonBody } from "@asym/lib/http/fetch-result";
 import {
   Alert,
   AlertDescription,
@@ -45,11 +45,17 @@ import { useRef, useState, type Dispatch, type SetStateAction } from "react";
 
 import { EveSectionEmpty } from "./section-states";
 
+import type { EveApprovalBudgetAnswer } from "@asym/api/eve/approval-budget/answer";
 import type {
-  EveApprovalBudgetAdminView,
   EveBudgetScopeType,
   EvePolicyActionId,
 } from "@asym/api/eve/approval-budget/types";
+
+import {
+  readRouteAnswer,
+  UNREAD_CHANGE,
+  unreadAnswer,
+} from "@/features/mission-control/route-answer";
 
 const NUMBER_FORMATTER_1 = new Intl.NumberFormat();
 const USD_FORMATTER = new Intl.NumberFormat("en-US", {
@@ -59,10 +65,7 @@ const USD_FORMATTER = new Intl.NumberFormat("en-US", {
   maximumFractionDigits: 6,
 });
 
-interface ResponseBody extends EveApprovalBudgetAdminView {
-  mutation?: { action: string; result: unknown };
-  requestId: string;
-}
+type ResponseBody = EveApprovalBudgetAnswer;
 type MutationBody =
   | {
       action: "execute";
@@ -127,16 +130,14 @@ async function requestPolicy(
         }
       : { credentials: "same-origin", headers: { accept: "application/json" } },
   );
-  const { ok, body: data } = await readJsonBody<
-    ResponseBody & { error?: string }
-  >(response);
-  if (!ok)
-    throw new Error(
-      data?.error ?? "Could not apply Eve approval and budget policy.",
-    );
-  if (!data)
-    throw new Error("Eve approval and budget policy returned no response.");
-  return data;
+  return readRouteAnswer(response, eveApprovalBudgetAnswerSchema, {
+    refused: body
+      ? "Could not apply Eve approval and budget policy."
+      : "Could not load Eve approval and budget policy.",
+    unread: body
+      ? UNREAD_CHANGE
+      : unreadAnswer("Eve approval and budget policy"),
+  });
 }
 
 function formatNumber(value: number) {

@@ -73,6 +73,7 @@ import {
   loadPendingInvitations,
   loadStaffAccounts,
   memberRowKey,
+  readRouteRefusal,
   routeErrorText,
   staffName,
   staffRoleLabel,
@@ -943,14 +944,14 @@ function ChangeRoleDialog({
       });
       const payload: unknown = await response.json().catch(() => null);
       if (!response.ok) {
+        const refusal = readRouteRefusal(payload);
         if (
           response.status === 409 &&
-          (payload as { code?: unknown } | null)?.code ===
-            "CONCURRENT_MODIFICATION"
+          refusal.code === "CONCURRENT_MODIFICATION"
         ) {
           setStaleConflict(true);
         }
-        setError(routeErrorText(payload) ?? "Could not update member role.");
+        setError(refusal.error ?? "Could not update member role.");
         return;
       }
       onChanged();
