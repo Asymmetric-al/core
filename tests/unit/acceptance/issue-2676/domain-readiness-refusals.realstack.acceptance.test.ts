@@ -11,7 +11,12 @@ import {
   type Org,
 } from "./domain-world";
 import { domainRecordSchema } from "../../../../packages/api/src/domains/contract";
-import { verifyAndRecordLiveProofs } from "../../../../packages/api/src/domains/onboarding-service";
+import {
+  CHECK_DEADLINE_MS,
+  DATABASE_RECORD_FLOOR_MS,
+  RECORD_DEADLINE_MS,
+  verifyAndRecordLiveProofs,
+} from "../../../../packages/api/src/domains/onboarding-service";
 import {
   createManualAttachmentReadbackPort,
   type DomainOnboardingPorts,
@@ -316,6 +321,26 @@ describe.skipIf(!ADMIN_URL)(
         ),
       ).toBe("23514");
       expect(await codeOf(w.activate(org))).toBe("23514");
+    });
+
+    it("the database's back-dating floor is DATABASE_RECORD_FLOOR_MS, which the check's deadline and its record's bound add up to: two seconds past it is refused as back-dated, two seconds inside it is not", async () => {
+      const org = await w.seedClaimedAndAttached("floor");
+      const floorSeconds = DATABASE_RECORD_FLOOR_MS / 1_000;
+      const refusalOf = async (seconds: number) => {
+        try {
+          await w.recordShifted(s1, org, [THROUGH_HTTPS[0]!], seconds);
+          return "";
+        } catch (error) {
+          return String((error as Error).message);
+        }
+      };
+      expect(await refusalOf(-(floorSeconds + 2))).toMatch(/cannot back-date/);
+      expect(await refusalOf(-(floorSeconds - 2))).not.toMatch(
+        /cannot back-date/,
+      );
+      expect(CHECK_DEADLINE_MS + RECORD_DEADLINE_MS).toBe(
+        DATABASE_RECORD_FLOOR_MS,
+      );
     });
 
     it("a supplied time ahead of the database's own fails with 23514, even by one second, and leaves the name unready; a time the database issued is recorded and admits activation", async () => {

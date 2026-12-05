@@ -27,6 +27,7 @@ import { domainRecordSchema } from "../../../../../packages/api/src/domains/cont
 import { EXPECTED_PROJECT_IDS } from "../../../../../packages/api/src/domains/host-validator";
 import {
   CHECK_DEADLINE_MS,
+  DATABASE_RECORD_FLOOR_MS,
   RECORD_DEADLINE_MS,
   verifyAndRecordLiveProofs,
 } from "../../../../../packages/api/src/domains/onboarding-service";
@@ -194,10 +195,10 @@ describe("a slow check cannot lose its failure to the two-minute floor (AL-2671 
     expect(signedProbe + refusalsTogether).toBeLessThan(CHECK_DEADLINE_MS);
   });
 
-  it("pins the record's own bound: a minute, written next to the deadline, so a check and its record end together by the two-minute floor", () => {
-    expect(RECORD_DEADLINE_MS).toBe(60_000);
-    expect(CHECK_DEADLINE_MS + RECORD_DEADLINE_MS).toBeLessThanOrEqual(
-      RECORD_FLOOR_MS,
+  it("pins the record's own bound: what the database's two-minute floor leaves after the deadline, named beside it, so a check and its record end by the floor", () => {
+    expect(DATABASE_RECORD_FLOOR_MS).toBe(RECORD_FLOOR_MS);
+    expect(RECORD_DEADLINE_MS).toBe(
+      DATABASE_RECORD_FLOOR_MS - CHECK_DEADLINE_MS,
     );
   });
 
