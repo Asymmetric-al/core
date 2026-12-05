@@ -287,6 +287,50 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
+    it("item 3: two organizations with Discord enabled: only the one EVE_GITHUB_TENANT_ID names is posted; the other's record ends as a terminal failure whose reason names no content, is audited in its organization, and is not listed again", async () => {
+      const a = await org("Discord own");
+      const b = await org("Discord other");
+      vi.stubEnv("EVE_GITHUB_TENANT_ID", a.tenant);
+      try {
+        const own = await laneRecord(db, a.tenant, { nextIn: -50 });
+        const foreign = await laneRecord(db, b.tenant, { nextIn: -45 });
+
+        await runEveNotificationSweep();
+
+        const posts = http.calls.filter((call) => call.url.startsWith(WEBHOOK));
+        expect(posts).toHaveLength(1);
+        expect(await laneRow(db, own)).toMatchObject({ status: "delivered" });
+        expect(await laneRow(db, foreign)).toMatchObject({
+          status: "terminal_failed",
+          last_error_code: "discord_channel_of_another_organization",
+          provider_response_class: "configuration_error",
+          provider_message_id: null,
+          lease_token: null,
+        });
+        expect(await laneAttempts(db, foreign)).toEqual([
+          { tenant_id: b.tenant, attempt_number: 1, status: "terminal_failed" },
+        ]);
+        const audits = (
+          await db.query(
+            "SELECT tenant_id, action, to_jsonb(e)::text AS written FROM public.eve_audit_events AS e WHERE target = $1",
+            [`notification:${foreign}`],
+          )
+        ).rows as Array<{ tenant_id: string; action: string; written: string }>;
+        expect(audits.map((row) => [row.tenant_id, row.action])).toEqual([
+          [b.tenant, "notification.delivery_failed"],
+        ]);
+        expect(audits[0]!.written).not.toContain("workflow:");
+        expect(audits[0]!.written).not.toContain("deterministic checks");
+
+        http.calls.length = 0;
+        await runEveNotificationSweep();
+        expect(http.calls).toEqual([]);
+        expect(await laneAttempts(db, foreign)).toHaveLength(1);
+      } finally {
+        await pauseLaneOrgs(db, [a, b]);
+      }
+    });
+
     it("without EVE_GITHUB_TENANT_ID the sweep stays off and claims nothing", async () => {
       const w = await laneOrg(db, "Sweep switch");
       orgs.push(w);

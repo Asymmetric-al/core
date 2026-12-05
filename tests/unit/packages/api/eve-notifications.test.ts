@@ -225,11 +225,100 @@ describe("Eve operator notifications", () => {
     ).toThrow("data boundary");
   });
 
+  it("item 3: the Discord webhook is only the channel of the organization EVE_GITHUB_TENANT_ID names: another organization's Discord record is never posted, ends as a terminal failure whose reason names no content, and is audited", async () => {
+    vi.stubEnv(
+      "EVE_DISCORD_WEBHOOK_URL",
+      "https://discord.com/api/webhooks/123/notification-test",
+    );
+    vi.stubEnv("EVE_GITHUB_TENANT_ID", TENANT_ID);
+    const other = "88888888-8888-4888-8888-888888888888";
+    const insertAudit = vi.fn().mockResolvedValue({ error: null });
+    const rpc = vi.fn(async (_name: string, args: Record<string, unknown>) => ({
+      data: { tenant_id: other, notification_id: args.p_notification_id },
+      error: null,
+    }));
+    const supabaseAdmin = {
+      from: vi.fn((table: string) => {
+        if (table === "eve_audit_events") return { insert: insertAudit };
+        throw new Error(`Unexpected table: ${table}`);
+      }),
+      rpc,
+    } as unknown as AdminSupabaseClient;
+    const envelope = prepareEveNotificationEnvelope({
+      finding: { ...finding, tenantId: other },
+      now: NOW,
+    });
+    const recordId = "99999999-9999-4999-8999-999999999999";
+    const fetchDiscord = vi.fn();
+    const consultPolicy = vi.fn();
+
+    await deliverEveNotificationRecord({
+      config: {
+        ...createEveNotificationChannelDefaults({
+          policyVersion: 7,
+          tenantId: other,
+        })[1]!,
+        enabled: true,
+        paused: false,
+      },
+      consultPolicy,
+      governance,
+      identity: createServiceEveAuditIdentity({
+        initiatorId: recordId,
+        initiatorType: "schedule",
+        serviceId: "eve-notification-delivery",
+        tenantId: other,
+      }),
+      now: new Date(NOW),
+      record: {
+        id: recordId,
+        tenantId: other,
+        channel: "discord",
+        destinationClass: "discord:ops-primary",
+        envelope,
+        dedupeKey: "d".repeat(64),
+        idempotencyKey: `eve-notification/${"d".repeat(64)}`,
+        status: "sending",
+        attemptCount: 0,
+        nextAttemptAt: NOW,
+        deliveryExpiresAt: envelope.expiresAt,
+        leaseToken: "55555555-5555-4555-8555-555555555555",
+      },
+      supabaseAdmin,
+      dependencies: { fetchDiscord },
+    });
+
+    expect(fetchDiscord).not.toHaveBeenCalled();
+    expect(consultPolicy).not.toHaveBeenCalled();
+    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(rpc.mock.calls[0]![0]).toBe("complete_eve_notification_attempt");
+    expect(rpc.mock.calls[0]![1]).toMatchObject({
+      p_notification_id: recordId,
+      p_status: "terminal_failed",
+      p_error_code: "discord_channel_of_another_organization",
+      p_provider_response_class: "configuration_error",
+      p_provider_message_id: null,
+    });
+    expect(insertAudit).toHaveBeenCalledTimes(1);
+    const [auditRow] = insertAudit.mock.calls[0]!;
+    expect(auditRow).toEqual(
+      expect.objectContaining({
+        action: "notification.delivery_failed",
+        target: `notification:${recordId}`,
+        run_id: null,
+      }),
+    );
+    const written = JSON.stringify(auditRow);
+    expect(written).not.toContain(envelope.decisionSummary);
+    expect(written).not.toContain("workflow:42");
+  });
+
   it("audits notification delivery without claiming a governance run", async () => {
     vi.stubEnv(
       "EVE_DISCORD_WEBHOOK_URL",
       "https://discord.com/api/webhooks/123/notification-test",
     );
+    vi.stubEnv("EVE_GITHUB_TENANT_ID", TENANT_ID);
     const insertAudit = vi.fn().mockResolvedValue({ error: null });
     const completeAttempt = vi.fn(
       async (_name: string, args: Record<string, unknown>) => ({
