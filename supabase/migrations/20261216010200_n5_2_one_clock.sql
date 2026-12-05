@@ -50,28 +50,24 @@ ALTER FUNCTION public.issue_domain_check_start() OWNER TO postgres;
 REVOKE ALL ON FUNCTION public.issue_domain_check_start() FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.issue_domain_check_start() TO service_role;
 
-CREATE FUNCTION pg_temp.replace_once(
-  p_signature regprocedure,
-  p_old text,
-  p_new text
-) RETURNS void LANGUAGE plpgsql AS $replace$
+DO $one_clock$
 DECLARE
+  v_old constant text := E'p_observed_at > v_now + INTERVAL ''5 seconds'' THEN';
+  v_new constant text := E'p_observed_at > pg_catalog.clock_timestamp() THEN';
   v_definition text;
 BEGIN
   SELECT pg_catalog.pg_get_functiondef(p.oid) INTO STRICT v_definition
     FROM pg_catalog.pg_proc p
-   WHERE p.oid = p_signature
+   WHERE p.oid = 'private.record_site_domain_check(uuid,bigint,timestamp with time zone,text,uuid,uuid,jsonb)'::regprocedure
      AND p.prosecdef
      AND p.proowner = 'postgres'::regrole
-     AND pg_catalog.array_length(pg_catalog.string_to_array(p.prosrc, p_old), 1) = 2
-     AND pg_catalog.strpos(p.prosrc, p_new) = 0;
-  EXECUTE pg_catalog.replace(v_definition, p_old, p_new);
-END $replace$;
-
-SELECT pg_temp.replace_once(
-  'private.record_site_domain_check(uuid,bigint,timestamp with time zone,text,uuid,uuid,jsonb)',
-  E'p_observed_at > v_now + INTERVAL ''5 seconds'' THEN',
-  E'p_observed_at > pg_catalog.clock_timestamp() THEN');
+     AND pg_catalog.pg_get_userbyid(p.proowner) = current_user;
+  IF pg_catalog.array_length(pg_catalog.string_to_array(v_definition, v_old), 1) IS DISTINCT FROM 2
+     OR pg_catalog.strpos(v_definition, v_new) <> 0 THEN
+    RAISE EXCEPTION 'record_site_domain_check: the supplied-time comparison is not found exactly once';
+  END IF;
+  EXECUTE pg_catalog.replace(v_definition, v_old, v_new);
+END $one_clock$;
 
 NOTIFY pgrst, 'reload schema';
 COMMIT;

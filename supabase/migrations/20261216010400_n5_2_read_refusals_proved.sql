@@ -24,8 +24,9 @@
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
-CREATE FUNCTION pg_temp.add_refusals_proved(p_signature regprocedure)
-RETURNS void LANGUAGE plpgsql AS $add$
+GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
+SET LOCAL ROLE tenant_guard;
+DO $refusals_read$
 DECLARE
   v_anchor constant text := E'''sign_in_ready_at'', d.sign_in_ready_at,';
   v_field constant text := E'\n               ''refusals_proved'', EXISTS (\n'
@@ -41,19 +42,16 @@ DECLARE
 BEGIN
   SELECT pg_catalog.pg_get_functiondef(p.oid) INTO STRICT v_definition
     FROM pg_catalog.pg_proc p
-   WHERE p.oid = p_signature
+   WHERE p.oid = 'tenant_guard.read_tenant_domain_onboarding(uuid)'::regprocedure
      AND p.prosecdef
      AND p.proowner = 'tenant_guard'::regrole
-     AND pg_catalog.array_length(pg_catalog.string_to_array(p.prosrc, v_anchor), 1) = 2
-     AND pg_catalog.strpos(p.prosrc, 'refusals_proved') = 0;
+     AND pg_catalog.pg_get_userbyid(p.proowner) = current_user;
+  IF pg_catalog.array_length(pg_catalog.string_to_array(v_definition, v_anchor), 1) IS DISTINCT FROM 2
+     OR pg_catalog.strpos(v_definition, 'refusals_proved') <> 0 THEN
+    RAISE EXCEPTION 'read_tenant_domain_onboarding: the sign_in_ready_at entry is not found exactly once';
+  END IF;
   EXECUTE pg_catalog.replace(v_definition, v_anchor, v_anchor || v_field);
-END $add$;
-
-GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
-SET LOCAL ROLE tenant_guard;
-
-SELECT pg_temp.add_refusals_proved('tenant_guard.read_tenant_domain_onboarding(uuid)');
-
+END $refusals_read$;
 RESET ROLE;
 REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 
