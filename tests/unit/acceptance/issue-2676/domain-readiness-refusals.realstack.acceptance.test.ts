@@ -131,6 +131,28 @@ describe.skipIf(!ADMIN_URL)(
       expect((await w.domainRow(org)).activation_proved_at).toBeNull();
     });
 
+    it("a failure from a server whose clock runs 10 seconds behind, from a check that began after a stored pass, is recorded: the name is not ready and activation is refused", async () => {
+      const org = await w.seedClaimedAndAttached("clock-behind");
+      await recordThroughHttps(org);
+      const pass = await checkFrom(s1, org, Date.parse(await w.clock()), true);
+      expect(pass).toEqual(
+        expect.objectContaining({ ok: true, phase: "ready" }),
+      );
+      expect((await w.domainRow(org)).state).toBe("ready");
+      const behind = await checkFrom(
+        s2,
+        org,
+        Date.parse(await w.clock()) - 10_000,
+        false,
+      );
+      expect(behind).toEqual(
+        expect.objectContaining({ ok: false, code: "REFUSALS_PROOF_MISSING" }),
+      );
+      expect((await w.domainRow(org)).sign_in_ready_at).toBeNull();
+      expect(await codeOf(w.activate(org))).toBe("23514");
+      expect((await w.domainRow(org)).activation_proved_at).toBeNull();
+    });
+
     it("ordered HTTPS and passing refusals permit staff activation, and the activation evidence names the refusals observation", async () => {
       const org = await w.seedClaimedAndAttached("ordered");
       await recordThroughHttps(org);
