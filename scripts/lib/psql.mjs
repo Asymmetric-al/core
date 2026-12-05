@@ -75,6 +75,10 @@ const conninfoValue = (value) =>
  * never reaches the argument. It starts nothing and checks no psql version:
  * start psql through runPsqlQuery or spawnPsql, which run
  * requirePsqlHonoursRequireAuth first for a hosted address.
+ *
+ * @param {string} databaseUrl
+ * @param {Readonly<Record<string, string | undefined>>} [baseEnv]
+ * @returns {{ connection: string; env: NodeJS.ProcessEnv }}
  */
 export function psqlConnection(databaseUrl, baseEnv = process.env) {
   let url;
