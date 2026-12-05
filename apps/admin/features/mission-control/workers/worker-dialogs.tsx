@@ -29,7 +29,11 @@ import {
 import { Textarea } from "@asym/ui/components/shadcn/textarea";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 
-import { notMailedSentence } from "../invitation-not-mailed";
+import {
+  notMailedLine,
+  notMailedSentence,
+  notMailedTitle,
+} from "../invitation-not-mailed";
 import {
   DO_NOT_PUBLISH_NOTE,
   REASON_GUIDANCE,
@@ -1170,14 +1174,14 @@ export function InviteDialog({ worker }: { worker: Worker }) {
         mailed === "mailed"
           ? "Invitation sent"
           : mailed === "not-mailed"
-            ? "Invitation not sent"
+            ? notMailedTitle(created?.reason)
             : `Invite ${worker.displayName} to sign in`
       }
       description={
         mailed === "mailed"
           ? "They accept from the email, on the organization’s own address."
           : mailed === "not-mailed"
-            ? "No email was sent."
+            ? notMailedLine(created?.reason)
             : "They accept with the account of this address and open their own record, with no claim step."
       }
       submitLabel={latch.pending ? "Creating…" : "Create invitation"}

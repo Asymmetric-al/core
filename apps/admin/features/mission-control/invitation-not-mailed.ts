@@ -6,9 +6,22 @@ const NOT_MAILED: Record<InvitationMailReason, string> = {
   do_not_contact:
     "The invitation was created, but no email was sent: a donor with this address asked your organization not to contact them. Revoke it, and invite again once that request is lifted.",
   unavailable:
-    "The invitation was created, but its email couldn’t be sent. Revoke it and invite again in a few minutes.",
+    "The invitation was created, but we couldn’t confirm its email was sent. Revoke it and invite again in a few minutes.",
 };
 
 export function notMailedSentence(reason?: InvitationMailReason): string {
   return NOT_MAILED[reason ?? "unavailable"];
+}
+
+const unconfirmed = (reason?: InvitationMailReason) =>
+  (reason ?? "unavailable") === "unavailable";
+
+export function notMailedTitle(reason?: InvitationMailReason): string {
+  return unconfirmed(reason) ? "Invitation created" : "Invitation not sent";
+}
+
+export function notMailedLine(reason?: InvitationMailReason): string {
+  return unconfirmed(reason)
+    ? "We couldn’t confirm its email was sent."
+    : "No email was sent.";
 }
