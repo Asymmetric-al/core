@@ -2,152 +2,129 @@
 
 ## What this oracle owns
 
-The promise that a Guest Giving quote estimates the processing fee at the
-published rate for its payment method, charges the gift alone without cover,
-and grosses the charge up with cover so that the charge less its estimate is
-the gift. It owns `quoteGiftProcessingFee` in `src/donate/fee-policy.ts`.
+`quoteGiftProcessingFee` in `src/donate/fee-policy.ts` quotes Guest Giving
+processing costs. Each quote identifies the requested payment method and
+estimates its fee on the charged amount. A donor who opts out pays the gift
+alone. A donor who opts in pays a charge whose estimated fee can leave the gift.
 
 ## The contract at a glance
 
-```ts
-quoteGiftProcessingFee({
-  giftAmountCents: 10000,
-  coverFees: true,
-  paymentMethod: "card",
-});
-// → charged 10330, cover 330: the ADR's own figure, $100 becomes $103.30
-// → estimate 329 or 330: 2.9% + 30¢ of 10330 is 329.57
-quoteGiftProcessingFee({
-  giftAmountCents: 10000,
-  coverFees: false,
-  paymentMethod: "ach",
-});
-// → charged 10000, estimate 80: 0.8% of the gift
-quoteGiftProcessingFee({
-  giftAmountCents: 70000,
-  coverFees: true,
-  paymentMethod: "ach",
-});
-// → charged 70500, estimate 500: the cap binds
-quoteGiftProcessingFee({
-  giftAmountCents: 1.5,
-  coverFees: false,
-  paymentMethod: "card",
-});
-// → refused: not a whole number of cents
-```
+|      Gift in cents | Method | Cover  | Charge in cents | Estimated fee in cents |
+| -----------------: | ------ | ------ | --------------: | ---------------------: |
+|             10,000 | card   | on     |          10,330 |             329 or 330 |
+|             10,000 | ACH    | off    |          10,000 |                     80 |
+|             70,000 | ACH    | on     |          70,500 |                    500 |
+| 1.0000000000000002 | any    | either |         refused |                      — |
 
 ## Where it is easy to get wrong
 
-The fee is owed on the charge, not on the gift. A $100 card gift has a fee of
-$3.20, but adding $3.20 does not cover it: the fee on $103.20 is $3.29. The
-ADR's figure, $103.30, is the charge whose own fee leaves $100. The tired
-versions are a cover equal to the fee on the gift (10320) and a gross-up that
-forgets the fixed 30 cents (10299); both leave the ministry short. ACH adds a
-second trap: past a charge of $625 the 0.8% is capped at $5, so the gross-up
-stops being a division and becomes the gift plus 500 cents. The third is size:
-the gross-up of a gift near the largest safe integer is not a safe integer,
-and a quote must refuse rather than return a rounded float.
+For a $100 gift by card, the fee on the gift alone is $3.20. Adding that fee
+to the gift would yield $103.20. ADR-0118 identifies $103.30 as the already
+grossed amount that checkout used to post. That sets the covered charge and
+the $3.30 cover for this example. The exact estimate on the charge is 329.57
+cents. The ADR leaves rounding of that estimate open.
+
+ACH uses a different rate. At a $700 gift the $5 cap binds, so a covered
+charge of $705 leaves the gift. At the upper end of the integer range,
+adding the same 500 cents can make a charge unrepresentable as a safe integer.
 
 ## Laws
 
-- `gift.fee-quote.estimates-the-published-rate`: the estimate is the method's
-  rate on the charge (2.9% plus 30 cents for card and wallet, 0.8% capped at 500
-  cents for ACH), to a whole cent either way.
-- `gift.fee-quote.charges-the-gift-without-cover`: without cover the charge is
-  the gift.
-- `gift.fee-quote.cover-nets-the-gift`: with cover, the charge less the gift is
-  the cover, and it is an estimate the rate allows on that charge, so the
-  charge less that estimate is the gift.
-- `gift.fee-quote.quotes-wallet-as-card`: a wallet quote is the card quote
-  under the wallet's name.
-- `gift.fee-quote.refuses-uncounted-gifts`: a gift that is not a safe integer
-  count of cents is refused.
+- `gift.fee-quote.estimates-the-published-rate` requires the requested method
+  on the quote. The estimate is 2.9% of the charge plus 30 cents for card
+  and wallet, or 0.8% capped at 500 cents for ACH, to either adjacent cent.
+- `gift.fee-quote.charges-the-gift-without-cover` requires the returned gift
+  and charge to match the submitted gift, with cover off.
+- `gift.fee-quote.cover-nets-the-gift` requires a safe charge. Its excess
+  over the submitted gift is the applied cover and must be an allowed estimate
+  on the charge. The $100 card example fixes the charge at 10,330 cents.
+- `gift.fee-quote.quotes-wallet-as-card` requires card and wallet to retain
+  their own names and agree on charge, estimate and any applied cover, or
+  both refuse the same request.
+- `gift.fee-quote.refuses-uncounted-gifts` requires a refusal for each
+  non-safe-integer gift under every typed method and cover choice.
 
-All five rest on ADR-0118 (Accepted), and the first, third and fifth also on
-ADR-0208's checked integer minor units. When a law breaks, a donor is charged a
-different amount than the policy quotes, or the ministry receives less than the
-gift the donor chose to cover.
+ADR-0118 supplies the quote, rates, cover example and payment-method identity.
+ADR-0208 supplies checked minor units for the first and third laws and exact
+unit validation for the fifth.
 
 ## Model
 
-The ADR fixes rates but no rounding rule, so every owed value is an allowed set
-computed in exact integer arithmetic on big integers. Nothing is computed in
-floating point and nothing is imported from the module but its payment-method
-type.
-
-- `PUBLISHED_RATES` writes the ADR's rates in thousandths: 29 per thousand plus
-  30 cents for card and wallet, 8 per thousand capped at 500 cents for ACH.
-  `allowedEstimates` takes a charge, computes the exact fee in thousandths of a
-  cent and owes its floor and its ceiling, or the one value when it is whole.
-- `owedFor` owes, for a gift and a method, the method's rate, the gift and
-  whether a refusal is acceptable. A refusal is acceptable only when some charge
-  the gross-up allows could pass the largest safe integer. From the relation
-  alone, every allowed charge C has C − gift < fee(C) + 1, so C is below
-  (gift + fixed + 1) / (1 − rate) and, with a cap, below gift + cap + 1; a refusal
-  is accepted when both bounds pass the limit. This is not the production
-  formula: production divides in floating point and rounds once.
-- The gross-up is not modelled as a formula at all. The check states the
-  relation the ADR names: the cover the quote reports, charge less gift, must be
-  one of `allowedEstimates` of that same charge. So the model needs no closed
-  form for the charge, and every charge that nets the gift under either rounding
-  passes.
-- `owedSameAsCard` owes the card quote for the wallet; the check compares the
-  two observed quotes. `owedRefusal` owes the policy's refusal.
+- `PUBLISHED_RATES` expresses the ADR rates in thousandths. `allowedEstimates`
+  computes the exact fee in BigInt arithmetic and gives both adjacent whole
+  cents, or one value for an exact integer.
+- `owedFor` supplies the gift, published rate and permission to refuse a
+  possible overflow. If C is an allowed covered charge, C − gift < fee(C) + 1.
+  This bounds C strictly below (gift + fixed + 1) / (1 − rate) and, for ACH,
+  below gift + cap + 1. The model compares both bounds with the first unsafe
+  integer. It checks the fee on the observed charge, which lets it judge
+  gross-up independently of the production division.
+- `owedSameAsCard` expresses the relation between two calls with identical
+  gift and cover choice. `owedRefusal` predicts a deliberate refusal on every
+  invalid gift. Neither model reads fee-policy output to set an expected rate,
+  rounding rule or amount.
 
 ## Histories
 
-- `quoteRequests` draws a gift, a method and the cover choice; `giftRequests`
-  draws a gift and a method; `cardOrWalletRequests` draws a gift and the cover
-  choice. Gifts come from five bands: under $10, the USD gift bounds, the ACH
-  cap boundary (610 to 630 dollars), the whole safe-integer range, and the top
-  400 trillion cents below the largest safe integer.
+- `quoteRequests` draws gift, method and cover choice. `giftRequests` draws the
+  gift and method. `cardOrWalletRequests` draws the gift and cover choice for
+  a pair of calls. The five gift bands include one cent, typical gifts, the
+  ACH cap region, the full positive safe-integer range and the region near
+  overflow. Fixed histories exercise all six method and cover combinations.
 - `quoteRequestStates`, `giftWithoutCoverStates`, `coveredStates` and
-  `cardOrWalletStates` report the edges each history reaches, and constructed
-  histories reach each one in every run: the ADR's own $100 card figure, a
-  one-cent gift, an ACH charge the cap binds, an ACH gift of exactly 62,000
-  cents whose covered charge 62,500 sits on the cap, a wallet gift, a gift
-  without cover, and a gift at the largest safe integer whose covered charge
-  cannot be a safe integer.
-- `uncountedGifts` is a fixed list, because each uncounted gift is a different
-  mistake: fractions of a cent by every method, NaN, both infinities, one past
-  the largest safe integer and two to the sixtieth.
+  `cardOrWalletStates` identify the edges reached by the constructed histories.
+  They include one cent, the $100 card example, ACH at its cap and beyond it,
+  wallet, cover off, and overflow. `safeChargeEdges` constructs adjacent gifts
+  for card and wallet (8,745,990,476,353,472 and the next cent) and for ACH
+  (the largest safe integer less 500 and the next cent). The model checks the estimate and charge, or the refusal, with either
+  cover choice at both gifts. It uses those inputs as witnesses
+  without prescribing a rounding algorithm. The cap calibration uses gifts
+  from 62,563 cents, where ignoring the cap always changes the estimate.
+- `uncountedGifts` generates IEEE-754 numbers outside the safe integers.
+  `uncountedGiftStates` distinguishes near-integer fractions on both sides of
+  a positive whole cent, other fractions, unsafe integers of either sign,
+  NaN and either infinity. Every run constructs each class. All nine original
+  examples remain fixed histories. Every such gift is quoted six ways.
 
 ## Driver and check
 
-`quoteRequest`, `quoteWithoutCover`, `quoteWithCover` and `quoteUncountedGift`
-make one call each and record the quote's figures, or the name of the error it
-threw. `quoteCardAndWallet` makes the card and the wallet call for one gift and
-records the pair as one observation. A crash is an observation the check can
-reject, not a pass.
+`quoteRequest`, `quoteWithoutCover` and `quoteWithCover` call the public
+quote once. `quoteCardAndWallet` observes a pair. `quoteUncountedGift` records
+a separate checkpoint for each method and cover choice.
 
-`checkEstimate`, `checkChargeIsGift`, `checkCoverNetsGift`,
-`checkWalletAsCard` and `checkUncountedRefused` compare that observation with
-what the model owes. A refusal must be a `GiftProcessingFeePolicyError`, and it
-fails the first three laws unless the model accepts a refusal for that gift.
+`checkEstimate` checks method identity, safe charge and published rate.
+`checkChargeIsGift` checks an uncovered charge. `checkCoverNetsGift` checks
+cover, charge safety, rate and the ADR example. `checkWalletAsCard` checks both
+method names and compares the amounts. `checkUncountedRefused` requires a
+deliberate refusal at all six checkpoints. The driver recognizes an instance
+of the exported `GiftProcessingFeePolicyError` as a refusal and records any
+other exception as a crash. Error names and messages do not identify refusals.
 
-Each law has a calibration that plants a plausible wrong answer and requires
-the check to reject it: an estimate on the gift rather than the charge, an ACH
-estimate past the cap, a refused one-cent gift, a charge grossed up without
-cover, a gross-up without the fixed 30 cents, a cover of the fee on the gift,
-an ACH cover past the cap, a charge past the safe limit, a wallet quoted at the
-ACH rate, and a fraction of a cent rounded and quoted.
+Calibrations keep the amount and method comparisons distinguishable. The
+ACH-priced wallet retains its wallet tag, and a separate calibration changes
+only its tag. The unsafe-charge calibration adds exactly 500 cents to an ACH
+gift at the first overflowing charge, so its cap arithmetic still balances.
+A one-cent-short covered $100 card quote balances under downward rounding
+and fails the documented figure. Other calibrations exercise the fee on the
+gift, the missing 30 cents, ACH charges and estimates past the cap, an ACH
+quote named card, a refused one-cent gift, an uncovered gift charged extra,
+and an invalid fraction that was rounded and quoted.
 
 ## Limits
 
-- Rounding: either whole cent next to the exact figure is accepted, and where
-  two charges both net the gift either is accepted. The ADR fixes neither.
-- The quote's estimate is judged against the rate on the charge, not required
-  to equal its cover.
-- A quote without cover reports a cover figure that no accepted text defines;
-  it is not judged, and where that figure would pass the largest safe integer a
-  refusal is accepted.
-- A gift of zero or less is not generated and not asserted: no accepted text
-  decides it.
-- What Stripe settles, the SQL bounds on the fee cover, the fee-cover line and
-  the intake handler are not judged. `resolveGiftIntakeCharge` and the
-  metadata helpers in the same file are not owned.
-- The message of a refusal is not part of any law.
-- Open gaps are in `gift-fee-quote.oracle.gaps.json`: three default branches
-  after an exhaustive switch that the types make unreachable, and an ACH cap
-  comparison whose two forms return the same charge.
+- Apart from the $100 card example and wallet parity, allowed gross-ups
+  include every safe charge that balances under either adjacent-cent estimate
+  at the published rate. This includes the ACH cap transition. The reported
+  estimate may differ from the applied cover.
+- With cover off, the cover field is unspecified. Where a possible covered
+  charge would overflow, a policy refusal is allowed with either cover choice.
+- Positive safe-integer gifts and non-safe-integer numbers are exercised.
+  Zero, negative safe integers, untyped methods and non-USD schedules are
+  outside the laws. The exported policy error is the driver's observation
+  boundary. Neither ADR prescribes the error class, name or message.
+- The quote receives explicit flags. Defaulting omitted flags in intake,
+  persisting method identity in metadata, actual Stripe settlement, SQL bounds,
+  the fee-cover line, currency normalization, `resolveGiftIntakeCharge` and
+  metadata helpers are outside this function.
+- The gap ledger records three unreachable switch-default message mutations
+  and the redundant equality case in the ACH cap comparison.

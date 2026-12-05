@@ -19,9 +19,9 @@
       "replacement": "<",
       "outcome": "not-observed",
       "law": "gift.fee-quote.cover-nets-the-gift",
-      "class": "allowed-alternative",
-      "reason": "The two comparisons differ only when the rounded uncapped ACH fee is exactly 500 cents. There the uncapped charge C satisfies 0.992C within half a cent of the gift and 0.008C within half a cent of 500, so C and gift + 500 are integers less than one cent apart and are equal: both branches return the same charge. Measured over every gift from 1 to 200,000 cents: 124 gifts reach a fee of exactly 500 and none gives a different charge.",
-      "reference": "docs/adr/0118-gift-processing-fee-policy-lives-in-core.md: \"ACH uses US bank debit (`0.8%` capped at `$5`).\""
+      "class": "redundant-code",
+      "reason": "Only equality with the 500-cent cap can select a different branch. For the uncapped charge C and gift g, rounding gives |0.992C − g| ≤ 0.496 and at equality |0.008C − 500| ≤ 0.5. Hence the integers C and g + 500 differ by less than one cent and are equal. Equality occurs only near 62,500 charged cents, where floating-point error is smaller than the remaining 0.004-cent margin. Across gifts 1 through 200,000, all 124 equality cases return the same charge.",
+      "reference": "#2973 (placeholder until a dedicated issue replaces it)"
     },
     {
       "key": "src/donate/fee-policy.ts#grossUpChargedCents:value-undefined:throw new GiftProcessingFeePolicyError ( `Unknown fee schedule: ${ String ( exhaustive ) } `,\n      );",

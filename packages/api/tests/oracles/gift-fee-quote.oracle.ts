@@ -9,6 +9,7 @@ import {
 import fc from "fast-check";
 
 import {
+  GiftProcessingFeePolicyError,
   quoteGiftProcessingFee,
   type GiftPaymentMethod,
 } from "../../src/donate/fee-policy";
@@ -23,8 +24,6 @@ const PUBLISHED_RATES: Record<GiftPaymentMethod, Rate> = {
 
 const METHODS: ReadonlyArray<GiftPaymentMethod> = ["card", "wallet", "ach"];
 
-const REFUSAL = "GiftProcessingFeePolicyError";
-
 const LARGEST = BigInt(Number.MAX_SAFE_INTEGER);
 
 type QuoteSeen = {
@@ -36,7 +35,7 @@ type QuoteSeen = {
   method: GiftPaymentMethod;
 };
 
-type Outcome = { quote: QuoteSeen } | { refused: string };
+type Outcome = { quote: QuoteSeen } | { refused: true } | { crash: true };
 
 function outcomeOf(
   gift: number,
@@ -60,7 +59,9 @@ function outcomeOf(
       },
     };
   } catch (error) {
-    return { refused: error instanceof Error ? error.name : "not an error" };
+    return error instanceof GiftProcessingFeePolicyError
+      ? { refused: true }
+      : { crash: true };
   }
 }
 
@@ -127,10 +128,10 @@ function judgeRefusal(
   if (outcome === undefined)
     return violation("quoted", "no quote was observed", law);
   if ("quote" in outcome) return undefined;
-  if (outcome.refused !== REFUSAL)
+  if ("crash" in outcome)
     return violation("quoted", "the quote failed with another error", law, {
       actual: outcome,
-      expected: { refused: REFUSAL },
+      expected: { refused: true },
     });
   return owed.refusalAllowed
     ? pass
@@ -179,6 +180,19 @@ const owedFor = (request: GiftRequest): Owed => ({
   ),
 });
 
+const safeChargeEdgeName = (method: GiftPaymentMethod, gift: number) =>
+  `${method} gift of ${gift} cents at the safe-charge boundary`;
+
+const safeChargeEdges = METHODS.flatMap((method) => {
+  const lastGift =
+    method === "ach" ? Number.MAX_SAFE_INTEGER - 500 : 8_745_990_476_353_472;
+  return [lastGift, lastGift + 1].map((gift) => ({
+    name: safeChargeEdgeName(method, gift),
+    gift,
+    method,
+  }));
+});
+
 const THE_ADR_FIGURE = "the ADR's own figure, a $100 card gift with cover";
 const ONE_CENT = "a one-cent gift";
 const ACH_CAP_BINDS = "an ACH charge the cap binds";
@@ -216,7 +230,7 @@ const quoteRequest = (
   observe("quoted", outcomeOf(request.gift, request.coverFees, request.method));
 
 function checkEstimate(
-  _request: QuoteRequest,
+  request: QuoteRequest,
   trace: ReadonlyArray<Observation>,
   owed: Owed,
 ): Verdict {
@@ -226,6 +240,21 @@ function checkEstimate(
   const quote = quoteOf(outcome);
   if (quote === undefined)
     return violation("quoted", "no quote", "published rate");
+  const method = differs(
+    "quoted",
+    "published rate",
+    quote.method,
+    request.method,
+    "the quote names another payment method",
+  );
+  if (method !== undefined) return method;
+  if (!Number.isSafeInteger(quote.charged))
+    return violation(
+      "quoted",
+      "the rate needs a checked charge in cents",
+      "published rate",
+      { actual: quote.charged, expected: "a safe integer" },
+    );
   const allowed = allowedEstimates(owed.rate, quote.charged);
   return allowed.includes(quote.estimate)
     ? pass
@@ -241,20 +270,35 @@ oracleProperty({
   id: "gift.fee-quote.estimates-the-published-rate",
   law: {
     statement:
-      "For every positive whole-cent gift, payment method and cover choice, the quoted estimate is the method's published rate applied to the charged amount, rounded to a whole cent either way: 2.9% plus 30 cents for card and wallet, 0.8% capped at 500 cents for ACH.",
+      "For every positive whole-cent gift, payment method and cover choice, the quote names the requested method and reports its published fee on the charge to either adjacent whole cent: 2.9% plus 30 cents for card and wallet, 0.8% capped at 500 cents for ACH.",
     authority: [
       'docs/adr/0118-gift-processing-fee-policy-lives-in-core.md :: "Quotes estimated Stripe processing cost in integer cents by payment method."',
       'docs/adr/0118-gift-processing-fee-policy-lives-in-core.md :: "Card and wallet use the published US card-not-present estimate (`2.9% + 30¢`)."',
       'docs/adr/0118-gift-processing-fee-policy-lives-in-core.md :: "ACH uses US bank debit (`0.8%` capped at `$5`)."',
+      'docs/adr/0118-gift-processing-fee-policy-lives-in-core.md :: "Newly quoted Guest Giving rows require stored extras, including `payment_method`, so recovery can bind card vs ACH."',
+      'docs/adr/0208-currency-aware-minor-units.md :: "Represent money as checked integer minor units plus a validated ISO-4217 currency code"',
     ].join("\n"),
     limits:
-      "The ADR fixes no rounding rule, so either whole cent next to the exact figure is accepted. A gift of zero or less is not generated: no accepted text decides it. Where some charge the gross-up allows would pass the largest safe integer, a refusal is accepted, with or without cover, because the quote reports the cover figure either way. What Stripe settles is not judged.",
+      "Either adjacent cent is allowed for the estimate. Successful quotes are checked for typed methods and positive safe-integer gifts. An overflowing possible gross-up permits a policy refusal with either cover choice. The driver recognizes the exported policy error. Storage, recovery, intake defaults and Stripe settlement are outside this quote.",
   },
   owns: ["src/donate/fee-policy.ts#quoteGiftProcessingFee"],
   histories: {
     arbitrary: quoteRequests,
     runs: 100,
     fixedSeeds: [20261204],
+    fixed: [
+      ...METHODS.map((method) => ({
+        name: `$100 by ${method}`,
+        method,
+        gift: 10_000,
+      })),
+      ...safeChargeEdges,
+    ].flatMap(({ name, gift, method }) =>
+      [false, true].map((coverFees) => ({
+        name: `${name} with cover ${coverFees}`,
+        history: { gift, method, coverFees },
+      })),
+    ),
     states: [
       THE_ADR_FIGURE,
       ONE_CENT,
@@ -283,7 +327,7 @@ oracleProperty({
         name: ACH_CAP_BINDS,
         enters: [ACH_CAP_BINDS],
         build: (generated): QuoteRequest => ({
-          gift: 62_501 + (generated.gift % 400),
+          gift: 62_563 + (generated.gift % 400),
           method: "ach",
           coverFees: generated.coverFees,
         }),
@@ -346,10 +390,18 @@ oracleProperty({
         })),
     },
     {
+      name: "an ACH quote reported as card",
+      law: "published rate",
+      difference: "the quote names another payment method",
+      history: { constructed: ACH_CAP_EDGE },
+      corrupt: (trace) =>
+        withQuote(trace, (quote) => ({ ...quote, method: "card" })),
+    },
+    {
       name: "a refusal of a one-cent gift",
       law: "published rate",
       history: { constructed: ONE_CENT },
-      corrupt: (trace) => replaceAt(trace, "quoted", { refused: REFUSAL }),
+      corrupt: (trace) => replaceAt(trace, "quoted", { refused: true }),
     },
   ],
 });
@@ -406,13 +458,17 @@ oracleProperty({
     authority:
       'docs/adr/0118-gift-processing-fee-policy-lives-in-core.md :: "`cover_fees` defaults to `false` and `payment_method` defaults to `card` so older clients that omit the flags still charge the posted amount as the gift."',
     limits:
-      "The cover figure a quote without cover reports is not judged: no accepted text says what it holds. Where some covered charge could pass the largest safe integer the quote may refuse instead, because that figure would not be a checked integer.",
+      "This function receives both flags explicitly. The cited intake default explains why the uncovered charge is the gift. Applying defaults to omitted flags belongs to the caller. The cover field is unspecified when cover is off. The quote may refuse if a possible covered charge would overflow. Only the exported policy error is observed as refusal.",
   },
   owns: ["src/donate/fee-policy.ts#quoteGiftProcessingFee"],
   histories: {
     arbitrary: giftRequests,
     runs: 100,
     fixedSeeds: [20261204],
+    fixed: safeChargeEdges.map(({ name, gift, method }) => ({
+      name,
+      history: { gift, method },
+    })),
     states: [ANY_METHOD_ONE_CENT, ACH_CAP_BINDS, LARGE_GIFT_WITHOUT_COVER],
     constructed: [
       {
@@ -460,6 +516,11 @@ const ACH_COVER_EDGE = "an ACH gift covered exactly at the cap";
 const COVER_PAST_THE_SAFE_LIMIT = "a covered charge past the safe limit";
 
 const coveredStates = (request: GiftRequest): Array<string> => [
+  ...safeChargeEdges
+    .filter(
+      (edge) => edge.method === request.method && edge.gift === request.gift,
+    )
+    .map((edge) => edge.name),
   ...(request.gift === 10_000 && request.method === "card"
     ? [ADR_FIGURE_COVERED]
     : []),
@@ -479,7 +540,7 @@ const quoteWithCover = (
 ) => observe("quoted", outcomeOf(request.gift, true, request.method));
 
 function checkCoverNetsGift(
-  _request: GiftRequest,
+  request: GiftRequest,
   trace: ReadonlyArray<Observation>,
   owed: Owed,
 ): Verdict {
@@ -506,29 +567,40 @@ function checkCoverNetsGift(
       expected: "a safe integer",
     });
   const allowed = allowedEstimates(owed.rate, quote.charged);
-  return allowed.includes(quote.charged - owed.gift)
-    ? pass
-    : violation(
+  if (!allowed.includes(quote.charged - owed.gift))
+    return violation(
+      "quoted",
+      "the charge less the gift is not an estimate the rate allows on that charge",
+      "gross-up",
+      { actual: quote.charged - owed.gift, expected: allowed },
+    );
+  if (request.method === "card" && owed.gift === 10_000)
+    return (
+      differs(
         "quoted",
-        "the charge less the gift is not an estimate the rate allows on that charge",
         "gross-up",
-        { actual: quote.charged - owed.gift, expected: allowed },
-      );
+        quote.charged,
+        10_330,
+        "the covered charge differs from the ADR's $100 card example",
+      ) ?? pass
+    );
+  return pass;
 }
 
 oracleProperty({
   id: "gift.fee-quote.cover-nets-the-gift",
   law: {
     statement:
-      "For every positive whole-cent gift and payment method, a quote with cover grosses the charge up: the charge less the gift is the cover, and it is an estimate the method's published rate allows on that charge, so the charge less that estimate is the gift.",
+      "For every positive whole-cent gift and payment method, a quote with cover grosses the charge up: the charge less the gift is the cover, and it is an estimate the method's published rate allows on that charge, so the charge less that estimate is the gift. A covered $100 card gift is charged $103.30.",
     authority: [
       'docs/adr/0118-gift-processing-fee-policy-lives-in-core.md :: "Mixing a client-grossed `amount` with `cover_fees: true` would double gross-up. New checkout posts the gift (`100`), not `103.30`."',
-      'docs/adr/0118-gift-processing-fee-policy-lives-in-core.md :: "Gift intake could not distinguish gift from cover"',
+      'docs/adr/0118-gift-processing-fee-policy-lives-in-core.md :: "Card and wallet use the published US card-not-present estimate (`2.9% + 30¢`)."',
+      'docs/adr/0118-gift-processing-fee-policy-lives-in-core.md :: "ACH uses US bank debit (`0.8%` capped at `$5`)."',
       'docs/adr/0118-gift-processing-fee-policy-lives-in-core.md :: "Quotes estimated Stripe processing cost in integer cents by payment method."',
       'docs/adr/0208-currency-aware-minor-units.md :: "Represent money as checked integer minor units plus a validated ISO-4217 currency code"',
     ].join("\n"),
     limits:
-      "Where two charges both net the gift under the two roundings, either is accepted; the ADR fixes neither the rounding nor the smaller charge. The quote's own estimate is judged by the published-rate law, not required to equal the cover. A refusal is accepted only where some charge the gross-up allows would pass the largest safe integer. What Stripe settles, the SQL bounds and the fee-cover line are not judged.",
+      "Outside the stated $100 card example and its wallet counterpart, every safe charge whose cover meets the published rate to either adjacent cent is allowed, including near the ACH cap. The reported estimate can independently take either adjacent cent. A possible overflowing charge permits a refusal observed through the exported policy error. Settlement, SQL bounds and the fee-cover line are outside this function.",
   },
   owns: ["src/donate/fee-policy.ts#quoteGiftProcessingFee"],
   histories: {
@@ -536,6 +608,7 @@ oracleProperty({
     runs: 100,
     fixedSeeds: [20261204],
     states: [
+      ...safeChargeEdges.map((edge) => edge.name),
       ADR_FIGURE_COVERED,
       ONE_CENT_COVERED,
       ACH_COVER_AT_THE_CAP,
@@ -543,6 +616,11 @@ oracleProperty({
       COVER_PAST_THE_SAFE_LIMIT,
     ],
     constructed: [
+      ...safeChargeEdges.map(({ name, gift, method }) => ({
+        name,
+        enters: [name],
+        build: (): GiftRequest => ({ gift, method }),
+      })),
       {
         name: ADR_FIGURE_COVERED,
         enters: [ADR_FIGURE_COVERED],
@@ -615,18 +693,33 @@ oracleProperty({
         })),
     },
     {
+      name: "a covered $100 card gift charged one cent below the ADR figure",
+      law: "gross-up",
+      difference: "the covered charge differs from the ADR's $100 card example",
+      history: { constructed: ADR_FIGURE_COVERED },
+      corrupt: (trace) =>
+        withQuote(trace, (quote) => ({
+          ...quote,
+          charged: 10_329,
+          cover: 329,
+        })),
+    },
+    {
       name: "a charge that passes the safe limit",
       law: "gross-up",
-      history: { constructed: COVER_PAST_THE_SAFE_LIMIT },
-      corrupt: (trace) =>
+      difference: "the charge is not a safe integer",
+      history: {
+        constructed: safeChargeEdgeName("ach", Number.MAX_SAFE_INTEGER - 499),
+      },
+      corrupt: (trace, request) =>
         replaceAt(trace, "quoted", {
           quote: {
-            gift: Number.MAX_SAFE_INTEGER,
-            cover: 0,
-            charged: Number.MAX_SAFE_INTEGER,
-            estimate: 0,
+            gift: request.gift,
+            cover: 500,
+            charged: request.gift + 500,
+            estimate: 500,
             coverFees: true,
-            method: "card",
+            method: "ach",
           },
         }),
     },
@@ -651,7 +744,11 @@ const owedSameAsCard = (): string => "the card quote, under the wallet's name";
 
 const withoutMethod = (outcome: Outcome | undefined) =>
   outcome !== undefined && "quote" in outcome
-    ? { ...outcome.quote, method: "either" }
+    ? {
+        ...outcome.quote,
+        cover: outcome.quote.coverFees ? outcome.quote.cover : undefined,
+        method: "either",
+      }
     : outcome;
 
 const quoteCardAndWallet = (
@@ -663,14 +760,43 @@ const quoteCardAndWallet = (
     wallet: outcomeOf(request.gift, request.coverFees, "wallet"),
   });
 
+const observedPair = (trace: ReadonlyArray<Observation>) =>
+  trace.find((observation) => observation.checkpoint === "quoted")?.value as
+    { card: Outcome; wallet: Outcome } | undefined;
+
+function withWallet(
+  trace: ReadonlyArray<Observation>,
+  change: Partial<QuoteSeen>,
+) {
+  const pair = observedPair(trace);
+  const wallet = quoteOf(pair?.wallet);
+  if (pair === undefined || wallet === undefined) return undefined;
+  return replaceAt(trace, "quoted", {
+    ...pair,
+    wallet: { quote: { ...wallet, ...change } },
+  });
+}
+
 function checkWalletAsCard(
   _request: CardOrWallet,
   trace: ReadonlyArray<Observation>,
 ): Verdict {
-  const seen = trace.find((observation) => observation.checkpoint === "quoted")
-    ?.value as { card: Outcome; wallet: Outcome } | undefined;
+  const seen = observedPair(trace);
   if (seen === undefined)
     return violation("quoted", "no quotes were observed", "wallet as card");
+  if ("crash" in seen.wallet || "crash" in seen.card)
+    return violation("quoted", "a quote crashed", "wallet as card", {
+      actual: seen,
+      expected: "quotes or policy refusals",
+    });
+  const cardQuote = quoteOf(seen.card);
+  if (cardQuote !== undefined && cardQuote.method !== "card")
+    return violation(
+      "quoted",
+      "the card quote names another method",
+      "wallet as card",
+      { actual: cardQuote.method, expected: "card" },
+    );
   const walletQuote = quoteOf(seen.wallet);
   if (walletQuote !== undefined && walletQuote.method !== "wallet")
     return violation(
@@ -694,17 +820,25 @@ oracleProperty({
   id: "gift.fee-quote.quotes-wallet-as-card",
   law: {
     statement:
-      "For every positive whole-cent gift and cover choice, the wallet quote is the card quote under the wallet's name: the same charge, cover and estimate, or the same refusal.",
-    authority:
+      "For every positive whole-cent gift and cover choice, the wallet quote is the card quote under the wallet's name: the same charge, estimate and applied cover, or the same refusal.",
+    authority: [
       'docs/adr/0118-gift-processing-fee-policy-lives-in-core.md :: "Card and wallet use the published US card-not-present estimate (`2.9% + 30¢`)."',
+      'docs/adr/0118-gift-processing-fee-policy-lives-in-core.md :: "Newly quoted Guest Giving rows require stored extras, including `payment_method`, so recovery can bind card vs ACH."',
+    ].join("\n"),
     limits:
-      "Whether either quote is right is judged by the other laws; this one judges only that the two agree.",
+      "Only typed card and wallet quotes are compared. Cover is compared when applied. The separate rate and gross-up laws check amounts, the driver recognizes the exported policy error, and metadata storage is outside this function.",
   },
   owns: ["src/donate/fee-policy.ts#quoteGiftProcessingFee"],
   histories: {
     arbitrary: cardOrWalletRequests,
     runs: 100,
     fixedSeeds: [20261204],
+    fixed: [
+      {
+        name: "a $100 card and wallet gift with cover",
+        history: { gift: 10_000, coverFees: true },
+      },
+    ],
     states: [WALLET_WITH_COVER, WALLET_WITHOUT_COVER],
     constructed: [
       {
@@ -730,80 +864,108 @@ oracleProperty({
     {
       name: "a wallet quoted at the ACH rate",
       law: "wallet as card",
-      history: { constructed: WALLET_WITH_COVER },
-      corrupt: (trace, request) =>
-        replaceAt(trace, "quoted", {
-          card: outcomeOf(request.gift, true, "card"),
-          wallet: outcomeOf(request.gift, true, "ach"),
-        }),
+      difference: "the wallet quote differs from the card quote",
+      history: { fixed: "a $100 card and wallet gift with cover" },
+      corrupt: (trace) =>
+        withWallet(trace, { charged: 10_081, cover: 81, estimate: 81 }),
+    },
+    {
+      name: "wallet amounts under the card name",
+      law: "wallet as card",
+      difference: "the wallet quote names another method",
+      history: { fixed: "a $100 card and wallet gift with cover" },
+      corrupt: (trace) => withWallet(trace, { method: "card" }),
     },
   ],
 });
 
-type UncountedGift = {
-  name: string;
-  gift: number;
-  method: GiftPaymentMethod;
-  coverFees: boolean;
-};
+const uncountedGifts = fc
+  .double()
+  .filter((gift) => !Number.isSafeInteger(gift));
 
-const uncountedGifts: ReadonlyArray<UncountedGift> = [
-  { name: "half a cent", gift: 0.5, method: "card", coverFees: true },
-  { name: "a cent and a half", gift: 1.5, method: "card", coverFees: false },
-  {
-    name: "a hundred dollars and a hundredth of a cent",
-    gift: 10_000.01,
-    method: "ach",
-    coverFees: true,
-  },
-  {
-    name: "a fraction by wallet",
-    gift: 99.5,
-    method: "wallet",
-    coverFees: true,
-  },
-  { name: "not a number", gift: Number.NaN, method: "card", coverFees: true },
-  {
-    name: "positive infinity",
-    gift: Number.POSITIVE_INFINITY,
-    method: "card",
-    coverFees: false,
-  },
-  {
-    name: "negative infinity",
-    gift: Number.NEGATIVE_INFINITY,
-    method: "ach",
-    coverFees: true,
-  },
+const fixedUncountedGifts = [
+  { name: "half a cent", history: 0.5 },
+  { name: "a cent and a half", history: 1.5 },
+  { name: "a hundred dollars and a hundredth of a cent", history: 10_000.01 },
+  { name: "a fraction by wallet", history: 99.5 },
+  { name: "not a number", history: Number.NaN },
+  { name: "positive infinity", history: Number.POSITIVE_INFINITY },
+  { name: "negative infinity", history: Number.NEGATIVE_INFINITY },
   {
     name: "one past the largest safe integer",
-    gift: Number.MAX_SAFE_INTEGER + 1,
-    method: "card",
-    coverFees: false,
+    history: Number.MAX_SAFE_INTEGER + 1,
   },
-  {
-    name: "two to the sixtieth",
-    gift: 2 ** 60,
-    method: "ach",
-    coverFees: false,
-  },
+  { name: "two to the sixtieth", history: 2 ** 60 },
 ];
 
-const labelCase = (history: { name: string }) => history.name;
+const NEAR_ABOVE = "a fraction just above a positive whole cent";
+const NEAR_BELOW = "a fraction just below a positive whole cent";
+const UNSAFE_POSITIVE = "a positive unsafe integer";
+const UNSAFE_NEGATIVE = "a negative unsafe integer";
+const OTHER_FRACTION = "another fractional cent";
 
-const owedRefusal = (): Outcome => ({ refused: REFUSAL });
+function uncountedGiftStates(gift: number): Array<string> {
+  if (Number.isNaN(gift)) return ["not a number"];
+  if (gift === Infinity) return ["positive infinity"];
+  if (gift === -Infinity) return ["negative infinity"];
+  if (Number.isInteger(gift))
+    return [gift > 0 ? UNSAFE_POSITIVE : UNSAFE_NEGATIVE];
+  const nearest = Math.round(gift);
+  if (nearest > 0 && Math.abs(gift - nearest) < 1e-4)
+    return [gift > nearest ? NEAR_ABOVE : NEAR_BELOW];
+  return [OTHER_FRACTION];
+}
 
-const quoteUncountedGift = (
-  history: UncountedGift,
+function nearbyFraction(generated: number, direction: 1 | -1): number {
+  const whole =
+    1 +
+    (Number.isFinite(generated)
+      ? Math.trunc(Math.abs(generated)) % 100_000
+      : 0);
+  return whole + direction * whole * Number.EPSILON;
+}
+
+const uncountedCases = [
+  { name: NEAR_ABOVE, build: (base: number) => nearbyFraction(base, 1) },
+  { name: NEAR_BELOW, build: (base: number) => nearbyFraction(base, -1) },
+  { name: OTHER_FRACTION, build: () => -1.5 },
+  { name: "not a number", build: () => Number.NaN },
+  { name: "positive infinity", build: () => Infinity },
+  { name: "negative infinity", build: () => -Infinity },
+  { name: UNSAFE_POSITIVE, build: () => Number.MAX_SAFE_INTEGER + 1 },
+  { name: UNSAFE_NEGATIVE, build: () => Number.MIN_SAFE_INTEGER - 1 },
+];
+
+const owedRefusal = (): Outcome => ({ refused: true });
+
+function quoteUncountedGift(
+  gift: number,
   observe: (checkpoint: string, value: unknown) => void,
-) =>
-  observe("quoted", outcomeOf(history.gift, history.coverFees, history.method));
+): void {
+  for (const method of METHODS)
+    for (const coverFees of [false, true])
+      observe(`${method}/${coverFees}`, outcomeOf(gift, coverFees, method));
+}
 
-const checkUncountedRefused = (
-  _history: UncountedGift,
+function checkUncountedRefused(
+  _gift: number,
   trace: ReadonlyArray<Observation>,
   owed: Outcome,
-) => differs("quoted", "whole cents", seenAt(trace, "quoted"), owed) ?? pass;
+): Verdict {
+  for (const method of METHODS) {
+    for (const coverFees of [false, true]) {
+      const checkpoint = `${method}/${coverFees}`;
+      const wrong = differs(
+        checkpoint,
+        "whole cents",
+        seenAt(trace, checkpoint),
+        owed,
+      );
+      if (wrong !== undefined) return wrong;
+    }
+  }
+  return pass;
+}
 
 oracleProperty({
   id: "gift.fee-quote.refuses-uncounted-gifts",
@@ -811,15 +973,26 @@ oracleProperty({
     statement:
       "For every gift that is not a safe integer count of cents (a fraction of a cent, a non-finite number, or a count past the largest safe integer), quoting refuses it, whatever the method and cover choice.",
     authority: [
-      'docs/adr/0118-gift-processing-fee-policy-lives-in-core.md :: "Quotes estimated Stripe processing cost in integer cents by payment method."',
+      'docs/adr/0208-currency-aware-minor-units.md :: "Parsing must preserve exact units and reject invalid precision or values rather than silently round or store floating major units."',
       'docs/adr/0208-currency-aware-minor-units.md :: "Represent money as checked integer minor units plus a validated ISO-4217 currency code"',
     ].join("\n"),
     limits:
-      "A fixed list of uncounted gifts. A gift of zero or less is not asserted: no accepted text decides whether a quote refuses it. The message of the refusal is not judged.",
+      "Every sampled invalid number is tried with all three typed methods and both cover choices. Zero and negative safe integers are outside this law. The driver recognizes a deliberate refusal by the exported policy error class. Any other exception is observed as a crash. The ADR prescribes no error class, name or message.",
   },
   owns: ["src/donate/fee-policy.ts#quoteGiftProcessingFee"],
-  histories: { enumerated: uncountedGifts },
-  label: labelCase,
+  histories: {
+    arbitrary: uncountedGifts,
+    runs: 100,
+    fixedSeeds: [20261204],
+    fixed: fixedUncountedGifts,
+    states: uncountedCases.map(({ name }) => name),
+    constructed: uncountedCases.map(({ name, build }) => ({
+      name,
+      enters: [name],
+      build,
+    })),
+  },
+  reached: uncountedGiftStates,
   model: owedRefusal,
   driver: quoteUncountedGift,
   check: checkUncountedRefused,
@@ -827,9 +1000,9 @@ oracleProperty({
     {
       name: "a fraction of a cent rounded and quoted",
       law: "whole cents",
-      history: { enumerated: "a cent and a half" },
+      history: { fixed: "a cent and a half" },
       corrupt: (trace) =>
-        replaceAt(trace, "quoted", {
+        replaceAt(trace, "card/false", {
           quote: {
             gift: 2,
             cover: 33,
