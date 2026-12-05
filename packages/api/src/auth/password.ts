@@ -8,6 +8,7 @@ import {
 } from "@asym/database/supabase/server";
 
 import { visitorForwardingFetch } from "./auth-links";
+import { refuseUnlessCoreName } from "./core-name-only";
 import {
   noStoreJson,
   providerUnavailable,
@@ -363,6 +364,8 @@ async function clearAfterRecovery(email: string | undefined): Promise<void> {
 }
 
 export async function POST(request: Request) {
+  const refusal = refuseUnlessCoreName(request);
+  if (refusal) return refusal;
   const change = await readChange(request);
   if ("status" in change) return refuse(change);
 
