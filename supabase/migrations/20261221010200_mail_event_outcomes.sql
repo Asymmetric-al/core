@@ -94,7 +94,7 @@ BEGIN
     IF FOUND THEN
       v_reason := CASE WHEN v_evidence.event_type = 'email.failed' THEN
         COALESCE(CASE WHEN v_evidence.occurred_at = v_occurred THEN v_reason END, v_evidence.failure_reason)
-        ELSE v_evidence.bounce_reason END;
+        ELSE private.mail_reason_tokens(v_evidence.bounce_reason) END;
       v_type := v_evidence.event_type;
       v_occurred := v_evidence.occurred_at;
     END IF;
