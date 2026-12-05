@@ -162,9 +162,12 @@ const unionOf = (subjects: ReadonlyArray<GrantSubjectKey>): Outcome => ({
   ),
 });
 
-function outcomeOf(run: () => ReadonlyArray<string>): Outcome {
+function outcomeOf(run: () => unknown): Outcome {
   try {
-    return { granted: [...run()].sort(byCodeUnit) };
+    const result = run();
+    if (!Array.isArray(result))
+      return { refused: "unexpected non-array result" };
+    return { granted: [...result].sort(byCodeUnit) };
   } catch (error) {
     return {
       refused:
@@ -449,6 +452,17 @@ oracleProperty({
   driver: resolveContext,
   check: checkUnion,
   calibrations: [
+    {
+      name: "a resolver that returns an empty string for no sources",
+      law: "union of sources",
+      history: { constructed: NO_SOURCES },
+      corrupt: (trace) =>
+        replaceAt(
+          trace,
+          "resolved",
+          outcomeOf(() => ""),
+        ),
+    },
     {
       name: "a resolver that drops the named grant",
       law: "union of sources",
@@ -1055,13 +1069,16 @@ type UnknownCase = {
   readonly unknownFirst?: boolean;
 };
 
-const unknownRow = (role: unknown, staffRole: unknown) => ({
+const unknownAssignment = {
   kind: "assignment",
   assignmentId: "assignment-unknown",
   tenantId: TENANT_A,
+  isActive: true,
+};
+const unknownRow = (role: unknown, staffRole: unknown) => ({
+  ...unknownAssignment,
   role,
   staffRole,
-  isActive: true,
 });
 
 const unknownGrant = (subject: unknown) => ({
@@ -1162,6 +1179,11 @@ const unknownCases: ReadonlyArray<UnknownCase> = [
   },
   {
     name: "a staff row with no sub-role field",
+    entry: rawUnknown({ ...unknownAssignment, role: "staff" }),
+    beside: null,
+  },
+  {
+    name: "a staff row with an explicitly undefined sub-role",
     entry: rawUnknown(unknownRow("staff", undefined)),
     beside: null,
   },
@@ -1390,9 +1412,15 @@ oracleProperty({
       law: "role bundles",
       history: { enumerated: "a named subject hasOwnProperty" },
       corrupt: (trace) =>
-        replaceAt(trace, "resolved", {
-          refused: "unexpected CapabilityResolutionError",
-        }),
+        replaceAt(
+          trace,
+          "resolved",
+          outcomeOf(() => {
+            const error = new Error();
+            error.name = "CapabilityResolutionError";
+            throw error;
+          }),
+        ),
     },
   ],
 });
