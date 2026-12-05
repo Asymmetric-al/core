@@ -12,23 +12,22 @@ import { type NextRequest, NextResponse } from "next/server";
 
 import { EMAIL_INBOUND_PROCESS_EVENT } from "../../workflows/events";
 import { requestWorkflowDispatch } from "../../workflows/ledger";
-import { extractEmailAddress } from "../address";
-import { MAIL_RECORD_MARK, mailClient, withoutAddress } from "../gateway";
+import { extractEmailAddress, withoutAddress } from "../address";
+import { MAIL_RECORD_MARK, mailClient } from "../gateway";
 
 type JsonRecord = Record<string, unknown>;
 type AdminSupabaseClient = NonNullable<
   ReturnType<typeof getAdminClient>["client"]
 >;
 
-type TenantResolutionSource = "payload" | "send_logs" | "inbound_recipients";
 type TenantResolutionWarningCode =
   | "tenant_resolution_unresolved"
   | "tenant_resolution_ambiguous"
+  | "tenant_resolution_unproved"
   | "tenant_resolution_dependency_unavailable";
 
 interface TenantResolutionResult {
   tenantId: string | null;
-  source: TenantResolutionSource | null;
   warningCode?: TenantResolutionWarningCode;
   warning?: string;
   retryable?: boolean;
@@ -73,42 +72,10 @@ async function assertSupabaseWrite(
   console.error("Failed to persist Resend webhook data", {
     operation,
     ...context,
-    code: error.code,
-    message: error.message,
+    sqlstate: error.code ?? null,
+    message: withoutAddress(error.message),
   });
   throw new WebhookPersistenceError(operation, context, error);
-}
-
-function isDuplicateEmailEvent(error: SupabaseErrorLike | null): boolean {
-  return error?.code === "23505";
-}
-
-async function insertEmailEvent(
-  supabaseAdmin: AdminSupabaseClient,
-  emailEventPayload: JsonRecord,
-  context: JsonRecord,
-): Promise<void> {
-  // PostgREST cannot use the partial unique index on resend_event_id as an
-  // upsert target, so duplicate webhooks are handled as replayed inserts.
-  const { error } = await supabaseAdmin
-    .from("email_events")
-    .insert(emailEventPayload);
-
-  if (!error) {
-    return;
-  }
-
-  if (isDuplicateEmailEvent(error)) {
-    return;
-  }
-
-  console.error("Failed to persist Resend webhook data", {
-    operation: "email_events.insert",
-    ...context,
-    code: error.code,
-    message: error.message,
-  });
-  throw new WebhookPersistenceError("email_events.insert", context, error);
 }
 
 function unexpectedFailureResponse(
@@ -117,9 +84,13 @@ function unexpectedFailureResponse(
   error: unknown,
 ) {
   console.error("Unexpected Resend webhook handling failure", {
+    operation: "webhook",
     eventType,
     messageId,
-    error: error instanceof Error ? error.message : String(error),
+    sqlstate: asString((error as { code?: unknown } | null)?.code),
+    message: withoutAddress(
+      error instanceof Error ? error.message : String(error),
+    ),
   });
   return NextResponse.json(
     {
@@ -140,8 +111,8 @@ function toWebhookPersistenceResponse(error: WebhookPersistenceError) {
     correlationId,
     operation: error.operation,
     ...error.context,
-    code: error.causeError.code,
-    message: error.causeError.message,
+    sqlstate: error.causeError.code ?? null,
+    message: withoutAddress(error.causeError.message),
   });
 
   return NextResponse.json(
@@ -334,73 +305,112 @@ function isRecordMarked(eventData: JsonRecord): boolean {
 function eventRecipients(eventData: JsonRecord): string[] {
   const listed = asStringArray(eventData.to);
   const named = listed.length > 0 ? listed : asStringArray([eventData.email]);
-  return Array.from(
-    new Set(
-      named
-        .map((value) => extractEmailAddress(value))
-        .filter((value): value is string => Boolean(value)),
-    ),
-  );
+  return named;
 }
 
-async function applyRecordEvent(
+async function applyEvent(
+  supabaseAdmin: AdminSupabaseClient,
+  event: JsonRecord,
+  context: JsonRecord,
+): Promise<JsonRecord> {
+  const { data, error } = await mailClient(supabaseAdmin).rpc(
+    "mail_delivery_apply_event",
+    { p_event: event },
+  );
+  if (error) {
+    throw new WebhookPersistenceError("mail_delivery_apply_event", context, {
+      code: error.code,
+      message: error.message,
+    });
+  }
+  return isJsonRecord(data) ? data : {};
+}
+
+function heldNowhere(context: JsonRecord): WebhookPersistenceError {
+  return new WebhookPersistenceError("mail_delivery_apply_event", context, {
+    message: "The event was neither attached nor held.",
+  });
+}
+
+async function applyOutboundEvent(
   supabaseAdmin: AdminSupabaseClient,
   input: {
     event: ResendWebhookEnvelope;
     eventData: JsonRecord;
-    messageId: string;
+    messageId: string | null;
     eventId: string;
+    olderEventId: string;
     occurredAt: string;
   },
-): Promise<NextResponse | null> {
+): Promise<NextResponse> {
   const { event, eventData, messageId } = input;
   const bounce = isJsonRecord(eventData.bounce) ? eventData.bounce : {};
-  const { data, error } = await mailClient(supabaseAdmin).rpc(
-    "mail_delivery_apply_event",
+  const context = { eventType: event.type, messageId };
+  const answer = await applyEvent(
+    supabaseAdmin,
     {
-      p_event: {
-        message_id: messageId,
-        type: event.type,
-        occurred_at: input.occurredAt,
-        event_id: input.eventId,
-        recipients: eventRecipients(eventData),
-        bounce_type: asString(bounce.type) ?? asString(eventData.type),
-        reason: withoutAddress(
-          asString(bounce.message) ?? asString(eventData.reason),
-        ),
-        click_url: asString(eventData.url),
-        user_agent: asString(eventData.useragent),
-        ip_address: asString(eventData.ip),
-        raw: eventData,
-      },
+      message_id: messageId,
+      type: event.type,
+      occurred_at: input.occurredAt,
+      event_id: input.eventId,
+      legacy_event_id: input.olderEventId,
+      recipients: eventRecipients(eventData),
+      bounce_type: asString(bounce.type) ?? asString(eventData.type),
+      bounce_sub_type: asString(bounce.subType),
+      reason: withoutAddress(
+        asString(bounce.message) ??
+          (Array.isArray(bounce.diagnosticCode)
+            ? asString(
+                bounce.diagnosticCode
+                  .filter((code): code is string => typeof code === "string")
+                  .join(" "),
+              )
+            : null) ??
+          asString(eventData.reason),
+      ),
     },
+    context,
   );
-  if (error) {
-    throw new WebhookPersistenceError(
-      "mail_delivery_apply_event",
-      { eventType: event.type, messageId },
-      { code: error.code, message: error.message },
-    );
-  }
-  const answer = isJsonRecord(data) ? data : {};
-  if (answer.attached !== true) {
-    if (!isRecordMarked(eventData)) {
-      return null;
+
+  if (answer.held === true) {
+    if (messageId && isRecordMarked(eventData)) {
+      if (answer.duplicate !== true) {
+        console.warn("Resend webhook event names no delivery record yet", {
+          eventType: event.type,
+          messageId,
+        });
+      }
+      return NextResponse.json(
+        {
+          accepted: false,
+          eventType: event.type,
+          messageId,
+          code: "mail_record_not_found",
+          error: "No delivery record carries this message yet.",
+        },
+        { status: 503 },
+      );
     }
-    console.warn("Resend webhook event names no delivery record yet", {
-      eventType: event.type,
-      messageId,
-    });
+    if (answer.duplicate !== true) {
+      console.warn(
+        "Resend webhook event held: no delivery record carries its message",
+        { eventType: event.type, messageId, cause: asString(answer.cause) },
+      );
+    }
     return NextResponse.json(
       {
-        accepted: false,
+        accepted: true,
+        held: true,
+        duplicate: answer.duplicate === true,
         eventType: event.type,
         messageId,
-        code: "mail_record_not_found",
-        error: "No delivery record carries this message yet.",
       },
-      { status: 503 },
+      { status: 200 },
     );
+  }
+
+  if (answer.attached !== true) {
+    throw heldNowhere(context);
   }
 
   const tenantId = asString(answer.tenant_id);
@@ -484,112 +494,8 @@ function extractRecipientEmail(event: ResendWebhookEnvelope): string | null {
   return null;
 }
 
-function extractCampaignId(event: ResendWebhookEnvelope): string | null {
-  const data = getEventData(event);
-  return (
-    asString(data.campaign_id) ??
-    (isJsonRecord(data.metadata) ? asString(data.metadata.campaign_id) : null)
-  );
-}
-
 function extractOccurredAt(event: ResendWebhookEnvelope): string {
   return asString(event.created_at) ?? new Date().toISOString();
-}
-
-function suppressionTypeForEventType(eventType: string): string | null {
-  switch (eventType) {
-    case "email.bounced":
-      return "bounce";
-    case "email.complained":
-      return "spam";
-    case "email.suppressed":
-      return "manual";
-    default:
-      return null;
-  }
-}
-
-function sendLogStatusForEventType(eventType: string): string | null {
-  switch (eventType) {
-    case "email.sent":
-    case "email.delivered":
-    case "email.delivery_delayed":
-    case "email.opened":
-    case "email.clicked":
-      return "sent";
-    case "email.bounced":
-    case "email.complained":
-    case "email.suppressed":
-      return "bounced";
-    default:
-      return null;
-  }
-}
-
-async function resolveTenantIdFromSendLogsByMessageId(
-  supabaseAdmin: AdminSupabaseClient,
-  messageId: string,
-): Promise<TenantResolutionResult> {
-  const { data, error } = await supabaseAdmin
-    .from("email_send_logs")
-    .select("tenant_id")
-    .eq("resend_message_id", messageId)
-    .limit(25);
-
-  if (error) {
-    return {
-      tenantId: null,
-      source: null,
-      warningCode: "tenant_resolution_dependency_unavailable",
-      warning:
-        "Unable to resolve tenant because email_send_logs lookup failed.",
-      retryable: true,
-    };
-  }
-
-  if (!data || data.length === 0) {
-    return {
-      tenantId: null,
-      source: null,
-      warningCode: "tenant_resolution_unresolved",
-      warning:
-        "Unable to resolve tenant from email_send_logs for the provided resend_message_id.",
-    };
-  }
-
-  const uniqueTenantIds = Array.from(
-    new Set(
-      data
-        .map((row) => asString(row.tenant_id))
-        .filter((tenantId): tenantId is string => Boolean(tenantId)),
-    ),
-  ).sort((a, b) => a.localeCompare(b));
-
-  if (uniqueTenantIds.length === 1) {
-    return {
-      tenantId: uniqueTenantIds[0] ?? null,
-      source: "send_logs",
-    };
-  }
-
-  if (uniqueTenantIds.length > 1) {
-    return {
-      tenantId: null,
-      source: null,
-      warningCode: "tenant_resolution_ambiguous",
-      warning:
-        "Multiple tenants were found for the provided resend_message_id.",
-      candidateTenantIds: uniqueTenantIds,
-    };
-  }
-
-  return {
-    tenantId: null,
-    source: null,
-    warningCode: "tenant_resolution_unresolved",
-    warning:
-      "Unable to resolve tenant from email_send_logs for the provided resend_message_id.",
-  };
 }
 
 async function resolveTenantIdFromInboundRecipients(
@@ -600,7 +506,6 @@ async function resolveTenantIdFromInboundRecipients(
   if (recipientDomains.length === 0) {
     return {
       tenantId: null,
-      source: null,
       warningCode: "tenant_resolution_unresolved",
       warning:
         "Inbound event did not include a resolvable recipient domain for tenant lookup.",
@@ -609,18 +514,18 @@ async function resolveTenantIdFromInboundRecipients(
 
   const matchedDomains = new Set<string>();
   const matchedTenantIds = new Set<string>();
+  const unprovedTenantIds = new Set<string>();
 
   for (const domain of recipientDomains) {
     const { data, error } = await supabaseAdmin
       .from("tenant_email_settings")
-      .select("tenant_id, default_from_email")
+      .select("tenant_id, default_from_email, inbound_domain_proven")
       .eq("is_connected", true)
       .ilike("default_from_email", `%@${domain}`);
 
     if (error) {
       return {
         tenantId: null,
-        source: null,
         warningCode: "tenant_resolution_dependency_unavailable",
         warning:
           "Unable to resolve tenant because tenant_email_settings lookup failed.",
@@ -645,7 +550,11 @@ async function resolveTenantIdFromInboundRecipients(
       }
 
       matchedDomains.add(domain);
-      matchedTenantIds.add(tenantId);
+      if (asString(row.inbound_domain_proven)?.toLowerCase() === domain) {
+        matchedTenantIds.add(tenantId);
+      } else {
+        unprovedTenantIds.add(tenantId);
+      }
     }
   }
 
@@ -655,7 +564,6 @@ async function resolveTenantIdFromInboundRecipients(
   if (resolvedTenantIds.length === 1) {
     return {
       tenantId: resolvedTenantIds[0] ?? null,
-      source: "inbound_recipients",
       matchedDomains: resolvedDomains,
     };
   }
@@ -663,7 +571,6 @@ async function resolveTenantIdFromInboundRecipients(
   if (resolvedTenantIds.length > 1) {
     return {
       tenantId: null,
-      source: null,
       warningCode: "tenant_resolution_ambiguous",
       warning:
         "Inbound recipients matched multiple connected tenants. Tenant resolution is ambiguous.",
@@ -672,9 +579,18 @@ async function resolveTenantIdFromInboundRecipients(
     };
   }
 
+  if (unprovedTenantIds.size > 0) {
+    return {
+      tenantId: null,
+      warningCode: "tenant_resolution_unproved",
+      warning:
+        "Inbound recipients matched only connected tenants that have not proved the domain.",
+      matchedDomains: resolvedDomains,
+    };
+  }
+
   return {
     tenantId: null,
-    source: null,
     warningCode: "tenant_resolution_unresolved",
     warning:
       "No connected tenant matched the inbound recipient domains for this event.",
@@ -682,39 +598,202 @@ async function resolveTenantIdFromInboundRecipients(
   };
 }
 
-async function resolveTenantId(
-  event: ResendWebhookEnvelope,
-  eventData: JsonRecord,
-  messageId: string | null,
+async function holdInbound(
   supabaseAdmin: AdminSupabaseClient,
-): Promise<TenantResolutionResult> {
-  const tenantIdFromPayload = extractTenantId(event);
-  if (tenantIdFromPayload) {
-    return {
-      tenantId: tenantIdFromPayload,
-      source: "payload",
-    };
+  input: {
+    event: ResendWebhookEnvelope;
+    eventId: string;
+    olderEventId: string;
+    occurredAt: string;
+  },
+  emailId: string | null,
+  cause: string | null,
+): Promise<NextResponse> {
+  const { event } = input;
+  const context = { eventType: event.type, emailId };
+  const answer = await applyEvent(
+    supabaseAdmin,
+    {
+      type: event.type,
+      message_id: emailId,
+      event_id: input.eventId,
+      legacy_event_id: input.olderEventId,
+      occurred_at: input.occurredAt,
+      hold_cause: cause,
+    },
+    context,
+  );
+  if (answer.held !== true) {
+    throw heldNowhere(context);
   }
+  if (answer.duplicate !== true) {
+    console.warn(
+      "Resend inbound email held: it has no message id or maps to no single organization that proved its domain",
+      { ...context, cause: asString(answer.cause) },
+    );
+  }
+  return NextResponse.json(
+    {
+      accepted: true,
+      held: true,
+      duplicate: answer.duplicate === true,
+      eventType: event.type,
+      emailId,
+    },
+    { status: 200 },
+  );
+}
 
-  const isInboundEvent = event.type === "email.received";
-  if (isInboundEvent) {
-    return resolveTenantIdFromInboundRecipients(
-      supabaseAdmin,
-      collectInboundRecipients(eventData),
+async function receiveInboundEvent(
+  supabaseAdmin: AdminSupabaseClient,
+  input: {
+    event: ResendWebhookEnvelope;
+    eventData: JsonRecord;
+    eventId: string;
+    olderEventId: string;
+    occurredAt: string;
+  },
+): Promise<NextResponse> {
+  const { event, eventData, occurredAt } = input;
+  const emailId = getInboundEmailId(event);
+  if (!emailId) {
+    return holdInbound(supabaseAdmin, input, null, null);
+  }
+  const tenantResolution = await resolveTenantIdFromInboundRecipients(
+    supabaseAdmin,
+    collectInboundRecipients(eventData),
+  );
+
+  if (tenantResolution.retryable) {
+    return NextResponse.json(
+      {
+        accepted: false,
+        eventType: event.type,
+        code: tenantResolution.warningCode,
+        error: tenantResolution.warning,
+      },
+      { status: 503 },
     );
   }
 
-  if (!messageId) {
-    return {
-      tenantId: null,
-      source: null,
-      warningCode: "tenant_resolution_unresolved",
-      warning:
-        "Outbound webhook event did not include a resend_message_id for tenant lookup.",
-    };
+  const tenantId = tenantResolution.tenantId;
+  if (!tenantId) {
+    const cause =
+      tenantResolution.warningCode === "tenant_resolution_ambiguous"
+        ? "inbound_many_organizations"
+        : tenantResolution.warningCode === "tenant_resolution_unproved"
+          ? "inbound_domain_unproved"
+          : "inbound_no_organization";
+    return holdInbound(supabaseAdmin, input, emailId, cause);
   }
 
-  return resolveTenantIdFromSendLogsByMessageId(supabaseAdmin, messageId);
+  const context = { eventType: event.type, emailId, tenantId };
+  const { data, error } = await mailClient(supabaseAdmin).rpc(
+    "mail_inbound_store",
+    {
+      p_message: {
+        tenant_id: tenantId,
+        resend_email_id: emailId,
+        event_id: input.eventId,
+        legacy_event_id: input.olderEventId,
+        from_email: asString(eventData.from) ?? "unknown@example.invalid",
+        subject: asString(eventData.subject),
+        to_recipients: asStringArray(eventData.to),
+        cc_recipients: asStringArray(eventData.cc),
+        bcc_recipients: asStringArray(eventData.bcc),
+        received_at: occurredAt,
+        payload: eventData,
+      },
+    },
+  );
+  await assertSupabaseWrite("mail_inbound_store", { error }, context);
+  const stored = isJsonRecord(data) ? data : {};
+
+  if (stored.held === true) {
+    if (stored.duplicate !== true) {
+      console.warn(
+        "Resend inbound email held: another organization already stored it",
+        { eventType: event.type, emailId, cause: asString(stored.cause) },
+      );
+    }
+    return NextResponse.json(
+      {
+        accepted: true,
+        held: true,
+        duplicate: stored.duplicate === true,
+        eventType: event.type,
+        emailId,
+      },
+      { status: 200 },
+    );
+  }
+
+  if (stored.stored !== true) {
+    throw new WebhookPersistenceError("mail_inbound_store", context, {
+      message: "The inbound email was neither stored nor held.",
+    });
+  }
+
+  const inboundRowId = asString(stored.id);
+
+  if (!inboundRowId) {
+    return NextResponse.json(
+      {
+        accepted: false,
+        eventType: event.type,
+        emailId,
+        code: "inbound_placeholder_missing_id",
+        error: "Inbound email placeholder did not return an id.",
+      },
+      { status: 503 },
+    );
+  }
+
+  // Provider webhook acceptance happened at durable storage. The workflow
+  // handoff is recorded in the dispatch ledger; an immediate dispatch
+  // failure is recovered internally instead of forcing Resend to replay
+  // an already accepted event.
+  let dispatchOutcome: string;
+  try {
+    const dispatch = await requestWorkflowDispatch(
+      { client: supabaseAdmin },
+      {
+        tenantId,
+        productArea: "email",
+        workflowName: EMAIL_INBOUND_PROCESS_EVENT,
+        subject: { type: "email_inbound_message", id: inboundRowId },
+        idempotencyKey: `inbound-email/${emailId}`,
+      },
+    );
+    dispatchOutcome = dispatch.outcome;
+  } catch {
+    // Without a ledger record the handoff would be unrecoverable, so let
+    // the provider retry: inbound storage is replay-safe by design.
+    return NextResponse.json(
+      {
+        accepted: false,
+        eventType: event.type,
+        emailId,
+        code: "workflow_dispatch_unrecorded",
+        error:
+          "Inbound email stored, but the workflow handoff could not be recorded.",
+      },
+      { status: 503 },
+    );
+  }
+
+  return NextResponse.json(
+    {
+      accepted: true,
+      eventType: event.type,
+      tenantId,
+      resolutionSource: "inbound_recipients",
+      emailId,
+      inboundEmailRowId: inboundRowId,
+      dispatch: dispatchOutcome,
+    },
+    { status: 200 },
+  );
 }
 
 export async function POST(request: NextRequest) {
@@ -759,6 +838,16 @@ export async function POST(request: NextRequest) {
   }
 
   const event = verification.event;
+  if (!String(event.type).startsWith("email.")) {
+    console.info("Resend webhook event ignored: it is not about mail", {
+      eventType: event.type,
+    });
+    return NextResponse.json(
+      { accepted: true, ignored: true, eventType: event.type },
+      { status: 200 },
+    );
+  }
+
   const { client: supabaseAdmin, error: adminClientError } = getAdminClient();
   if (!supabaseAdmin) {
     console.error("Resend webhook persistence unavailable", {
@@ -779,286 +868,30 @@ export async function POST(request: NextRequest) {
   }
 
   const eventData = getEventData(event);
-  const recipientEmail = extractRecipientEmail(event);
   const messageId = extractMessageId(event);
-  const eventId = extractEventId(event);
-  const resolvedEventId =
-    eventId ?? buildSyntheticEventId(event, messageId, recipientEmail);
-  const campaignId = extractCampaignId(event);
+  const olderEventId =
+    extractEventId(event) ??
+    buildSyntheticEventId(event, messageId, extractRecipientEmail(event));
+  const eventId = request.headers.get("svix-id") || olderEventId;
   const occurredAt = extractOccurredAt(event);
-  const isInboundEvent = event.type === "email.received";
-
-  if (!isInboundEvent && messageId) {
-    try {
-      const recorded = await applyRecordEvent(supabaseAdmin, {
-        event,
-        eventData,
-        messageId,
-        eventId: resolvedEventId,
-        occurredAt,
-      });
-      if (recorded) {
-        return recorded;
-      }
-    } catch (error) {
-      return error instanceof WebhookPersistenceError
-        ? toWebhookPersistenceResponse(error)
-        : unexpectedFailureResponse(event.type, messageId, error);
-    }
-  }
-
-  const tenantResolution = await resolveTenantId(
-    event,
-    eventData,
-    messageId,
-    supabaseAdmin,
-  );
-  const tenantId = tenantResolution.tenantId;
 
   try {
-    if (!tenantId && !isInboundEvent) {
-      return NextResponse.json(
-        {
-          accepted: false,
-          eventType: event.type,
+    return event.type === "email.received"
+      ? await receiveInboundEvent(supabaseAdmin, {
+          event,
+          eventData,
+          eventId,
+          olderEventId,
+          occurredAt,
+        })
+      : await applyOutboundEvent(supabaseAdmin, {
+          event,
+          eventData,
           messageId,
-          code: tenantResolution.warningCode ?? "tenant_resolution_unresolved",
-          error:
-            tenantResolution.warning ??
-            "Unable to resolve tenant for outbound webhook event.",
-          candidateTenantIds: tenantResolution.candidateTenantIds,
-        },
-        { status: tenantResolution.retryable ? 503 : 422 },
-      );
-    }
-
-    if (isInboundEvent && !tenantId) {
-      return NextResponse.json(
-        {
-          accepted: false,
-          eventType: event.type,
-          messageId,
-          code: tenantResolution.warningCode ?? "tenant_resolution_unresolved",
-          error:
-            tenantResolution.warning ??
-            "Unable to resolve inbound tenant from payload or recipients.",
-        },
-        { status: 503 },
-      );
-    }
-
-    if (tenantId && messageId) {
-      const emailEventPayload = {
-        tenant_id: tenantId,
-        resend_event_id: resolvedEventId,
-        resend_message_id: messageId,
-        event_type: event.type,
-        recipient_email: recipientEmail ?? "unknown@example.invalid",
-        occurred_at: occurredAt,
-        bounce_type: asString(eventData.type),
-        bounce_reason: asString(eventData.reason),
-        click_url: asString(eventData.url),
-        user_agent: asString(eventData.useragent),
-        ip_address: asString(eventData.ip),
-        campaign_id: campaignId,
-        raw_event: eventData,
-      };
-
-      await insertEmailEvent(supabaseAdmin, emailEventPayload, {
-        eventType: event.type,
-        messageId,
-        tenantId,
-        resendEventId: resolvedEventId,
-      });
-
-      const suppressionType = suppressionTypeForEventType(event.type);
-      if (suppressionType && recipientEmail) {
-        await assertSupabaseWrite(
-          "email_suppressions.upsert",
-          supabaseAdmin.from("email_suppressions").upsert(
-            {
-              tenant_id: tenantId,
-              email: recipientEmail,
-              suppression_type: suppressionType,
-              source: "resend",
-              reason: asString(eventData.reason),
-            },
-            {
-              onConflict: "tenant_id,email,suppression_type",
-            },
-          ),
-          {
-            eventType: event.type,
-            messageId,
-            tenantId,
-            suppressionType,
-          },
-        );
-      }
-
-      const sendLogStatus = sendLogStatusForEventType(event.type);
-      if (sendLogStatus) {
-        await assertSupabaseWrite(
-          "email_send_logs.update",
-          supabaseAdmin
-            .from("email_send_logs")
-            .update({
-              status: sendLogStatus,
-              sent_at: sendLogStatus === "sent" ? occurredAt : null,
-              error_code: sendLogStatus === "bounced" ? event.type : null,
-              error_message:
-                sendLogStatus === "bounced" ? asString(eventData.reason) : null,
-            })
-            .eq("tenant_id", tenantId)
-            .eq("resend_message_id", messageId)
-            .is("purpose", null),
-          {
-            eventType: event.type,
-            messageId,
-            tenantId,
-            sendLogStatus,
-          },
-        );
-      }
-    }
-
-    if (event.type === "email.received") {
-      if (!tenantId) {
-        // Fail closed: inbound work is never dispatched for an unresolved or
-        // ambiguous tenant (also enforced by the earlier guard).
-        return NextResponse.json(
-          {
-            accepted: false,
-            eventType: event.type,
-            code: "tenant_resolution_unresolved",
-            error: "Inbound email has no resolved tenant.",
-          },
-          { status: 503 },
-        );
-      }
-
-      const emailId = getInboundEmailId(event);
-      if (!emailId) {
-        return NextResponse.json(
-          {
-            accepted: true,
-            eventType: event.type,
-            tenantId,
-            resolutionSource: tenantResolution.source,
-            warning: "Inbound event did not include an email_id.",
-          },
-          { status: 202 },
-        );
-      }
-
-      // Inbound email placeholder: verified metadata only. The email body,
-      // rendered HTML, attachment bytes, signed attachment URLs, and Support
-      // Hub rows never enter the webhook path — the inbound email workflow
-      // loads content through the provider inside durable steps. Message
-      // headers are deliberately NOT written here: the workflow enriches
-      // them from provider-fetched headers, and a webhook redelivery must
-      // never clobber those enriched values back to event-data guesses
-      // (which would break future thread-reply routing).
-      const inboundWrite = await supabaseAdmin
-        .from("email_inbound_messages")
-        .upsert(
-          {
-            tenant_id: tenantId,
-            resend_email_id: emailId,
-            event_type: event.type,
-            from_email: asString(eventData.from) ?? "unknown@example.invalid",
-            subject: asString(eventData.subject),
-            to_recipients: asStringArray(eventData.to),
-            cc_recipients: asStringArray(eventData.cc),
-            bcc_recipients: asStringArray(eventData.bcc),
-            received_at: occurredAt,
-            payload: eventData,
-          },
-          {
-            onConflict: "resend_email_id",
-          },
-        )
-        .select("id")
-        .single();
-
-      await assertSupabaseWrite("email_inbound_messages.upsert", inboundWrite, {
-        eventType: event.type,
-        emailId,
-        tenantId,
-      });
-
-      const inboundRowId = asString(inboundWrite.data?.id);
-
-      if (!inboundRowId) {
-        return NextResponse.json(
-          {
-            accepted: false,
-            eventType: event.type,
-            emailId,
-            code: "inbound_placeholder_missing_id",
-            error: "Inbound email placeholder did not return an id.",
-          },
-          { status: 503 },
-        );
-      }
-
-      // Provider webhook acceptance happened at durable storage. The workflow
-      // handoff is recorded in the dispatch ledger; an immediate dispatch
-      // failure is recovered internally instead of forcing Resend to replay
-      // an already accepted event.
-      let dispatchOutcome: string;
-      try {
-        const dispatch = await requestWorkflowDispatch(
-          { client: supabaseAdmin },
-          {
-            tenantId,
-            productArea: "email",
-            workflowName: EMAIL_INBOUND_PROCESS_EVENT,
-            subject: { type: "email_inbound_message", id: inboundRowId },
-            idempotencyKey: `inbound-email/${emailId}`,
-          },
-        );
-        dispatchOutcome = dispatch.outcome;
-      } catch {
-        // Without a ledger record the handoff would be unrecoverable, so let
-        // the provider retry: inbound storage is replay-safe by design.
-        return NextResponse.json(
-          {
-            accepted: false,
-            eventType: event.type,
-            emailId,
-            code: "workflow_dispatch_unrecorded",
-            error:
-              "Inbound email stored, but the workflow handoff could not be recorded.",
-          },
-          { status: 503 },
-        );
-      }
-
-      return NextResponse.json(
-        {
-          accepted: true,
-          eventType: event.type,
-          tenantId,
-          resolutionSource: tenantResolution.source,
-          emailId,
-          inboundEmailRowId: inboundRowId,
-          dispatch: dispatchOutcome,
-        },
-        { status: 200 },
-      );
-    }
-
-    return NextResponse.json(
-      {
-        accepted: true,
-        eventType: event.type,
-        tenantId,
-        messageId,
-        resolutionSource: tenantResolution.source,
-      },
-      { status: 200 },
-    );
+          eventId,
+          olderEventId,
+          occurredAt,
+        });
   } catch (error) {
     if (error instanceof WebhookPersistenceError) {
       return toWebhookPersistenceResponse(error);
