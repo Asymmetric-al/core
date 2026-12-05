@@ -67,6 +67,7 @@ function run(
     attempts: 1,
     lastErrorCode: null,
     createdAt: "2026-11-09T00:00:00.000Z",
+    dispatchedAt: null,
     notification: {
       level,
       reason: level === "urgent" ? "Needs review" : "Running",
@@ -169,7 +170,7 @@ describe("Workflow runs page", () => {
   it("names a failed load and loads again from Retry", async () => {
     const fetchMock = vi
       .fn()
-      .mockResolvedValueOnce({ ok: false })
+      .mockResolvedValueOnce(new Response(null, { status: 503 }))
       .mockResolvedValueOnce({
         ok: true,
         json: async () => ({
@@ -230,7 +231,7 @@ describe("Workflow runs page", () => {
     let finish: (value: unknown) => void = () => {};
     const fetchMock = vi
       .fn()
-      .mockResolvedValueOnce({ ok: false })
+      .mockResolvedValueOnce(new Response(null, { status: 503 }))
       .mockReturnValueOnce(
         new Promise((resolve) => {
           finish = resolve;
@@ -267,7 +268,7 @@ describe("Workflow runs page", () => {
       "fetch",
       vi
         .fn()
-        .mockResolvedValueOnce({ ok: false })
+        .mockResolvedValueOnce(new Response(null, { status: 503 }))
         .mockReturnValueOnce(new Promise(() => {})),
     );
     // React commits the alert in one task and runs its effects in a later
@@ -308,7 +309,9 @@ describe("Workflow runs page", () => {
   });
 
   it("returns focus to Retry when the reload fails again", async () => {
-    const fetchMock = vi.fn().mockResolvedValue({ ok: false });
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValue(new Response(null, { status: 503 }));
     vi.stubGlobal("fetch", fetchMock);
 
     render(<WorkflowsPageClient />);
@@ -327,7 +330,7 @@ describe("Workflow runs page", () => {
     let finish: (value: unknown) => void = () => {};
     const fetchMock = vi
       .fn()
-      .mockResolvedValueOnce({ ok: false })
+      .mockResolvedValueOnce(new Response(null, { status: 503 }))
       .mockReturnValueOnce(
         new Promise((resolve) => {
           finish = resolve;
@@ -354,5 +357,79 @@ describe("Workflow runs page", () => {
     });
     await screen.findByText(/Showing the latest 0 runs, up to 50/);
     expect(document.activeElement).toBe(elsewhere);
+  });
+});
+
+describe("The workflow runs page reads the summaries through the route's schema", () => {
+  const UNREAD = "The workflow runs couldn’t be read.";
+
+  function answer(body: unknown) {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json(body)));
+  }
+
+  async function expectUnread() {
+    expect(await screen.findByText("Couldn't load workflow runs")).toBeTruthy();
+    expect(screen.getByText(UNREAD)).toBeTruthy();
+    expect(screen.queryByText(/Showing the latest/)).toBeNull();
+    expect(
+      screen.queryByRole("region", { name: "Workflow summary" }),
+    ).toBeNull();
+  }
+
+  it("says runs of the wrong shape couldn't be read", async () => {
+    answer({ summaries: "none", counts: { urgent: 0, visible: 0 } });
+    render(<WorkflowsPageClient />);
+    await expectUnread();
+  });
+
+  it("says the same when the counts are missing", async () => {
+    answer({ summaries: [run("a", "completed", "visible")] });
+    render(<WorkflowsPageClient />);
+    await expectUnread();
+  });
+
+  it("says the same of a notification level the screen does not know", async () => {
+    answer({
+      summaries: [
+        {
+          ...run("a", "failed", "urgent"),
+          notification: { level: "critical", reason: "Needs review" },
+        },
+      ],
+      counts: { urgent: 0, visible: 0 },
+    });
+    render(<WorkflowsPageClient />);
+    await expectUnread();
+  });
+
+  it("says the runs couldn't be read when the request threw", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockRejectedValue(new TypeError("Failed to fetch")),
+    );
+    render(<WorkflowsPageClient />);
+    await expectUnread();
+  });
+
+  it("shows a run state it does not know as itself, as the table is built to", async () => {
+    answer({
+      summaries: [run("a", "paused_by_operator", "visible", "Refund notice")],
+      counts: { urgent: 0, visible: 1 },
+    });
+    render(<WorkflowsPageClient />);
+    expect(
+      (await screen.findAllByText("paused by operator")).length,
+    ).toBeGreaterThan(0);
+  });
+
+  it("shows a state named like an object's own property as itself too", async () => {
+    answer({
+      summaries: [run("a", "constructor", "visible", "Refund notice")],
+      counts: { urgent: 0, visible: 1 },
+    });
+    render(<WorkflowsPageClient />);
+    expect((await screen.findAllByText("constructor")).length).toBeGreaterThan(
+      0,
+    );
   });
 });
