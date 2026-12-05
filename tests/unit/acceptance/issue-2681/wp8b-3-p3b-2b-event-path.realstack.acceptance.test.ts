@@ -823,7 +823,7 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
-    it("holds older than 90 days go at the sweep, at most 500 a run, and younger ones stay", async () => {
+    it("holds older than 90 days go at the sweep, the next sweep finds none, and younger ones stay", async () => {
       const tag = randomUUID();
       const before = Number(
         (
@@ -858,9 +858,9 @@ describe.skipIf(!ADMIN_URL)(
         });
       const first = await sweep();
       expect(first.error).toBeNull();
-      expect(first.data).toMatchObject({ purged: 500, rows: [] });
+      expect(first.data).toMatchObject({ purged: before + 502, rows: [] });
       const second = await sweep();
-      expect(second.data).toMatchObject({ purged: before + 2 });
+      expect(second.data).toMatchObject({ purged: 0 });
       expect(
         Number(
           (

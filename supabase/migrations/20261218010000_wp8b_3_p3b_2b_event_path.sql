@@ -377,7 +377,8 @@ AS $$
 DECLARE
   v_now TIMESTAMPTZ := pg_catalog.clock_timestamp();
   v_expired INTEGER;
-  v_purged INTEGER;
+  v_batch INTEGER;
+  v_purged INTEGER := 0;
   v_rows JSONB;
 BEGIN
   UPDATE public.email_send_logs AS l
@@ -392,16 +393,21 @@ BEGIN
      AND l.requested_at <= v_now - INTERVAL '23 hours';
   GET DIAGNOSTICS v_expired = ROW_COUNT;
 
-  DELETE FROM private.mail_event_holds AS h
-   WHERE h.id IN (
-     SELECT o.id
-       FROM private.mail_event_holds AS o
-      WHERE o.received_at < v_now - INTERVAL '90 days'
-      ORDER BY o.received_at, o.id
-      LIMIT 500
-        FOR UPDATE SKIP LOCKED
-   );
-  GET DIAGNOSTICS v_purged = ROW_COUNT;
+  LOOP
+    DELETE FROM private.mail_event_holds AS h
+     WHERE h.id IN (
+       SELECT o.id
+         FROM private.mail_event_holds AS o
+        WHERE o.received_at < v_now - INTERVAL '90 days'
+        ORDER BY o.received_at, o.id
+        LIMIT 500
+          FOR UPDATE SKIP LOCKED
+     );
+    GET DIAGNOSTICS v_batch = ROW_COUNT;
+    v_purged := v_purged + v_batch;
+    EXIT WHEN v_batch < 500
+           OR pg_catalog.clock_timestamp() - v_now > INTERVAL '3 seconds';
+  END LOOP;
 
   SELECT COALESCE(pg_catalog.jsonb_agg(pg_catalog.to_jsonb(w) ORDER BY w.requested_at, w.id), '[]'::JSONB)
     INTO v_rows

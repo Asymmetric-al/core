@@ -368,10 +368,12 @@ async function applyOutboundEvent(
 
   if (answer.held === true) {
     if (messageId && isRecordMarked(eventData)) {
-      console.warn("Resend webhook event names no delivery record yet", {
-        eventType: event.type,
-        messageId,
-      });
+      if (answer.duplicate !== true) {
+        console.warn("Resend webhook event names no delivery record yet", {
+          eventType: event.type,
+          messageId,
+        });
+      }
       return NextResponse.json(
         {
           accepted: false,
