@@ -111,4 +111,17 @@ describe("staff-directory", () => {
     expect(rows.map(memberRowKey)).toEqual(["mem-staff", "mem-missionary"]);
     expect(rows.map(staffRoleLabel)).toEqual(["Finance", "Missionary"]);
   });
+
+  it("refuses a members answer of the wrong shape as a failed load, never an empty list (review of pull request 2993, the same class)", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({ users: [{ id: 7, role: "staff" }] }),
+      }),
+    );
+    await expect(
+      loadStaffAccounts(new AbortController().signal),
+    ).rejects.toThrow("Could not load members.");
+  });
 });
