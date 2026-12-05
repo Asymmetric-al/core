@@ -148,7 +148,11 @@ describe("Eve notification runtime sweep", () => {
     ];
     const pausedConfig = notificationConfig({ paused: true });
     const emergencyGovernance = { ...governance, emergencyOff: true };
-    mocks.claimDueRecords.mockResolvedValue(records);
+    mocks.claimDueRecords.mockResolvedValue({
+      records,
+      failed: [],
+      skipped: 0,
+    });
     mocks.loadGovernance
       .mockResolvedValueOnce(governance)
       .mockResolvedValueOnce(emergencyGovernance);
@@ -156,7 +160,7 @@ describe("Eve notification runtime sweep", () => {
       .mockResolvedValueOnce([notificationConfig()])
       .mockResolvedValueOnce([pausedConfig]);
 
-    await runEveNotificationSweep(NOW);
+    await runEveNotificationSweep();
 
     expect(mocks.claimDueRecords).toHaveBeenCalledWith({
       limit: 50,
@@ -180,13 +184,17 @@ describe("Eve notification runtime sweep", () => {
       tenantId: other,
     });
     const otherConfig = notificationConfig({ tenantId: other, maxAttempts: 5 });
-    mocks.claimDueRecords.mockResolvedValue([record]);
+    mocks.claimDueRecords.mockResolvedValue({
+      records: [record],
+      failed: [],
+      skipped: 0,
+    });
     mocks.loadChannels.mockResolvedValue([otherConfig]);
     mocks.claimSessionOwnership.mockClear();
     mocks.loadChannels.mockClear();
     mocks.deliverRecord.mockClear();
 
-    await runEveNotificationSweep(NOW);
+    await runEveNotificationSweep();
 
     expect(mocks.loadChannels).toHaveBeenCalledWith({
       supabaseAdmin: adminClient,
@@ -206,55 +214,98 @@ describe("Eve notification runtime sweep", () => {
     );
   });
 
+  it("item 2: a claim the store could not make is counted in the sweep's result, and every record it did claim is served", async () => {
+    const records = [
+      notificationRecord("22222222-2222-4222-8222-222222222222"),
+      notificationRecord("33333333-3333-4333-8333-333333333333"),
+    ];
+    mocks.claimDueRecords.mockResolvedValue({
+      records,
+      failed: [
+        {
+          notificationId: "77777777-7777-4777-8777-777777777777",
+          reason: "connection reset",
+        },
+      ],
+      skipped: 0,
+    });
+    mocks.deliverRecord.mockClear();
+
+    await expect(runEveNotificationSweep()).resolves.toMatchObject({
+      claimed: 2,
+      completed: 2,
+      failed: 1,
+    });
+    expect(mocks.deliverRecord).toHaveBeenCalledTimes(2);
+  });
+
   it("stays off without EVE_GITHUB_TENANT_ID and claims nothing", async () => {
     delete process.env.EVE_GITHUB_TENANT_ID;
     mocks.claimDueRecords.mockClear();
 
-    await expect(runEveNotificationSweep(NOW)).rejects.toThrow(
+    await expect(runEveNotificationSweep()).rejects.toThrow(
       "Eve notification tenant configuration is unavailable.",
     );
     expect(mocks.claimDueRecords).not.toHaveBeenCalled();
   });
 
+  it("item 5: the sweep hands no clock of its own to the delivery", async () => {
+    mocks.claimDueRecords.mockResolvedValue({
+      records: [notificationRecord("22222222-2222-4222-8222-222222222222")],
+      failed: [],
+      skipped: 0,
+    });
+    mocks.deliverRecord.mockReset();
+    mocks.deliverRecord.mockResolvedValue(undefined);
+
+    await runEveNotificationSweep();
+
+    expect(mocks.deliverRecord).toHaveBeenCalledTimes(1);
+    expect(mocks.deliverRecord.mock.calls[0]![0]).not.toHaveProperty("now");
+  });
+
   it.each([
     {
       attemptCount: 0,
-      expectedNextAttemptAt: "2026-07-18T09:31:00.000Z",
+      expectedDelay: 60,
       expectedStatus: "retryable_failed",
     },
     {
       attemptCount: 2,
-      expectedNextAttemptAt: undefined,
+      expectedDelay: undefined,
       expectedStatus: "terminal_failed",
     },
   ])(
-    "bounds runtime failures at attempt $attemptCount",
-    async ({ attemptCount, expectedNextAttemptAt, expectedStatus }) => {
+    "bounds runtime failures at attempt $attemptCount, with the retry a delay the database applies on its own clock",
+    async ({ attemptCount, expectedDelay, expectedStatus }) => {
       const record = notificationRecord(
         "22222222-2222-4222-8222-222222222222",
         { attemptCount },
       );
-      mocks.claimDueRecords.mockResolvedValue([record]);
+      mocks.claimDueRecords.mockResolvedValue({
+        records: [record],
+        failed: [],
+        skipped: 0,
+      });
       mocks.deliverRecord.mockRejectedValue(
         new Error("persistent runtime failure"),
       );
       mocks.resolveAttemptState.mockReturnValue({
-        nextAttemptAt: expectedNextAttemptAt,
+        retryDelaySeconds: expectedDelay,
         status: expectedStatus,
       });
 
-      await runEveNotificationSweep(NOW);
+      await runEveNotificationSweep();
 
       expect(mocks.resolveAttemptState).toHaveBeenCalledWith({
         attemptCount,
         maxAttempts: 3,
-        now: NOW,
         outcome: { retryable: true, success: false },
         retryBaseSeconds: 60,
       });
       expect(mocks.completeAttempt).toHaveBeenCalledWith({
         errorCode: "notification_runtime_error",
-        nextAttemptAt: expectedNextAttemptAt,
+        retryDelaySeconds: expectedDelay,
         providerResponseClass: "runtime_error",
         record,
         status: expectedStatus,

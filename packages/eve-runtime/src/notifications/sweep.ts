@@ -25,16 +25,18 @@ function requireSweepSwitch(): void {
   }
 }
 
-export async function runEveNotificationSweep(now = new Date()) {
+export async function runEveNotificationSweep() {
   requireSweepSwitch();
   const { getAdminClient } = await import("@asym/database/supabase/admin");
   const admin = getAdminClient();
   if (!admin.client) throw new Error("Eve notification store is unavailable.");
-  const records = await claimDueEveNotificationRecords({
-    limit: 50,
-    supabaseAdmin: admin.client,
-  });
+  const { failed: claimFailures, records } =
+    await claimDueEveNotificationRecords({
+      limit: 50,
+      supabaseAdmin: admin.client,
+    });
   let delivered = 0;
+  let runtimeFailures = 0;
   for (const record of records) {
     const tenantId = record.tenantId;
     let config: EveNotificationChannelConfig | undefined;
@@ -75,12 +77,12 @@ export async function runEveNotificationSweep(now = new Date()) {
           serviceId: "eve-notification-delivery",
           tenantId,
         }),
-        now,
         record,
         supabaseAdmin: admin.client,
       });
       delivered += 1;
     } catch {
+      runtimeFailures += 1;
       if (!config) {
         const channels = await loadEveNotificationChannels({
           supabaseAdmin: admin.client,
@@ -92,20 +94,23 @@ export async function runEveNotificationSweep(now = new Date()) {
         ? resolveEveNotificationAttemptState({
             attemptCount: record.attemptCount,
             maxAttempts: config.maxAttempts,
-            now,
             outcome: { retryable: true, success: false },
             retryBaseSeconds: config.retryBaseSeconds,
           })
-        : { nextAttemptAt: undefined, status: "terminal_failed" as const };
+        : { retryDelaySeconds: undefined, status: "terminal_failed" as const };
       await completeEveNotificationAttempt({
         errorCode: "notification_runtime_error",
-        nextAttemptAt: attempt.nextAttemptAt,
         providerResponseClass: "runtime_error",
         record,
+        retryDelaySeconds: attempt.retryDelaySeconds,
         status: attempt.status,
         supabaseAdmin: admin.client,
       }).catch(() => undefined);
     }
   }
-  return { claimed: records.length, completed: delivered };
+  return {
+    claimed: records.length,
+    completed: delivered,
+    failed: claimFailures.length + runtimeFailures,
+  };
 }
