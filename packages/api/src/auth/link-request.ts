@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+
 import {
   isOrganizationNameRequest,
   organizationNameRefusalResponse,
@@ -10,12 +12,7 @@ import { after } from "next/server";
 import { z } from "zod";
 
 import { generateProviderToken, type ProviderTokenKind } from "./auth-links";
-import {
-  readAuthSender,
-  sendAuthMail,
-  type AuthMail,
-  type AuthSender,
-} from "./auth-mail";
+import { readAuthSender, type AuthMail, type AuthSender } from "./auth-mail";
 import { surfaceOfRequest } from "./doorway-page";
 import {
   CORE_LINK_GENERATION,
@@ -31,7 +28,11 @@ import {
   visitorAddress,
 } from "./sign-in-answers";
 import { readEntrySite } from "./website-hand-off";
-import { hasHardSuppression } from "../identity/auth-mail-store";
+import {
+  authMailConsent,
+  deliverAuthMail,
+  type AuthMailPurpose,
+} from "../identity/auth-mail-store";
 import {
   extendLinkIssuanceLease,
   issueProtectedLink,
@@ -94,6 +95,9 @@ export interface MailedLink {
   };
 }
 
+const purposeOf = (link: MailedLink): AuthMailPurpose =>
+  link.kind === "recovery" ? "auth_recovery" : "auth_registration";
+
 export async function issueMailedLink(
   request: LinkRequest,
   link: MailedLink,
@@ -103,8 +107,12 @@ export async function issueMailedLink(
     !(await takeLinkIssuance(signInAccountKey(request.email), request.address))
   )
     return "limited";
-  if (await hasHardSuppression(request.tenantId, request.email))
-    return "suppressed";
+  const consent = await authMailConsent({
+    tenantId: request.tenantId,
+    purpose: purposeOf(link),
+    email: request.email,
+  });
+  if (!consent.allowed) return "suppressed";
   if (!(await link.admit(request))) return "not-admitted";
   const lease = await takeLinkIssuanceLease(request.email);
   if (!lease) return "leased";
@@ -154,13 +162,17 @@ async function issueAndSend(
   if (!issued) return "not-issued";
   const url = `${linkOrigin(issued.host)}${request.basePath}/auth/link/${selector}#v1.${verifier}`;
   if (!(await holdForSend())) return "lease-lost";
-  const sent = await sendAuthMail(
-    request.sender,
-    token.email,
+  const mailed = await deliverAuthMail(
+    {
+      tenantId: request.tenantId,
+      purpose: purposeOf(link),
+      requestId: randomUUID(),
+      recipient: { kind: "login", id: token.userId, email: token.email },
+    },
     link.mail(request.sender.fromName, url),
-    `auth-link:${selector}`,
   );
-  return sent ? "sent" : "send-failed";
+  if (mailed.status === "sent") return "sent";
+  return mailed.status === "suppressed" ? "suppressed" : "send-failed";
 }
 
 interface AskedLink {

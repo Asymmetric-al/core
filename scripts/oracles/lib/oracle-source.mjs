@@ -42,22 +42,42 @@ export function oracleWorkspaces(root) {
   }).sort((left, right) => left.dir.localeCompare(right.dir));
 }
 
-function propertyOf(object, name) {
-  for (const property of object.properties) {
-    if (
-      ts.isShorthandPropertyAssignment(property) &&
-      property.name.text === name
-    )
-      return property.name;
-    if (
-      ts.isPropertyAssignment(property) &&
-      (ts.isIdentifier(property.name) || ts.isStringLiteral(property.name)) &&
-      property.name.text === name
-    )
-      return property.initializer;
-  }
+function valueOf(property, name) {
+  if (ts.isShorthandPropertyAssignment(property) && property.name.text === name)
+    return property.name;
+  if (
+    ts.isPropertyAssignment(property) &&
+    (ts.isIdentifier(property.name) || ts.isStringLiteral(property.name)) &&
+    property.name.text === name
+  )
+    return property.initializer;
   return undefined;
 }
+
+function propertyOf(object, name) {
+  return object.properties
+    .map((property) => valueOf(property, name))
+    .findLast((value) => value !== undefined);
+}
+
+function replaceable(object, names) {
+  const lastSpread = object.properties.findLastIndex((property) =>
+    ts.isSpreadAssignment(property),
+  );
+  return names.filter((name) => {
+    const set = object.properties.findLastIndex(
+      (property) => valueOf(property, name) !== undefined,
+    );
+    return set >= 0 && set < lastSpread;
+  });
+}
+
+const spreadProblem = (line, names, where) =>
+  names.length === 0
+    ? []
+    : [
+        `line ${line}: a spread follows ${names.join(", ")} in ${where} and can replace ${names.length === 1 ? "it" : "them"}; put every spread before ${names.length === 1 ? "it" : "them"}`,
+      ];
 
 function textOf(node, constants) {
   if (node === undefined) return undefined;
@@ -109,6 +129,7 @@ function topLevelTextConstants(sourceFile) {
   const constants = new Map();
   for (const statement of sourceFile.statements) {
     if (!ts.isVariableStatement(statement)) continue;
+    if ((statement.declarationList.flags & ts.NodeFlags.Const) === 0) continue;
     for (const declaration of statement.declarationList.declarations) {
       if (!ts.isIdentifier(declaration.name) || !declaration.initializer)
         continue;
@@ -143,6 +164,20 @@ function readProperty(call, sourceFile, constants) {
     law !== undefined && ts.isObjectLiteralExpression(law) ? law : undefined;
   if (lawObject === undefined)
     problems.push(`line ${line}: law must be an object literal`);
+  problems.push(
+    ...spreadProblem(
+      line,
+      replaceable(options, ["id", "law", "owns"]),
+      "the oracleProperty options",
+    ),
+    ...(lawObject
+      ? spreadProblem(
+          line,
+          replaceable(lawObject, ["statement", "authority", "limits"]),
+          "law",
+        )
+      : []),
+  );
   const ownsNode = propertyOf(options, "owns");
   const owns =
     ownsNode !== undefined && ts.isArrayLiteralExpression(ownsNode)

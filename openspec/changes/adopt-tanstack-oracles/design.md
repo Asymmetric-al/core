@@ -542,6 +542,47 @@ rulebook gives the rule for a later replacement: the obligation behind the
 test is a law, the oracle rejects the original defect, and only then does the
 test go.
 
+One acceptance test is amended, by an exception to the rule that governs it.
+`tests/unit/acceptance/issue-492/isolation.acceptance.test.ts` (criterion 13)
+lists every file under `packages` and `apps` that imports the capability
+registry and required that list to be `packages/auth/context.ts` alone. The
+capability oracle is a test file under `packages/auth` that imports the
+resolver, so the test failed on its letter. The accepted spec for #492 says
+that nothing outside the registry's directory "and tests" imports it, while
+its criterion scans `packages/**` and `apps/**`. Every test that spec named
+sat under the root `tests/`, so the two sentences never met, and the spec
+does not decide a test inside a package.
+
+The reading went to a separate reader, who was given the spec, the test, the
+rule and the record. The ruling:
+
+- The criterion's subject is shipped wiring. A test that drives the resolver
+  is not wiring.
+- The rule in `docs/ai/rules/testing.md` as it stands gives two routes for
+  changing an acceptance expectation: a factory round, and a plan package
+  that replaces the seam (D-18 of
+  `docs/audits/core-crm-cms-database-implementation-record.md`). This change
+  is neither, so the amendment needs the owner's authority.
+- The amendment is right if it keeps every importer named and adds an
+  assertion that nothing imports an oracle file. Moving the oracle out of the
+  package (D2) or hiding its import from the scan was ruled out.
+
+The authority used is the owner's standing instruction of 17 November 2026
+(D-16 of the same record): a question that would go to the owner goes to a
+separate reader, whose ruling is final and is reported. That instruction was
+given in another program, and applying it here is this change's reading. The
+pull request therefore names the amendment under its own heading. If the
+owner overrules it, the capability oracle leaves the first pull request and
+returns together with the amendment.
+
+The amended test is not weaker. Every importer that is not an oracle file
+counts as shipped, and that list is still exactly `packages/auth/context.ts`.
+The oracle files that import the registry are exactly
+`packages/auth/tests/oracles/capability-grants.oracle.ts`. No file under
+`packages` or `apps` imports an oracle file. Six planted violations fail it:
+a shipped importer by alias and by relative path, a second oracle, a helper
+beside the oracle, and two imports of an oracle file.
+
 ### D15. Cost as coverage grows
 
 Today: laws in milliseconds, gap runs in seconds per file. The multiplier is

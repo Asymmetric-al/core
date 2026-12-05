@@ -671,6 +671,7 @@ describe.each([
         delivery: "mailed",
         invitation: { invitation_id: INV_ID, role: "staff" },
       });
+      expect(body).not.toHaveProperty("reason");
       expect(body.invitePath).toBeUndefined();
       expect(JSON.stringify(body)).not.toContain(SELECTOR);
       expect(JSON.stringify(body)).not.toContain(VERIFIER);
@@ -678,6 +679,7 @@ describe.each([
       expect(h.inviteMail).toHaveBeenCalledWith(
         expect.objectContaining({
           tenantId: TENANT,
+          inviterId: "00000000-0000-4000-8000-000000000001",
           email: "new.staff@example.org",
           role: "staff",
           invitation: {
@@ -690,16 +692,50 @@ describe.each([
       );
     });
 
-    it("says when the mail did not go, still with no link", async () => {
-      h.session.mockResolvedValue({
-        rpc: vi.fn().mockResolvedValue({ data: created, error: null }),
+    it.each(["suppressed", "do_not_contact", "unavailable"] as const)(
+      "says when the mail did not go and why (%s), with the same status and still with no link (AL-2681 P3b-2a)",
+      async (reason) => {
+        h.session.mockResolvedValue({
+          rpc: vi.fn().mockResolvedValue({ data: created, error: null }),
+        });
+        h.inviteMail.mockResolvedValue(reason);
+        const response = await invite();
+        expect(response.status).toBe(201);
+        const body = await response.json();
+        expect(body).toEqual({
+          invitation: {
+            invitation_id: INV_ID,
+            tenant_id: TENANT,
+            expires_at: "2026-12-07T00:00:00.000Z",
+            role: "staff",
+            staff_role: "finance",
+            is_tenant_admin: false,
+          },
+          delivery: "not-mailed",
+          reason,
+        });
+        expect(JSON.stringify(body)).not.toContain(VERIFIER);
+      },
+    );
+
+    it("creates and mails a new invitation to the same address once the reason is gone (AL-2681 P3b-2a)", async () => {
+      const rpc = vi.fn().mockResolvedValue({ data: created, error: null });
+      h.session.mockResolvedValue({ rpc });
+      h.inviteMail
+        .mockResolvedValueOnce("do_not_contact")
+        .mockResolvedValueOnce("sent");
+      const refused = await (await invite()).json();
+      expect(refused).toMatchObject({
+        delivery: "not-mailed",
+        reason: "do_not_contact",
       });
-      h.inviteMail.mockResolvedValue("unavailable");
-      const response = await invite();
-      expect(response.status).toBe(201);
-      const body = await response.json();
-      expect(body.delivery).toBe("not-mailed");
-      expect(JSON.stringify(body)).not.toContain(VERIFIER);
+      const again = await invite();
+      expect(again.status).toBe(201);
+      const body = await again.json();
+      expect(body.delivery).toBe("mailed");
+      expect(body).not.toHaveProperty("reason");
+      expect(rpc).toHaveBeenCalledTimes(2);
+      expect(h.inviteMail).toHaveBeenCalledTimes(2);
     });
   },
 );

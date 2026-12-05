@@ -326,6 +326,15 @@ describe("ci-preflight contract", () => {
     expect(steps[oracles]).not.toMatch(/(?:^|\n)\s*(?:if|continue-on-error):/);
   });
 
+  it("gives the oracle check the base of a pull request or a merge group, so it names each law whose cited text the change edits", () => {
+    const oracles = integritySteps().find((step) =>
+      step.includes("run: bun run verify:oracles"),
+    );
+    expect(oracles).toContain("ORACLE_REVIEW_BASE:");
+    expect(oracles).toContain("format('origin/{0}', github.base_ref)");
+    expect(oracles).toContain("github.event.merge_group.base_sha");
+  });
+
   it("runs the oracle laws in the required acceptance job, after the acceptance suite and without a condition", () => {
     const steps = jobSteps("acceptance-tests");
     const acceptance = steps.findIndex((step) =>

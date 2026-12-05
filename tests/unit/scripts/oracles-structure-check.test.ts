@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -6,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { contractDigest } from "../../../scripts/lib/openspec-contracts.mjs";
 import {
+  changedSince,
   changedSourceNotes,
   listOracles,
   main,
@@ -131,6 +133,8 @@ function repository(overrides: Files = {}, removed: string[] = []) {
       "# ADR-0002\n\n**Status:** Proposed\n\n## Decision\n\nRound half up.\n",
     "packages/auth/docs/adr/0003-as-built.md":
       "# ADR 0003\n\n**Status:** Accepted\n\nThis record describes the code as it is and ratifies no product intent.\n\nAddresses carry no tenant.\n",
+    "openspec/changes/add-rounding/adr/0009-round.md":
+      "# ADR-0009\n\n**Status:** Accepted\n\n## Decision\n\nRound half up.\n",
     "openspec/changes/add-rounding/specs/money/spec.md":
       "# Spec Delta\n\n## MODIFIED Requirements\n\n### Requirement: Units Stay Exact\n\nThe platform MUST round.\n\n#### Scenario: x\n\n- WHEN a\n- THEN b\n",
     "packages/p/package.json": '{ "name": "p" }\n',
@@ -205,6 +209,41 @@ describe("a law's citation must lead to accepted text that still holds its quote
       "proposed text is not authority: openspec/changes/add-rounding/specs/money/spec.md",
     ],
     [
+      "a record only an active change holds, cited with a leading ./",
+      '`./openspec/changes/add-rounding/adr/0009-round.md :: "Round half up."`',
+      "cite a file by its plain repository path: ./openspec/changes/add-rounding/adr/0009-round.md",
+    ],
+    [
+      "a record only an active change holds, cited with a doubled slash",
+      '`openspec//changes/add-rounding/adr/0009-round.md :: "Round half up."`',
+      "cite a file by its plain repository path: openspec//changes/add-rounding/adr/0009-round.md",
+    ],
+    [
+      "a record only an active change holds, cited through a parent directory",
+      '`docs/../openspec/changes/add-rounding/adr/0009-round.md :: "Round half up."`',
+      "cite a file by its plain repository path: docs/../openspec/changes/add-rounding/adr/0009-round.md",
+    ],
+    [
+      "a record only an active change holds, cited with a leading slash",
+      '`/openspec/changes/add-rounding/adr/0009-round.md :: "Round half up."`',
+      "cite a file by its plain repository path: /openspec/changes/add-rounding/adr/0009-round.md",
+    ],
+    [
+      "an accepted record cited by a drive path",
+      '`C:/docs/adr/0001-units.md :: "Parsing must preserve exact units."`',
+      "cite a file by its plain repository path: C:/docs/adr/0001-units.md",
+    ],
+    [
+      "an accepted record cited with backslashes",
+      '`docs\\\\adr\\\\0001-units.md :: "Parsing must preserve exact units."`',
+      "cite a file by its plain repository path: docs\\adr\\0001-units.md",
+    ],
+    [
+      "a record only an active change holds, cited by its plain path",
+      '`openspec/changes/add-rounding/adr/0009-round.md :: "Round half up."`',
+      "proposed text is not authority: openspec/changes/add-rounding/adr/0009-round.md",
+    ],
+    [
       "a requirement heading that is gone",
       '`openspec/specs/money/spec.md § Units Are Rounded :: "x"`',
       'no requirement "Units Are Rounded" in openspec/specs/money/spec.md',
@@ -250,6 +289,11 @@ describe("a law's citation must lead to accepted text that still holds its quote
       "an owner decision must say where it is recorded",
     ],
     [
+      "an owner decision recorded in a file named through a parent directory",
+      '"Decision by A. Owner (GitHub a-owner), 2026-12-04, recorded in docs/../docs/adr/0001-units.md: units stay exact."',
+      "an owner decision must say where it is recorded",
+    ],
+    [
       "a source that is no kind of accepted text",
       '`packages/p/src/money.ts :: "parse"`',
       "not a requirement, a bound contract section or a decision record: packages/p/src/money.ts",
@@ -290,6 +334,28 @@ describe("an oracle file must be complete enough to follow", () => {
     ]);
   });
 
+  it.each([
+    ["an entry that names no file", '[""]', "an owns entry names no file"],
+    ["a directory", '["src"]', "owned path is not a file: src"],
+    [
+      "a path that leaves the workspace",
+      '["../p/src/money.ts#parse"]',
+      "owned path must be a plain path inside the workspace: ../p/src/money.ts",
+    ],
+    [
+      "a path with a leading ./, which no ledger key would match",
+      '["./src/money.ts#parse"]',
+      "owned path must be a plain path inside the workspace: ./src/money.ts",
+    ],
+  ])("refuses %s as owned code", async (_case, owns, message) => {
+    const root = repository({
+      "packages/p/tests/oracles/money.oracle.ts": ORACLE({ owns }),
+    });
+    expect(await problemsOf(root)).toEqual([
+      `packages/p/tests/oracles/money.oracle.ts: money.parse.exact: ${message}`,
+    ]);
+  });
+
   it("requires property ids to be unique across the repository", async () => {
     const root = repository({
       "packages/p/tests/oracles/second.oracle.ts": ORACLE(),
@@ -314,6 +380,87 @@ describe("an oracle file must be complete enough to follow", () => {
     expect(await problemsOf(root)).toContain(
       "packages/p/tests/oracles/money.oracle.ts: no oracleProperty call",
     );
+  });
+});
+
+describe("the check reads the law the tool is given, not one a later value replaces", () => {
+  const PROPOSED =
+    '`openspec/changes/add-rounding/specs/money/spec.md § Units Stay Exact :: "The platform MUST round."`';
+  const oracleWith = (edit: (text: string) => string) =>
+    repository({ "packages/p/tests/oracles/money.oracle.ts": edit(ORACLE()) });
+
+  it("refuses a spread after the law in the options, which would replace it", async () => {
+    const root = oracleWith((text) =>
+      text
+        .replace(
+          "const owedUnits",
+          `const later = { law: { statement: "For every amount, it rounds.", authority: ${PROPOSED}, limits: "None." } };\nconst owedUnits`,
+        )
+        .replace(
+          "  check: checkUnits,\n",
+          "  check: checkUnits,\n  ...later,\n",
+        ),
+    );
+    expect(await problemsOf(root)).toEqual([
+      "packages/p/tests/oracles/money.oracle.ts: line 9: a spread follows id, law, owns in the oracleProperty options and can replace them; put every spread before them",
+    ]);
+  });
+
+  it("refuses a spread after the authority inside the law", async () => {
+    const root = oracleWith((text) =>
+      text
+        .replace(
+          "const owedUnits",
+          `const proposed = { authority: ${PROPOSED} };\nconst owedUnits`,
+        )
+        .replace(
+          '    limits: "Listed currencies only.",\n',
+          '    limits: "Listed currencies only.",\n    ...proposed,\n',
+        ),
+    );
+    expect(await problemsOf(root)).toEqual([
+      "packages/p/tests/oracles/money.oracle.ts: line 9: a spread follows statement, authority, limits in law and can replace them; put every spread before them",
+    ]);
+  });
+
+  it("accepts a spread that comes before everything it could replace", async () => {
+    const root = oracleWith((text) =>
+      text
+        .replace(
+          "const owedUnits",
+          "const shared = { histories: { enumerated: amounts } };\nconst owedUnits",
+        )
+        .replace("oracleProperty({\n", "oracleProperty({\n  ...shared,\n"),
+    );
+    expect(await problemsOf(root)).toEqual([]);
+  });
+
+  it("reads the last of two values for one key, as the tool receives it", async () => {
+    const root = oracleWith((text) =>
+      text.replace(
+        '    limits: "Listed currencies only.",\n',
+        `    limits: "Listed currencies only.",\n    authority: ${PROPOSED},\n`,
+      ),
+    );
+    const problems = await problemsOf(root);
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain(
+      "proposed text is not authority: openspec/changes/add-rounding/specs/money/spec.md",
+    );
+  });
+
+  it("does not read a binding that can be reassigned from its first value", async () => {
+    const root = repository({
+      "packages/p/tests/oracles/money.oracle.ts": ORACLE({
+        authority: "citation",
+      }).replace(
+        "const owedUnits",
+        `let citation = 'docs/adr/0001-units.md :: "Parsing must preserve exact units."';\ncitation = ${PROPOSED};\nconst owedUnits`,
+      ),
+    });
+    expect(await problemsOf(root)).toEqual([
+      "packages/p/tests/oracles/money.oracle.ts: line 10: law.authority must be a non-empty string the check can read (a literal, a joined list of literals, or a top-level constant)",
+    ]);
   });
 });
 
@@ -574,6 +721,97 @@ describe("the listing and the notes for a reviewer", () => {
     expect(notes).toContain(
       'money.parse.exact cites "Units Stay Exact", which the active change add-rounding modifies',
     );
+  });
+});
+
+describe("the diff under review comes from a flag, or from the environment CI sets", () => {
+  const NOTE =
+    "money.parse.exact cites openspec/specs/money/spec.md, which this diff changes: confirm the law still reads it correctly";
+  const recorder = () => {
+    const bases: string[] = [];
+    const changed = (_root: string, base: string) => {
+      bases.push(base);
+      return ["openspec/specs/money/spec.md"];
+    };
+    return { bases, changed };
+  };
+  const logged = () => vi.spyOn(console, "log").mockImplementation(() => {});
+
+  it("reads the base from ORACLE_REVIEW_BASE when no flag names one", async () => {
+    const log = logged();
+    const { bases, changed } = recorder();
+    const env = { ORACLE_REVIEW_BASE: "origin/develop" };
+    expect(await main([], repository(), { env, changed })).toBe(0);
+    expect(bases).toEqual(["origin/develop"]);
+    expect(log.mock.calls.flat()).toContain(`oracles: review ${NOTE}`);
+  });
+
+  it("prefers the flag to the environment", async () => {
+    logged();
+    const { bases, changed } = recorder();
+    const env = { ORACLE_REVIEW_BASE: "origin/develop" };
+    const argv = ["--changed-since", "abc123"];
+    expect(await main(argv, repository(), { env, changed })).toBe(0);
+    expect(bases).toEqual(["abc123"]);
+  });
+
+  it("asks for no diff when neither names a base, and an empty variable names none", async () => {
+    logged();
+    const { bases, changed } = recorder();
+    const root = repository();
+    expect(await main([], root, { env: {}, changed })).toBe(0);
+    const env = { ORACLE_REVIEW_BASE: "" };
+    expect(await main([], root, { env, changed })).toBe(0);
+    expect(bases).toEqual([]);
+  });
+
+  it("prints each note as a notice on the run when GitHub Actions runs it", async () => {
+    const log = logged();
+    const { changed } = recorder();
+    const env = {
+      ORACLE_REVIEW_BASE: "origin/develop",
+      GITHUB_ACTIONS: "true",
+    };
+    expect(await main([], repository(), { env, changed })).toBe(0);
+    expect(log.mock.calls.flat()).toContain(
+      `::notice title=Oracle law to read again::${NOTE}`,
+    );
+  });
+
+  it("lists what this side changed since it left the base, committed or not, and nothing the base changed since", () => {
+    const root = mkdtempSync(path.join(os.tmpdir(), "oracle-review-base-"));
+    roots.push(root);
+    const git = (...args: string[]) => {
+      const run = spawnSync(
+        "git",
+        ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args],
+        { cwd: root, encoding: "utf8" },
+      );
+      expect(run.status, `git ${args.join(" ")}: ${run.stderr}`).toBe(0);
+    };
+    const write = (file: string, text: string) =>
+      writeFileSync(path.join(root, file), text);
+    git("init", "--quiet", "--initial-branch=base");
+    for (const file of ["spec.md", "adr.md", "base-only.md"])
+      write(file, "one\n");
+    git("add", "--all");
+    git("commit", "--quiet", "--message=start");
+    git("checkout", "--quiet", "-b", "side");
+    write("spec.md", "two\n");
+    git("commit", "--quiet", "--all", "--message=side");
+    git("checkout", "--quiet", "base");
+    write("base-only.md", "two\n");
+    git("commit", "--quiet", "--all", "--message=base moves");
+    git("checkout", "--quiet", "side");
+    write("adr.md", "two\n");
+    expect(changedSince(root, "base").sort()).toEqual(["adr.md", "spec.md"]);
+  });
+
+  it("stops with the reason when the base cannot be found", () => {
+    const root = mkdtempSync(path.join(os.tmpdir(), "oracle-review-base-"));
+    roots.push(root);
+    spawnSync("git", ["init", "--quiet"], { cwd: root });
+    expect(() => changedSince(root, "no-such-ref")).toThrow(/no-such-ref/);
   });
 });
 

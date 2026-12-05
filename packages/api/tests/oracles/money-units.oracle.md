@@ -15,6 +15,7 @@ provider multiples. The oracle trusts those data.
 | `parseMoneyToMinorUnits("1.2", "USD")`       | 120                |
 | `parseMoneyToMinorUnits("1.2300", "USD")`    | 123 or refusal     |
 | `parseMoneyToMinorUnits("1.2310", "USD")`    | Refusal            |
+| `parseMoneyToMinorUnits(1.25, "USD")`        | 125                |
 | `parseMoneyToMinorUnits(1.125, "USD")`       | Refusal            |
 | `parseMoneyToMinorUnits("1e3", "USD")`       | 100,000 or refusal |
 | `toStripeMinorUnits(1, "MGA", "charge")`     | Refusal            |
@@ -41,6 +42,8 @@ the input even though it arrived as a JavaScript number.
   the same units or refusal.
 - `money.parse.reads-whole-numbers` scales whole numeric major units within
   one billion of zero.
+- `money.parse.reads-exact-fractional-numbers` counts a number whose fraction
+  is an exact binary fraction at the currency's precision: 1.25 USD is 125.
 - `money.parse.refuses-finer-precision` refuses a nonzero excess digit at any
   tested position and a numeric fraction provably between two minor units.
 - `money.parse.refuses-unsafe-magnitudes` refuses amounts outside the
@@ -66,6 +69,10 @@ in the position the table supplies. `owedUnits` retains the original count.
 append surplus zeros. `allowedWidthUnits` scales the original coefficient
 with BigInt and allows refusal only for the surplus-width spelling.
 `owedWholeUnits` scales a whole numeric input using BigInt.
+`planFractionalAmount` adds halves, quarters, eighths or sixteenths to a whole
+number, as far as the currency's exponent allows, so the number has an exact
+binary value. `owedFractionalUnits` counts the whole part at ten to the
+exponent and each binary part at five to the exponent, in BigInt.
 
 `planFinerAmount` inserts a nonzero excess digit among zeros. It also forms an
 odd integer divided by two to the power of one more than the currency exponent.
@@ -90,6 +97,10 @@ would otherwise cancel on readback.
   `exactAmountStates` covers zero, the safe maximum, negatives, and zero-,
   three- and four-decimal currencies. `wholeAmounts` draws whole numeric
   amounts. `wholeAmountStates` covers negatives and three-decimal currencies.
+  `fractionalAmounts` draws a whole part up to one billion, a binary
+  fraction and a sign across every currency that has a minor unit.
+  `fractionalStates` covers negatives, three-decimal currencies and a
+  fraction with no whole units. Its fixed history is numeric 1.25 USD.
 - `decimalWidths` varies the coefficient and the number of fractional places
   from zero to three more than the table exponent. `widthStates` identifies a
   short nonzero fraction and surplus zero digits. `finerAmounts` varies the
@@ -117,9 +128,9 @@ would otherwise cancel on readback.
 
 ## Driver and check
 
-`parseExactAmount`, `parseWholeNumber` and `parseUnsafeAmount` observe one parse.
-`checkExactUnits`, `checkWholeUnits` and `checkUnsafeRefused` compare it to
-the model. `parseFinerAmount` observes both the text and numeric parse, and
+`parseExactAmount`, `parseWholeNumber`, `parseFractionalNumber` and
+`parseUnsafeAmount` observe one parse. `checkExactUnits`, `checkWholeUnits`,
+`checkFractionalUnits` and `checkUnsafeRefused` compare it to the model. `parseFinerAmount` observes both the text and numeric parse, and
 `checkPrecisionRefused` checks them separately. `parseWrittenWidth` and
 `parseInvalidValue` each observe a parse. `checkWrittenWidth` and
 `checkInputValue` accept only members of the model's allowed set.
@@ -133,8 +144,9 @@ independent one-unit conversions.
 
 The drivers recognize a deliberate refusal by `instanceof MoneyError`, the same
 test used by the fee-policy caller. Other exceptions are recorded as a distinct crash observation and fail the check.
-Calibrations plant lost units, sign and scale errors, truncation, invalid
-numeric returns, currency fallbacks and wrong provider results. They also
+Calibrations plant lost units, sign and scale errors, truncation, a refused
+or truncated fractional number, invalid numeric returns, currency fallbacks
+and wrong provider results. They also
 require an incorrect value for an optional spelling to fail.
 
 ## Limits
@@ -145,9 +157,10 @@ require an incorrect value for an optional spelling to fail.
 - ADR-0208 does not settle the lexical grammar for numeric input. The listed
   alternative spellings and surplus zeros admit refusal or their exact units.
   Leading plus, surrounding spaces and a missing digit on one side of a decimal
-  point are outside the generated inputs. Numeric precision probes use exactly
-  representable binary fractions. Decimal interpretations of inexact binary
-  floats are outside the property.
+  point are outside the generated inputs. Numeric probes, both the accepted fractions and the refused finer ones, use
+  exactly representable binary fractions. Decimal interpretations of inexact
+  binary floats, such as the number 19.99, are outside the properties; #2994
+  asks what the parser owes for them.
 - The unknown codes exclude Unicode spellings whose uppercase form becomes a
   supported code. The accepted text leaves normalization before lookup open.
 - The number-returning API is checked within JavaScript's safe-integer range.

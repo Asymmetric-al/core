@@ -6,7 +6,17 @@ import type {
   WorkflowDispatchRequestRow,
 } from "../../src/workflows/ledger";
 
-type Row = WorkflowDispatchRequestRow;
+type UnvalidatedColumn = "context" | "last_error_code" | "last_error_message";
+export type FixtureRow = Omit<
+  WorkflowDispatchRequestRow,
+  UnvalidatedColumn | "status"
+> &
+  Record<UnvalidatedColumn, unknown> & {
+    status: WorkflowDispatchRequestRow["status"] | "processing";
+  };
+export type FixtureInput = Omit<CreateDispatchRequestInput, "context"> & {
+  context: Record<string, unknown>;
+};
 type Fields = Record<string, unknown>;
 type Result = {
   data: unknown;
@@ -14,6 +24,19 @@ type Result = {
 };
 type Operation = "read" | "insert" | "update" | "deadLetter";
 const tableName = "workflow_dispatch_requests";
+type UpsertOptions = { onConflict?: string; ignoreDuplicates?: boolean };
+type LedgerAdapter = {
+  from(table: typeof tableName): {
+    select(columns?: string): LedgerQuery;
+    update(fields: Fields): LedgerQuery;
+    insert(input: Fields): LedgerQuery;
+    upsert(input: Fields, options: UpsertOptions): LedgerQuery;
+  };
+  rpc(
+    name: "acquire_workflow_work_claim" | "release_workflow_work_claim",
+    args: Fields,
+  ): Result;
+};
 const lengths = {
   product_area: 64,
   workflow_name: 128,
@@ -46,7 +69,7 @@ export class UnsupportedLedgerQuery extends Error {}
 function supported(field: string) {
   if (!columns.includes(field))
     throw new UnsupportedLedgerQuery("unmodelled ledger column " + field);
-  return field as keyof Row;
+  return field as keyof FixtureRow;
 }
 function only(fields: Fields, names: string[]) {
   for (const field of Object.keys(fields))
@@ -64,7 +87,7 @@ function instant(value: unknown) {
     throw new Error("invalid ledger timestamp");
   return Date.parse(value);
 }
-function validate(row: Fields): asserts row is Fields & Row {
+function validate(row: Fields): asserts row is Fields & FixtureRow {
   for (const [name, max] of Object.entries(lengths)) {
     const value = row[supported(name)];
     if (typeof value !== "string" || !value.length || [...value].length > max)
@@ -103,9 +126,9 @@ function comparable(column: string, value: unknown) {
 }
 
 class LedgerQuery {
-  private filters: ((row: Row) => boolean)[] = [];
+  private filters: ((row: FixtureRow) => boolean)[] = [];
   private orders: {
-    column: keyof Row;
+    column: keyof FixtureRow;
     ascending: boolean;
     nullsFirst: boolean;
   }[] = [];
@@ -114,8 +137,8 @@ class LedgerQuery {
   private mode: "single" | "maybeSingle" | null = null;
   constructor(
     private readonly execute: (
-      matches: (row: Row) => boolean,
-    ) => Row[] | Result,
+      matches: (row: FixtureRow) => boolean,
+    ) => FixtureRow[] | Result,
   ) {}
   eq(field: string, value: unknown) {
     return this.in(field, [value]);
@@ -207,7 +230,7 @@ class LedgerQuery {
 }
 
 export class WorkflowLedgerTable {
-  readonly rows: Row[] = [];
+  readonly rows: FixtureRow[] = [];
   readonly writes: object[] = [];
   readonly readTenants: string[] = [];
   readonly claims = new Map<string, string>();
@@ -221,7 +244,10 @@ export class WorkflowLedgerTable {
     if (this.outstanding !== 0)
       throw new Error("incomplete ledger query chain");
   }
-  private query(op: Operation, run: (rows: Row[]) => Row[] | Result) {
+  private query(
+    op: Operation,
+    run: (rows: FixtureRow[]) => FixtureRow[] | Result,
+  ) {
     return new LedgerQuery((matches) => {
       this.outstanding--;
       if (op === this.fault) {
@@ -275,10 +301,7 @@ export class WorkflowLedgerTable {
     validate(row);
     return row;
   }
-  private insert(
-    input: Fields,
-    options?: { onConflict?: string; ignoreDuplicates?: boolean },
-  ) {
+  private insert(input: Fields, options?: UpsertOptions) {
     if (options) {
       only(options, ["onConflict", "ignoreDuplicates"]);
       if (
@@ -313,7 +336,7 @@ export class WorkflowLedgerTable {
       return [row];
     });
   }
-  seedStored(input: CreateDispatchRequestInput, due = this.now) {
+  seedStored(input: FixtureInput, due = this.now) {
     const row = this.candidate({
       tenant_id: input.tenantId,
       idempotency_key: input.idempotencyKey,
@@ -408,7 +431,7 @@ export class WorkflowLedgerTable {
     };
   }
   client() {
-    return {
+    const adapter = {
       from: (table: string) => {
         if (table !== tableName)
           throw new UnsupportedLedgerQuery("unmodelled ledger table " + table);
@@ -422,6 +445,7 @@ export class WorkflowLedgerTable {
         };
       },
       rpc: this.rpc.bind(this),
-    } as unknown as RequestWorkflowDispatchDeps["client"];
+    } satisfies LedgerAdapter;
+    return adapter as unknown as RequestWorkflowDispatchDeps["client"];
   }
 }

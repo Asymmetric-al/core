@@ -642,16 +642,26 @@ type Stored = {
   outcome: "returned" | { refused: string };
   original: OriginalContributionValues;
   corrections: Array<ContributionAdjustmentRecord>;
+  handed: Array<unknown>;
 };
 
 const AMOUNT_CORRECTED = "an applied correction that changes the amount";
 const LINES_REPLACED = "an applied correction that carries designation lines";
 const REVERSED_CORRECTION = "a reversed correction";
 
+const idOf = (record: unknown) =>
+  typeof record === "object" && record !== null && "id" in record
+    ? String(record.id)
+    : "";
+
+const byId = (records: ReadonlyArray<unknown>): Array<unknown> =>
+  [...records].sort((left, right) => idOf(left).localeCompare(idOf(right)));
+
 const owedStoredRecords = (plan: Plan): Stored => ({
   outcome: "returned",
   original: { ...plan.original },
   corrections: plan.entries.map(adjustmentRecord),
+  handed: byId(plan.entries.map(adjustmentRecord)),
 });
 
 function storedStates(plan: Plan): Array<string> {
@@ -679,19 +689,18 @@ function foldThenRereadRecords(
 ) {
   const original = { ...plan.original };
   const records = plan.entries.map(adjustmentRecord);
-  const readOrder = plan.readOrder.map((entry) => records[entry.index]);
+  const handed = plan.readOrder.flatMap((entry) => {
+    const record = records[entry.index];
+    return record === undefined ? [] : [record];
+  });
   const outcome = outcomeOf(() =>
-    deriveEffectiveContribution({
-      original,
-      adjustments: readOrder.flatMap((record) =>
-        record === undefined ? [] : [record],
-      ),
-    }),
+    deriveEffectiveContribution({ original, adjustments: handed }),
   );
   observe("stored", {
     outcome: "value" in outcome ? "returned" : outcome,
     original,
     corrections: records,
+    handed: byId(handed),
   });
 }
 
@@ -712,7 +721,7 @@ oracleProperty({
       'openspec/specs/contribution-operations/spec.md § Contribution Corrections Preserve Money And Identity Truth :: "the platform records a correction rather than silently overwriting money or allocation truth"',
     ].join("\n"),
     limits:
-      "Checks the objects handed to the fold, not any stored row: which rows each reader loads is outside this function.",
+      "Checks the objects handed to the fold, not any stored row: which rows each reader loads is outside this function. The list handed over must still hold every record, unchanged; the order the fold leaves that list in is not checked, because no accepted text fixes it.",
   },
   owns: [
     "src/admin/contribution-shared/effective-values.ts#deriveEffectiveContribution",
@@ -807,6 +816,16 @@ oracleProperty({
             ...record,
             effectiveValues: {},
           })),
+        }),
+    },
+    {
+      name: "a fold that removes a correction from the list it was handed",
+      law: "original kept",
+      history: { constructed: REVERSED_CORRECTION },
+      corrupt: (trace, plan) =>
+        replaceAt(trace, "stored", {
+          ...owedStoredRecords(plan),
+          handed: [],
         }),
     },
   ],
