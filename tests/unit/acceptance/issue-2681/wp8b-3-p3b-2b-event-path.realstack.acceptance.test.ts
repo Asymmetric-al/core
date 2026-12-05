@@ -52,6 +52,7 @@ import {
   type MailSide,
 } from "./wp8b-3-p3-harness";
 import { recoveryMail } from "../../../../packages/api/src/auth/auth-mail";
+import { suppressionKey } from "../../../../packages/api/src/email/consent";
 import { encryptResendApiKey } from "../../../../packages/api/src/email/crypto";
 import { POST } from "../../../../packages/api/src/email/webhooks/resend";
 import { sendStagedGiftReceipt } from "../../../../packages/api/src/giving/receipts";
@@ -947,6 +948,123 @@ describe.skipIf(!ADMIN_URL)(
           )
         ).rows[0].n,
       ).toBe(0);
+    });
+
+    it("AL-2681 P3b-2b fix 3: suppressions written as the provider wrote the address are rewritten to the normal form, merged with an equal row, or left and counted, and each blocks a send to the bare address", async () => {
+      const named = await side("LegacyName");
+      const padded = await side("LegacyPad");
+      const merged = await side("LegacyMerge");
+      const tag = randomUUID().slice(0, 8);
+      const bare = `a-${tag}@b.org`;
+      const unreadable = `not an address ${tag}`;
+      await db.query("BEGIN");
+      try {
+        await db.query("SET LOCAL session_replication_role = replica");
+        await db.query(
+          `INSERT INTO public.email_suppressions (tenant_id, email, suppression_type, source)
+           VALUES ($1, $4, 'bounce', 'resend'),
+                  ($2, $5, 'bounce', 'resend'),
+                  ($3, $4, 'bounce', 'resend'),
+                  ($3, $6, 'bounce', 'resend'),
+                  ($3, $7, 'spam', 'resend')`,
+          [
+            named.tenant,
+            padded.tenant,
+            merged.tenant,
+            `"Name" <A-${tag}@B.org>`,
+            ` ${bare} `,
+            bare,
+            unreadable,
+          ],
+        );
+        await db.query("COMMIT");
+      } catch (error) {
+        await db.query("ROLLBACK");
+        throw error;
+      }
+
+      const answers: Row[] = [];
+      for (let run = 0; run < 20; run += 1) {
+        const answer = (
+          await db.query("SELECT private.mail_addresses_scrub(500, 15) AS r")
+        ).rows[0].r as Row;
+        answers.push(answer);
+        if (answer.done === true) break;
+      }
+      expect(answers.at(-1)).toMatchObject({ done: true });
+      const total = (key: string) =>
+        answers.reduce((sum, answer) => sum + Number(answer[key] ?? 0), 0);
+      expect(total("suppressions_rewritten")).toBeGreaterThanOrEqual(2);
+      expect(total("suppressions_merged")).toBeGreaterThanOrEqual(1);
+      expect(Number(answers.at(-1)!.suppressions_left)).toBeGreaterThanOrEqual(
+        1,
+      );
+
+      const stored = async (tenant: string) =>
+        (
+          await db.query(
+            `SELECT email, suppression_type FROM public.email_suppressions
+              WHERE tenant_id = $1 ORDER BY suppression_type`,
+            [tenant],
+          )
+        ).rows;
+      expect(await stored(named.tenant)).toEqual([
+        { email: bare, suppression_type: "bounce" },
+      ]);
+      expect(await stored(padded.tenant)).toEqual([
+        { email: bare, suppression_type: "bounce" },
+      ]);
+      expect(await stored(merged.tenant)).toEqual([
+        { email: bare, suppression_type: "bounce" },
+        { email: unreadable, suppression_type: "spam" },
+      ]);
+      for (const s of [named, padded, merged]) {
+        expect(
+          await authMailConsent({
+            tenantId: s.tenant,
+            purpose: "auth_recovery",
+            email: bare,
+          }),
+        ).toMatchObject({
+          allowed: false,
+          reason: "suppressed",
+          suppression_type: "bounce",
+        });
+      }
+    });
+
+    it("AL-2681 P3b-2b fix 3: for every spelling of an address, every writer stores the normal form of the bare address and the suppression read asks for exactly that key", async () => {
+      const s = await side("Spellings");
+      const tag = randomUUID().slice(0, 8);
+      const key = `spell-${tag}@example.org`;
+      const spellings = [
+        `Spell-${tag}@Example.ORG`,
+        `  spell-${tag}@example.org\t`,
+        `"Name, Inc." <SPELL-${tag}@example.org>`,
+        `Name <spell-${tag}@EXAMPLE.org>  `,
+      ];
+      const types = ["bounce", "spam", "manual", "unsubscribe"];
+      const c = serviceClient(ADMIN_URL);
+      for (const [index, spelling] of spellings.entries()) {
+        const written = (
+          await db.query(
+            `INSERT INTO public.email_suppressions (tenant_id, email, suppression_type, source)
+             VALUES ($1, $2, $3, 'resend') RETURNING email`,
+            [s.tenant, spelling, types[index]],
+          )
+        ).rows[0].email as string;
+        expect(written).toBe(key);
+        expect(await suppressionKey(c as never, spelling)).toBe(written);
+        expect(await suppressionKey(c as never, key)).toBe(written);
+      }
+      expect(
+        await asRole(
+          "postgres",
+          `INSERT INTO public.email_suppressions (tenant_id, email, suppression_type, source)
+           VALUES ($1, 'Name <not an address>', 'bounce', 'resend')`,
+          [s.tenant],
+        ),
+      ).toMatchObject({ code: "22023" });
     });
   },
 );
