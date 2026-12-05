@@ -17,6 +17,7 @@ import {
   type DeliverabilityWarning,
   type DomainAuthentication,
   type ResendConnectionStateResponse,
+  type ResendInboundProof,
 } from "@asym/email/types";
 import { type NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
@@ -27,6 +28,7 @@ import {
   disconnectTenantEmailSettings,
   isTenantEmailSettingsStorageUnavailable,
   readTenantEmailSettings,
+  type TenantEmailSettingsRow,
   upsertTenantEmailSettings,
 } from "./settings-store";
 import { ensureJsonBody, toErrorResponse } from "../shared/http-errors";
@@ -43,6 +45,19 @@ function provenInboundDomain(
   )
     ? senderDomain
     : null;
+}
+
+function inboundProof(settings: TenantEmailSettingsRow): ResendInboundProof {
+  const domain =
+    extractEmailAddress(settings.default_from_email)?.split("@")[1] ?? null;
+  if (domain && domain === settings.inbound_domain_proven?.toLowerCase()) {
+    return {
+      status: "proved",
+      domain,
+      provedAt: settings.inbound_domain_proven_at,
+    };
+  }
+  return { status: "unproved", domain };
 }
 
 const connectResendSchema = z.object({
@@ -171,6 +186,7 @@ export async function GET(request: NextRequest) {
         {
           success: true,
           connected: true,
+          inboundProof: inboundProof(storedSettings),
           sendReady: false,
           apiKeyHint: storedSettings.resend_api_key_hint,
           defaultFromEmail: storedSettings.default_from_email,
@@ -187,6 +203,7 @@ export async function GET(request: NextRequest) {
       {
         success: true,
         connected: true,
+        inboundProof: inboundProof(storedSettings),
         sendReady: isResendValidationSendReady(validationSnapshot),
         apiKeyHint: storedSettings.resend_api_key_hint,
         validatedAt: validationSnapshot.validatedAt,
@@ -244,11 +261,12 @@ export async function POST(request: NextRequest) {
     }
 
     const validationSnapshot = createResendValidationSnapshot(validation);
+    let proof: ResendInboundProof | undefined;
     let persisted = true;
     let warnings = validationSnapshot.warnings;
 
     try {
-      await upsertTenantEmailSettings({
+      const settings = await upsertTenantEmailSettings({
         tenantId: ctx.tenantId,
         defaultFromEmail: body.defaultFromEmail,
         defaultFromName: body.defaultFromName,
@@ -265,6 +283,7 @@ export async function POST(request: NextRequest) {
           validation.domainAuthentication,
         ),
       });
+      proof = inboundProof(settings);
     } catch (error) {
       if (!isTenantEmailSettingsStorageUnavailable(error)) {
         throw error;
@@ -281,6 +300,7 @@ export async function POST(request: NextRequest) {
           ...validationSnapshot,
           warnings,
         }),
+        inboundProof: proof,
         connectionId: persisted ? `${ctx.tenantId}:resend` : undefined,
         apiKeyHint: getApiKeyHint(body.apiKey),
         validatedAt: validationSnapshot.validatedAt,
@@ -300,6 +320,7 @@ export async function POST(request: NextRequest) {
 export async function DELETE(request: NextRequest) {
   try {
     const ctx = await requireAdminContext(request);
+    let proof: ResendInboundProof | undefined;
     let persisted = true;
 
     try {

@@ -168,9 +168,12 @@ describe.skipIf(!ADMIN_URL)("inbound mail settings on PostgreSQL", () => {
     expect(await read()).toEqual({ status: "proved", domain, provedAt: when });
     await db.query(
       "UPDATE public.tenant_email_settings SET default_from_email=$2 WHERE tenant_id=$1",
-      [owner, "team@" + otherDomain],
+      [owner, "team@replacement.example.test"],
     );
-    expect(await read()).toEqual({ status: "unproved", domain: otherDomain });
+    expect(await read()).toEqual({
+      status: "unproved",
+      domain: "replacement.example.test",
+    });
   });
 });
 

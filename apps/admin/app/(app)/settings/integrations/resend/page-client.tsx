@@ -20,6 +20,7 @@ import type {
   DomainAuthentication,
   ResendConnectionStateResponse,
   SenderIdentity,
+  ResendInboundProof,
   TestSendEmailResponse,
 } from "@asym/email/types";
 
@@ -31,6 +32,7 @@ interface ConnectionState {
   sendReady: boolean;
   hasValidationMetadata: boolean;
   persisted: boolean;
+  inboundProof?: ResendInboundProof;
   apiKeyHint?: string;
   validatedAt?: string;
   senderIdentities: SenderIdentity[];
@@ -90,6 +92,7 @@ export default function ResendSettingsPage() {
 
         setConnection({
           status: "connected",
+          inboundProof: data.inboundProof,
           sendReady: data.sendReady,
           hasValidationMetadata:
             data.senderIdentities !== undefined ||
@@ -356,6 +359,7 @@ function useResendConnectionHydration({
 
         setConnection({
           status: "connected",
+          inboundProof: data.inboundProof,
           sendReady: data.sendReady,
           hasValidationMetadata:
             data.senderIdentities !== undefined ||

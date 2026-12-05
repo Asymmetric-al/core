@@ -21,6 +21,8 @@ export interface TenantEmailSettingsRow {
   tenant_id: string;
   is_connected: boolean;
   connection_verified_at: string | null;
+  inbound_domain_proven: string | null;
+  inbound_domain_proven_at: string | null;
   default_from_email: string | null;
   default_from_name: string | null;
   reply_to_email: string | null;
@@ -104,6 +106,8 @@ export async function readTenantEmailSettings(
         "tenant_id",
         "is_connected",
         "connection_verified_at",
+        "inbound_domain_proven",
+        "inbound_domain_proven_at",
         "default_from_email",
         "default_from_name",
         "reply_to_email",
@@ -194,6 +198,8 @@ export async function upsertTenantEmailSettings(
         "tenant_id",
         "is_connected",
         "connection_verified_at",
+        "inbound_domain_proven",
+        "inbound_domain_proven_at",
         "default_from_email",
         "default_from_name",
         "reply_to_email",
@@ -249,6 +255,8 @@ export async function disconnectTenantEmailSettings(
         "tenant_id",
         "is_connected",
         "connection_verified_at",
+        "inbound_domain_proven",
+        "inbound_domain_proven_at",
         "default_from_email",
         "default_from_name",
         "reply_to_email",

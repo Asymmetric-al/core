@@ -76,12 +76,14 @@ import type {
   DeliverabilityWarning,
   DomainAuthentication,
   SenderIdentity,
+  ResendInboundProof,
 } from "@asym/email/types";
 
 type ConnectionStatus = "disconnected" | "connecting" | "connected" | "error";
 type TestEmailStatus = "idle" | "sending" | "success" | "error";
 
 interface ConnectedConnectionSummary {
+  inboundProof?: ResendInboundProof;
   apiKeyHint?: string;
   hasValidationMetadata: boolean;
   sendReady: boolean;
@@ -238,6 +240,29 @@ export function ResendConnectedView({
               <CardDescription>
                 API key: ********{connection.apiKeyHint ?? "----"}
               </CardDescription>
+              {connection.inboundProof?.status === "proved" ? (
+                <CardDescription>
+                  Replies to {connection.inboundProof.domain} are enabled.{" "}
+                  {connection.inboundProof.provedAt && (
+                    <>
+                      Domain verified{" "}
+                      <time dateTime={connection.inboundProof.provedAt}>
+                        {formatValidatedAtUtcLabel(
+                          connection.inboundProof.provedAt,
+                        )}
+                      </time>
+                      .
+                    </>
+                  )}
+                </CardDescription>
+              ) : connection.inboundProof?.status === "unproved" ? (
+                <CardDescription>
+                  Replies to{" "}
+                  {connection.inboundProof.domain ?? "your sender domain"} are
+                  held. Connect again with a key that can list domains to verify
+                  the domain and receive replies.
+                </CardDescription>
+              ) : null}
               {validatedAtLabel && connection.validatedAt ? (
                 <p className="mt-1 text-xs text-muted-foreground">
                   Last verified{" "}
