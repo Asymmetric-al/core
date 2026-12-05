@@ -620,6 +620,30 @@ describe.skipIf(!ADMIN_URL)(
       expect(await suppressionsOf(elsewhere.tenant)).toEqual([]);
     });
 
+    it("an older build's direct insert under an organization other than its message's record, or for a message no record carries, is not stored", async () => {
+      const owner = await side("Owner");
+      const named = await side("NamedInsert");
+      const sent = await receipt(owner);
+      const c = serviceClient(ADMIN_URL);
+      const row = (messageId: string) => ({
+        tenant_id: named.tenant,
+        resend_event_id: eventId(),
+        resend_message_id: messageId,
+        event_type: "email.bounced",
+        recipient_email: named.email,
+        occurred_at: new Date().toISOString(),
+        raw_event: { to: [named.email] },
+      });
+      expect(
+        (await c.from("email_events").insert(row(sent.messageId))).error,
+      ).toBeNull();
+      expect(
+        (await c.from("email_events").insert(row(message()))).error,
+      ).toBeNull();
+      expect(await eventsOf(named.tenant)).toBe(0);
+      expect(await eventsOf(owner.tenant)).toBe(0);
+    });
+
     it("an older build's direct insert for a receipt's message keeps the bounce type and its text without the address or a link, and nothing else of the address", async () => {
       const s = await side("OlderInsert");
       const sent = await receipt(s);
