@@ -1,4 +1,5 @@
 import { APP_BASE_PATHS } from "@asym/database/document-reload";
+import { STAFF_DEADLINES_HEADER } from "@asym/database/session-activity";
 import {
   canonicalOrigin,
   canonicalUpstreamOrigin,
@@ -430,6 +431,7 @@ export async function admitExemptRequest(
   const headers = new Headers(cleaned.headers);
   headers.delete(NAME_TENANT_HEADER);
   headers.delete(NAME_GENERATION_HEADER);
+  headers.delete(STAFF_DEADLINES_HEADER);
   if (pathname.startsWith("/api/")) {
     headers.set("x-asym-pathname", pathname);
     if (roleClass) headers.set(ROLE_CLASS_HEADER, roleClass);
