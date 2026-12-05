@@ -6,7 +6,9 @@ tasks 6.1 and 6.2), and amended on 2026-11-30 with pull request 2b
 (registration and invitations; ruling D4) and pull request 2c (change of
 e-mail, ruling D3; issue 2877 items 31 to 53), and amended on 2026-12-04 with
 N5 part 2, pull request 1 (AL-2671; tasks 7.3(a) and 7.3(d)): see "Amendment
-of 2026-12-04" below, which replaces decisions 1 to 3 where they differ. It
+of 2026-12-04" below, which replaces decisions 1 to 3 where they differ; and
+amended on 2026-12-05 (review of pull request 2993): see "Amendment of
+2026-12-05" below, which adds to decision 3. It
 describes the code as it is
 and ratifies no product intent. Accepted platform intent is in
 [`docs/adr/`](../../../../docs/adr/README.md); this record carries out
@@ -307,6 +309,35 @@ name to Core's own names. Decisions 1 to 3 change as follows; the rest stand.
    link issued under an organization's name generation is no longer live. The
    rest of decision 3 (replacement, epoch, expiry, single use, constant-time
    digests, the one-statement press) is unchanged.
+
+## Amendment of 2026-12-05: a link whose mail certainly did not go is ended
+
+Every issuer stores the link record and only then asks the mail gateway.
+Until this amendment, a record whose mail the gateway answered as not sent
+stayed live until it expired, though nobody held its verifier: it kept its
+sealed credential (an invitation's for up to seven days), and a new-address
+link of a change of e-mail held that address, so another member's request for
+it was issued ended and never mailed. No screen or count read it, and a newer
+link of the same kind for the address replaced it as any other.
+
+1. **What is certain.** The gateway's answer is certain that nothing went when
+   the record is `suppressed` (the address became suppressed after the
+   issuer's own check, or consent refused it at the claim), `not_sent` (no
+   sender, an address that is not one mailbox) or `failed` (the provider
+   refused the first attempt outright). A mail that is never asked for
+   (the issuance lease lost or not stretched before the send) is certain too.
+   Anything else may have gone and keeps the record: `sent`, `submitting`,
+   `unknown`, `pending`, and a send that threw.
+2. **The ending.** In the same request the issuer calls
+   `public.end_unsent_protected_link` with the link's selector and verifier
+   digest; the guard's `tenant_guard.end_unsent_protected_link` ends the link
+   only while it waits to be pressed and only for the holder of its verifier,
+   as an issuance ends the link it replaces (`replaced`, `ended_at`, no
+   sealed credential). The invitation, recovery and registration issuers do
+   so, and each side of a change of e-mail for its own mail. What the person
+   or the staff member is told does not change; an ending that fails, or finds
+   nothing live, is logged as `<kind>_link_not_ended`, and the record then
+   ends at its expiry as before.
 
 ## Consequences
 
