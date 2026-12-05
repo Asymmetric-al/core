@@ -60,7 +60,7 @@ const LISTED = (
 ).entries.length;
 const roots: string[] = [];
 const itPosix = process.platform === "win32" ? it.skip : it;
-const CENSUS_VERIFIER_RUN_LIMIT_MS = 180_000;
+const VERIFIER_RUN_LIMIT = { timeout: 180_000 };
 afterEach(() => {
   for (const directory of roots.splice(0))
     rmSync(directory, { recursive: true, force: true });
@@ -441,7 +441,7 @@ else if (sql.startsWith("-- field-policy-manifest-gate:v1")) {
   };
 }
 
-describe("supabase migrations verifier", () => {
+describe("supabase migrations verifier", VERIFIER_RUN_LIMIT, () => {
   itPosix(
     "requires the reviewed census after applying the complete migration sequence (D-18, AL-2678: the fake catalog carries the two reviewed pre-membership claim commands, which the gate now requires; D-18, AL-2676: and public.resolve_home_host, the second allowlisted anonymous read since WP3b part 2; D-18, AL-2681: and public.checkout_giving_config, the third, since WP8a part 2 rest 2a; D-18, AL-2681 PR 2b: in its four-argument form; AL-2680: and the two reviewed own-ministry commands; D-18, AL-2681 WP8b PR 2a: and the posted immutability catalog lists)",
     () => {
@@ -530,13 +530,12 @@ describe("supabase migrations verifier", () => {
 
   describe.skipIf(process.platform === "win32")(
     "the #2256 v3 census against one clean baseline for the group",
-    { timeout: CENSUS_VERIFIER_RUN_LIMIT_MS },
     () => {
       let clean: ReturnType<typeof runVerifier>;
       beforeAll(() => {
         clean = runVerifier("clean");
         expect(clean.status, "clean baseline must pass first").toBe(0);
-      }, CENSUS_VERIFIER_RUN_LIMIT_MS);
+      }, VERIFIER_RUN_LIMIT.timeout);
 
       it.each([
         ["v3-row-missing", "ROW_MISSING donors|party_id|export|"],
