@@ -301,13 +301,17 @@ listed in two of them fails. A ledger entry has the mutant's `key`,
 `operator`, `original`, `replacement`, the observed `outcome`, the `law` id
 (one of that oracle's), a `reason`, a `reference` and one `class`:
 
-- `allowed-alternative`: the law permits both behaviors; cite the clause.
+- `allowed-alternative`: the law permits both behaviors, and nothing outside
+  the owned code reads the difference; cite the clause.
 - `tool-limitation`: a case upstream documents as its own (a guard that
   narrowing makes constant, a synchronous loop); cite it.
 - `owner-question`: closing it needs a rule no accepted text states; cite the
   issue that asks.
-- `outside-limits`: only inputs outside the law's stated limits expose it;
-  name them.
+- `outside-limits`: only inputs outside the law's stated limits expose it, or
+  a reader outside the owned code depends on a value the law leaves open (a
+  caller that forwards a returned tag, a projection that reads a stored
+  column); name the inputs or the reader, and the test that holds the
+  behavior.
 - `redundant-code`: the code the change removes cannot alter a result,
   because another check on the same path already decides it; cite the issue
   that tracks removing the code, so the entry ends when the code does.
