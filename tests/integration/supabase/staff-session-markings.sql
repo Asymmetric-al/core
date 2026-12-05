@@ -125,6 +125,9 @@ RESET ROLE;
 UPDATE private.staff_sessions
   SET ended_at=NULL, last_seen_at=clock_timestamp()-interval '60 minutes'+interval '2 seconds'
   WHERE session_id=:'session';
+-- Time passing before the sleeping statement begins, as on a slow runner,
+-- changes neither of the last two rows.
+SELECT pg_sleep(2.5);
 SET LOCAL ROLE authenticated;
 SELECT pg_temp.record_in_a_after_sleep('one statement sleeping across the idle limit',true,:'person',:'session',:'a',:'b');
 SELECT pg_temp.record_in_a('the next statement after the idle limit',false,:'person',:'session',:'a',:'b');
