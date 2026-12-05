@@ -910,14 +910,6 @@ export function EveModelPolicyPanel() {
     refetchInterval: 15_000,
     retry: false,
   });
-  const askNow = () =>
-    void queryClient
-      .fetchQuery({
-        queryKey: MODEL_POLICY_QUERY_KEY,
-        queryFn: () => loadEveModelPolicy(ownApiFetch),
-        staleTime: 0,
-      })
-      .catch(() => undefined);
   const mutation = useMutation({
     mutationFn: mutateEveModelPolicy,
     onSuccess(data) {
@@ -943,7 +935,7 @@ export function EveModelPolicyPanel() {
       <div className="space-y-6">
         <EveModelPolicyLoadError
           message={query.error?.message}
-          onRetry={askNow}
+          onRetry={() => void query.refetch()}
         />
         <EveUnavailableSections
           sections={MODEL_POLICY_SECTIONS}

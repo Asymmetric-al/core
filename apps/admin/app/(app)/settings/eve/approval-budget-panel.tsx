@@ -167,14 +167,6 @@ export function EveApprovalBudgetPanel() {
     refetchInterval: 15_000,
     retry: false,
   });
-  const askNow = () =>
-    void client
-      .fetchQuery({
-        queryKey: QUERY_KEY,
-        queryFn: () => requestPolicy(undefined, ownApiFetch),
-        staleTime: 0,
-      })
-      .catch(() => undefined);
   const mutation = useMutation({
     mutationFn: (input?: MutationBody) => requestPolicy(input),
     onSuccess(data) {
@@ -196,7 +188,11 @@ export function EveApprovalBudgetPanel() {
           <AlertDescription>
             <p>{query.error.message}</p>
             {query.data ? <p>The lists below may be out of date.</p> : null}
-            <Button variant="outline" size="sm" onClick={askNow}>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => void query.refetch()}
+            >
               Try again
             </Button>
           </AlertDescription>
