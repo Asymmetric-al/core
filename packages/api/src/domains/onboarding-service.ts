@@ -372,8 +372,8 @@ export async function verifyAndRecordLiveProofs(
   const expired = new Promise<typeof DEADLINE_PASSED>((resolve) => {
     timer = setTimeout(() => {
       open = false;
-      deadline.abort();
       resolve(DEADLINE_PASSED);
+      deadline.abort();
     }, CHECK_DEADLINE_MS);
   });
   try {
