@@ -303,9 +303,10 @@ function isRecordMarked(eventData: JsonRecord): boolean {
 }
 
 function eventRecipients(eventData: JsonRecord): string[] {
-  const listed = asStringArray(eventData.to);
-  const named = listed.length > 0 ? listed : asStringArray([eventData.email]);
-  return named;
+  if (Array.isArray(eventData.to) && eventData.to.length > 0) {
+    return eventData.to.map((entry) => asString(entry) ?? "");
+  }
+  return asStringArray([eventData.email]);
 }
 
 async function applyEvent(

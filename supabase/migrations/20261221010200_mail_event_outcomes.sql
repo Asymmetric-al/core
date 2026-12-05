@@ -3,6 +3,7 @@
 -- Its held responses (200, or 503 for a marked missing record) and attached
 -- response (200) are unchanged. The failure updates the delivery and current
 -- receipt with a NULL reason. Delivery, open or click can restore sent.
+-- A suppression requires one distinct key and a readable key for every recipient entry.
 -- Both builds submit verified and legacy IDs. Only the fallback match requires
 -- the event type. An owner replay preserves a different event's conflict hold.
 -- The old schedule selects pending or stale submitting rows and skips failures.
@@ -304,7 +305,8 @@ BEGIN
 
   IF v_suppression_type IS NOT NULL THEN
     IF v_row.recipient_count = 1 THEN
-      SELECT CASE WHEN pg_catalog.count(DISTINCT k.key) = 1 THEN pg_catalog.min(k.key) END
+      SELECT CASE WHEN pg_catalog.count(k.key) = pg_catalog.count(*)
+                   AND pg_catalog.count(DISTINCT k.key) = 1 THEN pg_catalog.min(k.key) END
         INTO v_suppressed_address
         FROM pg_catalog.unnest(v_recipients) AS r(address)
         CROSS JOIN LATERAL (SELECT public.mail_suppression_key(r.address) AS key) AS k;
