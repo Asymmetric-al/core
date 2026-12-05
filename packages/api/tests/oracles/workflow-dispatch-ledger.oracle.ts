@@ -15,6 +15,7 @@ import {
   type FixtureInput,
   type FixtureRow as Row,
 } from "./workflow-ledger-table";
+import * as envelopeGuard from "../../src/workflows/envelope-guard";
 import {
   createOrReuseDispatchRequest,
   dispatchLedgerRequest,
@@ -122,15 +123,6 @@ type Run = { steps: Step[]; crash?: string };
 type Trace = readonly Observation[];
 
 const marker = "synthetic-prohibited-content";
-function isValidationRejection(error: unknown) {
-  if (error instanceof ZodError)
-    return error.issues.some((issue) => issue.path[0] === "context");
-  const diagnostic = error instanceof Error ? error.message : error;
-  return (
-    typeof diagnostic === "string" &&
-    /^workflow_envelope_invalid\b/.test(diagnostic)
-  );
-}
 const forbidden = (payload: Payload) =>
   payload !== "empty" && payload !== "routing";
 const request = (
@@ -328,9 +320,24 @@ async function runDispatch(
   const steps: Step[] = [];
   let clock = epoch;
   let receipt = 0;
+  const formatRejection = vi.spyOn(envelopeGuard, "envelopeInvalidMessage");
+  function isValidationRejection(error: unknown) {
+    if (error instanceof ZodError)
+      return error.issues.some((issue) => issue.path[0] === "context");
+    const diagnostic = error instanceof Error ? error.message : error;
+    return (
+      typeof diagnostic === "string" &&
+      diagnostic.length > 0 &&
+      (/^workflow_envelope_invalid\b/.test(diagnostic) ||
+        formatRejection.mock.results.some(
+          (result) => result.type === "return" && result.value === diagnostic,
+        ))
+    );
+  }
   vi.useFakeTimers({ toFake: ["Date"] });
   try {
     for (const command of plan) {
+      formatRejection.mockClear();
       let scanTime = clock;
       if (command.kind === "scan" && command.when === "due")
         scanTime =
@@ -464,6 +471,7 @@ async function runDispatch(
   } catch (error) {
     observe("history", { steps, crash: String(error) });
   } finally {
+    formatRejection.mockRestore();
     vi.useRealTimers();
   }
 }
