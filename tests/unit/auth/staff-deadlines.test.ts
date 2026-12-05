@@ -1,7 +1,10 @@
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { admitExemptRequest } from "../../../packages/auth/front";
+import {
+  admitExemptRequest,
+  routeToDashboard,
+} from "../../../packages/auth/front";
 import { createAuthMiddleware } from "../../../packages/auth/middleware";
 import { carriesScopeOrFrontHeader } from "../../../packages/auth/operator-area";
 import { readStaffSession } from "../../../packages/auth/staff-session";
@@ -145,6 +148,49 @@ describe("the staff session's deadlines", () => {
         }),
       ),
     ).toBe(false);
+  });
+
+  it("a copy a session-less call to Web Studio's REST routes brought is dropped", async () => {
+    const response = await gate(
+      new NextRequest("http://admin.localhost/web-studio/api/pages", {
+        headers: {
+          host: "admin.localhost",
+          "x-asym-staff-deadlines": JSON.stringify({
+            idleEndsAt,
+            endsAt,
+            checkedAt,
+          }),
+        },
+      }),
+    );
+    expect(response.headers.get("x-middleware-next")).toBe("1");
+    expect(response.headers.get(forwarded)).toBeNull();
+  });
+
+  it("a copy the front forwards to a dashboard is dropped", async () => {
+    const key = "k".repeat(48);
+    const response = await routeToDashboard(
+      new NextRequest("http://localhost:25160/admin/donors", {
+        headers: {
+          host: "localhost:25160",
+          "x-asym-staff-deadlines": JSON.stringify({
+            idleEndsAt,
+            endsAt,
+            checkedAt,
+          }),
+        },
+      }),
+      {
+        FRONT_ADMIN_ORIGIN: "http://localhost:25161",
+        FRONT_MISSIONARY_ORIGIN: "http://localhost:25162",
+        FRONT_STAMP_KEY_ADMIN: key,
+        FRONT_STAMP_KEY_MISSIONARY: key,
+      },
+    );
+    expect(response?.headers.get("x-middleware-rewrite")).toBe(
+      "http://localhost:25161/admin/donors",
+    );
+    expect(response?.headers.get(forwarded)).toBeNull();
   });
 
   it("a copy an exempt request brought is dropped", async () => {
