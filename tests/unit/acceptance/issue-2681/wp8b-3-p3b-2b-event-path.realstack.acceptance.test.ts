@@ -1022,7 +1022,7 @@ describe.skipIf(!ADMIN_URL)(
       expect(await holdsOf("provider_event_id", young)).toHaveLength(1);
     });
 
-    it("the address scrub empties old event rows and old test sends of addresses, counts and leaves any other old row, and a second run finds nothing", async () => {
+    it("the address scrub empties old event rows and old test sends of addresses, leaves other old rows for an independent release count, and a second run finds nothing", async () => {
       const s = await side("Scrub");
       const oldMessage = message();
       const testSend = randomUUID();
@@ -1069,7 +1069,27 @@ describe.skipIf(!ADMIN_URL)(
 
       const first = await scrub();
       expect(first).toMatchObject({ done: true, locked: 0, failed: 0 });
-      expect(Number(first.others_left)).toBeGreaterThanOrEqual(1);
+      const diagnosticSql =
+        "SELECT count(*) AS others_left FROM public.email_send_logs WHERE purpose IS NULL AND strpos(metadata::text, '@') > 0";
+      const observer = new pg.Client({ connectionString: ADMIN_URL });
+      await observer.connect();
+      try {
+        await db.query("BEGIN");
+        await db.query(
+          "LOCK TABLE public.email_send_logs IN ACCESS EXCLUSIVE MODE",
+        );
+        await observer.query("SET statement_timeout = '100ms'");
+        await expect(observer.query(diagnosticSql)).rejects.toMatchObject({
+          code: "57014",
+        });
+      } finally {
+        await db.query("ROLLBACK");
+        await observer.end();
+      }
+      expect(
+        Number((await db.query(diagnosticSql)).rows[0].others_left),
+      ).toBeGreaterThanOrEqual(1);
+      expect(first).not.toHaveProperty("others_left");
       expect(Number(first.events)).toBeGreaterThanOrEqual(1);
       expect(Number(first.test_sends)).toBeGreaterThanOrEqual(1);
       expect(await eventRows(oldMessage)).toEqual([
