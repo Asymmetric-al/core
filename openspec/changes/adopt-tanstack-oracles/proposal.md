@@ -39,9 +39,12 @@ with the repository's own commands, and equally by any group of agents.
   gift processing-fee quote, capability resolution, contribution effective
   values and the workflow dispatch ledger with its recovery scan.
 - Repair two defects that two of those laws show on unchanged code, oracle
-  first: a gift's effective values depend on the order its corrections were
-  read in when two were stored in the same millisecond; and a workflow send
-  for a dead-lettered request is not recorded in the ledger.
+  first: the effective-values fold gives a result that depends on the order
+  its corrections were supplied in when two were stored in the same
+  millisecond or at the same instant (a defect of the function: every current
+  reader pre-sorts its rows and no live surface has been shown to differ);
+  and a workflow send for a dead-lettered request is not recorded in the
+  ledger.
 - Add agent guidance: a rulebook (`docs/ai/rules/oracles.md`), one routing row
   in `AGENTS.md`, and one router skill that points at the skills shipped
   inside the installed package, with a check that fails when it drifts.

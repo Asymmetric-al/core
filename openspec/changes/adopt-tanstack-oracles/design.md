@@ -400,8 +400,11 @@ is repaired oracle first in its own pull request (see Migration Plan):
   creation time and then id
   (`supabase/migrations/20261202020000_wp8b_2b_effective_view_and_readers.sql`).
   Measured: `…00.000101Z` and `…00.000901Z` in the two orders give 202 and 101
-  cents. Readers order rows differently, so two surfaces can show different
-  values for one gift. Repair: order by creation time at full precision, then
+  cents. Every current reader loads its rows ordered by `created_at` at full
+  precision and the sort is stable, so no live surface has been shown to
+  differ. An exact tie would split them, because some readers order by id
+  next and others leave it to the database. It is a defect of the function,
+  recorded as #2981. Repair: order by creation time at full precision, then
   id, as the receipt reader does.
 - **A send the ledger does not record.** A request that reuses the key of a
   dead-lettered row calls the dispatcher; when the send succeeds the row stays
@@ -409,35 +412,38 @@ is repaired oracle first in its own pull request (see Migration Plan):
   (`packages/api/src/workflows/ledger.ts:373-377` with `:206-212`). Repair:
   record an accepted send on that row. What is sent does not change. Whether
   such a key should be sendable at all is a narrower question for the owner
-  (Q1).
+  (Q1). The defect is #2979 and the question #2980.
 
 Not asserted, because accepted texts disagree or are silent:
 
 - Who holds `contributions.run_refunds` and `contributions.use_provider_actions`.
   The bound contribution contract says "not baseline finance staff"; ADR-0245
   (Accepted 2026-11-30) says the starter Finance role includes approval.
+  Asked in #2983.
 - What a `reversed` adjustment does, and whole-array replacement of
   designation lines, which ADR-CD-004 now rules out for the target model.
+  Asked in #2982.
 - Which of two corrections with the same creation time and id order wins
   beyond agreement with the receipt reader.
 
 Waiting, and for what:
 
-| Candidate                                                                     | Why not now                                                                                                                                                                                              |
-| ----------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Money kernel, refunds' SQL commands, row security, sign-in limits             | SQL. The gap check changes TypeScript only.                                                                                                                                                              |
-| Contribution action authorization across the viewer, route and executor gates | Accepted, the most-fixed area, and next in line. A research probe found the viewer and executor gates disagree in 2,048 of 43,008 cases; that needs its own change, with the refund-holder text settled. |
-| Donor-visible money projections                                               | Accepted and valuable; after the above.                                                                                                                                                                  |
-| Missionary giving metrics, period arithmetic                                  | Month bucketing, comparison windows and rounding have no accepted statement. Two suspected defects need an owner rule first.                                                                             |
-| Mission Control CRM list paging and filters                                   | Completeness and filter meaning are proposed only. Two demonstrated findings are recorded as issues.                                                                                                     |
-| Safe return URLs                                                              | No accepted requirement states the origin rule; the records that do say they ratify no product intent.                                                                                                   |
-| Duplicate scoring, donor merge planners, fee metadata helpers                 | No production caller. An oracle would own dead code.                                                                                                                                                     |
+| Candidate                                                                     | Why not now                                                                                                                                                                                                             |
+| ----------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Money kernel, refunds' SQL commands, row security, sign-in limits             | SQL. The gap check changes TypeScript only.                                                                                                                                                                             |
+| Contribution action authorization across the viewer, route and executor gates | Accepted, the most-fixed area, and next in line. A research probe found the viewer and executor gates disagree in 2,048 of 43,008 cases; that needs its own change, with the refund-holder text settled (#2989, #2983). |
+| Donor-visible money projections                                               | Accepted and valuable; after the above.                                                                                                                                                                                 |
+| Missionary giving metrics, period arithmetic                                  | Month bucketing, comparison windows and rounding have no accepted statement. Two suspected defects need an owner rule first (#2986).                                                                                    |
+| Mission Control CRM list paging and filters                                   | Completeness and filter meaning are proposed only. Two demonstrated findings are recorded as issues (#2984, #2985).                                                                                                     |
+| Safe return URLs                                                              | No accepted requirement states the origin rule; the records that do say they ratify no product intent.                                                                                                                  |
+| Duplicate scoring, donor merge planners, fee metadata helpers                 | No production caller. An oracle would own dead code.                                                                                                                                                                    |
 
 Known implementation gaps found on the way, recorded as issues and not
 changed here: the default correction-approval mode (the accepted contract says
 `one_approver` and notes the code has not caught up; provisioning also writes
-`no_approval_required`); the accepted "Gift Intake Begin Command" requirement
-names a database function a later migration drops.
+`no_approval_required`; #2896 and #2911 track it); the accepted "Gift Intake
+Begin Command" requirement names a database function a later migration drops
+(#2987); and ADR-0118 still describes code that has been removed (#2988).
 
 ### D13. Reading a red result
 
@@ -497,6 +503,17 @@ not supervise child processes there.
 - **A wrong law looks like protection.** Mitigation: every law quotes its
   clause, every law has a calibration, and each oracle gets a review with the
   upstream review skill by a reader who starts from the requirement.
+- **A green oracle with a clean gap check can still be weak.** The first
+  reviews showed it in every oracle they read: with all gates green, each
+  accepted hand-made implementations the accepted text forbids. The causes
+  were samples where the text says all (one currency, one surface, one
+  amount range), values that never varied, a calibration that did not
+  exercise the check it was written for, a ledger reason that was false, and
+  laws that asserted more than the text. The gap check changes one statement
+  at a time and cannot see a case the histories never produce. Mitigation:
+  the reviewer writes wrong versions from the requirement before reading the
+  oracle and runs them; a repair re-runs every one of them and adds
+  neighbors. The rulebook makes this part of the method.
 - **The ledger could become a dump.** Mitigation: five classes only, each
   needing evidence; the count is printed on every run; stale and changed
   entries fail.
@@ -535,13 +552,13 @@ product behavior beyond the two repairs above.
 
 - **Q1. May a dead-lettered dispatch be sent again when its key is reused?**
   Today it is. The repair keeps that and makes the ledger say so. Refusing it
-  would be a behavior change and needs a ruling.
+  would be a behavior change and needs a ruling. Asked in #2980.
 - **Q2. Law text in comments.** Keep D3, or exempt `*.oracle.ts` from the
-  comment ban.
+  comment ban. Q2, Q3 and Q4 are asked in #2995.
 - **Q3. When does the gap check become required?** Proposed: after 30
   consecutive clean `develop` runs.
 - **Q4. A definition of "independent review".** Proposed wording is in the
   research record; it would be an edit to `docs/ai/rules/general.md`.
 - **Q5. Who holds the refund and provider-action capabilities?** The bound
   contract and ADR-0245 point different ways for the starter Finance role.
-  No law is built on either until one text governs.
+  No law is built on either until one text governs. Asked in #2983.
