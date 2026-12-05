@@ -3,6 +3,8 @@ import path from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { DONOR_CODE_ROUTE_PATHS } from "../../../../apps/donor/lib/route-policy";
+
 import { donorRequest, expectRefused, resetOnMode } from "./fixtures";
 
 import type { Answer, Init } from "./fixtures";
@@ -215,25 +217,18 @@ describe.each([
       },
     );
 
-    it("never refuses a first segment a donor route serves, nor an ordinary page (guard)", async () => {
+    it("never refuses a path a donor route serves (guard)", async () => {
       expect(ROUTED).toEqual(
         expect.arrayContaining(["api", "auth", "checkout", "login"]),
       );
-      for (const segment of ROUTED) {
-        await expectNotReservedMiss(`/${segment}`);
-        await expectNotReservedMiss(`/${segment}/x`);
-      }
       for (const path of [
         "/",
+        ...DONOR_CODE_ROUTE_PATHS,
         "/api/health",
         "/api/health/migrations",
         "/auth/callback",
         "/api/nope",
         "/auth/nope",
-        "/about-us/x",
-        "/about-us",
-        "/administration",
-        "/privacy/x",
       ]) {
         await expectNotReservedMiss(path);
       }
@@ -321,18 +316,14 @@ describe("on: a reserved first segment no donor route serves answers 404 before 
     }
   });
 
-  it("never refuses a first segment a donor route serves, nor an ordinary page (guard)", async () => {
-    for (const segment of ROUTED) {
-      await expectNotReservedMiss(`/${segment}`);
-      await expectNotReservedMiss(`/${segment}/x`);
-    }
+  it("never refuses a path a donor route serves (guard)", async () => {
     for (const path of [
       "/",
+      ...DONOR_CODE_ROUTE_PATHS,
       "/api/health",
       "/auth/callback",
-      "/about-us/x",
-      "/about-us",
-      "/privacy/x",
+      "/api/nope",
+      "/auth/nope",
     ]) {
       await expectNotReservedMiss(path);
     }

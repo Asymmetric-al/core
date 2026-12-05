@@ -15,9 +15,11 @@ const SAMPLE_ADDRESSES = [
 
 const DELETED = new Set<string>(SAMPLE_ADDRESSES);
 
+const MISSING_PAGE = "/missing-public-page-fixture";
+
 const REFUSED_BY_THE_DONOR_PROXY = new Set<string>([
-  "/workers",
-  "/workers/miss-001",
+  ...SAMPLE_ADDRESSES.filter((path) => path !== "/"),
+  MISSING_PAGE,
 ]);
 
 const GUEST_CHECKOUT_LINKS = [
@@ -41,7 +43,7 @@ const PUBLIC_PAGES_LEFT = [
   "/terms",
   "/cookies",
   "/help/about",
-  "/missing-public-page-fixture",
+  MISSING_PAGE,
   ...SAMPLE_ADDRESSES,
 ] as const;
 
@@ -139,35 +141,14 @@ test("Core's donor root sends a signed-in donor to the dashboard", async ({
 
 test.describe("the other sample addresses answer not found", () => {
   for (const address of SAMPLE_ADDRESSES.filter((path) => path !== "/")) {
-    if (REFUSED_BY_THE_DONOR_PROXY.has(address)) {
-      test(`${address} answers the donor proxy's empty 404, with no redirect, no error page and no sample content`, async ({
-        page,
-      }) => {
-        await expectRefusedByTheDonorProxy(
-          page,
-          address,
-          await page.goto(address),
-        );
-      });
-      continue;
-    }
-    test(`${address} answers the app's own not-found page, with no redirect and no error page`, async ({
+    test(`${address} answers the donor proxy's empty 404, with no redirect, no error page and no sample content`, async ({
       page,
     }) => {
-      const response = await page.goto(address);
-      expect(response).not.toBeNull();
-      expect(response!.request().redirectedFrom()).toBeNull();
-      expect(new URL(page.url()).pathname).toBe(address);
-      await expect(
-        page.getByRole("heading", { level: 1, name: "Page not found" }),
-      ).toBeVisible();
-      await expect(page.locator("#__next_error__")).toHaveCount(0);
-      if (response!.status() !== 404) {
-        expect(response!.status()).toBe(200);
-        await expect(
-          page.locator('meta[name="robots"][content="noindex"]').first(),
-        ).toBeAttached();
-      }
+      await expectRefusedByTheDonorProxy(
+        page,
+        address,
+        await page.goto(address),
+      );
     });
   }
 

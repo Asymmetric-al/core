@@ -1,7 +1,9 @@
 import { expect, test } from "@playwright/test";
 
-test("a missing public page leads to the donor portal", async ({ page }) => {
-  await page.goto("/missing-public-page-fixture");
+test("the public not-found page leads to the donor portal", async ({
+  page,
+}) => {
+  await page.goto("/missing-public-page-fixture.json");
   const main = page.getByRole("main");
   await expect(
     main.getByRole("heading", { name: "Page not found" }),

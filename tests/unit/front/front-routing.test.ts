@@ -183,11 +183,28 @@ describe("front routing in apps/donor/proxy.ts when switch is ON", () => {
 
   it.each([
     "/about-us",
-    "/privacy",
     "/administration",
     "/missionary-stories",
     "/admin.json",
   ])(
+    "keeps non-dashboard path %s on the front, where only the public catch-all would answer it, with the empty 404 on Core's name",
+    async (path) => {
+      const res = await donorModule.proxy(
+        new NextRequest(`${FRONT_ONE}${path}`, {
+          headers: {
+            host: "one.asymmetric.al",
+            "x-asym-front-origin": FRONT_ONE,
+            "x-asym-front-stamp": "v1.1.forged",
+          },
+        }),
+      );
+      expect(res.headers.get("x-middleware-rewrite")).toBeNull();
+      expect(res.status).toBe(404);
+      expect(res.headers.get("cache-control")).toBe("no-store");
+    },
+  );
+
+  it.each(["/privacy", "/terms", "/help/about", "/api/health"])(
     "keeps non-dashboard path %s on the front and strips client x-asym-front-* and x-forwarded-host on Core's name",
     async (path) => {
       const res = await donorModule.proxy(
@@ -341,7 +358,7 @@ describe("front routing in apps/donor/proxy.ts when switch is OFF", () => {
     expect(adminPathRes.headers.get("cache-control")).toBe("no-store");
 
     const publicPathRes = await donorModule.proxy(
-      new NextRequest(`${FRONT_ONE}/about-us`, { headers: forged }),
+      new NextRequest(`${FRONT_ONE}/privacy`, { headers: forged }),
     );
     expect(publicPathRes.headers.get("x-middleware-rewrite")).toBeNull();
     expect(publicPathRes.headers.get("x-middleware-next")).toBe("1");

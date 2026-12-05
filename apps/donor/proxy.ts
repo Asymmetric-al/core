@@ -169,7 +169,10 @@ export async function proxy(request: NextRequest) {
     if (onPaths || isUnroutedReservedPath(request.nextUrl.pathname)) {
       return frontNotFound();
     }
-  } else if (isUnroutedReservedPath(resolved.pathname)) {
+  } else if (
+    isUnroutedReservedPath(resolved.pathname) ||
+    (resolved.pathname !== "/" && isCatchAllOnlyPath(resolved.pathname))
+  ) {
     return frontNotFound();
   }
   return authProxy(

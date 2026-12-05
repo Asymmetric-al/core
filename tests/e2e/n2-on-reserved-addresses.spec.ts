@@ -65,13 +65,14 @@ test("the routes under reserved segments still answer as before (guard)", async 
   });
 });
 
-test("a miss under a page prefix still reaches the public catch-all and shows the not-found page", async ({
+test("a miss under a code route, which only the public catch-all would answer, is HTTP 404, uncached", async ({
   page,
 }) => {
-  await page.goto("/privacy/x");
-  await expect(
-    page.getByRole("heading", {
-      name: /page (?:could )?not (?:be )?found/i,
-    }),
-  ).toBeVisible();
+  for (const path of ["/privacy/x", "/about-us"]) {
+    const response = await page.goto(path);
+    expect(response?.status(), path).toBe(404);
+    expect(response?.headers()["cache-control"] ?? "", path).toContain(
+      "no-store",
+    );
+  }
 });

@@ -46,7 +46,7 @@ const STILL_PROTECTED: Record<App, string[]> = {
     "/",
   ],
   // The donor portal protects only its dashboard and checkout.
-  donor: ["/donor-dashboard", "/donor-dashboard/forgot-password", "/checkout"],
+  donor: ["/donor-dashboard", "/checkout"],
   missionary: [
     "/forgot-passwordx",
     "/forgot",
@@ -114,6 +114,14 @@ describe.each(Object.keys(PROXIES) as App[])("the %s proxy", (app) => {
       ).toBe("/login");
     },
   );
+});
+
+describe("the donor proxy beside its recovery routes", () => {
+  it("refuses /donor-dashboard/forgot-password, which no route serves, with the empty 404", async () => {
+    const response = await visit("donor", "/donor-dashboard/forgot-password");
+    expect(response.status).toBe(404);
+    expect(response.headers.get("location")).toBeNull();
+  });
 });
 
 describe("the missionary role gate", () => {
