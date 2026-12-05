@@ -24,11 +24,14 @@
 --    .json; anon holds no grant on the tables beneath it.
 -- 3. private.normalize_site_page_path also reserves care, funds, projects
 --    and workers, the first segments both link parsers never read as a page,
---    so a publish refuses a page there as it refuses one under any other
---    reserved name, and admission (2.) never admits one. Live page heads
---    already under those names are counted in a NOTICE and left in place:
---    a migration that stopped on them would stop a release half way, and
---    staff can withdraw them. The count query is in the step.
+--    and donate, give and missionaries, which TypeScript reserves for now
+--    (TRANSIENT_PUBLIC_PAGE_SEGMENTS), each at any depth: the list now holds
+--    exactly the names TypeScript reserves. A publish refuses a page there as
+--    it refuses one under any other reserved name, and admission (2.) never
+--    admits one. Live page heads already under those seven names are counted
+--    in a NOTICE and left in place: a migration that stopped on them would
+--    stop a release half way, and staff can withdraw them. The count query is
+--    in the step.
 --
 -- Locks: CREATE FUNCTION and CREATE OR REPLACE FUNCTION; the count reads
 -- public.site_release_heads once (ACCESS SHARE).
@@ -166,7 +169,6 @@ DECLARE
   v_segments TEXT[];
   v_seg TEXT;
   v_first TEXT;
-  v_deeper BOOLEAN;
 BEGIN
   IF p_slug IS NULL
      OR p_slug = ''
@@ -192,15 +194,13 @@ BEGIN
     END IF;
   END LOOP;
   v_first := v_segments[1];
-  v_deeper := pg_catalog.cardinality(v_segments) > 1;
   IF v_first = ANY (ARRAY[
        '_next', 'admin', 'api', 'auth', 'care', 'checkout', 'cookies',
-       'donor-dashboard', 'forgot-password', 'funds', 'help', 'home',
-       'invite', 'lang', 'login', 'maplibre', 'missionary', 'no-access',
-       'privacy', 'projects', 'register', 'sign', 'terms', 'web-studio',
-       'workers'
-     ])
-     OR (v_first = 'give' AND v_deeper) THEN
+       'donate', 'donor-dashboard', 'forgot-password', 'funds', 'give',
+       'help', 'home', 'invite', 'lang', 'login', 'maplibre', 'missionaries',
+       'missionary', 'no-access', 'privacy', 'projects', 'register', 'sign',
+       'terms', 'web-studio', 'workers'
+     ]) THEN
     RETURN NULL;
   END IF;
   RETURN ('/' || p_slug) COLLATE "C";
@@ -212,15 +212,16 @@ GRANT EXECUTE ON FUNCTION private.normalize_site_page_path(TEXT) TO tenant_guard
 
 DO $count$
 DECLARE
-  v_heads integer;
+  v_heads bigint;
 BEGIN
-  SELECT pg_catalog.count(*)::integer
+  SELECT pg_catalog.count(*)
     INTO v_heads
     FROM public.site_release_heads AS h
    WHERE h.status = 'live'
      AND h.doc_kind = 'page'
-     AND pg_catalog.split_part(h.path, '/', 2) IN ('care', 'funds', 'projects', 'workers');
-  RAISE NOTICE '% live page heads sit under care, funds, projects or workers: left in place, never admitted.', v_heads;
+     AND pg_catalog.split_part(h.path, '/', 2)
+         IN ('care', 'donate', 'funds', 'give', 'missionaries', 'projects', 'workers');
+  RAISE NOTICE '% live page heads sit under care, donate, funds, give, missionaries, projects or workers: left in place, never admitted.', v_heads;
 END
 $count$;
 
