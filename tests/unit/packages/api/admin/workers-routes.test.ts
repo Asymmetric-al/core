@@ -9,6 +9,7 @@ import {
   POST_RESTRICT,
   POST_REVEAL,
 } from "../../../../../packages/api/src/admin/workers/commands";
+import { inviteEnvelopeSchema } from "../../../../../packages/api/src/admin/workers/envelopes";
 import {
   GET,
   GET_LEGAL_ENTITIES,
@@ -1316,6 +1317,7 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
         expect(h.inviteMail).toHaveBeenCalledWith(
           expect.objectContaining({
             tenantId: TENANT,
+            inviterId: "00000000-0000-4000-8000-000000000001",
             email: "heron@example.org",
             role: "missionary",
             invitation: {
@@ -1329,6 +1331,38 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
       } finally {
         vi.unstubAllEnvs();
       }
+    },
+  );
+
+  it.each(["suppressed", "do_not_contact", "unavailable"] as const)(
+    "invite answers 201 not-mailed with the reason (%s) when nothing was mailed, in the envelope the screen reads (AL-2681 P3b-2a)",
+    async (reason) => {
+      h.auth.mockResolvedValue(makeAuth("admin"));
+      h.inviteMail.mockResolvedValue(reason);
+      stubSession({
+        worker_records: { data: [row()] },
+        invite_worker: { data: inviteAnswer() },
+      });
+      const response = await POST_INVITE(
+        post(`/api/admin/workers/${WORKER}/invite`, {
+          email: "heron@example.org",
+          reason: "Sign in to your record",
+        }),
+        params(),
+      );
+      expect(response.status).toBe(201);
+      const body = await read(response);
+      expect(body).toEqual({
+        invitation: {
+          invitationId: INVITATION,
+          email: "heron@example.org",
+          expiresAt: "2026-12-05T09:00:00+00:00",
+        },
+        delivery: "not-mailed",
+        reason,
+      });
+      expect(inviteEnvelopeSchema.parse(body)).toEqual(body);
+      expect(JSON.stringify(body)).not.toContain(VERIFIER);
     },
   );
 

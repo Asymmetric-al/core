@@ -1,0 +1,60 @@
+import { describe, expect, it } from "vitest";
+
+import { isBareMailbox } from "../../../../../packages/api/src/email/address";
+
+describe("AL-2681 P3b-2a fix 1: a recipient is one bare mailbox, one rule for every sender", () => {
+  it.each([
+    "x<blocked@example.com>",
+    "<blocked@example.com>",
+    "blocked@example.com>",
+    "Name blocked@example.com",
+    "a,b@example.com",
+    "blocked@example.com,other@example.com",
+    "a;b@example.com",
+    '"a"@example.com',
+    '"a b"@example.com',
+    "a(b)@example.com",
+    "a:b@example.com",
+    "a\\b@example.com",
+    "a[b]@example.com",
+    " blocked@example.com",
+    "blocked@example.com\n",
+    "a\tb@example.com",
+    "a\u0000b@example.com",
+    "a\u007fb@example.com",
+    "a\u00a0b@example.com",
+    "x@y@example.com",
+    "@example.com",
+    "blocked@",
+    "blocked",
+    "blocked@example",
+    "blocked@.com",
+    "blocked@example.",
+    "",
+  ])("refuses %j", (value) => {
+    expect(isBareMailbox(value)).toBe(false);
+  });
+
+  it.each([
+    "blocked@example.com",
+    "Donor@Example.org",
+    "o'brien@example.com",
+    "a.b+c@sub.example.org",
+    "a*b@example.test",
+    "a%b@example.test",
+    "a_b@example.test",
+    "josé@example.org",
+  ])("accepts %j", (value) => {
+    expect(isBareMailbox(value)).toBe(true);
+  });
+
+  it.each([
+    "ｕser@example.test",
+    "ﬁle@example.test",
+    "user@ｅxample.test",
+    "user⁵@example.test",
+    "josé@example.org",
+  ])("refuses %j, which compatibility normalization would change", (value) => {
+    expect(isBareMailbox(value)).toBe(false);
+  });
+});

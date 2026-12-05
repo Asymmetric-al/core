@@ -14,7 +14,6 @@ import {
   CONTRIBUTION_ACTION_TYPES,
   type ContributionActionType,
 } from "../../../../../packages/api/src/admin/contribution-operations/types";
-import { normalizeSharedPaymentStatus } from "../../../../../packages/api/src/admin/contribution-shared/row-contract";
 
 const EMPTY_VALUES = {
   reason: "",
@@ -276,21 +275,19 @@ describe("parseAmountToCents", () => {
 
 describe("isCompletedContributionPaymentStatus", () => {
   it.each([
-    " completed ",
-    "Completed",
-    " SUCCEEDED",
-    "success\t",
-    "completed",
-    "processing",
-    " pending ",
-    "refunded ",
-    "failed",
-    "",
-    null,
-  ])("reads %j as the shared row contract does", (status) => {
-    expect(isCompletedContributionPaymentStatus(status)).toBe(
-      normalizeSharedPaymentStatus(status) === "completed",
-    );
+    [" completed ", true],
+    ["Completed", true],
+    [" SUCCEEDED", true],
+    ["success\t", true],
+    ["completed", true],
+    ["processing", false],
+    [" pending ", false],
+    ["refunded ", false],
+    ["failed", false],
+    ["", false],
+    [null, false],
+  ] as const)("reads %j as settled: %s", (status, settled) => {
+    expect(isCompletedContributionPaymentStatus(status)).toBe(settled);
   });
 
   it("a gift rebuilt for a keyed retry, its imported payment reading ' completed ', takes the corrected receipt as the first call's gift does", () => {
