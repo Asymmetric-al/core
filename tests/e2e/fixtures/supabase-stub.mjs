@@ -30,7 +30,8 @@
 // The idle limit's tie-off keeps a record per session id, as the function's
 // own table does: the first check stands for the sign-in, a check without
 // touch writes nothing, only a touch with no organization named renews, and
-// an active answer names `idle_ends_at` and `ends_at`. Sixty minutes without
+// an active answer names `idle_ends_at`, `ends_at` and `checked_at`, the
+// time it answered. Sixty minutes without
 // a touch, or 12 hours after the start, expire it. Those times run on the
 // stub's clock, which only `POST /__stub/clock` moves: `{ at }` (an ISO time)
 // stops it there, `{ advanceMs }` moves it forward; `/__stub/reset` returns
@@ -233,6 +234,7 @@ function staffSessionState(person, sessionId, tenantId, touch) {
     proof: null,
     idle_ends_at: new Date(record.seenAt + IDLE_MS).toISOString(),
     ends_at: new Date(record.startedAt + ABSOLUTE_MS).toISOString(),
+    checked_at: new Date(now).toISOString(),
   };
 }
 

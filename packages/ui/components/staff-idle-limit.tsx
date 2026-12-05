@@ -34,7 +34,11 @@ const PERSON_INPUTS = [
   "click",
 ] as const;
 
-type Warning = { kind: "idle" | "absolute"; endsAt: number } | null;
+type Warning = {
+  kind: "idle" | "absolute";
+  endsAt: number;
+  onDeviceAt: number;
+} | null;
 
 function timeOf(value: string | null | undefined): number | null {
   if (!value) return null;
@@ -67,6 +71,10 @@ function minutesLeft(endsAt: number, now: number): number {
   return Math.max(1, Math.ceil((endsAt - now) / 60_000));
 }
 
+function serverOffset(deadlines: StaffDeadlines): number {
+  return Date.parse(deadlines.checkedAt) - Date.now();
+}
+
 export function StaffIdleLimit({
   deadlines,
   appName,
@@ -76,12 +84,15 @@ export function StaffIdleLimit({
 }) {
   const [current, setCurrent] = useState(deadlines);
   const [warning, setWarning] = useState<Warning>(null);
-  const [now, setNow] = useState(() => Date.now());
+  const [firstOffset] = useState(() => serverOffset(deadlines));
+  const offset = useRef(firstOffset);
+  const [now, setNow] = useState(() => Date.now() + firstOffset);
   const sentAt = useRef(0);
   const inFlight = useRef<Promise<unknown> | null>(null);
 
   const accept = useCallback((next: StaffDeadlines | null) => {
     if (!next) return;
+    offset.current = serverOffset(next);
     setCurrent((earlier) =>
       earlier.idleEndsAt === next.idleEndsAt && earlier.endsAt === next.endsAt
         ? earlier
@@ -159,7 +170,7 @@ export function StaffIdleLimit({
     let rereadFor = 0;
     const evaluate = () => {
       window.clearTimeout(timer);
-      const at = Date.now();
+      const at = Date.now() + offset.current;
       setNow(at);
       if (at >= deadline) {
         reloadDocument();
@@ -185,7 +196,11 @@ export function StaffIdleLimit({
       setWarning((earlier) =>
         earlier?.endsAt === deadline
           ? earlier
-          : { kind: absolute ? "absolute" : "idle", endsAt: deadline },
+          : {
+              kind: absolute ? "absolute" : "idle",
+              endsAt: deadline,
+              onDeviceAt: deadline - offset.current,
+            },
       );
       timer = window.setTimeout(evaluate, (deadline - at) % 60_000 || 60_000);
     };
@@ -207,6 +222,7 @@ export function StaffIdleLimit({
   }, []);
 
   const left = warning ? minutesLeft(warning.endsAt, now) : 0;
+  const signedOutAt = warning ? clockTime(warning.onDeviceAt) : "";
   return (
     <AlertDialog
       open={warning !== null}
@@ -224,8 +240,8 @@ export function StaffIdleLimit({
           <AlertDialogDescription>
             {warning
               ? warning.kind === "absolute"
-                ? `You will be signed out at ${clockTime(warning.endsAt)}. For security, ${appName} signs you out 12 hours after you sign in. Save your work, then sign in again.`
-                : `You will be signed out at ${clockTime(warning.endsAt)}. For security, ${appName} signs you out after 60 minutes without activity.`
+                ? `You will be signed out at ${signedOutAt}. For security, ${appName} signs you out 12 hours after you sign in. Save your work, then sign in again.`
+                : `You will be signed out at ${signedOutAt}. For security, ${appName} signs you out after 60 minutes without activity.`
               : null}
           </AlertDialogDescription>
         </AlertDialogHeader>

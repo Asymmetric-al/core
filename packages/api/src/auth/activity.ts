@@ -11,13 +11,13 @@ async function answerDeadlines(request: Request) {
     const state = bearer
       ? await readBearerStaffSession(bearer, null, false)
       : await readStaffSession(await createClient(null), null, false);
-    if (state.state === "active")
-      return noStoreJson({
-        idleEndsAt: state.idleEndsAt,
-        endsAt: state.endsAt,
-      });
-    if (state.state === "unrestricted")
-      return noStoreJson({ idleEndsAt: null, endsAt: null });
+    if (state.state === "active" || state.state === "unrestricted")
+      return noStoreJson(
+        (state.state === "active" && state.deadlines) || {
+          idleEndsAt: null,
+          endsAt: null,
+        },
+      );
     if (state.state === "unavailable")
       return noStoreJson({ code: "SESSION_UNAVAILABLE" }, 503);
     return noStoreJson(

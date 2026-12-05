@@ -2,8 +2,10 @@
 -- so the page can warn a person before the idle limit and the 12-hour limit.
 -- idle_ends_at is the last activity this call leaves stored, plus 60 minutes.
 -- ends_at is the earlier of the session's start plus 12 hours and the
--- provider's own end. Nothing else changes: the same checks, the same writes,
--- and CREATE OR REPLACE keeps the function's owner and grants.
+-- provider's own end. checked_at is the time the function answered, so a
+-- page can judge both by the server's clock, not the device's. Nothing else
+-- changes: the same checks, the same writes, and CREATE OR REPLACE keeps the
+-- function's owner and grants.
 BEGIN;
 
 CREATE OR REPLACE FUNCTION private.staff_session_state(p_user uuid, p_session uuid, p_tenant uuid, p_touch boolean DEFAULT true)
@@ -65,7 +67,8 @@ BEGIN
   RETURN jsonb_build_object(
     'state', 'active', 'user_id', p_user, 'session_id', p_session, 'proof', v_proof,
     'idle_ends_at', v_seen + interval '60 minutes',
-    'ends_at', least(v_started + interval '12 hours', v_provider_end));
+    'ends_at', least(v_started + interval '12 hours', v_provider_end),
+    'checked_at', v_now);
 END $$;
 
 COMMIT;

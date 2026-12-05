@@ -624,9 +624,8 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
         policy,
         touch: isActivitySignal(request, pathname),
         endSession: () => supabase.auth.signOut({ scope: "local" }),
-        onActive: ({ idleEndsAt, endsAt }) => {
-          if (idleEndsAt)
-            limited.deadlines = JSON.stringify({ idleEndsAt, endsAt });
+        onActive: ({ deadlines }) => {
+          if (deadlines) limited.deadlines = JSON.stringify(deadlines);
         },
       });
       if (refusal) return refusal;
