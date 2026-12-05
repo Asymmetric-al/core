@@ -9,8 +9,11 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { EveAdminMemoryPanel } from "../../../../../apps/admin/app/(app)/settings/eve/admin-memory-panel";
 import { EveApprovalBudgetPanel } from "../../../../../apps/admin/app/(app)/settings/eve/approval-budget-panel";
+import { EveLaunchReadinessPanel } from "../../../../../apps/admin/app/(app)/settings/eve/launch-readiness-panel";
 import { EveModelPolicyPanel } from "../../../../../apps/admin/app/(app)/settings/eve/model-policy-panel";
+import { EveNotificationsPanel } from "../../../../../apps/admin/app/(app)/settings/eve/notifications-panel";
 import EveGovernancePage from "../../../../../apps/admin/app/(app)/settings/eve/page-client";
 import { createClearedEveKillSwitchState } from "../../../../../packages/api/src/eve/governance/types";
 import { createDefaultEveModelPolicy } from "../../../../../packages/api/src/eve/model-policy";
@@ -410,4 +413,160 @@ describe("a kill switch whose answer cannot be read is never offered again until
       screen.queryAllByText(/stays switched off/i, { exact: false }),
     ).toHaveLength(0);
   });
+});
+
+const launchView = {
+  canActivate: false,
+  canReview: false,
+  manifests: [],
+  governance: governanceView(false, 1).system,
+  requestId: "request-1",
+};
+
+const channel = (enabled: boolean) => ({
+  tenantId: "tenant-1",
+  channel: "email",
+  enabled,
+  paused: false,
+  minimumSeverity: "high",
+  richDetailEnabled: false,
+  destinationKey: "admins",
+  dedupeWindowSeconds: 3600,
+  maxAttempts: 3,
+  retryBaseSeconds: 60,
+  policyVersion: 1,
+});
+
+const notificationsView = (enabled: boolean) => ({
+  channels: [channel(enabled)],
+  recipients: [],
+  recentNotifications: [],
+  requestId: "request-1",
+});
+
+const memoryView = (stored: boolean) => ({
+  entries: stored
+    ? [
+        {
+          category: "preference",
+          content: "Keep them short.",
+          createdAt: AT,
+          id: "entry-1",
+          isDeleted: false,
+          ownerProfileId: "profile-1",
+          scopeType: "admin_private",
+          source: "manual",
+          tenantId: "tenant-1",
+          title: "Release notes",
+          updatedAt: AT,
+          version: 1,
+        },
+      ]
+    : [],
+  history: [],
+  settings: [],
+  requestId: "request-1",
+});
+
+const panelWrites: Array<{
+  name: string;
+  Screen: ComponentType;
+  path: string;
+  method: string;
+  before: unknown;
+  after: unknown;
+  act: () => Promise<void>;
+  button: string;
+  afterButton: string;
+}> = [
+  {
+    name: "launch evidence",
+    Screen: EveLaunchReadinessPanel,
+    path: "/api/admin/eve/launch-readiness",
+    method: "POST",
+    before: launchView,
+    after: launchView,
+    async act() {
+      fireEvent.change(
+        await screen.findByRole("textbox", {
+          name: "Signed-off launch evidence (JSON)",
+        }),
+        { target: { value: "{}" } },
+      );
+      fireEvent.click(
+        screen.getByRole("button", { name: "Validate and import" }),
+      );
+    },
+    button: "Validate and import",
+    afterButton: "Validate and import",
+  },
+  {
+    name: "a notification channel",
+    Screen: EveNotificationsPanel,
+    path: "/api/admin/eve/notifications",
+    method: "PATCH",
+    before: notificationsView(true),
+    after: notificationsView(false),
+    async act() {
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Disable: Email" }),
+      );
+    },
+    button: "Disable: Email",
+    afterButton: "Enable: Email",
+  },
+  {
+    name: "a private memory",
+    Screen: EveAdminMemoryPanel,
+    path: "/api/admin/eve/admin-memory",
+    method: "POST",
+    before: memoryView(false),
+    after: memoryView(true),
+    async act() {
+      const title = await screen.findByRole("textbox", { name: "Title" });
+      fireEvent.change(title, { target: { value: "Release notes" } });
+      fireEvent.change(
+        screen.getByRole("textbox", { name: "Advisory context" }),
+        { target: { value: "Keep them short." } },
+      );
+      fireEvent.submit(title);
+    },
+    button: "Add private memory",
+    afterButton: "Add private memory",
+  },
+];
+
+describe("launch, notifications and memory never offer a write again until what is stored has been read (rule A)", () => {
+  describe.each(panelWrites)(
+    "$name",
+    ({ Screen, path, method, before, after, act, button, afterButton }) => {
+      it("keeps the act unavailable after a cut-off answer, reads again at once, then offers it once the read succeeds", async () => {
+        const reread = held();
+        const calls = serving(path, {
+          GET: [{ body: before }, reread.reply],
+          [method]: [{ raw: '{"requestId":' }],
+        });
+        show(Screen);
+        await act();
+
+        await waitFor(() =>
+          expect(calls.filter((call) => call === "GET")).toHaveLength(2),
+        );
+        expect(unavailable(screen.getByRole("button", { name: button }))).toBe(
+          true,
+        );
+        expect(
+          await screen.findAllByText(UNKNOWN_CHANGE, { exact: false }),
+        ).not.toHaveLength(0);
+        expect(screen.queryAllByText(/was not changed/i)).toHaveLength(0);
+
+        reread.answer(after);
+
+        const offered = await screen.findByRole("button", {
+          name: afterButton,
+        });
+        await waitFor(() => expect(unavailable(offered)).toBe(false));
+      });
+    },
+  );
 });
