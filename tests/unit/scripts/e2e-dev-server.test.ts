@@ -18,7 +18,10 @@ import { loadWorkflowJobs } from "../helpers/workflow-yaml";
 
 const SCRIPT = path.join("scripts", "github", "e2e-dev-server.sh");
 
-function runScript(args: string[], env: Record<string, string> = {}) {
+function runScript(
+  args: string[],
+  env: Record<string, string | undefined> = {},
+) {
   return spawnSync("bash", [SCRIPT, ...args], {
     encoding: "utf8",
     env: { ...process.env, ...env },
@@ -117,7 +120,11 @@ describe("e2e-dev-server.sh", () => {
      * command it was given and the NODE_OPTIONS it inherited instead of
      * starting a dev server.
      */
-    function launchRecord(app: string, args: string[]) {
+    function launchRecord(
+      app: string,
+      args: string[],
+      env: Record<string, string | undefined> = {},
+    ) {
       const dir = mkdtempSync(path.join(tmpdir(), "e2e-dev-server-launch-"));
       try {
         const record = path.join(dir, "launch.txt");
@@ -125,7 +132,7 @@ describe("e2e-dev-server.sh", () => {
         spawnSync("mkdir", [bin]);
         writeFileSync(
           path.join(bin, "setsid"),
-          `#!/usr/bin/env bash\nprintf 'NODE_OPTIONS=%s\\n%s\\n' "$NODE_OPTIONS" "$*" > "${record}"\n`,
+          `#!/usr/bin/env bash\nprintf 'NODE_OPTIONS=%s\\n%s\\nEVE_BASE_URL=%s\\n' "$NODE_OPTIONS" "$*" "\${EVE_BASE_URL-<unset>}" > "${record}"\n`,
           { mode: 0o755 },
         );
         const result = runScript([app, "start", ...args], {
@@ -133,6 +140,8 @@ describe("e2e-dev-server.sh", () => {
           RUNNER_TEMP: dir,
           NODE_OPTIONS: "--max-http-header-size=16384",
           ASYM_E2E_REQUIRE_HERMETIC_SUPABASE: "",
+          EVE_BASE_URL: undefined,
+          ...env,
         });
         expect(result.status, result.stderr).toBe(0);
         // The stub runs in the background; wait for its record (generously:
@@ -141,8 +150,15 @@ describe("e2e-dev-server.sh", () => {
         while (!existsSync(record) && Date.now() < deadline) {
           spawnSync("sleep", ["0.05"]);
         }
-        const [nodeOptions, command] = readFileSync(record, "utf8").split("\n");
-        return { nodeOptions: nodeOptions ?? "", command: command ?? "" };
+        const [nodeOptions, command, eveBaseUrl] = readFileSync(
+          record,
+          "utf8",
+        ).split("\n");
+        return {
+          nodeOptions: nodeOptions ?? "",
+          command: command ?? "",
+          eveBaseUrl: eveBaseUrl ?? "",
+        };
       } finally {
         rmSync(dir, { recursive: true, force: true });
       }
@@ -234,6 +250,30 @@ describe("e2e-dev-server.sh", () => {
       const { command } = launchRecord("donor", ["3005", "::1"]);
       expect(command).toContain("--port 3005 --hostname ::1");
     }, 60_000);
+
+    it("starts Mission Control with the assistant pointed at a closed port, so its dev server starts no assistant", () => {
+      const { eveBaseUrl } = launchRecord("admin", ["3030"]);
+      expect(eveBaseUrl).toBe("EVE_BASE_URL=http://127.0.0.1:9");
+    }, 60_000);
+
+    it("keeps an assistant address the caller set", () => {
+      const { eveBaseUrl } = launchRecord("admin", ["3030"], {
+        EVE_BASE_URL: "http://127.0.0.1:4111",
+      });
+      expect(eveBaseUrl).toBe("EVE_BASE_URL=http://127.0.0.1:4111");
+    }, 60_000);
+
+    it.each([
+      ["donor", "3005"],
+      ["missionary", "4000"],
+    ])(
+      "sets no assistant address for the %s app, which does not run the assistant",
+      (app, port) => {
+        const { eveBaseUrl } = launchRecord(app, [port]);
+        expect(eveBaseUrl).toBe("EVE_BASE_URL=<unset>");
+      },
+      60_000,
+    );
   });
 
   describe("readiness wait and process files", () => {

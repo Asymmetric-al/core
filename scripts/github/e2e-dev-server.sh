@@ -164,6 +164,14 @@ start_app() {
     fi
   fi
 
+  # No spec of the jobs that start these servers calls the assistant, and
+  # Mission Control's dev server starts `eve dev` (1.3 to 1.5 GiB) unless
+  # EVE_BASE_URL is set (`eve/next`). A closed loopback port, as the tenant
+  # address proof sets it, keeps that memory for the browser steps (AL-2680).
+  if [[ "$APP" == "admin" ]]; then
+    export EVE_BASE_URL="${EVE_BASE_URL:-http://127.0.0.1:9}"
+  fi
+
   echo "==> E2E dev server: ${APP} on ${listen_host}:${port}"
   NODE_OPTIONS="$node_options" setsid nohup node scripts/run-with-ci-env.mjs -- \
     bun run --cwd "$app_dir" dev -- \
