@@ -1,3 +1,4 @@
+import { withinPublicReadDeadline } from "@asym/auth/release-admission";
 import { createAnonymousClient } from "@asym/database/supabase/server";
 import { cacheLife } from "next/cache";
 
@@ -43,7 +44,11 @@ async function askForRelease(
 ): Promise<readonly ReleaseRead["Returns"][number][]> {
   const client = createAnonymousClient();
   if (!client) throw new Error(UNAVAILABLE);
-  const { data, error } = await client.rpc("read_public_release", args);
+  const answer = await withinPublicReadDeadline((signal) =>
+    client.rpc("read_public_release", args).abortSignal(signal),
+  );
+  if (!answer) throw new Error(UNAVAILABLE);
+  const { data, error } = answer;
   if (error || !Array.isArray(data) || data.length > 1) {
     throw new Error(UNAVAILABLE);
   }
