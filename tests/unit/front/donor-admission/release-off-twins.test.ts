@@ -140,11 +140,28 @@ describe.each([
       expect(state.sessionReads, label).toBe(0);
     }
 
+    it.each([
+      "/",
+      "/about-us",
+      "/about-us.rsc",
+      "/about-us.segments/_tree.segment.rsc",
+      "/index.rsc",
+      "/about",
+      "/faq",
+      "/financials",
+      "/ways-to-give",
+      "/privacy/missing",
+    ])(
+      "%s, a path only the public catch-all would answer, is the empty 404 with no lookup",
+      async (path) => {
+        const proxy = await loadProxy(true);
+        await answerOf(proxy, SITE_A, path, {}, 404);
+        expect(state.lookups, path).toEqual([]);
+        expect(state.lookupClients, path).toBe(0);
+      },
+    );
+
     it.each<[string, string, Init, Expected]>([
-      [SITE_A, "/", {}, "pass"],
-      [SITE_A, "/about-us", {}, "pass"],
-      [SITE_A, "/about-us.rsc", {}, "pass"],
-      [SITE_A, "/about-us.segments/_tree.segment.rsc", {}, "pass"],
       [SITE_A, "/give/x", {}, 404],
       [SITE_A, "/workers", {}, 404],
       [SITE_A, "/privacy", {}, "pass"],
@@ -162,7 +179,7 @@ describe.each([
     it.each<[string, string, Init, Expected]>([
       [SITE_A, "/checkout", {}, 404],
       [SITE_A, "/api/checkout/config", {}, 404],
-      [SITE_A, "/about-us", {}, "pass"],
+      [SITE_A, "/privacy", {}, "pass"],
     ])("giving closed: %s%s", async (host, path, init, expected) => {
       const proxy = await loadProxy(false);
       await answerOf(proxy, host, path, init, expected);
@@ -171,7 +188,7 @@ describe.each([
     it("an unavailable lookup answers 503", async () => {
       state.answer = () => ({ data: null, error: { message: "down" } });
       const proxy = await loadProxy(true);
-      await answerOf(proxy, SITE_A, "/about-us", {}, 503);
+      await answerOf(proxy, SITE_A, "/privacy", {}, 503);
     });
   });
 });
