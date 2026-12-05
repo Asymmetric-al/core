@@ -18,8 +18,8 @@ export type GuestRpcError = {
 export type GuestIntakeCommand =
   | "take_intake_attempt"
   | "begin_line_gift"
-  | "check_signed_in_repeat_gift"
-  | "begin_checked_line_gift";
+  | "signed_in_gift_for_fund"
+  | "signed_in_gift_for_worker";
 
 export type GuestIntakeRpc = (
   fn: GuestIntakeCommand,
@@ -46,7 +46,6 @@ export type GuestIntakeDeps = {
   verifyChallenge?: (input: VerifyChallengeInput) => Promise<ChallengeVerdict>;
   testingChallengeAllowed?: () => boolean;
   rpc: () => GuestIntakeRpc | null;
-  isHomeHost: (host: string) => Promise<boolean>;
   resolveActor?: (request: Request) => Promise<GuestActor | null>;
   sendFirst: (
     operationId: string,
@@ -185,22 +184,10 @@ async function settled<T>(work: () => Promise<T>): Promise<T | null> {
   }
 }
 
-async function signedInActor(
+async function sessionActor(
   deps: GuestIntakeDeps,
   request: Request,
-  host: string,
-  surface: "website" | "donor_account",
 ): Promise<GuestActor | Response> {
-  let home: boolean;
-  try {
-    home = await deps.isHomeHost(host);
-  } catch {
-    return notStarted();
-  }
-  if (!home)
-    return surface === "donor_account"
-      ? unavailable()
-      : json(401, { error: "sign_in_required" });
   let actor: GuestActor | null;
   try {
     actor = (await deps.resolveActor?.(request)) ?? null;
@@ -208,6 +195,24 @@ async function signedInActor(
     return notStarted();
   }
   return actor ?? json(401, { error: "sign_in_required" });
+}
+
+const isNoDonorAccount = (error: GuestRpcError | null | undefined) =>
+  error?.code === "42501" && error.message === "donor_assignment_required";
+
+const guestWaySchema = z.object({
+  way_back_host: z.string().min(1).max(300).nullable(),
+});
+
+export function noDonorAccount(answer: {
+  data: unknown;
+  error: GuestRpcError | null;
+}): Response {
+  const way = answer.error ? null : guestWaySchema.safeParse(answer.data);
+  return json(403, {
+    error: "no_donor_account",
+    guestGivingHost: way?.success ? way.data.way_back_host : null,
+  });
 }
 
 const repeatSchema = z.union([
@@ -306,13 +311,16 @@ export function createGuestIntakeHandler(deps: GuestIntakeDeps) {
     if (!parsed.success) return invalid();
     const body = parsed.data;
 
-    if (body.mode === "guest" && body.surface === "donor_account")
-      return invalid();
-    if (
-      (body.mode === "signed_in" || body.surface === "donor_account") &&
-      isOrganizationNameRequest(request)
-    )
-      return invalid();
+    let actor: GuestActor | null = null;
+    if (isOrganizationNameRequest(request)) {
+      if (body.mode !== "guest" || body.surface !== "website") return invalid();
+    } else {
+      const found = await sessionActor(deps, request);
+      if (found instanceof Response) return found;
+      actor = found;
+      if (body.mode !== "signed_in" || body.surface !== "donor_account")
+        return invalid();
+    }
 
     if (!body.challengeToken?.trim())
       return json(400, { error: "challenge_required" });
@@ -330,40 +338,6 @@ export function createGuestIntakeHandler(deps: GuestIntakeDeps) {
         ? notStarted()
         : challengeFailed();
 
-    let actor: GuestActor | null = null;
-    if (body.mode === "signed_in") {
-      const found = await signedInActor(deps, request, host, body.surface);
-      if (found instanceof Response) return found;
-      actor = found;
-    }
-
-    const attempted = await call(rpc, "take_intake_attempt", {
-      p_host: host,
-      p_surface: body.surface,
-      p_address: address,
-      p_client_key: body.key,
-      p_user_id: actor?.user_id ?? null,
-    });
-    if (attempted.error) {
-      if (attempted.error.code === "42501") return unavailable();
-      if (attempted.error.code === "22023") return refusal(attempted.error);
-      return notStarted();
-    }
-    const limit = attemptSchema.safeParse(attempted.data);
-    if (!limit.success) return notStarted();
-    if (!limit.data.admitted)
-      return Response.json(
-        {
-          error: "too_many_requests",
-          retryAfterSeconds: limit.data.retry_after_seconds,
-          bucket: limit.data.bucket,
-        },
-        {
-          status: 429,
-          headers: { "Retry-After": String(limit.data.retry_after_seconds) },
-        },
-      );
-
     const giftCents = body.lines.reduce(
       (sum, line) => sum + line.amountCents,
       0,
@@ -375,105 +349,170 @@ export function createGuestIntakeHandler(deps: GuestIntakeDeps) {
           paymentMethod: body.paymentMethod,
         }).coverAmountCents
       : 0;
+    const lines = body.lines.map((line) =>
+      line.fundId
+        ? { fund_id: line.fundId, amount: line.amountCents }
+        : { missionary_id: line.missionaryId, amount: line.amountCents },
+    );
+    const contact = {
+      email: body.contact.email,
+      first_name: body.contact.firstName ?? null,
+      last_name: body.contact.lastName ?? null,
+      address: body.contact.address ?? null,
+    };
+    const siteId =
+      body.sourceSiteId && UUID.test(body.sourceSiteId)
+        ? body.sourceSiteId
+        : null;
 
-    const intakeArgs = {
-      p_host: host,
-      p_entry_surface: body.surface,
-      p_client_key: body.key,
-      p_lines: body.lines.map((line) =>
-        line.fundId
-          ? { fund_id: line.fundId, amount: line.amountCents }
-          : { missionary_id: line.missionaryId, amount: line.amountCents },
-      ),
-      p_fee_cover: fee,
-      p_payment_method: body.paymentMethod,
-      p_is_anonymous: body.isAnonymous,
-      p_source_code: body.sourceCode ?? null,
-      p_contact: {
-        email: body.contact.email,
-        first_name: body.contact.firstName ?? null,
-        last_name: body.contact.lastName ?? null,
-        address: body.contact.address ?? null,
-      },
-      p_actor: actor,
-      p_site_id:
-        body.sourceSiteId && UUID.test(body.sourceSiteId)
-          ? body.sourceSiteId
-          : null,
+    const limited = (attempted: Awaited<ReturnType<typeof call>>) => {
+      if (attempted.error) {
+        if (attempted.error.code === "42501") return unavailable();
+        if (attempted.error.code === "22023") return refusal(attempted.error);
+        return notStarted();
+      }
+      const limit = attemptSchema.safeParse(attempted.data);
+      if (!limit.success) return notStarted();
+      if (limit.data.admitted) return null;
+      return Response.json(
+        {
+          error: "too_many_requests",
+          retryAfterSeconds: limit.data.retry_after_seconds,
+          bucket: limit.data.bucket,
+        },
+        {
+          status: 429,
+          headers: { "Retry-After": String(limit.data.retry_after_seconds) },
+        },
+      );
     };
 
-    const checkRepeat = async (
-      user: string,
-    ): Promise<Response | "existing" | "clear"> => {
-      const checkArgs = {
+    const guestGift = async () => {
+      const attempted = await call(rpc, "take_intake_attempt", {
         p_host: host,
-        p_entry_surface: body.surface,
+        p_surface: "website",
+        p_address: address,
         p_client_key: body.key,
-        p_lines: intakeArgs.p_lines,
+        p_user_id: null,
+      });
+      const limit = limited(attempted);
+      if (limit) return limit;
+      return call(rpc, "begin_line_gift", {
+        p_host: host,
+        p_entry_surface: "website",
+        p_client_key: body.key,
+        p_lines: lines,
         p_fee_cover: fee,
-        p_user_id: user,
-        p_provider: {},
-      };
-      let asked = await call(rpc, "check_signed_in_repeat_gift", checkArgs);
-      let parsed = asked.error ? null : repeatSchema.safeParse(asked.data);
-      if (parsed?.success && parsed.data.state === "needs_provider") {
-        asked = await call(rpc, "check_signed_in_repeat_gift", {
-          ...checkArgs,
-          p_provider: await readings(deps, parsed.data.reads),
-        });
-        parsed = asked.error ? null : repeatSchema.safeParse(asked.data);
-      }
-      if (
-        asked.error?.code === "42501" ||
-        asked.error?.code === "22023" ||
-        asked.error?.code === "55000"
-      )
-        return refusal(asked.error);
-      if (!parsed?.success || parsed.data.state === "needs_provider")
-        return notStarted();
-      const checked = parsed.data;
-      if (checked.state !== "paused") return checked.state;
-      const amountCents = giftCents + fee;
-      return json(200, {
-        repeatCheck:
-          checked.outcome === "match_found"
-            ? {
-                state: checked.prior_state,
-                priorAmountCents: checked.prior_amount,
-                minutesAgo: checked.minutes_ago,
-                amountCents,
-              }
-            : { state: "unavailable", amountCents },
+        p_payment_method: body.paymentMethod,
+        p_is_anonymous: body.isAnonymous,
+        p_source_code: body.sourceCode ?? null,
+        p_contact: contact,
+        p_actor: null,
+        p_site_id: siteId,
       });
     };
 
-    const beginChecked = async (user: string) => {
-      if (body.repeatDecision) {
-        const decided = await call(rpc, "begin_checked_line_gift", {
-          ...intakeArgs,
-          p_repeat_check: body.repeatDecision,
+    const signedInGift = async (who: GuestActor) => {
+      const first = body.lines[0]!;
+      const wrapper: GuestIntakeCommand = first.fundId
+        ? "signed_in_gift_for_fund"
+        : "signed_in_gift_for_worker";
+      const anchor = first.fundId
+        ? { p_fund_id: first.fundId }
+        : { p_missionary_id: first.missionaryId };
+      const giftRequest = {
+        host,
+        key: body.key,
+        lines,
+        fee_cover: fee,
+        payment_method: body.paymentMethod,
+        is_anonymous: body.isAnonymous,
+        source_code: body.sourceCode ?? null,
+        contact,
+        actor: who,
+        source_site: siteId,
+        address,
+      };
+      const step = (name: string, extra: Record<string, unknown> = {}) =>
+        call(rpc, wrapper, {
+          ...anchor,
+          p_step: name,
+          p_request: { ...giftRequest, ...extra },
         });
+      const noAccount = async () => noDonorAccount(await step("guest_way"));
+      const begin = async (
+        name: string,
+        extra: Record<string, unknown> = {},
+      ) => {
+        const answer = await step(name, extra);
+        return isNoDonorAccount(answer.error) ? noAccount() : answer;
+      };
+
+      const attempted = await step("limit");
+      if (isNoDonorAccount(attempted.error)) return noAccount();
+      const limit = limited(attempted);
+      if (limit) return limit;
+
+      const checkRepeat = async (): Promise<
+        Response | "existing" | "clear"
+      > => {
+        let asked = await step("check", { provider: {} });
+        let parsed = asked.error ? null : repeatSchema.safeParse(asked.data);
+        if (parsed?.success && parsed.data.state === "needs_provider") {
+          asked = await step("check", {
+            provider: await readings(deps, parsed.data.reads),
+          });
+          parsed = asked.error ? null : repeatSchema.safeParse(asked.data);
+        }
+        if (isNoDonorAccount(asked.error)) return noAccount();
+        if (
+          asked.error?.code === "42501" ||
+          asked.error?.code === "22023" ||
+          asked.error?.code === "55000"
+        )
+          return refusal(asked.error);
+        if (!parsed?.success || parsed.data.state === "needs_provider")
+          return notStarted();
+        const checked = parsed.data;
+        if (checked.state !== "paused") return checked.state;
+        const amountCents = giftCents + fee;
+        return json(200, {
+          repeatCheck:
+            checked.outcome === "match_found"
+              ? {
+                  state: checked.prior_state,
+                  priorAmountCents: checked.prior_amount,
+                  minutesAgo: checked.minutes_ago,
+                  amountCents,
+                }
+              : { state: "unavailable", amountCents },
+        });
+      };
+
+      if (body.repeatDecision) {
+        const decided = await begin("checked_begin", {
+          repeat_check: body.repeatDecision,
+        });
+        if (decided instanceof Response) return decided;
         if (!(decided.error && RECHECK.has(decided.error.message)))
           return decided;
       }
-      const first = await checkRepeat(user);
-      if (first instanceof Response) return first;
-      if (first === "existing") return call(rpc, "begin_line_gift", intakeArgs);
-      const cleared = await call(rpc, "begin_checked_line_gift", {
-        ...intakeArgs,
-        p_repeat_check: "clear",
-      });
+      const checked = await checkRepeat();
+      if (checked instanceof Response) return checked;
+      if (checked === "existing") return begin("begin");
+      const cleared = await begin("checked_begin", { repeat_check: "clear" });
+      if (cleared instanceof Response) return cleared;
       if (!(cleared.error && RECHECK.has(cleared.error.message)))
         return cleared;
-      const again = await checkRepeat(user);
+      const again = await checkRepeat();
       return again instanceof Response ? again : notStarted();
     };
 
-    const begunOrPaused = actor
-      ? await beginChecked(actor.user_id)
-      : await call(rpc, "begin_line_gift", intakeArgs);
-    if (begunOrPaused instanceof Response) return begunOrPaused;
-    const begun = begunOrPaused;
+    const begunOrRefused = actor
+      ? await signedInGift(actor)
+      : await guestGift();
+    if (begunOrRefused instanceof Response) return begunOrRefused;
+    const begun = begunOrRefused;
     if (begun.error) return refusal(begun.error);
     const intake = intakeSchema.safeParse(begun.data);
     if (!intake.success) return notStarted();
