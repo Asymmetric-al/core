@@ -958,10 +958,16 @@ describe("api/email/webhooks/resend", () => {
       const body = await response.json();
 
       expect(response.status).toBe(503);
-      expect(body).toMatchObject({
+      expect(body).toEqual({
         accepted: false,
         code: "webhook_persistence_failed",
+        correlationId: expect.stringMatching(
+          /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
+        ),
+        error: "Failed to persist Resend webhook event.",
       });
+      expect(body).not.toHaveProperty("operation");
+      expect(body).not.toHaveProperty("messageId");
       expect(insertEmailEventsMock).not.toHaveBeenCalled();
       expect(updateSendLogsMock).not.toHaveBeenCalled();
     } finally {
