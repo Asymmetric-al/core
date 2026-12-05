@@ -216,6 +216,7 @@ const mainHistory = (base: History): History => {
     scan(1),
   ];
 };
+const EXECUTOR_REFUSAL = "executor refused";
 const MOVED_DURING_SEND = "row moved by another writer during a send";
 const SECOND_WRITER = "another writer moves the row during a send";
 const MOVED_BEFORE_RECORD =
@@ -362,6 +363,7 @@ const dispatchHistories = {
         request(0, 1, "refuse"),
         { ...request(0, 1), fault: "read" },
         { ...request(1, 0), fault: "update" },
+        { ...request(1, 1, "refuse"), fault: "update" },
         scan(1),
         ...base.slice(0, 2),
       ],
@@ -541,7 +543,7 @@ async function runDispatch(
         return {
           dispatched: command.send === "accept",
           eventIds: [...ids],
-          error: command.send === "refuse" ? "executor refused" : null,
+          error: command.send === "refuse" ? EXECUTOR_REFUSAL : null,
         };
       };
       let answer: Step["answer"] = null;
@@ -744,7 +746,7 @@ function requestedKeys(plan: History) {
 function signaled(step: Step) {
   return Boolean(
     step.thrown ||
-    step.answer?.error ||
+    (step.answer?.error && step.answer.error !== EXECUTOR_REFUSAL) ||
     (step.scanAnswer &&
       typeof step.scanAnswer === "object" &&
       "error" in step.scanAnswer &&
@@ -1806,6 +1808,21 @@ oracleProperty({
           throw new Error("the outcome record needs to fail after a send");
         step.thrown = null;
         step.answer = null;
+      }),
+    },
+    {
+      name: "answer a failed outcome record with the executor's refusal alone",
+      law: "recorded acceptance",
+      history: { constructed: "unavailable storage" },
+      corrupt: changeTrace((steps) => {
+        const step = steps[4]!;
+        if (
+          step.failureOperation !== "update" ||
+          step.calls[0]?.send !== "refuse"
+        )
+          throw new Error("the outcome record needs to fail after a refusal");
+        step.thrown = null;
+        step.answer = { outcome: "failed", error: EXECUTOR_REFUSAL };
       }),
     },
     {

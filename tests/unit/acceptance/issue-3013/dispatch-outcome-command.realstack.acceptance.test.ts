@@ -911,7 +911,7 @@ describe.skipIf(!ADMIN_URL)(
         await closeSessions();
       });
 
-      it("counts twenty refusals sent at once as twenty, each on a different count", async () => {
+      it("counts twenty refusals sent at once as twenty, each on a different count and each due a backoff or more after the one before", async () => {
         const id = await seedRequest({ status: "pending", attempts: 0 });
         const senders = await Promise.all(
           Array.from({ length: 20 }, () => session()),
@@ -927,11 +927,21 @@ describe.skipIf(!ADMIN_URL)(
         const last = answers.find(
           (answer) => answer.request?.dispatch_attempts === 20,
         );
+        const dues = [...answers]
+          .sort(
+            (a, b) =>
+              (a.request?.dispatch_attempts ?? 0) -
+              (b.request?.dispatch_attempts ?? 0),
+          )
+          .map((answer) => Date.parse(answer.request?.next_attempt_at ?? ""));
         const final = await stored(id);
         expect(answers.map((answer) => answer.outcome)).toEqual(
           Array.from({ length: 20 }, () => "recorded"),
         );
         expect(counts).toEqual(Array.from({ length: 20 }, (_, i) => i + 1));
+        expect(
+          Math.min(...dues.slice(1).map((due, i) => due - (dues[i] ?? 0))),
+        ).toBeGreaterThanOrEqual(60_000);
         expect(final).toMatchObject({
           status: "failed",
           dispatch_attempts: 20,

@@ -894,35 +894,41 @@ describe("workflow dispatch ledger (#288)", () => {
     },
   );
 
-  it("surfaces a failed outcome command and leaves the request for the scan", async () => {
-    const { table, client } = ledgerTable();
-    const dispatcher = vi.fn(async () => {
-      table.fault = "update";
-      return ACCEPTED;
-    });
+  it.each([
+    ["an accepted", ACCEPTED],
+    ["a refused", REFUSED],
+  ])(
+    "surfaces a failed outcome command after %s send and leaves the request for the scan",
+    async (_send, sent) => {
+      const { table, client } = ledgerTable();
+      const dispatcher = vi.fn(async () => {
+        table.fault = "update";
+        return sent;
+      });
 
-    await expect(
-      requestWorkflowDispatch({ client, dispatcher }, DISPATCH_INPUT),
-    ).rejects.toThrow(
-      "workflow_dispatch_request_update_failed: scripted storage failure",
-    );
+      await expect(
+        requestWorkflowDispatch({ client, dispatcher }, DISPATCH_INPUT),
+      ).rejects.toThrow(
+        "workflow_dispatch_request_update_failed: scripted storage failure",
+      );
 
-    table.fault = undefined;
-    expect(table.rows[0]).toMatchObject({
-      status: "pending",
-      dispatch_attempts: 0,
-    });
-    const scanSender = vi.fn(async () => ACCEPTED);
-    const scan = await runDispatchRecoveryScan(
-      { client, dispatcher: scanSender },
-      { now: LONG_AFTER },
-    );
-    expect(scan.dispatched).toBe(1);
-    expect(table.rows[0]).toMatchObject({
-      status: "dispatched",
-      dispatch_attempts: 1,
-    });
-  });
+      table.fault = undefined;
+      expect(table.rows[0]).toMatchObject({
+        status: "pending",
+        dispatch_attempts: 0,
+      });
+      const scanSender = vi.fn(async () => ACCEPTED);
+      const scan = await runDispatchRecoveryScan(
+        { client, dispatcher: scanSender },
+        { now: LONG_AFTER },
+      );
+      expect(scan.dispatched).toBe(1);
+      expect(table.rows[0]).toMatchObject({
+        status: "dispatched",
+        dispatch_attempts: 1,
+      });
+    },
+  );
 
   it("a scan with room for one request sends the one that has been due longest", async () => {
     const { table, client } = ledgerTable();
