@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 import {
   PAYMENT_EVENT_LEASE_SECONDS,
   PAYMENT_EVENT_RETRY_DELAY_SECONDS,
@@ -82,6 +84,49 @@ export const PAYMENT_COMPARISON_WINDOW_SECONDS = 30 * 24 * 60 * 60;
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null;
+
+const foundNothing = (data: unknown) =>
+  isRecord(data) && data.outcome === "unknown_anchor";
+
+const PAYMENT_INTENT_ID = /^pi_[A-Za-z0-9]+$/;
+
+const paymentsCursor = z.string().regex(PAYMENT_INTENT_ID).nullable();
+
+const reconcileAnswer = z.union([
+  z.object({ outcome: z.literal("unknown_anchor") }),
+  z.object({
+    outcome: z.enum([
+      "no_binding",
+      "read_failed",
+      "in_line",
+      "already_flagged",
+      "drift_flagged",
+    ]),
+    payments_cursor: paymentsCursor,
+  }),
+]);
+
+type ReconcileAnswer = z.infer<typeof reconcileAnswer>;
+
+type ReconciledAccount = Extract<ReconcileAnswer, { payments_cursor: unknown }>;
+
+const comparisonAnswer = z.union([
+  z.object({ outcome: z.literal("unknown_anchor") }),
+  z.object({
+    outcome: z.literal("compared"),
+    complete: z.boolean(),
+    payments_cursor: paymentsCursor,
+  }),
+]);
+
+function readReconcileAnswer(data: unknown): ReconcileAnswer {
+  const parsed = reconcileAnswer.safeParse(data);
+  if (!parsed.success) throw new Error("reconcile_unrecognized_answer");
+  return parsed.data;
+}
+
+const flaggedAccount = (answer: ReconcileAnswer) =>
+  answer.outcome !== "unknown_anchor" && answer.outcome !== "read_failed";
 
 function dueRows(data: unknown): Due[] | null {
   if (!Array.isArray(data)) return null;
@@ -209,13 +254,10 @@ export async function runMoneySchedule(
   async function compareAccountPayments(
     accountRow: string,
     account: string,
-    reconciled: unknown,
+    reconciled: ReconciledAccount,
   ): Promise<boolean> {
     if (!paymentReader) return true;
-    let cursor =
-      isRecord(reconciled) && typeof reconciled.payments_cursor === "string"
-        ? reconciled.payments_cursor
-        : null;
+    let cursor = reconciled.payments_cursor;
     const createdGte =
       Math.floor(Date.now() / 1000) - PAYMENT_COMPARISON_WINDOW_SECONDS;
     let first = true;
@@ -234,7 +276,8 @@ export async function runMoneySchedule(
           p_account_id: accountRow,
           p_snapshot: { id: account, livemode: false, access_lost: true },
         });
-        return !flagged.error;
+        if (flagged.error) return false;
+        return flaggedAccount(readReconcileAnswer(flagged.data));
       }
       const last = page.payments.at(-1)?.id ?? null;
       const complete = !page.hasMore || last === null;
@@ -251,8 +294,22 @@ export async function runMoneySchedule(
         throw new Error(
           `comparison_refused ${compared.error.code ?? "no_code"} ${compared.error.message}`,
         );
-      if (complete) return true;
-      cursor = last;
+      const parsed = comparisonAnswer.safeParse(compared.data);
+      if (!parsed.success)
+        throw new Error("comparison_refused unrecognized_answer");
+      const answer = parsed.data;
+      switch (answer.outcome) {
+        case "unknown_anchor":
+          throw new Error("comparison_unfinished unknown_anchor");
+        case "compared":
+          if (
+            answer.complete !== complete ||
+            answer.payments_cursor !== (complete ? null : last)
+          )
+            throw new Error("comparison_refused unrecognized_answer");
+          if (answer.complete) return true;
+          cursor = answer.payments_cursor;
+      }
     }
     return true;
   }
@@ -306,6 +363,7 @@ export async function runMoneySchedule(
   async function settleEvent(
     row: Due,
     apply: (attempt: number) => Promise<{
+      data?: unknown;
       error: { code?: string; message: string } | null;
     }>,
   ): Promise<StepResult> {
@@ -320,7 +378,7 @@ export async function runMoneySchedule(
     }
     const attempt = Number(claim.data.attempt);
     const applied = await apply(attempt);
-    if (!applied.error) return true;
+    if (!applied.error) return !foundNothing(applied.data);
     if (applied.error.code !== "55000")
       await deps.rpc("record_provider_event_failure", {
         p_event_id: row.id,
@@ -369,7 +427,11 @@ export async function runMoneySchedule(
         const claimed = run.claim.data;
         if (isRecord(claimed) && REFUSED_CLAIMS.has(String(claimed.outcome)))
           return "deferred";
-        return !("report" in run && run.report.error);
+        if (foundNothing(claimed)) return false;
+        return (
+          !("report" in run) ||
+          (!run.report.error && !foundNothing(run.report.data))
+        );
       },
       () => {
         adapter = deps.paymentAdapter();
@@ -383,7 +445,7 @@ export async function runMoneySchedule(
       const res = await deps.rpc("abandon_unpaid_intake", {
         p_donation_id: row.id,
       });
-      return !res.error;
+      return !res.error && !foundNothing(res.data);
     }),
   );
 
@@ -477,9 +539,16 @@ export async function runMoneySchedule(
           p_account_id: row.id,
           p_snapshot: snapshot,
         });
-        if (res.error || readFailed) return false;
+        if (res.error) return false;
+        const reconciled = readReconcileAnswer(res.data);
+        if (
+          readFailed ||
+          reconciled.outcome === "unknown_anchor" ||
+          reconciled.outcome === "read_failed"
+        )
+          return false;
         if (accessLost) return true;
-        return compareAccountPayments(row.id, row.detail ?? "", res.data);
+        return compareAccountPayments(row.id, row.detail ?? "", reconciled);
       },
       undefined,
       () => readerReserve,
