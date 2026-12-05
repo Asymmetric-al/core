@@ -415,12 +415,12 @@ describe.skipIf(!ADMIN_URL)(
       [0, "pending"],
       [1, "retryable_failed"],
     ])(
-      "a deferral puts a leased notification with %i attempts back as %s, due at the time given, with no attempt counted; a stale lease token is refused and changes nothing",
+      "a deferral puts a leased notification with %i attempts back as %s, due after the delay given on the database's clock, with no attempt counted; a stale lease token is refused and changes nothing",
       async (attempts, status) => {
         const s = await side("Deferral");
         const id = randomUUID();
         const lease = randomUUID();
-        const due = "2027-01-02T03:04:05.000Z";
+        const delay = 3_600;
         await db.query(
           `INSERT INTO public.eve_notification_records
              (id, tenant_id, channel, destination_class, safe_envelope, dedupe_key,
@@ -456,9 +456,13 @@ describe.skipIf(!ADMIN_URL)(
             serviceClient(ADMIN_URL).rpc("defer_eve_notification_attempt", {
               p_notification_id: id,
               p_lease_token: token,
-              p_next_attempt_at: due,
+              p_delay_seconds: delay,
               p_provider_response_class: "rate_limited",
             });
+          const dbNow = async () =>
+            new Date(
+              (await db.query("SELECT clock_timestamp() AS t")).rows[0].t,
+            ).getTime();
           const leased = await row();
 
           const stale = await defer(randomUUID());
@@ -467,7 +471,9 @@ describe.skipIf(!ADMIN_URL)(
           );
           expect(await row()).toEqual(leased);
 
+          const before = await dbNow();
           expect((await defer(lease)).error).toBeNull();
+          const after = await dbNow();
           const deferred = await row();
           expect(deferred).toMatchObject({
             status,
@@ -476,7 +482,9 @@ describe.skipIf(!ADMIN_URL)(
             lease_expires_at: null,
             provider_response_class: "rate_limited",
           });
-          expect(new Date(deferred.next_attempt_at).toISOString()).toBe(due);
+          const dueAt = new Date(deferred.next_attempt_at).getTime();
+          expect(dueAt).toBeGreaterThanOrEqual(before + delay * 1_000);
+          expect(dueAt).toBeLessThanOrEqual(after + delay * 1_000);
           expect(
             (
               await db.query(

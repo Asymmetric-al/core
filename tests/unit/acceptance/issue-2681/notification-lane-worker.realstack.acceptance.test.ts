@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import {
   ADMIN_URL,
@@ -194,7 +194,7 @@ describe.skipIf(!ADMIN_URL)(
         const id = await laneRecord(db, w.tenant);
         const [claimed] = await claimDue([id]);
         await deferEveNotificationAttempt({
-          nextAttemptAt: new Date(Date.now() + 3_600_000).toISOString(),
+          delaySeconds: 3_600,
           providerResponseClass: "provider_call_in_window",
           record: claimed!,
           supabaseAdmin: supabaseAdmin(),
@@ -209,6 +209,91 @@ describe.skipIf(!ADMIN_URL)(
         await move(id, "next_attempt_at", -1);
         const [again] = await claimDue([id]);
         expect(again?.id).toBe(id);
+        expect(await laneAttempts(db, id)).toEqual([]);
+      } finally {
+        await pauseLaneOrgs(db, [w]);
+      }
+    });
+
+    it("item 5: with the worker's clock an hour ahead or behind, the claim answers the seconds left to the deadline on the database's clock, and a retry or a deferral is a delay the database applies on its own clock", async () => {
+      const w = await org("One clock");
+      try {
+        for (const offset of [3_600_000, -3_600_000]) {
+          const retried = await laneRecord(db, w.tenant, { deliveryIn: 120 });
+          const deferred = await laneRecord(db, w.tenant, { deliveryIn: 120 });
+          vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + offset });
+          try {
+            const [first] = await claimDue([retried]);
+            const [second] = await claimDue([deferred]);
+            for (const record of [first, second]) {
+              expect(record?.deliveryWindow?.secondsLeft).toBeGreaterThan(100);
+              expect(record?.deliveryWindow?.secondsLeft).toBeLessThanOrEqual(
+                120,
+              );
+            }
+            await completeEveNotificationAttempt({
+              providerResponseClass: "transient_provider_error",
+              record: first!,
+              retryDelaySeconds: 60,
+              status: "retryable_failed",
+              supabaseAdmin: supabaseAdmin(),
+            });
+            await deferEveNotificationAttempt({
+              delaySeconds: 900,
+              providerResponseClass: "rate_limited",
+              record: second!,
+              supabaseAdmin: supabaseAdmin(),
+            });
+          } finally {
+            vi.useRealTimers();
+          }
+          const lag = async (id: string) =>
+            Number(
+              (
+                await db.query(
+                  "SELECT extract(epoch FROM next_attempt_at - clock_timestamp()) AS s FROM public.eve_notification_records WHERE id = $1",
+                  [id],
+                )
+              ).rows[0].s,
+            );
+          const retriedLag = await lag(retried);
+          expect(retriedLag).toBeGreaterThan(50);
+          expect(retriedLag).toBeLessThanOrEqual(60);
+          const deferredLag = await lag(deferred);
+          expect(deferredLag).toBeGreaterThan(890);
+          expect(deferredLag).toBeLessThanOrEqual(900);
+        }
+      } finally {
+        await pauseLaneOrgs(db, [w]);
+      }
+    });
+
+    it("item 5: a retry or deferral delay outside one second to one day is refused and changes nothing", async () => {
+      const w = await org("Bounded delay");
+      try {
+        const id = await laneRecord(db, w.tenant);
+        const [claimed] = await claimDue([id]);
+        const before = await laneRow(db, id);
+        for (const delay of [0, 86_401]) {
+          await expect(
+            deferEveNotificationAttempt({
+              delaySeconds: delay,
+              providerResponseClass: "rate_limited",
+              record: claimed!,
+              supabaseAdmin: supabaseAdmin(),
+            }),
+          ).rejects.toThrow("invalid_eve_notification_delay");
+          await expect(
+            completeEveNotificationAttempt({
+              providerResponseClass: "transient_provider_error",
+              record: claimed!,
+              retryDelaySeconds: delay,
+              status: "retryable_failed",
+              supabaseAdmin: supabaseAdmin(),
+            }),
+          ).rejects.toThrow("invalid_eve_notification_delay");
+        }
+        expect(await laneRow(db, id)).toEqual(before);
         expect(await laneAttempts(db, id)).toEqual([]);
       } finally {
         await pauseLaneOrgs(db, [w]);

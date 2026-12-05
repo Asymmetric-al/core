@@ -39,6 +39,7 @@ type Call = {
 const http = vi.hoisted(() => ({
   calls: [] as Call[],
   faults: new Set<string>(),
+  status: 200,
 }));
 
 vi.mock("@asym/database/supabase/admin", async () => {
@@ -113,7 +114,7 @@ async function provider(input: RequestInfo | URL, init?: RequestInit) {
     ? `re_${randomUUID()}`
     : `discord-${randomUUID()}`;
   return new Response(JSON.stringify({ id }), {
-    status: 200,
+    status: http.status,
     headers: { "content-type": "application/json" },
   });
 }
@@ -174,6 +175,8 @@ describe.skipIf(!ADMIN_URL)(
     afterEach(() => {
       http.calls.length = 0;
       http.faults.clear();
+      http.status = 200;
+      vi.useRealTimers();
     });
 
     afterAll(async () => {
@@ -328,6 +331,55 @@ describe.skipIf(!ADMIN_URL)(
         expect(await laneAttempts(db, foreign)).toHaveLength(1);
       } finally {
         await pauseLaneOrgs(db, [a, b]);
+      }
+    });
+
+    it("item 5: with the worker's clock an hour ahead or behind, the sweep sends the same records, and a failed send's next attempt is set on the database's clock", async () => {
+      const a = await org("Sweep clock");
+      vi.stubEnv("EVE_GITHUB_TENANT_ID", a.tenant);
+      const sweepAt = async (offset: number) => {
+        vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + offset });
+        try {
+          return await runEveNotificationSweep();
+        } finally {
+          vi.useRealTimers();
+        }
+      };
+      try {
+        for (const offset of [3_600_000, -3_600_000]) {
+          const soon = await laneRecord(db, a.tenant, {
+            nextIn: -30,
+            deliveryIn: 1_800,
+          });
+          await sweepAt(offset);
+          expect(await laneRow(db, soon)).toMatchObject({
+            status: "delivered",
+          });
+
+          http.status = 500;
+          const failing = await laneRecord(db, a.tenant, {
+            nextIn: -30,
+            deliveryIn: 1_800,
+          });
+          await sweepAt(offset);
+          http.status = 200;
+          expect(await laneRow(db, failing)).toMatchObject({
+            status: "retryable_failed",
+            attempt_count: 1,
+          });
+          const lag = Number(
+            (
+              await db.query(
+                "SELECT extract(epoch FROM next_attempt_at - clock_timestamp()) AS s FROM public.eve_notification_records WHERE id = $1",
+                [failing],
+              )
+            ).rows[0].s,
+          );
+          expect(lag).toBeGreaterThan(50);
+          expect(lag).toBeLessThanOrEqual(60);
+        }
+      } finally {
+        await pauseLaneOrgs(db, [a]);
       }
     });
 

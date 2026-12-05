@@ -283,6 +283,31 @@ describe("the operator-notification lane's store calls (AL-2681)", () => {
     ]);
   });
 
+  it("item 5: a claim keeps the seconds the database answered as left to the delivery deadline, measured on a monotonic clock from when the answer came", async () => {
+    const { supabaseAdmin } = client({
+      claim_eve_notification_record: () => ({
+        tenant_id: T1,
+        notification_id: R1,
+        claimed: true,
+        delivery_seconds_left: 42.5,
+        record: row(R1, T1),
+      }),
+    });
+    const before = performance.now();
+
+    const record = await claimEveNotificationRecord({
+      notificationId: R1,
+      supabaseAdmin,
+    });
+
+    const after = performance.now();
+    expect(record?.deliveryWindow?.secondsLeft).toBe(42.5);
+    expect(record?.deliveryWindow?.measuredFromMs).toBeGreaterThanOrEqual(
+      before,
+    );
+    expect(record?.deliveryWindow?.measuredFromMs).toBeLessThanOrEqual(after);
+  });
+
   it("refuses a claim whose echo names another organization than the record it returns", async () => {
     const { supabaseAdmin } = client({
       claim_eve_notification_record: () => ({
@@ -317,9 +342,16 @@ describe("the operator-notification lane's store calls (AL-2681)", () => {
       supabaseAdmin,
     });
     await deferEveNotificationAttempt({
-      nextAttemptAt: AT,
+      delaySeconds: 900,
       providerResponseClass: "rate_limited",
       record: leased(),
+      supabaseAdmin,
+    });
+    await completeEveNotificationAttempt({
+      providerResponseClass: "transient_provider_error",
+      record: leased(),
+      retryDelaySeconds: 120,
+      status: "retryable_failed",
       supabaseAdmin,
     });
     expect(rpc.mock.calls).toEqual([
@@ -332,7 +364,7 @@ describe("the operator-notification lane's store calls (AL-2681)", () => {
           p_provider_message_id: null,
           p_provider_response_class: "accepted",
           p_error_code: null,
-          p_next_attempt_at: null,
+          p_retry_delay_seconds: null,
         },
       ],
       [
@@ -340,8 +372,20 @@ describe("the operator-notification lane's store calls (AL-2681)", () => {
         {
           p_notification_id: R1,
           p_lease_token: LEASE,
-          p_next_attempt_at: AT,
+          p_delay_seconds: 900,
           p_provider_response_class: "rate_limited",
+        },
+      ],
+      [
+        "complete_eve_notification_attempt",
+        {
+          p_notification_id: R1,
+          p_lease_token: LEASE,
+          p_status: "retryable_failed",
+          p_provider_message_id: null,
+          p_provider_response_class: "transient_provider_error",
+          p_error_code: null,
+          p_retry_delay_seconds: 120,
         },
       ],
     ]);
@@ -375,7 +419,7 @@ describe("the operator-notification lane's store calls (AL-2681)", () => {
     ).rejects.toThrow("stale_eve_notification_lease");
     await expect(
       deferEveNotificationAttempt({
-        nextAttemptAt: AT,
+        delaySeconds: 900,
         providerResponseClass: "rate_limited",
         record: leased(),
         supabaseAdmin: gone.supabaseAdmin,
