@@ -380,6 +380,35 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
+    it("late item 9: a completion reported as retryable_failed leaves the next attempt later than the database's clock even when the caller sends no delay", async () => {
+      const w = await org("Retry floor");
+      try {
+        const id = await laneRecord(db, w.tenant, { nextIn: -600 });
+        const [claimed] = await claimDue([id]);
+        await completeEveNotificationAttempt({
+          providerResponseClass: "transient_provider_error",
+          record: claimed!,
+          status: "retryable_failed",
+          supabaseAdmin: supabaseAdmin(),
+        });
+        const lag = Number(
+          (
+            await db.query(
+              "SELECT extract(epoch FROM next_attempt_at - clock_timestamp()) AS s FROM public.eve_notification_records WHERE id = $1",
+              [id],
+            )
+          ).rows[0].s,
+        );
+        expect(lag).toBeGreaterThan(0);
+        expect(await laneRow(db, id)).toMatchObject({
+          status: "retryable_failed",
+          attempt_count: 1,
+        });
+      } finally {
+        await pauseLaneOrgs(db, [w]);
+      }
+    });
+
     it("an expired record is not claimed", async () => {
       const w = await org("Expired");
       try {
