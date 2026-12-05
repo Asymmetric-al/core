@@ -697,16 +697,16 @@ describe("AL-2681 WP8c pull request 1, issue 2857 item 22 part 2: every POST che
   it("a Host that is no host answers 400 challenge_failed before the challenge, the session, the limiter and the intake", async () => {
     for (const host of ["give example.test", "give.example.org:port", ":443"]) {
       const resolveActor = vi.fn(async () => null);
-      const isHomeHost = vi.fn(async () => true);
-      const s = setup({ resolveActor, isHomeHost });
+      const s = setup({ resolveActor });
       const res = await s.handler(
-        request(body({ mode: "signed_in" }), { host }),
+        request(body({ mode: "signed_in", surface: "donor_account" }), {
+          host,
+        }),
       );
       expect(res.status).toBe(400);
       expect(await res.json()).toEqual({ error: "challenge_failed" });
       expect(s.verifyChallenge).not.toHaveBeenCalled();
       expect(resolveActor).not.toHaveBeenCalled();
-      expect(isHomeHost).not.toHaveBeenCalled();
       expect(s.rpc).not.toHaveBeenCalled();
     }
   });
@@ -826,10 +826,8 @@ describe("AL-2681 WP8c addendum A7: the request's Host is normalized once before
         ),
     );
     const resolveActor = vi.fn(async () => null);
-    const isHomeHost = vi.fn(async () => true);
     const s = setup({
       resolveActor,
-      isHomeHost,
       verifyChallenge: (input) => verifyGuestChallenge({ ...input, fetchImpl }),
     });
     const res = await s.handler(
@@ -838,7 +836,6 @@ describe("AL-2681 WP8c addendum A7: the request's Host is normalized once before
     expect(res.status).toBe(400);
     expect(await res.json()).toEqual({ error: "challenge_failed" });
     expect(resolveActor).not.toHaveBeenCalled();
-    expect(isHomeHost).not.toHaveBeenCalled();
     expect(s.rpc).not.toHaveBeenCalled();
   });
 
@@ -878,7 +875,8 @@ describe("AL-2681 issue 2857 item 61: a signed-in gift is checked against the lo
       Object.entries(answers).map(([fn, list]) => [fn, [...list]]),
     );
     const calls: Call[] = [];
-    const rpc = vi.fn(async (fn: string, args: Record<string, unknown>) => {
+    const rpc = vi.fn(async (asked: string, args: Record<string, unknown>) => {
+      const fn = logical(asked, args);
       calls.push({ fn, args });
       if (fn === "take_intake_attempt")
         return {
@@ -908,7 +906,16 @@ describe("AL-2681 issue 2857 item 61: a signed-in gift is checked against the lo
   }
 
   const signedIn = (extra: Record<string, unknown> = {}) =>
-    request(body({ mode: "signed_in", coverFees: false, ...extra }));
+    request(
+      body({
+        mode: "signed_in",
+        surface: "donor_account",
+        coverFees: false,
+        ...extra,
+      }),
+      { host: CORE },
+    );
+  const sent = (call: Call) => call.args.p_request as Record<string, unknown>;
   const fns = (calls: Call[]) =>
     calls.map((c) => c.fn).filter((fn) => fn !== "take_intake_attempt");
 
@@ -954,15 +961,16 @@ describe("AL-2681 issue 2857 item 61: a signed-in gift is checked against the lo
       "begin_checked_line_gift",
     ]);
     const check = s.calls.find((c) => c.fn === "check_signed_in_repeat_gift")!;
-    expect(check.args).toMatchObject({
-      p_host: "give.example.org",
-      p_client_key: "browser-key-0001",
-      p_user_id: ACTOR.user_id,
-      p_provider: {},
+    expect(check.args.p_fund_id).toBe(FUND);
+    expect(sent(check)).toMatchObject({
+      host: CORE,
+      key: "browser-key-0001",
+      actor: ACTOR,
+      provider: {},
     });
     expect(
-      s.calls.find((c) => c.fn === "begin_checked_line_gift")!.args,
-    ).toMatchObject({ p_repeat_check: "clear", p_actor: ACTOR });
+      sent(s.calls.find((c) => c.fn === "begin_checked_line_gift")!),
+    ).toMatchObject({ repeat_check: "clear", actor: ACTOR });
   });
 
   it("a key that already began a gift is replayed by the plain intake command, never checked again", async () => {
@@ -1065,7 +1073,7 @@ describe("AL-2681 issue 2857 item 61: a signed-in gift is checked against the lo
       (c) => c.fn === "check_signed_in_repeat_gift",
     );
     expect(checks).toHaveLength(2);
-    expect(checks[1]!.args.p_provider).toEqual({
+    expect(sent(checks[1]!).provider).toEqual({
       [PI_OPEN]: {
         id: PI_OPEN,
         status: "requires_payment_method",
@@ -1084,8 +1092,8 @@ describe("AL-2681 issue 2857 item 61: a signed-in gift is checked against the lo
       expect(res.status).toBe(200);
       expect(fns(s.calls)).toEqual(["begin_checked_line_gift"]);
       expect(
-        s.calls.find((c) => c.fn === "begin_checked_line_gift")!.args,
-      ).toMatchObject({ p_repeat_check: decision });
+        sent(s.calls.find((c) => c.fn === "begin_checked_line_gift")!),
+      ).toMatchObject({ repeat_check: decision });
     }
   });
 

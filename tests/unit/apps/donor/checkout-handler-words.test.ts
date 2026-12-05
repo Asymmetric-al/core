@@ -35,6 +35,7 @@ type Case = {
   words: string;
   over?: Partial<GuestIntakeDeps>;
   body?: Record<string, unknown>;
+  host?: string;
   attempt?: Answer;
   begin?: Answer;
 };
@@ -62,18 +63,20 @@ function mount(c: Case) {
     rpc: () => rpc as never,
     sendFirst,
     clientSecret,
-    isHomeHost: async () => true,
     resolveActor: async () => null,
     ...c.over,
   };
   return { handler: createGuestIntakeHandler(deps), sendFirst, clientSecret };
 }
 
-function request(over: Record<string, unknown> = {}) {
-  return new Request("https://give.example.org/api/donate", {
+function request(
+  over: Record<string, unknown> = {},
+  host = "give.example.org",
+) {
+  return new Request(`https://${host}/api/donate`, {
     method: "POST",
     headers: {
-      host: "give.example.org",
+      host,
       "content-type": "application/json",
       "x-forwarded-for": "198.51.100.4",
     },
@@ -139,7 +142,12 @@ const CASES: Case[] = [
     code: "sign_in_required",
     status: 401,
     words: CHECKOUT_WORDS.signInRequired,
-    body: { mode: "signed_in", contact: { email: "gail@example.test" } },
+    body: {
+      mode: "signed_in",
+      surface: "donor_account",
+      contact: { email: "gail@example.test" },
+    },
+    host: "give.asymmetric.al",
   },
   {
     code: "target_not_found",
@@ -217,7 +225,7 @@ const CASES: Case[] = [
 describe("AL-2681 PR 2b: each answer of the mounted intake reads its agreed words, and nothing is charged", () => {
   it.each(CASES.map((c) => [c.code, c] as const))("%s", async (_code, c) => {
     const { handler, sendFirst, clientSecret } = mount(c);
-    const response = await handler(request(c.body));
+    const response = await handler(request(c.body, c.host));
     const body = (await response.json()) as Omit<IntakeRefusal, "status">;
     expect(response.status).toBe(c.status);
     expect(intakeRefusalWords({ status: response.status, ...body })).toBe(
