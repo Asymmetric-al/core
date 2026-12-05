@@ -1,6 +1,5 @@
 import { randomBytes } from "node:crypto";
 
-import type pg from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import {
@@ -20,6 +19,8 @@ import {
 } from "../../../../packages/api/src/domains/ports";
 import { verifyDomainProbe } from "../../../../packages/auth/domain-probe";
 import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2675/harness";
+
+import type pg from "pg";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
