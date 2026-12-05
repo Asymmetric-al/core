@@ -140,11 +140,7 @@ async function throughProxy(
   }
   expect(forwarded.get("x-asym-name-tenant")).toBe("core");
   expect(forwarded.get("x-asym-name-generation")).toBeNull();
-  const handler = route[method] as unknown as (
-    request: Request,
-    args: unknown,
-  ) => Promise<Response>;
-  return handler(
+  return route[method](
     new Request(url, {
       method,
       headers: forwarded,

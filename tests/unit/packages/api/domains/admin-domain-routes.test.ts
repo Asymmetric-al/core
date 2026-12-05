@@ -23,7 +23,10 @@ const h = vi.hoisted(() => ({
   auditLog: vi.fn(),
   workerClaim: vi.fn(),
   workerRecordCheck: vi.fn(),
+  workerIssueStart: vi.fn(),
 }));
+
+const ISSUED_START = "2026-12-02T00:00:00.654321+00:00";
 
 vi.mock("@asym/auth/staff-session", () => ({
   readStaffSession: async () => ({
@@ -58,6 +61,7 @@ vi.mock(
 vi.mock("../../../../../packages/api/src/identity/domains", () => ({
   claimVerifiedDomain: h.workerClaim,
   recordDomainCheck: h.workerRecordCheck,
+  issueDomainCheckStart: h.workerIssueStart,
 }));
 
 import { createAdminDomainRouteHandlers } from "../../../../../packages/api/src/domains/admin-routes";
@@ -139,6 +143,8 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
     h.auth.mockResolvedValue(makeAuth(true));
     h.workerClaim.mockReset();
     h.workerRecordCheck.mockReset();
+    h.workerIssueStart.mockReset();
+    h.workerIssueStart.mockResolvedValue(ISSUED_START);
     h.captureError.mockReset();
 
     dnsResolveTxt = vi.fn(async () => []);
@@ -922,7 +928,7 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
         evidence: Record<string, unknown>;
       }>;
     };
-    expect(Number.isNaN(Date.parse(checkArg.observedAt))).toBe(false);
+    expect(checkArg.observedAt).toBe(ISSUED_START);
     const routingObs = checkArg.observations.find(
       (obs) => obs.proofStep === "routing",
     );
@@ -1170,7 +1176,7 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
     expect(h.workerRecordCheck).toHaveBeenLastCalledWith(
       expect.objectContaining({
         generation: 55,
-        observedAt: expect.any(String),
+        observedAt: ISSUED_START,
         observations: [
           expect.objectContaining({
             proofStep: "routing",
@@ -1426,7 +1432,7 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
       expect(res.status).toBe(200);
       expect(seenIssuedAt).toEqual([Math.floor((began + 45_000) / 1000)]);
       expect(h.workerRecordCheck.mock.calls[0]![0].observedAt).toBe(
-        new Date(began).toISOString(),
+        ISSUED_START,
       );
     } finally {
       nowSpy.mockRestore();
