@@ -84,9 +84,12 @@ own password.
    app-only revert: they keep their signatures, read and write `hits` as
    before, and its take refuses on both counts. In a window in which no
    attempt of this build is in flight, every answer of those calls is the one
-   it gave before; while both builds serve, an attempt of this build in
-   flight counts against the older take and survives the older clears, and
-   the older build's attempts count as refused from the start.
+   it gave before. Before the deploy no attempt of this build exists. While
+   both builds serve (the deploy's switch), and right after an app-only revert
+   in the middle of a window, an attempt this build left in flight counts
+   against the older take and survives the older clears until that window
+   ends: stricter for at most fifteen minutes, never looser. The older build's
+   attempts count as refused from the start.
 
    **A lever that stays until N6.** A stranger who knows an account's address
    can keep its password sign-in refused for as long as they keep at it: ten
