@@ -28,6 +28,7 @@ vi.mock("../../../../packages/api/src/email/crypto", () => ({
   decryptResendApiKey: decryptResendApiKeyMock,
 }));
 
+import { strictTableClient } from "../../../../packages/api/tests/fixtures/strict-table-client";
 import { mailRpc } from "./email/mail-gateway-emulation";
 import {
   sendStagedGiftReceipt,
@@ -68,6 +69,7 @@ const cleanDonor = {
  * and the gate's consent lookup (`.limit().maybeSingle()`) from one row.
  */
 function buildAdmin(options?: {
+  corrections?: Array<Record<string, unknown>>;
   donor?: Record<string, unknown> | null;
   suppressions?: Array<{ suppression_type: string }>;
 }) {
@@ -135,11 +137,9 @@ function buildAdmin(options?: {
       return chain;
     }
     if (table === "contribution_adjustments") {
-      const chain: Record<string, unknown> = {};
-      chain.select = vi.fn(() => chain);
-      chain.eq = vi.fn(() => chain);
-      chain.order = vi.fn(() => settle({ data: [], error: null }));
-      return chain;
+      return strictTableClient({
+        contribution_adjustments: options?.corrections ?? [],
+      }).from(table);
     }
     throw new Error(`Unexpected table: ${table}`);
   });
@@ -292,6 +292,43 @@ describe("sendStagedGiftReceipt consent gate", () => {
       receipt_send_log_id: "mail-1",
     });
     expect(result).toEqual({ sendLogId: "mail-1", status: "sent" });
+  });
+
+  it("uses the greater correction id for tied receipt amounts", async () => {
+    loadStagedGiftByIdMock.mockResolvedValue(gift);
+    readTenantEmailSettingsMock.mockResolvedValue(connectedSettings);
+    sendEmailMock.mockResolvedValue({ success: true, messageId: "msg-1" });
+    const row = {
+      tenant_id: gift.tenantId,
+      donation_id: gift.donationId,
+      status: "applied",
+      created_at: "2020-06-01T00:00:00.000001Z",
+    };
+    const admin = buildAdmin({
+      corrections: [
+        { ...row, id: "b", effective_values: { amountCents: 4200 } },
+        { ...row, id: "a", effective_values: { amountCents: 2100 } },
+        {
+          ...row,
+          id: "c",
+          tenant_id: "other",
+          effective_values: { amountCents: 9900 },
+        },
+      ],
+    });
+
+    await sendStagedGiftReceipt({
+      supabaseAdmin: admin.client,
+      tenantId: gift.tenantId,
+      stagedGiftId: gift.id,
+    });
+
+    expect(sendEmailMock).toHaveBeenCalledWith(
+      "re_decrypted",
+      expect.objectContaining({
+        text: expect.stringContaining("$42.00"),
+      }),
+    );
   });
 
   it("W8-R42 (item 1): a record left pending is decided afresh when it is taken up: a do-not-contact set since makes no call, and the record and the gift read suppressed", async () => {

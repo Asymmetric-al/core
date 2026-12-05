@@ -81,23 +81,41 @@ export function mapContributionAdjustmentRow(
   };
 }
 
+function creationTime(createdAt: string) {
+  const fraction = /\.\d+/.exec(createdAt)?.[0] ?? "";
+  const wholeSecond = Date.parse(createdAt.replace(fraction, ""));
+  if (Number.isNaN(wholeSecond)) {
+    return { wholeSecond: -Infinity, fraction: 0 };
+  }
+  return { wholeSecond, fraction: Number(fraction) };
+}
+
 export function deriveEffectiveContribution(input: {
   original: OriginalContributionValues;
   adjustments: ContributionAdjustmentRecord[];
 }): EffectiveContributionResult {
   const applied = input.adjustments
     .filter((adjustment) => adjustment.status === "applied")
+    .map((adjustment) => ({
+      adjustment,
+      time: creationTime(adjustment.createdAt),
+    }))
     .sort(
       (left, right) =>
-        new Date(left.createdAt).getTime() -
-        new Date(right.createdAt).getTime(),
+        left.time.wholeSecond - right.time.wholeSecond ||
+        left.time.fraction - right.time.fraction ||
+        (left.adjustment.id < right.adjustment.id
+          ? -1
+          : left.adjustment.id > right.adjustment.id
+            ? 1
+            : 0),
     );
 
   const effective: OriginalContributionValues = { ...input.original };
   let effectiveDesignationLines: EffectiveContributionResult["effectiveDesignationLines"] =
     null;
 
-  for (const adjustment of applied) {
+  for (const { adjustment } of applied) {
     const values = adjustment.effectiveValues;
     if (values.amountCents !== undefined) {
       effective.amountCents = values.amountCents;

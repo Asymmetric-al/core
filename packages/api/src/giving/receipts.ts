@@ -345,7 +345,7 @@ async function loadReceiptGift(input: {
   const gift = await loadStagedGiftById(input);
   const { data, error } = await input.supabaseAdmin
     .from("contribution_adjustments")
-    .select("status, effective_values, created_at")
+    .select("id, status, effective_values, created_at")
     .eq("tenant_id", gift.tenantId)
     .eq("donation_id", gift.donationId)
     .eq("status", "applied")
