@@ -20,12 +20,33 @@ export const EMAIL_INBOUND_PROCESS_EVENT =
 const SENSITIVE_CONTEXT_KEY_PATTERN =
   /body|html|secret|token|password|credential|signature|attachment|payload|raw|bank|iban|routing.?number|account.?number|card|ssn|document/i;
 
-const SIGNED_URL_KEY_PATTERN =
-  /(?:^|[^a-z])(?:pre[^a-z0-9]?signed|(?:signed|sas)[^a-z0-9]?(?:url|uri|link|href)s?(?![a-z]))/;
+const CONTEXT_KEY_WORD_PATTERN =
+  /[A-Z]+s(?![a-z])|[A-Z]+(?![a-z])|[A-Z]?[a-z]+|[0-9]+/g;
+const SIGNING_WORDS = new Set(["signed", "sas"]);
+const LOCATOR_WORD_PATTERN = /^(?:url|uri|link|href)s?$/;
+const SIGNED_LOCATOR_WORD_PATTERN = /^(?:signed|sas)(?:url|uri|link|href)s?$/;
+const SIGNING_VERB_WORDS = new Set(["sign", "signed", "signing"]);
+
+function contextKeyWords(key: string): string[] {
+  return (key.match(CONTEXT_KEY_WORD_PATTERN) ?? []).map((word) =>
+    word.toLowerCase(),
+  );
+}
 
 function namesSignedUrl(key: string): boolean {
-  return SIGNED_URL_KEY_PATTERN.test(
-    key.replace(/([a-z0-9])([A-Z])/g, "$1_$2").toLowerCase(),
+  const words = contextKeyWords(key);
+
+  const presigned = words.some(
+    (word, index) =>
+      word.startsWith("presign") ||
+      (word === "pre" && SIGNING_VERB_WORDS.has(words[index + 1] ?? "")),
+  );
+
+  return (
+    presigned ||
+    words.some((word) => SIGNED_LOCATOR_WORD_PATTERN.test(word)) ||
+    (words.some((word) => SIGNING_WORDS.has(word)) &&
+      words.some((word) => LOCATOR_WORD_PATTERN.test(word)))
   );
 }
 

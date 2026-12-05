@@ -64,6 +64,7 @@ const payloads = [
   "signedAttachment",
   "signedUrl",
   "presignedLink",
+  "signedDownloadUrl",
   "paymentInternals",
   "fullRecordArray",
 ] as const;
@@ -152,19 +153,21 @@ const requestFields = {
   payload: fc.constantFrom(...payloads),
   variant: fc.integer({ min: 0, max: 2 }),
 } as const;
+const faults = fc.constantFrom<NonNullable<Request["fault"]>>(
+  "insert",
+  "read",
+  "update",
+  "reread",
+);
+const rivals = fc.record({
+  refusals: fc.integer({ min: 1, max: 4 }),
+  parks: fc.boolean(),
+});
 const requests: fc.Arbitrary<Request> = fc.oneof(
   fc.record(requestFields),
-  fc.record({
-    ...requestFields,
-    fault: fc.constantFrom("insert", "read", "update", "reread"),
-  }),
-  fc.record({
-    ...requestFields,
-    rival: fc.record({
-      refusals: fc.integer({ min: 1, max: 4 }),
-      parks: fc.boolean(),
-    }),
-  }),
+  fc.record({ ...requestFields, fault: faults }),
+  fc.record({ ...requestFields, rival: rivals }),
+  fc.record({ ...requestFields, fault: faults, rival: rivals }),
 );
 const scans: fc.Arbitrary<Scan> = fc.record({
   when: fc.constantFrom("current", "due"),
@@ -281,6 +284,11 @@ const dispatchHistories = {
         { ...request(0, 1), fault: "read" },
         { ...request(1, 0), fault: "update" },
         scan(1),
+        {
+          ...request(1, 2, "refuse"),
+          fault: "reread",
+          rival: { refusals: 1, parks: false },
+        },
         { ...request(0, 1, "refuse"), fault: "reread" },
         { ...request(0, 1), fault: "reread" },
         ...base.slice(0, 2),
@@ -321,6 +329,7 @@ function requestInput(command: Request): FixtureInput {
       break;
     case "signedUrl":
     case "presignedLink":
+    case "signedDownloadUrl":
       context = {
         [payload]: "https://example.invalid/file?X-Amz-Signature=" + marker,
       };
@@ -1675,7 +1684,7 @@ oracleProperty({
       ENVELOPE + '"the rejection is observable in tests and error reporting"',
     ].join("\n"),
     limits:
-      "The validator observes key families, size and structure: the meaning of an opaque scalar under a neutral key (including a signed URL, a secret, payment detail, email body, rendered text or encoded bytes) is indistinguishable from routing text; #2998 asks whether values are inspected. A signed URL under a key that names one is generated and must be rejected. A small flat full record or CRM projection with neutral scalar keys has no record-type discriminator here. Already-delivered duplicates can suppress the rejection diagnostic (#3001). Storage and future dispatch of sanitized intent are undecided (#2999)." +
+      "The validator observes key families, size and structure: the meaning of an opaque scalar under a neutral key (including a signed URL, a secret, payment detail, email body, rendered text or encoded bytes) is indistinguishable from routing text; #2998 asks whether values are inspected. A key that names a signed URL is generated in three spellings (signedUrl, presignedLink and signedDownloadUrl) and must be rejected. Which further spellings name one is the validator's own rule, held by its example tests. A small flat full record or CRM projection with neutral scalar keys has no record-type discriminator here. Already-delivered duplicates can suppress the rejection diagnostic (#3001). Storage and future dispatch of sanitized intent are undecided (#2999)." +
       SIMULATION,
   },
   owns: [

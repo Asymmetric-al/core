@@ -926,15 +926,37 @@
       "reference": "openspec/specs/workflow-orchestration/spec.md § Durable Work Uses Product Claims And A Shared Dispatch Ledger"
     },
     {
-      "key": "src/workflows/ledger.ts#recordDispatchOutcome:binary-swap:for ( let write = 1 ; write <= OUTCOME_WRITE_ATTEMPTS ; write += 1 ) { const attempts = basis . dispatchAttempts + 1 ; const patch = result . dispatched ? { status : \"dispatched\" as const , dispatch_attempts : attempts , event_ids : result . eventIds , dispatched_at : now . toISOString ( ) , last_error_code : null , last_error_message : null , } : { status : \"failed\" as const , dispatch_attempts : attempts , last_error_code : \"workflow_dispatch_failed\" , last_error_message : result . error , next_attempt_at : new Date ( now . getTime ( ) + RETRY_BACKOFF_MS * attempts , ) . toISOString ( ) , } ; const updated = await client . from ( LEDGER_TABLE ) . update ( patch ) . eq ( \"id\" , request . id ) . eq ( \"dispatch_attempts\" , basis . dispatchAttempts ) . in ( \"status\" , recordable ) . select ( ) . maybeSingle ( ) ; if ( updated . error ) { throw new Error ( `workflow_dispatch_request_update_failed: ${ updated . error . message } `,\n      );\n    }\n\n    if (updated.data) {\n      return mapWorkflowDispatchRequestRow(\n        updated.data as WorkflowDispatchRequestRow,\n      );\n    }\n\n    // Another concurrent handoff already moved the row out of pending/failed\n    // (for example immediate dispatch vs recovery scan). Never downgrade\n    // dispatched to failed via last-writer-wins.\n    const existing = await client\n      .from(LEDGER_TABLE)\n      .select(\"*\")\n      .eq(\"id\", request.id)\n      .single();\n\n    if (existing.error || !existing.data) {\n      throw new Error(\n        ` workflow_dispatch_request_update_failed : $ { existing . error ?. message ?? \"missing row\" } `,\n      );\n    }\n\n    const current = mapWorkflowDispatchRequestRow(\n      existing.data as WorkflowDispatchRequestRow,\n    );\n\n    if (current.dispatchAttempts === basis.dispatchAttempts) {\n      return current;\n    }\n\n    basis = current;\n  }",
+      "key": "src/workflows/ledger.ts#recordDispatchOutcome:binary-swap:const countGuarded = attempt <= OUTCOME_WRITE_ATTEMPTS ;",
       "operator": "binary-swap",
       "original": "<=",
       "replacement": "<",
       "outcome": "not-infected",
       "law": "workflow.ledger.records-acceptance",
       "class": "allowed-alternative",
-      "reason": "No accepted text sets how many times an outcome write is retried while the attempt count keeps changing. Four writes and five both record every outcome the simulated second writer leaves. An example test pins five.",
-      "reference": "openspec/specs/workflow-orchestration/spec.md § Durable Work Uses Product Claims And A Shared Dispatch Ledger; packages/api/tests/unit/workflow-ledger.test.ts"
+      "reason": "No accepted text sets how many times an outcome write is guarded on the attempt count while that count keeps changing. Four guarded writes and five both record every outcome the simulated second writer leaves. Example tests pin five.",
+      "reference": "openspec/specs/workflow-orchestration/spec.md § Durable Work Uses Product Claims And A Shared Dispatch Ledger; packages/api/tests/unit/workflow-ledger.test.ts; tests/unit/packages/api/workflows/dispatch-ledger.test.ts"
+    },
+    {
+      "key": "src/workflows/ledger.ts#recordDispatchOutcome:if-false:if ( ! countGuarded && ! result . dispatched ) { throw new Error ( \"workflow_dispatch_request_update_failed: the attempt count changed under every write\" , ) ; }",
+      "operator": "if-false",
+      "original": "!countGuarded && !result.dispatched",
+      "replacement": "false",
+      "outcome": "branch-never-taken",
+      "law": "workflow.ledger.records-acceptance",
+      "class": "outside-limits",
+      "reason": "Only a refused send whose row's attempt count moves under five successive outcome writes reaches this branch. The table simulates one move, during the send. An example test on the same table moves the count five times and requires the error.",
+      "reference": "workflow.ledger.records-acceptance limits (one simulated second writer); tests/unit/packages/api/workflows/dispatch-ledger.test.ts, the refused send whose count moved under five writes."
+    },
+    {
+      "key": "src/workflows/ledger.ts#recordDispatchOutcome:drop-not:if ( ! countGuarded && ! result . dispatched ) { throw new Error ( \"workflow_dispatch_request_update_failed: the attempt count changed under every write\" , ) ; }~2",
+      "operator": "drop-not",
+      "original": "!",
+      "replacement": "",
+      "outcome": "unreached",
+      "law": "workflow.ledger.records-acceptance",
+      "class": "outside-limits",
+      "reason": "This operand is read only after five outcome writes missed on the attempt count. The table simulates one move, during the send. Example tests on the same table move the count five times, for an accepted send and for a refused one.",
+      "reference": "workflow.ledger.records-acceptance limits (one simulated second writer); tests/unit/packages/api/workflows/dispatch-ledger.test.ts, the two examples whose count moved under five writes."
     }
   ]
 }

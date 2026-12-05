@@ -112,6 +112,34 @@ function heldSend() {
   return { dispatcher, started, answer };
 }
 
+function refusingUnder(
+  table: WorkflowLedgerTable,
+  writes: number[],
+  underLastWrite?: () => void,
+) {
+  const inner = table.client() as unknown as {
+    from(name: string): { update(patch: unknown): unknown };
+  };
+  let write = 0;
+  const from = (name: string) => {
+    const queries = inner.from(name);
+    return new Proxy(queries, {
+      get(target, property, receiver) {
+        if (property !== "update")
+          return Reflect.get(target, property, receiver);
+        return (patch: unknown) => {
+          write += 1;
+          if (writes.includes(write))
+            table.refusedElsewhere(table.rows[0]!.id, 1, false);
+          if (write === Math.max(...writes) + 1) underLastWrite?.();
+          return target.update(patch);
+        };
+      },
+    });
+  };
+  return { from } as never;
+}
+
 interface LedgerClientMockOptions {
   upsertData?: WorkflowDispatchRequestRow | null;
   existingData?: WorkflowDispatchRequestRow | null;
@@ -196,6 +224,21 @@ describe("workflow event envelope context safety (#288)", () => {
       "presignedLink",
       "pre_signed_download",
       "sasUrl",
+      "signedDownloadUrl",
+      "signedReceiptUrl",
+      "signedS3Url",
+      "signedGetUrl",
+      "signedRequestUrl",
+      "signed_download_url",
+      "signed__url",
+      "signedURLForReceipt",
+      "signedURLValue",
+      "signedURLs",
+      "urlSigned",
+      "presignUrl",
+      "presign_url",
+      "sasDownloadUrl",
+      "SAS_URL",
     ]) {
       const parsed = workflowEventEnvelopeSchema.safeParse({
         ...baseEnvelope(),
@@ -218,6 +261,12 @@ describe("workflow event envelope context safety (#288)", () => {
     "preAssignedTeam",
     "kansasUrl",
     "signedLinkage",
+    "signedAt",
+    "signedByUserId",
+    "signedAgreementId",
+    "designedDownloadUrl",
+    "assignedReviewerLink",
+    "preSignalCheck",
   ])(
     "accepts %s, which resembles the signed-URL family and names no signed URL",
     (key) => {
@@ -554,37 +603,156 @@ describe("workflow dispatch ledger (#288)", () => {
     });
   });
 
-  it("stops with an error, and sends nothing again, when the attempt count keeps moving under the receipt write", async () => {
-    let attempts = 0;
-    const single = vi.fn(async () => ({
-      data: ledgerRow({ status: "failed", dispatch_attempts: (attempts += 1) }),
-      error: null,
-    }));
-    const updateChain: Record<string, unknown> = {
-      select: vi.fn().mockReturnValue({
-        maybeSingle: vi.fn().mockResolvedValue({ data: null, error: null }),
-      }),
-    };
-    updateChain.eq = vi.fn().mockReturnValue(updateChain);
-    updateChain.in = vi.fn().mockReturnValue(updateChain);
-    const update = vi.fn().mockReturnValue(updateChain);
-    const from = vi.fn().mockReturnValue({
-      update,
-      select: vi.fn().mockReturnValue({
-        eq: vi.fn().mockReturnValue({ single }),
-      }),
-    });
-    const dispatcher = vi.fn(async () => ACCEPTED);
+  it.each([
+    ["accepted", ACCEPTED],
+    ["refused", REFUSED],
+  ])(
+    "keeps another sender's delivery when its own send in flight is then %s",
+    async (_own, answer) => {
+      const { table, client } = ledgerTable();
+      const inFlight = heldSend();
+      const first = requestWorkflowDispatch(
+        { client, dispatcher: inFlight.dispatcher },
+        DISPATCH_INPUT,
+      );
+      await inFlight.started;
+      const other = await requestWorkflowDispatch(
+        {
+          client,
+          dispatcher: async () => ({
+            dispatched: true,
+            eventIds: ["evt-other"],
+            error: null,
+          }),
+        },
+        DISPATCH_INPUT,
+      );
+      expect(other.outcome).toBe("dispatched");
 
-    await expect(
-      dispatchLedgerRequest(
-        { client: { from } as never, dispatcher },
-        pendingRequest(),
-      ),
-    ).rejects.toThrow(/workflow_dispatch_request_update_failed/);
+      inFlight.answer(answer);
+      const result = await first;
+
+      expect(result.outcome).toBe("dispatched");
+      expect(result.error).toBeNull();
+      expect(result.request.eventIds).toEqual(["evt-other"]);
+      expect(table.rows).toHaveLength(1);
+      expect(table.rows[0]).toMatchObject({
+        status: "dispatched",
+        dispatch_attempts: 1,
+        event_ids: ["evt-other"],
+      });
+      const scanSender = vi.fn();
+      await runDispatchRecoveryScan(
+        { client, dispatcher: scanSender },
+        { now: LONG_AFTER },
+      );
+      expect(scanSender).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    ["accepted", ACCEPTED, "dispatched"],
+    ["refused", REFUSED, "failed"],
+  ])(
+    "counts every refusal when the row moves again under the second and the third write of a send that was %s",
+    async (_own, answer, status) => {
+      const { table } = ledgerTable();
+      const client = refusingUnder(table, [2, 3]);
+      const dispatcher = vi.fn(async () => {
+        table.refusedElsewhere(table.rows[0]!.id, 1, false);
+        return answer;
+      });
+
+      const result = await requestWorkflowDispatch(
+        { client, dispatcher },
+        DISPATCH_INPUT,
+      );
+
+      expect(dispatcher).toHaveBeenCalledTimes(1);
+      expect(result.outcome).toBe(status);
+      expect(result.request.dispatchAttempts).toBe(4);
+      expect(table.rows[0]).toMatchObject({
+        status,
+        dispatch_attempts: 4,
+      });
+    },
+  );
+
+  it("records an accepted send without the count guard after the attempt count moved under five writes", async () => {
+    const { table } = ledgerTable();
+    const client = refusingUnder(table, [2, 3, 4, 5]);
+    const dispatcher = vi.fn(async () => {
+      table.refusedElsewhere(table.rows[0]!.id, 1, false);
+      return ACCEPTED;
+    });
+
+    const result = await requestWorkflowDispatch(
+      { client, dispatcher },
+      DISPATCH_INPUT,
+    );
 
     expect(dispatcher).toHaveBeenCalledTimes(1);
-    expect(update).toHaveBeenCalledTimes(5);
+    expect(result.outcome).toBe("dispatched");
+    expect(table.rows[0]).toMatchObject({
+      status: "dispatched",
+      dispatch_attempts: 6,
+      event_ids: ["evt-late"],
+    });
+    const scanSender = vi.fn();
+    await runDispatchRecoveryScan(
+      { client: table.client(), dispatcher: scanSender },
+      { now: LONG_AFTER },
+    );
+    expect(scanSender).not.toHaveBeenCalled();
+  });
+
+  it("stops with an error, and sends nothing again, when the attempt count moved under five writes of a refused send", async () => {
+    const { table } = ledgerTable();
+    const client = refusingUnder(table, [2, 3, 4, 5]);
+    const dispatcher = vi.fn(async () => {
+      table.refusedElsewhere(table.rows[0]!.id, 1, false);
+      return REFUSED;
+    });
+
+    await expect(
+      requestWorkflowDispatch({ client, dispatcher }, DISPATCH_INPUT),
+    ).rejects.toThrow(
+      "workflow_dispatch_request_update_failed: the attempt count changed under every write",
+    );
+
+    expect(dispatcher).toHaveBeenCalledTimes(1);
+    expect(table.rows[0]).toMatchObject({
+      status: "failed",
+      dispatch_attempts: 5,
+    });
+  });
+
+  it("keeps a delivery another sender recorded under the last write of an accepted send", async () => {
+    const { table } = ledgerTable();
+    const client = refusingUnder(table, [2, 3, 4, 5], () => {
+      Object.assign(table.rows[0]!, {
+        status: "dispatched",
+        event_ids: ["evt-other"],
+        dispatched_at: table.now,
+      });
+    });
+    const dispatcher = vi.fn(async () => {
+      table.refusedElsewhere(table.rows[0]!.id, 1, false);
+      return ACCEPTED;
+    });
+
+    const result = await requestWorkflowDispatch(
+      { client, dispatcher },
+      DISPATCH_INPUT,
+    );
+
+    expect(dispatcher).toHaveBeenCalledTimes(1);
+    expect(result.outcome).toBe("dispatched");
+    expect(table.rows[0]).toMatchObject({
+      status: "dispatched",
+      dispatch_attempts: 5,
+      event_ids: ["evt-other"],
+    });
   });
 
   it("refuses dispatch when the envelope would carry sensitive context", async () => {

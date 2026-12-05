@@ -189,7 +189,15 @@ async function recordDispatchOutcome(
     : ["pending", "failed"];
   let basis = request;
 
-  for (let write = 1; write <= OUTCOME_WRITE_ATTEMPTS; write += 1) {
+  for (let attempt = 1; ; attempt += 1) {
+    const countGuarded = attempt <= OUTCOME_WRITE_ATTEMPTS;
+
+    if (!countGuarded && !result.dispatched) {
+      throw new Error(
+        "workflow_dispatch_request_update_failed: the attempt count changed under every write",
+      );
+    }
+
     const attempts = basis.dispatchAttempts + 1;
 
     const patch = result.dispatched
@@ -211,11 +219,12 @@ async function recordDispatchOutcome(
           ).toISOString(),
         };
 
-    const updated = await client
-      .from(LEDGER_TABLE)
-      .update(patch)
-      .eq("id", request.id)
-      .eq("dispatch_attempts", basis.dispatchAttempts)
+    const write = client.from(LEDGER_TABLE).update(patch).eq("id", request.id);
+    const updated = await (
+      countGuarded
+        ? write.eq("dispatch_attempts", basis.dispatchAttempts)
+        : write
+    )
       .in("status", recordable)
       .select()
       .maybeSingle();
@@ -251,16 +260,12 @@ async function recordDispatchOutcome(
       existing.data as WorkflowDispatchRequestRow,
     );
 
-    if (current.dispatchAttempts === basis.dispatchAttempts) {
+    if (!countGuarded || current.dispatchAttempts === basis.dispatchAttempts) {
       return current;
     }
 
     basis = current;
   }
-
-  throw new Error(
-    "workflow_dispatch_request_update_failed: the attempt count changed under every write",
-  );
 }
 
 export type WorkflowDispatchOutcome =
