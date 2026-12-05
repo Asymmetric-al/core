@@ -213,10 +213,15 @@ const normalizePostedBody = (body) =>
 
 const quoted = (names) => names.map((s) => `'${s}'`).join(", ");
 const CALL_GAP = `(\\s|/\\*.*\\*/|--[^\\n]*\\n)*`;
+const CALL_BODY = `(rp.prosrc || coalesce(pg_get_function_sqlbody(rp.oid), ''))`;
+const PLAIN_NAME = `'^[a-z_][a-z0-9_]*$'`;
 const CALL_MATCH = `qn.nspname not in ('pg_catalog', 'information_schema')
         and qn.nspname not like 'pg\\_%'
-        and (rp.prosrc || coalesce(pg_get_function_sqlbody(rp.oid), ''))
-            ~* ('(^|[^a-z0-9_$."])"?' || qn.nspname || '"?${CALL_GAP}\\.${CALL_GAP}"?' || q.proname || '"?${CALL_GAP}\\(')`;
+        and case when q.proname ~ ${PLAIN_NAME} and qn.nspname ~ ${PLAIN_NAME}
+                      and ${CALL_BODY} !~* q.proname
+                 then false
+                 else ${CALL_BODY}
+                      ~* ('(^|[^a-z0-9_$."])"?' || qn.nspname || '"?${CALL_GAP}\\.${CALL_GAP}"?' || q.proname || '"?${CALL_GAP}\\(') end`;
 const PARENT_SCOPED_SQL = `with recursive scoped(oid) as (
       select fk.conrelid
         from pg_constraint fk

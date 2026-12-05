@@ -403,6 +403,14 @@ Two permanent, blocking checks from #2253 (slice 4 of #505) keep the tenant post
 
 The runner sends the query in one psql statement: the marker line, `set local jit = off;`, then the query unchanged (AL-2675). The query's estimated cost passes every JIT threshold. On a migrated database, Postgres 17 then spent about 12 of its 15 seconds compiling some 1,300 expressions before it read a catalog of a few thousand rows. `set local` lasts only for that statement's transaction: psql's implicit transaction when the statement runs alone, or the caller's open transaction, as in the real-database tests. So no pooled connection keeps it. The answer is the same byte for byte with JIT on or off. Code that sends `TENANT_RLS_CATALOG_SQL` by itself, such as the real-database tests that query it through node-postgres, still plans it with JIT.
 
+Two recursions follow qualified calls: `policy_fn_reach` and the tenant helpers' `reach`. Each matches a reached function's body against a pattern built for every candidate function. A pair is answered `false` before its pattern is built when three things hold:
+
+- the schema name is a plain identifier (`^[a-z_][a-z0-9_]*$`);
+- so is the function name;
+- the body does not contain the function's name, under the same regex engine and flags.
+
+The full pattern then cannot match. Its only alternations sit inside groups, so every match contains the function's name. Names that are not plain go through the full pattern as before.
+
 It fails with a stable code when:
 
 - a tenant table has RLS off (`RLS_DISABLED`) or not forced (`FORCE_MISSING`);
