@@ -79,8 +79,10 @@
 -- it queue behind live traffic.
 --
 -- Recovery. A run lost between its COMMIT and its ledger row stops on the next
--- run at CREATE FUNCTION tenant_guard.claim_eve_notification_record (42723,
--- function already exists), rolling back and changing nothing. This file has
+-- run at its first DROP FUNCTION,
+-- public.claim_due_eve_notification_records(uuid, timestamptz, integer,
+-- integer) (42883, function does not exist), rolling back and changing
+-- nothing. This file has
 -- committed when this read-only check is true (false, never an error, before
 -- it has):
 --   SELECT to_regprocedure('public.due_eve_notification_records(integer)') IS NOT NULL
@@ -99,10 +101,12 @@
 --   DROP FUNCTION public.complete_eve_notification_attempt(uuid, uuid, text, text, text, text, integer);
 --   DROP FUNCTION public.defer_eve_notification_attempt(uuid, uuid, integer, text);
 --   DROP FUNCTION public.expire_eve_notification_record(uuid);
+--   SET LOCAL ROLE tenant_guard;
 --   DROP FUNCTION tenant_guard.claim_eve_notification_record(uuid, uuid, integer);
 --   DROP FUNCTION tenant_guard.complete_eve_notification_attempt(uuid, uuid, uuid, text, text, text, text, integer);
 --   DROP FUNCTION tenant_guard.defer_eve_notification_attempt(uuid, uuid, uuid, integer, text);
 --   DROP FUNCTION tenant_guard.expire_eve_notification_record(uuid, uuid);
+--   RESET ROLE;
 --   DROP POLICY tenant_guard_isolation ON public.eve_notification_records;
 --   DROP POLICY tenant_guard_isolation ON public.eve_notification_attempts;
 --   DROP POLICY tenant_guard_isolation ON public.eve_notification_channel_configs;
@@ -120,8 +124,8 @@
 --     REVOKE and GRANT;
 --   COMMIT;
 --   SELECT pg_notify('pgrst', 'reload schema');
---   On a hosted database, where postgres is not a superuser, drop the four
---   tenant_guard functions under SET LOCAL ROLE tenant_guard. After the Down,
+--   The four tenant_guard functions are dropped as their owner, tenant_guard,
+--   because on a hosted database postgres is not a superuser. After the Down,
 --   the five tables return to docs/security/rls-deny-by-default-exceptions.json.
 
 BEGIN;

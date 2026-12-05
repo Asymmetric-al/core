@@ -37,9 +37,35 @@ disabled and paused, and Eve's global release switch remains authoritative.
   reason `discord_channel_of_another_organization`, which names no content,
   is audited in that organization, and is not listed again. Email is served
   for every organization with its own sender and recipients.
+- Organizations take turns. The due list and the expired list take every
+  organization's oldest record first, then each one's second, and so on, so
+  one organization's backlog cannot hold up another's records. The hourly
+  budget of 120 deliveries (`operator-notifications`) is one for the whole
+  platform, and it is now shared in that same turn.
+- Every time in the lane is the database's. Listing, claiming, the delivery
+  deadline and the next attempt are all decided on the database's clock. A
+  claim answers the seconds left to the record's delivery deadline; the
+  worker measures the rest on its own monotonic clock and does not send a
+  record whose time is used up. A retry or a deferral is a delay of whole
+  seconds, from one second to one day, that the database adds to its own
+  clock. A worker whose wall clock is wrong sends the same records at the
+  same times.
 - The retention run removes expired records one per call within a time
   budget, reports how many it listed, expired and left, and writes one
   `records.expired` lifecycle row per record in the record's organization.
+  An expiry takes the lock a category hold takes, waiting at most two
+  seconds, so a hold and an expiry cannot cross. It never waits on a record
+  another transaction holds: that record is answered busy, left as it was,
+  and listed again by the next run.
+
+## Before the release
+
+The release turns the sweep from one organization to all of them. Before it,
+check which organizations already have a channel enabled and not paused
+(`eve_notification_channel_configs` with `enabled` true and `paused` false).
+Each of them starts to receive deliveries from its own due records, and only
+the organization that `EVE_GITHUB_TENANT_ID` names can use Discord. Pause any
+channel that should stay quiet until its organization is ready.
 
 ## Rollback
 
