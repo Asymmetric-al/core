@@ -267,6 +267,38 @@ describeLinux.each(installCases)(
       });
     });
 
+    it("says so and exits with the first attempt's status when a failed refresh leaves no step budget for the package repair", () => {
+      const result = aptFixture().run({
+        script,
+        updateStatuses: [0, 100, 100],
+        installStatuses: [101, 0],
+        interruptDpkgOnFirstInstall: true,
+        unpackFailureOutput: true,
+        timeoutAdvances: [5, 5, 5, 200, 250],
+        sleepAdvancesClock: true,
+      });
+
+      expect({
+        status: result.status,
+        reportsRefresh: result.stderr.includes(
+          "apt index refresh failed (exit 100)",
+        ),
+        mentionsBudget: result.stderr.includes(
+          "step time budget (480s) exhausted",
+        ),
+        ranAptFixBroken: result.calls.includes("apt-get install -f -y"),
+        installCount: result.calls.filter((call) =>
+          call.startsWith(`apt-get install -y ${packages}`),
+        ).length,
+      }).toEqual({
+        status: 101,
+        reportsRefresh: true,
+        mentionsBudget: true,
+        ranAptFixBroken: false,
+        installCount: 1,
+      });
+    });
+
     it("does not install packages after metadata preparation fails twice", () => {
       const result = aptFixture().run({ script, updateStatuses: [124, 124] });
 
