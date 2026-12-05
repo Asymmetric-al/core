@@ -510,6 +510,8 @@ export function DomainOnboardingSection({
                 return (
                   <div
                     key={attempt.id}
+                    role="group"
+                    aria-label={`Verification for ${attempt.host}`}
                     className="flex flex-col gap-3 rounded-lg border p-4"
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
