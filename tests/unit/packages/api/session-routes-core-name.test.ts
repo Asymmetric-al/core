@@ -73,6 +73,20 @@ const ROUTES: ReadonlyArray<readonly [string, string, () => Promise<Handler>]> =
         (await import("../../../../packages/api/src/auth/demo-account"))
           .POST as Handler,
     ],
+    [
+      "/api/auth/activity",
+      "GET",
+      async () =>
+        (await import("../../../../packages/api/src/auth/activity"))
+          .GET as Handler,
+    ],
+    [
+      "/api/auth/activity",
+      "POST",
+      async () =>
+        (await import("../../../../packages/api/src/auth/activity"))
+          .POST as Handler,
+    ],
   ];
 
 function requestOn(host: string, path: string, method: string, headers = {}) {
