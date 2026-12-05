@@ -158,10 +158,26 @@ export type StripeGet = (path: string, account?: string) => Promise<unknown>;
 
 const KEYED_BY_THE_ANSWER = "metadata";
 
-function fieldOf(at: readonly PropertyKey[]): string {
+function fieldOf(at: readonly PropertyKey[], whole: string): string {
   const cut = at.indexOf(KEYED_BY_THE_ANSWER);
   const kept = cut === -1 ? at : at.slice(0, cut + 1);
-  return kept.map(String).join(".") || "the whole answer";
+  return kept.map(String).join(".") || whole;
+}
+
+function parseShape<T>(
+  schema: z.ZodType<T>,
+  value: unknown,
+  what: string,
+  whole: string,
+): T {
+  const parsed = schema.safeParse(value);
+  if (parsed.success) return parsed.data;
+  const fields = new Set(
+    parsed.error.issues.map((issue) => fieldOf(issue.path, whole)),
+  );
+  throw new Error(
+    `${what} is not the shape the proof reads (${[...fields].join(", ")})`,
+  );
 }
 
 export function parseStripeAnswer<T>(
@@ -169,14 +185,27 @@ export function parseStripeAnswer<T>(
   answer: unknown,
   call: string,
 ): T {
-  const parsed = schema.safeParse(answer);
-  if (parsed.success) return parsed.data;
-  const fields = new Set(
-    parsed.error.issues.map((issue) => fieldOf(issue.path)),
+  return parseShape(
+    schema,
+    answer,
+    `Stripe's answer to ${call}`,
+    "the whole answer",
   );
-  throw new Error(
-    `Stripe's answer to ${call} is not the shape the proof reads (${[...fields].join(", ")})`,
-  );
+}
+
+export function readProofFile<T>(
+  file: string,
+  schema: z.ZodType<T>,
+  name: string,
+): T | null {
+  if (!existsSync(file)) return null;
+  let value: unknown;
+  try {
+    value = JSON.parse(readFileSync(file, "utf8"));
+  } catch {
+    throw new Error(`${name} is not JSON, so the proof cannot read it`);
+  }
+  return parseShape(schema, value, name, "the whole file");
 }
 
 const StripeErrorAnswer = z.object({ error: z.object({ code: z.string() }) });
@@ -864,38 +893,51 @@ export type CaseOutcome = {
 
 type ReportSpec = { title: string; statuses: string[] };
 
-function reportSpecs(report: unknown): ReportSpec[] {
+const ReportSpecFile = z.object({
+  title: z.string(),
+  tests: z.array(
+    z.object({
+      results: z.array(z.object({ status: z.string().optional() })),
+    }),
+  ),
+});
+
+const ReportSuiteFile = z.object({
+  specs: z.array(ReportSpecFile),
+  get suites(): z.ZodOptional<z.ZodArray<typeof ReportSuiteFile>> {
+    return z.array(ReportSuiteFile).optional();
+  },
+});
+
+const PlaywrightReportFile = z.object({ suites: z.array(ReportSuiteFile) });
+
+type PlaywrightReport = z.infer<typeof PlaywrightReportFile>;
+type ReportSuite = z.infer<typeof ReportSuiteFile>;
+
+function reportSpecs(report: PlaywrightReport): ReportSpec[] {
   const specs: ReportSpec[] = [];
-  const walk = (suite: unknown) => {
-    const node = suite as {
-      specs?: Array<{
-        title?: string;
-        tests?: Array<{ results?: Array<{ status?: string }> }>;
-      }>;
-      suites?: unknown[];
-    };
-    for (const spec of node.specs ?? [])
+  const walk = (suite: ReportSuite) => {
+    for (const spec of suite.specs)
       specs.push({
-        title: String(spec.title ?? ""),
-        statuses: (spec.tests ?? []).flatMap((test) =>
-          (test.results ?? []).map((result) => String(result.status)),
+        title: spec.title,
+        statuses: spec.tests.flatMap((test) =>
+          test.results.map((result) => result.status ?? "no status"),
         ),
       });
-    for (const child of node.suites ?? []) walk(child);
+    for (const child of suite.suites ?? []) walk(child);
   };
-  for (const suite of (report as { suites?: unknown[] }).suites ?? [])
-    walk(suite);
+  for (const suite of report.suites) walk(suite);
   return specs;
 }
 
 const namedBy = (title: string, name: string) =>
   title === name || title.startsWith(`${name} `);
 
-export function caseResults(report: unknown): {
+export function caseResults(report: PlaywrightReport | null): {
   cases: CaseOutcome[];
   problems: string[];
 } {
-  if (!report || typeof report !== "object")
+  if (!report)
     return {
       cases: LEVEL_2_CASES.map((name) => ({
         case: name,
@@ -935,45 +977,33 @@ export function caseResults(report: unknown): {
   return { cases, problems };
 }
 
-function readJson(file: string): unknown {
-  try {
-    return JSON.parse(readFileSync(file, "utf8"));
-  } catch {
-    return null;
-  }
-}
+const DbReadbackRowFile = z.object({
+  donation_id: z.string(),
+  tenant_id: z.string(),
+  status: z.string(),
+  amount: z.number(),
+  currency: z.string(),
+  provider_account_ref: z.string().nullable(),
+  livemode: z.boolean().nullable(),
+  stripe_payment_intent_id: z.string().nullable(),
+  paid_on: z.string().nullable(),
+});
 
-export type DbReadbackRow = {
-  donation_id: string;
-  tenant_id: string;
-  status: string;
-  amount: number;
-  currency: string;
-  provider_account_ref: string | null;
-  livemode: boolean | null;
-  stripe_payment_intent_id: string | null;
-  paid_on: string | null;
-};
+const DbReadbackFile = z.object({
+  tenants: z.object({ A: z.string(), B: z.string() }),
+  rows: z.array(DbReadbackRowFile),
+});
 
-export type DbReadback = {
-  tenants: { A: string; B: string };
-  rows: DbReadbackRow[];
-};
+export type DbReadbackRow = z.infer<typeof DbReadbackRowFile>;
 
-function readDbReadback(evidence: string): DbReadback | null {
-  const readback = readJson(path.join(evidence, "db-readback.json")) as {
-    tenants?: { A?: unknown; B?: unknown };
-    rows?: unknown;
-  } | null;
-  if (
-    !readback ||
-    typeof readback.tenants?.A !== "string" ||
-    typeof readback.tenants?.B !== "string" ||
-    !Array.isArray(readback.rows)
-  )
-    return null;
-  return readback as DbReadback;
-}
+export type DbReadback = z.infer<typeof DbReadbackFile>;
+
+const readDbReadback = (evidence: string): DbReadback | null =>
+  readProofFile(
+    path.join(evidence, "db-readback.json"),
+    DbReadbackFile,
+    "db-readback.json",
+  );
 
 const ACCOUNT_TENANT: Record<AccountName, "A" | "B"> = {
   A1: "A",
@@ -1243,7 +1273,13 @@ export async function main(
       );
     if ("signal" in outcome) return 130;
     state.code = outcome.exit;
-    const ran = caseResults(readJson(rawReport));
+    const ran = caseResults(
+      readProofFile(
+        rawReport,
+        PlaywrightReportFile,
+        "Playwright's JSON report",
+      ),
+    );
     state.cases = ran.cases;
     const readback: Record<string, IntentReadback[]> = {};
     for (const [name, account] of Object.entries(settings.accounts))
