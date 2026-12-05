@@ -53,6 +53,10 @@ vi.mock("../../../../../packages/api/src/identity/domains", () => ({
 }));
 
 import { createAdminDomainRouteHandlers } from "../../../../../packages/api/src/domains/admin-routes";
+import {
+  createDefaultProbeTransportPort,
+  createNodeProbeLookup,
+} from "../../../../../packages/api/src/domains/ports";
 import { EXPECTED_PROJECT_IDS } from "../../../../../packages/api/src/domains/host-validator";
 import * as domainProbe from "../../../../../packages/auth/domain-probe";
 
@@ -344,6 +348,56 @@ describe("a website name is proved ready by its tested refusals (AL-2671 N5 part
     expect(res.status).toBe(503);
     expect(h.workerRecordCheck).not.toHaveBeenCalled();
     expect(probeRefusal).not.toHaveBeenCalled();
+  });
+
+  function nodeLookupAnswering(code: string) {
+    const request = vi.fn(() => {
+      throw new Error("no request is sent without an address");
+    });
+    ports.probeTransport = createDefaultProbeTransportPort({
+      lookup: createNodeProbeLookup(async () => {
+        throw Object.assign(new Error(code), { code });
+      }),
+      request: request as never,
+    });
+    return request;
+  }
+
+  it("a name whose address is gone (ENOTFOUND from the node lookup) is recorded as a failed check, not a 503, and activation records it and never reaches the command", async () => {
+    const request = nodeLookupAnswering("ENOTFOUND");
+    const handlers = createAdminDomainRouteHandlers({ ports });
+    const res = await handlers.checkPOST(
+      post("/api/admin/domains/check", { host: HOST }),
+    );
+    expect(res.status).not.toBe(503);
+    expect((await res.json()).ok).toBe(false);
+    expect(h.workerRecordCheck).toHaveBeenCalledTimes(1);
+    const payload = h.workerRecordCheck.mock.calls[0]![0];
+    expect(
+      payload.observations.some((o: { passed: boolean }) => !o.passed),
+    ).toBe(true);
+    const activate = await handlers.activatePOST(
+      post("/api/admin/domains/activate", { host: HOST }),
+    );
+    expect(activate.status).toBe(409);
+    expect(h.workerRecordCheck).toHaveBeenCalledTimes(2);
+    expect(rpc).not.toHaveBeenCalledWith("activate_domain", expect.anything());
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it("a node lookup that answers EAI_AGAIN is an outage: the check and activation answer 503, nothing is recorded and the command is never called", async () => {
+    nodeLookupAnswering("EAI_AGAIN");
+    const handlers = createAdminDomainRouteHandlers({ ports });
+    const res = await handlers.checkPOST(
+      post("/api/admin/domains/check", { host: HOST }),
+    );
+    expect(res.status).toBe(503);
+    const activate = await handlers.activatePOST(
+      post("/api/admin/domains/activate", { host: HOST }),
+    );
+    expect(activate.status).toBe(503);
+    expect(h.workerRecordCheck).not.toHaveBeenCalled();
+    expect(rpc).not.toHaveBeenCalledWith("activate_domain", expect.anything());
   });
 
   it("activation runs the same refusal requests on the website origin before the command, and none of them is the admin probe", async () => {

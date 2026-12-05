@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   createDefaultProbeTransportPort,
+  createNodeProbeLookup,
   type ProbeHttpsRequestFn,
   type ProbeLookupFn,
 } from "../../../../../packages/api/src/domains/ports";
@@ -185,6 +186,112 @@ describe("the refusal request on a website origin (AL-2671 N5 part 2 PR 1b, test
       probeHeader: "v1.x",
     });
     expect(answer).toMatchObject({ ok: false, outage: true });
+  });
+
+  it.each(["ENOTFOUND", "ENODATA"])(
+    "a name the node lookup answers with %s has no address, so the refusal request fails as recorded evidence and sends nothing",
+    async (code) => {
+      const request = fakeRequest({ statusCode: 404 });
+      const port = createDefaultProbeTransportPort({
+        lookup: createNodeProbeLookup(async () => {
+          throw Object.assign(new Error(code), { code });
+        }),
+        request: request.fn,
+      });
+      const answer = await port.probeRefusal({
+        url: `https://${HOST}/login`,
+        host: HOST,
+        method: "GET",
+      });
+      expect(answer).toEqual({
+        kind: "failed",
+        reason: "Domain name did not resolve to any IP address.",
+      });
+      expect(request.calls).toHaveLength(0);
+    },
+  );
+
+  it.each(["ENOTFOUND", "ENODATA"])(
+    "the signed probe reports a name the node lookup answers with %s as a failure, not an outage",
+    async (code) => {
+      const request = fakeRequest({ statusCode: 200 });
+      const port = createDefaultProbeTransportPort({
+        lookup: createNodeProbeLookup(async () => {
+          throw Object.assign(new Error(code), { code });
+        }),
+        request: request.fn,
+      });
+      const answer = await port.fetchSignedProbe({
+        url: `https://${HOST}/_asym/domain-probe`,
+        host: HOST,
+        probeHeader: "v1.x",
+      });
+      expect(answer).toEqual({
+        ok: false,
+        reason: "Domain name did not resolve to any IP address.",
+      });
+      expect(request.calls).toHaveLength(0);
+    },
+  );
+
+  it("an empty address list from the lookup fails the refusal request as recorded evidence and sends nothing", async () => {
+    const request = fakeRequest({ statusCode: 404 });
+    const port = createDefaultProbeTransportPort({
+      lookup: createNodeProbeLookup(async () => []),
+      request: request.fn,
+    });
+    const answer = await port.probeRefusal({
+      url: `https://${HOST}/login`,
+      host: HOST,
+      method: "GET",
+    });
+    expect(answer).toEqual({
+      kind: "failed",
+      reason: "Domain name did not resolve to any IP address.",
+    });
+    expect(request.calls).toHaveLength(0);
+  });
+
+  it("a node lookup that answers EAI_AGAIN is an outage on both the refusal request and the signed probe, and sends nothing", async () => {
+    const request = fakeRequest({ statusCode: 404 });
+    const port = createDefaultProbeTransportPort({
+      lookup: createNodeProbeLookup(async () => {
+        throw Object.assign(new Error("EAI_AGAIN"), { code: "EAI_AGAIN" });
+      }),
+      request: request.fn,
+    });
+    expect(
+      await port.probeRefusal({
+        url: `https://${HOST}/login`,
+        host: HOST,
+        method: "GET",
+      }),
+    ).toEqual({ kind: "lookup_outage" });
+    expect(
+      await port.fetchSignedProbe({
+        url: `https://${HOST}/_asym/domain-probe`,
+        host: HOST,
+        probeHeader: "v1.x",
+      }),
+    ).toMatchObject({ ok: false, outage: true });
+    expect(request.calls).toHaveLength(0);
+  });
+
+  it("a lookup that does not answer within the probe timeout is an outage, and sends nothing", async () => {
+    const request = fakeRequest({ statusCode: 404 });
+    const port = createDefaultProbeTransportPort({
+      lookup: () => new Promise(() => {}),
+      request: request.fn,
+      timeoutMs: 20,
+    });
+    expect(
+      await port.probeRefusal({
+        url: `https://${HOST}/login`,
+        host: HOST,
+        method: "GET",
+      }),
+    ).toEqual({ kind: "lookup_outage" });
+    expect(request.calls).toHaveLength(0);
   });
 
   it("has no staff sign-in page check", () => {
