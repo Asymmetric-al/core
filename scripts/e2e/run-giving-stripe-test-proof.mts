@@ -19,6 +19,8 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { z } from "zod";
+
 import { STRIPE_API_VERSION } from "../../packages/api/src/stripe/api-version.ts";
 import {
   StripeLiveModeRefusedError,
@@ -53,6 +55,8 @@ export const ACCOUNT_VARIABLES = {
 } as const;
 
 type AccountName = keyof typeof ACCOUNT_VARIABLES;
+
+const ACCOUNT_ID = /^acct_[A-Za-z0-9]+$/;
 
 export const UNFINISHED_CASES = [
   "C15: the claim of a guest's history waits on WP5's final claim",
@@ -92,7 +96,7 @@ export function readProofSettings(env: NodeJS.ProcessEnv): ProofSettings {
     [AccountName, string]
   >) {
     const value = (env[variable] ?? "").trim();
-    if (!/^acct_[A-Za-z0-9]+$/.test(value)) {
+    if (!ACCOUNT_ID.test(value)) {
       throw new Error(
         `${variable} must name the TEST connected account ${name} (acct_...)`,
       );
@@ -152,6 +156,55 @@ export function createEvidenceDir(root: string, at: Date): string {
 type Fetch = (url: string, init: RequestInit) => Promise<Response>;
 export type StripeGet = (path: string, account?: string) => Promise<unknown>;
 
+const KEYED_BY_THE_ANSWER = "metadata";
+
+function fieldOf(at: readonly PropertyKey[]): string {
+  const cut = at.indexOf(KEYED_BY_THE_ANSWER);
+  const kept = cut === -1 ? at : at.slice(0, cut + 1);
+  return kept.map(String).join(".") || "the whole answer";
+}
+
+export function parseStripeAnswer<T>(
+  schema: z.ZodType<T>,
+  answer: unknown,
+  call: string,
+): T {
+  const parsed = schema.safeParse(answer);
+  if (parsed.success) return parsed.data;
+  const fields = new Set(
+    parsed.error.issues.map((issue) => fieldOf(issue.path)),
+  );
+  throw new Error(
+    `Stripe's answer to ${call} is not the shape the proof reads (${[...fields].join(", ")})`,
+  );
+}
+
+const StripeErrorAnswer = z.object({ error: z.object({ code: z.string() }) });
+
+const AccountAnswer = z.object({ livemode: z.boolean() });
+
+const KeyAccountAnswer = z.object({ id: z.string().regex(ACCOUNT_ID) });
+
+const IntentAnswer = z.object({
+  id: z.string().min(1),
+  livemode: z.literal(false),
+  payment_method_types: z.array(z.string()),
+  amount: z.number().int().optional(),
+  currency: z.string().optional(),
+  status: z.string().optional(),
+  customer: z.string().nullable().optional(),
+  metadata: z.record(z.string(), z.string()).optional(),
+});
+
+const IntentLivemodes = z.object({
+  data: z.array(z.record(z.string(), z.unknown())),
+});
+
+const IntentPageAnswer = z.object({
+  data: z.array(IntentAnswer),
+  has_more: z.boolean(),
+});
+
 export function stripeGetter(fetchImpl: Fetch, secretKey: string): StripeGet {
   return async (pathname, account) => {
     const headers = new Headers({
@@ -164,11 +217,10 @@ export function stripeGetter(fetchImpl: Fetch, secretKey: string): StripeGet {
       headers,
     });
     if (!response.ok) {
-      const body = (await response.json().catch(() => null)) as {
-        error?: { code?: unknown };
-      } | null;
-      const code =
-        typeof body?.error?.code === "string" ? body.error.code : undefined;
+      const body = StripeErrorAnswer.safeParse(
+        await response.json().catch(() => null),
+      );
+      const code = body.success ? body.data.error.code : undefined;
       throw Object.assign(
         new Error(
           `Stripe answered ${response.status}${code ? ` (${code})` : ""} for ${pathname}`,
@@ -188,11 +240,12 @@ async function readAccount(
   id: string,
   waitMs: number,
   retryMs: number,
-): Promise<{ livemode?: unknown }> {
+): Promise<z.infer<typeof AccountAnswer>> {
   const until = Date.now() + waitMs;
+  const at = `/v2/core/accounts/${id}`;
   for (;;) {
     try {
-      return (await get(`/v2/core/accounts/${id}`)) as { livemode?: unknown };
+      return parseStripeAnswer(AccountAnswer, await get(at), `GET ${at}`);
     } catch (error) {
       if ((error as { code?: unknown }).code !== NOT_YET_READABLE) throw error;
       if (Date.now() >= until)
@@ -245,6 +298,7 @@ export async function paymentIntentsSince(
   account: string,
   since: number,
 ): Promise<IntentReadback[]> {
+  const call = `GET /v1/payment_intents on ${account}`;
   const read: IntentReadback[] = [];
   let after: string | null = null;
   for (let page = 0; page < INTENT_PAGES; page += 1) {
@@ -253,15 +307,20 @@ export async function paymentIntentsSince(
       limit: "100",
     });
     if (after) query.set("starting_after", after);
-    const answer = (await get(`/v1/payment_intents?${query}`, account)) as {
-      data?: Array<Record<string, unknown>>;
-      has_more?: unknown;
-    };
-    const data = answer.data ?? [];
-    read.push(...intentReadbacks(data, account));
-    if (answer.has_more !== true) return read;
+    const answer = await get(`/v1/payment_intents?${query}`, account);
+    refuseLiveIntents(
+      parseStripeAnswer(IntentLivemodes, answer, call).data,
+      account,
+    );
+    const { data, has_more: more } = parseStripeAnswer(
+      IntentPageAnswer,
+      answer,
+      call,
+    );
+    read.push(...data);
+    if (!more) return read;
     const last = data.at(-1)?.id;
-    if (typeof last !== "string" || last === "")
+    if (last === undefined)
       throw new Error(
         `Stripe answered has_more for ${account} but named no PaymentIntent to read on from`,
       );
@@ -272,27 +331,15 @@ export async function paymentIntentsSince(
   );
 }
 
-function intentReadbacks(
-  data: Array<Record<string, unknown>>,
+function refuseLiveIntents(
+  data: ReadonlyArray<Record<string, unknown>>,
   account: string,
-): IntentReadback[] {
-  return data.map((intent) => {
-    if (intent.livemode !== false) {
+): void {
+  for (const intent of data)
+    if (intent.livemode !== false)
       throw new Error(
         `${String(intent.id)} on ${account}: livemode is not false`,
       );
-    }
-    return {
-      id: String(intent.id),
-      livemode: false,
-      payment_method_types: intent.payment_method_types as string[],
-      amount: intent.amount as number | undefined,
-      currency: intent.currency as string | undefined,
-      status: intent.status as string | undefined,
-      customer: intent.customer as string | null | undefined,
-      metadata: intent.metadata as Record<string, string> | undefined,
-    };
-  });
 }
 
 export function serverEnvironment(
@@ -384,21 +431,18 @@ export function cliAccount(secretKey: string, run: CliRun = runCli): string {
     STRIPE_API_KEY: secretKey,
   });
   if (missing(answered.error)) throw new Error(CLI_MISSING);
-  let id: unknown;
+  let printed: unknown;
   try {
-    id = (JSON.parse(answered.stdout ?? "") as { id?: unknown }).id;
+    printed = JSON.parse(answered.stdout ?? "");
   } catch {
-    id = undefined;
+    printed = undefined;
   }
-  if (
-    answered.status !== 0 ||
-    typeof id !== "string" ||
-    !/^acct_[A-Za-z0-9]+$/.test(id)
-  )
+  const account = KeyAccountAnswer.safeParse(printed);
+  if (answered.status !== 0 || !account.success)
     throw new Error(
       `the Stripe CLI on PATH did not say which account it answers for (exit ${String(answered.status)})`,
     );
-  return id;
+  return account.data.id;
 }
 
 export function signingSecret(secretKey: string, run: CliRun = runCli): string {
@@ -1135,8 +1179,11 @@ export async function main(
         Number(env.GIVING_PROOF_ACCOUNT_WAIT_MINUTES?.trim() || 10) * 60_000,
       retryMs: d.accountRetryMs,
     });
-    const keyAccount = (await get("/v1/account")) as { id?: unknown };
-    const own = typeof keyAccount.id === "string" ? keyAccount.id : "";
+    const own = parseStripeAnswer(
+      KeyAccountAnswer,
+      await get("/v1/account"),
+      "GET /v1/account",
+    ).id;
     const heard = d.cliAccount(settings.secretKey);
     if (heard !== own)
       throw new Error(
