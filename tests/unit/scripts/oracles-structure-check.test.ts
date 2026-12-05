@@ -397,7 +397,7 @@ describe("the check reads the law the tool is given, not one a later value repla
       text.replace(field, `${field}\n    ${key}: ${PROPOSED},`),
     );
     expect(await problemsOf(root)).toEqual([
-      `packages/p/tests/oracles/money.oracle.ts: line 8: a computed key in ${where} can replace a validated field. Use a literal key`,
+      `packages/p/tests/oracles/money.oracle.ts: line 8: a computed key in ${where} can replace a validated field; use a literal key`,
     ]);
   });
 

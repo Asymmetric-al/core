@@ -88,7 +88,7 @@ function objectProblems(line, object, fields, where) {
     )
   )
     problems.push(
-      `line ${line}: a computed key in ${where} can replace a validated field. Use a literal key`,
+      `line ${line}: a computed key in ${where} can replace a validated field; use a literal key`,
     );
   const names = replaceable(object, fields);
   if (names.length > 0) {
