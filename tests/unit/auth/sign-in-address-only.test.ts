@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const fixture = vi.hoisted(() => ({
   take: vi.fn(),
-  release: vi.fn(),
+  settle: vi.fn(),
 }));
 
 vi.mock("@asym/database/supabase/config", () => ({
@@ -19,7 +19,7 @@ vi.mock("next/headers", () => ({
 
 vi.mock("../../../packages/api/src/identity/sign-in-limits", () => ({
   takeSignInAttempt: fixture.take,
-  releaseSignInAttempt: fixture.release,
+  settleSignInAttempt: fixture.settle,
 }));
 
 import { POST } from "../../../packages/api/src/auth/sign-in";
@@ -48,7 +48,7 @@ beforeEach(() => {
   fixture.take
     .mockReset()
     .mockImplementation(async (key: object) => ({ ...key, window: "w-1" }));
-  fixture.release.mockReset().mockResolvedValue(undefined);
+  fixture.settle.mockReset().mockResolvedValue(undefined);
   fetchMock.mockClear();
   vi.stubGlobal("fetch", fetchMock);
 });

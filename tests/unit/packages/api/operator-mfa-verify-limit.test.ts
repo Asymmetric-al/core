@@ -8,7 +8,7 @@ const OPERATOR = {
 const h = vi.hoisted(() => ({
   challengeAndVerify: vi.fn(),
   take: vi.fn(),
-  release: vi.fn(),
+  settle: vi.fn(),
 }));
 
 vi.mock("@asym/database/supabase/server", () => ({
@@ -47,7 +47,7 @@ vi.mock("@asym/database/supabase/server", () => ({
 }));
 vi.mock("../../../../packages/api/src/identity/sign-in-limits", () => ({
   takeSignInAttempt: h.take,
-  releaseSignInAttempt: h.release,
+  settleSignInAttempt: h.settle,
 }));
 vi.mock("../../../../packages/api/src/identity/protected-links", () => ({
   takeLinkIssuanceLease: async () => "00000000-0000-4000-8000-000000000001",
@@ -82,7 +82,7 @@ beforeEach(() => {
   h.take
     .mockReset()
     .mockImplementation(async (key: object) => ({ ...key, window: "w-1" }));
-  h.release.mockReset().mockResolvedValue(undefined);
+  h.settle.mockReset().mockResolvedValue(undefined);
 });
 
 afterEach(() => {
@@ -95,13 +95,16 @@ describe("AL-2671 N6 PR 1 fix round 1, R5: a refused second-factor attempt alway
     ["an unmapped refusal", { code: "validation_failed", status: 422 }],
     ["a refusal with no code", { status: 400 }],
     ["a wrong code", { code: "mfa_verification_failed", status: 422 }],
-  ])("%s keeps the attempt spent", async (_label, error) => {
-    h.challengeAndVerify.mockResolvedValue({ error });
-    const response = await verify();
-    expect(await response.json()).toMatchObject({ ok: false });
-    expect(h.take).toHaveBeenCalledTimes(1);
-    expect(h.release).not.toHaveBeenCalled();
-  });
+  ])(
+    "%s keeps the attempt spent, settled as refused (review of pull request 2875)",
+    async (_label, error) => {
+      h.challengeAndVerify.mockResolvedValue({ error });
+      const response = await verify();
+      expect(await response.json()).toMatchObject({ ok: false });
+      expect(h.take).toHaveBeenCalledTimes(1);
+      expect(h.settle.mock.calls).toEqual([[expect.anything(), "refused"]]);
+    },
+  );
 
   it.each([
     ["a server error", { error: { status: 500 } }],
@@ -114,18 +117,17 @@ describe("AL-2671 N6 PR 1 fix round 1, R5: a refused second-factor attempt alway
     async (_label, answer) => {
       h.challengeAndVerify.mockResolvedValue(answer);
       await verify();
-      expect(h.release).toHaveBeenCalledWith(expect.anything(), {
-        cleared: false,
-      });
+      expect(h.settle).toHaveBeenCalledWith(
+        expect.anything(),
+        "provider_failed",
+      );
     },
   );
 
   it("a provider that throws gives the attempt back", async () => {
     h.challengeAndVerify.mockRejectedValue(new TypeError("fetch failed"));
     await verify();
-    expect(h.release).toHaveBeenCalledWith(expect.anything(), {
-      cleared: false,
-    });
+    expect(h.settle).toHaveBeenCalledWith(expect.anything(), "provider_failed");
   });
 
   it("posting made-up factor ids never reaches the provider: each is refused 404 before any attempt (D-18, addendum 1, A1/A2: the handler reads the caller's own factors first)", async () => {
@@ -150,6 +152,9 @@ describe("AL-2671 N6 PR 1 fix round 1, R5: a refused second-factor attempt alway
       statuses.push((await verify()).status);
     expect(statuses.slice(0, 10).every((status) => status === 200)).toBe(true);
     expect(statuses[10]).toBe(429);
-    expect(h.release).not.toHaveBeenCalled();
+    expect(h.settle).toHaveBeenCalledTimes(10);
+    expect(
+      h.settle.mock.calls.every(([, outcome]) => outcome === "refused"),
+    ).toBe(true);
   });
 });

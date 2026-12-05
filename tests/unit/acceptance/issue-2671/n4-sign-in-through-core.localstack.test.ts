@@ -368,7 +368,7 @@ describe.skipIf(!READY)(
       expect(grants).toBeLessThanOrEqual(10);
     });
 
-    it("refuses each of the limiter's four functions to a signed-out and to a signed-in caller of the Data API (N4 closing round, J6)", async () => {
+    it("refuses each of the limiter's six functions to a signed-out and to a signed-in caller of the Data API (N4 closing round, J6; reserve and settle since the review of pull request 2875)", async () => {
       const email = `n4-rpc-${nonce()}@example.test`;
       await adminCreate(email);
       const grant = await fetch(`${API}/auth/v1/token?grant_type=password`, {
@@ -392,6 +392,19 @@ describe.skipIf(!READY)(
             p_address: "198.18.0.1",
             p_window: new Date().toISOString(),
             p_cleared: true,
+          },
+        ],
+        [
+          "reserve_sign_in_attempt",
+          { p_account: "a@example.test", p_address: "198.18.0.1" },
+        ],
+        [
+          "settle_sign_in_attempt",
+          {
+            p_account: "a@example.test",
+            p_address: "198.18.0.1",
+            p_window: new Date().toISOString(),
+            p_outcome: "accepted",
           },
         ],
         ["clear_sign_in_account", { p_account: "a@example.test" }],

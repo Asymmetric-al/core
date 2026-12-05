@@ -475,5 +475,360 @@ describe.skipIf(!ADMIN_URL)(
           expect(refused, `${roleName} ${sql}`).not.toBeNull();
         }
       }));
+
+    const WINDOW_NOW =
+      "date_bin('15 minutes', now(), TIMESTAMPTZ '2000-01-01 00:00:00+00')";
+
+    const reserve = (account: string, address: string) =>
+      asService(
+        async () =>
+          (
+            await db.query(
+              "SELECT public.reserve_sign_in_attempt($1, $2) AS w",
+              [account, address],
+            )
+          ).rows[0].w as Date | null,
+      );
+
+    const settle = (
+      account: string,
+      address: string,
+      window: Date,
+      outcome: "accepted" | "refused" | "provider_failed",
+    ) =>
+      asService(async () => {
+        await db.query("SELECT public.settle_sign_in_attempt($1, $2, $3, $4)", [
+          account,
+          address,
+          window,
+          outcome,
+        ]);
+      });
+
+    async function counts(kind: string, key: string, minutesBack = 0) {
+      const { rows } = await db.query(
+        `SELECT coalesce(sum(hits), 0)::int AS refused, coalesce(sum(in_flight), 0)::int AS in_flight
+           FROM private.sign_in_windows
+          WHERE kind = $1 AND key_digest = $2
+            AND window_start = ${WINDOW_NOW} - make_interval(mins => $3)`,
+        [kind, digest(key), minutesBack],
+      );
+      return rows[0] as { refused: number; in_flight: number };
+    }
+
+    async function nineGuessesInFlight(account: string, block: string) {
+      const guesses: { address: string; window: Date }[] = [];
+      for (let i = 0; i < 9; i += 1) {
+        const address = `${block}.${i}`;
+        const window = await reserve(account, address);
+        expect(window, address).not.toBeNull();
+        guesses.push({ address, window: window! });
+      }
+      return guesses;
+    }
+
+    it("nine guesses in flight, the owner's password is accepted, the nine are refused: a tenth guess passes and an eleventh does not (review of pull request 2875)", () =>
+      inTx(async () => {
+        const account = "owner-signs-in@example.test";
+        const guesses = await nineGuessesInFlight(account, "198.51.106");
+        const owner = await reserve(account, "203.0.113.20");
+        expect(owner).not.toBeNull();
+        await settle(account, "203.0.113.20", owner!, "accepted");
+        expect(await counts("account", account)).toEqual({
+          refused: 0,
+          in_flight: 9,
+        });
+        for (const guess of guesses)
+          await settle(account, guess.address, guess.window, "refused");
+        expect(await counts("account", account)).toEqual({
+          refused: 9,
+          in_flight: 0,
+        });
+        expect(await reserve(account, "198.51.106.100")).not.toBeNull();
+        expect(await reserve(account, "198.51.106.101")).toBeNull();
+      }));
+
+    it("nine guesses in flight, the owner saves a password through recovery, the nine are refused: a tenth guess passes and an eleventh does not (review of pull request 2875)", () =>
+      inTx(async () => {
+        const account = "owner-recovers@example.test";
+        const guesses = await nineGuessesInFlight(account, "198.51.107");
+        await clear(account);
+        expect(await counts("account", account)).toEqual({
+          refused: 0,
+          in_flight: 9,
+        });
+        for (const guess of guesses)
+          await settle(account, guess.address, guess.window, "refused");
+        expect(await reserve(account, "198.51.107.100")).not.toBeNull();
+        expect(await reserve(account, "198.51.107.101")).toBeNull();
+      }));
+
+    it("an accepted password and a recovery clear what was refused before them, not what is still in flight (review of pull request 2875)", () =>
+      inTx(async () => {
+        const account = "refused-then-owner@example.test";
+        for (let i = 0; i < 4; i += 1) {
+          const address = `198.51.108.${i}`;
+          await settle(
+            account,
+            address,
+            (await reserve(account, address))!,
+            "refused",
+          );
+        }
+        const waiting = await reserve(account, "198.51.108.50");
+        expect(await counts("account", account)).toEqual({
+          refused: 4,
+          in_flight: 1,
+        });
+        const owner = await reserve(account, "203.0.113.21");
+        await settle(account, "203.0.113.21", owner!, "accepted");
+        expect(await counts("account", account)).toEqual({
+          refused: 0,
+          in_flight: 1,
+        });
+        await settle(account, "198.51.108.50", waiting!, "refused");
+        await clear(account);
+        expect(await counts("account", account)).toEqual({
+          refused: 0,
+          in_flight: 0,
+        });
+      }));
+
+    it("a lone accepted attempt leaves zero, in the account's row and the address's (review of pull request 2875)", () =>
+      inTx(async () => {
+        const account = "lone@example.test";
+        const address = "198.51.109.1";
+        const window = await reserve(account, address);
+        await settle(account, address, window!, "accepted");
+        expect(await counts("account", account)).toEqual({
+          refused: 0,
+          in_flight: 0,
+        });
+        expect(await counts("address", address)).toEqual({
+          refused: 0,
+          in_flight: 0,
+        });
+      }));
+
+    it("a refused password keeps counting against the address, and the provider's own failure counts for nothing (review of pull request 2875)", () =>
+      inTx(async () => {
+        const account = "address-counts@example.test";
+        const address = "198.51.109.2";
+        await settle(
+          account,
+          address,
+          (await reserve(account, address))!,
+          "refused",
+        );
+        await settle(
+          account,
+          address,
+          (await reserve(account, address))!,
+          "provider_failed",
+        );
+        expect(await counts("address", address)).toEqual({
+          refused: 1,
+          in_flight: 0,
+        });
+        expect(await counts("account", account)).toEqual({
+          refused: 1,
+          in_flight: 0,
+        });
+      }));
+
+    it("a settlement in an ended window changes nothing in the current one (review of pull request 2875)", () =>
+      inTx(async () => {
+        const account = "settles-late@example.test";
+        const address = "198.51.109.3";
+        const window = await reserve(account, address);
+        await db.query(
+          "UPDATE private.sign_in_windows SET window_start = window_start - interval '15 minutes' WHERE key_digest = ANY ($1)",
+          [[digest(account), digest(address)]],
+        );
+        await db.query(
+          `INSERT INTO private.sign_in_windows (kind, key_digest, window_start, hits, in_flight)
+           VALUES ('account', $1, ${WINDOW_NOW}, 3, 2), ('address', $2, ${WINDOW_NOW}, 5, 1)`,
+          [digest(account), digest(address)],
+        );
+        const ended = new Date(window!.getTime() - 15 * 60 * 1000);
+        await settle(account, address, ended, "accepted");
+        expect(await counts("account", account)).toEqual({
+          refused: 3,
+          in_flight: 2,
+        });
+        expect(await counts("address", address)).toEqual({
+          refused: 5,
+          in_flight: 1,
+        });
+        expect(await counts("account", account, 15)).toEqual({
+          refused: 0,
+          in_flight: 0,
+        });
+      }));
+
+    it("the older build's calls count as before: its attempts are refused from the start and its clears forget them, while an attempt of this build in flight counts against its take and survives its clears (review of pull request 2875)", () =>
+      inTx(async () => {
+        const account = "two-builds@example.test";
+        for (let i = 0; i < 5; i += 1)
+          expect(await reserve(account, `198.51.110.${i}`)).not.toBeNull();
+        for (let i = 5; i < 10; i += 1)
+          expect(await take(account, `198.51.110.${i}`)).toBe(true);
+        expect(await take(account, "198.51.110.10")).toBe(false);
+        expect(await reserve(account, "198.51.110.11")).toBeNull();
+        expect(await counts("account", account)).toEqual({
+          refused: 5,
+          in_flight: 5,
+        });
+        await release(account, "198.51.110.9", true);
+        expect(await counts("account", account)).toEqual({
+          refused: 0,
+          in_flight: 5,
+        });
+        expect(await take(account, "198.51.110.12")).toBe(true);
+        await clear(account);
+        expect(await counts("account", account)).toEqual({
+          refused: 0,
+          in_flight: 5,
+        });
+      }));
+
+    async function concurrently<T>(
+      calls: number,
+      sql: string,
+      args: (i: number) => unknown[],
+    ): Promise<T[]> {
+      const clients = await Promise.all(
+        Array.from({ length: calls }, () => connected("service_role")),
+      );
+      try {
+        return await Promise.all(
+          clients.map(
+            async (client, i) =>
+              (await client.query(sql, args(i))).rows[0]?.answer as T,
+          ),
+        );
+      } finally {
+        await Promise.all(clients.map((client) => client.end()));
+      }
+    }
+
+    it("two bursts at once, then the owner's success and a recovery during a third burst, never put more than the account's limit with the provider (review of pull request 2875)", async () => {
+      const account = unique("bursts");
+      const burst = (label: string) =>
+        concurrently<Date | null>(
+          20,
+          "SELECT public.reserve_sign_in_attempt($1, $2) AS answer",
+          (i) => [account, `${label}-${i}-${uniqueAddress()}`],
+        );
+      try {
+        const [first, second] = await Promise.all([burst("a"), burst("b")]);
+        const admitted = [...first, ...second].filter(
+          (window): window is Date => window !== null,
+        );
+        expect(admitted).toHaveLength(10);
+        const owner = await connected("service_role");
+        try {
+          const [third] = await Promise.all([
+            burst("c"),
+            owner.query(
+              "SELECT public.settle_sign_in_attempt($1, $2, $3, 'accepted')",
+              [account, "198.51.111.1", admitted[0]],
+            ),
+            owner.query("SELECT public.clear_sign_in_account($1)", [account]),
+          ]);
+          expect(third.filter(Boolean).length).toBeLessThanOrEqual(1);
+        } finally {
+          await owner.end();
+        }
+        const { rows } = await db.query(
+          "SELECT coalesce(sum(in_flight), 0)::int AS n FROM private.sign_in_windows WHERE kind = 'account' AND key_digest = $1",
+          [digest(account)],
+        );
+        expect(rows[0].n).toBeLessThanOrEqual(10);
+      } finally {
+        await db.query(
+          "DELETE FROM private.sign_in_windows WHERE kind = 'account' AND key_digest = $1",
+          [digest(account)],
+        );
+      }
+    });
+
+    it("a settlement takes the account's row before the address's, as a reservation does (review of pull request 2875)", async () => {
+      expect(
+        await addressRowFreeWhileWaitingOnAccount(
+          `SELECT public.settle_sign_in_attempt($1, $2, ${WINDOW_NOW}, 'refused')`,
+        ),
+      ).toBeNull();
+      expect(
+        await addressRowFreeWhileWaitingOnAccount(
+          "SELECT public.reserve_sign_in_attempt($1, $2)",
+        ),
+      ).toBeNull();
+    });
+
+    it("only service_role may reserve and settle; no API role may run the reservation's shared body; blank keys, no window and an unknown outcome are refused (review of pull request 2875)", () =>
+      inTx(async () => {
+        const grants = (
+          await db.query(
+            `SELECT r,
+                    has_function_privilege(r, 'public.reserve_sign_in_attempt(text, text)', 'EXECUTE') AS reserve,
+                    has_function_privilege(r, 'public.settle_sign_in_attempt(text, text, timestamptz, text)', 'EXECUTE') AS settle,
+                    has_function_privilege(r, 'private.sign_in_reserve(text, text, boolean)', 'EXECUTE') AS body
+               FROM unnest(ARRAY['anon', 'authenticated', 'service_role']) AS r ORDER BY r`,
+          )
+        ).rows;
+        expect(grants).toEqual([
+          { r: "anon", reserve: false, settle: false, body: false },
+          { r: "authenticated", reserve: false, settle: false, body: false },
+          { r: "service_role", reserve: true, settle: true, body: false },
+        ]);
+        for (const [roleName, sql, args] of [
+          [
+            "anon",
+            "SELECT public.reserve_sign_in_attempt($1, $2)",
+            ["a@example.test", "198.51.100.5"],
+          ],
+          [
+            "authenticated",
+            "SELECT public.settle_sign_in_attempt($1, $2, now(), 'accepted')",
+            ["a@example.test", "198.51.100.5"],
+          ],
+          [
+            "service_role",
+            "SELECT public.settle_sign_in_attempt($1, $2, NULL, 'accepted')",
+            ["a@example.test", "198.51.100.5"],
+          ],
+          [
+            "service_role",
+            "SELECT public.settle_sign_in_attempt($1, $2, now(), 'cleared')",
+            ["a@example.test", "198.51.100.5"],
+          ],
+          [
+            "service_role",
+            "SELECT public.settle_sign_in_attempt($1, $2, now(), NULL)",
+            ["a@example.test", "198.51.100.5"],
+          ],
+          [
+            "service_role",
+            "SELECT public.reserve_sign_in_attempt($1, $2)",
+            ["  ", "198.51.100.5"],
+          ],
+          [
+            "service_role",
+            "SELECT public.settle_sign_in_attempt($1, $2, now(), 'refused')",
+            ["a@example.test", " "],
+          ],
+        ] as const) {
+          await db.query("SAVEPOINT n4_settle");
+          await db.query(`SET LOCAL ROLE ${roleName}`);
+          const refused = await db
+            .query(sql, [...args])
+            .then(() => null)
+            .catch((e: { code?: string }) => e.code ?? "error");
+          await db.query("ROLLBACK TO SAVEPOINT n4_settle");
+          await db.query("RESET ROLE");
+          expect(refused, `${roleName} ${sql}`).not.toBeNull();
+        }
+      }));
   },
 );
