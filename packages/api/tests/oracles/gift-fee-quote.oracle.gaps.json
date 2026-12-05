@@ -1,0 +1,49 @@
+{
+  "version": 1,
+  "gaps": [
+    {
+      "key": "src/donate/fee-policy.ts#scheduleForPaymentMethod:value-undefined:throw new GiftProcessingFeePolicyError ( `Unknown gift payment method: ${ String ( exhaustive ) } `,\n      );",
+      "operator": "value-undefined",
+      "original": "String(exhaustive)",
+      "replacement": "undefined",
+      "outcome": "unreached",
+      "law": "gift.fee-quote.estimates-the-published-rate",
+      "class": "tool-limitation",
+      "reason": "The change edits the message of the default branch of a switch over GiftPaymentMethod, after `const exhaustive: never`. The parameter's type admits only card, ach and wallet, each with its own case, so no typed history reaches the branch; it protects untyped callers, and no law judges a refusal's message.",
+      "reference": "node_modules/@tanstack/oracles/skills/oracles-design/SKILL.md, step 8: a guard that is constant under TypeScript's narrowing is a mutant the tool should not generate"
+    },
+    {
+      "key": "src/donate/fee-policy.ts#grossUpChargedCents:binary-swap:if ( uncappedFee <= schedule . capCents ) { return uncappedCharged ; }",
+      "operator": "binary-swap",
+      "original": "<=",
+      "replacement": "<",
+      "outcome": "not-observed",
+      "law": "gift.fee-quote.cover-nets-the-gift",
+      "class": "redundant-code",
+      "reason": "Only equality with the 500-cent cap can select a different branch. For the uncapped charge C and gift g, rounding gives |0.992C − g| ≤ 0.496 and at equality |0.008C − 500| ≤ 0.5. Hence the integers C and g + 500 differ by less than one cent and are equal. Equality occurs only near 62,500 charged cents, where floating-point error is smaller than the remaining 0.004-cent margin. Across gifts 1 through 200,000, all 124 equality cases return the same charge.",
+      "reference": "#2996"
+    },
+    {
+      "key": "src/donate/fee-policy.ts#grossUpChargedCents:value-undefined:throw new GiftProcessingFeePolicyError ( `Unknown fee schedule: ${ String ( exhaustive ) } `,\n      );",
+      "operator": "value-undefined",
+      "original": "String(exhaustive)",
+      "replacement": "undefined",
+      "outcome": "unreached",
+      "law": "gift.fee-quote.cover-nets-the-gift",
+      "class": "tool-limitation",
+      "reason": "The change edits the message of the default branch after `const exhaustive: never` in a switch over the two schedule kinds, both handled. The schedule comes from a module constant, so no history reaches the branch, and no law judges a refusal's message.",
+      "reference": "node_modules/@tanstack/oracles/skills/oracles-design/SKILL.md, step 8: a guard that is constant under TypeScript's narrowing is a mutant the tool should not generate"
+    },
+    {
+      "key": "src/donate/fee-policy.ts#estimateStripeFeeCents:value-undefined:throw new GiftProcessingFeePolicyError ( `Unknown fee schedule: ${ String ( exhaustive ) } `,\n      );",
+      "operator": "value-undefined",
+      "original": "String(exhaustive)",
+      "replacement": "undefined",
+      "outcome": "unreached",
+      "law": "gift.fee-quote.estimates-the-published-rate",
+      "class": "tool-limitation",
+      "reason": "The change edits the message of the default branch after `const exhaustive: never` in a switch over the two schedule kinds, both handled. The schedule comes from a module constant, so no history reaches the branch, and no law judges a refusal's message.",
+      "reference": "node_modules/@tanstack/oracles/skills/oracles-design/SKILL.md, step 8: a guard that is constant under TypeScript's narrowing is a mutant the tool should not generate"
+    }
+  ]
+}

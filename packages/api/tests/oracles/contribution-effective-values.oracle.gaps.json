@@ -1,0 +1,104 @@
+{
+  "version": 1,
+  "gaps": [
+    {
+      "key": "src/admin/contribution-shared/effective-values.ts#deriveEffectiveContribution:if-false:if ( effectiveDesignationLines ) { changedFields . push ( \"designationLines\" ) ; }",
+      "operator": "if-false",
+      "original": "effectiveDesignationLines",
+      "replacement": "false",
+      "outcome": "not-judged",
+      "law": "contribution.effective.changed-fields-match",
+      "class": "owner-question",
+      "reason": "Disabling the guard omits the designationLines label. A history may supply lines without changing any scalar, and the fold has no staged lines to compare. The accepted before/after requirement does not prescribe this label. Scalar names and a true difference flag for any scalar change are checked even when lines are supplied.",
+      "reference": "#2982; openspec/specs/contribution-operations/spec.md § Contribution Corrections Preserve Money And Identity Truth: \"the original gift remains explainable through before/after summary\""
+    },
+    {
+      "key": "src/admin/contribution-shared/effective-values.ts#deriveEffectiveContribution:delete-call:changedFields . push ( \"designationLines\" ) ;",
+      "operator": "delete-call",
+      "original": "changedFields.push(\"designationLines\");",
+      "replacement": ";",
+      "outcome": "not-judged",
+      "law": "contribution.effective.changed-fields-match",
+      "class": "owner-question",
+      "reason": "Deleting the push omits the designationLines label. The fold cannot compare the supplied set to the staged lines. The accepted requirement does not decide whether a line-only correction must contribute this label; omitting a changed scalar still violates the summary law.",
+      "reference": "#2982; openspec/specs/contribution-operations/spec.md § Contribution Corrections Preserve Money And Identity Truth: \"the original gift remains explainable through before/after summary\""
+    },
+    {
+      "key": "src/admin/contribution-shared/effective-values.ts#creationTime:if-false:if ( Number . isNaN ( wholeSecond ) ) { return { wholeSecond : - Infinity , fraction : 0 } ; }",
+      "operator": "if-false",
+      "original": "Number.isNaN(wholeSecond)",
+      "replacement": "false",
+      "outcome": "branch-never-taken",
+      "law": "contribution.effective.latest-correction-wins",
+      "class": "outside-limits",
+      "reason": "Forcing the invalid-instant guard off affects text no instant parses from. Rows the adjustment writer stamps from the database clock carry finite instants, which the histories render. The column also admits infinity, which is outside the histories, and the example suite covers the fallback for unreadable input.",
+      "reference": "supabase/migrations/20260611100000_contribution_adjustments.sql; contribution.effective.latest-correction-wins limits (finite database timestamps)."
+    },
+    {
+      "key": "src/admin/contribution-shared/effective-values.ts#creationTime:value-undefined:if ( Number . isNaN ( wholeSecond ) ) { return { wholeSecond : - Infinity , fraction : 0 } ; }",
+      "operator": "value-undefined",
+      "original": "Number.isNaN(wholeSecond)",
+      "replacement": "undefined",
+      "outcome": "not-distinguished",
+      "law": "contribution.effective.latest-correction-wins",
+      "class": "outside-limits",
+      "reason": "An undefined guard skips the fallback only when the creation instant cannot be parsed. The oracle renders valid stored instants. The examples compare unreadable input in both orders.",
+      "reference": "supabase/migrations/20260611100000_contribution_adjustments.sql; contribution.effective.latest-correction-wins limits (finite database timestamps)."
+    },
+    {
+      "key": "src/admin/contribution-shared/effective-values.ts#creationTime:return-undefined:return { wholeSecond : - Infinity , fraction : 0 } ;",
+      "operator": "return-undefined",
+      "original": "{ wholeSecond: -Infinity, fraction: 0 }",
+      "replacement": "undefined",
+      "outcome": "unreached",
+      "law": "contribution.effective.latest-correction-wins",
+      "class": "outside-limits",
+      "reason": "This return runs only for an unreadable timestamp. The stored-timestamp histories cannot reach it. The examples require the fold to return for both valid/unreadable and unreadable/unreadable pairs.",
+      "reference": "supabase/migrations/20260611100000_contribution_adjustments.sql; contribution.effective.latest-correction-wins limits (finite database timestamps)."
+    },
+    {
+      "key": "src/admin/contribution-shared/effective-values.ts#creationTime:field-drop:return { wholeSecond : - Infinity , fraction : 0 } ;",
+      "operator": "field-drop",
+      "original": "wholeSecond: -Infinity",
+      "replacement": "",
+      "outcome": "unreached",
+      "law": "contribution.effective.latest-correction-wins",
+      "class": "outside-limits",
+      "reason": "The whole-second sentinel places unreadable input before a valid instant. That branch is outside stored-timestamp histories and is exercised with a pre-epoch timestamp in the examples.",
+      "reference": "supabase/migrations/20260611100000_contribution_adjustments.sql; contribution.effective.latest-correction-wins limits (finite database timestamps)."
+    },
+    {
+      "key": "src/admin/contribution-shared/effective-values.ts#creationTime:field-drop:return { wholeSecond : - Infinity , fraction : 0 } ;~2",
+      "operator": "field-drop",
+      "original": "fraction: 0",
+      "replacement": "",
+      "outcome": "unreached",
+      "law": "contribution.effective.latest-correction-wins",
+      "class": "redundant-code",
+      "reason": "No input distinguishes it. Against a readable instant the whole second of negative infinity decides the order, and the as-of check refuses an unreadable time before it reads the fraction. Two unreadable times subtract to NaN with or without the fraction, and the order falls to the id either way.",
+      "reference": "https://github.com/Asymmetric-al/core/issues/3006"
+    },
+    {
+      "key": "src/admin/contribution-shared/effective-values.ts#orderContributionAdjustments:binary-swap:return adjustments . map ( ( adjustment ) => ( { adjustment , time : creationTime ( adjustment . createdAt ) , } ) ) . sort ( ( left , right ) => left . time . wholeSecond - right . time . wholeSecond || left . time . fraction - right . time . fraction || ( left . adjustment . id < right . adjustment . id ? - 1 : left . adjustment . id > right . adjustment . id ? 1 : 0 ) , ) . map ( ( { adjustment } ) => adjustment ) ;~3",
+      "operator": "binary-swap",
+      "original": "<",
+      "replacement": "<=",
+      "outcome": "not-infected",
+      "law": "contribution.effective.read-order-independent",
+      "class": "outside-limits",
+      "reason": "Changing strict to inclusive ID comparison can differ only for identical IDs. A stored adjustment has its own UUID primary key. Two conflicting rows at the same ID and instant cannot be read for one gift.",
+      "reference": "supabase/migrations/20260611100000_contribution_adjustments.sql; contribution.effective.read-order-independent limits (distinct record IDs)."
+    },
+    {
+      "key": "src/admin/contribution-shared/effective-values.ts#orderContributionAdjustments:binary-swap:return adjustments . map ( ( adjustment ) => ( { adjustment , time : creationTime ( adjustment . createdAt ) , } ) ) . sort ( ( left , right ) => left . time . wholeSecond - right . time . wholeSecond || left . time . fraction - right . time . fraction || ( left . adjustment . id < right . adjustment . id ? - 1 : left . adjustment . id > right . adjustment . id ? 1 : 0 ) , ) . map ( ( { adjustment } ) => adjustment ) ;~4",
+      "operator": "binary-swap",
+      "original": ">",
+      "replacement": ">=",
+      "outcome": "not-infected",
+      "law": "contribution.effective.read-order-independent",
+      "class": "outside-limits",
+      "reason": "Changing strict to inclusive ID comparison can differ only for identical IDs. A stored adjustment has its own UUID primary key. Two conflicting rows at the same ID and instant cannot be read for one gift.",
+      "reference": "supabase/migrations/20260611100000_contribution_adjustments.sql; contribution.effective.read-order-independent limits (distinct record IDs)."
+    }
+  ]
+}

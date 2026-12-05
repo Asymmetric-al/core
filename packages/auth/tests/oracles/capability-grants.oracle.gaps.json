@@ -1,0 +1,71 @@
+{
+  "version": 1,
+  "gaps": [
+    {
+      "key": "capabilities/effective-capabilities.ts#snapshotSource:if-false:if ( kind !== \"named\" ) fail ( \"missing_context\" ) ;",
+      "operator": "if-false",
+      "original": "kind !== \"named\"",
+      "replacement": "false",
+      "outcome": "extra-work",
+      "law": "capabilities.resolve.unknown-subject-grants-nothing",
+      "class": "allowed-alternative",
+      "reason": "Without this guard a source of an unknown kind is snapshotted with only a subject field, and bundlesFor then treats it as an assignment with no role, which finds no bundle and refuses as unknown_subject. The source still grants nothing, which is all the law promises; only the error code and the work change. The cases 'a source of an unknown kind' and 'a source of an unknown kind carrying a staff row's fields' run this path.",
+      "reference": "docs/adr/0227-one-policy-pattern-and-the-carried-tenant.md: \"every other authority is a capability from the code registry (ADR-0210), granted through role bundles\""
+    },
+    {
+      "key": "capabilities/effective-capabilities.ts#snapshotSource:delete-call:fail ( \"missing_context\" ) ;~2",
+      "operator": "delete-call",
+      "original": "fail(\"missing_context\");",
+      "replacement": ";",
+      "outcome": "extra-work",
+      "law": "capabilities.resolve.unknown-subject-grants-nothing",
+      "class": "allowed-alternative",
+      "reason": "The same guard as the entry above, removed by deleting its call instead of its condition: the unknown-kind source falls through to the subject lookup and is refused as unknown_subject. It grants nothing either way; the law does not promise an error code.",
+      "reference": "docs/adr/0227-one-policy-pattern-and-the-carried-tenant.md: \"every other authority is a capability from the code registry (ADR-0210), granted through role bundles\""
+    },
+    {
+      "key": "capabilities/effective-capabilities.ts#resolveEffectiveCapabilities:if-false:if ( tenantOverrides !== undefined ) fail ( \"tenant_overrides_dormant\" ) ;",
+      "operator": "if-false",
+      "original": "tenantOverrides !== undefined",
+      "replacement": "false",
+      "outcome": "not-judged",
+      "law": "capabilities.resolve.tenant-overrides-remain-dormant",
+      "class": "allowed-alternative",
+      "reason": "capabilities.resolve.tenant-overrides-remain-dormant passes non-undefined override payloads and rejects any resolver that applies them. Removing this guard makes resolveEffectiveCapabilities ignore the override and return the applicable sources' union instead of throwing tenant_overrides_dormant; ignoring overrides still keeps them dormant, which is the other member of the law's allowed set.",
+      "reference": "docs/adr/0210-code-authoritative-capability-foundation.md: \"Reserved Tenant overrides remain dormant.\""
+    },
+    {
+      "key": "capabilities/effective-capabilities.ts#resolveEffectiveCapabilities:delete-call:fail ( \"tenant_overrides_dormant\" ) ;",
+      "operator": "delete-call",
+      "original": "fail(\"tenant_overrides_dormant\");",
+      "replacement": ";",
+      "outcome": "not-judged",
+      "law": "capabilities.resolve.tenant-overrides-remain-dormant",
+      "class": "allowed-alternative",
+      "reason": "The same guard as the entry above, removed by deleting its fail call: non-undefined override payloads are ignored rather than rejected with tenant_overrides_dormant, leaving overrides dormant as the other member of the law's allowed set.",
+      "reference": "docs/adr/0210-code-authoritative-capability-foundation.md: \"Reserved Tenant overrides remain dormant.\""
+    },
+    {
+      "key": "capabilities/effective-capabilities.ts#resolveAssignmentCapabilities:field-drop:const sources : GrantSource [ ] = [ { kind : \"assignment\" , assignmentId : assignment . assignmentId , tenantId : assignment . tenantId , role : assignment . membershipRole , staffRole : assignment . staffRole , isActive : true , } , ] ;~2",
+      "operator": "field-drop",
+      "original": "assignmentId: assignment.assignmentId",
+      "replacement": "",
+      "outcome": "not-distinguished",
+      "law": "capabilities.assignment.grants-its-hat-and-flag",
+      "class": "redundant-code",
+      "reason": "resolveEffectiveCapabilities never reads a source's assignmentId: its snapshot keeps kind, tenant, active flag, role and sub-role only. The field is set because the GrantSource type requires it, and dropping it changes no result for any input.",
+      "reference": "#2996"
+    },
+    {
+      "key": "capabilities/effective-capabilities.ts#resolveAssignmentCapabilities:field-drop:sources . push ( { kind : \"named\" , grantId : assignment . assignmentId , tenantId : assignment . tenantId , subject : \"tenant_admin\" , active : true , } ) ;~2",
+      "operator": "field-drop",
+      "original": "grantId: assignment.assignmentId",
+      "replacement": "",
+      "outcome": "not-distinguished",
+      "law": "capabilities.assignment.grants-its-hat-and-flag",
+      "class": "redundant-code",
+      "reason": "resolveEffectiveCapabilities never reads a named source's grantId: its snapshot keeps kind, tenant, active flag and subject only. The field is set because the GrantSource type requires it, and dropping it changes no result for any input.",
+      "reference": "#2996"
+    }
+  ]
+}

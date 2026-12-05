@@ -41,6 +41,7 @@ import { tenantMemberProfileIds } from "../../shared/tenant-members";
 import {
   deriveEffectiveContribution,
   mapContributionAdjustmentRow,
+  orderContributionAdjustments,
 } from "../contribution-shared/effective-values";
 import { resolveContributionProfileLabel } from "../contribution-shared/profile-label";
 
@@ -1771,15 +1772,14 @@ function giftBeforeCorrection(
   detail: ContributionDetail,
   adjustmentId: string | null,
 ): Parameters<typeof giftTakesCorrectedReceipt>[0] {
+  const ordered = orderContributionAdjustments(detail.adjustments);
   const index = adjustmentId
-    ? detail.adjustments.findIndex(
-        (adjustment) => adjustment.id === adjustmentId,
-      )
+    ? ordered.findIndex((adjustment) => adjustment.id === adjustmentId)
     : -1;
   if (index < 0) return detail;
   const { paymentStatus } = deriveEffectiveContribution({
     original: detail.original,
-    adjustments: detail.adjustments.slice(0, index),
+    adjustments: ordered.slice(0, index),
   }).effective;
   return {
     stagedGift: detail.stagedGift,
