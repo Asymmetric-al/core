@@ -494,6 +494,25 @@ describe("a run that had both a loop and a budget cut does not say which change 
     ).toEqual([]);
   });
 
+  it.each([
+    ["is provisional", { provisional: true }],
+    [
+      "has a test that gives different results on the same input",
+      { nondeterministic: ["money.oracle.ts > exact units"] },
+    ],
+  ])(
+    "keeps reading a change as a budget cut when its own run %s",
+    async (_label, flaw) => {
+      const solo = alone(LOOP, { budget: 0, spin: 1 });
+      const spun = await settleCuts(mixed, async (id: string) =>
+        id === LOOP
+          ? { ...solo, report: { ...solo.report, ...flaw } }
+          : alone(id, { budget: 1, spin: 0 }),
+      );
+      expect(spun).toEqual([]);
+    },
+  );
+
   it("keeps the kill of a change its own run showed looping, and counts the other as a budget cut", () => {
     const verdict = judge({ report: mixed, spun: [LOOP] });
     expect(verdict.problems).toEqual([

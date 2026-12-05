@@ -73,6 +73,8 @@ const loopedAlone = (run, id) =>
   run !== undefined &&
   run.exitCode === 0 &&
   DONE_COMPLETED.test(run.doneLine ?? "") &&
+  run.report?.provisional !== true &&
+  (run.report?.nondeterministic ?? []).length === 0 &&
   cutsCounted(run.report, "budget") === 0 &&
   cutsCounted(run.report, "spin") > 0 &&
   Array.isArray(run.report?.results) &&
