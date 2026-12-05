@@ -798,7 +798,9 @@ jobs:
   # verdict against a PRODUCTION build with the testing API exposed — `next dev`
   # neither prefetches nor locks reliably — so this job builds and starts donor
   # rather than reusing the dev servers the other e2e jobs run. See
-  # instant-nav.rig.md. On develop pull requests it runs only when the change
+  # instant-nav.rig.md. It also builds Mission Control against the Supabase
+  # stub for the staff idle limit (AL-2671), which only a production build
+  # proves; no other job builds Mission Control for production. On develop pull requests it runs only when the change
   # can affect donor or the guards (scripts/verify/instant-navigation-scope.mjs),
   # and it is a visible, non-required check there: no develop gate needs it.
   instant-nav:
@@ -810,7 +812,7 @@ jobs:
       (github.event_name != 'pull_request' ||
         github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 35
     env:
       SKIP_ENV_VALIDATION: "1"
       NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co
@@ -883,6 +885,10 @@ jobs:
           PLAYWRIGHT_REUSE_EXISTING_SERVER: "1"
           PLAYWRIGHT_INCLUDE_ADMIN: "0"
         run: node scripts/run-with-ci-env.mjs -- node node_modules/@playwright/test/cli.js test tests/e2e/instant-navigation.spec.ts --project=chromium --retries=0
+      - name: Staff idle limit on a production build of Mission Control
+        if: github.event_name != 'pull_request' || github.base_ref != 'develop' || steps.scope.outputs.run != 'false'
+        timeout-minutes: 20
+        run: bun run test:e2e:staff-idle-limit:production
       - name: Upload instant-nav report
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
