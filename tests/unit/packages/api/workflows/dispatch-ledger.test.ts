@@ -90,7 +90,7 @@ function createLedgerClientMock(options: LedgerClientMockOptions) {
 
   const from = vi.fn().mockReturnValue({ upsert, select, update });
 
-  return { client: { from } as never, from, upsert, select, update };
+  return { client: { from } as never, from, upsert, select, update, updateIn };
 }
 
 describe("workflow event envelope context safety (#288)", () => {
@@ -347,6 +347,56 @@ describe("workflow dispatch ledger (#288)", () => {
     expect(result.outcome).toBe("already_dispatched");
     expect(dispatcher).not.toHaveBeenCalled();
     expect(mock.update).not.toHaveBeenCalled();
+  });
+
+  it("records an accepted send on a request that was already dead-lettered (#2979)", async () => {
+    const deadLettered = ledgerRow({
+      status: "dead_letter",
+      dispatch_attempts: 10,
+      dead_letter_at: "2026-06-12T00:00:00.000Z",
+    });
+    const mock = createLedgerClientMock({
+      upsertData: null,
+      existingData: deadLettered,
+      updateData: ledgerRow({
+        status: "dispatched",
+        dispatch_attempts: 11,
+        event_ids: ["evt-late"],
+        dead_letter_at: "2026-06-12T00:00:00.000Z",
+      }),
+    });
+    const dispatcher = vi.fn().mockResolvedValue({
+      dispatched: true,
+      eventIds: ["evt-late"],
+      error: null,
+    });
+
+    const result = await requestWorkflowDispatch(
+      { client: mock.client, dispatcher },
+      {
+        tenantId: TENANT_ID,
+        productArea: "donations",
+        workflowName: "donations/saga.recovery.requested",
+        subject: { type: "donation_saga_outbox", id: "outbox-1" },
+        idempotencyKey: "donation-saga/outbox-1",
+      },
+    );
+
+    expect(dispatcher).toHaveBeenCalledTimes(1);
+    expect(mock.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        status: "dispatched",
+        event_ids: ["evt-late"],
+        dispatch_attempts: 11,
+      }),
+    );
+    expect(mock.updateIn).toHaveBeenCalledWith("status", [
+      "pending",
+      "failed",
+      "dead_letter",
+    ]);
+    expect(result.outcome).toBe("dispatched");
+    expect(result.request.eventIds).toEqual(["evt-late"]);
   });
 
   it("refuses dispatch when the envelope would carry sensitive context", async () => {

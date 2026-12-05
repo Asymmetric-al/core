@@ -203,6 +203,24 @@ const dispatchHistories = {
     "prohibited duplicate after delivery",
     "storage failure",
   ],
+  fixed: [
+    {
+      name: "accepted send on a dead-lettered key",
+      history: [
+        request(0, 0, "refuse"),
+        scan(1),
+        request(0, 0, "accept", "empty"),
+      ],
+    },
+    {
+      name: "refused send on a dead-lettered key",
+      history: [
+        request(0, 0, "refuse"),
+        scan(1),
+        request(0, 0, "refuse", "empty"),
+      ],
+    },
+  ],
   constructed: [
     {
       name: "handoffs across two tenants",
@@ -229,6 +247,7 @@ const dispatchHistories = {
         { ...request(0, 1), fault: "read" },
         { ...request(1, 0), fault: "update" },
         scan(1),
+        { ...request(0, 1, "refuse"), fault: "reread" },
         { ...request(0, 1), fault: "reread" },
         ...base.slice(0, 2),
       ],
@@ -856,7 +875,6 @@ function checkReceipt(plan: History, trace: Trace, outcomes: Send[]) {
     for (const call of step.calls) {
       const id = call.input.envelope.dispatchRequestId;
       const row = step.rows.find((item) => item.id === id);
-      const prior = steps[i - 1]?.rows.find((item) => item.id === id);
       if (!row)
         return violation("history", "handoff lost its durable row", law);
       if (step.storageFailed && !signaled(step))
@@ -885,22 +903,6 @@ function checkReceipt(plan: History, trace: Trace, outcomes: Send[]) {
           return violation(
             "history",
             "unaccepted send reported as delivered",
-            law,
-          );
-        continue;
-      }
-      if (
-        cmd.kind === "request" &&
-        prior?.status === "dead_letter" &&
-        rowKey(prior) === commandKey(cmd) &&
-        row.status === "dead_letter"
-      ) {
-        const changed = differs("history", law, row, prior);
-        if (changed) return changed;
-        if (step.answer?.outcome === "dispatched")
-          return violation(
-            "history",
-            "caller reported a receipt absent from the ledger",
             law,
           );
         continue;
@@ -1403,7 +1405,7 @@ oracleProperty({
       "For every accepted handoff, a successful receipt write records delivery and the event IDs returned by the executor. A refusal cannot record delivery. A failed receipt write surfaces an error. Any reported result must agree with its durable record.",
     authority: [OUTCOME, RECORD, DEDUPE].join("\n"),
     limits:
-      "For an immediate send on a previously dead-lettered row, #2979 permits the unchanged row and a non-success report until receipt recording is fixed. Resend eligibility is open (#2980). Exact return fields and diagnostic wording are unspecified. Malformed single-row responses are outside the driver." +
+      "Whether a dead-lettered key may be sent again is open (#2980); when it is sent and accepted, the row records it. A refused or thrown send on such a row has no prescribed record. Exact return fields and diagnostic wording are unspecified. Malformed single-row responses are outside the driver." +
       SIMULATION,
   },
   owns: [

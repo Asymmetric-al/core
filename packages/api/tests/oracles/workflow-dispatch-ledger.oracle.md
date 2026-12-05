@@ -22,7 +22,7 @@ A key can recur across tenants. An unscoped lookup can match both tenants before
 
 - `workflow.ledger.records-intent` checks durable identity across commands, the row present before transport, the tenant of each row matched by an immediate lookup, and the absence of fabricated handoff after a failed insert or lookup. A rejected envelope can leave no row (#2999).
 - `workflow.ledger.deduplicates-handoffs` checks the token across attempts, across tenants, and before each call within a command. A recorded delivery bars another send.
-- `workflow.ledger.records-acceptance` checks status and event IDs against each executor receipt, including at subsequent checkpoints. A refusal cannot record delivery. A failed receipt write must surface an error. Immediate reuse of an already dead-lettered row can leave that exact row unchanged under #2979.
+- `workflow.ledger.records-acceptance` checks status and event IDs against each executor receipt, including at subsequent checkpoints. A refusal cannot record delivery. A failed receipt write must surface an error. An accepted immediate send on an already dead-lettered row records its delivery like any other (#2979).
 - `workflow.ledger.sends-recorded-envelope` compares the recorded and sent identifiers and safe context with the originating plan, including pre-existing work. Supplying the same fabricated route to the store and sender fails.
 - `workflow.ledger.rejects-prohibited-payload` checks both validation entry points, writes, durable rows, transport inputs and caller diagnostics, including after a scan. The two demonstrated exceptions appear under Limits.
 - `workflow.ledger.recovers-eligible-requests` checks the set of due handoffs, each tenant and subject claim at send time, and claim release on return or exception. It checks exhaustion against the supplied budget for money-area handoffs.
@@ -37,7 +37,7 @@ A key can recur across tenants. An unscoped lookup can match both tenants before
 
 ## Histories
 
-`dispatchHistories` generates requests, retries, key collisions and scans. The constructed handoffs vary the route by base, and the prohibited-duplicate and storage constructions include generated continuations. `dispatchStates` confirms actual outcomes, including thrown sends and storage errors.
+`dispatchHistories` generates requests, retries, key collisions and scans. One fixed history is the smallest case of #2979: a refused request, a scan that dead-letters it, and the same key requested again and accepted. A second refuses that last send instead, which is the remaining route to the reread after an outcome write that matched no row. The storage construction fails that reread. The constructed handoffs vary the route by base, and the prohibited-duplicate and storage constructions include generated continuations. `dispatchStates` confirms actual outcomes, including thrown sends and storage errors.
 
 `recoveryHistories` varies initial refusal, acceptance, exception or disabled dispatch. Constructions reach the last available attempt, a held claim, a different subject in the same tenant, an eligible pending row from either origin, a future row, a throwing scan, and failures reading the queue or writing an exhausted batch. `recoveryStates` checks those witnesses at the command boundary.
 
@@ -53,7 +53,7 @@ The calibrations corrupt observations at these checkpoints. They include droppin
 
 ## Limits
 
-- #2979 applies only to an accepted immediate send on a row already dead-lettered before that command. The unchanged row is permitted; a new transition into dead letter or corruption of that row is observable. #2980 asks whether reusing that key should send at all.
+- #2980 asks whether reusing a dead-lettered key should send at all. Today it does, and the law requires an accepted send to be recorded on that row. A refused or thrown send on such a row has no prescribed record: production leaves the row as it was, and a version that records the refusal also passes.
 - #2998 covers a signed URL under an otherwise admissible scalar key. Key names, structure and size expose many prohibited inputs. An opaque scalar under a neutral key has no independently observable meaning here. This includes payment credentials, text from an email or rendered document, or bytes encoded as a short string. Structured full records, CRM lists, nested payment data and identifiable sensitive fields have concrete rejection cases. A small flat record of ordinary scalar keys has no record-type discriminator at this boundary.
 - On a prohibited duplicate of an already delivered key, production can omit the rejection diagnostic (#3001). Immediate sends and content leaks are still checked. #2999 leaves storage of a sanitized request and its subsequent eligibility open.
 - Returned tags, optional receipt projections, counters, error messages, retry intervals and default budgets have no prescribed representation. An explicit result must agree with the durable handoff. A storage failure must become observable without claiming a recorded delivery.

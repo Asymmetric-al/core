@@ -203,11 +203,15 @@ async function recordDispatchOutcome(
         ).toISOString(),
       };
 
+  const recordable: WorkflowDispatchRequestStatus[] = result.dispatched
+    ? ["pending", "failed", "dead_letter"]
+    : ["pending", "failed"];
+
   const updated = await client
     .from(LEDGER_TABLE)
     .update(patch)
     .eq("id", request.id)
-    .in("status", ["pending", "failed"])
+    .in("status", recordable)
     .select()
     .maybeSingle();
 
