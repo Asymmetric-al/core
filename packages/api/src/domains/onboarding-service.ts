@@ -582,6 +582,7 @@ export async function verifyAndRecordLiveProofs(input: {
 
   const requests: Array<Record<string, unknown>> = [];
   let refused = true;
+  let outage = false;
   for (const probe of REFUSAL_PROBES) {
     const answer = await ports.probeTransport.probeRefusal({
       url: `https://${domain.host}${probe.path}`,
@@ -589,13 +590,9 @@ export async function verifyAndRecordLiveProofs(input: {
       method: probe.method,
     });
     if (answer.kind === "lookup_outage") {
-      return {
-        ok: false,
-        status: 503,
-        code: "DNS_LOOKUP_FAILED",
-        missingProof: "refusals",
-        message: "Could not reach DNS right now. Please try again.",
-      };
+      outage = true;
+      requests.push({ method: probe.method, path: probe.path, outage: true });
+      continue;
     }
     const passed = isRefused(answer);
     refused &&= passed;
@@ -617,6 +614,15 @@ export async function verifyAndRecordLiveProofs(input: {
             reason: answer.reason,
           },
     );
+  }
+  if (refused && outage) {
+    return {
+      ok: false,
+      status: 503,
+      code: "DNS_LOOKUP_FAILED",
+      missingProof: "refusals",
+      message: "Could not reach DNS right now. Please try again.",
+    };
   }
 
   observations.push({
