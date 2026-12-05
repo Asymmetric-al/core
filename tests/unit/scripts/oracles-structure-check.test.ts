@@ -224,6 +224,21 @@ describe("a law's citation must lead to accepted text that still holds its quote
       "cite a file by its plain repository path: docs/../openspec/changes/add-rounding/adr/0009-round.md",
     ],
     [
+      "a record only an active change holds, cited with a leading slash",
+      '`/openspec/changes/add-rounding/adr/0009-round.md :: "Round half up."`',
+      "cite a file by its plain repository path: /openspec/changes/add-rounding/adr/0009-round.md",
+    ],
+    [
+      "an accepted record cited by a drive path",
+      '`C:/docs/adr/0001-units.md :: "Parsing must preserve exact units."`',
+      "cite a file by its plain repository path: C:/docs/adr/0001-units.md",
+    ],
+    [
+      "an accepted record cited with backslashes",
+      '`docs\\\\adr\\\\0001-units.md :: "Parsing must preserve exact units."`',
+      "cite a file by its plain repository path: docs\\adr\\0001-units.md",
+    ],
+    [
       "a record only an active change holds, cited by its plain path",
       '`openspec/changes/add-rounding/adr/0009-round.md :: "Round half up."`',
       "proposed text is not authority: openspec/changes/add-rounding/adr/0009-round.md",
@@ -271,6 +286,11 @@ describe("a law's citation must lead to accepted text that still holds its quote
     [
       "an owner decision recorded in a file that does not exist",
       '"Decision by A. Owner (GitHub a-owner), 2026-12-04, recorded in docs/decisions/gone.md: units stay exact."',
+      "an owner decision must say where it is recorded",
+    ],
+    [
+      "an owner decision recorded in a file named through a parent directory",
+      '"Decision by A. Owner (GitHub a-owner), 2026-12-04, recorded in docs/../docs/adr/0001-units.md: units stay exact."',
       "an owner decision must say where it is recorded",
     ],
     [
