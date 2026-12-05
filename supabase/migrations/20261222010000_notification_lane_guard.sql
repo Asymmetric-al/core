@@ -30,7 +30,13 @@
 --        record whose retention ended and that no active category hold of its
 --        organization covers, with its attempts, and writes one
 --        records.expired lifecycle row in its organization holding the
---        record's id, category and times, nothing of its content.
+--        record's id, category and times, nothing of its content. After enter
+--        and before the row lock it takes the transaction mutex that
+--        set_eve_retention_hold takes for a category hold, waiting at most two
+--        seconds, so a hold and an expiry cannot cross. It never waits on
+--        another transaction's row lock: a record of its organization that
+--        another transaction holds, or whose mutex wait runs out, is answered
+--        expired false and busy true, unchanged, and is listed again.
 --    Each answers with the organization it entered as tenant_id.
 -- 2. Four public wrappers of the same names take the record alone, read its
 --    organization once, write nothing and forward; a record that does not
@@ -407,14 +413,52 @@ SET search_path = ''
 AS $$
 DECLARE
   v_record public.eve_notification_records;
+  v_lock_timeout TEXT;
 BEGIN
   PERFORM tenant_guard.enter(p_tenant_id);
 
+  -- The transaction mutex a category hold takes (set_eve_retention_hold,
+  -- 20260718022535), after enter and before the row lock, so a hold and an
+  -- expiry cannot cross. Its wait is bounded at two seconds; a record whose
+  -- turn does not come in that time is answered busy.
+  v_lock_timeout := pg_catalog.current_setting('lock_timeout');
+  PERFORM pg_catalog.set_config('lock_timeout', '2s', TRUE);
+  BEGIN
+    PERFORM pg_catalog.pg_advisory_xact_lock(
+      pg_catalog.hashtextextended('eve_retention:record_hold_expiry', 0)
+    );
+  EXCEPTION WHEN lock_not_available THEN
+    PERFORM pg_catalog.set_config('lock_timeout', v_lock_timeout, TRUE);
+    RETURN pg_catalog.jsonb_build_object(
+      'tenant_id', tenant_guard.current_tenant_id(),
+      'notification_id', p_notification_id,
+      'expired', FALSE,
+      'busy', TRUE
+    );
+  END;
+  PERFORM pg_catalog.set_config('lock_timeout', v_lock_timeout, TRUE);
+
+  -- No wait on another transaction's row lock: a record of this organization
+  -- that another transaction holds is answered busy and listed again by the
+  -- next run. A record that is absent or of another organization is refused
+  -- as before.
   SELECT r.* INTO v_record
     FROM public.eve_notification_records AS r
    WHERE r.id = p_notification_id
-   FOR UPDATE;
+   FOR UPDATE SKIP LOCKED;
   IF NOT FOUND THEN
+    IF EXISTS (
+      SELECT 1
+        FROM public.eve_notification_records AS r
+       WHERE r.id = p_notification_id
+    ) THEN
+      RETURN pg_catalog.jsonb_build_object(
+        'tenant_id', tenant_guard.current_tenant_id(),
+        'notification_id', p_notification_id,
+        'expired', FALSE,
+        'busy', TRUE
+      );
+    END IF;
     RAISE EXCEPTION 'expire_eve_notification_record: notification not found'
       USING ERRCODE = '42501';
   END IF;

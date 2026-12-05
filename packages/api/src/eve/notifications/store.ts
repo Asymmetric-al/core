@@ -380,7 +380,7 @@ const reportAnswerSchema = z.union([unknownAnchorSchema, echoSchema]);
 
 const expireAnswerSchema = z.union([
   unknownAnchorSchema,
-  echoSchema.extend({ expired: z.boolean() }),
+  echoSchema.extend({ expired: z.boolean(), busy: z.boolean().optional() }),
 ]);
 
 export const EVE_NOTIFICATION_EXPIRY_BUDGET_MS = 20_000;
@@ -524,6 +524,7 @@ export async function expireEveNotificationRecords(input: {
   const listed = anchorListSchema.parse(data ?? []);
   const anchors = listed.slice(0, page);
   let attempted = 0;
+  let busy = 0;
   const run = { expired: 0, failed: 0, skipped: 0 };
   for (const anchor of anchors) {
     if (now() - startedAt >= budgetMs) break;
@@ -554,13 +555,21 @@ export async function expireEveNotificationRecords(input: {
       run.failed += 1;
       continue;
     }
+    if (outcome.data.busy) {
+      busy += 1;
+      run.skipped += 1;
+      continue;
+    }
     if (outcome.data.expired) run.expired += 1;
   }
   return {
     listed: anchors.length,
     ...run,
     remaining:
-      listed.length > page || attempted < anchors.length || run.failed > 0,
+      listed.length > page ||
+      attempted < anchors.length ||
+      run.failed > 0 ||
+      busy > 0,
   };
 }
 
