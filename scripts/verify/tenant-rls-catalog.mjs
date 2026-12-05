@@ -246,6 +246,47 @@ const SEARCH_PATH = `(select substr(c, 13) from unnest(p.proconfig) c where c li
  * `tenant_guard` and `platform` are never on that session's search path.
  */
 const BODY = `(p.prosrc || coalesce(E'\\n' || pg_get_function_sqlbody(p.oid), ''))`;
+export const STAFF_SESSION_LEAF =
+  "private.staff_session_is_current(p_user_id uuid, p_session_id uuid)";
+const STAFF_SESSION_LEAF_OID = `to_regprocedure('private.staff_session_is_current(uuid,uuid)')::oid`;
+export const STAFF_SESSION_REACH_SQL = `coalesce((
+    with recursive procs as materialized (
+      select p.oid, ${BODY} as body
+      from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+      where n.nspname not in ('pg_catalog', 'information_schema') and n.nspname not like 'pg\\_%'
+    ),
+    up(oid) as (
+      select ${STAFF_SESSION_LEAF_OID}
+      union
+      select c.oid
+      from up u
+      join pg_proc q on q.oid = u.oid
+      join pg_namespace qn on qn.oid = q.pronamespace
+      join procs c on c.oid <> q.oid
+      where strpos(lower(c.body), lower(q.proname)) > 0
+        and c.body ~* ('(^|[^a-z0-9_$."])"?' || qn.nspname || '"?${CALL_GAP}\\.${CALL_GAP}"?' || q.proname || '"?${CALL_GAP}\\(')
+    )
+    select jsonb_agg(jsonb_build_object(
+      'function', ${SIGNATURE},
+      'leaf', p.oid = ${STAFF_SESSION_LEAF_OID},
+      'volatility', p.provolatile,
+      'parallel', p.proparallel,
+      'calls', c.calls) order by n.nspname, p.proname, p.oid)
+    from up u
+    join pg_proc p on p.oid = u.oid
+    join pg_namespace n on n.oid = p.pronamespace
+    cross join lateral (
+      select coalesce(jsonb_agg(distinct jsonb_build_object(
+          'function', format('%I.%I(%s)', qn.nspname, q.proname, pg_get_function_identity_arguments(q.oid)),
+          'volatility', q.provolatile,
+          'parallel', q.proparallel)), '[]'::jsonb) as calls
+      from regexp_matches(
+             regexp_replace(${BODY}, '/\\*.*?\\*/|--[^\\n]*', ' ', 'g'),
+             '(?:"?([a-z_][a-z0-9_$]*)"?\\s*\\.\\s*)?"?([a-z_][a-z0-9_$]*)"?\\s*\\(', 'gi') m
+      join pg_proc q on lower(q.proname) = lower(m[2])
+      join pg_namespace qn on qn.oid = q.pronamespace and qn.nspname = coalesce(lower(m[1]), 'pg_catalog')
+      where q.oid <> p.oid and (q.provolatile <> 'i' or q.proparallel <> 's')
+    ) c), '[]'::jsonb)`;
 const API_ROLES = `unnest(array['authenticated', 'anon']) g(r)`;
 const POLICY_REACHES = `(p.polroles @> array[0::oid]
              or exists (select 1 from unnest(p.polroles) x(rid)
@@ -619,6 +660,11 @@ select jsonb_build_object(
       and (p.prosrc ~* '(^|[^a-z0-9_$])staff_request_session_id"?${CALL_GAP}[(]'
         or exists (select from pg_depend d where d.classid='pg_proc'::regclass and d.objid=p.oid
           and d.refclassid='pg_proc'::regclass and d.refobjid=to_regprocedure('private.staff_request_session_id()')))), '[]'::jsonb),
+  -- AL-2671 (N6 tie-off, item 6): the staff session leaf and every function
+  -- that reaches it through a qualified call, at any depth, each with its
+  -- volatility and parallel marks and those of the functions it calls by
+  -- name (an IMMUTABLE, PARALLEL SAFE callee can break neither rule).
+  'staff_session_reach', ${STAFF_SESSION_REACH_SQL},
   'published', coalesce((
     select jsonb_agg(t.tablename::text order by t.tablename)
     from pg_publication_tables t
@@ -1125,6 +1171,46 @@ function readsClaimBeyondSubject(text) {
       key === "sub" ? " " : match,
     ),
   );
+}
+
+const VOLATILITY = {
+  i: { rank: 0, name: "IMMUTABLE" },
+  s: { rank: 1, name: "STABLE" },
+  v: { rank: 2, name: "VOLATILE" },
+};
+const PARALLEL = {
+  s: { rank: 0, name: "PARALLEL SAFE" },
+  r: { rank: 1, name: "PARALLEL RESTRICTED" },
+  u: { rank: 2, name: "PARALLEL UNSAFE" },
+};
+
+export function staffSessionMarkingProblems(reach) {
+  const leaf = reach.find((f) => f.leaf);
+  if (!leaf)
+    return [
+      {
+        code: "STAFF_SESSION_LEAF_MISSING",
+        function: STAFF_SESSION_LEAF,
+        detail: "the staff session leaf is missing",
+      },
+    ];
+  const problems = [];
+  for (const f of reach)
+    for (const callee of f.calls)
+      if (VOLATILITY[f.volatility].rank < VOLATILITY[callee.volatility].rank)
+        problems.push({
+          code: "STAFF_SESSION_MARKED_STRICTER",
+          function: f.function,
+          detail: `marked ${VOLATILITY[f.volatility].name} but calls ${callee.function}, marked ${VOLATILITY[callee.volatility].name}`,
+        });
+  for (const callee of leaf.calls)
+    if (PARALLEL[leaf.parallel].rank < PARALLEL[callee.parallel].rank)
+      problems.push({
+        code: "STAFF_SESSION_PARALLEL_SAFER",
+        function: leaf.function,
+        detail: `marked ${PARALLEL[leaf.parallel].name} but calls ${callee.function}, marked ${PARALLEL[callee.parallel].name}`,
+      });
+  return problems;
 }
 
 function reviewedSessionReader(review, helpers, catalogCallers, failFn) {
@@ -2107,6 +2193,8 @@ export function evaluateTenantRlsCatalog(
         );
     }
   }
+  if (snapshot.staff_session_reach)
+    failures.push(...staffSessionMarkingProblems(snapshot.staff_session_reach));
   for (const t of snapshot.published ?? [])
     if (tables.get(t)?.tenant || isParentScoped(t))
       fail(
@@ -2366,6 +2454,7 @@ function assertSnapshotShape(snapshot) {
     "service_role_schemas",
     "policies",
     "tenant_helpers",
+    "staff_session_reach",
     "published",
     "every_policy",
     "policy_functions",
@@ -2438,6 +2527,18 @@ function assertSnapshotShape(snapshot) {
   for (const h of snapshot.tenant_helpers)
     if (![h?.function, h?.body].every(isText) || !isBool(h.root))
       throw incomplete("tenant helper", h);
+  const marked = (m) =>
+    m?.volatility in VOLATILITY &&
+    m?.parallel in PARALLEL &&
+    isText(m.function);
+  for (const f of snapshot.staff_session_reach)
+    if (
+      !marked(f) ||
+      !isBool(f.leaf) ||
+      !Array.isArray(f.calls) ||
+      !f.calls.every(marked)
+    )
+      throw incomplete("staff session reach", f);
   if (!snapshot.published.every(isText))
     throw incomplete("publication", { relation: "published" });
   for (const e of snapshot.every_policy)

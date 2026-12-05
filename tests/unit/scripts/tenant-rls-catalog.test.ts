@@ -1727,10 +1727,12 @@ describe("TENANT_RLS_CATALOG_SQL", () => {
   it("reads SQL-standard bodies and search paths that name a command schema, and checks column grants", () => {
     // Commands, wrappers and request-tenant helpers (AL-2675, record D-18) read
     // the deparsed SQL-standard body; since AL-2671 N6 so does the digest that
-    // pins each session reader caller's body (one more reader, none fewer).
+    // pins each session reader caller's body (one more reader, none fewer),
+    // and since the N6 tie-off the staff session reach, for the calls into
+    // the leaf and for the calls each function makes (two more).
     expect(
       TENANT_RLS_CATALOG_SQL.match(/pg_get_function_sqlbody\(p\.oid\)/g),
-    ).toHaveLength(5);
+    ).toHaveLength(7);
     expect(TENANT_RLS_CATALOG_SQL).toMatch(
       /search_path=%' limit 1\) ~\* '\(tenant_guard\|platform\)'/,
     );
