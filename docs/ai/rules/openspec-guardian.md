@@ -1,7 +1,7 @@
 # OpenSpec Guardian Workflow
 
 **Name:** `openspec-guardian`
-**Purpose:** Use the read-only `openspec-guardian` background subagent (`.cursor/agents/openspec-guardian.md`, mirrored to `.claude/agents/`) to keep implementation aligned with the original user prompt, durable OpenSpec intent, active OpenSpec changes, and repo boundaries.
+**Purpose:** Run the read-only OpenSpec Guardian check to keep implementation aligned with the original user prompt, durable OpenSpec intent, active OpenSpec changes, and repo boundaries. Where the harness defines the `openspec-guardian` background subagent (`.cursor/agents/openspec-guardian.md`, mirrored to `.claude/agents/`), use it. Where it does not, run the same check yourself as a separate read-only pass and report it as a self-check.
 **Applies when:** The user asks for OpenSpec alignment, prompt-intent checking, scope-drift prevention, spec-grounded review, a second agent to keep implementation on track, or careful implementation where the main agent must not go off the rails.
 **Do not use when:** The task is a tiny local edit, pure writing task, one-line search, or anything where OpenSpec has no bearing on intent, behavior, or repo boundaries.
 
@@ -62,9 +62,10 @@ The guardian answers these questions:
    - List constraints.
    - List what is out of scope.
    - List likely drift risks.
-4. **Spawn the background guardian.**
-   - Invoke `/openspec-guardian` as a background subagent.
-   - Give it:
+4. **Start the guardian check.**
+   - Where the harness has the subagent, invoke `/openspec-guardian` as a background subagent.
+   - Where it has none, run the same read-only check yourself as a separate pass before you claim completion: start from the prompt, the specs and the diff, not from your own account of the work, answer the six questions above, and report the result as a self-check. A self-check never stands in for an independent review or for a second reviewer someone asked for.
+   - Either way, the check works from:
      - original user request
      - success criteria
      - current implementation plan
@@ -108,7 +109,7 @@ The guardian answers these questions:
 - [ ] Defined prompt requirements
 - [ ] Defined out-of-scope items
 - [ ] Defined likely drift risks
-- [ ] Spawned `/openspec-guardian` with a full context packet
+- [ ] Spawned `/openspec-guardian` with a full context packet, or planned the self-check where the harness has no such subagent
 
 ### During implementation
 
@@ -145,7 +146,9 @@ Before coding:
 4. Read relevant specs under openspec/specs/**.
 5. Read relevant active changes under openspec/changes/**.
 6. Define the original prompt intent, success criteria, out-of-scope items, and likely drift risks.
-Immediately spawn the /openspec-guardian background subagent.
+Immediately spawn the /openspec-guardian background subagent. If this harness
+has no such subagent, run the same read-only check yourself as a separate
+pass before completion and report it as a self-check.
 Give the openspec-guardian:
 - the original user request
 - success criteria
@@ -196,6 +199,9 @@ For serious implementation tasks, use both:
 1. Spawn `/openspec-guardian` early.
 2. Spawn `/qa-foreman` after the first implementation pass.
 3. Do not finish until both alignment and quality gates are clear.
+
+In a harness with no subagents, run each as its own separate read-only pass
+and report both as self-checks.
 
 ---
 

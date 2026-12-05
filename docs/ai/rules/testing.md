@@ -35,6 +35,13 @@ Use this when adding tests, modifying critical flows, or verifying changes.
   default for substantive behavior-changing work. Documentation-only,
   formatting-only, generated-mirror, and provenance updates use the strongest
   relevant deterministic verification instead of an artificial RED test.
+- **Behavior oracles:** an oracle file
+  (`<workspace>/tests/oracles/<name>.oracle.ts`) states an accepted
+  requirement as an executable law and checks the code against a result
+  reasoned from that requirement. `bun run test:oracles` runs them with a
+  fixed seed in the required `acceptance-tests` job; the unit and acceptance
+  suites do not collect them. Rules, commands and what each result
+  establishes: `docs/ai/rules/oracles.md`.
 - **Performance:** Playwright-based Web Vitals assertions.
 - **Instant navigation:** Use the `instant()` helper from `@next/playwright`
   (root devDependency) to assert what must render immediately after a link
@@ -98,6 +105,18 @@ A test proves something only when a wrong answer fails it:
   state. An exact sentence or an incidental call shape breaks on harmless
   changes and still misses wrong data.
 
+**Independent expected results.** An expected result judges code only when it
+is worked out independently of that code: from the requirement, a hand-worked
+literal, a reference table, or a small model that reasons by another route.
+The expected side does not import, call or copy the classifier, comparator,
+transition or calculation under test. Independence is a property of how the
+expected result is reasoned and calculated, not of who wrote it. A separate
+agent that restates the implementation's algorithm writes a tautological
+test. One agent that derives the expected result from the requirement, and
+does not change it to pass, writes an independent one. A separate author,
+session, model family or person can strengthen a review of the expected
+side: where one is used, say so, and where none is, call it a self-check.
+
 ## Acceptance tests assert behavior, not bytes
 
 An acceptance or regression test fails when behavior or a structural invariant
@@ -138,12 +157,18 @@ restated (`tests/docs/adr/0005-pins-read-their-source.md`).
   copy, a body changed together with its verifier's digest would pass.
 - Put a test's reason in its `describe` or `it` title and its assertion
   messages, never in a comment (`core/no-comments` covers `tests/`).
-- An acceptance expectation changes only in a factory round, when Ezra
-  corrects it on the `oracle` route (`scripts/archon-factory/pack/README.md`),
-  or in a change the plan authorizes to replace the seam it pins
-  (implementation record D-18), with the reason in the test and an assertion
-  as strong as the one it replaces. Never change one to make your own pull
-  request pass.
+- An acceptance expectation states what its requirement demands, worked out
+  from the requirement and not from the implementation. Change one only when
+  the requirement changed through the decision process, when the expectation
+  is shown to contradict its requirement, or when an authorized change
+  replaces the seam it pins. Put the reason in the test's title or an
+  assertion message, keep an assertion at least as strong as the one it
+  replaces, and name the change in the handback or pull request so the review
+  checks it. Never weaken, skip or quarantine one to make your own change
+  pass. This holds for every contributor, with or without a factory; a
+  factory run makes the correction on its `oracle` route
+  (`scripts/archon-factory/pack/README.md`). The same rule governs a law in
+  an oracle file (`docs/ai/rules/oracles.md`).
 
 ## The tenant-address specs on production builds
 
@@ -198,9 +223,9 @@ variables:
 GitHub Actions owns the preferred PR preview smoke execution. The workflow uses
 `QA_TEST_EMAIL`, `QA_TEST_PASSWORD`, and per-surface Vercel automation bypass
 secrets only inside the Playwright step; bypass secrets must be sent as
-`x-vercel-protection-bypass` headers, never URL query parameters. Claude should
-read/comment the GitHub Actions result unless Claude is explicitly configured
-as the Playwright runner.
+`x-vercel-protection-bypass` headers, never URL query parameters. An agent
+reads and comments on the GitHub Actions result; it runs the preview smoke
+itself only when it is explicitly configured as the Playwright runner.
 
 See `docs/qa/pr-preview-smoke.md` and
 `docs/qa/claude-pr-preview-smoke-routine.md`.

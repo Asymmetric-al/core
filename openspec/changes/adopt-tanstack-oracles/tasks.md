@@ -51,10 +51,10 @@ section 6 the second, section 7 the third.
 
 ## 6. Guidance (second pull request, no product code)
 
-- [ ] 6.1 Write `docs/ai/rules/oracles.md` and add the routing row to `AGENTS.md`; verify with `bunx vitest run tests/unit/docs`.
-- [ ] 6.2 Edit `docs/ai/rules/testing.md`, `docs/ai/rules/openspec.md`, `docs/ai/rules/openspec-guardian.md`, `docs/ai/rules/async-qa-foreman.md` and `openspec/config.yaml` as design D11 lists; verify with `bunx vitest run tests/unit/docs` and `bun run openspec:validate`.
-- [ ] 6.3 Write the failing drift test `tests/unit/docs/oracles-skill.test.ts`, then add the `oracles` skill, its audit record, catalog entry and maintenance-log entry; run `bun run skills:sync`; verify with `bun run skills:verify`, `bunx vitest run tests/unit/docs` and by the test failing when the skill's list is altered.
-- [ ] 6.4 Verify that the pull request changes no product application code and no database file.
+- [x] 6.1 Write `docs/ai/rules/oracles.md` and add the routing row to `AGENTS.md`; verify with `bunx vitest run tests/unit/docs`.
+- [x] 6.2 Edit `docs/ai/rules/testing.md`, `docs/ai/rules/openspec.md`, `docs/ai/rules/openspec-guardian.md`, `docs/ai/rules/async-qa-foreman.md` and `openspec/config.yaml` as design D11 lists; verify with `bunx vitest run tests/unit/docs` and `bun run openspec:validate`.
+- [x] 6.3 Write the failing drift test `tests/unit/docs/oracles-skill.test.ts`, then add the `oracles` skill, its audit record, catalog entry and maintenance-log entry; run `bun run skills:sync`; verify with `bun run skills:verify`, `bunx vitest run tests/unit/docs` and by the test failing when the skill's list is altered.
+- [x] 6.4 Verify that the pull request changes no product application code and no database file.
 
 ## 7. Repairs, oracle first (third pull request)
 
