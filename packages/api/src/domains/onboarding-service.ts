@@ -272,7 +272,7 @@ async function withinRecordDeadline<T>(
 }
 
 type Within = <T>(
-  work: () => PromiseLike<T>,
+  work: (signal: AbortSignal) => PromiseLike<T>,
 ) => Promise<Awaited<T> | typeof DEADLINE_PASSED>;
 
 type MissingProof = Extract<DomainCheckOutcome, { ok: false }>["missingProof"];
@@ -368,9 +368,11 @@ export async function verifyAndRecordLiveProofs(
 
   let open = true;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new AbortController();
   const expired = new Promise<typeof DEADLINE_PASSED>((resolve) => {
     timer = setTimeout(() => {
       open = false;
+      deadline.abort();
       resolve(DEADLINE_PASSED);
     }, CHECK_DEADLINE_MS);
   });
@@ -381,7 +383,7 @@ export async function verifyAndRecordLiveProofs(
       challengeSha,
       within: (work) =>
         open
-          ? Promise.race([work(), expired])
+          ? Promise.race([work(deadline.signal), expired])
           : Promise.resolve(DEADLINE_PASSED),
     });
   } finally {
@@ -649,11 +651,12 @@ async function checkBeforeDeadline(
     }),
   );
   if (frontProbe === DEADLINE_PASSED) return deadlinePassed("https");
-  const frontAnswer = await within(() =>
+  const frontAnswer = await within((signal) =>
     ports.probeTransport.fetchSignedProbe({
       url: `https://${domain.host}${DOMAIN_PROBE_PATH}`,
       host: domain.host,
       probeHeader: frontProbe.header,
+      signal,
     }),
   );
   if (frontAnswer === DEADLINE_PASSED) return deadlinePassed("https");
@@ -707,11 +710,12 @@ async function checkBeforeDeadline(
 
   const answers = await Promise.all(
     REFUSAL_PROBES.map((probe) =>
-      within(() =>
+      within((signal) =>
         ports.probeTransport.probeRefusal({
           url: `https://${domain.host}${probe.path}`,
           host: domain.host,
           method: probe.method,
+          signal,
         }),
       ),
     ),
