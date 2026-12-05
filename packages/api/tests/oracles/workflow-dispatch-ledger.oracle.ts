@@ -199,6 +199,7 @@ const dispatchHistories = {
   arbitrary: histories,
   runs: 20,
   fixedSeeds: [20261204],
+  measured: ["post-send read failure"],
   states: [
     ...declared,
     "prohibited duplicate after delivery",
@@ -463,6 +464,12 @@ function dispatchStates(plan: History, trace: Trace) {
     if (step.storageFailed) states.add("storage failure");
     if (cmd.kind === "request") {
       const key = commandKey(cmd);
+      if (
+        cmd.fault === "reread" &&
+        step.failureOperation === "read" &&
+        step.calls.some((call) => !call.afterFailedRead)
+      )
+        states.add("post-send read failure");
       if (
         forbidden(cmd.payload) &&
         !step.calls.length &&
@@ -1431,6 +1438,18 @@ oracleProperty({
   driver: runDispatch,
   check: checkReceipt,
   calibrations: [
+    {
+      name: "conceal a failed receipt read after sending",
+      law: "recorded acceptance",
+      history: { constructed: "unavailable storage" },
+      corrupt: changeTrace((steps) => {
+        const step = steps[5]!;
+        step.storageFailed = true;
+        step.failureOperation = "read";
+        step.thrown = null;
+        step.answer = null;
+      }),
+    },
     {
       name: "leave an accepted send failed",
       law: "recorded acceptance",
