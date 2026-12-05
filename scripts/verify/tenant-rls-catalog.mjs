@@ -663,7 +663,13 @@ select jsonb_build_object(
   -- AL-2671 (N6 tie-off, item 6): the staff session leaf and every function
   -- that reaches it through a qualified call, at any depth, each with its
   -- volatility and parallel marks and those of the functions it calls by
-  -- name (an IMMUTABLE, PARALLEL SAFE callee can break neither rule).
+  -- name (an IMMUTABLE, PARALLEL SAFE callee can break neither rule). The
+  -- rule: no function in the reach is marked stricter for volatility, or
+  -- safer for parallel workers, than a function it calls. The reach is
+  -- narrower than every path to the leaf: it does not walk a view, a policy,
+  -- a call left unqualified for the search path to resolve, or a quoted name
+  -- outside [a-z0-9_$], so a function that reaches the leaf only through one
+  -- of those is not checked.
   'staff_session_reach', ${STAFF_SESSION_REACH_SQL},
   'published', coalesce((
     select jsonb_agg(t.tablename::text order by t.tablename)
@@ -1195,7 +1201,7 @@ export function staffSessionMarkingProblems(reach) {
       },
     ];
   const problems = [];
-  for (const f of reach)
+  for (const f of reach) {
     for (const callee of f.calls)
       if (VOLATILITY[f.volatility].rank < VOLATILITY[callee.volatility].rank)
         problems.push({
@@ -1203,13 +1209,14 @@ export function staffSessionMarkingProblems(reach) {
           function: f.function,
           detail: `marked ${VOLATILITY[f.volatility].name} but calls ${callee.function}, marked ${VOLATILITY[callee.volatility].name}`,
         });
-  for (const callee of leaf.calls)
-    if (PARALLEL[leaf.parallel].rank < PARALLEL[callee.parallel].rank)
-      problems.push({
-        code: "STAFF_SESSION_PARALLEL_SAFER",
-        function: leaf.function,
-        detail: `marked ${PARALLEL[leaf.parallel].name} but calls ${callee.function}, marked ${PARALLEL[callee.parallel].name}`,
-      });
+    for (const callee of f.calls)
+      if (PARALLEL[f.parallel].rank < PARALLEL[callee.parallel].rank)
+        problems.push({
+          code: "STAFF_SESSION_PARALLEL_SAFER",
+          function: f.function,
+          detail: `marked ${PARALLEL[f.parallel].name} but calls ${callee.function}, marked ${PARALLEL[callee.parallel].name}`,
+        });
+  }
   return problems;
 }
 
