@@ -548,7 +548,7 @@ describe("Members screen", () => {
       const view = await invite();
       expect(
         await view.findByText(
-          "The invitation may have been created, but its answer couldn’t be read. Reload this page and check Pending invitations before you invite again.",
+          "The invitation may have been created, but its answer couldn’t be read. Pending invitations are being read again: check them before you invite again.",
         ),
       ).toBeTruthy();
       expect(view.queryByText("Could not create invitation.")).toBeNull();
@@ -635,11 +635,33 @@ describe("Members screen", () => {
       ) {
         return {
           ok: true,
-          json: async () => ({ result: { status: "revoked" } }),
+          json: async () => ({
+            result: {
+              invitation_id: "inv-pending-1",
+              tenant_id: "t-1",
+              status: "revoked",
+              revoked_at: "2026-11-23T10:00:00.000Z",
+            },
+          }),
         };
       }
       if (String(url) === "/api/admin/members/role" && method === "POST") {
-        return { ok: true, json: async () => ({ result: { changed: true } }) };
+        return {
+          ok: true,
+          json: async () => ({
+            result: {
+              changed: true,
+              tenant_id: "t-1",
+              user_id: "u-other",
+              membership_id: "00000000-0000-4000-8000-00000000a0a4",
+              previous_membership_id: "00000000-0000-4000-8000-00000000a0a3",
+              role: "staff",
+              staff_role: "finance",
+              is_tenant_admin: false,
+              updated_at: "2026-11-23T10:00:00.000Z",
+            },
+          }),
+        };
       }
       return {
         ok: true,

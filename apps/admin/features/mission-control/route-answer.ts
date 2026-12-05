@@ -10,6 +10,18 @@ export class UnknownOutcomeError extends Error {
   override name = "UnknownOutcomeError";
 }
 
+export class RefusedWrite extends Error {
+  override name = "RefusedWrite";
+
+  constructor(
+    message: string,
+    readonly status: number,
+    readonly payload: unknown,
+  ) {
+    super(message);
+  }
+}
+
 export function isUnknownOutcome(error: unknown): error is UnknownOutcomeError {
   return error instanceof UnknownOutcomeError;
 }
@@ -70,7 +82,11 @@ export async function writeRoute<Schema extends z.ZodType>(
   if (!response.ok) {
     if (response.status >= 500) throw new UnknownOutcomeError(unknown);
     const said = readRefusal(payload);
-    throw new Error(said?.trim() ? said : words.refused);
+    throw new RefusedWrite(
+      said?.trim() ? said : words.refused,
+      response.status,
+      payload,
+    );
   }
   const parsed = schema.safeParse(payload);
   if (!parsed.success) throw new UnknownOutcomeError(unknown);
