@@ -13,7 +13,7 @@ import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
 import { reportAccessDiagnostic } from "./access-diagnostics";
-import { getBearerToken } from "./bearer";
+import { getBearerToken, getUserBearerToken } from "./bearer";
 import { safeNextParam } from "./demo-login";
 import {
   assertSupabaseDatasourceAllowedForE2EBypass,
@@ -368,19 +368,6 @@ function isRoleAllowedForApp(
   return allowedRoles.includes(role);
 }
 
-function userBearer(request: NextRequest): string | null {
-  const token = getBearerToken(request);
-  if (!token) return null;
-  try {
-    const claims = JSON.parse(
-      atob(token.split(".")[1]!.replaceAll("-", "+").replaceAll("_", "/")),
-    );
-    return claims.role === "authenticated" ? token : null;
-  } catch {
-    return null;
-  }
-}
-
 export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
   const publicRoutes = options.publicRoutes ?? [];
   const authRoutes = options.authRoutes ?? [...DEFAULT_AUTH_ROUTES];
@@ -468,7 +455,8 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
     const isEve = pathname.startsWith("/eve/");
     const activity =
       nameTenantId === undefined && isActivitySignal(request, addressPathname);
-    const bearer = isApi || isStudioApi || isEve ? userBearer(request) : null;
+    const bearer =
+      isApi || isStudioApi || isEve ? getUserBearerToken(request) : null;
     const answersApi = isApi || (isEve && bearer !== null);
     if (bearer) {
       const state = await readBearerStaffSession(bearer, null, activity);
