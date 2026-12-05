@@ -5,6 +5,9 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { protectedLinkFixtures } from "./protected-links-fixtures";
 
+import type * as Doorway from "../../../../packages/api/src/auth/doorway";
+import type * as InvitationLink from "../../../../packages/api/src/auth/invitation-link";
+
 const API = process.env.N4_SIGN_IN_IT_URL ?? "";
 const ANON = process.env.N4_SIGN_IN_IT_ANON_KEY ?? "";
 const SERVICE = process.env.N4_SIGN_IN_IT_SERVICE_KEY ?? "";
@@ -85,8 +88,8 @@ describe.skipIf(!READY)(
       "n4-2b-d4",
     );
     let register: Handler;
-    let doorwayGet: Handler;
-    let doorwayPost: Handler;
+    let doorwayGet: typeof Doorway.GET;
+    let doorwayPost: typeof Doorway.POST;
     let accountKey: (email: string) => string;
     let clientKey: (request: Request) => string | null;
     let csrfCookie = "";
@@ -94,7 +97,7 @@ describe.skipIf(!READY)(
     let role: "donor" | "staff" = "donor";
     const origin = () =>
       `http://${role === "staff" ? f.core.staff : f.core.donor_account}`;
-    let mailInvitation: (delivery: Record<string, unknown>) => Promise<string>;
+    let mailInvitation: typeof InvitationLink.mailInvitationLink;
 
     beforeAll(async () => {
       vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", API);
@@ -108,20 +111,13 @@ describe.skipIf(!READY)(
       ({ POST: register } =
         await import("../../../../packages/api/src/auth/registration-request"));
       ({ GET: doorwayGet, POST: doorwayPost } =
-        (await import("../../../../packages/api/src/auth/doorway")) as unknown as {
-          GET: Handler;
-          POST: Handler;
-        });
+        await import("../../../../packages/api/src/auth/doorway"));
       ({ signInAccountKey: accountKey, signInClientAddress: clientKey } =
         await import("../../../../packages/api/src/auth/sign-in-answers"));
       ({ CSRF_COOKIE: csrfCookie } =
         await import("../../../../packages/api/src/auth/doorway-page"));
       ({ mailInvitationLink: mailInvitation } =
-        (await import("../../../../packages/api/src/auth/invitation-link")) as unknown as {
-          mailInvitationLink: (
-            delivery: Record<string, unknown>,
-          ) => Promise<string>;
-        });
+        await import("../../../../packages/api/src/auth/invitation-link"));
     });
 
     afterAll(async () => {

@@ -14,10 +14,12 @@ import {
 import {
   type ConnectResendRequest,
   type DeliverabilityWarning,
+  type DomainAuthentication,
 } from "@asym/email/types";
 import { type NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 
+import { extractEmailAddress } from "./address";
 import { encryptResendApiKey } from "./crypto";
 import {
   type ResendConnectAnswer,
@@ -30,6 +32,20 @@ import {
   upsertTenantEmailSettings,
 } from "./settings-store";
 import { ensureJsonBody, toErrorResponse } from "../shared/http-errors";
+
+function provenInboundDomain(
+  defaultFromEmail: string,
+  listed: DomainAuthentication[] | undefined,
+): string | null {
+  const senderDomain = extractEmailAddress(defaultFromEmail)?.split("@")[1];
+  if (!senderDomain) return null;
+  return (listed ?? []).some(
+    (domain) =>
+      domain.valid === true && domain.domain.toLowerCase() === senderDomain,
+  )
+    ? senderDomain
+    : null;
+}
 
 const connectResendSchema = z.object({
   apiKey: z.string().min(1, "Resend API key is required"),
@@ -246,6 +262,10 @@ export async function POST(request: NextRequest) {
         spfVerified: validationSnapshot.spfVerified,
         deliverabilityScore: validationSnapshot.deliverabilityScore,
         validationSnapshot,
+        inboundDomainProven: provenInboundDomain(
+          body.defaultFromEmail,
+          validation.domainAuthentication,
+        ),
       });
     } catch (error) {
       if (!isTenantEmailSettingsStorageUnavailable(error)) {
