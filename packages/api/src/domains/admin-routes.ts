@@ -7,6 +7,7 @@ import {
   adminCheckDomainBodySchema,
   decorateDomainView,
   homeDesignationClosed,
+  isWebsiteName,
   parseJsonBody,
   parseTenantOnboardingPayload,
   withDomainNoStore,
@@ -194,6 +195,18 @@ export async function executeAdminActivateDomain(input: {
         requestId: input.requestId,
       },
       { status: 404 },
+    );
+  }
+
+  if (!isWebsiteName(domain)) {
+    return NextResponse.json(
+      {
+        error: "Only a website name can be activated.",
+        code: "PROOF_RECORD_FAILED",
+        missingProof: "routing",
+        requestId: input.requestId,
+      },
+      { status: 409 },
     );
   }
 
