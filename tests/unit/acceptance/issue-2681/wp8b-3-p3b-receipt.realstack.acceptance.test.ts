@@ -704,6 +704,100 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     describe("the claim and the settle", () => {
+      const refundGift = (client: pg.Client, s: MailSide) =>
+        client.query(
+          "UPDATE public.staged_gifts SET status = 'refunded' WHERE id = $1",
+          [s.gift],
+        );
+
+      it("a first claim waits for a refund already updating the gift and withholds the receipt", async () => {
+        const s = await side("FirstClaimRefund");
+        const base = serviceClient(ADMIN_URL);
+        const refund = await serviceSession();
+        const p = provider();
+        let waited = false;
+        try {
+          const client = {
+            from: base.from,
+            rpc: async (name: string, args: Record<string, unknown>) => {
+              if (name !== "mail_delivery_claim") return base.rpc(name, args);
+              await refundGift(refund, s);
+              const claiming = base.rpc(name, args);
+              waited = (await waitersOn(refund)) > 0;
+              await refund.query("COMMIT");
+              return claiming;
+            },
+          };
+          const result = await sendStagedGiftReceipt({
+            supabaseAdmin: client as never,
+            tenantId: s.tenant,
+            stagedGiftId: s.gift,
+            mail: mailDeps(ADMIN_URL, p.send),
+          });
+          expect({
+            wait: waited,
+            status: result.status,
+            calls: p.calls.length,
+          }).toEqual({ wait: true, status: "not_sent", calls: 0 });
+          expect(await firstReceipts(s)).toEqual([
+            expect.objectContaining({
+              status: "not_sent",
+              error_code: "gift_refunded",
+            }),
+          ]);
+          expect(await giftReceipt(db, s.gift)).toMatchObject({
+            receipt_status: "pending",
+            receipt_send_log_id: null,
+          });
+        } finally {
+          await refund.end();
+        }
+      });
+
+      it.each(["accepted", "lost"] as const)(
+        "a refund during an %s call leaves the same receipt as a later refund",
+        async (answer) => {
+          for (const timing of ["after", "during"]) {
+            const s = await side("RefundAfterClaim");
+            const response = answer === "accepted" ? accepted() : noAnswer();
+            const p = provider([
+              async () => {
+                const [intent] = await firstReceipts(s);
+                expect(intent?.status).toBe("submitting");
+                if (timing === "during") await refundGift(db, s);
+                return response;
+              },
+            ]);
+            await staffSend(s, mailDeps(ADMIN_URL, p.send));
+            if (timing === "after") await refundGift(db, s);
+            const sent = answer === "accepted";
+            const logs = await recordsOf(db, s.tenant);
+            expect(logs).toEqual([
+              expect.objectContaining({
+                status: sent ? "sent" : "submitting",
+                resend_message_id: response.messageId ?? null,
+                retry_count: 0,
+              }),
+            ]);
+            const gift = await giftReceipt(db, s.gift);
+            expect(gift).toMatchObject({
+              receipt_status: sent ? "sent" : "pending",
+              receipt_send_log_id: sent ? logs[0]!.id : null,
+            });
+            if (!sent) await age(logs[0]!.id, "submitting", 30);
+            await mailPart(mailDeps(ADMIN_URL, p.send));
+            expect(await recordsOf(db, s.tenant)).toEqual([
+              expect.objectContaining({
+                status: sent ? "sent" : "unknown",
+                error_code: sent ? null : "gift_refunded",
+              }),
+            ]);
+            expect(await giftReceipt(db, s.gift)).toEqual(gift);
+            expect(callsFor(p, s)).toHaveLength(1);
+          }
+        },
+      );
+
       it("a refund that lands after the take-up's check and before its claim is seen in the claim: no call, and the record reads not_sent under gift_refunded", async () => {
         const s = await side("RefundLate");
         const first = await ended(s, 40);
