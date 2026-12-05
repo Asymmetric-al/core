@@ -7,6 +7,7 @@ import {
   ADMIN_URL,
   ATTEMPT_SQL,
   IN_MIGRATE_JOB,
+  SIGNED_IN_SQL,
   admitHosts,
   attempt,
   attemptArgs,
@@ -15,16 +16,19 @@ import {
   begun,
   blockedBy,
   configFor,
-  configRead,
+  donorOfDesignation,
   dualHost,
   feeFund,
   inTx,
   launch,
+  person,
   pidOf,
   replica,
   role,
   said,
   seedTwoTenants,
+  signedInRequest,
+  signedInStep,
   twoSessions,
   type Hosts,
   type Side,
@@ -36,6 +40,15 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 );
 
 const address = () => `198.51.100.${Math.floor(Math.random() * 250) + 1}`;
+
+const CORE = "give.asymmetric.al";
+
+type Actor = { user_id: string; email: string; email_confirmed: boolean };
+
+const answerOf = (a: Awaited<ReturnType<typeof signedInStep>>) => {
+  if (!a.ok) throw new Error(`refused: ${a.code} ${a.message}`);
+  return a.rows[0]!.r as Record<string, unknown> | null;
+};
 
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 WP8a part 2 rest, PR 2b item zero 5 and 6: the limit of gift attempts and the config read told its surface (real stack)",
@@ -102,6 +115,50 @@ describe.skipIf(!ADMIN_URL)(
         )
       ).rows[0].n as number;
     };
+
+    async function giver(side: Side): Promise<Actor> {
+      const login = await person(db, side, { confirmed: true });
+      return { user_id: login.user, email: login.email, email_confirmed: true };
+    }
+
+    const signedInAttempt = async (
+      side: Side,
+      actor: Actor,
+      from: string,
+      key: string = randomUUID(),
+    ) =>
+      answerOf(
+        await signedInStep(
+          db,
+          {
+            host: CORE,
+            key,
+            lines: [{ fund: side.fund, amount: 1000 }],
+            actor,
+          },
+          "limit",
+          { address: from },
+        ),
+      );
+
+    const signedInConfig = async (
+      side: Side,
+      actor: Actor,
+      sourceSite: string | null = null,
+    ) =>
+      answerOf(
+        await signedInStep(
+          db,
+          {
+            host: CORE,
+            lines: [{ fund: side.fund, amount: 1000 }],
+            actor,
+            sourceSite,
+          },
+          "config",
+          { targets: [{ fund_id: side.fund }] },
+        ),
+      );
 
     describe("the address bucket: the Site with the client address, rolling ten minutes", () => {
       it("35 paid gifts from one address on one Site all pass; then 30 unpaid pass and the 31st is refused with retryAfterSeconds; another Site from the same address passes", () =>
@@ -254,31 +311,20 @@ describe.skipIf(!ADMIN_URL)(
         expect(await attemptRows(fx.A.tenant)).toBe(before);
       }));
 
-    describe("the person bucket: a signed-in gift's user, rolling ten minutes", () => {
+    describe("the person bucket: a signed-in gift's user, rolling ten minutes (AL-2671 N5 part 2 PR 2: a signed-in attempt is taken on Core by its designation, in the organization's account bucket and the person's)", () => {
       it("a signed-in giver's 7th unpaid attempt across seven addresses is refused, while a guest from a fresh address passes", () =>
         inTx(db, async () => {
-          const { hosts } = await world();
-          const user = randomUUID();
-          const answers: boolean[] = [];
+          const { fx, hosts } = await world();
+          const actor = await giver(fx.A);
+          const answers: unknown[] = [];
           for (let i = 0; i < 7; i += 1)
             answers.push(
-              (
-                await attemptGift(db, {
-                  host: hosts.home,
-                  surface: "donor_account",
-                  address: `192.0.2.${10 + i}`,
-                  user,
-                })
-              ).admitted,
+              (await signedInAttempt(fx.A, actor, `192.0.2.${10 + i}`))
+                ?.admitted,
             );
           expect(answers).toEqual([true, true, true, true, true, true, false]);
           expect(
-            await attemptGift(db, {
-              host: hosts.home,
-              surface: "donor_account",
-              address: "192.0.2.50",
-              user,
-            }),
+            await signedInAttempt(fx.A, actor, "192.0.2.50"),
           ).toMatchObject({ admitted: false, bucket: "person" });
           expect(
             (await attemptGift(db, { host: hosts.site, address: "192.0.2.99" }))
@@ -286,38 +332,22 @@ describe.skipIf(!ADMIN_URL)(
           ).toBe(true);
         }));
 
-      it("a key the address bucket alone holds is not free when it comes back signed in: a full person bucket refuses it 429, and keeps refusing", () =>
+      it("a key a guest's address bucket alone holds is not free when it comes back signed in: a full person bucket refuses it 429, and keeps refusing", () =>
         inTx(db, async () => {
           const { fx, hosts } = await world();
-          const user = randomUUID();
+          const actor = await giver(fx.A);
           for (let i = 0; i < 6; i += 1)
-            await attemptGift(db, {
-              host: hosts.home,
-              surface: "donor_account",
-              address: `192.0.2.${120 + i}`,
-              user,
-            });
+            await signedInAttempt(fx.A, actor, `192.0.2.${120 + i}`);
           const from = address();
           const key = randomUUID();
           expect(
-            await attemptGift(db, {
-              host: hosts.home,
-              surface: "donor_account",
-              address: from,
-              key,
-            }),
+            await attemptGift(db, { host: hosts.site, address: from, key }),
           ).toEqual({ admitted: true, retry_after_seconds: null });
           const before = await attemptRows(fx.A.tenant);
           for (let i = 0; i < 3; i += 1)
-            expect(
-              await attemptGift(db, {
-                host: hosts.home,
-                surface: "donor_account",
-                address: from,
-                key,
-                user,
-              }),
-            ).toMatchObject({ admitted: false, bucket: "person" });
+            expect(await signedInAttempt(fx.A, actor, from, key)).toMatchObject(
+              { admitted: false, bucket: "person" },
+            );
           expect(await attemptRows(fx.A.tenant)).toBe(before);
         }));
     });
@@ -445,56 +475,46 @@ describe.skipIf(!ADMIN_URL)(
       }));
 
     describe("closing round Q1: the person's limit holds across organizations (one row for each gift: an organization and a key)", () => {
-      const signedIn = (host: string, user: string, key: string, n: number) =>
-        attemptGift(db, {
-          host,
-          surface: "donor_account",
-          address: `192.0.2.${200 + n}`,
-          key,
-          user,
-        });
+      const signedIn = (side: Side, actor: Actor, key: string, n: number) =>
+        signedInAttempt(side, actor, `192.0.2.${200 + n}`, key);
 
       it("one person, two organizations, the same keys: six unpaid gifts, and the seventh is refused wherever it is sent", () =>
         inTx(db, async () => {
-          const { hosts, hostsB } = await world();
-          const user = randomUUID();
+          const { fx } = await world();
+          const actor = await giver(fx.A);
           const keys = [randomUUID(), randomUUID(), randomUUID()];
           let n = 0;
           for (const key of keys) {
-            expect(
-              (await signedIn(hosts.home, user, key, (n += 1))).admitted,
-            ).toBe(true);
-            expect(
-              (await signedIn(hostsB.home, user, key, (n += 1))).admitted,
-            ).toBe(true);
+            expect((await signedIn(fx.A, actor, key, (n += 1)))?.admitted).toBe(
+              true,
+            );
+            expect((await signedIn(fx.B, actor, key, (n += 1)))?.admitted).toBe(
+              true,
+            );
           }
           const seventh = randomUUID();
-          expect(
-            await signedIn(hosts.home, user, seventh, (n += 1)),
-          ).toMatchObject({
+          expect(await signedIn(fx.A, actor, seventh, (n += 1))).toMatchObject({
             admitted: false,
             bucket: "person",
           });
-          expect(
-            await signedIn(hostsB.home, user, seventh, (n += 1)),
-          ).toMatchObject({
+          expect(await signedIn(fx.B, actor, seventh, (n += 1))).toMatchObject({
             admitted: false,
             bucket: "person",
           });
-          expect((await signedIn(hosts.home, user, keys[0]!, 1)).admitted).toBe(
+          expect((await signedIn(fx.A, actor, keys[0]!, 1))?.admitted).toBe(
             true,
           );
         }));
 
       it("a payment in the second organization does not free the first organization's count", () =>
         inTx(db, async () => {
-          const { fx, hosts, hostsB } = await world();
-          const user = randomUUID();
+          const { fx, hostsB } = await world();
+          const actor = await giver(fx.A);
           const keys = [randomUUID(), randomUUID(), randomUUID()];
           let n = 0;
           for (const key of keys) {
-            await signedIn(hosts.home, user, key, (n += 1));
-            await signedIn(hostsB.home, user, key, (n += 1));
+            await signedIn(fx.A, actor, key, (n += 1));
+            await signedIn(fx.B, actor, key, (n += 1));
             const gift = begun(
               await begin(db, {
                 host: hostsB.site,
@@ -510,75 +530,93 @@ describe.skipIf(!ADMIN_URL)(
           }
           for (let i = 0; i < 3; i += 1)
             expect(
-              (await signedIn(hosts.home, user, randomUUID(), (n += 1)))
-                .admitted,
+              (await signedIn(fx.A, actor, randomUUID(), (n += 1)))?.admitted,
             ).toBe(true);
           expect(
-            await signedIn(hosts.home, user, randomUUID(), (n += 1)),
+            await signedIn(fx.A, actor, randomUUID(), (n += 1)),
           ).toMatchObject({ admitted: false, bucket: "person" });
         }));
 
-      it("two sessions: a person's sixth unpaid gift in one organization and another sixth in the other, at once: the second waits for the first and is refused", () =>
-        twoSessions(db, ADMIN_URL, async (s1, s2, fx, hosts) => {
-          const user = randomUUID();
-          const keys = Array.from({ length: 5 }, () => randomUUID());
-          try {
-            await db.query("BEGIN");
-            await feeFund(db, fx.A);
-            const hostsB = await admitHosts(db, fx.B);
-            let n = 0;
-            for (const key of keys)
-              await signedIn(hosts.home, user, key, (n += 1));
-            await db.query("COMMIT");
-            const pid2 = await pidOf(s2);
-            await s1.query("BEGIN");
-            await s1.query("SET LOCAL ROLE service_role");
-            const first = (
-              await s1.query(
-                ATTEMPT_SQL,
-                attemptArgs({
-                  host: hostsB.home,
-                  surface: "donor_account",
-                  address: "192.0.2.240",
-                  key: keys[0]!,
-                  user,
-                }),
-              )
-            ).rows[0].r;
-            await s2.query("BEGIN");
-            await s2.query("SET LOCAL ROLE service_role");
-            const second = launch(
-              s2,
-              ATTEMPT_SQL,
-              attemptArgs({
-                host: hosts.home,
-                surface: "donor_account",
-                address: "192.0.2.241",
-                key: randomUUID(),
-                user,
-              }),
-            );
-            const waited = await blockedBy(db, pid2);
-            await s1.query("COMMIT");
-            const answer = await second;
-            await s2.query("COMMIT");
-            expect({ first, waited, second: said(answer) }).toMatchObject({
-              first: { admitted: true },
-              waited: true,
-              second: "committed",
-            });
-            expect(answer.ok && answer.rows[0]!.r).toMatchObject({
-              admitted: false,
-              bucket: "person",
-            });
-          } finally {
-            await db.query("ROLLBACK").catch(() => undefined);
-            await db.query(
-              "DELETE FROM private.intake_rate_attempts WHERE tenant_id = ANY($1::uuid[])",
-              [[fx.A.tenant, fx.B.tenant]],
-            );
-          }
-        }));
+      it("two sessions: a person's sixth unpaid gift in one organization and another sixth in the other, at once: the second waits for the first and is refused", async () => {
+        let user: string | undefined;
+        try {
+          await twoSessions(db, ADMIN_URL, async (s1, s2, fx) => {
+            const keys = Array.from({ length: 5 }, () => randomUUID());
+            try {
+              await db.query("BEGIN");
+              const actor = await giver(fx.A);
+              user = actor.user_id;
+              await donorOfDesignation(db, {
+                host: CORE,
+                lines: [{ fund: fx.B.fund, amount: 1000 }],
+                actor,
+              });
+              let n = 0;
+              for (const key of keys)
+                await signedIn(fx.A, actor, key, (n += 1));
+              await db.query("COMMIT");
+              const pid2 = await pidOf(s2);
+              await s1.query("BEGIN");
+              await s1.query("SET LOCAL ROLE service_role");
+              const first = (
+                await s1.query(SIGNED_IN_SQL.fund, [
+                  fx.B.fund,
+                  "limit",
+                  JSON.stringify(
+                    signedInRequest(
+                      {
+                        host: CORE,
+                        key: keys[0]!,
+                        lines: [{ fund: fx.B.fund, amount: 1000 }],
+                        actor,
+                      },
+                      { address: "192.0.2.240" },
+                    ),
+                  ),
+                ])
+              ).rows[0].r;
+              await s2.query("BEGIN");
+              await s2.query("SET LOCAL ROLE service_role");
+              const second = launch(s2, SIGNED_IN_SQL.fund, [
+                fx.A.fund,
+                "limit",
+                JSON.stringify(
+                  signedInRequest(
+                    {
+                      host: CORE,
+                      lines: [{ fund: fx.A.fund, amount: 1000 }],
+                      actor,
+                    },
+                    { address: "192.0.2.241" },
+                  ),
+                ),
+              ]);
+              const waited = await blockedBy(db, pid2);
+              await s1.query("COMMIT");
+              const answer = await second;
+              await s2.query("COMMIT");
+              expect({ first, waited, second: said(answer) }).toMatchObject({
+                first: { admitted: true },
+                waited: true,
+                second: "committed",
+              });
+              expect(answer.ok && answer.rows[0]!.r).toMatchObject({
+                admitted: false,
+                bucket: "person",
+              });
+            } finally {
+              await db.query("ROLLBACK").catch(() => undefined);
+              await db.query(
+                "DELETE FROM private.intake_rate_attempts WHERE tenant_id = ANY($1::uuid[])",
+                [[fx.A.tenant, fx.B.tenant]],
+              );
+            }
+          });
+        } finally {
+          if (user)
+            await db.query("DELETE FROM auth.users WHERE id = $1", [user]);
+        }
+      });
     });
 
     it("closing round Q6(e): an attempt trims old rows only of the buckets it holds locks on", () =>
@@ -602,14 +640,17 @@ describe.skipIf(!ADMIN_URL)(
         ).toBe(1);
       }));
 
-    describe("the config read told which surface asks (review 7a)", () => {
-      it("an inactive Site on a shared home gets no account for the website; the home asking as donor_account still does", () =>
+    describe("the config read told which surface asks (review 7a; AL-2671 N5 part 2 PR 2: the host path answers the website surface only, and a signed-in config is read on Core by its designation)", () => {
+      it("an inactive Site on a shared name gets no account for the website; the shared name asking as donor_account gets nothing, before and after; a signed-in giver on Core still gets the account", () =>
         inTx(db, async () => {
           const { fx, hosts } = await world();
           const both = await dualHost(db, fx.A, hosts);
           expect(await configFor(db, both, [{ fund: fx.A.fund }])).toEqual([
             { connected_account_id: fx.A.account },
           ]);
+          expect(
+            await configFor(db, both, [{ fund: fx.A.fund }], "donor_account"),
+          ).toEqual([]);
           await role(db, null);
           await db.query(
             "UPDATE public.sites SET status = 'inactive' WHERE id = $1",
@@ -618,7 +659,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(await configFor(db, both, [{ fund: fx.A.fund }])).toEqual([]);
           expect(
             await configFor(db, both, [{ fund: fx.A.fund }], "donor_account"),
-          ).toEqual([{ connected_account_id: fx.A.account }]);
+          ).toEqual([]);
           expect(
             await configFor(
               db,
@@ -630,11 +671,16 @@ describe.skipIf(!ADMIN_URL)(
           expect(
             await configFor(db, both, [{ fund: fx.A.fund }], "elsewhere"),
           ).toEqual([]);
+          const actor = await giver(fx.A);
+          expect(await signedInConfig(fx.A, actor)).toMatchObject({
+            connected_account_id: fx.A.account,
+          });
         }));
 
-      it("the way back: a current Site of the host's organization answers its primary domain; another organization's Site, an inactive one, or none answers nothing", () =>
+      it("the way back on Core: a current Site of the designation's organization answers its primary domain; another organization's Site, an inactive one, or none answers nothing", () =>
         inTx(db, async () => {
           const { fx, hosts, hostsB } = await world();
+          const actor = await giver(fx.A);
           await role(db, null);
           await db.query(
             "UPDATE public.sites SET primary_domain = $2 WHERE id = $1",
@@ -645,24 +691,16 @@ describe.skipIf(!ADMIN_URL)(
             [hostsB.siteId, hostsB.site],
           );
           const wayBack = async (site: string | null) =>
-            (
-              await configRead(
-                db,
-                hosts.home,
-                [{ fund: fx.A.fund }],
-                "donor_account",
-                site,
-              )
-            ).map((row) => row.way_back_host);
-          expect(await wayBack(hosts.siteId)).toEqual([hosts.site]);
-          expect(await wayBack(hostsB.siteId)).toEqual([null]);
-          expect(await wayBack(null)).toEqual([null]);
+            (await signedInConfig(fx.A, actor, site))?.way_back_host;
+          expect(await wayBack(hosts.siteId)).toBe(hosts.site);
+          expect(await wayBack(hostsB.siteId)).toBeNull();
+          expect(await wayBack(null)).toBeNull();
           await role(db, null);
           await db.query(
             "UPDATE public.sites SET status = 'inactive' WHERE id = $1",
             [hosts.siteId],
           );
-          expect(await wayBack(hosts.siteId)).toEqual([null]);
+          expect(await wayBack(hosts.siteId)).toBeNull();
         }));
     });
   },

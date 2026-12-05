@@ -9,7 +9,7 @@ import {
   IN_MIGRATE_JOB,
   accountClosedEvent,
   ageIntake,
-  begin,
+  begin as beginOnHost,
   begun,
   blockedBy,
   guestContact,
@@ -46,6 +46,11 @@ const CHECK =
   "SELECT public.signed_in_gift_for_fund($1::uuid, 'check', $2::jsonb) AS r";
 const CHECKED =
   "SELECT public.signed_in_gift_for_fund($1::uuid, 'checked_begin', $2::jsonb) AS r";
+
+const begin = (client: pg.Client, r: GiftRequest) =>
+  r.surface === "donor_account"
+    ? signedInStep(client, r, "begin")
+    : beginOnHost(client, r);
 
 const AMOUNT = 5000;
 const seconds = () => Math.floor(Date.now() / 1000);

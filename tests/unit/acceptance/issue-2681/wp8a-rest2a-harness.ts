@@ -18,6 +18,8 @@ export * from "./wp8a-rest1-harness";
 
 export type Hosts = { site: string; siteId: string; home: string };
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 const hostOf = (label: string) =>
   `${label}-${randomUUID().slice(0, 8)}.give.example.test`;
 
@@ -222,7 +224,7 @@ export function signedInRequest(
 export async function donorOfDesignation(db: pg.Client, r: GiftRequest) {
   const first = r.lines[0];
   const user = (r.actor as { user_id?: unknown } | null | undefined)?.user_id;
-  if (!first || typeof user !== "string") return;
+  if (!first || typeof user !== "string" || !UUID.test(user)) return;
   await role(db, null);
   await db.query(
     `INSERT INTO authz.memberships (user_id, tenant_id, role, is_active)
@@ -265,8 +267,6 @@ export async function signedInStep(
 }
 
 export async function begin(db: pg.Client, r: GiftRequest): Promise<Attempt> {
-  if (r.surface === "donor_account" && r.lines.length > 0)
-    return signedInStep(db, r, "begin");
   await role(db, null);
   await db.query(
     "SELECT pg_catalog.set_config('app.current_tenant_id', '', true)",
