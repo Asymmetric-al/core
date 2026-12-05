@@ -446,6 +446,32 @@ describe.skipIf(!ADMIN_URL)(
         });
       }));
 
+    it("PR 2901 review, as ruled: an account whose binding is no longer live answers no_binding from reconcile and is still compared, since an account that still answers the provider is where an unexpected payment arrives; a payment Core has no record of opens its case", () =>
+      inTx(db, async () => {
+        const w = await rest2aWorld(db);
+        await role(db, null);
+        const accountRow = await accountRowOf(db, w.A.tenant);
+        await db.query(
+          "UPDATE public.payment_account_bindings SET status = 'disconnected', disconnected_at = now() WHERE id = $1",
+          [w.A.binding],
+        );
+        expect(await reconcile(accountRow, reading(w.A.account))).toMatchObject(
+          { outcome: "no_binding", payments_cursor: null },
+        );
+        const stray = payment();
+        const compared = await compare(accountRow, page([stray]));
+        expect(compared).toMatchObject({ outcome: "compared", complete: true });
+        expect(
+          (
+            compared.opened as Array<{
+              kind: string;
+              payment_object_id: string;
+            }>
+          ).map((o) => `${o.payment_object_id}:${o.kind}`),
+        ).toEqual([`${stray.id}:unmatched_payment`]);
+        expect(await comparisonCases(w.A.tenant)).toHaveLength(1);
+      }));
+
     it("item 20: a live-mode payment, a malformed page and a cursor that is no PaymentIntent are refused with nothing written; only service_role may compare", () =>
       inTx(db, async () => {
         const w = await rest2aWorld(db);
