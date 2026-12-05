@@ -11,8 +11,9 @@ on every push to `develop` and `production`, and on the GitHub merge queue's
 | Fast checks       | `.github/workflows/ci.yml`             | all PR bases; pushes on `develop`, `production`; `merge_group` | `format`, `integrity`, `lint`, `typecheck`, `build`, `test-unit` (3 shards), `acceptance-tests` → `ci-gate` | ~7 min (slowest `test-unit` shard) |
 | Integration + E2E | `.github/workflows/ci-integration.yml` | all PR bases; pushes on `develop`, `production`; `merge_group` | `migrate → smoke`; `test-e2e-smoke → test-e2e`; `instant-nav`                                               | ~5–25 min                          |
 
-A further workflow, `.github/workflows/oracles.yml`, runs on the same events
-and weekly. It is advisory: no required check waits for it (see
+A further workflow, `.github/workflows/oracles.yml`, runs on pull requests, in
+the merge queue, on pushes to `develop`, on manual dispatch and weekly. It
+does not run on a push to `production`. It is advisory: no required check waits for it (see
 [Oracles workflow](#oracles-workflow-oraclesyml)).
 
 Current workflow semantics:
@@ -440,7 +441,11 @@ bun run openspec:validate
   `bun run verify:openspec-deltas` (including the read-only Phase 24 authority validator), and
   `bun run verify:oracles` (each oracle law still cites accepted text that
   holds its quoted clause, each oracle has its companion file, and each gap
-  ledger is well formed; it runs no law).
+  ledger is well formed; it runs no law). On a pull request and in the merge
+  queue the step sets `ORACLE_REVIEW_BASE`, and the check prints a notice on
+  the run for each law whose cited file the change edits, so the reviewer
+  reads that law again. A notice is not a failure. Locally,
+  `bun run verify:oracles -- --changed-since <base>` prints the same lines.
 - _Why it exists:_ Prevents mirror and specification drift under its own check
   name. `ci-gate` requires it alongside format, lint, typecheck, build, and unit
   tests.
@@ -782,8 +787,8 @@ run cannot.
 
 A red `gaps` job is read before it is fixed. An unlisted gap is closed by a
 history, an observation or a law that accepted text supports, and listed only
-when it cannot be closed; a listed gap that changed, or whose code is gone,
-fails until the ledger is corrected. A failure the tool itself caused (an
+when it cannot be closed; a listed gap that changed, whose code is gone, or
+whose file no oracle owns any more fails until the ledger is corrected. A failure the tool itself caused (an
 internal error, a timeout under load) is recorded on the issue that tracks
 the tool's reliability, not hidden by a retry.
 

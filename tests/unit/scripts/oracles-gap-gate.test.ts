@@ -315,13 +315,24 @@ describe("the gap gate decides from the recorded results, never from the exit st
 
   it("fails on a stale ledger entry that a law now notices", () => {
     expect(judge({ ledger: [entry()] }).problems).toEqual([
-      "stale ledger entry (a law notices it now, or the code is gone): src/money/index.ts#parse:binary-swap:if ( a < b )",
+      "stale ledger entry (a law notices it now, the code is gone, or no oracle owns its file): src/money/index.ts#parse:binary-swap:if ( a < b )",
     ]);
   });
 
-  it("leaves ledger entries of sources outside the run alone", () => {
+  it("fails on a ledger entry whose file no oracle owns any more", () => {
     const other = entry({ key: "src/other.ts#f:drop-not:if ( ! x )" });
-    expect(judge({ ledger: [other] }).problems).toEqual([]);
+    expect(judge({ ledger: [other] }).problems).toEqual([
+      "stale ledger entry (a law notices it now, the code is gone, or no oracle owns its file): src/other.ts#f:drop-not:if ( ! x )",
+    ]);
+  });
+
+  it("leaves the ledger alone in an exploratory run, which judges only the changes it was given", () => {
+    const partial = report({ options: { only: ["money/index.ts:M1"] } });
+    const other = entry({ key: "src/other.ts#f:drop-not:if ( ! x )" });
+    expect(
+      judge({ report: partial, ledger: [entry(), other], exploratory: true })
+        .problems,
+    ).toEqual([]);
   });
 
   it("does not count probe-only code as a gap", () => {

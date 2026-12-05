@@ -18,12 +18,15 @@ const REPLAY = /^Replay: (.+) vitest run (-t .+)$/;
 const RERUN = /^Rerun: (-t .+)$/;
 
 export function oracleEnvironment(env, explore) {
-  if (explore)
-    return {
+  if (explore) {
+    const exploring = {
       ...env,
       ORACLE_RUNS_MULTIPLIER:
         env.ORACLE_RUNS_MULTIPLIER ?? String(EXPLORE_RUNS_MULTIPLIER),
     };
+    delete exploring.ORACLE_SEED;
+    return exploring;
+  }
   return { ...env, ORACLE_SEED: env.ORACLE_SEED ?? String(REPOSITORY_SEED) };
 }
 
