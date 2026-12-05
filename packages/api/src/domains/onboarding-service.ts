@@ -3,6 +3,7 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import { DOMAIN_PROBE_PATH, signDomainProbe } from "@asym/auth/domain-probe";
 import { hasValidStampKey } from "@asym/auth/front-stamp";
 
+import { isWebsiteName } from "./contract";
 import { EXPECTED_PROJECT_IDS } from "./host-validator";
 import {
   claimVerifiedDomain,
@@ -252,6 +253,16 @@ export async function verifyAndRecordLiveProofs(input: {
   const { domain, actor, ports } = input;
   const env = input.env ?? process.env;
   const observedAt = new Date(input.now ?? Date.now()).toISOString();
+
+  if (!isWebsiteName(domain)) {
+    return {
+      ok: false,
+      status: 409,
+      code: "PROOF_RECORD_FAILED",
+      missingProof: "routing",
+      message: "Only a website name can be checked.",
+    };
+  }
 
   if (!domain.attached_at) {
     return {
