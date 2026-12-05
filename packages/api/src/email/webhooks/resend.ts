@@ -795,6 +795,16 @@ export async function POST(request: NextRequest) {
   }
 
   const event = verification.event;
+  if (!String(event.type).startsWith("email.")) {
+    console.info("Resend webhook event ignored: it is not about mail", {
+      eventType: event.type,
+    });
+    return NextResponse.json(
+      { accepted: true, ignored: true, eventType: event.type },
+      { status: 200 },
+    );
+  }
+
   const { client: supabaseAdmin, error: adminClientError } = getAdminClient();
   if (!supabaseAdmin) {
     console.error("Resend webhook persistence unavailable", {
