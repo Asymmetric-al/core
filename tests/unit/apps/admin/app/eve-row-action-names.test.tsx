@@ -263,7 +263,7 @@ describe("Eve per-row action names", () => {
 
     expect(
       await screen.findByRole("button", {
-        name: /^Clear hold: Legal · Run summary$/i,
+        name: "Clear hold: Legal · Run summary",
       }),
     ).toBeTruthy();
   });
