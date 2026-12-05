@@ -564,7 +564,7 @@ describe("Members screen", () => {
         return { ok: true, json: async () => ({ users: [] }) };
       });
       const view = show();
-      expect(await view.findByText("Could not load invitations.")).toBeTruthy();
+      expect(await view.findByText("Could not load invitations")).toBeTruthy();
     });
   });
 
