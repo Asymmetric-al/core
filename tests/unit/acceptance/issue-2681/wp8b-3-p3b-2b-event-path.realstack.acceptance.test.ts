@@ -1625,7 +1625,7 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
-    it("AL-2681 P3b-2b fix 5: an inbound message stored for one organization stays that organization's when a replay maps elsewhere: nothing changes, nothing is dispatched, it is held once with a cause of its own and warned once", async () => {
+    it("AL-2681 E1: a webhook replay dispatches to the stored owner after a domain changes hands", async () => {
       const domain = domainOf();
       const first = await side("FirstOwner");
       const later = await side("LaterOwner");
@@ -1641,35 +1641,15 @@ describe.skipIf(!ADMIN_URL)(
       await settle(first, domainOf(), null);
       await settle(later, domain, domain);
       dispatchMock.mockClear();
-      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-      try {
-        const replay = await deliver(mail.event, svix);
-        const again = await deliver(mail.event, svix);
-        expect(replay.status).toBe(200);
-        expect(replay.body).toEqual({
-          accepted: true,
-          held: true,
-          duplicate: false,
-          eventType: "email.received",
-          emailId: mail.emailId,
-        });
-        expect(again.status).toBe(200);
-        expect(again.body).toMatchObject({ held: true, duplicate: true });
-        expect(await inboundRows(mail.emailId)).toEqual([row]);
-        expect(dispatched()).toEqual([]);
-        expect(await holdsOf("message_id", mail.emailId)).toEqual([
-          {
-            provider_event_id: svix,
-            message_id: mail.emailId,
-            event_type: "email.received",
-            cause: "inbound_other_organization",
-          },
-        ]);
-        expect(warn).toHaveBeenCalledTimes(1);
-        expect(JSON.stringify(warn.mock.calls)).not.toContain("@");
-      } finally {
-        warn.mockRestore();
-      }
+      const replay = await deliver(mail.event, svix);
+      expect(replay.status).toBe(200);
+      expect(replay.body).toMatchObject({
+        tenantId: first.tenant,
+        inboundEmailRowId: row!.id,
+      });
+      expect(dispatched()).toEqual([first.tenant]);
+      expect(await inboundRows(mail.emailId)).toEqual([row]);
+      expect(await holdsOf("message_id", mail.emailId)).toEqual([]);
     });
 
     it("AL-2681 P3b-2b fix 5: a held inbound message replayed after its mapping is repaired is stored and its hold is gone", async () => {
