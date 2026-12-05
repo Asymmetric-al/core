@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { spawn, spawnSync } from "node:child_process";
-import { rmSync } from "node:fs";
+import { existsSync, readdirSync, rmSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -10,6 +10,7 @@ const repoRoot = path.resolve(
 );
 const ANSWER_LIMIT_MS = 300_000;
 const SPEC = "tests/e2e/staff-idle-limit.spec.ts";
+const TASKKILL_NOT_FOUND = 128;
 
 export function runnerPorts(env = process.env) {
   return {
@@ -55,16 +56,54 @@ function start(args, env) {
     cwd: repoRoot,
     env,
     stdio: "inherit",
-    detached: true,
+    detached: process.platform !== "win32",
     shell: false,
   });
 }
 
-function stop(child) {
-  if (child.exitCode !== null || child.signalCode !== null) return;
+/**
+ * @param {{ pid?: number, exitCode: number | null, signalCode: string | null }} child
+ * @param {{ platform?: string, kill?: (pid: number, signal: string) => unknown, runSync?: (command: string, args: string[], options: { encoding: "utf8" }) => { status: number | null, stderr?: string, error?: Error } }} [options]
+ * @returns {string | null}
+ */
+export function stopTree(
+  child,
+  {
+    platform = process.platform,
+    kill = (pid, signal) => process.kill(pid, signal),
+    runSync = (command, args, options) => spawnSync(command, args, options),
+  } = {},
+) {
+  if (child.exitCode !== null || child.signalCode !== null) return null;
+  if (platform === "win32") {
+    const result = runSync(
+      "taskkill",
+      ["/pid", String(child.pid), "/T", "/F"],
+      { encoding: "utf8" },
+    );
+    if (result.status === 0 || result.status === TASKKILL_NOT_FOUND)
+      return null;
+    const reason =
+      result.error?.message ||
+      result.stderr?.trim() ||
+      `taskkill exited ${result.status}`;
+    return `could not stop process ${child.pid}: ${reason}`;
+  }
   try {
-    process.kill(-child.pid, "SIGTERM");
-  } catch {}
+    kill(-child.pid, "SIGTERM");
+    return null;
+  } catch (error) {
+    if (error?.code === "ESRCH") return null;
+    return `could not stop process group ${child.pid}: ${error?.message ?? error}`;
+  }
+}
+
+/** @param {string} nextDir */
+export function clearBuildOutput(nextDir) {
+  if (!existsSync(nextDir)) return;
+  for (const entry of readdirSync(nextDir))
+    if (entry !== "dev")
+      rmSync(path.join(nextDir, entry), { recursive: true, force: true });
 }
 
 function run(args, env) {
@@ -99,80 +138,93 @@ async function main(args) {
   const ports = runnerPorts();
   const env = runnerEnv(ports);
   const children = [];
-  const stopAll = () => children.forEach(stop);
+  const stopAll = () => {
+    let stopped = true;
+    for (const child of children) {
+      const failure = stopTree(child);
+      if (failure) {
+        console.error(`error: ${failure}`);
+        stopped = false;
+      }
+    }
+    return stopped;
+  };
   for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"])
     process.once(signal, () => {
       stopAll();
       process.exit(1);
     });
+  let code = 1;
   try {
-    const stub = start(["tests/e2e/fixtures/supabase-stub.mjs"], {
-      ...env,
-      SUPABASE_STUB_PORT: String(ports.stub),
-    });
-    children.push(stub);
-    if (!(await answers(`http://127.0.0.1:${ports.stub}/`, stub))) {
-      console.error("error: the Supabase stub did not answer.");
-      return 1;
-    }
-
-    console.log(
-      "==> Mission Control: production build against the Supabase stub",
-    );
-    rmSync(path.join(repoRoot, "apps/admin/.next"), {
-      recursive: true,
-      force: true,
-    });
-    rmSync(path.join(repoRoot, "packages/eve-runtime/.eve"), {
-      recursive: true,
-      force: true,
-    });
-    const built = run(
-      [
-        "scripts/run-with-ci-env.mjs",
-        "--",
-        "bun",
-        "run",
-        "--cwd",
-        "apps/admin",
-        "build",
-      ],
-      env,
-    );
-    if (built !== 0) return built;
-
-    const server = start(
-      [
-        "scripts/run-with-ci-env.mjs",
-        "--",
-        "bun",
-        "run",
-        "--cwd",
-        "apps/admin",
-        "start",
-        "--",
-        "--port",
-        String(ports.admin),
-        "--hostname",
-        "localhost",
-      ],
-      {
-        ...env,
-        NODE_OPTIONS: [env.NODE_OPTIONS, "--dns-result-order=ipv4first"]
-          .filter(Boolean)
-          .join(" "),
-      },
-    );
-    children.push(server);
-    if (!(await answers(`http://localhost:${ports.admin}/login`, server))) {
-      console.error("error: the Mission Control build did not answer.");
-      return 1;
-    }
-
-    return run(specArguments(args), env);
+    code = await serveAndTest(args, ports, env, children);
   } finally {
-    stopAll();
+    if (!stopAll() && code === 0) code = 1;
   }
+  return code;
+}
+
+async function serveAndTest(args, ports, env, children) {
+  const stub = start(["tests/e2e/fixtures/supabase-stub.mjs"], {
+    ...env,
+    SUPABASE_STUB_PORT: String(ports.stub),
+  });
+  children.push(stub);
+  if (!(await answers(`http://127.0.0.1:${ports.stub}/`, stub))) {
+    console.error("error: the Supabase stub did not answer.");
+    return 1;
+  }
+
+  console.log(
+    "==> Mission Control: production build against the Supabase stub",
+  );
+  clearBuildOutput(path.join(repoRoot, "apps/admin/.next"));
+  rmSync(path.join(repoRoot, "packages/eve-runtime/.eve"), {
+    recursive: true,
+    force: true,
+  });
+  const built = run(
+    [
+      "scripts/run-with-ci-env.mjs",
+      "--",
+      "bun",
+      "run",
+      "--cwd",
+      "apps/admin",
+      "build",
+    ],
+    env,
+  );
+  if (built !== 0) return built;
+
+  const server = start(
+    [
+      "scripts/run-with-ci-env.mjs",
+      "--",
+      "bun",
+      "run",
+      "--cwd",
+      "apps/admin",
+      "start",
+      "--",
+      "--port",
+      String(ports.admin),
+      "--hostname",
+      "localhost",
+    ],
+    {
+      ...env,
+      NODE_OPTIONS: [env.NODE_OPTIONS, "--dns-result-order=ipv4first"]
+        .filter(Boolean)
+        .join(" "),
+    },
+  );
+  children.push(server);
+  if (!(await answers(`http://localhost:${ports.admin}/login`, server))) {
+    console.error("error: the Mission Control build did not answer.");
+    return 1;
+  }
+
+  return run(specArguments(args), env);
 }
 
 const invokedDirectly =
