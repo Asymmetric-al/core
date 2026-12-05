@@ -489,10 +489,11 @@ export async function runMoneySchedule(
         budgetMs: budget - (clock() - started),
       });
     } catch {
-      return;
-    } finally {
       takeCarried();
+      return;
     }
+    const lost = takeCarried();
+    if (lost) throw lost;
   }
 
   parts.push(
@@ -646,7 +647,7 @@ export async function runMoneySchedule(
         return compareAccountPayments(row.id, row.detail ?? "", reconciled);
       },
       undefined,
-      () => readerReserve,
+      () => readerReserve + databaseReserve + (paymentReader ? pageReserve : 0),
     ),
   );
 

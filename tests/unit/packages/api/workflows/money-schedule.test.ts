@@ -1348,7 +1348,7 @@ describe("AL-2681 WP8c fix round: the schedule's comparison, access loss and can
     });
     const rpc = vi.fn(async (fn: string, args: Record<string, unknown>) => {
       const answer = await base.rpc(fn, args);
-      if (fn === "money_due_work") now = 20_000;
+      if (fn === "money_due_work") now = 10_000;
       if (fn === "reconcile_payment_account") now += 20_000;
       return answer;
     });
