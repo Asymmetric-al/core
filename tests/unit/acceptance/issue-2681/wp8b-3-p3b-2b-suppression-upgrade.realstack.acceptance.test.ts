@@ -130,11 +130,23 @@ it.runIf(ADMIN_URL)(
             deployed: null,
             rows: legacy.length,
           });
+          const { rows } = await reader.query(
+            "SELECT tenant_id, email, suppression_type FROM public.email_suppressions",
+          );
+          expect(rows).toEqual(
+            expect.arrayContaining(
+              legacy.map(([tenant_id, email, suppression_type]) => ({
+                tenant_id,
+                email,
+                suppression_type,
+              })),
+            ),
+          );
         };
         await reader.query("BEGIN");
         try {
           await reader.query(
-            "UPDATE public.email_suppressions SET email='altered@example.invalid' WHERE tenant_id=$1 AND email='one@example.invalid' AND suppression_type='manual'",
+            "UPDATE public.email_suppressions SET email='altered@example.invalid' WHERE tenant_id=$1 AND email='ONE@example.invalid' AND suppression_type='manual'",
             [a],
           );
           await expect(assertUnchanged()).rejects.toMatchObject({
