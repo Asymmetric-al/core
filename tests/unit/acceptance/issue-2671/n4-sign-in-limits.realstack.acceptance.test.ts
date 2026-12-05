@@ -712,45 +712,102 @@ describe.skipIf(!ADMIN_URL)(
       }
     }
 
-    it("two bursts at once, then the owner's success and a recovery during a third burst, never put more than the account's limit with the provider (review of pull request 2875)", async () => {
+    const databaseWindow = async () =>
+      (
+        (await db.query(`SELECT ${WINDOW_NOW} AS w`)).rows[0].w as Date
+      ).getTime();
+
+    async function rowIn(kind: string, key: string, window: Date) {
+      const { rows } = await db.query(
+        `SELECT coalesce(sum(hits), 0)::int AS refused, coalesce(sum(in_flight), 0)::int AS in_flight
+           FROM private.sign_in_windows
+          WHERE kind = $1 AND key_digest = $2 AND window_start = $3`,
+        [kind, digest(key), window],
+      );
+      return rows[0] as { refused: number; in_flight: number };
+    }
+
+    async function burstsAroundTheOwnersSuccess() {
       const account = unique("bursts");
-      const burst = (label: string) =>
-        concurrently<Date | null>(
+      const asked: string[] = [];
+      const burst = async (label: string) => {
+        const addresses = Array.from(
+          { length: 20 },
+          (_, i) => `${label}-${i}-${uniqueAddress()}`,
+        );
+        asked.push(...addresses);
+        const windows = await concurrently<Date | null>(
           20,
           "SELECT public.reserve_sign_in_attempt($1, $2) AS answer",
-          (i) => [account, `${label}-${i}-${uniqueAddress()}`],
+          (i) => [account, addresses[i]],
         );
+        return addresses.map((address, i) => ({
+          address,
+          window: windows[i] ?? null,
+        }));
+      };
+      const startedIn = await databaseWindow();
       try {
         const [first, second] = await Promise.all([burst("a"), burst("b")]);
         const admitted = [...first, ...second].filter(
-          (window): window is Date => window !== null,
+          (taken): taken is { address: string; window: Date } =>
+            taken.window !== null,
         );
-        expect(admitted).toHaveLength(10);
+        const [settled, ...stillInFlight] = admitted;
+        expect(settled, "the first two bursts admitted nothing").toBeDefined();
         const owner = await connected("service_role");
-        try {
-          const [third] = await Promise.all([
-            burst("c"),
-            owner.query(
-              "SELECT public.settle_sign_in_attempt($1, $2, $3, 'accepted')",
-              [account, "198.51.111.1", admitted[0]],
-            ),
-            owner.query("SELECT public.clear_sign_in_account($1)", [account]),
-          ]);
-          expect(third.filter(Boolean).length).toBeLessThanOrEqual(1);
-        } finally {
-          await owner.end();
-        }
-        const { rows } = await db.query(
-          "SELECT coalesce(sum(in_flight), 0)::int AS n FROM private.sign_in_windows WHERE kind = 'account' AND key_digest = $1",
-          [digest(account)],
-        );
-        expect(rows[0].n).toBeLessThanOrEqual(10);
+        const [third] = await Promise.all([
+          burst("c"),
+          owner.query(
+            "SELECT public.settle_sign_in_attempt($1, $2, $3, 'accepted')",
+            [account, settled!.address, settled!.window],
+          ),
+          owner.query("SELECT public.clear_sign_in_account($1)", [account]),
+        ]).finally(() => owner.end());
+        const observed = {
+          admitted: admitted.length,
+          thirdAdmitted: third.filter((taken) => taken.window !== null).length,
+          accountInFlight: (await rowIn("account", account, settled!.window))
+            .in_flight,
+          settledAddress: await rowIn(
+            "address",
+            settled!.address,
+            settled!.window,
+          ),
+          othersStillInFlight: (
+            await db.query(
+              "SELECT count(*)::int AS n FROM private.sign_in_windows WHERE kind = 'address' AND key_digest = ANY ($1) AND window_start = $2 AND in_flight = 1",
+              [
+                stillInFlight.map((taken) => digest(taken.address)),
+                settled!.window,
+              ],
+            )
+          ).rows[0].n as number,
+        };
+        return {
+          ...observed,
+          oneWindow: startedIn === (await databaseWindow()),
+        };
       } finally {
         await db.query(
-          "DELETE FROM private.sign_in_windows WHERE kind = 'account' AND key_digest = $1",
-          [digest(account)],
+          "DELETE FROM private.sign_in_windows WHERE key_digest = ANY ($1)",
+          [[account, ...asked].map(digest)],
         );
       }
+    }
+
+    it("two bursts at once, then the owner's success and a recovery during a third burst, never put more than the account's limit with the provider (review of pull request 2875)", async () => {
+      let run = await burstsAroundTheOwnersSuccess();
+      for (let again = 0; !run.oneWindow && again < 2; again += 1)
+        run = await burstsAroundTheOwnersSuccess();
+      expect(run.oneWindow, "three runs each crossed a window's end").toBe(
+        true,
+      );
+      expect(run.admitted).toBe(10);
+      expect(run.thirdAdmitted).toBeLessThanOrEqual(1);
+      expect(run.accountInFlight).toBeLessThanOrEqual(10);
+      expect(run.settledAddress).toEqual({ refused: 0, in_flight: 0 });
+      expect(run.othersStillInFlight).toBe(9);
     });
 
     it("a settlement takes the account's row before the address's, as a reservation does (review of pull request 2875)", async () => {
