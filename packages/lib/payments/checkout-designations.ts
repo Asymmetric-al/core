@@ -384,8 +384,8 @@ export function readPublicLinkAddress(value: unknown): string | null {
     return form === "skip" ? href : null;
   }
   if (form === "skip") return null;
-  if (form === "absolute") return href;
-  return parsed.origin === RELATIVE_BASE
+  if (form === "absolute") return parsed.href;
+  return parsed.origin === RELATIVE_BASE && !parsed.pathname.startsWith("//")
     ? `${parsed.pathname}${parsed.search}${parsed.hash}`
     : null;
 }
