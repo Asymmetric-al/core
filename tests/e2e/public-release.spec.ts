@@ -26,6 +26,7 @@ import {
   wayBackHost,
   withdrawPath,
   withFailingReleaseRead,
+  withNoReleaseRow,
   WORDS,
   type ReleaseWorld,
 } from "./helpers/public-release";
@@ -325,6 +326,27 @@ test("a page whose address ends in a file extension's letters leaves the product
     expect(refused.status, refusedPath).toBe(404);
     expect(refused.headers["cache-control"], refusedPath).toBe("no-store");
   }
+});
+
+test("a release read that finds no row runs the real cacheLife of a miss and shows not found, and keeps nothing: the next request after the row is back is served", async ({
+  page,
+}) => {
+  const path = "/no-row-once";
+  const title = "A page read again after a miss";
+  await publishPlainPage(db, world, path, title);
+  await withNoReleaseRow(db, async () => {
+    const missed = await page.goto(at(path));
+    expect(missed?.status()).toBe(200);
+    await expect(
+      page.getByRole("heading", { level: 1, name: "Page not found" }),
+    ).toBeVisible();
+    await expect(page.getByText(title)).toHaveCount(0);
+  });
+  const served = await page.goto(at(path));
+  expect(served?.status()).toBe(200);
+  await expect(
+    page.getByRole("heading", { level: 1, name: title }),
+  ).toBeVisible();
 });
 
 test("a release read that fails, as one that runs out of time does, shows the error page and never not found, and keeps nothing: the next request after it mends is served", async ({

@@ -408,6 +408,29 @@ export async function mendAdmission(db: pg.Client) {
 
 const RELEASE_READ = "public.read_public_release(text, text, uuid)";
 
+export async function withNoReleaseRow<T>(
+  db: pg.Client,
+  run: () => Promise<T>,
+): Promise<T> {
+  const original = (
+    await db.query<{ definition: string }>(
+      `SELECT pg_get_functiondef('${RELEASE_READ}'::regprocedure) AS definition`,
+    )
+  ).rows[0]!.definition;
+  await db.query(
+    `CREATE OR REPLACE FUNCTION public.read_public_release(p_host text, p_path text, p_release_id uuid)
+     RETURNS TABLE (body jsonb)
+     LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
+       SELECT NULL::jsonb WHERE false;
+     $$`,
+  );
+  try {
+    return await run();
+  } finally {
+    await db.query(original);
+  }
+}
+
 export async function withFailingReleaseRead<T>(
   db: pg.Client,
   run: () => Promise<T>,
