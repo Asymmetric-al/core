@@ -2934,18 +2934,22 @@ describe("AL-2681 item 61 fix round: whatever changes the gift lets its key and 
     await waitFor(() => expect(pageLocks.held.size).toBe(0));
   }
 
-  it("R6: switching to give as a guest closes the panel and lets the key and the lock go; the guest's request carries no decision", async () => {
+  it("R6: on Core giving as a guest is the link to the organization's website, not a switch in place: the open panel offers it with the gift's terms, and following it sends nothing (AL-2671 N5 part 2 PR 2)", async () => {
+    configWith({ wayBackHost: "ministry.example.test" });
     donateAnswers = [paidPause, created()];
     await signedInGive();
-    const key = String(donates()[0]!.body.key);
-    fireEvent.click(
-      screen.getByRole("button", { name: "Give as a guest instead" }),
+    expect(region()).not.toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Give as a guest instead" }),
+    ).toBeNull();
+    const guest = screen.getByRole("link", { name: "Give as a guest instead" });
+    expect(guest.getAttribute("href")).toBe(
+      `https://ministry.example.test/checkout?fund_id=${FUND}&amount=25.00&coverFees=0`,
     );
-    await letGo(key);
-    await fillAndGive();
-    await waitFor(() => expect(donates()).toHaveLength(2));
-    expect(donates()[1]!.body.mode).toBe("guest");
-    expect(donates()[1]!.body).not.toHaveProperty("repeatDecision");
+    fireEvent.click(guest);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(donates()).toHaveLength(1);
+    expect(stripe.confirms).toEqual([]);
   });
 
   it("R6: an amount edited to one that cannot be given closes the panel and lets the key and the lock go", async () => {
@@ -3058,7 +3062,7 @@ describe("AL-2681 item 61 fix round: whatever changes the gift lets its key and 
         lines: [{ fundId: FUND, amountCents: 2500 }],
         coverFees: false,
         isAnonymous: false,
-        surface: "website",
+        surface: "donor_account",
         mode: "signed_in",
         contact: { email: "dana@example.test" },
         sourceSiteId: null,
@@ -3191,10 +3195,19 @@ describe("AL-2681 item 61 addendum: after Stop nothing is sent, a prompt belongs
     expect(screen.queryByText(CHECKOUT_WORDS.repeatStopped)).toBeNull();
   });
 
-  for (const change of ["an amount edited", "a switch to give as a guest"])
-    it(`B3: ${change} while the first request is in flight drops its answer: no prompt for the old terms, the lock is let go and the key is kept as the store held it (last list C1)`, async () => {
+  for (const change of ["an amount edited", "a press of the guest link"])
+    it(`B3: ${change} while the first request is in flight drops its answer: no prompt for the old terms, the lock is let go and the key is kept as the store held it (last list C1); on Core the guest link is inert while the gift is given (AL-2671 N5 part 2 PR 2)`, async () => {
       const gated = gateFirstDonate();
       donateAnswers = [paidPause];
+      if (change === "a press of the guest link")
+        configAnswer = {
+          status: 200,
+          body: {
+            publishableKey: "pk_test_1",
+            connectedAccountId: "acct_1",
+            wayBackHost: "ministry.example.test",
+          },
+        };
       await ready();
       fireEvent.click(giveButton());
       await waitFor(() => expect(gated.state.calls).toBe(1));
@@ -3202,15 +3215,15 @@ describe("AL-2681 item 61 addendum: after Stop nothing is sent, a prompt belongs
       if (change === "an amount edited")
         typeInto(screen.getByLabelText("Amount (USD)"), "50");
       else {
-        const guest = screen.getByRole("button", {
+        const guest = screen.getByRole("link", {
           name: "Give as a guest instead",
         });
-        expect(guest).toHaveProperty("disabled", true);
-        fireEvent.click(guest);
+        expect(guest.getAttribute("aria-disabled")).toBe("true");
+        expect(fireEvent.click(guest)).toBe(false);
       }
       gated.open();
       await new Promise((resolve) => setTimeout(resolve, 50));
-      if (change === "a switch to give as a guest") {
+      if (change === "a press of the guest link") {
         expect(region()).not.toBeNull();
         return;
       }
