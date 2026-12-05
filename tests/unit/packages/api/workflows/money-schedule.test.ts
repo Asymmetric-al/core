@@ -1306,7 +1306,7 @@ describe("AL-2681 WP8c fix round: the schedule's comparison, access loss and can
     );
   });
 
-  it("R3: an account whose read leaves no budget for one page is deferred, not reconciled, so it keeps its place", async () => {
+  it("R3, with the read reserved (PR 2901 review, note 3): an account with less time left than its read, its reconcile and one page is deferred before the provider is read, so it keeps its place and spends no read", async () => {
     let now = 0;
     const base = fakeRpc([accountDue()]);
     const rpc = vi.fn(async (fn: string, args: Record<string, unknown>) => {
@@ -1331,7 +1331,7 @@ describe("AL-2681 WP8c fix round: the schedule's comparison, access loss and can
         rpc as never,
       ),
     );
-    expect(retrieve).toHaveBeenCalledTimes(1);
+    expect(retrieve).not.toHaveBeenCalled();
     expect(base.calls.map((c) => c.fn)).not.toContain(
       "reconcile_payment_account",
     );
@@ -2474,15 +2474,19 @@ describe("AL-2681 the payments comparison pass (PR 2901 review, outcome 3): the 
     );
   });
 
-  it("an account whose read leaves less than reconcile's bound and one whole page is deferred before reconcile, so it keeps its place", async () => {
+  it("an account whose read itself leaves less than reconcile's bound and one whole page is deferred after the read, before reconcile, so it keeps its place", async () => {
     let now = 0;
     const base = fakeRpc([accountDue()]);
     const rpc = vi.fn(async (fn: string, args: Record<string, unknown>) => {
       const answer = await base.rpc(fn, args);
-      if (fn === "money_due_work") now = 30_000;
+      if (fn === "money_due_work") now = 10_000;
       return answer;
     });
     const list = vi.fn();
+    const retrieve = vi.fn(async (id: string) => {
+      now = 26_000;
+      return { id, livemode: false };
+    });
     const result = await runMoneySchedule(
       deps(
         {
@@ -2490,11 +2494,13 @@ describe("AL-2681 the payments comparison pass (PR 2901 review, outcome 3): the 
           budgetMs: 45_000,
           readerDeadlineMs: 10_000,
           databaseDeadlineMs: 5_000,
+          accountReader: () => ({ retrieve }),
           paymentReader: () => ({ list }),
         },
         rpc as never,
       ),
     );
+    expect(retrieve).toHaveBeenCalledTimes(1);
     expect(reconciledIds(base)).toEqual([]);
     expect(list).not.toHaveBeenCalled();
     expect(result.parts.find((p) => p.part === "reconciliation")).toMatchObject(
@@ -2904,7 +2910,7 @@ describe("AL-2681 every database call of the money schedule is bounded (PR 2901 
     });
   });
 
-  it("the events: the cancel a fourth decline queued is sent through bounded calls; one that passes its bound ends the tick, the applied event stays handled and the next event is deferred", async () => {
+  it("the events (PR 2901 review, note 2): the cancel a fourth decline queued is sent through bounded calls; one that passes its bound ends the tick and is counted unfinished and named, as every passed bound is, and the next event is deferred", async () => {
     const base = fakeRpc(
       [paymentEvent(EVENT, "payment_intent.payment_failed"), paymentEvent(OP2)],
       {
@@ -2924,9 +2930,14 @@ describe("AL-2681 every database call of the money schedule is bounded (PR 2901 
     abandoned(signals);
     expect(called(base, "claim_provider_event")).toBe(1);
     expect(partOf(result, "events")).toMatchObject({
-      handled: 1,
+      handled: 0,
+      failures: 0,
+      unfinished: 1,
       deferred: 1,
     });
+    expect(partOf(result, "events").error).toMatch(
+      /^deadline_passed claim_provider_operation/,
+    );
   });
 
   it("the events: an event with less time left than its claim, apply and failure record is deferred, not claimed", async () => {
