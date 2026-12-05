@@ -939,19 +939,37 @@ describe("workflow dispatch ledger (#288)", () => {
   });
 
   it.each([
-    ["accepted", ACCEPTED, "dispatched", null, ["evt-late"]],
-    ["refused", REFUSED, "failed", REFUSED.error, []],
+    ["accepted", "the count", 1, ACCEPTED, "dispatched", null, ["evt-late"]],
+    ["refused", "the count", 1, REFUSED, "failed", REFUSED.error, []],
+    [
+      "accepted",
+      "a count below the one",
+      2,
+      ACCEPTED,
+      "dispatched",
+      null,
+      ["evt-late"],
+    ],
+    [
+      "refused",
+      "a count below the one",
+      2,
+      REFUSED,
+      "failed",
+      REFUSED.error,
+      [],
+    ],
   ])(
-    "records a send that was %s when an older writer puts back the count the send first read",
-    async (_own, answer, status, error, eventIds) => {
+    "records a send that was %s when an older writer puts back %s the send first read",
+    async (_own, _where, firstRead, answer, status, error, eventIds) => {
       const { table, client } = ledgerTable();
       await createOrReuseDispatchRequest(client, DISPATCH_INPUT);
-      table.refusedElsewhere(table.rows[0]!.id, 1, false);
+      table.refusedElsewhere(table.rows[0]!.id, firstRead, false);
       const { request } = await createOrReuseDispatchRequest(
         client,
         DISPATCH_INPUT,
       );
-      expect(request.dispatchAttempts).toBe(1);
+      expect(request.dispatchAttempts).toBe(firstRead);
       const stepped = steppingUnder(table, {
         2: () => {
           Object.assign(table.rows[0]!, {
@@ -1158,6 +1176,35 @@ describe("workflow dispatch ledger (#288)", () => {
       dispatch_attempts: 5,
       event_ids: ["evt-other"],
     });
+  });
+
+  it("a scan with room for one request sends the one that has been due longest", async () => {
+    const { table, client } = ledgerTable();
+    await createOrReuseDispatchRequest(client, DISPATCH_INPUT);
+    await createOrReuseDispatchRequest(client, {
+      ...DISPATCH_INPUT,
+      subject: { type: "donation_saga_outbox", id: "outbox-2" },
+      idempotencyKey: "donation-saga/outbox-2",
+    });
+    const [later, longest] = table.rows;
+    Object.assign(later!, { next_attempt_at: "2026-06-11T00:10:00.000Z" });
+    Object.assign(longest!, { next_attempt_at: "2026-06-11T00:05:00.000Z" });
+    const dispatcher = vi.fn(async () => ACCEPTED);
+
+    const scan = await runDispatchRecoveryScan(
+      { client, dispatcher },
+      { now: LONG_AFTER, limit: 1 },
+    );
+
+    expect(scan).toMatchObject({ scanned: 1, dispatched: 1 });
+    expect(dispatcher).toHaveBeenCalledTimes(1);
+    expect(dispatcher).toHaveBeenCalledWith(
+      expect.objectContaining({
+        envelope: expect.objectContaining({ dispatchRequestId: longest!.id }),
+      }),
+    );
+    expect(longest!.status).toBe("dispatched");
+    expect(later!.status).toBe("pending");
   });
 
   it("refuses dispatch when the envelope would carry sensitive context", async () => {

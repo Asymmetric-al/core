@@ -249,6 +249,27 @@ describe("dispatch recovery scan (#289)", () => {
     expect(dispatcher).not.toHaveBeenCalled();
   });
 
+  it("skips a work item when the claim answers acquired without a claim id", async () => {
+    const mock = createScanClientMock({
+      rows: [recoverableRow()],
+      acquireResults: [{ acquired: true }],
+    });
+    const dispatcher = vi.fn();
+
+    const summary = await runDispatchRecoveryScan(
+      { client: mock.client, dispatcher },
+      { limit: 10 },
+    );
+
+    expect(summary).toMatchObject({
+      scanned: 1,
+      skippedClaimed: 1,
+      dispatched: 0,
+      failed: 0,
+    });
+    expect(dispatcher).not.toHaveBeenCalled();
+  });
+
   it("moves exhausted requests to dead letter instead of redispatching", async () => {
     const exhausted = recoverableRow({ dispatch_attempts: 10 });
     const mock = createScanClientMock({

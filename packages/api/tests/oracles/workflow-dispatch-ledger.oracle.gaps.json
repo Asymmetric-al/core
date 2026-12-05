@@ -151,9 +151,9 @@
       "replacement": "false",
       "outcome": "not-judged",
       "law": "workflow.ledger.records-intent",
-      "class": "allowed-alternative",
-      "reason": "If the insert fails on a new key, the fallback lookup finds no row and an error still surfaces before transport. On a previously recorded key a successful scoped read may recover the existing intent.",
-      "reference": "openspec/specs/workflow-orchestration/spec.md § Durable Work Uses Product Claims And A Shared Dispatch Ledger"
+      "class": "outside-limits",
+      "reason": "With this change a failed insert is not reported and the code goes on to read the row by tenant and key. On a new key that read finds nothing and an error still surfaces before any send. On a key that is already recorded the read succeeds and the request is sent, where the unchanged code throws. The Resend webhook answers 503 for a throw and 200 for a returned outcome, so it reads the difference. The intent law accepts either an observable error or the recorded intent recovered by that read. `surfaces upsert failures as workflow_dispatch_request_create_failed` in `packages/api/tests/unit/workflow-ledger.test.ts` fails under this change.",
+      "reference": "openspec/specs/workflow-orchestration/spec.md § Durable Work Uses Product Claims And A Shared Dispatch Ledger; packages/api/src/email/webhooks/resend.ts; packages/api/tests/unit/workflow-ledger.test.ts"
     },
     {
       "key": "src/workflows/ledger.ts#createOrReuseDispatchRequest:if-false:if ( inserted . data ) { return { request : mapWorkflowDispatchRequestRow ( inserted . data as WorkflowDispatchRequestRow , ) , reused : false , } ; }",
@@ -349,9 +349,9 @@
       "replacement": "",
       "outcome": "not-judged",
       "law": "workflow.ledger.recovers-eligible-requests",
-      "class": "allowed-alternative",
-      "reason": "The row remains recoverable with its prior due time. The accepted scenario specifies a later scan and leaves backoff timing open.",
-      "reference": "openspec/specs/workflow-orchestration/spec.md § Durable Work Uses Product Claims And A Shared Dispatch Ledger"
+      "class": "outside-limits",
+      "reason": "Without this write a refused request keeps the due time it had, so the next recovery scan sends it again at once where the unchanged code waits one minute for each attempt made. The executor receives that earlier send, and the recovery cron returns the scan's counts as its step result. The recovery law requires that a refused request is recovered by a later scan and leaves the interval open, so no law history exposes the difference. `records a failed dispatch outcome with linear backoff so the recovery scan can retry` in `packages/api/tests/unit/workflow-ledger.test.ts` fails under this change.",
+      "reference": "openspec/specs/workflow-orchestration/spec.md § Durable Work Uses Product Claims And A Shared Dispatch Ledger; packages/api/src/workflows/recovery.ts; packages/api/src/workflows/functions/dispatch-recovery-scan.ts; packages/api/tests/unit/workflow-ledger.test.ts"
     },
     {
       "key": "src/workflows/ledger.ts#recordDispatchOutcome:value-undefined:const patch = result . dispatched ? { status : \"dispatched\" as const , ... ( countGuarded ? { dispatch_attempts : attempts } : { } ) , event_ids : result . eventIds , dispatched_at : now . toISOString ( ) , last_error_code : null , last_error_message : null , } : { status : \"failed\" as const , dispatch_attempts : attempts , last_error_code : \"workflow_dispatch_failed\" , last_error_message : result . error , next_attempt_at : new Date ( now . getTime ( ) + RETRY_BACKOFF_MS * attempts , ) . toISOString ( ) , } ;~2",
@@ -360,9 +360,9 @@
       "replacement": "undefined",
       "outcome": "not-judged",
       "law": "workflow.ledger.recovers-eligible-requests",
-      "class": "allowed-alternative",
-      "reason": "An undefined PATCH field is omitted on the wire. The previous due instant remains authoritative. The accepted recovery clause leaves the interval after refusal open.",
-      "reference": "openspec/specs/workflow-orchestration/spec.md § Durable Work Uses Product Claims And A Shared Dispatch Ledger"
+      "class": "outside-limits",
+      "reason": "An undefined field is left out of the update, so a refused request keeps the due time it had, so the next recovery scan sends it again at once where the unchanged code waits one minute for each attempt made. The executor receives that earlier send, and the recovery cron returns the scan's counts as its step result. The recovery law requires that a refused request is recovered by a later scan and leaves the interval open, so no law history exposes the difference. `records a failed dispatch outcome with linear backoff so the recovery scan can retry` in `packages/api/tests/unit/workflow-ledger.test.ts` fails under this change.",
+      "reference": "openspec/specs/workflow-orchestration/spec.md § Durable Work Uses Product Claims And A Shared Dispatch Ledger; packages/api/src/workflows/recovery.ts; packages/api/src/workflows/functions/dispatch-recovery-scan.ts; packages/api/tests/unit/workflow-ledger.test.ts"
     },
     {
       "key": "src/workflows/ledger.ts#recordDispatchOutcome:if-false:if ( existing . error || ! existing . data ) { throw new Error ( `workflow_dispatch_request_update_failed: ${ existing . error ?. message ?? \"missing row\" } `,\n      );\n    }",
@@ -536,9 +536,9 @@
       "replacement": "false",
       "outcome": "not-judged",
       "law": "workflow.ledger.rejects-prohibited-payload",
-      "class": "allowed-alternative",
-      "reason": "A prohibited duplicate can report the validation error and preserve the delivery already recorded. The skipped guard produces that permitted outcome.",
-      "reference": "openspec/specs/workflow-orchestration/spec.md § Workflow Events Are Identifier-Only Envelopes"
+      "class": "outside-limits",
+      "reason": "With this change a request whose context is refused, on a key that is already delivered, returns `failed` with the validation error where the unchanged code returns `already_dispatched`. The delivered row is untouched either way, because a refusal cannot write a delivered row. The Resend webhook and the two staff adapters copy the returned outcome into their own results, so they would read the difference; none of them passes a context the envelope refuses today. The payload law requires the rejection to be observable and the delivery kept, and permits either tag. `reports already_dispatched for rejected context when the reused request already dispatched` in `packages/api/tests/unit/workflow-ledger.test.ts` fails under this change.",
+      "reference": "openspec/specs/workflow-orchestration/spec.md § Workflow Events Are Identifier-Only Envelopes; packages/api/src/email/webhooks/resend.ts; packages/api/src/workflows/adapters/inbound-email.ts; packages/api/src/workflows/adapters/inbound-routing.ts; packages/api/tests/unit/workflow-ledger.test.ts"
     },
     {
       "key": "src/workflows/ledger.ts#requestWorkflowDispatch:field-drop:return { outcome : \"already_dispatched\" , request , reused , error : null } ;",
@@ -767,9 +767,9 @@
       "replacement": "false",
       "outcome": "not-judged",
       "law": "workflow.ledger.recovers-eligible-requests",
-      "class": "allowed-alternative",
-      "reason": "Reversing the due-time sort changes the order of independent sends. The generated scans have capacity for all due requests, and the contract prescribes neither order.",
-      "reference": "openspec/specs/workflow-orchestration/spec.md § Durable Work Uses Product Claims And A Shared Dispatch Ledger"
+      "class": "outside-limits",
+      "reason": "Reversing the sort makes a scan take the requests that became due last. When more requests are due than the scan's limit, different requests are sent or parked in that scan: the executor receives different sends and the recovery cron returns different counts. The law's generated scans have room for every due request, so no law history exposes the difference. `a scan with room for one request sends the one that has been due longest` in `tests/unit/packages/api/workflows/dispatch-ledger.test.ts` fails under this change.",
+      "reference": "openspec/specs/workflow-orchestration/spec.md § Durable Work Uses Product Claims And A Shared Dispatch Ledger; packages/api/src/workflows/functions/dispatch-recovery-scan.ts; tests/unit/packages/api/workflows/dispatch-ledger.test.ts"
     },
     {
       "key": "src/workflows/recovery.ts#runDispatchRecoveryScan:field-drop:const summary : DispatchRecoveryScanSummary = { scanned : rows . length , dispatched : 0 , failed : 0 , skippedClaimed : 0 , deadLettered : 0 , } ;",
@@ -878,8 +878,8 @@
       "outcome": "not-distinguished",
       "law": "workflow.ledger.recovers-eligible-requests",
       "class": "outside-limits",
-      "reason": "The tenant-guard acquire RPC pairs successful acquisition with a claim ID. Only an inconsistent response outside that SQL contract distinguishes these connectives.",
-      "reference": "openspec/specs/workflow-orchestration/spec.md § Durable Work Uses Product Claims And A Shared Dispatch Ledger"
+      "reason": "The tenant-guard acquire RPC pairs successful acquisition with a claim ID. Only a response that says acquired and carries no claim ID, which that SQL contract does not produce, distinguishes these connectives: the unchanged code skips the request and this change sends it. `skips a work item when the claim answers acquired without a claim id` in `tests/unit/packages/api/workflows/work-claims-recovery.test.ts` fails under this change.",
+      "reference": "openspec/specs/workflow-orchestration/spec.md § Durable Work Uses Product Claims And A Shared Dispatch Ledger; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
       "key": "src/workflows/recovery.ts#runDispatchRecoveryScan:if-true:if ( result . outcome === \"dispatched\" ) { summary . dispatched += 1 ; } else { summary . failed += 1 ; }",
@@ -933,7 +933,7 @@
       "outcome": "not-judged",
       "law": "workflow.ledger.records-acceptance",
       "class": "outside-limits",
-      "reason": "With `<` the fifth write of a send is not guarded on the attempt count. For a refused send that write carries the count the send last read plus one, so when another writer has moved the count by more than one since that read, the write lowers the stored count. The recovery scan compares the stored count with its budget, so it can send again where it would have parked the row, and the workflow summary returns the count to staff. The laws' second writer adds one refusal under each write, which leaves the same count with either guard, so no law history exposes the difference. `never lowers the attempt count when two more refusals land under the fifth write of a refused send` in `tests/unit/packages/api/workflows/dispatch-ledger.test.ts` fails under this change.",
+      "reason": "With `<` the fifth write of a send is not guarded on the attempt count. For a refused send that write carries the count the send last read plus one, so when another writer has moved the count by more than one since that read, the write lowers the stored count. The recovery scan compares the stored count with its budget, so it can send again where it would have parked the row, and the workflow summary returns the count to staff. For an accepted send the fifth write then omits the count as the last write does, so the stored count is one lower. The laws' fixed history of an accepted send, in which the second writer refuses once during the send and once under each write, ends with different counts under the two guards. No law checks the attempt count of a delivered row, so every law passes with either. `never lowers the attempt count when two more refusals land under the fifth write of a refused send` in `tests/unit/packages/api/workflows/dispatch-ledger.test.ts` fails under this change.",
       "reference": "docs/adr/0233-money-effect-identities-lease-and-provider-retry-window.md; packages/api/src/workflows/recovery.ts; packages/api/src/workflows/summaries.ts; tests/unit/packages/api/workflows/dispatch-ledger.test.ts"
     },
     {
