@@ -1024,10 +1024,13 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
         const again = await ask();
         send(again);
         expect(
-          await within(again).findByText("Invitation not sent"),
+          await within(again).findByText("Invitation created"),
         ).toBeTruthy();
         expect(again.textContent).not.toContain("accept from the email");
-        expect(again.textContent).toContain("No email was sent.");
+        expect(again.textContent).toContain(
+          "We couldn’t confirm its email was sent.",
+        );
+        expect(again.textContent).not.toMatch(/not sent|No email was sent/);
       } finally {
         vi.unstubAllEnvs();
       }
@@ -1036,19 +1039,25 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
   it.each([
     [
       "suppressed",
+      "Invitation not sent",
+      "No email was sent.",
       "The invitation was created, but no email was sent: mail to this address bounced, was reported as spam, or was blocked by your organization. Revoke it, and invite again once the address can receive mail.",
     ],
     [
       "do_not_contact",
+      "Invitation not sent",
+      "No email was sent.",
       "The invitation was created, but no email was sent: a donor with this address asked your organization not to contact them. Revoke it, and invite again once that request is lifted.",
     ],
     [
       "unavailable",
-      "The invitation was created, but its email couldn’t be sent. Revoke it and invite again in a few minutes.",
+      "Invitation created",
+      "We couldn’t confirm its email was sent.",
+      "The invitation was created, but we couldn’t confirm its email was sent. Revoke it and invite again in a few minutes.",
     ],
   ] as const)(
     "announces why the invitation was not mailed (%s) in the alert where not mailed is announced, in words about the organization's own records (AL-2681 P3b-2a)",
-    async (reason, sentence) => {
+    async (reason, title, line, sentence) => {
       state.mc = {
         capabilities: ["safety.restrict_publication", "people.manage_members"],
       };
@@ -1084,13 +1093,14 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
       fireEvent.click(
         within(dialog).getByRole("button", { name: "Create invitation" }),
       );
-      expect(
-        await within(dialog).findByText("Invitation not sent"),
-      ).toBeTruthy();
+      expect(await within(dialog).findByText(title)).toBeTruthy();
       expect((await within(dialog).findByRole("alert")).textContent).toBe(
         sentence,
       );
-      expect(dialog.textContent).toContain("No email was sent.");
+      expect(dialog.textContent).toContain(line);
+      expect(dialog.textContent!.includes("No email was sent.")).toBe(
+        reason !== "unavailable",
+      );
     },
   );
 
