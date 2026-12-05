@@ -1841,8 +1841,10 @@ oracleProperty({
       law: "claimed bounded recovery",
       history: { constructed: "claims and the last attempt" },
       corrupt: changeTrace((steps) => {
-        const row = steps[0]!.rows.find((item) => item.status === "failed");
-        if (!row) throw new Error("the refused handoff needs a failed row");
+        const row = steps[0]!.rows.find(
+          (item) => item.status === "failed" || item.status === "pending",
+        );
+        if (!row) throw new Error("the refused handoff needs an unhandled row");
         row.status = "processing";
       }),
     },
