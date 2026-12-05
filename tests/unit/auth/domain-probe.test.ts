@@ -351,13 +351,14 @@ describe("N5 PR 1 signed domain probe (R1)", () => {
       }
       expect(state.resolveCalls).toBe(0);
       expect(state.sessionReads).toBe(0);
+      const lookedUp = releases === "true" ? "/about-us" : "/cookies";
       await donorProxy(
-        new NextRequest(`https://${HOST}/about-us`, {
+        new NextRequest(`https://${HOST}${lookedUp}`, {
           method: "GET",
           headers: { host: HOST },
         }),
       );
-      expect(state.resolveCalls, "a website page is admitted once").toBe(1);
+      expect(state.resolveCalls, `${lookedUp} is looked up once`).toBe(1);
     },
   );
 
