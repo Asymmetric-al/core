@@ -200,10 +200,10 @@ describe.skipIf(!ADMIN_URL)(
       ).rows.map((r) => r.details) as Row[];
     }
 
-    async function pausedRun(w: pg.Client, giftId: string) {
+    async function pausedRun(w: pg.Client, giftId: string, sqlstate = "P0001") {
       const worker = await pidOf(w);
       await db.query("SELECT pg_advisory_lock($1)", [PAUSE_KEY]);
-      await prepare(w, giftId, "P0001", true);
+      await prepare(w, giftId, sqlstate, true);
       const run = launch(w, AUTO_POST, [giftId]);
       expect(await blockedBy(db, worker)).toBe(true);
       return { worker, run };
@@ -334,6 +334,37 @@ describe.skipIf(!ADMIN_URL)(
         expect(await heldAuditOf(id)).toEqual([]);
         expect(await failuresOf(id)).toEqual([]);
       }));
+
+    it.each([0, 1])(
+      "a transient failure after suspension preserves the previous count %i",
+      (prior) =>
+        scenario(4400, async ({ fx, id, donation, w, s }) => {
+          if (prior) {
+            await prepare(w, id, "40001", false);
+            await finish(w, launch(w, AUTO_POST, [id]));
+          }
+          const before = await failuresOf(id);
+          expect(before).toHaveLength(prior);
+          const gift = await giftOf(db, donation);
+          const { run } = await pausedRun(w, id, "40001");
+          const other = await pidOf(s);
+          const suspended = launch(
+            s,
+            "UPDATE public.tenants SET status = 'suspended' WHERE id = $1",
+            [fx.A.tenant],
+          );
+          expect(await blockedBy(db, other)).toBe(true);
+          await db.query("SELECT pg_advisory_unlock($1)", [PAUSE_KEY]);
+          expect(said(await suspended)).toBe("committed");
+          expect(await finish(w, run)).toMatchObject({
+            outcome: "refused",
+            refusal: "organization_inactive",
+          });
+          expect(await giftOf(db, donation)).toEqual(gift);
+          expect(await holdsOf(db, id)).toEqual([]);
+          expect(await failuresOf(id)).toEqual(before);
+        }),
+    );
 
     it("(F3) a hold a person has already resolved is not written again: a run whose post failed before an auto_post_failed hold was recorded and resolved ends held with nothing recorded", () =>
       scenario(4500, async ({ fx, financeA, id, donation, w, s }) => {
