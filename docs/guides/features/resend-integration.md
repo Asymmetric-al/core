@@ -256,6 +256,10 @@ Do not expose these as `NEXT_PUBLIC_*` variables or log their values.
 
 ## Sending Contract
 
+Core sends to one bare mailbox. Its domain has two or more labels made of ASCII letters, digits or hyphens. An address such as `reader@bücher.de` is refused. Core does not convert the domain to Punycode.
+
+The invitation and change-of-email entry points validate typed addresses with `typedMailbox`. It calls the same `isBareMailbox` check as both gateway paths. An invalid invitation recipient returns `unavailable` before link issuance. A change of email returns HTTP 400 and `EMAIL_CHANGE_INVALID` before password verification. The gateway returns `not_sent` with `recipient_invalid` and makes no provider call.
+
 All production Resend sends must include a stable idempotency key. Use a
 deterministic `<event-type>/<entity-id>` key for single sends and a
 `batch-<event-type>/<batch-id>` key for future batch sends. Resend idempotency
