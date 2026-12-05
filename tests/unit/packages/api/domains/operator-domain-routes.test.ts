@@ -436,6 +436,79 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
     },
   );
 
+  it("operator checkPOST with no probe signing key answers PROBE_UNAVAILABLE as before, but before it asks for a start or sends any request", async () => {
+    vi.stubEnv("FRONT_STAMP_KEY", "");
+    const rpc = vi.fn(async (fn: string) => {
+      if (fn === "platform_operator_session") {
+        return { data: { operator_id: OP_USER }, error: null };
+      }
+      if (fn === "read_operator_domain_onboarding") {
+        return {
+          data: {
+            onboarding_enabled: true,
+            tenant_status: "active",
+            home_primary_domain: null,
+            sites: [],
+            domains: [
+              {
+                host: "keyless.hope-missions.org",
+                generation: 53,
+                site_id: SITE_A,
+                surfaces: ["website"],
+                expected_project: "donor",
+                state: "claimed",
+                is_home: false,
+                control_proved_at: "2026-12-01T00:00:00Z",
+                attached_at: "2026-12-01T00:01:00Z",
+                routing_proved_at: null,
+                https_proved_at: null,
+                sign_in_ready_at: null,
+                activation_proved_at: null,
+                claim_attempt_id: ATTEMPT_A,
+              },
+            ],
+            attempts: [],
+          },
+          error: null,
+        };
+      }
+      return { data: null, error: null };
+    });
+    h.sessionClient.mockResolvedValue({
+      auth: {
+        getUser: async () => ({
+          data: { user: { id: OP_USER } },
+          error: null,
+        }),
+      },
+      rpc,
+    });
+    const handlers = createOperatorDomainRouteHandlers({ ports });
+    const res = await handlers.checkPOST(
+      opRequest("/api/operator/domains/check", {
+        method: "POST",
+        body: { tenantId: TENANT_A, host: "keyless.hope-missions.org" },
+      }),
+    );
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({
+      ok: false,
+      code: "PROBE_UNAVAILABLE",
+      missingProof: "https",
+    });
+    expect(h.workerIssueStart).not.toHaveBeenCalled();
+    for (const fn of [
+      dnsResolveTxt,
+      dnsResolveAddress,
+      readAttachment,
+      fetchSignedProbe,
+      probeRefusal,
+    ]) {
+      expect(fn).not.toHaveBeenCalled();
+    }
+    expect(h.workerRecordCheck).not.toHaveBeenCalled();
+  });
+
   it("R4: operator checkPOST re-validates attempt host against OPERATIONS_NAMES before DNS lookup or claim", async () => {
     const addedOpsHost = "ops-added-later.hope-missions.org";
     vi.stubEnv("OPERATIONS_NAMES", `${OPS_HOST},${addedOpsHost}`);
