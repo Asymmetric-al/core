@@ -358,7 +358,7 @@ oracleProperty({
     authority:
       'docs/adr/0208-currency-aware-minor-units.md :: "Parsing must preserve exact units and reject invalid precision or values rather than silently round or store floating major units."',
     limits:
-      "Each number is a whole part plus halves, quarters, eighths or sixteenths, as far as the currency's exponent allows, so it has an exact binary value and an exact count of minor units: 1.25 USD is 125. A number such as 19.99 has no exact binary value. The accepted text does not say what the parser owes for it, and it is outside this law." +
+      "Each number is a whole part plus halves, quarters, eighths or sixteenths, as far as the currency's exponent allows, so it has an exact binary value and an exact count of minor units: 1.25 USD is 125. A number such as 19.99 has no exact binary value. The accepted text does not say what the parser owes for it (#2994), and it is outside this law." +
       REFUSAL_LIMIT,
   },
   owns: ["src/money/index.ts#parseMoneyToMinorUnits"],

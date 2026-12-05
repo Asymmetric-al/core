@@ -159,7 +159,8 @@ require an incorrect value for an optional spelling to fail.
   Leading plus, surrounding spaces and a missing digit on one side of a decimal
   point are outside the generated inputs. Numeric probes, both the accepted fractions and the refused finer ones, use
   exactly representable binary fractions. Decimal interpretations of inexact
-  binary floats, such as the number 19.99, are outside the properties.
+  binary floats, such as the number 19.99, are outside the properties; #2994
+  asks what the parser owes for them.
 - The unknown codes exclude Unicode spellings whose uppercase form becomes a
   supported code. The accepted text leaves normalization before lookup open.
 - The number-returning API is checked within JavaScript's safe-integer range.
