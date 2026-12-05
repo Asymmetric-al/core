@@ -63,6 +63,7 @@ import {
   type MailSide,
 } from "./wp8b-3-p3-harness";
 import { recoveryMail } from "../../../../packages/api/src/auth/auth-mail";
+import { isBareMailbox } from "../../../../packages/api/src/email/address";
 import { suppressionKey } from "../../../../packages/api/src/email/consent";
 import { encryptResendApiKey } from "../../../../packages/api/src/email/crypto";
 import { POST } from "../../../../packages/api/src/email/webhooks/resend";
@@ -87,6 +88,60 @@ const CLEAN = {
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
+);
+
+it.runIf(ADMIN_URL)(
+  "a suppression rewrite preserves the base reader's mailbox comparison",
+  async () => {
+    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const reader = serviceClient(ADMIN_URL);
+    const cases = [
+      ["lowercase", "gift", "gift", true],
+      ["case", "GIFT", "gift", true],
+      ["tag and dot", "A.B+TAG", "a.b+tag", true],
+      ["literal percent", "A%B", "a%b", true],
+      ["literal underscore", "A_B", "a_b", true],
+      ["literal asterisk", "A*B", "a*b", true],
+      ["asterisk candidate", "axb", "a*b", false],
+      ["accented letter", "É", "é", true],
+      ["uppercase text", "ΟΣ", "ΟΣ", true],
+      ["upper dotted letter", "İ", "İ", true],
+      ["same stored letter, lowercase lookup", "İ", "i", true],
+      ["combining mark", "J\u030C", "J\u030C", true],
+      ["surrounding space", " gift", "gift", false],
+      ["display name", "Accounts <gift@example.invalid>", "gift", false],
+      ["unreadable", "two mailboxes", "gift", false],
+    ] as const;
+    await db.connect();
+    try {
+      for (const [label, stored, recipient, matched] of cases) {
+        const original = stored.endsWith(">")
+          ? stored
+          : stored + "@Example.invalid";
+        const address = recipient + "@example.invalid";
+        expect(isBareMailbox(address), label).toBe(true);
+        const pattern = address
+          .replace(/[\\%_]/g, (ch) => "\\" + ch)
+          .replace(/\*/g, "_");
+        const { rows } = await db.query(
+          "SELECT $1::text ILIKE $2 AS candidate, public.normalize_email(private.mail_bare_address($1)) AS rewritten",
+          [original, pattern],
+        );
+        const baseMatch =
+          rows[0].candidate &&
+          (!address.includes("*") ||
+            original.localeCompare(address, "en", { sensitivity: "accent" }) ===
+              0);
+        expect(baseMatch, label).toBe(matched);
+        if (baseMatch) {
+          const key = await suppressionKey(reader as never, address);
+          expect.soft(rows[0].rewritten, label).toBe(key);
+        }
+      }
+    } finally {
+      await db.end();
+    }
+  },
 );
 
 describe.skipIf(!ADMIN_URL)(
