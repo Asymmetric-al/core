@@ -653,6 +653,41 @@ describe.skipIf(!ADMIN_URL)(
       },
     );
 
+    it("fix 3: a provider error quoting addresses with an apostrophe and a sign-in link is stored with no address, no usable part of one, and neither the link's selector nor its verifier", async () => {
+      const s = await side("Apostrophe");
+      const selector = `sel${randomUUID().replace(/-/g, "")}`;
+      const verifier = `ver${randomUUID().replace(/-/g, "")}`;
+      const answer: EmailSendResult = {
+        ...refused(422),
+        errors: [
+          {
+            code: "validation_error",
+            message: `Refused x'@example.com, 'x@example.com' and o'brien@example.com for https://staff.example.test/auth/link/${selector}#v1.${verifier}`,
+          },
+        ],
+      };
+      useProvider([answer]);
+      const outcome = await deliverAuthMail(
+        ask(s, "auth_invitation", {
+          kind: "typed",
+          id: randomUUID(),
+          email: s.email,
+        }),
+        invitationMail("Org", LINK, "missionary"),
+      );
+      expect(outcome.status).toBe("failed");
+      const [record] = await recordsOf(db, s.tenant);
+      expect(String(record!.error_message)).toContain("[address]");
+      for (const kept of [
+        JSON.stringify(await recordsOf(db, s.tenant)),
+        JSON.stringify(outcome),
+      ]) {
+        expect(kept).not.toMatch(/@|example\.com|brien|x'/);
+        expect(kept).not.toContain(selector);
+        expect(kept).not.toContain(verifier);
+      }
+    });
+
     it("a sign-in address changed at the identity provider: the new address finds the login and its donor's refusal, and the old address no longer finds that login, while the profile still holds the old one", async () => {
       const s = await side("Moved");
       const tag = randomUUID().slice(0, 8);
