@@ -818,6 +818,7 @@ function checkPayload(plan: History, trace: Trace, rejected: boolean[]) {
         step.calls.map((call) => call.input),
         step.thrown,
         step.answer,
+        step.scanAnswer,
       ]).includes(marker)
     )
       return violation(
@@ -1562,6 +1563,14 @@ oracleProperty({
         step.validationRejected = false;
         step.answer = null;
         step.thrown = "Error: unexpected failure";
+      }),
+    },
+    {
+      name: "return prohibited content only in scan diagnostics",
+      law: "rejected content",
+      history: { constructed: "new and previously stored content" },
+      corrupt: changeTrace((steps) => {
+        steps[6]!.scanAnswer = { error: marker };
       }),
     },
     {
