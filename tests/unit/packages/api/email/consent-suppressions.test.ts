@@ -191,3 +191,52 @@ describe("AL-2681 P3b-2a: the suppression read matches the address exactly, apar
     ).rejects.toThrow();
   });
 });
+
+describe("AL-2681 P3b-2a fix 4: a suppression read that answers no list refuses", () => {
+  const answering = (data: unknown) => ({
+    rpc: async (name: string, args: Record<string, unknown>) => ({
+      data: name === "normalize_email" ? String(args.raw).toLowerCase() : [],
+      error: null,
+    }),
+    from(table: string) {
+      const result =
+        table === "email_suppressions"
+          ? { data, error: null }
+          : { data: [], error: null };
+      const chain: Record<string, unknown> = {
+        then: (
+          resolve: (value: unknown) => unknown,
+          reject?: (reason: unknown) => unknown,
+        ) => Promise.resolve(result).then(resolve, reject),
+        maybeSingle: async () => ({ data: null, error: null }),
+      };
+      for (const method of ["select", "eq", "ilike", "in", "limit"])
+        chain[method] = () => chain;
+      return chain;
+    },
+  });
+
+  it.each([
+    ["only hard suppressions", { hardSuppressionsOnly: true }],
+    ["every donor at the address", { everyDonorAtAddress: true }],
+    ["the donor at the address", {}],
+    ["a named donor", { donorId: "2a3b4c5d-6e7f-4a8b-9c0d-1e2f3a4b5c6d" }],
+  ] as const)(
+    "reading %s, a suppression read answered with an object, a string, a number or nothing throws as a failed read does",
+    async (_mode, options) => {
+      for (const data of [{}, "rows", 1, null]) {
+        await expect(
+          evaluateEmailConsentRecord({
+            supabaseAdmin: answering(data) as never,
+            tenantId: TENANT,
+            email: "giver@example.org",
+            donorId: null,
+            messageType: "transactional",
+            ...options,
+          }),
+          JSON.stringify(data),
+        ).rejects.toThrow("Failed to load email suppression");
+      }
+    },
+  );
+});
