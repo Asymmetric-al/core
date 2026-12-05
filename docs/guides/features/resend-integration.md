@@ -323,6 +323,7 @@ BEGIN;
 SET LOCAL lock_timeout = '5s';
 LOCK TABLE public.email_suppressions IN SHARE ROW EXCLUSIVE MODE;
 ALTER COLLATION private.mail_legacy_star REFRESH VERSION;
+REINDEX INDEX public.mail_scrub_suppressions;
 SELECT private.mail_suppressions_normalize();
 COMMIT;
 ```
@@ -457,6 +458,21 @@ The owner can run the privacy scrub in bounded batches. After the scrub
 commits, count older delivery rows whose metadata may still contain an
 address in a separate query. The migration's Release instructions give the
 SQL. Cancelling this count preserves completed batches.
+
+New gateway attempts record address format 2 in delivery metadata. A retry
+uses that attempt's format and idempotency key. Two earlier builds wrote
+unversioned attempts. For those retries Core tries the earlier display-name
+format and can try the second format under the same key if Resend answers
+HTTP 409 `invalid_idempotent_request`. Resend returns the original message
+ID for the matching payload within its 24-hour window. Core's claim window
+is 23 hours. [Resend idempotency keys](https://resend.com/docs/dashboard/emails/idempotency-keys).
+
+The migration also corrects older attached `email.failed` events using the
+live status rule. Read the release notice for the numbers corrected and left.
+A failure whose delivery record cannot be identified or corrected contributes
+to the informational left count. An available later delivery, open or click,
+and a terminal bounce or complaint, retain their effect. The older schedule
+skips a corrected failure. An explicit staff retry remains available.
 
 ### Held events
 

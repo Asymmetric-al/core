@@ -17,6 +17,15 @@
 -- wait on one another only one after the other (on a collision, or on a
 -- shared delivery record's row), never in a cycle from these locks.
 -- Release: check delivery failures and their current receipt in the record's organization.
+-- Read the NOTICE "mail failure history: corrected N, left M". Corrected counts
+-- delivery records. Left counts failure events without a matching eligible record.
+-- Left is informational. Older staff screens show failed and the schedule skips it.
+-- Candidate selection starts with stored email.failed events. Each uncorrected
+-- attachment reads indexed history for that tenant and provider message. The
+-- correction runs in this transaction with no error guard or provider calls.
+-- The four partial indexes scan their source tables at creation, blocking writes
+-- while built. The file's 5s lock timeout aborts on contention. Scrub scans
+-- then visit candidate IDs and recheck their predicates under the row locks.
 -- As owner, commit the scrub before running this diagnostic in a separate transaction.
 -- The count can time out without exceeding the scrub window or undoing its batches.
 -- SELECT count(*) AS others_left FROM public.email_send_logs
@@ -32,6 +41,7 @@
 -- SET LOCAL lock_timeout = '5s';
 -- LOCK TABLE public.email_suppressions IN SHARE ROW EXCLUSIVE MODE;
 -- ALTER COLLATION private.mail_legacy_star REFRESH VERSION;
+-- REINDEX INDEX public.mail_scrub_suppressions;
 -- SELECT private.mail_suppressions_normalize();
 -- COMMIT;
 -- Recovery: if the release ledger entry is missing, verify the installed body:
@@ -41,6 +51,8 @@
 -- Down: as postgres in one transaction restore public.mail_delivery_apply_event
 -- and public.mail_inbound_store from 20261218010000, and private.mail_addresses_scrub
 -- from 20261218010100. Use CREATE OR REPLACE to preserve the existing grants.
+-- Drop the four public.mail_scrub_* indexes, private.mail_error_needs_scrub(text)
+-- and private.mail_delivery_apply_status(uuid,uuid,text,text,timestamptz,text).
 -- Delivery evidence and changes already applied to receipt status remain recorded.
 BEGIN;
 SET LOCAL lock_timeout = '5s';

@@ -305,6 +305,7 @@ async function claim(world: MailWorld, args: Row): Promise<Answer> {
       claimed: true,
       status: row.status,
       repeat,
+      address_format: (row.metadata as Row | undefined)?.address_format ?? null,
       submission_key: row.idempotency_key,
       claimed_at: row.claimed_at,
     },
