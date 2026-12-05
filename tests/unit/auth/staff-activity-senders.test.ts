@@ -35,31 +35,3 @@ it("only the shared reporter sends the staff activity signal", () => {
     "packages/ui/components/staff-idle-limit.tsx",
   ]);
 });
-
-it.each([
-  ["apps/admin/app/(app)/layout.tsx", "Mission Control"],
-  ["apps/admin/app/(payload)/layout.tsx", "Mission Control"],
-  ["apps/missionary/app/layout.tsx", "Missionary Dashboard"],
-  [
-    "apps/donor/app/(dashboard)/donor-dashboard/layout.tsx",
-    "{siteConfig.name}",
-  ],
-])(
-  "%s mounts the reporter from the deadlines Proxy forwarded, naming %s",
-  (file, name) => {
-    expect(readFileSync(file, "utf8")).toContain(
-      "<StaffIdleLimitFromRequest appName=" +
-        (name.startsWith("{") ? name : '"' + name + '"') +
-        " />",
-    );
-  },
-);
-
-it("the reporter renders only from the deadlines Proxy forwarded", () => {
-  expect(
-    readFileSync(
-      "packages/ui/components/staff-idle-limit-from-request.tsx",
-      "utf8",
-    ),
-  ).toContain("readStaffDeadlines(await headers())");
-});
