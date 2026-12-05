@@ -71,8 +71,8 @@ async function assertSupabaseWrite(
   console.error("Failed to persist Resend webhook data", {
     operation,
     ...context,
-    code: error.code,
-    message: error.message,
+    sqlstate: error.code ?? null,
+    message: withoutAddress(error.message),
   });
   throw new WebhookPersistenceError(operation, context, error);
 }
@@ -83,9 +83,13 @@ function unexpectedFailureResponse(
   error: unknown,
 ) {
   console.error("Unexpected Resend webhook handling failure", {
+    operation: "webhook",
     eventType,
     messageId,
-    error: error instanceof Error ? error.message : String(error),
+    sqlstate: asString((error as { code?: unknown } | null)?.code),
+    message: withoutAddress(
+      error instanceof Error ? error.message : String(error),
+    ),
   });
   return NextResponse.json(
     {
@@ -106,8 +110,8 @@ function toWebhookPersistenceResponse(error: WebhookPersistenceError) {
     correlationId,
     operation: error.operation,
     ...error.context,
-    code: error.causeError.code,
-    message: error.causeError.message,
+    sqlstate: error.causeError.code ?? null,
+    message: withoutAddress(error.causeError.message),
   });
 
   return NextResponse.json(
