@@ -101,6 +101,7 @@ it.runIf(ADMIN_URL)(
     const cases = [
       ["lowercase", "gift", "gift", true],
       ["case", "GIFT", "gift", true],
+      ["legacy domain case", "gift@booKs.invalid", "gift@books.invalid", true],
       ["tag and dot", "A.B+TAG", "a.b+tag", true],
       ["literal percent", "A%B", "a%b", true],
       ["literal underscore", "A_B", "a_b", true],
@@ -129,10 +130,12 @@ it.runIf(ADMIN_URL)(
              AND (strpos(recipient, '*') = 0 OR stored COLLATE pg_temp.legacy_accent = recipient)
         $fn$`);
       for (const [label, stored, recipient, matched] of cases) {
-        const original = stored.endsWith(">")
+        const original = stored.includes("@")
           ? stored
           : stored + "@Example.invalid";
-        const address = recipient + "@example.invalid";
+        const address = recipient.includes("@")
+          ? recipient
+          : recipient + "@example.invalid";
         expect(isBareMailbox(address), label).toBe(true);
         const { rows } = await db.query(
           "SELECT pg_temp.legacy_match($1, $2) AS matched, public.mail_suppression_key($1) AS rewritten",
@@ -1527,13 +1530,14 @@ describe.skipIf(!ADMIN_URL)(
     it("a short scrub reaches dirty reasons after already-clean unreadable addresses", async () => {
       const s = await side("UnreadableReasons");
       const low = "00000000-0000-0000-0000-" + randomUUID().slice(-12);
+      const second = "00000001-0000-0000-0000-" + randomUUID().slice(-12);
       const dirty = "ffffffff-ffff-ffff-ffff-" + randomUUID().slice(-12);
       await db.query("BEGIN");
       try {
         await db.query("SET LOCAL session_replication_role = replica");
         await db.query(
-          "INSERT INTO public.email_suppressions(id,tenant_id,email,suppression_type,reason) VALUES ($1,$3,'unreadable clean','manual',NULL),($2,$3,'unreadable dirty','manual','550 old text')",
-          [low, dirty, s.tenant],
+          "INSERT INTO public.email_suppressions(id,tenant_id,email,suppression_type,reason) VALUES ($1,$3,'unreadable clean','manual',NULL),($4,$3,'unreadable second','manual',NULL),($2,$3,'unreadable dirty','manual','550 old text')",
+          [low, dirty, s.tenant, second],
         );
         await db.query("SET LOCAL session_replication_role = origin");
         await db.query(
@@ -1554,6 +1558,7 @@ describe.skipIf(!ADMIN_URL)(
         );
         expect(kept.rows).toEqual([
           { email: "unreadable clean", reason: null },
+          { email: "unreadable second", reason: null },
           { email: "unreadable dirty", reason: "550" },
         ]);
       } finally {
