@@ -16,6 +16,7 @@ import {
   sealWithVerifier,
   verifierDigest,
 } from "./link-seal";
+import { typedMailbox } from "../email/address";
 import {
   deliverAuthMail,
   refuseAuthMail,
@@ -126,11 +127,13 @@ export async function mailInvitationLink(
   const surface = delivery.role === "staff" ? "staff" : "missionary";
   const lifetimeSeconds = lifetimeOf(delivery.invitation.expiresAt);
   if (lifetimeSeconds < 60) return "unavailable";
+  const mailbox = typedMailbox(delivery.email);
+  if (!mailbox) return "unavailable";
   const request: AuthMailRequest = {
     tenantId: delivery.tenantId,
     purpose: "auth_invitation",
     requestId: randomUUID(),
-    recipient: { kind: "typed", id: delivery.inviterId, email: delivery.email },
+    recipient: { kind: "typed", id: delivery.inviterId, email: mailbox },
   };
   try {
     const refused = await refuseAuthMail(request);
