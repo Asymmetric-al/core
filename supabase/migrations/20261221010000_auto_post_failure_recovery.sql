@@ -41,6 +41,7 @@ DECLARE
   v_seen INTEGER;
   v_failed_sqlstate TEXT;
   v_failed_runs INTEGER;
+  v_count_only BOOLEAN;
   v_lock_timeout TEXT;
   v_answer JSONB;
 BEGIN
@@ -662,25 +663,14 @@ BEGIN
       EXIT recover;
     END IF;
 
-    IF v_failed_sqlstate IN ('40001', '40P01', '55P03', '57014') AND v_seen < 2 THEN
-      v_failed_runs := private.count_auto_post_failure(
-        p_tenant_id, p_staged_gift_id, v_seen, v_failed_sqlstate);
-
-      v_answer := pg_catalog.jsonb_build_object(
-        'outcome', 'failed',
-        'failed_sqlstate', v_failed_sqlstate,
-        'failed_runs', v_failed_runs,
-        'tenant_id', tenant_guard.current_tenant_id(),
-        'staged_gift_id', p_staged_gift_id
-      );
-      EXIT recover;
+    v_count_only := v_failed_sqlstate IN ('40001', '40P01', '55P03', '57014') AND v_seen < 2;
+    IF NOT v_count_only THEN
+      PERFORM 1
+         FROM public.donations AS d
+        WHERE d.tenant_id = p_tenant_id
+          AND d.id = v_donation_id
+          FOR NO KEY UPDATE;
     END IF;
-
-    PERFORM 1
-       FROM public.donations AS d
-      WHERE d.tenant_id = p_tenant_id
-        AND d.id = v_donation_id
-        FOR NO KEY UPDATE;
 
     SELECT g.id,
            g.legal_entity_id,
@@ -693,6 +683,17 @@ BEGIN
 
     v_failed_runs := private.count_auto_post_failure(
       p_tenant_id, p_staged_gift_id, v_seen, v_failed_sqlstate);
+
+    IF v_count_only THEN
+      v_answer := pg_catalog.jsonb_build_object(
+        'outcome', 'failed',
+        'failed_sqlstate', v_failed_sqlstate,
+        'failed_runs', v_failed_runs,
+        'tenant_id', tenant_guard.current_tenant_id(),
+        'staged_gift_id', p_staged_gift_id
+      );
+      EXIT recover;
+    END IF;
 
     IF v_gift.status = 'posted'
        OR EXISTS (
