@@ -3,14 +3,16 @@
 -- organization; records of no organization get one step of their own.
 --
 -- 1. Run summaries. public.eve_run_summaries.tenant_id (REFERENCES tenants
---    ON DELETE SET NULL) is derived, never a caller's choice. The trigger
---    eve_run_summaries_tenant (BEFORE INSERT OR UPDATE, each row) runs
+--    ON DELETE RESTRICT, as the catalog gate requires of every tenant key) is
+--    derived, never a caller's choice. The trigger eve_run_summaries_tenant
+--    (BEFORE INSERT OR UPDATE, each row) runs
 --    private.derive_eve_run_summary_tenant(), a postgres-owned definer: on an
 --    insert, and on an update that gives the summary another initiator, the
 --    organization is the initiator profile's; on any other update it stays as
---    it was, whatever the statement wrote into the column; and it is NULL
---    when that organization no longer exists, so a deleted organization's
---    summaries lose it and the deletion goes on. Existing rows take their
+--    it was, whatever the statement wrote into the column. An organization
+--    that still has run summaries cannot be deleted: the tenant key refuses
+--    it (23503), as every tenant table's key does; the trigger takes no part
+--    in that and never puts an organization back. Existing rows take their
 --    initiator's organization. A change, by the coordinator's ruling: when an
 --    initiator's login is deleted (the profile's ON DELETE SET NULL), the
 --    summary keeps its organization and its hold; before, it fell out of its
@@ -91,7 +93,7 @@
 -- artifact row alone, as today.
 --
 -- Rows already stored without an organization (the batch rows of the
--- dropped functions, and rows whose organization was deleted) stay as they
+-- dropped functions, and lifecycle rows whose organization was deleted) stay as they
 -- are; only service_role and the owner can read them, and no screen shows
 -- them. Count them before and after the release:
 --   SELECT action, target_type, count(*) FROM public.eve_retention_lifecycle_events
@@ -173,7 +175,7 @@ DROP FUNCTION public.finalize_eve_replay_artifact_expiry(UUID[]);
 DROP FUNCTION public.expire_eve_retention_records(INTEGER);
 
 ALTER TABLE public.eve_run_summaries
-  ADD COLUMN tenant_id UUID REFERENCES public.tenants(id) ON DELETE SET NULL;
+  ADD COLUMN tenant_id UUID REFERENCES public.tenants(id) ON DELETE RESTRICT;
 
 UPDATE public.eve_run_summaries AS s
    SET tenant_id = p.tenant_id
@@ -201,11 +203,6 @@ BEGIN
      WHERE p.id = NEW.initiated_by_profile_id;
   ELSE
     v_tenant := OLD.tenant_id;
-  END IF;
-
-  IF v_tenant IS NOT NULL
-     AND NOT EXISTS (SELECT 1 FROM public.tenants AS t WHERE t.id = v_tenant) THEN
-    v_tenant := NULL;
   END IF;
 
   NEW.tenant_id := v_tenant;
