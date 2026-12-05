@@ -125,6 +125,23 @@ const NEVER_READ_AS_PAGES_TRANSPORT = [
   "/workers.segments/_tree.segment",
 ];
 
+const CATCH_ALL_ONLY_ON_CORE = [
+  "/about",
+  "/faq",
+  "/financials",
+  "/ways-to-give",
+  "/where-we-work",
+  "/about-us",
+  "/about-us/team",
+  "/LOGIN",
+  "/privacy/missing",
+  "/help",
+  "/api",
+  "/auth",
+  "/about.rsc",
+  "/about.segments/_tree.segment.rsc",
+];
+
 async function expectReservedMiss(path: string, init: Init = {}) {
   state.sessionReads = 0;
   state.lookups = [];
@@ -186,6 +203,13 @@ describe.each([
 
     it.each(NEVER_READ_AS_PAGES)(
       "%s, a name the link parsers never read as a page, for every method",
+      async (path) => {
+        for (const init of METHODS) await expectReservedMiss(path, init);
+      },
+    );
+
+    it.each(CATCH_ALL_ONLY_ON_CORE)(
+      "%s, a path only the public catch-all would answer, for every method",
       async (path) => {
         for (const init of METHODS) await expectReservedMiss(path, init);
       },
@@ -275,6 +299,13 @@ describe("on: a reserved first segment no donor route serves answers 404 before 
 
   it.each([...NEVER_READ_AS_PAGES, ...NEVER_READ_AS_PAGES_TRANSPORT])(
     "%s, a name the link parsers never read as a page, for every method",
+    async (path) => {
+      for (const init of METHODS) await expectReservedMiss(path, init);
+    },
+  );
+
+  it.each(CATCH_ALL_ONLY_ON_CORE)(
+    "%s, a path only the public catch-all would answer, for every method",
     async (path) => {
       for (const init of METHODS) await expectReservedMiss(path, init);
     },
