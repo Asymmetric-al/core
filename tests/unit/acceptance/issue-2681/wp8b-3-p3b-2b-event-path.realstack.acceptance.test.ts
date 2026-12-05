@@ -583,6 +583,43 @@ describe.skipIf(!ADMIN_URL)(
       expect(await recordsOf(db, s.tenant)).toEqual([]);
     });
 
+    it.each(["not a mailbox", "", null])(
+      "keeps a mixed recipient list with an unreadable entry (%s) from suppressing an address",
+      async (invalid) => {
+        const s = await side("Mixed"),
+          sent = await receipt(s);
+        const warning = vi
+          .spyOn(console, "warn")
+          .mockImplementation(() => undefined);
+        try {
+          const bounced = await deliver(
+            outbound("email.bounced", sent.messageId, {
+              to: [s.email, invalid],
+            }),
+            eventId(),
+          );
+          expect(bounced.status).toBe(200);
+          expect(await suppressionsOf(s.tenant)).toEqual([]);
+          expect(warning).toHaveBeenCalledWith(
+            expect.stringMatching(/suppression skipped/i),
+            expect.objectContaining({ messageId: sent.messageId }),
+          );
+          const same = await deliver(
+            outbound("email.bounced", sent.messageId, {
+              to: [s.email, s.email.toUpperCase()],
+            }),
+            eventId(),
+          );
+          expect(same.status).toBe(200);
+          expect(await suppressionsOf(s.tenant)).toEqual([
+            { email: s.email, suppression_type: "bounce" },
+          ]);
+        } finally {
+          warning.mockRestore();
+        }
+      },
+    );
+
     it("a clicked recovery link: the event row keeps only its type, time, event id and message id, no hold keeps the link, the older build's call keeps none of it, and its direct insert and update are refused", async () => {
       const s = await side("Clicked");
       const r = await recovery(s);
