@@ -99,14 +99,17 @@ describe.skipIf(!ADMIN_URL)(
       },
     });
 
-    const deliver = async (event: unknown) => {
+    const deliver = async (
+      event: unknown,
+      svixId: string = `evt_${randomUUID()}`,
+    ) => {
       verifyMock.mockReturnValueOnce({ success: true, event });
       const response = await POST(
         new Request("https://example.test/api/email/webhooks/resend", {
           method: "POST",
           headers: {
             "content-type": "application/json",
-            "svix-id": `evt_${randomUUID()}`,
+            "svix-id": svixId,
             "svix-timestamp": "1700000000",
             "svix-signature": "v1,fixture",
           },
@@ -191,7 +194,7 @@ describe.skipIf(!ADMIN_URL)(
       expect(r).toMatchObject({
         status: "bounced",
         error_code: "email.bounced",
-        error_message: "Mailbox unavailable.",
+        error_message: "Permanent",
       });
       expect(await suppressionsOf(s.tenant)).toEqual([
         { email: s.email, suppression_type: "bounce" },
@@ -308,8 +311,9 @@ describe.skipIf(!ADMIN_URL)(
         to: [s.email],
         tags: MARK,
       });
-      const first = await deliver(bounce);
-      const again = await deliver(bounce);
+      const notification = `evt_${randomUUID()}`;
+      const first = await deliver(bounce, notification);
+      const again = await deliver(bounce, notification);
       expect(first.body).toMatchObject({ accepted: true, duplicate: false });
       expect(again.status).toBe(200);
       expect(again.body).toMatchObject({ accepted: true, duplicate: true });
