@@ -1790,6 +1790,18 @@ oracleProperty({
       }),
     },
     {
+      name: "return a status the row does not hold after another writer moved it under every write",
+      law: "recorded acceptance",
+      history: { constructed: SECOND_WRITER_UNDER_WRITES },
+      corrupt: changeTrace((steps) => {
+        const step = steps[1]!;
+        step.answer = {
+          ...(step.answer ?? { error: null }),
+          status: "pending",
+        };
+      }),
+    },
+    {
       name: "attach a failure diagnostic to a delivered result",
       law: "recorded acceptance",
       history: { constructed: "handoffs across two tenants" },

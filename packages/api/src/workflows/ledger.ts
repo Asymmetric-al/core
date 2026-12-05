@@ -260,7 +260,7 @@ async function recordDispatchOutcome(
       current.status === "dispatched" ||
       (current.status === "dead_letter" && !result.dispatched);
 
-    if (settled || current.dispatchAttempts === basis.dispatchAttempts) {
+    if (settled) {
       return current;
     }
 

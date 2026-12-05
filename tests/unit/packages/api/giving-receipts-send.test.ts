@@ -28,13 +28,13 @@ vi.mock("../../../../packages/api/src/email/crypto", () => ({
   decryptResendApiKey: decryptResendApiKeyMock,
 }));
 
-import { strictTableClient } from "../../../../packages/api/tests/fixtures/strict-table-client";
 import { mailRpc } from "./email/mail-gateway-emulation";
 import {
   rebuildStagedGiftReceipt,
   sendStagedGiftReceipt,
   sendUpdatedReceiptSnapshotEmail,
 } from "../../../../packages/api/src/giving/receipts";
+import { strictTableClient } from "../../../../packages/api/tests/fixtures/strict-table-client";
 
 const gift = {
   id: "staged-gift-1",
