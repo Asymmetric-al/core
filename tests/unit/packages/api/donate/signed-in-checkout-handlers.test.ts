@@ -161,8 +161,31 @@ describe("AL-2671 N5 part 2 PR 2: a signed-in gift on Core enters by its designa
           intakeBody({ mode: "guest", surface: "website" }),
         ),
       );
-      expect(asGuest.status).toBe(401);
+      expect(asGuest.status).toBe(400);
+      expect(await asGuest.json()).toEqual({ error: "invalid_request" });
+      expect(guest.resolveActor).not.toHaveBeenCalled();
       expect(guest.rpc).not.toHaveBeenCalled();
+    });
+
+    it("on Core's name the challenge is checked before the session is read: a failed challenge answers challenge_failed and reads no session", async () => {
+      const t = intake(SIGNED_IN_FLOW, ACTOR);
+      const failing = createGuestIntakeHandler({
+        enabled: () => true,
+        challengeSecret: () => "1x0000000000000000000000000000000AA",
+        verifyChallenge: vi.fn(async () => ({
+          ok: false as const,
+          reason: "invalid" as const,
+        })),
+        rpc: () => t.rpc as never,
+        resolveActor: t.resolveActor,
+        sendFirst: t.sendFirst,
+        clientSecret: t.clientSecret,
+      } as GuestIntakeDeps);
+      const response = await failing(post(CORE, "/api/donate", intakeBody()));
+      expect(response.status).toBe(400);
+      expect(await response.json()).toEqual({ error: "challenge_failed" });
+      expect(t.resolveActor).not.toHaveBeenCalled();
+      expect(t.rpc).not.toHaveBeenCalled();
     });
 
     it("on Core's name, a signed-in gift takes the limit, the repeat check and the gift through the first line's wrapper, with the session's actor, never the body's", async () => {

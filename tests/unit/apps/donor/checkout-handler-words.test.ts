@@ -70,10 +70,10 @@ function mount(c: Case) {
 }
 
 function request(over: Record<string, unknown> = {}) {
-  return new Request("https://give.asymmetric.al/api/donate", {
+  return new Request("https://give.example.org/api/donate", {
     method: "POST",
     headers: {
-      host: "give.asymmetric.al",
+      host: "give.example.org",
       "content-type": "application/json",
       "x-forwarded-for": "198.51.100.4",
     },
