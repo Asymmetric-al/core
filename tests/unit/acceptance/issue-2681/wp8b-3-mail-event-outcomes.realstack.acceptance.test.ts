@@ -668,4 +668,37 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
       await scrubber.end();
     }
   });
+  it("repairs a partial historical bounce without restoring free text from an older event", async () => {
+    const { s, id, message } = await receipt();
+    await db.query("BEGIN");
+    try {
+      await db.query("SET LOCAL session_replication_role=replica");
+      for (const [type, second, reason] of [
+        ["email.failed", 1, null],
+        ["email.bounced", 2, "550 old private diagnostic"],
+      ] as const) {
+        await db.query(
+          "INSERT INTO public.email_events(tenant_id,resend_event_id,resend_message_id,event_type,occurred_at,bounce_reason) VALUES ($1,$2,$3,$4,$5,$6)",
+          [
+            s.tenant,
+            randomUUID(),
+            message,
+            type,
+            new Date(Date.UTC(2026, 0, 1, 0, 0, second)),
+            reason,
+          ],
+        );
+      }
+      await db.query("SET LOCAL session_replication_role=origin");
+      await apply(event("email.failed", message, 3));
+      expect((await recordsOf(db, s.tenant))[0]).toMatchObject({
+        id,
+        status: "bounced",
+        error_code: "email.bounced",
+        error_message: "550",
+      });
+    } finally {
+      await db.query("ROLLBACK");
+    }
+  });
 });
