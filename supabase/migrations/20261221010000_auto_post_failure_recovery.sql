@@ -1,7 +1,28 @@
 -- Recheck posting eligibility after the failed posting subtransaction releases its locks.
 -- Rollback: under the tenant_guard role, restore tenant_guard.auto_post_staged_gift
 -- from 20261206020000_wp8b_3_p1_item_zero.sql with the schema grant sequence below.
+-- Then drop private.limit_auto_post_lock_wait(timestamptz) as postgres.
 BEGIN;
+
+CREATE OR REPLACE FUNCTION private.limit_auto_post_lock_wait(p_deadline TIMESTAMPTZ)
+RETURNS void LANGUAGE plpgsql VOLATILE SECURITY INVOKER SET search_path = '' AS $$
+DECLARE
+  v_remaining_ms INTEGER := pg_catalog.floor(
+    EXTRACT(EPOCH FROM (p_deadline - pg_catalog.clock_timestamp())) * 1000
+  );
+BEGIN
+  -- Zero would disable lock_timeout.
+  IF v_remaining_ms < 1 THEN
+    RAISE EXCEPTION 'automatic posting recovery lock deadline reached' USING ERRCODE = '55P03';
+  END IF;
+  PERFORM pg_catalog.set_config('lock_timeout', v_remaining_ms::TEXT, true);
+END;
+$$;
+
+REVOKE ALL ON FUNCTION private.limit_auto_post_lock_wait(TIMESTAMPTZ)
+  FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
+GRANT EXECUTE ON FUNCTION private.limit_auto_post_lock_wait(TIMESTAMPTZ) TO tenant_guard;
+
 GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
 SET LOCAL ROLE tenant_guard;
 
@@ -43,6 +64,7 @@ DECLARE
   v_failed_runs INTEGER;
   v_count_only BOOLEAN;
   v_lock_timeout TEXT;
+  v_deadline TIMESTAMPTZ;
   v_answer JSONB;
 BEGIN
   PERFORM tenant_guard.enter(p_tenant_id);
@@ -630,10 +652,13 @@ BEGIN
   END;
 
   v_lock_timeout := pg_catalog.current_setting('lock_timeout');
-  PERFORM pg_catalog.set_config('lock_timeout', '3s', true);
+  v_deadline := pg_catalog.clock_timestamp() + LEAST(
+    INTERVAL '3 seconds', NULLIF(v_lock_timeout::INTERVAL, INTERVAL '0')
+  );
 
   <<recover>>
   BEGIN
+    PERFORM private.limit_auto_post_lock_wait(v_deadline);
     v_tenant_status := private.share_lock_tenant(p_tenant_id);
 
     IF (v_tenant_status = 'active') IS NOT TRUE THEN
@@ -646,6 +671,7 @@ BEGIN
       EXIT recover;
     END IF;
 
+    PERFORM private.limit_auto_post_lock_wait(v_deadline);
     SELECT cp.auto_posting_enabled,
            cp.auto_posting_version,
            cp.large_gift_threshold_cents
@@ -665,6 +691,7 @@ BEGIN
 
     v_count_only := v_failed_sqlstate IN ('40001', '40P01', '55P03', '57014') AND v_seen < 2;
     IF NOT v_count_only THEN
+      PERFORM private.limit_auto_post_lock_wait(v_deadline);
       PERFORM 1
          FROM public.donations AS d
         WHERE d.tenant_id = p_tenant_id
@@ -672,6 +699,7 @@ BEGIN
           FOR NO KEY UPDATE;
     END IF;
 
+    PERFORM private.limit_auto_post_lock_wait(v_deadline);
     SELECT g.id,
            g.legal_entity_id,
            g.status
@@ -681,6 +709,7 @@ BEGIN
        AND g.id = p_staged_gift_id
        FOR UPDATE;
 
+    PERFORM private.limit_auto_post_lock_wait(v_deadline);
     IF v_gift.status = 'posted'
        OR EXISTS (
          SELECT 1
@@ -696,6 +725,7 @@ BEGIN
       EXIT recover;
     END IF;
 
+    PERFORM private.limit_auto_post_lock_wait(v_deadline);
     IF EXISTS (
       SELECT 1
         FROM public.staged_gift_holds AS h
@@ -714,6 +744,7 @@ BEGIN
       EXIT recover;
     END IF;
 
+    PERFORM private.limit_auto_post_lock_wait(v_deadline);
     v_failed_runs := private.count_auto_post_failure(
       p_tenant_id, p_staged_gift_id, v_seen, v_failed_sqlstate);
 
@@ -728,6 +759,7 @@ BEGIN
       EXIT recover;
     END IF;
 
+    PERFORM private.limit_auto_post_lock_wait(v_deadline);
     IF EXISTS (
       SELECT 1
         FROM public.staged_gift_holds AS h
@@ -744,6 +776,7 @@ BEGIN
         'staged_gift_id', p_staged_gift_id
       );
     ELSE
+      PERFORM private.limit_auto_post_lock_wait(v_deadline);
       INSERT INTO public.staged_gift_holds (
         tenant_id,
         staged_gift_id,
@@ -766,12 +799,14 @@ BEGIN
 
       v_now := pg_catalog.clock_timestamp();
 
+      PERFORM private.limit_auto_post_lock_wait(v_deadline);
       UPDATE public.staged_gifts AS g
          SET review_reason = 'held',
              updated_at = v_now
        WHERE g.tenant_id = p_tenant_id
          AND g.id = p_staged_gift_id;
 
+      PERFORM private.limit_auto_post_lock_wait(v_deadline);
       INSERT INTO public.audit_logs (
         tenant_id,
         user_id,
@@ -807,6 +842,7 @@ BEGIN
 
   END recover;
 
+  PERFORM private.limit_auto_post_lock_wait(v_deadline);
   PERFORM pg_catalog.set_config('lock_timeout', v_lock_timeout, true);
   RETURN v_answer;
 END;
