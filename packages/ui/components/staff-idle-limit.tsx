@@ -151,6 +151,7 @@ export function StaffIdleLimit({
     const onInput = (event: Event) => {
       if (
         !event.isTrusted ||
+        (event as KeyboardEvent).repeat ||
         warningOpen.current ||
         document.visibilityState !== "visible"
       )
