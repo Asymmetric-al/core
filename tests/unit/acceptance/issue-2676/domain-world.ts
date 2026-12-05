@@ -303,6 +303,35 @@ export function createDomainWorld(url: string) {
     }
   }
 
+  async function recordShifted(
+    client: pg.Client,
+    org: Org,
+    observations: Observation[],
+    seconds: number,
+  ) {
+    await client.query("begin");
+    try {
+      await asCaller(client, "service_role", {});
+      await client.query(
+        `select public.record_domain_check(
+           $1,
+           pg_catalog.clock_timestamp() + pg_catalog.make_interval(secs => $5::double precision),
+           'human', $2, $3, $4::jsonb)`,
+        [
+          org.generation,
+          org.userId,
+          org.membershipId,
+          JSON.stringify(observations),
+          seconds,
+        ],
+      );
+      await client.query("commit");
+    } catch (error) {
+      await client.query("rollback").catch(() => {});
+      throw error;
+    }
+  }
+
   async function seedReady(label: string): Promise<Org> {
     const org = await seedClaimedAndAttached(label);
     await record(s1, org, THROUGH_HTTPS);
@@ -412,6 +441,7 @@ export function createDomainWorld(url: string) {
     seedClaimedAndAttached,
     seedReady,
     record,
+    recordShifted,
     activate,
     domainRow,
     domainRecord,

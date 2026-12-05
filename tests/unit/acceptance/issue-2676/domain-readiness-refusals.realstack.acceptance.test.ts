@@ -301,14 +301,7 @@ describe.skipIf(!ADMIN_URL)(
       const org = await w.seedClaimedAndAttached("backdate");
       await recordThroughHttps(org);
       expect(
-        await codeOf(
-          w.record(
-            s1,
-            org,
-            [PASS_REFUSALS],
-            new Date(Date.now() - 3 * 60_000).toISOString(),
-          ),
-        ),
+        await codeOf(w.recordShifted(s1, org, [PASS_REFUSALS], -3 * 60)),
       ).toBe("23514");
       const later = await w.clock();
       await w.record(s1, org, [FAIL_REFUSALS], later);
@@ -328,18 +321,10 @@ describe.skipIf(!ADMIN_URL)(
     it("a supplied time ahead of the database's own fails with 23514, even by one second, and leaves the name unready; a time the database issued is recorded and admits activation", async () => {
       const org = await w.seedClaimedAndAttached("future");
       await recordThroughHttps(org);
-      const now = Date.parse(await w.clock());
-      for (const ahead of [1_000, 30_000]) {
+      for (const ahead of [1, 30]) {
         expect(
-          await codeOf(
-            w.record(
-              s1,
-              org,
-              [PASS_REFUSALS],
-              new Date(now + ahead).toISOString(),
-            ),
-          ),
-          `${ahead} ms ahead`,
+          await codeOf(w.recordShifted(s1, org, [PASS_REFUSALS], ahead)),
+          `${ahead} s ahead of the database's clock in the same statement`,
         ).toBe("23514");
       }
       expect((await w.domainRow(org)).sign_in_ready_at).toBeNull();
