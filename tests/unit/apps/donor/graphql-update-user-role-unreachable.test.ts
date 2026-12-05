@@ -28,6 +28,7 @@
  * client records every call. A control sends the same person's request with
  * the staff class and reaches the command, so the refusal is the surface's.
  */
+import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -147,16 +148,16 @@ const schemaErrors = (errors: unknown[] | undefined) =>
 async function throughDonorProxy(clientHeaders: Record<string, string>) {
   const { proxy } = await import("../../../../apps/donor/proxy");
   const url = new URL("https://donor.asymmetric.al/api/graphql");
-  const response = await proxy({
-    headers: new Headers({
-      "content-type": "application/json",
-      authorization: `Bearer ${TOKEN}`,
-      ...clientHeaders,
+  const response = await proxy(
+    new NextRequest(url, {
+      headers: new Headers({
+        "content-type": "application/json",
+        authorization: `Bearer ${TOKEN}`,
+        ...clientHeaders,
+      }),
+      method: "POST",
     }),
-    method: "POST",
-    nextUrl: url,
-    cookies: { getAll: () => [], set: vi.fn(), get: vi.fn() },
-  } as never);
+  );
   const names = response.headers.get("x-middleware-override-headers");
   expect(names, "the donor proxy hands the request on").not.toBeNull();
   const forwarded = new Headers();
