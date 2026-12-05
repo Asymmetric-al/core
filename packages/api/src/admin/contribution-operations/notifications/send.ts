@@ -11,10 +11,16 @@ import {
   type ContributionNotificationMode,
 } from "./policy";
 import { validateContributionCorrectionTemplate } from "./templates";
+import {
+  deliverMail,
+  withoutAddress,
+  type MailDependencies,
+  type MailOutcome,
+  type MailRpcClient,
+} from "../../../email/gateway";
 
-import type { EmailConsentDecision } from "../../../email/consent";
+import type { EmailConsentRecord } from "../../../email/consent";
 import type { ContributionActionType } from "../types";
-import type { SendEmailOptions } from "@asym/email";
 import type {
   ContributionCorrectionTemplateFamily,
   ContributionCorrectionTemplateVariant,
@@ -63,15 +69,10 @@ export interface ContributionCorrectionNotificationInput {
   settings: ContributionCorrectionNotificationSettings | null;
   dependencies?: {
     sendEmail?: typeof sendEmail;
-    /**
-     * Consent gate bound to the tenant's Supabase admin client. The Supabase
-     * adapter (`store.ts`) always supplies this in production; when it is
-     * omitted (isolated unit tests) the consent check is skipped.
-     */
-    evaluateEmailConsent?: (input: {
-      email: string;
-      donorId: string | null;
-    }) => Promise<EmailConsentDecision>;
+    mail?: {
+      client: MailRpcClient;
+      evaluateConsent: MailDependencies["evaluateConsent"];
+    };
     logNotificationEvent?: (
       event: ContributionCorrectionNotificationEvent,
     ) => Promise<ContributionCorrectionNotificationLogResult>;
@@ -97,12 +98,10 @@ export interface ContributionCorrectionNotificationEvent {
   templateVariant?: string | null;
   templateVersion?: number | null;
   recipientDonorId: string | null;
-  recipientEmail: string;
+  emailSendLogId?: string | null;
   policySnapshot?: Record<string, unknown>;
   suppressionReason?: string | null;
   personalNotePresent: boolean;
-  providerStatus?: string | null;
-  providerMessageId?: string | null;
   errorCode?: string | null;
   errorMessage?: string | null;
   taskIds?: string[];
@@ -277,7 +276,6 @@ async function blockNotification(
     decision: "blocked",
     policySnapshot,
     recipientDonorId: input.recipient.donorId,
-    recipientEmail: input.recipient.email,
     personalNotePresent: Boolean(input.personalNote?.trim()),
     errorCode,
     errorMessage: message,
@@ -299,34 +297,35 @@ async function blockNotification(
   };
 }
 
-function consentBlockMessage(
-  decision: Extract<EmailConsentDecision, { allowed: false }>,
-): string {
-  switch (decision.reason) {
+function consentBlockMessage(consent: EmailConsentRecord): string {
+  switch (consent.reason) {
     case "do_not_contact":
       return "The donor has opted out of all outbound contact (do_not_contact), so the correction notice was not emailed.";
     case "do_not_email":
       return "The donor has opted out of email (do_not_email), so the correction notice was not emailed.";
     case "suppressed":
       return `The donor address is on the email suppression list (${
-        decision.suppressionType ?? "suppressed"
+        consent.suppression_type ?? "suppressed"
       }), so the correction notice was not emailed.`;
+    default:
+      return "The consent check refused this address, so the correction notice was not emailed.";
   }
 }
 
 /**
  * The consent gate forbade this transactional correction notice. Record the
- * decision, emit a system audit event, and raise a follow-up task so staff know
+ * decision and raise a follow-up task so staff know
  * a money-change notice could not be delivered and can reach the donor another
  * way. Never sends.
  */
 async function suppressForConsent(
   input: ContributionCorrectionNotificationInput,
-  decision: Extract<EmailConsentDecision, { allowed: false }>,
+  consent: EmailConsentRecord,
   policySnapshot: Record<string, unknown>,
+  emailSendLogId: string | null,
 ) {
-  const errorCode = `consent_${decision.reason}`;
-  const message = consentBlockMessage(decision);
+  const errorCode = `consent_${consent.reason ?? "refused"}`;
+  const message = consentBlockMessage(consent);
   const idempotencyKey = buildDecisionIdempotencyKey({
     tenantId: input.tenantId,
     operationAuditEventId: input.operationAuditEventId,
@@ -334,28 +333,6 @@ async function suppressForConsent(
     actionType: input.actionType,
     decision: "suppressed",
     reason: errorCode,
-  });
-
-  await logSystemAuditEvent({
-    tenantId: input.tenantId,
-    action: "email_send_suppressed",
-    resourceType: "email_send",
-    resourceId: input.correctionId ?? input.operationAuditEventId,
-    details: {
-      source: "contribution_correction_notification",
-      channel: "email",
-      reason: decision.reason,
-      suppressionType:
-        decision.reason === "suppressed"
-          ? (decision.suppressionType ?? null)
-          : null,
-      donorId: input.recipient.donorId,
-      recipientEmail: input.recipient.email,
-      actionType: input.actionType,
-      correctionId: input.correctionId,
-      operationAuditEventId: input.operationAuditEventId,
-      idempotencyKey,
-    },
   });
 
   const logResult = await logEvent(input, {
@@ -370,9 +347,9 @@ async function suppressForConsent(
     templateVariant: input.template?.variant ?? null,
     templateVersion: input.template?.version ?? null,
     recipientDonorId: input.recipient.donorId,
-    recipientEmail: input.recipient.email,
     policySnapshot,
     suppressionReason: message,
+    emailSendLogId,
     personalNotePresent: Boolean(input.personalNote?.trim()),
     errorCode,
     errorMessage: message,
@@ -420,7 +397,6 @@ export async function sendContributionCorrectionNotification(
       decision: "suppressed",
       policySnapshot,
       recipientDonorId: input.recipient.donorId,
-      recipientEmail: input.recipient.email,
       suppressionReason: input.suppressionReason ?? null,
       personalNotePresent: Boolean(input.personalNote?.trim()),
     });
@@ -446,7 +422,6 @@ export async function sendContributionCorrectionNotification(
       decision: "not_required",
       policySnapshot,
       recipientDonorId: input.recipient.donorId,
-      recipientEmail: input.recipient.email,
       personalNotePresent: Boolean(input.personalNote?.trim()),
     });
 
@@ -567,148 +542,178 @@ export async function sendContributionCorrectionNotification(
   }
 
   const settings = input.settings;
-
-  // Consent gate (transactional): a correction notice bypasses marketing
-  // opt-outs, but a global do_not_contact or a hard bounce/complaint blocks it.
-  // The Supabase adapter always injects the gate; isolated tests may omit it.
-  const consentGate = input.dependencies?.evaluateEmailConsent;
-  if (consentGate) {
-    const consent = await consentGate({
-      email: input.recipient.email,
-      donorId: input.recipient.donorId,
-    });
-    if (!consent.allowed) {
-      return suppressForConsent(input, consent, policySnapshot);
-    }
+  const template = input.template;
+  const mail = input.dependencies?.mail;
+  if (!mail) {
+    return blockNotification(
+      input,
+      "The mail gateway is not available, so the correction notice was not sent.",
+      "mail_gateway_missing",
+    );
+  }
+  const donorId = input.recipient.donorId;
+  if (!donorId) {
+    return blockNotification(
+      input,
+      "The correction notice names no donor record, so it was not sent.",
+      "recipient_unidentified",
+    );
   }
 
-  const sender = input.dependencies?.sendEmail ?? sendEmail;
   const idempotencyKey = buildProviderIdempotencyKey({
     tenantId: input.tenantId,
     operationAuditEventId: input.operationAuditEventId,
-    donorId: input.recipient.donorId ?? "unknown-donor",
-    family: input.template.family,
-    variant: input.template.variant,
+    donorId,
+    family: template.family,
+    variant: template.variant,
   });
-  const sendOptions = {
-    to: {
-      email: input.recipient.email,
-      name: input.recipient.name,
-    },
-    from: {
-      email: settings.fromEmail,
-      name: settings.fromName,
-    },
-    replyTo: settings.replyToEmail
-      ? { email: settings.replyToEmail }
-      : undefined,
-    subject: renderedSubject,
-    html: rendered.html,
-    text: rendered.text,
-    idempotencyKey,
-    customArgs: {
-      source: "contribution_correction_notification",
-      correctionId: input.correctionId ?? "none",
+  const logOutcome = (
+    decision: ContributionNotificationDecision,
+    emailSendLogId: string | null,
+    errorCode: string | null,
+    errorMessage: string | null,
+  ) =>
+    logEvent(input, {
+      idempotencyKey,
       operationAuditEventId: input.operationAuditEventId,
-      templateId: input.template.id,
-      templateVersionId: input.template.versionId,
-    },
-  } satisfies SendEmailOptions;
+      correctionId: input.correctionId,
+      actionType: input.actionType,
+      decision,
+      templateId: template.id,
+      templateVersionId: template.versionId,
+      templateFamily: template.family,
+      templateVariant: template.variant,
+      templateVersion: template.version,
+      recipientDonorId: donorId,
+      emailSendLogId,
+      policySnapshot,
+      personalNotePresent: Boolean(input.personalNote?.trim()),
+      errorCode,
+      errorMessage,
+      taskIds: [],
+    });
 
-  const providerResult = await (async () => {
-    try {
-      return {
-        kind: "provider_result" as const,
-        result: await sender(settings.apiKey, sendOptions),
-      };
-    } catch (error) {
-      const errorMessage = errorMessageFromUnknown(
+  let outcome: MailOutcome;
+  try {
+    outcome = await deliverMail(
+      mail.client,
+      {
+        tenantId: input.tenantId,
+        purpose: "correction_notice",
+        source: {
+          kind: "operation_audit_event",
+          id: input.operationAuditEventId,
+        },
+        stagedGiftId: null,
+        recipient: {
+          kind: "donor",
+          id: donorId,
+          email: input.recipient.email,
+          name: input.recipient.name,
+          donorId,
+        },
+        submissionKey: idempotencyKey,
+        followUp: false,
+        templateId: template.id,
+        templateVersionId: template.versionId,
+        metadata: {
+          source: "contribution_correction_notification",
+          correctionId: input.correctionId,
+          operationAuditEventId: input.operationAuditEventId,
+          templateFamily: template.family,
+          templateVariant: template.variant,
+        },
+        content: () => ({
+          subject: renderedSubject,
+          html: rendered.html,
+          text: rendered.text,
+        }),
+      },
+      {
+        sendEmail: input.dependencies?.sendEmail ?? sendEmail,
+        readSender: async () => ({
+          apiKey: settings.apiKey,
+          fromEmail: settings.fromEmail,
+          fromName: settings.fromName,
+          replyToEmail: settings.replyToEmail ?? null,
+        }),
+        evaluateConsent: mail.evaluateConsent,
+        audit: logSystemAuditEvent,
+      },
+    );
+  } catch (error) {
+    const errorMessage = withoutAddress(
+      errorMessageFromUnknown(
         error,
-        "Contribution correction email failed.",
-      );
-      const logResult = await logEvent(input, {
-        idempotencyKey,
-        operationAuditEventId: input.operationAuditEventId,
-        correctionId: input.correctionId,
-        actionType: input.actionType,
-        decision: "failed",
-        templateId: input.template?.id ?? null,
-        templateVersionId: input.template?.versionId ?? null,
-        templateFamily: input.template?.family ?? null,
-        templateVariant: input.template?.variant ?? null,
-        templateVersion: input.template?.version ?? null,
-        recipientDonorId: input.recipient.donorId,
-        recipientEmail: input.recipient.email,
-        policySnapshot,
-        personalNotePresent: Boolean(input.personalNote?.trim()),
-        providerStatus: "failed",
-        providerMessageId: null,
-        errorCode: "provider_exception",
-        errorMessage,
-        taskIds: [],
-      });
-      const taskIds = await createOrReuseTaskIntent({
-        notificationInput: input,
-        logResult,
-        reason: errorMessage,
-      });
-
-      return {
-        kind: "provider_exception" as const,
-        messageId: undefined as string | undefined,
-        taskIds,
-      };
-    }
-  })();
-
-  if (providerResult.kind === "provider_exception") {
+        "The mail gateway refused the correction notice.",
+      ),
+    );
+    const logResult = await logOutcome(
+      "failed",
+      null,
+      "mail_gateway_error",
+      errorMessage,
+    );
+    const taskIds = await createOrReuseTaskIntent({
+      notificationInput: input,
+      logResult,
+      reason: errorMessage ?? "The mail gateway refused the correction notice.",
+    });
     return {
       decision: "failed" as const,
-      taskIds: providerResult.taskIds,
-      messageId: providerResult.messageId,
-      templateVersionId: input.template.versionId,
+      taskIds,
+      messageId: undefined,
+      templateVersionId: template.versionId,
     };
   }
 
-  const sendResult = providerResult.result;
-  const decision: ContributionNotificationDecision = sendResult.success
-    ? "sent"
-    : "failed";
-  const error = sendResult.errors?.[0] ?? null;
-  const logResult = await logEvent(input, {
-    idempotencyKey,
-    operationAuditEventId: input.operationAuditEventId,
-    correctionId: input.correctionId,
-    actionType: input.actionType,
+  if (outcome.status === "suppressed") {
+    return suppressForConsent(
+      input,
+      outcome.consent,
+      policySnapshot,
+      outcome.recordId || null,
+    );
+  }
+
+  const decision: ContributionNotificationDecision =
+    outcome.status === "sent" ? "sent" : "failed";
+  const unconfirmed =
+    outcome.status === "pending" ||
+    outcome.status === "submitting" ||
+    outcome.status === "unknown";
+  const errorCode =
+    decision === "sent"
+      ? null
+      : unconfirmed
+        ? "delivery_unconfirmed"
+        : (outcome.errorCode ?? outcome.status);
+  const errorMessage =
+    decision === "sent"
+      ? null
+      : unconfirmed
+        ? "The mail provider did not answer, so whether the correction notice was sent is not known yet."
+        : (withoutAddress(outcome.errorMessage) ??
+          "Contribution correction email failed.");
+  const logResult = await logOutcome(
     decision,
-    templateId: input.template.id,
-    templateVersionId: input.template.versionId,
-    templateFamily: input.template.family,
-    templateVariant: input.template.variant,
-    templateVersion: input.template.version,
-    recipientDonorId: input.recipient.donorId,
-    recipientEmail: input.recipient.email,
-    policySnapshot,
-    personalNotePresent: Boolean(input.personalNote?.trim()),
-    providerStatus: decision,
-    providerMessageId: sendResult.messageId ?? null,
-    errorCode: error?.code ?? null,
-    errorMessage: error?.message ?? null,
-    taskIds: [],
-  });
+    outcome.recordId || null,
+    errorCode,
+    errorMessage,
+  );
   const taskIds =
     decision === "failed"
       ? await createOrReuseTaskIntent({
           notificationInput: input,
           logResult,
-          reason: error?.message ?? "Contribution correction email failed.",
+          reason: errorMessage ?? "Contribution correction email failed.",
         })
       : [];
 
   return {
     decision,
     taskIds,
-    messageId: sendResult.messageId,
-    templateVersionId: input.template.versionId,
+    messageId: outcome.messageId ?? undefined,
+    templateVersionId: template.versionId,
   };
 }

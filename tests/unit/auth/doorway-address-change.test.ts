@@ -13,6 +13,7 @@ const h = vi.hoisted(() => ({
   sender: vi.fn(),
   send: vi.fn(),
   suppressed: vi.fn(),
+  origin: vi.fn(),
 }));
 
 vi.mock("next/server", async (importActual) => ({
@@ -47,6 +48,7 @@ vi.mock("../../../packages/api/src/identity/protected-links", () => ({
   recordAddressChange: h.record,
   finishAddressChange: h.finish,
   advanceLoginLinkEpoch: h.advance,
+  readProtectedLinkOrigin: h.origin,
 }));
 vi.mock("../../../packages/api/src/auth/auth-links", () => ({
   setLoginAddress: h.setAddress,
@@ -74,8 +76,8 @@ import {
 const TENANT = "1f1e2d3c-4b5a-4968-8776-655443322110";
 const USER = "2d4c6b8a-0f1e-4d3c-9b2a-1e0f9d8c7b6a";
 const OTHER = "7e6d5c4b-3a29-4817-8f6e-5d4c3b2a1908";
-const ORIGIN = "https://a.example.test";
-const NAME = { "x-asym-name-tenant": TENANT, "x-asym-name-generation": "7" };
+const HOST = "app.asymmetric.al";
+const ORIGIN = `https://${HOST}`;
 const OLD = "person@example.test";
 const NEW = "next@example.test";
 const REQUEST = "0c9b8a7f-6e5d-4c3b-a291-807f6e5d4c3b";
@@ -98,8 +100,8 @@ function post(
     new Request(`${ORIGIN}/admin/auth/link/${selector}`, {
       method: "POST",
       headers: {
-        host: "a.example.test",
-        ...NAME,
+        host: HOST,
+        "x-asym-role-class": "staff",
         origin: ORIGIN,
         "sec-fetch-site": "same-origin",
         "content-type": "application/x-www-form-urlencoded",
@@ -126,7 +128,7 @@ function link(kind: Kind) {
   const { selector, verifier } = newLinkSecrets();
   const sealed = sealWithVerifier(ADDRESS_CHANGE_CREDENTIAL, verifier, {
     tenantId: TENANT,
-    nameGeneration: 7,
+    nameGeneration: 0,
     surface: "staff",
     kind,
     selector,
@@ -186,8 +188,14 @@ beforeEach(() => {
     h.sender,
     h.send,
     h.suppressed,
+    h.origin,
   ])
     fn.mockReset();
+  h.origin.mockResolvedValue({
+    tenantId: TENANT,
+    host: HOST,
+    surface: "staff",
+  });
   h.finish.mockResolvedValue("applied");
   h.advance.mockResolvedValue(undefined);
   h.setAddress.mockResolvedValue("changed");
@@ -297,7 +305,7 @@ describe("AL-2671 N4 2c (ruling D3): the address changes only through both links
         selector,
         surface: "staff",
         landingDigest: landingDigest(landing),
-        nameGeneration: 7,
+        nameGeneration: 0,
       },
       "address_change_current",
       USER,
@@ -323,7 +331,7 @@ describe("AL-2671 N4 2c (ruling D3): the address changes only through both links
     expect(h.setAddress).toHaveBeenCalledOnce();
     expect(h.setAddress).toHaveBeenCalledWith(USER, NEW);
     expect(h.finish).toHaveBeenCalledWith(
-      expect.objectContaining({ surface: "staff", nameGeneration: 7 }),
+      expect.objectContaining({ surface: "staff", nameGeneration: 0 }),
       "address_change_new",
       USER,
       REQUEST,

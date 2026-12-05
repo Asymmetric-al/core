@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { resolveAsyncElement } from "../helpers/resolve-async-element";
+
 import type { ReactElement, ReactNode } from "react";
 
 /**
@@ -115,23 +117,23 @@ describe("Mission Control's tenant shell", () => {
   });
 });
 
-/** Finds the first element in a rendered tree whose component has `name`. */
-function findElement(node: unknown, name: string): ReactElement | null {
+/** Finds the first element in a rendered tree whose component is `type`. */
+function findElement(
+  node: unknown,
+  type: unknown,
+): ReactElement<Record<string, unknown>> | null {
   if (!node || typeof node !== "object") return null;
   if (Array.isArray(node)) {
     for (const child of node) {
-      const found = findElement(child, name);
+      const found = findElement(child, type);
       if (found) return found;
     }
     return null;
   }
   const element = node as ReactElement<Record<string, unknown>>;
-  const type = element.type as { name?: string } | string | undefined;
-  if (typeof type === "function" && (type as { name?: string }).name === name) {
-    return element;
-  }
+  if (element.type === type) return element;
   for (const value of Object.values(element.props ?? {})) {
-    const found = findElement(value, name);
+    const found = findElement(value, type);
     if (found) return found;
   }
   return null;
@@ -142,15 +144,16 @@ async function missionaryWorkspace(): Promise<{
 }> {
   const { default: RootLayout } =
     await import("../../../apps/missionary/app/layout");
+  const { MissionaryLayoutShell } =
+    await import("../../../apps/missionary/app/_providers/missionary-layout-shell");
   const tree = RootLayout({ children: (<p>page</p>) as ReactNode });
-  const workspace = findElement(tree, "MissionaryWorkspace");
-  if (!workspace)
-    throw new Error("MissionaryWorkspace not found in the layout");
+  const shell = findElement(tree, MissionaryLayoutShell);
+  if (!shell) throw new Error("MissionaryLayoutShell not found in the layout");
   return {
-    run: () =>
-      (workspace.type as (props: unknown) => Promise<ReactElement>)(
-        workspace.props,
-      ),
+    run: async () =>
+      (await resolveAsyncElement(
+        shell.props.workspace as ReactNode,
+      )) as ReactElement,
   };
 }
 

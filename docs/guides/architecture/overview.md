@@ -244,7 +244,7 @@ TypeScript checking stays on with no build-time switch to bypass it.
 | `packages/lib`, `packages/email`              | Shared supporting utilities and email adapters; no independent domain authority                                 |
 | `packages/graphql`                            | GraphQL Yoga handler over shared records (see the data-access boundary exceptions)                              |
 | `packages/missionary`                         | Missionary dashboard components and types used by `apps/missionary` (`apps/admin` only declares the dependency) |
-| `packages/config`, `packages/mock-data`       | Shared configuration and demo/test fixture data                                                                 |
+| `packages/config`                             | Shared configuration                                                                                            |
 | `packages/eve-runtime`                        | Product Eve runtime integration, constrained by its own governance                                              |
 | `supabase/migrations`                         | Forward database schema changes                                                                                 |
 | `openspec/specs`, `openspec/changes`          | Durable contracts and active implementation or reconciliation work                                              |

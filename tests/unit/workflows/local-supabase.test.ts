@@ -22,7 +22,6 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { discoverSuites } from "../../../scripts/github/run-local-stack-suites.mjs";
-
 import {
   SETUP_AND_BROWSER_READY,
   SETUP_READY,
@@ -633,6 +632,11 @@ describe("Local Supabase Stack workflow: bounded cleanup retry on transient stac
     );
     chmodSync(bunBin, 0o755);
     chmodSync(sleepBin, 0o755);
+    for (const tool of ["sudo", "ss", "docker"]) {
+      const toolBin = path.join(dir, tool);
+      writeFileSync(toolBin, "#!/usr/bin/env bash\nexit 1\n");
+      chmodSync(toolBin, 0o755);
+    }
     try {
       const result = spawnSync("bash", ["-c", String(startStep!.run)], {
         encoding: "utf8",
@@ -674,6 +678,7 @@ describe("Local Supabase Stack workflow: bounded cleanup retry on transient stac
       const res = runStartScript([0]);
       expect(res.status, res.stderr).toBe(0);
       expect(res.calls).toEqual([startCommand]);
+      expect(res.stderr).not.toContain("port 54322/54324");
     },
   );
 
@@ -688,6 +693,12 @@ describe("Local Supabase Stack workflow: bounded cleanup retry on transient stac
         "sleep 15",
         startCommand,
       ]);
+      expect(res.stderr).toContain(
+        "port 54322/54324 owners (after cleanup following attempt 1/3)",
+      );
+      expect(res.stderr).toContain(
+        "port 54322/54324 owners (before attempt 2/3)",
+      );
     },
   );
 
@@ -722,6 +733,51 @@ describe("Local Supabase Stack workflow: bounded cleanup retry on transient stac
         "sleep 30",
         startCommand,
       ]);
+    },
+  );
+
+  it.skipIf(process.platform === "win32")(
+    "does not call host sudo, ss, or docker during retries",
+    () => {
+      const probeDir = mkdtempSync(
+        path.join(os.tmpdir(), "local-supabase-host-probe-"),
+      );
+      const probeLog = path.join(probeDir, "host-calls.log");
+      const originalPath = process.env.PATH;
+      writeFileSync(probeLog, "");
+      for (const tool of ["sudo", "ss", "docker"]) {
+        const bin = path.join(probeDir, tool);
+        writeFileSync(
+          bin,
+          [
+            "#!/usr/bin/env bash",
+            `printf '%s\\n' "${tool}" >> "${probeLog}"`,
+            "exit 97",
+            "",
+          ].join("\n"),
+        );
+        chmodSync(bin, 0o755);
+      }
+      process.env.PATH = `${probeDir}:${originalPath ?? ""}`;
+      try {
+        const res = runStartScript([1, 0]);
+        expect(res.status, res.stderr).toBe(0);
+        const hostCalls = readFileSync(probeLog, "utf8")
+          .split("\n")
+          .map((line) => line.trim())
+          .filter(Boolean);
+        expect(
+          hostCalls,
+          "retry harness must stub sudo, ss, and docker instead of calling host tools",
+        ).toEqual([]);
+      } finally {
+        if (originalPath === undefined) {
+          delete process.env.PATH;
+        } else {
+          process.env.PATH = originalPath;
+        }
+        rmSync(probeDir, { recursive: true, force: true });
+      }
     },
   );
 });

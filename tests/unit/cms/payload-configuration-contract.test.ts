@@ -16,7 +16,7 @@ beforeAll(async () => {
   const { default: configured } =
     await import("../../../apps/admin/payload.config");
   config = await configured;
-}, 30_000);
+});
 
 afterAll(() => vi.unstubAllEnvs());
 
@@ -85,9 +85,26 @@ describe("Core CMS feature boundary", () => {
 });
 
 describe("Web Studio display conventions", () => {
-  it("uses the admin shell's light theme and neutral unset labels", () => {
-    expect(config.admin.theme).toBe("light");
-    expect(config.i18n.translations?.en?.general?.noLabel).toBe("Not set");
+  it("uses the admin shell's light theme and neutral unset labels without replacing native title cells", () => {
+    expect(config.admin.theme, "Web Studio must use the light theme").toBe(
+      "light",
+    );
+    expect(
+      config.i18n.translations?.en?.general?.noLabel,
+      "Web Studio's empty label must be neutral",
+    ).toBe("Not set");
+    const serializedComponents = JSON.stringify({
+      adminComponents: config.admin.components,
+      collections: config.collections.map((collection) => ({
+        slug: collection.slug,
+        admin: collection.admin,
+        fields: collection.fields,
+      })),
+    });
+    expect(
+      serializedComponents.includes("StudioTitleCell"),
+      "Web Studio must keep native title cells",
+    ).toBe(false);
   });
   it("shows dates in the short form the rest of Mission Control uses", () => {
     // "Nov 9, 2026, 3:45 PM", not Payload's "November 9th 2026, 3:45 PM",

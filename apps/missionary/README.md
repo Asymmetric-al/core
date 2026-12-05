@@ -50,5 +50,4 @@ This app depends on the following shared packages:
 - `@asym/env` - Environment validation
 - `@asym/lib` - Shared utilities
 - `@asym/missionary` - Shared missionary dashboard and task components
-- `@asym/mock-data` - Demo data
 - `@asym/ui` - UI components and theme

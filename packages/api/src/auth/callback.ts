@@ -4,6 +4,10 @@ import {
   isOperationsSignIn,
   OPERATOR_AREA_ROOT,
 } from "@asym/auth/operator-area";
+import {
+  isOrganizationNameRequest,
+  organizationNameRefusal,
+} from "@asym/auth/organization-name";
 import { createRpcAssignmentReader } from "@asym/auth/principal";
 import {
   isNameTenantRefused,
@@ -53,6 +57,8 @@ export function callbackRedirect(
   });
 }
 
+const NO_ACCESS_PATH = "/no-access";
+
 const CLASS_PRECEDENCE = ["staff", "missionary", "donor"] as const;
 
 /**
@@ -100,6 +106,9 @@ async function homeMembershipClass(
  *   `profiles.role`.
  */
 export async function GET(request: Request) {
+  if (isOrganizationNameRequest(request)) {
+    return organizationNameRefusal();
+  }
   const { searchParams } = new URL(request.url);
   const code = searchParams.get("code");
   const requestedNext = safeNextParam(searchParams.get("next"));
@@ -136,9 +145,17 @@ export async function GET(request: Request) {
               }),
             );
           }
+          if (surface && role !== surface) {
+            return callbackRedirect(NO_ACCESS_PATH);
+          }
           return callbackRedirect(roleRoute, {
             sameApp: roleRoute !== ROLE_HOME.donor,
           });
+        }
+        if (!role && !requestedNext) {
+          return markSharedOriginSessionChange(
+            callbackRedirect(NO_ACCESS_PATH),
+          );
         }
       }
 

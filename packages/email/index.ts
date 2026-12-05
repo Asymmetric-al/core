@@ -10,6 +10,7 @@ export {
   isResendValidationSendReady,
   sendEmail,
   sendTestEmail,
+  testEmailContent,
   verifyResendWebhookSignature,
   getReceivedEmail,
   listReceivedEmailAttachments,

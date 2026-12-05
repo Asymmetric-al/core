@@ -114,7 +114,7 @@ describe.each(Object.keys(PROXIES) as App[])("the %s proxy", (app) => {
       });
       const response = await proxy({
         headers,
-        nextUrl: new URL(`https://app.example.test${path}`),
+        nextUrl: new URL(`https://app.asymmetric.al${path}`),
         cookies: { getAll: () => [], set: vi.fn(), get: vi.fn() },
       } as never);
       // NextResponse.next({ request: { headers } }) hands the request

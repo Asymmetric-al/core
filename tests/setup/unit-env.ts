@@ -1,4 +1,4 @@
-import { beforeEach } from "vitest";
+import { afterEach, beforeEach } from "vitest";
 
 import { repositoryGitEnvironment } from "../../scripts/git/environment.mjs";
 
@@ -25,9 +25,9 @@ const localStorageDescriptor = Object.getOwnPropertyDescriptor(
   "localStorage",
 );
 
-if (!localStorageDescriptor || "get" in localStorageDescriptor) {
-  const storage = new Map<string, string>();
+const storage = new Map<string, string>();
 
+if (!localStorageDescriptor || "get" in localStorageDescriptor) {
   Object.defineProperty(globalThis, "localStorage", {
     configurable: true,
     enumerable: true,
@@ -63,5 +63,18 @@ beforeEach(() => {
     Element.prototype.getAnimations ??= function getAnimations() {
       return [];
     };
+  }
+});
+
+const hasDocument = typeof window !== "undefined";
+
+afterEach(async () => {
+  try {
+    if (hasDocument) {
+      const { cleanup } = await import("@testing-library/react");
+      cleanup();
+    }
+  } finally {
+    storage.clear();
   }
 });

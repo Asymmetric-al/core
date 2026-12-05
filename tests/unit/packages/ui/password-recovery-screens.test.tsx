@@ -8,7 +8,6 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { AuthApiError } from "@supabase/supabase-js";
 import { Activity } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -31,7 +30,9 @@ const passwordRoute = vi.fn<(body: unknown) => Promise<Response>>();
 const recoveryRoute = vi.fn<(body: unknown) => Promise<Response>>();
 
 beforeEach(() => {
-  auth.resetPasswordForEmail.mockResolvedValue({ data: {}, error: null });
+  auth.resetPasswordForEmail.mockRejectedValue(
+    new Error("The browser called the provider."),
+  );
   auth.updateUser.mockRejectedValue(
     new Error("The browser called the provider."),
   );
@@ -62,7 +63,15 @@ afterEach(() => {
 const type = (label: string, value: string) =>
   fireEvent.change(screen.getByLabelText(label), { target: { value } });
 
-describe("asking for a reset link", () => {
+describe("asking for a reset link, with the switch off: Core's route and its mailed link, as with the switch on (AL-2671)", () => {
+  beforeEach(() => {
+    vi.stubEnv("CORE_SERVE_UNDER_PATHS", "");
+    recoveryRoute.mockResolvedValue(Response.json({ ok: true }));
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
   it("shows the inbox step and lets the visitor correct the address before requesting again", async () => {
     render(<ForgotPasswordScreen />);
     type("Email", "ada@example.com");
@@ -82,7 +91,7 @@ describe("asking for a reset link", () => {
     });
     expect(document.activeElement).toBe(email);
     expect(email.value).toBe("ada@example.com");
-    expect(auth.resetPasswordForEmail).toHaveBeenCalledTimes(1);
+    expect(recoveryRoute).toHaveBeenCalledTimes(1);
     type("Email", "corrected@example.com");
     fireEvent.click(screen.getByRole("button", { name: "Send reset link" }));
     expect((await screen.findByRole("status")).textContent).toContain(
@@ -90,20 +99,18 @@ describe("asking for a reset link", () => {
     );
   });
 
-  it("sends the link back to the host the page was opened on", async () => {
+  it("asks Core's recovery route with the address alone, never the provider", async () => {
     render(<ForgotPasswordScreen />);
     type("Email", "  Ada@Example.com ");
     fireEvent.click(screen.getByRole("button", { name: "Send reset link" }));
 
     await waitFor(() =>
-      expect(auth.resetPasswordForEmail).toHaveBeenCalledTimes(1),
+      expect(recoveryRoute).toHaveBeenCalledWith({ email: "ada@example.com" }),
     );
-    expect(auth.resetPasswordForEmail).toHaveBeenCalledWith("ada@example.com", {
-      redirectTo: `${window.location.origin}/forgot-password/callback`,
-    });
+    expect(auth.resetPasswordForEmail).not.toHaveBeenCalled();
   });
 
-  it("answers the same way whether or not the address has an account", async () => {
+  it("answers the same way whether or not the address has an account, and says the link works in whichever browser opens it", async () => {
     render(<ForgotPasswordScreen />);
     type("Email", "ada@example.com");
     fireEvent.click(screen.getByRole("button", { name: "Send reset link" }));
@@ -112,50 +119,20 @@ describe("asking for a reset link", () => {
     expect(status.textContent).toContain(
       "If an account uses ada@example.com, we’ve sent it a link",
     );
-    expect(status.textContent).toContain("in this browser");
+    expect(status.textContent).toContain(
+      "It works once, in whichever browser you open it in.",
+    );
+    expect(status.textContent).not.toContain("in this browser");
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
-  // Council round 2, B1: Auth answers an unknown address with success, and a
-  // known one asked again within the email frequency with a rate limit. Both
-  // must read the same, or two requests show who has an account.
-  it("answers a rate-limited request exactly as it answers a sent one", async () => {
-    render(<ForgotPasswordScreen />);
-    type("Email", "ada@example.com");
-    fireEvent.click(screen.getByRole("button", { name: "Send reset link" }));
-    const sent = (await screen.findByRole("status")).textContent;
-    cleanup();
-
-    auth.resetPasswordForEmail.mockResolvedValue({
-      data: null,
-      error: new AuthApiError(
-        "For security purposes, you can only request this after 52 seconds.",
-        429,
-        "over_email_send_rate_limit",
+  it("gives a general message for any other refusal, without the route's wording", async () => {
+    recoveryRoute.mockResolvedValue(
+      Response.json(
+        { ok: false, code: "SOMETHING", error: "raw" },
+        { status: 500 },
       ),
-    });
-    render(<ForgotPasswordScreen />);
-    type("Email", "ada@example.com");
-    fireEvent.click(screen.getByRole("button", { name: "Send reset link" }));
-
-    expect((await screen.findByRole("status")).textContent).toBe(sent);
-    expect(sent).toContain("ask for a new link in a few minutes");
-    expect(screen.queryByRole("alert")).toBeNull();
-    expect(
-      screen.getByRole("heading", { name: "Check your email" }),
-    ).toBeTruthy();
-    expect(screen.queryByRole("textbox", { name: "Email" })).toBeNull();
-  });
-
-  it("gives a general message for any other refusal, without Auth's wording", async () => {
-    auth.resetPasswordForEmail.mockResolvedValue({
-      data: null,
-      error: new AuthApiError(
-        "Database error querying schema",
-        500,
-        "unexpected_failure",
-      ),
-    });
+    );
     render(<ForgotPasswordScreen />);
     type("Email", "ada@example.com");
     const send = screen.getByRole("button", { name: "Send reset link" });
@@ -174,8 +151,8 @@ describe("asking for a reset link", () => {
   });
 
   it("sends one request for a double submit and preserves a deliberate focus change", async () => {
-    let finish: (value: unknown) => void = () => undefined;
-    auth.resetPasswordForEmail.mockReturnValue(
+    let finish: (value: Response) => void = () => undefined;
+    recoveryRoute.mockReturnValue(
       new Promise((resolve) => {
         finish = resolve;
       }),
@@ -187,18 +164,17 @@ describe("asking for a reset link", () => {
       .closest("form") as HTMLFormElement;
     fireEvent.submit(form);
     fireEvent.submit(form);
-    // Pending: the submit control is natively disabled and shows progress.
     const pendingButton = screen.getByRole("button", {
       name: "Send reset link",
     });
     expect(pendingButton.hasAttribute("disabled")).toBe(true);
     const back = screen.getByRole("link", { name: "Back to sign in" });
     back.focus();
-    finish({ data: {}, error: null });
+    finish(Response.json({ ok: true }));
 
     await screen.findByRole("status");
     expect(document.activeElement).toBe(back);
-    expect(auth.resetPasswordForEmail).toHaveBeenCalledTimes(1);
+    expect(recoveryRoute).toHaveBeenCalledTimes(1);
   });
 
   it("labels its own field while the sign-in screen stays mounted and hidden", () => {

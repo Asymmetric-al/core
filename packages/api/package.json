@@ -32,6 +32,7 @@
     "./auth/email-change": "./src/auth/email-change-request.ts",
     "./auth/recovery": "./src/auth/recovery-request.ts",
     "./auth/registration": "./src/auth/registration-request.ts",
+    "./auth/website-hand-off": "./src/auth/website-hand-off.ts",
     "./auth/cleanup-demo-users": "./src/auth/cleanup-demo-users.ts",
     "./invitations/accept": "./src/invitations/accept.ts",
     "./document-cutover": "./src/document-cutover/index.ts",

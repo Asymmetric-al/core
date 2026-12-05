@@ -1,11 +1,7 @@
 "use client";
 
-import { answerReadsAsSent } from "@asym/auth/auth-email-request";
-import { passwordRecoveryRedirectUrl } from "@asym/auth/password-recovery";
 import { TenantLink as Link } from "@asym/auth/tenant-navigation";
-import { isServeUnderPathsEnabled } from "@asym/database/app-base-path";
 import { ownApiFetch } from "@asym/database/own-api";
-import { createBrowserClient } from "@asym/database/supabase";
 import { readJsonBody } from "@asym/lib/http/fetch-result";
 import { KeyRound, Mail } from "lucide-react";
 import * as React from "react";
@@ -30,18 +26,9 @@ export interface ForgotPasswordScreenProps {
   loginHref?: string;
 }
 
-/** Auth's own wording is never shown: it can differ for a known address. */
 const REQUEST_FAILED_MESSAGE =
   "The reset link couldn’t be sent. Try again in a moment.";
 
-/**
- * Asks Supabase Auth to email a password reset link, which returns to this
- * app on the host the screen was opened on; with the serve-under-paths switch
- * on, asks Core's recovery route instead, which mails a link to the
- * protected-action doorway on the organization's name. Success, a rate limit and
- * every other answer that only an address with an account can get read the
- * same (`answerReadsAsSent`), so the screen does not show who has an account.
- */
 export function ForgotPasswordScreen({
   title = "Reset your password",
   subtitle = "Enter the email address you sign in with. We’ll email you a link to choose a new password.",
@@ -83,40 +70,25 @@ export function ForgotPasswordScreen({
 
     try {
       const address = email.trim().toLowerCase();
-      if (isServeUnderPathsEnabled()) {
-        const response = await ownApiFetch("/api/auth/recovery", {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ email: address }),
-        });
-        if (response.ok) {
-          setSentTo(address);
-          return;
-        }
-        const { body } = await readJsonBody<{
-          code?: unknown;
-          error?: unknown;
-        }>(response);
-        setError(
-          body?.code === "RECOVERY_MAIL_UNAVAILABLE" &&
-            typeof body.error === "string"
-            ? body.error
-            : REQUEST_FAILED_MESSAGE,
-        );
+      const response = await ownApiFetch("/api/auth/recovery", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ email: address }),
+      });
+      if (response.ok) {
+        setSentTo(address);
         return;
       }
-      const supabase = createBrowserClient();
-      const { error: requestError } = await supabase.auth.resetPasswordForEmail(
-        address,
-        {
-          redirectTo: passwordRecoveryRedirectUrl(window.location.origin),
-        },
+      const { body } = await readJsonBody<{
+        code?: unknown;
+        error?: unknown;
+      }>(response);
+      setError(
+        body?.code === "RECOVERY_MAIL_UNAVAILABLE" &&
+          typeof body.error === "string"
+          ? body.error
+          : REQUEST_FAILED_MESSAGE,
       );
-      if (answerReadsAsSent(requestError)) {
-        setSentTo(address);
-      } else {
-        setError(REQUEST_FAILED_MESSAGE);
-      }
     } catch {
       setError(REQUEST_FAILED_MESSAGE);
     } finally {
@@ -150,10 +122,8 @@ export function ForgotPasswordScreen({
                   password.
                 </p>
                 <p>
-                  {isServeUnderPathsEnabled()
-                    ? "It works once, in whichever browser you open it in."
-                    : "Open the link in this browser. It works once."}{" "}
-                  If nothing arrives, ask for a new link in a few minutes.
+                  It works once, in whichever browser you open it in. If nothing
+                  arrives, ask for a new link in a few minutes.
                 </p>
               </AuthMessage>
               <AuthButton variant="secondary" onClick={() => setSentTo(null)}>

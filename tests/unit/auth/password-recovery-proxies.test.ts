@@ -59,7 +59,7 @@ const STILL_PROTECTED: Record<App, string[]> = {
 function request(path: string) {
   return {
     headers: new Headers(),
-    nextUrl: new URL(`https://app.example.test${path}`),
+    nextUrl: new URL(`https://app.asymmetric.al${path}`),
     cookies: { getAll: () => [], set: vi.fn(), get: vi.fn() },
   };
 }

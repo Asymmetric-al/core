@@ -8,6 +8,8 @@ import {
 
 export const VERIFIER_DIGEST_VERSION = 1;
 
+export const CORE_LINK_GENERATION = 0;
+
 const SECRET_BYTES = 32;
 const LINK_SECRET = /^[A-Za-z0-9_-]{43}$/;
 const IV_BYTES = 12;

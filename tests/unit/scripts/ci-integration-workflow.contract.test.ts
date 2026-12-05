@@ -4,6 +4,10 @@ import path from "node:path";
 
 import { describe, expect, it } from "vitest";
 
+import {
+  CMS_FIXTURE_CONTRACT,
+  fixturePromised,
+} from "../../e2e/helpers/fixture-contract";
 import { SMOKE_GATE_NEEDS } from "../helpers/migrate-jobs";
 import * as W from "../helpers/workflow-yaml";
 
@@ -50,10 +54,67 @@ function stepNames(jobYaml: string): string[] {
   );
 }
 
+function stepBlockOf(jobYaml: string, name: string): string {
+  const start = jobYaml.indexOf(`      - name: ${name}\n`);
+  expect(start, name).toBeGreaterThanOrEqual(0);
+  const next = jobYaml.indexOf("      - name: ", start + 1);
+  return jobYaml.slice(start, next === -1 ? undefined : next);
+}
+
+function devServerPort(jobYaml: string, app: string): string {
+  const port = new RegExp(`e2e-dev-server\\.sh ${app} start (\\d+)`).exec(
+    jobYaml,
+  )?.[1];
+  expect(port, app).toBeDefined();
+  return port!;
+}
+
+function serverReferences(jobYaml: string, app: string): string[] {
+  const port = devServerPort(jobYaml, app);
+  const addresses = [`127.0.0.1:${port}`, `localhost:${port}`];
+  const variables = [
+    ...jobYaml.matchAll(/^\s+([A-Z][A-Z0-9_]*): "?([^"\n]*)/gm),
+  ]
+    .filter((match) => addresses.some((address) => match[2]!.includes(address)))
+    .map((match) => match[1]!);
+  return [
+    `e2e-dev-server.sh ${app} `,
+    ...addresses,
+    ...variables.flatMap((name) => [`$${name}`, `\${${name}}`, `env.${name}`]),
+  ];
+}
+
+const ON_FAILURE_ONLY =
+  /^\s+if: \$\{\{ (?:failure\(\)|cancelled\(\))(?: \|\| (?:failure\(\)|cancelled\(\)))* \}\}\s*$/m;
+
+function laterStepsThatNeedServers(
+  jobYaml: string,
+  step: string,
+  apps: readonly string[],
+): string[] {
+  const references = apps.flatMap((app) => serverReferences(jobYaml, app));
+  const names = stepNames(jobYaml);
+  expect(names, step).toContain(step);
+  return names.slice(names.indexOf(step) + 1).filter((name) => {
+    const block = stepBlockOf(jobYaml, name);
+    if (ON_FAILURE_ONLY.test(block)) return false;
+    return references.some((reference) => block.includes(reference));
+  });
+}
+
 function listPlaywrightTests(args: string[]): string {
+  const separator = args.indexOf("--");
+  const optionEnd = separator === -1 ? args.length : separator;
   const result = spawnSync(
     process.execPath,
-    [PLAYWRIGHT_CLI, "test", ...args, "--reporter=list"],
+    [
+      PLAYWRIGHT_CLI,
+      "test",
+      "--list",
+      ...args.slice(0, optionEnd),
+      "--reporter=list",
+      ...args.slice(optionEnd),
+    ],
     {
       encoding: "utf8",
     },
@@ -64,6 +125,15 @@ function listPlaywrightTests(args: string[]): string {
   expect(result.status).toBe(0);
 
   return output;
+}
+
+function scriptArgs(step: W.WorkflowStep, script: string) {
+  for (const line of (step.run ?? "").split("\n")) {
+    const [runner, run, name, ...args] = line.trim().split(/\s+/);
+    if (runner === "bun" && run === "run" && name === script)
+      return args[0] === "--" ? args.slice(1) : args;
+  }
+  return undefined;
 }
 
 // Check of the fix lists, JR12: a step that needs a server runs after an
@@ -126,7 +196,6 @@ describe("ci-integration workflow contract", () => {
     // starts its own servers, so it starts beside migrate (#2711); the gate
     // still needs and reads all three jobs.
     expect(testE2eSmoke).not.toMatch(/^\s+needs:/m);
-    expect(testE2e).toContain("needs: [test-e2e-smoke]");
     expect(testE2e).toContain("fetch-depth: 0");
     expect(testE2eSmoke).toContain('E2E_AUTH_BYPASS: "true"');
     expect(testE2eSmoke).toContain(
@@ -170,9 +239,6 @@ describe("ci-integration workflow contract", () => {
     expect(testE2e).toContain('ASYM_E2E_REQUIRE_HERMETIC_SUPABASE: "1"');
     expect(testE2eSmoke).toContain('ASYM_E2E_REQUIRE_HERMETIC_SUPABASE: "1"');
 
-    expect(integrationGate).toContain(
-      "needs: [migrate, smoke, e2e-smoke-gate]",
-    );
     expect(integrationGate).not.toContain("test-e2e");
 
     expect(
@@ -180,7 +246,6 @@ describe("ci-integration workflow contract", () => {
     ).toEqual(SMOKE_GATE_NEEDS);
     expect(e2eSmokeGate).toContain('!= "success"');
 
-    expect(e2eGate).toContain("needs: [test-e2e, instant-nav]");
     expect(e2eGate).toContain("needs['instant-nav'].result");
     expect(e2eGate).toContain("github.base_ref == 'production'");
     expect(e2eGate).toContain("refs/heads/production");
@@ -407,15 +472,17 @@ describe("ci-integration workflow contract", () => {
   });
 
   it("bounds the AL-2675 steps by their measured times, inside the job's limit", () => {
-    const testE2e = jobBlock(workflow, "test-e2e");
-    // D-18 / #2874 item 36: normal runs take 24-29m; 45m leaves headroom for slower runners without extending any step.
-    expect(testE2e).toMatch(/^ {4}timeout-minutes: 45$/m);
-    const stepBlock = (name: string) => {
-      const start = testE2e.indexOf(`      - name: ${name}\n`);
-      expect(start).toBeGreaterThanOrEqual(0);
-      const next = testE2e.indexOf("      - name: ", start + 1);
-      return testE2e.slice(start, next === -1 ? undefined : next);
-    };
+    const job = W.loadWorkflowJobs(WORKFLOW_PATH)["test-e2e"]!;
+    const jobLimit = W.jobTimeoutMinutes(job);
+    expect(jobLimit, "test-e2e job timeout in minutes").toBeGreaterThan(0);
+    const steps = W.allSteps(job);
+    for (const [index, step] of steps.entries()) {
+      const stepLimit = step["timeout-minutes"];
+      if (stepLimit === undefined) continue;
+      const label = `test-e2e / ${step.name ?? "step " + (index + 1)} has a ${stepLimit}m step timeout and a ${jobLimit}m job timeout`;
+      expect(stepLimit, label).toBeGreaterThan(0);
+      expect(jobLimit, label).toBeGreaterThanOrEqual(2 * Number(stepLimit));
+    }
     for (const [step, minutes] of [
       ["Tenant address (admin app)", 10],
       ["Request scope (admin app)", 5],
@@ -424,9 +491,10 @@ describe("ci-integration workflow contract", () => {
       ["Request scope (donor app)", 5],
       ["Web Studio tenant (admin app)", 20],
     ] as const) {
-      expect(stepBlock(step), step).toMatch(
-        new RegExp(`^ {8}timeout-minutes: ${minutes}$`, "m"),
-      );
+      expect(
+        steps.find(({ name }) => name === step)?.["timeout-minutes"],
+        step,
+      ).toBe(minutes);
     }
   });
 
@@ -576,6 +644,66 @@ describe("ci-integration workflow contract", () => {
     );
   });
 
+  it("frees and measures the machine for the Web Studio step, and ends its run before the step's limit", () => {
+    const testE2e = jobBlock(workflow, "test-e2e");
+    const own = scripts["test:e2e:web-studio-tenant"]!;
+    const [wrapper, command] = own.split(" -- ");
+    expect(wrapper).toBe(
+      "node scripts/run-with-ci-env.mjs --stop-e2e-apps=donor,missionary --memory-report",
+    );
+    expect(command).toContain(" tests/e2e/cms-web-studio-tenant.spec.ts ");
+
+    const step = "Web Studio tenant (admin app)";
+    const stopped = ["donor", "missionary"] as const;
+    expect(laterStepsThatNeedServers(testE2e, step, stopped)).toEqual([]);
+
+    const withStep = (name: string, condition: string, run: string) =>
+      `${testE2e}      - name: ${name}\n        if: ${condition}\n        run: ${run}\n`;
+    const donorPort = devServerPort(testE2e, "donor");
+    const missionaryPort = devServerPort(testE2e, "missionary");
+    for (const harmless of [
+      withStep("Summarize the run", "${{ always() }}", 'echo "done"'),
+      withStep(
+        "Tail the donor log on failure",
+        "${{ failure() || cancelled() }}",
+        `curl -sf http://127.0.0.1:${donorPort}/api/health || true`,
+      ),
+    ]) {
+      expect(laterStepsThatNeedServers(harmless, step, stopped)).toEqual([]);
+    }
+    for (const [name, run] of [
+      [
+        "Wait for the donor again",
+        `bash scripts/github/e2e-dev-server.sh donor wait ${donorPort}`,
+      ],
+      [
+        "Probe the missionary app",
+        `curl -sf http://127.0.0.1:${missionaryPort}/login`,
+      ],
+      [
+        "Probe the donor by its variable",
+        'curl -sf "$PLAYWRIGHT_BASE_URL/api/health"',
+      ],
+    ] as const) {
+      expect(
+        laterStepsThatNeedServers(
+          withStep(name, "${{ !cancelled() }}", run),
+          step,
+          stopped,
+        ),
+      ).toEqual([name]);
+    }
+
+    const block = stepBlockOf(testE2e, step);
+    const stepMinutes = Number(/timeout-minutes: (\d+)/.exec(block)?.[1]);
+    const globalTimeout = Number(
+      / --global-timeout=(\d+)(?: |$)/.exec(command!)?.[1],
+    );
+    expect(stepMinutes).toBeGreaterThan(0);
+    expect(globalTimeout).toBeGreaterThan(0);
+    expect(globalTimeout).toBeLessThanOrEqual(stepMinutes * 60_000 - 60_000);
+  });
+
   // Check of the fix lists, JR12. The Web Studio step counts on the CMS step
   // to have compiled Web Studio's views, so the two run on one condition: an
   // earlier failure skips neither, and the Web Studio step never runs cold.
@@ -602,18 +730,96 @@ describe("ci-integration workflow contract", () => {
     expect(stepBlock("Web Studio tenant (admin app)")).toContain(BOTH_READY);
   });
 
+  it("declares the CMS fixture flag, as a literal from any env level, only on the step that runs test:e2e:cms, in test-e2e after a cms:migrate step and then a cms:fixtures step", () => {
+    const flag = CMS_FIXTURE_CONTRACT.flag;
+    const steps = Object.entries(W.loadWorkflowJobs(WORKFLOW_PATH)).flatMap(
+      ([jobId, job]) => {
+        const { workflowEnv, jobEnv } = W.stepEnvContextOf(job);
+        return W.allSteps(job).map((step, index) => ({
+          jobId,
+          index,
+          label: `${jobId} / step ${index + 1} (${step.name ?? step.uses})`,
+          step,
+          env: W.effectiveStepEnv(workflowEnv, jobEnv, step.env),
+        }));
+      },
+    );
+    const cmsSteps = steps.filter(({ step }) =>
+      scriptArgs(step, "test:e2e:cms"),
+    );
+    expect(
+      cmsSteps.map(({ jobId }) => jobId),
+      `steps that run "bun run test:e2e:cms": ${cmsSteps.map(({ label }) => label).join(", ") || "none"}`,
+    ).toEqual(["test-e2e"]);
+    const cms = cmsSteps[0]!;
+    expect(
+      steps
+        .filter(({ env }) => env[flag]?.includes("${{"))
+        .map(({ label }) => label),
+      `steps whose ${flag} is an unresolved expression, an unproven fixture promise`,
+    ).toEqual([]);
+    expect(
+      steps
+        .filter(({ env }) => fixturePromised(CMS_FIXTURE_CONTRACT, env))
+        .map(({ label }) => label),
+      `steps whose effective env sets ${flag}`,
+    ).toEqual([cms.label]);
+    const before = (script: string, later: { index: number }) =>
+      steps.find(
+        ({ jobId, index, step }) =>
+          jobId === cms.jobId &&
+          index < later.index &&
+          scriptArgs(step, script),
+      );
+    const seed = before("cms:fixtures", cms);
+    expect(
+      seed,
+      `${cms.label} comes after a step of its job that runs cms:fixtures`,
+    ).toBeDefined();
+    expect(
+      before("cms:migrate", seed!),
+      `${seed!.label}, which runs cms:fixtures, comes after a step of its job that runs cms:migrate`,
+    ).toBeDefined();
+  });
+
   // JR12: the CMS step's selection leaves the Web Studio spec out, shown by
   // listing what it runs, not by reading its pattern; the Web Studio step's
   // own selection lists it.
-  it("leaves the Web Studio tenant spec out of the CMS step, by listing", () => {
+  it("gives the CMS step the chromium project alone and no --list, and leaves the Web Studio tenant spec out of its selection, by listing", () => {
+    const steps = W.allSteps(W.loadWorkflowJobs(WORKFLOW_PATH)["test-e2e"]!);
+    const index = steps.findIndex((step) => scriptArgs(step, "test:e2e:cms"));
+    expect(index, 'a test-e2e step runs "bun run test:e2e:cms"').not.toBe(-1);
+    const label = `test-e2e / step ${index + 1} (${steps[index]!.name})`;
+    const args = scriptArgs(steps[index]!, "test:e2e:cms")!;
+    expect(
+      [...args.join(" ").matchAll(/--project[= ](\S+)/g)].map((m) => m[1]),
+      `Playwright projects that ${label} runs`,
+    ).toEqual(["chromium"]);
+    expect(
+      args,
+      `${label} runs its tests rather than only listing them`,
+    ).not.toContain("--list");
+    const separator = args.indexOf("--");
+    const options = separator === -1 ? args : args.slice(0, separator);
+    expect(
+      options.filter((arg) => /^--ui(?:-host|-port)?(?:=|$)/.test(arg)),
+      `${label} runs its tests without Playwright UI mode`,
+    ).toEqual([]);
     const cms = listPlaywrightTests([
       "--grep",
       "@cms",
       "--grep-invert",
       "@manual|@cms-local|cms-web-studio-tenant\.spec",
-      "--project=chromium",
-      "--list",
+      ...args,
     ]);
+    expect(
+      [
+        ...new Set(
+          [...cms.matchAll(/^\s+\[([^\]]+)\]\s+[›>]/gm)].map((m) => m[1]),
+        ),
+      ],
+      `Playwright projects listed for ${label}`,
+    ).toEqual(["chromium"]);
     expect(cms).toContain("@cms");
     expect(cms).not.toContain("cms-web-studio-tenant.spec.ts");
     const own = listPlaywrightTests([
@@ -623,7 +829,6 @@ describe("ci-integration workflow contract", () => {
       "@cms",
       "--grep-invert",
       "@manual|@cms-local",
-      "--list",
     ]);
     expect(own).toContain("cms-web-studio-tenant.spec.ts");
   }, 60_000);
@@ -657,7 +862,6 @@ describe("ci-integration workflow contract", () => {
     expect(instantNav).toContain("--retries=0");
     expect(instantNav).toContain("bun run build:donor");
     expect(instantNav).toContain("apps/donor start");
-    expect(e2eGate).toContain("needs: [test-e2e, instant-nav]");
     expect(e2eGate).toContain("needs['instant-nav'].result");
   });
 
@@ -719,7 +923,7 @@ describe("ci-integration workflow contract", () => {
     expect(donorSmoke).toContain("upload-crop.spec.ts");
   }, 60_000);
 
-  it("can collect the admin table pages smoke spec for CMS E2E", () => {
+  it("loads the admin table pages smoke spec without import errors, since the CMS step's --grep run loads every spec file", () => {
     const listed = listPlaywrightTests([
       "tests/e2e/admin-table-pages-smoke.spec.ts",
       "--project=chromium",

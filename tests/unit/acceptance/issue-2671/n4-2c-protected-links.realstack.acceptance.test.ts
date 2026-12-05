@@ -4,6 +4,7 @@ import pg from "pg";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 
 import {
+  CORE,
   digest,
   newSelector,
   protectedLinkFixtures,
@@ -29,6 +30,7 @@ describe.skipIf(!ADMIN_URL)(
       tenantA,
       tenantB,
       g,
+      sites,
       login,
       member,
       staff,
@@ -94,11 +96,16 @@ describe.skipIf(!ADMIN_URL)(
         (error: { code?: string }) => ({ failed: error.code ?? "unknown" }),
       );
 
-    const issueIn = (c: pg.Client, who: Login, to: string, epoch: number) =>
+    const issueIn = async (
+      c: pg.Client,
+      who: Login,
+      to: string,
+      epoch: number,
+    ) =>
       c.query(
         "select public.issue_address_change($1, 'staff', $2, $3, $4, $5, $6, $7, $8, $9, $10, 3600, true, $11) as r",
         [
-          g.A,
+          await f.assignmentOf(who),
           who.user,
           who.email,
           to,
@@ -144,7 +151,7 @@ describe.skipIf(!ADMIN_URL)(
     ) =>
       c.query(
         "select public.record_address_change($1, 'staff', $2, $3, $4, $5) as r",
-        [link.selector, mine, g.A, kind, who.user],
+        [link.selector, mine, CORE, kind, who.user],
       );
 
     const emailOf = async (who: Login) =>
@@ -186,7 +193,7 @@ describe.skipIf(!ADMIN_URL)(
         [selector],
       );
 
-    async function pressed(link: Link, generation = g.A) {
+    async function pressed(link: Link, generation = CORE) {
       const mine = landing();
       expect(
         await press(link, mine, { generation, sealed: randomBytes(70) }),
@@ -226,12 +233,12 @@ describe.skipIf(!ADMIN_URL)(
         const mine = await pressed(pressedLink);
         await revoke(first);
         await f.invitation(later.email, "staff");
-        expect(await read(pressedLink, mine, g.A)).toEqual(refused);
-        expect(await open(pressedLink, mine, g.A, ["invitation"])).toEqual(
+        expect(await read(pressedLink, mine, CORE)).toEqual(refused);
+        expect(await open(pressedLink, mine, CORE, ["invitation"])).toEqual(
           refused,
         );
         expect(
-          await confirm(pressedLink, mine, g.A, ["invitation", later.user]),
+          await confirm(pressedLink, mine, CORE, ["invitation", later.user]),
         ).toEqual(refused);
       });
 
@@ -246,7 +253,7 @@ describe.skipIf(!ADMIN_URL)(
           "update public.membership_invitations set status = 'accepted', accepted_at = now(), accepted_by = $2 where selector = $1",
           [b, who.user],
         );
-        expect(await open(link, mine, g.A, ["invitation"])).toEqual(refused);
+        expect(await open(link, mine, CORE, ["invitation"])).toEqual(refused);
 
         const other = await login({ confirmed: false });
         const own = await f.invitation(other.email, "staff");
@@ -256,9 +263,11 @@ describe.skipIf(!ADMIN_URL)(
           "update public.membership_invitations set status = 'accepted', accepted_at = now(), accepted_by = $2 where selector = $1",
           [own, other.user],
         );
-        expect(await open(ownLink, theirs, g.A, ["invitation"])).toMatchObject({
-          status: "sealed",
-        });
+        expect(await open(ownLink, theirs, CORE, ["invitation"])).toMatchObject(
+          {
+            status: "sealed",
+          },
+        );
       });
 
       it("caps an invitation link's expiry by its own invitation and issues only for that organization's invitation of that address and role (item 42)", async () => {
@@ -285,8 +294,17 @@ describe.skipIf(!ADMIN_URL)(
         const someoneElse = await login({ confirmed: false });
         const theirs = await f.invitation(someoneElse.email, "staff");
         const missionary = await f.invitation(who.email, "missionary");
+        const inItsOwn = await f.issueInvitation(who, elsewhere);
+        expect(
+          inItsOwn.answer,
+          "another organization's invitation anchors the link to that organization (N5 part 2)",
+        ).toMatchObject({ issued: true });
+        const owner = await admin.query(
+          "select tenant_id from public.protected_action_links where selector = $1",
+          [inItsOwn.selector],
+        );
+        expect(owner.rows).toEqual([{ tenant_id: tenantB }]);
         for (const [selector, why] of [
-          [elsewhere, "another organization's invitation"],
           [theirs, "another address's invitation"],
           [missionary, "another role's invitation"],
           [newSelector(), "no invitation"],
@@ -323,20 +341,20 @@ describe.skipIf(!ADMIN_URL)(
         const atSeal = await login({ confirmed: false });
         const sealLink = await registration(atSeal);
         const sealing = landing();
-        expect(await f.redeem(sealLink, g.A, sealing)).toMatchObject({
+        expect(await f.redeem(sealLink, CORE, sealing)).toMatchObject({
           status: "redeemed",
         });
         await confirmLogin(atSeal);
-        expect(await f.seal(sealLink, sealing, g.A, [randomBytes(70)])).toEqual(
-          refused,
-        );
+        expect(
+          await f.seal(sealLink, sealing, CORE, [randomBytes(70)]),
+        ).toEqual(refused);
 
         const atRead = await login({ confirmed: false });
         const readLink = await registration(atRead);
         const reading = await pressed(readLink);
         await confirmLogin(atRead);
-        expect(await read(readLink, reading, g.A)).toEqual(refused);
-        expect(await open(readLink, reading, g.A, ["registration"])).toEqual(
+        expect(await read(readLink, reading, CORE)).toEqual(refused);
+        expect(await open(readLink, reading, CORE, ["registration"])).toEqual(
           refused,
         );
         expect(await press(readLink, landing(), { existing: reading })).toEqual(
@@ -353,7 +371,7 @@ describe.skipIf(!ADMIN_URL)(
               stashLink.selector,
               "donor_account",
               stashing,
-              g.A,
+              CORE,
               "registration",
               stashedBy.user,
               randomBytes(90),
@@ -361,12 +379,12 @@ describe.skipIf(!ADMIN_URL)(
           ),
         ).toEqual({ status: "stashed" });
         await confirmLogin(stashedBy);
-        expect(await read(stashLink, stashing, g.A)).toMatchObject({
+        expect(await read(stashLink, stashing, CORE)).toMatchObject({
           status: "live",
           state: "redeemed",
         });
         expect(
-          await open(stashLink, stashing, g.A, ["registration"]),
+          await open(stashLink, stashing, CORE, ["registration"]),
         ).toMatchObject({ status: "session" });
         expect(
           await press(stashLink, landing(), { existing: stashing }),
@@ -376,13 +394,11 @@ describe.skipIf(!ADMIN_URL)(
       it("bounds an earlier link by its own expiry, and the landing by its own, when the step after a password save answered 503 and nothing advanced the epoch (item 33)", async () => {
         const who = await staff();
         await member(who, tenantB);
-        const earlier = await issue(who, { generation: g.B });
+        const earlier = await issue(who, { tenant: tenantB });
         const saved = await issue(who);
         const mine = await pressed(saved);
         const before = await epochOf(who);
-        expect(
-          await press(earlier, landing(), { generation: g.B }),
-        ).toMatchObject({
+        expect(await press(earlier, landing())).toMatchObject({
           status: "sealable",
         });
         await admin.query(
@@ -393,12 +409,10 @@ describe.skipIf(!ADMIN_URL)(
           "update public.protected_action_links set landing_expires_at = now() - interval '1 second' where selector = $1",
           [saved.selector],
         );
-        expect(await press(earlier, landing(), { generation: g.B })).toEqual(
-          refused,
-        );
-        expect(await confirm(saved, mine, g.A, ["recovery", who.user])).toEqual(
-          refused,
-        );
+        expect(await press(earlier, landing())).toEqual(refused);
+        expect(
+          await confirm(saved, mine, CORE, ["recovery", who.user]),
+        ).toEqual(refused);
         expect(await epochOf(who)).toBe(before);
       });
 
@@ -406,11 +420,11 @@ describe.skipIf(!ADMIN_URL)(
         const who = await staff();
         const link = await issue(who);
         const mine = landing();
-        expect(await f.redeem(link, g.A, mine)).toMatchObject({
+        expect(await f.redeem(link, CORE, mine)).toMatchObject({
           status: "redeemed",
         });
         expect(await stored(link)).toMatchObject({ seal_version: null });
-        expect(await confirm(link, mine, g.A, ["recovery", who.user])).toEqual(
+        expect(await confirm(link, mine, CORE, ["recovery", who.user])).toEqual(
           refused,
         );
         expect(await stored(link)).toMatchObject({ status: "redeemed" });
@@ -514,14 +528,14 @@ describe.skipIf(!ADMIN_URL)(
             [
               link.selector,
               digest(`v:${link.verifier.toString("hex")}`),
-              g.A,
+              CORE,
               landing(),
               randomBytes(70),
             ],
           );
           const confirmAnswer = confirming.query(
             "select public.confirm_protected_landing($1, 'staff', $2, $3, 'recovery', $4) as r",
-            [landed.selector, mine, g.A, lander.user],
+            [landed.selector, mine, CORE, lander.user],
           );
           expect(await waitsFor(pressingPid, holderPid)).toBe(true);
           expect(await waitsFor(confirmingPid, holderPid)).toBe(true);
@@ -625,7 +639,7 @@ describe.skipIf(!ADMIN_URL)(
           {
             kind: "address_change_current",
             surface: "staff",
-            generation: g.A,
+            generation: CORE,
             recipient: who.user,
             email: who.email,
             status: "issued",
@@ -633,7 +647,7 @@ describe.skipIf(!ADMIN_URL)(
           {
             kind: "address_change_new",
             surface: "staff",
-            generation: g.A,
+            generation: CORE,
             recipient: who.user,
             email: request.to,
             status: "issued",
@@ -801,16 +815,16 @@ describe.skipIf(!ADMIN_URL)(
         const recovery = await issue(recovered);
         const recoveryLanding = await pressed(recovery);
         expect(
-          await open(recovery, recoveryLanding, g.A, ["recovery"]),
+          await open(recovery, recoveryLanding, CORE, ["recovery"]),
         ).toMatchObject({ status: "sealed" });
         expect(
-          await confirm(recovery, recoveryLanding, g.A, [
+          await confirm(recovery, recoveryLanding, CORE, [
             "recovery",
             recovered.user,
           ]),
         ).toEqual({ status: "opened" });
         expect(
-          await consume(recovery, recoveryLanding, g.A, [
+          await consume(recovery, recoveryLanding, CORE, [
             "recovery",
             recovered.user,
           ]),
@@ -878,10 +892,13 @@ describe.skipIf(!ADMIN_URL)(
         const recovery = await issue(who);
         const recoveryLanding = await pressed(recovery);
         expect(
-          await open(recovery, recoveryLanding, g.A, ["recovery"]),
+          await open(recovery, recoveryLanding, CORE, ["recovery"]),
         ).toMatchObject({ status: "sealed" });
         expect(
-          await confirm(recovery, recoveryLanding, g.A, ["recovery", who.user]),
+          await confirm(recovery, recoveryLanding, CORE, [
+            "recovery",
+            who.user,
+          ]),
         ).toEqual({ status: "opened" });
         const { epoch, issued } = await issuedOnceEnded(who, async (c) =>
           expect(
@@ -892,7 +909,7 @@ describe.skipIf(!ADMIN_URL)(
                   recovery.selector,
                   recovery.surface,
                   recoveryLanding,
-                  g.A,
+                  CORE,
                   who.user,
                 ],
               )
@@ -970,7 +987,7 @@ describe.skipIf(!ADMIN_URL)(
           who,
         );
         expect(fromOtherSide).toEqual(ready);
-        expect(await read(request.fresh, fresh, g.A)).toMatchObject({
+        expect(await read(request.fresh, fresh, CORE)).toMatchObject({
           status: "live",
           state: "landed",
         });
@@ -1004,7 +1021,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(
           await recordChange(request.fresh, fresh, "address_change_new", who),
         ).toEqual(refused);
-        expect(await read(request.fresh, fresh, g.A)).toEqual(refused);
+        expect(await read(request.fresh, fresh, CORE)).toEqual(refused);
       });
 
       it("records both links of one request exactly once when they are pressed at once in two sessions: the later waits for the earlier's lock and answers ready", async () => {
@@ -1141,7 +1158,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(
           (
             await f.issueAddressChange(who, newAddress(), {
-              generation: g.claimed,
+              membership: randomUUID(),
             })
           ).answer,
         ).toEqual({ issued: false });
@@ -1390,8 +1407,8 @@ describe.skipIf(!ADMIN_URL)(
         const donor = await member(await login(), tenantA, true, "donor");
         const admits = (surface: string, email: string) =>
           call(
-            "select public.admit_link_recipient($1, $2, 'address_change_current', $3) as r",
-            [g.A, surface, email],
+            "select public.admit_site_link_recipient($1, $2, 'address_change_current', $3) as r",
+            [sites[tenantA], surface, email],
           );
         expect(await admits("staff", donor.email)).toBe(false);
         expect(await admits("donor_account", donor.email)).toBe(true);
@@ -1417,7 +1434,7 @@ describe.skipIf(!ADMIN_URL)(
         );
         expect(await admits("staff", who.email)).toBe(false);
         expect(await press(request.fresh, landing())).toEqual(refused);
-        expect(await read(request.current, mine, g.A)).toEqual(refused);
+        expect(await read(request.current, mine, CORE)).toEqual(refused);
         expect(
           await recordChange(
             request.current,
@@ -1430,10 +1447,11 @@ describe.skipIf(!ADMIN_URL)(
 
       it("admits no change of e-mail in a suspended organization, as its surfaces admit no one there (addendum A3, confirmation M-2)", async () => {
         const who = await staff(tenantB);
+        const assignment = await f.assignmentOf(who, tenantB);
         const admits = () =>
           call(
-            "select public.admit_link_recipient($1, 'staff', 'address_change_current', $2) as r",
-            [g.B, who.email],
+            "select public.admit_membership_link_recipient($1, 'staff', 'address_change_current', $2) as r",
+            [assignment, who.email],
           );
         expect(await admits()).toBe(true);
         await admin.query(
@@ -1445,7 +1463,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(
             (
               await f.issueAddressChange(who, newAddress(), {
-                generation: g.B,
+                tenant: tenantB,
               })
             ).answer,
           ).toEqual({ issued: false });

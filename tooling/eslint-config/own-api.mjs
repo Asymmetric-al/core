@@ -735,8 +735,6 @@ export const ownApiWorkspaces = {
       "The product Eve runtime, on the server; its requests go to GitHub and model providers, never to the app's own API.",
     "packages/graphql":
       "The server's GraphQL handler; /api/graphql is its own endpoint setting, read on the server, not a call from a page.",
-    "packages/mock-data":
-      "Fixtures for tests and demonstrations; it makes no request.",
   },
 };
 

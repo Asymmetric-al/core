@@ -57,6 +57,8 @@ function createQuery<T>(
 
 const TENANT_ID = "3f6c1d2e-8a4b-4c5d-9e6f-7a8b9c0d1e2f";
 const DONOR_ASSIGNMENT_ID = "3f6c1d2e-8a4b-4c5d-9e6f-7a8b9c0d1e30";
+const SECOND_TENANT_ID = "7a1b2c3d-4e5f-4a6b-8c9d-0e1f2a3b4c5d";
+const SECOND_DONOR_ASSIGNMENT_ID = "7a1b2c3d-4e5f-4a6b-8c9d-0e1f2a3b4c5e";
 
 function createGetRequest() {
   return new Request("http://localhost/api/donor/feed-preferences");
@@ -71,36 +73,46 @@ function createJsonRequest(body: unknown) {
 }
 
 function mockFeedPreferencesRoute(options?: {
+  assignmentId?: string;
   donors?: QueryResult<{ id: string }[]>;
+  memberships?: {
+    tenantId: string;
+    role: "donor";
+    staffRole: null;
+    isActive: true;
+  }[];
   preferences?: QueryResult<Record<string, unknown>>;
   link?: QueryResult<{ party_id: string }>;
   /** The resolved request: signed out, signed in with no assignment, or the donor's. */
   session?: "signed-out" | "no-assignment" | "donor";
+  tenantId?: string;
 }) {
   const session = options?.session ?? "donor";
+  const resolvedTenantId = options?.tenantId ?? TENANT_ID;
+  const resolvedAssignmentId = options?.assignmentId ?? DONOR_ASSIGNMENT_ID;
   getAuthContextMock.mockResolvedValue({
     userId: session === "signed-out" ? null : "user-1",
     email: null,
-    tenantId: session === "donor" ? TENANT_ID : null,
+    tenantId: session === "donor" ? resolvedTenantId : null,
     role: session === "donor" ? "donor" : null,
     memberships:
       session === "donor"
-        ? [
+        ? (options?.memberships ?? [
             {
-              tenantId: TENANT_ID,
+              tenantId: resolvedTenantId,
               role: "donor",
               staffRole: null,
               isActive: true,
             },
-          ]
+          ])
         : [],
     // The donor row the resolver selected (WP2b, AL-2675).
     assignment:
       session === "donor"
         ? {
-            assignmentId: DONOR_ASSIGNMENT_ID,
+            assignmentId: resolvedAssignmentId,
             userId: "user-1",
-            tenantId: TENANT_ID,
+            tenantId: resolvedTenantId,
             revision: "1",
             membershipRole: "donor",
             staffRole: null,
@@ -244,7 +256,95 @@ describe("feed preferences route", () => {
       );
     }
     expect(preferencesQuery.eq).toHaveBeenCalledWith("donor_id", "donor-1");
-    expect(preferencesQuery.eq).toHaveBeenCalledWith("tenant_id", TENANT_ID);
+    expect(
+      preferencesQuery.eq,
+      "GET donor_feed_preferences must enforce tenant scoping",
+    ).toHaveBeenCalledWith("tenant_id", TENANT_ID);
+  });
+
+  it("enforces tenant scoping to the resolved donor assignment's tenant, not the first membership or the caller's x-asym-tenant header, when the caller belongs to two tenants", async () => {
+    const { donorQuery, linkQuery, preferencesQuery } =
+      mockFeedPreferencesRoute({
+        tenantId: SECOND_TENANT_ID,
+        assignmentId: SECOND_DONOR_ASSIGNMENT_ID,
+        memberships: [
+          {
+            tenantId: TENANT_ID,
+            role: "donor",
+            staffRole: null,
+            isActive: true,
+          },
+          {
+            tenantId: SECOND_TENANT_ID,
+            role: "donor",
+            staffRole: null,
+            isActive: true,
+          },
+        ],
+        donors: { data: [{ id: "donor-second-tenant" }], error: null },
+      });
+
+    const getRequest = new Request(
+      "http://localhost/api/donor/feed-preferences",
+      { headers: { "x-asym-tenant": TENANT_ID } },
+    );
+    const postRequest = new Request(
+      "http://localhost/api/donor/feed-preferences",
+      {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-asym-tenant": TENANT_ID,
+        },
+        body: JSON.stringify({ followOrg: true }),
+      },
+    );
+    const getResponse = await GET(getRequest);
+    const postResponse = await POST(postRequest);
+
+    expect(getResponse.status).toBe(200);
+    expect(postResponse.status).toBe(200);
+    expect(
+      getAuthContextMock.mock.calls.map(([request]) => request),
+      "tenant scoping must come from each request's own resolved auth context",
+    ).toEqual([getRequest, postRequest]);
+    expect(createClientMock).toHaveBeenCalledTimes(2);
+    for (const [scope] of createClientMock.mock.calls) {
+      expect(
+        scope,
+        "session client tenant scoping must match the second resolved assignment",
+      ).toEqual({
+        tenantId: SECOND_TENANT_ID,
+        assignmentId: SECOND_DONOR_ASSIGNMENT_ID,
+      });
+    }
+    expect(
+      linkQuery.eq.mock.calls,
+      "account_links tenant scoping must use the second resolved tenant",
+    ).toContainEqual(["tenant_id", SECOND_TENANT_ID]);
+    expect(
+      donorQuery.eq.mock.calls,
+      "donors tenant scoping must use the second resolved tenant",
+    ).toContainEqual(["tenant_id", SECOND_TENANT_ID]);
+    expect(
+      preferencesQuery.eq,
+      "GET donor_feed_preferences must enforce tenant scoping to the second resolved tenant",
+    ).toHaveBeenCalledWith("tenant_id", SECOND_TENANT_ID);
+    expect(
+      preferencesQuery.eq,
+      "GET donor_feed_preferences tenant scoping must not query the first membership tenant",
+    ).not.toHaveBeenCalledWith("tenant_id", TENANT_ID);
+    expect(
+      preferencesQuery.upsert,
+      "POST donor_feed_preferences must enforce tenant scoping to the second resolved tenant",
+    ).toHaveBeenCalledWith(
+      expect.objectContaining({
+        donor_id: "donor-second-tenant",
+        tenant_id: SECOND_TENANT_ID,
+        follow_org: true,
+      }),
+      { onConflict: "donor_id,tenant_id" },
+    );
   });
 
   it.each([
@@ -385,7 +485,10 @@ describe("feed preferences route", () => {
     );
 
     expect(response.status).toBe(200);
-    expect(preferencesQuery.upsert).toHaveBeenCalledWith(
+    expect(
+      preferencesQuery.upsert,
+      "POST donor_feed_preferences must enforce tenant scoping",
+    ).toHaveBeenCalledWith(
       expect.objectContaining({
         donor_id: "donor-1",
         tenant_id: TENANT_ID,

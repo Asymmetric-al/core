@@ -9,6 +9,39 @@ vi.mock("@asym/lib/audit/logger", () => ({
 }));
 
 import { sendContributionCorrectionNotification } from "../../../../../packages/api/src/admin/contribution-operations/notifications/send";
+import { mailRpc } from "../email/mail-gateway-emulation";
+
+const allowedConsent = {
+  allowed: true,
+  reason: null,
+  suppression_type: null,
+  flags: { donor_found: true, do_not_contact: false, do_not_email: false },
+  suppressions: [],
+  message_type: "transactional" as const,
+  rule_version: "test",
+};
+
+function mailGateway(consent: Record<string, unknown> = allowedConsent) {
+  const world = {
+    logs: [] as Record<string, unknown>[],
+    gift: () => undefined,
+  };
+  const evaluateConsent = vi.fn().mockResolvedValue(consent);
+  return {
+    world,
+    evaluateConsent,
+    mail: {
+      client: {
+        rpc: async (name: string, args: Record<string, unknown>) =>
+          (await mailRpc(world, name, args)) ?? {
+            data: null,
+            error: { code: "42883", message: `no ${name}` },
+          },
+      },
+      evaluateConsent,
+    },
+  };
+}
 
 const activeRefundTemplate = {
   id: "template_1",
@@ -62,6 +95,7 @@ describe("sendContributionCorrectionNotification", () => {
     const logNotificationEvent = vi
       .fn()
       .mockResolvedValue({ eventId: "event_1" });
+    const gateway = mailGateway();
 
     const result = await sendContributionCorrectionNotification({
       ...baseInput,
@@ -84,10 +118,35 @@ describe("sendContributionCorrectionNotification", () => {
       dependencies: {
         sendEmail,
         logNotificationEvent,
+        mail: gateway.mail,
       },
     });
 
     expect(result.decision).toBe("sent");
+    expect(gateway.world.logs).toHaveLength(1);
+    expect(gateway.world.logs[0]).toMatchObject({
+      id: "mail-1",
+      status: "sent",
+      purpose: "correction_notice",
+      source_kind: "operation_audit_event",
+      source_id: "audit_1",
+      staged_gift_id: null,
+      recipient_kind: "donor",
+      recipient_id: "donor_1",
+      idempotency_key:
+        "correction-notification/tenant_1/audit_1/donor_1/refund_notification/refund_completed",
+      template_id: "template_1",
+      template_version_id: "version_1",
+    });
+    expect(JSON.stringify(gateway.world.logs[0])).not.toContain("@");
+    const options = sendEmail.mock.calls[0]![1];
+    expect(options.tags).toEqual([{ name: "asym_record", value: "1" }]);
+    expect(options.customArgs).toBeUndefined();
+    const logged = logNotificationEvent.mock.calls[0]![0];
+    expect(logged).toMatchObject({ emailSendLogId: "mail-1" });
+    expect(logged).not.toHaveProperty("recipientEmail");
+    expect(logged).not.toHaveProperty("providerStatus");
+    expect(logged).not.toHaveProperty("providerMessageId");
     expect(sendEmail).toHaveBeenCalledWith(
       "re_test",
       expect.objectContaining({
@@ -235,6 +294,7 @@ describe("sendContributionCorrectionNotification", () => {
       .fn()
       .mockResolvedValue({ eventId: "event_1" });
     const createFollowUpTask = vi.fn().mockResolvedValue(["task_1"]);
+    const gateway = mailGateway();
 
     const result = await sendContributionCorrectionNotification({
       ...baseInput,
@@ -258,16 +318,72 @@ describe("sendContributionCorrectionNotification", () => {
         sendEmail,
         logNotificationEvent,
         createFollowUpTask,
+        mail: gateway.mail,
       },
     });
 
     expect(result.decision).toBe("failed");
     expect(result.taskIds).toEqual(["task_1"]);
+    expect(gateway.world.logs[0]).toMatchObject({ status: "submitting" });
     expect(logNotificationEvent).toHaveBeenCalledWith(
       expect.objectContaining({
         decision: "failed",
-        errorCode: "provider_exception",
-        errorMessage: "resend timeout",
+        errorCode: "delivery_unconfirmed",
+        emailSendLogId: "mail-1",
+      }),
+    );
+    expect(createFollowUpTask).toHaveBeenCalledWith(
+      expect.objectContaining({
+        reason: expect.stringContaining("did not answer"),
+      }),
+    );
+  });
+
+  it("AL-2681 P3: without the mail gateway a notice is blocked and nothing is sent", async () => {
+    const sendEmail = vi.fn();
+    const logNotificationEvent = vi
+      .fn()
+      .mockResolvedValue({ eventId: "event_1" });
+
+    const result = await sendContributionCorrectionNotification({
+      ...baseInput,
+      template: activeRefundTemplate,
+      settings: connectedSettings,
+      dependencies: { sendEmail, logNotificationEvent },
+    });
+
+    expect(result.decision).toBe("blocked");
+    expect(sendEmail).not.toHaveBeenCalled();
+    expect(logNotificationEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        decision: "blocked",
+        errorCode: "mail_gateway_missing",
+      }),
+    );
+  });
+
+  it("AL-2681 P3: a notice that names no donor is blocked and nothing is sent", async () => {
+    const sendEmail = vi.fn();
+    const logNotificationEvent = vi
+      .fn()
+      .mockResolvedValue({ eventId: "event_1" });
+    const gateway = mailGateway();
+
+    const result = await sendContributionCorrectionNotification({
+      ...baseInput,
+      recipient: { donorId: null, email: "donor@example.com", name: "Donor" },
+      template: activeRefundTemplate,
+      settings: connectedSettings,
+      dependencies: { sendEmail, logNotificationEvent, mail: gateway.mail },
+    });
+
+    expect(result.decision).toBe("blocked");
+    expect(sendEmail).not.toHaveBeenCalled();
+    expect(gateway.world.logs).toHaveLength(0);
+    expect(logNotificationEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        decision: "blocked",
+        errorCode: "recipient_unidentified",
       }),
     );
   });
@@ -337,9 +453,11 @@ describe("sendContributionCorrectionNotification", () => {
       .fn()
       .mockResolvedValue({ eventId: "event_1" });
     const createFollowUpTask = vi.fn().mockResolvedValue(["task_1"]);
-    const evaluateEmailConsent = vi.fn().mockResolvedValue({
+    const gateway = mailGateway({
+      ...allowedConsent,
       allowed: false,
       reason: "do_not_contact",
+      flags: { donor_found: true, do_not_contact: true, do_not_email: false },
     });
 
     const result = await sendContributionCorrectionNotification({
@@ -348,35 +466,46 @@ describe("sendContributionCorrectionNotification", () => {
       settings: connectedSettings,
       dependencies: {
         sendEmail,
-        evaluateEmailConsent,
         logNotificationEvent,
         createFollowUpTask,
+        mail: gateway.mail,
       },
     });
 
     expect(result.decision).toBe("suppressed");
     expect(result.taskIds).toEqual(["task_1"]);
     expect(sendEmail).not.toHaveBeenCalled();
-    expect(evaluateEmailConsent).toHaveBeenCalledWith({
+    expect(gateway.evaluateConsent).toHaveBeenCalledWith({
+      tenantId: "tenant_1",
       email: "donor@example.com",
       donorId: "donor_1",
     });
+    expect(gateway.world.logs[0]).toMatchObject({
+      status: "suppressed",
+      purpose: "correction_notice",
+      recipient_id: "donor_1",
+    });
+    expect(logSystemAuditEventMock).toHaveBeenCalledTimes(1);
     expect(logSystemAuditEventMock).toHaveBeenCalledWith(
       expect.objectContaining({
         action: "email_send_suppressed",
         resourceType: "email_send",
         details: expect.objectContaining({
-          source: "contribution_correction_notification",
+          source: "correction_notice",
           reason: "do_not_contact",
-          donorId: "donor_1",
-          recipientEmail: "donor@example.com",
+          recipientKind: "donor",
+          recipientId: "donor_1",
         }),
       }),
+    );
+    expect(JSON.stringify(logSystemAuditEventMock.mock.calls)).not.toContain(
+      "@",
     );
     expect(logNotificationEvent).toHaveBeenCalledWith(
       expect.objectContaining({
         decision: "suppressed",
         errorCode: "consent_do_not_contact",
+        emailSendLogId: "mail-1",
       }),
     );
     expect(createFollowUpTask).toHaveBeenCalledWith(
@@ -396,16 +525,17 @@ describe("sendContributionCorrectionNotification", () => {
     const logNotificationEvent = vi
       .fn()
       .mockResolvedValue({ eventId: "event_1" });
-    const evaluateEmailConsent = vi.fn().mockResolvedValue({ allowed: true });
+    const gateway = mailGateway();
 
     const result = await sendContributionCorrectionNotification({
       ...baseInput,
       template: activeRefundTemplate,
       settings: connectedSettings,
-      dependencies: { sendEmail, evaluateEmailConsent, logNotificationEvent },
+      dependencies: { sendEmail, logNotificationEvent, mail: gateway.mail },
     });
 
-    expect(evaluateEmailConsent).toHaveBeenCalledWith({
+    expect(gateway.evaluateConsent).toHaveBeenCalledWith({
+      tenantId: "tenant_1",
       email: "donor@example.com",
       donorId: "donor_1",
     });

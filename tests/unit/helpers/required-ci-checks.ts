@@ -29,6 +29,7 @@ import {
 
 export const CI = ".github/workflows/ci.yml";
 export const CII = ".github/workflows/ci-integration.yml";
+export const API_CONTRACT = ".github/workflows/api-contract.yml";
 
 /** Workflow documents keyed by repository path. */
 export type Workflows = Record<string, WorkflowDocument>;
@@ -41,6 +42,7 @@ export type Workflows = Record<string, WorkflowDocument>;
 export const REQUIRED_CHECKS: Readonly<Record<string, readonly string[]>> = {
   [CI]: ["ci-gate"],
   [CII]: ["e2e-smoke-gate", "migrate", "smoke"],
+  [API_CONTRACT]: ["api-contract"],
 };
 
 type Gate = {

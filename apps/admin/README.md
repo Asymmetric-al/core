@@ -111,4 +111,3 @@ The main workspace packages this app uses (`package.json` has the full list):
 - `@asym/env` - Environment validation
 - `@asym/lib`, `@asym/config` - Shared utilities and configuration
 - `@asym/email` - Email integration
-- `@asym/mock-data` - Shared fixture data (re-exported from `lib/mock-data`)

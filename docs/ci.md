@@ -21,6 +21,7 @@ Current workflow semantics:
 - `instant-nav` compiles donor for production PRs/pushes, explicit manual integration QA, and same-repository PRs into `develop` whose changes can affect donor or the `instant()` guards. On `develop` it is a visible, non-required check that no gate needs; on `production`, `e2e-gate` requires it. Required migration, smoke, and development smoke gates continue running.
 - Explicit `qa:smoke` previews compile on the standard GitHub runner, then use `vercel deploy --prebuilt --target=preview`; Vercel does not compile the source again. Preview serving and fixed subscription costs still apply.
 - `ci-integration.yml` runs on all PR bases. Pushes still run only on `develop` and `production`.
+- `api-contract.yml` runs on all PR bases with no path filter, on pushes to `develop` and on `merge_group`. Its one job, `api-contract`, is a planned required check on `develop` in its own right, not through a gate; see [API Contract workflow](#api-contract-workflow-api-contractyml).
 - `shadscan-report` calls the reusable `.github/workflows/shadscan.yml`, which runs the locked workspace Shadscan audit once on the submitted head commit, uploads the raw report and its JSON summary from a read-only job, then publishes advisory scores from a separate job. It is not required: `ci-gate` does not need it, and no score, finding or scan failure blocks a merge. See [Shadscan](guides/development/shadscan.md) for reading and triaging the report.
 - `e2e-smoke-gate` needs all five database jobs, `smoke`, and `test-e2e-smoke` and passes
   only when all seven succeeded; `integration-gate` summarizes `migrate`,
@@ -47,7 +48,8 @@ Current workflow semantics:
   `test-e2e` alone would not skip it. Required checks `ci-gate`,
   `migrate`, `smoke`, and `e2e-smoke-gate` still run and report on
   merge-group commits; `e2e-smoke-gate` still needs all five database jobs, `smoke`, and
-  `test-e2e-smoke` to succeed (fails closed).
+  `test-e2e-smoke` to succeed (fails closed). The planned required `api-contract`
+  check, from its own workflow, also runs and reports there.
 - The canonical repository has no `main` branch. Legacy deny-only configuration
   may still mention it.
 
@@ -100,10 +102,10 @@ Run `python3 scripts/ci/plan-measures.py --since YYYY-MM-DD --runs 120` in a cur
 ### Local checks before a handback
 
 Required CI runs the whole unit suite, the whole acceptance suite, the
-`migrate` job and the browser smoke on every push to a same-repository pull
-request, and the build of the apps a change calls for (every app on a pull
-request into `production`), so a handback or a push needs only the checks the
-change itself calls for. The rule and its six items are in
+`migrate` job, the browser smoke and the API contract check on every push to a
+same-repository pull request, and the build of the apps a change calls for
+(every app on a pull request into `production`), so a handback or a push needs
+only the checks the change itself calls for. The rule and its six items are in
 `docs/ai/rules/general.md` (CI gate). Two of the items are searches.
 
 **Every test file that names a file the branch changed.** A helper changed
@@ -405,16 +407,6 @@ Current OpenSpec validation uses the locally pinned CLI:
 bun run openspec:validate
 ```
 
-### Tooling warning audit (periodic)
-
-Run this maintenance check to detect known test-runner deprecation warnings (for example, Vite CJS Node API deprecations) before they become CI noise:
-
-```bash
-bun run test:unit:warnings
-```
-
-This check runs unit tests and fails if blocked warning patterns are present in test output.
-
 ---
 
 ## Fast-checks workflow (`ci.yml`)
@@ -500,7 +492,7 @@ The private factory console uses webpack and cannot produce this Turbopack repor
 - _Artifacts:_ Each shard uploads its `coverage/` as `unit-test-coverage-<i>` (`if-no-files-found: ignore`, retained for 7 days). The supported V8 provider emits measured `coverage-summary.json`, the standard Istanbul `coverage-final.json`, and an HTML report. Each report covers only the files its shard ran; nothing merges or reads them.
 - _Why it exists:_ Validates pure logic, utilities, and shared package behaviour without a browser or network.
 - _Server-entry load gate:_ `tests/unit/scripts/server-entries-load.test.ts` loads every server entry the way the hosting runtime loads it, on a Node that refuses `require()` of an ES module. What it loads, what it keeps external and what it does not cover: [the server-entry load gate](ops/server-entry-load-gate.md).
-- _Debug locally:_ Run `bun run test:unit` to execute unit tests and generate coverage output in `coverage/` (on POSIX hosts, workflow shell probes under `tests/unit/workflows/` require `jq` on `PATH`). `bun run test:unit --shard=<i>/3` runs one CI shard's files: Vitest hashes the forward-slash path, so the split matches CI's (on Windows the runner also leaves out `tests/unit/scripts/bun-version.test.ts`, which can move one file across a shard boundary). With test filters (`bun run test:unit <filter>`) Vitest's own matching decides which files run, acceptance files included. For watch mode: `bunx vitest`.
+- _Debug locally:_ Run the failing file or directory with `bunx vitest run <path>`, or with `bun run test:unit <filter>` for coverage output in `coverage/` (with test filters Vitest's own matching decides which files run, acceptance files included). For a changed area, `node scripts/verify/tests-naming-changes.mjs --run` runs the tests you changed and every root Vitest file that names a file you changed. Watch a focused file with `bunx vitest <path>`. The whole suite is CI's: run `bun run test:unit`, or one CI shard's files with `bun run test:unit --shard=<i>/3`, only on a machine you do not share (Vitest hashes the forward-slash path, so the split matches CI's; on Windows the runner also leaves out `tests/unit/scripts/bun-version.test.ts`, which can move one file across a shard boundary). On POSIX hosts, workflow shell probes under `tests/unit/workflows/` require `jq` on `PATH`.
 
 Optional focused CMS unit coverage (not a `ci.yml` job today): `bun run test:unit:cms`.
 
@@ -511,7 +503,7 @@ Optional focused CMS unit coverage (not a `ci.yml` job today): `bun run test:uni
 - _Runner:_ GitHub-hosted `ubuntu-latest`, with no job-level `if:`, no `needs` and no path filter. It runs on every event, including fork PRs and `merge_group`, and never concludes `skipped`. It uses no secrets, variables or Turbo cache and inherits the workflow's read-only token permissions.
 - _Gate:_ `ci-gate` needs this job and requires `"acceptance": "success"` in `CI_RESULTS`. Any other result, including `skipped`, fails `ci-gate`.
 - _Why it exists:_ Acceptance criteria get a named check that cannot be skipped, including on fork PRs, where `test-unit` is skipped. It is the only job in `ci.yml` that runs these files. The integration workflow also runs real-database acceptance suites in `migrate`.
-- _Debug locally:_ Run `bun run test:acceptance`, or `bunx vitest run tests/unit/acceptance/issue-<number>` for one issue's suite.
+- _Debug locally:_ Run one issue's suite with `bunx vitest run tests/unit/acceptance/issue-<number>`, or one file with `bunx vitest run <file>`. The whole suite, `bun run test:acceptance`, is CI's: run it locally only on a machine you do not share.
 
 ### `ci-gate-comment`
 
@@ -530,15 +522,17 @@ For same-repository pull requests into `develop`, the Shadscan report job compar
 
 ### Unit feedback report
 
-Run this when you want a structured, actionable unit-test triage report:
+`bun run test:unit:feedback` is a whole-suite command: it first runs the whole unfiltered unit suite (`bun run test:unit`), so run it only on a machine you do not share. To iterate on a shared machine, use the focused commands under `test-unit` above.
+
+The command writes ignored artifacts to `test-results/unit-feedback/latest.md` and `test-results/unit-feedback/latest.json`, and exits with the underlying unit-test status. On failure, it reruns the failing test files with `bunx vitest run <test-file>`, at most 20 unique files by default (`UNIT_FEEDBACK_MAX_RERUNS=<number>` sets the cap), and classifies failures into remediation categories: import path, server/client boundary, fallback routing, rich-text image policy, or unrelated.
+
+On a machine you do not share:
 
 ```bash
 bun run test:unit:feedback
 ```
 
-The command runs `bun run test:unit`, writes ignored artifacts to `test-results/unit-feedback/latest.md` and `test-results/unit-feedback/latest.json`, and exits with the underlying unit-test status. On failure, it reruns each failing test file with `bunx vitest run <test-file>` and classifies failures into remediation categories: import path, server/client boundary, fallback routing, rich-text image policy, or unrelated.
-
-To post only failing reports to a tracking issue:
+To post only failing reports to a tracking issue, on a machine you do not share:
 
 ```bash
 UNIT_FEEDBACK_GITHUB_ISSUE=203 bun run test:unit:feedback
@@ -569,11 +563,11 @@ All five jobs start independently. Each rejects forks, builds the same Postgres 
 
 - _What it does:_ Starts `apps/donor` on port 3005 with `SKIP_ENV_VALIDATION=1` and stub Supabase values, polls `http://127.0.0.1:3005/api/health` for up to 60 seconds, then asserts the response contains `"status":"ok"`.
 - _Why it matters:_ Verifies the app boots without a crash — catches missing imports, broken middleware, and startup-time errors that build alone cannot catch.
-- _Debug locally:_ Run `bun run test:e2e` (default CI-equivalent env) or `bun run dev:donor` with real `.env.local` values, then `curl http://localhost:3005/api/health`. Expect `{"status":"ok","checks":{"supabase":"ok"},"observability":{"surface":"donor",...}}`; `observability.release` carries the commit/ref/environment metadata when the deployment provides it.
+- _Debug locally:_ Start donor the way the job does, with CI-equivalent stub values (`node scripts/run-with-ci-env.mjs -- bun run --cwd apps/donor dev -- --port 3005 --hostname 127.0.0.1`), then `curl http://127.0.0.1:3005/api/health`; or start it with real `.env.local` values (`bun run dev:donor`, port 3000), then `curl http://localhost:3000/api/health`. Expect `{"status":"ok","checks":{"supabase":"ok"},"observability":{"surface":"donor",...}}`; `observability.release` carries the commit/ref/environment metadata when the deployment provides it.
 
 ### `test-e2e-smoke` (no `needs`; starts beside `migrate`)
 
-- _What it does:_ Re-applies SQL migrations against a fresh Postgres container through `node scripts/verify/supabase-migrations.mjs`, runs Payload migrations + status checks, then applies seed data. Playwright Chromium is installed before either dev server starts, so `bunx` does not mutate the module graph while Turbopack is compiling. The job then starts `apps/donor` on port 3005 with `E2E_AUTH_BYPASS=true` and `E2E_AUTH_TENANT_ID` set to the seed's demo organization (the demo login refuses with `503` without a canonical value), waits until `/api/health` and `/api/auth/demo-account` both succeed, starts `apps/admin` on port 3030, waits for admin `/api/health`, and runs the bounded Playwright smoke suite via `bun run test:e2e:smoke` (demo auth preflight, usability smoke, donate, upload-crop under the donor-auth project, and Support Hub smoke). The job has a 25-minute cap, the Playwright smoke step has a 15-minute cap, and failures upload `playwright-smoke-report/` plus the dev-server logs.
+- _What it does:_ Re-applies SQL migrations against a fresh Postgres container through `node scripts/verify/supabase-migrations.mjs`, runs Payload migrations + status checks, then applies seed data. Playwright Chromium is installed before either dev server starts, so `bunx` does not mutate the module graph while Turbopack is compiling. The job then starts `apps/donor` on port 3005 with `E2E_AUTH_BYPASS=true` and `E2E_AUTH_TENANT_ID` set to the seed's demo organization (the demo login refuses with `503` without a canonical value), waits until `/api/health` and `/api/auth/demo-account` both succeed, starts `apps/admin` on port 3030, waits for admin `/api/health`, and runs the bounded Playwright smoke suite via `bun run test:e2e:smoke` (demo auth preflight, usability smoke, donate, upload-crop under the donor-auth project, and Support Hub smoke). The job has a 25-minute cap, the Playwright smoke step has a 15-minute cap, and on failure it prints the dev-server logs and uploads `playwright-report/` as `playwright-smoke-report`.
 - _Why it does not wait:_ It applies its own migrations and seed and starts its
   own servers, so it depends on neither `migrate` nor `smoke`. Running beside
   them makes the required path its own length (about five minutes) instead of
@@ -585,17 +579,17 @@ All five jobs start independently. Each rejects forks, builds the same Postgres 
   the first non-success in the order of their dependencies. See § Branch protection for which contexts GitHub
   currently requires.
 - _Debug locally:_ Run `bun run test:e2e:smoke` after `bun run test:e2e:auth-preflight` with donor on port 3005.
-- _Coverage note:_ This bounded smoke gate is not the a11y, hydration, perf, or full auth signal. Run `bun run test:a11y`, `bun run test:perf`, or the broader `bun run test:e2e` when a change affects those contracts.
+- _Coverage note:_ This bounded smoke gate is not the a11y, hydration, perf, or full auth signal. When a change affects those contracts, run the spec that covers it by path (the [browser-spec lookup](#local-checks-before-a-handback)), `bun run test:a11y` or `bun run test:perf`; the broad `bun run test:e2e` inventory is for a machine you do not share.
 - _Regression guards (unit):_ `tests/unit/scripts/ci-integration-workflow.contract.test.ts` locks `integration-gate` / `e2e-smoke-gate` / `e2e-gate` wiring; `tests/unit/e2e/e2e-flake-guards.test.ts` forbids `waitForTimeout` in `tests/e2e/**/*.spec.ts`; `tests/unit/scripts/ci-preflight.contract.test.ts` locks `ci:preflight` stage order; `tests/unit/scripts/local-gates.contract.test.ts` locks `bun run check`; `tests/unit/apps/donor-missionary-unit-smoke.contract.test.ts` keeps donor/missionary unit smoke coverage and API email mock posture.
 
 ### `test-e2e` (needs: `test-e2e-smoke`)
 
-- _What it does:_ Re-applies SQL migrations against a fresh Postgres container through `node scripts/verify/supabase-migrations.mjs`, runs Payload migrations + status checks, then applies seed data, starts `apps/donor` on port 3005 and `apps/admin` on port 3030, points donor CMS reads at that admin server (`CMS_BASE_URL=http://127.0.0.1:3030`), enables deterministic test auth mode (`E2E_AUTH_BYPASS=true`, with `E2E_AUTH_TENANT_ID` set to the seed's demo organization; a missing or malformed value makes the demo login answer `503`) against the placeholder Supabase datasource (`example.supabase.co`, `ASYM_E2E_REQUIRE_HERMETIC_SUPABASE=1`, no hosted secrets) for Playwright web servers, and sets `PLAYWRIGHT_REUSE_EXISTING_SERVER=1` so Playwright reuses the already-started servers instead of trying to bind those ports again. It executes demo-auth preflight (`bun run test:e2e:auth-preflight`), then runs bounded production-release suites:
-  1. `bun run test:e2e:production-gate` (donor usability, donation, About/Wallet layout and local interactions, admin Support Hub smoke and Teams controls, shared dialog-dismissal/popover-positioning/primitive-contrast and table-control accessibility coverage, and missionary summary/dashboard/chart/loading geometry)
-  2. `bun run test:e2e:boneyard:admin` and `bun run test:e2e:boneyard:missionary` (visual regression smoke by app; AL-2676, WP3b part 4, removed the donor capture route, its `test:e2e:boneyard:donor` script and the step "Boneyard smoke (donor app)", and kept the donor bones as captured)
+- _What it does:_ Re-applies SQL migrations against a fresh Postgres container through `node scripts/verify/supabase-migrations.mjs`, runs Payload migrations + status checks, then applies seed data, starts `apps/donor` on port 3005 and `apps/admin` on port 3030, points donor CMS reads at that admin server (`CMS_BASE_URL=http://127.0.0.1:3030`), enables deterministic test auth mode (`E2E_AUTH_BYPASS=true`, with `E2E_AUTH_TENANT_ID` set to the seed's demo organization; a missing or malformed value makes the demo login answer `503`) against the placeholder Supabase datasource (`example.supabase.co`, `ASYM_E2E_REQUIRE_HERMETIC_SUPABASE=1`, no hosted secrets) for Playwright web servers, and sets `PLAYWRIGHT_REUSE_EXISTING_SERVER=1` so Playwright reuses the already-started servers instead of trying to bind those ports again. It executes demo-auth preflight (`bun run test:e2e:auth-preflight`), then runs bounded production-release suites, among them the three below; the job's other steps run the tenant-address, request-scope, layout-stability and Web Studio tenant specs (`.github/workflows/ci-integration.yml` lists every step):
+  1. `bun run test:e2e:production-gate` (donor usability, donation, home, giving-history and Wallet layout, admin Support Hub smoke, shared dialog-dismissal/popover-positioning/primitive-contrast and table-control accessibility coverage, missionary summary/dashboard/chart/loading geometry, the retired public sample addresses and UI SDK controls)
+  2. `bun run test:e2e:boneyard:admin` and `bun run test:e2e:boneyard:missionary` (each capture route has its heading, which may be hidden on the missionary route, and no not-found page, and its `[data-boneyard]` root is in the DOM with the overlay's position style or bone markers; there is no screenshot comparison; AL-2676, WP3b part 4, removed the donor capture route, its `test:e2e:boneyard:donor` script and the step "Boneyard smoke (donor app)", and kept the donor bones as captured)
      The Missionary command also runs the standalone account-frame regressions.
   3. `bun run test:e2e:cms --project=chromium` (portable CMS/admin suite tagged `@cms`, excluding `@manual` and local-seed-only `@cms-local`; CI reuses the same donor/admin servers)
-     The job has a 45-minute cap; the production gate has 10 minutes and the Web Studio tenant step has 20. Uploads `playwright-report/` as an artifact on failure (retained 7 days).
+     The job has a 45-minute cap; the production gate has 10 minutes and the Web Studio tenant step has 20. On failure or cancellation it uploads two artifacts, kept 7 days: `playwright-report` (`playwright-report/` and `test-results/`) and `test-e2e-dev-logs` (the donor, admin and missionary dev servers' logs).
 - _Artifacts:_ Auth preflight, production gate, and CMS invocations use distinct
   `PLAYWRIGHT_REPORT_DIR` paths under `playwright-report/`. The default reporter
   streams each test's progress and writes an atomic, bounded
@@ -612,7 +606,12 @@ All five jobs start independently. Each rejects forks, builds the same Postgres 
   invocation and timestamps before using an earlier finalized report.
   Failure uploads retain `playwright-report/` and `test-results/` for status,
   screenshots and traces, with a separate raw-artifact directory per named
-  stage. Status counts describe attempts, including retries. The report stage's
+  stage. Status counts describe attempts, including retries. A Playwright run
+  whose config attaches the shared summary reporter
+  (`scripts/verify/failure-summary-reporter.cjs`; the development smoke config
+  uses its own) names in its job summary the tests that passed only on retry,
+  up to 50 per category with the rest in the job log, and an incomplete run
+  that started the reporter says so. The report stage's
   basename must be unique when preserving multiple invocations in one checkout.
 - _Why it waits only for the browser smoke:_ It applies its own migrations and
   seed and starts its own servers, so it uses neither `migrate`'s database nor
@@ -643,7 +642,7 @@ All five jobs start independently. Each rejects forks, builds the same Postgres 
   after the browser install is listed by name with its condition in
   `tests/unit/workflows/full-browser-job-every-failure.test.ts`: a new step,
   however it is spelled, fails that pin until it is listed.
-- _Debug locally:_ For local diagnosis, run the spec by path as shown under “Local checks before a handback”. A release PR runs `bun run test:e2e:production-gate`. Other test entry points include `bun run test:e2e:cms` for portable CMS/admin coverage, `bun run test:e2e:cms:local` for the local seed-dependent CMS proof, `bun run test:e2e:strict` (core strict env), `bun run test:e2e:cms:strict` (CMS strict env), `bun run test:perf` (perf-only suites), or `bun run test:e2e --project=chromium` (Chromium only). Use `bun run test:e2e:ui` for interactive debugging.
+- _Debug locally:_ For local diagnosis, run the spec by path as shown under “Local checks before a handback”. A release PR runs `bun run test:e2e:production-gate`. Other test entry points include `bun run test:e2e:cms` for portable CMS/admin coverage, `bun run test:e2e:cms:local` for the local seed-dependent CMS proof, `bun run test:e2e:cms:strict` (CMS strict env) and `bun run test:perf` (perf-only suites). `bun run test:e2e:strict` (core strict env) selects the same broad inventory as `bun run test:e2e`, and `bun run test:e2e --project=chromium` runs that inventory under Chromium only: run them only on a machine you do not share. Use `bun run test:e2e:ui` for interactive debugging.
 
 ### `instant-nav`
 
@@ -709,14 +708,25 @@ All five jobs start independently. Each rejects forks, builds the same Postgres 
 
 ## API Contract workflow (`api-contract.yml`)
 
-This advisory workflow runs on pull requests that change API contract inputs,
-pushes to `develop`, and manual dispatch. It starts PostgREST on a fresh
-Postgres service after applying the same migrations and demo seed as `migrate`.
+Its job, `api-contract`, is a planned required check on `develop` (owner
+ruling of 2026-12-03). A repository admin adds it to branch protection once
+the change that makes this workflow report on every pull request and in the
+merge queue has merged; until then it reports but is not required (see
+[Branch protection](#branch-protection)). Because it will be required, the
+workflow runs
+on every pull request, with no path filter, in the merge queue
+(`merge_group`), on pushes to `develop` and on manual dispatch: a required
+check that a path filter skips never reports, and the pull request waits for
+it. It starts PostgREST on a fresh Postgres service after applying the same
+migrations and demo seed as `migrate`.
 The tests exercise statically resolvable `packages/api` selects, real missionary
 portal reads, the configured row cap, and tenant isolation. The isolation sweep
 verifies each fixture caller's subject and tenant claim, then reports which
 tables produced isolation evidence, lacked fixture evidence, or refused access.
-The required unit job also runs the pure tests under `tests/unit/api-contract/`.
+The required unit job also runs the pure tests under `tests/unit/api-contract/`;
+`workflow-paths.test.ts` there fails if the pull-request trigger gains any
+filter (paths, branches or types), the `merge_group` trigger is removed, or
+the `api-contract` job gains an `if` condition.
 
 For a local run on a disposable Docker stack:
 
@@ -858,7 +868,10 @@ required. Those two sets must not be conflated.
 Verified through the GitHub branch-protection API on 2026-09-23:
 
 - `develop` uses strict status checks and requires `ci-gate`,
-  `e2e-smoke-gate`, `migrate`, and `smoke`.
+  `e2e-smoke-gate`, `migrate`, and `smoke`. `api-contract` joins them by the
+  owner's ruling of 2026-12-03: a repository admin adds it once the change
+  that makes `api-contract.yml` report on every pull request and in the merge
+  queue has merged, so it is not part of the 2026-09-23 readback.
 - `production` uses strict status checks and requires `ci-gate`, `e2e-gate`,
   `e2e-smoke-gate`, `migrate`, `release-source-gate`, and `smoke`.
 - Both branches enforce administrators and disable force pushes and deletion.

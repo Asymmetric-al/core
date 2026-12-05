@@ -82,7 +82,7 @@ jobs:
         if: ${{ !cancelled() && steps.seed.outcome == 'success' }}
         env:
           TENANT_GUARD_IT_ADMIN_DATABASE_URL: ${{ env.DATABASE_URL }}
-        run: bun x vitest run --no-file-parallelism tests/unit/acceptance/issue-2250/tenant-guard.realstack.acceptance.test.ts tests/unit/acceptance/issue-2269/donations-embed.realstack.acceptance.test.ts tests/unit/acceptance/issue-2256/person-anchor.realstack.acceptance.test.ts tests/unit/acceptance/issue-2260/donor-feed-preferences.realstack.acceptance.test.ts tests/unit/acceptance/issue-2258/current-user-assignments.realstack.acceptance.test.ts tests/unit/acceptance/issue-2312/public-reads.realstack.acceptance.test.ts tests/unit/acceptance/issue-2402/crm-table-preferences.realstack.acceptance.test.ts tests/unit/acceptance/issue-2364/missionaries-reads.realstack.acceptance.test.ts tests/unit/acceptance/issue-2406/profiles-storage.realstack.acceptance.test.ts tests/unit/acceptance/issue-2407/editor-images.realstack.acceptance.test.ts
+        run: bun x vitest run --no-file-parallelism tests/unit/acceptance/issue-2250/tenant-guard.realstack.acceptance.test.ts tests/unit/acceptance/issue-2269/donations-embed.realstack.acceptance.test.ts tests/unit/acceptance/issue-2256/person-anchor.realstack.acceptance.test.ts tests/unit/acceptance/issue-2260/donor-feed-preferences.realstack.acceptance.test.ts tests/unit/acceptance/issue-2258/current-user-assignments.realstack.acceptance.test.ts tests/unit/acceptance/issue-2312/public-reads.realstack.acceptance.test.ts tests/unit/acceptance/issue-2402/crm-table-preferences.realstack.acceptance.test.ts tests/unit/acceptance/issue-2364/missionaries-reads.realstack.acceptance.test.ts tests/unit/acceptance/issue-2406/profiles-storage.realstack.acceptance.test.ts tests/unit/acceptance/issue-2407/editor-images.realstack.acceptance.test.ts tests/unit/acceptance/database-guards/definer-tenant-scope.realstack.acceptance.test.ts tests/unit/acceptance/database-guards/money-receipt-intake-triggers.realstack.acceptance.test.ts
       - name: Verify authz EXECUTE grants (real stack)
         if: ${{ !cancelled() && steps.seed.outcome == 'success' }}
         env:
@@ -641,7 +641,7 @@ jobs:
           CI: "1"
           PLAYWRIGHT_BONEYARD_TARGET: "missionary"
           PLAYWRIGHT_MISSIONARY_BASE_URL: "http://127.0.0.1:4000"
-        run: bun run test:e2e:boneyard:missionary
+        run: bun run test:e2e:boneyard:missionary --max-failures=1
       - name: Donor and missionary layout stability
         if: ${{ !cancelled() && steps.donor-ready.outcome == 'success' && steps.missionary-ready.outcome == 'success' }}
         timeout-minutes: 6
@@ -684,6 +684,7 @@ jobs:
           CI: "1"
           PLAYWRIGHT_BASE_URL: "http://127.0.0.1:3005"
           PLAYWRIGHT_INCLUDE_ADMIN: "1"
+          ASYM_E2E_REQUIRE_CMS_FIXTURES: "1"
         run: bun run test:e2e:cms --project=chromium
       # Web Studio under the person's organization (AL-2675; council on the
       # joined release, JB4): its own step, as the program's other specs run,
@@ -703,6 +704,15 @@ jobs:
         run: bun run test:e2e:web-studio-tenant
       # Also when the job is cancelled, as GitHub cancels a job that reaches
       # its timeout-minutes; failure() alone is false then (JB5).
+      - name: Show dev server logs on failure
+        if: ${{ failure() || cancelled() }}
+        run: |
+          echo "--- donor dev log (tail) ---"
+          tail -n 150 "${RUNNER_TEMP:-/tmp}/donor-dev.log" || true
+          echo "--- admin dev log (tail) ---"
+          tail -n 150 "${RUNNER_TEMP:-/tmp}/admin-dev.log" || true
+          echo "--- missionary dev log (tail) ---"
+          tail -n 150 "${RUNNER_TEMP:-/tmp}/missionary-dev.log" || true
       - name: Upload artifact on failure
         if: ${{ failure() || cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -711,6 +721,17 @@ jobs:
           path: |
             playwright-report/
             test-results/
+          retention-days: 7
+      - name: Upload dev server logs on failure
+        if: ${{ failure() || cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-e2e-dev-logs
+          path: |
+            ${{ runner.temp }}/donor-dev.log
+            ${{ runner.temp }}/admin-dev.log
+            ${{ runner.temp }}/missionary-dev.log
+          if-no-files-found: ignore
           retention-days: 7
 
   e2e-smoke-gate:

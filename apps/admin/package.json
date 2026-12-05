@@ -26,7 +26,6 @@
     "@asym/eve-runtime": "workspace:*",
     "@asym/lib": "workspace:*",
     "@asym/missionary": "workspace:*",
-    "@asym/mock-data": "workspace:*",
     "@asym/pdf-editor": "file:../../vendor/react-pdf-packages/asym-pdf-editor-0.1.0.tgz",
     "@asym/pdf-renderer": "file:../../vendor/react-pdf-packages/asym-pdf-renderer-0.1.0.tgz",
     "@asym/pdf-template-schema": "file:../../vendor/react-pdf-packages/asym-pdf-template-schema-0.1.0.tgz",

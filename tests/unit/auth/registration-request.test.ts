@@ -9,7 +9,8 @@ const h = vi.hoisted(() => ({
   take: vi.fn(),
   suppressed: vi.fn(),
   admit: vi.fn(),
-  admitRecovery: vi.fn(),
+  sole: vi.fn(),
+  entry: vi.fn(),
   lease: vi.fn(),
   extend: vi.fn(),
   release: vi.fn(),
@@ -20,6 +21,9 @@ vi.mock("next/server", async (importActual) => ({
   after: (task: () => Promise<void>) => {
     h.after.push(task);
   },
+}));
+vi.mock("../../../packages/api/src/auth/website-hand-off", () => ({
+  readEntrySite: h.entry,
 }));
 vi.mock("../../../packages/api/src/auth/auth-mail", async (importActual) => ({
   ...(await importActual<Record<string, unknown>>()),
@@ -33,7 +37,7 @@ vi.mock("../../../packages/api/src/identity/protected-links", () => ({
   issueProtectedLink: h.issue,
   takeLinkIssuance: h.take,
   admitLinkRecipient: h.admit,
-  admitRecoveryRecipient: h.admitRecovery,
+  readSoleRecoveryAssignment: h.sole,
   takeLinkIssuanceLease: h.lease,
   releaseLinkIssuanceLease: h.release,
   extendLinkIssuanceLease: h.extend,
@@ -62,15 +66,17 @@ const SENDER = {
 const HASH = "pkce_5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b";
 const LEASE = "6f1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
 const TYPED = "a password typed before any press";
+const SITE = "a1a1a1a1-0000-4000-8000-000000000001";
 
 function ask(body: unknown, headers: Record<string, string> = {}) {
   return POST(
-    new Request("https://request-host.example.test/api/auth/registration", {
+    new Request("https://give.asymmetric.al/api/auth/registration", {
       method: "POST",
       headers: {
+        host: "give.asymmetric.al",
         "content-type": "application/json",
-        "x-asym-name-tenant": TENANT,
-        "x-asym-name-generation": "7",
+        "x-asym-role-class": "donor",
+        "x-asym-front-visitor": "198.51.100.23",
         "x-forwarded-for": "198.51.100.23",
         ...headers,
       },
@@ -98,12 +104,14 @@ beforeEach(() => {
     h.take,
     h.suppressed,
     h.admit,
-    h.admitRecovery,
+    h.sole,
+    h.entry,
     h.lease,
     h.release,
     h.extend,
   ])
     fn.mockReset();
+  h.entry.mockResolvedValue({ siteId: SITE, tenantId: TENANT });
   h.extend.mockResolvedValue(true);
   h.admit.mockResolvedValue(true);
   h.lease.mockResolvedValue(LEASE);
@@ -123,14 +131,27 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("AL-2671 N4 2b (ruling D4): asking to register on the organization's name", () => {
-  it("is not there with the switch off, nor on any surface but the donor's", async () => {
-    vi.stubEnv("CORE_SERVE_UNDER_PATHS", "");
-    expect((await ask({ email: "new@example.test" })).status).toBe(404);
-    vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
-    for (const base of ["/admin", "/missionary"]) {
-      vi.stubEnv("CORE_APP_BASE_PATH", base);
-      expect((await ask({ email: "new@example.test" })).status).toBe(404);
+describe("AL-2671 N4 2b (ruling D4), amended by N5 part 2: asking to register on Core's donor name, for the entry Site's organization", () => {
+  it("is not there on an organization's name in either routing mode, nor on any surface but the donor's", async () => {
+    for (const paths of ["", "1"]) {
+      vi.stubEnv("CORE_SERVE_UNDER_PATHS", paths);
+      expect(
+        (
+          await ask(
+            { email: "new@example.test" },
+            { host: "www.hope-mission.org" },
+          )
+        ).status,
+      ).toBe(404);
+      for (const role of ["staff", "missionary"])
+        expect(
+          (
+            await ask(
+              { email: "new@example.test" },
+              { "x-asym-role-class": role },
+            )
+          ).status,
+        ).toBe(404);
     }
     await settle();
     expect(h.sender).not.toHaveBeenCalled();
@@ -194,12 +215,12 @@ describe("AL-2671 N4 2b (ruling D4): asking to register on the organization's na
     });
     await settle();
     expect(h.admit).toHaveBeenCalledWith(
-      7,
+      { site: SITE },
       "donor_account",
       "registration",
       "new@example.test",
     );
-    expect(h.admitRecovery).not.toHaveBeenCalled();
+    expect(h.sole).not.toHaveBeenCalled();
     expect(h.admit.mock.invocationCallOrder[0]!).toBeLessThan(
       h.token.mock.invocationCallOrder[0]!,
     );
@@ -223,7 +244,7 @@ describe("AL-2671 N4 2b (ruling D4): asking to register on the organization's na
     expect(h.token).not.toHaveBeenCalled();
   });
 
-  it("sends from the organization's sender a registration doorway link on the stored name, sealed to the sign-up token, with the verifier only in the fragment", async () => {
+  it("sends from the organization's sender a registration doorway link on the stored Core host, sealed to the sign-up token, with the verifier only in the fragment", async () => {
     h.token.mockResolvedValue({
       userId: USER,
       email: "new@example.test",
@@ -232,8 +253,9 @@ describe("AL-2671 N4 2b (ruling D4): asking to register on the organization's na
     await ask({ email: "new@example.test" });
     await settle();
     const issued = h.issue.mock.calls[0]![0];
+    expect(issued).not.toHaveProperty("nameGeneration");
     expect(issued).toMatchObject({
-      nameGeneration: 7,
+      anchor: { site: SITE },
       surface: "donor_account",
       kind: "registration",
       recipientUserId: USER,
@@ -258,7 +280,7 @@ describe("AL-2671 N4 2b (ruling D4): asking to register on the organization's na
     expect(
       openWithVerifier(issued.sealedCredential, verifier, {
         tenantId: TENANT,
-        nameGeneration: 7,
+        nameGeneration: 0,
         surface: "donor_account",
         kind: "registration",
         selector: issued.selector,
@@ -270,18 +292,25 @@ describe("AL-2671 N4 2b (ruling D4): asking to register on the organization's na
     }
   });
 
-  it("issues nothing when the organization has no ready sender, and answers every address alike", async () => {
+  it("issues nothing when the organization has no ready sender, or when there is no entry Site, and answers every address as if sent", async () => {
     h.sender.mockResolvedValue(null);
     const first = await ask({ email: "new@example.test" });
     const second = await ask({ email: "confirmed@example.test" });
-    expect(first.status).toBe(503);
-    expect(await first.json()).toMatchObject({
-      code: "REGISTRATION_MAIL_UNAVAILABLE",
-    });
-    expect(await second.json()).toMatchObject({
-      code: "REGISTRATION_MAIL_UNAVAILABLE",
-    });
+    expect(first.status).toBe(200);
+    expect(await first.json()).toEqual(REGISTRATION_SENT);
+    expect(await second.json()).toEqual(REGISTRATION_SENT);
     await settle();
+    expect(h.token).not.toHaveBeenCalled();
+    expect(h.send).not.toHaveBeenCalled();
+
+    h.sender.mockResolvedValue(SENDER);
+    h.entry.mockResolvedValue(null);
+    const unanchored = await ask({ email: "new@example.test" });
+    expect(unanchored.status).toBe(200);
+    expect(await unanchored.json()).toEqual(REGISTRATION_SENT);
+    await settle();
+    expect(h.sole).not.toHaveBeenCalled();
+    expect(h.sender).toHaveBeenCalledTimes(2);
     expect(h.token).not.toHaveBeenCalled();
     expect(h.send).not.toHaveBeenCalled();
   });

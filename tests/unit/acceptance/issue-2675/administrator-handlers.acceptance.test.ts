@@ -20,11 +20,6 @@
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { hasContextCapability } from "../../../../packages/auth/context";
-
-import type * as AuthModule from "../../../../packages/auth/context";
-import type { AuthContext } from "../../../../packages/auth/context";
-
 const h = vi.hoisted(() => ({
   touched: [] as string[],
   auth: vi.fn(),
@@ -59,44 +54,36 @@ vi.mock(
     loadMissionControlAutomationDashboard: h.loadAutomations,
   }),
 );
-/**
- * A data client that records every access and answers each query with an
- * error, so a handler past its gate fails in its data layer, and one stopped
- * at its gate leaves `h.touched` empty.
- */
-function recordingClient(label: string): Record<string, unknown> {
-  const chain = (): unknown =>
-    new Proxy(() => undefined, {
-      get: (_target, prop) =>
-        prop === "then"
-          ? (resolve: (value: unknown) => void) =>
-              resolve({ data: null, error: { message: "stub" }, count: 0 })
-          : chain(),
-      apply: () => chain(),
-    });
+function recordingClient(label: string) {
+  function query(name: string) {
+    h.touched.push(`query ${label}.${name}`);
+    const rows = Promise.resolve({ data: [], error: null, count: 0 });
+    const emptyRow = () => Promise.resolve({ data: null, error: null });
+    const chain: object = new Proxy(
+      {},
+      {
+        get: (_target, prop) => {
+          if (prop === "then") return rows.then.bind(rows);
+          if (prop === "single" || prop === "maybeSingle") return emptyRow;
+          return () => chain;
+        },
+      },
+    );
+    return chain;
+  }
   return new Proxy(
-    {},
+    { from: query, rpc: query },
     {
-      get: (_target, prop) => {
-        if (prop === "then") return undefined;
-        h.touched.push(`${label}.${String(prop)}`);
-        return chain();
+      get(target, property) {
+        if (property !== "then") h.touched.push(`${label}.${String(property)}`);
+        return Reflect.get(target, property);
       },
     },
   );
 }
 
 vi.mock("@asym/database/supabase/server", () => ({
-  createClient: vi.fn(async () => {
-    const recorder = recordingClient("server");
-    return {
-      from: (table: string) => (recorder.from as (t: string) => unknown)(table),
-      rpc: (...args: unknown[]) =>
-        (recorder.rpc as (...a: unknown[]) => unknown)(...args),
-      auth: recorder.auth,
-      storage: recorder.storage,
-    };
-  }),
+  createClient: vi.fn(async () => recordingClient("server")),
 }));
 vi.mock("@asym/database/supabase/admin", () => ({
   getAdminClient: h.getAdminClient,
@@ -105,10 +92,10 @@ vi.mock("@asym/lib/audit/logger", () => ({
   createAuditLogger: vi.fn(() => ({})),
 }));
 
+import { GET as commentsGET } from "../../../../packages/api/src/admin/comments";
 import { GET as contributionsGET } from "../../../../packages/api/src/admin/contributions";
 import { approvePOST as stagedGiftApprove } from "../../../../packages/api/src/admin/contributions/posting-commands";
 import { POST as replayPOST } from "../../../../packages/api/src/admin/contributions/replay";
-import { GET as commentsGET } from "../../../../packages/api/src/admin/comments";
 import { GET as crmGET } from "../../../../packages/api/src/admin/crm";
 import { GET as crmReportsGET } from "../../../../packages/api/src/admin/crm/reports";
 import { GET as automationsGET } from "../../../../packages/api/src/admin/mission-control-automations/route";
@@ -118,10 +105,14 @@ import { GET as usersGET } from "../../../../packages/api/src/admin/users";
 import { GET as notificationPolicyGET } from "../../../../packages/api/src/admin/workflows/notification-policy";
 import { GET as donationsGET } from "../../../../packages/api/src/donations";
 import { GET as donorPortalGET } from "../../../../packages/api/src/donor-portal";
+import { GET as emailTemplatesGET } from "../../../../packages/api/src/email/templates";
 import { GET as eveGovernanceGET } from "../../../../packages/api/src/eve/governance/route";
 import { GET as missionaryPortalGET } from "../../../../packages/api/src/missionary-portal";
-import { GET as emailTemplatesGET } from "../../../../packages/api/src/email/templates";
 import { GET as pdfTemplatesGET } from "../../../../packages/api/src/pdf-templates";
+import { hasContextCapability } from "../../../../packages/auth/context";
+
+import type * as AuthModule from "../../../../packages/auth/context";
+import type { AuthContext } from "../../../../packages/auth/context";
 
 const TENANT = "00000000-0000-4000-8000-0000000000a1";
 
@@ -270,6 +261,7 @@ type Family = [
   call: () => Promise<Response>,
   without: AuthContext,
   holder: AuthContext,
+  expectedStatus: number,
 ];
 
 /** One representative handler per family the sweep moved. */
@@ -281,6 +273,7 @@ const FAMILIES: Family[] = [
       notificationPolicyGET(url("/api/admin/workflows/notification-policy")),
     member("staff", "development"),
     member("staff", "development", true),
+    200,
   ],
   [
     "support hub inbound routes",
@@ -288,6 +281,7 @@ const FAMILIES: Family[] = [
     () => inboundRoutesGET(url("/api/admin/support/inbound-routes")),
     member("staff", "hr"),
     member("staff", "hr", true),
+    200,
   ],
   [
     "assistant (Eve) governance",
@@ -295,6 +289,7 @@ const FAMILIES: Family[] = [
     () => eveGovernanceGET(url("/api/admin/eve/governance")),
     member("staff", "finance"),
     member("staff", "finance", true),
+    200,
   ],
   [
     "member list (plan 5.1, R3: read-only directory for all live staff)",
@@ -302,6 +297,7 @@ const FAMILIES: Family[] = [
     () => usersGET(url("/api/admin/users?limit=10")),
     member("missionary"),
     member("staff", "development"),
+    200,
   ],
   [
     "CRM",
@@ -309,6 +305,7 @@ const FAMILIES: Family[] = [
     () => crmGET(url("/api/admin/crm")),
     member("donor"),
     member("staff", "mobilizer"),
+    200,
   ],
   [
     "CRM reports",
@@ -316,6 +313,7 @@ const FAMILIES: Family[] = [
     () => crmReportsGET(url("/api/admin/crm/reports")),
     member("missionary"),
     member("staff", "hr"),
+    200,
   ],
   [
     "gifts",
@@ -323,20 +321,36 @@ const FAMILIES: Family[] = [
     () => contributionsGET(url("/api/admin/contributions")),
     member("donor"),
     member("staff", "member_care"),
+    200,
   ],
   [
     "staged gift approval (plan 5.4: approving posts the gift)",
     "requires contributions.apply_corrections",
-    () => stagedGiftApprove(post("/api/admin/contributions/approve", {})),
+    () =>
+      stagedGiftApprove(
+        post("/api/admin/contributions/approve", {
+          stagedGiftId: "00000000-0000-4000-8000-000000000001",
+          expectedUpdatedAt: "2025-01-01T00:00:00Z",
+          idempotencyKey: "00000000-0000-4000-8000-000000000002",
+          reason: "Approved for posting",
+        }),
+      ),
     member("staff", "mobilizer"),
     member("staff", "finance"),
+    200,
   ],
   [
     "provider replay (plan 5.4: parked provider work)",
     "requires contributions.use_provider_actions",
-    () => replayPOST(post("/api/admin/contributions/replay", {})),
+    () =>
+      replayPOST(
+        post("/api/admin/contributions/replay", {
+          receiptSendId: "00000000-0000-4000-8000-000000000003",
+        }),
+      ),
     member("staff", "finance"),
     member("staff", "development", true),
+    404,
   ],
   [
     "support tickets",
@@ -344,6 +358,7 @@ const FAMILIES: Family[] = [
     () => supportTicketsGET(url("/api/admin/support/tickets")),
     member("donor"),
     member("staff", "hr"),
+    200,
   ],
   [
     "comment moderation",
@@ -351,6 +366,7 @@ const FAMILIES: Family[] = [
     () => commentsGET(url("/api/admin/comments")),
     member("missionary"),
     member("staff", "development"),
+    200,
   ],
   [
     "donations (donor) (AL-2676: donor class only)",
@@ -358,6 +374,7 @@ const FAMILIES: Family[] = [
     () => donationsGET(url("/api/donations")),
     member("missionary"),
     member("donor"),
+    200,
   ],
   [
     "missionary workspace",
@@ -365,6 +382,7 @@ const FAMILIES: Family[] = [
     () => missionaryPortalGET(url("/api/missionary/portal")),
     member("donor"),
     member("missionary"),
+    404,
   ],
   [
     "donor portal",
@@ -372,6 +390,7 @@ const FAMILIES: Family[] = [
     () => donorPortalGET(url("/api/donor/portal")),
     member("missionary"),
     member("donor"),
+    404,
   ],
 ];
 
@@ -389,10 +408,16 @@ describe("AL-2675 WP2a sweep: every moved handler family asks for its gate", () 
 
   it.each(FAMILIES)(
     "%s: admitted past the gate under a membership that holds it",
-    async (_family, _gate, call, _without, holder) => {
+    async (family, _gate, call, _without, holder, expectedStatus) => {
       h.auth.mockResolvedValue(holder);
       const response = await call();
-      expect([401, 403]).not.toContain(response.status);
+      expect(
+        h.touched,
+        `admitted ${family} must reach its data layer`,
+      ).toContainEqual(expect.stringMatching(/^query /));
+      expect(response.status, `admitted ${family} response`).toBe(
+        expectedStatus,
+      );
     },
   );
 });

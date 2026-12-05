@@ -1,3 +1,5 @@
+import { resolveSharedFundDisplayName } from "../contribution-shared/row-contract";
+
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 
 const UUID_PATTERN =
@@ -39,6 +41,111 @@ export async function loadWorkerPublicNames(
           : null,
       );
     }
+  }
+  return names;
+}
+
+const HIDDEN_WORKER_LEVELS = new Set(["restricted", "high_risk"]);
+
+export const HIDDEN_WORKER_FUND_NAME = "Project";
+
+export interface ReceiptFundRow {
+  id: string;
+  name: string | null;
+  systemPurpose: string | null;
+  missionaryId: string | null;
+}
+
+async function rowsOf(
+  query: PromiseLike<{
+    data: unknown;
+    error: { message?: string } | null;
+  }>,
+  fallback: string,
+): Promise<Array<Record<string, unknown>>> {
+  const { data, error } = await query;
+  if (error) {
+    throw new Error(error.message || fallback);
+  }
+  return Array.isArray(data) ? (data as Array<Record<string, unknown>>) : [];
+}
+
+export async function loadFundPublicNames(
+  supabaseAdmin: AdminSupabaseClient,
+  tenantId: string,
+  funds: ReadonlyArray<ReceiptFundRow>,
+  workerNames: ReadonlyMap<string, string | null>,
+): Promise<ReadonlyMap<string, string>> {
+  const ownerIds = [
+    ...new Set(
+      funds.flatMap((fund) =>
+        fund.missionaryId && UUID_PATTERN.test(fund.missionaryId)
+          ? [fund.missionaryId]
+          : [],
+      ),
+    ),
+  ];
+  const owners =
+    ownerIds.length > 0
+      ? await rowsOf(
+          supabaseAdmin
+            .from("missionaries")
+            .select("id, party_id")
+            .eq("tenant_id", tenantId)
+            .in("id", ownerIds),
+          "Failed to load the workers whose funds a receipt names.",
+        )
+      : [];
+  const partyOf = new Map(
+    owners.flatMap((row) =>
+      typeof row.id === "string" && typeof row.party_id === "string"
+        ? [[row.id, row.party_id] as const]
+        : [],
+    ),
+  );
+  const partyIds = [...new Set(partyOf.values())];
+  const parties =
+    partyIds.length > 0
+      ? await rowsOf(
+          supabaseAdmin
+            .from("parties")
+            .select("id, security_level, do_not_publish")
+            .eq("tenant_id", tenantId)
+            .in("id", partyIds),
+          "Failed to load the safety levels of the workers whose funds a receipt names.",
+        )
+      : [];
+  const partyById = new Map(
+    parties.flatMap((row) =>
+      typeof row.id === "string" ? [[row.id, row] as const] : [],
+    ),
+  );
+
+  const names = new Map<string, string>();
+  for (const fund of funds) {
+    const shown = resolveSharedFundDisplayName({
+      name: fund.name,
+      system_purpose: fund.systemPurpose,
+    });
+    if (!fund.missionaryId) {
+      names.set(fund.id, shown);
+      continue;
+    }
+    const partyId = partyOf.get(fund.missionaryId);
+    const party = partyId ? partyById.get(partyId) : undefined;
+    if (
+      party &&
+      typeof party.security_level === "string" &&
+      !HIDDEN_WORKER_LEVELS.has(party.security_level)
+    ) {
+      names.set(fund.id, shown);
+      continue;
+    }
+    const published =
+      party && party.do_not_publish === false
+        ? workerNames.get(fund.missionaryId)?.trim()
+        : undefined;
+    names.set(fund.id, published || HIDDEN_WORKER_FUND_NAME);
   }
   return names;
 }

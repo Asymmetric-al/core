@@ -6,6 +6,7 @@ import {
 import {
   admitExemptRequest,
   admitFromFront,
+  carriesFrontStamp,
   asStampedRequest,
   frontNotFound,
   frontRefusal,
@@ -20,13 +21,12 @@ import {
   admitOperationsSignIn,
   admitOperatorArea,
 } from "@asym/auth/operator-area";
-import { resolveUserRoleFromDatabase } from "@asym/auth/resolve-user-role";
-import { refusesAddressOnName } from "@asym/auth/tenant-address";
 import {
-  lookUpVerifiedName,
-  refuseInactiveCustomHost,
-  verifiedNameUnavailable,
-} from "@asym/auth/verified-name";
+  isCoreFrontOrigin,
+  isOrganizationNameRequest,
+  organizationNameRefusal,
+} from "@asym/auth/organization-name";
+import { resolveUserRoleFromDatabase } from "@asym/auth/resolve-user-role";
 import {
   APP_BASE_PATHS,
   isServeUnderPathsEnabled,
@@ -73,6 +73,22 @@ const authProxy = createAuthMiddleware({
 });
 
 export async function proxy(request: NextRequest) {
+  if (
+    isOrganizationNameRequest(request, process.env) &&
+    !(isServeUnderPathsEnabled() && carriesFrontStamp(request)) &&
+    !(
+      isServeUnderPathsEnabled() &&
+      (STAFF_EXEMPT_PATHS as readonly string[]).includes(
+        request.nextUrl.pathname,
+      )
+    ) &&
+    !(
+      !isServeUnderPathsEnabled() &&
+      request.nextUrl.pathname === DOMAIN_PROBE_PATH
+    )
+  ) {
+    return organizationNameRefusal();
+  }
   const operatorArea = await admitOperatorArea(request, process.env);
   if (operatorArea) return operatorArea;
   if (!isServeUnderPathsEnabled()) {
@@ -88,8 +104,6 @@ export async function proxy(request: NextRequest) {
         },
       });
     }
-    const inactive = await refuseInactiveCustomHost(request, process.env);
-    if (inactive) return inactive;
     return authProxy(withoutFrontHeaders(request));
   }
   const operationsSignIn = await admitOperationsSignIn(request, process.env);
@@ -118,23 +132,13 @@ export async function proxy(request: NextRequest) {
   if (admission.kind === "exempt") {
     return admitExemptRequest(request, admission.pathname, "staff");
   }
-  const name = await lookUpVerifiedName(
-    new URL(admission.origin).host,
-    "staff",
-  );
-  if (name.kind === "refused") return frontNotFound();
-  if (name.kind === "unavailable") return verifiedNameUnavailable();
-  if (refusesAddressOnName(request.nextUrl.pathname, "staff")) {
-    return frontNotFound();
+  if (!isCoreFrontOrigin(admission.origin, process.env)) {
+    return organizationNameRefusal();
   }
   const response =
     answerAdmittedRedirect(request, legacyRedirects) ??
     (await authProxy(
       asStampedRequest(request, admission.origin, admission.visitor),
-      {
-        nameTenantId: name.tenantId,
-        nameGeneration: name.generation,
-      },
     ));
   return rebaseLocation(response, request.nextUrl.origin, admission.origin);
 }

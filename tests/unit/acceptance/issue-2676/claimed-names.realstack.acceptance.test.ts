@@ -437,7 +437,7 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
     }));
 
   it.each(SITE_TABLES)(
-    "gives no client direct access to %s (AL-2671 N4 2a: service_role reads site_domains' generation and tenant_id alone, the protected-link issuance's anchor; base: nothing)",
+    "gives no client direct access to %s (AL-2671 N4 2a: service_role reads site_domains' generation and tenant_id alone, the protected-link issuance's anchor; AL-2671 N5 part 2: service_role reads sites' id and tenant_id alone, the anchor of a mailed link asked for from an entry Site; base: nothing)",
     async (table) => {
       const granted = await db.query(
         `select role_name, privilege from unnest(array['anon','authenticated','service_role']) role_name
@@ -446,21 +446,26 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
            or case when privilege in ('SELECT','INSERT','UPDATE','REFERENCES') then has_any_column_privilege(role_name,$1,privilege) else false end`,
         [`public.${table}`],
       );
+      const readable: Record<string, string[]> = {
+        site_domains: ["generation", "tenant_id"],
+        sites: ["id", "tenant_id"],
+      };
       expect(granted.rows).toEqual(
-        table === "site_domains"
+        readable[table]
           ? [{ role_name: "service_role", privilege: "SELECT" }]
           : [],
       );
-      if (table === "site_domains")
+      if (readable[table])
         expect(
           (
             await db.query(
               `select array_agg(a.attname::text order by a.attname) as columns from pg_attribute a
-              where a.attrelid = 'public.site_domains'::regclass and a.attnum > 0 and not a.attisdropped
-                and has_column_privilege('service_role', 'public.site_domains', a.attname, 'SELECT')`,
+              where a.attrelid = $1::regclass and a.attnum > 0 and not a.attisdropped
+                and has_column_privilege('service_role', $1::regclass, a.attname, 'SELECT')`,
+              [`public.${table}`],
             )
           ).rows[0].columns,
-        ).toEqual(["generation", "tenant_id"]);
+        ).toEqual(readable[table]);
       expect(
         (
           await db.query(

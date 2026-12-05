@@ -8,7 +8,7 @@ import {
 describe("giving receipts", () => {
   it("renders deterministic donation receipt content and idempotency key", () => {
     const receipt = buildDonationReceiptEmail({
-      amount: 2500,
+      amount: 2551,
       currency: "usd",
       donationId: "donation-1",
       donorName: "Ada <Lovelace>",
@@ -20,7 +20,10 @@ describe("giving receipts", () => {
     expect(receipt.idempotencyKey).toBe(
       "donation-receipt/tenant-1/donation-1/staged-gift-1",
     );
-    expect(receipt.subject).toContain("$25.00");
+    expect(
+      receipt.subject,
+      "the donation receipt must preserve fractional dollars",
+    ).toContain("$25.51");
     expect(receipt.text).toContain("Ada <Lovelace>");
     expect(receipt.html).toContain("Ada &lt;Lovelace&gt;");
     expect(receipt.html).toContain("Donation ID");

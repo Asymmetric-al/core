@@ -195,7 +195,7 @@ Fix:
 
 Symptom: a cache-hit `bun run typecheck` or build is immediately followed by errors that look like
 code defects, such as `TS6059: File '.../packages/lib/responsive.ts' is not under 'rootDir'
-'.../packages/ui'` or `TS2307: Cannot find module '@asym/mock-data'` in `apps/donor`, and
+'.../packages/ui'` or `TS2307: Cannot find module` for an `@asym/*` workspace package in an app, and
 `ls -la packages/ui/node_modules/@asym/` shows `lib`, `auth`, and `database` as real directories
 (holding only `dist/*.tsbuildinfo`) instead of symlinks into `packages/*`.
 

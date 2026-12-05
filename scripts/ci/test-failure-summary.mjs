@@ -4,14 +4,17 @@ export function shellArgument(value) {
   return "'" + value.replaceAll("'", "'\\''") + "'";
 }
 
+export function escapeSummaryText(value) {
+  return value
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;");
+}
+
 export function appendTestFailures(entries) {
   const file = process.env.GITHUB_STEP_SUMMARY;
   if (!file || entries.length === 0) return;
-  const escape = (value) =>
-    value
-      .replaceAll("&", "&amp;")
-      .replaceAll("<", "&lt;")
-      .replaceAll(">", "&gt;");
+  const escape = escapeSummaryText;
   const lines = [
     "### Failed tests",
     "",

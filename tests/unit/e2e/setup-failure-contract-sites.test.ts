@@ -1,0 +1,235 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import type * as CmsHelpers from "../../e2e/cms-skip-if-no-payload";
+import type { Page } from "@playwright/test";
+
+const pw = vi.hoisted(() => {
+  class Skipped extends Error {}
+  type Body = (fixtures: { page: unknown }) => Promise<void>;
+  const cases = new Map<string, Body>();
+  const skip = vi.fn((condition?: unknown, description?: string) => {
+    if (condition) throw new Skipped(String(description));
+  });
+  const test = Object.assign(
+    (title: string, body: Body) => {
+      cases.set(title, body);
+    },
+    {
+      describe: (_title: string, body: () => void) => body(),
+      skip,
+    },
+  );
+  const expect = () => {
+    throw new Error("the setup branch reached a product assertion");
+  };
+  return { Skipped, cases, skip, test, expect };
+});
+
+vi.mock("@playwright/test", () => ({ test: pw.test, expect: pw.expect }));
+
+const CMS_FLAG = "ASYM_E2E_REQUIRE_CMS_FIXTURES";
+const REQUIRED = /^Required E2E setup unavailable: /;
+const PAYLOAD_DOWN_REASON = /^Payload cannot reach Postgres\./;
+const PROOF_USER_REASON = /^Payload CMS proof user is not available/;
+
+function caseTitled(pattern: RegExp) {
+  const titles = [...pw.cases.keys()].filter((title) => pattern.test(title));
+  expect(titles, String(pattern)).toHaveLength(1);
+  return pw.cases.get(titles[0]!)!;
+}
+
+function locator(visible: boolean) {
+  return {
+    waitFor: async () => {
+      if (!visible) throw new Error("locator.waitFor: Timeout");
+    },
+    isVisible: async () => visible,
+  };
+}
+
+function webStudioPage(state: {
+  shell: boolean;
+  login: boolean;
+  body: string;
+}) {
+  const shell = locator(state.shell);
+  const failure = locator(false);
+  const login = locator(state.login);
+  return {
+    getByTestId: () => shell,
+    getByText: (pattern: RegExp) =>
+      /Postgres/.test(pattern.source) ? failure : login,
+    content: async () => `<html><body>${state.body}</body></html>`,
+    locator: () => ({ innerText: async () => state.body }),
+    on: vi.fn(),
+  } as unknown as Page;
+}
+
+async function outcome(run: () => Promise<unknown>) {
+  try {
+    await run();
+    return { kind: "passed" as const, message: "" };
+  } catch (error) {
+    return {
+      kind: error instanceof pw.Skipped ? ("skipped" as const) : "failed",
+      message: (error as Error).message,
+    };
+  }
+}
+
+beforeEach(() => {
+  pw.skip.mockClear();
+  vi.stubEnv("CI", "");
+  vi.stubEnv(CMS_FLAG, "");
+});
+
+afterEach(() => vi.unstubAllEnvs());
+
+describe("CMS helpers: Payload setup failures fail only under the CMS fixture flag", () => {
+  const unreachable = () =>
+    webStudioPage({
+      shell: false,
+      login: false,
+      body: "Error: cannot connect to Postgres",
+    });
+  const loginScreen = () =>
+    webStudioPage({ shell: false, login: true, body: "Site Studio CMS" });
+
+  it.each([
+    [
+      "a rendered database failure",
+      (helpers: typeof CmsHelpers) =>
+        helpers.skipIfPayloadDatabaseUnreachable(unreachable()),
+      PAYLOAD_DOWN_REASON,
+    ],
+    [
+      "a database failure seen on the console",
+      (helpers: typeof CmsHelpers) =>
+        helpers.waitForWebStudioShellOrSkip(
+          webStudioPage({ shell: false, login: false, body: "" }),
+          () => true,
+        ),
+      PAYLOAD_DOWN_REASON,
+    ],
+    [
+      "the Payload login screen in place of the Web Studio shell",
+      (helpers: typeof CmsHelpers) =>
+        helpers.waitForWebStudioShellOrSkip(loginScreen(), () => false),
+      PROOF_USER_REASON,
+    ],
+  ])("%s", async (_label, run, reason) => {
+    const helpers = await import("../../e2e/cms-skip-if-no-payload");
+
+    vi.stubEnv("CI", "1");
+    const optional = await outcome(() => run(helpers));
+    expect(optional, "CI without the CMS flag").toEqual({
+      kind: "skipped",
+      message: expect.stringMatching(reason),
+    });
+
+    pw.skip.mockClear();
+    vi.stubEnv(CMS_FLAG, "1");
+    const promised = await outcome(() => run(helpers));
+    expect(promised.kind, promised.message).toBe("failed");
+    expect(promised.message).toMatch(REQUIRED);
+    expect(promised.message).toMatch(
+      new RegExp(`^Required E2E setup unavailable: ${reason.source.slice(1)}`),
+    );
+    expect(promised.message).toContain(CMS_FLAG);
+    expect(pw.skip).not.toHaveBeenCalled();
+  });
+
+  it("a healthy Web Studio shell neither skips nor fails under the flag", async () => {
+    const helpers = await import("../../e2e/cms-skip-if-no-payload");
+    vi.stubEnv(CMS_FLAG, "1");
+
+    const healthy = await outcome(() =>
+      helpers.waitForWebStudioShellOrSkip(
+        webStudioPage({ shell: true, login: false, body: "Pages" }),
+        () => false,
+      ),
+    );
+
+    expect(healthy).toEqual({ kind: "passed", message: "" });
+    expect(pw.skip).not.toHaveBeenCalled();
+  });
+});
+
+describe("CMS tenant isolation: a 5xx on the missing-page route", () => {
+  const serverError = () =>
+    ({
+      goto: vi.fn(async () => ({ status: () => 503 })),
+      content: async () => "<html><body></body></html>",
+      locator: () => ({ innerText: async () => "" }),
+    }) as unknown as Page;
+
+  it("skips without the CMS flag, even under CI, and fails with the flag before any isolation assertion", async () => {
+    await import("../../e2e/cms-tenant-isolation.spec");
+    const isolation = caseTitled(/unknown tenant page paths/);
+
+    vi.stubEnv("CI", "1");
+    const optional = await outcome(() => isolation({ page: serverError() }));
+    expect(optional).toEqual({
+      kind: "skipped",
+      message: expect.stringMatching(
+        /^Payload public CMS route is unavailable in this environment/,
+      ),
+    });
+
+    pw.skip.mockClear();
+    vi.stubEnv(CMS_FLAG, "1");
+    const promised = await outcome(() => isolation({ page: serverError() }));
+    expect(promised.kind, promised.message).toBe("failed");
+    expect(promised.message).toMatch(
+      /^Required E2E setup unavailable: Payload public CMS route is unavailable/,
+    );
+    expect(promised.message).toContain(CMS_FLAG);
+    expect(pw.skip).not.toHaveBeenCalled();
+  });
+});
+
+describe("donate: a failed donor demo session before the giving-off checkout", () => {
+  const sessionRefused = () => {
+    const goto = vi.fn();
+    const page = {
+      request: {
+        post: async () => ({
+          ok: () => false,
+          status: () => 503,
+          url: () => "http://127.0.0.1:3005/api/auth/demo-account",
+          json: async () => ({}),
+        }),
+      },
+      on: vi.fn(),
+      waitForResponse: vi.fn(),
+      goto,
+    } as unknown as Page;
+    return { page, goto };
+  };
+
+  it("fails under CI and skips locally, in both cases before the checkout loads", async () => {
+    await import("../../e2e/donate.spec");
+    const givingOff = caseTitled(/with giving off/);
+
+    const local = sessionRefused();
+    const optional = await outcome(() => givingOff({ page: local.page }));
+    expect(optional).toEqual({
+      kind: "skipped",
+      message:
+        "Donor demo session unavailable: POST /api/auth/demo-account returned 503.",
+    });
+    expect(local.goto).not.toHaveBeenCalled();
+
+    pw.skip.mockClear();
+    vi.stubEnv("CI", "1");
+    const ci = sessionRefused();
+    const promised = await outcome(() => givingOff({ page: ci.page }));
+    expect(promised.kind, promised.message).toBe("failed");
+    expect(promised.message).toMatch(
+      /^Required E2E setup unavailable: Donor demo session unavailable: POST \/api\/auth\/demo-account returned 503\./,
+    );
+    expect(promised.message).toContain("This run sets CI");
+    expect(ci.goto).not.toHaveBeenCalled();
+    expect(pw.skip).not.toHaveBeenCalled();
+  });
+});

@@ -3,10 +3,10 @@
  * Repair broken per-workspace `node_modules` links to workspace packages.
  *
  * On Windows worktrees, Bun's isolated linker intermittently materializes a
- * workspace dependency (for example `apps/admin/node_modules/@asym/mock-data`)
+ * workspace dependency (for example `apps/admin/node_modules/@asym/<package>`)
  * as a real directory containing only `dist/tsconfig.tsbuildinfo` instead of a
  * junction to the workspace package. Module resolution then finds a directory
- * without `package.json` and fails (`Cannot find module '@asym/mock-data'`).
+ * without `package.json` and fails (`Cannot find module '@asym/<package>'`).
  *
  * This script replaces any such hollow directory (or dangling link) with a
  * junction/symlink to the real workspace package. Healthy links and Bun's

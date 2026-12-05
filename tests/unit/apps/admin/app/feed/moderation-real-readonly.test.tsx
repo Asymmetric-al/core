@@ -1,6 +1,4 @@
 // @vitest-environment jsdom
-import { QueryProvider } from "../../../../../../packages/database/providers/query-provider";
-import { getQueryClient } from "../../../../../../packages/database/providers/query-client";
 import {
   act,
   cleanup,
@@ -8,10 +6,13 @@ import {
   screen,
   waitFor,
   fireEvent,
+  within,
 } from "@testing-library/react";
 import { checkPattern } from "@ui-sdk/core/testing";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import Moderation from "../../../../../../apps/admin/app/(app)/feed/content-moderation-page-client";
+
+import { getQueryClient } from "../../../../../../packages/database/providers/query-client";
+import { QueryProvider } from "../../../../../../packages/database/providers/query-provider";
 const identity = vi.hoisted(() => ({
   tenant: { id: "tenant-a" },
   user: { id: "user-a" },
@@ -23,6 +24,9 @@ vi.mock("@asym/lib/mission-control/context", () => ({ useMC: () => identity }));
 vi.mock("@asym/lib/hooks/use-locale-format", () => ({
   useLocaleFormat: () => ({ formatDateTime }),
 }));
+const { default: Moderation } =
+  await import("../../../../../../apps/admin/app/(app)/feed/content-moderation-page-client");
+
 afterEach(() => {
   cleanup();
   getQueryClient().clear();
@@ -124,6 +128,15 @@ it("shows the review queue (AL-2680) and comments with capped-list disclosures, 
   ).toBe("true");
   expect(screen.getByText("Real comment")).toBeTruthy();
   expect(screen.getByText("Updates wait for review")).toBeTruthy();
+  const postsMetric = within(
+    screen.getByRole("region", { name: "Moderation summary" }),
+  )
+    .getByText("Posts")
+    .closest<HTMLElement>('[data-slot="metric-card"]');
+  expect(
+    postsMetric && within(postsMetric).queryByText("200"),
+    "The Posts metric must show the feed's organization-wide total of 200",
+  ).toBeTruthy();
   expect(screen.getByText("Showing the latest 1 of 150 updates.")).toBeTruthy();
   expect(screen.getByText("Showing the latest 1 of 50 comments.")).toBeTruthy();
   expect(

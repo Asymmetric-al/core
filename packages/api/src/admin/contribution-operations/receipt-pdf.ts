@@ -105,7 +105,7 @@ export function buildUpdatedReceiptHtml(content: ReceiptSnapshotContentV1): {
   </head>
   <body>
     <h1>Updated receipt</h1>
-    <p class="subtitle">This receipt replaces the receipt previously sent for this gift.</p>
+    <p class="subtitle">This receipt replaces any earlier receipt for this gift.</p>
     <dl>
       <dt>Donor</dt>
       <dd>${escapeHtml(content.donorName)}</dd>

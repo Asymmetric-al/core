@@ -27,6 +27,86 @@ function getCommandParts(args = process.argv.slice(2)) {
   return args;
 }
 
+const STOPPABLE_APPS = new Set(["donor", "admin", "missionary"]);
+
+export function getWrapperOptions(args = process.argv.slice(2)) {
+  const separatorIndex = args.indexOf("--");
+  const options = { stopApps: [], memoryReport: false };
+  if (separatorIndex < 0) {
+    return options;
+  }
+  for (const option of args.slice(0, separatorIndex)) {
+    if (option === "--memory-report") {
+      options.memoryReport = true;
+    } else if (option.startsWith("--stop-e2e-apps=")) {
+      for (const app of option.slice("--stop-e2e-apps=".length).split(",")) {
+        if (!STOPPABLE_APPS.has(app)) {
+          throw new Error(`Unknown app "${app}" in ${option}`);
+        }
+        options.stopApps.push(app);
+      }
+    } else {
+      throw new Error(`Unknown option "${option}" before "--"`);
+    }
+  }
+  return options;
+}
+
+export function stopE2eApps(
+  apps,
+  { env = process.env, repoRoot = process.cwd(), log = console.log } = {},
+) {
+  if (apps.length === 0) {
+    return;
+  }
+  if (!env.RUNNER_TEMP) {
+    log(
+      `==> RUNNER_TEMP is not set, so this is not a CI job: no dev server is stopped (${apps.join(", ")})`,
+    );
+    return;
+  }
+  for (const app of apps) {
+    if (!existsSync(path.join(env.RUNNER_TEMP, `${app}-dev.pid`))) {
+      log(`==> No ${app} dev server of this job is running`);
+      continue;
+    }
+    const result = spawnSync(
+      "bash",
+      [
+        path.join(repoRoot, "scripts", "github", "e2e-dev-server.sh"),
+        app,
+        "stop",
+      ],
+      { stdio: "inherit", env },
+    );
+    if (result.status !== 0) {
+      throw new Error(`Could not stop the ${app} dev server`);
+    }
+    log(`==> Stopped the ${app} dev server; its log is kept`);
+  }
+}
+
+export function applyStoppedAppsEnv(env, apps) {
+  if (apps.includes("donor")) {
+    env.PLAYWRIGHT_INCLUDE_DONOR = "0";
+  }
+  return env;
+}
+
+export function printMemoryReport(label, { log = console.log } = {}) {
+  log(`==> Memory ${label}`);
+  if (process.platform !== "linux") {
+    log(`(not measured on ${process.platform})`);
+    return;
+  }
+  spawnSync("free", ["-h"], { stdio: "inherit" });
+  spawnSync(
+    "sh",
+    ["-c", "ps -eo pid,rss,args --sort=-rss --cols 200 | head -n 6"],
+    { stdio: "inherit" },
+  );
+}
+
 export function parseEnvFile(content) {
   const parsed = {};
 
@@ -163,17 +243,33 @@ const isDirectExecution =
 if (isDirectExecution) {
   if (commandParts.length === 0) {
     console.error(
-      "Usage: node scripts/run-with-ci-env.mjs -- <command> [args...]",
+      "Usage: node scripts/run-with-ci-env.mjs [--stop-e2e-apps=<app,...>] [--memory-report] -- <command> [args...]",
     );
     process.exit(1);
+  }
+
+  let options;
+  try {
+    options = getWrapperOptions();
+    stopE2eApps(options.stopApps);
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : String(error));
+    process.exit(1);
+  }
+  if (options.memoryReport) {
+    printMemoryReport("before the command");
   }
 
   const [command, ...commandArgs] = commandParts;
   const spawnCommand = getSpawnCommand(command, commandArgs);
   const result = spawnSync(spawnCommand.command, spawnCommand.args, {
     stdio: "inherit",
-    env: getEnv(commandParts),
+    env: applyStoppedAppsEnv(getEnv(commandParts), options.stopApps),
   });
+
+  if (options.memoryReport) {
+    printMemoryReport("after the command");
+  }
 
   if (result.error) {
     console.error(

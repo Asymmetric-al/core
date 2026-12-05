@@ -1,7 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { memberRow } from "../../../../fixtures/fake-service-client";
-
 import {
   buildApprovalEmailContent,
   deliverApprovalEmailNotifications,
@@ -15,11 +13,23 @@ import {
   resolveApprovalNotificationSettings,
   resolveApproverNotificationPreference,
 } from "../../../../../packages/api/src/admin/contribution-operations/approval-notifications";
+import { memberRow } from "../../../../fixtures/fake-service-client";
+import { mailRpc } from "../email/mail-gateway-emulation";
 
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 
 const TENANT_ID = "tenant-1";
 const REQUEST_ID = "request-1";
+
+const allowedConsent = {
+  allowed: true,
+  reason: null,
+  suppression_type: null,
+  flags: { donor_found: false, do_not_contact: false, do_not_email: false },
+  suppressions: [],
+  message_type: "transactional" as const,
+  rule_version: "test",
+};
 
 interface StubState {
   request: Record<string, unknown>;
@@ -40,6 +50,7 @@ interface StubState {
   taskLinks: Array<Record<string, unknown>>;
   taskEvents: Array<Record<string, unknown>>;
   auditEvents: Array<Record<string, unknown>>;
+  mailLogs: Array<Record<string, unknown>>;
 }
 
 function pendingRequest(
@@ -92,6 +103,7 @@ function stubState(): StubState {
     taskLinks: [],
     taskEvents: [],
     auditEvents: [],
+    mailLogs: [],
   };
 }
 
@@ -454,6 +466,13 @@ function createStub(state: StubState): AdminSupabaseClient {
       return new QueryBuilder(table, state);
     },
     rpc(name: string, params: Record<string, unknown>) {
+      if (name.startsWith("mail_delivery_")) {
+        return mailRpc(
+          { logs: state.mailLogs, gift: () => undefined },
+          name,
+          params,
+        );
+      }
       // AL-2675 (WP2a sweep; NR-68): approvers and email recipients are
       // members of the tenant, read through tenant_member_profiles. The
       // stub's approvers are live tenant administrators there, the holders of
@@ -1300,6 +1319,7 @@ describe("approval notification email delivery (#262)", () => {
       dependencies: {
         sendEmail,
         resolveSendingSettings: vi.fn().mockResolvedValue(emailSendingSettings),
+        evaluateConsent: vi.fn().mockResolvedValue(allowedConsent),
       },
     });
 
@@ -1315,6 +1335,58 @@ describe("approval notification email delivery (#262)", () => {
     expect(options.idempotencyKey).toBe(
       `approval-notification/${TENANT_ID}/correction-request/${REQUEST_ID}/approval_requested/email/approver-1`,
     );
+    expect(options.tags).toEqual([{ name: "asym_record", value: "1" }]);
+    expect(options.customArgs).toBeUndefined();
+    expect(state.mailLogs).toHaveLength(1);
+    expect(state.mailLogs[0]).toMatchObject({
+      status: "sent",
+      purpose: "approval_notice",
+      source_kind: "correction_request",
+      source_id: REQUEST_ID,
+      staged_gift_id: null,
+      recipient_kind: "profile",
+      recipient_id: "approver-1",
+      idempotency_key: options.idempotencyKey,
+    });
+    expect(JSON.stringify(state.mailLogs[0])).not.toContain("@");
+  });
+
+  it("AL-2681 P3: an approver whose address is suppressed gets no call; the record reads suppressed and the workflow goes on", async () => {
+    const state = emailEnabledState();
+    const sendEmail = vi.fn();
+    const evaluateConsent = vi.fn().mockResolvedValue({
+      ...allowedConsent,
+      allowed: false,
+      reason: "suppressed",
+      suppression_type: "bounce",
+      suppressions: [{ id: "suppression-1", type: "bounce" }],
+    });
+
+    const result = await ensureCorrectionApprovalWorkflow({
+      supabaseAdmin: createStub(state),
+      tenantId: TENANT_ID,
+      requestId: REQUEST_ID,
+      dependencies: {
+        sendEmail,
+        resolveSendingSettings: vi.fn().mockResolvedValue(emailSendingSettings),
+        evaluateConsent,
+      },
+    });
+
+    expect(result.notificationsCreated).toBeGreaterThan(0);
+    expect(sendEmail).not.toHaveBeenCalled();
+    expect(evaluateConsent).toHaveBeenCalledWith({
+      tenantId: TENANT_ID,
+      email: "approver-one@example.test",
+      donorId: null,
+    });
+    expect(state.mailLogs).toHaveLength(1);
+    expect(state.mailLogs[0]).toMatchObject({
+      status: "suppressed",
+      purpose: "approval_notice",
+      recipient_kind: "profile",
+      recipient_id: "approver-1",
+    });
   });
 
   it("does not resend approval emails on a pure workflow replay", async () => {
@@ -1325,6 +1397,7 @@ describe("approval notification email delivery (#262)", () => {
     const dependencies = {
       sendEmail,
       resolveSendingSettings: vi.fn().mockResolvedValue(emailSendingSettings),
+      evaluateConsent: vi.fn().mockResolvedValue(allowedConsent),
     };
 
     await ensureCorrectionApprovalWorkflow({
@@ -1354,6 +1427,7 @@ describe("approval notification email delivery (#262)", () => {
       dependencies: {
         sendEmail,
         resolveSendingSettings: vi.fn().mockResolvedValue(emailSendingSettings),
+        evaluateConsent: vi.fn().mockResolvedValue(allowedConsent),
       },
     });
 
@@ -1419,6 +1493,7 @@ describe("approval notification email delivery (#262)", () => {
       dependencies: {
         sendEmail,
         resolveSendingSettings: vi.fn().mockResolvedValue(emailSendingSettings),
+        evaluateConsent: vi.fn().mockResolvedValue(allowedConsent),
       },
     });
 
@@ -1473,6 +1548,7 @@ describe("approval notification email delivery (#262)", () => {
       dependencies: {
         sendEmail,
         resolveSendingSettings: vi.fn().mockResolvedValue(emailSendingSettings),
+        evaluateConsent: vi.fn().mockResolvedValue(allowedConsent),
       },
     });
 
@@ -1535,6 +1611,7 @@ describe("approval notification email delivery (#262)", () => {
       dependencies: {
         sendEmail,
         resolveSendingSettings: vi.fn().mockResolvedValue(emailSendingSettings),
+        evaluateConsent: vi.fn().mockResolvedValue(allowedConsent),
       },
     });
 
@@ -1562,6 +1639,7 @@ describe("approval notification email delivery (#262)", () => {
       dependencies: {
         sendEmail,
         resolveSendingSettings: vi.fn().mockResolvedValue(emailSendingSettings),
+        evaluateConsent: vi.fn().mockResolvedValue(allowedConsent),
       },
     });
 
@@ -1603,6 +1681,7 @@ describe("approval notification email delivery (#262)", () => {
       dependencies: {
         sendEmail,
         resolveSendingSettings: vi.fn().mockResolvedValue(emailSendingSettings),
+        evaluateConsent: vi.fn().mockResolvedValue(allowedConsent),
       },
     });
 

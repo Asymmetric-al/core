@@ -297,6 +297,21 @@ describe("AL-2671 N4 2a: recovery at the doorway's landing step (ruling D4: the 
     );
   });
 
+  it("with the switch off, a staff member's completed recovery lands on Mission Control's own home, never the donor portal's (AL-2671)", async () => {
+    vi.stubEnv("CORE_SERVE_UNDER_PATHS", "");
+    vi.stubEnv("CORE_APP_BASE_PATH", "");
+    provider();
+    const landing = newLandingId();
+    h.open.mockResolvedValue(sealedFor(landing));
+    h.redeem.mockResolvedValue(session());
+    const response = await recoveryProducer.act(
+      context(landing),
+      form("a long new phrase"),
+    );
+    expect(response.status).toBe(303);
+    expect(response.headers.get("location")).toBe("/");
+  });
+
   it("marks the shared origin's session change when the landing step signs the person in, so an earlier session's clipboard is cleared (N4 2b)", async () => {
     provider();
     const landing = newLandingId();

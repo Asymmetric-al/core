@@ -180,7 +180,7 @@ async function acceptExisting(
       console.error("[auth] invitation_epoch_not_advanced");
     }
   }
-  return doorwayRedirect(defaultHome(), [
+  return doorwayRedirect(defaultHome(context.surface), [
     clearLanding(context.path),
     sharedOriginChanged(),
   ]);

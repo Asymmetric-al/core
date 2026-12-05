@@ -103,8 +103,42 @@ async function expectRefusedByTheDonorProxy(
   await expect(page.locator("#__next_error__")).toHaveCount(0);
 }
 
-test.describe("the sample addresses answer not found", () => {
-  for (const address of SAMPLE_ADDRESSES) {
+test("Core's donor root sends a signed-out visitor to sign-in", async ({
+  page,
+}) => {
+  const response = await page.goto("/");
+  expect(response).not.toBeNull();
+  const redirect = response!.request().redirectedFrom();
+  expect(redirect).not.toBeNull();
+  const first = await redirect!.response();
+  expect(first?.status()).toBe(307);
+  expect(first?.headers()["location"]).toBe("/login");
+  expect(first?.headers()["cache-control"]).toBe("no-store");
+  expect(new URL(page.url()).pathname).toBe("/login");
+  await expect(page.getByRole("heading", { name: "Sign In" })).toBeVisible();
+});
+
+test("Core's donor root sends a signed-in donor to the dashboard", async ({
+  page,
+}) => {
+  const session = await installDemoSessionInBrowser(page, "donor");
+  test.skip(
+    !session.ok,
+    `Donor demo session unavailable: POST /api/auth/demo-account returned ${session.status}.`,
+  );
+  const response = await page.goto("/");
+  expect(response).not.toBeNull();
+  const redirect = response!.request().redirectedFrom();
+  expect(redirect).not.toBeNull();
+  const first = await redirect!.response();
+  expect(first?.status()).toBe(307);
+  expect(first?.headers()["location"]).toBe("/donor-dashboard");
+  expect(first?.headers()["cache-control"]).toBe("no-store");
+  expect(new URL(page.url()).pathname).toBe("/donor-dashboard");
+});
+
+test.describe("the other sample addresses answer not found", () => {
+  for (const address of SAMPLE_ADDRESSES.filter((path) => path !== "/")) {
     if (REFUSED_BY_THE_DONOR_PROXY.has(address)) {
       test(`${address} answers the donor proxy's empty 404, with no redirect, no error page and no sample content`, async ({
         page,
@@ -128,9 +162,7 @@ test.describe("the sample addresses answer not found", () => {
         page.getByRole("heading", { level: 1, name: "Page not found" }),
       ).toBeVisible();
       await expect(page.locator("#__next_error__")).toHaveCount(0);
-      if (address === "/") {
-        expect(response!.status()).toBe(404);
-      } else if (response!.status() !== 404) {
+      if (response!.status() !== 404) {
         expect(response!.status()).toBe(200);
         await expect(
           page.locator('meta[name="robots"][content="noindex"]').first(),

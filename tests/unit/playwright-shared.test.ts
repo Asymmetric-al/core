@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   checkDevServerLock,
@@ -22,6 +22,7 @@ import {
   normalizeLocalBaseUrl,
   resolveSurfaceBaseUrl,
   shouldReuseExistingServer,
+  type BoneyardSurface,
 } from "../../tests/e2e/playwright-shared";
 
 type WebServerEntry = {
@@ -240,6 +241,48 @@ describe("defineBoneyardConfig", () => {
       expect(singleWebServer(config)?.env?.ASYM_E2E_AUTH_SURFACE).toBe(
         surface.app,
       );
+    }
+  });
+
+  it("attaches the outcome summary that names retry-only passes to every surface CI retries", () => {
+    const reporters = (
+      runner: Record<string, string | undefined>,
+      surface: BoneyardSurface,
+    ) => {
+      vi.stubEnv("CI", runner.CI);
+      vi.stubEnv("GITHUB_STEP_SUMMARY", runner.GITHUB_STEP_SUMMARY);
+      vi.stubEnv("VITEST_WORKER_ID", runner.VITEST_WORKER_ID);
+      return (
+        defineBoneyardConfig(surface, { CI: "1" }).reporter as [string][]
+      ).map(([name]) => path.basename(name));
+    };
+    try {
+      for (const surface of [
+        ADMIN_SURFACE,
+        DONOR_SURFACE,
+        MISSIONARY_SURFACE,
+      ]) {
+        expect(
+          reporters({ GITHUB_STEP_SUMMARY: "summary.md" }, surface),
+        ).toEqual(["list", "guarded-failure-summary.cjs"]);
+        expect(reporters({ CI: "1" }, surface)).toEqual([
+          "list",
+          "guarded-failure-summary.cjs",
+        ]);
+        expect(reporters({}, surface)).toEqual(["list"]);
+        expect(
+          reporters(
+            {
+              CI: "1",
+              GITHUB_STEP_SUMMARY: "summary.md",
+              VITEST_WORKER_ID: "1",
+            },
+            surface,
+          ),
+        ).toEqual(["list"]);
+      }
+    } finally {
+      vi.unstubAllEnvs();
     }
   });
 

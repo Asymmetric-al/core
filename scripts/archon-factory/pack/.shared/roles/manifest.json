@@ -3,7 +3,7 @@
   "note": "Adapted Claude/Archon roles for the VM 100 factory lane. Hashes are over LF-normalized bytes.",
   "sources": {
     ".codex/agents/samson.toml": "57ed06ff9187194d06d9c29eadfa509adccbc21614f09c3782587787bd7773a0",
-    ".codex/agents/ezra.toml": "b70b1e8fd6f03bc8d44f86497af15985fccf99acbdf0dbdfc1b2428aff7a6324",
+    ".codex/agents/ezra.toml": "fa42ef9267cd6995ad8c7b97c814ea9e331d5169189068beb56e779e874b96ab",
     ".codex/agents/bezalel.toml": "ea256eeabc6072b3f7858f25c9c2c927c70e07a9b8f1b0e67758087bd305b89e",
     ".codex/agents/micaiah.toml": "8207dfa26757b086d0f4028110e4d368bed1d194b75b07283d6d9ed6ee22b568",
     ".codex/agents/luke.toml": "7fc68c3740a8c0e23de248ae5ebc55844073a7d5350932d54b014d87a12246c6",
@@ -13,7 +13,7 @@
   },
   "roles": {
     "samson": "82d95fb8bfc8ea875446e60ea2e16c06aa46752c20eb333807ecc8c7ecd46e88",
-    "ezra": "e7d25702ecb37be00749b125e210cbdaaf5ca23e2c1c58a0c0ff8664a06dd250",
+    "ezra": "6a21225ea551b657619ed0f8d96c546056b40f1a0bf36cc488d8e0accddf5dd6",
     "bezalel": "b9d2cfee8171ac4dea0ef684a794a9d239d61465acaeb6536aaf0ce2d67b2477",
     "micaiah": "2d0d63fd15ac3dc36e4abb22198b2532fd53bb104b9f3f0c72d02dd1806e4191",
     "luke": "a5a9cef91d6477a5d4cce59441f34d3abf8f1a958265b6bbe2f914673103f365",
@@ -34,11 +34,11 @@
     },
     "deliver/commands/define.md": {
       "role": "ezra",
-      "sha256": "f51c2511358c18cc088e7d9bc755a93ba373125d0037dcf5dcce36e6a64ad873"
+      "sha256": "08ef7200c6a4704bb4b1b80683a540c63c2e02a24e9a443a6adede15ed1c5a0b"
     },
     "deliver/commands/final.md": {
       "role": "ezra",
-      "sha256": "49fcee7e26e2ca0766080618cfd9ff8a6cbaecac62f9961ab078102642c581d0"
+      "sha256": "9342683c945754fe7165bb960af8bec1a2b724c380e4d57f5b7402002cff812d"
     },
     "deliver/commands/build.md": {
       "role": "bezalel",

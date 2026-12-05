@@ -1,3 +1,4 @@
+import { isCoreName } from "@asym/auth/core-names";
 import { bindSignedInDocument } from "@asym/auth/session-document";
 import {
   createAnonymousClient,
@@ -98,14 +99,18 @@ export default function CheckoutPage({ searchParams }: CheckoutPageProps) {
 async function CheckoutRequest({ searchParams }: CheckoutPageProps) {
   const [params, requestHeaders] = await Promise.all([searchParams, headers()]);
   const link = readCheckoutLink(params);
-  const facts = await hostFacts(requestHeaders.get("host")?.trim() ?? "");
+  const host = requestHeaders.get("host")?.trim() ?? "";
+  const facts = await hostFacts(host);
   const surface: CheckoutSurface = checkoutSurface({
     hostSurface: facts.surface,
     isHome: facts.isHome,
     sourceSiteId: link.sourceSiteId,
   });
+  const onCoreName = isCoreName(host);
   const email =
-    facts.isHome || surface === "donor_account" ? await signedInEmail() : null;
+    onCoreName && (facts.isHome || surface === "donor_account")
+      ? await signedInEmail()
+      : null;
   const checkout = (
     <CheckoutPageClient
       link={link}
@@ -113,6 +118,7 @@ async function CheckoutRequest({ searchParams }: CheckoutPageProps) {
       isHome={facts.isHome}
       homeHost={facts.homeHost}
       siteId={facts.siteId}
+      accountLinks={onCoreName}
       turnstileSiteKey={clientEnv.NEXT_PUBLIC_TURNSTILE_SITE_KEY ?? ""}
       signedInEmail={email}
     />

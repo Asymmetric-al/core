@@ -5,8 +5,8 @@ import {
   D_B,
   donorRequest,
   E_A,
+  expectRefused,
   forwarded,
-  HOME_B,
   NAME,
   resetOnMode,
   TB,
@@ -86,6 +86,8 @@ vi.mock("@supabase/supabase-js", () => ({
   },
 }));
 
+const CORE = "localhost:25160";
+
 const donorModule = await import("../../../../apps/donor/proxy");
 
 beforeEach(() => {
@@ -109,26 +111,29 @@ describe.each([
     });
 
     it("gives the same concrete answers with or without client x-asym-name-tenant and host: home-b", async () => {
-      const withHeaders = { [NAME]: TB, host: HOME_B };
+      const withHeaders = { [NAME]: TB, host: CORE };
       const withoutHeaders = { host: "localhost:3000" };
 
       const homeWith = await donorModule.proxy(
-        donorRequest(HOME_B, "/", { headers: withHeaders }),
+        donorRequest(CORE, "/", { headers: withHeaders }),
       );
       const homeWithout = await donorModule.proxy(
         donorRequest("localhost:3000", "/", { headers: withoutHeaders }),
       );
-      expect(homeWith.status).toBe(200);
-      expect(homeWith.headers.get("x-middleware-next")).toBe("1");
-      expect(homeWithout.headers.get("x-middleware-next")).toBe("1");
-      expect(forwarded(homeWith, NAME)).toBeNull();
+      expect(homeWith.status).toBe(307);
+      expect(new URL(homeWith.headers.get("location")!).pathname).toBe(
+        "/login",
+      );
+      expect(new URL(homeWithout.headers.get("location")!).pathname).toBe(
+        "/login",
+      );
       expect(homeWith.headers.get("set-cookie")).toBe(
         homeWithout.headers.get("set-cookie"),
       );
 
       state.userId = null;
       const anonWith = await donorModule.proxy(
-        donorRequest(HOME_B, "/donor-dashboard", { headers: withHeaders }),
+        donorRequest(CORE, "/donor-dashboard", { headers: withHeaders }),
       );
       const anonWithout = await donorModule.proxy(
         donorRequest("localhost:3000", "/donor-dashboard", {
@@ -149,7 +154,7 @@ describe.each([
       state.userId = USER_E;
       state.rows = [E_A];
       const eWith = await donorModule.proxy(
-        donorRequest(HOME_B, "/donor-dashboard", { headers: withHeaders }),
+        donorRequest(CORE, "/donor-dashboard", { headers: withHeaders }),
       );
       const eWithout = await donorModule.proxy(
         donorRequest("localhost:3000", "/donor-dashboard", {
@@ -168,7 +173,7 @@ describe.each([
       state.userId = USER_D;
       state.rows = [D_A, D_B];
       const dWith = await donorModule.proxy(
-        donorRequest(HOME_B, "/donor-dashboard", { headers: withHeaders }),
+        donorRequest(CORE, "/donor-dashboard", { headers: withHeaders }),
       );
       const dWithout = await donorModule.proxy(
         donorRequest("localhost:3000", "/donor-dashboard", {
@@ -177,11 +182,15 @@ describe.each([
       );
       expect(dWith.status).toBe(307);
       expect(dWithout.status).toBe(307);
-      expect(new URL(dWith.headers.get("location")!).pathname).toBe("/");
-      expect(new URL(dWithout.headers.get("location")!).pathname).toBe("/");
+      expect(new URL(dWith.headers.get("location")!).pathname).toBe(
+        "/no-access",
+      );
+      expect(new URL(dWithout.headers.get("location")!).pathname).toBe(
+        "/no-access",
+      );
 
       const apiWith = await donorModule.proxy(
-        donorRequest(HOME_B, "/api/profile", { headers: withHeaders }),
+        donorRequest(CORE, "/api/profile", { headers: withHeaders }),
       );
       const apiWithout = await donorModule.proxy(
         donorRequest("localhost:3000", "/api/profile", {
@@ -204,7 +213,7 @@ describe.each([
       for (const path of ["/a%5clogin", "/login.segments/_tree.segment"]) {
         state.sessionReads = 0;
         const res = await donorModule.proxy(
-          donorRequest(HOME_B, path, { headers: { [NAME]: TB } }),
+          donorRequest(CORE, path, { headers: { [NAME]: TB } }),
         );
         expect(res.status, path).toBe(200);
         expect(res.headers.get("x-middleware-next"), path).toBe("1");
@@ -219,7 +228,7 @@ describe.each([
 
       state.sessionReads = 0;
       const encodedApi = await donorModule.proxy(
-        donorRequest(HOME_B, "/api/health%2F", { headers: { [NAME]: TB } }),
+        donorRequest(CORE, "/api/health%2F", { headers: { [NAME]: TB } }),
       );
       expect(encodedApi.status).toBe(200);
       expect(encodedApi.headers.get("x-middleware-next")).toBe("1");
@@ -231,23 +240,12 @@ describe.each([
       expect(state.sessionReads).toBe(0);
       expect(state.lookupClients).toBe(0);
 
-      const noHostHome = await donorModule.proxy(donorRequest(null, "/"));
-      expect(noHostHome.status).toBe(200);
-      expect(noHostHome.headers.get("x-middleware-next")).toBe("1");
-      expect(noHostHome.headers.get("x-middleware-rewrite")).toBeNull();
-      expect(noHostHome.headers.get("cache-control")).not.toBe("no-store");
-      expect(forwarded(noHostHome, "x-asym-pathname")).toBe("/");
-      expect(forwarded(noHostHome, NAME)).toBeNull();
-
-      const noHostDash = await donorModule.proxy(
-        donorRequest(null, "/donor-dashboard"),
-      );
-      expect(noHostDash.status).toBe(307);
-      expect(noHostDash.headers.get("x-middleware-rewrite")).toBeNull();
-      expect(
-        new URL(noHostDash.headers.get("location")!).pathname +
-          new URL(noHostDash.headers.get("location")!).search,
-      ).toBe("/login?next=%2Fdonor-dashboard");
+      for (const path of ["/", "/donor-dashboard"]) {
+        await expectRefused(
+          await donorModule.proxy(donorRequest(null, path)),
+          `no host ${path}`,
+        );
+      }
       expect(state.lookupClients).toBe(0);
       expect(state.lookups).toEqual([]);
     });

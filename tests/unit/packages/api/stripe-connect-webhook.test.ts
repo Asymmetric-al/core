@@ -461,6 +461,16 @@ describe("Connected-accounts webhook: thin v2 account events (W8-R3, W8-R10, R31
       "claim_provider_event",
       "record_provider_event_failure",
     ]);
+    expect(
+      db.rpcCalls.at(-1)?.args,
+      "a Stripe Connect event with an account read failure must remain retryable on redelivery",
+    ).toMatchObject({
+      p_event_id: db.stored[0]!.id,
+      p_attempt: 1,
+      p_error_code: "account_fetch_failed",
+      p_retryable: true,
+      p_retry_delay_seconds: 60,
+    });
   });
 
   it("applies a closed event even when the closed account cannot be read", async () => {
@@ -515,6 +525,17 @@ describe("Connected-accounts webhook: thin v2 account events (W8-R3, W8-R10, R31
       const res = await handler(db, provider).POST(request(rawBody, signature));
       expect(res.status).toBe(503);
       expect(db.rpcCalls.map((c) => c.fn)).toEqual(expected);
+      if (code === "XX000") {
+        expect(
+          db.rpcCalls.at(-1)?.args,
+          "a Stripe Connect event with a transient apply error must remain retryable on redelivery",
+        ).toMatchObject({
+          p_event_id: db.stored[0]!.id,
+          p_attempt: 1,
+          p_retryable: true,
+          p_retry_delay_seconds: 60,
+        });
+      }
     }
   });
 

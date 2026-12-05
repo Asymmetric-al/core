@@ -1,4 +1,7 @@
 import { Footer } from "@asym/ui/components/public/footer";
+import { Suspense } from "react";
+
+import { FooterPortalSection } from "./website-portal-link";
 
 /**
  * Chrome shared by every public route.
@@ -24,7 +27,13 @@ export default function PublicLayout({
   return (
     <>
       {children}
-      <Footer />
+      <Footer
+        giving={
+          <Suspense fallback={null}>
+            <FooterPortalSection />
+          </Suspense>
+        }
+      />
     </>
   );
 }

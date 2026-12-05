@@ -25,6 +25,10 @@ import {
 } from "./e2e-auth";
 import { frontNotFound } from "./front";
 import { admitApiMutation } from "./mutation-admission";
+import {
+  anonymousRequest,
+  isOrganizationNameRequest,
+} from "./organization-name";
 import { hasAnyRole, type RoleSnapshot } from "./permissions";
 import { readActiveAssignments } from "./principal/assignment";
 import { listE2EAuthAssignments } from "./principal/e2e-assignments";
@@ -38,6 +42,7 @@ import {
   ASSIGNMENT_HEADER,
   PAGE_SCOPE_HEADERS,
   ROLE_CLASS_HEADER,
+  setCoreNameHeader,
   setVerifiedNameHeaders,
   TENANT_HEADER,
   TENANT_REWRITE_HEADER,
@@ -103,6 +108,7 @@ export interface AuthMiddlewareOptions {
   webStudio?: {
     readCookie: (value: string | undefined) => Promise<WebStudioCookieState>;
   };
+  rootRedirect?: { signedOut: string };
 }
 
 export type SupabaseUserRoleReader = ReturnType<typeof createServerClient>;
@@ -160,6 +166,8 @@ function forwardedRequestHeaders(
     requestHeaders.delete(header);
   }
   setVerifiedNameHeaders(requestHeaders, name);
+  if (!name.nameTenantId && !isOrganizationNameRequest(request))
+    setCoreNameHeader(requestHeaders);
   return requestHeaders;
 }
 
@@ -180,6 +188,43 @@ function withPathHeader(
       ),
     },
   });
+}
+
+export async function anonymousPassThrough(
+  request: NextRequest,
+  pathname: string,
+  roleClass: RoleClass | null,
+  name: VerifiedNameFacts = {},
+): Promise<NextResponse> {
+  const refusal = await admitApiMutation(request, pathname, roleClass);
+  if (refusal) return refusal;
+  return NextResponse.next({
+    request: {
+      headers: forwardedRequestHeaders(
+        anonymousRequest(request),
+        request.nextUrl.pathname,
+        roleClass,
+        pathname.startsWith("/api/"),
+        name,
+      ),
+    },
+  });
+}
+
+function rootRedirectResponse(
+  request: NextRequest,
+  path: string,
+  carrier: NextResponse,
+): NextResponse {
+  const response = new NextResponse(null, {
+    status: 307,
+    headers: {
+      location: appUrl(request, path).toString(),
+      "cache-control": "no-store",
+    },
+  });
+  carrier.cookies.getAll().forEach((cookie) => response.cookies.set(cookie));
+  return response;
 }
 
 export function appUrl(request: NextRequest, path: string): URL {
@@ -477,8 +522,20 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
       nameAddress !== null ||
       isProtectedRoute(pathname, protectedRoutePrefixes);
     const requiresAuthentication = !isExplicitlyPublic && isProtectedPath;
+    const atRoot =
+      Boolean(options.rootRedirect) &&
+      pathname === "/" &&
+      !address &&
+      !nameAddress;
 
     if (!url || !key) {
+      if (options.rootRedirect && atRoot) {
+        return rootRedirectResponse(
+          request,
+          options.rootRedirect.signedOut,
+          new NextResponse(),
+        );
+      }
       if (requiresAuthentication) {
         logMissingSupabaseConfig(pathname, config);
         const redirectUrl = buildUnauthenticatedRedirectUrl(
@@ -570,7 +627,7 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
 
     const e2eAuthBypassEnabled = isE2EAuthBypassEnabled();
 
-    if (!userId && e2eAuthBypassEnabled && isProtectedPath) {
+    if (!userId && e2eAuthBypassEnabled && (isProtectedPath || atRoot)) {
       assertSupabaseDatasourceAllowedForE2EBypass(url);
 
       const e2eCookieName = getE2EAuthCookieNameForProxyHost(
@@ -597,6 +654,38 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
           bypassSession = legacySession;
         }
       }
+    }
+
+    if (options.rootRedirect && atRoot) {
+      if (!user) {
+        return rootRedirectResponse(
+          request,
+          bypassSession
+            ? (redirectAuthenticatedTo ?? "/")
+            : options.rootRedirect.signedOut,
+          supabaseResponse,
+        );
+      }
+      const roleSnapshot = resolveUserRole
+        ? await resolveUserRole({
+            userId: user.id,
+            supabase,
+            request,
+            roleClass,
+            ...(nameTenantId ? { nameTenantId } : {}),
+          })
+        : null;
+      const allowed =
+        !allowedRoles ||
+        allowedRoles.length === 0 ||
+        (roleSnapshot !== null && hasAnyRole(roleSnapshot, allowedRoles));
+      return rootRedirectResponse(
+        request,
+        allowed
+          ? (redirectAuthenticatedTo ?? "/")
+          : (unauthorizedRedirectTo ?? "/"),
+        supabaseResponse,
+      );
     }
 
     if (isPublicRoute(pathname, publicRoutes) && !isAuthRoute) {

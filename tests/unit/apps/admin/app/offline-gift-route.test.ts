@@ -1,14 +1,14 @@
-import { readFileSync } from "node:fs";
-import path from "node:path";
-
 import { describe, expect, it, vi } from "vitest";
-import { membershipsForRole } from "../../../../fixtures/auth-memberships";
 
 import {
   createOfflineEntryDependencies,
   OFFLINE_ENTRY_UNBOUND_MESSAGE,
 } from "../../../../../packages/api/src/admin/contributions/offline-dependencies";
-import { handleOfflineContribution } from "../../../../../packages/api/src/admin/contributions/offline-route";
+import {
+  handleOfflineContribution,
+  POST as apiOfflinePost,
+} from "../../../../../packages/api/src/admin/contributions/offline-route";
+import { membershipsForRole } from "../../../../fixtures/auth-memberships";
 
 import type { AuthenticatedContext } from "@asym/auth/context";
 
@@ -123,16 +123,16 @@ describe("handleOfflineContribution — Gate-8 persistence boundary", () => {
 });
 
 describe("offline app route wiring", () => {
-  it("exposes the offline POST as a thin re-export from the API package", () => {
-    const source = readFileSync(
-      path.resolve(
-        __dirname,
-        "../../../../../apps/admin/app/api/admin/contributions/offline/route.ts",
-      ),
-      "utf8",
-    ).trim();
-    expect(source).toBe(
-      'export { POST } from "@asym/api/admin/contributions/offline-route";',
-    );
+  it("exposes the offline POST as a thin re-export from the API package", async () => {
+    const appOfflineRoute =
+      await import("../../../../../apps/admin/app/api/admin/contributions/offline/route");
+    expect(
+      appOfflineRoute.POST,
+      "Offline gifts must use the gated API POST handler",
+    ).toBe(apiOfflinePost);
+    expect(
+      Object.keys(appOfflineRoute),
+      "The offline gift route must expose only POST",
+    ).toEqual(["POST"]);
   });
 });

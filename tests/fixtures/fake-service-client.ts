@@ -1,8 +1,10 @@
 /**
  * AL-2675 (WP2a sweep): an in-memory stand-in for the service-key Supabase
  * client, enough for the queries the sweep moved to membership. `from(table)`
- * filters fixture rows (`eq`, `neq`, `in`, `is`, `not … is null`, `order`,
- * `range`, `limit`, `single`, `maybeSingle`, `setHeader`);
+ * answers from fixture rows through the strict flat-row engine in
+ * `packages/api/tests/fixtures/strict-table-client.ts`, which throws on an
+ * unknown table, an embed or alias in `select` and a dotted column rather
+ * than answer what it cannot model;
  * `rpc("tenant_member_directory")` answers as the member directory does, and
  * `rpc("tenant_member_profiles")`
  * answers from fixture memberships joined to profiles by login, as the SQL
@@ -14,6 +16,11 @@
  * reads are not capped unless `capFromReads` asks for it. Every `from` and
  * `rpc` call is recorded.
  */
+import {
+  StrictTableQuery,
+  strictTableClient,
+} from "../../packages/api/tests/fixtures/strict-table-client";
+
 type Row = Record<string, unknown>;
 
 export interface FakeMembership {
@@ -32,132 +39,28 @@ export interface FakeServiceData {
   memberships: FakeMembership[];
 }
 
-type Filter = (row: Row) => boolean;
-
 /** `max_rows` in supabase/config.toml: the Data API's cut on any response. */
 export const DATA_API_MAX_ROWS = 1000;
-
-class FakeQuery implements PromiseLike<{ data: unknown; error: null }> {
-  private filters: Filter[] = [];
-  private bounds: [number, number] | null = null;
-  private max: number | null = null;
-  private sortKey: string | null = null;
-  private ascending = true;
-  private mode: "many" | "single" | "maybe" = "many";
-
-  constructor(
-    private rows: Row[],
-    private readonly cap: number | null = null,
-  ) {}
-
-  select(_columns?: string) {
-    return this;
-  }
-  eq(column: string, value: unknown) {
-    this.filters.push((row) => row[column] === value);
-    return this;
-  }
-  neq(column: string, value: unknown) {
-    this.filters.push((row) => row[column] !== value);
-    return this;
-  }
-  in(column: string, values: readonly unknown[]) {
-    this.filters.push((row) => values.includes(row[column]));
-    return this;
-  }
-  is(column: string, value: unknown) {
-    this.filters.push((row) => (row[column] ?? null) === value);
-    return this;
-  }
-  not(column: string, operator: string, value: unknown) {
-    if (operator !== "is" || value !== null)
-      throw new Error(`fake client: unsupported not(${operator})`);
-    this.filters.push(
-      (row) => row[column] !== null && row[column] !== undefined,
-    );
-    return this;
-  }
-  order(column: string, options?: { ascending?: boolean }) {
-    this.sortKey = column;
-    this.ascending = options?.ascending ?? true;
-    return this;
-  }
-  range(from: number, to: number) {
-    this.bounds = [from, to];
-    return this;
-  }
-  limit(count: number) {
-    this.max = count;
-    return this;
-  }
-  single() {
-    this.mode = "single";
-    return this;
-  }
-  /** Request headers the query would send (`x-asym-assignment`). */
-  readonly headers: Record<string, string> = {};
-  setHeader(name: string, value: string) {
-    this.headers[name] = value;
-    return this;
-  }
-  maybeSingle() {
-    this.mode = "maybe";
-    return this;
-  }
-
-  private result() {
-    let rows = this.rows.filter((row) => this.filters.every((f) => f(row)));
-    if (this.sortKey) {
-      const key = this.sortKey;
-      rows = [...rows].sort(
-        (a, b) =>
-          String(a[key]).localeCompare(String(b[key])) *
-          (this.ascending ? 1 : -1),
-      );
-    }
-    if (this.bounds) rows = rows.slice(this.bounds[0], this.bounds[1] + 1);
-    if (this.max !== null) rows = rows.slice(0, this.max);
-    if (this.cap !== null) rows = rows.slice(0, this.cap);
-    if (this.mode === "many") return { data: rows, error: null };
-    if (rows.length === 1) return { data: rows[0]!, error: null };
-    if (this.mode === "maybe" && rows.length === 0)
-      return { data: null, error: null };
-    return {
-      data: null,
-      error: { code: "PGRST116", message: "not exactly one row" },
-    };
-  }
-
-  then<A = { data: unknown; error: null }, B = never>(
-    resolve?:
-      ((value: { data: unknown; error: null }) => A | PromiseLike<A>) | null,
-    reject?: ((reason: unknown) => B | PromiseLike<B>) | null,
-  ): PromiseLike<A | B> {
-    return Promise.resolve(
-      this.result() as { data: unknown; error: null },
-    ).then(resolve, reject);
-  }
-}
 
 export function fakeServiceClient(
   data: FakeServiceData,
   options: { maxRows?: number; capFromReads?: boolean } = {},
 ) {
   const maxRows = options.maxRows ?? DATA_API_MAX_ROWS;
-  const calls: string[] = [];
+  const tables = strictTableClient(data.tables, {
+    cap: options.capFromReads ? maxRows : null,
+  });
+  const calls = tables.calls;
   const client = {
     calls,
-    from(table: string) {
-      calls.push(`from:${table}`);
-      return new FakeQuery(
-        data.tables[table] ?? [],
-        options.capFromReads ? maxRows : null,
-      );
-    },
+    from: tables.from,
     rpc(fn: string, args: Record<string, unknown>) {
       calls.push(`rpc:${fn}`);
       if (fn === "tenant_member_directory")
-        return new FakeQuery(directoryRows(data, args.p_tenant_id as string));
+        return new StrictTableQuery(
+          "tenant_member_directory",
+          directoryRows(data, args.p_tenant_id as string),
+        );
       if (fn !== "tenant_member_profiles")
         return Promise.resolve({
           data: null,

@@ -56,11 +56,17 @@
 - [x] 8.1 Route local and hosted seeding and PostgREST setup through the shared loopback, marker and psql helpers. Focused tests cover routing-key refusal, marker refusal, consistent targeting, mixed-case ambient settings and password handling. The disposable replay reached PostgREST and reproduced the existing `donors` embed failure (`PGRST201`).
 - [x] 8.2 Include the hosted API Contract service and local harness in the Postgres image bump instructions.
 
+## 9. Promotion to a required check (owner ruling 2026-12-03)
+
+- [x] 9.1 Drop the pull-request path filter and add a `merge_group` trigger; rewrite `workflow-paths.test.ts` to assert that the pull-request trigger has no path filter and that `merge_group` is present, and remove its input derivation, which only served the filter. Verify the test red on the previous workflow (it names the `paths` filter and the missing `merge_group`), green now, and red again when one `paths:` entry is put back.
+- [x] 9.2 Amend this change (required and safe for forks; reports on every pull request), `docs/ci.md` and the lists of `develop`'s required checks; verify with `bun run openspec -- validate add-api-contract-verification --strict` and `bun run verify:openspec-deltas`.
+- [ ] 9.3 After the change merges, a repository admin adds the `api-contract` check, source GitHub Actions (app 15368), to `develop`'s required status checks and reads the setting back: `gh api --method GET repos/Asymmetric-al/core/branches/develop/protection/required_status_checks | jq -e '.strict == true and (.checks | sort_by(.context)) == (["api-contract","ci-gate","e2e-smoke-gate","migrate","smoke"] | map({context: ., app_id: 15368}))'` exits 0, which proves strict mode and exactly those five checks, each bound to GitHub Actions app 15368 (`scripts/verify/deployment-discipline.mjs` expects `api-contract` from this change on). Complete this readback before enabling the `develop` merge queue: commissioning the queue turns strict mode off (`docs/ops/archon-vm100-factory-runbook.md`).
+
 ## Workflow follow-up
 
 - Add a `test:api-contract` package script and a `docs/ci.md` entry after workstreams A and B merge (outside this pass's fence).
 - Consider moving the job onto the AL-2673 local Supabase stack once it lands.
 - Add money-path tests (duplicate and out-of-order events, refunds, 1,001-gift history) against the WP8 commands when they exist.
-- Before promotion to a required check: drop the pull-request path filter (or report success on skipped runs) and add a `merge_group` trigger. `workflow-paths.test.ts` asserts that the filter covers every derived input and fails when it finds no filter, so adapt it in the same change (keep the derivation; assert the unfiltered trigger instead).
+- Promotion to a required check: done in section 9. The earlier note here asked to keep the input derivation; it was removed instead, because without a filter nothing uses it.
 - Once the seed tenant's claim resolves (the known-defect test in `tenant-isolation.live.test.ts` fails), delete that test and consider sweeping the seed user as a third caller.
-- Archive after merge and an owner decision on promotion.
+- Archive after merge, once 9.3 is done.

@@ -1,0 +1,104 @@
+import { renderToStaticMarkup } from "react-dom/server";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const SITE = "aaaaaaaa-1111-4111-8111-111111111111";
+const ORGANIZATION_NAME = "give.hope-mission.example.org";
+
+const request = vi.hoisted(() => ({
+  host: "",
+  rows: [] as unknown[],
+  lookups: [] as string[],
+}));
+
+vi.mock("next/headers", () => ({
+  headers: async () => new Headers({ host: request.host }),
+}));
+
+vi.mock("@asym/database/supabase/server", () => ({
+  createAnonymousClient: () => ({
+    rpc: async (fn: string, args: { p_host: string }) => {
+      request.lookups.push(`${fn}:${args.p_host}`);
+      return { data: request.rows, error: null };
+    },
+  }),
+}));
+
+const { FooterPortalSection, NotFoundPortalLink } =
+  await import("../../../../apps/donor/app/(public)/website-portal-link");
+
+const activeWebsite = {
+  site_id: SITE,
+  surfaces: ["website"],
+  state: "active",
+  is_home: false,
+};
+
+async function markup(
+  component: () => Promise<React.ReactElement | null>,
+): Promise<string> {
+  const element = await component();
+  return element ? renderToStaticMarkup(element) : "";
+}
+
+const handOff = `https://give.asymmetric.al/auth/hand-off?site=${SITE}&amp;to=portal`;
+
+describe("N5 part 2 invariant 4 (AL-2671): the website's Donor Portal links hand off to Core's donor name", () => {
+  beforeEach(() => {
+    request.host = ORGANIZATION_NAME;
+    request.rows = [activeWebsite];
+    request.lookups = [];
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("NEXT_PUBLIC_DONOR_URL", "https://give.asymmetric.al");
+    vi.stubEnv("DONOR_APP_URL", "");
+    vi.stubEnv("VERCEL_PROJECT_PRODUCTION_URL", "");
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  for (const [name, component, label] of [
+    ["the footer's Donor Portal", FooterPortalSection, "Donor Portal"],
+    [
+      "the not-found page's portal link",
+      NotFoundPortalLink,
+      "Go to the donor portal",
+    ],
+  ] as const) {
+    it(`${name}, on an organization's name, is the hand-off for the name's entry Site`, async () => {
+      const html = await markup(component);
+      expect(html).toContain(`href="${handOff}"`);
+      expect(html).toContain(label);
+      expect(html).not.toContain('href="/donor-dashboard"');
+      expect(request.lookups).toEqual([
+        `resolve_verified_host:${ORGANIZATION_NAME}`,
+      ]);
+    });
+
+    it(`${name} is not rendered at all with no usable Core origin`, async () => {
+      vi.stubEnv("NEXT_PUBLIC_DONOR_URL", "");
+      expect(await markup(component)).toBe("");
+      vi.stubEnv("NEXT_PUBLIC_DONOR_URL", `https://${ORGANIZATION_NAME}`);
+      expect(await markup(component)).toBe("");
+    });
+
+    it(`${name} is not rendered on a name with no active website Site`, async () => {
+      for (const rows of [
+        [],
+        [{ ...activeWebsite, state: "ready" }],
+        [{ ...activeWebsite, surfaces: ["donor_account"] }],
+        [{ ...activeWebsite, site_id: null }],
+      ]) {
+        request.rows = rows;
+        expect(await markup(component), JSON.stringify(rows)).toBe("");
+      }
+    });
+
+    it(`${name}, on Core's own name, stays on Core's name with no lookup`, async () => {
+      request.host = "give.asymmetric.al";
+      const html = await markup(component);
+      expect(html).toContain('href="/donor-dashboard"');
+      expect(request.lookups).toEqual([]);
+    });
+  }
+});

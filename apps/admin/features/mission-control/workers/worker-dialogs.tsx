@@ -1,7 +1,6 @@
 "use client";
 
 import { normalizesToNothing } from "@asym/api/admin/workers/safety-text";
-import { isServeUnderPathsEnabled } from "@asym/database/document-reload";
 import { useMC } from "@asym/lib/mission-control/context";
 import { Alert, AlertDescription } from "@asym/ui/components/shadcn/alert";
 import { Button } from "@asym/ui/components/shadcn/button";
@@ -52,10 +51,6 @@ import {
   type WorkerInvitation,
   type WorkerLegalEntity,
 } from "./workers-api";
-import {
-  formatInvitationAddress,
-  invitationAddressLabel,
-} from "../invitations/invitation-address";
 
 const REASON_MAX = 500;
 const FAILURE_TEXT = "Something went wrong. Nothing was changed.";
@@ -83,10 +78,6 @@ const ENTITIES_NONE_PROBLEM =
   "A worker needs a legal entity. Load the legal entities again once one is listed.";
 const ENTITY_GONE =
   "The legal entity you chose is no longer listed. Choose one again.";
-const COPY_FAILED =
-  "The link could not be copied. Select it and copy it yourself.";
-const PATH_ONLY_NOTE =
-  "Open this path on your missionary workspace address. Opening it on Mission Control will land in the wrong app.";
 
 type FieldName =
   | "reason"
@@ -1158,58 +1149,18 @@ export function InviteDialog({ worker }: { worker: Worker }) {
   const [email, setEmail] = useState("");
   const [reason, setReason] = useState("");
   const [created, setCreated] = useState<WorkerInvitation | null>(null);
-  const [copy, setCopy] = useState<"idle" | "copied" | "failed">("idle");
-  const [copying, setCopying] = useState(false);
-  const copyRunning = useRef(false);
-  const generation = useRef(0);
   const latch = useLatchedSubmit();
   const fields = useFieldErrors();
   const invite = useInviteWorker(worker.assignmentId);
-  const pathOnly = !isServeUnderPathsEnabled();
   const close = () => {
-    generation.current += 1;
     setEmail("");
     setReason("");
     setCreated(null);
-    setCopy("idle");
-    copyRunning.current = false;
-    setCopying(false);
     latch.setError(null);
     fields.reset();
     setOpen(false);
   };
-  const mailed = created && "delivery" in created ? created.delivery : null;
-  const address =
-    created && "invitePath" in created
-      ? formatInvitationAddress(
-          { role: "missionary", invitePath: created.invitePath },
-          typeof window !== "undefined" ? window.location.origin : "",
-        )
-      : "";
-  const copyLink = async () => {
-    if (copyRunning.current) return;
-    const mine = generation.current;
-    copyRunning.current = true;
-    setCopying(true);
-    try {
-      await navigator.clipboard.writeText(address);
-      if (generation.current === mine) setCopy("copied");
-    } catch {
-      if (generation.current === mine) setCopy("failed");
-    } finally {
-      if (generation.current === mine) {
-        copyRunning.current = false;
-        setCopying(false);
-      }
-    }
-  };
-  const linkDescription =
-    [
-      copy === "failed" ? `${id}-link-error` : null,
-      pathOnly ? `${id}-link-note` : null,
-    ]
-      .filter(Boolean)
-      .join(" ") || undefined;
+  const mailed = created?.delivery ?? null;
   return (
     <ActionDialog
       trigger="Invite to sign in"
@@ -1219,18 +1170,14 @@ export function InviteDialog({ worker }: { worker: Worker }) {
           ? "Invitation sent"
           : mailed === "not-mailed"
             ? "Invitation not sent"
-            : created
-              ? "Invitation link created"
-              : `Invite ${worker.displayName} to sign in`
+            : `Invite ${worker.displayName} to sign in`
       }
       description={
         mailed === "mailed"
           ? "They accept from the email, on the organization’s own address."
           : mailed === "not-mailed"
             ? "No email was sent."
-            : created
-              ? "Share this one-time link with the invited person. It is shown once."
-              : "They accept with the account of this address and open their own record, with no claim step."
+            : "They accept with the account of this address and open their own record, with no claim step."
       }
       submitLabel={latch.pending ? "Creating…" : "Create invitation"}
       pending={latch.pending}
@@ -1242,20 +1189,6 @@ export function InviteDialog({ worker }: { worker: Worker }) {
           <Button type="button" onClick={close}>
             Done
           </Button>
-        ) : created ? (
-          <>
-            <Button
-              type="button"
-              variant="outline"
-              disabled={copying}
-              onClick={() => void copyLink()}
-            >
-              {copy === "copied" ? "Copied" : "Copy"}
-            </Button>
-            <Button type="button" onClick={close}>
-              Done
-            </Button>
-          </>
         ) : undefined
       }
       onSubmit={() => {
@@ -1278,16 +1211,11 @@ export function InviteDialog({ worker }: { worker: Worker }) {
         });
       }}
     >
-      {pathOnly ? null : (
-        <p
-          role="status"
-          className={mailed === "mailed" ? "text-sm" : "sr-only"}
-        >
-          {mailed === "mailed"
-            ? `We’ve emailed ${created?.invitation.email ?? ""} a link to accept the invitation. It works once, until the invitation expires.`
-            : ""}
-        </p>
-      )}
+      <p role="status" className={mailed === "mailed" ? "text-sm" : "sr-only"}>
+        {mailed === "mailed"
+          ? `We’ve emailed ${created?.invitation.email ?? ""} a link to accept the invitation. It works once, until the invitation expires.`
+          : ""}
+      </p>
       {mailed === "mailed" ? null : mailed === "not-mailed" ? (
         <Alert variant="destructive" role="alert">
           <AlertDescription>
@@ -1296,31 +1224,6 @@ export function InviteDialog({ worker }: { worker: Worker }) {
             }
           </AlertDescription>
         </Alert>
-      ) : created ? (
-        <div data-sentry-block="">
-          <Field>
-            <FieldLabel htmlFor={`${id}-link`}>
-              {invitationAddressLabel("missionary")}
-            </FieldLabel>
-            <Input
-              id={`${id}-link`}
-              value={address}
-              readOnly
-              autoComplete="off"
-              data-sentry-mask="true"
-              aria-describedby={linkDescription}
-              onFocus={(event) => event.currentTarget.select()}
-            />
-            {copy === "failed" ? (
-              <FieldError id={`${id}-link-error`}>{COPY_FAILED}</FieldError>
-            ) : null}
-            {pathOnly ? (
-              <FieldDescription id={`${id}-link-note`}>
-                {PATH_ONLY_NOTE}
-              </FieldDescription>
-            ) : null}
-          </Field>
-        </div>
       ) : (
         <>
           <TextField

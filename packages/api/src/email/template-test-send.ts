@@ -6,8 +6,6 @@ import {
 import { getAdminClient } from "@asym/database/supabase/admin";
 import {
   getFirstBlockingDeliverabilityWarning,
-  RESEND_ERROR_CODES,
-  sendEmail,
   toTestSendBlockingErrorCode,
   validateResendApiKey,
 } from "@asym/email";
@@ -16,7 +14,6 @@ import { getMergeTagSamples } from "@asym/email/merge-tags";
 import { type NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 
-import { evaluateEmailConsent, type EmailConsentDecision } from "./consent";
 import { decryptResendApiKey } from "./crypto";
 import {
   isTenantEmailSettingsStorageUnavailable,
@@ -26,6 +23,7 @@ import {
   listEmailTemplateVersions,
   requireEmailTemplate,
 } from "./template-store";
+import { deliverTestSend, statusFromErrorCode } from "./test-send-mail";
 import {
   ApiHttpError,
   ensureJsonBody,
@@ -59,45 +57,6 @@ const templateTestSendSchema = z.object({
   sampleMergeTags: z.record(z.string(), z.string()).optional(),
   messageType: z.enum(["transactional", "marketing"]).optional(),
 });
-
-function testSendConsentMessage(
-  decision: Extract<EmailConsentDecision, { allowed: false }>,
-): string {
-  switch (decision.reason) {
-    case "do_not_contact":
-      return "This recipient has opted out of all contact and cannot be emailed.";
-    case "do_not_email":
-      return "This recipient has opted out of marketing email, so this campaign-type test cannot be sent to them.";
-    case "suppressed":
-      return `This address is on the suppression list (${
-        decision.suppressionType ?? "suppressed"
-      }) and cannot be emailed.`;
-  }
-}
-
-function statusFromErrorCode(errorCode?: string): number {
-  switch (errorCode) {
-    case RESEND_ERROR_CODES.UNAUTHORIZED:
-      return 401;
-    case RESEND_ERROR_CODES.FORBIDDEN:
-      return 403;
-    case RESEND_ERROR_CODES.RATE_LIMITED:
-      return 429;
-    case RESEND_ERROR_CODES.CONFLICT:
-      return 409;
-    case RESEND_ERROR_CODES.INVALID_EMAIL:
-    case RESEND_ERROR_CODES.VALIDATION_ERROR:
-    case RESEND_ERROR_CODES.INVALID_API_KEY:
-      return 400;
-    case RESEND_ERROR_CODES.DOMAIN_NOT_AUTHENTICATED:
-    case RESEND_ERROR_CODES.SENDER_NOT_VERIFIED:
-      return 422;
-    case RESEND_ERROR_CODES.SERVER_ERROR:
-      return 502;
-    default:
-      return 500;
-  }
-}
 
 async function requireAdminContext(
   request?: Request,
@@ -221,131 +180,31 @@ async function sendTemplateTestEmail(input: {
       messageType: input.messageType,
     },
   );
-  const idempotencyKey = `template-test-send/${input.ctx.tenantId}/${
-    input.templateId ?? "draft"
-  }/${crypto.randomUUID()}`;
-
   const { client: supabaseAdmin } = getAdminClient();
-
-  // Consent gate: never test-send to an address the donor opted out of or that
-  // is on the suppression list. Uses the template's message type, so a
-  // transactional-template test still respects hard bounces/complaints and
-  // do_not_contact while bypassing marketing-only opt-outs. Skipped only when
-  // the admin client is unavailable (mirrors the audit-log tolerance below).
-  if (supabaseAdmin) {
-    const consent = await evaluateEmailConsent({
-      supabaseAdmin,
-      tenantId: input.ctx.tenantId,
-      email: input.toEmail,
-      messageType: input.messageType,
-    });
-    if (!consent.allowed) {
-      return NextResponse.json(
-        {
-          success: false,
-          error: testSendConsentMessage(consent),
-          code: `consent_${consent.reason}`,
-        },
-        { status: 422 },
-      );
-    }
-  }
-
-  const result = await sendEmail(settings.apiKey, {
-    to: { email: input.toEmail },
-    from: { email: settings.fromEmail, name: settings.fromName },
-    replyTo: settings.replyToEmail
-      ? { email: settings.replyToEmail }
-      : undefined,
-    subject: input.subject,
-    html: rendered.html,
-    text: rendered.text,
-    idempotencyKey,
-    customArgs: {
+  return deliverTestSend({
+    supabaseAdmin,
+    tenantId: input.ctx.tenantId,
+    askerId: input.ctx.profileId,
+    toEmail: input.toEmail,
+    sender: settings,
+    keyPrefix: `template-test-send/${input.ctx.tenantId}/${
+      input.templateId ?? "draft"
+    }`,
+    templateId: input.templateId ?? null,
+    templateVersionId: input.templateVersionId ?? null,
+    metadata: {
       source: "email_studio_template_test_send",
-      templateId: input.templateId ?? "draft",
       builder: input.builder,
+      templateVersion: input.templateVersion ?? null,
+      mergeTags: rendered.validation.tags,
     },
+    content: {
+      subject: input.subject,
+      html: rendered.html,
+      text: rendered.text,
+    },
+    warnings: validation.warnings,
   });
-  let auditLogged = true;
-  let auditLogWarning: string | undefined;
-
-  if (supabaseAdmin) {
-    const { error: auditLogError } = await supabaseAdmin
-      .from("email_send_logs")
-      .insert({
-        tenant_id: input.ctx.tenantId,
-        idempotency_key: idempotencyKey,
-        correlation_id: result.correlationId,
-        status: result.success ? "sent" : "failed",
-        resend_message_id: result.messageId ?? null,
-        recipient_count: 1,
-        message_type: input.messageType,
-        template_id: input.templateId ?? null,
-        template_version_id: input.templateVersionId ?? null,
-        template_builder: input.builder,
-        requested_at: new Date().toISOString(),
-        sent_at: result.success ? new Date().toISOString() : null,
-        error_code: result.errors?.[0]?.code ?? null,
-        error_message: result.errors?.[0]?.message ?? null,
-        retry_count: 0,
-        metadata: {
-          source: "email_studio_template_test_send",
-          toEmail: input.toEmail,
-          fromEmail: settings.fromEmail,
-          fromName: settings.fromName,
-          builder: input.builder,
-          builderVersion: input.builderVersion,
-          templateVersion: input.templateVersion,
-          preheader: input.preheader,
-          mergeTags: rendered.validation.tags,
-        },
-      });
-
-    if (auditLogError) {
-      auditLogged = false;
-      auditLogWarning =
-        "The template test email was sent, but the audit log could not be saved. Check server logs before relying on audit history.";
-      console.error("Failed to persist template test email audit log", {
-        tenantId: input.ctx.tenantId,
-        correlationId: result.correlationId,
-        idempotencyKey,
-        code: auditLogError.code,
-        message: auditLogError.message,
-      });
-    }
-  } else {
-    auditLogged = false;
-    auditLogWarning =
-      "The template test email was sent, but audit logging is unavailable in this environment.";
-  }
-
-  if (!result.success) {
-    const firstError = result.errors?.[0];
-    return NextResponse.json(
-      {
-        success: false,
-        error: firstError?.message ?? "Failed to send template test email",
-        code: firstError?.code,
-        correlationId: result.correlationId,
-        auditLogged,
-        warning: auditLogWarning,
-      },
-      { status: statusFromErrorCode(firstError?.code) },
-    );
-  }
-
-  return NextResponse.json(
-    {
-      success: true,
-      messageId: result.messageId,
-      correlationId: result.correlationId,
-      auditLogged,
-      warning: auditLogWarning,
-      warnings: validation.warnings,
-    },
-    { status: 200 },
-  );
 }
 
 export async function POST(request: NextRequest) {
@@ -360,7 +219,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    return sendTemplateTestEmail({
+    return await sendTemplateTestEmail({
       ctx,
       templateId: null,
       templateVersionId: null,
@@ -406,7 +265,7 @@ export async function POST_STORED_TEMPLATE(
       );
     }
 
-    return sendTemplateTestEmail({
+    return await sendTemplateTestEmail({
       ctx,
       templateId: template.id,
       templateVersionId: currentVersion?.id ?? null,

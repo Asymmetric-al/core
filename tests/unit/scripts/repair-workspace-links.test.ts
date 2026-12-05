@@ -30,12 +30,12 @@ beforeEach(() => {
     name: "fixture-root",
     workspaces: ["apps/*", "packages/*"],
   });
-  writeJson(path.join(repoRoot, "packages/mock-data/package.json"), {
-    name: "@asym/mock-data",
+  writeJson(path.join(repoRoot, "packages/fixture-data/package.json"), {
+    name: "@asym/fixture-data",
   });
   writeJson(path.join(repoRoot, "apps/admin/package.json"), {
     name: "@asym/admin",
-    dependencies: { "@asym/mock-data": "workspace:*" },
+    dependencies: { "@asym/fixture-data": "workspace:*" },
   });
 });
 
@@ -47,7 +47,7 @@ describe("repairWorkspaceLinks", () => {
   it("replaces a hollow directory (no package.json) with a link to the workspace package", () => {
     const hollow = path.join(
       repoRoot,
-      "apps/admin/node_modules/@asym/mock-data",
+      "apps/admin/node_modules/@asym/fixture-data",
     );
     mkdirSync(path.join(hollow, "dist"), { recursive: true });
     writeFileSync(path.join(hollow, "dist/tsconfig.tsbuildinfo"), "{}");
@@ -57,18 +57,18 @@ describe("repairWorkspaceLinks", () => {
     expect(repaired).toHaveLength(1);
     expect(lstatSync(hollow).isSymbolicLink()).toBe(true);
     expect(realpathSync(hollow)).toBe(
-      realpathSync(path.join(repoRoot, "packages/mock-data")),
+      realpathSync(path.join(repoRoot, "packages/fixture-data")),
     );
   });
 
   it("leaves a healthy link untouched", () => {
     const linkPath = path.join(
       repoRoot,
-      "apps/admin/node_modules/@asym/mock-data",
+      "apps/admin/node_modules/@asym/fixture-data",
     );
     mkdirSync(path.dirname(linkPath), { recursive: true });
     symlinkSync(
-      path.join(repoRoot, "packages/mock-data"),
+      path.join(repoRoot, "packages/fixture-data"),
       linkPath,
       process.platform === "win32" ? "junction" : "dir",
     );
@@ -81,10 +81,10 @@ describe("repairWorkspaceLinks", () => {
   it("leaves a real directory that has a package.json untouched", () => {
     const materialized = path.join(
       repoRoot,
-      "apps/admin/node_modules/@asym/mock-data",
+      "apps/admin/node_modules/@asym/fixture-data",
     );
     writeJson(path.join(materialized, "package.json"), {
-      name: "@asym/mock-data",
+      name: "@asym/fixture-data",
     });
 
     const { repaired } = repairWorkspaceLinks(repoRoot);
@@ -112,7 +112,7 @@ describe("repairWorkspaceLinks", () => {
     // must not take down `bun install` itself.
     const hollow = path.join(
       repoRoot,
-      "apps/admin/node_modules/@asym/mock-data",
+      "apps/admin/node_modules/@asym/fixture-data",
     );
     const hollowBuildInfo = path.join(hollow, "dist/tsconfig.tsbuildinfo");
     mkdirSync(path.dirname(hollowBuildInfo), { recursive: true });
@@ -141,7 +141,7 @@ describe("repairWorkspaceLinks", () => {
   it("recovers an interrupted repair backup before recreating the link", () => {
     const linkPath = path.join(
       repoRoot,
-      "apps/admin/node_modules/@asym/mock-data",
+      "apps/admin/node_modules/@asym/fixture-data",
     );
     const backupPath = `${linkPath}.repair-backup-12345-0`;
     mkdirSync(path.join(linkPath, "dist"), { recursive: true });
@@ -154,14 +154,14 @@ describe("repairWorkspaceLinks", () => {
     expect(existsSync(backupPath)).toBe(false);
     expect(lstatSync(linkPath).isSymbolicLink()).toBe(true);
     expect(realpathSync(linkPath)).toBe(
-      realpathSync(path.join(repoRoot, "packages/mock-data")),
+      realpathSync(path.join(repoRoot, "packages/fixture-data")),
     );
   });
 
   it("restores the hollow directory if symlink creation is not supported", () => {
     const hollow = path.join(
       repoRoot,
-      "apps/admin/node_modules/@asym/mock-data",
+      "apps/admin/node_modules/@asym/fixture-data",
     );
     const hollowBuildInfo = path.join(hollow, "dist/tsconfig.tsbuildinfo");
     mkdirSync(path.dirname(hollowBuildInfo), { recursive: true });
@@ -190,7 +190,7 @@ describe("repairWorkspaceLinks", () => {
   it("fails fast when all generated backup paths are unavailable", () => {
     const hollow = path.join(
       repoRoot,
-      "apps/admin/node_modules/@asym/mock-data",
+      "apps/admin/node_modules/@asym/fixture-data",
     );
     mkdirSync(path.join(hollow, "dist"), { recursive: true });
     writeFileSync(path.join(hollow, "dist/tsconfig.tsbuildinfo"), "{}");

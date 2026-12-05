@@ -22,7 +22,6 @@ vi.mock("../../../packages/api/src/auth/auth-links", () => ({
   generateProviderToken: h.token,
 }));
 vi.mock("../../../packages/api/src/identity/protected-links", () => ({
-  nameHomeGeneration: h.home,
   admitLinkRecipient: h.admit,
   issueInvitationLink: h.issue,
   takeLinkIssuanceLease: h.lease,
@@ -70,7 +69,6 @@ const deliver = (
     invitation: { ...INVITATION, expiresAt: inDays(3) },
     visitor: "198.51.100.23",
     sender: SENDER,
-    homeGeneration: 7,
     ...overrides,
   });
 
@@ -79,7 +77,6 @@ const logs: string[] = [];
 beforeEach(() => {
   logs.length = 0;
   for (const fn of Object.values(h)) fn.mockReset();
-  h.home.mockResolvedValue(7);
   h.admit.mockResolvedValue(true);
   h.suppressed.mockResolvedValue(false);
   h.lease.mockResolvedValue(LEASE);
@@ -103,10 +100,10 @@ afterEach(() => {
 
 describe("AL-2671 N4 2b (invariants 5, 7 and 12): mailing an invitation on the organization's name", () => {
   it("admits the address on the stored home name of the invited surface before any provider call, and mails from the organization's sender a doorway link sealed to the invitation itself", async () => {
+    vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
     expect(await deliver()).toBe("sent");
-    expect(h.home).not.toHaveBeenCalled();
     expect(h.admit).toHaveBeenCalledWith(
-      7,
+      { invitation: INVITATION.selector },
       "staff",
       "invitation",
       "invitee@example.test",
@@ -120,8 +117,8 @@ describe("AL-2671 N4 2b (invariants 5, 7 and 12): mailing an invitation on the o
       "198.51.100.23",
     );
     const issued = h.issue.mock.calls[0]![0];
+    expect(issued).not.toHaveProperty("nameGeneration");
     expect(issued).toMatchObject({
-      nameGeneration: 7,
       surface: "staff",
       recipientUserId: USER,
       recipientEmail: "invitee@example.test",
@@ -143,7 +140,7 @@ describe("AL-2671 N4 2b (invariants 5, 7 and 12): mailing an invitation on the o
     ).toBe(true);
     const sealed = openWithVerifier(issued.sealedCredential, verifier, {
       tenantId: TENANT,
-      nameGeneration: 7,
+      nameGeneration: 0,
       surface: "staff",
       kind: "invitation",
       selector: issued.selector,
@@ -161,6 +158,7 @@ describe("AL-2671 N4 2b (invariants 5, 7 and 12): mailing an invitation on the o
   });
 
   it("sends a missionary's invitation to the missionary workspace, and an address whose login is confirmed to the login it has, naming no recipient", async () => {
+    vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
     h.token.mockResolvedValue(null);
     expect(await deliver({ role: "missionary" })).toBe("sent");
     const issued = h.issue.mock.calls[0]![0];
@@ -227,64 +225,50 @@ describe("AL-2671 N4 2b (invariants 5, 7 and 12): mailing an invitation on the o
   });
 });
 
-describe("AL-2671 N4 2b fix round F5 (ruling Q1): ready to invite before any row is written", () => {
-  const asked = (generation?: string) =>
-    new Request("https://a.example.test/admin/api/admin/members/invitations", {
+describe("AL-2671 N4 2b fix round F5 (ruling Q1), amended by N5 part 2: ready to invite before any row is written", () => {
+  const asked = (host = "app.asymmetric.al") =>
+    new Request(`https://${host}/api/admin/members/invitations`, {
       method: "POST",
-      headers: generation ? { "x-asym-name-generation": generation } : {},
+      headers: { host },
     });
 
   beforeEach(() => {
-    vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
     h.sender.mockReset().mockResolvedValue(SENDER);
-    h.home.mockReset().mockResolvedValue(7);
   });
   afterEach(() => {
     vi.unstubAllEnvs();
   });
 
-  it("is ready with the organization's sender and the home name of the invited surface, read by the verified name's generation", async () => {
-    expect(await readyToInvite(asked("9"), TENANT, "missionary")).toEqual({
-      sender: SENDER,
-      homeGeneration: 7,
+  it.each([
+    ["unset", ""],
+    ["set", "1"],
+  ])(
+    "is ready on Core's name with the organization's sender alone, with CORE_SERVE_UNDER_PATHS %s",
+    async (_mode, paths) => {
+      vi.stubEnv("CORE_SERVE_UNDER_PATHS", paths);
+      expect(await readyToInvite(asked(), TENANT, "missionary")).toEqual({
+        sender: SENDER,
+      });
+      expect(h.sender).toHaveBeenCalledWith(TENANT);
+    },
+  );
+
+  it("refuses on an organization's name before it reads the sender", async () => {
+    expect(
+      await readyToInvite(asked("www.hope-mission.org"), TENANT, "staff"),
+    ).toMatchObject({
+      refusal: { status: 404, body: { code: "INVITATION_NOT_HERE" } },
     });
-    expect(h.sender).toHaveBeenCalledWith(TENANT);
-    expect(h.home).toHaveBeenCalledWith(9, "missionary");
-    await readyToInvite(asked("9"), TENANT, "staff");
-    expect(h.home).toHaveBeenLastCalledWith(9, "staff");
+    expect(h.sender).not.toHaveBeenCalled();
   });
 
-  it("refuses a missionary invitation while the home is not active for missionaries, and a staff one while it is not ready for staff, each in its own words", async () => {
-    h.home.mockResolvedValue(null);
-    const missionary = await readyToInvite(asked("9"), TENANT, "missionary");
-    expect(missionary).toMatchObject({
-      refusal: { status: 409, body: { code: "INVITATION_HOME_NOT_READY" } },
-    });
-    const staff = await readyToInvite(asked("9"), TENANT, "staff");
-    expect(staff).toMatchObject({
-      refusal: { status: 409, body: { code: "INVITATION_HOME_NOT_READY" } },
-    });
-    const words = (answer: unknown) =>
-      (answer as { refusal: { body: { error: string } } }).refusal.body.error;
-    expect(words(missionary)).toMatch(/missionar/i);
-    expect(words(staff)).toMatch(/staff/i);
-    expect(words(missionary)).not.toBe(words(staff));
-  });
-
-  it("refuses with the sender's own answers when the organization cannot send, and as unavailable without a verified name or when the records fail", async () => {
+  it("refuses with the sender's own answers when the organization cannot send, or the records fail", async () => {
     h.sender.mockResolvedValueOnce(null);
-    expect(await readyToInvite(asked("9"), TENANT, "staff")).toMatchObject({
+    expect(await readyToInvite(asked(), TENANT, "staff")).toMatchObject({
       refusal: { status: 503, body: { code: "INVITATION_MAIL_UNAVAILABLE" } },
     });
     h.sender.mockRejectedValueOnce(new Error("down"));
-    expect(await readyToInvite(asked("9"), TENANT, "staff")).toMatchObject({
-      refusal: { status: 503, body: { code: "INVITATION_UNAVAILABLE" } },
-    });
     expect(await readyToInvite(asked(), TENANT, "staff")).toMatchObject({
-      refusal: { status: 503, body: { code: "INVITATION_UNAVAILABLE" } },
-    });
-    h.home.mockRejectedValueOnce(new Error("down"));
-    expect(await readyToInvite(asked("9"), TENANT, "staff")).toMatchObject({
       refusal: { status: 503, body: { code: "INVITATION_UNAVAILABLE" } },
     });
   });

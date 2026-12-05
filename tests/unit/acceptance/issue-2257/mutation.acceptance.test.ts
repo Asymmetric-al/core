@@ -1,6 +1,5 @@
 /** #2257 done criteria 2, 4, 5, 8: type-level and mutation proofs (spec r2). Owned by Acceptance. */
 import { spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
 import {
   cpSync,
   existsSync,
@@ -80,7 +79,7 @@ const migration = (sql: string) => (r: string) =>
   );
 const PROBE = `{ id: "probe_extra", label: "p", owner: "asym", description: "p", linkPolicy: "direct_link", notSameAs: [] },\n]`;
 
-describe("#2257 criteria 2, 4, 8: compile-time exhaustiveness", () => {
+describe("#2257 criteria 2, 4: compile-time exhaustiveness (criterion 8 unit-test byte pin retired per #2706)", () => {
   it("concepts.ts type-checks, and CrmIdentityConceptId is exactly the 17 ids", () => {
     const E = EXPECTED.map((id) => JSON.stringify(id)).join(" | ");
     const eq = `[C.CrmIdentityConceptId] extends [E] ? ([E] extends [C.CrmIdentityConceptId] ? true : false) : false`;
@@ -96,12 +95,6 @@ describe("#2257 criteria 2, 4, 8: compile-time exhaustiveness", () => {
     "removing the %s entry fails the type check (criterion 4)",
     (id) => expect(tscErrors(drop(read(CONCEPTS), id))).toBeGreaterThan(0),
   );
-  it("crm-identity-concepts.test.ts is unedited (criterion 8)", () => {
-    const text = read("tests/unit/packages/api/crm-identity-concepts.test.ts");
-    expect(createHash("sha256").update(text).digest("hex")).toBe(
-      "d937b3875de76764870f214cccd82b2b680184633bf8664f0962a255d2b7c0c9",
-    );
-  });
 });
 
 describe(

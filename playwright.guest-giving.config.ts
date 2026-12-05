@@ -26,6 +26,7 @@ const givingEnv: Record<string, string | undefined> = {
   EVE_BASE_URL: process.env.EVE_BASE_URL || "http://127.0.0.1:9",
   CORE_SERVE_UNDER_PATHS: undefined,
   GUEST_GIVING_ENABLED: "true",
+  NEXT_PUBLIC_DONOR_URL: `http://localhost:${GUEST_GIVING_PORTS.donor}`,
   TURNSTILE_SECRET_KEY: TURNSTILE_TEST_KEYS.secret,
   NEXT_PUBLIC_TURNSTILE_SITE_KEY: TURNSTILE_TEST_KEYS.site,
   NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: LEVEL_2

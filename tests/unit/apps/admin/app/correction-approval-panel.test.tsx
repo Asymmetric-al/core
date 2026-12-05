@@ -58,6 +58,7 @@ function makeReceiptDelivery(
     deferReasonRequired: true,
     requireDeliveryAction: false,
     donor: { email: "donor@example.org", doNotEmail: false },
+    approverChoosesFor: [],
     ...overrides,
   };
 }

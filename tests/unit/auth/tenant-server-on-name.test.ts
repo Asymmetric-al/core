@@ -75,7 +75,7 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-describe("on: the document scope", () => {
+describe("on, on an organization's name: the document scope", () => {
   it("is the name's organization at the empty prefix (base: no scope without an ID prefix)", async () => {
     onName("");
     await expect(
@@ -119,6 +119,53 @@ describe("on: the document scope", () => {
   ])("gives no scope for %s", async (_label, prefix) => {
     onName(prefix);
     await expect(readDocumentScope(authFor(TA, "finance"))).resolves.toBeNull();
+  });
+});
+
+function onCore(prefix: string | null) {
+  requestHeaders.set("x-asym-name-tenant", "core");
+  if (prefix !== null) requestHeaders.set("x-asym-address-prefix", prefix);
+}
+
+describe("on, on Core's name: the document scope comes from the organization's ID in the address", () => {
+  it("is the organization and sub-role the ID prefix names", async () => {
+    onCore(`/${TA}~finance`);
+    await expect(readDocumentScope(authFor(TA, "finance"))).resolves.toEqual({
+      userId: USER,
+      tenantId: TA,
+      assignmentId: "00000000-0000-4000-8000-000000000101",
+      addressPrefix: `/${TA}~finance`,
+    });
+    requestHeaders.set("x-asym-address-prefix", `/${TA}`);
+    await expect(
+      readDocumentScope(authFor(TA, "member_care")),
+    ).resolves.toMatchObject({ tenantId: TA, addressPrefix: `/${TA}` });
+  });
+
+  it("refuses a row of another organization or sub-role than the ID prefix names", async () => {
+    onCore(`/${TA}~finance`);
+    await expect(readDocumentScope(authFor(TB, "finance"))).rejects.toThrow();
+    await expect(
+      readDocumentScope(authFor(TA, "development")),
+    ).rejects.toThrow();
+  });
+
+  it.each([
+    ["no prefix at all", null],
+    ["the empty prefix of an organization's name", ""],
+    ["a sub-role prefix without an ID", "/~finance"],
+    ["a path, not a prefix", `/${TA}~finance/gifts`],
+  ])("gives no scope for %s", async (_label, prefix) => {
+    onCore(prefix);
+    await expect(readDocumentScope(authFor(TA, "finance"))).resolves.toBeNull();
+  });
+
+  it("builds hrefs and redirects under the ID prefix", async () => {
+    onCore(`/${TA}~finance`);
+    await expect(tenantHref("/gifts")).resolves.toBe(`/${TA}~finance/gifts`);
+    await expect(redirectInTenant("/gifts")).rejects.toThrow(
+      `NEXT_REDIRECT /${TA}~finance/gifts`,
+    );
   });
 });
 

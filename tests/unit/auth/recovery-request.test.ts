@@ -14,6 +14,8 @@ const h = vi.hoisted(() => ({
   lease: vi.fn(),
   extend: vi.fn(),
   release: vi.fn(),
+  entry: vi.fn(),
+  sole: vi.fn(),
 }));
 
 vi.mock("next/server", async (importActual) => ({
@@ -21,6 +23,9 @@ vi.mock("next/server", async (importActual) => ({
   after: (task: () => Promise<void>) => {
     h.after.push(task);
   },
+}));
+vi.mock("../../../packages/api/src/auth/website-hand-off", () => ({
+  readEntrySite: h.entry,
 }));
 vi.mock("../../../packages/api/src/auth/auth-mail", async (importActual) => ({
   ...(await importActual<Record<string, unknown>>()),
@@ -37,6 +42,7 @@ vi.mock("../../../packages/api/src/identity/protected-links", () => ({
   takeLinkIssuanceLease: h.lease,
   releaseLinkIssuanceLease: h.release,
   extendLinkIssuanceLease: h.extend,
+  readSoleRecoveryAssignment: h.sole,
 }));
 vi.mock("../../../packages/api/src/identity/auth-mail-store", () => ({
   hasHardSuppression: h.suppressed,
@@ -61,15 +67,16 @@ const SENDER = {
 };
 const HASH = "pkce_5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b";
 const LEASE = "6f1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
+const MEMBERSHIP = "b0b0b0b0-0000-4000-8000-0000000000b1";
 
 function ask(email: unknown, headers: Record<string, string> = {}) {
   return POST(
-    new Request("https://request-host.example.test/admin/api/auth/recovery", {
+    new Request("https://app.asymmetric.al/admin/api/auth/recovery", {
       method: "POST",
       headers: {
+        host: "app.asymmetric.al",
         "content-type": "application/json",
-        "x-asym-name-tenant": TENANT,
-        "x-asym-name-generation": "7",
+        "x-asym-role-class": "staff",
         "x-asym-front-visitor": "198.51.100.23",
         ...headers,
       },
@@ -100,8 +107,12 @@ beforeEach(() => {
     h.lease,
     h.release,
     h.extend,
+    h.entry,
+    h.sole,
   ])
     fn.mockReset();
+  h.entry.mockResolvedValue(null);
+  h.sole.mockResolvedValue({ membershipId: MEMBERSHIP, tenantId: TENANT });
   h.extend.mockResolvedValue(true);
   h.admit.mockResolvedValue(true);
   h.lease.mockResolvedValue(LEASE);
@@ -121,7 +132,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("AL-2671 N4 2a: asking for a recovery link on the organization's name", () => {
+describe("AL-2671 N4 2a, amended by N5 part 2: asking for a recovery link on Core's name, for the one organization of the address's live assignment", () => {
   it("answers known, unknown and unconfirmed addresses with one body and status before any work that depends on the address", async () => {
     h.token
       .mockResolvedValueOnce({
@@ -155,18 +166,18 @@ describe("AL-2671 N4 2a: asking for a recovery link on the organization's name",
     expect(h.token).toHaveBeenCalledTimes(3);
   });
 
-  it("issues nothing and sends nothing when the organization has no ready sender, with one message for every address", async () => {
+  it("issues nothing and sends nothing when the organization has no ready sender, with the same answer as a sent link", async () => {
     h.sender.mockResolvedValue(null);
     const first = await ask("known@example.test");
     const second = await ask("nobody@example.test");
-    expect(first.status).toBe(503);
+    expect(first.status).toBe(200);
     expect(await first.text()).toBe(await second.text());
     await settle();
     expect(h.token).not.toHaveBeenCalled();
     expect(h.send).not.toHaveBeenCalled();
   });
 
-  it("sends from the organization's sender a doorway link whose origin is the stored name's, never the request's host, with the verifier only in the fragment", async () => {
+  it("sends from the organization's sender a doorway link whose origin is the stored Core host's, never the request's host, with the verifier only in the fragment", async () => {
     h.token.mockResolvedValue({
       userId: USER,
       email: "known@example.test",
@@ -175,8 +186,9 @@ describe("AL-2671 N4 2a: asking for a recovery link on the organization's name",
     await ask("Known@Example.test");
     await settle();
     const issued = h.issue.mock.calls[0]![0];
+    expect(issued).not.toHaveProperty("nameGeneration");
     expect(issued).toMatchObject({
-      nameGeneration: 7,
+      anchor: { membership: MEMBERSHIP },
       surface: "staff",
       kind: "recovery",
       recipientUserId: USER,
@@ -199,13 +211,13 @@ describe("AL-2671 N4 2a: asking for a recovery link on the organization's name",
     expect(
       openWithVerifier(issued.sealedCredential, verifier, {
         tenantId: TENANT,
-        nameGeneration: 7,
+        nameGeneration: 0,
         surface: "staff",
         kind: "recovery",
         selector: issued.selector,
       }),
     ).toBe(HASH);
-    expect(url).not.toContain("request-host");
+    expect(url).not.toContain("app.asymmetric.al");
     for (const line of logs) {
       expect(line).not.toContain(verifier);
       expect(line).not.toContain(HASH);
@@ -231,7 +243,7 @@ describe("AL-2671 N4 2a: asking for a recovery link on the organization's name",
     const refused = await ask("outsider@example.test");
     await settle();
     expect(h.admit).toHaveBeenCalledWith(
-      7,
+      { membership: MEMBERSHIP },
       "staff",
       "recovery",
       "outsider@example.test",
@@ -311,12 +323,12 @@ describe("AL-2671 N4 2a: asking for a recovery link on the organization's name",
 
   it("answers that it cannot send a link right now, before scheduling anything, when the request carries no client address (fix round F6)", async () => {
     const response = await POST(
-      new Request("https://request-host.example.test/admin/api/auth/recovery", {
+      new Request("https://app.asymmetric.al/admin/api/auth/recovery", {
         method: "POST",
         headers: {
+          host: "app.asymmetric.al",
           "content-type": "application/json",
-          "x-asym-name-tenant": TENANT,
-          "x-asym-name-generation": "7",
+          "x-asym-role-class": "staff",
         },
         body: JSON.stringify({ email: "known@example.test" }),
       }),
@@ -329,9 +341,15 @@ describe("AL-2671 N4 2a: asking for a recovery link on the organization's name",
     expect(h.after).toHaveLength(0);
   });
 
-  it("is not served with the switch off", async () => {
-    vi.stubEnv("CORE_SERVE_UNDER_PATHS", "");
-    expect((await ask("known@example.test")).status).toBe(404);
+  it("is not served on an organization's name, in either routing mode", async () => {
+    for (const paths of ["", "1"]) {
+      vi.stubEnv("CORE_SERVE_UNDER_PATHS", paths);
+      const response = await ask("known@example.test", {
+        host: "www.hope-mission.org",
+      });
+      expect(response.status).toBe(404);
+    }
+    expect(h.after).toHaveLength(0);
   });
 });
 

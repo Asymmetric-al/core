@@ -1,9 +1,9 @@
-import { failureSummaryReporters } from "./scripts/verify/failure-summary-reporter.cjs";
 import path from "path";
 
 import { loadEnvConfig } from "@next/env";
 import { defineConfig, devices } from "@playwright/test";
 
+import { playwrightSummaryReporters } from "./scripts/verify/failure-summary-reporter.cjs";
 import { nextDevReadyURL } from "./tests/e2e/base-urls";
 import {
   devServerCommand,
@@ -259,17 +259,19 @@ const missionaryServer =
       } as const)
     : null;
 
-const webServer = isRemoteBaseUrl
-  ? undefined
-  : includeAdminServer
-    ? [
-        donorServer,
-        adminServer,
-        ...(missionaryServer ? [missionaryServer] : []),
-      ]
-    : missionaryServer
-      ? [donorServer, missionaryServer]
-      : donorServer;
+const includeDonorServer = process.env.PLAYWRIGHT_INCLUDE_DONOR !== "0";
+const localServers = [
+  ...(includeDonorServer ? [donorServer] : []),
+  ...(includeAdminServer ? [adminServer] : []),
+  ...(missionaryServer ? [missionaryServer] : []),
+];
+
+const webServer =
+  isRemoteBaseUrl || localServers.length === 0
+    ? undefined
+    : localServers.length === 1 && localServers[0] === donorServer
+      ? donorServer
+      : localServers;
 
 const donorAuthState = path.join(__dirname, ".auth", "donor.json");
 const adminAuthState = path.join(__dirname, ".auth", "admin.json");
@@ -300,7 +302,7 @@ export default defineConfig({
       { outputFile: runStatusFile },
     ],
     ["list"],
-    ...failureSummaryReporters(__dirname).map((file): [string] => [file]),
+    ...playwrightSummaryReporters(__dirname).map((file): [string] => [file]),
     ["html", { outputFolder: reportDirectory }],
     ["json", { outputFile: path.join(reportDirectory, "results.json") }],
   ],

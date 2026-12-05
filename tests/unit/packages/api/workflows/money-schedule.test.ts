@@ -234,6 +234,15 @@ describe("AL-2681 PR 2a: the money schedule, one step-free function on the */30 
       "record_provider_event_failure",
     ]);
     expect(calls[3]!.args).toEqual({ p_event_id: EVENT, p_attempt: 2 });
+    expect(
+      calls.at(-1)?.args,
+      "a scheduled payment event with a transient apply error must remain retryable",
+    ).toMatchObject({
+      p_event_id: ACCOUNT_EVENT,
+      p_attempt: 2,
+      p_retryable: true,
+      p_retry_delay_seconds: 60,
+    });
     expect(result.parts.find((p) => p.part === "events")).toMatchObject({
       handled: 1,
       failures: 1,
@@ -262,6 +271,31 @@ describe("AL-2681 PR 2a: the money schedule, one step-free function on the */30 
       p_event_id: ACCOUNT_EVENT,
       p_attempt: 2,
       p_snapshot: { id: "acct_alpha1", livemode: false },
+    });
+  });
+
+  it("keeps a claimed account event retryable when the account read fails", async () => {
+    const { rpc, calls } = fakeRpc([
+      {
+        kind: "account_event",
+        id: ACCOUNT_EVENT,
+        tenant_id: TENANT,
+        detail: "v2.core.account.updated|acct_alpha1",
+      },
+    ]);
+    const retrieve = vi.fn().mockRejectedValue(new Error("read failed"));
+
+    await runMoneySchedule(deps({ accountReader: () => ({ retrieve }) }, rpc));
+
+    expect(
+      calls.find((call) => call.fn === "record_provider_event_failure")?.args,
+      "account_fetch_failed must leave the claimed account event retryable",
+    ).toMatchObject({
+      p_event_id: ACCOUNT_EVENT,
+      p_attempt: 2,
+      p_error_code: "account_fetch_failed",
+      p_retryable: true,
+      p_retry_delay_seconds: 60,
     });
   });
 

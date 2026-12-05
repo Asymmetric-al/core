@@ -3828,9 +3828,14 @@ describe.skipIf(!ADMIN_URL)(
               retryCount: 0,
             };
           });
-          await expect(dispatch(failedSnapId)).rejects.toThrow(
-            "connection lost after acceptance",
-          );
+          await expect(dispatch(failedSnapId)).resolves.toMatchObject({
+            status: "in_progress",
+          });
+          expect(state.emailSendLogs).toHaveLength(1);
+          expect(state.emailSendLogs[0]!.status).toBe("submitting");
+          state.emailSendLogs[0]!.claimed_at = new Date(
+            Date.now() - 11 * 60_000,
+          ).toISOString();
           await db.query(
             "UPDATE public.contribution_receipt_snapshots SET created_at = now() - interval '6 minutes' WHERE id = $1",
             [failedSnapId],

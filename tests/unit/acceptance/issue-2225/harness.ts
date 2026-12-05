@@ -25,6 +25,7 @@ export type World = Partial<{
   roles: object;
   installOk: boolean;
   crashed: boolean;
+  crashPathname: string;
   noopToggle: boolean;
   ignoreStatus: boolean;
   vitals: Record<string, number | null>;
@@ -33,18 +34,29 @@ export type World = Partial<{
   status: string;
 }>;
 type Dyn = Record<string | symbol, unknown>;
-export type Step = { kind: string; path: string; m?: string; not?: boolean };
+export type Step = {
+  kind: string;
+  path: string;
+  m?: string;
+  pathname?: string;
+  namedHeading?: boolean;
+  requiresVisible?: boolean;
+  error?: string;
+};
+type Locator = { path: string; namedHeading?: boolean };
 type Fn = (...a: unknown[]) => unknown;
 export type Case = { title: string; describes: string[]; fn: Fn };
 type Opts = { env?: object; modules?: object; world?: World };
 
 class Skip extends Error {}
-const PATH = Symbol("path");
+const LOCATOR = Symbol("locator");
 const ACTION = /^(click|fill|press|check|hover|tap)$/;
 const fmt = (a: unknown) =>
   JSON.stringify(a, (_k, v) => (v instanceof RegExp ? String(v) : v)) ?? "";
+const visibleOption = (options: unknown) =>
+  (options as { visible?: boolean } | undefined)?.visible ?? true;
 const SHOW: Record<string, (vis: boolean, n: unknown) => boolean> = {
-  toBeVisible: (vis) => vis,
+  toBeVisible: (vis, options) => vis === visibleOption(options),
   toBeAttached: (vis) => vis,
   toBeHidden: (vis) => !vis,
   toHaveCount: (vis, n) => (vis ? 1 : 0) === n,
@@ -75,10 +87,10 @@ function judge(w: World, p: string, m: string, args: unknown[]) {
 }
 
 function fakes(w: World, steps: Step[]) {
-  const proxy = (get: (k: string) => unknown, p: string) =>
+  const proxy = (get: (k: string) => unknown, locator?: Locator) =>
     new Proxy({} as Dyn, {
       get(_t, k) {
-        if (k === PATH) return p;
+        if (k === LOCATOR) return locator;
         return typeof k === "symbol" || k === "then" ? undefined : get(k);
       },
     });
@@ -89,11 +101,26 @@ function fakes(w: World, steps: Step[]) {
     else if (/\bBoard\b/.test(p)) w.layout = "board";
   };
   const call =
-    (p: string, k: string) =>
-    (...a: unknown[]) =>
-      chain(`${p}.${k}(${fmt(a)})`);
-  const chain = (p: string): Dyn =>
-    proxy((k) => (ACTION.test(k) ? () => click(p, k) : call(p, k)), p);
+    (locator: Locator, k: string) =>
+    (...a: unknown[]) => {
+      const name = (a[1] as { name?: unknown } | undefined)?.name;
+      const namedHeading =
+        k === "getByRole" &&
+        a[0] === "heading" &&
+        (name instanceof RegExp ||
+          (typeof name === "string" && name.trim() !== ""));
+      return chain({
+        path: `${locator.path}.${k}(${fmt(a)})`,
+        namedHeading: /^(first|last|nth|filter)$/.test(k)
+          ? locator.namedHeading
+          : namedHeading,
+      });
+    };
+  const chain = (locator: Locator): Dyn =>
+    proxy(
+      (k) => (ACTION.test(k) ? () => click(locator.path, k) : call(locator, k)),
+      locator,
+    );
   const handlers: Fn[] = [];
   const base: Record<string, unknown> = {
     request: {
@@ -107,8 +134,9 @@ function fakes(w: World, steps: Step[]) {
       if (evt === "response") handlers.push(h);
     },
     goto: async (url: string) => {
-      steps.push({ kind: "goto", path: url });
-      const q = new URL(url, "http://app.test").searchParams;
+      const { pathname, searchParams: q } = new URL(url, "http://app.test");
+      steps.push({ kind: "goto", path: url, pathname });
+      if (w.crashPathname) w.crashed = pathname === w.crashPathname;
       w.layout = q.get("layout") ?? "board";
       w.status = w.ignoreStatus ? "all" : (q.get("status") ?? "all");
       for (const a of w.assets ?? [])
@@ -121,21 +149,42 @@ function fakes(w: World, steps: Step[]) {
     evaluate: async () => ({ ...VITALS, ...w.vitals }),
     content: async () => "<html><head></head><body></body></html>",
   };
-  const page = proxy((k) => (k in base ? base[k] : chain("page")[k]), "page");
-  const matchers = (p: string, not: boolean): Dyn =>
+  const pageLocator = { path: "page" };
+  const page = proxy(
+    (k) => (k in base ? base[k] : chain(pageLocator)[k]),
+    pageLocator,
+  );
+  const matchers = (locator: Locator, not: boolean): Dyn =>
     proxy((m) => {
-      if (m === "not") return matchers(p, !not);
+      if (m === "not") return matchers(locator, !not);
       return async (...args: unknown[]) => {
-        steps.push({ kind: "expect", path: p + fmt(args), m, not });
-        if (judge(w, p, m, args) === not)
-          throw new Error(
-            `expect(${p}).${not ? "not." : ""}${m}${fmt(args)} failed`,
-          );
+        const pathname = steps.findLast(
+          (step) => step.kind === "goto",
+        )?.pathname;
+        const requiresVisible =
+          m === "toBeVisible"
+            ? visibleOption(args[0]) !== not
+            : m === "toBeHidden" && not;
+        const path = locator.path + fmt(args);
+        const error =
+          judge(w, locator.path, m, args) === not
+            ? `expect(${locator.path}).${not ? "not." : ""}${m}${fmt(args)} failed`
+            : undefined;
+        steps.push({
+          kind: "expect",
+          path,
+          m,
+          pathname,
+          namedHeading: locator.namedHeading,
+          requiresVisible,
+          error,
+        });
+        if (error) throw new Error(error);
       };
-    }, "");
+    });
   const expect = (v: unknown, msg?: string) => {
-    const p = (v as Dyn | null)?.[PATH];
-    if (typeof p === "string") return matchers(p, false);
+    const locator = (v as Dyn | null)?.[LOCATOR] as Locator | undefined;
+    if (locator) return matchers(locator, false);
     steps.push({ kind: "expect", path: "value" });
     return vexpect(v, msg);
   };

@@ -1,5 +1,9 @@
 import { type Page, test } from "@playwright/test";
 
+import {
+  CMS_FIXTURE_CONTRACT,
+  requireSetupUnder,
+} from "./helpers/fixture-contract";
 import { textMatchesPayloadDbFailure } from "./lib/payload-db-failure";
 
 const SKIP_REASON =
@@ -8,6 +12,12 @@ const MISSING_PROOF_USER_REASON =
   "Payload CMS proof user is not available in this environment. Provide a Supabase-backed staff/admin session to assert the authenticated native shell.";
 
 type PayloadDbGetter = () => boolean;
+
+export const requireCmsSetup = requireSetupUnder(
+  CMS_FIXTURE_CONTRACT,
+  test,
+  process.env,
+);
 
 const payloadDbGetterByPage = new WeakMap<Page, PayloadDbGetter>();
 
@@ -37,7 +47,8 @@ export function attachPayloadDbConsoleListener(page: Page): PayloadDbGetter {
 }
 
 /**
- * Skip the current test when the admin app rendered a Payload DB connection failure.
+ * Skip the current test when the admin app rendered a Payload DB connection failure,
+ * or fail it where ASYM_E2E_REQUIRE_CMS_FIXTURES promises Payload.
  * Use after navigation to a Payload-backed route (for example Web Studio).
  */
 export async function skipIfPayloadDatabaseUnreachable(page: Page) {
@@ -47,13 +58,14 @@ export async function skipIfPayloadDatabaseUnreachable(page: Page) {
     .innerText()
     .catch(() => "");
   if (textMatchesPayloadDbFailure(`${html}\n${bodyText}`)) {
-    test.skip(true, SKIP_REASON);
+    requireCmsSetup(SKIP_REASON);
   }
 }
 
 /**
  * After landing on a Web Studio route, either the native shell appears or Postgres is down.
- * Skips the test when Payload cannot initialize (no flaky timeouts on missing shell).
+ * Skips the test when Payload cannot initialize or no proof user signs in (no flaky timeouts on
+ * missing shell), and fails it instead where ASYM_E2E_REQUIRE_CMS_FIXTURES promises them.
  */
 export async function waitForWebStudioShellOrSkip(
   page: Page,
@@ -72,7 +84,7 @@ export async function waitForWebStudioShellOrSkip(
   ]).catch(() => {});
 
   if (consoleGetter()) {
-    test.skip(true, SKIP_REASON);
+    requireCmsSetup(SKIP_REASON);
   }
 
   await skipIfPayloadDatabaseUnreachable(page);
@@ -89,7 +101,7 @@ export async function waitForWebStudioShellOrSkip(
     (textHaystack.includes("Site Studio") && textHaystack.includes("CMS"));
 
   if (!shellVisible && payloadLoginVisible) {
-    test.skip(true, MISSING_PROOF_USER_REASON);
+    requireCmsSetup(MISSING_PROOF_USER_REASON);
   }
 
   if (!shellVisible) {

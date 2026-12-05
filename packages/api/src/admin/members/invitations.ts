@@ -1,4 +1,3 @@
-import { isServeUnderPathsEnabled } from "@asym/database/app-base-path";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
@@ -176,10 +175,8 @@ export const POST = withOperation(
       );
     }
 
-    const ready = isServeUnderPathsEnabled()
-      ? await readyToInvite(request, ctx.tenantId, parsed.data.role)
-      : null;
-    if (ready && "refusal" in ready)
+    const ready = await readyToInvite(request, ctx.tenantId, parsed.data.role);
+    if ("refusal" in ready)
       return NextResponse.json(ready.refusal.body, {
         status: ready.refusal.status,
         headers: INVITATION_RESPONSE_HEADERS,
@@ -217,40 +214,29 @@ export const POST = withOperation(
       );
     }
 
-    if (ready) {
-      const outcome = await mailInvitationLink({
-        tenantId: ctx.tenantId,
-        email: parsed.data.email,
-        role: data.role,
-        invitation: {
-          selector: data.selector,
-          verifier: data.verifier,
-          expiresAt: data.expires_at,
-        },
-        visitor: visitorAddress(request),
-        sender: ready.sender,
-        homeGeneration: ready.homeGeneration,
-      });
-      return NextResponse.json(
-        {
-          invitation: {
-            invitation_id: data.invitation_id,
-            tenant_id: data.tenant_id,
-            expires_at: data.expires_at,
-            role: data.role,
-            staff_role: data.staff_role,
-            is_tenant_admin: data.is_tenant_admin,
-          },
-          delivery: deliveryOf(outcome),
-        },
-        { status: 201, headers: INVITATION_RESPONSE_HEADERS },
-      );
-    }
-
+    const outcome = await mailInvitationLink({
+      tenantId: ctx.tenantId,
+      email: parsed.data.email,
+      role: data.role,
+      invitation: {
+        selector: data.selector,
+        verifier: data.verifier,
+        expiresAt: data.expires_at,
+      },
+      visitor: visitorAddress(request),
+      sender: ready.sender,
+    });
     return NextResponse.json(
       {
-        invitation: data,
-        invitePath: `/invite/${data.selector}#${data.verifier}`,
+        invitation: {
+          invitation_id: data.invitation_id,
+          tenant_id: data.tenant_id,
+          expires_at: data.expires_at,
+          role: data.role,
+          staff_role: data.staff_role,
+          is_tenant_admin: data.is_tenant_admin,
+        },
+        delivery: deliveryOf(outcome),
       },
       { status: 201, headers: INVITATION_RESPONSE_HEADERS },
     );

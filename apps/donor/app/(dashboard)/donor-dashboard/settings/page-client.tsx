@@ -4,7 +4,6 @@ import {
   buildDonorProfileSettingsPatch,
   buildProfileFormState,
 } from "@asym/api/donor-portal/settings-patch";
-import { isServeUnderPathsEnabled } from "@asym/database/app-base-path";
 import {
   useDonorPortalSnapshot,
   useUpdateDonorPortal,
@@ -368,11 +367,7 @@ function DetailsCard({
             <ReadOnlyField
               label="Sign-in email"
               value={form.email}
-              description={
-                isServeUnderPathsEnabled()
-                  ? "Receipts go here. Change it under Security."
-                  : "Receipts go here. Your organization can change it."
-              }
+              description="Receipts go here. Change it under Security."
             />
           </div>
         </FieldGroup>
@@ -661,14 +656,12 @@ function SecurityTab() {
       animate={{ opacity: 1, y: 0 }}
       className="space-y-6"
     >
-      {isServeUnderPathsEnabled() ? (
-        <SettingsCard
-          title="Sign-in e-mail"
-          description="Enter your current password to move your sign-in to another address."
-        >
-          <ChangeEmailForm />
-        </SettingsCard>
-      ) : null}
+      <SettingsCard
+        title="Sign-in e-mail"
+        description="Enter your current password to move your sign-in to another address."
+      >
+        <ChangeEmailForm />
+      </SettingsCard>
       <SettingsCard
         title="Password"
         description="Enter your current password to choose a new one."

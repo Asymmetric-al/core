@@ -98,12 +98,12 @@ describe("apps/donor/proxy (auth middleware)", () => {
     mockedGetUser.mockResolvedValue({ data: { user: null } });
 
     const response = await invokeDonorProxy(
-      "https://example.test/donor-dashboard?tab=history",
+      "https://give.asymmetric.al/donor-dashboard?tab=history",
     );
 
     expect(response.status).toBe(307);
     expect(response.headers.get("location")).toBe(
-      "https://example.test/login?next=%2Fdonor-dashboard%3Ftab%3Dhistory",
+      "https://give.asymmetric.al/login?next=%2Fdonor-dashboard%3Ftab%3Dhistory",
     );
     expect(response.headers.get("location")).not.toContain(
       "auth_misconfigured",
@@ -120,12 +120,12 @@ describe("apps/donor/proxy (auth middleware)", () => {
     mockedGetUser.mockResolvedValue({ data: { user: null } });
 
     const response = await invokeDonorProxy(
-      "https://example.test/checkout?workerId=miss-001&missionary_id=20000000-0000-0000-0000-000000000001",
+      "https://give.asymmetric.al/checkout?workerId=miss-001&missionary_id=20000000-0000-0000-0000-000000000001",
     );
 
     expect(response.status).toBe(307);
     const location = new URL(response.headers.get("location") ?? "");
-    expect(location.origin).toBe("https://example.test");
+    expect(location.origin).toBe("https://give.asymmetric.al");
     expect(location.pathname).toBe("/login");
     // The whole gift (worker, recipient) survives sign-in; no payment UI first.
     expect(location.searchParams.get("next")).toBe(
@@ -149,7 +149,7 @@ describe("apps/donor/proxy (auth middleware)", () => {
     });
 
     const response = await invokeDonorProxy(
-      "https://example.test/checkout?workerId=miss-001&missionary_id=20000000-0000-0000-0000-000000000001",
+      "https://give.asymmetric.al/checkout?workerId=miss-001&missionary_id=20000000-0000-0000-0000-000000000001",
       {
         [E2E_AUTH_COOKIE_NAMES.donor]: cookieValue,
       },
@@ -176,7 +176,7 @@ describe("apps/donor/proxy (auth middleware)", () => {
 
     await expect(
       invokeDonorProxy(
-        "https://example.test/donor-dashboard?tab=history",
+        "https://give.asymmetric.al/donor-dashboard?tab=history",
         undefined,
         "localhost:3005",
       ),
@@ -197,12 +197,12 @@ describe("apps/donor/proxy (auth middleware)", () => {
       .mockImplementation(() => undefined);
 
     const response = await invokeDonorProxy(
-      "https://example.test/donor-dashboard?tab=history",
+      "https://give.asymmetric.al/donor-dashboard?tab=history",
     );
 
     expect(response.status).toBe(307);
     expect(response.headers.get("location")).toBe(
-      "https://example.test/login?next=%2Fdonor-dashboard%3Ftab%3Dhistory&error=auth_misconfigured",
+      "https://give.asymmetric.al/login?next=%2Fdonor-dashboard%3Ftab%3Dhistory&error=auth_misconfigured",
     );
     expect(mockedCreateServerClient).not.toHaveBeenCalled();
     expect(consoleError).toHaveBeenCalledWith(

@@ -25,7 +25,6 @@ This repository uses Bun workspaces for package management and Turborepo for tas
 |  |- graphql
 |  |- lib
 |  |- missionary
-|  |- mock-data
 |  `- ui
 `- tooling/
    |- eslint-config
@@ -114,7 +113,6 @@ Quick rules:
 - `packages/graphql` -> `@asym/graphql`
 - `packages/lib` -> `@asym/lib`
 - `packages/missionary` -> `@asym/missionary`
-- `packages/mock-data` -> `@asym/mock-data`
 - `packages/ui` -> `@asym/ui`
 
 ### Tooling

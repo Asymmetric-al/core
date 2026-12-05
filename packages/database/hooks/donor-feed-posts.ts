@@ -9,9 +9,7 @@ import { custodyImagePath } from "../media-address";
 import type { PostWithAuthor } from "../types/database";
 
 /**
- * View shape for the dashboard "Ministry Updates" widget: `RecentUpdate` from
- * `@asym/mock-data` plus `authorAvatar` (kept local so this package does not
- * depend on the mock-data package).
+ * View shape for the dashboard "Ministry Updates" widget, with `authorAvatar`.
  */
 interface DonorRecentUpdate {
   id: string | number;
@@ -357,8 +355,7 @@ export function postImages(post: PostWithAuthor): string[] {
 }
 
 /**
- * Map a feed post to the dashboard "Ministry Updates" widget shape
- * (`RecentUpdate` from `@asym/mock-data`).
+ * Map a feed post to the dashboard "Ministry Updates" widget shape.
  */
 export function mapToRecentUpdate(
   post: PostWithAuthor,

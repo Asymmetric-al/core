@@ -67,7 +67,6 @@ type Handler = (request: Request, route?: Route) => Promise<Response>;
 type Link = { selector: string; verifier: string };
 type Browser = { cookies: Map<string, string>; jar: Map<string, string> };
 
-const ORIGIN = "http://localhost:3000";
 const REFUSED = `d4 ${"refused ".repeat(12)}`;
 const phrase = () => `d4 ${randomBytes(12).toString("base64url")} phrase`;
 const visitor = () => `198.19.${randomInt(0, 256)}.${randomInt(1, 255)}`;
@@ -87,6 +86,9 @@ describe.skipIf(!READY)(
     let clientKey: (request: Request) => string | null;
     let csrfCookie = "";
     let base = "";
+    let role: "donor" | "staff" = "donor";
+    const origin = () =>
+      `http://${role === "staff" ? f.core.staff : f.core.donor_account}`;
     let mailInvitation: (delivery: Record<string, unknown>) => Promise<string>;
 
     beforeAll(async () => {
@@ -131,9 +133,10 @@ describe.skipIf(!READY)(
     });
 
     const names = () => ({
-      "x-asym-name-tenant": f.tenantA,
-      "x-asym-name-generation": String(f.g.A),
+      "x-asym-role-class": role,
+      "x-asym-name-tenant": "core",
     });
+    const entrySite = () => `asym-entry-site=v1.${f.sites[f.tenantA]}.`;
 
     async function login(email: string) {
       const { rows } = await f.admin.query(
@@ -147,11 +150,13 @@ describe.skipIf(!READY)(
     }
 
     async function ask(email: string) {
-      const request = new Request(`${ORIGIN}/api/auth/registration`, {
+      const request = new Request(`${origin()}/api/auth/registration`, {
         method: "POST",
         headers: {
           "content-type": "application/json",
           "x-forwarded-for": visitor(),
+          "x-asym-front-visitor": visitor(),
+          cookie: entrySite(),
           ...names(),
         },
         body: JSON.stringify({ email }),
@@ -206,7 +211,7 @@ describe.skipIf(!READY)(
         keep(
           who,
           await doorwayGet(
-            new Request(`${ORIGIN}${base}/auth/link/${link.selector}`, {
+            new Request(`${origin()}${base}/auth/link/${link.selector}`, {
               headers: names(),
             }),
             route(link),
@@ -214,11 +219,11 @@ describe.skipIf(!READY)(
         );
       h.jar = who.jar;
       const response = await doorwayPost(
-        new Request(`${ORIGIN}${base}/auth/link/${link.selector}`, {
+        new Request(`${origin()}${base}/auth/link/${link.selector}`, {
           method: "POST",
           headers: {
             ...names(),
-            origin: ORIGIN,
+            origin: origin(),
             "sec-fetch-site": "same-origin",
             "content-type": "application/x-www-form-urlencoded",
             "x-forwarded-for": visitor(),
@@ -439,7 +444,6 @@ describe.skipIf(!READY)(
           fromName: "D4 Organization",
           replyTo: null,
         },
-        homeGeneration: f.g.A,
       });
       expect(outcome).toBe("sent");
       await login(email);
@@ -465,6 +469,7 @@ describe.skipIf(!READY)(
     it("(F1, case 1) an administrator's invitation to a squatted address: a password the provider refuses grants no membership and leaves no session, the squatter's password no longer signs in, and a stronger password joins and signs in", async () => {
       vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
       base = "/admin";
+      role = "staff";
       try {
         const email = `d4-inv-${randomUUID()}@example.test`;
         const squatter = phrase();
@@ -489,6 +494,7 @@ describe.skipIf(!READY)(
         expect(await signsIn(email, squatter)).toBe(false);
       } finally {
         base = "";
+        role = "donor";
         vi.stubEnv("CORE_APP_BASE_PATH", "");
       }
     });
@@ -496,6 +502,7 @@ describe.skipIf(!READY)(
     it("(F2, case 1) a revoked invitation's link is refused at the press, before the provider confirms anything: the squatted login stays unconfirmed and the address can still register", async () => {
       vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
       base = "/admin";
+      role = "staff";
       const email = `d4-rev-${randomUUID()}@example.test`;
       lastRevoked = email;
       try {
@@ -513,11 +520,12 @@ describe.skipIf(!READY)(
         expect(await membershipOf(email)).toBe(0);
       } finally {
         base = "";
+        role = "donor";
         vi.stubEnv("CORE_APP_BASE_PATH", "");
       }
       const { rows } = await f.admin.query(
-        "select public.admit_link_recipient($1, 'donor_account', 'registration', $2) as r",
-        [f.g.A, lastRevoked],
+        "select public.admit_site_link_recipient($1, 'donor_account', 'registration', $2) as r",
+        [f.sites[f.tenantA], lastRevoked],
       );
       expect(rows[0].r).toBe(true);
     });

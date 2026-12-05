@@ -1,8 +1,6 @@
 import { type NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { memberPages, memberRow } from "../../../fixtures/fake-service-client";
-
 const { getAdminClientMock, getAuthContextMock } = vi.hoisted(() => ({
   getAdminClientMock: vi.fn(),
   getAuthContextMock: vi.fn(),
@@ -22,9 +20,10 @@ vi.mock("@asym/auth/context", () => ({
   requireAuth: () => undefined,
 }));
 
-import { GET } from "../../../../packages/api/src/admin/comments/index";
 import { PATCH } from "../../../../packages/api/src/admin/comments/comment";
+import { GET } from "../../../../packages/api/src/admin/comments/index";
 import { TENANT_MEMBER_PAGE_SIZE } from "../../../../packages/api/src/shared/tenant-members";
+import { memberPages, memberRow } from "../../../fixtures/fake-service-client";
 
 const TENANT_A = "00000000-0000-0000-0000-0000000000aa";
 const TENANT_B = "00000000-0000-0000-0000-0000000000bb";
@@ -173,35 +172,47 @@ describe("admin comments tenant isolation", () => {
     expect(profiles.eq).not.toHaveBeenCalled();
   });
 
-  it("PATCH returns 404 when comment belongs to another tenant", async () => {
-    const single = vi.fn().mockResolvedValueOnce({
-      data: {
-        id: "comment-1",
-        post: { tenant_id: TENANT_B },
-      },
-      error: null,
-    });
-    const eq = vi.fn().mockReturnValue({ single });
-    const select = vi.fn().mockReturnValue({ eq });
-    const from = vi.fn().mockReturnValue({ select });
-    const update = vi.fn();
+  async function patchComment(tenantId: string) {
+    const comment = { id: "comment-1", post: { tenant_id: tenantId } };
+    const single = async () => ({ data: comment, error: null });
+    const update = vi.fn(() => ({
+      eq: () => ({ select: () => ({ single }) }),
+    }));
     getAdminClientMock.mockReturnValue({
-      client: { from, rpc: vi.fn() },
+      client: {
+        from: () => ({ select: () => ({ eq: () => ({ single }) }), update }),
+      },
       error: null,
     });
 
     const request = new Request("http://localhost/api/admin/comments/c1", {
       method: "PATCH",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ content: "hijacked" }),
+      body: JSON.stringify({ content: "  Edited comment  " }),
     }) as NextRequest;
 
     const response = await PATCH(request, {
       params: Promise.resolve({ commentId: "comment-1" }),
     });
 
+    return { response, update };
+  }
+
+  it("PATCH returns 404 when comment belongs to another tenant", async () => {
+    const { response, update } = await patchComment(TENANT_B);
+    expect(
+      update,
+      "another tenant's comment must never be updated",
+    ).not.toHaveBeenCalled();
     expect(response.status).toBe(404);
-    expect(update).not.toHaveBeenCalled();
+  });
+
+  it("PATCH updates a comment in the caller's tenant with trimmed content", async () => {
+    const { response, update } = await patchComment(TENANT_A);
+    expect(response.status).toBe(200);
+    expect(update).toHaveBeenCalledWith(
+      expect.objectContaining({ content: "Edited comment" }),
+    );
   });
 
   it("GET applies tenant filter in the query before pagination", async () => {

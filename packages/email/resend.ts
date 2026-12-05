@@ -11,7 +11,7 @@ export {
   getReceivedEmail,
   listReceivedEmailAttachments,
 } from "./resend/inbound";
-export { sendEmail, sendTestEmail } from "./resend/send";
+export { sendEmail, sendTestEmail, testEmailContent } from "./resend/send";
 export {
   createResendValidationSnapshot,
   isResendValidationSendReady,

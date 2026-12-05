@@ -1,4 +1,3 @@
-import { fixtureSessionId } from "../shared/provider-session";
 import { createHash, randomUUID } from "node:crypto";
 
 import {
@@ -19,6 +18,7 @@ import {
   type Row,
   type Side,
 } from "./wp8a-p2r2a-harness";
+import { fixtureSessionId } from "../shared/provider-session";
 
 import type pg from "pg";
 
@@ -328,7 +328,7 @@ export async function worker(
 
 export async function staff(
   db: pg.Client,
-  side: Side,
+  side: Pick<Side, "tenant">,
   kind: "finance" | "development" | "admin",
 ) {
   await role(db, null);

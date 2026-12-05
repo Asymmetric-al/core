@@ -561,7 +561,9 @@ Check first:
    `ci-integration.yml` both trigger on it, and the #2201 acceptance test
    (`tests/unit/acceptance/issue-2201/merge-group.acceptance.test.ts`) expects
    all three apps to compile there and `test-e2e` to be skipped; `ci-gate`,
-   `migrate`, `smoke` and `e2e-smoke-gate` still report. No `merge_group` run
+   `migrate`, `smoke` and `e2e-smoke-gate` still report. `api-contract.yml`
+   triggers on it too, so `api-contract` reports
+   (`tests/unit/api-contract/workflow-paths.test.ts`). No `merge_group` run
    has happened yet, so the first queued pull request is the first real test.
 
 Turn it on (repository admin, in this order so `develop` is never unprotected):
@@ -576,19 +578,21 @@ Turn it on (repository admin, in this order so `develop` is never unprotected):
    pre-selects, such as blocking force pushes and deletions, repeat what the
    classic rule already enforces. Create.
 3. Settings → Branches → edit the `develop` rule → untick **Require branches
-   to be up to date before merging**; keep the four required checks. Save.
+   to be up to date before merging**; keep the required checks (`ci-gate`,
+   `e2e-smoke-gate`, `migrate`, `smoke` and `api-contract`). Save.
 4. Read back: `gh api repos/Asymmetric-al/core/rules/branches/develop --jq '.[].type'`
    lists `merge_queue`, and
    `gh api repos/Asymmetric-al/core/branches/develop/protection --jq .required_status_checks.strict`
    prints `false`.
 
 Watch the first factory merge: the pull request appears on the `develop` queue
-page and `merge_group` runs of both workflows start. The round answers WAIT
-("Added to the develop merge queue"), the work item's `pr.mergeRequest.status`
-is `queued`, and each later round answers WAIT ("Still in the develop merge
-queue") until GitHub merges it; the round after that records MERGED with
-`merged_by: external`, because the queue, not a factory request, made the
-merge commit. The factory never enqueues the same head twice.
+page and `merge_group` runs of `ci.yml`, `ci-integration.yml` and
+`api-contract.yml` start. The round answers WAIT ("Added to the develop merge
+queue"), the work item's `pr.mergeRequest.status` is `queued`, and each later
+round answers WAIT ("Still in the develop merge queue") until GitHub merges
+it; the round after that records MERGED with `merged_by: external`, because the
+queue, not a factory request, made the merge commit. The factory never
+enqueues the same head twice.
 
 Each of those WAITs is a feedback round, counted in the same budget of 12 as
 the rounds the issue already spent on its pull request's checks and reviews.

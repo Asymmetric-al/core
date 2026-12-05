@@ -223,46 +223,46 @@ caller or a user of another tenant reads it.
 - **WHEN** the check reads those tables
 - **THEN** it fails and names the table and the rows outside the ruling
 
-### Requirement: The check is advisory and safe for forks
+### Requirement: The check is required and safe for forks
 
-The check SHALL run as its own workflow on pull requests and on the default
-branch, MUST NOT be a required status check until the owner promotes it, MUST
-hold read-only repository permissions, MUST pin every action and image by
-digest, and MUST NOT use repository secrets.
+The check SHALL run as its own workflow on every pull request, in the merge
+queue and on the default branch, and SHALL be a required status check on
+`develop` (owner ruling of 2026-12-03). It MUST hold read-only repository
+permissions, MUST pin every action and image by digest, and MUST NOT use
+repository secrets.
 
 #### Scenario: A pull request from a fork
 
 - **WHEN** the workflow runs for a pull request from a fork
 - **THEN** it runs with no repository secrets and read-only permissions
 
-### Requirement: The pull-request trigger covers the inputs the check derives
+### Requirement: The check reports on every pull request
 
-The workflow's pull-request trigger SHALL cover every repository file the
-check derives as an input: the files its steps run and what they import, spawn
-or read by a literal path, transitively; its tests and their imports; its
-Vitest configuration chain; and the workspace packages the swept code depends
-on. A derived input outside the trigger MUST fail the check's own tests. Paths
-built at run time are not derived.
+The workflow's pull-request trigger SHALL have no path filter, and the
+workflow SHALL also run on the merge queue's `merge_group` event, so the
+required check reports on every pull request and every merge queue entry,
+whatever files the change touches. The check's own tests MUST fail when the
+pull-request trigger gains a path filter or the `merge_group` trigger goes.
 
-#### Scenario: A pull request changes a package the reads import
+#### Scenario: A pull request changes only documentation
 
-- **GIVEN** a pull request changes a workspace package that `packages/api` depends on, or the Vitest configuration the tests load
+- **GIVEN** a pull request into `develop` that changes only documentation
 - **WHEN** pull-request workflows are selected
-- **THEN** the API contract workflow runs
+- **THEN** the API contract workflow runs and reports the `api-contract` check
 
-#### Scenario: A pull request changes a file the migrate step loads
+#### Scenario: A pull request enters the merge queue
 
-- **GIVEN** a pull request changes only a script or file that the migrate step imports, spawns or reads by a literal path
-- **WHEN** pull-request workflows are selected
-- **THEN** the API contract workflow runs
+- **GIVEN** a pull request added to the `develop` merge queue
+- **WHEN** the queue requests checks for its merge group
+- **THEN** the API contract workflow runs and reports the `api-contract` check
 
 ### Requirement: The check's pure rules run in the required unit run
 
 The check's tests that need no stack (harness safety, refusal classification,
-paging, known-defect matching, the trigger's inputs and the checkout) SHALL run
-in the repository's required unit run as well as in the API contract job, so a
-regression in those rules fails a required check whether or not the advisory
-job ran.
+paging, known-defect matching, the trigger and the checkout) SHALL run in the
+repository's required unit run as well as in the API contract job, so a
+regression in those rules fails the required unit run as well as the API
+contract check.
 
 #### Scenario: A pure rule of the check regresses
 

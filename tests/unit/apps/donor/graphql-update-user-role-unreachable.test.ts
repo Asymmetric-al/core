@@ -146,7 +146,7 @@ const schemaErrors = (errors: unknown[] | undefined) =>
  */
 async function throughDonorProxy(clientHeaders: Record<string, string>) {
   const { proxy } = await import("../../../../apps/donor/proxy");
-  const url = new URL("https://donor.example.test/api/graphql");
+  const url = new URL("https://donor.asymmetric.al/api/graphql");
   const response = await proxy({
     headers: new Headers({
       "content-type": "application/json",
@@ -167,7 +167,7 @@ async function throughDonorProxy(clientHeaders: Record<string, string>) {
 }
 
 const graphqlRequest = (headers: Headers) =>
-  new Request("https://donor.example.test/api/graphql", {
+  new Request("https://donor.asymmetric.al/api/graphql", {
     method: "POST",
     headers,
     body: JSON.stringify({
