@@ -429,6 +429,12 @@ describe("a slow check cannot lose its failure to the two-minute floor (AL-2671 
         code: "PGRST003",
       }),
       new Error("Invalid check answer."),
+      ...["08006", "08007", "08P01", "40003", "57P01", "57P02", "58030"].map(
+        (code) =>
+          Object.assign(new Error(`SQLSTATE ${code}, outcome unknown`), {
+            code,
+          }),
+      ),
     ];
     for (const thrown of withoutAnswer) {
       h.record.mockReset();
@@ -455,6 +461,7 @@ describe("a slow check cannot lose its failure to the two-minute floor (AL-2671 
       ["23514", 409, "PROOF_RECORD_FAILED"],
       ["P0001", 409, "PROOF_RECORD_FAILED"],
       ["XX000", 409, "PROOF_RECORD_FAILED"],
+      ["40001", 409, "PROOF_RECORD_FAILED"],
       ["42501", 403, "FORBIDDEN"],
     ] as const;
     for (const [sqlstate, status, code] of refusals) {
