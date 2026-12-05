@@ -207,6 +207,7 @@ DECLARE
   v_suppression_type TEXT;
   v_suppression TEXT;
   v_inserted UUID;
+  v_duplicate BOOLEAN;
   v_held UUID;
   v_now TIMESTAMPTZ := pg_catalog.clock_timestamp();
 BEGIN
@@ -264,45 +265,36 @@ BEGIN
     ) AS r(value);
   v_recipients := COALESCE(v_recipients, ARRAY[]::TEXT[]);
 
-  IF EXISTS (
+  v_duplicate := EXISTS (
     SELECT 1 FROM public.email_events AS e
      WHERE e.tenant_id = v_row.tenant_id
        AND e.resend_event_id IN (v_event, v_legacy)
-  ) THEN
-    RETURN pg_catalog.jsonb_build_object(
-      'attached', true, 'held', false, 'duplicate', true,
-      'tenant_id', v_row.tenant_id, 'id', v_row.id, 'status', v_row.status
-    );
-  END IF;
+  );
 
-  INSERT INTO public.email_events (
-    tenant_id, resend_event_id, resend_message_id, event_type,
-    recipient_email, occurred_at, bounce_type, bounce_reason, click_url,
-    user_agent, ip_address, raw_event
-  )
-  VALUES (
-    v_row.tenant_id,
-    v_event,
-    v_message,
-    v_type,
-    NULL,
-    v_occurred,
-    CASE WHEN v_sign_in THEN NULL ELSE NULLIF(p_event->>'bounce_type', '') END,
-    CASE WHEN v_sign_in THEN NULL ELSE v_reason END,
-    NULL,
-    NULL,
-    NULL,
-    '{}'::JSONB
-  )
-  ON CONFLICT (tenant_id, resend_event_id) WHERE resend_event_id IS NOT NULL
-  DO NOTHING
-  RETURNING id INTO v_inserted;
-
-  IF v_inserted IS NULL THEN
-    RETURN pg_catalog.jsonb_build_object(
-      'attached', true, 'held', false, 'duplicate', true,
-      'tenant_id', v_row.tenant_id, 'id', v_row.id, 'status', v_row.status
-    );
+  IF NOT v_duplicate THEN
+    INSERT INTO public.email_events (
+      tenant_id, resend_event_id, resend_message_id, event_type,
+      recipient_email, occurred_at, bounce_type, bounce_reason, click_url,
+      user_agent, ip_address, raw_event
+    )
+    VALUES (
+      v_row.tenant_id,
+      v_event,
+      v_message,
+      v_type,
+      NULL,
+      v_occurred,
+      CASE WHEN v_sign_in THEN NULL ELSE NULLIF(p_event->>'bounce_type', '') END,
+      CASE WHEN v_sign_in THEN NULL ELSE v_reason END,
+      NULL,
+      NULL,
+      NULL,
+      '{}'::JSONB
+    )
+    ON CONFLICT (tenant_id, resend_event_id) WHERE resend_event_id IS NOT NULL
+    DO NOTHING
+    RETURNING id INTO v_inserted;
+    v_duplicate := v_inserted IS NULL;
   END IF;
 
   v_target := CASE v_type
@@ -373,7 +365,7 @@ BEGIN
   END IF;
 
   RETURN pg_catalog.jsonb_build_object(
-    'attached', true, 'held', false, 'duplicate', false,
+    'attached', true, 'held', false, 'duplicate', v_duplicate,
     'tenant_id', v_row.tenant_id, 'id', v_row.id, 'status', v_row.status,
     'suppression', v_suppression
   );
