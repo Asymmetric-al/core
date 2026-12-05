@@ -355,6 +355,9 @@ async function applyOutboundEvent(
       event_id: input.eventId,
       legacy_event_id: input.olderEventId,
       recipients: eventRecipients(eventData),
+      ...(event.type === "email.failed" && isJsonRecord(eventData.failed)
+        ? { failure_reason: asString(eventData.failed.reason) }
+        : {}),
       bounce_type: asString(bounce.type) ?? asString(eventData.type),
       bounce_sub_type: asString(bounce.subType),
       reason: withoutAddress(
