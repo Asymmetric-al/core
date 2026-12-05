@@ -63,7 +63,7 @@ describe("renderPublicCmsPageContent", () => {
     "../admin",
     "//example.org/path",
     // Browsers read a backslash after the first slash as a second slash.
-    "/\example.org/path",
+    "/\\example.org/path",
   ])("draws no link for the refused URL %s, only its words", (url) => {
     expect(renderLinkMarkup(url)).toBe("<p>link</p>");
   });

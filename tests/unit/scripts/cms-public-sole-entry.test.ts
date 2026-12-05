@@ -37,7 +37,9 @@ describe("public code path scoping", () => {
       isPublicCodePath("apps/donor/app/(public)/(solid)/privacy/page.tsx"),
     ).toBe(true);
     expect(
-      isPublicCodePath("apps/donor/app/(public)/(solid)/[...cmsSlug]/page.tsx"),
+      isPublicCodePath(
+        "apps/donor/app/(public)/(solid)/[[...cmsSlug]]/page.tsx",
+      ),
     ).toBe(true);
   });
 

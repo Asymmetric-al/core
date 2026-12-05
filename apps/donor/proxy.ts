@@ -178,14 +178,13 @@ export const config = {
     // without it (council round 2, AR7):
     // - `/_next/*`; `/{admin,missionary}/_next/*` with no empty, . or .. part;
     // - `/maplibre/*`: the files of `public/maplibre`; any other path there
-    //   is answered by the public CMS pages' catch-all,
-    //   `(public)/(solid)/[...cmsSlug]`;
+    //   is answered by the public pages' catch-all,
+    //   `(public)/(solid)/[[...cmsSlug]]`;
     // - one file name at the root with a static extension: the app icon
     //   (`/icon.svg`), `public/og-image.png`, and the same catch-all for any
     //   other (`/favicon.ico`, `/robots.txt`, `/x.json`).
-    // There the headers are the client's, and nothing reads them: the
-    // catch-all reads only the host (`lib/cms/client.ts`), and nothing under
-    // `(public)` reads a header the proxy sets.
+    // There the headers are the client's: the catch-all refuses every such
+    // path before it reads one (`isProxySkippedPath`, the same paths).
     "/((?!_next/|admin/_next/(?:(?:[^/.][^/]*|\\.[^/.][^/]*|\\.\\.[^/]+)(?:/|$))*$|missionary/_next/(?:(?:[^/.][^/]*|\\.[^/.][^/]*|\\.\\.[^/]+)(?:/|$))*$|maplibre/|[^/]+\\.(?:ico|svg|png|jpg|jpeg|gif|webp|webmanifest|json|txt|xml)$).*)",
   ],
 };

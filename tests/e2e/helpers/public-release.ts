@@ -98,7 +98,7 @@ export const HOME_BODY = pageBody({
       backgroundImageId: null,
       backgroundImageAlt: null,
       primaryCtaLabel: WORDS.homeAction,
-      primaryCtaHref: "about-us",
+      primaryCtaHref: "https:about-us",
     },
   ],
 });

@@ -1,3 +1,5 @@
+import { sanitizePublicCmsHref } from "../cms/public-page";
+
 type CheckoutHrefInput = {
   amount?: number | string | null;
   frequency?: string | null;
@@ -292,12 +294,7 @@ export function inspectCoreAddressCandidate(
     fundIds: [],
     unreadable: false,
   };
-  const link =
-    typeof href === "string"
-      ? href
-          .replace(LINK_TAB_OR_NEWLINE_RE, "")
-          .replace(LINK_EDGE_CONTROL_RE, "")
-      : "";
+  const link = typeof href === "string" ? stripLinkControls(href) : "";
   if (!link || link.startsWith("#")) {
     return empty;
   }
@@ -363,6 +360,34 @@ export function inspectCoreAddressCandidate(
     fundIds: [...fundIds].sort(),
     unreadable: false,
   };
+}
+
+function stripLinkControls(href: string): string {
+  return href
+    .replace(LINK_TAB_OR_NEWLINE_RE, "")
+    .replace(LINK_EDGE_CONTROL_RE, "");
+}
+
+export function readPublicLinkAddress(value: unknown): string | null {
+  const href = sanitizePublicCmsHref(value);
+  if (href === null || href.startsWith("#")) return href;
+  const link = stripLinkControls(href);
+  const form = readLinkForm(link);
+  if (form === "unreadable") return null;
+  let parsed: URL;
+  try {
+    parsed = new URL(link, RELATIVE_BASE);
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    return form === "skip" ? href : null;
+  }
+  if (form === "skip") return null;
+  if (form === "absolute") return href;
+  return parsed.origin === RELATIVE_BASE
+    ? `${parsed.pathname}${parsed.search}${parsed.hash}`
+    : null;
 }
 
 export function readCoreLinkTargets(

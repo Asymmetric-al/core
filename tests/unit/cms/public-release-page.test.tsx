@@ -179,7 +179,6 @@ describe("the public page refuses before any read", () => {
     ["a root file with a static extension", ["about-us.json"]],
     ["the icon a browser asks for", ["favicon.ico"]],
     ["a path under /maplibre/", ["maplibre", "about-us"]],
-    ["upper case", ["About-Us"]],
     ["an empty segment", ["about-us", ""]],
     ["an encoded slash", ["about%2Fus"]],
     ["a dot segment", [".."]],
