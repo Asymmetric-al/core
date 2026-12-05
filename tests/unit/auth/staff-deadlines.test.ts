@@ -1,7 +1,9 @@
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { admitExemptRequest } from "../../../packages/auth/front";
 import { createAuthMiddleware } from "../../../packages/auth/middleware";
+import { carriesScopeOrFrontHeader } from "../../../packages/auth/operator-area";
 import { readStaffSession } from "../../../packages/auth/staff-session";
 import { readStaffDeadlines } from "../../../packages/database/session-activity";
 
@@ -113,6 +115,30 @@ describe("the staff session's deadlines", () => {
       }),
     );
     expect(response.status).toBe(200);
+    expect(response.headers.get(forwarded)).toBeNull();
+  });
+
+  it("are not a scope claim, so the operator checks do not read them as one", () => {
+    expect(
+      carriesScopeOrFrontHeader(
+        new Headers({
+          "x-asym-staff-deadlines": JSON.stringify({ idleEndsAt, endsAt }),
+        }),
+      ),
+    ).toBe(false);
+  });
+
+  it("a copy an exempt request brought is dropped", async () => {
+    const response = await admitExemptRequest(
+      new NextRequest("http://admin.localhost/login", {
+        headers: {
+          host: "admin.localhost",
+          "x-asym-staff-deadlines": JSON.stringify({ idleEndsAt, endsAt }),
+        },
+      }),
+      "/login",
+      "staff",
+    );
     expect(response.headers.get(forwarded)).toBeNull();
   });
 });
