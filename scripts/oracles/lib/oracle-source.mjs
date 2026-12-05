@@ -80,12 +80,25 @@ function replaceable(object, names) {
   });
 }
 
-const spreadProblem = (line, names, where) =>
-  names.length === 0
-    ? []
-    : [
-        `line ${line}: a spread follows ${names.join(", ")} in ${where} and can replace ${names.length === 1 ? "it" : "them"}; put every spread before ${names.length === 1 ? "it" : "them"}`,
-      ];
+function objectProblems(line, object, fields, where) {
+  const problems = [];
+  if (
+    object.properties.some(
+      (property) => property.name && ts.isComputedPropertyName(property.name),
+    )
+  )
+    problems.push(
+      `line ${line}: a computed key in ${where} can replace a validated field. Use a literal key`,
+    );
+  const names = replaceable(object, fields);
+  if (names.length > 0) {
+    const pronoun = names.length === 1 ? "it" : "them";
+    problems.push(
+      `line ${line}: a spread follows ${names.join(", ")} in ${where} and can replace ${pronoun}; put every spread before ${pronoun}`,
+    );
+  }
+  return problems;
+}
 
 function textOf(node, constants) {
   if (node === undefined) return undefined;
@@ -246,15 +259,17 @@ function readProperty(call, sourceFile, constants) {
   if (lawObject === undefined)
     problems.push(`line ${line}: law must be an object literal`);
   problems.push(
-    ...spreadProblem(
+    ...objectProblems(
       line,
-      replaceable(options, ["id", "law", "owns"]),
+      options,
+      ["id", "law", "owns", "histories", ...PART_KEYS, "calibrations"],
       "the oracleProperty options",
     ),
     ...(lawObject
-      ? spreadProblem(
+      ? objectProblems(
           line,
-          replaceable(lawObject, ["statement", "authority", "limits"]),
+          lawObject,
+          ["statement", "authority", "limits"],
           "law",
         )
       : []),

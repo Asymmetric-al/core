@@ -389,6 +389,53 @@ describe("the check reads the law the tool is given, not one a later value repla
   const oracleWith = (edit: (text: string) => string) =>
     repository({ "packages/p/tests/oracles/money.oracle.ts": edit(ORACLE()) });
 
+  it.each([
+    ['    limits: "Listed currencies only.",', '["auth" + "ority"]', "law"],
+    ["  check: checkUnits,", '["i" + "d"]', "the oracleProperty options"],
+  ])("refuses %s followed by a computed key", async (field, key, where) => {
+    const root = oracleWith((text) =>
+      text.replace(field, `${field}\n    ${key}: ${PROPOSED},`),
+    );
+    expect(await problemsOf(root)).toEqual([
+      `packages/p/tests/oracles/money.oracle.ts: line 8: a computed key in ${where} can replace a validated field. Use a literal key`,
+    ]);
+  });
+
+  it("reads quoted option and law fields", async () => {
+    const root = oracleWith((text) =>
+      text
+        .replace("  law: {", '  "law": {')
+        .replace("    authority:", '    "authority":'),
+    );
+    expect(await problemsOf(root)).toEqual([]);
+  });
+
+  it.each([
+    ["check", "checkUnits", '() => ({ kind: "pass" })'],
+    ["model", "owedUnits", "() => 2"],
+    ["driver", "driveParse", "() => {}"],
+    ["resolve", "owedUnits", "(amount) => amount"],
+    ["reached", "() => []", '() => ["parsed"]'],
+    ["histories", "{ enumerated: amounts }", "{ enumerated: [3] }"],
+    ["calibrations", "[]", "[]"],
+  ])(
+    "protects the last explicit %s from a later spread",
+    async (key, value, replacement) => {
+      const field = `  ${key}: ${value},\n`;
+      const spread = `  ...{ ${key}: ${replacement} },\n`;
+      const withOrder = (fields: string) =>
+        oracleWith((text) =>
+          text
+            .replace(field, "")
+            .replace("oracleProperty({\n", `oracleProperty({\n${fields}`),
+        );
+      expect(await problemsOf(withOrder(field + spread))).toEqual([
+        `packages/p/tests/oracles/money.oracle.ts: line 8: a spread follows ${key} in the oracleProperty options and can replace it; put every spread before it`,
+      ]);
+      expect(await problemsOf(withOrder(spread + field))).toEqual([]);
+    },
+  );
+
   it("refuses a spread after the law in the options, which would replace it", async () => {
     const root = oracleWith((text) =>
       text
@@ -402,7 +449,7 @@ describe("the check reads the law the tool is given, not one a later value repla
         ),
     );
     expect(await problemsOf(root)).toEqual([
-      "packages/p/tests/oracles/money.oracle.ts: line 9: a spread follows id, law, owns in the oracleProperty options and can replace them; put every spread before them",
+      "packages/p/tests/oracles/money.oracle.ts: line 9: a spread follows id, law, owns, histories, model, driver, check in the oracleProperty options and can replace them; put every spread before them",
     ]);
   });
 
