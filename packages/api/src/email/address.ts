@@ -34,7 +34,8 @@ export function extractEmailAddress(value: unknown): string | null {
 const NOT_IN_MAILBOX = /[\s\p{Cc}<>()[\]\\,;:"]/u;
 
 export function isBareMailbox(value: string): boolean {
-  if (NOT_IN_MAILBOX.test(value)) return false;
+  if (NOT_IN_MAILBOX.test(value) || value.normalize("NFKC") !== value)
+    return false;
   const parts = value.split("@");
   if (parts.length !== 2) return false;
   const [local, domain] = parts;
