@@ -1,0 +1,68 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+const BASE = {
+  SKIP_ENV_VALIDATION: "",
+  NODE_ENV: "test",
+  VERCEL_ENV: "",
+  VERCEL_TARGET_ENV: "",
+  NEXT_PUBLIC_SUPABASE_URL: "https://example.supabase.co",
+  NEXT_PUBLIC_SUPABASE_ANON_KEY: "anon-key",
+  FRONT_ADMIN_ORIGIN: "",
+  FRONT_MISSIONARY_ORIGIN: "",
+  OPERATIONS_NAMES: "",
+};
+
+async function loadWith(overrides: Record<string, string>) {
+  vi.resetModules();
+  for (const [key, value] of Object.entries({ ...BASE, ...overrides }))
+    vi.stubEnv(key, value);
+  return import("../../../../packages/env/src/schema");
+}
+
+async function refusalLog(value: string): Promise<string> {
+  const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+  await expect(loadWith({ PUBLIC_RELEASES_ENABLED: value })).rejects.toThrow(
+    /Invalid environment variables/,
+  );
+  const text = JSON.stringify(logged.mock.calls);
+  logged.mockRestore();
+  return text;
+}
+
+describe("PUBLIC_RELEASES_ENABLED is unset, true or false, and nothing else builds (docs/ops/environments.md, the donor table)", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+    vi.resetModules();
+  });
+
+  it("unset keeps the verified-name lookup", async () => {
+    vi.stubEnv("PUBLIC_RELEASES_ENABLED", undefined);
+    const { serverEnv } = await loadWith({});
+    expect(process.env.PUBLIC_RELEASES_ENABLED).toBeUndefined();
+    expect(serverEnv.PUBLIC_RELEASES_ENABLED).toBe(false);
+  });
+
+  it.each([
+    ["true", true],
+    ["false", false],
+  ])("%s loads as %s", async (value, expected) => {
+    const { serverEnv } = await loadWith({ PUBLIC_RELEASES_ENABLED: value });
+    expect(serverEnv.PUBLIC_RELEASES_ENABLED).toBe(expected);
+  });
+
+  it("a value that is present but empty stops the build and names the variable, instead of reading as unset and silently turning release admission off", async () => {
+    expect(await refusalLog("")).toContain(
+      "PUBLIC_RELEASES_ENABLED must be true or false",
+    );
+  });
+
+  it.each(["yes", "TRUE", "1", " true", "true "])(
+    "%j stops the build and names the variable",
+    async (value) => {
+      expect(await refusalLog(value)).toContain(
+        "PUBLIC_RELEASES_ENABLED must be true or false",
+      );
+    },
+  );
+});
