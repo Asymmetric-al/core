@@ -3,13 +3,21 @@ import { randomBytes, randomUUID } from "node:crypto";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
-const { verifyMock, dispatchMock, wiring } = vi.hoisted(() => ({
-  verifyMock: vi.fn(),
-  dispatchMock: vi.fn(),
-  wiring: {
-    client: null as unknown,
-    send: null as unknown as (...args: unknown[]) => Promise<unknown>,
-  },
+const { authContextMock, verifyMock, dispatchMock, wiring } = vi.hoisted(
+  () => ({
+    authContextMock: vi.fn(),
+    verifyMock: vi.fn(),
+    dispatchMock: vi.fn(),
+    wiring: {
+      client: null as unknown,
+      send: null as unknown as (...args: unknown[]) => Promise<unknown>,
+    },
+  }),
+);
+
+vi.mock("@asym/auth/context", async (original) => ({
+  ...(await original<typeof import("@asym/auth/context")>()),
+  getAuthContext: authContextMock,
 }));
 
 vi.mock("@asym/database/supabase/admin", () => ({
@@ -69,6 +77,7 @@ import {
   suppressionKey,
 } from "../../../../packages/api/src/email/consent";
 import { encryptResendApiKey } from "../../../../packages/api/src/email/crypto";
+import { GET as readConnection } from "../../../../packages/api/src/email/connect";
 import { POST } from "../../../../packages/api/src/email/webhooks/resend";
 import { sendStagedGiftReceipt } from "../../../../packages/api/src/giving/receipts";
 import {
@@ -92,6 +101,78 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
+
+describe.skipIf(!ADMIN_URL)("inbound mail settings on PostgreSQL", () => {
+  const db = new pg.Client({ connectionString: ADMIN_URL });
+  const owner = randomUUID(),
+    other = randomUUID();
+  const domain = `${owner}.example.test`,
+    otherDomain = `${other}.example.test`;
+  beforeAll(async () => {
+    await db.connect();
+    await db.query(
+      "INSERT INTO public.tenants(id,name,slug) SELECT t,'Mail settings',t::text FROM unnest($1::uuid[]) t",
+      [[owner, other]],
+    );
+    await db.query(
+      "INSERT INTO public.tenant_email_settings(tenant_id,is_connected,default_from_email,inbound_domain_proven) VALUES($1,true,$2,NULL),($3,true,$4,$5)",
+      [owner, "help@" + domain, other, "help@" + otherDomain, otherDomain],
+    );
+    wiring.client = serviceClient(ADMIN_URL);
+  });
+  afterAll(async () => {
+    try {
+      await db.query("DELETE FROM public.tenants WHERE id=ANY($1::uuid[])", [
+        [owner, other],
+      ]);
+    } finally {
+      await db.end();
+    }
+  });
+
+  it("AL-2681 E2: an administrator reads only the inbound proof for their own connection", async () => {
+    const read = async () => {
+      authContextMock.mockResolvedValueOnce({
+        isAuthenticated: true,
+        userId: randomUUID(),
+        tenantId: owner,
+        role: "admin",
+        memberships: [
+          {
+            tenantId: owner,
+            isActive: true,
+            role: "staff",
+            isTenantAdmin: true,
+          },
+        ],
+      });
+      const response = await readConnection(
+        new Request(
+          "https://example.test/api/email/connect?tenantId=" + other,
+        ) as never,
+      );
+      expect(response.status).toBe(200);
+      const answer = await response.json();
+      expect(answer.connected).toBe(true);
+      expect(JSON.stringify(answer)).not.toContain(otherDomain);
+      expect(answer).not.toHaveProperty("resend_api_key_encrypted");
+      expect(answer).not.toHaveProperty("apiKey");
+      return answer.inboundProof;
+    };
+    expect(await read()).toEqual({ status: "unproved", domain });
+    const when = "2026-10-20T09:00:00.000Z";
+    await db.query(
+      "UPDATE public.tenant_email_settings SET inbound_domain_proven=$2, inbound_domain_proven_at=$3 WHERE tenant_id=$1",
+      [owner, domain, when],
+    );
+    expect(await read()).toEqual({ status: "proved", domain, provedAt: when });
+    await db.query(
+      "UPDATE public.tenant_email_settings SET default_from_email=$2 WHERE tenant_id=$1",
+      [owner, "team@" + otherDomain],
+    );
+    expect(await read()).toEqual({ status: "unproved", domain: otherDomain });
+  });
+});
 
 it.runIf(ADMIN_URL)(
   "AL-2681 E1: a recipient without a connected organization is held by the store itself",

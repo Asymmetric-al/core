@@ -409,3 +409,44 @@ test("care data on screen, the care row revoked, then the page's delayed request
     await restoreRevokedMemberships();
   }
 });
+
+test("an administrator can see which domain holds replies until it is proved", async ({
+  page,
+}, testInfo) => {
+  const base = testInfo.project.use.baseURL!;
+  await signInAs(page, "admin", "demoAdmin", base);
+  const domain = "receiving.example.org";
+  const provedAt = "2026-10-20T09:00:00.000Z";
+  let proved = false;
+  await page.route("**/api/email/connect", async (route) => {
+    expect(route.request().headers()["x-asym-tenant"]).toBe(DEMO);
+    await route.fulfill({
+      json: {
+        success: true,
+        connected: true,
+        sendReady: true,
+        persisted: true,
+        defaultFromEmail: `help@${domain}`,
+        defaultFromName: "Reply team",
+        inboundProof: proved
+          ? { status: "proved", domain, provedAt }
+          : { status: "unproved", domain },
+      },
+    });
+  });
+  await page.goto(tenantPath(DEMO, "/settings/integrations/resend"));
+  await expect(page.getByText("Connection active")).toBeVisible();
+  await expect(
+    page.getByText(`Replies to ${domain} are held.`, { exact: false }),
+  ).toBeVisible();
+  await expect(
+    page.getByText(/connect again with a key that can list domains/i),
+  ).toBeVisible();
+  proved = true;
+  await page.reload();
+  await expect(
+    page.getByText(`Replies to ${domain} are enabled.`, { exact: false }),
+  ).toBeVisible();
+  await expect(page.locator(`time[datetime="${provedAt}"]`)).toBeVisible();
+  await expect(page.getByText(/replies to .* are held/i)).toHaveCount(0);
+});
