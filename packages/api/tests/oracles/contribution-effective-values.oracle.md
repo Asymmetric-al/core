@@ -30,7 +30,7 @@ An amount recorded from CRM carries the same authority as an amount recorded fro
 
 ## Model
 
-`planReads` assigns record IDs by input position and derives delivery order from a separate read key. The plan retains integer microseconds. The driver renders UTC timestamps with six fractional digits for even read keys. Odd read keys omit trailing zeros and the decimal point for whole seconds. The integer model is independent of both renderings.
+`planReads` assigns record IDs by input position and derives delivery order from a separate read key. The plan retains integer microseconds. The driver renders timestamps with six fractional digits for even read keys. Odd read keys omit trailing zeros and the decimal point for whole seconds. Read keys divisible by three write the same instant at `+07:00`, and the others at `Z`, so two corrections can be in the opposite order as text and as instants. The integer model is independent of every rendering.
 
 - `owedEffective` finds the suppliers at the maximum integer microsecond for each scalar, then combines their distinct values into the allowed set. It uses neither an ID comparison nor a timestamp parser. Adjustment type and source surface have no role in selecting a value.
 - `owedStoredRecords` rebuilds the original data and records from the plan for comparison after the read.
@@ -63,7 +63,7 @@ Every driver calls the real fold with fresh records and records exceptions so th
 
 ## Limits
 
-- Histories cover stored, parseable instants and distinct adjustment IDs. The read-order law requires a consistent result for exact ties. The greater-ID choice matches the SQL receipt reader and is pinned in the fold’s example tests. Those tests also cover numeric offsets, alternate fraction lengths and unreadable timestamps. Five ledger entries concern the fallback for an unreadable timestamp. Two concern comparisons between identical IDs. The table’s non-null timestamp and UUID primary key exclude those inputs from stored histories.
+- Histories cover stored, parseable instants and distinct adjustment IDs. The read-order law requires a consistent result for exact ties. The greater-ID choice matches the SQL receipt reader and is pinned in the fold’s example tests. Histories write instants at `Z` and at `+07:00` only. The example tests cover a negative offset and unreadable timestamps. Five ledger entries concern the fallback for an unreadable timestamp. Two concern comparisons between identical IDs. The table’s non-null timestamp and UUID primary key exclude those inputs from stored histories.
 - Exact value and allocation predictions use applied records. Reversed records are exercised for preservation and consistency between reads. Their financial effect is an open owner question.
 - ADR-CD-004 directs posted corrections through exact per-line/source postings and forbids replacing a whole line array. It leaves open how the legacy fold should reconcile two or more supplied sets, including whole-array selection versus per-line merging. The allocation law covers an absent set and a single nonempty set. An explicitly empty array has no decided legacy clearing semantics.
 - The fold receives no staged lines for comparing before and after. The accepted text leaves open how to label a line-only change and what material-difference flag to report for it. The gap ledger records the two mutations that omit the designation label. The presentation order of changed-field names is also unspecified.

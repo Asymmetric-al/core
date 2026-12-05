@@ -158,15 +158,21 @@ const linelessHistories: fc.Arbitrary<History> = fc.record({
 const pad = (value: number, width: number) =>
   String(value).padStart(width, "0");
 
-function instantText(micros: number, compact: boolean): string {
-  const day = Math.floor(micros / MICROS_PER_DAY);
-  const inDay = micros % MICROS_PER_DAY;
+function instantText(
+  micros: number,
+  compact: boolean,
+  offsetHours: number,
+): string {
+  const wall = micros + offsetHours * 3_600_000_000;
+  const day = Math.floor(wall / MICROS_PER_DAY);
+  const inDay = wall % MICROS_PER_DAY;
   const hours = Math.floor(inDay / 3_600_000_000);
   const minutes = Math.floor(inDay / 60_000_000) % 60;
   const seconds = Math.floor(inDay / 1_000_000) % 60;
   const fraction = pad(inDay % 1_000_000, 6);
   const digits = compact ? fraction.replace(/0+$/, "") : fraction;
-  return `2026-12-${pad(day + 1, 2)}T${pad(hours, 2)}:${pad(minutes, 2)}:${pad(seconds, 2)}${digits && `.${digits}`}Z`;
+  const zone = offsetHours === 0 ? "Z" : `+${pad(offsetHours, 2)}:00`;
+  return `2026-12-${pad(day + 1, 2)}T${pad(hours, 2)}:${pad(minutes, 2)}:${pad(seconds, 2)}${digits && `.${digits}`}${zone}`;
 }
 
 const microsOf = (entry: Entry) => entry.at * 1000 + entry.micro;
@@ -194,7 +200,11 @@ function adjustmentRecord(entry: Entry): ContributionAdjustmentRecord {
     reason: "staff correction",
     actorProfileId: "staff-1",
     sourceSurface: entry.sourceSurface,
-    createdAt: instantText(microsOf(entry), entry.readKey % 2 === 1),
+    createdAt: instantText(
+      microsOf(entry),
+      entry.readKey % 2 === 1,
+      entry.readKey % 3 === 0 ? 7 : 0,
+    ),
   };
 }
 
