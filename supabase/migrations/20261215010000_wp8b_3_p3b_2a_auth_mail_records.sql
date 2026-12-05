@@ -31,9 +31,11 @@
 -- leaves it behind. SECURITY DEFINER, owned by postgres, with an empty
 -- search path; EXECUTE is revoked from PUBLIC, anon, authenticated and
 -- service_role by name, then granted to service_role alone. It reads
--- auth.users by a scan, since the key is taken of each stored address: an
--- invitation, the new address of a change and a test send each call it
--- once.
+-- auth.users by a scan, since the key is taken of each stored address. A
+-- mailed invitation calls it twice: in the consent read that may refuse it
+-- before its link is issued, and again in the consent read of its send. A
+-- test send calls it once. The new address of a change never calls it: its
+-- consent reads hard suppressions only.
 --
 -- Locks: the two ALTER TABLE statements take ACCESS EXCLUSIVE on
 -- email_send_logs until COMMIT, through one scan of its rows against the
