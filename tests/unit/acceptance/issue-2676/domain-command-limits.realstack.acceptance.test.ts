@@ -1,3 +1,5 @@
+import { randomBytes } from "node:crypto";
+
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import {
@@ -44,6 +46,223 @@ describe.skipIf(!ADMIN_URL)(
       org.generation = Number(inserted.rows[0]!.generation);
       return org;
     }
+
+    async function seedOlderAttempt(
+      org: Org,
+      surfaces: string[],
+      project: string,
+      expired = false,
+    ): Promise<string> {
+      const token = `asym-verify=${randomBytes(32).toString("hex")}`;
+      const inserted = await observer.query<{ id: string }>(
+        `insert into public.site_domain_verification_attempts(
+           tenant_id,environment,host,site_id,surfaces,expected_project,
+           challenge_record_name,challenge_token,challenge_sha256,
+           started_by_kind,started_by,started_assignment_id,created_at,expires_at)
+         values ($1,'production',$2,$3,$4::text[],$5,'_asym-verify.' || $2,$6,
+           sha256(convert_to($6,'UTF8')),'human',$7,$8,
+           clock_timestamp() - ($9::int * interval '1 day'),
+           clock_timestamp() + ((7 - $9::int) * interval '1 day'))
+         returning id`,
+        [
+          org.tenantId,
+          org.host,
+          org.siteId,
+          surfaces,
+          project,
+          token,
+          org.userId,
+          org.membershipId,
+          expired ? 8 : 0,
+        ],
+      );
+      return inserted.rows[0]!.id;
+    }
+
+    async function seedOlderName(
+      org: Org,
+      surfaces: string[],
+      project: string,
+      stage: "claimed" | "ready",
+    ) {
+      const proofs =
+        stage === "ready"
+          ? "control_proved_at,attached_at,routing_proved_at,https_proved_at,sign_in_ready_at"
+          : "control_proved_at";
+      const times = proofs
+        .split(",")
+        .map(() => "clock_timestamp()")
+        .join(",");
+      const inserted = await observer.query<{ generation: string }>(
+        `insert into public.site_domains(host,tenant_id,site_id,surfaces,expected_project,${proofs})
+         values ($1,$2,$3,$4::text[],$5,${times}) returning generation`,
+        [org.host, org.tenantId, org.siteId, surfaces, project],
+      );
+      org.generation = Number(inserted.rows[0]!.generation);
+    }
+
+    async function attemptState(attemptId: string) {
+      const res = await observer.query(
+        "select attempt_status, last_checked_at, consumed_at, cancelled_at, updated_at from public.site_domain_verification_attempts where id=$1",
+        [attemptId],
+      );
+      return res.rows[0];
+    }
+
+    async function nameState(org: Org) {
+      const res = await observer.query(
+        `select d.attached_at, d.routing_proved_at, d.https_proved_at, d.sign_in_ready_at, d.activation_proved_at,
+                (select count(*)::int from public.site_domain_proof_evidence e where e.tenant_id=d.tenant_id and e.host=d.host) as evidence
+           from public.site_domains d where d.tenant_id=$1 and d.host=$2`,
+        [org.tenantId, org.host],
+      );
+      return res.rows[0];
+    }
+
+    async function websiteOnlyRefusal(
+      work: Promise<unknown>,
+    ): Promise<string | null> {
+      try {
+        await work;
+        return null;
+      } catch (error) {
+        const { code, message } = error as { code?: string; message?: string };
+        return /Core serves only website names/.test(message ?? "")
+          ? `${code} website only`
+          : `${code} ${message}`;
+      }
+    }
+
+    const OLDER = [
+      ["for another project", ["website"], "admin"],
+      ["for another surface", ["website", "donor_account"], "donor"],
+    ] as const;
+
+    it.each(OLDER)(
+      "on an older pending attempt %s, the claim and both TXT checks refuse with 23514 and change nothing",
+      async (label, surfaces, project) => {
+        const org = await w.seedOrganization(`older-attempt-${project}`);
+        const attemptId = await seedOlderAttempt(org, [...surfaces], project);
+        const before = await attemptState(attemptId);
+        expect(
+          await websiteOnlyRefusal(
+            w.inTx(
+              s1,
+              (c) => w.asStaff(c, org),
+              "select public.touch_domain_verification_check($1,$2)",
+              [org.tenantId, attemptId],
+            ),
+          ),
+          `staff TXT check ${label}`,
+        ).toBe("23514 website only");
+        expect(
+          await websiteOnlyRefusal(
+            w.inTx(
+              s1,
+              (c) => w.asOperator(c, org),
+              "select public.touch_operator_domain_verification_check($1,$2)",
+              [org.tenantId, attemptId],
+            ),
+          ),
+          `operator TXT check ${label}`,
+        ).toBe("23514 website only");
+        expect(
+          await websiteOnlyRefusal(
+            w.inTx(
+              s1,
+              (c) => w.asCaller(c, "service_role", {}),
+              "select public.claim_verified_domain($1, null, '{}'::jsonb)",
+              [attemptId],
+            ),
+          ),
+          `claim ${label}`,
+        ).toBe("23514 website only");
+        expect(await attemptState(attemptId)).toEqual(before);
+        const names = await observer.query(
+          "select count(*)::int as c from public.site_domains where tenant_id=$1",
+          [org.tenantId],
+        );
+        expect(names.rows[0]!.c).toBe(0);
+      },
+    );
+
+    it.each(OLDER)(
+      "on an older name %s, attachment, a check and activation refuse with 23514 and change nothing",
+      async (label, surfaces, project) => {
+        const claimed = await w.seedOrganization(`older-claimed-${project}`);
+        await seedOlderName(claimed, [...surfaces], project, "claimed");
+        const claimedBefore = await nameState(claimed);
+        expect(
+          await websiteOnlyRefusal(
+            w.inTx(
+              s1,
+              (c) => w.asOperator(c, claimed),
+              "select public.record_domain_attachment($1,$2,$3)",
+              [claimed.tenantId, claimed.host, "attach an older name"],
+            ),
+          ),
+          `attachment ${label}`,
+        ).toBe("23514 website only");
+        expect(await nameState(claimed)).toEqual(claimedBefore);
+
+        const ready = await w.seedOrganization(`older-ready-${project}`);
+        await seedOlderName(ready, [...surfaces], project, "ready");
+        const readyBefore = await nameState(ready);
+        expect(
+          await websiteOnlyRefusal(w.record(s1, ready, [FAIL_REFUSALS])),
+          `check ${label}`,
+        ).toBe("23514 website only");
+        expect(
+          await websiteOnlyRefusal(w.activate(ready)),
+          `activation ${label}`,
+        ).toBe("23514 website only");
+        expect(await nameState(ready)).toEqual(readyBefore);
+      },
+    );
+
+    it.each(OLDER)(
+      "an older pending attempt %s can still be cancelled by staff, and an expired one is marked expired when a website challenge for its name starts",
+      async (_label, surfaces, project) => {
+        const cancelled = await w.seedOrganization(`older-cancel-${project}`);
+        const cancelId = await seedOlderAttempt(
+          cancelled,
+          [...surfaces],
+          project,
+        );
+        expect(
+          await codeOf(
+            w.inTx(
+              s1,
+              (c) => w.asStaff(c, cancelled),
+              "select public.cancel_domain_verification($1,$2)",
+              [cancelled.tenantId, cancelId],
+            ),
+          ),
+        ).toBeNull();
+        expect((await attemptState(cancelId))!.attempt_status).toBe(
+          "cancelled",
+        );
+
+        const lapsed = await w.seedOrganization(`older-expiry-${project}`);
+        const lapsedId = await seedOlderAttempt(
+          lapsed,
+          [...surfaces],
+          project,
+          true,
+        );
+        expect(
+          await codeOf(
+            w.inTx(
+              s1,
+              (c) => w.asStaff(c, lapsed),
+              "select public.start_domain_verification($1,$2,$3,array['website']::text[],'production')",
+              [lapsed.tenantId, lapsed.host, lapsed.siteId],
+            ),
+          ),
+        ).toBeNull();
+        expect((await attemptState(lapsedId))!.attempt_status).toBe("expired");
+      },
+    );
 
     it("staff and operators can start only a website name; any other surface is refused with 23514", async () => {
       const staffOrg = await w.seedOrganization("start-staff");
