@@ -431,6 +431,36 @@ BEGIN
 END;
 $$;
 
+CREATE OR REPLACE FUNCTION private.mail_error_needs_scrub(p_reason TEXT)
+RETURNS BOOLEAN LANGUAGE sql IMMUTABLE SECURITY DEFINER SET search_path = '' AS $$
+  SELECT p_reason IS DISTINCT FROM private.mail_reason_tokens(p_reason);
+$$;
+REVOKE ALL ON FUNCTION private.mail_error_needs_scrub(TEXT) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION private.mail_error_needs_scrub(TEXT) TO service_role;
+
+CREATE INDEX IF NOT EXISTS mail_scrub_events ON public.email_events (id)
+  WHERE (recipient_email IS NOT NULL
+    OR raw_event <> '{}'::JSONB
+    OR click_url IS NOT NULL
+    OR user_agent IS NOT NULL
+    OR ip_address IS NOT NULL
+    OR campaign_id IS NOT NULL
+    OR bounce_type NOT IN ('Permanent', 'Transient', 'Temporary', 'Undetermined')
+    OR bounce_reason IS DISTINCT FROM private.mail_reason_tokens(bounce_reason));
+
+CREATE INDEX IF NOT EXISTS mail_scrub_test_sends ON public.email_send_logs (id)
+  WHERE purpose IS NULL
+    AND metadata->>'source' IN ('admin_test_send', 'email_studio_template_test_send')
+    AND (metadata ? 'toEmail' OR metadata ? 'fromEmail');
+
+CREATE INDEX IF NOT EXISTS mail_scrub_event_errors ON public.email_send_logs (id)
+  WHERE error_code IN ('emaibounced', 'emaicomplained', 'emaisuppressed')
+    AND private.mail_error_needs_scrub(error_message);
+
+CREATE INDEX IF NOT EXISTS mail_scrub_suppressions ON public.email_suppressions (id)
+  WHERE ((public.mail_suppression_key(email) IS NOT NULL AND email IS DISTINCT FROM public.mail_suppression_key(email))
+    OR reason IS DISTINCT FROM private.mail_reason_tokens(reason));
+
 CREATE OR REPLACE FUNCTION private.mail_addresses_scrub(p_rows INTEGER, p_seconds INTEGER)
 RETURNS JSONB
 LANGUAGE plpgsql
@@ -554,7 +584,7 @@ BEGIN
           FROM public.email_send_logs AS l
          WHERE (v_last IS NULL OR l.id > v_last)
            AND l.error_code IN ('email.bounced', 'email.complained', 'email.suppressed')
-           AND l.error_message IS DISTINCT FROM private.mail_reason_tokens(l.error_message)
+           AND private.mail_error_needs_scrub(l.error_message)
          ORDER BY l.id
          LIMIT v_rows
       ) AS x;
