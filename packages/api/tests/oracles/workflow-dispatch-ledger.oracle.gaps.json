@@ -316,9 +316,9 @@
       "replacement": "",
       "outcome": "not-judged",
       "law": "workflow.ledger.recovers-eligible-requests",
-      "class": "allowed-alternative",
-      "reason": "Pending and failed both represent unhandled work. Removing the status assignment leaves this refused handoff eligible with the same recorded attempt count.",
-      "reference": "openspec/specs/workflow-orchestration/spec.md § Durable Work Uses Product Claims And A Shared Dispatch Ledger"
+      "class": "outside-limits",
+      "reason": "Without this assignment a refused handoff stays pending. Recovery reads pending and failed alike, so the recovery law holds. The workflow summary reads the status: pending shows as dispatching and failed as retrying, and the notification contract keeps routine retryable failures visible as operational status. That projection is outside this oracle's owned code and its laws. The ledger unit tests hold the failed status.",
+      "reference": "openspec/contracts/workflow-orchestration.md#contract-48b6728da00e40f1b03a; packages/api/tests/unit/workflow-ledger.test.ts and tests/unit/packages/api/workflows/dispatch-ledger.test.ts"
     },
     {
       "key": "src/workflows/ledger.ts#recordDispatchOutcome:field-drop:const patch = result . dispatched ? { status : \"dispatched\" as const , dispatch_attempts : attempts , event_ids : result . eventIds , dispatched_at : now . toISOString ( ) , last_error_code : null , last_error_message : null , } : { status : \"failed\" as const , dispatch_attempts : attempts , last_error_code : \"workflow_dispatch_failed\" , last_error_message : result . error , next_attempt_at : new Date ( now . getTime ( ) + RETRY_BACKOFF_MS * attempts , ) . toISOString ( ) , } ;~9",
