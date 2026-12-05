@@ -595,6 +595,52 @@ describe("a website name is proved ready by its tested refusals (AL-2671 N5 part
     expect(rpc).not.toHaveBeenCalledWith("activate_domain", expect.anything());
   });
 
+  it("activation of a name whose attempt kept no claim challenge answers 409 CONTROL_PROOF_MISSING before it asks for a start or sends any request", async () => {
+    serveRow({
+      ...domainRow(),
+      claim_challenge_record_name: null,
+      claim_challenge_sha256: null,
+    });
+    const handlers = createAdminDomainRouteHandlers({ ports });
+    const activate = await handlers.activatePOST(
+      post("/api/admin/domains/activate", { host: HOST }),
+    );
+    expect(activate.status).toBe(409);
+    expect(await activate.json()).toMatchObject({
+      code: "CONTROL_PROOF_MISSING",
+      missingProof: "control",
+    });
+    expect(h.workerIssueStart).not.toHaveBeenCalled();
+    expect(outboundCalls()).toBe(0);
+    expect(h.workerRecordCheck).not.toHaveBeenCalled();
+    expect(rpc).not.toHaveBeenCalledWith("activate_domain", expect.anything());
+  });
+
+  it("with no probe signing key, the check and activation answer PROBE_UNAVAILABLE as before, but before they ask for a start or send any request", async () => {
+    vi.stubEnv("FRONT_STAMP_KEY", "");
+    const handlers = createAdminDomainRouteHandlers({ ports });
+    const res = await handlers.checkPOST(
+      post("/api/admin/domains/check", { host: HOST }),
+    );
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({
+      ok: false,
+      code: "PROBE_UNAVAILABLE",
+      missingProof: "https",
+    });
+    const activate = await handlers.activatePOST(
+      post("/api/admin/domains/activate", { host: HOST }),
+    );
+    expect(await activate.json()).toMatchObject({
+      code: "PROBE_UNAVAILABLE",
+      missingProof: "https",
+    });
+    expect(h.workerIssueStart).not.toHaveBeenCalled();
+    expect(outboundCalls()).toBe(0);
+    expect(h.workerRecordCheck).not.toHaveBeenCalled();
+    expect(rpc).not.toHaveBeenCalledWith("activate_domain", expect.anything());
+  });
+
   it("activation runs the same refusal requests on the website origin before the command, and none of them is the admin probe", async () => {
     const handlers = createAdminDomainRouteHandlers({ ports });
     const res = await handlers.activatePOST(

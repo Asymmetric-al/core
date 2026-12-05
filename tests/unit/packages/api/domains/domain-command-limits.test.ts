@@ -141,7 +141,7 @@ function legacyRecord(
     routing_proved_at: "2026-12-01T00:02:00Z",
     https_proved_at: "2026-12-01T00:03:00Z",
     sign_in_ready_at: "2026-12-01T00:04:00Z",
-    refusals_proved: false,
+    refusals_check: null,
     activation_proved_at: state === "active" ? "2026-12-01T00:05:00Z" : null,
     claim_attempt_id: null,
     claim_challenge_record_name: null,

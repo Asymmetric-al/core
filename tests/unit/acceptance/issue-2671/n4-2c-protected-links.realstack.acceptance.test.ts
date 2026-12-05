@@ -1266,6 +1266,36 @@ describe.skipIf(!ADMIN_URL)(
         });
       });
 
+      it("frees an address whose live request was issued on a name the staff surface no longer maps to: after a move, another member asks for it and gets both links, and the stale link is replaced (AL-2671 PR 1c fix item 5)", async () => {
+        const holder = await staff();
+        const next = await staff();
+        const wanted = newAddress();
+        const before = await change(holder, wanted);
+        expect(await stored(before.fresh)).toMatchObject({ status: "issued" });
+        const moved = `n4-2c-moved-${randomUUID().slice(0, 8)}.example.test`;
+        const move = (host: string) =>
+          admin.query(
+            "update private.core_surface_hosts set host = $1 where surface = 'staff'",
+            [host],
+          );
+        await move(moved);
+        try {
+          const after = await f.issueAddressChange(next, wanted);
+          expect(after.answer).toMatchObject({
+            issued: true,
+            deliver_new: true,
+          });
+          expect(await stored(after.fresh)).toMatchObject({
+            status: "issued",
+          });
+          expect(await stored(before.fresh)).toMatchObject({
+            status: "replaced",
+          });
+        } finally {
+          await move(f.core.staff);
+        }
+      });
+
       it("never fails an issue on another login's leftover link for the caller's own address: a member that changed away from the address elsewhere leaves nothing that blocks its next owner (R1, the review's case B)", async () => {
         const moved = await staff();
         await member(moved, tenantB);

@@ -93,10 +93,21 @@ export async function issueDomainCheckStart(
       error.message ?? "The database did not issue a check start.",
     );
   }
-  if (typeof data !== "string" || Number.isNaN(Date.parse(data))) {
+  if (typeof data !== "string" || !isDatabaseTimestamp(data)) {
     throw new DomainWorkerCommandError(null, "Invalid check start answer.");
   }
   return data;
+}
+
+const DATABASE_TIMESTAMP =
+  /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?)(?:(Z)|([+-]\d{2})(?::?(\d{2}))?)$/;
+
+function isDatabaseTimestamp(text: string): boolean {
+  const parts = DATABASE_TIMESTAMP.exec(text);
+  if (!parts) return false;
+  const [, date, time, zulu, hours, minutes] = parts;
+  const offset = zulu ? "Z" : `${hours}:${minutes ?? "00"}`;
+  return !Number.isNaN(Date.parse(`${date}T${time}${offset}`));
 }
 
 export async function recordDomainCheck(

@@ -26,45 +26,55 @@
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
-CREATE FUNCTION pg_temp.add_resume_check(
-  p_signature regprocedure,
-  p_owner regrole,
-  p_command text
-) RETURNS void LANGUAGE plpgsql AS $add$
+DO $platform_resume$
 DECLARE
   v_anchor constant text := E'AND p_surfaces @> v_existing.surfaces THEN';
-  v_check text;
-  v_definition text;
-BEGIN
-  v_check := pg_catalog.format(
+  v_check constant text := pg_catalog.format(
     E'\n      IF v_existing.surfaces IS DISTINCT FROM ARRAY[''website'']::text[]\n'
     '         OR v_existing.expected_project IS DISTINCT FROM ''donor'' THEN\n'
     '        RAISE EXCEPTION ''%s: Core serves only website names'' USING ERRCODE = ''23514'';\n'
     '      END IF;',
-    p_command);
+    'platform');
+  v_definition text;
+BEGIN
   SELECT pg_catalog.pg_get_functiondef(p.oid) INTO STRICT v_definition
     FROM pg_catalog.pg_proc p
-   WHERE p.oid = p_signature
+   WHERE p.oid = 'platform.start_first_domain_verification(uuid,text,uuid,text[],text,text)'::regprocedure
      AND p.prosecdef
-     AND p.proowner = p_owner
-     AND pg_catalog.array_length(pg_catalog.string_to_array(p.prosrc, v_anchor), 1) = 2
-     AND pg_catalog.strpos(p.prosrc, 'v_existing.expected_project') = 0;
+     AND p.proowner = 'postgres'::regrole
+     AND pg_catalog.pg_get_userbyid(p.proowner) = current_user;
+  IF pg_catalog.array_length(pg_catalog.string_to_array(v_definition, v_anchor), 1) IS DISTINCT FROM 2
+     OR pg_catalog.strpos(v_definition, 'v_existing.expected_project') <> 0 THEN
+    RAISE EXCEPTION 'start_first_domain_verification: the resume condition is not found exactly once';
+  END IF;
   EXECUTE pg_catalog.replace(v_definition, v_anchor, v_anchor || v_check);
-END $add$;
-
-SELECT pg_temp.add_resume_check(
-  'platform.start_first_domain_verification(uuid,text,uuid,text[],text,text)',
-  'postgres',
-  'platform');
+END $platform_resume$;
 
 GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
 SET LOCAL ROLE tenant_guard;
-
-SELECT pg_temp.add_resume_check(
-  'tenant_guard.start_domain_verification(uuid,text,uuid,text[],text)',
-  'tenant_guard',
-  'start_domain_verification');
-
+DO $guard_resume$
+DECLARE
+  v_anchor constant text := E'AND p_surfaces @> v_existing.surfaces THEN';
+  v_check constant text := pg_catalog.format(
+    E'\n      IF v_existing.surfaces IS DISTINCT FROM ARRAY[''website'']::text[]\n'
+    '         OR v_existing.expected_project IS DISTINCT FROM ''donor'' THEN\n'
+    '        RAISE EXCEPTION ''%s: Core serves only website names'' USING ERRCODE = ''23514'';\n'
+    '      END IF;',
+    'start_domain_verification');
+  v_definition text;
+BEGIN
+  SELECT pg_catalog.pg_get_functiondef(p.oid) INTO STRICT v_definition
+    FROM pg_catalog.pg_proc p
+   WHERE p.oid = 'tenant_guard.start_domain_verification(uuid,text,uuid,text[],text)'::regprocedure
+     AND p.prosecdef
+     AND p.proowner = 'tenant_guard'::regrole
+     AND pg_catalog.pg_get_userbyid(p.proowner) = current_user;
+  IF pg_catalog.array_length(pg_catalog.string_to_array(v_definition, v_anchor), 1) IS DISTINCT FROM 2
+     OR pg_catalog.strpos(v_definition, 'v_existing.expected_project') <> 0 THEN
+    RAISE EXCEPTION 'start_domain_verification: the resume condition is not found exactly once';
+  END IF;
+  EXECUTE pg_catalog.replace(v_definition, v_anchor, v_anchor || v_check);
+END $guard_resume$;
 RESET ROLE;
 REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 

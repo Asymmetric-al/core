@@ -185,9 +185,11 @@ N5 part 2 pull request 1c (AL-2671, `20261216010200`) adds and replaces no `tena
 
 N5 part 2 pull request 1c (AL-2671, `20261216010300`) adds no `tenant_guard` command. It replaces `tenant_guard.start_domain_verification` as `tenant_guard` and `platform.start_first_domain_verification` as `postgres`, with signatures, owners and grants unchanged: neither resumes a live attempt whose stored surfaces are not `ARRAY['website']` or whose project is not `donor`; both refuse it with `23514` and leave it unchanged.
 
-N5 part 2 pull request 1c (AL-2671, `20261216010400`) adds no `tenant_guard` command and no grant. It replaces `tenant_guard.read_tenant_domain_onboarding` as `tenant_guard`, with its signature, owner and grants unchanged: each name now carries `refusals_proved`, true when a passing `refusals` observation is stored for its current generation, read from `public.site_domain_proof_evidence` (already selectable by `tenant_guard`).
+N5 part 2 pull request 1c (AL-2671, `20261216010400`) adds no `tenant_guard` command and no grant. It replaces `tenant_guard.read_tenant_domain_onboarding` as `tenant_guard`, with its signature, owner and grants unchanged: each name now carries `refusals_check`, the result (`passed` or `failed`) and time of the latest `refusals` observation for its tenant, host and current generation by `observed_at DESC, passed ASC, created_at DESC, ctid DESC`, or null when there is none, read from `public.site_domain_proof_evidence` (already selectable by `tenant_guard`).
 
 N5 part 2 pull request 1c (AL-2671, `20261216010500`) adds no `tenant_guard` command and no grant. It replaces `tenant_guard.consume_protected_landing` as `tenant_guard`, with its signature, owner and grants unchanged: a landing is used only while its surface's mapped Core name is the landing's stored host, as the eight guards of `20261212010100` already require, so a landing opened before its name moves is refused during the move and used once the name is restored.
+
+N5 part 2 pull request 1c (AL-2671, `20261216010600`) adds no `tenant_guard` command and no grant. It replaces `tenant_guard.issue_address_change` as `tenant_guard`, with its signature, owner and grants unchanged: another login's live `address_change_new` link for the same new address is replaced unless its surface's mapped Core name is the link's stored host, so a link left on a moved name no longer holds the address until it expires.
 
 ### Adding a human entry point
 
