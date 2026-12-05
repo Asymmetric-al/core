@@ -243,6 +243,89 @@ exit "$2"`,
     },
   );
 
+  it.each([
+    [
+      "the runner image mirror refresh fails",
+      { mirror: 1, dpkg: 0, aptGet: 0 },
+      "1 0",
+      0,
+      [
+        "prepare:0",
+        "update",
+        "prepare:1",
+        "dpkg --configure -a",
+        "install -f -y",
+      ],
+      /mirror refresh failed/,
+    ],
+    [
+      "the runner image mirror refresh fails and the final attempt fails",
+      { mirror: 1, dpkg: 0, aptGet: 0 },
+      "1 7",
+      7,
+      [
+        "prepare:0",
+        "update",
+        "prepare:1",
+        "dpkg --configure -a",
+        "install -f -y",
+      ],
+      /mirror refresh failed/,
+    ],
+    [
+      "the package repair fails",
+      { mirror: 0, dpkg: 1, aptGet: 1 },
+      "1 0",
+      0,
+      [
+        "prepare:0",
+        "update",
+        "prepare:1",
+        "update",
+        "dpkg --configure -a",
+        "install -f -y",
+      ],
+      /repair failed/,
+    ],
+  ] as const)(
+    "when %s, the script says so, still makes the final Chromium attempt and exits with that attempt's status",
+    (_case, fail, statuses, status, expectedCalls, reported) => {
+      const { root, command, run } = fixture();
+      mkdirSync(join(root, "scripts/github"), { recursive: true });
+      writeFileSync(
+        join(root, "scripts/github/prepare-apt.sh"),
+        `echo "prepare:\${APT_USE_IMAGE_MIRROR:-0}" >> apt.calls
+if [ "\${APT_USE_IMAGE_MIRROR:-0}" = 1 ] && [ ${fail.mirror} = 1 ]; then
+  echo "No qualified runner image mirror is available" >&2
+  exit 1
+fi
+apt-get update`,
+      );
+      command("sudo", 'exec "$@"');
+      command("dpkg", `echo "dpkg $*" >> apt.calls\nexit ${fail.dpkg}`);
+      command(
+        "apt-get",
+        `echo "$*" >> apt.calls\n[ "$1" = update ] || exit ${fail.aptGet}`,
+      );
+      command(
+        "bunx",
+        `echo browser >> attempts
+set -- ${statuses}
+[ "$(wc -l < attempts)" -eq 1 ] && exit "$1"
+exit "$2"`,
+      );
+      const result = run("install-chromium.sh");
+      expect(result.status, result.stderr).toBe(status);
+      expect(
+        readFileSync(join(root, "attempts"), "utf8").trim().split("\n"),
+      ).toHaveLength(2);
+      expect(
+        readFileSync(join(root, "apt.calls"), "utf8").trim().split("\n"),
+      ).toEqual(expectedCalls);
+      expect(result.stderr).toMatch(reported);
+    },
+  );
+
   it("refreshes the qualified runner mirror on an install retry", () => {
     const result = aptFixture(runnerImageAptFiles).run({
       unreachableHosts: [],
