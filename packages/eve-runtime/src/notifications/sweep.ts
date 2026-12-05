@@ -35,6 +35,13 @@ export async function runEveNotificationSweep() {
       limit: 50,
       supabaseAdmin: admin.client,
     });
+  if (claimFailures.length > 0) {
+    console.warn(
+      `[eve/notifications] ${claimFailures.length} notification claims failed: ${claimFailures
+        .map((failure) => failure.notificationId)
+        .join(", ")}`,
+    );
+  }
   let delivered = 0;
   let runtimeFailures = 0;
   for (const record of records) {
