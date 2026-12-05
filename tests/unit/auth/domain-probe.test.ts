@@ -312,6 +312,55 @@ describe("N5 PR 1 signed domain probe (R1)", () => {
     },
   );
 
+  it.each([
+    ["true", undefined],
+    ["true", "1"],
+    [undefined, undefined],
+    [undefined, "1"],
+  ] as const)(
+    "with public releases %s and paths %s, the sign-in paths on an organization's name answer 404 no-store with no session cookie before any admission call or name lookup",
+    async (releases, paths) => {
+      vi.stubEnv("PUBLIC_RELEASES_ENABLED", releases);
+      vi.stubEnv("CORE_SERVE_UNDER_PATHS", paths);
+      state.resolveRows = [
+        {
+          tenant_id: "00000000-0000-4000-8000-0000000000a1",
+          site_id: "00000000-0000-4000-8000-00000000c0c1",
+          generation: 42,
+          surfaces: ["website"],
+          state: "active",
+          is_home: true,
+        },
+      ];
+      for (const [method, pathname] of [
+        ["GET", "/Login"],
+        ["GET", "/login"],
+        ["GET", "/auth/callback"],
+        ["POST", "/api/auth/sign-in"],
+        ["GET", "/donor-dashboard"],
+      ] as const) {
+        const res = await donorProxy(
+          new NextRequest(`https://${HOST}${pathname}`, {
+            method,
+            headers: { host: HOST, cookie: "sb-example-auth-token=x" },
+          }),
+        );
+        expect(res.status, `${method} ${pathname}`).toBe(404);
+        expect(res.headers.get("cache-control"), pathname).toBe("no-store");
+        expect(res.headers.get("set-cookie"), pathname).toBeNull();
+      }
+      expect(state.resolveCalls).toBe(0);
+      expect(state.sessionReads).toBe(0);
+      await donorProxy(
+        new NextRequest(`https://${HOST}/about-us`, {
+          method: "GET",
+          headers: { host: HOST },
+        }),
+      );
+      expect(state.resolveCalls, "a website page is admitted once").toBe(1);
+    },
+  );
+
   it("refuses a generation mismatch when verifying the response digest and supports key rotation via previousKey", async () => {
     const now = Date.now();
     const probeA = await signDomainProbe({
