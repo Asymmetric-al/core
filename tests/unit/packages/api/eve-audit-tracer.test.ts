@@ -146,6 +146,20 @@ describe("Eve audit tracer", () => {
     expect(record.decisionSummary).not.toContain(`token=${id}`);
   });
 
+  it("late item 10: only a well-formed UUID is exempt from number redaction: a number written in the 8-4-4-4-12 shape whose version or variant digit no UUID has is still redacted", () => {
+    const shaped = "12345678-1234-1234-1234-123456789012";
+    const unversioned = "12345678-1234-9234-8234-123456789012";
+    const redacted = String(
+      redactEveAuditValue(`call ${shaped} or ${unversioned}`),
+    );
+
+    expect(redacted).not.toContain(shaped);
+    expect(redacted).not.toContain(unversioned);
+    expect(
+      String(redactEveAuditValue("42b80fab-1a22-4096-9962-f76546e2dce9")),
+    ).toBe("42b80fab-1a22-4096-9962-f76546e2dce9");
+  });
+
   it("bounds deeply nested and oversized replay metadata", () => {
     const redacted = redactEveAuditValue({
       huge: "x".repeat(3_000),
