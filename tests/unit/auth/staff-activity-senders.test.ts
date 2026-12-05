@@ -25,9 +25,21 @@ function sources(): string[] {
     );
 }
 
+const namesActivityHeader = (text: string) =>
+  /STAFF_ACTIVITY_HEADER|x-asym-activity/.test(text);
+
+it.each([
+  'headers: { "x-asym-activity": "1" }',
+  'headers: { "X-Asym-Activity": "1" }',
+  'headers.set("X-ASYM-ACTIVITY", "1")',
+  'headers: { [STAFF_ACTIVITY_HEADER]: "1" }',
+])("the inventory finds a sender written %s", (text) => {
+  expect(namesActivityHeader(text)).toBe(true);
+});
+
 it("only the shared reporter sends the staff activity signal", () => {
   const naming = sources().filter((p) =>
-    /STAFF_ACTIVITY_HEADER|x-asym-activity/.test(readFileSync(p, "utf8")),
+    namesActivityHeader(readFileSync(p, "utf8")),
   );
   expect(naming.sort()).toEqual([
     "packages/auth/staff-session.ts",
