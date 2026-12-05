@@ -1,0 +1,850 @@
+import { randomBytes, randomUUID } from "node:crypto";
+
+import pg from "pg";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+
+const { verifyMock, wiring } = vi.hoisted(() => ({
+  verifyMock: vi.fn(),
+  wiring: {
+    client: null as unknown,
+    send: null as unknown as (...args: unknown[]) => Promise<unknown>,
+  },
+}));
+
+vi.mock("@asym/database/supabase/admin", () => ({
+  getAdminClient: () => ({ client: wiring.client, error: null }),
+}));
+
+vi.mock("@asym/email", async (importActual) => ({
+  ...(await importActual<typeof import("@asym/email")>()),
+  sendEmail: (...args: unknown[]) => wiring.send(...args),
+  verifyResendWebhookSignature: verifyMock,
+}));
+
+vi.mock("@asym/env", async (importActual) => {
+  const actual = await importActual<typeof import("@asym/env")>();
+  return {
+    ...actual,
+    serverEnv: new Proxy(actual.serverEnv, {
+      get: (target, key) =>
+        key === "RESEND_API_KEY"
+          ? "fixture-not-a-key"
+          : key === "RESEND_WEBHOOK_SECRET"
+            ? "fixture-not-a-secret"
+            : Reflect.get(target, key),
+    }),
+  };
+});
+
+import {
+  ADMIN_URL,
+  IN_MIGRATE_JOB,
+  MAIL_PART_WAIT_MS,
+  accepted,
+  holdMailPart,
+  mailDeps,
+  mailSide,
+  provider,
+  recordsOf,
+  releaseMailPart,
+  removeMailSides,
+  serviceClient,
+  type MailSide,
+} from "./wp8b-3-p3-harness";
+import { recoveryMail } from "../../../../packages/api/src/auth/auth-mail";
+import { encryptResendApiKey } from "../../../../packages/api/src/email/crypto";
+import { POST } from "../../../../packages/api/src/email/webhooks/resend";
+import { sendStagedGiftReceipt } from "../../../../packages/api/src/giving/receipts";
+import {
+  authMailConsent,
+  deliverAuthMail,
+} from "../../../../packages/api/src/identity/auth-mail-store";
+
+type Row = Record<string, unknown>;
+
+const MARK = { asym_record: "1" };
+const CLEAN = {
+  recipient_email: null,
+  click_url: null,
+  user_agent: null,
+  ip_address: null,
+  campaign_id: null,
+  raw_event: {},
+};
+
+it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+  "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
+  () => expect(ADMIN_URL).not.toBe(""),
+);
+
+describe.skipIf(!ADMIN_URL)(
+  "AL-2681 WP8b 3 P3b-2b: a provider event attaches to the record of its message or is held; no event row and no hold keeps an address, a link or a payload (real stack)",
+  () => {
+    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const sides: MailSide[] = [];
+    const users: string[] = [];
+    const messages: string[] = [];
+    const eventIds: string[] = [];
+
+    const side = async (label: string) => {
+      const made = await mailSide(db, label);
+      sides.push(made);
+      await db.query(
+        `INSERT INTO public.tenant_email_settings
+           (tenant_id, is_connected, domain_authenticated, default_from_email, default_from_name, resend_api_key_encrypted)
+         VALUES ($1, true, true, 'accounts@example.test', $2, $3)`,
+        [made.tenant, `Org ${label}`, encryptResendApiKey("fixture-not-a-key")],
+      );
+      return made;
+    };
+
+    const message = () => {
+      const id = `msg_${randomUUID()}`;
+      messages.push(id);
+      return id;
+    };
+
+    const eventId = () => {
+      const id = `evt_${randomUUID()}`;
+      eventIds.push(id);
+      return id;
+    };
+
+    const outbound = (type: string, emailId: string, data: Row = {}) => ({
+      type,
+      created_at: new Date().toISOString(),
+      data: {
+        email_id: emailId,
+        created_at: new Date().toISOString(),
+        from: "Accounts <accounts@example.test>",
+        subject: "Quarterly letter",
+        ...data,
+      },
+    });
+
+    const deliver = async (event: unknown) => {
+      verifyMock.mockReturnValueOnce({ success: true, event });
+      const response = await POST(
+        new Request("https://example.test/api/email/webhooks/resend", {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            "svix-id": `evt_${randomUUID()}`,
+            "svix-timestamp": "1700000000",
+            "svix-signature": "v1,fixture",
+          },
+          body: JSON.stringify(event),
+        }) as never,
+      );
+      return {
+        status: response.status,
+        body: (await response.json()) as Row,
+      };
+    };
+
+    const recovery = async (s: MailSide) => {
+      const user = randomUUID();
+      users.push(user);
+      await db.query(
+        "INSERT INTO auth.users (id, email, email_confirmed_at) VALUES ($1, $2, now())",
+        [user, s.email],
+      );
+      await db.query(
+        "INSERT INTO public.profiles (id, email) VALUES ($1, $2) ON CONFLICT (id) DO NOTHING",
+        [user, s.email],
+      );
+      const selector = `sel${randomUUID().replace(/-/g, "")}`;
+      const verifier = `ver${randomUUID().replace(/-/g, "")}`;
+      const link = `https://staff.example.test/auth/link/${selector}#v1.${verifier}`;
+      const p = provider([accepted()]);
+      wiring.send = p.send as (...args: unknown[]) => Promise<unknown>;
+      const outcome = await deliverAuthMail(
+        {
+          tenantId: s.tenant,
+          purpose: "auth_recovery",
+          requestId: randomUUID(),
+          recipient: { kind: "login", id: user, email: s.email },
+        },
+        recoveryMail("Org", link),
+      );
+      expect(outcome).toMatchObject({ status: "sent", called: true });
+      const [record] = await recordsOf(db, s.tenant);
+      const messageId = String(record!.resend_message_id);
+      messages.push(messageId);
+      return { record: record as Row, messageId, link, selector, verifier };
+    };
+
+    const receipt = async (s: MailSide) => {
+      const p = provider([accepted()]);
+      await sendStagedGiftReceipt({
+        supabaseAdmin: serviceClient(ADMIN_URL) as never,
+        tenantId: s.tenant,
+        stagedGiftId: s.gift,
+        mail: mailDeps(ADMIN_URL, p.send),
+      });
+      const [record] = await recordsOf(db, s.tenant);
+      const messageId = String(record!.resend_message_id);
+      messages.push(messageId);
+      return { record: record as Row, messageId };
+    };
+
+    const eventRows = async (messageId: string) =>
+      (
+        await db.query(
+          `SELECT pg_catalog.to_jsonb(e) - 'id' - 'created_at' - 'occurred_at' AS row
+             FROM public.email_events AS e
+            WHERE e.resend_message_id = $1
+            ORDER BY e.created_at, e.resend_event_id`,
+          [messageId],
+        )
+      ).rows.map((r) => r.row as Row);
+
+    const holdsOf = async (
+      column: "message_id" | "provider_event_id",
+      value: string,
+    ) =>
+      (
+        await db.query(
+          `SELECT pg_catalog.to_jsonb(h) - 'id' - 'received_at' - 'occurred_at' AS row
+             FROM private.mail_event_holds AS h
+            WHERE h.${column} = $1`,
+          [value],
+        )
+      ).rows.map((r) => r.row as Row);
+
+    const everyHold = async () =>
+      (
+        await db.query(
+          "SELECT pg_catalog.to_jsonb(h)::text AS row FROM private.mail_event_holds AS h",
+        )
+      ).rows.map((r) => r.row as string);
+
+    const suppressionsOf = async (tenant: string) =>
+      (
+        await db.query(
+          `SELECT email, suppression_type FROM public.email_suppressions
+            WHERE tenant_id = $1 ORDER BY suppression_type`,
+          [tenant],
+        )
+      ).rows;
+
+    const eventsOf = async (tenant: string) =>
+      (
+        await db.query(
+          "SELECT count(*)::int AS n FROM public.email_events WHERE tenant_id = $1",
+          [tenant],
+        )
+      ).rows[0].n as number;
+
+    const asRole = async (
+      role: string,
+      sql: string,
+      params: unknown[] = [],
+    ) => {
+      const c = new pg.Client({ connectionString: ADMIN_URL });
+      await c.connect();
+      try {
+        await c.query("BEGIN");
+        await c.query(`SET LOCAL ROLE ${role}`);
+        const rows = (await c.query(sql, params)).rows;
+        return { rows, code: null as string | null };
+      } catch (error) {
+        return { rows: [], code: (error as { code?: string }).code ?? "?" };
+      } finally {
+        await c.query("ROLLBACK").catch(() => undefined);
+        await c.end();
+      }
+    };
+
+    beforeAll(async () => {
+      vi.stubGlobal("fetch", () => {
+        throw new Error("Unexpected external fetch in realstack test");
+      });
+      vi.stubEnv(
+        "RESEND_ENCRYPTION_KEY",
+        randomBytes(32).toString("base64url"),
+      );
+      wiring.client = serviceClient(ADMIN_URL);
+      await db.connect();
+      await holdMailPart(db);
+    }, MAIL_PART_WAIT_MS);
+
+    afterAll(async () => {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+      try {
+        const holds = (
+          await db.query(
+            "SELECT pg_catalog.to_regclass('private.mail_event_holds') IS NOT NULL AS present",
+          )
+        ).rows[0].present as boolean;
+        if (holds) {
+          await db.query(
+            "DELETE FROM private.mail_event_holds WHERE message_id = ANY($1) OR provider_event_id = ANY($2)",
+            [messages, eventIds],
+          );
+        }
+        if (sides.length > 0) {
+          await db.query(
+            "DELETE FROM public.tenant_email_settings WHERE tenant_id = ANY($1::uuid[])",
+            [sides.map((s) => s.tenant)],
+          );
+          await removeMailSides(db, sides);
+        }
+        if (users.length > 0) {
+          await db.query(
+            "DELETE FROM public.profiles WHERE id = ANY($1::uuid[])",
+            [users],
+          );
+          await db.query("DELETE FROM auth.users WHERE id = ANY($1::uuid[])", [
+            users,
+          ]);
+        }
+      } finally {
+        try {
+          await releaseMailPart(db);
+        } finally {
+          await db.end();
+        }
+      }
+    });
+
+    it("a clicked recovery link: the event row keeps only its type, time, event id and message id, no hold keeps the link, and the older build's call and its direct insert and update keep none of it either", async () => {
+      const s = await side("Clicked");
+      const r = await recovery(s);
+      const clickedId = eventId();
+      const clicked = await deliver(
+        outbound("email.clicked", r.messageId, {
+          resend_event_id: clickedId,
+          to: [s.email],
+          tags: MARK,
+          url: r.link,
+          useragent: "Fixture Agent",
+          ip: "203.0.113.9",
+          click: {
+            link: r.link,
+            userAgent: "Fixture Agent",
+            ipAddress: "203.0.113.9",
+            timestamp: new Date().toISOString(),
+          },
+        }),
+      );
+      expect(clicked.status).toBe(200);
+      expect(clicked.body).toMatchObject({
+        accepted: true,
+        tenantId: s.tenant,
+        recordId: r.record.id,
+      });
+
+      const olderId = eventId();
+      const older = await serviceClient(ADMIN_URL).rpc(
+        "mail_delivery_apply_event",
+        {
+          p_event: {
+            message_id: r.messageId,
+            type: "email.clicked",
+            occurred_at: new Date().toISOString(),
+            event_id: olderId,
+            recipients: [s.email],
+            bounce_type: null,
+            reason: null,
+            click_url: r.link,
+            user_agent: "Fixture Agent",
+            ip_address: "203.0.113.9",
+            raw: { email_id: r.messageId, to: [s.email], url: r.link },
+          },
+        },
+      );
+      expect(older.error).toBeNull();
+      expect(older.data).toMatchObject({ attached: true, duplicate: false });
+
+      const directId = eventId();
+      const direct = await serviceClient(ADMIN_URL)
+        .from("email_events")
+        .insert({
+          tenant_id: s.tenant,
+          resend_event_id: directId,
+          resend_message_id: r.messageId,
+          event_type: "email.clicked",
+          recipient_email: s.email,
+          occurred_at: new Date().toISOString(),
+          bounce_type: "Permanent",
+          bounce_reason: `clicked ${r.link} by ${s.email}`,
+          click_url: r.link,
+          user_agent: "Fixture Agent",
+          ip_address: "203.0.113.9",
+          raw_event: { email_id: r.messageId, to: [s.email], url: r.link },
+        });
+      expect(direct.error).toBeNull();
+      const updated = await serviceClient(ADMIN_URL)
+        .from("email_events")
+        .update({
+          recipient_email: s.email,
+          click_url: r.link,
+          raw_event: { url: r.link },
+        })
+        .eq("resend_message_id", r.messageId);
+      expect(updated.error).toBeNull();
+
+      const rows = await eventRows(r.messageId);
+      expect(rows.map((row) => row.resend_event_id).sort()).toEqual(
+        [clickedId, olderId, directId].sort(),
+      );
+      for (const row of rows) {
+        expect(row).toEqual({
+          tenant_id: s.tenant,
+          resend_event_id: row.resend_event_id,
+          resend_message_id: r.messageId,
+          event_type: "email.clicked",
+          bounce_type: null,
+          bounce_reason: null,
+          ...CLEAN,
+        });
+      }
+      const kept = JSON.stringify([rows, await everyHold()]);
+      expect(kept).not.toContain(r.selector);
+      expect(kept).not.toContain(r.verifier);
+      expect(kept).not.toContain(s.email);
+    });
+
+    it("an event on a sign-in record suppresses the address in the record's organization, the next recovery reads suppressed, and the event row keeps no bounce text", async () => {
+      const s = await side("AuthBounce");
+      const r = await recovery(s);
+      const bounced = await deliver(
+        outbound("email.bounced", r.messageId, {
+          resend_event_id: eventId(),
+          to: [s.email],
+          tags: MARK,
+          bounce: {
+            type: "Permanent",
+            message: `550 5.1.1 <${s.email}>: unknown`,
+          },
+        }),
+      );
+      expect(bounced.status).toBe(200);
+      expect(bounced.body).toMatchObject({
+        accepted: true,
+        tenantId: s.tenant,
+        recordId: r.record.id,
+      });
+      expect(await suppressionsOf(s.tenant)).toEqual([
+        { email: s.email, suppression_type: "bounce" },
+      ]);
+      expect(
+        await authMailConsent({
+          tenantId: s.tenant,
+          purpose: "auth_recovery",
+          email: s.email,
+        }),
+      ).toMatchObject({
+        allowed: false,
+        reason: "suppressed",
+        suppression_type: "bounce",
+      });
+      const [row] = await eventRows(r.messageId);
+      expect(row).toMatchObject({
+        event_type: "email.bounced",
+        bounce_type: null,
+        bounce_reason: null,
+        ...CLEAN,
+      });
+      const [record] = await recordsOf(db, s.tenant);
+      expect(record).toMatchObject({ status: "bounced" });
+      expect(JSON.stringify(record)).not.toContain(s.email);
+    });
+
+    it("an event naming an organization in its payload, metadata and tag, for a message no record carries, changes nothing in that organization or in the one whose record it does not touch, and is held once however often it comes", async () => {
+      const named = await side("Named");
+      const untouched = await side("Untouched");
+      const kept = await receipt(untouched);
+      const lost = message();
+      const lostId = eventId();
+      const event = outbound("email.bounced", lost, {
+        resend_event_id: lostId,
+        to: [named.email],
+        tenant_id: named.tenant,
+        metadata: { tenant_id: named.tenant },
+        tags: [
+          { name: "tenant_id", value: named.tenant },
+          { name: "asym_tenant", value: untouched.tenant },
+        ],
+        bounce: {
+          type: "Permanent",
+          message: `550 <${named.email}> unknown`,
+        },
+      });
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      try {
+        const first = await deliver(event);
+        const again = await deliver(event);
+        expect(first.status).toBe(200);
+        expect(first.body).toEqual({
+          accepted: true,
+          held: true,
+          duplicate: false,
+          eventType: "email.bounced",
+          messageId: lost,
+        });
+        expect(again.status).toBe(200);
+        expect(again.body).toMatchObject({ held: true, duplicate: true });
+        for (const s of [named, untouched]) {
+          expect(await eventsOf(s.tenant)).toBe(0);
+          expect(await suppressionsOf(s.tenant)).toEqual([]);
+        }
+        expect(await recordsOf(db, named.tenant)).toEqual([]);
+        expect((await recordsOf(db, untouched.tenant))[0]).toMatchObject({
+          id: kept.record.id,
+          status: "sent",
+        });
+        expect(await holdsOf("message_id", lost)).toEqual([
+          {
+            provider_event_id: lostId,
+            message_id: lost,
+            event_type: "email.bounced",
+            cause: "no_record",
+          },
+        ]);
+        expect(warn).toHaveBeenCalledTimes(1);
+        expect(warn).toHaveBeenCalledWith(
+          expect.stringMatching(/held/i),
+          expect.objectContaining({ messageId: lost, cause: "no_record" }),
+        );
+        const logged = JSON.stringify(warn.mock.calls);
+        for (const secret of [
+          "@",
+          "Quarterly",
+          named.tenant,
+          untouched.tenant,
+        ]) {
+          expect(logged).not.toContain(secret);
+        }
+      } finally {
+        warn.mockRestore();
+      }
+    });
+
+    it("a marked event that comes before its record carries the message is held and answered 503; once the record carries it, the same event attaches and its hold is gone", async () => {
+      const s = await side("Late");
+      const sent = await receipt(s);
+      const late = message();
+      const lateId = eventId();
+      const event = outbound("email.delivered", late, {
+        resend_event_id: lateId,
+        to: [s.email],
+        tags: MARK,
+      });
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      try {
+        const early = await deliver(event);
+        expect(early.status).toBe(503);
+        expect(early.body).toMatchObject({ code: "mail_record_not_found" });
+        expect(await holdsOf("provider_event_id", lateId)).toHaveLength(1);
+        await db.query(
+          "UPDATE public.email_send_logs SET resend_message_id = $2 WHERE id = $1",
+          [sent.record.id, late],
+        );
+        const attached = await deliver(event);
+        expect(attached.status).toBe(200);
+        expect(attached.body).toMatchObject({
+          accepted: true,
+          tenantId: s.tenant,
+          recordId: sent.record.id,
+        });
+        expect(await holdsOf("provider_event_id", lateId)).toEqual([]);
+        expect(await eventRows(late)).toHaveLength(1);
+      } finally {
+        warn.mockRestore();
+      }
+    });
+
+    it("a row written before the gateway is attached under its own organization: its status, an event row without the address, and a suppression there; an organization the payload names gets nothing", async () => {
+      const legacy = await side("Legacy");
+      const elsewhere = await side("ElsewhereL");
+      const legacyMessage = message();
+      const row = (
+        await db.query(
+          `INSERT INTO public.email_send_logs
+             (tenant_id, idempotency_key, correlation_id, status, resend_message_id)
+           VALUES ($1, $2, $3, 'sent', $4) RETURNING id`,
+          [
+            legacy.tenant,
+            `legacy/${randomUUID()}`,
+            randomUUID(),
+            legacyMessage,
+          ],
+        )
+      ).rows[0].id as string;
+      const answer = await deliver(
+        outbound("email.bounced", legacyMessage, {
+          resend_event_id: eventId(),
+          to: [legacy.email],
+          tenant_id: elsewhere.tenant,
+          bounce: {
+            type: "Permanent",
+            message: `550 5.1.1 <${legacy.email}> see https://help.example.test/auth/link/abc#v1.def`,
+          },
+        }),
+      );
+      expect(answer.status).toBe(200);
+      expect(answer.body).toMatchObject({
+        accepted: true,
+        tenantId: legacy.tenant,
+        recordId: row,
+        resolutionSource: "record",
+      });
+      const stored = (
+        await db.query(
+          "SELECT status, error_code, error_message, purpose FROM public.email_send_logs WHERE id = $1",
+          [row],
+        )
+      ).rows[0];
+      expect(stored).toMatchObject({
+        status: "bounced",
+        error_code: "email.bounced",
+        purpose: null,
+      });
+      expect(String(stored.error_message)).not.toMatch(/@|auth\/link|def/);
+      expect(await suppressionsOf(legacy.tenant)).toEqual([
+        { email: legacy.email, suppression_type: "bounce" },
+      ]);
+      expect(await eventRows(legacyMessage)).toEqual([
+        expect.objectContaining({
+          tenant_id: legacy.tenant,
+          event_type: "email.bounced",
+          bounce_type: "Permanent",
+          bounce_reason: "550 5.1.1 <[address]> see [link]",
+          ...CLEAN,
+        }),
+      ]);
+      expect(await eventsOf(elsewhere.tenant)).toBe(0);
+      expect(await suppressionsOf(elsewhere.tenant)).toEqual([]);
+    });
+
+    it("an older build's direct insert for a receipt's message keeps the bounce type and its text without the address or a link, and nothing else of the address", async () => {
+      const s = await side("OlderInsert");
+      const sent = await receipt(s);
+      const inserted = await serviceClient(ADMIN_URL)
+        .from("email_events")
+        .insert({
+          tenant_id: s.tenant,
+          resend_event_id: eventId(),
+          resend_message_id: sent.messageId,
+          event_type: "email.bounced",
+          recipient_email: s.email,
+          occurred_at: new Date().toISOString(),
+          bounce_type: "Permanent",
+          bounce_reason: `550 <${s.email}> see https://help.example.test/x`,
+          click_url: `https://help.example.test/?e=${s.email}`,
+          user_agent: "Fixture Agent",
+          ip_address: "203.0.113.9",
+          raw_event: { to: [s.email] },
+        });
+      expect(inserted.error).toBeNull();
+      expect(await eventRows(sent.messageId)).toEqual([
+        expect.objectContaining({
+          bounce_type: "Permanent",
+          bounce_reason: "550 <[address]> see [link]",
+          ...CLEAN,
+        }),
+      ]);
+    });
+
+    it("the service key reads email_suppressions and writes it no more: insert, upsert, update and delete are refused", async () => {
+      const s = await side("Closed");
+      await db.query(
+        "INSERT INTO public.email_suppressions (tenant_id, email, suppression_type, source) VALUES ($1, $2, 'manual', 'resend')",
+        [s.tenant, s.email],
+      );
+      const c = serviceClient(ADMIN_URL);
+      const row = {
+        tenant_id: s.tenant,
+        email: `other-${s.email}`,
+        suppression_type: "bounce",
+        source: "resend",
+      };
+      expect(
+        (await c.from("email_suppressions").insert(row)).error,
+      ).toMatchObject({
+        code: "42501",
+      });
+      expect(
+        (
+          await c
+            .from("email_suppressions")
+            .upsert(row, { onConflict: "tenant_id,email,suppression_type" })
+        ).error,
+      ).toMatchObject({ code: "42501" });
+      expect(
+        (
+          await c
+            .from("email_suppressions")
+            .update({ reason: "changed" })
+            .eq("tenant_id", s.tenant)
+        ).error,
+      ).toMatchObject({ code: "42501" });
+      expect(
+        await asRole(
+          "service_role",
+          "DELETE FROM public.email_suppressions WHERE tenant_id = $1",
+          [s.tenant],
+        ),
+      ).toMatchObject({ code: "42501" });
+      const read = await c
+        .from("email_suppressions")
+        .select("email")
+        .eq("tenant_id", s.tenant);
+      expect(read).toEqual({ data: [{ email: s.email }], error: null });
+    });
+
+    it("holds are read by no anon, authenticated or service caller, and the address scrub runs for none of them", async () => {
+      for (const role of ["anon", "authenticated", "service_role"]) {
+        expect(
+          await asRole(role, "SELECT count(*) FROM private.mail_event_holds"),
+        ).toMatchObject({ code: "42501" });
+        expect(
+          await asRole(role, "SELECT private.mail_addresses_scrub(1)"),
+        ).toMatchObject({ code: "42501" });
+      }
+    });
+
+    it("holds older than 90 days go at the sweep, at most 500 a run, and younger ones stay", async () => {
+      const tag = randomUUID();
+      const before = Number(
+        (
+          await db.query(
+            "SELECT count(*) AS n FROM private.mail_event_holds WHERE received_at < pg_catalog.clock_timestamp() - INTERVAL '90 days'",
+          )
+        ).rows[0].n,
+      );
+      await db.query(
+        `INSERT INTO private.mail_event_holds
+           (provider_event_id, message_id, event_type, cause, occurred_at, received_at)
+         SELECT $1 || '/' || g, $1 || '/' || g, 'email.delivered', 'no_record',
+                pg_catalog.now() - INTERVAL '91 days', pg_catalog.now() - INTERVAL '91 days'
+           FROM pg_catalog.generate_series(1, 502) AS g`,
+        [`old/${tag}`],
+      );
+      const young = `young/${tag}`;
+      eventIds.push(young);
+      await db.query(
+        `INSERT INTO private.mail_event_holds
+           (provider_event_id, message_id, event_type, cause, occurred_at, received_at)
+         VALUES ($1, $1, 'email.delivered', 'no_record',
+                 pg_catalog.now() - INTERVAL '89 days', pg_catalog.now() - INTERVAL '89 days')`,
+        [young],
+      );
+      const c = serviceClient(ADMIN_URL);
+      const sweep = () =>
+        c.rpc("mail_delivery_sweep", {
+          p_limit: 0,
+          p_purpose: "receipt",
+          p_source_kind: "staged_gift",
+        });
+      const first = await sweep();
+      expect(first.error).toBeNull();
+      expect(first.data).toMatchObject({ purged: 500, rows: [] });
+      const second = await sweep();
+      expect(second.data).toMatchObject({ purged: before + 2 });
+      expect(
+        Number(
+          (
+            await db.query(
+              "SELECT count(*) AS n FROM private.mail_event_holds WHERE provider_event_id LIKE $1",
+              [`old/${tag}/%`],
+            )
+          ).rows[0].n,
+        ),
+      ).toBe(0);
+      expect(await holdsOf("provider_event_id", young)).toHaveLength(1);
+    });
+
+    it("the address scrub empties old event rows and old test sends of addresses, counts and leaves any other old row, and a second run finds nothing", async () => {
+      const s = await side("Scrub");
+      const oldMessage = message();
+      const testSend = randomUUID();
+      const other = randomUUID();
+      await db.query("BEGIN");
+      try {
+        await db.query("SET LOCAL session_replication_role = replica");
+        await db.query(
+          `INSERT INTO public.email_events
+             (tenant_id, resend_event_id, resend_message_id, event_type, recipient_email,
+              occurred_at, bounce_type, bounce_reason, click_url, user_agent, ip_address, raw_event)
+           VALUES ($1, $2, $3, 'email.bounced', $4, pg_catalog.now(), 'Permanent',
+                   '550 <' || $4 || '>', 'https://help.example.test/?e=' || $4,
+                   'Fixture Agent', '203.0.113.9', pg_catalog.jsonb_build_object('to', $4::text))`,
+          [s.tenant, eventId(), oldMessage, s.email],
+        );
+        await db.query(
+          `INSERT INTO public.email_send_logs
+             (id, tenant_id, idempotency_key, correlation_id, status, metadata)
+           VALUES ($1, $2, $3, $4, 'sent', $5::jsonb),
+                  ($6, $2, $7, $8, 'sent', $9::jsonb)`,
+          [
+            testSend,
+            s.tenant,
+            `test/${testSend}`,
+            randomUUID(),
+            JSON.stringify({
+              source: "admin_test_send",
+              toEmail: s.email,
+              fromEmail: "accounts@example.test",
+              fromName: "Org Scrub",
+            }),
+            other,
+            `other/${other}`,
+            randomUUID(),
+            JSON.stringify({ source: "imported", note: `kept ${s.email}` }),
+          ],
+        );
+        await db.query("COMMIT");
+      } catch (error) {
+        await db.query("ROLLBACK");
+        throw error;
+      }
+
+      const first = (
+        await db.query("SELECT private.mail_addresses_scrub(500) AS r")
+      ).rows[0].r as Row;
+      expect(Number(first.events)).toBeGreaterThanOrEqual(1);
+      expect(Number(first.test_sends)).toBeGreaterThanOrEqual(1);
+      expect(await eventRows(oldMessage)).toEqual([
+        expect.objectContaining({
+          event_type: "email.bounced",
+          bounce_type: null,
+          bounce_reason: null,
+          ...CLEAN,
+        }),
+      ]);
+      const metadata = async (id: string) =>
+        (
+          await db.query(
+            "SELECT metadata FROM public.email_send_logs WHERE id = $1",
+            [id],
+          )
+        ).rows[0].metadata as Row;
+      expect(await metadata(testSend)).toEqual({
+        source: "admin_test_send",
+        fromName: "Org Scrub",
+      });
+      expect(await metadata(other)).toEqual({
+        source: "imported",
+        note: `kept ${s.email}`,
+      });
+
+      const second = (
+        await db.query("SELECT private.mail_addresses_scrub(500) AS r")
+      ).rows[0].r as Row;
+      expect(second).toEqual({ events: 0, test_sends: 0 });
+      expect(
+        Number(
+          (
+            await db.query(
+              "SELECT count(*) AS n FROM public.email_events AS e WHERE pg_catalog.strpos(pg_catalog.to_jsonb(e)::text, '@') > 0",
+            )
+          ).rows[0].n,
+        ),
+      ).toBe(0);
+    });
+  },
+);

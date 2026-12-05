@@ -398,28 +398,41 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
-    it("point A: a marked event for a message no record carries yet answers 503 so the provider retries, and writes nothing; an unmarked one takes today's path", async () => {
+    it("point A: a marked event for a message no record carries yet answers 503 so the provider retries, and writes nothing in the organization; an unmarked one is held and answered 200", async () => {
       const s = await side("Early");
-      const early = await deliver(
-        outbound("email.delivered", `msg_${randomUUID()}`, {
-          to: [s.email],
-          tags: MARK,
-        }),
-      );
-      expect(early.status).toBe(503);
-      expect(early.body).toMatchObject({
-        accepted: false,
-        code: "mail_record_not_found",
-      });
-      expect(await eventsOf(s.tenant)).toBe(0);
-      const unmarked = await deliver(
-        outbound("email.delivered", `msg_${randomUUID()}`, { to: [s.email] }),
-      );
-      expect(unmarked.status).toBe(422);
-      expect(unmarked.body).toMatchObject({
-        code: "tenant_resolution_unresolved",
-      });
-      noAddress([early.body, unmarked.body]);
+      const earlyMessage = `msg_${randomUUID()}`;
+      const unmarkedMessage = `msg_${randomUUID()}`;
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      try {
+        const early = await deliver(
+          outbound("email.delivered", earlyMessage, {
+            to: [s.email],
+            tags: MARK,
+          }),
+        );
+        expect(early.status).toBe(503);
+        expect(early.body).toMatchObject({
+          accepted: false,
+          code: "mail_record_not_found",
+        });
+        expect(await eventsOf(s.tenant)).toBe(0);
+        const unmarked = await deliver(
+          outbound("email.delivered", unmarkedMessage, {
+            to: [s.email],
+            tenant_id: s.tenant,
+          }),
+        );
+        expect(unmarked.status).toBe(200);
+        expect(unmarked.body).toMatchObject({ accepted: true, held: true });
+        expect(await eventsOf(s.tenant)).toBe(0);
+        noAddress([early.body, unmarked.body, warn.mock.calls]);
+      } finally {
+        warn.mockRestore();
+        await db.query(
+          "DELETE FROM private.mail_event_holds WHERE message_id = ANY($1)",
+          [[earlyMessage, unmarkedMessage]],
+        );
+      }
     });
 
     it("Q2: an event naming two recipients writes no suppression and logs why without the address; a bounce text carrying an address is stored without it", async () => {
@@ -451,7 +464,7 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
-    it("Q4: an unmarked event whose message has a record is governed by the record; today's path still serves a message with no record and leaves gateway records and gifts alone", async () => {
+    it("Q4: an unmarked event whose message has a record is governed by the record; a row written before the gateway is attached under its own organization and leaves gateway records and gifts alone", async () => {
       const s = await sent("Unmarked");
       const governed = await deliver(
         outbound("email.bounced", s.messageId, { to: [s.email] }),
@@ -465,12 +478,19 @@ describe.skipIf(!ADMIN_URL)(
       const legacy = await side("Legacy");
       const giftBefore = await giftReceipt(db, legacy.gift);
       const legacyMessage = `msg_${randomUUID()}`;
-      await db.query(
-        `INSERT INTO public.email_send_logs
-           (tenant_id, idempotency_key, correlation_id, status, resend_message_id)
-         VALUES ($1, $2, $3, 'sent', $4)`,
-        [legacy.tenant, `legacy/${randomUUID()}`, randomUUID(), legacyMessage],
-      );
+      const legacyRow = (
+        await db.query(
+          `INSERT INTO public.email_send_logs
+             (tenant_id, idempotency_key, correlation_id, status, resend_message_id)
+           VALUES ($1, $2, $3, 'sent', $4) RETURNING id`,
+          [
+            legacy.tenant,
+            `legacy/${randomUUID()}`,
+            randomUUID(),
+            legacyMessage,
+          ],
+        )
+      ).rows[0].id as string;
       const old = await deliver(
         outbound("email.bounced", legacyMessage, { to: [legacy.email] }),
       );
@@ -478,7 +498,8 @@ describe.skipIf(!ADMIN_URL)(
       expect(old.body).toMatchObject({
         accepted: true,
         tenantId: legacy.tenant,
-        resolutionSource: "send_logs",
+        recordId: legacyRow,
+        resolutionSource: "record",
       });
       const rows = (
         await db.query(
