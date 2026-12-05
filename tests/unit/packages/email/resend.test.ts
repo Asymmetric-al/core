@@ -687,6 +687,40 @@ describe("@asym/email resend service", () => {
     expect(requestBody.from).toBe('"From, Name" <from@example.com>');
   });
 
+  it("AL-2681 P3b-2b fix 2: a display name that holds an address in angle brackets reaches the provider with one bracket group, the real mailbox", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    fetchSpy.mockResolvedValueOnce(
+      new Response(JSON.stringify({ id: "msg_one_group" }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+
+    await sendEmail("re_test_key", {
+      to: { email: "real@example.org", name: "Evil <other@example.org>" },
+      from: { email: "from@example.com", name: 'Org "Quoted" \\ <Name>' },
+      replyTo: { email: "reply@example.com", name: "<reply@elsewhere.org>" },
+      subject: "Hello",
+      html: "<p>Hello</p>",
+      idempotencyKey: "tenant-1/one-bracket-group",
+    });
+
+    const requestBody = JSON.parse(
+      String((fetchSpy.mock.calls[0]?.[1] as RequestInit | undefined)?.body),
+    ) as { from?: string; to?: string[]; reply_to?: string | string[] };
+    const groups = (value: unknown) => String(value).match(/<[^<>]*>/g) ?? [];
+
+    expect(requestBody.to).toEqual([
+      '"Evil other@example.org" <real@example.org>',
+    ]);
+    expect(groups(requestBody.to?.[0])).toEqual(["<real@example.org>"]);
+    expect(requestBody.from).toBe(
+      '"Org \\"Quoted\\" \\\\ Name" <from@example.com>',
+    );
+    expect(groups(requestBody.from)).toEqual(["<from@example.com>"]);
+    expect(groups(requestBody.reply_to)).toEqual(["<reply@example.com>"]);
+  });
+
   it("rejects display names that contain control characters before calling Resend", async () => {
     const fetchSpy = vi.spyOn(globalThis, "fetch");
 
@@ -848,6 +882,41 @@ describe("@asym/email resend service", () => {
     expect(result.success).toBe(false);
     expect(result.errors?.[0]?.message).toContain("timed out");
     expect(fetchSpy).toHaveBeenCalledTimes(RETRY_CONFIG.maxRetries + 1);
+  });
+
+  it("AL-2681 P3b-2b fix 4: the restricted-key warning says replies are not routed until the domain is checked with a key that can list domains", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    fetchSpy.mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.includes("/domains?")) {
+        return new Response(
+          JSON.stringify({
+            name: "restricted_api_key",
+            message: "This API key is restricted to sending.",
+          }),
+          { status: 403, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      if (url.includes("/api-keys")) {
+        return new Response(JSON.stringify({ data: [] }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      throw new Error(`Unexpected fetch ${url}`);
+    });
+
+    const result = await validateResendApiKey("re_test_key", {
+      defaultFromEmail: "from@example.com",
+    });
+
+    const restricted = result.warnings?.find(
+      (warning) => warning.code === "RESTRICTED_API_KEY",
+    );
+    expect(restricted?.message).toContain(
+      "Replies are not routed to this organization until the domain is checked with a key that can list domains.",
+    );
+    expect(result.domainAuthentication).toEqual([]);
   });
 
   it("treats restricted_api_key domain list failures as a warning", async () => {
