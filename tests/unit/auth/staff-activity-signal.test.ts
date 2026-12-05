@@ -258,7 +258,7 @@ function touches(): boolean[] {
 describe.each([false, true])(
   "only a person's activity signal renews the idle limit, paths=%s",
   (on) => {
-    const host = on ? "give-hope-demo.localhost" : "admin.localhost";
+    const host = "admin.localhost";
     it.each(kinds(host))("%s", async (_label, kind, renews) => {
       vi.stubEnv("CORE_SERVE_UNDER_PATHS", on ? "1" : undefined);
       await gate(
@@ -267,7 +267,6 @@ describe.each([false, true])(
           headers: { host, cookie, ...kind.headers },
           body: kind.body,
         }),
-        on ? { nameTenantId: tenant, nameGeneration: 1 } : {},
       );
       expect(touches()).not.toContain(!renews);
       if (renews) expect(touches()).toEqual([true]);
@@ -326,4 +325,55 @@ describe("a bearer caller renews only with the activity signal", () => {
     );
     expect(bearer).toHaveBeenCalledWith(expect.any(String), null, renews);
   });
+});
+
+const userClaims = Buffer.from(
+  JSON.stringify({ role: "authenticated" }),
+).toString("base64url");
+const userBearer = "Bearer fixture." + userClaims + ".signature";
+
+describe("a request the activity handler does not answer renews nothing", () => {
+  const host = "admin.localhost";
+
+  it.each([
+    ["a bearer", { authorization: userBearer }],
+    ["a cookie", { cookie }],
+    ["a bearer and a cookie", { authorization: userBearer, cookie }],
+  ])(
+    "the signal at an organization's address with %s is answered 404 by Proxy",
+    async (_label, credentials) => {
+      const response = await gate(
+        new NextRequest(
+          "http://" + host + "/" + tenant + "/api/auth/activity",
+          {
+            method: "POST",
+            headers: { host, ...signal(host), ...credentials },
+          },
+        ),
+      );
+      expect(response.status).toBe(404);
+      expect(touches()).not.toContain(true);
+      for (const [, , touch] of bearer.mock.calls) expect(touch).toBe(false);
+    },
+  );
+
+  it.each([
+    ["a bearer", { authorization: userBearer }],
+    ["a cookie", { cookie }],
+  ])(
+    "the signal on an organization's name with %s, which the handler refuses",
+    async (_label, credentials) => {
+      vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
+      const named = "give-hope-demo.localhost";
+      await gate(
+        new NextRequest("http://" + named + "/api/auth/activity", {
+          method: "POST",
+          headers: { host: named, ...signal(named), ...credentials },
+        }),
+        { nameTenantId: tenant, nameGeneration: 1 },
+      );
+      expect(touches()).not.toContain(true);
+      for (const [, , touch] of bearer.mock.calls) expect(touch).toBe(false);
+    },
+  );
 });
