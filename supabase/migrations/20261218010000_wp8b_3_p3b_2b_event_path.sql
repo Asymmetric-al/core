@@ -44,7 +44,13 @@
 --    - email_suppressions_normal_form (as its owner), before an insert or a
 --      change of email or reason: the address becomes
 --      public.mail_suppression_key of the original field, refused (22023) when none
---      can be read; the reason keeps its tokens.
+--      can be read; the reason keeps its tokens. After that trigger exists,
+--      this transaction locks email_suppressions in SHARE ROW EXCLUSIVE mode
+--      and runs private.mail_suppressions_normalize() once as postgres. A
+--      writer therefore finishes before the rewrite or uses the new trigger.
+--      All readable historical keys are rewritten or merged within the same
+--      organization and suppression type. Unreadable rows remain and are
+--      counted. A lock timeout (5 seconds) or any error aborts this file.
 --    - email_inbound_messages_keep_organization (as the caller, so that it
 --      sees the caller), before an update of tenant_id: a change of
 --      organization is refused (42501) to every role but the table's owner.
@@ -97,8 +103,12 @@
 --     20261218010100 is undone as its own header says;
 --   - inbound mail that maps to no organization: 503, as before
 --     (resend.ts:835).
--- Its consent check still finds every rewritten suppression (it compares
--- bare addresses without regard to case); its mail schedule reads the
+-- Its consent read still finds every previously matching rewritten mailbox:
+-- ILIKE compares the complete bare address, with literal percent and underscore;
+-- a literal star also gets the older English accent-strength check. During
+-- this file's overlap its suppression writes pass through the new trigger.
+-- After 20261218010100 direct writes are refused; its record-bound event RPC
+-- still writes the suppression. The older build does not call the key RPC; its mail schedule reads the
 -- sweep's expired and rows, unchanged.
 --
 -- Locks: CREATE TABLE and CREATE INDEX on the new table; ADD COLUMN (no
@@ -106,7 +116,8 @@
 -- NULL and CREATE TRIGGER on public.email_events, CREATE TRIGGER on
 -- public.email_suppressions and public.email_inbound_messages: each a
 -- catalog change under ACCESS EXCLUSIVE or SHARE ROW EXCLUSIVE, with no scan
--- of rows. lock_timeout = '5s' stops the run rather than let it queue behind
+-- of rows for the DDL. The suppression rewrite scans the table and holds
+-- its table and changed-row locks until COMMIT. lock_timeout = '5s' stops the run rather than let it queue behind
 -- live traffic.
 --
 -- Recovery. This file has committed when this read-only check is true
@@ -127,6 +138,7 @@
 --   DROP FUNCTION public.mail_inbound_store(jsonb);
 --   DROP TRIGGER email_suppressions_normal_form ON public.email_suppressions;
 --   DROP FUNCTION private.email_suppressions_normal_form();
+--   DROP FUNCTION private.mail_suppressions_normalize();
 --   DROP TRIGGER email_events_keep_no_address ON public.email_events;
 --   DROP FUNCTION private.email_events_keep_no_address();
 -- then CREATE OR REPLACE public.mail_delivery_apply_event(jsonb) and
@@ -358,6 +370,54 @@ REVOKE ALL ON FUNCTION private.email_suppressions_normal_form() FROM PUBLIC, ano
 CREATE TRIGGER email_suppressions_normal_form
   BEFORE INSERT OR UPDATE OF email, reason ON public.email_suppressions
   FOR EACH ROW EXECUTE FUNCTION private.email_suppressions_normal_form();
+
+CREATE FUNCTION private.mail_suppressions_normalize()
+RETURNS JSONB
+LANGUAGE plpgsql
+VOLATILE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+DECLARE
+  v_row RECORD;
+  v_rewritten BIGINT := 0;
+  v_merged BIGINT := 0;
+  v_unreadable BIGINT := 0;
+BEGIN
+  FOR v_row IN
+    SELECT s.id, s.tenant_id, s.suppression_type, k.key
+      FROM public.email_suppressions AS s
+      CROSS JOIN LATERAL (SELECT public.mail_suppression_key(s.email) AS key) AS k
+     WHERE s.email IS DISTINCT FROM k.key
+     ORDER BY s.id
+  LOOP
+    IF v_row.key IS NULL THEN
+      v_unreadable := v_unreadable + 1;
+    ELSIF EXISTS (
+      SELECT 1 FROM public.email_suppressions AS s
+       WHERE s.tenant_id = v_row.tenant_id
+         AND s.suppression_type = v_row.suppression_type
+         AND s.email = v_row.key
+    ) THEN
+      DELETE FROM public.email_suppressions WHERE id = v_row.id;
+      v_merged := v_merged + 1;
+    ELSE
+      UPDATE public.email_suppressions SET email = v_row.key WHERE id = v_row.id;
+      v_rewritten := v_rewritten + 1;
+    END IF;
+  END LOOP;
+
+  RETURN pg_catalog.jsonb_build_object(
+    'rewritten', v_rewritten, 'merged', v_merged, 'unreadable', v_unreadable
+  );
+END;
+$$;
+
+ALTER FUNCTION private.mail_suppressions_normalize() OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.mail_suppressions_normalize() FROM PUBLIC, anon, authenticated, service_role;
+
+LOCK TABLE public.email_suppressions IN SHARE ROW EXCLUSIVE MODE;
+SELECT private.mail_suppressions_normalize();
 
 CREATE OR REPLACE FUNCTION public.mail_delivery_apply_event(
   p_event JSONB

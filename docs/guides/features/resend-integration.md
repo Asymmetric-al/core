@@ -299,6 +299,8 @@ just one. PostgreSQL derives the suppression key from the original recipient fie
 `public.mail_suppression_key`. The webhook, row trigger, migration and consent
 lookup use that same function. A missing key stops the send before the provider call.
 
+Before promotion, the first event-path migration locks the suppression table and rewrites every readable historical row. Equal keys merge only within one organization and suppression type. A five-second lock timeout or a failed write rolls back the migration. The later privacy scrub handles old reason text and reports unreadable addresses for review.
+
 ### Fail-closed
 
 `evaluateEmailConsent()` **throws** if consent cannot be determined (a lookup

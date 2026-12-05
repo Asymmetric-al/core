@@ -11,6 +11,7 @@
 | `private.email_events_keep_no_address()`             | DEFINER  | `postgres` (owner)                 |
 | `private.email_suppressions_normal_form()`           | DEFINER  | `postgres` (owner)                 |
 | `private.email_inbound_messages_keep_organization()` | INVOKER  | `postgres` (owner)                 |
+| `private.mail_suppressions_normalize()`              | INVOKER  | `postgres` (owner)                 |
 | `private.mail_addresses_scrub(integer, integer)`     | INVOKER  | `postgres` (owner)                 |
 
 `20261218010000_wp8b_3_p3b_2b_event_path.sql` replaces
@@ -38,7 +39,7 @@ before every insert and update of `public.email_events`) drops an insert no
 record carries and empties the address, link, user agent, network address,
 campaign and payload, keeping a known bounce type and the bounce's tokens;
 `email_suppressions_normal_form` (definer, before an insert or a change of
-the address or reason) stores `public.normalize_email` of the bare address,
+the address or reason) stores the key from `public.mail_suppression_key`,
 refusing one it cannot read, and the reason's tokens;
 `email_inbound_messages_keep_organization` (invoker, so that it sees the
 caller) refuses a change of `tenant_id` to every role but the table's owner.
@@ -52,3 +53,5 @@ rows, the event-written record errors, the test-send records and the
 suppressions, in batches bounded by rows and a whole bounded by the clock,
 each batch in its own guard. Each function revokes `PUBLIC`, `anon`,
 `authenticated` and `service_role` by name before granting.
+
+The first migration runs the owner-only normalization under a table lock. A timeout rolls the migration back. The second migration can leave unreadable addresses and unfinished privacy cleanup for a later pass.

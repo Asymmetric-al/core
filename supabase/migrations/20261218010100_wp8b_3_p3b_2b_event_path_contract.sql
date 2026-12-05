@@ -28,8 +28,10 @@
 --      and fromEmail leave the metadata;
 --    - records whose error_code is email.bounced, email.complained or
 --      email.suppressed: error_message keeps its tokens;
---    - public.email_suppressions: the address takes its normal form and the
---      reason its tokens; a row whose normal form another row of the same
+--    - public.email_suppressions: 20261218010000 already normalized every
+--      readable key atomically. This loop still scrubs old reason text and
+--      counts unreadable rows; any readable noncanonical row is repaired. The
+--      reason keeps its tokens; a row whose normal form another row of the same
 --      organization and type already holds is deleted (merged); a row whose
 --      address cannot be read keeps it and is counted as left.
 --    A row another transaction holds is skipped and counted as locked. A
