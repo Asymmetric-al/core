@@ -234,14 +234,15 @@ export async function checkCurrentPassword(
     await settle(reservation, "provider_failed");
     return REFUSALS.unavailable;
   }
-  await settle(reservation, "accepted");
+  const ownSubject = checked.data.user?.id === subject;
+  await settle(reservation, ownSubject ? "accepted" : "refused");
 
   await endSession(
     verifier,
     checked.data.session?.access_token ?? null,
     "password_check_session_not_ended",
   );
-  return checked.data.user?.id === subject ? null : REFUSALS.checkRefused;
+  return ownSubject ? null : REFUSALS.checkRefused;
 }
 
 type SessionWriter = {

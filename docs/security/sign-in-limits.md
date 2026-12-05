@@ -29,8 +29,11 @@ client address, no organization and no login.
 - **The older build** (between a release's Migrate step and its deploy, and
   during an app-only revert) calls the three functions it called before. Its
   attempts count as refused from the start, since it reports no refusal, and
-  every clear forgets them as before; while it alone serves, its counts and
-  answers are the ones it gave before the split.
+  every clear forgets them as before. In a window in which no attempt of this
+  build is in flight, its counts and answers are the ones it gave before the
+  split. Right after an app-only revert in the middle of a window, an attempt
+  this build left in flight counts against it and survives its clears until
+  that window ends: stricter, never looser.
 
 - **The account key** is the typed sign-in address, trimmed and case-folded.
   Only ASCII addresses reach the limits: any other is refused as an unknown

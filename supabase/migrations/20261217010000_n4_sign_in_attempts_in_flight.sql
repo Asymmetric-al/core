@@ -44,14 +44,15 @@
 -- app-only revert, the serving build calls take_sign_in_attempt,
 -- release_sign_in_attempt and clear_sign_in_account as before. Those calls
 -- read and write hits exactly as before and never touch in_flight. In a
--- window in which no attempt of this build is in flight, which is every
--- window while the older build alone serves, every answer and every count is
--- today's: nothing is looser and no sign-in that passes today fails. While
--- both builds serve at once (the deploy's switch), an attempt this build has
--- in flight counts against the older build's take and survives the older
--- build's clears, so nothing is looser than today; the older build's own
--- attempts count as refused from the start, and either build's clear forgets
--- them, as today.
+-- window in which no attempt of this build is in flight, every answer and
+-- every count is today's: nothing is looser and no sign-in that passes today
+-- fails. Before the deploy no attempt of this build exists. While both builds
+-- serve at once (the deploy's switch), and right after an app-only revert in
+-- the middle of a window, an attempt this build left in flight counts against
+-- the older build's take and survives the older build's clears until that
+-- window ends: stricter than today for at most fifteen minutes, never looser.
+-- The older build's own attempts count as refused from the start, and either
+-- build's clear forgets them, as today.
 --
 -- All three new functions are owned by postgres with an empty search path,
 -- name nothing in auth and take no organization. EXECUTE on the two public

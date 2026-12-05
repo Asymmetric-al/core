@@ -51,7 +51,9 @@ own password.
    `public.settle_sign_in_attempt` names that window and changes no other,
    however late it comes. Every reservation is settled by the provider's
    answer: a refused password (any refusal that is not the provider's own
-   failure) moves it from in flight to refused, in both rows; a success takes
+   failure) moves it from in flight to refused, in both rows (and so does a
+   current-password check the provider answers for someone other than the
+   signed-in person); a success takes
    it out of flight and clears what the account had refused in that window,
    and nothing in flight; an answer that was the provider's own failure (a 429
    or 5xx, or no answer the route could read) takes it out of flight. A
