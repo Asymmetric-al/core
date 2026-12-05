@@ -270,16 +270,21 @@ describe.skipIf(!ADMIN_URL)(
       expect((await w.domainRow(org)).activation_proved_at).not.toBeNull();
     });
 
-    it("with the app clock 4 seconds ahead, a check stamped earlier that passes after a later-stamped check failed is refused, and activation fails with 23514", async () => {
+    it("a check whose start the database issued first, passing after a later-issued check failed, is refused, and activation fails with 23514", async () => {
       const org = await w.seedClaimedAndAttached("skew");
       await recordThroughHttps(org);
-      const stampA = new Date(
-        Date.parse(await w.clock()) + 4_000,
-      ).toISOString();
-      await observer.query("select pg_sleep(1)");
-      const stampB = new Date(
-        Date.parse(await w.clock()) + 4_000,
-      ).toISOString();
+      const issue = async (client: typeof s1) => {
+        const answer = await w.worker(client).rpc("issue_domain_check_start");
+        expect(answer.error).toBeNull();
+        return String(answer.data);
+      };
+      const stampA = await issue(s1);
+      const stampB = await issue(s2);
+      const order = await observer.query<{ earlier: boolean }>(
+        "select $1::timestamptz < $2::timestamptz as earlier",
+        [stampA, stampB],
+      );
+      expect(order.rows[0]!.earlier).toBe(true);
       await w.record(s2, org, [FAIL_REFUSALS], stampB);
       expect(await codeOf(w.record(s1, org, [PASS_REFUSALS], stampA))).toBe(
         "23514",

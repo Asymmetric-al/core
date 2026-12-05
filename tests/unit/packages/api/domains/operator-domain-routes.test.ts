@@ -16,6 +16,7 @@ const h = vi.hoisted(() => ({
   sessionClient: vi.fn(),
   workerClaim: vi.fn(),
   workerRecordCheck: vi.fn(),
+  workerIssueStart: vi.fn(),
 }));
 
 vi.mock(
@@ -29,6 +30,7 @@ vi.mock(
 vi.mock("../../../../../packages/api/src/identity/domains", () => ({
   claimVerifiedDomain: h.workerClaim,
   recordDomainCheck: h.workerRecordCheck,
+  issueDomainCheckStart: h.workerIssueStart,
 }));
 
 import { createOperatorDomainRouteHandlers } from "../../../../../packages/api/src/domains/operator-routes";
@@ -83,6 +85,8 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
     vi.stubEnv("FRONT_STAMP_KEY", probeKey);
     h.workerClaim.mockReset();
     h.workerRecordCheck.mockReset();
+    h.workerIssueStart.mockReset();
+    h.workerIssueStart.mockResolvedValue("2026-12-02T00:00:00.654321+00:00");
 
     dnsResolveTxt = vi.fn(async () => []);
     dnsResolveAddress = vi.fn(async () => ({

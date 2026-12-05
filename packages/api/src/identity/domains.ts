@@ -82,6 +82,23 @@ export async function claimVerifiedDomain(
   return data as ClaimVerifiedDomainAnswer;
 }
 
+export async function issueDomainCheckStart(
+  client?: DomainWorkerRpcClient,
+): Promise<string> {
+  const admin = resolveAdmin(client);
+  const { data, error } = await admin.rpc("issue_domain_check_start");
+  if (error) {
+    throw new DomainWorkerCommandError(
+      typeof error.code === "string" ? error.code : null,
+      error.message ?? "The database did not issue a check start.",
+    );
+  }
+  if (typeof data !== "string" || Number.isNaN(Date.parse(data))) {
+    throw new DomainWorkerCommandError(null, "Invalid check start answer.");
+  }
+  return data;
+}
+
 export async function recordDomainCheck(
   input: {
     generation: number;

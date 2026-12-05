@@ -7,6 +7,7 @@ import { isWebsiteName } from "./contract";
 import { EXPECTED_PROJECT_IDS } from "./host-validator";
 import {
   claimVerifiedDomain,
+  issueDomainCheckStart,
   recordDomainCheck,
   type DomainCheckObservationInput,
   type DomainWorkerRpcClient,
@@ -252,7 +253,6 @@ export async function verifyAndRecordLiveProofs(input: {
 }): Promise<DomainCheckOutcome> {
   const { domain, actor, ports } = input;
   const env = input.env ?? process.env;
-  const observedAt = new Date(input.now ?? Date.now()).toISOString();
 
   if (!isWebsiteName(domain)) {
     return {
@@ -271,6 +271,21 @@ export async function verifyAndRecordLiveProofs(input: {
       code: "ATTACHMENT_PENDING",
       missingProof: "attachment",
       message: "This domain is awaiting attachment to the hosting project.",
+    };
+  }
+
+  let observedAt: string;
+  try {
+    observedAt = input.workerClient
+      ? await issueDomainCheckStart(input.workerClient)
+      : await issueDomainCheckStart();
+  } catch {
+    return {
+      ok: false,
+      status: 503,
+      code: "CHECK_START_UNAVAILABLE",
+      missingProof: input.recheckControl ? "control" : "routing",
+      message: "Could not start the check right now. Please try again.",
     };
   }
 

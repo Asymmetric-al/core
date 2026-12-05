@@ -1,0 +1,8 @@
+## Functions added or changed by AL-2671 (N5 part 2, pull request 1c, one clock for domain checks)
+
+| Function                                                                               | Security | EXECUTE grantees (exact)           |
+| -------------------------------------------------------------------------------------- | -------- | ---------------------------------- |
+| `public.issue_domain_check_start()`                                                    | INVOKER  | `postgres` (owner), `service_role` |
+| `private.record_site_domain_check(uuid, bigint, timestamptz, text, uuid, uuid, jsonb)` | DEFINER  | `postgres` (owner), `tenant_guard` |
+
+Migration `20261216010200_n5_2_one_clock.sql` adds `public.issue_domain_check_start()`. It returns the database's own time (`clock_timestamp()`), reads no table and runs with an empty search path. The service client asks it once at the start of every domain check and activation, before any outbound request, and passes that value as the check's observation time. The same migration changes one comparison in `private.record_site_domain_check`: a supplied observation time later than the database's clock at the moment it checks (`clock_timestamp()`) is refused with 23514, with no allowance, where pull request 1b allowed 5 seconds past the transaction's time. The 2 minute floor, the tie rule (a failure wins a tie) and the caps stay. The function keeps its owner, signature and grant; the pull request 1b fragment still records that grant, and this rule replaces the time rule it states.

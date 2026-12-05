@@ -284,18 +284,6 @@ describe("a website name is proved ready by its tested refusals (AL-2671 N5 part
     expect(payload.observations[2].evidence.requests).toHaveLength(4);
   });
 
-  it("every observation of one check carries the time the check began, so a newer observed failure outranks an older success that commits later", async () => {
-    const before = Date.now();
-    const handlers = createAdminDomainRouteHandlers({ ports });
-    await handlers.checkPOST(post("/api/admin/domains/check", { host: HOST }));
-    const after = Date.now();
-    const payload = h.workerRecordCheck.mock.calls[0]![0];
-    expect(typeof payload.observedAt).toBe("string");
-    const observed = Date.parse(payload.observedAt);
-    expect(observed).toBeGreaterThanOrEqual(before);
-    expect(observed).toBeLessThanOrEqual(after);
-  });
-
   it.each([
     ["a 200", { ...REFUSED, status: 200 }],
     ["a redirect", { ...REFUSED, status: 307, location: "/login?next=%2F" }],

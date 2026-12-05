@@ -47,6 +47,7 @@ vi.mock(
 vi.mock("../../../../../packages/api/src/identity/domains", () => ({
   claimVerifiedDomain: vi.fn(),
   recordDomainCheck: vi.fn(),
+  issueDomainCheckStart: vi.fn(async () => "2026-12-02T00:00:00.654321+00:00"),
 }));
 
 import { createAdminDomainRouteHandlers } from "../../../../../packages/api/src/domains/admin-routes";
