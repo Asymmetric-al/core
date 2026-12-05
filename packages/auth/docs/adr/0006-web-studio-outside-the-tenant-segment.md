@@ -283,18 +283,26 @@ is scoped to a document, so changing organization means loading a new one.
     name, form, path and signature do not change. See
     [0015](0015-organization-from-the-verified-name.md).
 
-20. **With the switch on, an entry link carries the sub-role only (N2 part
-    2b, R7).** `webStudioEntryQuery` gives `role=<sub-role>` for a
-    `/~<sub-role>` document and nothing for one with an empty prefix; the
-    organization and row never appear in an address, so a signed-out entry's
-    `/login?next=` carries none either. With a verified name,
-    `webStudioEntryRedirect` reads `role` only: exactly one value, equal byte
-    for byte to the sub-role of the row the cookie selects, with access
-    allowed, redirects to the same address without it; anything else goes to
-    the chooser with `next` kept, with `refused=1` when the cookie's choice was
-    refused and never with `from`. `organization`, `assignment` and `from` are
-    neither read by the proxy nor by the chooser page; a link still never sets
-    the cookie (decision 13). A choice in the chooser enters Web Studio by a
+20. **With the switch on, an entry link on an organization's name carries the
+    sub-role only (N2 part 2b, R7); on Core's name it carries the
+    organization and row.** `webStudioEntryQuery` gives `role=<sub-role>` for
+    a `/~<sub-role>` document and nothing for one with an empty prefix, so on
+    an organization's name the organization and row never appear in an
+    address and a signed-out entry's `/login?next=` carries none either. A
+    scope addressed by its organization's ID (`/<organization-id>`, on Core's
+    own name) has no sub-role, so its link carries `organization` and
+    `assignment`, as with the switch off (`packages/auth/web-studio.ts`). With
+    a verified name, `webStudioEntryRedirect` reads `role` only: exactly one
+    value, equal byte for byte to the sub-role of the row the cookie selects,
+    with access allowed, redirects to the same address without it; anything
+    else goes to the chooser with `next` kept, with `refused=1` when the
+    cookie's choice was refused and never with `from`. There, `organization`,
+    `assignment` and `from` are neither read by the proxy nor by the chooser
+    page. On Core's name, which verifies no organization, the redirect reads
+    `organization` and `assignment` as with the switch off: both equal to the
+    allowed choice of the cookie redirect to the same address without them,
+    and anything else goes to the chooser. A link still never sets the cookie
+    (decision 13). A choice in the chooser enters Web Studio by a
     document load: on, `chooseWebStudioOrganizationToLoad` sets the cookie
     and answers the address to load, which the chooser's
     `OrganizationChoiceForm` loads; a post without JavaScript is answered with
@@ -306,12 +314,19 @@ is scoped to a document, so changing organization means loading a new one.
     call to `/web-studio/api/**` (`x-asym-scope-generation`) and on Payload's
     server functions under `x-asym-web-studio-generation`, which is not in
     `PAGE_SCOPE_HEADERS`, so the page proxy keeps it; a caller's value is
-    replaced. Payload's strategy, live and in the E2E bypass, answers
-    `no_selection` when the name's trusted generation is absent or invalid,
-    and refuses `scope_mismatch` any REST or GraphQL call with a request that
-    lacks the generation byte for byte (never trimmed or case-folded) or the
-    tenant and row of the cookie's choice, a read included, before it signs
-    anyone in; a page render, with no request, needs none. The same decision
+    replaced. On an organization's name, Payload's strategy, live and in the
+    E2E bypass, answers `no_selection` when the name's trusted generation is
+    absent or invalid, and refuses `scope_mismatch` any REST or GraphQL call
+    with a request that lacks the generation byte for byte (never trimmed or
+    case-folded) or the tenant and row of the cookie's choice, a read
+    included, before it signs anyone in; a page render, with no request,
+    needs none. Core's own name carries no generation, and there the strategy
+    allows one thing more: a REST read that names no organization (neither
+    `x-asym-tenant` nor `x-asym-assignment`) is served in the organization the
+    cookie selects, while the person still holds that row. A write, a
+    GraphQL call, and any call that names an organization must carry the
+    tenant and row of the cookie's choice, or are refused `scope_mismatch`
+    (`isFromCurrentDocument` in `apps/admin/src/cms/auth/supabase-strategy.ts`). The same decision
     (`createWebStudioCallerResolver`) gates each of the REST route's exports
     (`claimedCallsOnly` in `apps/admin/src/cms/web-studio-api-route.ts`): a
     refused call, whatever its method or endpoint, a custom one included,
@@ -321,8 +336,8 @@ is scoped to a document, so changing organization means loading a new one.
     `webStudioServerFunctionRefusal` compares the generation of the cookie's
     selection the same way before any of Payload's handlers runs. Payload's
     stock API view links its REST address in a new tab, which cannot carry a
-    document's claims, and no call to Web Studio's REST is served without
-    them; so the document marks itself with its generation
+    document's claims, and on an organization's name no call to Web Studio's
+    REST is served without them; so the document marks itself with its generation
     (`data-web-studio-generation`) and Web Studio's stock-view stylesheet does
     not offer that link while the mark is present. The view's own JSON panel
     goes through the document's fetch. Off, nothing is sent or read.

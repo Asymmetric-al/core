@@ -60,6 +60,7 @@ vi.mock("@asym/email", async (importActual) => ({
 type Read = { table: string; select: string; filters: unknown[][] };
 
 const ALLOWED_FUNCTIONS = [
+  "mail_suppression_key",
   "normalize_email",
   "login_ids_at_address",
   "mail_delivery_open",
@@ -877,7 +878,7 @@ describe.skipIf(!ADMIN_URL)(
       ]);
     });
 
-    it("the store calls only normalize_email, the logins at the address and the gateway's open, claim and settle, writes no table, and reads every table by the server's organization", async () => {
+    it("the store calls only the suppression and identity keys, the logins at the address and the gateway's open, claim and settle, writes no table, and reads every table by the server's organization", async () => {
       const s = await side("Bound");
       const user = await login(s.email);
       await db.query("UPDATE public.donors SET profile_id = $2 WHERE id = $1", [
