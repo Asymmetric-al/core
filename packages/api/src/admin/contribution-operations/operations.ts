@@ -1697,6 +1697,7 @@ async function replayReceipt(input: {
   requested: ReceiptDeliverySelection | null;
   snapshotContent: ReceiptSnapshotContentV1;
   check: (selection: ReceiptDeliverySelection) => Promise<string | null>;
+  validateDefer: (selection: ReceiptDeliverySelection) => Promise<void>;
   missingChoice: () => Promise<string | null>;
 }): Promise<ReceiptDeliveryOutcome | null> {
   const base = {
@@ -1756,6 +1757,7 @@ async function replayReceipt(input: {
     };
   }
   if (input.selection.choice === "defer") {
+    await input.validateDefer(input.selection);
     return runReceiptDelivery({ ...input, selection: input.selection });
   }
   const blocked = await input.check(input.selection);
@@ -1763,6 +1765,26 @@ async function replayReceipt(input: {
     return { ...base, status: "blocked", reason: blocked, snapshotId: null };
   }
   return runReceiptDelivery({ ...input, selection: input.selection });
+}
+
+function giftBeforeCorrection(
+  detail: ContributionDetail,
+  adjustmentId: string | null,
+): Parameters<typeof giftTakesCorrectedReceipt>[0] {
+  const index = adjustmentId
+    ? detail.adjustments.findIndex(
+        (adjustment) => adjustment.id === adjustmentId,
+      )
+    : -1;
+  if (index < 0) return detail;
+  const { paymentStatus } = deriveEffectiveContribution({
+    original: detail.original,
+    adjustments: detail.adjustments.slice(0, index),
+  }).effective;
+  return {
+    stagedGift: detail.stagedGift,
+    shared: { receiptStatus: detail.shared.receiptStatus, paymentStatus },
+  };
 }
 
 function missingChoiceRefusal(input: {
@@ -1907,6 +1929,9 @@ export async function applyContributionCorrection(input: {
   const affectedFields = computeReceiptAffectedFields(effectiveValues);
   const receiptAffected =
     correctionReplacesReceipt(before.shared.receiptStatus) &&
+    giftTakesCorrectedReceipt(
+      giftBeforeCorrection(before, keyed?.id ?? null),
+    ) &&
     giftTakesCorrectedReceipt(before, effectiveValues) &&
     affectedFields.length > 0;
   const receiptNotGone =
@@ -2039,6 +2064,24 @@ export async function applyContributionCorrection(input: {
               }),
               check: (selection) =>
                 deliveryBlock(selection, detail.stagedGift?.id ?? null),
+              validateDefer: async (selection) => {
+                const context = await loadReceiptDeliveryContext({
+                  supabaseAdmin: input.supabaseAdmin,
+                  tenantId: input.tenantId,
+                  donorId: await receiptRecipientDonorId({
+                    supabaseAdmin: input.supabaseAdmin,
+                    tenantId: input.tenantId,
+                    stagedGiftId: detail.stagedGift?.id ?? null,
+                  }),
+                });
+                validateReceiptDeliverySelection({
+                  policy: context.policy,
+                  donor: context.donor,
+                  actorCapabilities: input.actorCapabilities ?? [],
+                  selection,
+                  firstReceiptNotGone: receiptNotGone,
+                });
+              },
               missingChoice: async () =>
                 missingChoiceRefusal({
                   affectedFields,

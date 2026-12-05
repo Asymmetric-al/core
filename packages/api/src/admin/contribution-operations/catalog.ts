@@ -1,3 +1,5 @@
+import { normalizeSharedPaymentStatus } from "../contribution-shared/row-contract";
+
 import type { ContributionActionType } from "./types";
 
 export type OperationCategory =
@@ -254,13 +256,7 @@ export function operationDefinitionFor(
 export function isCompletedContributionPaymentStatus(
   paymentStatus: string | null,
 ): boolean {
-  const normalizedStatus = paymentStatus?.toLowerCase() ?? null;
-
-  return (
-    normalizedStatus === "completed" ||
-    normalizedStatus === "succeeded" ||
-    normalizedStatus === "success"
-  );
+  return normalizeSharedPaymentStatus(paymentStatus) === "completed";
 }
 
 export interface ContributionReceiptSendBlock {

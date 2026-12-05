@@ -1707,6 +1707,115 @@ describe("ContributionOperationShell", () => {
     expect(body.payload.receiptDelivery).toBeUndefined();
   });
 
+  function closedDeliveryDetail(
+    donationId: string,
+    approverChoosesFor: string[],
+  ) {
+    const detail = makeDetail({
+      receiptDelivery: makeReceiptDelivery({
+        options: ["email", "pdf", "defer"].map((choice) => ({
+          choice,
+          available: false,
+          blockedReason: `No ${choice} for this viewer.`,
+        })),
+        defaultChoice: null,
+        requireDeliveryAction: true,
+        approverChoosesFor,
+      }),
+    });
+    return {
+      ...detail,
+      id: donationId,
+      shared: { ...detail.shared, donationId },
+    };
+  }
+
+  async function fillAmountCorrection(
+    detail: ReturnType<typeof closedDeliveryDetail>,
+  ) {
+    const fetchMock = fetchMockForShell(
+      {
+        auditEventId: "audit-12",
+        correctionRequestId: "request-12",
+        approvalStatus: "pending_approval",
+        taskIds: [],
+        canonicalContribution: {},
+      },
+      detail,
+    );
+    Object.defineProperty(globalThis, "fetch", {
+      configurable: true,
+      value: fetchMock,
+    });
+    const view = render(
+      <QueryProvider>
+        <ContributionOperationShell
+          open
+          onClose={vi.fn()}
+          operation={OPERATION_DEFINITIONS.amount_correction!}
+          donationId={detail.id}
+          sourceSurface="donor_crm_record"
+        />
+      </QueryProvider>,
+    );
+    await view.findByText(
+      /this correction changes receipt fields: amount/i,
+      {},
+      { timeout: 10_000 },
+    );
+    fireEvent.change(view.getByLabelText("Amount (USD)"), {
+      target: { value: "150" },
+    });
+    fireEvent.change(view.getByLabelText("Reason"), {
+      target: { value: "Donor reported the wrong amount" },
+    });
+    fireEvent.click(view.getByRole("checkbox"));
+    return { view, fetchMock };
+  }
+
+  it("files the request of a viewer with no delivery option without a choice, and says the approver chooses (AL-2681)", async () => {
+    const { view, fetchMock } = await fillAmountCorrection(
+      closedDeliveryDetail("00000000-0000-4000-8000-0000000000ec", [
+        "amount_correction",
+        "fund_correction",
+      ]),
+    );
+
+    expect(
+      view.getByText(
+        "The approver chooses how the updated receipt goes when they approve this request.",
+      ),
+    ).toBeTruthy();
+    const submit = view.getByRole("button", { name: "Correct gift amount" });
+    expect(submit).toHaveProperty("disabled", false);
+    fireEvent.click(submit);
+
+    await view.findByTestId("operation-result-panel");
+    const actionCall = fetchMock.mock.calls.find(([url]) =>
+      String(url).includes("/actions"),
+    );
+    const body = JSON.parse((actionCall![1] as RequestInit).body as string);
+    expect(body.payload.receiptDelivery).toBeUndefined();
+  });
+
+  it("still holds the submit of a viewer with no delivery option whose correction applies directly (AL-2681)", async () => {
+    const { view, fetchMock } = await fillAmountCorrection(
+      closedDeliveryDetail("00000000-0000-4000-8000-0000000000eb", []),
+    );
+
+    expect(
+      view.queryByText(
+        "The approver chooses how the updated receipt goes when they approve this request.",
+      ),
+    ).toBeNull();
+    expect(
+      view.getByRole("button", { name: "Correct gift amount" }),
+    ).toHaveProperty("disabled", true);
+    expect(
+      fetchMock.mock.calls.some(([url]) => String(url).includes("/actions")),
+    ).toBe(false);
+  });
+
   it("requires a defer reason and submits the receipt delivery selection", async () => {
     const donationId = "00000000-0000-4000-8000-0000000000ee";
     const fetchMock = fetchMockForShell(
