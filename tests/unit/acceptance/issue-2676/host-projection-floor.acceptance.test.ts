@@ -4,7 +4,7 @@ import manifest from "../../../../docs/security/field-policies/manifest.json";
 import * as census from "../../../../scripts/verify/field-policy-census.mjs";
 
 describe("anonymous host projection", () => {
-  it("pins the three same-name overrides (D-18: AL-2676: ruling WP3b part 2 Q1 adds donor_portal_hosts.primary_domain, public over an internal floor; AL-2680: ruling WP7 4b (c) 3 adds currency_metadata.code, public over giving_source_codes.code's internal floor)", () => {
+  it("pins the five same-name overrides (D-18: AL-2676: ruling WP3b part 2 Q1 adds donor_portal_hosts.primary_domain, public over an internal floor; AL-2680: ruling WP7 4b (c) 3 adds currency_metadata.code, public over giving_source_codes.code's internal floor; AL-2680: the WP7 4c ruling on the release ID to anon adds site_releases.id and site_release_heads.release_id, public over the internal floors of id and release_id)", () => {
     expect(census.HOST_PROJECTION_FLOORS).toEqual({
       "site_domains.tenant_id": { category: "public", floor: "internal" },
       "donor_portal_hosts.primary_domain": {
@@ -12,7 +12,29 @@ describe("anonymous host projection", () => {
         floor: "internal",
       },
       "currency_metadata.code": { category: "public", floor: "internal" },
+      "site_releases.id": { category: "public", floor: "internal" },
+      "site_release_heads.release_id": {
+        category: "public",
+        floor: "internal",
+      },
     });
+    const admissionColumn = {
+      category: "public",
+      mission_control: "v--",
+      donor: "---",
+      missionary: "---",
+      public: "v--",
+      export: "---",
+    };
+    expect(manifest.record_types.site_releases.id).toMatchObject(
+      admissionColumn,
+    );
+    expect(manifest.record_types.site_release_heads.release_id).toMatchObject(
+      admissionColumn,
+    );
+    expect(manifest.record_types.site_releases.reach).toMatchObject(
+      admissionColumn,
+    );
     expect(manifest.record_types.currency_metadata.code).toEqual({
       type: "text",
       nullable: false,
@@ -61,6 +83,25 @@ describe("anonymous host projection", () => {
     copy.record_types.currency_metadata.code.category = "internal";
     expect(census.manifestProblems(copy).join("\n")).toMatch(
       /FLOOR .*currency_metadata\.code.*stale/,
+    );
+  });
+  it.each([
+    ["site_releases", "id"],
+    ["site_release_heads", "release_id"],
+  ] as const)("rejects an obsolete %s.%s exception", (record, column) => {
+    const copy = structuredClone(manifest) as {
+      record_types: Record<string, Record<string, { category: string }>>;
+    };
+    copy.record_types[record]![column]!.category = "internal";
+    expect(census.manifestProblems(copy as typeof manifest).join("\n")).toMatch(
+      new RegExp(`FLOOR .*${record}\\.${column}.*stale`),
+    );
+  });
+  it("rejects an adjacent public release ID", () => {
+    const copy = structuredClone(manifest);
+    copy.record_types.media_uses.release_id.category = "public";
+    expect(census.manifestProblems(copy).join("\n")).toMatch(
+      /FLOOR .*site_release_heads\.release_id.*stale/,
     );
   });
   it("rejects an obsolete exception", () => {

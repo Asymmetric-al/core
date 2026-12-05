@@ -176,9 +176,10 @@ Thus `notes`, `status`, `title`, and `type` are **care** across this baseline,
 including financial status and donor workflow/job-title columns. This deliberate
 restriction avoids weakening care meanings; it may reduce future positive
 projections until an owner reviews the underlying model. Email/phone remain
-contact and avatar URLs public consistently across records. The three reviewed
-exceptions are `site_domains.tenant_id`, `donor_portal_hosts.primary_domain`
-and `currency_metadata.code`.
+contact and avatar URLs public consistently across records. The five reviewed
+exceptions are `site_domains.tenant_id`, `donor_portal_hosts.primary_domain`,
+`currency_metadata.code`, `site_releases.id` and
+`site_release_heads.release_id`.
 The first: the anonymous verified-host resolver
 returns this public identifier (plan §5.4, coordinator ruling 2026-11-21).
 Other `tenant_id` columns stay internal. The census rejects stale exceptions.
@@ -204,6 +205,23 @@ editable or exportable, as `site_domains` and `donor_portal_hosts` classify
 their public columns. `code` meets the internal floor `giving_source_codes.code`
 sets; the coordinator's ruling on WP7 4b (c) 3 reviewed the exception, and the
 floor stays `internal` for every other `code`.
+
+The fourth and fifth are `site_releases.id` and `site_release_heads.release_id`
+(WP7 piece 4c, AL-2680): (1) both are category `public`, visible on Mission
+Control and the public surface, never editable or exportable; (2) their one
+anonymous reader is `public.admit_public_request(p_host text, p_path text)`,
+which returns the head's release ID only for the live English page head at
+that path of the Site an active name serves, when the release's subject is
+still servable; (3) the ID is public because the donor proxy forwards it as
+`x-asym-release-id` for the page it admits, and it opens nothing to `anon`,
+which holds no grant on either table; (4) the floor stays `internal`: every
+other `id` and `media_uses.release_id` stay internal, and no other column
+follows without its own review; (5) the reviewer is the coordinator's WP7 4c
+ruling accepting the release ID to `anon`, 2026-12-05; (6) the census
+(`HOST_PROJECTION_FLOORS`) refuses either exception once it is stale.
+`site_releases.reach` is category `public` with the same flags, with no
+exception: it is the only column of its name, and the same read returns
+`listed`, whether the release's reach is `listed`.
 
 Structural identifiers, timestamps and workflow metadata are explicitly internal,
 not implicit fallbacks. Gift/pledge money and processor identifiers are financial;

@@ -33,9 +33,20 @@
 --    in a NOTICE and left in place: a migration that stopped on them would
 --    stop a release half way, and staff can withdraw them. The count query is
 --    in the step.
+-- 4. The field policy records what admission (2.) returns: site_releases.id
+--    (the release ID), site_release_heads.release_id and site_releases.reach
+--    (listed derives from it) become category public, visible on Mission
+--    Control and the public surface, never editable or exportable, as
+--    docs/security/field-policies/manifest.json records them. The first two
+--    are reviewed exceptions over the internal floor of id and release_id
+--    (HOST_PROJECTION_FLOORS in scripts/verify/field-policy-census.mjs);
+--    reach is the only column of its name. Table grants do not change. The
+--    step updates the fifteen baseline rows and stops if any is not as the
+--    manifest records it.
 --
--- Locks: CREATE FUNCTION and CREATE OR REPLACE FUNCTION; the count reads
--- public.site_release_heads once (ACCESS SHARE).
+-- Locks: CREATE FUNCTION and CREATE OR REPLACE FUNCTION; the field-policy
+-- step updates fifteen rows of public.field_policies (ROW EXCLUSIVE); the
+-- count reads public.site_release_heads once (ACCESS SHARE).
 -- The way back (no rollback file ships; turn PUBLIC_RELEASES_ENABLED off
 -- first, then run by hand):
 --   DROP FUNCTION public.admit_public_request(text, text);
@@ -210,6 +221,39 @@ $$;
 ALTER FUNCTION private.normalize_site_page_path(TEXT) OWNER TO postgres;
 REVOKE ALL ON FUNCTION private.normalize_site_page_path(TEXT) FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION private.normalize_site_page_path(TEXT) TO tenant_guard;
+
+DO $policy$
+DECLARE
+  v_rows bigint;
+BEGIN
+  UPDATE public.field_policies
+     SET sensitivity_category = 'public',
+         visible = surface IN ('mission_control', 'public')
+   WHERE tenant_id IS NULL
+     AND (record_type, field_key) IN (
+           ('site_releases', 'id'),
+           ('site_releases', 'reach'),
+           ('site_release_heads', 'release_id')
+         );
+  SELECT pg_catalog.count(*)
+    INTO v_rows
+    FROM public.field_policies AS p
+   WHERE p.tenant_id IS NULL
+     AND (p.record_type, p.field_key) IN (
+           ('site_releases', 'id'),
+           ('site_releases', 'reach'),
+           ('site_release_heads', 'release_id')
+         )
+     AND p.surface IN ('mission_control', 'donor', 'missionary', 'public', 'export')
+     AND p.sensitivity_category = 'public'
+     AND p.visible = (p.surface IN ('mission_control', 'public'))
+     AND p.editable IS FALSE
+     AND p.exportable IS FALSE;
+  IF v_rows <> 15 THEN
+    RAISE EXCEPTION 'admission field policies: % of 15 baseline rows are public as the manifest records', v_rows;
+  END IF;
+END
+$policy$;
 
 DO $count$
 DECLARE

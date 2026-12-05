@@ -5985,11 +5985,11 @@
         "type": "uuid",
         "nullable": false,
         "default": "gen_random_uuid()",
-        "category": "internal",
+        "category": "public",
         "mission_control": "v--",
         "donor": "---",
         "missionary": "---",
-        "public": "---",
+        "public": "v--",
         "export": "---"
       },
       "tenant_id": {
@@ -6149,11 +6149,11 @@
       "reach": {
         "type": "text",
         "nullable": false,
-        "category": "internal",
+        "category": "public",
         "mission_control": "v--",
         "donor": "---",
         "missionary": "---",
-        "public": "---",
+        "public": "v--",
         "export": "---"
       },
       "content_digest": {
@@ -6295,11 +6295,11 @@
       "release_id": {
         "type": "uuid",
         "nullable": true,
-        "category": "internal",
+        "category": "public",
         "mission_control": "v--",
         "donor": "---",
         "missionary": "---",
-        "public": "---",
+        "public": "v--",
         "export": "---"
       },
       "status": {
