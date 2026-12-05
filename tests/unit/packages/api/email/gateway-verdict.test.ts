@@ -43,7 +43,7 @@ const submission: MailSubmission = {
   }),
 };
 
-function deliverWith(result: EmailSendResult) {
+function deliverWith(result: EmailSendResult, request = submission) {
   const logs: Array<Record<string, unknown>> = [];
   const world = { logs, gift: () => undefined };
   const client = {
@@ -58,7 +58,7 @@ function deliverWith(result: EmailSendResult) {
     logs,
     sendEmail,
     run: () =>
-      deliverMail(client, submission, {
+      deliverMail(client, request, {
         sendEmail,
         readSender: async () => ({
           apiKey: "re_test_key",
@@ -79,6 +79,20 @@ const ended = (providerStatus: number): EmailSendResult => ({
   unansweredAttempts: 0,
   providerStatus,
   errors: [{ code: "provider_error", message: "Ended." }],
+});
+
+it("refuses a Unicode recipient domain at the gateway before opening a delivery", async () => {
+  const mail = deliverWith(ended(422), {
+    ...submission,
+    recipient: { ...submission.recipient, email: "reader@bücher.de" },
+  });
+  expect(await mail.run()).toMatchObject({
+    status: "not_sent",
+    errorCode: "recipient_invalid",
+    called: false,
+  });
+  expect(mail.sendEmail).not.toHaveBeenCalled();
+  expect(mail.logs).toHaveLength(0);
 });
 
 describe("AL-2681 P3b: a provider 408 is a call with no answer, never a refusal", () => {

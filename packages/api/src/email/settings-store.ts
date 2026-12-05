@@ -144,6 +144,7 @@ interface UpsertTenantEmailSettingsInput {
   spfVerified: boolean;
   deliverabilityScore: number;
   validationSnapshot: ResendValidationSnapshot;
+  inboundDomainProven: string | null;
   webhookUrl?: string | null;
 }
 
@@ -177,6 +178,10 @@ export async function upsertTenantEmailSettings(
         deliverability_score: input.deliverabilityScore,
         webhook_url: input.webhookUrl ?? null,
         validation_snapshot: input.validationSnapshot,
+        inbound_domain_proven: input.inboundDomainProven,
+        inbound_domain_proven_at: input.inboundDomainProven
+          ? new Date().toISOString()
+          : null,
         updated_at: new Date().toISOString(),
       },
       {
@@ -233,6 +238,8 @@ export async function disconnectTenantEmailSettings(
       spf_verified: false,
       deliverability_score: null,
       validation_snapshot: null,
+      inbound_domain_proven: null,
+      inbound_domain_proven_at: null,
       updated_at: new Date().toISOString(),
     })
     .eq("tenant_id", tenantId)
