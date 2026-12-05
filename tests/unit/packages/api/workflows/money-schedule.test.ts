@@ -2515,6 +2515,39 @@ describe("AL-2681 the payments comparison pass (PR 2901 review, outcome 3): the 
     );
   });
 
+  it.each([
+    {
+      mode: "with payment comparison",
+      budgetMs: 29_000,
+      readers: { paymentReader: () => ({ list: vi.fn() }) },
+    },
+    { mode: "without payment comparison", budgetMs: 14_000, readers: {} },
+  ])(
+    "defers before the account read $mode when only $budgetMs ms remain",
+    async ({ budgetMs, readers }) => {
+      const base = fakeRpc([accountDue()]);
+      const retrieve = vi.fn(async (id: string) => ({ id, livemode: false }));
+      const result = await runMoneySchedule(
+        deps(
+          {
+            ...readers,
+            clock: () => 0,
+            budgetMs,
+            readerDeadlineMs: 10_000,
+            databaseDeadlineMs: 5_000,
+            accountReader: () => ({ retrieve }),
+          },
+          base.rpc,
+        ),
+      );
+      expect(retrieve).not.toHaveBeenCalled();
+      expect(reconciledIds(base)).toEqual([]);
+      expect(
+        result.parts.find((p) => p.part === "reconciliation"),
+      ).toMatchObject({ handled: 0, failures: 0, deferred: 1, unfinished: 0 });
+    },
+  );
+
   it("an account whose read itself leaves less than reconcile's bound and one whole page is deferred after the read, before reconcile, so it keeps its place", async () => {
     let now = 0;
     const base = fakeRpc([accountDue()]);
