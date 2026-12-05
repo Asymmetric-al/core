@@ -268,6 +268,34 @@ describe("instant-nav runs on develop pull requests as a non-required job", () =
     },
   );
 
+  const DEVELOP_PULL_REQUEST = RUNS_JOB.find((scenario) => {
+    const { event_name, base_ref } = github(scenario);
+    return event_name === "pull_request" && base_ref === "develop";
+  })!;
+  it.each(["maybe", "0", "no", "true ", " false", "false\n", "falsey"])(
+    "a develop pull request whose scope step wrote %j runs every step",
+    (output) => {
+      const ctx = scenarioContext(DEVELOP_PULL_REQUEST, {});
+      ctx.contexts.steps = {
+        [scope!.id!]: { outputs: { run: output, idle: output } },
+      };
+      for (const step of work)
+        expect(evaluateIfCondition(step.if, ctx), step.name).toBe(true);
+    },
+  );
+
+  it.each(["false", "False", "FALSE"])(
+    "a develop pull request whose scope step wrote %j skips every step, as GitHub compares strings in any letter case",
+    (output) => {
+      const ctx = scenarioContext(DEVELOP_PULL_REQUEST, {});
+      ctx.contexts.steps = {
+        [scope!.id!]: { outputs: { run: output, idle: output } },
+      };
+      for (const step of work)
+        expect(evaluateIfCondition(step.if, ctx), step.name).toBe(false);
+    },
+  );
+
   // Review round 8 (c2b.1): the scope step ran on every event, so on
   // production a failing helper skipped every guard (the job failed closed,
   // but a release depended on a helper that matters only on develop).
