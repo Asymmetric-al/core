@@ -1,4 +1,4 @@
-## Functions changed by AL-2681 (the review of pull request 2901, the comparison window)
+## Functions changed by AL-2681 (WP8c1, the review of pull request 2901: the comparison window)
 
 | Function                                                    | Security | EXECUTE grantees (exact)               |
 | ----------------------------------------------------------- | -------- | -------------------------------------- |
