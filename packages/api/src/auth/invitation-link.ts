@@ -16,6 +16,7 @@ import {
   sealWithVerifier,
   verifierDigest,
 } from "./link-seal";
+import { typedMailbox } from "../email/address";
 import {
   deliverAuthMail,
   refuseAuthMail,
@@ -104,9 +105,14 @@ export const deliveryOf = (
     : { delivery: "not-mailed", reason: outcome };
 
 const refusedFor = (outcome: {
+  status: string;
   consent: { reason?: string | null };
 }): InvitationMailReason =>
-  outcome.consent.reason === "do_not_contact" ? "do_not_contact" : "suppressed";
+  outcome.status !== "suppressed"
+    ? "unavailable"
+    : outcome.consent.reason === "do_not_contact"
+      ? "do_not_contact"
+      : "suppressed";
 
 function lifetimeOf(expiresAt: string): number {
   const left = Math.floor((Date.parse(expiresAt) - Date.now()) / 1000);
@@ -121,11 +127,13 @@ export async function mailInvitationLink(
   const surface = delivery.role === "staff" ? "staff" : "missionary";
   const lifetimeSeconds = lifetimeOf(delivery.invitation.expiresAt);
   if (lifetimeSeconds < 60) return "unavailable";
+  const mailbox = typedMailbox(delivery.email);
+  if (!mailbox) return "unavailable";
   const request: AuthMailRequest = {
     tenantId: delivery.tenantId,
     purpose: "auth_invitation",
     requestId: randomUUID(),
-    recipient: { kind: "typed", id: delivery.inviterId, email: delivery.email },
+    recipient: { kind: "typed", id: delivery.inviterId, email: mailbox },
   };
   try {
     const refused = await refuseAuthMail(request);
@@ -193,9 +201,7 @@ export async function mailInvitationLink(
         invitationMail(delivery.sender.fromName, url, delivery.role),
       );
       if (mailed.status === "sent") return "sent";
-      return mailed.status === "suppressed"
-        ? refusedFor(mailed)
-        : "unavailable";
+      return refusedFor(mailed);
     } finally {
       try {
         await releaseLinkIssuanceLease(delivery.email, lease);

@@ -54,3 +54,32 @@ describe("AL-2681 P3 F6: withoutAddress takes every address out of an error text
     expect(withoutAddress(undefined)).toBeNull();
   });
 });
+
+describe("AL-2681 P3b-2a fix 3: withoutAddress leaves no address with an apostrophe and no link", () => {
+  it("removes an address with an apostrophe in or around its local part, leaving no usable part of it", () => {
+    const scrubbed = withoutAddress(
+      "Refused x'@example.com, 'x@example.com' and o'brien@example.com for this send",
+    );
+    expect(scrubbed).toBe(
+      "Refused [address], [address]' and [address] for this send",
+    );
+    expect(scrubbed).not.toMatch(/@|example\.com|brien|x'/);
+  });
+
+  it("removes a link with its selector and verifier, with or without its scheme", () => {
+    for (const text of [
+      "Could not deliver https://staff.example.test/auth/link/SELECTOR42abc#v1.VERIFIER42xyz to the provider",
+      "Could not deliver HTTP://staff.example.test/auth/link/SELECTOR42abc#v1.VERIFIER42xyz",
+      "Could not deliver staff.example.test/auth/link/SELECTOR42abc#v1.VERIFIER42xyz",
+    ]) {
+      const scrubbed = withoutAddress(text);
+      expect(scrubbed).toContain("[link]");
+      expect(scrubbed).not.toMatch(/SELECTOR42abc|VERIFIER42xyz|auth\/link/);
+    }
+    expect(
+      withoutAddress(
+        "Could not deliver https://staff.example.test/auth/link/SELECTOR42abc#v1.VERIFIER42xyz to the provider",
+      ),
+    ).toBe("Could not deliver [link] to the provider");
+  });
+});

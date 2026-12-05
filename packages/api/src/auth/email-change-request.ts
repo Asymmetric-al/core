@@ -36,6 +36,7 @@ import {
   signInAccountKey,
   signInClientAddress,
 } from "./sign-in-answers";
+import { typedMailbox } from "../email/address";
 import {
   deliverAuthMail,
   refuseAuthMail,
@@ -57,7 +58,6 @@ import { ApiHttpError, ensureJsonBody } from "../shared/http-errors";
 export const ADDRESS_CHANGE_LINK_SECONDS = 60 * 60;
 export const ADDRESS_CHANGE_CREDENTIAL = "asym-address-change:v1";
 const SEND_LEASE_SECONDS = 300;
-const ADDRESS = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export const EMAIL_CHANGE_SENT = {
   ok: true,
@@ -259,8 +259,9 @@ async function readChange(
   const parsed = emailChangeBody.safeParse(body);
   if (!parsed.success) return ANSWERS.invalid;
   const current = readPassword(parsed.data.currentPassword);
-  const newEmail = readEmail(parsed.data.newEmail)?.toLowerCase() ?? null;
-  if (!current || !newEmail || !ADDRESS.test(newEmail)) return ANSWERS.invalid;
+  const typed = readEmail(parsed.data.newEmail);
+  const newEmail = typed === null ? null : typedMailbox(typed);
+  if (!current || !newEmail) return ANSWERS.invalid;
   return { current, newEmail };
 }
 

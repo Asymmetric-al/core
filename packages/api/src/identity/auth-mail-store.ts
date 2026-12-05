@@ -140,7 +140,7 @@ export async function deliverAuthMail(
     mailClient(client),
     {
       ...refusalOf(request),
-      followUp: false,
+      followUp: request.purpose === "auth_address_changed",
       content: () => ({
         subject: mail.subject,
         html: mail.html,

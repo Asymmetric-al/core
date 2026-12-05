@@ -627,3 +627,63 @@ describe("AL-2671 N4 2c (ruling D3), amended by N5 part 2: asking to change a lo
     expect(h.check).not.toHaveBeenCalled();
   });
 });
+
+describe("AL-2681 P3b-2a fix 1: a new address is one bare mailbox", () => {
+  it("refuses a new address that is not one bare mailbox with EMAIL_CHANGE_INVALID before any password is checked, and issues, records and mails nothing", async () => {
+    for (const newEmail of [
+      "x<blocked@example.com>",
+      "blocked@example.com>",
+      "a,b@example.com",
+      "a;b@example.com",
+      '"a"@example.com',
+      "a(b)@example.com",
+      "a\u0007b@example.com",
+    ]) {
+      const response = await change(newEmail);
+      expect(response.status, newEmail).toBe(400);
+      expect(((await response.json()) as { code: string }).code).toBe(
+        "EMAIL_CHANGE_INVALID",
+      );
+    }
+    await runAfter();
+    expect(h.check).not.toHaveBeenCalled();
+    expect(h.take).not.toHaveBeenCalled();
+    expect(h.refuse).not.toHaveBeenCalled();
+    expect(h.issue).not.toHaveBeenCalled();
+    expect(h.deliver).not.toHaveBeenCalled();
+    expect(h.send).not.toHaveBeenCalled();
+  });
+});
+
+describe("AL-2681 P3b-2a fix 2: the new address mailed is the address the change sets", () => {
+  it("refuses a new address that compatibility normalization would change, a full-width letter or a ligature, with EMAIL_CHANGE_INVALID, and issues and mails nothing", async () => {
+    for (const newEmail of [
+      "ｕser@example.test",
+      "ﬁle@example.test",
+      "user@ｅxample.test",
+      "user⁵@example.test",
+    ]) {
+      const response = await change(newEmail);
+      expect(response.status, newEmail).toBe(400);
+      expect(((await response.json()) as { code: string }).code).toBe(
+        "EMAIL_CHANGE_INVALID",
+      );
+    }
+    await runAfter();
+    expect(h.check).not.toHaveBeenCalled();
+    expect(h.issue).not.toHaveBeenCalled();
+    expect(h.deliver).not.toHaveBeenCalled();
+    expect(h.send).not.toHaveBeenCalled();
+  });
+
+  it("issues the change and mails the new address under one string, trimmed and lower-cased, when it is typed in mixed case with spaces around it", async () => {
+    expect((await change("  MiXed@Example.TEST  ")).status).toBe(200);
+    await runAfter();
+    expect(h.issue.mock.calls[0]![0]).toMatchObject({
+      newEmail: "mixed@example.test",
+    });
+    expect(
+      h.send.mock.calls.map(([request]) => request.recipient.email),
+    ).toEqual([CURRENT, "mixed@example.test"]);
+  });
+});

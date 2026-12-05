@@ -26,7 +26,12 @@ const NOT_MAILED = {
   suppressed:
     "The invitation was created, but no email was sent: mail to this address bounced, was reported as spam, or was blocked by your organization. Revoke it, and invite again once the address can receive mail.",
   unavailable:
-    "The invitation was created, but its email couldn’t be sent. Revoke it and invite again in a few minutes.",
+    "The invitation was created, but we couldn’t confirm its email was sent. Revoke it and invite again in a few minutes.",
+} as const;
+const NOT_MAILED_TITLE = {
+  do_not_contact: "Invitation not sent",
+  suppressed: "Invitation not sent",
+  unavailable: "Invitation created",
 } as const;
 
 type ProofPerson = {
@@ -790,7 +795,9 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
         delivery: "not-mailed",
         reason,
       });
-      await expect(dialog.getByText("Invitation not sent")).toBeVisible();
+      await expect(
+        dialog.getByText(NOT_MAILED_TITLE[reason], { exact: true }),
+      ).toBeVisible();
       await expect(dialog.getByRole("alert")).toHaveText(NOT_MAILED[reason]);
       await dialog.getByRole("button", { name: "Done" }).click();
       await expect(dialog).toBeHidden();

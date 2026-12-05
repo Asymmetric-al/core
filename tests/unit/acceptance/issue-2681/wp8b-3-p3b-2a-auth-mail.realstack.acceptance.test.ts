@@ -28,6 +28,10 @@ import {
   recoveryMail,
 } from "../../../../packages/api/src/auth/auth-mail";
 import { encryptResendApiKey } from "../../../../packages/api/src/email/crypto";
+import {
+  deliverMail,
+  mailClient,
+} from "../../../../packages/api/src/email/gateway";
 import { runMailPart } from "../../../../packages/api/src/email/mail-part";
 import {
   authMailConsent,
@@ -419,6 +423,76 @@ describe.skipIf(!ADMIN_URL)(
       expect(await recordsOf(db, here.tenant)).toEqual([]);
     });
 
+    it("fix 1: a recipient that is not one bare mailbox never reaches the provider, typed or login, sign-in or gift, and nothing stored keeps any part of it", async () => {
+      const s = await side("Bare");
+      const user = await login(s.email);
+      const p = useProvider();
+      const odd = [
+        "x<oddone@example.com>",
+        "oddtwo@example.com>",
+        "odd,three@example.com",
+        "odd;four@example.com",
+        '"oddfive"@example.com',
+        "odd six@example.com",
+        "oddseven\u0007@example.com",
+        "odd@eight@example.com",
+      ];
+      for (const email of odd) {
+        for (const [purpose, kind] of [
+          ["auth_invitation", "typed"],
+          ["auth_address_change_new", "typed"],
+          ["auth_recovery", "login"],
+        ] as const) {
+          const request = ask(s, purpose, { kind, id: user, email });
+          expect(await refuseAuthMail(request), email).toMatchObject({
+            status: "not_sent",
+            called: false,
+            recordId: "",
+          });
+          expect(
+            await deliverAuthMail(request, recoveryMail("Org Bare", LINK)),
+            email,
+          ).toMatchObject({ status: "not_sent", called: false, recordId: "" });
+        }
+        const gift = await deliverMail(
+          mailClient(serviceClient(ADMIN_URL)),
+          {
+            tenantId: s.tenant,
+            purpose: "receipt",
+            source: { kind: "staged_gift", id: s.gift },
+            stagedGiftId: s.gift,
+            recipient: {
+              kind: "donor",
+              id: s.donor,
+              email,
+              name: null,
+              donorId: s.donor,
+            },
+            submissionKey: `receipt/${s.tenant}/${s.gift}/${randomUUID()}`,
+            followUp: false,
+            metadata: { source: "p3b2a_fix" },
+            content: () => ({
+              subject: "Receipt",
+              html: "<p>R</p>",
+              text: "R",
+            }),
+          },
+          mailDeps(ADMIN_URL, p.send),
+        );
+        expect(gift, email).toMatchObject({
+          status: "not_sent",
+          called: false,
+          recordId: "",
+        });
+      }
+      expect(p.calls).toHaveLength(0);
+      const stored = JSON.stringify([
+        await recordsOf(db, s.tenant),
+        await auditsOf(s.tenant),
+      ]);
+      expect(stored).not.toMatch(/odd/);
+    });
+
     it("a change of e-mail makes two records, the current address naming the login and the new address typed; a suppressed new address leaves its refusal and mails only the current one", async () => {
       const s = await side("Change");
       const user = await login(s.email);
@@ -491,6 +565,55 @@ describe.skipIf(!ADMIN_URL)(
         source_kind: "address_change",
         source_id: changeId,
       });
+    });
+
+    it("fix 8: a notice whose attempt failed is tried once more when the change is confirmed again, and a sent or submitting notice is answered as it is", async () => {
+      const s = await side("NoticeAgain");
+      const user = await login(s.email);
+      const notice = (changeId: string): AuthMailRequest => ({
+        tenantId: s.tenant,
+        purpose: "auth_address_changed",
+        requestId: changeId,
+        recipient: { kind: "login", id: user, email: s.email },
+      });
+      const failedOnce = randomUUID();
+      const unanswered = randomUUID();
+      const p = useProvider([refused(422), accepted(), noAnswer()]);
+      const press = (changeId: string) =>
+        deliverAuthMail(notice(changeId), addressChangedMail("Org"));
+
+      const first = await press(failedOnce);
+      expect(first).toMatchObject({ status: "failed", called: true });
+      const again = await press(failedOnce);
+      expect(again).toMatchObject({
+        status: "sent",
+        created: true,
+        called: true,
+      });
+      expect(again.recordId).not.toBe(first.recordId);
+      expect(await press(failedOnce)).toMatchObject({
+        status: "sent",
+        called: false,
+        recordId: again.recordId,
+      });
+
+      expect(await press(unanswered)).toMatchObject({
+        status: "submitting",
+        called: true,
+      });
+      expect(await press(unanswered)).toMatchObject({
+        status: "submitting",
+        called: false,
+      });
+
+      expect(p.calls).toHaveLength(3);
+      const records = await recordsOf(db, s.tenant);
+      const ofFailed = records.filter((r) => r.source_id === failedOnce);
+      expect(ofFailed.map((r) => r.status)).toEqual(["failed", "sent"]);
+      expect(ofFailed[1]!.resend_of).toBe(ofFailed[0]!.id);
+      expect(
+        records.filter((r) => r.source_id === unanswered).map((r) => r.status),
+      ).toEqual(["submitting"]);
     });
 
     it("an auth record left unanswered is never taken up by the mail schedule, and expires unknown", async () => {
@@ -578,6 +701,41 @@ describe.skipIf(!ADMIN_URL)(
         expect(JSON.stringify(outcome)).not.toContain(address);
       },
     );
+
+    it("fix 3: a provider error quoting addresses with an apostrophe and a sign-in link is stored with no address, no usable part of one, and neither the link's selector nor its verifier", async () => {
+      const s = await side("Apostrophe");
+      const selector = `sel${randomUUID().replace(/-/g, "")}`;
+      const verifier = `ver${randomUUID().replace(/-/g, "")}`;
+      const answer: EmailSendResult = {
+        ...refused(422),
+        errors: [
+          {
+            code: "validation_error",
+            message: `Refused x'@example.com, 'x@example.com' and o'brien@example.com for https://staff.example.test/auth/link/${selector}#v1.${verifier}`,
+          },
+        ],
+      };
+      useProvider([answer]);
+      const outcome = await deliverAuthMail(
+        ask(s, "auth_invitation", {
+          kind: "typed",
+          id: randomUUID(),
+          email: s.email,
+        }),
+        invitationMail("Org", LINK, "missionary"),
+      );
+      expect(outcome.status).toBe("failed");
+      const [record] = await recordsOf(db, s.tenant);
+      expect(String(record!.error_message)).toContain("[address]");
+      for (const kept of [
+        JSON.stringify(await recordsOf(db, s.tenant)),
+        JSON.stringify(outcome),
+      ]) {
+        expect(kept).not.toMatch(/@|example\.com|brien|x'/);
+        expect(kept).not.toContain(selector);
+        expect(kept).not.toContain(verifier);
+      }
+    });
 
     it("a sign-in address changed at the identity provider: the new address finds the login and its donor's refusal, and the old address no longer finds that login, while the profile still holds the old one", async () => {
       const s = await side("Moved");

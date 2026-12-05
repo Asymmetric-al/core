@@ -4,7 +4,12 @@ import { sendEmail } from "@asym/email";
 import { RESEND_ERROR_CODES } from "@asym/email/constants";
 import { logSystemAuditEvent } from "@asym/lib/audit/logger";
 
-import { evaluateEmailConsentRecord, type EmailConsentRecord } from "./consent";
+import { isBareMailbox, withoutAddress } from "./address";
+import {
+  EMAIL_CONSENT_RULE_VERSION,
+  evaluateEmailConsentRecord,
+  type EmailConsentRecord,
+} from "./consent";
 import { decryptResendApiKey } from "./crypto";
 import { readTenantEmailSettings } from "./settings-store";
 import { asString, isRecord } from "../shared/json-coerce";
@@ -12,6 +17,8 @@ import { asString, isRecord } from "../shared/json-coerce";
 import type { SendEmailOptions } from "@asym/email";
 import type { EmailSendResult } from "@asym/email/types";
 import type { SystemAuditLogEntry } from "@asym/lib/audit/logger";
+
+export { withoutAddress };
 
 export const MAIL_RECORD_MARK = { name: "asym_record", value: "1" } as const;
 
@@ -150,13 +157,6 @@ export interface MailOutcome {
 }
 
 type Verdict = "sent" | "failed" | "uncertain" | "unknown";
-
-const ADDRESS =
-  /(?:"(?:[^"\\\r\n]|\\.)*"|[^\s<>"'(),;:[\]]+)(?:@|%(?:25)?40)(?:\[[^\]\s]*\]|[^\s<>"'(),;:[\]]+)/g;
-
-export function withoutAddress(text: string | null | undefined) {
-  return typeof text === "string" ? text.replace(ADDRESS, "[address]") : null;
-}
 
 export function mailClient(client: unknown): MailRpcClient {
   return client as MailRpcClient;
@@ -318,6 +318,28 @@ function outcomeOf(
   };
 }
 
+function unaddressable(): MailOutcome {
+  return {
+    recordId: "",
+    status: "not_sent",
+    created: false,
+    called: false,
+    repaired: false,
+    messageId: null,
+    errorCode: "recipient_invalid",
+    errorMessage: null,
+    consent: {
+      allowed: false,
+      reason: null,
+      suppression_type: null,
+      flags: { donor_found: false, do_not_contact: false, do_not_email: false },
+      suppressions: [],
+      message_type: "transactional",
+      rule_version: EMAIL_CONSENT_RULE_VERSION,
+    },
+  };
+}
+
 async function auditSuppressed(
   deps: MailDependencies,
   submission: MailRefusal,
@@ -371,6 +393,7 @@ export async function refuseMail(
   refusal: MailRefusal,
   deps: MailDependencies,
 ): Promise<MailOutcome | null> {
+  if (!isBareMailbox(refusal.recipient.email)) return unaddressable();
   const now = deps.now?.() ?? new Date();
   const consent = await deps.evaluateConsent(consentInput(refusal));
   if (consent.allowed) return null;
@@ -410,6 +433,7 @@ export async function deliverMail(
   submission: MailSubmission,
   deps: MailDependencies,
 ): Promise<MailOutcome> {
+  if (!isBareMailbox(submission.recipient.email)) return unaddressable();
   const now = deps.now?.() ?? new Date();
   const sender = await deps.readSender(submission.tenantId);
   const consent = await deps.evaluateConsent(consentInput(submission));

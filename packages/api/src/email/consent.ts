@@ -35,6 +35,7 @@
  * is treated as marketing (the stricter policy).
  */
 
+import { withoutAddress } from "./address";
 import { asString, isRecord } from "../shared/json-coerce";
 import { findOwnDonor } from "../shared/queries";
 
@@ -127,7 +128,7 @@ function rowsOrThrow(result: {
 }): Record<string, unknown>[] {
   if (result.error) {
     throw new Error(
-      `Failed to load donor consent flags: ${result.error.message}`,
+      `Failed to load donor consent flags: ${withoutAddress(result.error.message)}`,
     );
   }
   return Array.isArray(result.data) ? result.data.filter(isRecord) : [];
@@ -143,7 +144,9 @@ async function addressKey(
     raw: typed,
   });
   if (error) {
-    throw new Error(`Failed to load donor consent flags: ${error.message}`);
+    throw new Error(
+      `Failed to load donor consent flags: ${withoutAddress(error.message)}`,
+    );
   }
   return typeof data === "string" && data !== "" ? data : null;
 }
@@ -174,7 +177,9 @@ async function loginIdsAt(
     { p_email: key },
   );
   if (error) {
-    throw new Error(`Failed to load donor consent flags: ${error.message}`);
+    throw new Error(
+      `Failed to load donor consent flags: ${withoutAddress(error.message)}`,
+    );
   }
   if (!Array.isArray(data)) {
     throw new Error(
@@ -231,7 +236,9 @@ async function loadDonorConsentFlags(
   const { data, error } = await filteredQuery.limit(1).maybeSingle();
 
   if (error) {
-    throw new Error(`Failed to load donor consent flags: ${error.message}`);
+    throw new Error(
+      `Failed to load donor consent flags: ${withoutAddress(error.message)}`,
+    );
   }
 
   if (!isRecord(data)) {
@@ -264,11 +271,15 @@ async function loadSuppressions(input: {
     .limit(SUPPRESSION_CANDIDATES + 1);
 
   if (error) {
-    throw new Error(`Failed to load email suppression: ${error.message}`);
+    throw new Error(
+      `Failed to load email suppression: ${withoutAddress(error.message)}`,
+    );
   }
 
   if (!Array.isArray(data)) {
-    return [];
+    throw new Error(
+      "Failed to load email suppression: the read answered no list.",
+    );
   }
 
   if (data.length > SUPPRESSION_CANDIDATES) {

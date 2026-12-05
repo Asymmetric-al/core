@@ -78,7 +78,11 @@ import {
   type StaffSubroleValue,
 } from "./staff-directory";
 
-import { notMailedSentence } from "@/features/mission-control/invitation-not-mailed";
+import {
+  notMailedLine,
+  notMailedSentence,
+  notMailedTitle,
+} from "@/features/mission-control/invitation-not-mailed";
 
 function isStaffSubrole(
   value: string | null | undefined,
@@ -722,14 +726,14 @@ function InviteMemberDialog({
             {created?.delivery === "mailed"
               ? "Invitation sent"
               : created?.delivery === "not-mailed"
-                ? "Invitation not sent"
+                ? notMailedTitle(created.reason)
                 : "Invite member"}
           </DialogTitle>
           <DialogDescription>
             {created?.delivery === "mailed"
               ? "The invited person accepts from the email, on the organization’s own address."
               : created?.delivery === "not-mailed"
-                ? "No email was sent."
+                ? notMailedLine(created.reason)
                 : "Invite a staff member or missionary. We’ll email them a link to accept."}
           </DialogDescription>
         </DialogHeader>
