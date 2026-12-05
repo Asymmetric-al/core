@@ -79,15 +79,18 @@ not create or target one.
 
 ## 3. Post-deploy smoke tests (within 5 minutes)
 
-- [ ] App loads:
+- [ ] App loads (`<prefix>` is `/missionary` on missionary and `/admin` on
+      admin when the build has `CORE_SERVE_UNDER_PATHS=1`, and empty on donor
+      in either mode and on all three with the switch off; see
+      [Serving under paths](./release-job.md#serving-under-paths)):
   - `https://donor.asymmetric.al/`
-  - `https://missionary.asymmetric.al/`
-  - `https://admin.asymmetric.al/`
+  - `https://missionary.asymmetric.al<prefix>/`
+  - `https://admin.asymmetric.al<prefix>/`
 - [ ] Health checks return `status:"ok"`, `checks.supabase:"ok"`, and
       `observability.release` metadata for the deployed surface:
   - `curl -sS https://donor.asymmetric.al/api/health`
-  - `curl -sS https://missionary.asymmetric.al/api/health`
-  - `curl -sS https://admin.asymmetric.al/api/health`
+  - `curl -sS https://missionary.asymmetric.al<prefix>/api/health`
+  - `curl -sS https://admin.asymmetric.al<prefix>/api/health`
 - [ ] Auth works: log in with a test account, log out, then log back in
 - [ ] Stripe webhook works: trigger a test event via Stripe CLI/dashboard and verify receipt
 - [ ] Supabase connectivity works: perform at least one read and one write action
