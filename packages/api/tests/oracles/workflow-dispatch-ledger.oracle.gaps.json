@@ -502,9 +502,9 @@
       "original": "outcome",
       "replacement": "",
       "law": "workflow.ledger.records-acceptance",
-      "reason": "Omitting a transport outcome tag leaves the authoritative row and its receipt intact. A provided report must agree with the row.",
-      "reference": "openspec/specs/workflow-orchestration/spec.md § Workflow Orchestration Is Not The Source Of Truth",
-      "class": "allowed-alternative",
+      "reason": "requestWorkflowDispatch forwards this outcome. The inbound Resend webhook copies the returned outcome into its HTTP 200 response as dispatch. Omitting it loses that JSON field. The receipt law checks durable handoff and the consistency of supplied results. The webhook response shape is outside its limits.",
+      "reference": "tests/unit/packages/api/workflows/dispatch-ledger.test.ts and tests/unit/packages/api/email/webhooks-resend.test.ts",
+      "class": "outside-limits",
       "outcome": "not-judged"
     },
     {
@@ -722,9 +722,9 @@
       "original": "outcome: result.outcome",
       "replacement": "",
       "law": "workflow.ledger.records-acceptance",
-      "reason": "The durable row and its receipt record acceptance. The forwarded outcome tag is optional; a supplied outcome may not contradict the row.",
-      "reference": "openspec/specs/workflow-orchestration/spec.md § Workflow Orchestration Is Not The Source Of Truth",
-      "class": "allowed-alternative",
+      "reason": "The inbound Resend webhook copies the returned outcome into its HTTP 200 response as dispatch. Omitting it loses that JSON field. The receipt law checks durable handoff and the consistency of supplied results. The webhook response shape is outside its limits.",
+      "reference": "tests/unit/packages/api/workflows/dispatch-ledger.test.ts and tests/unit/packages/api/email/webhooks-resend.test.ts",
+      "class": "outside-limits",
       "outcome": "not-judged"
     },
     {
