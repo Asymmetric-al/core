@@ -75,14 +75,16 @@ describe.skipIf(!ADMIN_URL)(
       const ids = (data as Array<{ id: string }>).map((anchor) => anchor.id);
       return mine.filter((id) => ids.includes(id));
     };
-    const listedOnly = (ids: string[]) => {
+    const listedOnly = (
+      ids: string[],
+      list = "due_eve_notification_records",
+    ) => {
       const inner = serviceClient(ADMIN_URL);
       return {
         ...inner,
         rpc: async (name: string, params: Record<string, unknown> = {}) => {
           const answer = await inner.rpc(name, params);
-          return name === "due_eve_notification_records" &&
-            Array.isArray(answer.data)
+          return name === list && Array.isArray(answer.data)
             ? {
                 ...answer,
                 data: (answer.data as Array<{ id: string }>).filter((anchor) =>
@@ -498,7 +500,7 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
-    it("item 2: two expiry runs over one record: the second, which meets the record locked by the first, ends without an error, and the record leaves one lifecycle row", async () => {
+    it("item 2: two expiry runs over one record: the second, which meets the record locked by the first, ends without an error, and the record leaves one lifecycle row (late item 12: the second run must attempt that record while the first transaction is open)", async () => {
       const w = await org("Two expiries");
       const holder = new pg.Client({ connectionString: ADMIN_URL });
       await holder.connect();
@@ -517,19 +519,27 @@ describe.skipIf(!ADMIN_URL)(
         let settled = false;
         const second = expireEveNotificationRecords({
           limit: 1_000,
-          supabaseAdmin: supabaseAdmin(),
+          supabaseAdmin: listedOnly([id], "expired_eve_notification_records"),
         }).finally(() => {
           settled = true;
         });
-        await untilLockWait(
-          db,
-          "expire_eve_notification_record",
-          () => settled,
-        );
+        expect(
+          await untilLockWait(
+            db,
+            "expire_eve_notification_record",
+            () => settled,
+          ),
+        ).toBe(true);
+        expect(settled).toBe(false);
         await holder.query("COMMIT");
 
         const run = await second;
-        expect(run.failed).toBe(0);
+        expect(run).toMatchObject({
+          listed: 1,
+          expired: 0,
+          failed: 0,
+          skipped: 1,
+        });
         expect(await laneRow(db, id)).toBeUndefined();
         expect(
           (
