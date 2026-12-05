@@ -275,10 +275,13 @@ export async function runEveRetentionExpiry(input: {
     { p_limit: input.limit },
   );
   if (recordError) mapError(recordError);
+  const failedSteps: EveRetentionRunStep[] = [];
   const notificationRecords = await expireEveNotificationRecords({
     limit: input.limit,
     supabaseAdmin: input.supabaseAdmin,
-  }).catch((error: unknown) => mapError(error instanceof Error ? error : null));
+  }).catch(() => null);
+  if (!notificationRecords || notificationRecords.failed > 0)
+    failedSteps.push("notification_records");
   const { data: launchManifests, error: launchManifestError } =
     await input.supabaseAdmin.rpc("expire_eve_launch_manifests", {
       p_limit: input.limit,
@@ -290,5 +293,8 @@ export async function runEveRetentionExpiry(input: {
     records,
     notificationRecords,
     launchManifests,
+    failedSteps,
   };
 }
+
+export type EveRetentionRunStep = "notification_records";

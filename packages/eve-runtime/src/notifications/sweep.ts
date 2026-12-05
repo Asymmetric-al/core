@@ -30,11 +30,13 @@ export async function runEveNotificationSweep(now = new Date()) {
   const { getAdminClient } = await import("@asym/database/supabase/admin");
   const admin = getAdminClient();
   if (!admin.client) throw new Error("Eve notification store is unavailable.");
-  const records = await claimDueEveNotificationRecords({
-    limit: 50,
-    supabaseAdmin: admin.client,
-  });
+  const { failed: claimFailures, records } =
+    await claimDueEveNotificationRecords({
+      limit: 50,
+      supabaseAdmin: admin.client,
+    });
   let delivered = 0;
+  let runtimeFailures = 0;
   for (const record of records) {
     const tenantId = record.tenantId;
     let config: EveNotificationChannelConfig | undefined;
@@ -81,6 +83,7 @@ export async function runEveNotificationSweep(now = new Date()) {
       });
       delivered += 1;
     } catch {
+      runtimeFailures += 1;
       if (!config) {
         const channels = await loadEveNotificationChannels({
           supabaseAdmin: admin.client,
@@ -107,5 +110,9 @@ export async function runEveNotificationSweep(now = new Date()) {
       }).catch(() => undefined);
     }
   }
-  return { claimed: records.length, completed: delivered };
+  return {
+    claimed: records.length,
+    completed: delivered,
+    failed: claimFailures.length + runtimeFailures,
+  };
 }

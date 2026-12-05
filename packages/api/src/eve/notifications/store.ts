@@ -381,45 +381,99 @@ const expireAnswerSchema = z.union([
 
 export const EVE_NOTIFICATION_EXPIRY_BUDGET_MS = 20_000;
 
+type RpcAnswer = { data: unknown; error: { message: string } | null };
+
+async function askOnceMore(ask: () => PromiseLike<RpcAnswer>) {
+  const first = await ask();
+  return first.error ? ask() : first;
+}
+
+function askClaim(supabaseAdmin: AdminSupabaseClient, notificationId: string) {
+  return supabaseAdmin.rpc("claim_eve_notification_record", {
+    p_notification_id: notificationId,
+    p_lease_seconds: 120,
+  }) as PromiseLike<RpcAnswer>;
+}
+
+type ClaimReading =
+  | { kind: "claimed"; record: EveNotificationRecord }
+  | { kind: "gone" }
+  | { kind: "not_due" };
+
+function readClaim(data: unknown, notificationId: string): ClaimReading {
+  const answer = claimAnswerSchema.parse(data);
+  if ("outcome" in answer) return { kind: "gone" };
+  if (!answer.claimed) return { kind: "not_due" };
+  const record = toRecord(answer.record);
+  if (
+    answer.tenant_id !== record.tenantId ||
+    answer.notification_id !== notificationId ||
+    record.id !== notificationId
+  )
+    throw new Error("Notification claim answered for another organization.");
+  return { kind: "claimed", record };
+}
+
 export async function claimEveNotificationRecord(input: {
   notificationId: string;
   supabaseAdmin: AdminSupabaseClient;
 }): Promise<EveNotificationRecord | null> {
-  const { data, error } = await input.supabaseAdmin.rpc(
-    "claim_eve_notification_record",
-    { p_notification_id: input.notificationId, p_lease_seconds: 120 },
+  const { data, error } = await askClaim(
+    input.supabaseAdmin,
+    input.notificationId,
   );
   if (error) throw new Error(error.message);
-  const answer = claimAnswerSchema.parse(data);
-  if ("outcome" in answer || !answer.claimed) return null;
-  const record = toRecord(answer.record);
-  if (
-    answer.tenant_id !== record.tenantId ||
-    answer.notification_id !== input.notificationId ||
-    record.id !== input.notificationId
-  )
-    throw new Error("Notification claim answered for another organization.");
-  return record;
+  const reading = readClaim(data, input.notificationId);
+  return reading.kind === "claimed" ? reading.record : null;
 }
+
+export type EveNotificationClaimFailure = {
+  notificationId: string;
+  reason: string;
+};
+
+export type EveNotificationClaimRun = {
+  failed: EveNotificationClaimFailure[];
+  records: EveNotificationRecord[];
+  skipped: number;
+};
 
 export async function claimDueEveNotificationRecords(input: {
   limit: number;
   supabaseAdmin: AdminSupabaseClient;
-}): Promise<EveNotificationRecord[]> {
+}): Promise<EveNotificationClaimRun> {
   const { data, error } = await input.supabaseAdmin.rpc(
     "due_eve_notification_records",
     { p_limit: input.limit },
   );
   if (error) throw new Error(error.message);
-  const claimed: EveNotificationRecord[] = [];
+  const run: EveNotificationClaimRun = { failed: [], records: [], skipped: 0 };
   for (const anchor of anchorListSchema.parse(data ?? [])) {
-    const record = await claimEveNotificationRecord({
-      notificationId: anchor.id,
-      supabaseAdmin: input.supabaseAdmin,
-    });
-    if (record) claimed.push(record);
+    const answer = await askOnceMore(() =>
+      askClaim(input.supabaseAdmin, anchor.id),
+    );
+    if (answer.error) {
+      run.failed.push({
+        notificationId: anchor.id,
+        reason: answer.error.message,
+      });
+      continue;
+    }
+    try {
+      const reading = readClaim(answer.data, anchor.id);
+      if (reading.kind === "claimed") run.records.push(reading.record);
+      else if (reading.kind === "gone") run.skipped += 1;
+    } catch (readError) {
+      run.failed.push({
+        notificationId: anchor.id,
+        reason:
+          readError instanceof Error
+            ? readError.message
+            : "Notification claim answer was not readable.",
+      });
+    }
   }
-  return claimed;
+  return run;
 }
 
 function requireReportEcho(data: unknown, record: EveNotificationRecord) {
@@ -437,7 +491,7 @@ export async function expireEveNotificationRecords(input: {
   limit: number;
   now?: () => number;
   supabaseAdmin: AdminSupabaseClient;
-}): Promise<{ expired: number; listed: number; remaining: number }> {
+}): Promise<EveNotificationExpiryRun> {
   const now = input.now ?? Date.now;
   const budgetMs = input.budgetMs ?? EVE_NOTIFICATION_EXPIRY_BUDGET_MS;
   const startedAt = now();
@@ -448,32 +502,52 @@ export async function expireEveNotificationRecords(input: {
   if (error) throw new Error(error.message);
   const anchors = anchorListSchema.parse(data ?? []);
   let attempted = 0;
-  let expired = 0;
+  const run = { expired: 0, failed: 0, skipped: 0 };
   for (const anchor of anchors) {
     if (now() - startedAt >= budgetMs) break;
-    const { data: answer, error: expireError } = await input.supabaseAdmin.rpc(
-      "expire_eve_notification_record",
-      {
-        p_notification_id: anchor.id,
-      },
+    const answer = await askOnceMore(
+      () =>
+        input.supabaseAdmin.rpc("expire_eve_notification_record", {
+          p_notification_id: anchor.id,
+        }) as PromiseLike<RpcAnswer>,
     );
-    if (expireError) throw new Error(expireError.message);
     attempted += 1;
-    const outcome = expireAnswerSchema.parse(answer);
-    if ("outcome" in outcome) continue;
+    if (answer.error) {
+      run.failed += 1;
+      continue;
+    }
+    const outcome = expireAnswerSchema.safeParse(answer.data);
+    if (!outcome.success) {
+      run.failed += 1;
+      continue;
+    }
+    if ("outcome" in outcome.data) {
+      run.skipped += 1;
+      continue;
+    }
     if (
-      outcome.tenant_id !== anchor.tenant_id ||
-      outcome.notification_id !== anchor.id
-    )
-      throw new Error("Notification expiry answered for another organization.");
-    if (outcome.expired) expired += 1;
+      outcome.data.tenant_id !== anchor.tenant_id ||
+      outcome.data.notification_id !== anchor.id
+    ) {
+      run.failed += 1;
+      continue;
+    }
+    if (outcome.data.expired) run.expired += 1;
   }
   return {
     listed: anchors.length,
-    expired,
+    ...run,
     remaining: anchors.length - attempted,
   };
 }
+
+export type EveNotificationExpiryRun = {
+  expired: number;
+  failed: number;
+  listed: number;
+  remaining: number;
+  skipped: number;
+};
 
 export async function completeEveNotificationAttempt(input: {
   errorCode?: string;
