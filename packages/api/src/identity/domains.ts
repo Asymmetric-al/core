@@ -1,4 +1,5 @@
 import { getAdminClient } from "@asym/database/supabase/admin";
+import { z } from "zod";
 
 export interface DomainWorkerRpcClient {
   rpc(
@@ -38,11 +39,16 @@ export interface DomainCheckObservationInput {
   evidence: Record<string, unknown>;
 }
 
-export interface RecordDomainCheckAnswer {
-  recorded: boolean;
-  tenant_id: string;
-  domain: Record<string, unknown>;
-}
+const recordAnswerSchema = z.union([
+  z.object({
+    recorded: z.literal(true),
+    tenant_id: z.string(),
+    domain: z.record(z.string(), z.unknown()),
+  }),
+  z.looseObject({ recorded: z.literal(false) }),
+]);
+
+export type RecordDomainCheckAnswer = z.infer<typeof recordAnswerSchema>;
 
 function resolveAdmin(client?: DomainWorkerRpcClient): DomainWorkerRpcClient {
   if (client) return client;
@@ -162,8 +168,9 @@ export async function recordDomainCheck(
       error.message ?? "Domain check write failed.",
     );
   }
-  if (!data || typeof data !== "object" || Array.isArray(data)) {
+  const answer = recordAnswerSchema.safeParse(data);
+  if (!answer.success) {
     throw new DomainWorkerCommandError(null, "Invalid check answer.");
   }
-  return data as RecordDomainCheckAnswer;
+  return answer.data;
 }
