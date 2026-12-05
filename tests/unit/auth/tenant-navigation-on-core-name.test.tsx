@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { Component, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -203,5 +203,199 @@ describe("with paths on, pages on Core's name keep the organization in their add
     expect(studio.pathname).toBe("/web-studio");
     expect(studio.searchParams.get("organization")).toBe(TA);
     expect(studio.searchParams.get("assignment")).toBe(ROW);
+  });
+});
+
+function inMode(paths: boolean, pathname: string) {
+  vi.stubEnv("CORE_SERVE_UNDER_PATHS", paths ? "1" : "");
+  vi.stubEnv("CORE_APP_BASE_PATH", paths ? "/admin" : "");
+  nav.pathname = pathname;
+  vi.spyOn(performance, "getEntriesByType").mockImplementation((type) =>
+    type === "navigation"
+      ? ([
+          {
+            name: `https://one.asymmetric.al${paths ? "/admin" : ""}${pathname}`,
+          },
+        ] as PerformanceEntryList)
+      : [],
+  );
+}
+
+describe("each branch of the document's address prefix, a link's segment and a copied link, in both modes (issue 2671 carry item 10)", () => {
+  it.each([
+    ["an ID address, paths on", true, `/${TA}~finance/x`, `/${TA}~finance`],
+    ["an ID address, paths off", false, `/${TA}~finance/x`, `/${TA}~finance`],
+    ["a sub-role address, paths on", true, "/~finance/x", "/~finance"],
+  ])(
+    "the document's address prefix of %s is the scope's: the page renders",
+    async (_label, paths, pathname, prefix) => {
+      inMode(paths, pathname);
+      const { TenantDocument } = await load();
+      render(
+        <Boundary>
+          <TenantDocument scope={{ ...financeA, addressPrefix: prefix }}>
+            <p>page</p>
+          </TenantDocument>
+        </Boundary>,
+      );
+      expect(screen.getByText("page")).toBeTruthy();
+      expect(screen.queryByRole("alert")).toBeNull();
+      expect(reloadDocument).not.toHaveBeenCalled();
+    },
+  );
+
+  it("with paths off a sub-role address names no prefix, so a scope of that sub-role is a mismatch at the loaded address", async () => {
+    inMode(false, "/~finance/x");
+    const { TenantDocument } = await load();
+    render(
+      <Boundary>
+        <TenantDocument scope={{ ...financeA, addressPrefix: "/~finance" }}>
+          <p>page</p>
+        </TenantDocument>
+      </Boundary>,
+    );
+    expect(screen.queryByText("page")).toBeNull();
+    expect(screen.getByRole("alert").textContent).toBe(
+      "TenantScopeMismatchError",
+    );
+  });
+
+  async function pushFrom(paths: boolean, loaded: string, target: string) {
+    inMode(paths, loaded);
+    const mod = await load();
+    function Push() {
+      const router = mod.useTenantRouter();
+      return (
+        <button type="button" onClick={() => router.push(target)}>
+          go
+        </button>
+      );
+    }
+    render(
+      <mod.TenantSegmentBoundary>
+        <Push />
+      </mod.TenantSegmentBoundary>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "go" }));
+    const loads = loadDocument.mock.calls.length;
+    const soft = nav.push.mock.calls.length;
+    if (loads === 1 && soft === 0) return "load";
+    if (loads === 0 && soft === 1) return "soft";
+    return `loads ${loads}, soft ${soft}`;
+  }
+
+  it.each([
+    [
+      "Web Studio from an organization",
+      true,
+      `/${TA}~finance/x`,
+      "/web-studio",
+      "load",
+    ],
+    [
+      "Web Studio within Web Studio",
+      true,
+      "/web-studio",
+      "/web-studio",
+      "soft",
+    ],
+    [
+      "an ID address of the same scope",
+      false,
+      `/${TA}~finance/x`,
+      `/${TA}~finance/y`,
+      "soft",
+    ],
+    [
+      "an ID address of another organization",
+      false,
+      `/${TA}~finance/x`,
+      `/${TB}~finance/y`,
+      "load",
+    ],
+    [
+      "a sub-role address of the same sub-role, paths on",
+      true,
+      "/~finance/x",
+      "/~finance/y",
+      "soft",
+    ],
+    [
+      "a sub-role address of another sub-role, paths on",
+      true,
+      "/~finance/x",
+      "/~development/y",
+      "load",
+    ],
+    [
+      "a plain address beside a plain address, paths on",
+      true,
+      "/donors",
+      "/care",
+      "soft",
+    ],
+    [
+      "a plain address beside a plain address, paths off",
+      false,
+      "/donors",
+      "/care",
+      "load",
+    ],
+    [
+      "a page outside the organization from another, paths off",
+      false,
+      "/login",
+      "/forgot-password",
+      "soft",
+    ],
+    [
+      "an organization page from outside it, paths off",
+      false,
+      "/login",
+      "/donors",
+      "load",
+    ],
+  ])(
+    "a push to %s is a %s",
+    async (_label, paths, loaded, target, expected) => {
+      expect(await pushFrom(paths, loaded, target)).toBe(expected);
+    },
+  );
+
+  it.each([
+    [
+      "a scope that carries the organization ID, paths on",
+      true,
+      `/${TA}~finance`,
+      `/${TA}~finance/contributions/c-1`,
+    ],
+    [
+      "a scope without the ID, paths on",
+      true,
+      "/~finance",
+      "/contributions/c-1",
+    ],
+    [
+      "a scope without the ID, paths off",
+      false,
+      "/~finance",
+      "/~finance/contributions/c-1",
+    ],
+  ])("a copied link under %s is %s", async (_label, paths, prefix, copied) => {
+    inMode(paths, "/");
+    const { useCopiedLinkHref } = await load();
+    const { DocumentScopeProvider } =
+      await import("../../../packages/database/document-scope");
+    function Copy() {
+      return (
+        <p data-testid="copied">{useCopiedLinkHref()("/contributions/c-1")}</p>
+      );
+    }
+    render(
+      <DocumentScopeProvider scope={{ ...financeA, addressPrefix: prefix }}>
+        <Copy />
+      </DocumentScopeProvider>,
+    );
+    expect(screen.getByTestId("copied").textContent).toBe(copied);
   });
 });
