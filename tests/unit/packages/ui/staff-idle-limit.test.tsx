@@ -92,7 +92,9 @@ async function closed() {
 }
 
 beforeEach(() => {
-  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+  vi.useFakeTimers({
+    toFake: ["setTimeout", "clearTimeout", "Date", "performance"],
+  });
   vi.setSystemTime(START);
   vi.spyOn(window, "addEventListener");
   vi.spyOn(window, "removeEventListener");
@@ -440,10 +442,6 @@ describe("a device clock moved back while the page is open", () => {
   });
 
   it("still warns 5 minutes before the server's deadline and reloads at it", async () => {
-    vi.useFakeTimers({
-      toFake: ["setTimeout", "clearTimeout", "Date", "performance"],
-    });
-    vi.setSystemTime(START);
     h.ownApiFetch.mockImplementation(async () =>
       answer(at(60), at(600), new Date(Date.now() + 3 * HOURS).toISOString()),
     );

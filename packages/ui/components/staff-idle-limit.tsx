@@ -47,11 +47,13 @@ function timeOf(value: string | null | undefined): number | null {
 }
 
 export function lastSentAt(now: number, own: number): number {
+  let last = own <= now ? own : 0;
   try {
     const stored = Number(window.localStorage.getItem(STAFF_ACTIVITY_SENT_KEY));
-    if (Number.isFinite(stored) && stored > own && stored <= now) return stored;
+    if (Number.isFinite(stored) && stored > last && stored <= now)
+      last = stored;
   } catch {}
-  return own;
+  return last;
 }
 
 function recordSentAt(at: number) {
@@ -71,8 +73,21 @@ function minutesLeft(endsAt: number, now: number): number {
   return Math.max(1, Math.ceil((endsAt - now) / 60_000));
 }
 
-function serverOffset(deadlines: StaffDeadlines): number {
-  return Date.parse(deadlines.checkedAt) - Date.now();
+type Anchor = { server: number; wall: number; elapsed: number };
+
+function anchorAt(checkedAt: string): Anchor {
+  return {
+    server: Date.parse(checkedAt),
+    wall: Date.now(),
+    elapsed: performance.now(),
+  };
+}
+
+function serverNow(anchor: Anchor): number {
+  return (
+    anchor.server +
+    Math.max(Date.now() - anchor.wall, performance.now() - anchor.elapsed)
+  );
 }
 
 export function StaffIdleLimit({
@@ -86,9 +101,9 @@ export function StaffIdleLimit({
   const currentRef = useRef(deadlines);
   const latestCheck = useRef(Date.parse(deadlines.checkedAt));
   const [warning, setWarning] = useState<Warning>(null);
-  const [firstOffset] = useState(() => serverOffset(deadlines));
-  const offset = useRef(firstOffset);
-  const [now, setNow] = useState(() => Date.now() + firstOffset);
+  const [firstAnchor] = useState(() => anchorAt(deadlines.checkedAt));
+  const anchor = useRef(firstAnchor);
+  const [now, setNow] = useState(() => serverNow(firstAnchor));
   const sentAt = useRef(0);
   const inFlight = useRef<Promise<unknown> | null>(null);
   const warningOpen = useRef(false);
@@ -102,7 +117,7 @@ export function StaffIdleLimit({
     const checked = Date.parse(next.checkedAt);
     if (checked < latestCheck.current) return;
     latestCheck.current = checked;
-    offset.current = serverOffset(next);
+    anchor.current = anchorAt(next.checkedAt);
     const earlier = currentRef.current;
     if (
       earlier.idleEndsAt === next.idleEndsAt &&
@@ -193,7 +208,7 @@ export function StaffIdleLimit({
     let rereadFor = 0;
     const evaluate = () => {
       window.clearTimeout(timer);
-      const at = Date.now() + offset.current;
+      const at = serverNow(anchor.current);
       setNow(at);
       if (at >= deadline) {
         reloadDocument();
@@ -219,7 +234,7 @@ export function StaffIdleLimit({
           : {
               kind: absolute ? "absolute" : "idle",
               endsAt: deadline,
-              onDeviceAt: deadline - offset.current,
+              onDeviceAt: deadline - at + Date.now(),
             },
       );
       timer = window.setTimeout(evaluate, (deadline - at) % 60_000 || 60_000);
