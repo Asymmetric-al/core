@@ -153,7 +153,7 @@ function recordingClient(
     reads,
     rpc: vi.fn(async (fn: string, args: Record<string, unknown>) => {
       rpcs.push([fn, args]);
-      if (fn === "normalize_email")
+      if (fn === "mail_suppression_key")
         return { data: String(args.raw).trim().toLowerCase(), error: null };
       const data = answers[fn];
       return data
@@ -320,7 +320,7 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
     expect(result).toMatchObject({ expired: 0, listed: 0, failures: 0 });
   });
 
-  it("W8-R42a pin: with its default dependencies the run calls only the mail_delivery functions sweep, open, claim and settle and the address key public.normalize_email, writes nothing, and only reads staged_gifts, donors, profiles, email_suppressions and the sender settings, under the swept record's organization; a notice, an updated receipt, a wrong purpose and a wrong source kind each reach nothing", async () => {
+  it("W8-R42a pin: with its default dependencies the run calls only the mail_delivery functions sweep, open, claim and settle and the address key public.mail_suppression_key, writes nothing, and only reads staged_gifts, donors, profiles, email_suppressions and the sender settings, under the swept record's organization; a notice, an updated receipt, a wrong purpose and a wrong source kind each reach nothing", async () => {
     const { client, result } = await allowedRun();
 
     expect(writesOf(client)).toEqual([]);
@@ -330,7 +330,7 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
     ]);
     expect(client.rpcs.map(([fn]) => fn)).toEqual([
       "mail_delivery_sweep",
-      "normalize_email",
+      "mail_suppression_key",
       "mail_delivery_open",
       "mail_delivery_claim",
       "mail_delivery_settle",
@@ -341,10 +341,10 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
       "mail_delivery_open",
       "mail_delivery_settle",
       "mail_delivery_sweep",
-      "normalize_email",
+      "mail_suppression_key",
     ]);
     expect(client.rpcs[1]).toEqual([
-      "normalize_email",
+      "mail_suppression_key",
       { raw: "giver@example.test" },
     ]);
     expect(unique(client.reads.map((read) => read.table))).toEqual(READ_TABLES);
@@ -377,7 +377,7 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
       unique(
         client.rpcs
           .slice(1)
-          .filter(([fn]) => fn !== "normalize_email")
+          .filter(([fn]) => fn !== "mail_suppression_key")
           .map(([, args]) => args.p_tenant_id),
       ),
     ).toEqual([TENANT]);
@@ -410,7 +410,7 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
 
     expect(client.rpcs.map(([fn]) => fn)).toEqual([
       "mail_delivery_sweep",
-      "normalize_email",
+      "mail_suppression_key",
       "mail_delivery_open",
       "mail_delivery_claim",
     ]);
@@ -439,7 +439,7 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
       unique(
         client.rpcs
           .slice(1)
-          .filter(([fn]) => fn !== "normalize_email")
+          .filter(([fn]) => fn !== "mail_suppression_key")
           .map(([, args]) => args.p_tenant_id),
       ),
     ).toEqual([TENANT]);
