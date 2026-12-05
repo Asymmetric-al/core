@@ -16,14 +16,25 @@ function fakeChooserPage() {
   const events = new EventEmitter();
   const mainFrame = {};
   const clicks: string[] = [];
-  let showFailureCard!: () => void;
+  const pending = new Set<Promise<unknown>>();
+  function tracked<T>(call: Promise<T>) {
+    pending.add(call);
+    call.then(
+      () => pending.delete(call),
+      () => pending.delete(call),
+    );
+    return call;
+  }
+  let cardShown = false;
+  let showCard!: () => void;
   const failureCard = new Promise<void>((resolve) => {
-    showFailureCard = resolve;
+    showCard = resolve;
   });
   const locator = {
     or: () => locator,
     first: () => locator,
-    waitFor: () => failureCard,
+    waitFor: () => tracked(failureCard),
+    isVisible: () => tracked(Promise.resolve(cardShown)),
   };
   const page = {
     on: (name: string, listener: (...args: unknown[]) => void) => {
@@ -56,7 +67,17 @@ function fakeChooserPage() {
   return {
     page: page as unknown as Page,
     clicks,
-    showFailureCard,
+    pendingCalls: () => pending.size,
+    showFailureCard() {
+      cardShown = true;
+      showCard();
+    },
+    report(text: string) {
+      events.emit("console", { text: () => text });
+    },
+    throwInPage(message: string) {
+      events.emit("pageerror", new Error(message));
+    },
     requestDocument(pathname: string) {
       events.emit("request", request(pathname, true));
     },
@@ -167,6 +188,47 @@ describe("chooseOrganization", () => {
     chooser.load();
     await flush();
     expect(choice).toEqual({ settled: true, error: null });
+  });
+
+  it("ends on a database failure the page it lands on reports in its console, and not on one reported before it", async () => {
+    const chooser = fakeChooserPage();
+    const choice = track(chooseOrganization(chooser.page, TENANTS.second));
+    await flush();
+    chooser.report("Error: cannot connect to Postgres");
+    chooser.requestDocument("/web-studio");
+    chooser.load();
+    await flush();
+    expect(choice.settled).toBe(false);
+
+    chooser.report("Error: cannot connect to Postgres");
+    await flush();
+    expect(choice).toEqual({ settled: true, error: null });
+  });
+
+  it("ends on a database failure the page it lands on throws", async () => {
+    const chooser = fakeChooserPage();
+    const choice = track(chooseOrganization(chooser.page, TENANTS.second));
+    await flush();
+    chooser.requestDocument("/web-studio");
+    chooser.load();
+    await flush();
+    expect(choice.settled).toBe(false);
+
+    chooser.throwInPage("payloadInitError: cannot connect to Postgres");
+    await flush();
+    expect(choice).toEqual({ settled: true, error: null });
+  });
+
+  it("leaves no wait of its own on the page once it returns, so no step of the case runs beside one", async () => {
+    const chooser = fakeChooserPage();
+    const choice = track(chooseOrganization(chooser.page, TENANTS.second));
+    await flush();
+    chooser.requestDocument("/web-studio");
+    chooser.load();
+    chooser.readSession();
+    await flush();
+    expect(choice).toEqual({ settled: true, error: null });
+    expect(chooser.pendingCalls()).toBe(0);
   });
 
   it("runs the steps a case takes while the choice is on its way after the click, then waits for the reload", async () => {
