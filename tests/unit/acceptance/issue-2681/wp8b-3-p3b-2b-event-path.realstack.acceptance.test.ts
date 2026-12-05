@@ -122,14 +122,14 @@ describe.skipIf(!ADMIN_URL)(
       },
     });
 
-    const deliver = async (event: unknown) => {
+    const deliver = async (event: unknown, svix = `evt_${randomUUID()}`) => {
       verifyMock.mockReturnValueOnce({ success: true, event });
       const response = await POST(
         new Request("https://example.test/api/email/webhooks/resend", {
           method: "POST",
           headers: {
             "content-type": "application/json",
-            "svix-id": `evt_${randomUUID()}`,
+            "svix-id": svix,
             "svix-timestamp": "1700000000",
             "svix-signature": "v1,fixture",
           },
@@ -869,6 +869,55 @@ describe.skipIf(!ADMIN_URL)(
           ).rows[0].n,
         ),
       ).toBe(0);
+    });
+
+    it("AL-2681 P3b-2b fix 1: a complaint whose event row the older build stored without its suppression or status, delivered again, applies both and keeps one event row; a third delivery changes nothing", async () => {
+      const s = await side("Idem");
+      const sent = await receipt(s);
+      const older = eventId();
+      await db.query(
+        `INSERT INTO public.email_events
+           (tenant_id, resend_event_id, resend_message_id, event_type, occurred_at)
+         VALUES ($1, $2, $3, 'email.complained', pg_catalog.now())`,
+        [s.tenant, older, sent.messageId],
+      );
+      const event = outbound("email.complained", sent.messageId, {
+        resend_event_id: older,
+        to: [s.email],
+        tags: MARK,
+      });
+
+      const again = await deliver(event);
+      expect(again.status).toBe(200);
+      expect(again.body).toMatchObject({
+        accepted: true,
+        duplicate: true,
+        tenantId: s.tenant,
+        recordId: sent.record.id,
+      });
+      expect(await suppressionsOf(s.tenant)).toEqual([
+        { email: s.email, suppression_type: "spam" },
+      ]);
+      expect((await recordsOf(db, s.tenant))[0]).toMatchObject({
+        id: sent.record.id,
+        status: "complained",
+      });
+      expect(await eventRows(sent.messageId)).toHaveLength(1);
+
+      const before = JSON.stringify([
+        await recordsOf(db, s.tenant),
+        await suppressionsOf(s.tenant),
+        await eventRows(sent.messageId),
+      ]);
+      const third = await deliver(event);
+      expect(third.body).toMatchObject({ accepted: true, duplicate: true });
+      expect(
+        JSON.stringify([
+          await recordsOf(db, s.tenant),
+          await suppressionsOf(s.tenant),
+          await eventRows(sent.messageId),
+        ]),
+      ).toBe(before);
     });
   },
 );
