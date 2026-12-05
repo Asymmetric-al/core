@@ -366,6 +366,52 @@ describe("a slow check cannot lose its failure to the two-minute floor (AL-2671 
     ]);
   });
 
+  it("a probe or refusal still waiting at the deadline is handed the deadline's signal, which fires at the deadline, so its port starts no request after it", async () => {
+    const signals: Array<AbortSignal | undefined> = [];
+    vi.mocked(ports.probeTransport.fetchSignedProbe).mockImplementation(
+      (input) => {
+        signals.push(input.signal);
+        return never();
+      },
+    );
+    const signed = check();
+    await vi.advanceTimersByTimeAsync(CHECK_DEADLINE_MS - 1);
+    expect(signals).toHaveLength(1);
+    expect(signals[0]?.aborted).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await signed.outcome).toMatchObject({
+      code: "CHECK_DEADLINE_PASSED",
+      missingProof: "https",
+    });
+    expect(signals[0]?.aborted).toBe(true);
+
+    signals.length = 0;
+    vi.mocked(ports.probeTransport.fetchSignedProbe).mockRestore();
+    vi.mocked(ports.probeTransport.probeRefusal).mockImplementation((input) => {
+      signals.push(input.signal);
+      return never();
+    });
+    const refused = check();
+    await refusalsSent();
+    expect(signals.map((signal) => signal?.aborted)).toEqual([
+      false,
+      false,
+      false,
+      false,
+    ]);
+    await vi.advanceTimersByTimeAsync(CHECK_DEADLINE_MS);
+    expect(await refused.outcome).toMatchObject({
+      code: "CHECK_DEADLINE_PASSED",
+      missingProof: "refusals",
+    });
+    expect(signals.map((signal) => signal?.aborted)).toEqual([
+      true,
+      true,
+      true,
+      true,
+    ]);
+  });
+
   async function recordAskedAt(ms: number) {
     vi.mocked(ports.probeTransport.probeRefusal).mockImplementation(() =>
       after(ms, REFUSED),
