@@ -537,15 +537,24 @@ describe.skipIf(!ADMIN_URL)(
         });
       }));
 
-    it("PR 2901 review, as ruled: an account whose binding is no longer live answers no_binding from reconcile and is still compared, since an account that still answers the provider is where an unexpected payment arrives; a payment Core has no record of opens its case", () =>
+    it("PR 2901 review: money_due_work lists an account only while its binding is live; in the one tick in which the binding ends between that list and reconcile, reconcile answers no_binding and the tick's comparison still runs, and a payment Core has no record of opens its case", () =>
       inTx(db, async () => {
         const w = await rest2aWorld(db);
         await role(db, null);
         const accountRow = await accountRowOf(db, w.A.tenant);
+        const listed = async () =>
+          (
+            await db.query(
+              "SELECT count(*)::int AS n FROM public.money_due_work(1000) AS d WHERE d.kind = 'account' AND d.id = $1",
+              [accountRow],
+            )
+          ).rows[0].n as number;
+        expect(await listed()).toBe(1);
         await db.query(
           "UPDATE public.payment_account_bindings SET status = 'disconnected', disconnected_at = now() WHERE id = $1",
           [w.A.binding],
         );
+        expect(await listed()).toBe(0);
         expect(await reconcile(accountRow, reading(w.A.account))).toMatchObject(
           { outcome: "no_binding", payments_cursor: null },
         );

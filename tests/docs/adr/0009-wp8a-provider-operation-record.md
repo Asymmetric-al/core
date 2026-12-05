@@ -577,18 +577,23 @@ source_site)` admits a website ask only on an active Site's website name
     thirty days before the clock when the pass starts, is stored with the
     pass's cursor (`payments_window_from`) and handed back by reconcile, so
     a pass that spans ticks lists its unread tail from the bound it began
-    with; every page carries its bound (`created_gte`), and the database
-    refuses a page of the pass listed from another. Only a page the
-    database answers `compared` completes a pass or moves the cursor, and
-    only to the cursor it stored; `unknown_anchor` fails the account as
-    unfinished, for the next tick; any other answer throws as a refusal.
-    Every call of the step is inside the tick's budget: an account is
-    reconciled only with time for reconcile and one whole page (a list and
-    its comparison), a page is begun only with time for both, a list that
-    returns with less than the comparison's bound left is not compared, and
-    reconcile and each comparison are bounded (five seconds, the call
-    aborted at its bound); one that passes its bound fails the account and
-    ends the tick. A pass the budget leaves unfinished is deferred, not
+    with; every page carries its bound (`created_gte`) and the cursor it
+    continued from (`starting_after`, none when it starts the pass), and
+    the database refuses a page of the pass listed from another bound
+    (`comparison_window_changed`) or continued from a cursor it does not
+    hold (`comparison_cursor_changed`), so two ticks at once, or two
+    builds, can neither move the cursor back nor complete a pass twice. Only
+    a page the database answers `compared` completes a pass or moves the
+    cursor, and only to the cursor it stored; `unknown_anchor` fails the
+    account (`comparison_unfinished unknown_anchor`), for the next tick;
+    any other answer throws as a refusal. Every call of the step is inside
+    the tick's budget: an account's provider is read only with time for the
+    read, reconcile and one whole page (a list and its comparison), a page
+    is begun only with time for both, a list that returns with less than
+    the comparison's bound left is not compared, and reconcile and each
+    comparison are bounded (five seconds, the call aborted at its bound);
+    one that passes its bound is counted `unfinished` and ends the tick
+    (decision 69). A pass the budget leaves unfinished is deferred, not
     counted done. Across the schedule an `unknown_anchor` answer is a
     failure, never work done.
 69. **Every database call of the money schedule is bounded (the review of
@@ -597,9 +602,12 @@ source_site)` admits a website ask only on an active Site's website name
     bounds of all its calls: a sweep or posting row its one command; an
     event its claim, its apply and its failure record, and an account event
     its account read as well; an operation its claim, its send and its
-    report. A call past its bound is counted `unfinished`, neither work
-    done nor a refusal, and ends the tick; the database may still commit
-    it. Why stopping the wait is safe, call by call:
+    report; an account its provider read, reconcile and, when it will
+    compare, one whole page. A call past its bound is counted `unfinished`,
+    neither work done nor a refusal, with the error `deadline_passed` and
+    the call's name, and ends the tick; the database may still commit it.
+    The send of a cancel an apply queued is counted on the event's row in
+    the same way. Why stopping the wait is safe, call by call:
     - `purge_intake_attempts` deletes expired rows only, and the next tick's
       purge removes what this one did not; its passed bound ends the tick
       before the due read.
@@ -618,14 +626,21 @@ source_site)` admits a website ask only on an active Site's website name
     - `claim_provider_event` holds a 120-second lease with an attempt
       number: a claim whose answer was lost stays claimed until its lease
       ends, and the event is then due again.
-    - `apply_payment_outcome`, `defer_payment_event` and
-      `apply_account_event` lock the event row, refuse a stale attempt or a
-      lost lease, and replay an attempt already processed: a late commit
-      leaves the event processed, which the next claim answers as final,
-      and one that never commits lets the claim lapse at its lease's end.
-      No failure is recorded for an attempt whose outcome is not known. A
-      cancel the apply queued and the tick did not send is an ordinary
-      queued operation, sent by the worker later.
+    - `apply_payment_outcome` and `apply_account_event` lock the event row,
+      refuse a stale attempt or a lost lease (`55000`), and replay an
+      attempt already processed: a late commit leaves the event processed,
+      which the next claim answers as final, and one that never commits
+      lets the claim lapse at its lease's end. No failure is recorded for an
+      attempt whose outcome is not known. A cancel the apply queued and the
+      tick did not send is an ordinary queued operation, sent by the worker
+      later.
+    - `defer_payment_event` locks the event row and takes only the attempt
+      that holds a live claim; it replays nothing. A late commit leaves the
+      event `deferred`, which `money_due_work` no longer lists, so nothing
+      repeats it; one that never commits lets the claim lapse, and the
+      event is claimed again with the next attempt. A repeat of an attempt
+      that did commit raises `55000 event_not_claimed`, which the schedule
+      counts as a failure and records no failure for.
     - `record_provider_event_failure`: one that is lost leaves the event to
       be claimed again when its lease ends, rather than after the retry
       delay.
@@ -634,14 +649,17 @@ source_site)` admits a website ask only on an active Site's website name
     - `reconcile_payment_account` stamps the account and opens at most one
       drift task, reusing an open one.
     - `compare_provider_payments`: a late commit moves the stored cursor,
-      so the next tick resumes from it, and each case is opened once.
+      so the next tick resumes from it, and a page from the cursor it moved
+      away from is refused; each case is opened once.
       No call of the schedule was found unsafe to stop waiting for. The
       intake route's inline send (`sendOneOperation`) is not the schedule's
-      tick and keeps its own 25-second budget. An account whose binding is no
-      longer live (`no_binding`) is still compared, by decision, not as
-      something left over: an account that still answers the provider is
-      where an unexpected payment arrives; the comparison stops when the
-      provider says access is lost.
+      tick and keeps its own 25-second budget. The schedule never compares
+      an account whose binding has ended: `money_due_work` lists an account
+      only while its binding is `pending`, `active` or `restricted`.
+      `no_binding` is the answer of the one tick in which a binding ended
+      between the list and reconcile, and that tick's comparison still
+      runs. Whether an ended binding stays listed for a time is a question
+      for the next payments piece.
 
 ## Pins moved (D-18), each with the reason in the edited title
 

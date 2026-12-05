@@ -3217,8 +3217,8 @@ describe("AL-2681 every database call of the money schedule is bounded (PR 2901 
   });
 });
 
-describe("AL-2681 an account whose binding is no longer live is still compared (PR 2901 review, as ruled)", () => {
-  it("reconcile answers no_binding: the account's payments are still listed and compared, since an account that still answers the provider is where an unexpected payment arrives", async () => {
+describe("AL-2681 the one tick in which a binding ends under the comparison (PR 2901 review)", () => {
+  it("money_due_work listed the account while its binding was live, and the binding ended before reconcile: reconcile answers no_binding and that tick still lists and compares the account's payments", async () => {
     const { rpc, calls } = fakeRpc(
       [
         {
