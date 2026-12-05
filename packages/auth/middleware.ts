@@ -466,13 +466,11 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
         .getAll()
         .some(({ name }) => isSessionCookieName(gatePolicy, name));
     const isEve = pathname.startsWith("/eve/");
+    const activity =
+      nameTenantId === undefined && isActivitySignal(request, addressPathname);
     const bearer = isApi || isStudioApi || isEve ? userBearer(request) : null;
     if (bearer) {
-      const state = await readBearerStaffSession(
-        bearer,
-        null,
-        isActivitySignal(request, pathname),
-      );
+      const state = await readBearerStaffSession(bearer, null, activity);
       if (state.state !== "active" && state.state !== "unrestricted") {
         const status = state.state === "unavailable" ? 503 : 401;
         return NextResponse.json(
@@ -622,7 +620,7 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
       const refusal = await staffSessionRefusal(request, supabase, {
         api: Boolean(isApi || isWebStudioPath(pathname) || isEve),
         policy,
-        touch: isActivitySignal(request, pathname),
+        touch: activity,
         endSession: () => supabase.auth.signOut({ scope: "local" }),
         onActive: ({ deadlines }) => {
           if (deadlines) limited.deadlines = JSON.stringify(deadlines);
