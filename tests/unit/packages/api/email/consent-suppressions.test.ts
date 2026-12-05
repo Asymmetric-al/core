@@ -1,6 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { evaluateEmailConsentRecord } from "../../../../../packages/api/src/email/consent";
+
+import { strictTableClient } from "../../../../../packages/api/tests/fixtures/strict-table-client";
 
 type Suppression = {
   tenant_id?: string;
@@ -10,74 +12,50 @@ type Suppression = {
 
 const TENANT = "1f1e2d3c-4b5a-4968-8776-655443322110";
 
-function keyOf(raw: string): string | null {
-  const key = raw.normalize("NFKC").toLowerCase().trim();
-  return key === "" ? null : key;
-}
-
 function suppressionsTable(
   rows: Suppression[],
-  error: unknown = null,
-  keyError: unknown = null,
+  options: {
+    key?: string;
+    readError?: { message: string };
+    keyError?: { message: string };
+  } = {},
 ) {
-  const calls: unknown[][] = [];
-  const client = {
-    rpc: async (name: string, args: { raw: string }) => {
-      calls.push(["rpc", name, args.raw]);
-      return name === "mail_suppression_key" && !keyError
-        ? {
-            data: keyOf(args.raw.match(/<([^<>]*)>\s*$/)?.[1] ?? args.raw),
-            error: null,
-          }
-        : { data: null, error: keyError ?? { message: `unexpected ${name}` } };
+  const key = options.key ?? "ada@example.test";
+  const store = strictTableClient(
+    {
+      email_suppressions: [
+        ...rows.map((row, i) => ({ id: String(i), tenant_id: TENANT, ...row })),
+        {
+          id: "elsewhere",
+          tenant_id: "another-organization",
+          email: key,
+          suppression_type: "manual",
+        },
+      ],
     },
+    {
+      failures: options.readError
+        ? { email_suppressions: options.readError }
+        : {},
+    },
+  );
+  const rpc = vi.fn(async (name: string, _args: { raw: string }) => {
+    expect(name).toBe("mail_suppression_key");
+    return {
+      data: options.keyError ? null : key,
+      error: options.keyError ?? null,
+    };
+  });
+  const filters: [string, unknown][][] = [];
+  const client = {
+    rpc,
     from(table: string) {
-      calls.push(["from", table]);
-      const filters: Record<string, unknown> = {};
-      let limit = Number.POSITIVE_INFINITY;
-      const chain: Record<string, unknown> = {
-        select: (columns: string) => {
-          calls.push(["select", columns]);
-          return chain;
-        },
-        eq: (column: string, value: unknown) => {
-          calls.push(["eq", column, value]);
-          filters[column] = value;
-          return chain;
-        },
-        ilike: (column: string, value: string) => {
-          calls.push(["ilike", column, value]);
-          return chain;
-        },
-        limit: (count: number) => {
-          calls.push(["limit", count]);
-          limit = count;
-          return chain;
-        },
-        then: (
-          resolve: (value: unknown) => unknown,
-          reject?: (reason: unknown) => unknown,
-        ) =>
-          Promise.resolve(
-            error
-              ? { data: null, error }
-              : {
-                  data: rows
-                    .filter(
-                      (row) =>
-                        (row.tenant_id ?? TENANT) === filters.tenant_id &&
-                        row.email === filters.email,
-                    )
-                    .slice(0, limit)
-                    .map((row, index) => ({ id: `s-${index}`, ...row })),
-                  error: null,
-                },
-          ).then(resolve, reject),
-      };
-      return chain;
+      const query = store.from(table);
+      filters.push(vi.spyOn(query, "eq").mock.calls);
+      return query;
     },
   };
-  return { client, calls };
+  return { client, store, filters };
 }
 
 const consentOf = (
@@ -93,9 +71,7 @@ const consentOf = (
   });
 
 const askedFor = (table: ReturnType<typeof suppressionsTable>) =>
-  table.calls.filter(
-    ([method, column]) => method === "eq" && column === "email",
-  );
+  table.filters.flat().filter(([column]) => column === "email");
 
 describe("AL-2681 P3b-2b fix 3: the suppression read asks for exactly the key every writer stores, the normal form of the bare address, whatever characters it holds", () => {
   it.each([
@@ -105,9 +81,10 @@ describe("AL-2681 P3b-2b fix 3: the suppression read asks for exactly the key ev
   ])(
     "matches %s only by its own key and never as a pattern",
     async (address, lookAlike) => {
-      const same = suppressionsTable([
-        { email: address, suppression_type: "bounce" },
-      ]);
+      const same = suppressionsTable(
+        [{ email: address, suppression_type: "bounce" }],
+        { key: address },
+      );
       expect(await consentOf(same, ` ${address.toUpperCase()} `)).toMatchObject(
         {
           allowed: false,
@@ -115,15 +92,16 @@ describe("AL-2681 P3b-2b fix 3: the suppression read asks for exactly the key ev
           suppression_type: "bounce",
         },
       );
-      expect(askedFor(same)).toEqual([["eq", "email", address]]);
-      const other = suppressionsTable([
-        { email: lookAlike, suppression_type: "bounce" },
-      ]);
+      expect(askedFor(same)).toEqual([["email", address]]);
+      const other = suppressionsTable(
+        [{ email: lookAlike, suppression_type: "bounce" }],
+        { key: address },
+      );
       expect(await consentOf(other, address)).toMatchObject({
         allowed: true,
         suppressions: [],
       });
-      expect(other.calls.some(([method]) => method === "ilike")).toBe(false);
+      expect(askedFor(other)).toEqual([["email", address]]);
     },
   );
 
@@ -139,7 +117,10 @@ describe("AL-2681 P3b-2b fix 3: the suppression read asks for exactly the key ev
       allowed: false,
       suppression_type: "spam",
     });
-    expect(askedFor(table)).toEqual([["eq", "email", "ada@example.test"]]);
+    expect(askedFor(table)).toEqual([["email", "ada@example.test"]]);
+    expect(table.client.rpc).toHaveBeenCalledWith("mail_suppression_key", {
+      raw: spelling,
+    });
   });
 
   it("refuses by throwing, never by missing one, when more rows carry the key than it reads", async () => {
@@ -165,18 +146,17 @@ describe("AL-2681 P3b-2b fix 3: the suppression read asks for exactly the key ev
     expect(await consentOf(elsewhere, "ada@example.test")).toMatchObject({
       allowed: true,
     });
-    expect(elsewhere.calls).toEqual(
-      expect.arrayContaining([
-        ["from", "email_suppressions"],
-        ["eq", "tenant_id", TENANT],
-      ]),
-    );
+    expect(elsewhere.store.calls).toEqual(["from:email_suppressions"]);
+    expect(elsewhere.filters.flat()).toContainEqual(["tenant_id", TENANT]);
     await expect(
-      consentOf(suppressionsTable([], { message: "down" }), "ada@example.test"),
+      consentOf(
+        suppressionsTable([], { readError: { message: "down" } }),
+        "ada@example.test",
+      ),
     ).rejects.toThrow("Failed to load email suppression");
     await expect(
       consentOf(
-        suppressionsTable([], null, { message: "key down" }),
+        suppressionsTable([], { keyError: { message: "key down" } }),
         "ada@example.test",
       ),
     ).rejects.toThrow("Failed to load email suppression");
@@ -193,20 +173,14 @@ describe("AL-2681 P3b-2a fix 4: a suppression read that answers no list refuses"
       error: null,
     }),
     from(table: string) {
-      const result =
-        table === "email_suppressions"
-          ? { data, error: null }
-          : { data: [], error: null };
-      const chain: Record<string, unknown> = {
-        then: (
-          resolve: (value: unknown) => unknown,
-          reject?: (reason: unknown) => unknown,
-        ) => Promise.resolve(result).then(resolve, reject),
-        maybeSingle: async () => ({ data: null, error: null }),
-      };
-      for (const method of ["select", "eq", "ilike", "in", "limit"])
-        chain[method] = () => chain;
-      return chain;
+      const query = strictTableClient({
+        donors: [],
+        email_suppressions: [],
+      }).from(table);
+      if (table === "donors")
+        return Object.assign(query, { ilike: () => query });
+      const malformed = Promise.resolve({ data, error: null });
+      return Object.assign(query, { then: malformed.then.bind(malformed) });
     },
   });
 
