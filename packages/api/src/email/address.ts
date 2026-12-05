@@ -30,3 +30,20 @@ export function extractEmailAddress(value: unknown): string | null {
 
   return `${localPart}@${domainPart}`;
 }
+
+const NOT_IN_MAILBOX = /[\s\p{Cc}<>()[\]\\,;:"]/u;
+
+export function isBareMailbox(value: string): boolean {
+  if (NOT_IN_MAILBOX.test(value)) return false;
+  const parts = value.split("@");
+  if (parts.length !== 2) return false;
+  const [local, domain] = parts;
+  if (!local || !domain) return false;
+  const labels = domain.split(".");
+  return labels.length > 1 && labels.every((label) => label.length > 0);
+}
+
+export function typedMailbox(raw: string): string | null {
+  const mailbox = raw.trim().toLowerCase();
+  return isBareMailbox(mailbox) ? mailbox : null;
+}
