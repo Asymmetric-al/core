@@ -192,13 +192,13 @@ notices is a gap. Answer each in this order:
    skeletons the gate writes, with the law it sits under, a reason a reviewer
    can check, a reference and one class:
 
-| Class                 | Meaning                                                                                  |
-| --------------------- | ---------------------------------------------------------------------------------------- |
-| `allowed-alternative` | The accepted text permits both behaviors. Cite the clause.                               |
-| `tool-limitation`     | A case the tool documents as its own, such as a guard the types make constant.           |
-| `outside-limits`      | Only inputs outside the law's stated limits expose it. Name them.                        |
-| `owner-question`      | Closing it needs a rule no accepted text states. Cite the issue that asks.               |
-| `redundant-code`      | Another check on the same path already decides it. Cite the issue that removes the code. |
+| Class                 | Meaning                                                                                                                                                                                                |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `allowed-alternative` | The accepted text permits both behaviors, and nothing outside the owned code reads the difference. Cite the clause.                                                                                    |
+| `tool-limitation`     | A case the tool documents as its own, such as a guard the types make constant.                                                                                                                         |
+| `outside-limits`      | Only inputs outside the law's stated limits expose it, or a reader outside the owned code depends on a value the law leaves open. Name the inputs or the reader, and the test that holds the behavior. |
+| `owner-question`      | Closing it needs a rule no accepted text states. Cite the issue that asks.                                                                                                                             |
+| `redundant-code`      | Another check on the same path already decides it. Cite the issue that removes the code.                                                                                                               |
 
 There is no class for "equivalent" or "not worth it". A listed gap is an open
 gap that is reported. An entry whose change or outcome differs from what the
