@@ -67,6 +67,19 @@ const governance: EveGovernanceSnapshot = {
   updatedAt: NOW,
 };
 
+function storedRecord(tenantId: string) {
+  return {
+    select: () => ({
+      eq: () => ({
+        maybeSingle: async () => ({
+          data: { tenant_id: tenantId },
+          error: null,
+        }),
+      }),
+    }),
+  };
+}
+
 describe("Eve operator notifications", () => {
   afterEach(() => {
     vi.unstubAllEnvs();
@@ -258,6 +271,7 @@ describe("Eve operator notifications", () => {
     const supabaseAdmin = {
       from: vi.fn((table: string) => {
         if (table === "eve_audit_events") return { insert: insertAudit };
+        if (table === "eve_notification_records") return storedRecord(other);
         throw new Error(`Unexpected table: ${table}`);
       }),
       rpc,
@@ -346,6 +360,8 @@ describe("Eve operator notifications", () => {
     const supabaseAdmin = {
       from: vi.fn((table: string) => {
         if (table === "eve_audit_events") return { insert: insertAudit };
+        if (table === "eve_notification_records")
+          return storedRecord(TENANT_ID);
         throw new Error(`Unexpected table: ${table}`);
       }),
       rpc: completeAttempt,
@@ -479,6 +495,8 @@ describe("Eve operator notifications", () => {
         supabaseAdmin: {
           from: vi.fn((table: string) => {
             if (table === "eve_audit_events") return { insert: insertAudit };
+            if (table === "eve_notification_records")
+              return storedRecord(tenantId);
             throw new Error(`Unexpected table: ${table}`);
           }),
           rpc,

@@ -561,6 +561,22 @@ export async function claimDueEveNotificationRecords(input: {
   return run;
 }
 
+async function requireStoredOrganization(
+  supabaseAdmin: AdminSupabaseClient,
+  record: EveNotificationRecord,
+) {
+  const { data, error } = await supabaseAdmin
+    .from("eve_notification_records")
+    .select("tenant_id")
+    .eq("id", record.id)
+    .maybeSingle();
+  if (error) throw new Error(error.message);
+  if (data && data.tenant_id !== record.tenantId)
+    throw new Error(
+      "Notification report names another organization than its record.",
+    );
+}
+
 function requireReportEcho(data: unknown, record: EveNotificationRecord) {
   const answer = reportAnswerSchema.parse(data);
   if ("outcome" in answer) throw new Error("stale_eve_notification_lease");
@@ -674,6 +690,7 @@ export async function completeEveNotificationAttempt(input: {
 }): Promise<void> {
   if (!input.record.leaseToken)
     throw new Error("Notification lease is missing.");
+  await requireStoredOrganization(input.supabaseAdmin, input.record);
   const { data, error } = await input.supabaseAdmin.rpc(
     "complete_eve_notification_attempt",
     {
@@ -698,6 +715,7 @@ export async function deferEveNotificationAttempt(input: {
 }): Promise<void> {
   if (!input.record.leaseToken)
     throw new Error("Notification lease is missing.");
+  await requireStoredOrganization(input.supabaseAdmin, input.record);
   const { data, error } = await input.supabaseAdmin.rpc(
     "defer_eve_notification_attempt",
     {
