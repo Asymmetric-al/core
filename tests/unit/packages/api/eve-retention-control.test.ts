@@ -301,7 +301,38 @@ describe("Eve retention controls", () => {
         data: { auditRecords: 2, runSummaries: 1 },
         error: null,
       })
-      .mockResolvedValueOnce({ data: 3, error: null })
+      .mockResolvedValueOnce({
+        data: [
+          { id: "n1", tenant_id: auth.tenantId },
+          { id: "n2", tenant_id: auth.tenantId },
+          { id: "n3", tenant_id: auth.tenantId },
+        ],
+        error: null,
+      })
+      .mockResolvedValueOnce({
+        data: {
+          tenant_id: auth.tenantId,
+          notification_id: "n1",
+          expired: true,
+        },
+        error: null,
+      })
+      .mockResolvedValueOnce({
+        data: {
+          tenant_id: auth.tenantId,
+          notification_id: "n2",
+          expired: true,
+        },
+        error: null,
+      })
+      .mockResolvedValueOnce({
+        data: {
+          tenant_id: auth.tenantId,
+          notification_id: "n3",
+          expired: true,
+        },
+        error: null,
+      })
       .mockResolvedValueOnce({ data: 4, error: null });
     const remove = vi
       .fn()
@@ -324,8 +355,17 @@ describe("Eve retention controls", () => {
     ).resolves.toMatchObject({
       claimedArtifacts: 2,
       expiredArtifacts: 1,
-      notificationRecords: 3,
+      notificationRecords: { listed: 3, expired: 3, remaining: 0 },
       launchManifests: 4,
+    });
+    expect(rpc).toHaveBeenNthCalledWith(7, "expired_eve_notification_records", {
+      p_limit: 100,
+    });
+    expect(rpc).toHaveBeenNthCalledWith(8, "expire_eve_notification_record", {
+      p_notification_id: "n1",
+    });
+    expect(rpc).toHaveBeenNthCalledWith(11, "expire_eve_launch_manifests", {
+      p_limit: 100,
     });
     expect(rpc).toHaveBeenNthCalledWith(
       5,

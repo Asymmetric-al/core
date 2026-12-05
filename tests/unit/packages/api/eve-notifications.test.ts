@@ -231,7 +231,12 @@ describe("Eve operator notifications", () => {
       "https://discord.com/api/webhooks/123/notification-test",
     );
     const insertAudit = vi.fn().mockResolvedValue({ error: null });
-    const completeAttempt = vi.fn().mockResolvedValue({ error: null });
+    const completeAttempt = vi.fn(
+      async (_name: string, args: Record<string, unknown>) => ({
+        data: { tenant_id: TENANT_ID, notification_id: args.p_notification_id },
+        error: null,
+      }),
+    );
     const supabaseAdmin = {
       from: vi.fn((table: string) => {
         if (table === "eve_audit_events") return { insert: insertAudit };
@@ -661,7 +666,13 @@ describe("Eve operator notifications by email wait out the mail claim's window",
           };
         if (name.endsWith("_eve_notification_attempt")) {
           attempts.push([name, args]);
-          return { data: null, error: null };
+          return {
+            data: {
+              tenant_id: TENANT_ID,
+              notification_id: args.p_notification_id,
+            },
+            error: null,
+          };
         }
         return (
           (await mailRpc(world, name, args)) ?? {
@@ -800,7 +811,6 @@ describe("Eve operator notifications by email wait out the mail claim's window",
     ]);
     const deferred = run.attempts[1]![1];
     expect(deferred).toEqual({
-      p_tenant_id: TENANT_ID,
       p_notification_id: later,
       p_lease_token: lease,
       p_next_attempt_at: expect.any(String),

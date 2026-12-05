@@ -454,7 +454,6 @@ describe.skipIf(!ADMIN_URL)(
             ).rows[0];
           const defer = (token: string) =>
             serviceClient(ADMIN_URL).rpc("defer_eve_notification_attempt", {
-              p_tenant_id: s.tenant,
               p_notification_id: id,
               p_lease_token: token,
               p_next_attempt_at: due,

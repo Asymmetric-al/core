@@ -1,0 +1,293 @@
+import { describe, expect, it, vi } from "vitest";
+
+import {
+  claimDueEveNotificationRecords,
+  claimEveNotificationRecord,
+  completeEveNotificationAttempt,
+  deferEveNotificationAttempt,
+  expireEveNotificationRecords,
+} from "../../../../packages/api/src/eve/notifications/store";
+
+import type { EveNotificationRecord } from "../../../../packages/api/src/eve/notifications/types";
+import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
+
+const T1 = "11111111-1111-4111-8111-111111111111";
+const T2 = "22222222-2222-4222-8222-222222222222";
+const R1 = "33333333-3333-4333-8333-333333333333";
+const R2 = "44444444-4444-4444-8444-444444444444";
+const R3 = "55555555-5555-4555-8555-555555555555";
+const LEASE = "66666666-6666-4666-8666-666666666666";
+const AT = "2026-07-18T09:30:00.000Z";
+
+function row(id: string, tenant: string) {
+  return {
+    id,
+    tenant_id: tenant,
+    channel: "discord",
+    destination_class: "discord:ops-primary",
+    recipient_profile_id: null,
+    safe_envelope: {
+      version: "eve-notification-v1",
+      eventId: id,
+      eventType: "ci_failure",
+      severity: "high",
+      sourceKind: "engineering_monitor",
+      sourceId: "monitor:ci_failure",
+      targetId: "workflow:42",
+      occurredAt: AT,
+      decisionSummary: "The current CI revision failed deterministic checks.",
+      allowedDetails: {},
+      policyVersion: 7,
+      redactionVersion: "eve-notification-redaction-v1",
+      expiresAt: AT,
+    },
+    dedupe_key: "a".repeat(64),
+    idempotency_key: `eve-notification/${id}`,
+    status: "sending",
+    attempt_count: 0,
+    next_attempt_at: AT,
+    delivery_expires_at: AT,
+    provider_message_id: null,
+    provider_response_class: null,
+    last_error_code: null,
+    lease_token: LEASE,
+  };
+}
+
+function client(
+  answers: Record<string, (args: Record<string, unknown>) => unknown>,
+) {
+  const rpc = vi.fn(async (name: string, args: Record<string, unknown>) => {
+    const answer = answers[name];
+    if (!answer)
+      return { data: null, error: { message: `unexpected ${name}` } };
+    return { data: answer(args), error: null };
+  });
+  return { rpc, supabaseAdmin: { rpc } as unknown as AdminSupabaseClient };
+}
+
+function leased(tenant = T1): EveNotificationRecord {
+  return {
+    id: R1,
+    tenantId: tenant,
+    channel: "discord",
+    destinationClass: "discord:ops-primary",
+    envelope: row(R1, tenant)
+      .safe_envelope as EveNotificationRecord["envelope"],
+    dedupeKey: "a".repeat(64),
+    idempotencyKey: `eve-notification/${R1}`,
+    status: "sending",
+    attemptCount: 0,
+    nextAttemptAt: AT,
+    deliveryExpiresAt: AT,
+    leaseToken: LEASE,
+  };
+}
+
+const noTenantArgument = (calls: unknown[][]) =>
+  calls.every(
+    ([, args]) =>
+      !Object.keys((args ?? {}) as object).some((key) =>
+        key.includes("tenant"),
+      ),
+  );
+
+describe("the operator-notification lane's store calls (AL-2681)", () => {
+  it("lists due anchors across organizations and claims each through its anchor, sending no organization", async () => {
+    const { rpc, supabaseAdmin } = client({
+      due_eve_notification_records: () => [
+        { id: R1, tenant_id: T1 },
+        { id: R2, tenant_id: T2 },
+        { id: R3, tenant_id: T1 },
+      ],
+      claim_eve_notification_record: (args) =>
+        args.p_notification_id === R1
+          ? {
+              tenant_id: T1,
+              notification_id: R1,
+              claimed: true,
+              record: row(R1, T1),
+            }
+          : args.p_notification_id === R2
+            ? { tenant_id: T2, notification_id: R2, claimed: false }
+            : { outcome: "unknown_anchor", notification_id: R3 },
+    });
+
+    const records = await claimDueEveNotificationRecords({
+      limit: 50,
+      supabaseAdmin,
+    });
+
+    expect(records.map((r) => [r.id, r.tenantId, r.leaseToken])).toEqual([
+      [R1, T1, LEASE],
+    ]);
+    expect(rpc.mock.calls).toEqual([
+      ["due_eve_notification_records", { p_limit: 50 }],
+      [
+        "claim_eve_notification_record",
+        { p_notification_id: R1, p_lease_seconds: 120 },
+      ],
+      [
+        "claim_eve_notification_record",
+        { p_notification_id: R2, p_lease_seconds: 120 },
+      ],
+      [
+        "claim_eve_notification_record",
+        { p_notification_id: R3, p_lease_seconds: 120 },
+      ],
+    ]);
+  });
+
+  it("refuses a claim whose echo names another organization than the record it returns", async () => {
+    const { supabaseAdmin } = client({
+      claim_eve_notification_record: () => ({
+        tenant_id: T2,
+        notification_id: R1,
+        claimed: true,
+        record: row(R1, T1),
+      }),
+    });
+
+    await expect(
+      claimEveNotificationRecord({ notificationId: R1, supabaseAdmin }),
+    ).rejects.toThrow("organization");
+  });
+
+  it("completes and defers through the record alone, and refuses an echo of another organization or a record that is gone", async () => {
+    const { rpc, supabaseAdmin } = client({
+      complete_eve_notification_attempt: () => ({
+        tenant_id: T1,
+        notification_id: R1,
+      }),
+      defer_eve_notification_attempt: () => ({
+        tenant_id: T1,
+        notification_id: R1,
+      }),
+    });
+
+    await completeEveNotificationAttempt({
+      providerResponseClass: "accepted",
+      record: leased(),
+      status: "delivered",
+      supabaseAdmin,
+    });
+    await deferEveNotificationAttempt({
+      nextAttemptAt: AT,
+      providerResponseClass: "rate_limited",
+      record: leased(),
+      supabaseAdmin,
+    });
+    expect(rpc.mock.calls).toEqual([
+      [
+        "complete_eve_notification_attempt",
+        {
+          p_notification_id: R1,
+          p_lease_token: LEASE,
+          p_status: "delivered",
+          p_provider_message_id: null,
+          p_provider_response_class: "accepted",
+          p_error_code: null,
+          p_next_attempt_at: null,
+        },
+      ],
+      [
+        "defer_eve_notification_attempt",
+        {
+          p_notification_id: R1,
+          p_lease_token: LEASE,
+          p_next_attempt_at: AT,
+          p_provider_response_class: "rate_limited",
+        },
+      ],
+    ]);
+
+    await expect(
+      completeEveNotificationAttempt({
+        providerResponseClass: "accepted",
+        record: leased(T2),
+        status: "delivered",
+        supabaseAdmin,
+      }),
+    ).rejects.toThrow("organization");
+
+    const gone = client({
+      complete_eve_notification_attempt: () => ({
+        outcome: "unknown_anchor",
+        notification_id: R1,
+      }),
+      defer_eve_notification_attempt: () => ({
+        outcome: "unknown_anchor",
+        notification_id: R1,
+      }),
+    });
+    await expect(
+      completeEveNotificationAttempt({
+        providerResponseClass: "accepted",
+        record: leased(),
+        status: "delivered",
+        supabaseAdmin: gone.supabaseAdmin,
+      }),
+    ).rejects.toThrow("stale_eve_notification_lease");
+    await expect(
+      deferEveNotificationAttempt({
+        nextAttemptAt: AT,
+        providerResponseClass: "rate_limited",
+        record: leased(),
+        supabaseAdmin: gone.supabaseAdmin,
+      }),
+    ).rejects.toThrow("stale_eve_notification_lease");
+  });
+
+  it("expires one listed record per call and reports listed, expired and remaining", async () => {
+    const { rpc, supabaseAdmin } = client({
+      expired_eve_notification_records: () => [
+        { id: R1, tenant_id: T1 },
+        { id: R2, tenant_id: T2 },
+        { id: R3, tenant_id: T1 },
+      ],
+      expire_eve_notification_record: (args) =>
+        args.p_notification_id === R1
+          ? { tenant_id: T1, notification_id: R1, expired: true }
+          : args.p_notification_id === R2
+            ? { tenant_id: T2, notification_id: R2, expired: false }
+            : { outcome: "unknown_anchor", notification_id: R3 },
+    });
+
+    await expect(
+      expireEveNotificationRecords({ limit: 100, supabaseAdmin }),
+    ).resolves.toEqual({ listed: 3, expired: 1, remaining: 0 });
+    expect(rpc.mock.calls).toEqual([
+      ["expired_eve_notification_records", { p_limit: 100 }],
+      ["expire_eve_notification_record", { p_notification_id: R1 }],
+      ["expire_eve_notification_record", { p_notification_id: R2 }],
+      ["expire_eve_notification_record", { p_notification_id: R3 }],
+    ]);
+    expect(noTenantArgument(rpc.mock.calls)).toBe(true);
+  });
+
+  it("stops the retention run at its time budget and counts what it did not reach as remaining", async () => {
+    const { rpc, supabaseAdmin } = client({
+      expired_eve_notification_records: () => [
+        { id: R1, tenant_id: T1 },
+        { id: R2, tenant_id: T2 },
+        { id: R3, tenant_id: T1 },
+      ],
+      expire_eve_notification_record: (args) => ({
+        tenant_id: T1,
+        notification_id: args.p_notification_id,
+        expired: true,
+      }),
+    });
+    const times = [0, 400, 1_000, 1_200];
+
+    await expect(
+      expireEveNotificationRecords({
+        limit: 100,
+        supabaseAdmin,
+        budgetMs: 1_000,
+        now: () => times.shift() ?? 9_999,
+      }),
+    ).resolves.toEqual({ listed: 3, expired: 1, remaining: 2 });
+    expect(rpc).toHaveBeenCalledTimes(2);
+  });
+});
