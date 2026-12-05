@@ -247,9 +247,11 @@ export async function verifyAndClaimAttempt(input: {
   }
 }
 
+export const DATABASE_RECORD_FLOOR_MS = 120_000;
+
 export const CHECK_DEADLINE_MS = 60_000;
 
-export const RECORD_DEADLINE_MS = 60_000;
+export const RECORD_DEADLINE_MS = DATABASE_RECORD_FLOOR_MS - CHECK_DEADLINE_MS;
 
 const DEADLINE_PASSED = Symbol("check deadline passed");
 
