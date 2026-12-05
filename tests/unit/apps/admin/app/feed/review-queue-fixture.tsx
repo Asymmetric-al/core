@@ -38,7 +38,8 @@ const WAITING = {
   ministry_assignment_id: WORKER,
   content_version: 2,
   worker_withheld: false,
-  author: { first_name: "Lee" },
+  created_at: "2026-11-10T12:00:00Z",
+  author: { first_name: "Lee", last_name: null, avatar_url: null },
 };
 const LIVE = {
   ...WAITING,
