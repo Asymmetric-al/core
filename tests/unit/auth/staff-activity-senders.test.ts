@@ -26,7 +26,7 @@ function sources(): string[] {
 }
 
 const namesActivityHeader = (text: string) =>
-  /STAFF_ACTIVITY_HEADER|x-asym-activity/.test(text);
+  /STAFF_ACTIVITY_HEADER|x-asym-activity/i.test(text);
 
 it.each([
   'headers: { "x-asym-activity": "1" }',
