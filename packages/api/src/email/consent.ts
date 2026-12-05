@@ -277,7 +277,9 @@ async function loadSuppressions(input: {
   }
 
   if (!Array.isArray(data)) {
-    return [];
+    throw new Error(
+      "Failed to load email suppression: the read answered no list.",
+    );
   }
 
   if (data.length > SUPPRESSION_CANDIDATES) {
