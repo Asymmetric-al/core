@@ -60,6 +60,28 @@ async function advance(ms: number) {
   });
 }
 
+function person(type: string, init: Record<string, unknown> = {}) {
+  const add = vi.mocked(window.addEventListener);
+  const remove = vi.mocked(window.removeEventListener);
+  const order = [
+    ...add.mock.calls.map(
+      (call, i) => [add.mock.invocationCallOrder[i]!, true, call] as const,
+    ),
+    ...remove.mock.calls.map(
+      (call, i) => [remove.mock.invocationCallOrder[i]!, false, call] as const,
+    ),
+  ].sort((a, b) => a[0] - b[0]);
+  const live = new Set<EventListener>();
+  for (const [, added, [name, listener, options]] of order) {
+    if (name !== type || typeof listener !== "function") continue;
+    if (!added) live.delete(listener);
+    else if (typeof options === "object" && options.capture && options.passive)
+      live.add(listener);
+  }
+  const event = { type, isTrusted: true, repeat: false, ...init };
+  for (const listener of live) listener(event as unknown as Event);
+}
+
 async function closed() {
   for (let frame = 0; frame < 30 && screen.queryByRole("alertdialog"); frame++)
     await act(async () => {
@@ -72,6 +94,8 @@ async function closed() {
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
   vi.setSystemTime(START);
+  vi.spyOn(window, "addEventListener");
+  vi.spyOn(window, "removeEventListener");
   window.localStorage.clear();
   h.ownApiFetch.mockReset().mockImplementation(async () => answer(at(60)));
   h.reloadDocument.mockReset();
@@ -80,6 +104,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
+  vi.restoreAllMocks();
 });
 
 describe("the staff idle limit on a page", () => {
@@ -221,6 +246,39 @@ describe("the staff idle limit on a page", () => {
     await advance(0);
     expect(h.signOutOnServer).toHaveBeenCalledTimes(1);
     expect(h.reloadDocument).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("a person's input", () => {
+  it("sends the activity signal for a person's own key press", async () => {
+    render(
+      <StaffIdleLimit
+        appName="Mission Control"
+        deadlines={{ idleEndsAt: at(60), endsAt: at(600), checkedAt: at(0) }}
+      />,
+    );
+    await advance(10 * MINUTE);
+    person("keydown", { key: "a" });
+    await advance(0);
+    expect(calls("POST")).toHaveLength(1);
+  });
+
+  it("a key held down counts once: its repeats send nothing however long it is held", async () => {
+    render(
+      <StaffIdleLimit
+        appName="Mission Control"
+        deadlines={{ idleEndsAt: at(60), endsAt: at(600), checkedAt: at(0) }}
+      />,
+    );
+    await advance(10 * MINUTE);
+    person("keydown", { key: "a" });
+    await advance(0);
+    for (let minute = 11; minute <= 50; minute++) {
+      await advance(MINUTE);
+      person("keydown", { key: "a", repeat: true });
+    }
+    await advance(0);
+    expect(calls("POST")).toHaveLength(1);
   });
 });
 
