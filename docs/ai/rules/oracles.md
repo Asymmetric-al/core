@@ -119,7 +119,13 @@ text, not from the implementation.
 ```
 
 - The workspace is the one that owns the code. `owns` entries are relative to
-  it: `src/money/index.ts#parseMoneyToMinorUnits`.
+  it and name a file that exists: `src/money/index.ts#parseMoneyToMinorUnits`.
+- `verify:oracles` reads the oracle file as text and runs nothing. Write
+  `id`, `owns` and the three `law` strings as literals, literals joined with
+  `+` or `[...].join()`, or top-level `const` strings. A `let` binding is not
+  read. A spread placed after any of them is refused, because it could replace
+  what was checked. A citation names its file by its plain repository path,
+  with no `./` or `..`.
 - The name ends in `.oracle.ts`, never `.test.ts`, so the unit suite cannot
   collect it with a random seed.
 - **No comments** in the oracle file (`core/no-comments`). The sentence, the
@@ -146,7 +152,11 @@ text, not from the implementation.
 | `bun run verify:oracles`           | Each law's quoted clause is still in its accepted source; companions and ledgers are well formed. Required in CI.     | That a law is true or that it means what the clause means. It runs no law.     |
 
 Other forms: `bun run verify:oracles -- --list` prints every law with its
-authority, owned code and limits; `bun run test:oracles <workspace> -- -t
+authority, owned code and limits; `bun run verify:oracles -- --changed-since
+<base>` also names each law whose cited file the change edits, or whose cited
+requirement an active change modifies, so that someone reads the law again
+(CI prints the same lines as notices on a pull request);
+`bun run test:oracles <workspace> -- -t
 '<pattern>'` passes arguments to Vitest; `bun run oracles:gaps <workspace> --
 --only <id>` reruns single changes and is not a gate result.
 
@@ -189,8 +199,9 @@ notices is a gap. Answer each in this order:
 
 There is no class for "equivalent" or "not worth it". A listed gap is an open
 gap that is reported. An entry whose change or outcome differs from what the
-run observed, or whose code is gone, fails the gate until someone looks. A
-crash, a timeout and a change that never ran are not kills.
+run observed, whose code is gone, or whose file no oracle owns any more,
+fails the gate until someone looks. A crash, a timeout and a change that
+never ran are not kills.
 
 Neither is a change the tool stopped for doing too much work. The tool gives
 each changed copy a work budget (ten times the calls of the unchanged run,
