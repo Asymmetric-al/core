@@ -401,7 +401,7 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
-    it("a clicked recovery link: the event row keeps only its type, time, event id and message id, no hold keeps the link, and the older build's call and its direct insert and update keep none of it either", async () => {
+    it("a clicked recovery link: the event row keeps only its type, time, event id and message id, no hold keeps the link, the older build's call keeps none of it, and its direct insert and update are refused", async () => {
       const s = await side("Clicked");
       const r = await recovery(s);
       const clickedId = eventId();
@@ -468,7 +468,7 @@ describe.skipIf(!ADMIN_URL)(
           ip_address: "203.0.113.9",
           raw_event: { email_id: r.messageId, to: [s.email], url: r.link },
         });
-      expect(direct.error).toBeNull();
+      expect(direct.error).toMatchObject({ code: "42501" });
       const updated = await serviceClient(ADMIN_URL)
         .from("email_events")
         .update({
@@ -477,11 +477,11 @@ describe.skipIf(!ADMIN_URL)(
           raw_event: { url: r.link },
         })
         .eq("resend_message_id", r.messageId);
-      expect(updated.error).toBeNull();
+      expect(updated.error).toMatchObject({ code: "42501" });
 
       const rows = await eventRows(r.messageId);
       expect(rows.map((row) => row.resend_event_id).sort()).toEqual(
-        [clickedId, olderId, directId].sort(),
+        [clickedId, olderId].sort(),
       );
       for (const row of rows) {
         expect(row).toEqual({
@@ -713,7 +713,7 @@ describe.skipIf(!ADMIN_URL)(
       expect(await suppressionsOf(elsewhere.tenant)).toEqual([]);
     });
 
-    it("an older build's direct insert under an organization other than its message's record, or for a message no record carries, is not stored", async () => {
+    it("an older build's direct insert under an organization other than its message's record, or for a message no record carries, is refused and not stored", async () => {
       const owner = await side("Owner");
       const named = await side("NamedInsert");
       const sent = await receipt(owner);
@@ -729,34 +729,45 @@ describe.skipIf(!ADMIN_URL)(
       });
       expect(
         (await c.from("email_events").insert(row(sent.messageId))).error,
-      ).toBeNull();
+      ).toMatchObject({ code: "42501" });
       expect(
         (await c.from("email_events").insert(row(message()))).error,
-      ).toBeNull();
+      ).toMatchObject({ code: "42501" });
       expect(await eventsOf(named.tenant)).toBe(0);
       expect(await eventsOf(owner.tenant)).toBe(0);
     });
 
-    it("an older build's direct insert for a receipt's message keeps the bounce type and its text without the address or a link, and nothing else of the address", async () => {
+    it("an older build's direct insert for a receipt's message is refused, and the owner's insert keeps the bounce type and its text without the address or a link, and nothing else of the address", async () => {
       const s = await side("OlderInsert");
       const sent = await receipt(s);
-      const inserted = await serviceClient(ADMIN_URL)
-        .from("email_events")
-        .insert({
-          tenant_id: s.tenant,
-          resend_event_id: eventId(),
-          resend_message_id: sent.messageId,
-          event_type: "email.bounced",
-          recipient_email: s.email,
-          occurred_at: new Date().toISOString(),
-          bounce_type: "Permanent",
-          bounce_reason: `550 <${s.email}> see https://help.example.test/x`,
-          click_url: `https://help.example.test/?e=${s.email}`,
-          user_agent: "Fixture Agent",
-          ip_address: "203.0.113.9",
-          raw_event: { to: [s.email] },
-        });
-      expect(inserted.error).toBeNull();
+      const event = {
+        tenant_id: s.tenant,
+        resend_event_id: eventId(),
+        resend_message_id: sent.messageId,
+        event_type: "email.bounced",
+        recipient_email: s.email,
+        occurred_at: new Date().toISOString(),
+        bounce_type: "Permanent",
+        bounce_reason: `550 <${s.email}> see https://help.example.test/x`,
+        click_url: `https://help.example.test/?e=${s.email}`,
+        user_agent: "Fixture Agent",
+        ip_address: "203.0.113.9",
+        raw_event: { to: [s.email] },
+      };
+      expect(
+        (await serviceClient(ADMIN_URL).from("email_events").insert(event))
+          .error,
+      ).toMatchObject({ code: "42501" });
+      expect(await eventRows(sent.messageId)).toEqual([]);
+      await db.query(
+        `INSERT INTO public.email_events
+           (tenant_id, resend_event_id, resend_message_id, event_type, recipient_email,
+            occurred_at, bounce_type, bounce_reason, click_url, user_agent, ip_address, raw_event)
+         SELECT tenant_id, resend_event_id, resend_message_id, event_type, recipient_email,
+                occurred_at, bounce_type, bounce_reason, click_url, user_agent, ip_address, raw_event
+           FROM pg_catalog.jsonb_populate_record(NULL::public.email_events, $1::jsonb)`,
+        [JSON.stringify(event)],
+      );
       expect(await eventRows(sent.messageId)).toEqual([
         expect.objectContaining({
           bounce_type: "Permanent",
@@ -1670,9 +1681,6 @@ describe.skipIf(!ADMIN_URL)(
             .update({ event_type: "email.opened" })
             .eq("tenant_id", s.tenant)
         ).error,
-      ).toMatchObject({ code: "42501" });
-      expect(
-        (await c.from("email_events").delete().eq("tenant_id", s.tenant)).error,
       ).toMatchObject({ code: "42501" });
       expect(
         await asRole(

@@ -76,6 +76,8 @@ SET LOCAL lock_timeout = '5s';
 
 REVOKE ALL ON TABLE public.email_suppressions FROM service_role;
 GRANT SELECT ON TABLE public.email_suppressions TO service_role;
+REVOKE ALL ON TABLE public.email_events FROM service_role;
+GRANT SELECT ON TABLE public.email_events TO service_role;
 
 CREATE FUNCTION private.mail_addresses_scrub(p_limit INTEGER)
 RETURNS JSONB
