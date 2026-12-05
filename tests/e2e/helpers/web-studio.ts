@@ -6,6 +6,7 @@ import {
   signInAs,
   signsInThroughStub,
 } from "./tenant-address";
+import { PAYLOAD_DB_FAILURE_MARKERS } from "../lib/payload-db-failure";
 
 import type { FixturePerson } from "./tenant-address";
 import type { APIResponse, BrowserContext, Page } from "@playwright/test";
@@ -20,6 +21,12 @@ import type { APIResponse, BrowserContext, Page } from "@playwright/test";
 const STUB_URL = process.env.E2E_SUPABASE_STUB_URL ?? null;
 
 export const WEB_STUDIO_COOKIE = "asym_web_studio_tenant";
+
+export const NO_IDLE_CONNECTION = { connection: "close" };
+
+const STUB_CONTROL_LIMIT_MS = 15_000;
+const HYDRATION_LIMIT_MS = 90_000;
+const DATABASE_CONFIGURATION_CARD = "Web Studio can’t open right now";
 
 function stubAccessToken(userId: string, expiresAt: number) {
   return [
@@ -88,6 +95,7 @@ export async function stubControl(
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
+    signal: AbortSignal.timeout(STUB_CONTROL_LIMIT_MS),
   });
   if (!response.ok) throw new Error(`stub ${route}: ${response.status}`);
 }
@@ -138,8 +146,38 @@ export async function switchOrganization(
   await page.goto(
     `${baseURL}/web-studio/organization?next=${encodeURIComponent(next)}`,
   );
-  await chooseOrganization(page, tenantId);
-  await page.waitForURL((url) => url.pathname === next);
+  const hydrated = page.waitForResponse(
+    (response) => {
+      if (
+        new URL(response.url()).pathname !==
+        "/web-studio/api/principal-links/me"
+      ) {
+        return false;
+      }
+      const from = response.request().headers()["referer"];
+      return Boolean(from) && new URL(from!).pathname === next;
+    },
+    { timeout: HYDRATION_LIMIT_MS },
+  );
+  const unreachable = page
+    .getByRole("heading", { name: DATABASE_CONFIGURATION_CARD })
+    .or(
+      page.getByText(
+        new RegExp(PAYLOAD_DB_FAILURE_MARKERS.map(escape).join("|"), "i"),
+      ),
+    )
+    .first()
+    .waitFor({ timeout: HYDRATION_LIMIT_MS });
+  try {
+    await chooseOrganization(page, tenantId);
+    await page.waitForURL((url) => url.pathname === next);
+    await Promise.race([hydrated, unreachable]);
+    await page.waitForLoadState("load");
+    await page.waitForFunction(() => document.readyState === "complete");
+  } finally {
+    hydrated.catch(() => {});
+    unreachable.catch(() => {});
+  }
 }
 
 const EMPTY_RICH_TEXT = {
@@ -168,7 +206,7 @@ export async function siteOf(
   const body = (await json(
     await page.request.get(
       `${baseURL}/web-studio/api/site-presentations?limit=1&depth=0&sort=id`,
-      { headers, maxRetries: 1 },
+      { headers: { ...headers, ...NO_IDLE_CONNECTION }, maxRetries: 1 },
     ),
   )) as { docs: Array<{ id: string }> };
   const site = body.docs[0]?.id;
@@ -185,7 +223,10 @@ export async function createDraftPage(
 ) {
   const created = await json(
     await page.request.post(`${baseURL}/web-studio/api/pages?draft=true`, {
-      headers: await writeHeaders(page, baseURL),
+      headers: {
+        ...(await writeHeaders(page, baseURL)),
+        ...NO_IDLE_CONNECTION,
+      },
       data: {
         title,
         slug: title.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
@@ -207,6 +248,7 @@ export async function labelSeededMedia(
   const body = (await json(
     await page.request.get(
       `${baseURL}/web-studio/api/media?limit=1&depth=0&sort=createdAt`,
+      { headers: NO_IDLE_CONNECTION },
     ),
   )) as { docs: Array<{ id: string; alt: string }> };
   const record = body.docs[0];
@@ -214,7 +256,10 @@ export async function labelSeededMedia(
     throw new Error("The selected organization has no media record.");
   await json(
     await page.request.patch(`${baseURL}/web-studio/api/media/${record.id}`, {
-      headers: await writeHeaders(page, baseURL),
+      headers: {
+        ...(await writeHeaders(page, baseURL)),
+        ...NO_IDLE_CONNECTION,
+      },
       data: { alt },
     }),
   );
@@ -228,7 +273,7 @@ export async function restoreMediaAlt(
   alt: string,
 ) {
   return page.request.patch(`${baseURL}/web-studio/api/media/${id}`, {
-    headers: await writeHeaders(page, baseURL),
+    headers: { ...(await writeHeaders(page, baseURL)), ...NO_IDLE_CONNECTION },
     data: { alt },
   });
 }
@@ -243,6 +288,7 @@ export async function restTitles(
   const field = collection === "pages" ? "title" : "alt";
   const response = await page.request.get(
     `${baseURL}/web-studio/api/${collection}?draft=true&depth=0&limit=50&where[${field}][like]=${encodeURIComponent(stamp)}`,
+    { headers: NO_IDLE_CONNECTION },
   );
   const body = (await json(response)) as {
     docs: Array<Record<string, string>>;
@@ -258,7 +304,7 @@ export async function deleteDocument(
   { maxRetries = 0 }: { maxRetries?: number } = {},
 ) {
   return page.request.delete(`${baseURL}/web-studio/api/${collection}/${id}`, {
-    headers: await writeHeaders(page, baseURL),
+    headers: { ...(await writeHeaders(page, baseURL)), ...NO_IDLE_CONNECTION },
     maxRetries,
   });
 }
