@@ -7,6 +7,7 @@ import { verifyAndRecordLiveProofs } from "../../../../../packages/api/src/domai
 import {
   DomainWorkerCommandError,
   issueDomainCheckStart,
+  recordDomainCheck,
   type DomainWorkerRpcClient,
 } from "../../../../../packages/api/src/identity/domains";
 
@@ -113,6 +114,59 @@ describe("the start of a domain check is issued by the database (AL-2671 N5 part
       );
     },
   );
+
+  const RECORD = {
+    generation: 40,
+    observedAt: "2026-12-05T10:00:00.123456+00:00",
+    observedByKind: "human" as const,
+    observedBy: "00000000-0000-4000-9000-000000000001",
+    observedAssignmentId: null,
+    observations: [
+      { proofStep: "refusals" as const, passed: true, evidence: {} },
+    ],
+  };
+  const TENANT = "00000000-0000-4000-8000-0000000000a1";
+
+  it.each([
+    ["an empty object", {}],
+    ["recorded given as text", { recorded: "yes", tenant_id: TENANT }],
+    ["recorded true with no domain", { recorded: true, tenant_id: TENANT }],
+    [
+      "recorded true with a domain that is not an object",
+      { recorded: true, tenant_id: TENANT, domain: "ready" },
+    ],
+  ])(
+    "a record answer that cannot be read throws with no SQLSTATE, so the check answers unconfirmed: %s",
+    async (_label, data) => {
+      const { client } = clientAnswering({ data, error: null });
+      const thrown = await recordDomainCheck(RECORD, client).catch(
+        (error: unknown) => error,
+      );
+      expect(thrown).toBeInstanceOf(DomainWorkerCommandError);
+      expect((thrown as DomainWorkerCommandError).code).toBeNull();
+    },
+  );
+
+  it("a record answer that can be read is returned as the database gave it, recorded or not", async () => {
+    const recorded = {
+      recorded: true,
+      tenant_id: TENANT,
+      domain: { host: "hope-missions.org", state: "ready" },
+    };
+    await expect(
+      recordDomainCheck(
+        RECORD,
+        clientAnswering({ data: recorded, error: null }).client,
+      ),
+    ).resolves.toEqual(recorded);
+    const unknown = { recorded: false, code: "UNKNOWN_GENERATION" };
+    await expect(
+      recordDomainCheck(
+        RECORD,
+        clientAnswering({ data: unknown, error: null }).client,
+      ),
+    ).resolves.toEqual(unknown);
+  });
 
   it("a check whose start is an impossible day answers 503 CHECK_START_UNAVAILABLE and sends no request", async () => {
     const { rpc, client } = clientAnswering({
