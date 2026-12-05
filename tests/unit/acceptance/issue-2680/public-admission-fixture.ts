@@ -26,9 +26,17 @@ const digest = (value: string) =>
 const WORKER_STATES = {
   ok: { level: "standard", source: "manual", dnp: false },
   restricted: { level: "restricted", source: "manual", dnp: false },
+  highRisk: { level: "high_risk", source: "manual", dnp: false },
   dnp: { level: "standard", source: "manual", dnp: true },
   unreviewed: { level: "standard", source: "unreviewed_default", dnp: false },
 } as const;
+
+const OWN_FUND_WORKERS = [
+  "restricted",
+  "highRisk",
+  "dnp",
+  "unreviewed",
+] as const;
 
 export type AdmissionIds = ReturnType<typeof admissionIds>;
 
@@ -62,20 +70,30 @@ export function admissionIds() {
     workers: {
       ok: randomUUID(),
       restricted: randomUUID(),
+      highRisk: randomUUID(),
       dnp: randomUUID(),
       unreviewed: randomUUID(),
+      foreign: randomUUID(),
     },
     parties: {
       ok: randomUUID(),
       restricted: randomUUID(),
+      highRisk: randomUUID(),
       dnp: randomUUID(),
       unreviewed: randomUUID(),
+      foreign: randomUUID(),
     },
     funds: {
       open: randomUUID(),
       closed: randomUUID(),
       hidden: randomUUID(),
       worker: randomUUID(),
+      projectClosed: randomUUID(),
+      foreign: randomUUID(),
+      restrictedWorker: randomUUID(),
+      highRiskWorker: randomUUID(),
+      dnpWorker: randomUUID(),
+      unreviewedWorker: randomUUID(),
     },
   };
 }
@@ -257,11 +275,23 @@ export async function seedAdmission(
     );
   }
   await db.query(
+    `insert into public.parties (id, tenant_id, display_name, public_alias, security_level, security_level_source, do_not_publish)
+     values ($1, $2, 'Worker B', 'Worker B', 'standard', 'manual', false)`,
+    [id.parties.foreign, id.TB],
+  );
+  await db.query(
+    `insert into public.missionaries (id, tenant_id, party_id, profile_id, legal_entity_id)
+     values ($1, $2, $3, null, $2)`,
+    [id.workers.foreign, id.TB, id.parties.foreign],
+  );
+  await db.query(
     `insert into public.funds (id, tenant_id, legal_entity_id, name, is_active, fund_kind, public_visibility, missionary_id) values
        ($1, $5, $5, 'Open', true, 'organization', 'listed', null),
        ($2, $5, $5, 'Closed', false, 'organization', 'listed', null),
        ($3, $5, $5, 'Hidden', true, 'organization', 'hidden', null),
-       ($4, $5, $5, 'Worker fund', true, 'missionary', 'direct_link_only', $6)`,
+       ($4, $5, $5, 'Worker fund', true, 'missionary', 'direct_link_only', $6),
+       ($7, $5, $5, 'Closed project', false, 'project', 'listed', null),
+       ($8, $9, $9, 'Open B', true, 'organization', 'listed', null)`,
     [
       id.funds.open,
       id.funds.closed,
@@ -269,8 +299,22 @@ export async function seedAdmission(
       id.funds.worker,
       id.TA,
       id.workers.ok,
+      id.funds.projectClosed,
+      id.funds.foreign,
+      id.TB,
     ],
   );
+  for (const state of OWN_FUND_WORKERS)
+    await db.query(
+      `insert into public.funds (id, tenant_id, legal_entity_id, name, is_active, fund_kind, public_visibility, missionary_id)
+       values ($1, $2, $2, $3, true, 'missionary', 'direct_link_only', $4)`,
+      [
+        id.funds[`${state}Worker`],
+        id.TA,
+        `Fund of ${state}`,
+        id.workers[state],
+      ],
+    );
   let feeFund = (
     await db.query<{ id: string }>(
       "select id from public.funds where tenant_id = $1 and system_purpose is not null limit 1",

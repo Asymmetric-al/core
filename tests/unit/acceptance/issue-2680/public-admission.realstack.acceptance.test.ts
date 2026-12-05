@@ -164,8 +164,10 @@ describe.skipIf(!ADMIN_URL)(
         none: [],
         ok: [id.workers.ok],
         restricted: [id.workers.restricted],
+        highRisk: [id.workers.highRisk],
         dnp: [id.workers.dnp],
         unreviewed: [id.workers.unreviewed],
+        foreign: [id.workers.foreign],
         missing: [randomUUID()],
         okAndRestricted: [id.workers.ok, id.workers.restricted],
         okTwiceAndNull: [id.workers.ok, id.workers.ok, null],
@@ -175,28 +177,35 @@ describe.skipIf(!ADMIN_URL)(
         open: [id.funds.open],
         closed: [id.funds.closed],
         hidden: [id.funds.hidden],
+        projectClosed: [id.funds.projectClosed],
         fee: [seeded.feeFund],
-        worker: [id.funds.worker],
+        foreign: [id.funds.foreign],
         missing: [randomUUID()],
+        worker: [id.funds.worker],
+        restrictedWorker: [id.funds.restrictedWorker],
+        highRiskWorker: [id.funds.highRiskWorker],
+        dnpWorker: [id.funds.dnpWorker],
+        unreviewedWorker: [id.funds.unreviewedWorker],
         openAndClosed: [id.funds.open, id.funds.closed],
-        openAndNull: [id.funds.open, null],
+        openTwiceAndNull: [id.funds.open, id.funds.open, null],
       });
 
-      async function publishCheckPasses(
+      async function publishCheckRefusal(
         workers: (string | null)[],
         funds: (string | null)[],
         reach: string,
-      ) {
+      ): Promise<string | null> {
         await db.query("savepoint publish_check");
         try {
           await db.query(
             "select private.check_publish_worker_safety($1, $2::uuid[], $3::uuid[], $4)",
             [id.TA, workers, funds, reach],
           );
-          return true;
+          return null;
         } catch (error) {
-          expect((error as { code?: string }).code).toBe("42501");
-          return false;
+          const e = error as { code?: string; hint?: string };
+          expect(e.code).toBe("42501");
+          return e.hint ?? "no hint";
         } finally {
           await db.query("rollback to savepoint publish_check");
         }
@@ -204,25 +213,33 @@ describe.skipIf(!ADMIN_URL)(
 
       it("agrees with check_publish_worker_safety on every worker, fund and reach", async () => {
         const results: string[] = [];
-        let refusals = 0;
+        const refusals = new Set<string>();
         for (const [w, workers] of Object.entries(workerSets()))
           for (const [f, funds] of Object.entries(fundSets()))
             for (const reach of ["listed", "link_only"]) {
-              const publishes = await publishCheckPasses(workers, funds, reach);
+              const refusal = await publishCheckRefusal(workers, funds, reach);
+              const publishes = refusal === null;
               const servable = (
                 await read<{ ok: boolean }>(
                   "select private.site_release_servable($1, $2::uuid[], $3::uuid[], $4) as ok",
                   [id.TA, workers, funds, reach],
                 )
               )[0]!.ok;
-              if (!publishes) refusals += 1;
+              if (refusal) refusals.add(refusal);
               if (servable !== publishes)
                 results.push(
                   `${w} ${f} ${reach}: publish ${publishes}, serve ${servable}`,
                 );
             }
         expect(results).toEqual([]);
-        expect(refusals).toBeGreaterThan(0);
+        expect([...refusals].sort()).toEqual([
+          "fund_closed_or_hidden",
+          "fund_unavailable",
+          "worker_do_not_publish",
+          "worker_listed_restricted",
+          "worker_unavailable",
+          "worker_unreviewed_security_level",
+        ]);
       });
     });
 
