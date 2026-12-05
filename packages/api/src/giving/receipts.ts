@@ -1,6 +1,11 @@
 import { loadStagedGiftById } from "./staged-gifts";
 import { UNPOSTED_LINE_BASED_RECEIPT_REASON } from "../admin/contribution-operations/catalog";
 import {
+  deriveEffectiveContribution,
+  mapContributionAdjustmentRow,
+  type ContributionAdjustmentRecord,
+} from "../admin/contribution-shared/effective-values";
+import {
   defaultMailDependencies,
   deliverMail,
   mailClient,
@@ -206,7 +211,7 @@ export function buildUpdatedDonationReceiptEmail(input: {
       `<p>Gift date: ${escapeHtml(giftDate)}</p>`,
       designationItems ? `<ul>${designationItems}</ul>` : "",
       `<p>Donation ID: <code>${escapeHtml(input.content.donationId)}</code></p>`,
-      `<p>This updated receipt replaces the receipt previously sent for this gift.</p>`,
+      `<p>This updated receipt replaces any earlier receipt for this gift.</p>`,
     ]
       .filter(Boolean)
       .join("\n"),
@@ -218,7 +223,7 @@ export function buildUpdatedDonationReceiptEmail(input: {
       `Gift date: ${giftDate}`,
       textDesignationLines,
       `Donation ID: ${input.content.donationId}`,
-      "This updated receipt replaces the receipt previously sent for this gift.",
+      "This updated receipt replaces any earlier receipt for this gift.",
     ]
       .filter(Boolean)
       .join("\n\n"),
@@ -247,7 +252,8 @@ export type ReceiptSendStatus =
   | "superseded"
   | "in_progress"
   | "unknown"
-  | "not_sent";
+  | "not_sent"
+  | "withheld";
 
 export interface ReceiptSendResult {
   sendLogId: string | null;
@@ -257,11 +263,17 @@ export interface ReceiptSendResult {
 const SENDER_MISSING_REASON =
   "Connect Resend with a verified sender before sending receipts.";
 
+const RECEIPT_SUPERSEDED_REASON =
+  "This gift was corrected before its first receipt went out, so that receipt is not sent: the corrected receipt replaces it.";
+
 function receiptAnswer(
   outcome: MailOutcome,
   answer: "attempt" | "row",
 ): ReceiptSendResult {
   const sendLogId = outcome.recordId || null;
+  if (outcome.errorCode === "receipt_superseded" && !outcome.called) {
+    throw new ApiHttpError(409, RECEIPT_SUPERSEDED_REASON);
+  }
   switch (outcome.status) {
     case "sent":
       return {
@@ -305,7 +317,50 @@ export async function receiptRecipientDonorId(input: {
   return gift.donorId;
 }
 
-type ReceiptGift = Awaited<ReturnType<typeof loadStagedGiftById>>;
+type ReceiptGift = Awaited<ReturnType<typeof loadStagedGiftById>> & {
+  corrections?: ContributionAdjustmentRecord[];
+  correctedPaymentStatus?: string | null;
+};
+
+function correctedAt(gift: ReceiptGift, at: Date | null) {
+  return deriveEffectiveContribution({
+    original: {
+      amountCents: gift.amount,
+      fundId: gift.fundId,
+      missionaryId: gift.missionaryId,
+      paymentStatus: "",
+    },
+    adjustments: (gift.corrections ?? []).filter(
+      (correction) =>
+        at === null || new Date(correction.createdAt).getTime() <= at.getTime(),
+    ),
+  }).effective;
+}
+
+async function loadReceiptGift(input: {
+  supabaseAdmin: SupabaseAdminClient;
+  tenantId: string;
+  stagedGiftId: string;
+}): Promise<ReceiptGift> {
+  const gift = await loadStagedGiftById(input);
+  const { data, error } = await input.supabaseAdmin
+    .from("contribution_adjustments")
+    .select("status, effective_values, created_at")
+    .eq("tenant_id", gift.tenantId)
+    .eq("donation_id", gift.donationId)
+    .eq("status", "applied")
+    .order("created_at", { ascending: true });
+  if (error) throw new Error(error.message);
+  const corrections = (Array.isArray(data) ? data : [])
+    .filter(isRecord)
+    .map(mapContributionAdjustmentRow);
+  if (corrections.length === 0) return gift;
+  const corrected = { ...gift, corrections };
+  return {
+    ...corrected,
+    correctedPaymentStatus: correctedAt(corrected, null).paymentStatus || null,
+  };
+}
 
 async function receiptRecipient(
   supabaseAdmin: SupabaseAdminClient,
@@ -338,7 +393,7 @@ function receiptSubmission(
       donationId: gift.donationId,
       stagedGiftId: gift.id,
       donorName: donor.name,
-      amount: gift.amount,
+      amount: correctedAt(gift, requestedAt).amountCents,
       currency: gift.currency,
       receiptDate: requestedAt,
     });
@@ -365,8 +420,14 @@ export type ReceiptWithheld = "gift_refunded" | "gift_not_posted";
 export function receiptWithheld(gift: {
   intakeFormat?: string | null;
   status: string;
+  correctedPaymentStatus?: string | null;
 }): ReceiptWithheld | null {
-  if (gift.status === "refunded") return "gift_refunded";
+  if (
+    gift.status === "refunded" ||
+    gift.correctedPaymentStatus === "refunded"
+  ) {
+    return "gift_refunded";
+  }
   if (gift.intakeFormat === "line_based" && gift.status !== "posted") {
     return "gift_not_posted";
   }
@@ -379,7 +440,7 @@ export async function sendStagedGiftReceipt(input: {
   stagedGiftId: string;
   mail?: MailDependencies;
 }): Promise<ReceiptSendResult> {
-  const gift = await loadStagedGiftById(input);
+  const gift = await loadReceiptGift(input);
   if (gift.intakeFormat === "line_based" && receiptWithheld(gift) !== null) {
     throw new ApiHttpError(409, UNPOSTED_LINE_BASED_RECEIPT_REASON);
   }
@@ -399,7 +460,7 @@ export async function rebuildStagedGiftReceipt(input: {
   | { withheld: ReceiptWithheld; submission: null }
   | { withheld: null; submission: MailSubmission }
 > {
-  const gift = await loadStagedGiftById(input);
+  const gift = await loadReceiptGift(input);
   const withheld = receiptWithheld(gift);
   if (withheld !== null) return { withheld, submission: null };
   return {
@@ -420,7 +481,10 @@ export async function sendUpdatedReceiptSnapshotEmail(input: {
   beforeSend?: () => Promise<boolean>;
   mail?: MailDependencies;
 }): Promise<ReceiptSendResult> {
-  const gift = await loadStagedGiftById(input);
+  const gift = await loadReceiptGift(input);
+  if (gift.receiptStatus !== "sent" && receiptWithheld(gift) !== null) {
+    return { sendLogId: null, status: "withheld" };
+  }
   const { recipient } = await receiptRecipient(input.supabaseAdmin, gift);
   const receipt = buildUpdatedDonationReceiptEmail({
     tenantId: gift.tenantId,

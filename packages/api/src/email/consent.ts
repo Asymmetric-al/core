@@ -36,6 +36,7 @@
  */
 
 import { asString, isRecord } from "../shared/json-coerce";
+import { findOwnDonor } from "../shared/queries";
 
 import type { getAdminClient } from "@asym/database/supabase/admin";
 import type { EmailMessageType, SuppressionType } from "@asym/email/types";
@@ -64,6 +65,8 @@ export interface EvaluateEmailConsentInput {
   email: string;
   /** Donor id when known; lets us read consent flags without an email lookup. */
   donorId?: string | null;
+  everyDonorAtAddress?: boolean;
+  hardSuppressionsOnly?: boolean;
   /**
    * Transactional messages (receipts, correction notices) bypass marketing
    * opt-outs; marketing messages honor every opt-out. Required so each call
@@ -105,10 +108,91 @@ function escapeLikePattern(value: string): string {
   return value.replace(/[\\%_]/g, (character) => `\\${character}`);
 }
 
+function rowsOrThrow(result: {
+  data: unknown;
+  error: { message: string } | null;
+}): Record<string, unknown>[] {
+  if (result.error) {
+    throw new Error(
+      `Failed to load donor consent flags: ${result.error.message}`,
+    );
+  }
+  return Array.isArray(result.data) ? result.data.filter(isRecord) : [];
+}
+
+const DONOR_FLAGS = "id, do_not_email, do_not_contact";
+
+async function addressKey(
+  input: EvaluateEmailConsentInput,
+  typed: string,
+): Promise<string | null> {
+  const { data, error } = await input.supabaseAdmin.rpc("normalize_email", {
+    raw: typed,
+  });
+  if (error) {
+    throw new Error(`Failed to load donor consent flags: ${error.message}`);
+  }
+  return typeof data === "string" && data !== "" ? data : null;
+}
+
+async function ownDonorOf(
+  input: EvaluateEmailConsentInput,
+  loginId: string,
+): Promise<Record<string, unknown>[]> {
+  const own = await findOwnDonor<Record<string, unknown>>(
+    input.supabaseAdmin,
+    { userId: loginId, tenantId: input.tenantId },
+    DONOR_FLAGS,
+  );
+  if (own.status === "multiple") {
+    throw new Error(
+      "Failed to load donor consent flags: a login names more than one donor.",
+    );
+  }
+  return own.status === "found" ? [own.donor] : [];
+}
+
+async function loadEveryDonorAtAddress(
+  input: EvaluateEmailConsentInput,
+  typed: string,
+): Promise<DonorConsentFlags | null> {
+  const key = await addressKey(input, typed);
+  if (!key) return null;
+  const loginIds = rowsOrThrow(
+    await input.supabaseAdmin
+      .from("profiles")
+      .select("id")
+      .ilike("email", escapeLikePattern(key)),
+  )
+    .map((profile) => asString(profile.id))
+    .filter((id): id is string => Boolean(id));
+  const donorsOfTenant = () =>
+    input.supabaseAdmin
+      .from("donors")
+      .select(DONOR_FLAGS)
+      .eq("tenant_id", input.tenantId);
+  const reads = await Promise.all([
+    donorsOfTenant().eq("email_normalized", key).then(rowsOrThrow),
+    loginIds.length > 0
+      ? donorsOfTenant().in("profile_id", loginIds).then(rowsOrThrow)
+      : [],
+    ...loginIds.map((loginId) => ownDonorOf(input, loginId)),
+  ]);
+  const rows = reads.flat();
+  if (rows.length === 0) return null;
+  return {
+    doNotEmail: rows.some((row) => asBooleanFlag(row.do_not_email)),
+    doNotContact: rows.some((row) => asBooleanFlag(row.do_not_contact)),
+  };
+}
+
 async function loadDonorConsentFlags(
   input: EvaluateEmailConsentInput,
   normalizedEmail: string,
 ): Promise<DonorConsentFlags | null> {
+  if (!input.donorId && input.everyDonorAtAddress === true) {
+    return loadEveryDonorAtAddress(input, normalizedEmail);
+  }
   const baseQuery = input.supabaseAdmin
     .from("donors")
     .select("do_not_email, do_not_contact");
@@ -175,6 +259,8 @@ async function loadSuppressions(input: {
 
 export const EMAIL_CONSENT_RULE_VERSION = "2026-12-03";
 
+export const HARD_SUPPRESSIONS_RULE_VERSION = "2026-12-05.hard-suppressions";
+
 export interface EmailConsentRecord {
   allowed: boolean;
   reason: EmailConsentBlockReason | null;
@@ -202,8 +288,9 @@ export async function evaluateEmailConsentRecord(
   // Unknown/unspecified message types are treated as marketing (stricter).
   const isMarketing = input.messageType !== "transactional";
 
+  const hardOnly = input.hardSuppressionsOnly === true;
   const [donorConsent, suppressions] = await Promise.all([
-    loadDonorConsentFlags(input, normalizedEmail),
+    hardOnly ? null : loadDonorConsentFlags(input, normalizedEmail),
     loadSuppressions({
       supabaseAdmin: input.supabaseAdmin,
       tenantId: input.tenantId,
@@ -224,7 +311,9 @@ export async function evaluateEmailConsentRecord(
     },
     suppressions,
     message_type: input.messageType,
-    rule_version: EMAIL_CONSENT_RULE_VERSION,
+    rule_version: hardOnly
+      ? HARD_SUPPRESSIONS_RULE_VERSION
+      : EMAIL_CONSENT_RULE_VERSION,
   });
 
   // 1. Global opt-out: the donor asked for no contact on any channel.
@@ -242,7 +331,7 @@ export async function evaluateEmailConsentRecord(
   }
 
   // 3. Marketing-only opt-outs. Transactional mail bypasses these.
-  if (isMarketing) {
+  if (isMarketing && !hardOnly) {
     if (donorConsent?.doNotEmail) {
       return record("do_not_email");
     }

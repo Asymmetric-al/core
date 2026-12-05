@@ -408,6 +408,39 @@ export async function completeEveNotificationAttempt(input: {
   if (error) throw new Error(error.message);
 }
 
+interface EveNotificationDeferralClient {
+  rpc(
+    fn: "defer_eve_notification_attempt",
+    args: {
+      p_tenant_id: string;
+      p_notification_id: string;
+      p_lease_token: string;
+      p_next_attempt_at: string;
+      p_provider_response_class: string;
+    },
+  ): PromiseLike<{ error: { message: string } | null }>;
+}
+
+export async function deferEveNotificationAttempt(input: {
+  nextAttemptAt: string;
+  providerResponseClass: string;
+  record: EveNotificationRecord;
+  supabaseAdmin: AdminSupabaseClient;
+}): Promise<void> {
+  if (!input.record.leaseToken)
+    throw new Error("Notification lease is missing.");
+  const client =
+    input.supabaseAdmin as unknown as EveNotificationDeferralClient;
+  const { error } = await client.rpc("defer_eve_notification_attempt", {
+    p_tenant_id: input.record.tenantId,
+    p_notification_id: input.record.id,
+    p_lease_token: input.record.leaseToken,
+    p_next_attempt_at: input.nextAttemptAt,
+    p_provider_response_class: input.providerResponseClass,
+  });
+  if (error) throw new Error(error.message);
+}
+
 export async function loadEveNotificationAdminView(input: {
   supabaseAdmin: AdminSupabaseClient;
   tenantId: string;

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { getDefaultProjectTestIgnore } from "../../playwright.config";
 
@@ -48,5 +48,46 @@ describe("getDefaultProjectTestIgnore (D-18, N2 part 2c: the on-mode proof's spe
     expect(
       getDefaultProjectTestIgnore({ PLAYWRIGHT_INCLUDE_ADMIN: "1" }),
     ).toEqual(defaultProjectIgnores);
+  });
+});
+
+describe("the dev servers Playwright starts", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.resetModules();
+  });
+
+  async function surfaces(env: Record<string, string>) {
+    vi.stubEnv("PLAYWRIGHT_BASE_URL", "http://127.0.0.1:3005");
+    vi.stubEnv("PLAYWRIGHT_ADMIN_BASE_URL", "http://127.0.0.1:3030");
+    vi.stubEnv("CMS_LOCAL_STRICT", "");
+    vi.stubEnv("PLAYWRIGHT_INCLUDE_DONOR", "");
+    for (const [key, value] of Object.entries(env)) vi.stubEnv(key, value);
+    vi.resetModules();
+    const config = (await import("../../playwright.config")).default;
+    const servers = [config.webServer ?? []].flat();
+    return servers.map((server) => server.env?.ASYM_E2E_AUTH_SURFACE);
+  }
+
+  it("starts the donor and Mission Control by default", async () => {
+    expect(await surfaces({ PLAYWRIGHT_INCLUDE_ADMIN: "1" })).toEqual([
+      "donor",
+      "admin",
+    ]);
+  });
+
+  it("leaves the donor out when PLAYWRIGHT_INCLUDE_DONOR is 0", async () => {
+    expect(
+      await surfaces({
+        PLAYWRIGHT_INCLUDE_ADMIN: "1",
+        PLAYWRIGHT_INCLUDE_DONOR: "0",
+      }),
+    ).toEqual(["admin"]);
+  });
+
+  it("starts the donor alone when Mission Control is left out", async () => {
+    expect(await surfaces({ PLAYWRIGHT_INCLUDE_ADMIN: "0" })).toEqual([
+      "donor",
+    ]);
   });
 });

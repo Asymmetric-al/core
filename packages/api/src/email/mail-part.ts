@@ -117,13 +117,20 @@ export async function runMailPart(input: {
           ...rebuilt,
           submissionKey: row.submissionKey,
           followUp: false,
+          takeUp: true,
           resendOf: null,
         },
         input.deps,
       );
       if (outcome.called) result.called += 1;
       if (outcome.status === "sent") result.sent += 1;
-      if (outcome.status === "unknown" && !outcome.called) {
+      if (
+        (outcome.errorCode === "receipt_superseded" ||
+          outcome.errorCode === "gift_refunded") &&
+        !outcome.called
+      ) {
+        result.withheld += 1;
+      } else if (outcome.status === "unknown" && !outcome.called) {
         result.abandoned += 1;
       }
     } catch (failure) {

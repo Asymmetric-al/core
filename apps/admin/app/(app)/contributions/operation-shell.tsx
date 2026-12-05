@@ -3,7 +3,11 @@
 // Import values from pure submodules, not the package barrel: the barrel
 // re-exports server-only modules (Stripe refunds, Supabase access) that must
 // not be evaluated in this client component's bundle.
-import { parseAmountToCents } from "@asym/api/admin/contribution-operations/catalog";
+import {
+  correctionReplacesReceipt,
+  giftTakesCorrectedReceipt,
+  parseAmountToCents,
+} from "@asym/api/admin/contribution-operations/catalog";
 import {
   CRM_DESIGNATION_RETRY_UNSUPPORTED_NEXT_STEP,
   CRM_DESIGNATION_RETRY_UNSUPPORTED_REASON,
@@ -74,6 +78,7 @@ import {
   type ReceiptDeliveryValue,
 } from "./receipt-delivery-choice";
 import {
+  approverChoosesDelivery,
   receiptDeliveryChoiceLabel,
   receiptOutcomeStatusLabel,
   resolveInitialReceiptDeliveryValue,
@@ -816,6 +821,10 @@ function OperationReceiptField({
       <ReceiptDeliveryChoiceField
         affectedFields={operation.receiptFields}
         receiptDelivery={receiptDelivery}
+        approverChooses={approverChoosesDelivery(
+          receiptDelivery,
+          operation.actionType,
+        )}
         value={deliveryValue}
         onChange={(nextDelivery) => {
           captureDraftRevision();
@@ -1348,12 +1357,13 @@ function resolveOperationValidation({
       : null;
 
   // Updated receipt delivery (AL-263): only receipt-affecting operations on
-  // gifts with a sent receipt render the choice, and only when the server
-  // supplied the delivery context. The server stays the policy authority.
+  // gifts whose receipt went or is still due render the choice, and only when
+  // the server supplied the delivery context. The server stays the authority.
   const receiptDelivery: ContributionReceiptDeliveryContext | null =
     detail &&
     operation.receiptFields.length > 0 &&
-    detail.shared.receiptStatus === "sent"
+    correctionReplacesReceipt(detail.shared.receiptStatus) &&
+    giftTakesCorrectedReceipt(detail)
       ? (detail.receiptDelivery ?? null)
       : null;
   const deliveryValue: ReceiptDeliveryValue =
@@ -1364,6 +1374,10 @@ function resolveOperationValidation({
   const deliveryError = resolveReceiptDeliveryError({
     receiptDelivery,
     value: deliveryValue,
+    approverChooses: approverChoosesDelivery(
+      receiptDelivery,
+      operation.actionType,
+    ),
   });
 
   const reasonError =

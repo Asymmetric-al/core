@@ -575,3 +575,12 @@ funding_goal, current_funding, created_at, updated_at`).
   `useUnreviewedWorkersCount`; `local-supabase.test.ts`,
   `local-supabase-paths.test.ts` and `REAL_DATABASE_FILES` gain the new
   suites.
+- AL-2681 WP8b 3 P3b-1 fix round: a corrected receipt names a fund of a
+  restricted or high-risk worker by the worker's published name, else
+  "Project", as the public website does. `contribution-receipt-delivery.test.ts`
+  and `contribution-receipt-pdf.test.ts` pass the builder's `publicNames`
+  (workers and funds) in place of `workerPublicNames`, each fund under the
+  name its assertion already expects; `contribution-receipt-stub.ts` answers
+  the `parties` read and gives each worker its Party; the L2 ordering test
+  and the stub's failing funds read name the read's new columns
+  (`id, name, system_purpose, missionary_id`). No assertion is weakened.

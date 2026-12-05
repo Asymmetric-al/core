@@ -134,6 +134,13 @@ function buildAdmin(options?: {
       chain.limit = vi.fn(() => settle({ data: suppressions, error: null }));
       return chain;
     }
+    if (table === "contribution_adjustments") {
+      const chain: Record<string, unknown> = {};
+      chain.select = vi.fn(() => chain);
+      chain.eq = vi.fn(() => chain);
+      chain.order = vi.fn(() => settle({ data: [], error: null }));
+      return chain;
+    }
     throw new Error(`Unexpected table: ${table}`);
   });
 

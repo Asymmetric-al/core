@@ -76,10 +76,40 @@ name, and reply-to email for the next reconnect flow.
 
 `POST /api/email/test-send` can use either the explicit key sent by the client
 or the tenant's stored encrypted key. It also re-checks that the chosen sender
-address still matches a verified domain before attempting the provider send. If
-delivery succeeds but `email_send_logs` cannot be written, the route now returns
-success with an explicit audit warning instead of silently dropping the audit
-trail.
+address still matches a verified domain before attempting the provider send.
+Every test send then goes through the mail gateway
+(`packages/api/src/email/gateway.ts`): it opens one `email_send_logs` record of
+purpose `test_send` before the provider is called, so a test email is never
+sent without its record. The record names the asking staff member as a `typed`
+recipient and never holds the typed address, which lives only for the send.
+When no record can be kept, or the consent read or the record's open fails
+before the provider is called, the route answers 503
+`delivery_records_unavailable` and sends nothing.
+
+Test sends take the transactional consent rule, do-not-contact included: an address whose donor asked for no contact, or that is hard
+suppressed in the organization (bounce, spam complaint, or a manual block), is
+not mailed, and the route answers 422 with the reason (`consent_do_not_contact`
+or `consent_suppressed`) so staff see why nothing was mailed. Marketing
+opt-outs do not stop a test send, even of a campaign template. A typed
+address is checked against every donor of the organization reachable at it,
+by the donor's own address or by its linked profile's, and any one of them
+that asked for no contact refuses the send. The mail
+schedule never takes up a `typed` record, since it cannot be rebuilt: a test
+send the provider did not answer is reported as one that may still arrive,
+its record stays open until it expires `unknown`, and the person sends again.
+The assistant's operator notifications by email (`operator_notification`) go
+to a person in their role, by their own notification settings, so they refuse
+only on a hard suppression of the address in the organization (bounce, spam
+complaint, or a manual block). A donor record that shares the address does not
+stop them, whether it asked for no contact or opted out of email, and neither
+does a marketing opt-out. A consent read that fails makes no call and opens no
+record; the notification records `consent_read_failed` and is retried on its
+usual schedule. A notification whose call had no answer is retried as its
+record's take-up under the same key: the next attempt is due eleven minutes
+after the outcome, past the claim's ten minutes. An attempt that the claim
+refuses because the earlier call is still inside those ten minutes makes no
+call, and the notification is put back, due eleven minutes later, without
+counting an attempt.
 
 `POST /api/email/webhooks/resend` verifies Svix signatures before branching by
 event type and persisting event/suppression/inbound metadata.
@@ -101,8 +131,9 @@ email_templates/email_template_versions
 `POST /api/email/test-send` remains the generic Resend connection test.
 Template-specific testing uses `POST /api/email/templates/test-send` for current
 draft editor output or `POST /api/email/templates/[templateId]/test-send` for a
-stored template. These routes send the actual edited HTML/text, write
-`email_send_logs.metadata.source = "email_studio_template_test_send"`, and never
+stored template. These routes send the actual edited HTML/text through the
+same gateway as the connection test, open a `test_send` record with
+`metadata.source = "email_studio_template_test_send"` before the call, and never
 expose decrypted API keys to the client.
 
 ## Where to Change What
@@ -239,9 +270,16 @@ set `staged_gifts.receipt_status = 'suppressed'`; correction notices log a
 - `sendStagedGiftReceipt` — donation receipts (transactional).
 - `sendContributionCorrectionNotification` — correction notices (transactional);
   the Supabase adapter (`notifications/store.ts`) injects the gate.
-- `template-test-send` — Email Studio test sends (uses the template's message
-  type; returns `422 consent_*` if the recipient is blocked). Skipped only when
-  the admin client is unavailable.
+- `template-test-send` and the Resend connection test (`test-send.ts`) — both
+  through `deliverTestSend` (`test-send-mail.ts`): the transactional rule,
+  do-not-contact included, whatever the template's message type, checked
+  against every donor reachable at the typed address. A refusal answers
+  `422 consent_*`. When the admin client is unavailable, or the consent read
+  or the record's open fails, the route answers
+  `503 delivery_records_unavailable` and sends nothing.
+- `sendEveNotificationEmail` — the assistant's operator notifications by email
+  (`packages/api/src/eve/notifications/delivery.ts`): hard suppressions only
+  (bounce, spam complaint, manual block).
 
 ### Not yet gated (must gate when built)
 
@@ -251,9 +289,6 @@ set `staged_gifts.receipt_status = 'suppressed'`; correction notices log a
 - Campaign/marketing sends do not exist yet. When added they must pass
   `messageType: "marketing"` (which honors every opt-out) and additionally
   respect campaign suppression groups.
-- The low-level Resend **connection test** (`packages/api/src/email/test-send.ts`)
-  is intentionally left ungated: it is a diagnostic "is Resend connected" send to
-  an admin-entered address, not donor mail.
 
 ## Error Codes
 
