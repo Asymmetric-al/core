@@ -917,6 +917,41 @@ describe("EmailStudio page", () => {
     });
   });
 
+  it("never calls a save whose answer cannot be read a failure", async () => {
+    vi.mocked(toast.error).mockClear();
+    stubStudioFetch((url, method) => {
+      if (method === "POST" && url === "/api/email/templates") {
+        return { success: true, template: { name: "April campaign" } };
+      }
+      return null;
+    });
+
+    render(
+      <QueryProvider>
+        <EmailStudio />
+      </QueryProvider>,
+    );
+
+    await screen.findByTestId("react-email-editor");
+    fireEvent.click(screen.getByRole("button", { name: /^save$/i }));
+    await screen.findByText("Save email template");
+    fireEvent.change(screen.getByPlaceholderText("e.g., Monthly newsletter"), {
+      target: { value: "April campaign" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /save template/i }));
+
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith("Save not confirmed", {
+        description:
+          "The template may have been saved, but its answer couldn’t be read. Check the saved templates before you save again.",
+      }),
+    );
+    expect(toast.error).not.toHaveBeenCalledWith(
+      "Save failed",
+      expect.anything(),
+    );
+  });
+
   it("does not open save from the keyboard shortcut while a test send is in flight", async () => {
     let resolveTestSend: ((value: unknown) => void) | undefined;
     const testSendPromise = new Promise((resolve) => {
