@@ -275,207 +275,248 @@ describe("Eve retention controls", () => {
     expect(eq).toHaveBeenNthCalledWith(4, "status", "upload_pending");
   });
 
-  it("finalizes only storage objects that were actually deleted", async () => {
-    const rpc = vi
-      .fn()
-      .mockResolvedValueOnce({
-        data: [
-          {
-            id: "a",
-            storage_bucket: "eve-replay-artifacts",
-            storage_path: "a",
-          },
-          {
-            id: "b",
-            storage_bucket: "eve-replay-artifacts",
-            storage_path: "b",
-          },
-        ],
-        error: null,
-      })
-      .mockResolvedValueOnce({ data: true, error: null })
-      .mockResolvedValueOnce({ data: true, error: null })
-      .mockResolvedValueOnce({ data: null, error: null })
-      .mockResolvedValueOnce({ data: 1, error: null })
-      .mockResolvedValueOnce({
-        data: { auditRecords: 2, runSummaries: 1 },
-        error: null,
-      })
-      .mockResolvedValueOnce({
-        data: [
-          { id: "n1", tenant_id: auth.tenantId },
-          { id: "n2", tenant_id: auth.tenantId },
-          { id: "n3", tenant_id: auth.tenantId },
-        ],
-        error: null,
-      })
-      .mockResolvedValueOnce({
-        data: {
-          tenant_id: auth.tenantId,
-          notification_id: "n1",
-          expired: true,
-        },
-        error: null,
-      })
-      .mockResolvedValueOnce({
-        data: {
-          tenant_id: auth.tenantId,
-          notification_id: "n2",
-          expired: true,
-        },
-        error: null,
-      })
-      .mockResolvedValueOnce({
-        data: {
-          tenant_id: auth.tenantId,
-          notification_id: "n3",
-          expired: true,
-        },
-        error: null,
-      })
-      .mockResolvedValueOnce({ data: 4, error: null });
-    const remove = vi
-      .fn()
-      .mockResolvedValueOnce({ error: null })
-      .mockResolvedValueOnce({ error: { message: "transient" } });
+  const T = auth.tenantId;
+  type Answer = (args: Record<string, unknown>) => unknown;
+
+  function runRpc(answers: Record<string, Answer>) {
+    return vi.fn(async (name: string, args: Record<string, unknown> = {}) => {
+      const answer = answers[name];
+      if (!answer)
+        return { data: null, error: { message: `unexpected ${name}` } };
+      const value = answer(args);
+      return value instanceof Error
+        ? { data: null, error: { message: value.message } }
+        : { data: value, error: null };
+    });
+  }
+
+  const quiet: Record<string, Answer> = {
+    expired_eve_replay_artifacts: () => [],
+    expired_eve_retention_records: () => [],
+    expire_eve_unowned_retention_records: () => ({
+      auditEvents: 0,
+      runSummaries: 0,
+      referenced: 0,
+    }),
+    expired_eve_notification_records: () => [],
+    expire_eve_launch_manifests: () => 4,
+  };
+
+  async function runWith(
+    rpc: ReturnType<typeof runRpc>,
+    remove = vi.fn(async () => ({ data: [], error: null })),
+    limit = 100,
+  ) {
     const { runEveRetentionExpiry } =
       await import("../../../../packages/api/src/eve/retention/control");
-    await expect(
-      runEveRetentionExpiry({
-        auth: superAdminAuth,
-        limit: 100,
-        // AL-2675 (WP2c): the shared operator check's result, which replaced
-        // the super_admin role name as global expiry's gate.
-        platformOperator: true,
-        supabaseAdmin: {
-          rpc,
-          storage: { from: () => ({ remove }) },
-        } as unknown as AdminSupabaseClient,
+    return runEveRetentionExpiry({
+      auth: superAdminAuth,
+      limit,
+      platformOperator: true,
+      supabaseAdmin: {
+        rpc,
+        storage: { from: () => ({ remove }) },
+      } as unknown as AdminSupabaseClient,
+    });
+  }
+
+  it("serves each listed artifact by itself: claimed and begun in one call, removed, then finalized; a failed removal is released; an artifact answered busy, held or gone is left, and what remains is said", async () => {
+    const remove = vi.fn(async (paths: string[]) =>
+      paths[0] === "b.json"
+        ? { data: null, error: { message: "transient" } }
+        : { data: [], error: null },
+    );
+    const rpc = runRpc({
+      ...quiet,
+      expired_eve_replay_artifacts: () =>
+        ["a", "b", "busy", "held", "gone"].map((id) => ({ id, tenant_id: T })),
+      claim_eve_replay_artifact_expiry: ({ p_artifact_id: id }) =>
+        id === "gone"
+          ? { outcome: "unknown_anchor", artifact_id: id }
+          : id === "busy"
+            ? { tenant_id: T, artifact_id: id, claimed: false, busy: true }
+            : id === "held"
+              ? { tenant_id: T, artifact_id: id, claimed: false }
+              : {
+                  tenant_id: T,
+                  artifact_id: id,
+                  claimed: true,
+                  storage_bucket: "eve-replay-artifacts",
+                  storage_path: `${String(id)}.json`,
+                },
+      release_eve_replay_artifact_deletion: ({ p_artifact_id: id }) => ({
+        tenant_id: T,
+        artifact_id: id,
+        released: true,
       }),
-    ).resolves.toMatchObject({
+      finalize_eve_replay_artifact_expiry: ({ p_artifact_id: id }) => ({
+        tenant_id: T,
+        artifact_id: id,
+        expired: true,
+      }),
+    });
+
+    const result = await runWith(rpc, remove);
+
+    expect(result).toMatchObject({
       claimedArtifacts: 2,
       expiredArtifacts: 1,
-      notificationRecords: { listed: 3, expired: 3, remaining: false },
-      launchManifests: 4,
+      releasedArtifacts: 1,
+      artifacts: { listed: 5, skipped: 3, failed: 0, remaining: true },
       failedSteps: [],
     });
-    expect(rpc).toHaveBeenNthCalledWith(7, "expired_eve_notification_records", {
+    expect(rpc).toHaveBeenCalledWith("expired_eve_replay_artifacts", {
       p_limit: 101,
     });
-    expect(rpc).toHaveBeenNthCalledWith(8, "expire_eve_notification_record", {
-      p_notification_id: "n1",
+    expect(remove).toHaveBeenCalledTimes(2);
+    expect(rpc).toHaveBeenCalledWith("finalize_eve_replay_artifact_expiry", {
+      p_artifact_id: "a",
     });
-    expect(rpc).toHaveBeenNthCalledWith(11, "expire_eve_launch_manifests", {
-      p_limit: 100,
+    expect(rpc).toHaveBeenCalledWith("release_eve_replay_artifact_deletion", {
+      p_artifact_id: "b",
     });
-    expect(rpc).toHaveBeenNthCalledWith(
-      5,
+    expect(rpc).not.toHaveBeenCalledWith(
       "finalize_eve_replay_artifact_expiry",
-      {
-        p_ids: ["a"],
-      },
-    );
-    expect(rpc).toHaveBeenNthCalledWith(
-      4,
-      "release_eve_replay_artifact_deletion",
-      { p_id: "b" },
+      { p_artifact_id: "b" },
     );
   });
 
-  it("skips storage deletion when a hold wins after the initial claim", async () => {
-    const rpc = vi
-      .fn()
-      .mockResolvedValueOnce({
-        data: [
-          {
-            id: "held",
-            storage_bucket: "eve-replay-artifacts",
-            storage_path: "held.json",
-          },
-        ],
-        error: null,
-      })
-      .mockResolvedValueOnce({ data: false, error: null })
-      .mockResolvedValueOnce({
-        data: { auditRecords: 0, runSummaries: 0 },
-        error: null,
-      })
-      .mockResolvedValueOnce({ data: [], error: null })
-      .mockResolvedValueOnce({ data: 0, error: null });
-    const remove = vi.fn();
-    const { runEveRetentionExpiry } =
-      await import("../../../../packages/api/src/eve/retention/control");
-
-    await expect(
-      runEveRetentionExpiry({
-        auth: superAdminAuth,
-        limit: 100,
-        // AL-2675 (WP2c): the shared operator check's result, which replaced
-        // the super_admin role name as global expiry's gate.
-        platformOperator: true,
-        supabaseAdmin: {
-          rpc,
-          storage: { from: () => ({ remove }) },
-        } as unknown as AdminSupabaseClient,
+  it("expires each listed record by itself, counts what is referenced or busy, says truly whether records remain, and carries the unowned step's counts to the operator", async () => {
+    const rpc = runRpc({
+      ...quiet,
+      expired_eve_retention_records: () => [
+        { kind: "audit_event", id: "e1", tenant_id: T },
+        { kind: "audit_event", id: "e2", tenant_id: T },
+        { kind: "audit_event", id: "e3", tenant_id: T },
+        { kind: "run_summary", id: "s1", tenant_id: T },
+      ],
+      expire_eve_audit_event: ({ p_audit_event_id: id }) =>
+        id === "e2"
+          ? {
+              tenant_id: T,
+              audit_event_id: id,
+              expired: false,
+              referenced: true,
+            }
+          : { tenant_id: T, audit_event_id: id, expired: true },
+      expire_eve_run_summary: ({ p_run_summary_id: id }) => ({
+        tenant_id: T,
+        run_summary_id: id,
+        expired: false,
+        busy: true,
       }),
-    ).resolves.toMatchObject({ claimedArtifacts: 1, expiredArtifacts: 0 });
+      expire_eve_unowned_retention_records: () => ({
+        auditEvents: 2,
+        runSummaries: 1,
+        referenced: 1,
+      }),
+    });
 
-    expect(rpc).toHaveBeenNthCalledWith(
-      2,
-      "begin_eve_replay_artifact_deletion",
-      { p_id: "held" },
-    );
-    expect(remove).not.toHaveBeenCalled();
-    expect(rpc).not.toHaveBeenCalledWith(
-      "finalize_eve_replay_artifact_expiry",
-      expect.anything(),
-    );
+    const result = await runWith(rpc, undefined, 2);
+
+    expect(rpc).toHaveBeenCalledWith("expired_eve_retention_records", {
+      p_limit: 3,
+    });
+    expect(result.records).toEqual({
+      listed: 3,
+      expired: 1,
+      referenced: 1,
+      skipped: 1,
+      failed: 0,
+      remaining: true,
+    });
+    expect(rpc).not.toHaveBeenCalledWith("expire_eve_audit_event", {
+      p_audit_event_id: "e3",
+    });
+    expect(rpc).toHaveBeenCalledWith("expire_eve_unowned_retention_records", {
+      p_limit: 2,
+    });
+    expect(result.unowned).toEqual({
+      auditEvents: 2,
+      runSummaries: 1,
+      referenced: 1,
+    });
+    expect(result.failedSteps).toEqual([]);
+  });
+
+  it("a record answered for another organization than its listed one is a failure of that record, and the run goes on", async () => {
+    const rpc = runRpc({
+      ...quiet,
+      expired_eve_retention_records: () => [
+        { kind: "audit_event", id: "e1", tenant_id: T },
+        { kind: "audit_event", id: "e2", tenant_id: T },
+      ],
+      expire_eve_audit_event: ({ p_audit_event_id: id }) => ({
+        tenant_id: id === "e1" ? "00000000-0000-4000-8000-0000000000ff" : T,
+        audit_event_id: id,
+        expired: true,
+      }),
+    });
+
+    const result = await runWith(rpc);
+
+    expect(result.records).toMatchObject({ expired: 1, failed: 1 });
+    expect(result.failedSteps).toEqual(["records"]);
+  });
+
+  it("one step's error never ends the run: when the artifact list fails, a record fails twice and the unowned step fails, the notification and launch steps still run and the result names each failed step", async () => {
+    const rpc = runRpc({
+      ...quiet,
+      expired_eve_replay_artifacts: () => new Error("connection reset"),
+      expired_eve_retention_records: () => [
+        { kind: "audit_event", id: "e1", tenant_id: T },
+        { kind: "audit_event", id: "e2", tenant_id: T },
+      ],
+      expire_eve_audit_event: ({ p_audit_event_id: id }) =>
+        id === "e1"
+          ? new Error("connection reset")
+          : { tenant_id: T, audit_event_id: id, expired: true },
+      expire_eve_unowned_retention_records: () =>
+        new Error("statement timeout"),
+    });
+
+    const result = await runWith(rpc);
+
+    expect(
+      rpc.mock.calls.filter(
+        ([name, args]) =>
+          name === "expire_eve_audit_event" && args?.p_audit_event_id === "e1",
+      ),
+    ).toHaveLength(2);
+    expect(result).toMatchObject({
+      records: { expired: 1, failed: 1, remaining: true },
+      unowned: null,
+      launchManifests: 4,
+      failedSteps: ["artifacts", "records", "unowned_records"],
+    });
+    expect(rpc).toHaveBeenCalledWith("expired_eve_notification_records", {
+      p_limit: 101,
+    });
   });
 
   it.each([
     {
       label: "its list fails",
-      list: { data: null, error: { message: "connection reset" } },
-      record: undefined,
+      list: () => new Error("connection reset"),
+      record: () => undefined,
       notificationRecords: null,
     },
     {
       label: "one record fails twice",
-      list: { data: [{ id: "n1", tenant_id: auth.tenantId }], error: null },
-      record: { data: null, error: { message: "connection reset" } },
+      list: () => [{ id: "n1", tenant_id: T }],
+      record: () => new Error("connection reset"),
       notificationRecords: expect.objectContaining({ listed: 1, failed: 1 }),
     },
   ])(
     "item 2: when the notification step fails ($label), the launch manifests still expire, and the result names the step that failed",
     async ({ list, record, notificationRecords }) => {
-      const rpc = vi.fn(async (name: string) => {
-        switch (name) {
-          case "claim_eve_replay_artifact_expiry":
-            return { data: [], error: null };
-          case "expire_eve_retention_records":
-            return { data: { auditRecords: 0, runSummaries: 0 }, error: null };
-          case "expired_eve_notification_records":
-            return list;
-          case "expire_eve_notification_record":
-            return record;
-          case "expire_eve_launch_manifests":
-            return { data: 4, error: null };
-          default:
-            return { data: null, error: { message: `unexpected ${name}` } };
-        }
+      const rpc = runRpc({
+        ...quiet,
+        expired_eve_notification_records: list,
+        expire_eve_notification_record: record,
       });
-      const { runEveRetentionExpiry } =
-        await import("../../../../packages/api/src/eve/retention/control");
 
-      const result = await runEveRetentionExpiry({
-        auth: superAdminAuth,
-        limit: 100,
-        platformOperator: true,
-        supabaseAdmin: {
-          rpc,
-          storage: { from: () => ({ remove: vi.fn() }) },
-        } as unknown as AdminSupabaseClient,
-      });
+      const result = await runWith(rpc);
 
       expect(rpc).toHaveBeenCalledWith("expire_eve_launch_manifests", {
         p_limit: 100,
@@ -487,6 +528,78 @@ describe("Eve retention controls", () => {
       });
     },
   );
+
+  it("a failed launch step is named in the result like any other", async () => {
+    const rpc = runRpc({
+      ...quiet,
+      expire_eve_launch_manifests: () => new Error("statement timeout"),
+    });
+
+    const result = await runWith(rpc);
+
+    expect(result).toMatchObject({
+      launchManifests: null,
+      failedSteps: ["launch_manifests"],
+    });
+  });
+
+  it("the retention view lists the 100 newest lifecycle rows other than records.expired, and beside them how many records expired and when the newest did", async () => {
+    const calls: Array<[string, string, unknown[]]> = [];
+    const from = vi.fn((table: string) => {
+      const own: Array<[string, unknown[]]> = [];
+      const builder: Record<string, unknown> = {};
+      for (const method of ["select", "eq", "neq", "order", "limit"]) {
+        builder[method] = (...args: unknown[]) => {
+          calls.push([table, method, args]);
+          own.push([method, args]);
+          return builder;
+        };
+      }
+      builder.then = (resolve: (value: unknown) => unknown) =>
+        resolve(
+          own.some(
+            ([method, args]) =>
+              method === "eq" &&
+              args[0] === "action" &&
+              args[1] === "records.expired",
+          )
+            ? {
+                data: [{ created_at: "2026-12-01T00:00:00.000Z" }],
+                count: 7,
+                error: null,
+              }
+            : { data: [], error: null },
+        );
+      return builder;
+    });
+    const { loadEveRetentionAdminView } =
+      await import("../../../../packages/api/src/eve/retention/store");
+
+    const view = await loadEveRetentionAdminView({
+      supabaseAdmin: { from } as unknown as AdminSupabaseClient,
+      tenantId: T,
+      ownerProfileId: auth.profileId,
+    });
+
+    const lifecycle = calls.filter(
+      ([table]) => table === "eve_retention_lifecycle_events",
+    );
+    expect(lifecycle).toEqual(
+      expect.arrayContaining([
+        [
+          "eve_retention_lifecycle_events",
+          "neq",
+          ["action", "records.expired"],
+        ],
+        ["eve_retention_lifecycle_events", "limit", [100]],
+        ["eve_retention_lifecycle_events", "eq", ["action", "records.expired"]],
+      ]),
+    );
+    expect(view.expiredRecords).toEqual({
+      count: 7,
+      newestAt: "2026-12-01T00:00:00.000Z",
+    });
+  });
 
   it("item 2: the route answers a run with a failed step as an error the operator sees, with the result", async () => {
     vi.resetModules();
@@ -510,7 +623,17 @@ describe("Eve retention controls", () => {
       runEveRetentionExpiry: vi.fn(async () => ({
         claimedArtifacts: 0,
         expiredArtifacts: 0,
-        records: { auditRecords: 0, runSummaries: 0 },
+        releasedArtifacts: 0,
+        artifacts: { listed: 0, skipped: 0, failed: 0, remaining: false },
+        records: {
+          listed: 0,
+          expired: 0,
+          referenced: 0,
+          skipped: 0,
+          failed: 0,
+          remaining: false,
+        },
+        unowned: { auditEvents: 0, runSummaries: 0, referenced: 0 },
         notificationRecords: null,
         launchManifests: 4,
         failedSteps: ["notification_records"],
