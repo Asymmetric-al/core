@@ -213,4 +213,24 @@ describe("AL-2675: the catalog gate's scan time", () => {
     expect(sources.map((source) => source.file)).toContain(DEFINER);
     expect(offencesIn(sources)).toEqual([]);
   });
+
+  it("refuses a text reader that sends or shares the query in any shape, since a reader reads the text and sends nothing", () => {
+    const reader = "tests/unit/scripts/tenant-rls-catalog.test.ts";
+    const module = "../../../scripts/verify/tenant-rls-catalog.mjs";
+    const rewrites = [
+      `import { ${NAME} as q } from "${module}";\nawait db.query(q);`,
+      `export { ${NAME} as catalog } from "${module}";`,
+      `await db.query(\`\${${NAME}}\`);`,
+      `await db.query(\n  ${NAME},\n);`,
+      `await db.query(m.${NAME});`,
+      `await db["query"](${NAME});`,
+      `import pg from "pg";\nconst sql = ${NAME};`,
+      `spawnSync("psql", ["-c", ${NAME}]);`,
+    ];
+    expect(
+      rewrites.filter(
+        (text) => offencesIn([{ file: reader, text }]).length === 0,
+      ),
+    ).toEqual([]);
+  });
 });
