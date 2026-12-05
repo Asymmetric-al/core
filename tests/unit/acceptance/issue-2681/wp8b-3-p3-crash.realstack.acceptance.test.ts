@@ -5,6 +5,7 @@ import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
   MAIL_PART_WAIT_MS,
+  SENDER,
   accepted,
   giftReceipt,
   holdMailPart,
@@ -19,6 +20,7 @@ import {
   serviceClient,
   type MailSide,
 } from "./wp8b-3-p3-harness";
+import { sendEmail } from "../../../../packages/email/resend";
 import { runMailPart } from "../../../../packages/api/src/email/mail-part";
 import { sendStagedGiftReceipt } from "../../../../packages/api/src/giving/receipts";
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
@@ -117,6 +119,65 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
+    it.each([
+      ["older", "Org  <receipts@example.test>"],
+      ["unversioned current", "Org <receipts@example.test>"],
+      ["current", "Org <receipts@example.test>"],
+    ])(
+      "recovers the %s formatter's accepted bytes under the original provider key",
+      async (build, acceptedFrom) => {
+        const s = await side("Format");
+        const sender = { ...SENDER, fromName: "Org " };
+        const lost = provider([noAnswer()]);
+        await send(s, mailDeps(ADMIN_URL, lost.send, { sender }));
+        const [record] = await recordsOf(db, s.tenant);
+        expect(record).toMatchObject({ status: "submitting" });
+        if (build !== "current") {
+          await db.query(
+            "UPDATE public.email_send_logs SET metadata=metadata-'address_format' WHERE id=$1",
+            [record!.id],
+          );
+        } else {
+          expect(record!.metadata).toMatchObject({ address_format: 2 });
+        }
+        await age(record!.id, "submitting", 30);
+        const keys: string[] = [];
+        const from: string[] = [];
+        const fetcher = vi
+          .spyOn(globalThis, "fetch")
+          .mockImplementation(async (_url, init) => {
+            const payload = JSON.parse(String(init?.body));
+            keys.push(new Headers(init?.headers).get("Idempotency-Key")!);
+            from.push(payload.from);
+            return payload.from === acceptedFrom
+              ? Response.json({ id: "format-" + s.tenant })
+              : Response.json(
+                  {
+                    name: "invalid_idempotent_request",
+                    message: "Different payload for this key",
+                  },
+                  { status: 409 },
+                );
+          });
+        try {
+          const result = await send(
+            s,
+            mailDeps(ADMIN_URL, sendEmail, { sender }),
+          );
+          expect(result.status).toBe("sent");
+          expect(from.at(-1)).toBe(acceptedFrom);
+          if (build === "current") expect(from).toEqual([acceptedFrom]);
+          expect(new Set(keys)).toEqual(new Set([record!.idempotency_key]));
+          expect(await giftReceipt(db, s.gift)).toMatchObject({
+            receipt_status: "sent",
+            receipt_send_log_id: record!.id,
+          });
+          expect(await recordsOf(db, s.tenant)).toHaveLength(1);
+        } finally {
+          fetcher.mockRestore();
+        }
+      },
+    );
     it("point B, ended before open: a gift whose receipt reads pending and has no record is not sent by the mail part; the staff send opens its record and sends it", async () => {
       const s = await side("BeforeOpen");
       expect(await recordsOf(db, s.tenant)).toHaveLength(0);
