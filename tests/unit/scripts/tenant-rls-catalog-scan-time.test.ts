@@ -341,4 +341,22 @@ describe("AL-2675: the catalog gate's scan time", () => {
       ]),
     ).toEqual([]);
   });
+
+  it("lets the definer name the query only in its declaration and in the one statement that builds the gate's statement, by its whole text", () => {
+    const declares = `export const ${NAME} = \`-- tenant-rls-catalog-gate:v1\nselect 1\`;`;
+    const builds = `const CATALOG_STATEMENT = ${NAME}.replace(\n  "\\n",\n  "\\nset local jit = off;\\n",\n);`;
+    expect(
+      offencesIn([{ file: DEFINER, text: `${declares}\n${builds}` }]),
+    ).toEqual([]);
+    const rewrites = [
+      `${declares}\n${builds.replace("off", "on")}`,
+      `${declares}\n${builds}\n${NAME}.replace(/[\\s\\S]*/, (sql) => (pool.query(sql), sql));`,
+      `${declares}\n${builds}\nexport const bare = await db.query(\n  ${NAME}.replace("\\n", "\\n"),\n);`,
+    ];
+    expect(
+      rewrites.filter(
+        (text) => offencesIn([{ file: DEFINER, text }]).length === 0,
+      ),
+    ).toEqual([]);
+  });
 });
