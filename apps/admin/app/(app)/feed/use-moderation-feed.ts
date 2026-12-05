@@ -1,74 +1,58 @@
 "use client";
 
+import {
+  moderationCommentsAnswerSchema,
+  moderationPostsAnswerSchema,
+  moderationReceiptSchema,
+  moderationUnconfirmedSchema,
+  profileRevisionsAnswerSchema,
+  publicationPoliciesAnswerSchema,
+} from "@asym/api/admin/moderation-answers";
 import { ownApiFetch } from "@asym/database/own-api";
 import { useMC } from "@asym/lib/mission-control/context";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createContext, useContext } from "react";
 
-export interface ModerationAuthor {
-  full_name?: string | null;
-  first_name: string | null;
-  last_name: string | null;
-  avatar_url: string | null;
-}
-export interface ModerationPost {
-  id: string;
-  title: string | null;
-  content: string;
-  post_type: string;
-  status: string;
-  review_state?: "submitted" | "approved" | "rejected" | "withdrawn" | null;
-  review_reason?: string | null;
-  content_version?: number | null;
-  worker_withheld?: boolean | null;
-  ministry_assignment_id?: string | null;
-  visibility: string;
-  created_at: string;
-  like_count?: number | null;
-  prayer_count?: number | null;
-  fires_count?: number | null;
-  comment_count?: number | null;
-  author: ModerationAuthor | null;
-}
-export interface ModerationComment {
-  id: string;
-  content: string;
-  created_at: string;
-  author: ModerationAuthor | null;
-}
-export interface ModerationPostsResponse {
-  posts: ModerationPost[];
-  total: number;
-  stats: { total: number; flagged: number; hidden: number; waiting?: number };
-}
-export type PublicationMode = "review" | "automatic";
-export interface PublicationPolicy {
-  ministry_assignment_id: string;
-  path: "update" | "profile";
-  mode: PublicationMode;
-  reason: string;
-}
-interface PoliciesResponse {
-  policies: PublicationPolicy[];
-}
-interface CommentsResponse {
-  comments: ModerationComment[];
-  total: number | null;
-}
+import type {
+  ModerationPostsAnswer,
+  moderationAuthorSchema,
+  moderationCommentSchema,
+  moderationPostSchema,
+  moderationProfileSchema,
+  publicationPolicySchema,
+} from "@asym/api/admin/moderation-answers";
+import type { z } from "zod";
 
-async function getJson<T>(url: string, signal: AbortSignal): Promise<T> {
-  const response = await ownApiFetch(url, {
-    signal,
-    credentials: "same-origin",
-    headers: { accept: "application/json" },
-  });
-  if (!response.ok) {
-    const body = (await response.json().catch(() => null)) as {
-      error?: string;
-    } | null;
-    throw new Error(body?.error ?? "Could not load moderation data.");
-  }
-  return (await response.json()) as T;
+import {
+  readRefusalError,
+  readRoute,
+} from "@/features/mission-control/route-answer";
+
+export type ModerationAuthor = z.infer<typeof moderationAuthorSchema>;
+export type ModerationPost = z.infer<typeof moderationPostSchema>;
+export type ModerationComment = z.infer<typeof moderationCommentSchema>;
+export type ModerationPostsResponse = ModerationPostsAnswer;
+export type PublicationPolicy = z.infer<typeof publicationPolicySchema>;
+export type PublicationMode = PublicationPolicy["mode"];
+
+const LOAD_REFUSED = "Could not load moderation data.";
+const LOAD_UNREAD = "The moderation data couldn’t be read.";
+
+function getAnswer<Schema extends z.ZodType>(
+  url: string,
+  schema: Schema,
+  signal: AbortSignal,
+): Promise<z.output<Schema>> {
+  return readRoute(
+    () =>
+      ownApiFetch(url, {
+        signal,
+        credentials: "same-origin",
+        headers: { accept: "application/json" },
+      }),
+    schema,
+    { refused: LOAD_REFUSED, unread: LOAD_UNREAD },
+  );
 }
 
 export function useModerationFeed() {
@@ -86,14 +70,19 @@ export function useModerationFeed() {
     ...options,
     queryKey: ["moderation", ...identity, "posts"],
     queryFn: ({ signal }) =>
-      getJson<ModerationPostsResponse>("/api/admin/posts?limit=100", signal),
+      getAnswer(
+        "/api/admin/posts?limit=100",
+        moderationPostsAnswerSchema,
+        signal,
+      ),
   });
   const review = useQuery({
     ...options,
     queryKey: ["moderation", ...identity, "review"],
     queryFn: ({ signal }) =>
-      getJson<ModerationPostsResponse>(
+      getAnswer(
         "/api/admin/posts?reviewState=submitted&status=published&limit=100",
+        moderationPostsAnswerSchema,
         signal,
       ),
   });
@@ -101,35 +90,27 @@ export function useModerationFeed() {
     ...options,
     queryKey: ["moderation", ...identity, "comments"],
     queryFn: ({ signal }) =>
-      getJson<CommentsResponse>("/api/admin/comments?limit=20", signal),
+      getAnswer(
+        "/api/admin/comments?limit=20",
+        moderationCommentsAnswerSchema,
+        signal,
+      ),
   });
   const policies = useQuery({
     ...options,
     queryKey: ["moderation", ...identity, "policies"],
     queryFn: ({ signal }) =>
-      getJson<PoliciesResponse>("/api/admin/publication-policies", signal),
+      getAnswer(
+        "/api/admin/publication-policies",
+        publicationPoliciesAnswerSchema,
+        signal,
+      ),
   });
   return { posts, review, comments, policies };
 }
 
-export interface ModerationProfileWorker {
-  display_name: string;
-  public_alias: string | null;
-  security_level: "standard" | "sensitive" | "restricted" | "high_risk";
-  security_level_source: "manual" | "country_default" | "unreviewed_default";
-  do_not_publish: boolean;
-}
-
-export interface ModerationProfile {
-  id: string;
-  ministry_assignment_id: string;
-  display_name: string | null;
-  story: string | null;
-  tagline: string | null;
-  photo_asset_id: string | null;
-  review_state: "submitted" | "approved" | "rejected" | "withdrawn";
-  worker?: ModerationProfileWorker | null;
-}
+export type ModerationProfile = z.infer<typeof moderationProfileSchema>;
+export type ModerationProfileWorker = NonNullable<ModerationProfile["worker"]>;
 
 export function useProfileReviews(offset: number) {
   const { tenant, user, role } = useMC();
@@ -146,8 +127,9 @@ export function useProfileReviews(offset: number) {
     retry: false,
     gcTime: 0,
     queryFn: ({ signal }) =>
-      getJson<{ revisions: ModerationProfile[]; hasMore: boolean }>(
+      getAnswer(
         `/api/admin/profile-revisions?offset=${offset}`,
+        profileRevisionsAnswerSchema,
         signal,
       ),
   });
@@ -190,16 +172,20 @@ async function sendJson(
     body: JSON.stringify(body),
   }).catch(() => null);
   if (!response) return { status: null, error: null, unknown: true };
+  const answer: unknown = await response.json().catch(() => null);
   if (response.ok)
-    return { status: response.status, error: null, unknown: false };
-  const answer = (await response.json().catch(() => null)) as {
-    error?: unknown;
-    code?: unknown;
-  } | null;
-  if (answer?.code === "UNCONFIRMED" || UNWRITTEN.has(response.status))
+    return {
+      status: response.status,
+      error: null,
+      unknown: !moderationReceiptSchema.safeParse(answer).success,
+    };
+  if (
+    moderationUnconfirmedSchema.safeParse(answer).success ||
+    UNWRITTEN.has(response.status)
+  )
     return { status: response.status, error: null, unknown: true };
-  if (typeof answer?.error === "string")
-    return { status: response.status, error: answer.error, unknown: false };
+  const said = readRefusalError(answer);
+  if (said) return { status: response.status, error: said, unknown: false };
   return response.status < 500
     ? { status: response.status, error: refused, unknown: false }
     : { status: response.status, error: null, unknown: true };

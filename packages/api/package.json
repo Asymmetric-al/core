@@ -145,6 +145,7 @@
     "./admin/posts/post": "./src/admin/posts/post.ts",
     "./admin/posts/review": "./src/admin/posts/review.ts",
     "./admin/publication-policies": "./src/admin/publication-policies.ts",
+    "./admin/moderation-answers": "./src/admin/moderation-answers.ts",
     "./admin/publication-reach-default": "./src/admin/publication-reach-default.ts",
     "./admin/comments": "./src/admin/comments/index.ts",
     "./admin/comments/comment": "./src/admin/comments/comment.ts",

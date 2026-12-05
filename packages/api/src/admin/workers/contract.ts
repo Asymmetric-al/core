@@ -7,6 +7,8 @@ import {
   NOT_PERMITTED_TEXT,
   OUTCOME_UNKNOWN_TEXT,
   SECURITY_LEVELS,
+  type workerRowSchema,
+  workerRowsSchema,
   type Worker,
 } from "./envelopes";
 import { normalizesToNothing } from "./safety-text";
@@ -25,6 +27,8 @@ export {
   NOT_PERMITTED_TEXT,
   OUTCOME_UNKNOWN_TEXT,
   SECURITY_LEVELS,
+  workerRowSchema,
+  workerRowsSchema,
   type SecurityLevel,
   type Worker,
 } from "./envelopes";
@@ -33,21 +37,6 @@ export const WORKERS_CAPABILITY = "safety.restrict_publication";
 
 export const REASON_MAX = 500;
 export const ALIAS_MAX = 200;
-
-export const workerRowSchema = z.strictObject({
-  assignment_id: z.guid(),
-  party_id: z.guid(),
-  display_name: z.string(),
-  public_alias: z.string().nullable(),
-  security_level: z.enum(SECURITY_LEVELS),
-  security_level_source: z.enum(LEVEL_SOURCES),
-  do_not_publish: z.boolean(),
-  has_legal_identity: z.boolean().nullable(),
-  has_login: z.boolean(),
-  created_at: z.string(),
-});
-
-export const workerRowsSchema = z.array(workerRowSchema);
 
 export const commandResultSchema = z.strictObject({
   tenant_id: z.guid(),

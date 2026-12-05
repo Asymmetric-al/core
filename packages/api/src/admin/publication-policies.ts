@@ -1,11 +1,14 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
+import { PUBLICATION_MODES, PUBLICATION_PATHS } from "./moderation-answers";
 import { normalizesToNothing } from "./workers/safety-text";
 import { commandClient } from "../posts/command-client";
 import { provesRollback } from "../shared/command-outcome";
 import { readJsonBodyOrNull } from "../shared/http-errors";
 import { withOperation } from "../shared/with-operation";
+
+import type { ModerationReceipt } from "./moderation-answers";
 
 interface PolicyRead {
   select(columns: string): PolicyRead;
@@ -21,8 +24,8 @@ interface PolicyRead {
 
 const policyBodySchema = z.object({
   ministryAssignmentId: z.uuid(),
-  path: z.enum(["update", "profile"]),
-  mode: z.enum(["review", "automatic"]),
+  path: z.enum(PUBLICATION_PATHS),
+  mode: z.enum(PUBLICATION_MODES),
   reason: z.string().max(500),
 });
 
@@ -90,7 +93,7 @@ export const PUT = withOperation(
         { error: "Something went wrong. Nothing was changed." },
         { status: 500 },
       );
-    return NextResponse.json({ success: true });
+    return NextResponse.json({ success: true } satisfies ModerationReceipt);
   },
   { capability: "safety.restrict_publication" },
 );

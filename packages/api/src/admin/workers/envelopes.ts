@@ -40,6 +40,21 @@ export const workerSchema = z.strictObject({
 
 export type Worker = z.infer<typeof workerSchema>;
 
+export const workerRowSchema = z.strictObject({
+  assignment_id: z.guid(),
+  party_id: z.guid(),
+  display_name: z.string(),
+  public_alias: z.string().nullable(),
+  security_level: z.enum(SECURITY_LEVELS),
+  security_level_source: z.enum(LEVEL_SOURCES),
+  do_not_publish: z.boolean(),
+  has_legal_identity: z.boolean().nullable(),
+  has_login: z.boolean(),
+  created_at: z.string(),
+});
+
+export const workerRowsSchema = z.array(workerRowSchema);
+
 export const workerListEnvelopeSchema = z.strictObject({
   workers: z.array(workerSchema),
 });

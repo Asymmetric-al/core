@@ -8,6 +8,11 @@ import { provesRollback } from "../shared/command-outcome";
 import { readJsonBodyOrNull } from "../shared/http-errors";
 import { withOperation } from "../shared/with-operation";
 
+import type {
+  ModerationReceipt,
+  ProfileRevisionsAnswer,
+} from "./moderation-answers";
+
 const pageSize = 20;
 const decisionSchema = z
   .object({
@@ -71,7 +76,10 @@ export const GET = withOperation(
         ) ?? null,
     }));
     return NextResponse.json(
-      { revisions, hasMore: rows.length > pageSize },
+      {
+        revisions,
+        hasMore: rows.length > pageSize,
+      } satisfies ProfileRevisionsAnswer,
       { headers: { "Cache-Control": "private, no-store" } },
     );
   },
@@ -121,7 +129,7 @@ export const POST = withOperation(
         { error: "The profile decision failed." },
         { status: 500 },
       );
-    return NextResponse.json({ success: true });
+    return NextResponse.json({ success: true } satisfies ModerationReceipt);
   },
   { capability: "updates.review" },
 );
