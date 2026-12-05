@@ -645,6 +645,23 @@ BEGIN
       EXIT recover;
     END IF;
 
+    SELECT cp.auto_posting_enabled,
+           cp.auto_posting_version,
+           cp.large_gift_threshold_cents
+      INTO v_policy
+      FROM public.contribution_approval_policies AS cp
+     WHERE cp.tenant_id = p_tenant_id
+       FOR SHARE;
+
+    IF NOT FOUND OR v_policy.auto_posting_enabled IS NOT TRUE THEN
+      v_answer := pg_catalog.jsonb_build_object(
+        'outcome', 'auto_posting_off',
+        'tenant_id', tenant_guard.current_tenant_id(),
+        'staged_gift_id', p_staged_gift_id
+      );
+      EXIT recover;
+    END IF;
+
     IF v_failed_sqlstate IN ('40001', '40P01', '55P03', '57014') AND v_seen < 2 THEN
       v_failed_runs := private.count_auto_post_failure(
         p_tenant_id, p_staged_gift_id, v_seen, v_failed_sqlstate);
@@ -658,14 +675,6 @@ BEGIN
       );
       EXIT recover;
     END IF;
-
-    SELECT cp.auto_posting_enabled,
-           cp.auto_posting_version,
-           cp.large_gift_threshold_cents
-      INTO v_policy
-      FROM public.contribution_approval_policies AS cp
-     WHERE cp.tenant_id = p_tenant_id
-       FOR SHARE;
 
     PERFORM 1
        FROM public.donations AS d
