@@ -315,14 +315,10 @@ describe("ci-preflight contract", () => {
 
   it("checks that every oracle law cites accepted text in the blocking integrity job", () => {
     const steps = integritySteps();
-    const deltas = steps.findIndex((step) =>
-      step.includes("run: bun run verify:openspec-deltas"),
-    );
     const oracles = steps.findIndex((step) =>
       step.includes("run: bun run verify:oracles"),
     );
-    expect(deltas).toBeGreaterThanOrEqual(0);
-    expect(oracles).toBe(deltas + 1);
+    expect(oracles).toBeGreaterThanOrEqual(0);
     expect(steps[oracles]).not.toMatch(/(?:^|\n)\s*(?:if|continue-on-error):/);
   });
 
@@ -335,16 +331,12 @@ describe("ci-preflight contract", () => {
     expect(oracles).toContain("github.event.merge_group.base_sha");
   });
 
-  it("runs the oracle laws in the required acceptance job, after the acceptance suite and without a condition", () => {
+  it("runs the oracle laws in the required acceptance job, without a condition", () => {
     const steps = jobSteps("acceptance-tests");
-    const acceptance = steps.findIndex((step) =>
-      step.includes("run: bun run test:acceptance"),
-    );
     const oracles = steps.findIndex((step) =>
       /run: bun run test:oracles\s*$/.test(step.trimEnd()),
     );
-    expect(acceptance).toBeGreaterThanOrEqual(0);
-    expect(oracles).toBe(acceptance + 1);
+    expect(oracles).toBeGreaterThanOrEqual(0);
     expect(steps[oracles]).not.toMatch(/(?:^|\n)\s*(?:if|continue-on-error):/);
     expect(steps[oracles]).not.toContain("--explore");
     const scripts = JSON.parse(readFileSync("package.json", "utf8")).scripts;

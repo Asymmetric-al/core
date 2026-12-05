@@ -9,6 +9,7 @@ export const ORACLE_SUFFIX = ".oracle.ts";
 export const WORKSPACE_PARENTS = ["apps", "packages", "tooling"];
 
 const PART_KEYS = ["model", "resolve", "reached", "driver", "check"];
+const ORACLE_FAMILY = /\.oracle\.[^./\\]+(?:\.[^./\\]+)*$/;
 
 const posix = (file) => file.split(path.sep).join("/");
 
@@ -28,19 +29,26 @@ export function oracleWorkspaces(root) {
       .filter((entry) => entry.isDirectory())
       .map((entry) => path.join(parentDirectory, entry.name))
       .filter((directory) => existsSync(path.join(directory, "package.json")))
-      .map((directory) => ({
-        dir: posix(path.relative(root, directory)),
-        hasConfig: existsSync(path.join(directory, ORACLE_CONFIG)),
-        oracleFiles: filesUnder(path.join(directory, ORACLE_DIRECTORY))
-          .filter((file) => file.endsWith(ORACLE_SUFFIX))
-          .map((file) => posix(path.relative(directory, file)))
-          .sort(),
-      }))
+      .map((directory) => {
+        const held = filesUnder(path.join(directory, ORACLE_DIRECTORY));
+        return {
+          dir: posix(path.relative(root, directory)),
+          hasConfig: existsSync(path.join(directory, ORACLE_CONFIG)),
+          oracleFiles: held
+            .filter((file) => file.endsWith(ORACLE_SUFFIX))
+            .map((file) => posix(path.relative(directory, file)))
+            .sort(),
+          holdsOracleFamily: held.some((file) => ORACLE_FAMILY.test(file)),
+        };
+      })
       .filter(
-        (workspace) => workspace.hasConfig || workspace.oracleFiles.length > 0,
+        (workspace) => workspace.hasConfig || workspace.holdsOracleFamily,
       );
   }).sort((left, right) => left.dir.localeCompare(right.dir));
 }
+
+export const runsOracles = (workspace) =>
+  workspace.hasConfig || workspace.oracleFiles.length > 0;
 
 function valueOf(property, name) {
   if (ts.isShorthandPropertyAssignment(property) && property.name.text === name)
@@ -85,7 +93,7 @@ function textOf(node, constants) {
     return node.text;
   if (ts.isParenthesizedExpression(node))
     return textOf(node.expression, constants);
-  if (ts.isIdentifier(node)) return constants.get(node.text);
+  if (ts.isIdentifier(node)) return constants.read(node);
   if (
     ts.isBinaryExpression(node) &&
     node.operatorToken.kind === ts.SyntaxKind.PlusToken
@@ -125,8 +133,81 @@ function historySource(node) {
   );
 }
 
+const opensFunctionScope = (node) =>
+  ts.isFunctionLike(node) ||
+  ts.isSourceFile(node) ||
+  ts.isModuleBlock(node) ||
+  ts.isClassStaticBlockDeclaration(node);
+
+const opensBlockScope = (node) =>
+  opensFunctionScope(node) ||
+  ts.isBlock(node) ||
+  ts.isCaseBlock(node) ||
+  ts.isCatchClause(node) ||
+  ts.isForStatement(node) ||
+  ts.isForInStatement(node) ||
+  ts.isForOfStatement(node);
+
+function enclosing(node, opensScope) {
+  let current = node.parent;
+  while (current !== undefined && !opensScope(current))
+    current = current.parent;
+  return current;
+}
+
+function boundNames(name) {
+  if (ts.isIdentifier(name)) return [name.text];
+  return name.elements.flatMap((element) =>
+    ts.isOmittedExpression(element) ? [] : boundNames(element.name),
+  );
+}
+
+function innerBindings(sourceFile) {
+  const bindings = [];
+  const bind = (name, scope) => {
+    if (scope === undefined || ts.isSourceFile(scope)) return;
+    for (const text of boundNames(name)) bindings.push({ name: text, scope });
+  };
+  const visit = (node) => {
+    if (ts.isParameter(node)) bind(node.name, node.parent);
+    else if (ts.isVariableDeclaration(node)) {
+      const blockScoped =
+        ts.isCatchClause(node.parent) ||
+        (node.parent.flags & ts.NodeFlags.BlockScoped) !== 0;
+      bind(
+        node.name,
+        enclosing(node, blockScoped ? opensBlockScope : opensFunctionScope),
+      );
+    } else if (
+      (ts.isFunctionDeclaration(node) || ts.isClassDeclaration(node)) &&
+      node.name !== undefined
+    )
+      bind(node.name, enclosing(node, opensBlockScope));
+    else if (
+      (ts.isFunctionExpression(node) || ts.isClassExpression(node)) &&
+      node.name !== undefined
+    )
+      bind(node.name, node);
+    ts.forEachChild(node, visit);
+  };
+  visit(sourceFile);
+  return bindings;
+}
+
 function topLevelTextConstants(sourceFile) {
-  const constants = new Map();
+  const values = new Map();
+  const inner = innerBindings(sourceFile);
+  const constants = {
+    read: (identifier) =>
+      inner.some(
+        (binding) =>
+          binding.name === identifier.text &&
+          binding.scope.pos <= identifier.pos &&
+          identifier.end <= binding.scope.end,
+      )
+        ? undefined
+        : values.get(identifier.text),
+  };
   for (const statement of sourceFile.statements) {
     if (!ts.isVariableStatement(statement)) continue;
     if ((statement.declarationList.flags & ts.NodeFlags.Const) === 0) continue;
@@ -134,7 +215,7 @@ function topLevelTextConstants(sourceFile) {
       if (!ts.isIdentifier(declaration.name) || !declaration.initializer)
         continue;
       const text = textOf(declaration.initializer, constants);
-      if (text !== undefined) constants.set(declaration.name.text, text);
+      if (text !== undefined) values.set(declaration.name.text, text);
     }
   }
   return constants;

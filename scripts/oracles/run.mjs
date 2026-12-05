@@ -14,8 +14,9 @@ import { EXPLORE_RUNS_MULTIPLIER, REPOSITORY_SEED } from "./lib/seed.mjs";
 const repositoryRoot = fileURLToPath(new URL("../../", import.meta.url));
 
 const ANSI = /\u001B\[[0-9;]*m/g;
-const REPLAY = /^Replay: (.+) vitest run (-t .+)$/;
-const RERUN = /^Rerun: (-t .+)$/;
+const SHELL = String.raw`( \((?:PowerShell|cmd)\))?`;
+const REPLAY = new RegExp(`^Replay${SHELL}: (.+) vitest run (-t .+)$`);
+const RERUN = new RegExp(`^Rerun${SHELL}: (-t .+)$`);
 
 export function oracleEnvironment(env, explore) {
   if (explore) {
@@ -51,11 +52,11 @@ export function coreReplayLine(line, workspaceDir) {
   const plain = line.replace(ANSI, "").trim();
   const replay = REPLAY.exec(plain);
   if (replay !== null)
-    return `Core replay: ${replay[1]} bun run test:oracles ${workspaceDir} -- ${replay[2]}`;
+    return `Core replay${replay[1] ?? ""}: ${replay[2]} bun run test:oracles ${workspaceDir} -- ${replay[3]}`;
   const rerun = RERUN.exec(plain);
   return rerun === null
     ? null
-    : `Core rerun: bun run test:oracles ${workspaceDir} -- ${rerun[1]}`;
+    : `Core rerun${rerun[1] ?? ""}: bun run test:oracles ${workspaceDir} -- ${rerun[2]}`;
 }
 
 export function emptyWorkspaceProblem(workspace) {

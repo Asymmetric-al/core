@@ -462,6 +462,45 @@ describe("the check reads the law the tool is given, not one a later value repla
       "packages/p/tests/oracles/money.oracle.ts: line 10: law.authority must be a non-empty string the check can read (a literal, a joined list of literals, or a top-level constant)",
     ]);
   });
+
+  const ACCEPTED_CONSTANT = `const citation = 'docs/adr/0001-units.md :: "Parsing must preserve exact units."';\nconst owedUnits`;
+  const UNREADABLE_AUTHORITY =
+    /^packages\/p\/tests\/oracles\/money\.oracle\.ts: line \d+: law\.authority must be a non-empty string the check can read/;
+  const wrapped = (open: string, close: string) =>
+    repository({
+      "packages/p/tests/oracles/money.oracle.ts": ORACLE({
+        authority: "citation",
+      })
+        .replace("const owedUnits", ACCEPTED_CONSTANT)
+        .replace("oracleProperty({", `${open}\noracleProperty({`)
+        .replace(/\}\);\n$/, `});\n${close}\n`),
+    });
+
+  it("does not read a top-level constant where a constant of the enclosing function shadows it", async () => {
+    const root = wrapped(`(() => {\n  const citation = ${PROPOSED};`, "})();");
+    expect(await problemsOf(root)).toEqual([
+      expect.stringMatching(UNREADABLE_AUTHORITY),
+    ]);
+  });
+
+  it("does not read a top-level constant where a parameter shadows it", async () => {
+    const root = wrapped("((citation: string) => {", `})(${PROPOSED});`);
+    expect(await problemsOf(root)).toEqual([
+      expect.stringMatching(UNREADABLE_AUTHORITY),
+    ]);
+  });
+
+  it("still reads a top-level constant when a function elsewhere declares the same name", async () => {
+    const root = repository({
+      "packages/p/tests/oracles/money.oracle.ts": ORACLE({
+        authority: "citation",
+      }).replace(
+        "const owedUnits",
+        `const elsewhere = () => {\n  const citation = ${PROPOSED};\n  return citation;\n};\n${ACCEPTED_CONSTANT}`,
+      ),
+    });
+    expect(await problemsOf(root)).toEqual([]);
+  });
 });
 
 describe("the companion file carries the prose the comment ban keeps out of the code", () => {
@@ -621,6 +660,16 @@ describe("the gap ledger is checked for form and for laws that exist", () => {
     expect(await problemsOf(root)).toEqual([
       "packages/p/tests/oracles/gone.oracle.gaps.json: no oracle file beside this ledger",
     ]);
+  });
+
+  it("refuses a ledger left in a workspace that has no oracle file and no configuration", async () => {
+    const root = repository({
+      "packages/q/package.json": '{ "name": "q" }\n',
+      "packages/q/tests/oracles/gone.oracle.gaps.json": ledger(entry),
+    });
+    expect(await problemsOf(root)).toContain(
+      "packages/q/tests/oracles/gone.oracle.gaps.json: no oracle file beside this ledger",
+    );
   });
 
   it("requires redundant code to name the issue that tracks it", async () => {

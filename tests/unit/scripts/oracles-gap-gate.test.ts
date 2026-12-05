@@ -10,6 +10,8 @@ import {
   ledgerSkeleton,
   main,
   observedOutcome,
+  settleCuts,
+  unsettledCuts,
   parseGapArguments,
   planGapRun,
 } from "../../../scripts/oracles/gaps.mjs";
@@ -401,6 +403,113 @@ describe("a change the tool cut for doing too much work was judged by no law", (
   });
 });
 
+describe("a run that had both a loop and a budget cut does not say which change was stopped for which", () => {
+  const stopped = (id: string) =>
+    result({
+      id,
+      key: `src/money/index.ts#parse:binary-swap:${id}`,
+      laws: ["bounded work"],
+    });
+  const BUDGET_CUT = "money/index.ts:M1";
+  const LOOP = "money/index.ts:M3";
+  const judgedByALaw = result({
+    id: "money/index.ts:M2",
+    key: "src/money/index.ts#parse:drop-not:if ( ! exact )",
+    laws: ["bounded work", "exact units"],
+  });
+  const mixed = report({
+    evidence: { budget: 1, spin: 1 },
+    results: [stopped(BUDGET_CUT), judgedByALaw, stopped(LOOP)],
+  });
+  const alone = (id: string, evidence: Record<string, number>) => ({
+    exitCode: 0,
+    doneLine: DONE,
+    report: report({
+      options: { only: [id] },
+      evidence,
+      results: [stopped(id)],
+    }),
+  });
+
+  it("names each change the tool alone stopped", () => {
+    expect(unsettledCuts(mixed)).toEqual([BUDGET_CUT, LOOP]);
+  });
+
+  it("names none when the run had only budget cuts, only loops, or no counts", () => {
+    const only = (evidence: Record<string, number> | undefined) =>
+      unsettledCuts(report({ evidence, results: [stopped(LOOP)] }));
+    expect(only({ budget: 2, spin: 0 })).toEqual([]);
+    expect(only({ budget: 0, spin: 2 })).toEqual([]);
+    expect(only(undefined)).toEqual([]);
+  });
+
+  it("runs each one alone and keeps those its own run shows looping", async () => {
+    const asked: string[] = [];
+    const spun = await settleCuts(mixed, async (id: string) => {
+      asked.push(id);
+      return alone(
+        id,
+        id === LOOP ? { budget: 0, spin: 1 } : { budget: 1, spin: 0 },
+      );
+    });
+    expect(asked).toEqual([BUDGET_CUT, LOOP]);
+    expect(spun).toEqual([LOOP]);
+  });
+
+  it("runs nothing again when the report already tells them apart", async () => {
+    const rerun = vi.fn();
+    const spun = await settleCuts(
+      report({
+        evidence: { budget: 0, spin: 1 },
+        results: [stopped(LOOP)],
+      }),
+      rerun,
+    );
+    expect(spun).toEqual([]);
+    expect(rerun).not.toHaveBeenCalled();
+  });
+
+  it("keeps reading a change as a budget cut when its own run failed, wrote nothing, or judged it another way", async () => {
+    const answers: Record<string, unknown> = {
+      [BUDGET_CUT]: {
+        ...alone(BUDGET_CUT, { budget: 0, spin: 1 }),
+        exitCode: 1,
+      },
+      [LOOP]: { exitCode: 0, doneLine: DONE, report: undefined },
+    };
+    expect(await settleCuts(mixed, async (id: string) => answers[id])).toEqual(
+      [],
+    );
+    const survived = {
+      ...alone(LOOP, { budget: 0, spin: 1 }),
+      report: report({
+        evidence: { budget: 0, spin: 1 },
+        results: [result({ id: LOOP, outcome: "survived" })],
+      }),
+    };
+    expect(
+      await settleCuts(mixed, async (id: string) =>
+        id === LOOP ? survived : alone(id, { budget: 1, spin: 0 }),
+      ),
+    ).toEqual([]);
+  });
+
+  it("keeps the kill of a change its own run showed looping, and counts the other as a budget cut", () => {
+    const verdict = judge({ report: mixed, spun: [LOOP] });
+    expect(verdict.problems).toEqual([
+      `unlisted gap work-budget at src/money/index.ts:10 (${BUDGET_CUT}): < -> <=`,
+    ]);
+    expect(verdict.noticed).toBe(2);
+    expect(verdict.budgetCuts).toBe(1);
+  });
+
+  it("reads every such change as a budget cut until its own run says otherwise", () => {
+    const verdict = judge({ report: mixed });
+    expect(verdict.noticed).toBe(1);
+    expect(verdict.budgetCuts).toBe(2);
+  });
+});
+
 describe("the observed outcome of a result", () => {
   it("is the survivor's class when it has one, otherwise its outcome", () => {
     expect(
@@ -632,6 +741,27 @@ describe("the gate's exit status", () => {
     });
     expect(status).toBe(0);
     expect(gated).toEqual([["packages/b", ["b.ts:M1"]]]);
+  });
+
+  it("does not gate a workspace that holds only a leftover ledger, which the structure check reports", async () => {
+    quietConsole();
+    const gated: string[] = [];
+    const status = await main([], {
+      root: repository({
+        ...workspaceFiles("packages/a", {
+          "a.oracle.ts": oracleText("a.law", '["src/a.ts#f"]'),
+        }),
+        "packages/q/package.json": '{ "name": "q" }\n',
+        "packages/q/tests/oracles/gone.oracle.gaps.json":
+          '{ "version": 1, "gaps": [] }\n',
+      }),
+      gate: async (_root, workspace) => {
+        gated.push(workspace.dir);
+        return { problems: [] };
+      },
+    });
+    expect(status).toBe(0);
+    expect(gated).toEqual(["packages/a"]);
   });
 
   it("is 1 for a path that is no oracle workspace, and gates nothing", async () => {
