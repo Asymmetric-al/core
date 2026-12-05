@@ -34,7 +34,7 @@ vi.mock("../../../../../packages/api/src/identity/domains", () => ({
 import { createOperatorDomainRouteHandlers } from "../../../../../packages/api/src/domains/operator-routes";
 import { EXPECTED_PROJECT_IDS } from "../../../../../packages/api/src/domains/host-validator";
 import {
-  ADMIN_DOMAIN_PROBE_PATH,
+  DOMAIN_PROBE_PATH,
   verifyDomainProbe,
 } from "../../../../../packages/auth/domain-probe";
 
@@ -75,7 +75,7 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
   let dnsResolveAddress: ReturnType<typeof vi.fn>;
   let readAttachment: ReturnType<typeof vi.fn>;
   let fetchSignedProbe: ReturnType<typeof vi.fn>;
-  let checkStaffSignInPage: ReturnType<typeof vi.fn>;
+  let probeRefusal: ReturnType<typeof vi.fn>;
 
   beforeEach(() => {
     probeKey = randomBytes(32).toString("hex").slice(0, 32);
@@ -105,9 +105,8 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
         host: string;
         probeHeader: string;
       }) => {
-        const target = url.endsWith(ADMIN_DOMAIN_PROBE_PATH)
-          ? "admin"
-          : "front";
+        expect(url.endsWith(DOMAIN_PROBE_PATH)).toBe(true);
+        const target = "front";
         const verified = await verifyDomainProbe({
           host,
           target,
@@ -123,7 +122,13 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
         };
       },
     );
-    checkStaffSignInPage = vi.fn(async () => ({ ok: true, status: 200 }));
+    probeRefusal = vi.fn(async () => ({
+      kind: "answered" as const,
+      status: 404,
+      cacheControl: "no-store",
+      setCookieCount: 0,
+      location: null,
+    }));
 
     ports = {
       dns: {
@@ -135,7 +140,7 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
       },
       probeTransport: {
         fetchSignedProbe,
-        checkStaffSignInPage,
+        probeRefusal,
       },
       authMail: {
         isTenantMailReady: vi.fn(async () => false),
@@ -195,7 +200,7 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
     expect(h.sessionClient).toHaveBeenCalledWith(expect.anything(), null);
   });
 
-  it("admits AAL2 operator on OPERATIONS_NAMES to start first TXT, record manual attachment, check proofs + /admin/login, and designate first home", async () => {
+  it("admits AAL2 operator on OPERATIONS_NAMES to start first TXT, record manual attachment, check proofs with the website name refusing sign-in rather than serving /admin/login; first-home designation answers 403 because Core never makes an organization's name its home", async () => {
     const rpc = vi.fn(async (fn: string) => {
       if (fn === "platform_operator_session") {
         return { data: { operator_id: OP_USER }, error: null };
@@ -241,7 +246,7 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
                 host: "first.hope-missions.org",
                 generation: 51,
                 site_id: SITE_A,
-                surfaces: ["website", "donor_account", "staff", "missionary"],
+                surfaces: ["website"],
                 expected_project: "donor",
                 state: "ready",
                 is_home: true,
@@ -255,15 +260,6 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
               },
             ],
             attempts: [],
-          },
-          error: null,
-        };
-      }
-      if (fn === "designate_first_home") {
-        return {
-          data: {
-            tenant_id: TENANT_A,
-            primary_domain: "first.hope-missions.org",
           },
           error: null,
         };
@@ -291,7 +287,7 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
           tenantId: TENANT_A,
           host: "first.hope-missions.org",
           siteId: SITE_A,
-          surfaces: ["website", "donor_account", "staff", "missionary"],
+          surfaces: ["website"],
           reason: " \u200B ",
         },
       }),
@@ -305,7 +301,7 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
           tenantId: TENANT_A,
           host: "first.hope-missions.org",
           siteId: SITE_A,
-          surfaces: ["website", "donor_account", "staff", "missionary"],
+          surfaces: ["website"],
           reason: "First domain before tenant admin sign-in",
         },
       }),
@@ -334,7 +330,11 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
         },
       }),
     );
-    expect(firstHome.status).toBe(200);
+    expect(firstHome.status).toBe(403);
+    expect(rpc).not.toHaveBeenCalledWith(
+      "designate_first_home",
+      expect.anything(),
+    );
 
     const checked = await handlers.checkPOST(
       opRequest("/api/operator/domains/check", {
@@ -342,22 +342,95 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
         body: {
           tenantId: TENANT_A,
           host: "first.hope-missions.org",
-          checkStaffLogin: true,
         },
       }),
     );
     expect(checked.status).toBe(200);
-    const checkedBody = (await checked.json()) as {
-      ok: boolean;
-      staffLoginChecked: boolean;
-    };
+    const checkedBody = (await checked.json()) as { ok: boolean };
     expect(checkedBody.ok).toBe(true);
-    expect(checkedBody.staffLoginChecked).toBe(true);
-    expect(checkStaffSignInPage).toHaveBeenCalledWith({
-      url: "https://first.hope-missions.org/admin/login",
-      host: "first.hope-missions.org",
-    });
+    expect(
+      probeRefusal.mock.calls.map(([input]) => [input.method, input.url]),
+    ).toEqual([
+      ["GET", "https://first.hope-missions.org/login"],
+      ["GET", "https://first.hope-missions.org/auth/callback"],
+      ["POST", "https://first.hope-missions.org/api/auth/sign-in"],
+      ["GET", "https://first.hope-missions.org/donor-dashboard"],
+    ]);
   });
+
+  it.each([
+    ["for another project", { expected_project: "admin" }],
+    ["for another surface", { surfaces: ["website", "staff"] }],
+  ] as const)(
+    "operator checkPOST refuses an older claimed name %s as the database refuses it, 409 PROOF_RECORD_FAILED, before any DNS, hosting, probe or refusal request",
+    async (_label, change) => {
+      const rpc = vi.fn(async (fn: string) => {
+        if (fn === "platform_operator_session") {
+          return { data: { operator_id: OP_USER }, error: null };
+        }
+        if (fn === "read_operator_domain_onboarding") {
+          return {
+            data: {
+              onboarding_enabled: true,
+              tenant_status: "active",
+              home_primary_domain: null,
+              sites: [],
+              domains: [
+                {
+                  host: "older.hope-missions.org",
+                  generation: 52,
+                  site_id: SITE_A,
+                  surfaces: ["website"],
+                  expected_project: "donor",
+                  state: "claimed",
+                  is_home: false,
+                  control_proved_at: "2026-12-01T00:00:00Z",
+                  attached_at: "2026-12-01T00:01:00Z",
+                  routing_proved_at: null,
+                  https_proved_at: null,
+                  sign_in_ready_at: null,
+                  activation_proved_at: null,
+                  claim_attempt_id: ATTEMPT_A,
+                  ...change,
+                },
+              ],
+              attempts: [],
+            },
+            error: null,
+          };
+        }
+        return { data: null, error: null };
+      });
+      h.sessionClient.mockResolvedValue({
+        auth: {
+          getUser: async () => ({
+            data: { user: { id: OP_USER } },
+            error: null,
+          }),
+        },
+        rpc,
+      });
+      const handlers = createOperatorDomainRouteHandlers({ ports });
+      const res = await handlers.checkPOST(
+        opRequest("/api/operator/domains/check", {
+          method: "POST",
+          body: { tenantId: TENANT_A, host: "older.hope-missions.org" },
+        }),
+      );
+      expect(res.status).toBe(409);
+      expect((await res.json()).code).toBe("PROOF_RECORD_FAILED");
+      for (const fn of [
+        dnsResolveTxt,
+        dnsResolveAddress,
+        readAttachment,
+        fetchSignedProbe,
+        probeRefusal,
+      ]) {
+        expect(fn).not.toHaveBeenCalled();
+      }
+      expect(h.workerRecordCheck).not.toHaveBeenCalled();
+    },
+  );
 
   it("R4: operator checkPOST re-validates attempt host against OPERATIONS_NAMES before DNS lookup or claim", async () => {
     const addedOpsHost = "ops-added-later.hope-missions.org";
@@ -460,7 +533,7 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
           tenantId: TENANT_A,
           host: "a1-op.hope-missions.org",
           siteId: SITE_A,
-          surfaces: ["website", "donor_account", "staff", "missionary"],
+          surfaces: ["website"],
           reason: "A1 first home without caller token",
         },
       }),
@@ -470,7 +543,7 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
       p_tenant_id: TENANT_A,
       p_host: "a1-op.hope-missions.org",
       p_site_id: SITE_A,
-      p_surfaces: ["website", "donor_account", "staff", "missionary"],
+      p_surfaces: ["website"],
       p_environment: "production",
       p_reason: "A1 first home without caller token",
     });
@@ -616,7 +689,7 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
           tenantId: TENANT_A,
           host: "closed.hope-missions.org",
           siteId: SITE_A,
-          surfaces: ["website", "donor_account", "staff", "missionary"],
+          surfaces: ["website"],
           reason: "Closed org attempt",
         },
       }),

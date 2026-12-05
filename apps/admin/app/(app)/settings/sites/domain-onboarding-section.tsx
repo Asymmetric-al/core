@@ -27,13 +27,12 @@ import { toast } from "sonner";
 
 import {
   DOMAIN_ONBOARDING_QUERY_KEY,
-  DOMAIN_SURFACES,
   DomainOnboardingError,
   activateDomain,
   addDomainVerification,
   cancelDomainVerification,
   checkDomainVerification,
-  designateHomeDomain,
+  isWebsiteName,
   loadDomainOnboarding,
   type AttemptView,
   type DomainSurface,
@@ -42,12 +41,6 @@ import {
 } from "./domain-onboarding-api";
 
 import type { SiteSummary } from "./site-settings-api";
-
-const HOME_SURFACES: readonly DomainSurface[] = [
-  "donor_account",
-  "staff",
-  "missionary",
-];
 
 function surfaceLabel(surface: DomainSurface): string {
   switch (surface) {
@@ -60,14 +53,6 @@ function surfaceLabel(surface: DomainSurface): string {
     case "missionary":
       return "Missionary workspace";
   }
-}
-
-function canBeHome(domain: DomainView): boolean {
-  return (
-    !domain.is_home &&
-    (domain.state === "ready" || domain.state === "active") &&
-    HOME_SURFACES.every((surface) => domain.surfaces.includes(surface))
-  );
 }
 
 function isAttemptExpired(attempt: AttemptView): boolean {
@@ -120,7 +105,7 @@ function ProofChecklist({ domain }: { domain: DomainView }) {
     { label: "Attached", done: Boolean(domain.attached_at) },
     { label: "Routing", done: Boolean(domain.routing_proved_at) },
     { label: "HTTPS", done: Boolean(domain.https_proved_at) },
-    { label: "Sign-in ready", done: Boolean(domain.sign_in_ready_at) },
+    { label: "Sign-in refused", done: Boolean(domain.sign_in_ready_at) },
     { label: "Active", done: Boolean(domain.activation_proved_at) },
   ];
   return (
@@ -154,12 +139,6 @@ export function DomainOnboardingSection({
 
   const [host, setHost] = useState("");
   const [siteId, setSiteId] = useState(defaultSiteId);
-  const [surfaces, setSurfaces] = useState<DomainSurface[]>([
-    "website",
-    "donor_account",
-    "staff",
-    "missionary",
-  ]);
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [hostingPrompt, setHostingPrompt] =
@@ -178,14 +157,6 @@ export function DomainOnboardingSection({
     await onSettled();
   }
 
-  function toggleSurface(surface: DomainSurface) {
-    setSurfaces((current) =>
-      current.includes(surface)
-        ? current.filter((item) => item !== surface)
-        : [...current, surface],
-    );
-  }
-
   async function handleAdd(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busyKey) return;
@@ -195,10 +166,7 @@ export function DomainOnboardingSection({
     try {
       await addDomainVerification({
         host: host.trim(),
-        siteId: surfaces.includes("website")
-          ? siteId || defaultSiteId || null
-          : null,
-        surfaces,
+        siteId: siteId || defaultSiteId || null,
       });
       setHost("");
       toast.success("Domain verification challenge created.");
@@ -298,25 +266,6 @@ export function DomainOnboardingSection({
     }
   }
 
-  async function handleDesignateHome(domain: DomainView) {
-    if (busyKey) return;
-    setBusyKey(`home:${domain.host}`);
-    setFeedback(null);
-    try {
-      await designateHomeDomain(domain.host);
-      toast.success(`${domain.host} designated as home domain.`);
-      await refreshAll();
-    } catch (error) {
-      setFeedback(
-        error instanceof DomainOnboardingError
-          ? error.message
-          : "Could not designate home domain.",
-      );
-    } finally {
-      setBusyKey(null);
-    }
-  }
-
   async function handleActivate(domain: DomainView) {
     if (busyKey) return;
     setBusyKey(`activate:${domain.host}`);
@@ -348,10 +297,7 @@ export function DomainOnboardingSection({
     try {
       await addDomainVerification({
         host: attempt.host,
-        siteId: attempt.surfaces.includes("website")
-          ? (attempt.site_id ?? (defaultSiteId || null))
-          : null,
-        surfaces: attempt.surfaces.length > 0 ? attempt.surfaces : ["website"],
+        siteId: attempt.site_id ?? (defaultSiteId || null),
         environment: attempt.environment,
       });
       toast.success(
@@ -443,8 +389,9 @@ export function DomainOnboardingSection({
           Domains
         </h2>
         <p className="text-sm text-muted-foreground">
-          Add a domain, prove control with a DNS TXT record, verify routing and
-          HTTPS after attachment, and activate it when ready.
+          Add a domain for your website, prove control with a DNS TXT record,
+          verify routing, HTTPS and that it refuses sign-in after attachment,
+          and activate it when ready.
         </p>
       </div>
 
@@ -515,7 +462,7 @@ export function DomainOnboardingSection({
               </FieldDescription>
             </Field>
 
-            {surfaces.includes("website") && sites.length > 0 ? (
+            {sites.length > 0 ? (
               <Field>
                 <FieldLabel htmlFor={siteSelectId}>Site</FieldLabel>
                 <select
@@ -533,30 +480,10 @@ export function DomainOnboardingSection({
               </Field>
             ) : null}
 
-            <div className="flex flex-wrap gap-3">
-              {DOMAIN_SURFACES.map((surface) => (
-                <label
-                  key={surface}
-                  className="flex items-center gap-2 text-sm"
-                >
-                  <input
-                    type="checkbox"
-                    checked={surfaces.includes(surface)}
-                    onChange={() => toggleSurface(surface)}
-                  />
-                  <span>{surfaceLabel(surface)}</span>
-                </label>
-              ))}
-            </div>
-
             <div>
               <Button
                 type="submit"
-                disabled={
-                  busyKey !== null ||
-                  host.trim().length === 0 ||
-                  surfaces.length === 0
-                }
+                disabled={busyKey !== null || host.trim().length === 0}
               >
                 Add domain
               </Button>
@@ -578,48 +505,60 @@ export function DomainOnboardingSection({
               </CardDescription>
             </CardHeader>
             <CardContent className="flex flex-col gap-4">
-              {pendingAttempts.map((attempt) => (
-                <div
-                  key={attempt.id}
-                  className="flex flex-col gap-3 rounded-lg border p-4"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <code dir="ltr" className="font-mono text-sm font-semibold">
-                      {attempt.host}
-                    </code>
-                    <Badge variant="outline">Pending TXT</Badge>
-                  </div>
-                  <CopyableCode
-                    label="TXT record name"
-                    value={attempt.challenge_record_name}
-                  />
-                  {attempt.challenge_token ? (
+              {pendingAttempts.map((attempt) => {
+                const supported = isWebsiteName(attempt);
+                return (
+                  <div
+                    key={attempt.id}
+                    className="flex flex-col gap-3 rounded-lg border p-4"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <code
+                        dir="ltr"
+                        className="font-mono text-sm font-semibold"
+                      >
+                        {attempt.host}
+                      </code>
+                      <Badge variant="outline">Pending TXT</Badge>
+                    </div>
                     <CopyableCode
-                      label="TXT record value"
-                      value={attempt.challenge_token}
+                      label="TXT record name"
+                      value={attempt.challenge_record_name}
                     />
-                  ) : null}
-                  <div className="flex flex-wrap gap-2">
-                    <Button
-                      type="button"
-                      size="sm"
-                      disabled={busyKey !== null}
-                      onClick={() => void handleCheckAttempt(attempt)}
-                    >
-                      Check again
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      disabled={busyKey !== null}
-                      onClick={() => void handleCancelAttempt(attempt)}
-                    >
-                      Cancel
-                    </Button>
+                    {attempt.challenge_token ? (
+                      <CopyableCode
+                        label="TXT record value"
+                        value={attempt.challenge_token}
+                      />
+                    ) : null}
+                    {supported ? null : (
+                      <p className="text-sm text-muted-foreground">
+                        Core now serves an organization&apos;s name only as its
+                        website, so this challenge can no longer be checked.
+                      </p>
+                    )}
+                    <div className="flex flex-wrap gap-2">
+                      <Button
+                        type="button"
+                        size="sm"
+                        disabled={busyKey !== null || !supported}
+                        onClick={() => void handleCheckAttempt(attempt)}
+                      >
+                        Check again
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={busyKey !== null || !supported}
+                        onClick={() => void handleCancelAttempt(attempt)}
+                      >
+                        Cancel
+                      </Button>
+                    </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </CardContent>
           </Card>
         ) : null}
@@ -679,9 +618,9 @@ export function DomainOnboardingSection({
                     </CardTitle>
                     <div className="flex flex-wrap gap-1.5">
                       {domain.is_home ? <Badge>Home</Badge> : null}
-                      {domain.expected_project !== "donor" ? (
+                      {isWebsiteName(domain) ? null : (
                         <Badge variant="outline">Read-only</Badge>
-                      ) : null}
+                      )}
                       <Badge variant="secondary">{domain.state}</Badge>
                     </div>
                   </div>
@@ -692,10 +631,10 @@ export function DomainOnboardingSection({
                 <CardContent className="flex flex-col gap-3">
                   <ProofChecklist domain={domain} />
 
-                  {domain.expected_project !== "donor" ? (
+                  {!isWebsiteName(domain) ? (
                     <p className="text-sm text-muted-foreground">
-                      Read-only here; onboarding actions apply to donor-front
-                      domains (project: {domain.expected_project}).
+                      Read-only here; Core now serves an organization&apos;s
+                      name only as its website.
                     </p>
                   ) : (
                     <>
@@ -749,21 +688,8 @@ export function DomainOnboardingSection({
                             rel="noopener noreferrer"
                             className="text-sm font-medium underline underline-offset-4"
                           >
-                            Review on {domain.host}
+                            Open {domain.host}
                           </a>
-                        ) : null}
-
-                        {data.home_primary_domain === null &&
-                        canBeHome(domain) ? (
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            disabled={busyKey !== null}
-                            onClick={() => void handleDesignateHome(domain)}
-                          >
-                            Designate as home
-                          </Button>
                         ) : null}
 
                         {domain.state === "ready" ? (

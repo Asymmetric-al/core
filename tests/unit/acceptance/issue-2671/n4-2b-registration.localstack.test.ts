@@ -51,13 +51,18 @@ vi.mock(
       fromName: "D4 Organization",
       replyTo: null,
     }),
-    sendAuthMail: async (
-      _sender: unknown,
-      to: string,
-      mail: { text: string },
+  }),
+);
+vi.mock(
+  "../../../../packages/api/src/identity/auth-mail-store",
+  async (importActual) => ({
+    ...(await importActual<Record<string, unknown>>()),
+    deliverAuthMail: async (
+      request: { recipient: { email: string } },
+      mail: { subject: string; text: string },
     ) => {
-      h.sent.push({ to, text: mail.text });
-      return true;
+      h.sent.push({ to: request.recipient.email, text: mail.text });
+      return { status: "sent", called: true };
     },
   }),
 );
@@ -430,6 +435,7 @@ describe.skipIf(!READY)(
       );
       const outcome = await mailInvitation({
         tenantId: f.tenantA,
+        inviterId: randomUUID(),
         email,
         role: "staff",
         invitation: {

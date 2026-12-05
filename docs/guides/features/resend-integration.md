@@ -92,8 +92,9 @@ not mailed, and the route answers 422 with the reason (`consent_do_not_contact`
 or `consent_suppressed`) so staff see why nothing was mailed. Marketing
 opt-outs do not stop a test send, even of a campaign template. A typed
 address is checked against every donor of the organization reachable at it,
-by the donor's own address or by its linked profile's, and any one of them
-that asked for no contact refuses the send. The mail
+by the donor's own address or through a login whose current address at the
+identity provider has the same key, and any one of them that asked for no
+contact refuses the send. The mail
 schedule never takes up a `typed` record, since it cannot be rebuilt: a test
 send the provider did not answer is reported as one that may still arrive,
 its record stays open until it expires `unknown`, and the person sends again.
@@ -110,6 +111,45 @@ after the outcome, past the claim's ten minutes. An attempt that the claim
 refuses because the earlier call is still inside those ten minutes makes no
 call, and the notification is put back, due eleven minutes later, without
 counting an attempt.
+
+Sign-in links and their notices go through the same gateway, by
+`packages/api/src/identity/auth-mail-store.ts`, under the organization's auth
+sender. Each message is one `email_send_logs` record of its own purpose:
+`auth_recovery`, `auth_registration`, `auth_invitation`,
+`auth_address_change_current` and `auth_address_change_new` come from one
+auth request (source kind `auth_request`), and `auth_address_changed`, the
+notice to the old address, from the change itself (source kind
+`address_change`). Recovery, registration, the current address of a change
+and the notice name the login. An invitation names the inviting staff member,
+and the new address of a change the person asking, as `typed` recipients: the
+address lives only for the send and no record, stored error text or log line
+holds it. The mail schedule never takes up an auth record.
+
+An invitation takes the transactional rule, do-not-contact included, over
+every donor of the organization reachable at the address, by the donor's own
+address or through a login whose current address at the identity provider
+has the same `normalize_email` key. `public.login_ids_at_address`, which only
+the service path may execute, answers those logins' ids and nothing else,
+from the provider's own record rather than the profile's stored address, which
+a change of sign-in e-mail leaves behind; the donors are then read inside the
+organization. Every other auth message
+refuses only on a hard suppression in the organization (bounce, spam
+complaint, or a manual block). What a refusal leaves:
+
+- An invitation refused before its link is issued leaves a `suppressed`
+  record and the invitation row with no link. Both invite routes answer `201` with
+  `delivery: "not-mailed"` and a `reason`: `do_not_contact`, `suppressed`, or
+  `unavailable` when the mail could not be sent. The members screen and the
+  worker record's invite dialog say which, in the alert that says nothing was
+  mailed. Staff revoke it and invite again once the reason is gone; the new
+  invitation is mailed.
+- A change of sign-in e-mail refused at the current address leaves that
+  record and sends nothing; one refused at the new address leaves that record
+  and still mails the current one.
+- Recovery and registration refused before the link is issued leave no record:
+  no login may be known yet, and a record never holds an address.
+- Anything the gateway refuses or fails after the link is issued is a record
+  like every other sender's.
 
 `POST /api/email/webhooks/resend` verifies Svix signatures before branching by
 event type and persisting event/suppression/inbound metadata.
@@ -280,6 +320,10 @@ set `staged_gifts.receipt_status = 'suppressed'`; correction notices log a
 - `sendEveNotificationEmail` — the assistant's operator notifications by email
   (`packages/api/src/eve/notifications/delivery.ts`): hard suppressions only
   (bounce, spam complaint, manual block).
+- Sign-in links and notices (`packages/api/src/identity/auth-mail-store.ts`):
+  invitations take the transactional rule, do-not-contact included, over every
+  donor reachable at the address; recovery, registration, a change of sign-in
+  e-mail and its notice refuse on hard suppressions only.
 
 ### Not yet gated (must gate when built)
 

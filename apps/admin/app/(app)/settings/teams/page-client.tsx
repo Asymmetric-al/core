@@ -1,5 +1,6 @@
 "use client";
 
+import { type InvitationMailReason } from "@asym/api/auth/invitation-delivery";
 import { useRoutePathname } from "@asym/auth/tenant-navigation";
 import { ownApiFetch } from "@asym/database/own-api";
 import { useMC } from "@asym/lib/mission-control/context";
@@ -77,6 +78,12 @@ import {
   type StaffSubroleValue,
 } from "./staff-directory";
 
+import {
+  notMailedLine,
+  notMailedSentence,
+  notMailedTitle,
+} from "@/features/mission-control/invitation-not-mailed";
+
 function isStaffSubrole(
   value: string | null | undefined,
 ): value is StaffSubroleValue {
@@ -105,6 +112,7 @@ type CreatedInviteBanner = {
   staffRole: string | null;
   isTenantAdmin: boolean;
   delivery: "mailed" | "not-mailed";
+  reason?: InvitationMailReason;
   expiresAt: string;
 };
 
@@ -676,6 +684,7 @@ function InviteMemberDialog({
       const payload = (await response.json().catch(() => ({}))) as {
         error?: string;
         delivery?: "mailed" | "not-mailed";
+        reason?: InvitationMailReason;
         invitation?: {
           expires_at: string;
           role: "staff" | "missionary";
@@ -694,6 +703,7 @@ function InviteMemberDialog({
         staffRole: payload.invitation.staff_role,
         isTenantAdmin: payload.invitation.is_tenant_admin,
         delivery: payload.delivery,
+        reason: payload.reason,
         expiresAt: payload.invitation.expires_at,
       });
       onInvited();
@@ -716,14 +726,14 @@ function InviteMemberDialog({
             {created?.delivery === "mailed"
               ? "Invitation sent"
               : created?.delivery === "not-mailed"
-                ? "Invitation not sent"
+                ? notMailedTitle(created.reason)
                 : "Invite member"}
           </DialogTitle>
           <DialogDescription>
             {created?.delivery === "mailed"
               ? "The invited person accepts from the email, on the organization’s own address."
               : created?.delivery === "not-mailed"
-                ? "No email was sent."
+                ? notMailedLine(created.reason)
                 : "Invite a staff member or missionary. We’ll email them a link to accept."}
           </DialogDescription>
         </DialogHeader>
@@ -741,9 +751,7 @@ function InviteMemberDialog({
             {created.delivery === "mailed" ? null : (
               <Alert variant="destructive" role="alert">
                 <AlertDescription>
-                  {
-                    "The invitation was created, but its email couldn’t be sent. Revoke it and invite again in a few minutes."
-                  }
+                  {notMailedSentence(created.reason)}
                 </AlertDescription>
               </Alert>
             )}

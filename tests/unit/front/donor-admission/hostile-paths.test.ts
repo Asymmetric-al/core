@@ -193,11 +193,12 @@ describe("on: hostile paths", () => {
     },
   );
 
-  it("refuses percent-encoded and trailing-slash account paths on site-a before the lookup, and /LOGIN and /loginx, website paths no route serves, with no lookup while releases are off", async () => {
+  it("refuses percent-encoded, trailing-slash and other-case account paths such as /LOGIN on site-a before the lookup, and /loginx, a website path no route serves, with no lookup while releases are off", async () => {
     state.userId = USER_D;
     state.rows = [D_A, D_B];
     for (const path of [
       "/%6c%6f%67%69%6e",
+      "/LOGIN",
       "/%61pi/profile",
       "/login/",
       "/checkout/",
@@ -214,7 +215,7 @@ describe("on: hostile paths", () => {
     }
 
     state.userId = null;
-    for (const path of ["/LOGIN", "/loginx"]) {
+    for (const path of ["/loginx"]) {
       state.lookups = [];
       await expectRefused(
         await donorModule.proxy(donorRequest(SITE_A, path)),

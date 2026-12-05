@@ -30,6 +30,7 @@
     "./auth/password": "./src/auth/password.ts",
     "./auth/doorway": "./src/auth/doorway.ts",
     "./auth/email-change": "./src/auth/email-change-request.ts",
+    "./auth/invitation-delivery": "./src/auth/invitation-delivery.ts",
     "./auth/recovery": "./src/auth/recovery-request.ts",
     "./auth/registration": "./src/auth/registration-request.ts",
     "./auth/website-hand-off": "./src/auth/website-hand-off.ts",

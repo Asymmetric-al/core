@@ -3,14 +3,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const h = vi.hoisted(() => ({
   after: [] as Array<() => Promise<void> | void>,
   sender: vi.fn(),
-  send: vi.fn(),
+  deliver: vi.fn(),
+  refuse: vi.fn(),
   token: vi.fn(),
   admit: vi.fn(),
   invite: vi.fn(),
   change: vi.fn(),
   epoch: vi.fn(),
   take: vi.fn(),
-  suppressed: vi.fn(),
+  consent: vi.fn(),
   lease: vi.fn(),
   extend: vi.fn(),
   release: vi.fn(),
@@ -31,7 +32,6 @@ vi.mock("next/server", async (importActual) => ({
 vi.mock("../../../packages/api/src/auth/auth-mail", async (importActual) => ({
   ...(await importActual<Record<string, unknown>>()),
   readAuthSender: h.sender,
-  sendAuthMail: h.send,
 }));
 vi.mock("../../../packages/api/src/auth/auth-links", () => ({
   generateProviderToken: h.token,
@@ -53,7 +53,9 @@ vi.mock("../../../packages/api/src/identity/protected-links", () => ({
   readProtectedLinkOrigin: h.origin,
 }));
 vi.mock("../../../packages/api/src/identity/auth-mail-store", () => ({
-  hasHardSuppression: h.suppressed,
+  authMailConsent: h.consent,
+  refuseAuthMail: h.refuse,
+  deliverAuthMail: h.deliver,
 }));
 vi.mock("@asym/auth/context", () => ({ getAuthContext: h.context }));
 vi.mock("@asym/database/supabase/server", () => ({
@@ -114,7 +116,8 @@ describe.each([
     for (const fn of Object.values(h))
       if (typeof fn === "function" && "mockReset" in fn) fn.mockReset();
     h.sender.mockResolvedValue(SENDER);
-    h.send.mockResolvedValue(true);
+    h.deliver.mockResolvedValue({ status: "sent" });
+    h.refuse.mockResolvedValue(null);
     h.token.mockResolvedValue({
       userId: USER,
       email: "person@example.test",
@@ -129,7 +132,7 @@ describe.each([
     });
     h.epoch.mockResolvedValue(1);
     h.take.mockResolvedValue(true);
-    h.suppressed.mockResolvedValue(false);
+    h.consent.mockResolvedValue({ allowed: true });
     h.lease.mockResolvedValue(LEASE);
     h.extend.mockResolvedValue(true);
     h.release.mockResolvedValue(undefined);
@@ -192,6 +195,7 @@ describe.each([
         },
         visitor: null,
         sender: SENDER,
+        inviterId: USER,
       });
       expect(outcome).toBe("sent");
       expect(h.admit).toHaveBeenCalledWith(
@@ -206,7 +210,7 @@ describe.each([
         surface: "staff",
       });
       expect(issued).not.toHaveProperty("nameGeneration");
-      const mail = h.send.mock.calls[0]![2] as { text: string };
+      const mail = h.deliver.mock.calls[0]![1] as { text: string };
       expect(mail.text).toContain(
         `https://app.asymmetric.al${paths ? "/admin" : ""}/auth/link/`,
       );
@@ -238,7 +242,7 @@ describe.each([
       expect(response.headers.get("cache-control")).toBe("no-store");
       await settle();
       expect(h.context).not.toHaveBeenCalled();
-      expect(h.send).not.toHaveBeenCalled();
+      expect(h.deliver).not.toHaveBeenCalled();
     });
 
     it("anchors both links to the signed-in assignment on Core's name", async () => {
@@ -259,7 +263,7 @@ describe.each([
         surface: "staff",
       });
       expect(issued).not.toHaveProperty("nameGeneration");
-      expect(h.send).toHaveBeenCalledTimes(2);
+      expect(h.deliver).toHaveBeenCalledTimes(2);
     });
   });
 

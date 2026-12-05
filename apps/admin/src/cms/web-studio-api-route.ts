@@ -14,6 +14,7 @@
  */
 
 import {
+  readNameTenantState,
   requestOrigin,
   STUDIO_ORIGIN_REFUSAL,
 } from "@asym/auth/request-headers";
@@ -43,7 +44,11 @@ export function claimedCallsOnly<Args>(
       headers: request.headers,
       request: { method: request.method, url: request.url },
     });
-    if (caller.kind === "allow" && caller.generation.kind === "valid") {
+    if (
+      caller.kind === "allow" &&
+      (caller.generation.kind === "valid" ||
+        readNameTenantState(request.headers).kind === "off")
+    ) {
       return handler(request, args);
     }
     if (caller.kind === "unavailable") {

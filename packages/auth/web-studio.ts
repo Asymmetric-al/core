@@ -104,7 +104,7 @@ export function webStudioEntryQuery(
   if (!scope || scope.addressPrefix === "") return null;
   if (isServeUnderPathsEnabled()) {
     const address = parseSubRoleAddress(scope.addressPrefix);
-    return address ? { [WEB_STUDIO_ENTRY_ROLE_PARAM]: address.subRole } : null;
+    if (address) return { [WEB_STUDIO_ENTRY_ROLE_PARAM]: address.subRole };
   }
   return {
     [WEB_STUDIO_ENTRY_TENANT_PARAM]: scope.tenantId,

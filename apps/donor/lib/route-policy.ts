@@ -199,6 +199,11 @@ export function isUnroutedReservedPath(pathname: string): boolean {
   );
 }
 
+export function isReservedPathInAnotherCase(pathname: string): boolean {
+  const first = pathname.split("/")[1] ?? "";
+  return first !== first.toLowerCase() && isReservedPublicPageSlug(pathname);
+}
+
 export function isCodeOwnedPath(pathname: string): boolean {
   return (DONOR_ROUTED_FIRST_SEGMENTS as readonly string[]).includes(
     publicPageFirstSegment(pathname),
