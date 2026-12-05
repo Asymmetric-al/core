@@ -73,7 +73,9 @@
 -- 5. Each command has a public wrapper of the same name that takes the
 --    stored row alone, reads its organization once, writes nothing and
 --    forwards; a row that does not exist is answered unknown_anchor. Only
---    service_role executes the eleven functions.
+--    service_role executes the thirteen functions (the five commands, their
+--    five wrappers, the two lists and the step of no organization); the
+--    trigger function of 1 is executable by no role.
 -- 6. Dropped: public.claim_eve_replay_artifact_expiry(integer),
 --    public.begin_eve_replay_artifact_deletion(uuid),
 --    public.release_eve_replay_artifact_deletion(uuid) (replaced by the
