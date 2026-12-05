@@ -18,17 +18,17 @@ import {
 const GUARD = {
   claim: "tenant_guard.claim_eve_notification_record(uuid,uuid,integer)",
   complete:
-    "tenant_guard.complete_eve_notification_attempt(uuid,uuid,uuid,text,text,text,text,timestamptz)",
+    "tenant_guard.complete_eve_notification_attempt(uuid,uuid,uuid,text,text,text,text,integer)",
   defer:
-    "tenant_guard.defer_eve_notification_attempt(uuid,uuid,uuid,timestamptz,text)",
+    "tenant_guard.defer_eve_notification_attempt(uuid,uuid,uuid,integer,text)",
   expire: "tenant_guard.expire_eve_notification_record(uuid,uuid)",
 };
 
 const WRAPPERS = {
   claim: "public.claim_eve_notification_record(uuid,integer)",
   complete:
-    "public.complete_eve_notification_attempt(uuid,uuid,text,text,text,text,timestamptz)",
-  defer: "public.defer_eve_notification_attempt(uuid,uuid,timestamptz,text)",
+    "public.complete_eve_notification_attempt(uuid,uuid,text,text,text,text,integer)",
+  defer: "public.defer_eve_notification_attempt(uuid,uuid,integer,text)",
   expire: "public.expire_eve_notification_record(uuid)",
 };
 
@@ -156,7 +156,7 @@ describe.skipIf(!ADMIN_URL)(
       });
       const beforeA = await laneRow(db, recordA);
       const beforeB = await laneRow(db, recordB);
-      const later = new Date(Date.now() + 3_600_000).toISOString();
+      const later = 3_600;
 
       await sameRefusal(
         "SELECT tenant_guard.defer_eve_notification_attempt($1, $2, $3, $4, 'rate_limited') AS res",
@@ -204,7 +204,7 @@ describe.skipIf(!ADMIN_URL)(
               )
             : service(
                 "SELECT public.defer_eve_notification_attempt($1, $2, $3, 'rate_limited') AS res",
-                [record, token, new Date(Date.now() + 600_000).toISOString()],
+                [record, token, 600],
               );
 
         const lease = randomUUID();
@@ -326,7 +326,7 @@ describe.skipIf(!ADMIN_URL)(
           [a.tenant, record, token],
         ],
         [
-          "SELECT tenant_guard.defer_eve_notification_attempt($1, $2, $3, now(), 'rate_limited')",
+          "SELECT tenant_guard.defer_eve_notification_attempt($1, $2, $3, 60, 'rate_limited')",
           [a.tenant, record, token],
         ],
         [
@@ -339,7 +339,7 @@ describe.skipIf(!ADMIN_URL)(
           [record, token],
         ],
         [
-          "SELECT public.defer_eve_notification_attempt($1, $2, now(), 'rate_limited')",
+          "SELECT public.defer_eve_notification_attempt($1, $2, 60, 'rate_limited')",
           [record, token],
         ],
         ["SELECT public.expire_eve_notification_record($1)", [record]],
