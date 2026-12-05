@@ -10,7 +10,7 @@
       "law": "contribution.effective.changed-fields-match",
       "class": "owner-question",
       "reason": "Disabling the guard omits the designationLines label. A history may supply lines without changing any scalar, and the fold has no staged lines to compare. The accepted before/after requirement does not prescribe this label. Scalar names and a true difference flag for any scalar change are checked even when lines are supplied.",
-      "reference": "#2973; openspec/specs/contribution-operations/spec.md § Contribution Corrections Preserve Money And Identity Truth: \"the original gift remains explainable through before/after summary\""
+      "reference": "#2982; openspec/specs/contribution-operations/spec.md § Contribution Corrections Preserve Money And Identity Truth: \"the original gift remains explainable through before/after summary\""
     },
     {
       "key": "src/admin/contribution-shared/effective-values.ts#deriveEffectiveContribution:delete-call:changedFields . push ( \"designationLines\" ) ;",
@@ -21,7 +21,7 @@
       "law": "contribution.effective.changed-fields-match",
       "class": "owner-question",
       "reason": "Deleting the push omits the designationLines label. The fold cannot compare the supplied set to the staged lines. The accepted requirement does not decide whether a line-only correction must contribute this label; omitting a changed scalar still violates the summary law.",
-      "reference": "#2973; openspec/specs/contribution-operations/spec.md § Contribution Corrections Preserve Money And Identity Truth: \"the original gift remains explainable through before/after summary\""
+      "reference": "#2982; openspec/specs/contribution-operations/spec.md § Contribution Corrections Preserve Money And Identity Truth: \"the original gift remains explainable through before/after summary\""
     }
   ]
 }
