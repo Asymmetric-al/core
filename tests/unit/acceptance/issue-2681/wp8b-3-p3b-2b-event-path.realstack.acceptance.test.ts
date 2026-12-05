@@ -1218,5 +1218,144 @@ describe.skipIf(!ADMIN_URL)(
         }
       }
     });
+
+    it("AL-2681 P3b-2b fix 5: an inbound message stored for one organization stays that organization's when a replay maps elsewhere: nothing changes, nothing is dispatched, it is held once with a cause of its own and warned once", async () => {
+      const domain = domainOf();
+      const first = await side("FirstOwner");
+      const later = await side("LaterOwner");
+      await settle(first, domain, domain);
+      const mail = inbound(domain);
+      const svix = eventId();
+      dispatchMock.mockClear();
+      const stored = await deliver(mail.event, svix);
+      expect(stored.body).toMatchObject({ tenantId: first.tenant });
+      const [row] = await inboundRows(mail.emailId);
+      expect(row).toMatchObject({ tenant_id: first.tenant });
+
+      await settle(first, domainOf(), null);
+      await settle(later, domain, domain);
+      dispatchMock.mockClear();
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      try {
+        const replay = await deliver(mail.event, svix);
+        const again = await deliver(mail.event, svix);
+        expect(replay.status).toBe(200);
+        expect(replay.body).toEqual({
+          accepted: true,
+          held: true,
+          duplicate: false,
+          eventType: "email.received",
+          emailId: mail.emailId,
+        });
+        expect(again.status).toBe(200);
+        expect(again.body).toMatchObject({ held: true, duplicate: true });
+        expect(await inboundRows(mail.emailId)).toEqual([row]);
+        expect(dispatched()).toEqual([]);
+        expect(await holdsOf("message_id", mail.emailId)).toEqual([
+          {
+            provider_event_id: svix,
+            message_id: mail.emailId,
+            event_type: "email.received",
+            cause: "inbound_other_organization",
+          },
+        ]);
+        expect(warn).toHaveBeenCalledTimes(1);
+        expect(JSON.stringify(warn.mock.calls)).not.toContain("@");
+      } finally {
+        warn.mockRestore();
+      }
+    });
+
+    it("AL-2681 P3b-2b fix 5: a held inbound message replayed after its mapping is repaired is stored and its hold is gone", async () => {
+      const domain = domainOf();
+      const s = await side("Repaired");
+      await settle(s, domain, null);
+      const mail = inbound(domain);
+      const svix = eventId();
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      try {
+        const held = await deliver(mail.event, svix);
+        expect(held.body).toMatchObject({ held: true });
+        expect(await holdsOf("message_id", mail.emailId)).toHaveLength(1);
+      } finally {
+        warn.mockRestore();
+      }
+      await settle(s, domain, domain);
+      dispatchMock.mockClear();
+      const repaired = await deliver(mail.event, svix);
+      expect(repaired.status).toBe(200);
+      expect(repaired.body).toMatchObject({
+        accepted: true,
+        tenantId: s.tenant,
+        emailId: mail.emailId,
+      });
+      expect(await inboundRows(mail.emailId)).toEqual([
+        expect.objectContaining({ tenant_id: s.tenant }),
+      ]);
+      expect(await holdsOf("message_id", mail.emailId)).toEqual([]);
+      expect(dispatched()).toEqual([s.tenant]);
+    });
+
+    it("AL-2681 P3b-2b fix 5: an inbound event with no message id is held, not answered 202 with nothing kept", async () => {
+      const domain = domainOf();
+      const s = await side("NoInboundId");
+      await settle(s, domain, domain);
+      const mail = inbound(domain, { email_id: undefined });
+      const svix = eventId();
+      dispatchMock.mockClear();
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      try {
+        const answer = await deliver(mail.event, svix);
+        expect(answer.status).toBe(200);
+        expect(answer.body).toMatchObject({ accepted: true, held: true });
+        expect(await holdsOf("provider_event_id", svix)).toEqual([
+          {
+            provider_event_id: svix,
+            message_id: null,
+            event_type: "email.received",
+            cause: "no_message",
+          },
+        ]);
+        expect(dispatched()).toEqual([]);
+      } finally {
+        warn.mockRestore();
+      }
+    });
+
+    it("AL-2681 P3b-2b fix 5: the database refuses to move a stored inbound message to another organization for every role but the owner", async () => {
+      const domain = domainOf();
+      const owner = await side("InboundOwner");
+      const other = await side("InboundOther");
+      await settle(owner, domain, domain);
+      const mail = inbound(domain);
+      await deliver(mail.event);
+      const [row] = await inboundRows(mail.emailId);
+      const move =
+        "UPDATE public.email_inbound_messages SET tenant_id = $2 WHERE id = $1";
+      expect(
+        await asRole("service_role", move, [row!.id, other.tenant]),
+      ).toMatchObject({ code: "42501" });
+      expect(
+        await asRole("authenticated", move, [row!.id, other.tenant]),
+      ).toMatchObject({ code: "42501" });
+      expect(
+        (
+          await serviceClient(ADMIN_URL).from("email_inbound_messages").upsert(
+            {
+              tenant_id: other.tenant,
+              resend_email_id: mail.emailId,
+              event_type: "email.received",
+              from_email: "sender@elsewhere.example",
+            },
+            { onConflict: "resend_email_id" },
+          )
+        ).error,
+      ).toMatchObject({ code: "42501" });
+      expect(await asRole("postgres", move, [row!.id, other.tenant])).toEqual({
+        rows: [],
+        code: null,
+      });
+      expect(await inboundRows(mail.emailId)).toEqual([row]);
+    });
   },
 );
