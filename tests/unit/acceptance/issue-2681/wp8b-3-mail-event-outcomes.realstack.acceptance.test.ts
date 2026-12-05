@@ -397,4 +397,103 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
       );
     }
   });
+  it("attaches a redelivery after an uncommitted hold for the same event", async () => {
+    const s = await side(),
+      ack = accepted(),
+      message = String(ack.messageId);
+    const entered = Promise.withResolvers<void>(),
+      release = Promise.withResolvers<void>();
+    const p = provider([
+      async () => {
+        entered.resolve();
+        await release.promise;
+        return ack;
+      },
+    ]);
+    const a = new pg.Client({ connectionString: ADMIN_URL }),
+      b = new pg.Client({ connectionString: ADMIN_URL });
+    const notification = event("email.delivered", message, 1);
+    let sending: ReturnType<typeof send> | undefined;
+    let attaching: Promise<Record<string, unknown>> | undefined;
+    try {
+      await a.connect();
+      await b.connect();
+      const aPid = (await a.query("SELECT pg_backend_pid() AS pid")).rows[0]
+        .pid;
+      const bPid = (await b.query("SELECT pg_backend_pid() AS pid")).rows[0]
+        .pid;
+      await a.query("BEGIN");
+      sending = send(s, p);
+      await Promise.race([
+        entered.promise,
+        sending.then(() => {
+          throw new Error("Receipt finished before the provider accepted");
+        }),
+      ]);
+      expect(await apply(notification, a)).toMatchObject({ held: true });
+      release.resolve();
+      await sending;
+      let finished = false;
+      attaching = apply(notification, b).finally(() => {
+        finished = true;
+      });
+      attaching.catch(() => undefined);
+      let blocked = false;
+      for (let i = 0; i < 120 && !finished; i++) {
+        const r = await db.query(
+          "SELECT $1 = ANY(pg_blocking_pids($2)) AS blocked",
+          [aPid, bPid],
+        );
+        if (r.rows[0].blocked) {
+          blocked = true;
+          break;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 25));
+      }
+      await db.query("BEGIN");
+      try {
+        const lock = await db.query(
+          "SELECT pg_try_advisory_xact_lock(hashtextextended('asym-mail-provider-event:' || $1, 0)) AS acquired",
+          [notification.event_id],
+        );
+        expect(lock.rows[0].acquired).toBe(false);
+        const unlockedRecord = await db.query(
+          "SELECT id FROM public.email_send_logs WHERE resend_message_id = $1 FOR UPDATE NOWAIT",
+          [message],
+        );
+        expect(unlockedRecord.rows).toHaveLength(1);
+      } finally {
+        await db.query("ROLLBACK");
+      }
+      await a.query("COMMIT");
+      expect(await attaching).toMatchObject({ attached: true, held: false });
+      expect(
+        (
+          await db.query(
+            "SELECT id FROM private.mail_event_holds WHERE provider_event_id=$1",
+            [notification.event_id],
+          )
+        ).rows,
+      ).toEqual([]);
+      expect(
+        (
+          await db.query(
+            "SELECT id FROM public.email_events WHERE tenant_id=$1 AND resend_event_id=$2",
+            [s.tenant, notification.event_id],
+          )
+        ).rows,
+      ).toHaveLength(1);
+      expect(blocked).toBe(true);
+    } finally {
+      release.resolve();
+      await a.query("ROLLBACK").catch(() => undefined);
+      await Promise.allSettled([sending, attaching]);
+      await a.end();
+      await b.end();
+      await db.query(
+        "DELETE FROM private.mail_event_holds WHERE provider_event_id=$1",
+        [notification.event_id],
+      );
+    }
+  });
 });
