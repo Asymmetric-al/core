@@ -31,6 +31,7 @@ import {
 export const STAFF_ACTIVITY_SENT_KEY = "asym-staff-activity-sent";
 export const STAFF_ACTIVITY_EVERY_MS = 5 * 60_000;
 export const STAFF_WARNING_BEFORE_MS = 5 * 60_000;
+export const STAFF_REREAD_WAIT_MS = 10_000;
 
 const PERSON_INPUTS = [
   "pointerdown",
@@ -258,6 +259,10 @@ export function StaffIdleLimit({
           if (rereadFor === deadline && currentRef.current === current)
             evaluate();
         });
+        timer = window.setTimeout(
+          evaluate,
+          Math.min(STAFF_REREAD_WAIT_MS, deadline - at),
+        );
         return;
       }
       setWarning((earlier) =>
