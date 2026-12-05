@@ -31,6 +31,7 @@ vi.mock("../../../../packages/api/src/email/crypto", () => ({
 import { strictTableClient } from "../../../../packages/api/tests/fixtures/strict-table-client";
 import { mailRpc } from "./email/mail-gateway-emulation";
 import {
+  rebuildStagedGiftReceipt,
   sendStagedGiftReceipt,
   sendUpdatedReceiptSnapshotEmail,
 } from "../../../../packages/api/src/giving/receipts";
@@ -330,6 +331,82 @@ describe("sendStagedGiftReceipt consent gate", () => {
       }),
     );
   });
+
+  it("uses the later correction for the receipt amount when its id sorts first", async () => {
+    loadStagedGiftByIdMock.mockResolvedValue(gift);
+    readTenantEmailSettingsMock.mockResolvedValue(connectedSettings);
+    sendEmailMock.mockResolvedValue({ success: true, messageId: "msg-1" });
+    const row = {
+      tenant_id: gift.tenantId,
+      donation_id: gift.donationId,
+      status: "applied",
+    };
+    const admin = buildAdmin({
+      corrections: [
+        {
+          ...row,
+          id: "b",
+          created_at: "2020-06-01T00:00:00.000001Z",
+          effective_values: { amountCents: 2100 },
+        },
+        {
+          ...row,
+          id: "a",
+          created_at: "2020-06-01T00:00:00.000002Z",
+          effective_values: { amountCents: 4200 },
+        },
+      ],
+    });
+
+    await sendStagedGiftReceipt({
+      supabaseAdmin: admin.client,
+      tenantId: gift.tenantId,
+      stagedGiftId: gift.id,
+    });
+
+    expect(sendEmailMock).toHaveBeenCalledWith(
+      "re_decrypted",
+      expect.objectContaining({
+        text: expect.stringContaining("$42.00"),
+      }),
+    );
+  });
+
+  it.each([
+    ["25.00", "900 microseconds after", "2020-06-01T00:00:00.000900Z"],
+    ["42.00", "at", "2020-06-01T00:00:00.000000Z"],
+    ["42.00", "100 microseconds before", "2020-05-31T23:59:59.999900Z"],
+    ["42.00", "at, written at another offset,", "2020-06-01T07:00:00+07:00"],
+    ["25.00", "at an unreadable time, so not known to precede", "not a time"],
+  ])(
+    "a receipt rebuilt for the instant it was requested reads %s when a correction to 42.00 was recorded %s that instant",
+    async (amount, _when, createdAt) => {
+      loadStagedGiftByIdMock.mockResolvedValue(gift);
+      const admin = buildAdmin({
+        corrections: [
+          {
+            tenant_id: gift.tenantId,
+            donation_id: gift.donationId,
+            id: "a",
+            status: "applied",
+            created_at: createdAt,
+            effective_values: { amountCents: 4200 },
+          },
+        ],
+      });
+
+      const rebuilt = await rebuildStagedGiftReceipt({
+        supabaseAdmin: admin.client,
+        tenantId: gift.tenantId,
+        stagedGiftId: gift.id,
+      });
+
+      expect(
+        rebuilt.submission?.content(new Date("2020-06-01T00:00:00.000Z"))
+          .subject,
+      ).toContain(`$${amount}`);
+    },
+  );
 
   it("W8-R42 (item 1): a record left pending is decided afresh when it is taken up: a do-not-contact set since makes no call, and the record and the gift read suppressed", async () => {
     loadStagedGiftByIdMock.mockResolvedValue(gift);

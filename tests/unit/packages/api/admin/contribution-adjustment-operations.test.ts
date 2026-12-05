@@ -1336,6 +1336,64 @@ describe("applyContributionCorrection", () => {
       expect(sendEmailMock).not.toHaveBeenCalled();
     });
 
+    it.each([
+      ["in id order", false],
+      ["in reverse id order", true],
+    ])(
+      "a keyed retry of a correction recorded at the same instant as the one that completed the payment is refused the same when the two rows are read %s",
+      async (_order, reversed) => {
+        connected();
+        const tied = {
+          tenant_id: TENANT_ID,
+          donation_id: DONATION_ID,
+          status: "applied",
+          actor_profile_id: "profile-1",
+          source_surface: "contribution_hub",
+          created_at: "2026-06-01T00:00:00.000001Z",
+        };
+        const rows = [
+          {
+            ...tied,
+            id: "adj-1",
+            adjustment_type: "payment_state_correction",
+            effective_values: { paymentStatus: "completed" },
+            reason: "Stripe state reconciled",
+            idempotency_key: "key-completed",
+          },
+          {
+            ...tied,
+            id: "adj-2",
+            adjustment_type: "amount_correction",
+            effective_values: { amountCents: 20_000 },
+            reason: "data entry error",
+            idempotency_key: "key-tied",
+          },
+        ];
+        const state: StubState = {
+          adjustments: reversed ? [...rows].reverse() : rows,
+          insertCount: 2,
+          donation: { ...donationRow, status: "processing" },
+          stagedGift: unsentGift("pending"),
+          donor,
+        };
+
+        await expect(
+          applyContributionCorrection({
+            ...baseInput(state),
+            payload: { amount: 20_000 },
+            idempotencyKey: "key-tied",
+            actorCapabilities: ["contributions.manage_receipts"],
+          }),
+        ).rejects.toMatchObject({
+          status: 400,
+          message: expect.stringMatching(/choose email or PDF/i),
+        });
+        expect(state.adjustments).toHaveLength(2);
+        expect(state.snapshots ?? []).toHaveLength(0);
+        expect(sendEmailMock).not.toHaveBeenCalled();
+      },
+    );
+
     it("a keyed retry with no receipt choice is refused where the organization requires one and no corrected receipt was made", async () => {
       const state: StubState = {
         adjustments: [

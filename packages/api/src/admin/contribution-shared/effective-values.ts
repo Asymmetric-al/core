@@ -90,12 +90,10 @@ function creationTime(createdAt: string) {
   return { wholeSecond, fraction: Number(fraction) };
 }
 
-export function deriveEffectiveContribution(input: {
-  original: OriginalContributionValues;
-  adjustments: ContributionAdjustmentRecord[];
-}): EffectiveContributionResult {
-  const applied = input.adjustments
-    .filter((adjustment) => adjustment.status === "applied")
+export function orderContributionAdjustments(
+  adjustments: ContributionAdjustmentRecord[],
+): ContributionAdjustmentRecord[] {
+  return adjustments
     .map((adjustment) => ({
       adjustment,
       time: creationTime(adjustment.createdAt),
@@ -109,13 +107,37 @@ export function deriveEffectiveContribution(input: {
           : left.adjustment.id > right.adjustment.id
             ? 1
             : 0),
-    );
+    )
+    .map(({ adjustment }) => adjustment);
+}
+
+export function contributionAdjustmentRecordedBy(
+  adjustment: Pick<ContributionAdjustmentRecord, "createdAt">,
+  instant: Date,
+): boolean {
+  const { wholeSecond, fraction } = creationTime(adjustment.createdAt);
+  const second = Math.floor(instant.getTime() / 1000) * 1000;
+  return (
+    wholeSecond !== -Infinity &&
+    (wholeSecond < second ||
+      (wholeSecond === second &&
+        fraction <= (instant.getTime() - second) / 1000))
+  );
+}
+
+export function deriveEffectiveContribution(input: {
+  original: OriginalContributionValues;
+  adjustments: ContributionAdjustmentRecord[];
+}): EffectiveContributionResult {
+  const applied = orderContributionAdjustments(
+    input.adjustments.filter((adjustment) => adjustment.status === "applied"),
+  );
 
   const effective: OriginalContributionValues = { ...input.original };
   let effectiveDesignationLines: EffectiveContributionResult["effectiveDesignationLines"] =
     null;
 
-  for (const { adjustment } of applied) {
+  for (const adjustment of applied) {
     const values = adjustment.effectiveValues;
     if (values.amountCents !== undefined) {
       effective.amountCents = values.amountCents;

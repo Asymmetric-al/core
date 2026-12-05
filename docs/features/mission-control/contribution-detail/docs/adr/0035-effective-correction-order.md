@@ -12,4 +12,6 @@ Order applied adjustments by their creation instant at full database precision. 
 
 ## Consequences
 
-Readers supply both the timestamp and the ID. The latest supplied value for each field is stable across read orders. The choice of the greater ID is an implementation convention. The product contract requires agreement across readers and leaves the winner at an exact tie open.
+Readers supply both the timestamp and the ID. The latest supplied value for each field is stable across read orders.
+
+A caller that selects corrections before folding them uses the same key. The receipt decision for a keyed retry takes the corrections ordered before the retried one. A rebuilt receipt takes the corrections recorded at or before the instant it was requested, compared at the correction's full precision. A correction whose creation time cannot be read is not counted as recorded by any instant. The choice of the greater ID is an implementation convention. The product contract requires agreement across readers and leaves the winner at an exact tie open.

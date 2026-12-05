@@ -382,6 +382,7 @@ const LEFT_ALONE_BY_LATER =
 
 const SAME_MILLISECOND = "competing amounts a microsecond apart";
 const SAME_INSTANT = "competing amounts at the same instant";
+const THREE_AT_ONE_INSTANT = "three competing amounts at the same instant";
 
 function precisionStates(plan: Plan): Array<string> {
   const states = new Set<string>();
@@ -496,10 +497,11 @@ oracleProperty({
       'openspec/specs/contribution-operations/spec.md § Contribution Corrections Preserve Money And Identity Truth :: "related donor-visible and staff-visible read models derive from the same corrected contribution truth"',
     ].join("\n"),
     limits:
-      "Histories use valid database timestamps at microsecond precision and distinct record IDs. Equally recent suppliers may contribute any of their supplied values for that field. Only applied corrections are generated: no accepted text says what a reversed correction contributes. This law checks scalar values. The allocation law covers the unambiguous designation sets.",
+      "Histories use finite database timestamps at microsecond precision and distinct record IDs. Equally recent suppliers may contribute any of their supplied values for that field. Only applied corrections are generated: no accepted text says what a reversed correction contributes. This law checks scalar values. The allocation law covers the unambiguous designation sets.",
   },
   owns: [
     "src/admin/contribution-shared/effective-values.ts#creationTime",
+    "src/admin/contribution-shared/effective-values.ts#orderContributionAdjustments",
     "src/admin/contribution-shared/effective-values.ts#deriveEffectiveContribution",
   ],
   histories: {
@@ -834,6 +836,29 @@ oracleProperty({
 const TWO_READ_ORDERS = "two or more corrections read in opposite orders";
 const LINES_CORRECTED_TWICE = "two corrections that both carry lines";
 
+function tiedAmounts(plan: Plan): number {
+  const amounts = new Map<number, Set<number>>();
+  for (const entry of plan.entries) {
+    if (entry.status !== "applied" || entry.amountCents === undefined) continue;
+    const at = microsOf(entry);
+    amounts.set(at, (amounts.get(at) ?? new Set()).add(entry.amountCents));
+  }
+  return Math.max(0, ...[...amounts.values()].map((tied) => tied.size));
+}
+
+const rotations = (order: ReadonlyArray<Entry>): Array<Array<Entry>> =>
+  order.length === 0
+    ? [[]]
+    : order.map((_entry, start) => [
+        ...order.slice(start),
+        ...order.slice(0, start),
+      ]);
+
+const readOrders = (plan: Plan): Array<Array<Entry>> => [
+  ...rotations(plan.readOrder),
+  ...rotations([...plan.readOrder].reverse()),
+];
+
 const owedOneTruth = (): "the same result in every read order" =>
   "the same result in every read order";
 
@@ -841,6 +866,7 @@ function readOrderStates(plan: Plan): Array<string> {
   return [
     ...precisionStates(plan),
     ...(plan.entries.length > 1 ? [TWO_READ_ORDERS] : []),
+    ...(tiedAmounts(plan) > 2 ? [THREE_AT_ONE_INSTANT] : []),
     ...(plan.entries.some((entry) => entry.status === "reversed")
       ? [REVERSED_CORRECTION]
       : []),
@@ -855,24 +881,29 @@ function readOrderResult(plan: Plan, order: Array<Entry>) {
   return { ...result, changedFields: [...result.changedFields].sort() };
 }
 
-const readInTwoOrders = (
+const readInEveryRotation = (
   plan: Plan,
   observe: (checkpoint: string, value: unknown) => void,
 ) =>
-  observe("reads", [
-    outcomeOf(() => readOrderResult(plan, plan.readOrder)),
-    outcomeOf(() => readOrderResult(plan, [...plan.readOrder].reverse())),
-  ]);
+  observe(
+    "reads",
+    readOrders(plan).map((order) =>
+      outcomeOf(() => readOrderResult(plan, order)),
+    ),
+  );
 
 function checkOneTruth(_plan: Plan, trace: ReadonlyArray<Observation>) {
   const reads = seenAt(trace, "reads");
-  const [first, second]: Array<unknown> = Array.isArray(reads) ? reads : [];
+  const [first, ...others]: Array<unknown> = Array.isArray(reads) ? reads : [];
   const returned =
     typeof first === "object" && first !== null && "value" in first;
   const owed = returned ? first : { value: "a returned result" };
+  const compared = others.length === 0 ? [undefined] : others;
   return (
     differs("reads", "read order", first, owed) ??
-    differs("reads", "read order", second, first) ??
+    compared
+      .map((read) => differs("reads", "read order", read, first))
+      .find((difference) => difference !== undefined) ??
     pass
   );
 }
@@ -887,10 +918,11 @@ oracleProperty({
       'openspec/specs/contribution-operations/spec.md § Mission Control Contribution Operations Has Gift-First And Donor-First Entry Points :: "they MUST show the same canonical gift truth"',
     ].join("\n"),
     limits:
-      "Histories use valid database timestamps and distinct record IDs. Agreement includes corrections within one millisecond and at exactly one instant. Each history is read in two orders, a generated one and its reverse. The presentation order of changed-field names is free. This relation requires agreement without selecting the monetary effect of a reversed correction or a policy for competing allocation corrections.",
+      "Histories use finite database timestamps and distinct record IDs. Agreement includes corrections within one millisecond and at exactly one instant. Each history is read in a generated order, its reverse and every rotation of both, which for three corrections is every order; longer histories are read in twice their length of orders, not all. The presentation order of changed-field names is free. This relation requires agreement without selecting the monetary effect of a reversed correction or a policy for competing allocation corrections.",
   },
   owns: [
     "src/admin/contribution-shared/effective-values.ts#creationTime",
+    "src/admin/contribution-shared/effective-values.ts#orderContributionAdjustments",
     "src/admin/contribution-shared/effective-values.ts#deriveEffectiveContribution",
   ],
   histories: {
@@ -915,9 +947,22 @@ oracleProperty({
       LINES_CORRECTED_TWICE,
       SAME_MILLISECOND,
       SAME_INSTANT,
+      THREE_AT_ONE_INSTANT,
     ],
     constructed: [
       ...precisionHistories,
+      {
+        name: THREE_AT_ONE_INSTANT,
+        enters: [TWO_READ_ORDERS, SAME_INSTANT, THREE_AT_ONE_INSTANT],
+        build: (generated): History => ({
+          original: generated.original,
+          corrections: [
+            { ...blank(0, 1), amountCents: 1 },
+            { ...blank(0, 0), amountCents: 2 },
+            { ...blank(0, 2), amountCents: 3 },
+          ],
+        }),
+      },
       {
         name: LINES_CORRECTED_TWICE,
         enters: [TWO_READ_ORDERS, LINES_CORRECTED_TWICE],
@@ -974,9 +1019,33 @@ oracleProperty({
   resolve: planReads,
   model: owedOneTruth,
   reached: readOrderStates,
-  driver: readInTwoOrders,
+  driver: readInEveryRotation,
   check: checkOneTruth,
   calibrations: [
+    {
+      name: "a fold that keeps the middle correction read at a three-way tie",
+      law: "read order",
+      history: { constructed: THREE_AT_ONE_INSTANT },
+      corrupt: (trace, plan) =>
+        replaceAt(
+          trace,
+          "reads",
+          readOrders(plan).map((order) => {
+            const amountCents = order[1]?.amountCents ?? 0;
+            return {
+              value: {
+                effective: { ...plan.original, amountCents },
+                effectiveDesignationLines: null,
+                changedFields:
+                  plan.original.amountCents === amountCents
+                    ? []
+                    : ["amountCents"],
+                materiallyDiffers: plan.original.amountCents !== amountCents,
+              },
+            };
+          }),
+        ),
+    },
     {
       name: "equally recent corrections follow delivery order",
       law: "read order",
