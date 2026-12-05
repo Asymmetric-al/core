@@ -356,6 +356,15 @@ npx playwright show-report
   `playwright.development-smoke.config.ts` uses its own reporter.
 - `tests/unit/e2e/e2e-flake-guards.test.ts` fails if `waitForTimeout` re-enters
   `tests/e2e/**/*.spec.ts`.
+- After a choice on the Web Studio organization chooser, the app pushes the
+  page and then loads the document again. `page.waitForURL` resolves on the
+  push, and the browser never sends a navigation that starts while that load
+  commits. Choose with `chooseOrganization` or `chooseNamedOrganization`
+  (`tests/e2e/helpers/web-studio.ts`): they return once the new document has
+  loaded and read its session. A step that must run between the click and that
+  load goes in their `whileChoosing` option.
+  `tests/unit/e2e/web-studio-organization-choice.test.ts` fails if a spec clicks
+  a chooser option without them.
 
 ## Unit and gate regression guards (required)
 
