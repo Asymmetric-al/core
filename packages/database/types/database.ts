@@ -171,6 +171,10 @@ export interface SiteFunctions {
       listed: boolean | null;
     }[];
   };
+  read_public_release: {
+    Args: { p_host: string; p_path: string; p_release_id: string };
+    Returns: { body: unknown }[];
+  };
   tenant_site_settings: {
     Args: { p_tenant_id: string };
     Returns: {
