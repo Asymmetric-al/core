@@ -252,7 +252,7 @@ export const CHECK_DEADLINE_MS = 60_000;
 const DEADLINE_PASSED = Symbol("check deadline passed");
 
 type Within = <T>(
-  work: PromiseLike<T>,
+  work: () => PromiseLike<T>,
 ) => Promise<Awaited<T> | typeof DEADLINE_PASSED>;
 
 type MissingProof = Extract<DomainCheckOutcome, { ok: false }>["missingProof"];
@@ -331,16 +331,23 @@ export async function verifyAndRecordLiveProofs(
     };
   }
 
+  let open = true;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const expired = new Promise<typeof DEADLINE_PASSED>((resolve) => {
-    timer = setTimeout(() => resolve(DEADLINE_PASSED), CHECK_DEADLINE_MS);
+    timer = setTimeout(() => {
+      open = false;
+      resolve(DEADLINE_PASSED);
+    }, CHECK_DEADLINE_MS);
   });
   try {
     return await checkBeforeDeadline(input, {
       frontKey,
       recordName,
       challengeSha,
-      within: (work) => Promise.race([work, expired]),
+      within: (work) =>
+        open
+          ? Promise.race([work(), expired])
+          : Promise.resolve(DEADLINE_PASSED),
     });
   } finally {
     clearTimeout(timer);
@@ -368,7 +375,7 @@ async function checkBeforeDeadline(
   };
   let started: string | typeof DEADLINE_PASSED;
   try {
-    started = await within(
+    started = await within(() =>
       input.workerClient
         ? issueDomainCheckStart(input.workerClient)
         : issueDomainCheckStart(),
@@ -380,7 +387,7 @@ async function checkBeforeDeadline(
   const observedAt = started;
 
   const expectedProjectId = EXPECTED_PROJECT_IDS[domain.expected_project];
-  const attachment = await within(
+  const attachment = await within(() =>
     ports.projectReadback.readAttachment(domain.host, domain.expected_project),
   );
   if (attachment === DEADLINE_PASSED) return deadlinePassed("routing");
@@ -483,7 +490,7 @@ async function checkBeforeDeadline(
   if (input.recheckControl && recordName && challengeSha) {
     let controlTxt: string[] | typeof DEADLINE_PASSED;
     try {
-      controlTxt = await within(ports.dns.resolveTxt(recordName));
+      controlTxt = await within(() => ports.dns.resolveTxt(recordName));
     } catch {
       return {
         ok: false,
@@ -529,7 +536,7 @@ async function checkBeforeDeadline(
     | Awaited<ReturnType<DomainOnboardingPorts["dns"]["resolveAddress"]>>
     | typeof DEADLINE_PASSED;
   try {
-    dnsAddresses = await within(ports.dns.resolveAddress(domain.host));
+    dnsAddresses = await within(() => ports.dns.resolveAddress(domain.host));
   } catch {
     return {
       ok: false,
@@ -589,14 +596,17 @@ async function checkBeforeDeadline(
     evidence: routingEvidence,
   });
 
-  const frontProbe = await signDomainProbe({
-    host: domain.host,
-    target: "front",
-    generation: domain.generation,
-    key: frontKey,
-    now: input.now ?? Date.now(),
-  });
-  const frontAnswer = await within(
+  const frontProbe = await within(() =>
+    signDomainProbe({
+      host: domain.host,
+      target: "front",
+      generation: domain.generation,
+      key: frontKey,
+      now: input.now ?? Date.now(),
+    }),
+  );
+  if (frontProbe === DEADLINE_PASSED) return deadlinePassed("https");
+  const frontAnswer = await within(() =>
     ports.probeTransport.fetchSignedProbe({
       url: `https://${domain.host}${DOMAIN_PROBE_PATH}`,
       host: domain.host,
@@ -654,7 +664,7 @@ async function checkBeforeDeadline(
 
   const answers = await Promise.all(
     REFUSAL_PROBES.map((probe) =>
-      within(
+      within(() =>
         ports.probeTransport.probeRefusal({
           url: `https://${domain.host}${probe.path}`,
           host: domain.host,
