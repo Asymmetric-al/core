@@ -4,7 +4,7 @@ import { sendEmail } from "@asym/email";
 import { RESEND_ERROR_CODES } from "@asym/email/constants";
 import { logSystemAuditEvent } from "@asym/lib/audit/logger";
 
-import { isBareMailbox } from "./address";
+import { isBareMailbox, withoutAddress } from "./address";
 import {
   EMAIL_CONSENT_RULE_VERSION,
   evaluateEmailConsentRecord,
@@ -17,6 +17,8 @@ import { asString, isRecord } from "../shared/json-coerce";
 import type { SendEmailOptions } from "@asym/email";
 import type { EmailSendResult } from "@asym/email/types";
 import type { SystemAuditLogEntry } from "@asym/lib/audit/logger";
+
+export { withoutAddress };
 
 export const MAIL_RECORD_MARK = { name: "asym_record", value: "1" } as const;
 
@@ -155,13 +157,6 @@ export interface MailOutcome {
 }
 
 type Verdict = "sent" | "failed" | "uncertain" | "unknown";
-
-const ADDRESS =
-  /(?:"(?:[^"\\\r\n]|\\.)*"|[^\s<>"'(),;:[\]]+)(?:@|%(?:25)?40)(?:\[[^\]\s]*\]|[^\s<>"'(),;:[\]]+)/g;
-
-export function withoutAddress(text: string | null | undefined) {
-  return typeof text === "string" ? text.replace(ADDRESS, "[address]") : null;
-}
 
 export function mailClient(client: unknown): MailRpcClient {
   return client as MailRpcClient;

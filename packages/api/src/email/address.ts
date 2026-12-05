@@ -31,6 +31,18 @@ export function extractEmailAddress(value: unknown): string | null {
   return `${localPart}@${domainPart}`;
 }
 
+const LINK =
+  /[a-z][a-z0-9+.-]*:\/\/[^\s<>"']+|[^\s<>"']*\/auth\/link\/[^\s<>"']+/gi;
+
+const ADDRESS =
+  /(?:"(?:[^"\\\r\n]|\\.)*"|[^\s<>"(),;:[\]]+)(?:@|%(?:25)?40)(?:\[[^\]\s]*\]|[^\s<>"'(),;:[\]]+)/g;
+
+export function withoutAddress(text: string | null | undefined) {
+  return typeof text === "string"
+    ? text.replace(LINK, "[link]").replace(ADDRESS, "[address]")
+    : null;
+}
+
 const NOT_IN_MAILBOX = /[\s\p{Cc}<>()[\]\\,;:"]/u;
 
 export function isBareMailbox(value: string): boolean {
