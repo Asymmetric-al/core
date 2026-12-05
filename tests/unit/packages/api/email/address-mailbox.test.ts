@@ -29,6 +29,31 @@ describe("AL-2681 P3b-2b fix 2: one parser for an address in a header-style valu
     expect(extractEmailAddress(value)).toBeNull();
   });
 
+  it.each([
+    "user@exämple.org",
+    "user@exam!ple.org",
+    "user@exa_mple.org",
+    "user@sub.example。org",
+    "us。er@example.org",
+    "us‍er@example.org",
+    "user⁠@example.org",
+    "​user@example.org",
+    "user@example.org​",
+  ])(
+    "AL-2681 P3b-2b fix 15 (s): refuses %j: domain labels are ASCII letters, digits and hyphens, with no format character or ideographic full stop anywhere",
+    (value) => {
+      expect(isBareMailbox(value)).toBe(false);
+    },
+  );
+
+  it.each([
+    "user@xn--exmple-cua.org",
+    "user@sub-1.example.org",
+    "user@123.example.org",
+  ])("AL-2681 P3b-2b fix 15 (s): accepts %j", (value) => {
+    expect(isBareMailbox(value)).toBe(true);
+  });
+
   it("reads nothing from a value that is not text", () => {
     expect(extractEmailAddress(42)).toBeNull();
     expect(extractEmailAddress(null)).toBeNull();
