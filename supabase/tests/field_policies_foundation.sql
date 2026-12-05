@@ -89,14 +89,20 @@ BEGIN
   -- WP3b part 2 Q1): the second is donor_portal_hosts.primary_domain, public
   -- over an internal floor. AL-2680 (ruling WP7 4b (c) 3): the third is
   -- currency_metadata.code, public over giving_source_codes.code's internal
-  -- floor. C6 is unchanged.
+  -- floor. AL-2680 (the WP7 4c ruling on the release ID to anon): the fourth
+  -- and fifth are site_releases.id and site_release_heads.release_id, public
+  -- over the internal floors of id and release_id. C6 is unchanged.
   IF EXISTS (SELECT 1 FROM public.field_policies WHERE field_key='tenant_id'
     AND sensitivity_category::text <> CASE WHEN record_type='site_domains' THEN 'public' ELSE 'internal' END)
     OR EXISTS (SELECT 1 FROM public.field_policies WHERE field_key='primary_domain'
     AND sensitivity_category::text <> CASE WHEN record_type='donor_portal_hosts' THEN 'public' ELSE 'internal' END)
     OR EXISTS (SELECT 1 FROM public.field_policies WHERE field_key='code'
     AND sensitivity_category::text <> CASE WHEN record_type='currency_metadata' THEN 'public' ELSE 'internal' END)
-    OR EXISTS (SELECT 1 FROM public.field_policies WHERE field_key NOT IN ('tenant_id','primary_domain','code')
+    OR EXISTS (SELECT 1 FROM public.field_policies WHERE field_key='id'
+    AND sensitivity_category::text <> CASE WHEN record_type='site_releases' THEN 'public' ELSE 'internal' END)
+    OR EXISTS (SELECT 1 FROM public.field_policies WHERE field_key='release_id'
+    AND sensitivity_category::text <> CASE WHEN record_type='site_release_heads' THEN 'public' ELSE 'internal' END)
+    OR EXISTS (SELECT 1 FROM public.field_policies WHERE field_key NOT IN ('tenant_id','primary_domain','code','id','release_id')
     GROUP BY field_key HAVING count(DISTINCT sensitivity_category)>1) THEN
     RAISE EXCEPTION 'C4: identical column names disagree by highest applicable category'; END IF;
   IF EXISTS (SELECT 1 FROM public.field_policies WHERE field_key IN ('title','status','type','notes')
