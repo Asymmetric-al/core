@@ -216,13 +216,46 @@ describe.skipIf(!ADMIN_URL)(
       ]);
     });
 
-    it("(h) by call class: reads a name that holds a pattern character as a pattern, as the base does: a dot is seen, a bracket or a dollar sign hides the call", () => {
+    it("(h) by call class: matches a quoted name that holds a pattern character or a doubled quote as itself, in the function and in the schema, and does not throw", () => {
+      const names = [
+        '"acc2675b.token"',
+        '"acc2675b[1]"',
+        '"acc2675b\\"',
+        '"acc2675b(x"',
+        '"acc2675b["',
+        '"acc2675b$token"',
+        '"acc2675b""q"',
+      ];
       expect(
         named(
-          gate(`${READS_CLAIM_AS('"acc2675b.token"')} ${READS_CLAIM_AS('"acc2675b[1]"')} ${READS_CLAIM_AS("acc2675b$token")}
-            ${ROOT('select coalesce(private."acc2675b.token"(), private."acc2675b[1]"(), private.acc2675b$token())')}`),
+          gate(`${names.map((name) => READS_CLAIM_AS(name)).join(" ")}
+            create schema "acc2675b.s";
+            create function "acc2675b.s".acc2675b_reader() returns uuid language sql stable as $f$ select (current_setting('request.jwt.claims', true)::jsonb ->> 'tenant_id')::uuid $f$;
+            ${ROOT(`select coalesce(${names.map((name) => `private.${name}()`).join(", ")}, "acc2675b.s".acc2675b_reader())`)}`),
         ),
-      ).toEqual([READS_CLAIM('"acc2675b.token"()')]);
+      ).toEqual(
+        [
+          ...names.map((name) => READS_CLAIM(`${name}()`)),
+          'TENANT_HELPER_READS_CLAIM "acc2675b.s".acc2675b_reader()',
+        ].sort(),
+      );
+    });
+
+    it("(h) by call class: matches an unquoted name with a dollar sign as itself, in the function and in the schema, and a dot in a name matches only a dot", () => {
+      expect(
+        named(
+          gate(`${READS_CLAIM_AS("acc2675b$token")} ${READS_CLAIM_AS('"acc2675b.token"')}
+            create function private.acc2675bxtoken() returns uuid language sql stable as $f$ select null::uuid $f$;
+            create schema acc2675b$s;
+            create function acc2675b$s.acc2675b_reader() returns uuid language sql stable as $f$ select (current_setting('request.jwt.claims', true)::jsonb ->> 'tenant_id')::uuid $f$;
+            ${ROOT("select coalesce(private.acc2675b$token(), acc2675b$s.acc2675b_reader(), private.acc2675bxtoken())")}`),
+        ),
+      ).toEqual(
+        [
+          READS_CLAIM('"acc2675b$token"()'),
+          'TENANT_HELPER_READS_CLAIM "acc2675b$s".acc2675b_reader()',
+        ].sort(),
+      );
     });
 
     it("(h) by call class: follows a call from a helper with an SQL-standard body, BEGIN ATOMIC and RETURN", () => {
