@@ -17,6 +17,7 @@ const R1 = "33333333-3333-4333-8333-333333333333";
 const R2 = "44444444-4444-4444-8444-444444444444";
 const R3 = "55555555-5555-4555-8555-555555555555";
 const LEASE = "66666666-6666-4666-8666-666666666666";
+const R4 = "77777777-7777-4777-8777-777777777777";
 const AT = "2026-07-18T09:30:00.000Z";
 
 function row(id: string, tenant: string) {
@@ -54,6 +55,10 @@ function row(id: string, tenant: string) {
   };
 }
 
+class RpcFault {
+  constructor(readonly message: string) {}
+}
+
 function client(
   answers: Record<string, (args: Record<string, unknown>) => unknown>,
 ) {
@@ -61,9 +66,16 @@ function client(
     const answer = answers[name];
     if (!answer)
       return { data: null, error: { message: `unexpected ${name}` } };
-    return { data: answer(args), error: null };
+    const data = answer(args);
+    if (data instanceof RpcFault)
+      return { data: null, error: { message: data.message } };
+    return { data, error: null };
   });
   return { rpc, supabaseAdmin: { rpc } as unknown as AdminSupabaseClient };
+}
+
+function sequence(...answers: unknown[]) {
+  return () => answers.shift();
 }
 
 function leased(tenant = T1): EveNotificationRecord {
@@ -113,7 +125,7 @@ describe("the operator-notification lane's store calls (AL-2681)", () => {
             : { outcome: "unknown_anchor", notification_id: R3 },
     });
 
-    const records = await claimDueEveNotificationRecords({
+    const { records } = await claimDueEveNotificationRecords({
       limit: 50,
       supabaseAdmin,
     });
@@ -136,6 +148,103 @@ describe("the operator-notification lane's store calls (AL-2681)", () => {
         { p_notification_id: R3, p_lease_seconds: 120 },
       ],
     ]);
+  });
+
+  it("item 2: a failed claim never ends the list: every record claimed before and after it is returned, a claim that fails twice is reported and left as it was, and a record gone by the second ask is skipped", async () => {
+    const { rpc, supabaseAdmin } = client({
+      due_eve_notification_records: () => [
+        { id: R1, tenant_id: T1 },
+        { id: R2, tenant_id: T2 },
+        { id: R3, tenant_id: T1 },
+        { id: R4, tenant_id: T2 },
+      ],
+      claim_eve_notification_record: (() => {
+        const r2 = sequence(
+          new RpcFault("connection reset"),
+          new RpcFault("connection reset"),
+        );
+        const r3 = sequence(new RpcFault("notification not found"), {
+          outcome: "unknown_anchor",
+          notification_id: R3,
+        });
+        return (args: Record<string, unknown>) =>
+          args.p_notification_id === R1
+            ? {
+                tenant_id: T1,
+                notification_id: R1,
+                claimed: true,
+                record: row(R1, T1),
+              }
+            : args.p_notification_id === R2
+              ? r2()
+              : args.p_notification_id === R3
+                ? r3()
+                : {
+                    tenant_id: T2,
+                    notification_id: R4,
+                    claimed: true,
+                    record: row(R4, T2),
+                  };
+      })(),
+    });
+
+    const result = await claimDueEveNotificationRecords({
+      limit: 50,
+      supabaseAdmin,
+    });
+
+    expect(result.records.map((r) => r.id)).toEqual([R1, R4]);
+    expect(result.failed).toEqual([
+      { notificationId: R2, reason: "connection reset" },
+    ]);
+    expect(result.skipped).toBe(1);
+    expect(
+      rpc.mock.calls
+        .filter(([name]) => name === "claim_eve_notification_record")
+        .map(([, args]) => args.p_notification_id),
+    ).toEqual([R1, R2, R2, R3, R3, R4]);
+  });
+
+  it("item 2: an expiry that errors is asked once more: gone by then is skipped, still failing is counted as failed, and the run goes on to the next record", async () => {
+    const { rpc, supabaseAdmin } = client({
+      expired_eve_notification_records: () => [
+        { id: R1, tenant_id: T1 },
+        { id: R2, tenant_id: T2 },
+        { id: R3, tenant_id: T1 },
+      ],
+      expire_eve_notification_record: (() => {
+        const r1 = sequence(
+          new RpcFault(
+            "expire_eve_notification_record: notification not found",
+          ),
+          { outcome: "unknown_anchor", notification_id: R1 },
+        );
+        const r2 = sequence(
+          new RpcFault("canceling statement due to lock timeout"),
+          new RpcFault("canceling statement due to lock timeout"),
+        );
+        return (args: Record<string, unknown>) =>
+          args.p_notification_id === R1
+            ? r1()
+            : args.p_notification_id === R2
+              ? r2()
+              : { tenant_id: T1, notification_id: R3, expired: true };
+      })(),
+    });
+
+    await expect(
+      expireEveNotificationRecords({ limit: 100, supabaseAdmin }),
+    ).resolves.toMatchObject({
+      listed: 3,
+      expired: 1,
+      skipped: 1,
+      failed: 1,
+    });
+    expect(
+      rpc.mock.calls
+        .filter(([name]) => name === "expire_eve_notification_record")
+        .map(([, args]) => args.p_notification_id),
+    ).toEqual([R1, R1, R2, R2, R3]);
   });
 
   it("refuses a claim whose echo names another organization than the record it returns", async () => {
@@ -255,9 +364,8 @@ describe("the operator-notification lane's store calls (AL-2681)", () => {
 
     await expect(
       expireEveNotificationRecords({ limit: 100, supabaseAdmin }),
-    ).resolves.toEqual({ listed: 3, expired: 1, remaining: 0 });
-    expect(rpc.mock.calls).toEqual([
-      ["expired_eve_notification_records", { p_limit: 100 }],
+    ).resolves.toMatchObject({ listed: 3, expired: 1, failed: 0 });
+    expect(rpc.mock.calls.slice(1)).toEqual([
       ["expire_eve_notification_record", { p_notification_id: R1 }],
       ["expire_eve_notification_record", { p_notification_id: R2 }],
       ["expire_eve_notification_record", { p_notification_id: R3 }],
@@ -287,7 +395,7 @@ describe("the operator-notification lane's store calls (AL-2681)", () => {
         budgetMs: 1_000,
         now: () => times.shift() ?? 9_999,
       }),
-    ).resolves.toEqual({ listed: 3, expired: 1, remaining: 2 });
+    ).resolves.toMatchObject({ listed: 3, expired: 1, failed: 0 });
     expect(rpc).toHaveBeenCalledTimes(2);
   });
 });

@@ -431,6 +431,116 @@ describe("Eve retention controls", () => {
     );
   });
 
+  it.each([
+    {
+      label: "its list fails",
+      list: { data: null, error: { message: "connection reset" } },
+      record: undefined,
+      notificationRecords: null,
+    },
+    {
+      label: "one record fails twice",
+      list: { data: [{ id: "n1", tenant_id: auth.tenantId }], error: null },
+      record: { data: null, error: { message: "connection reset" } },
+      notificationRecords: expect.objectContaining({ listed: 1, failed: 1 }),
+    },
+  ])(
+    "item 2: when the notification step fails ($label), the launch manifests still expire, and the result names the step that failed",
+    async ({ list, record, notificationRecords }) => {
+      const rpc = vi.fn(async (name: string) => {
+        switch (name) {
+          case "claim_eve_replay_artifact_expiry":
+            return { data: [], error: null };
+          case "expire_eve_retention_records":
+            return { data: { auditRecords: 0, runSummaries: 0 }, error: null };
+          case "expired_eve_notification_records":
+            return list;
+          case "expire_eve_notification_record":
+            return record;
+          case "expire_eve_launch_manifests":
+            return { data: 4, error: null };
+          default:
+            return { data: null, error: { message: `unexpected ${name}` } };
+        }
+      });
+      const { runEveRetentionExpiry } =
+        await import("../../../../packages/api/src/eve/retention/control");
+
+      const result = await runEveRetentionExpiry({
+        auth: superAdminAuth,
+        limit: 100,
+        platformOperator: true,
+        supabaseAdmin: {
+          rpc,
+          storage: { from: () => ({ remove: vi.fn() }) },
+        } as unknown as AdminSupabaseClient,
+      });
+
+      expect(rpc).toHaveBeenCalledWith("expire_eve_launch_manifests", {
+        p_limit: 100,
+      });
+      expect(result).toMatchObject({
+        launchManifests: 4,
+        notificationRecords,
+        failedSteps: ["notification_records"],
+      });
+    },
+  );
+
+  it("item 2: the route answers a run with a failed step as an error the operator sees, with the result", async () => {
+    vi.resetModules();
+    vi.doMock("../../../../packages/api/src/shared/with-operation", () => ({
+      withPlatformOperation:
+        (handler: (context: Record<string, unknown>) => Promise<Response>) =>
+        (request: Request) =>
+          handler({
+            auth: superAdminAuth,
+            request,
+            requestId: "req-1",
+            supabaseAdmin: {},
+            isPlatformOperator: async () => true,
+          }),
+    }));
+    vi.doMock("../../../../packages/api/src/eve/retention/control", () => ({
+      clearEveRetentionHold: vi.fn(),
+      createEveReplayDownload: vi.fn(),
+      setEveRetentionHold: vi.fn(),
+      storeEveReplayArtifact: vi.fn(),
+      runEveRetentionExpiry: vi.fn(async () => ({
+        claimedArtifacts: 0,
+        expiredArtifacts: 0,
+        records: { auditRecords: 0, runSummaries: 0 },
+        notificationRecords: null,
+        launchManifests: 4,
+        failedSteps: ["notification_records"],
+      })),
+    }));
+    try {
+      const { POST } =
+        await import("../../../../packages/api/src/eve/retention/route");
+
+      const response = await POST(
+        new Request("https://admin.example.test/api/admin/eve/retention", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ action: "run_expiry", limit: 100 }),
+        }) as never,
+      );
+
+      expect(response.status).toBe(500);
+      const body = (await response.json()) as Record<string, unknown>;
+      expect(body).toMatchObject({
+        error: expect.stringContaining("notification"),
+        result: { launchManifests: 4, failedSteps: ["notification_records"] },
+        requestId: "req-1",
+      });
+    } finally {
+      vi.doUnmock("../../../../packages/api/src/shared/with-operation");
+      vi.doUnmock("../../../../packages/api/src/eve/retention/control");
+      vi.resetModules();
+    }
+  });
+
   it("rejects tenant admins before global expiry RPCs execute", async () => {
     const rpc = vi.fn();
     const { runEveRetentionExpiry } =

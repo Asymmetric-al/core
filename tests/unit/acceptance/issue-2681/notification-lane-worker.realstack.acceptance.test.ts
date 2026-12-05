@@ -13,9 +13,11 @@ import {
   pauseLaneOrgs,
   removeLaneOrgs,
   serviceClient,
+  untilLockWait,
   type LaneOrg,
 } from "./notification-lane-harness";
 import {
+  claimDueEveNotificationRecords,
   claimEveNotificationRecord,
   completeEveNotificationAttempt,
   deferEveNotificationAttempt,
@@ -24,6 +26,12 @@ import {
 
 import type { EveNotificationRecord } from "../../../../packages/api/src/eve/notifications/types";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
+
+const ENDED = {
+  createdIn: -3 * 86_400,
+  deliveryIn: -2 * 86_400,
+  retentionIn: -86_400,
+};
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -64,6 +72,24 @@ describe.skipIf(!ADMIN_URL)(
       expect(error).toBeNull();
       const ids = (data as Array<{ id: string }>).map((anchor) => anchor.id);
       return mine.filter((id) => ids.includes(id));
+    };
+    const listedOnly = (ids: string[]) => {
+      const inner = serviceClient(ADMIN_URL);
+      return {
+        ...inner,
+        rpc: async (name: string, params: Record<string, unknown> = {}) => {
+          const answer = await inner.rpc(name, params);
+          return name === "due_eve_notification_records" &&
+            Array.isArray(answer.data)
+            ? {
+                ...answer,
+                data: (answer.data as Array<{ id: string }>).filter((anchor) =>
+                  ids.includes(anchor.id),
+                ),
+              }
+            : answer;
+        },
+      } as unknown as AdminSupabaseClient;
     };
     const move = (id: string, column: string, seconds: number) =>
       db.query(
@@ -227,6 +253,102 @@ describe.skipIf(!ADMIN_URL)(
         expect(oneIds.filter((id) => twoIds.includes(id))).toEqual([]);
         expect([...oneIds, ...twoIds].sort()).toEqual([...mine].sort());
       } finally {
+        await pauseLaneOrgs(db, [w]);
+      }
+    });
+
+    it("item 2: two expiry runs over one record: the second, which meets the record locked by the first, ends without an error, and the record leaves one lifecycle row", async () => {
+      const w = await org("Two expiries");
+      const holder = new pg.Client({ connectionString: ADMIN_URL });
+      await holder.connect();
+      try {
+        const id = await laneRecord(db, w.tenant, ENDED);
+        await holder.query("BEGIN");
+        await holder.query("SET LOCAL ROLE service_role");
+        expect(
+          (
+            await holder.query(
+              "SELECT public.expire_eve_notification_record($1) AS res",
+              [id],
+            )
+          ).rows[0].res,
+        ).toEqual({ tenant_id: w.tenant, notification_id: id, expired: true });
+        let settled = false;
+        const second = expireEveNotificationRecords({
+          limit: 1_000,
+          supabaseAdmin: supabaseAdmin(),
+        }).finally(() => {
+          settled = true;
+        });
+        await untilLockWait(
+          db,
+          "expire_eve_notification_record",
+          () => settled,
+        );
+        await holder.query("COMMIT");
+
+        const run = await second;
+        expect(run.failed).toBe(0);
+        expect(await laneRow(db, id)).toBeUndefined();
+        expect(
+          (
+            await db.query(
+              "SELECT count(*)::int AS n FROM public.eve_retention_lifecycle_events WHERE target_id = $1",
+              [id],
+            )
+          ).rows[0].n,
+        ).toBe(1);
+      } finally {
+        await holder.query("ROLLBACK").catch(() => undefined);
+        await holder.end();
+        await pauseLaneOrgs(db, [w]);
+      }
+    });
+
+    it("item 2: an expiry between a worker's list and its claim: the claim of the record gone by then ends without an error, and the record claimed before it is returned leased", async () => {
+      const w = await org("Expired between");
+      const holder = new pg.Client({ connectionString: ADMIN_URL });
+      await holder.connect();
+      try {
+        const kept = await laneRecord(db, w.tenant, { nextIn: -120 });
+        const gone = await laneRecord(db, w.tenant, {
+          nextIn: -60,
+          createdIn: -3 * 86_400,
+          retentionIn: -86_400,
+        });
+        await holder.query("BEGIN");
+        await holder.query("SET LOCAL ROLE service_role");
+        await holder.query(
+          "SELECT public.expire_eve_notification_record($1) AS res",
+          [gone],
+        );
+        let settled = false;
+        const claiming = claimDueEveNotificationRecords({
+          limit: 50,
+          supabaseAdmin: listedOnly([kept, gone]),
+        }).finally(() => {
+          settled = true;
+        });
+        expect(
+          await untilLockWait(
+            db,
+            "claim_eve_notification_record",
+            () => settled,
+          ),
+        ).toBe(true);
+        await holder.query("COMMIT");
+
+        const result = await claiming;
+        expect(result.records.map((record) => record.id)).toEqual([kept]);
+        expect(result.failed).toEqual([]);
+        expect(await laneRow(db, kept)).toMatchObject({
+          status: "sending",
+          lease_token: result.records[0]!.leaseToken,
+        });
+        expect(await laneRow(db, gone)).toBeUndefined();
+      } finally {
+        await holder.query("ROLLBACK").catch(() => undefined);
+        await holder.end();
         await pauseLaneOrgs(db, [w]);
       }
     });

@@ -263,6 +263,30 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
+    it("item 2: a claim that fails after an earlier one succeeded: the earlier record is delivered, the failed one is left as it was to be listed again, and the sweep reports the failure", async () => {
+      const a = await org("Sweep fault");
+      vi.stubEnv("EVE_GITHUB_TENANT_ID", a.tenant);
+      try {
+        const first = await laneRecord(db, a.tenant, { nextIn: -40 });
+        const faulty = await laneRecord(db, a.tenant, { nextIn: -30 });
+        http.faults.add(faulty);
+
+        const result = await runEveNotificationSweep();
+
+        expect(result.failed).toBeGreaterThanOrEqual(1);
+        expect(await laneRow(db, first)).toMatchObject({
+          status: "delivered",
+        });
+        expect(await laneRow(db, faulty)).toMatchObject({
+          status: "pending",
+          lease_token: null,
+          attempt_count: 0,
+        });
+      } finally {
+        await pauseLaneOrgs(db, [a]);
+      }
+    });
+
     it("without EVE_GITHUB_TENANT_ID the sweep stays off and claims nothing", async () => {
       const w = await laneOrg(db, "Sweep switch");
       orgs.push(w);
