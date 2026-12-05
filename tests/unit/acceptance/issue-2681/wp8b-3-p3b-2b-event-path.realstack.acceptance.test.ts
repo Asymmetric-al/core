@@ -1499,5 +1499,146 @@ describe.skipIf(!ADMIN_URL)(
         },
       ]);
     });
+
+    it("AL-2681 P3b-2b fix 8: a bounce keeps only the provider's type and sub-type and the SMTP codes on the event row, the record and the suppression, and an unknown type keeps nothing", async () => {
+      const s = await side("Tokens");
+      const sent = await receipt(s);
+      const text = `smtp; 550 5.1.1 <${s.email}>: user unknown at mx.example.test (203.0.113.9) see https://help.example.test/x?u=${s.email} and more`;
+      const answer = await deliver(
+        outbound("email.bounced", sent.messageId, {
+          to: [s.email],
+          tags: MARK,
+          bounce: {
+            type: "Permanent",
+            subType: "General",
+            message: text,
+            diagnosticCode: [text],
+          },
+        }),
+      );
+      expect(answer.status).toBe(200);
+      const tokens = "Permanent General 550 5.1.1";
+      expect(await eventRows(sent.messageId)).toEqual([
+        expect.objectContaining({
+          bounce_type: "Permanent",
+          bounce_reason: tokens,
+          ...CLEAN,
+        }),
+      ]);
+      expect(
+        (
+          await db.query(
+            "SELECT error_code, error_message FROM public.email_send_logs WHERE id = $1",
+            [sent.record.id],
+          )
+        ).rows[0],
+      ).toEqual({ error_code: "email.bounced", error_message: tokens });
+      expect(
+        (
+          await db.query(
+            "SELECT reason FROM public.email_suppressions WHERE tenant_id = $1",
+            [s.tenant],
+          )
+        ).rows,
+      ).toEqual([{ reason: tokens }]);
+
+      const odd = await side("TokensOdd");
+      const oddSent = await receipt(odd);
+      await deliver(
+        outbound("email.bounced", oddSent.messageId, {
+          to: [odd.email],
+          tags: MARK,
+          bounce: {
+            type: `Bogus <${odd.email}>`,
+            subType: "Free text",
+            message: "no code here",
+          },
+        }),
+      );
+      expect(await eventRows(oddSent.messageId)).toEqual([
+        expect.objectContaining({ bounce_type: null, bounce_reason: null }),
+      ]);
+    });
+
+    it("AL-2681 P3b-2b fix 8: every writer is held to tokens, and the data step turns texts that events wrote before into tokens", async () => {
+      const s = await side("TokensWriters");
+      const sent = await receipt(s);
+      await db.query(
+        `INSERT INTO public.email_events
+           (tenant_id, resend_event_id, resend_message_id, event_type, occurred_at, bounce_type, bounce_reason)
+         VALUES ($1, $2, $3, 'email.bounced', pg_catalog.now(), 'Transient', $4)`,
+        [
+          s.tenant,
+          eventId(),
+          sent.messageId,
+          `452 4.2.2 mailbox full for ${s.email} MailboxFull`,
+        ],
+      );
+      expect(await eventRows(sent.messageId)).toEqual([
+        expect.objectContaining({
+          bounce_type: "Transient",
+          bounce_reason: "452 4.2.2 MailboxFull",
+        }),
+      ]);
+      const suppressed = (
+        await db.query(
+          `INSERT INTO public.email_suppressions (tenant_id, email, suppression_type, source, reason)
+           VALUES ($1, $2, 'bounce', 'resend', $3) RETURNING reason`,
+          [s.tenant, s.email, `550 5.1.1 <${s.email}> gone`],
+        )
+      ).rows[0].reason;
+      expect(suppressed).toBe("550 5.1.1");
+
+      const legacyLog = randomUUID();
+      const legacyNote = `see ${s.email}`;
+      const legacy = await side("TokensLegacy");
+      await db.query("BEGIN");
+      try {
+        await db.query("SET LOCAL session_replication_role = replica");
+        await db.query(
+          `INSERT INTO public.email_send_logs
+             (id, tenant_id, idempotency_key, correlation_id, status, error_code, error_message)
+           VALUES ($1, $2, $3, $4, 'bounced', 'email.bounced', $5)`,
+          [
+            legacyLog,
+            legacy.tenant,
+            `legacy/${legacyLog}`,
+            randomUUID(),
+            `550 5.1.1 <${legacy.email}>: ${legacyNote}`,
+          ],
+        );
+        await db.query(
+          `INSERT INTO public.email_suppressions (tenant_id, email, suppression_type, source, reason)
+           VALUES ($1, $2, 'spam', 'resend', $3)`,
+          [legacy.tenant, legacy.email, `complaint from ${legacy.email}`],
+        );
+        await db.query("COMMIT");
+      } catch (error) {
+        await db.query("ROLLBACK");
+        throw error;
+      }
+      for (let run = 0; run < 20; run += 1) {
+        const step = (
+          await db.query("SELECT private.mail_addresses_scrub(500, 15) AS r")
+        ).rows[0].r as Row;
+        if (step.done === true) break;
+      }
+      expect(
+        (
+          await db.query(
+            "SELECT error_message FROM public.email_send_logs WHERE id = $1",
+            [legacyLog],
+          )
+        ).rows[0].error_message,
+      ).toBe("550 5.1.1");
+      expect(
+        (
+          await db.query(
+            "SELECT reason FROM public.email_suppressions WHERE tenant_id = $1",
+            [legacy.tenant],
+          )
+        ).rows,
+      ).toEqual([{ reason: null }]);
+    });
   },
 );
