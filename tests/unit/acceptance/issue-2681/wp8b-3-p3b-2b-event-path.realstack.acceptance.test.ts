@@ -293,6 +293,31 @@ describe.skipIf(!ADMIN_URL)(
         ([, request]) => (request as { tenantId: string }).tenantId,
       );
 
+    const dirtyEvents = async (
+      tenant: string,
+      email: string,
+      ids: string[],
+    ) => {
+      await db.query("BEGIN");
+      try {
+        await db.query("SET LOCAL session_replication_role = replica");
+        for (const messageId of ids) {
+          await db.query(
+            `INSERT INTO public.email_events
+               (tenant_id, resend_event_id, resend_message_id, event_type, recipient_email,
+                occurred_at, raw_event)
+             VALUES ($1, $2, $3, 'email.delivered', $4, pg_catalog.now(),
+                     pg_catalog.jsonb_build_object('to', $4::text))`,
+            [tenant, eventId(), messageId, email],
+          );
+        }
+        await db.query("COMMIT");
+      } catch (error) {
+        await db.query("ROLLBACK");
+        throw error;
+      }
+    };
+
     const asRole = async (
       role: string,
       sql: string,
@@ -1356,6 +1381,84 @@ describe.skipIf(!ADMIN_URL)(
         code: null,
       });
       expect(await inboundRows(mail.emailId)).toEqual([row]);
+    });
+
+    it("AL-2681 P3b-2b fix 6: the data step skips a row another session locks, does every other row in one pass, and answers that rows remain until the lock is gone", async () => {
+      const s = await side("Locked");
+      const locked = message();
+      const free = message();
+      await dirtyEvents(s.tenant, s.email, [locked, free]);
+      const other = new pg.Client({ connectionString: ADMIN_URL });
+      await other.connect();
+      try {
+        await other.query("BEGIN");
+        await other.query(
+          "SELECT id FROM public.email_events WHERE resend_message_id = $1 FOR UPDATE",
+          [locked],
+        );
+        const answer = (
+          await db.query("SELECT private.mail_addresses_scrub(1, 15) AS r")
+        ).rows[0].r as Row;
+        expect(answer).toMatchObject({ done: false, failed: 0 });
+        expect(Number(answer.locked)).toBeGreaterThanOrEqual(1);
+        expect(await eventRows(free)).toEqual([expect.objectContaining(CLEAN)]);
+        expect(await eventRows(locked)).toEqual([
+          expect.objectContaining({ recipient_email: s.email }),
+        ]);
+      } finally {
+        await other.query("ROLLBACK").catch(() => undefined);
+        await other.end();
+      }
+      const after = (
+        await db.query("SELECT private.mail_addresses_scrub(500, 15) AS r")
+      ).rows[0].r as Row;
+      expect(after).toMatchObject({ done: true, locked: 0, failed: 0 });
+      expect(await eventRows(locked)).toEqual([expect.objectContaining(CLEAN)]);
+    });
+
+    it("AL-2681 P3b-2b fix 6: a row that makes its batch fail stops only that batch: the call returns with the error's SQLSTATE and rows left, and the statements around it stand", async () => {
+      const s = await side("FailingBatch");
+      const bad = message();
+      const good = message();
+      await dirtyEvents(s.tenant, s.email, [bad, good]);
+      const name = `fixture_scrub_failure_${randomUUID().replace(/-/g, "")}`;
+      await db.query(
+        `CREATE FUNCTION public.${name}() RETURNS trigger LANGUAGE plpgsql AS $f$
+         BEGIN
+           IF NEW.resend_message_id = '${bad}' THEN
+             RAISE EXCEPTION 'fixture batch failure' USING ERRCODE = 'U0001';
+           END IF;
+           RETURN NEW;
+         END $f$`,
+      );
+      await db.query(
+        `CREATE TRIGGER ${name} BEFORE UPDATE ON public.email_events
+           FOR EACH ROW EXECUTE FUNCTION public.${name}()`,
+      );
+      try {
+        await db.query("BEGIN");
+        const answer = (
+          await db.query("SELECT private.mail_addresses_scrub(1, 15) AS r")
+        ).rows[0].r as Row;
+        const still = (await db.query("SELECT 1 AS still")).rows[0].still;
+        await db.query("COMMIT");
+        expect(answer).toMatchObject({ done: false, sqlstate: "U0001" });
+        expect(Number(answer.failed)).toBeGreaterThanOrEqual(1);
+        expect(still).toBe(1);
+        expect(await eventRows(good)).toEqual([expect.objectContaining(CLEAN)]);
+        expect(await eventRows(bad)).toEqual([
+          expect.objectContaining({ recipient_email: s.email }),
+        ]);
+      } finally {
+        await db.query("ROLLBACK").catch(() => undefined);
+        await db.query(`DROP TRIGGER IF EXISTS ${name} ON public.email_events`);
+        await db.query(`DROP FUNCTION IF EXISTS public.${name}()`);
+      }
+      const after = (
+        await db.query("SELECT private.mail_addresses_scrub(500, 15) AS r")
+      ).rows[0].r as Row;
+      expect(after).toMatchObject({ done: true, failed: 0 });
+      expect(await eventRows(bad)).toEqual([expect.objectContaining(CLEAN)]);
     });
   },
 );
