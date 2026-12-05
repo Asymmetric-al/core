@@ -147,15 +147,18 @@ describe.skipIf(!ADMIN_URL)(
       expect(rows).toHaveLength(5);
 
       expect(result).toMatchObject({
-        records: {
-          remaining: 0,
-          unowned: {
-            auditRecords: expect.any(Number),
-            runSummaries: expect.any(Number),
-          },
+        records: { failed: 0, remaining: false },
+        unowned: {
+          auditEvents: expect.any(Number),
+          runSummaries: expect.any(Number),
+          referenced: expect.any(Number),
         },
+        failedSteps: [],
       });
+      expect(result.unowned!.auditEvents).toBeGreaterThanOrEqual(1);
+      expect(result.unowned!.runSummaries).toBeGreaterThanOrEqual(1);
       expect(result.expiredArtifacts).toBeGreaterThanOrEqual(1);
+      expect(result.releasedArtifacts).toBeGreaterThanOrEqual(1);
     });
   },
 );

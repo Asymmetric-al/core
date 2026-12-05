@@ -6,8 +6,10 @@ export {
   ADMIN_URL,
   IN_MIGRATE_JOB,
   asRole,
+  laneAdmin,
   laneOrg,
   serviceClient,
+  untilLockWait,
   type LaneOrg,
 } from "./notification-lane-harness";
 
@@ -72,7 +74,7 @@ export async function replayArtifact(
     `INSERT INTO public.eve_replay_artifacts
        (id, tenant_id, owner_profile_id, artifact_kind, storage_path,
         redacted_summary, status, expires_at, uploaded_at, deletion_started_at)
-     VALUES ($1, $2, $3, 'replay', $2::text || '/' || $3::text || '/' || $1::text || '.json',
+     VALUES ($1, $2, $3, 'replay', $7,
         'Retention lane fixture.', $4,
         now() + make_interval(secs => $5::double precision),
         CASE WHEN $4 = 'available' THEN now() - interval '200 days' END,
@@ -85,6 +87,7 @@ export async function replayArtifact(
       status,
       options.expiresIn ?? -DAY,
       options.deletionStartedIn ?? null,
+      `${org.tenant}/${org.profile}/${id}.json`,
     ],
   );
   return id;
@@ -263,11 +266,11 @@ export function dedupeFor(seed: string) {
 
 export async function removeRetentionOrgs(
   db: pg.Client,
-  orgs: Array<{ tenant: string; profile: string }>,
+  orgs: Array<{ tenant: string; profile: string; users?: string[] }>,
   extra: { auditEvents?: string[]; runSummaries?: string[] } = {},
 ) {
   const tenants = orgs.map((org) => org.tenant);
-  const profiles = orgs.map((org) => org.profile);
+  const profiles = orgs.flatMap((org) => [org.profile, ...(org.users ?? [])]);
   await db.query("BEGIN");
   try {
     await db.query("SET LOCAL session_replication_role = replica");
@@ -299,6 +302,14 @@ export async function removeRetentionOrgs(
         [tenants],
       );
     }
+    await db.query(
+      "DELETE FROM authz.memberships WHERE user_id = ANY($1::uuid[])",
+      [profiles],
+    );
+    await db.query(
+      "DELETE FROM public.profiles WHERE user_id = ANY($1::uuid[]) OR id = ANY($1::uuid[])",
+      [profiles],
+    );
     await db.query("DELETE FROM auth.users WHERE id = ANY($1::uuid[])", [
       profiles,
     ]);

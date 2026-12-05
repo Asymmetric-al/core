@@ -12,6 +12,7 @@ import {
   envelopeFor,
   finding,
   hold,
+  laneAdmin,
   laneOrg,
   launchManifestCiting,
   lifecycleOf,
@@ -21,6 +22,7 @@ import {
   rowOf,
   runSummary,
   unownedLifecycleCount,
+  untilLockWait,
   type LaneOrg,
 } from "./eve-retention-lane-harness";
 
@@ -30,9 +32,9 @@ const GUARD = {
   claim: "tenant_guard.claim_eve_replay_artifact_expiry(uuid,uuid)",
   release: "tenant_guard.release_eve_replay_artifact_deletion(uuid,uuid)",
   finalize: "tenant_guard.finalize_eve_replay_artifact_expiry(uuid,uuid)",
-  ensure: "tenant_guard.ensure_eve_notification_channels(uuid,uuid,jsonb)",
+  ensure: "tenant_guard.ensure_eve_notification_channels(uuid,uuid)",
   enqueue:
-    "tenant_guard.enqueue_eve_notification_record(uuid,uuid,text,text,uuid,jsonb,text,text,timestamptz)",
+    "tenant_guard.enqueue_eve_notification_record(uuid,uuid,text,text,uuid,jsonb,text,text,integer)",
 };
 
 const WRAPPERS = {
@@ -41,9 +43,9 @@ const WRAPPERS = {
   claim: "public.claim_eve_replay_artifact_expiry(uuid)",
   release: "public.release_eve_replay_artifact_deletion(uuid)",
   finalize: "public.finalize_eve_replay_artifact_expiry(uuid)",
-  ensure: "public.ensure_eve_notification_channels(uuid,jsonb)",
+  ensure: "public.ensure_eve_notification_channels(uuid)",
   enqueue:
-    "public.enqueue_eve_notification_record(uuid,text,text,uuid,jsonb,text,text,timestamptz)",
+    "public.enqueue_eve_notification_record(uuid,text,text,uuid,jsonb,text,text,integer)",
 };
 
 const LISTS = [
@@ -494,10 +496,16 @@ describe.skipIf(!ADMIN_URL)(
       );
       expect(answer.error).toBeNull();
       const counts = answer.rows[0]?.res as {
-        auditRecords: number;
+        auditEvents: number;
         runSummaries: number;
+        referenced: number;
       };
-      expect(counts.auditRecords).toBeGreaterThanOrEqual(1);
+      expect(Object.keys(counts).sort()).toEqual([
+        "auditEvents",
+        "referenced",
+        "runSummaries",
+      ]);
+      expect(counts.auditEvents).toBeGreaterThanOrEqual(1);
       expect(counts.runSummaries).toBeGreaterThanOrEqual(1);
 
       expect(await rowOf(db, "eve_audit_events", lonelyEvent)).toBeUndefined();
@@ -588,7 +596,7 @@ describe.skipIf(!ADMIN_URL)(
         seed: string,
       ) =>
         service(
-          `SELECT public.enqueue_eve_notification_record($1, $2, $3, $4, $5::jsonb, $6, $7, now() + interval '6 hours') AS res`,
+          `SELECT public.enqueue_eve_notification_record($1, $2, $3, $4, $5::jsonb, $6, $7, 21600) AS res`,
           [
             findingId,
             channel,
@@ -603,40 +611,69 @@ describe.skipIf(!ADMIN_URL)(
         );
 
       const ensured = await service(
-        "SELECT public.ensure_eve_notification_channels($1, $2::jsonb) AS res",
-        [
-          foundA.finding,
-          JSON.stringify([
-            {
-              channel: "discord",
-              enabled: false,
-              paused: true,
-              minimumSeverity: "high",
-              richDetailEnabled: false,
-              destinationKey: "discord:ops-primary",
-              dedupeWindowSeconds: 3600,
-              maxAttempts: 3,
-              retryBaseSeconds: 60,
-              policyVersion: 7,
-            },
-          ]),
-        ],
+        "SELECT public.ensure_eve_notification_channels($1) AS res",
+        [foundA.finding],
       );
       expect(ensured.error).toBeNull();
+      expect(ensured.rows[0]?.res).toMatchObject({
+        tenant_id: a.tenant,
+        finding_id: foundA.finding,
+      });
+      const policyVersion = Number(
+        (
+          await db.query(
+            "SELECT state_version FROM public.eve_governance_state WHERE id = 'global'",
+          )
+        ).rows[0].state_version,
+      );
       const channelRows = (
         await db.query(
-          "SELECT tenant_id, channel, enabled, paused FROM public.eve_notification_channel_configs WHERE tenant_id = ANY($1::uuid[])",
+          `SELECT tenant_id, channel, enabled, paused, minimum_severity, rich_detail_enabled,
+                  destination_key, dedupe_window_seconds, max_attempts, retry_base_seconds,
+                  policy_version::int AS policy_version
+             FROM public.eve_notification_channel_configs
+            WHERE tenant_id = ANY($1::uuid[]) ORDER BY channel`,
           [[a.tenant, b.tenant]],
         )
       ).rows;
-      expect(channelRows).toEqual([
-        {
+      expect(channelRows).toEqual(
+        [
+          ["discord", "high", "discord:ops-primary", 3_600],
+          ["email", "medium", "platform-owners", 21_600],
+        ].map(([channel, severity, destination, window]) => ({
           tenant_id: a.tenant,
-          channel: "discord",
+          channel,
           enabled: false,
           paused: true,
-        },
-      ]);
+          minimum_severity: severity,
+          rich_detail_enabled: false,
+          destination_key: destination,
+          dedupe_window_seconds: window,
+          max_attempts: 3,
+          retry_base_seconds: 60,
+          policy_version: policyVersion,
+        })),
+      );
+      await db.query(
+        "UPDATE public.eve_notification_channel_configs SET paused = false WHERE tenant_id = $1 AND channel = 'discord'",
+        [a.tenant],
+      );
+      expect(
+        (
+          await service(
+            "SELECT public.ensure_eve_notification_channels($1) AS res",
+            [foundA.finding],
+          )
+        ).error,
+      ).toBeNull();
+      expect(
+        (
+          await db.query(
+            "SELECT paused FROM public.eve_notification_channel_configs WHERE tenant_id = $1 AND channel = 'discord'",
+            [a.tenant],
+          )
+        ).rows[0].paused,
+      ).toBe(false);
 
       const seed = randomUUID();
       const first = await enqueue(foundA.finding, "discord", null, seed);
@@ -659,6 +696,31 @@ describe.skipIf(!ADMIN_URL)(
         finding_id: foundA.finding,
         status: "pending",
       });
+      const deadline = Number(
+        (
+          await db.query(
+            "SELECT extract(epoch FROM delivery_expires_at - clock_timestamp()) AS s FROM public.eve_notification_records WHERE id = $1",
+            [created.notification_id],
+          )
+        ).rows[0].s,
+      );
+      expect(deadline).toBeGreaterThan(21_500);
+      expect(deadline).toBeLessThanOrEqual(21_600);
+      for (const seconds of [0, 86_401]) {
+        const refused = await service(
+          `SELECT public.enqueue_eve_notification_record($1, 'discord', 'discord:ops-primary', NULL, $2::jsonb, $3, $4, ${seconds}) AS res`,
+          [
+            foundA.finding,
+            JSON.stringify(envelopeFor(foundA.finding)),
+            dedupeFor(`bounds-${seconds}`),
+            `eve-notification/${dedupeFor(`bounds-${seconds}`)}`,
+          ],
+        );
+        expect({ seconds, code: refused.error?.code }).toEqual({
+          seconds,
+          code: "22023",
+        });
+      }
       const again = await enqueue(foundA.finding, "discord", null, seed);
       expect(again.rows[0]?.res).toMatchObject({
         created: false,
@@ -702,7 +764,7 @@ describe.skipIf(!ADMIN_URL)(
       });
 
       await sameRefusal(
-        "SELECT tenant_guard.enqueue_eve_notification_record($1, $2, 'discord', 'discord:ops-primary', NULL, $3::jsonb, $4, $5, now() + interval '6 hours') AS res",
+        "SELECT tenant_guard.enqueue_eve_notification_record($1, $2, 'discord', 'discord:ops-primary', NULL, $3::jsonb, $4, $5, 21600) AS res",
         [
           a.tenant,
           foundB.finding,
@@ -735,6 +797,258 @@ describe.skipIf(!ADMIN_URL)(
         ],
       );
       expect(direct.error?.code).toBe("42501");
+    });
+
+    it("a summary's organization is derived and never a caller's choice: an insert that names another organization and an update of the organization alone keep the initiator's; a deleted organization's summaries lose it, and the deletion goes on", async () => {
+      const named = randomUUID();
+      straySummaries.push(named);
+      await db.query(
+        `INSERT INTO public.eve_run_summaries
+           (id, action, governance_decision, decision_reason, status,
+            initiated_by_profile_id, tenant_id)
+         VALUES ($1, 'retention_lane.fixture', 'allowed', 'governance_allowed', 'completed', $2, $3)`,
+        [named, a.profile, b.tenant],
+      );
+      expect(await rowOf(db, "eve_run_summaries", named)).toMatchObject({
+        tenant_id: a.tenant,
+      });
+      for (const tenant of [b.tenant, null]) {
+        await db.query(
+          "UPDATE public.eve_run_summaries SET tenant_id = $2 WHERE id = $1",
+          [named, tenant],
+        );
+        expect(await rowOf(db, "eve_run_summaries", named)).toMatchObject({
+          tenant_id: a.tenant,
+        });
+      }
+
+      const gone = await laneOrg(db, "Retention gone", null);
+      orgs.push(gone);
+      const goneSummary = await runSummary(db, gone.profile);
+      straySummaries.push(goneSummary);
+      expect(await rowOf(db, "eve_run_summaries", goneSummary)).toMatchObject({
+        tenant_id: gone.tenant,
+      });
+      await db.query("DELETE FROM public.tenants WHERE id = $1", [gone.tenant]);
+      expect(
+        (
+          await db.query(
+            "SELECT count(*)::int AS n FROM public.tenants WHERE id = $1",
+            [gone.tenant],
+          )
+        ).rows[0].n,
+      ).toBe(0);
+      expect(await rowOf(db, "eve_run_summaries", goneSummary)).toMatchObject({
+        tenant_id: null,
+      });
+    });
+
+    it("the unowned step leaves a row that something still cites, counted as referenced, never waits on a row another transaction holds, and never deletes a row that has an organization when it deletes", async () => {
+      const cited = await auditEvent(db, null);
+      strayAudit.push(cited);
+      await launchManifestCiting(db, a, cited);
+      const gaining = await runSummary(db, null);
+      straySummaries.push(gaining);
+      const holder = new pg.Client({ connectionString: ADMIN_URL });
+      await holder.connect();
+      try {
+        await holder.query("BEGIN");
+        await holder.query(
+          "UPDATE public.eve_run_summaries SET initiated_by_profile_id = $2 WHERE id = $1",
+          [gaining, a.profile],
+        );
+        const answer = await Promise.race([
+          service(
+            "SELECT public.expire_eve_unowned_retention_records(2000) AS res",
+          ),
+          new Promise<"waited">((resolve) =>
+            setTimeout(() => resolve("waited"), 4_000),
+          ),
+        ]);
+        expect(answer).not.toBe("waited");
+        const counts = (
+          answer as { rows: Array<{ res: Record<string, number> }> }
+        ).rows[0]!.res;
+        expect(counts.referenced).toBeGreaterThanOrEqual(1);
+        await holder.query("COMMIT");
+      } finally {
+        await holder.query("ROLLBACK").catch(() => undefined);
+        await holder.end();
+      }
+      expect(await rowOf(db, "eve_audit_events", cited)).toBeDefined();
+      expect(await rowOf(db, "eve_run_summaries", gaining)).toMatchObject({
+        tenant_id: a.tenant,
+      });
+    });
+
+    it("the record list and the artifact list take each organization's oldest first, then each one's second, so one organization's backlog cannot hold up another's", async () => {
+      const c = await laneOrg(db, "Retention backlog", null);
+      const d = await laneOrg(db, "Retention waiting", null);
+      orgs.push(c, d);
+      const olderC = [
+        await auditEvent(db, c.tenant, { expiresIn: -30 * 86_400 }),
+        await auditEvent(db, c.tenant, { expiresIn: -29 * 86_400 }),
+      ];
+      const newerD = await auditEvent(db, d.tenant, { expiresIn: -60 });
+      const records = await listed(
+        "SELECT public.expired_eve_retention_records(2000) AS res",
+      );
+      expect(records).toEqual(expect.arrayContaining([...olderC, newerD]));
+      expect(records.indexOf(olderC[0]!)).toBeLessThan(
+        records.indexOf(olderC[1]!),
+      );
+      expect(records.indexOf(newerD)).toBeLessThan(records.indexOf(olderC[1]!));
+
+      const olderArtifacts = [
+        await replayArtifact(db, c, { expiresIn: -30 * 86_400 }),
+        await replayArtifact(db, c, { expiresIn: -29 * 86_400 }),
+      ];
+      const newerArtifact = await replayArtifact(db, d, { expiresIn: -60 });
+      const artifacts = await listed(
+        "SELECT public.expired_eve_replay_artifacts(500) AS res",
+      );
+      expect(artifacts).toEqual(
+        expect.arrayContaining([...olderArtifacts, newerArtifact]),
+      );
+      expect(artifacts.indexOf(newerArtifact)).toBeLessThan(
+        artifacts.indexOf(olderArtifacts[1]!),
+      );
+    });
+
+    it("an expiry never waits on a row another transaction holds: an audit event, a run summary and an artifact held elsewhere answer busy at once and stay as they were", async () => {
+      const event = await auditEvent(db, a.tenant);
+      const summary = await runSummary(db, a.profile);
+      const artifact = await replayArtifact(db, a);
+      const holder = new pg.Client({ connectionString: ADMIN_URL });
+      await holder.connect();
+      try {
+        await holder.query("BEGIN");
+        await holder.query(
+          "SELECT 1 FROM public.eve_audit_events WHERE id = $1 FOR UPDATE",
+          [event],
+        );
+        await holder.query(
+          "SELECT 1 FROM public.eve_run_summaries WHERE id = $1 FOR UPDATE",
+          [summary],
+        );
+        await holder.query(
+          "SELECT 1 FROM public.eve_replay_artifacts WHERE id = $1 FOR UPDATE",
+          [artifact],
+        );
+        for (const [sql, id, busy] of [
+          [
+            "SELECT public.expire_eve_audit_event($1) AS res",
+            event,
+            { expired: false, busy: true },
+          ],
+          [
+            "SELECT public.expire_eve_run_summary($1) AS res",
+            summary,
+            { expired: false, busy: true },
+          ],
+          [
+            "SELECT public.claim_eve_replay_artifact_expiry($1) AS res",
+            artifact,
+            { claimed: false, busy: true },
+          ],
+        ] as const) {
+          const answer = await Promise.race([
+            service(sql, [id]),
+            new Promise<"waited">((resolve) =>
+              setTimeout(() => resolve("waited"), 4_000),
+            ),
+          ]);
+          expect({ sql, waited: answer === "waited" }).toEqual({
+            sql,
+            waited: false,
+          });
+          expect(
+            (answer as { rows: Array<{ res: unknown }> }).rows[0]?.res,
+          ).toMatchObject({ tenant_id: a.tenant, ...busy });
+        }
+      } finally {
+        await holder.query("ROLLBACK").catch(() => undefined);
+        await holder.end();
+      }
+      expect(await rowOf(db, "eve_audit_events", event)).toBeDefined();
+      expect(await rowOf(db, "eve_run_summaries", summary)).toBeDefined();
+      expect(await rowOf(db, "eve_replay_artifacts", artifact)).toMatchObject({
+        status: "available",
+      });
+    });
+
+    it("an expiry and a new hold cannot cross: a category hold that commits while an expiry waits on the hold's lock protects the record", async () => {
+      const admin = await laneAdmin(db, a, "RetentionHold");
+      const event = await auditEvent(db, a.tenant);
+      const holder = new pg.Client({ connectionString: ADMIN_URL });
+      const caller = new pg.Client({ connectionString: ADMIN_URL });
+      await holder.connect();
+      await caller.connect();
+      try {
+        await holder.query("BEGIN");
+        await holder.query(
+          `SELECT public.set_eve_retention_hold($1::uuid, $2::uuid, 'admin',
+             'legal', 'category', 'audit_record', 'Kept while expiring')`,
+          [a.tenant, admin.profile],
+        );
+        let settled = false;
+        const expiring = asRole(
+          caller,
+          "service_role",
+          "SELECT public.expire_eve_audit_event($1) AS res",
+          [event],
+        ).finally(() => {
+          settled = true;
+        });
+        expect(
+          await untilLockWait(db, "expire_eve_audit_event", () => settled),
+        ).toBe(true);
+        await holder.query("COMMIT");
+        const answer = await expiring;
+        expect(answer.error).toBeNull();
+        expect(answer.rows[0]?.res).toMatchObject({
+          tenant_id: a.tenant,
+          expired: false,
+        });
+        expect(await rowOf(db, "eve_audit_events", event)).toBeDefined();
+      } finally {
+        await holder.query("ROLLBACK").catch(() => undefined);
+        await holder.end();
+        await caller.end();
+        await db.query(
+          "DELETE FROM public.eve_retention_holds WHERE tenant_id = $1 AND scope_type = 'category' AND target_id = 'audit_record'",
+          [a.tenant],
+        );
+      }
+    });
+
+    it("an artifact left pending more than fifteen minutes ago, by a run that died or whose finalize failed after the removal, is served again, claimed and finalized; one started more recently is not", async () => {
+      const died = await replayArtifact(db, a, {
+        status: "delete_pending",
+        deletionStartedIn: -20 * 60,
+      });
+      const recent = await replayArtifact(db, a, {
+        status: "delete_pending",
+        deletionStartedIn: -5 * 60,
+      });
+      const due = await listed(
+        "SELECT public.expired_eve_replay_artifacts(500) AS res",
+      );
+      expect(due).toContain(died);
+      expect(due).not.toContain(recent);
+      const claimed = await service(
+        "SELECT public.claim_eve_replay_artifact_expiry($1) AS res",
+        [died],
+      );
+      expect(claimed.rows[0]?.res).toMatchObject({ claimed: true });
+      const finalized = await service(
+        "SELECT public.finalize_eve_replay_artifact_expiry($1) AS res",
+        [died],
+      );
+      expect(finalized.rows[0]?.res).toMatchObject({ expired: true });
+      expect(await rowOf(db, "eve_replay_artifacts", recent)).toMatchObject({
+        status: "delete_pending",
+      });
     });
 
     it("no role but service_role may execute a function of these steps, and anon and authenticated are refused at the call", async () => {
@@ -780,10 +1094,7 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT public.finalize_eve_replay_artifact_expiry($1)",
           [randomUUID()],
         ],
-        [
-          "SELECT public.ensure_eve_notification_channels($1, '[]'::jsonb)",
-          [randomUUID()],
-        ],
+        ["SELECT public.ensure_eve_notification_channels($1)", [randomUUID()]],
         ["SELECT public.expired_eve_retention_records(10)", []],
         ["SELECT public.expired_eve_replay_artifacts(10)", []],
         ["SELECT public.expire_eve_unowned_retention_records(10)", []],
