@@ -1,11 +1,14 @@
 import { describe, expect, it, vi } from "vitest";
 
 const adminClient = vi.hoisted(() => ({
-  rpc: vi.fn(async (fn: string) =>
-    fn === "money_due_work"
-      ? { data: [], error: null }
-      : { data: null, error: { message: "unexpected" } },
-  ),
+  rpc: vi.fn((fn: string) => {
+    const pending = Promise.resolve(
+      fn === "money_due_work"
+        ? { data: [], error: null }
+        : { data: null, error: { message: "unexpected" } },
+    );
+    return Object.assign(pending, { abortSignal: () => pending });
+  }),
   from: vi.fn(() => {
     throw new Error("the money schedule reads no table");
   }),
@@ -2372,8 +2375,13 @@ describe("AL-2681 the payments comparison pass (PR 2901 review, outcome 3): the 
     expect(list).toHaveBeenCalledTimes(1);
     expect(reconciledIds(base)).toEqual([ACCOUNT_ROW]);
     const part = result.parts.find((p) => p.part === "reconciliation")!;
-    expect(part).toMatchObject({ handled: 0, failures: 1, deferred: 1 });
-    expect(part.error).toMatch(/^comparison_unfinished deadline/);
+    expect(part).toMatchObject({
+      handled: 0,
+      failures: 0,
+      unfinished: 1,
+      deferred: 1,
+    });
+    expect(part.error).toMatch(/^deadline_passed compare_provider_payments/);
     await expect(
       moneyScheduleHandler({ step: {} } as never, async () => result),
     ).resolves.toBe(result);
@@ -2397,8 +2405,13 @@ describe("AL-2681 the payments comparison pass (PR 2901 review, outcome 3): the 
     expect(list).not.toHaveBeenCalled();
     expect(reconciledIds(base)).toEqual([ACCOUNT_ROW]);
     const part = result.parts.find((p) => p.part === "reconciliation")!;
-    expect(part).toMatchObject({ handled: 0, failures: 1, deferred: 1 });
-    expect(part.error).toMatch(/^reconcile_unfinished deadline/);
+    expect(part).toMatchObject({
+      handled: 0,
+      failures: 0,
+      unfinished: 1,
+      deferred: 1,
+    });
+    expect(part.error).toMatch(/^deadline_passed reconcile_payment_account/);
   });
 
   it("a list that returns with less time left than its comparison's bound: the page is not compared, nothing is stored, and the account is deferred for the next tick", async () => {
@@ -2735,5 +2748,359 @@ describe("AL-2681 the payments comparison pass (PR 2901 review, outcome 2): one 
     expect(
       result.parts.find((p) => p.part === "reconciliation")!.error,
     ).toMatch(/^reconcile_unrecognized_answer/);
+  });
+});
+
+describe("AL-2681 every database call of the money schedule is bounded (PR 2901 review, the class of outcome 3, as ruled)", () => {
+  type Options = { signal?: AbortSignal };
+  type Result = Awaited<ReturnType<typeof runMoneySchedule>>;
+  const GIFT_A = "a1a1a1a1-a1a1-4a1a-8a1a-a1a1a1a1a1a1";
+  const GIFT_B = "b2b2b2b2-b2b2-4b2b-8b2b-b2b2b2b2b2b2";
+
+  const unpaid = (id: string): Due => ({
+    kind: "unpaid",
+    id,
+    tenant_id: TENANT,
+    detail: null,
+  });
+  const paymentEvent = (
+    id: string,
+    detail = "payment_intent.succeeded",
+  ): Due => ({ kind: "payment_event", id, tenant_id: TENANT, detail });
+  const autoPost = (id: string): Due => ({
+    kind: "auto_post",
+    id,
+    tenant_id: TENANT,
+    detail: null,
+  });
+  const operation = (id: string): Due => ({
+    kind: "operation",
+    id,
+    tenant_id: TENANT,
+    detail: "create_payment",
+  });
+  const partOf = (result: Result, name: string) =>
+    result.parts.find((p) => p.part === name)!;
+  const called = (base: ReturnType<typeof fakeRpc>, fn: string) =>
+    base.calls.filter((c) => c.fn === fn).length;
+
+  function slowOn(
+    base: ReturnType<typeof fakeRpc>,
+    slow: string,
+    signals: AbortSignal[],
+  ) {
+    return vi.fn(
+      async (fn: string, args: Record<string, unknown>, options?: Options) => {
+        const answer = await base.rpc(fn, args);
+        if (fn !== slow) return answer;
+        if (options?.signal) signals.push(options.signal);
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        return answer;
+      },
+    );
+  }
+
+  function late(base: ReturnType<typeof fakeRpc>, at: number) {
+    let now = 0;
+    const rpc = vi.fn(async (fn: string, args: Record<string, unknown>) => {
+      const answer = await base.rpc(fn, args);
+      if (fn === "money_due_work") now = at;
+      return answer;
+    });
+    return { rpc, clock: () => now };
+  }
+
+  const abandoned = (signals: AbortSignal[]) => {
+    expect(signals).toHaveLength(1);
+    expect(signals[0]!.aborted).toBe(true);
+  };
+
+  it("the sweep: a slow abandon is abandoned at its bound, counted unfinished, and ends the tick, so the next intake and every later part's rows are deferred", async () => {
+    const base = fakeRpc([unpaid(INTAKE), unpaid(OP2), autoPost(GIFT_A)], {
+      auto_post_staged_gift: { data: { outcome: "posted" }, error: null },
+    });
+    const signals: AbortSignal[] = [];
+    const result = await runMoneySchedule(
+      deps(
+        { databaseDeadlineMs: 25 },
+        slowOn(base, "abandon_unpaid_intake", signals) as never,
+      ),
+    );
+    abandoned(signals);
+    expect(called(base, "abandon_unpaid_intake")).toBe(1);
+    expect(called(base, "auto_post_staged_gift")).toBe(0);
+    expect(partOf(result, "sweep")).toMatchObject({
+      handled: 0,
+      failures: 0,
+      unfinished: 1,
+      deferred: 1,
+    });
+    expect(partOf(result, "sweep").error).toMatch(
+      /^deadline_passed abandon_unpaid_intake/,
+    );
+    expect(partOf(result, "posting")).toMatchObject({
+      handled: 0,
+      deferred: 1,
+    });
+    await expect(
+      moneyScheduleHandler({ step: {} } as never, async () => result),
+    ).resolves.toBe(result);
+  });
+
+  it("the sweep: an intake with less time left than the abandon's bound is deferred, not begun", async () => {
+    const base = fakeRpc([unpaid(INTAKE)]);
+    const { rpc, clock } = late(base, 41_000);
+    const result = await runMoneySchedule(
+      deps(
+        { clock, budgetMs: 45_000, databaseDeadlineMs: 5_000 },
+        rpc as never,
+      ),
+    );
+    expect(called(base, "abandon_unpaid_intake")).toBe(0);
+    expect(partOf(result, "sweep")).toMatchObject({ handled: 0, deferred: 1 });
+  });
+
+  it("the events: a slow claim is abandoned at its bound and counted unfinished, nothing is applied or recorded as failed, and the next event is deferred", async () => {
+    const base = fakeRpc([paymentEvent(EVENT), paymentEvent(OP2)]);
+    const signals: AbortSignal[] = [];
+    const result = await runMoneySchedule(
+      deps(
+        { databaseDeadlineMs: 25 },
+        slowOn(base, "claim_provider_event", signals) as never,
+      ),
+    );
+    abandoned(signals);
+    expect(called(base, "claim_provider_event")).toBe(1);
+    expect(called(base, "apply_payment_outcome")).toBe(0);
+    expect(called(base, "record_provider_event_failure")).toBe(0);
+    expect(partOf(result, "events")).toMatchObject({
+      handled: 0,
+      failures: 0,
+      unfinished: 1,
+      deferred: 1,
+    });
+    expect(partOf(result, "events").error).toMatch(
+      /^deadline_passed claim_provider_event/,
+    );
+  });
+
+  it("the events: a slow apply is abandoned at its bound and counted unfinished, with no failure recorded for an attempt whose outcome is not known", async () => {
+    const base = fakeRpc([paymentEvent(EVENT), paymentEvent(OP2)]);
+    const signals: AbortSignal[] = [];
+    const result = await runMoneySchedule(
+      deps(
+        { databaseDeadlineMs: 25 },
+        slowOn(base, "apply_payment_outcome", signals) as never,
+      ),
+    );
+    abandoned(signals);
+    expect(called(base, "claim_provider_event")).toBe(1);
+    expect(called(base, "record_provider_event_failure")).toBe(0);
+    expect(partOf(result, "events")).toMatchObject({
+      handled: 0,
+      failures: 0,
+      unfinished: 1,
+      deferred: 1,
+    });
+  });
+
+  it("the events: the cancel a fourth decline queued is sent through bounded calls; one that passes its bound ends the tick, the applied event stays handled and the next event is deferred", async () => {
+    const base = fakeRpc(
+      [paymentEvent(EVENT, "payment_intent.payment_failed"), paymentEvent(OP2)],
+      {
+        apply_payment_outcome: {
+          data: { outcome: "abandoned", cancel_operation_id: OP3 },
+          error: null,
+        },
+      },
+    );
+    const signals: AbortSignal[] = [];
+    const result = await runMoneySchedule(
+      deps(
+        { databaseDeadlineMs: 25 },
+        slowOn(base, "claim_provider_operation", signals) as never,
+      ),
+    );
+    abandoned(signals);
+    expect(called(base, "claim_provider_event")).toBe(1);
+    expect(partOf(result, "events")).toMatchObject({
+      handled: 1,
+      deferred: 1,
+    });
+  });
+
+  it("the events: an event with less time left than its claim, apply and failure record is deferred, not claimed", async () => {
+    const base = fakeRpc([paymentEvent(EVENT)]);
+    const { rpc, clock } = late(base, 33_000);
+    const result = await runMoneySchedule(
+      deps(
+        { clock, budgetMs: 45_000, databaseDeadlineMs: 5_000 },
+        rpc as never,
+      ),
+    );
+    expect(called(base, "claim_provider_event")).toBe(0);
+    expect(partOf(result, "events")).toMatchObject({ handled: 0, deferred: 1 });
+  });
+
+  it("the posting: a slow post is abandoned at its bound, counted unfinished, and ends the tick", async () => {
+    const base = fakeRpc([autoPost(GIFT_A), autoPost(GIFT_B)], {
+      auto_post_staged_gift: { data: { outcome: "posted" }, error: null },
+    });
+    const signals: AbortSignal[] = [];
+    const result = await runMoneySchedule(
+      deps(
+        { databaseDeadlineMs: 25 },
+        slowOn(base, "auto_post_staged_gift", signals) as never,
+      ),
+    );
+    abandoned(signals);
+    expect(called(base, "auto_post_staged_gift")).toBe(1);
+    expect(partOf(result, "posting")).toMatchObject({
+      handled: 0,
+      failures: 0,
+      unfinished: 1,
+      deferred: 1,
+    });
+    expect(partOf(result, "posting").error).toMatch(
+      /^deadline_passed auto_post_staged_gift/,
+    );
+  });
+
+  it("the posting: a gift with less time left than the post's bound is deferred, not posted", async () => {
+    const base = fakeRpc([autoPost(GIFT_A)]);
+    const { rpc, clock } = late(base, 41_000);
+    const result = await runMoneySchedule(
+      deps(
+        { clock, budgetMs: 45_000, databaseDeadlineMs: 5_000 },
+        rpc as never,
+      ),
+    );
+    expect(called(base, "auto_post_staged_gift")).toBe(0);
+    expect(partOf(result, "posting")).toMatchObject({
+      handled: 0,
+      deferred: 1,
+    });
+  });
+
+  it("the worker: a slow claim of an operation is abandoned at its bound, counted unfinished, and ends the tick", async () => {
+    const base = fakeRpc([operation(OP), operation(OP2)]);
+    const signals: AbortSignal[] = [];
+    const result = await runMoneySchedule(
+      deps(
+        { databaseDeadlineMs: 25 },
+        slowOn(base, "claim_provider_operation", signals) as never,
+      ),
+    );
+    abandoned(signals);
+    expect(called(base, "claim_provider_operation")).toBe(1);
+    expect(partOf(result, "worker")).toMatchObject({
+      handled: 0,
+      failures: 0,
+      unfinished: 1,
+      deferred: 1,
+    });
+    expect(partOf(result, "worker").error).toMatch(
+      /^deadline_passed claim_provider_operation/,
+    );
+  });
+
+  it("the worker: an operation with less time left than its claim's bound, a send and its report is deferred, not claimed", async () => {
+    const base = fakeRpc([operation(OP)]);
+    const { rpc, clock } = late(base, 26_000);
+    const result = await runMoneySchedule(
+      deps(
+        { clock, budgetMs: 45_000, databaseDeadlineMs: 5_000 },
+        rpc as never,
+      ),
+    );
+    expect(called(base, "claim_provider_operation")).toBe(0);
+    expect(partOf(result, "worker")).toMatchObject({ handled: 0, deferred: 1 });
+  });
+
+  it("the due read: a slow money_due_work is abandoned at its bound, and every part fails quietly for the next tick, as a failed read does", async () => {
+    const base = fakeRpc([unpaid(INTAKE)]);
+    const signals: AbortSignal[] = [];
+    const result = await runMoneySchedule(
+      deps(
+        { databaseDeadlineMs: 25 },
+        slowOn(base, "money_due_work", signals) as never,
+      ),
+    );
+    abandoned(signals);
+    expect(called(base, "abandon_unpaid_intake")).toBe(0);
+    for (const part of result.parts) {
+      expect(part.status).toBe("failed");
+      expect(part.error).toMatch(/^deadline_passed money_due_work/);
+    }
+  });
+
+  it("the purge: a slow purge of expired gift attempts is abandoned at its bound and ends the tick before the due read, every part failing quietly for the next tick", async () => {
+    const base = fakeRpc([unpaid(INTAKE)]);
+    const signals: AbortSignal[] = [];
+    const result = await runMoneySchedule(
+      deps(
+        { databaseDeadlineMs: 25 },
+        slowOn(base, "purge_intake_attempts", signals) as never,
+      ),
+    );
+    abandoned(signals);
+    expect(called(base, "money_due_work")).toBe(0);
+    for (const part of result.parts) {
+      expect(part.status).toBe("failed");
+      expect(part.error).toMatch(/^deadline_passed purge_intake_attempts/);
+    }
+  });
+});
+
+describe("AL-2681 an account whose binding is no longer live is still compared (PR 2901 review, as ruled)", () => {
+  it("reconcile answers no_binding: the account's payments are still listed and compared, since an account that still answers the provider is where an unexpected payment arrives", async () => {
+    const { rpc, calls } = fakeRpc(
+      [
+        {
+          kind: "account",
+          id: ACCOUNT_ROW,
+          tenant_id: TENANT,
+          detail: "acct_alpha1",
+        },
+      ],
+      {
+        reconcile_payment_account: {
+          data: {
+            outcome: "no_binding",
+            account_id: ACCOUNT_ROW,
+            payments_cursor: null,
+            payments_window_from: null,
+            tenant_id: TENANT,
+          },
+          error: null,
+        },
+        compare_provider_payments: comparedPage,
+      },
+    );
+    const list = vi.fn(async () => ({
+      payments: [
+        {
+          id: "pi_stray1",
+          object: "payment_intent" as const,
+          status: "succeeded",
+          amount: 2000,
+          amount_received: 2000,
+          currency: "usd",
+          livemode: false,
+          created: 1_895_000_000,
+        },
+      ],
+      hasMore: false,
+    }));
+    const result = await runMoneySchedule(
+      deps({ paymentReader: () => ({ list }) }, rpc),
+    );
+    expect(list).toHaveBeenCalledTimes(1);
+    expect(
+      calls.filter((c) => c.fn === "compare_provider_payments"),
+    ).toHaveLength(1);
+    expect(result.parts.find((p) => p.part === "reconciliation")).toMatchObject(
+      { handled: 1, failures: 0 },
+    );
   });
 });
