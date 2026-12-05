@@ -1,0 +1,211 @@
+import * as pageStaticInfo from "next/dist/build/analysis/get-page-static-info";
+import { getMiddlewareRouteMatcher } from "next/dist/shared/lib/router/utils/middleware-route-matcher";
+import { getRouteMatcher } from "next/dist/shared/lib/router/utils/route-matcher";
+import { getRouteRegex } from "next/dist/shared/lib/router/utils/route-regex";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { resolveDonorPath } from "../../../../apps/donor/lib/route-policy";
+import { donorRequest, HOME_B, resetOnMode, SITE_A, TA } from "./fixtures";
+
+import type { Answer } from "./fixtures";
+
+const R1 = "00000000-0000-4000-8000-0000000000a1";
+
+type Call = { fn: string; args: Record<string, unknown> };
+
+const state = vi.hoisted(() => ({
+  userId: null as string | null,
+  rows: [] as unknown[],
+  refreshCookie: true,
+  sessionReads: 0,
+  lookups: [] as string[],
+  lookupClients: 0,
+  offMode: false,
+  answer: (() => ({ data: [], error: null })) as (
+    host: string,
+    callIndex: number,
+  ) => Answer,
+  calls: [] as Call[],
+}));
+
+vi.mock("@asym/database/supabase/config", () => ({
+  getSupabasePublicConfig: () => ({
+    url: "https://example.supabase.co",
+    key: "anon-key",
+    keyType: "anon",
+  }),
+}));
+
+vi.mock("@supabase/ssr", () => ({
+  createServerClient: () => ({
+    auth: {
+      getUser: async () => {
+        state.sessionReads += 1;
+        return { data: { user: null } };
+      },
+    },
+  }),
+}));
+
+vi.mock("@supabase/supabase-js", () => ({
+  createClient: () => ({
+    rpc: (fn: string, args: Record<string, unknown>) => {
+      state.calls.push({ fn, args });
+      return {
+        abortSignal: () =>
+          Promise.resolve({
+            data: [{ tenant_id: TA, release_id: R1, listed: true }],
+            error: null,
+          }),
+      };
+    },
+  }),
+}));
+
+const donorModule = await import("../../../../apps/donor/proxy");
+const releaseRequest =
+  await import("../../../../apps/donor/lib/public-release-request");
+
+type CompiledMatcher = Parameters<typeof getMiddlewareRouteMatcher>[0];
+
+const { getMiddlewareMatchers } = pageStaticInfo as unknown as {
+  getMiddlewareMatchers: (
+    matcher: string[],
+    nextConfig: Record<string, unknown>,
+  ) => CompiledMatcher;
+};
+
+function proxyRunsOn(pathname: string): boolean {
+  const matchers = getMiddlewareMatchers(donorModule.config.matcher, {});
+  return getMiddlewareRouteMatcher(matchers)(pathname, {} as never, {});
+}
+
+const catchAll = getRouteMatcher(getRouteRegex("/[[...cmsSlug]]"));
+
+function nextParams(rawPathname: string): string[] | undefined {
+  const params = catchAll(rawPathname);
+  if (!params) throw new Error(`the catch-all does not match ${rawPathname}`);
+  return params.cmsSlug as string[] | undefined;
+}
+
+function rendererHeaders(request: Request, response: Response): Headers {
+  const overridden = response.headers.get("x-middleware-override-headers");
+  if (!overridden) return new Headers(request.headers);
+  const headers = new Headers();
+  for (const name of overridden.split(",")) {
+    const value = response.headers.get(`x-middleware-request-${name}`);
+    if (value !== null) headers.set(name, value);
+  }
+  return headers;
+}
+
+beforeEach(() => {
+  resetOnMode(state);
+  state.calls = [];
+  vi.stubEnv("PUBLIC_RELEASES_ENABLED", "true");
+});
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
+describe("the one predicate for a path the proxy never sees", () => {
+  it.each([
+    "/",
+    "/about-us",
+    "/about-us/team",
+    "/about-us.json",
+    "/x.json",
+    "/x.JSON",
+    "/x.json/",
+    "/.json",
+    "/a/b.json",
+    "/favicon.ico",
+    "/robots.txt",
+    "/sitemap.xml",
+    "/icon.svg",
+    "/og-image.png",
+    "/site.webmanifest",
+    "/maplibre",
+    "/maplibre/",
+    "/maplibre/about-us",
+    "/maplibre/style.json",
+    "/_next",
+    "/_next/static/chunks/a.js",
+    "/_next/image",
+    "/admin/_next/static/a.js",
+    "/admin/_next/static/../a.js",
+    "/admin/_next/./a.js",
+    "/admin/_next//a.js",
+    "/missionary/_next/static/a.css",
+    "/missionary/_next/x/../y",
+    "/about-us.rsc",
+    "/about-us.segments/_tree.segment.rsc",
+    "/privacy",
+    "/api/x.json",
+    "/donor-dashboard/x.json",
+  ])("decides %s as the proxy's matcher does", (path) => {
+    expect(releaseRequest.isProxySkippedPath(path)).toBe(!proxyRunsOn(path));
+  });
+});
+
+describe("the one host function", () => {
+  it.each<[string, string, Record<string, string>]>([
+    ["a port", SITE_A, {}],
+    ["upper case", SITE_A.toUpperCase(), {}],
+    ["a trailing dot", SITE_A.replace(":", ".:"), {}],
+    ["a forwarded host", SITE_A, { "x-forwarded-host": HOME_B }],
+    ["spaces around the name", ` ${SITE_A} `, {}],
+  ])(
+    "%s: the renderer reads the host the proxy admitted",
+    async (_label, host, extra) => {
+      const request = donorRequest(SITE_A, "/about-us", {
+        headers: { host, ...extra },
+      });
+      const response = await donorModule.proxy(request);
+      const admitted = state.calls.find(
+        (call) => call.fn === "admit_public_request",
+      )?.args.p_host;
+      expect(admitted).toBe(host.trim());
+      expect(
+        releaseRequest.publicRequestHost(rendererHeaders(request, response)),
+      ).toBe(admitted);
+    },
+  );
+
+  it("reads no host from an empty header", () => {
+    expect(
+      releaseRequest.publicRequestHost(new Headers({ host: "  " })),
+    ).toBeNull();
+    expect(releaseRequest.publicRequestHost(new Headers())).toBeNull();
+  });
+});
+
+describe("the renderer's page path is the proxy's after decoding", () => {
+  it.each([
+    ["the home", "/"],
+    ["a page", "/about-us"],
+    ["a deeper page", "/about-us/team"],
+    ["an encoded slash", "/about%2Fus"],
+    ["an encoded lower-case slash", "/about%2fus"],
+    ["an encoded dot segment", "/%2E%2E/about-us"],
+    ["an encoded dot in a name", "/about%2Eus"],
+    ["an encoded hyphen", "/about%2Dus"],
+    ["a double encoding", "/about%252Dus"],
+    ["upper case", "/About-Us"],
+    ["a trailing slash", "/about-us/"],
+    ["a backslash", "/about%5Cus"],
+  ])("%s (%s)", (_label, raw) => {
+    expect(releaseRequest.publicPagePath(nextParams(raw))).toBe(
+      resolveDonorPath(raw)?.pathname ?? null,
+    );
+  });
+
+  it.each([
+    ["a root file with a static extension", ["about-us.json"]],
+    ["a path under /maplibre/", ["maplibre", "about-us"]],
+    ["an empty segment", ["about-us", ""]],
+  ])("refuses %s", (_label, segments) => {
+    expect(releaseRequest.publicPagePath(segments)).toBeNull();
+  });
+});
