@@ -5,6 +5,8 @@ import {
   claimEveNotificationRecord,
   completeEveNotificationAttempt,
   deferEveNotificationAttempt,
+  enqueueEveNotificationRecord,
+  ensureEveNotificationChannelsForFinding,
   expireEveNotificationRecords,
 } from "../../../../packages/api/src/eve/notifications/store";
 
@@ -18,6 +20,7 @@ const R2 = "44444444-4444-4444-8444-444444444444";
 const R3 = "55555555-5555-4555-8555-555555555555";
 const LEASE = "66666666-6666-4666-8666-666666666666";
 const R4 = "77777777-7777-4777-8777-777777777777";
+const F1 = "88888888-8888-4888-8888-888888888888";
 const AT = "2026-07-18T09:30:00.000Z";
 
 function row(id: string, tenant: string) {
@@ -565,5 +568,123 @@ describe("the operator-notification lane's store calls (AL-2681)", () => {
         .filter(([name]) => name === "expire_eve_notification_record")
         .map(([, args]) => args.p_notification_id),
     ).toEqual([R1, R2]);
+  });
+  it("the enqueue goes through the guarded commands by its finding: the channel defaults by the finding alone, the record with the finding and its delivery seconds, and no organization; a deduplicated record answers created false", async () => {
+    const envelope = row(R1, T1).safe_envelope;
+    const { rpc, supabaseAdmin } = client({
+      ensure_eve_notification_channels: (args) => ({
+        tenant_id: T1,
+        finding_id: args.p_finding_id,
+      }),
+      enqueue_eve_notification_record: (args) => ({
+        tenant_id: T1,
+        finding_id: args.p_finding_id,
+        notification_id: R1,
+        created: args.p_dedupe_key === "a".repeat(64),
+      }),
+    });
+
+    await ensureEveNotificationChannelsForFinding({
+      findingId: F1,
+      tenantId: T1,
+      supabaseAdmin,
+    });
+    const created = await enqueueEveNotificationRecord({
+      channel: "discord",
+      dedupeKey: "a".repeat(64),
+      deliverySeconds: 21_600,
+      destinationClass: "discord:ops-primary",
+      envelope: envelope as never,
+      findingId: F1,
+      idempotencyKey: `eve-notification/${"a".repeat(64)}`,
+      supabaseAdmin,
+      tenantId: T1,
+    });
+    const again = await enqueueEveNotificationRecord({
+      channel: "email",
+      dedupeKey: "b".repeat(64),
+      deliverySeconds: 21_600,
+      destinationClass: `platform-owner:${R2}`,
+      envelope: envelope as never,
+      findingId: F1,
+      idempotencyKey: `eve-notification/${"b".repeat(64)}`,
+      recipientProfileId: R2,
+      supabaseAdmin,
+      tenantId: T1,
+    });
+
+    expect(created).toEqual({ created: true, notificationId: R1 });
+    expect(again).toEqual({ created: false, notificationId: R1 });
+    expect(rpc.mock.calls.map(([name, args]) => [name, args])).toEqual([
+      ["ensure_eve_notification_channels", { p_finding_id: F1 }],
+      [
+        "enqueue_eve_notification_record",
+        {
+          p_finding_id: F1,
+          p_channel: "discord",
+          p_destination_class: "discord:ops-primary",
+          p_recipient_profile_id: null,
+          p_envelope: envelope,
+          p_dedupe_key: "a".repeat(64),
+          p_idempotency_key: `eve-notification/${"a".repeat(64)}`,
+          p_delivery_seconds: 21_600,
+        },
+      ],
+      [
+        "enqueue_eve_notification_record",
+        expect.objectContaining({
+          p_channel: "email",
+          p_recipient_profile_id: R2,
+        }),
+      ],
+    ]);
+  });
+
+  it("an enqueue answered for another organization than its finding's, or for a finding that is gone, is refused, and so is an ensure answered for another organization", async () => {
+    const envelope = row(R1, T1).safe_envelope;
+    const request = (supabaseAdmin: AdminSupabaseClient) =>
+      enqueueEveNotificationRecord({
+        channel: "discord",
+        dedupeKey: "c".repeat(64),
+        deliverySeconds: 21_600,
+        destinationClass: "discord:ops-primary",
+        envelope: envelope as never,
+        findingId: F1,
+        idempotencyKey: `eve-notification/${"c".repeat(64)}`,
+        supabaseAdmin,
+        tenantId: T1,
+      });
+    const foreign = client({
+      enqueue_eve_notification_record: (args) => ({
+        tenant_id: T2,
+        finding_id: args.p_finding_id,
+        notification_id: R1,
+        created: true,
+      }),
+      ensure_eve_notification_channels: (args) => ({
+        tenant_id: T2,
+        finding_id: args.p_finding_id,
+      }),
+    });
+    const gone = client({
+      enqueue_eve_notification_record: (args) => ({
+        outcome: "unknown_anchor",
+        finding_id: args.p_finding_id,
+      }),
+    });
+
+    await expect(request(foreign.supabaseAdmin)).rejects.toThrow(
+      "another organization",
+    );
+    await expect(request(gone.supabaseAdmin)).rejects.toThrow(
+      "finding is gone",
+    );
+    await expect(
+      ensureEveNotificationChannelsForFinding({
+        findingId: F1,
+        tenantId: T1,
+        supabaseAdmin: foreign.supabaseAdmin,
+      }),
+    ).rejects.toThrow("another organization");
   });
 });

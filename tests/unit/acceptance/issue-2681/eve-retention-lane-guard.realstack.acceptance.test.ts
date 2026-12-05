@@ -622,9 +622,10 @@ describe.skipIf(!ADMIN_URL)(
       const policyVersion = Number(
         (
           await db.query(
-            "SELECT state_version FROM public.eve_governance_state WHERE id = 'global'",
+            "SELECT policy_version FROM public.eve_engineering_findings WHERE id = $1",
+            [foundA.finding],
           )
-        ).rows[0].state_version,
+        ).rows[0].policy_version,
       );
       const channelRows = (
         await db.query(
