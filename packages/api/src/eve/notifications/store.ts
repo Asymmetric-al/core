@@ -430,9 +430,14 @@ export function refusesEveRun(error: { message: string; code?: string }) {
 
 class EveOrganizationMismatch extends Error {}
 
-async function askOnceMore(ask: () => PromiseLike<RpcAnswer>) {
+async function askOnceMore(
+  ask: () => PromiseLike<RpcAnswer>,
+  mayRepeat: () => boolean = () => true,
+) {
   const first = await ask();
-  return first.error && !refusesEveRun(first.error) ? ask() : first;
+  return first.error && !refusesEveRun(first.error) && mayRepeat()
+    ? ask()
+    : first;
 }
 
 function askClaim(supabaseAdmin: AdminSupabaseClient, notificationId: string) {
@@ -601,6 +606,7 @@ export async function expireEveNotificationRecords(input: {
         input.supabaseAdmin.rpc("expire_eve_notification_record", {
           p_notification_id: anchor.id,
         }) as PromiseLike<RpcAnswer>,
+      () => now() - startedAt < budgetMs,
     );
     attempted += 1;
     if (answer.error) {

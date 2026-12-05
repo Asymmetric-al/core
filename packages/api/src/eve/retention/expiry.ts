@@ -133,9 +133,18 @@ function pageOf(limit: number, max: number) {
   return Math.min(Math.max(Math.trunc(limit), 1), max);
 }
 
-async function askOnceMore(ask: () => PromiseLike<RpcAnswer>) {
+async function askOnceMore(
+  ask: () => PromiseLike<RpcAnswer>,
+  mayRepeat: () => boolean,
+) {
   const first = await ask();
-  return first.error && !refusesEveRun(first.error) ? ask() : first;
+  return first.error && !refusesEveRun(first.error) && mayRepeat()
+    ? ask()
+    : first;
+}
+
+function withinBudget(startedAt: number) {
+  return () => performance.now() - startedAt < EVE_RETENTION_STEP_BUDGET_MS;
 }
 
 function call(
@@ -182,10 +191,12 @@ export async function expireEveReplayArtifacts(input: {
   for (const anchor of anchors) {
     if (performance.now() - startedAt >= EVE_RETENTION_STEP_BUDGET_MS) break;
     attempted += 1;
-    const claim = await askOnceMore(() =>
-      call(input.supabaseAdmin, "claim_eve_replay_artifact_expiry", {
-        p_artifact_id: anchor.id,
-      }),
+    const claim = await askOnceMore(
+      () =>
+        call(input.supabaseAdmin, "claim_eve_replay_artifact_expiry", {
+          p_artifact_id: anchor.id,
+        }),
+      withinBudget(startedAt),
     );
     refuseRunOn(claim);
     const claimed = claim.error
@@ -217,14 +228,16 @@ export async function expireEveReplayArtifacts(input: {
       claimed.data.storage_bucket,
       claimed.data.storage_path,
     );
-    const report = await askOnceMore(() =>
-      call(
-        input.supabaseAdmin,
-        removed
-          ? "finalize_eve_replay_artifact_expiry"
-          : "release_eve_replay_artifact_deletion",
-        { p_artifact_id: anchor.id },
-      ),
+    const report = await askOnceMore(
+      () =>
+        call(
+          input.supabaseAdmin,
+          removed
+            ? "finalize_eve_replay_artifact_expiry"
+            : "release_eve_replay_artifact_deletion",
+          { p_artifact_id: anchor.id },
+        ),
+      withinBudget(startedAt),
     );
     refuseRunOn(report);
     const reported = report.error
@@ -283,14 +296,16 @@ export async function expireEveRetentionRecords(input: {
     if (performance.now() - startedAt >= EVE_RETENTION_STEP_BUDGET_MS) break;
     attempted += 1;
     const auditEvent = anchor.kind === "audit_event";
-    const answer = await askOnceMore(() =>
-      call(
-        input.supabaseAdmin,
-        auditEvent ? "expire_eve_audit_event" : "expire_eve_run_summary",
-        auditEvent
-          ? { p_audit_event_id: anchor.id }
-          : { p_run_summary_id: anchor.id },
-      ),
+    const answer = await askOnceMore(
+      () =>
+        call(
+          input.supabaseAdmin,
+          auditEvent ? "expire_eve_audit_event" : "expire_eve_run_summary",
+          auditEvent
+            ? { p_audit_event_id: anchor.id }
+            : { p_run_summary_id: anchor.id },
+        ),
+      withinBudget(startedAt),
     );
     refuseRunOn(answer);
     const parsed = answer.error
