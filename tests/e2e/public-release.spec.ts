@@ -25,6 +25,7 @@ import {
   seedReleaseWorld,
   wayBackHost,
   withdrawPath,
+  withFailingReleaseRead,
   WORDS,
   type ReleaseWorld,
 } from "./helpers/public-release";
@@ -324,6 +325,30 @@ test("a page whose address ends in a file extension's letters leaves the product
     expect(refused.status, refusedPath).toBe(404);
     expect(refused.headers["cache-control"], refusedPath).toBe("no-store");
   }
+});
+
+test("a release read that fails, as one that runs out of time does, shows the error page and never not found, and keeps nothing: the next request after it mends is served", async ({
+  page,
+}) => {
+  const path = "/read-fails-once";
+  const title = "A page read again after a failed read";
+  await publishPlainPage(db, world, path, title);
+  await withFailingReleaseRead(db, async () => {
+    const failed = await page.goto(at(path));
+    expect(failed?.status()).toBe(200);
+    await expect(
+      page.getByRole("heading", { level: 1, name: "Something went wrong" }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: "Page not found" }),
+    ).toHaveCount(0);
+    await expect(page.getByText(title)).toHaveCount(0);
+  });
+  const served = await page.goto(at(path));
+  expect(served?.status()).toBe(200);
+  await expect(
+    page.getByRole("heading", { level: 1, name: title }),
+  ).toBeVisible();
 });
 
 test("a withdrawn page answers 404 on the next request, its body still cached", async ({

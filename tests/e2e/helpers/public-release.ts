@@ -406,6 +406,20 @@ export async function mendAdmission(db: pg.Client) {
   );
 }
 
+const RELEASE_READ = "public.read_public_release(text, text, uuid)";
+
+export async function withFailingReleaseRead<T>(
+  db: pg.Client,
+  run: () => Promise<T>,
+): Promise<T> {
+  await db.query(`REVOKE EXECUTE ON FUNCTION ${RELEASE_READ} FROM anon`);
+  try {
+    return await run();
+  } finally {
+    await db.query(`GRANT EXECUTE ON FUNCTION ${RELEASE_READ} TO anon`);
+  }
+}
+
 export async function wayBackHost(db: pg.Client, giving: GivingWorld) {
   await db.query("BEGIN");
   try {

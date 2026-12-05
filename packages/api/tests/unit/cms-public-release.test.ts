@@ -1,11 +1,14 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { VERIFIED_NAME_TIMEOUT_MS } from "@asym/auth/verified-name";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const R1 = "00000000-0000-4000-8000-0000000000a1";
 const HOST = "site-a.localhost:3168";
 
 const state = vi.hoisted(() => ({
   answer: { data: [] as unknown, error: null as unknown },
+  stalled: false,
   calls: [] as Array<{ fn: string; args: Record<string, unknown> }>,
+  signals: [] as AbortSignal[],
   lives: [] as unknown[],
 }));
 
@@ -19,9 +22,17 @@ vi.mock("@asym/database/supabase/config", () => ({
 
 vi.mock("@supabase/supabase-js", () => ({
   createClient: () => ({
-    rpc: async (fn: string, args: Record<string, unknown>) => {
+    rpc: (fn: string, args: Record<string, unknown>) => {
       state.calls.push({ fn, args });
-      return state.answer;
+      const answer = state.stalled
+        ? new Promise<never>(() => undefined)
+        : Promise.resolve(state.answer);
+      return Object.assign(answer, {
+        abortSignal: (signal: AbortSignal) => {
+          state.signals.push(signal);
+          return answer;
+        },
+      });
     },
   }),
 }));
@@ -51,8 +62,14 @@ const BODY = {
 
 beforeEach(() => {
   state.answer = { data: [{ body: BODY }], error: null };
+  state.stalled = false;
   state.calls = [];
+  state.signals = [];
   state.lives = [];
+});
+
+afterEach(() => {
+  vi.useRealTimers();
 });
 
 describe("readPublicRelease", () => {
@@ -107,6 +124,26 @@ describe("readPublicRelease", () => {
     await expect(readPublicRelease(HOST, "/about-us", R1)).rejects.toThrow(
       "public_release_unavailable",
     );
+    expect(state.lives).toEqual([]);
+  });
+
+  it("throws when the read does not answer within admission's bound, aborts the call, and keeps nothing: a read out of time is not a not-found", async () => {
+    vi.useFakeTimers();
+    state.stalled = true;
+    const outcome = readPublicRelease(HOST, "/about-us", R1).then(
+      () => "answered",
+      (error: Error) => error.message,
+    );
+    await vi.advanceTimersByTimeAsync(VERIFIED_NAME_TIMEOUT_MS - 1);
+    expect(await Promise.race([outcome, Promise.resolve("waiting")])).toBe(
+      "waiting",
+    );
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await Promise.race([outcome, Promise.resolve("waiting")])).toBe(
+      "public_release_unavailable",
+    );
+    expect(state.signals).toHaveLength(1);
+    expect(state.signals[0]!.aborted).toBe(true);
     expect(state.lives).toEqual([]);
   });
 });
