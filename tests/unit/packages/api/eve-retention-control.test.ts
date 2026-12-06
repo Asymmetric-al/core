@@ -582,6 +582,7 @@ describe("Eve retention controls", () => {
   });
 
   const T = auth.tenantId;
+  const STARTED = "2026-12-06T10:00:00.123456+00:00";
   type Answer = (args: Record<string, unknown>) => unknown;
 
   function runRpc(answers: Record<string, Answer>) {
@@ -655,6 +656,7 @@ describe("Eve retention controls", () => {
                   claimed: true,
                   storage_bucket: "eve-replay-artifacts",
                   storage_path: `${String(id)}.json`,
+                  deletion_started_at: STARTED,
                 },
       release_eve_replay_artifact_deletion: ({ p_artifact_id: id }) => ({
         tenant_id: T,
@@ -686,6 +688,7 @@ describe("Eve retention controls", () => {
     });
     expect(rpc).toHaveBeenCalledWith("release_eve_replay_artifact_deletion", {
       p_artifact_id: "b",
+      p_deletion_started_at: STARTED,
     });
     expect(rpc).not.toHaveBeenCalledWith(
       "finalize_eve_replay_artifact_expiry",
@@ -901,6 +904,7 @@ describe("Eve retention controls", () => {
     claimed: true,
     storage_bucket: "eve-replay-artifacts",
     storage_path: `${String(id)}.json`,
+    deletion_started_at: STARTED,
   });
 
   it("N5: an artifact report answered for another artifact ends the artifact step with that cause, asks no further artifact, and the run goes on", async () => {
