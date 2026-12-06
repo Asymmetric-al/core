@@ -286,7 +286,12 @@ interface ContributionDetailSheetProps {
   onRetry?: () => void;
   onApproveStagedGift?: (stagedGiftId: string, contributionId: string) => void;
   onRetryStagedGift?: (stagedGiftId: string, contributionId: string) => void;
-  onSendReceipt?: (stagedGiftId: string, contributionId: string) => void;
+  onSendReceipt?: (
+    stagedGiftId: string,
+    contributionId: string,
+    resendOf?: string,
+  ) => void;
+  receiptAttempt?: { id: string; status: string } | null;
   /**
    * Opens the shared refund operation shell for this gift (issue #265).
    * The affordance only renders when server availability includes a refund
@@ -355,6 +360,7 @@ interface ContributionDetailSheetProps {
   /** Updated receipt delivery context for receipt-affecting corrections. */
   receiptDelivery?: ContributionReceiptDeliveryContext | null;
   receiptFileVisible?: boolean;
+  correctedReceiptPending?: boolean;
   writeHold?: GiftWriteHold;
   /** Called after a correction request decision succeeds. */
   onDecided?: () => void;
@@ -558,6 +564,8 @@ export function ContributionDetailSheet({
   stagedGiftUpdatedAt,
   receiptDelivery,
   receiptFileVisible = false,
+  correctedReceiptPending = false,
+  receiptAttempt = null,
   writeHold,
   onDecided,
 }: ContributionDetailSheetProps) {
@@ -696,6 +704,8 @@ export function ContributionDetailSheet({
           missingStagedGiftWorkflow={missingStagedGiftWorkflow}
           handleCopyTxn={handleCopyTxn}
           canSendReceipt={canSendReceipt}
+          receiptAttempt={receiptAttempt}
+          correctedReceiptPending={correctedReceiptPending}
           receiptActionPending={receiptActionPending}
           stagedGiftId={stagedGiftId}
           isActionPending={isActionPending}
@@ -731,6 +741,8 @@ export function ContributionDetailSheet({
           designations={designations}
           crmPostStateHasSignal={crmPostStateHasSignal}
           receiptFileVisible={receiptFileVisible}
+          receiptAttempt={receiptAttempt}
+          correctedReceiptPending={correctedReceiptPending}
           unconfirmed={unconfirmed}
         />
 
@@ -866,7 +878,22 @@ function ContributionDonorSummary({
   );
 }
 
+const RECEIPT_ATTEMPT_LABELS: Readonly<Record<string, string>> = {
+  sent: "Accepted by the mail provider",
+  bounced: "Bounced",
+  complained: "Reported as spam",
+  unknown:
+    "Delivery unknown. Review the earlier attempt before sending another copy.",
+  failed: "Delivery failed",
+  not_sent: "Not sent",
+  suppressed: "Blocked by contact preferences or suppression",
+  submitting: "Awaiting a provider answer",
+  pending: "Waiting to be sent",
+};
+
 function ContributionDetailsGrid({
+  correctedReceiptPending,
+  receiptAttempt,
   formatDate,
   contribution,
   designations,
@@ -879,6 +906,8 @@ function ContributionDetailsGrid({
   designations: ContributionDetailSheetProps["designations"];
   crmPostStateHasSignal: boolean;
   receiptFileVisible: boolean;
+  receiptAttempt: ContributionDetailSheetProps["receiptAttempt"];
+  correctedReceiptPending: boolean;
   unconfirmed: UnconfirmedFigures;
 }) {
   return (
@@ -915,9 +944,20 @@ function ContributionDetailsGrid({
           )}
         </DetailField>
 
+        {receiptAttempt && !unconfirmed.receipt && (
+          <DetailField label="Email delivery">
+            {RECEIPT_ATTEMPT_LABELS[receiptAttempt.status] ??
+              "Review this delivery before sending again."}
+          </DetailField>
+        )}
+
         {receiptFileVisible && (
           <DetailField label="Receipt file">
-            <ReceiptFileField contributionId={contribution.id} />
+            {correctedReceiptPending ? (
+              "The corrected receipt is waiting for its verified PDF."
+            ) : (
+              <ReceiptFileField contributionId={contribution.id} />
+            )}
           </DetailField>
         )}
 
@@ -1492,9 +1532,11 @@ function RetiredCrmPostingNote({
 }
 
 function ContributionActionsSection({
+  correctedReceiptPending,
   missingStagedGiftWorkflow,
   handleCopyTxn,
   canSendReceipt,
+  receiptAttempt,
   receiptActionPending,
   stagedGiftId,
   isActionPending,
@@ -1516,6 +1558,8 @@ function ContributionActionsSection({
   missingStagedGiftWorkflow: boolean;
   handleCopyTxn: () => Promise<void>;
   canSendReceipt: boolean;
+  receiptAttempt: ContributionDetailSheetProps["receiptAttempt"];
+  correctedReceiptPending: boolean;
   receiptActionPending: boolean;
   stagedGiftId: Contribution["stagedGiftId"];
   isActionPending: boolean;
@@ -1549,12 +1593,34 @@ function ContributionActionsSection({
         </Button>
         {canSendReceipt && (
           <ReceiptAction
-            alreadySent={contribution.receiptSent}
-            disabled={!stagedGiftId || receiptUnavailable}
+            alreadySent={Boolean(receiptAttempt) || contribution.receiptSent}
+            disabled={
+              !stagedGiftId ||
+              receiptUnavailable ||
+              correctedReceiptPending ||
+              Boolean(
+                receiptAttempt &&
+                ![
+                  "sent",
+                  "bounced",
+                  "complained",
+                  "failed",
+                  "suppressed",
+                  "not_sent",
+                ].includes(receiptAttempt.status),
+              )
+            }
             isActionPending={receiptUnavailable}
             receiptActionPending={receiptActionPending}
             onSend={() =>
-              stagedGiftId && onSendReceipt?.(stagedGiftId, contribution.id)
+              stagedGiftId &&
+              (receiptAttempt
+                ? onSendReceipt?.(
+                    stagedGiftId,
+                    contribution.id,
+                    receiptAttempt.id,
+                  )
+                : onSendReceipt?.(stagedGiftId, contribution.id))
             }
           />
         )}

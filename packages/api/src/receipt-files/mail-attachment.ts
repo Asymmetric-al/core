@@ -29,7 +29,7 @@ function correctedReceiptFileUnavailable() {
   );
 }
 
-function needsCorrectedReceiptFile(
+export function needsCorrectedReceiptFile(
   adjustments: readonly ContributionAdjustmentRecord[] = [],
 ) {
   return adjustments.some(

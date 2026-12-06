@@ -50,6 +50,8 @@ import {
   projectContributionDetailForViewer,
   projectCorrectionRequestsForViewer,
 } from "./viewer-projection";
+import { readGiftReceiptAttempt } from "../../giving/receipt-attempt";
+import { needsCorrectedReceiptFile } from "../../receipt-files/mail-attachment";
 import { revalidateAdminContributionsCache } from "../../shared/cache-tags";
 import {
   ApiHttpError,
@@ -195,10 +197,23 @@ export const GET = withPlatformOperation(
             })
           : null;
 
+      const attempt =
+        detail.stagedGift &&
+        viewerCapabilities.includes("contributions.manage_receipts")
+          ? await readGiftReceiptAttempt(
+              supabaseAdmin,
+              auth.tenantId,
+              detail.stagedGift.id,
+            )
+          : null;
       const contribution = {
         ...projected,
         correctionRequests,
         receiptDelivery,
+        correctedReceiptPending: needsCorrectedReceiptFile(detail.adjustments),
+        receiptAttempt: attempt
+          ? { id: attempt.id, status: attempt.status }
+          : null,
         receiptFileVisible: holdsReceiptSnapshotPdfCapability({
           policy: receiptContext.policy,
           viewerCapabilities,

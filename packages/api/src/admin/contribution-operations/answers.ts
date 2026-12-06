@@ -327,6 +327,9 @@ export const viewerProjectedContributionDetailSchema = contributionDetailSchema
       }),
     ),
     receiptDelivery: receiptDeliveryViewSchema.nullish(),
+    receiptFileVisible: z.boolean().optional(),
+    correctedReceiptPending: z.boolean().optional(),
+    receiptAttempt: z.object({ id: z.guid(), status: z.string() }).nullish(),
   }) satisfies z.ZodType<ViewerProjectedContributionDetail>;
 
 export const contributionDetailAnswerSchema = z.object({

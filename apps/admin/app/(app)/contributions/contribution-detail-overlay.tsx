@@ -314,9 +314,14 @@ function useContributionDetailOverlayActions({
     },
   });
   const receiptMutation = useMutation({
-    mutationFn: (input: { contributionId: string; stagedGiftId: string }) =>
+    mutationFn: (input: {
+      contributionId: string;
+      stagedGiftId: string;
+      resendOf?: string;
+    }) =>
       postContributionOperation({
         ...input,
+        payload: input.resendOf ? { resendOf: input.resendOf } : undefined,
         actionType: "resend_receipt",
         expectedRevision: detailRevision ?? null,
         sourceSurface,
@@ -409,7 +414,11 @@ export function ContributionDetailOverlay({
         detailRevision={detailQuery.data?.revision ?? null}
         stagedGiftUpdatedAt={detailQuery.data?.stagedGift?.updatedAt ?? null}
         receiptDelivery={detailQuery.data?.receiptDelivery ?? null}
+        receiptAttempt={detailQuery.data?.receiptAttempt ?? null}
         receiptFileVisible={detailQuery.data?.receiptFileVisible === true}
+        correctedReceiptPending={
+          detailQuery.data?.correctedReceiptPending === true
+        }
         writeHold={detailReread}
         onDecided={onActionSuccess}
         isLoading={Boolean(validDonationId && detailQuery.isPending)}
@@ -425,8 +434,8 @@ export function ContributionDetailOverlay({
         onRetryCrmPost={(scope, stagedGiftId, contributionId) =>
           retryMutation.mutate({ contributionId, stagedGiftId, scope })
         }
-        onSendReceipt={(stagedGiftId, contributionId) =>
-          receiptMutation.mutate({ contributionId, stagedGiftId })
+        onSendReceipt={(stagedGiftId, contributionId, resendOf) =>
+          receiptMutation.mutate({ contributionId, stagedGiftId, resendOf })
         }
         onRefund={(contributionId) => setRefundDonationId(contributionId)}
         isActionPending={

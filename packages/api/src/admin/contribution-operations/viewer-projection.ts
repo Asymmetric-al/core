@@ -100,6 +100,8 @@ export type ViewerProjectedContributionDetail = Omit<
    */
   receiptDelivery?: ContributionReceiptDeliveryView | null;
   receiptFileVisible?: boolean;
+  correctedReceiptPending?: boolean;
+  receiptAttempt?: { id: string; status: string } | null;
 };
 
 export interface ContributionViewerProjectionOptions {
