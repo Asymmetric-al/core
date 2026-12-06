@@ -1,6 +1,8 @@
 import { readFileSync } from "node:fs";
+
 import pg from "pg";
 import { expect, it } from "vitest";
+
 import { ADMIN_URL, IN_MIGRATE_JOB } from "./wp8b-3-p3-harness";
 import { openMailReplay } from "./wp8b-mail-migration-replay";
 

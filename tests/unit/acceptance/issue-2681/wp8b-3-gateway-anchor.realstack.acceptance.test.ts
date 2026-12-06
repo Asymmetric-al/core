@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
+
 import pg from "pg";
-import { deliverMail } from "../../../../packages/api/src/email/gateway";
 import {
   afterAll,
   afterEach,
@@ -11,6 +11,7 @@ import {
   it,
   vi,
 } from "vitest";
+
 import {
   SENDER,
   ADMIN_URL,
@@ -20,6 +21,7 @@ import {
   removeMailSides,
   type MailSide,
 } from "./wp8b-3-p3-harness";
+import { deliverMail } from "../../../../packages/api/src/email/gateway";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies the local database",
