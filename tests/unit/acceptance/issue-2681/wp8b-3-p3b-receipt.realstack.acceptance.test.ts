@@ -536,6 +536,38 @@ describe.skipIf(!ADMIN_URL)(
         ]);
       },
     );
+
+    it("replays a claim-withheld obsolete snapshot as superseded", async () => {
+      const s = await side("RecordedSupersession");
+      const first = await correctWithReceipt(s, 1850),
+        p = provider(),
+        client = serviceClient(ADMIN_URL);
+      const reader = {
+        ...client,
+        rpc: async (name: string, args: Record<string, unknown>) => {
+          if (name === "mail_delivery_claim") await correct(s, 1780);
+          return client.rpc(name, args);
+        },
+      };
+      const answer = await sendUpdatedReceiptSnapshotEmail({
+        supabaseAdmin: reader as never,
+        tenantId: s.tenant,
+        stagedGiftId: s.gift,
+        snapshotId: first.snapshotId,
+        content: await storedContent(first.snapshotId),
+        mail: mailDeps(ADMIN_URL, p.send),
+      });
+      expect(answer.status).toBe("superseded");
+      expect(
+        (
+          await db.query(
+            "SELECT outcome FROM public.claim_correction_receipt_snapshot($1,$2,$3,'email','{}',true,300000)",
+            [s.tenant, s.donation, first.adjustment],
+          )
+        ).rows,
+      ).toEqual([{ outcome: "superseded" }]);
+      expect(p.calls).toHaveLength(0);
+    });
     it("a committed replacement decision withholds the first claim before any snapshot, for its own organization only", async () => {
       const gift = await side("Decision");
       const other = await side("Independent");
