@@ -349,8 +349,10 @@ $$;
 REVOKE ALL ON FUNCTION tenant_guard.mail_prepare_test_request(uuid,uuid,uuid,uuid), public.mail_prepare_test_request(uuid,uuid,uuid,uuid) FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION tenant_guard.mail_prepare_test_request(uuid,uuid,uuid,uuid), public.mail_prepare_test_request(uuid,uuid,uuid,uuid) TO service_role;
 
+-- Clear the gift before returning. A caught refusal rolls back its transaction-local
+-- setting with the exception block. An uncaught refusal aborts the transaction.
 CREATE FUNCTION tenant_guard.mail_delivery_open_anchored(p_tenant_id uuid, p_source_id uuid, p_request jsonb)
-RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = '' SET app.mail_receipt_gift = '' AS $$
+RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = '' AS $$
 DECLARE
   v_answer jsonb;
 BEGIN
@@ -374,6 +376,7 @@ BEGIN
           = (l.resend_of,l.tenant_id,l.purpose,l.source_kind,l.source_id,l.recipient_kind,l.recipient_id)
         AND parent.staged_gift_id IS NOT DISTINCT FROM l.staged_gift_id));
   IF NOT FOUND THEN RAISE EXCEPTION 'mail_anchor_not_found' USING ERRCODE='42501'; END IF;
+  PERFORM pg_catalog.set_config('app.mail_receipt_gift','',true);
   RETURN v_answer;
 END;
 $$;
@@ -402,15 +405,18 @@ REVOKE ALL ON FUNCTION tenant_guard.mail_delivery_open_anchored(uuid,uuid,jsonb)
 GRANT EXECUTE ON FUNCTION tenant_guard.mail_delivery_open_anchored(uuid,uuid,jsonb), public.mail_delivery_open_anchored(uuid,uuid,jsonb) TO service_role;
 
 CREATE FUNCTION tenant_guard.mail_delivery_claim_anchored(p_tenant_id uuid, p_id uuid, p_source_id uuid, p_request_digest text, p_consent jsonb, p_refusal_message text, p_withhold text, p_take_up boolean)
-RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = '' SET app.mail_receipt_gift = '' AS $$
+RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = '' AS $$
 DECLARE
   v_row public.email_send_logs%ROWTYPE;
+  v_answer jsonb;
 BEGIN
   PERFORM tenant_guard.enter(p_tenant_id);
   SELECT l.* INTO v_row FROM public.email_send_logs l WHERE l.id=p_id AND l.tenant_id=p_tenant_id AND l.source_id=p_source_id FOR UPDATE;
   IF NOT FOUND THEN RAISE EXCEPTION 'mail_anchor_not_found' USING ERRCODE='42501'; END IF;
   PERFORM pg_catalog.set_config('app.mail_receipt_gift',COALESCE(v_row.staged_gift_id::text,''),true);
-  RETURN public.mail_delivery_claim(p_tenant_id,p_id,p_request_digest,p_consent,p_refusal_message,p_withhold,p_take_up);
+  v_answer := public.mail_delivery_claim(p_tenant_id,p_id,p_request_digest,p_consent,p_refusal_message,p_withhold,p_take_up);
+  PERFORM pg_catalog.set_config('app.mail_receipt_gift','',true);
+  RETURN v_answer;
 END;
 $$;
 
@@ -437,15 +443,18 @@ REVOKE ALL ON FUNCTION tenant_guard.mail_delivery_claim_anchored(uuid,uuid,uuid,
 GRANT EXECUTE ON FUNCTION tenant_guard.mail_delivery_claim_anchored(uuid,uuid,uuid,text,jsonb,text,text,boolean), public.mail_delivery_claim_anchored(uuid,uuid,uuid,text,jsonb,text,text,boolean) TO service_role;
 
 CREATE FUNCTION tenant_guard.mail_delivery_settle_anchored(p_tenant_id uuid, p_id uuid, p_source_id uuid, p_outcome text, p_message_id text, p_error_code text, p_error_message text, p_claimed_at timestamptz)
-RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = '' SET app.mail_receipt_gift = '' AS $$
+RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = '' AS $$
 DECLARE
   v_row public.email_send_logs%ROWTYPE;
+  v_answer jsonb;
 BEGIN
   PERFORM tenant_guard.enter(p_tenant_id);
   SELECT l.* INTO v_row FROM public.email_send_logs l WHERE l.id=p_id AND l.tenant_id=p_tenant_id AND l.source_id=p_source_id FOR UPDATE;
   IF NOT FOUND THEN RAISE EXCEPTION 'mail_anchor_not_found' USING ERRCODE='42501'; END IF;
   PERFORM pg_catalog.set_config('app.mail_receipt_gift',COALESCE(v_row.staged_gift_id::text,''),true);
-  RETURN public.mail_delivery_settle(p_tenant_id,p_id,p_outcome,p_message_id,p_error_code,p_error_message,p_claimed_at);
+  v_answer := public.mail_delivery_settle(p_tenant_id,p_id,p_outcome,p_message_id,p_error_code,p_error_message,p_claimed_at);
+  PERFORM pg_catalog.set_config('app.mail_receipt_gift','',true);
+  RETURN v_answer;
 END;
 $$;
 
@@ -472,7 +481,7 @@ REVOKE ALL ON FUNCTION tenant_guard.mail_delivery_settle_anchored(uuid,uuid,uuid
 GRANT EXECUTE ON FUNCTION tenant_guard.mail_delivery_settle_anchored(uuid,uuid,uuid,text,text,text,text,timestamptz), public.mail_delivery_settle_anchored(uuid,uuid,uuid,text,text,text,text,timestamptz) TO service_role;
 
 CREATE FUNCTION tenant_guard.mail_delivery_repair_anchored(p_tenant_id uuid, p_gift_id uuid, p_purpose text, p_source_id uuid)
-RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = '' SET app.mail_receipt_gift = '' AS $$
+RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = '' AS $$
 DECLARE
   v_donor uuid;
   v_kind text;
@@ -494,6 +503,7 @@ BEGIN
       AND l.staged_gift_id=p_gift_id AND l.recipient_kind='donor' AND l.recipient_id=v_donor;
     IF NOT FOUND THEN RAISE EXCEPTION 'mail_anchor_not_found' USING ERRCODE='42501'; END IF;
   END IF;
+  PERFORM pg_catalog.set_config('app.mail_receipt_gift','',true);
   RETURN v_answer;
 END;
 $$;
