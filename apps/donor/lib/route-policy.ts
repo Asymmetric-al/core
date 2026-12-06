@@ -97,7 +97,7 @@ export const NEXT_RSC_SEGMENT_STRIPPED_SUFFIX = NEXT_RSC_SEGMENT_SUFFIX.slice(
 );
 export const NEXT_ROOT_TRANSPORT_PATH = "/index";
 
-const INDEX_ADDRESS = /^\/index(?:\/?$|\.rsc$|\.segments\/)/;
+const INDEX_ADDRESS = /^\/index(?:\/?$|\.rsc$|\.segments\/)/i;
 
 const SEGMENTS_MARKER = `${NEXT_RSC_SEGMENTS_DIR_SUFFIX}/`;
 
