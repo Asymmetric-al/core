@@ -253,7 +253,7 @@ async function capturesAnError(page: Page, request: APIRequestContext) {
   });
   const answer = await tunnelled;
   expect(answer.status()).toBe(200);
-  expect(await answer.text()).toBe("");
+  expect((await answer.request().sizes()).responseBodySize).toBe(0);
   await expect
     .poll(
       async () =>
