@@ -70,6 +70,27 @@ export const POLICY_PAGES = Object.freeze({
 
 const MAP_WORKER_FILES = "/maplibre/:file*";
 
+const PERMISSIONS = Object.freeze({
+  camera: "()",
+  microphone: "()",
+  geolocation: "()",
+  "interest-cohort": "()",
+  "browsing-topics": "()",
+});
+
+/** @type {Readonly<Record<string, Readonly<Record<string, string>>>>} */
+const PAGE_PERMISSIONS = Object.freeze({
+  "/mobilize/locations": Object.freeze({ geolocation: "(self)" }),
+});
+
+/** @param {string} [page] */
+function permissionsPolicy(page) {
+  const features = { ...PERMISSIONS, ...(page && PAGE_PERMISSIONS[page]) };
+  return Object.entries(features)
+    .map(([feature, allowed]) => `${feature}=${allowed}`)
+    .join(", ");
+}
+
 const STORAGE_USE = Object.freeze({
   admin: ["images", "uploads"],
   donor: ["images"],
@@ -170,10 +191,7 @@ function securityHeaders(policy) {
     { key: "Content-Security-Policy-Report-Only", value: policy },
     { key: "X-Content-Type-Options", value: "nosniff" },
     { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
-    {
-      key: "Permissions-Policy",
-      value: "camera=(), microphone=(), geolocation=()",
-    },
+    { key: "Permissions-Policy", value: permissionsPolicy() },
     { key: "X-Frame-Options", value: "DENY" },
     { key: "X-DNS-Prefetch-Control", value: "off" },
   ];
@@ -207,7 +225,12 @@ export function securityHeaderRules(app, options = {}) {
     },
     ...POLICY_PAGES[app].map((page) => ({
       source: pageSource(page),
-      headers: policyHeader(page.path),
+      headers: [
+        ...policyHeader(page.path),
+        ...(Object.hasOwn(PAGE_PERMISSIONS, page.path)
+          ? [{ key: "Permissions-Policy", value: permissionsPolicy(page.path) }]
+          : []),
+      ],
     })),
     ...(app === "admin"
       ? [
