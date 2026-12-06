@@ -282,6 +282,31 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
         });
     }
   });
+  it.each(["open", "repair"])(
+    "keeps a failed gift on a bounced receipt %s without a send",
+    async (path) => {
+      const { s, message, id } = await receipt();
+      await apply(
+        event("email.failed", message, 1, { failure_reason: "quota" }),
+      );
+      await apply(event("email.bounced", message, 2));
+      const before = await giftReceipt(db, s.gift);
+      expect(before).toMatchObject({
+        receipt_status: "failed",
+        receipt_send_log_id: id,
+        last_error_code: "email.failed",
+      });
+      const transport = provider();
+      if (path === "open") await send(s, transport);
+      else
+        await db.query(
+          "SELECT public.mail_delivery_repair($1,'receipt','staged_gift',$2)",
+          [s.tenant, s.gift],
+        );
+      expect(transport.calls).toHaveLength(0);
+      expect(await giftReceipt(db, s.gift)).toEqual(before);
+    },
+  );
   it("an owner replay keeps the conflict hold until that very event is repaired", async () => {
     const owner = await side(),
       other = await side();
