@@ -411,6 +411,83 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
       ]);
       expect((await read(db, f)).rows[0].r.items).toEqual([]);
     }));
+  it("requeues a dead-lettered inbound payment by generation without resetting attempts", () =>
+    inTx(db, async () => {
+      const { A, B } = await seedTwoTenants(db),
+        f = await staff(db, A, "admin"),
+        foreign = await staff(db, B, "admin");
+      const e = await storeEvent(db, A, { type: "payment_intent.processing" });
+      const park = async (generation: number) => {
+        expect(
+          (
+            await db.query(
+              "update public.stripe_connect_events set processing_status='dead_letter',dead_letter_at=now(),lease_expires_at=null,process_attempts=$2,max_attempts=$2 where id=$1",
+              [e.id, generation],
+            )
+          ).rowCount,
+        ).toBe(1);
+      };
+      for (const generation of [2, 3]) {
+        await park(generation);
+        expect((await read(db, f)).rows[0].r.items).toContainEqual(
+          expect.objectContaining({ id: e.id, kind: "event", generation }),
+        );
+        const retry = (who: Staff) =>
+          resolve(db, who, e.id, "retry", { kind: "event", generation });
+        expect((await retry(foreign)).code).toBe("P0002");
+        expect((await retry(f)).rows[0]?.r).toMatchObject({
+          outcome: "retried",
+          replayed: false,
+        });
+        expect((await retry(f)).rows[0]?.r).toMatchObject({
+          outcome: "retried",
+          replayed: true,
+        });
+        expect(
+          (
+            await db.query(
+              "select processing_status,process_attempts,max_attempts,dead_letter_at from public.stripe_connect_events where id=$1",
+              [e.id],
+            )
+          ).rows[0],
+        ).toEqual({
+          processing_status: "failed",
+          process_attempts: generation,
+          max_attempts: generation + 1,
+          dead_letter_at: null,
+        });
+        expect(
+          (
+            await db.query(
+              "select id from public.money_due_work(100) where id=$1",
+              [e.id],
+            )
+          ).rowCount,
+        ).toBe(1);
+      }
+    }));
+  it("keeps duplicate late evidence linked to the contradiction staff already adopted", () =>
+    inTx(db, async () => {
+      const { A } = await seedTwoTenants(db),
+        f = await staff(db, A, "admin"),
+        op = await operation(A),
+        pi = paymentIntent();
+      expect((await resolve(db, f, op.id, "abandon")).ok).toBe(true);
+      const deliver = async () => {
+        const e = await evidence(A, op.id, pi),
+          lease = await claimEvent(db, e.id);
+        return apply(db, e.id, Number(lease.attempt));
+      };
+      const original = await deliver();
+      const result = await resolve(db, f, String(original.case_id), "adopt", {
+        kind: "event_case",
+        generation: 0,
+        lines: [{ fund_id: A.fund, amount: 10300 }],
+      });
+      expect(result.ok, result.message).toBe(true);
+      expect((await deliver()).case_id).toBe(original.case_id);
+      expect((await read(db, f)).rows[0].r.items).toEqual([]);
+    }));
   it("serializes opposite resolutions on a real row lock", async () => {
     await db.query("begin");
     let f: Staff, id: string;
