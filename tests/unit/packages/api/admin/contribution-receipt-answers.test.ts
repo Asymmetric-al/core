@@ -521,7 +521,7 @@ describe("AL-2681 issue 2857 item 44: four guards", () => {
 });
 
 describe("AL-2681 issue 2857 item 45: the replay's delivery check and the stub's rules", () => {
-  it("the replay checks the donor the mailer addresses when it acts: the key's correction commits on the second lookup and the gift is then re-linked to a donor who opted out of email: blocked, nothing mailed", async () => {
+  it("the replay checks the donor the mailer addresses when it acts: the key's correction commits on the second lookup and the gift is then re-linked to a donor who requested no contact: blocked, nothing mailed", async () => {
     const state = freshState(true);
     const { loadContributionDetailFromSupabase } =
       await import("../../../../../packages/api/src/admin/contribution-operations/operations");
@@ -548,8 +548,8 @@ describe("AL-2681 issue 2857 item 45: the replay's delivery check and the stub's
         profile_id: null,
         name: "Grace Hopper",
         email: "grace@example.com",
-        do_not_email: true,
-        do_not_contact: false,
+        do_not_email: false,
+        do_not_contact: true,
       },
     };
     state.onSecondKeyLookup = () => {
@@ -564,7 +564,7 @@ describe("AL-2681 issue 2857 item 45: the replay's delivery check and the stub's
       idempotentReplay: true,
       receiptOutcome: { status: "blocked" },
     });
-    expect(replay.receiptOutcome?.reason).toMatch(/opted out of email/i);
+    expect(replay.receiptOutcome?.reason).toMatch(/asked for no contact/i);
     expect(sendEmailMock).not.toHaveBeenCalled();
   });
 
@@ -888,16 +888,16 @@ describe("AL-2681 A2 fix round Z3: the delivery check looks at the donor the mai
     profile_id: null,
     name: "Grace Hopper",
     email: "grace@example.com",
-    do_not_email: true,
-    do_not_contact: false,
+    do_not_email: false,
+    do_not_contact: true,
   };
 
-  it("the staged gift re-linked in review to a donor who asked for no e-mail, the donation's donor unchanged: the correction's e-mail choice is refused and nothing is mailed", async () => {
+  it("the staged gift re-linked in review to a donor who requested no contact, the donation's donor unchanged: the correction's e-mail choice is refused and nothing is mailed", async () => {
     const state = freshState(true);
     state.stagedGift.donor_id = "donor-2";
     state.donorRows = { "donor-2": grace };
     await expect(correctWith(state, { key: "key-z3" })).rejects.toThrow(
-      /opted out of email/i,
+      /asked for no contact/i,
     );
     expect(sendEmailMock).not.toHaveBeenCalled();
   });
@@ -910,7 +910,7 @@ describe("AL-2681 A2 fix round Z3: the delivery check looks at the donor the mai
     sendEmailMock.mockClear();
     const replay = await correctWith(state, { key: "key-z3-replay" });
     expect(replay.receiptOutcome).toMatchObject({ status: "blocked" });
-    expect(replay.receiptOutcome?.reason).toMatch(/opted out of email/i);
+    expect(replay.receiptOutcome?.reason).toMatch(/asked for no contact/i);
     expect(sendEmailMock).not.toHaveBeenCalled();
   });
 });
