@@ -59,7 +59,10 @@ describe.skipIf(!ADMIN_URL)(
             remove: async (paths: string[]) => {
               const path = `${bucket}/${paths.join(",")}`;
               if ([...failing].some((id) => path.includes(id))) {
-                return { data: null, error: { message: "storage refused" } };
+                return {
+                  data: null,
+                  error: { message: "storage refused", status: 403 },
+                };
               }
               removed.push(path);
               return { data: [], error: null };

@@ -16,9 +16,14 @@ import {
   retentionOrg,
   rowOf,
   runSummary,
+  serviceClient,
   untilLockWait,
   type LaneOrg,
 } from "./eve-retention-lane-harness";
+import { asCaller, caller, inTx } from "./eve-human-commands-harness";
+import { expireEveReplayArtifacts } from "../../../../packages/api/src/eve/retention/expiry";
+
+import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -34,6 +39,7 @@ describe.skipIf(!ADMIN_URL)(
     let a: LaneOrg;
     let b: LaneOrg;
     let none: LaneOrg;
+    let store: LaneOrg;
 
     const service = (sql: string, params: unknown[] = []) =>
       asRole(db, "service_role", sql, params);
@@ -105,9 +111,13 @@ describe.skipIf(!ADMIN_URL)(
     beforeAll(async () => {
       await db.connect();
       a = await retentionOrg(db, "Late A");
+      orgs.push(a);
       b = await retentionOrg(db, "Late B");
+      orgs.push(b);
       none = await retentionOrg(db, "Late none");
-      orgs.push(a, b, none);
+      orgs.push(none);
+      store = await retentionOrg(db, "Late Storage");
+      orgs.push(store);
       await db.query(
         "UPDATE public.profiles SET tenant_id = NULL WHERE id = $1",
         [none.profile],
@@ -115,10 +125,192 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     afterAll(async () => {
-      await removeRetentionOrgs(db, orgs, { runSummaries: summaries }).catch(
-        () => undefined,
+      try {
+        await removeRetentionOrgs(db, orgs, { runSummaries: summaries });
+      } finally {
+        await db.end();
+      }
+    });
+
+    function storageDouble() {
+      const present = new Set<string>();
+      const dispatched: string[] = [];
+      const outstanding: Array<() => void> = [];
+      let next: "removed" | "transport_failure" | "refused" = "removed";
+      return {
+        present,
+        dispatched,
+        answer(answer: typeof next) {
+          next = answer;
+        },
+        completeOutstanding() {
+          for (const finish of outstanding.splice(0)) finish();
+        },
+        from: (bucket: string) => ({
+          remove: async (paths: string[]) => {
+            const key = `${bucket}/${paths.join(",")}`;
+            dispatched.push(key);
+            if (next === "refused")
+              return {
+                data: null,
+                error: { message: "Forbidden", status: 403, statusCode: "403" },
+              };
+            if (next === "transport_failure") {
+              outstanding.push(() => present.delete(key));
+              throw new TypeError("fetch failed: socket hang up");
+            }
+            present.delete(key);
+            return { data: [{ name: paths[0] }], error: null };
+          },
+        }),
+      };
+    }
+
+    const runArtifacts = (
+      artifacts: string[],
+      storage: ReturnType<typeof storageDouble>,
+    ) => {
+      const service = serviceClient(ADMIN_URL);
+      return expireEveReplayArtifacts({
+        limit: 10,
+        supabaseAdmin: {
+          ...service,
+          rpc: async (name: string, params?: Record<string, unknown>) => {
+            const answer = await service.rpc(name, params);
+            return name === "expired_eve_replay_artifacts" &&
+              Array.isArray(answer.data)
+              ? {
+                  ...answer,
+                  data: (answer.data as Array<{ id: string }>).filter((row) =>
+                    artifacts.includes(row.id),
+                  ),
+                }
+              : answer;
+          },
+          storage: { from: storage.from },
+        } as unknown as AdminSupabaseClient,
+      });
+    };
+
+    const legalHold = (scope: "artifact" | "category", target: string) =>
+      inTx(db, async () => {
+        const admin = await caller(db, store.tenant, "admin");
+        return asCaller(
+          db,
+          admin,
+          "SELECT public.set_eve_retention_hold('legal', $1, $2, 'Legal hold') AS r",
+          [scope, target],
+        );
+      });
+
+    const activeHolds = async (tenant: string) =>
+      (
+        await db.query(
+          "SELECT count(*)::int AS n FROM public.eve_retention_holds WHERE tenant_id = $1 AND status = 'active'",
+          [tenant],
+        )
+      ).rows[0].n as number;
+
+    const objectOf = async (artifact: string) => {
+      const row = await rowOf(db, "eve_replay_artifacts", artifact);
+      return {
+        category: String(row?.category),
+        key: `${String(row?.storage_bucket)}/${String(row?.storage_path)}`,
+      };
+    };
+
+    it("review blocking 1: after a Storage call whose outcome is unknown (the client's connection failed while Storage went on deleting), no legal hold is acknowledged on the artifact or its category, at once or after fifteen minutes, nor after a later definite refusal, until a later run removes it again and finalizes it", async () => {
+      const artifact = await replayArtifact(db, store);
+      const { category, key } = await objectOf(artifact);
+      const storage = storageDouble();
+      storage.present.add(key);
+      const refused = {
+        ok: false,
+        message: "eve_replay_artifact_deletion_in_progress",
+      };
+      const startOf = async () =>
+        (await rowOf(db, "eve_replay_artifacts", artifact))
+          ?.deletion_started_at;
+
+      storage.answer("transport_failure");
+      expect(await runArtifacts([artifact], storage)).toMatchObject({
+        claimed: 1,
+        expired: 0,
+        released: 0,
+        failed: 1,
+        remaining: true,
+      });
+      expect(storage.dispatched).toEqual([key]);
+      expect(storage.present.has(key)).toBe(true);
+      expect(await rowOf(db, "eve_replay_artifacts", artifact)).toMatchObject({
+        status: "delete_pending",
+      });
+      expect(await startOf()).not.toBeNull();
+      expect(await legalHold("artifact", artifact)).toMatchObject(refused);
+      expect(await legalHold("category", category)).toMatchObject(refused);
+
+      storage.completeOutstanding();
+      expect(storage.present.has(key)).toBe(false);
+      expect(await legalHold("artifact", artifact)).toMatchObject(refused);
+
+      await db.query(
+        "UPDATE public.eve_replay_artifacts SET deletion_started_at = deletion_started_at - interval '20 minutes' WHERE id = $1",
+        [artifact],
       );
-      await db.end();
+      expect(await legalHold("artifact", artifact)).toMatchObject(refused);
+      expect(await legalHold("category", category)).toMatchObject(refused);
+      expect(await startOf()).not.toBeNull();
+
+      storage.answer("refused");
+      expect(await runArtifacts([artifact], storage)).toMatchObject({
+        claimed: 1,
+        released: 0,
+        failed: 1,
+        remaining: true,
+      });
+      expect(await startOf()).not.toBeNull();
+      expect(await legalHold("artifact", artifact)).toMatchObject(refused);
+      await db.query(
+        "UPDATE public.eve_replay_artifacts SET deletion_started_at = deletion_started_at - interval '20 minutes' WHERE id = $1",
+        [artifact],
+      );
+      expect(await legalHold("artifact", artifact)).toMatchObject(refused);
+      expect(await activeHolds(store.tenant)).toBe(0);
+
+      storage.answer("removed");
+      expect(await runArtifacts([artifact], storage)).toMatchObject({
+        claimed: 1,
+        expired: 1,
+        released: 0,
+        failed: 0,
+      });
+      expect(storage.dispatched).toEqual([key, key, key]);
+      expect(await rowOf(db, "eve_replay_artifacts", artifact)).toMatchObject({
+        status: "expired",
+        deletion_started_at: null,
+      });
+    });
+
+    it("review blocking 1: Storage's definite refusal (403) of a first attempt releases the artifact at once, and a legal hold on it is then acknowledged", async () => {
+      const artifact = await replayArtifact(db, store);
+      const { key } = await objectOf(artifact);
+      const storage = storageDouble();
+      storage.present.add(key);
+      storage.answer("refused");
+
+      expect(await runArtifacts([artifact], storage)).toMatchObject({
+        claimed: 1,
+        released: 1,
+        failed: 1,
+      });
+      expect(storage.present.has(key)).toBe(true);
+      expect(await rowOf(db, "eve_replay_artifacts", artifact)).toMatchObject({
+        status: "delete_pending",
+        deletion_started_at: null,
+      });
+      const held = await legalHold("artifact", artifact);
+      expect(held).toMatchObject({ ok: true });
+      expect(held.rows[0]?.r).toMatchObject({ holdId: expect.any(String) });
     });
 
     it.each(["run_summary", "category"] as const)(
