@@ -290,6 +290,64 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
         });
     }
   });
+  it.each(["failure-first", "bounce-first"])(
+    "retains the selected failure reason after a bounce in %s order",
+    async (order) => {
+      const { s, message } = await receipt();
+      const failure = event("email.failed", message, 1, {
+          failure_reason: "domain_not_verified",
+        }),
+        bounce = event("email.bounced", message, 2);
+      for (const item of order === "failure-first"
+        ? [failure, bounce]
+        : [bounce, failure])
+        await apply(item);
+      expect(await giftReceipt(db, s.gift)).toMatchObject({
+        receipt_status: "failed",
+        last_error_code: "email.failed",
+        last_error_message: "domain_not_verified",
+      });
+      expect((await recordsOf(db, s.tenant))[0]?.status).toBe("bounced");
+    },
+  );
+  it.each(["old-first", "new-first"])(
+    "selects the latest provider failure reason in %s order",
+    async (order) => {
+      const { s, message } = await receipt();
+      const old = event("email.failed", message, 1, {
+          failure_reason: "quota",
+        }),
+        fresh = event("email.failed", message, 2, {
+          failure_reason: "domain_not_verified",
+        });
+      for (const item of order === "old-first" ? [old, fresh] : [fresh, old])
+        await apply(item);
+      const versions = async () =>
+        (
+          await db.query(
+            "SELECT l.xmin::text AS delivery,g.xmin::text AS gift FROM public.email_send_logs l JOIN public.staged_gifts g ON g.id=l.staged_gift_id WHERE l.resend_message_id=$1",
+            [message],
+          )
+        ).rows;
+      const before = await versions();
+      await apply(fresh);
+      expect(await versions()).toEqual(before);
+      expect((await recordsOf(db, s.tenant))[0]?.error_message).toBe(
+        "domain_not_verified",
+      );
+      expect((await giftReceipt(db, s.gift)).last_error_message).toBe(
+        "domain_not_verified",
+      );
+      expect(
+        (
+          await db.query(
+            "SELECT raw_event FROM public.email_events WHERE resend_message_id=$1",
+            [message],
+          )
+        ).rows,
+      ).toEqual([{ raw_event: {} }, { raw_event: {} }]);
+    },
+  );
   it.each(["open", "repair"])(
     "keeps a failed gift on a bounced receipt %s without a send",
     async (path) => {
