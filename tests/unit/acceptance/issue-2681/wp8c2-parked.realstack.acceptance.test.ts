@@ -10,6 +10,7 @@ import {
   claim,
   claimEvent,
   enqueue,
+  enterAs,
   giftIntake,
   giftOf,
   inTx,
@@ -340,10 +341,12 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
           10300,
           8200,
         );
+      await enterAs(db, "tenant_guard", A.tenant);
       await db.query(
         "insert into public.payment_event_cases(tenant_id,kind,event_id,payment_object_id,donation_id,legal_entity_id) values($1,'paid_while_parked',$2,$3,$4,$5)",
         [A.tenant, e.id, pi, op.gift.donationId, A.entity],
       );
+      await role(db, null);
       const item = (await read(db, f)).rows[0].r.items.find(
         (row: { id: string }) => row.id === op.id,
       );
@@ -372,10 +375,12 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
         received: 4300,
         metadata: {},
       });
+      await enterAs(db, "tenant_guard", A.tenant);
       const row = await db.query(
         "insert into public.payment_event_cases(tenant_id,kind,event_id,payment_object_id) values($1,'unmatched_payment',$2,$3) returning id",
         [A.tenant, e.id, pi],
       );
+      await role(db, null);
       const id = row.rows[0].id;
       expect(
         (
