@@ -76,7 +76,6 @@
     "@asym/lib": "workspace:*",
     "@base-ui/react": "1.9.0",
     "@react-email/editor": "1.7.14",
-    "@supabase/supabase-js": "2.118.0",
     "@tanstack/db": "0.15.2",
     "@tanstack/react-db": "0.5.12",
     "@tanstack/react-form": "1.33.5",
