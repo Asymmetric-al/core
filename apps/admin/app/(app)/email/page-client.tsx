@@ -59,6 +59,7 @@ import type {
 
 import { useStudioFullscreen } from "@/components/studio/shell-navigation-guard";
 import { isUnknownOutcome } from "@/features/mission-control/route-answer";
+import { UnconfirmedWriteAlert } from "@/features/mission-control/unconfirmed-write-alert";
 import { useRereadAfterUnknown } from "@/features/mission-control/use-reread-after-unknown";
 
 const DEFAULT_METADATA: EmailMetadata = {
@@ -67,6 +68,8 @@ const DEFAULT_METADATA: EmailMetadata = {
   subject: "",
   preheader: "",
 };
+
+const UNKNOWN_SAVE_TITLE = "Template may have been saved";
 
 function coercePreviewText(value: string | null | undefined): string {
   return value ?? "";
@@ -145,6 +148,14 @@ export default function EmailStudio() {
     getAdminSurfaceQueryKey("emailTemplates"),
     templatesQuery,
   );
+  const unconfirmedSave = templatesReread.write ? (
+    <UnconfirmedWriteAlert
+      title={UNKNOWN_SAVE_TITLE}
+      write={templatesReread.write}
+      readFailed={templatesReread.readFailed}
+      onReadAgain={templatesReread.readAgain}
+    />
+  ) : null;
 
   const isLegacyReadOnly = legacyPreviewResult !== null;
   const canEditCurrentTemplate = ui.isEditorReady && !isLegacyReadOnly;
@@ -277,6 +288,10 @@ export default function EmailStudio() {
         onToggleFullscreen={() => dispatch({ type: "toggle_fullscreen" })}
       />
 
+      {unconfirmedSave ? (
+        <div className="shrink-0 border-b px-4 py-3">{unconfirmedSave}</div>
+      ) : null}
+
       <div className="relative flex min-h-0 flex-1">
         {isLegacyReadOnly ? (
           <Alert
@@ -331,6 +346,7 @@ export default function EmailStudio() {
         metadata={metadata}
         isSaving={ui.isSaving}
         isSaveHeld={templatesReread.unavailable}
+        unconfirmed={unconfirmedSave}
         onConfirmSave={(next) => {
           void handleConfirmSave(next);
         }}
@@ -374,9 +390,7 @@ export default function EmailStudio() {
         templates={templatesQuery.data ?? []}
         isLoading={templatesQuery.isLoading}
         isError={templatesQuery.isError}
-        onRetry={() => {
-          void templatesQuery.refetch();
-        }}
+        onRetry={templatesReread.readAgain}
         onSelect={(template) => {
           if (saveInFlightRef.current || testSendInFlightRef.current) return;
           if (
@@ -606,9 +620,7 @@ function useEmailStudioAuthoringActions({
         dispatch({ type: "set_show_save_dialog", open: false });
       } catch (error) {
         toast.error(
-          isUnknownOutcome(error)
-            ? "Template may have been saved"
-            : "Save failed",
+          isUnknownOutcome(error) ? UNKNOWN_SAVE_TITLE : "Save failed",
           {
             description:
               error instanceof Error

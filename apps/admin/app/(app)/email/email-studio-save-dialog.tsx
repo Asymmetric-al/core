@@ -22,10 +22,12 @@ import { Save } from "lucide-react";
 import { useState } from "react";
 
 import type { EmailMetadata } from "./email-studio-types";
+import type { ReactNode } from "react";
 
 export interface EmailStudioSaveDialogProps {
   isSaving: boolean;
   isSaveHeld?: boolean;
+  unconfirmed?: ReactNode;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   metadata: EmailMetadata;
@@ -35,6 +37,7 @@ export interface EmailStudioSaveDialogProps {
 export function EmailStudioSaveDialog({
   isSaving,
   isSaveHeld = false,
+  unconfirmed,
   open,
   onOpenChange,
   metadata,
@@ -46,6 +49,7 @@ export function EmailStudioSaveDialog({
         <EmailStudioSaveDialogFields
           isSaving={isSaving}
           isSaveHeld={isSaveHeld}
+          unconfirmed={unconfirmed}
           metadata={metadata}
           onOpenChange={onOpenChange}
           onConfirmSave={onConfirmSave}
@@ -58,6 +62,7 @@ export function EmailStudioSaveDialog({
 function EmailStudioSaveDialogFields({
   isSaving,
   isSaveHeld = false,
+  unconfirmed,
   metadata,
   onOpenChange,
   onConfirmSave,
@@ -85,6 +90,7 @@ function EmailStudioSaveDialogFields({
             will be used as defaults when sending.
           </DialogDescription>
         </DialogHeader>
+        {unconfirmed ? <div className="pt-4">{unconfirmed}</div> : null}
         <FieldGroup className="py-4">
           <Field>
             <FieldLabel htmlFor="template-name">

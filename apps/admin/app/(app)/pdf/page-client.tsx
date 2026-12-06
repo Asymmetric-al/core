@@ -147,6 +147,7 @@ import {
   readRoute,
   writeRoute,
 } from "@/features/mission-control/route-answer";
+import { UnconfirmedWriteAlert } from "@/features/mission-control/unconfirmed-write-alert";
 import { useRereadAfterUnknown } from "@/features/mission-control/use-reread-after-unknown";
 import {
   PDF_TEMPLATE_CATEGORIES,
@@ -1173,6 +1174,10 @@ export function PDFTemplatePickerDialog({
 }
 
 const TEMPLATES_KEY = ["admin", "pdf-templates"] as const;
+const UNKNOWN_WRITE_TITLES = {
+  save: "Template may have been saved",
+  archive: "Template may have been archived",
+} as const;
 const TEMPLATES_REFUSED = "Failed to load PDF templates";
 const TEMPLATES_UNREAD = "The saved templates couldn’t be read.";
 const ARCHIVE_REFUSED = "Failed to archive template";
@@ -1380,6 +1385,8 @@ export function usePDFStudioController() {
   }, []);
   const {
     unavailable: isWriteHeld,
+    write: heldWrite,
+    readFailed: heldReadFailed,
     afterWriteError,
     readAgain,
   } = useRereadAfterUnknown(TEMPLATES_KEY, {
@@ -1629,7 +1636,7 @@ export function usePDFStudioController() {
     } else {
       toast.error(
         isUnknownOutcome(result.error)
-          ? "Template may have been saved"
+          ? UNKNOWN_WRITE_TITLES.save
           : "Save failed",
         { description: result.error.message },
       );
@@ -1648,7 +1655,7 @@ export function usePDFStudioController() {
     } catch (error) {
       toast.error(
         isUnknownOutcome(error)
-          ? "Template may have been archived"
+          ? UNKNOWN_WRITE_TITLES.archive
           : "Archive failed",
         {
           description: error instanceof Error ? error.message : ARCHIVE_REFUSED,
@@ -1840,6 +1847,9 @@ export function usePDFStudioController() {
     isLoadingTemplates,
     templateLoadFailed,
     isWriteHeld,
+    heldWrite,
+    heldReadFailed,
+    readAgain,
     discardGuard,
     exportedHtml,
     studioConfig,
@@ -1899,6 +1909,9 @@ export default function PDFStudio() {
     isLoadingTemplates,
     templateLoadFailed,
     isWriteHeld,
+    heldWrite,
+    heldReadFailed,
+    readAgain,
     discardGuard,
     exportedHtml,
     studioConfig,
@@ -1972,6 +1985,21 @@ export default function PDFStudio() {
             dispatchUi({ type: "set_show_delete_dialog", value: true }),
         }}
       />
+
+      {heldWrite ? (
+        <div className="shrink-0 border-b px-4 py-3">
+          <UnconfirmedWriteAlert
+            title={
+              heldWrite.thing === "archive"
+                ? UNKNOWN_WRITE_TITLES.archive
+                : UNKNOWN_WRITE_TITLES.save
+            }
+            write={heldWrite}
+            readFailed={heldReadFailed}
+            onReadAgain={readAgain}
+          />
+        </div>
+      ) : null}
 
       <div className="flex-1 relative min-w-0 overflow-hidden bg-muted/30">
         {isNativeBuilder ? (
