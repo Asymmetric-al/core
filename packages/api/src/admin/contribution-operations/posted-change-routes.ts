@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 
 import { POSTED_CHANGE_ACTIONS } from "./types";
+import { databaseStaffRefusal } from "../../identity/staff-refusal";
 import {
   ApiHttpError,
   ensureJsonBody,
@@ -39,6 +40,8 @@ function result(
   error: { code: string; message: string } | null,
 ) {
   if (error) {
+    const staffRefusal = databaseStaffRefusal(error);
+    if (staffRefusal) return staffRefusal;
     if (error.code === "42501" || error.code === "22004")
       throw new ApiHttpError(
         403,

@@ -45,9 +45,13 @@ async function send(
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
   });
-  const data = await response.json();
-  if (!response.ok)
-    throw new Error(data.error ?? "Could not save the request.");
+  const data = await response.json().catch(() => null);
+  if (!response.ok || !data)
+    throw new Error(
+      typeof data?.error === "string"
+        ? data.error
+        : "Could not save the request.",
+    );
   return data;
 }
 
