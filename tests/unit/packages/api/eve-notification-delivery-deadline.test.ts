@@ -85,7 +85,7 @@ describe("Eve operator notification delivery: the time left and the budget windo
           from: vi.fn((table: string) => {
             if (table === "eve_audit_events") return { insert: insertAudit };
             if (table === "eve_notification_records")
-              return storedRecord(tenantId);
+              return storedRecord(recordId, tenantId);
             throw new Error(`Unexpected table: ${table}`);
           }),
           rpc,

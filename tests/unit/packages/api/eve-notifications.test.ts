@@ -208,6 +208,7 @@ describe("Eve operator notifications", () => {
     );
     vi.stubEnv("EVE_GITHUB_TENANT_ID", TENANT_ID);
     const other = "88888888-8888-4888-8888-888888888888";
+    const recordId = "abcdefab-cdef-4abc-8def-abcdefabcdef";
     const insertAudit = vi.fn().mockResolvedValue({ error: null });
     const rpc = vi.fn(async (_name: string, args: Record<string, unknown>) => ({
       data: { tenant_id: other, notification_id: args.p_notification_id },
@@ -216,7 +217,8 @@ describe("Eve operator notifications", () => {
     const supabaseAdmin = {
       from: vi.fn((table: string) => {
         if (table === "eve_audit_events") return { insert: insertAudit };
-        if (table === "eve_notification_records") return storedRecord(other);
+        if (table === "eve_notification_records")
+          return storedRecord(recordId, other);
         throw new Error(`Unexpected table: ${table}`);
       }),
       rpc,
@@ -225,7 +227,6 @@ describe("Eve operator notifications", () => {
       finding: { ...finding, tenantId: other },
       now: NOW,
     });
-    const recordId = "abcdefab-cdef-4abc-8def-abcdefabcdef";
     const fetchDiscord = vi.fn();
     const consultPolicy = vi.fn();
 
@@ -290,6 +291,7 @@ describe("Eve operator notifications", () => {
   });
 
   it("audits notification delivery without claiming a governance run", async () => {
+    const recordId = "44444444-4444-4444-8444-444444444444";
     vi.stubEnv(
       "EVE_DISCORD_WEBHOOK_URL",
       "https://discord.com/api/webhooks/123/notification-test",
@@ -306,13 +308,12 @@ describe("Eve operator notifications", () => {
       from: vi.fn((table: string) => {
         if (table === "eve_audit_events") return { insert: insertAudit };
         if (table === "eve_notification_records")
-          return storedRecord(TENANT_ID);
+          return storedRecord(recordId, TENANT_ID);
         throw new Error(`Unexpected table: ${table}`);
       }),
       rpc: completeAttempt,
     } as unknown as AdminSupabaseClient;
     const envelope = prepareEveNotificationEnvelope({ finding, now: NOW });
-    const recordId = "44444444-4444-4444-8444-444444444444";
 
     await deliverEveNotificationRecord({
       config: {

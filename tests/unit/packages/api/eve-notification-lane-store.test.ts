@@ -10,6 +10,8 @@ import {
   expireEveNotificationRecords,
 } from "../../../../packages/api/src/eve/notifications/store";
 
+import { strictTableClient } from "../../../../packages/api/tests/fixtures/strict-table-client";
+
 import type { EveNotificationRecord } from "../../../../packages/api/src/eve/notifications/types";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 
@@ -64,7 +66,6 @@ class RpcFault {
 
 function client(
   answers: Record<string, (args: Record<string, unknown>) => unknown>,
-  stored: Record<string, string> = { [R1]: T1 },
 ) {
   const rpc = vi.fn(async (name: string, args: Record<string, unknown>) => {
     const answer = answers[name];
@@ -75,16 +76,12 @@ function client(
       return { data: null, error: { message: data.message } };
     return { data, error: null };
   });
-  const from = vi.fn((table: string) => ({
-    select: () => ({
-      eq: (_column: string, id: string) => ({
-        maybeSingle: async () =>
-          table === "eve_notification_records" && stored[id]
-            ? { data: { tenant_id: stored[id] }, error: null }
-            : { data: null, error: null },
-      }),
-    }),
-  }));
+  const { from } = strictTableClient({
+    eve_notification_records: [
+      { id: R1, tenant_id: T1 },
+      { id: R2, tenant_id: T2 },
+    ],
+  });
   return {
     rpc,
     supabaseAdmin: { from, rpc } as unknown as AdminSupabaseClient,

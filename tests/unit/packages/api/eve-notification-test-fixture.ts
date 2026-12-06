@@ -1,3 +1,5 @@
+import { strictTableClient } from "../../../../packages/api/tests/fixtures/strict-table-client";
+
 import type { EveEngineeringFinding } from "@asym/api/eve/engineering-monitors";
 import type { EveGovernanceSnapshot } from "@asym/api/eve/governance";
 
@@ -48,15 +50,14 @@ export const governance: EveGovernanceSnapshot = {
   updatedAt: NOW,
 };
 
-export function storedRecord(tenantId: string) {
-  return {
-    select: () => ({
-      eq: () => ({
-        maybeSingle: async () => ({
-          data: { tenant_id: tenantId },
-          error: null,
-        }),
-      }),
-    }),
-  };
+export function storedRecord(id: string, tenantId: string) {
+  return strictTableClient({
+    eve_notification_records: [
+      { id, tenant_id: tenantId },
+      {
+        id: "99999999-9999-4999-8999-999999999990",
+        tenant_id: "99999999-9999-4999-8999-999999999999",
+      },
+    ],
+  }).from("eve_notification_records");
 }
