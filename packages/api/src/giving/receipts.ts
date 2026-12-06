@@ -13,6 +13,7 @@ import {
   type MailOutcome,
   type MailSubmission,
 } from "../email/gateway";
+import { currentReceiptAttachment } from "../receipt-files/mail-attachment";
 import { ApiHttpError } from "../shared/http-errors";
 import { asString, isRecord } from "../shared/json-coerce";
 
@@ -483,13 +484,20 @@ export async function sendStagedGiftReceipt(input: {
   if (gift.intakeFormat === "line_based" && receiptWithheld(gift) !== null) {
     throw new ApiHttpError(409, UNPOSTED_LINE_BASED_RECEIPT_REASON);
   }
+  const submission = receiptSubmission(
+    gift,
+    await receiptRecipient(input.supabaseAdmin, gift),
+  );
+  const file = await currentReceiptAttachment(input.supabaseAdmin, gift);
   const outcome = await deliverMail(
     mailClient(input.supabaseAdmin),
     {
-      ...receiptSubmission(
-        gift,
-        await receiptRecipient(input.supabaseAdmin, gift),
-      ),
+      ...submission,
+      metadata: { ...submission.metadata, receipt_attachment_version: 1 },
+      content: (at, timestamp) => ({
+        ...submission.content(at, timestamp),
+        attachments: [file.attachment],
+      }),
       requestedAt: clock.data,
     },
     deps,

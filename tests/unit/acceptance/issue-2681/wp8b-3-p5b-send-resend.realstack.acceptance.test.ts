@@ -161,11 +161,11 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
     expect(
       (
         await db.query(
-          "SELECT status, artifact_id FROM public.email_send_logs WHERE tenant_id=$1 AND source_id=$2",
+          "SELECT status, metadata->>'receipt_attachment_version' AS format, length(request_digest) AS digest_length FROM public.email_send_logs WHERE tenant_id=$1 AND source_id=$2",
           [a.tenantId, a.stagedGiftId],
         )
       ).rows,
-    ).toEqual([{ status: "sent", artifact_id: a.fileId }]);
+    ).toEqual([{ status: "sent", format: "1", digest_length: 64 }]);
     await expect(
       sendStagedGiftReceipt({
         ...a,
