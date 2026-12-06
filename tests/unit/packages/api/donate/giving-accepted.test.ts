@@ -154,6 +154,40 @@ describe("AL-2680 WP7 4e: Give is offered only where checkout would take the gif
     expect(s.rpc).toHaveBeenCalledTimes(1);
   });
 
+  it.each<[string, () => Promise<Answer>]>([
+    [
+      "answers an error",
+      async () => ({ data: null, error: { message: "permission denied" } }),
+    ],
+    [
+      "fails on the way",
+      async () => {
+        throw new Error("network down");
+      },
+    ],
+    [
+      "answers rows of another shape",
+      async () => ({ data: [{ connected_account_id: "x" }], error: null }),
+    ],
+    ["answers two rows", async () => ({ data: [ROW, ROW], error: null })],
+  ])(
+    "offers no Give, and asks about no target alone, when checkout's read of several targets together %s",
+    async (_label, joint) => {
+      const s = deps();
+      s.rpc.mockImplementation(async (_fn, args) =>
+        args.p_targets.length > 1 ? joint() : { data: [ROW], error: null },
+      );
+      await expect(
+        acceptedGivingTargets(
+          HOST,
+          [{ fund_id: FUND_A }, { fund_id: FUND_B }],
+          s.deps,
+        ),
+      ).resolves.toEqual(new Set());
+      expect(s.rpc).toHaveBeenCalledTimes(1);
+    },
+  );
+
   it.each<[string, ReturnType<typeof deps>]>([
     ["guest giving closed", deps(undefined, { enabled: () => false })],
     [
