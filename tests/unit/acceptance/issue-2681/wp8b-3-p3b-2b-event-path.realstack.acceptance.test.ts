@@ -514,9 +514,20 @@ it.runIf(ADMIN_URL)(
       );
       const client = serviceClient(replay.url);
       const fields = ["to_recipients", "cc_recipients", "bcc_recipients"];
-      for (const [i, raw] of inboundMailboxSpellings.entries()) {
-        const matched = extractEmailAddress(raw)?.split("@")[1] ?? null;
-        const domain = matched ?? "example.org";
+      const cases: { raw: unknown; domain: string; matched: boolean }[] =
+        inboundMailboxSpellings.map((raw) => {
+          const domain = extractEmailAddress(raw)?.split("@")[1];
+          return {
+            raw,
+            domain: domain ?? "example.org",
+            matched: Boolean(domain),
+          };
+        });
+      cases.push(
+        { raw: "reply@sub.example.org", domain: "example.org", matched: false },
+        { raw: "reply@example.org.", domain: "example.org", matched: false },
+      );
+      for (const [i, { raw, domain, matched }] of cases.entries()) {
         await db.query(
           "UPDATE public.tenant_email_settings SET default_from_email=$2,inbound_domain_proven=$3 WHERE tenant_id=$1",
           [owner, "team@" + domain, domain],
@@ -527,7 +538,7 @@ it.runIf(ADMIN_URL)(
             event_id: randomUUID(),
             resend_email_id: id,
             [fields[i % 3]!]: [raw],
-            received_for: "reply@" + otherDomain,
+            payload: { received_for: "reply@" + otherDomain },
           },
         });
         const label = JSON.stringify(raw);
