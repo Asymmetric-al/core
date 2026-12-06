@@ -358,11 +358,46 @@ it.runIf(ADMIN_URL)(
       expect(await pointer(missing.id)).toBeNull();
       const next = await initial(b, missing.id, missing.email);
       expect(await pointer(missing.id)).toBe(next);
-      await db.query(
-        "DELETE FROM public.workflow_dispatch_requests WHERE id=$1",
-        [request],
-      );
-      expect(await pointer(linked.id)).toBeNull();
+      await expect(
+        db.query("DELETE FROM public.workflow_dispatch_requests WHERE id=$1", [
+          request,
+        ]),
+      ).rejects.toMatchObject({ code: "23503" });
+      expect(await pointer(linked.id)).toBe(request);
+      expect(
+        await runDispatchRecoveryScan({
+          client: serviceClient(replay.url) as never,
+        }),
+      ).toMatchObject({
+        scanned: 0,
+        dispatched: 0,
+        failed: 0,
+      });
+      expect(
+        (
+          await db.query(
+            "DELETE FROM public.tenants WHERE id=$1 RETURNING id",
+            [a],
+          )
+        ).rows,
+      ).toEqual([{ id: a }]);
+      expect(
+        (
+          await db.query(
+            "SELECT id FROM public.email_inbound_messages WHERE id=$1",
+            [linked.id],
+          )
+        ).rows,
+      ).toEqual([]);
+      expect(
+        (
+          await db.query(
+            "SELECT id FROM public.workflow_dispatch_requests WHERE tenant_id=$1",
+            [a],
+          )
+        ).rows,
+      ).toEqual([]);
+      expect(await pointer(missing.id)).toBe(next);
     } finally {
       try {
         await db.end();
