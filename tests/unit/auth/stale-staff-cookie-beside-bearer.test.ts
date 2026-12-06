@@ -99,6 +99,80 @@ beforeEach(() => {
   h.bearer.mockReset();
 });
 
+const sameUser = bearers[1][1];
+
+function signalActivity() {
+  return missionary(
+    new NextRequest("http://localhost:3002/api/auth/activity", {
+      method: "POST",
+      headers: {
+        origin: "http://localhost:3002",
+        "sec-fetch-site": "same-origin",
+        "x-asym-activity": "1",
+        authorization,
+        cookie,
+      },
+    }),
+  );
+}
+
+function cookieWithinLimits() {
+  h.rpc.mockImplementation(async (name: string) =>
+    name === "check_staff_session"
+      ? {
+          data: { state: "active", user_id: h.cookieUser, session_id: "c" },
+          error: null,
+        }
+      : { data: null, error: { message: "not in this test" } },
+  );
+}
+
+describe("a bearer beside a staff cookie at the activity address", () => {
+  it("is not renewed when the cookie is past its limits", async () => {
+    h.bearer.mockResolvedValue(sameUser);
+    const response = await signalActivity();
+    expect(response.status).toBe(401);
+    expect(h.signOut).toHaveBeenCalledWith({ scope: "local" });
+    expect(h.bearer).not.toHaveBeenCalledWith(expect.anything(), null, true);
+  });
+
+  it("is renewed when the cookie is within its limits", async () => {
+    cookieWithinLimits();
+    h.bearer.mockResolvedValue(sameUser);
+    const response = await signalActivity();
+    expect(response.headers.get("x-middleware-next")).toBe("1");
+    expect(h.bearer).toHaveBeenCalledWith(expect.anything(), null, true);
+  });
+});
+
+describe.each(routes)(
+  "a refused bearer beside a staff cookie on %s",
+  (_route, send) => {
+    it.each(["expired", "forbidden", "unavailable"] as const)(
+      "ends the cookie's session when it is past its limits too: the bearer is %s",
+      async (state) => {
+        h.bearer.mockResolvedValue({ state });
+        const response = await send();
+        expect([401, 503]).toContain(response.status);
+        expect(h.signOut).toHaveBeenCalledWith({ scope: "local" });
+        expect(response.cookies.get("sb-local-db-auth-token.0")?.maxAge).toBe(
+          0,
+        );
+        expect(response.cookies.get("asym-session")?.maxAge).toBe(0);
+      },
+    );
+
+    it("is refused and the cookie's session kept when the cookie is within its limits", async () => {
+      cookieWithinLimits();
+      h.bearer.mockResolvedValue({ state: "expired" });
+      const response = await send();
+      expect(response.status).toBe(401);
+      expect(h.signOut).not.toHaveBeenCalled();
+      expect(response.cookies.get("sb-local-db-auth-token.0")).toBeUndefined();
+    });
+  },
+);
+
 describe.each(routes)(
   "a staff cookie past its limits on %s",
   (_route, send) => {
