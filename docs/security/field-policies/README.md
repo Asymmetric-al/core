@@ -234,10 +234,16 @@ readers are `public.read_public_worker_frame` and
 `public.read_public_project_frame` (each `(p_host text, p_path text,
 p_release_id uuid)`), which return the subject of the release admission answers
 and nothing else; `public.list_public_organization_funds` already returned an
-organization fund's ID; (3) the ID is public because a public page's Give link
-carries it to `/checkout`, and `public.checkout_giving_config` already accepts
-it from anyone; it opens no read to `anon`, which holds no grant on either
-table; (4) the floor stays `internal`: every other `id` stays internal, and no
+organization fund's ID, and only an organization fund's: a worker's fund ID was
+not public before; (3) the ID is public because a public page's Give link
+carries it to `/checkout`. With either ID a visitor can open checkout for that
+worker or fund, and checkout's own read, `public.checkout_giving_config`, which
+already accepts the ID from anyone, answers only whether a gift to it is taken
+on that name now and, if so, the payment account's connected account ID, the
+way back to the site and the recipient's shown name (the worker's published
+name for a worker or a worker's fund, the fund's own name for an organization
+fund); a gift then passes checkout's own checks. The ID opens no read to
+`anon`, which holds no grant on either table; (4) the floor stays `internal`: every other `id` stays internal, and no
 other column follows without its own review; (5) the reviewer is the
 coordinator's WP7 4e go for its first pull request, 2026-12-06; (6) the census
 (`HOST_PROJECTION_FLOORS`) refuses either exception once it is stale.
