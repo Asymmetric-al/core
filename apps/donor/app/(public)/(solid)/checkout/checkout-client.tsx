@@ -45,6 +45,7 @@ import { CheckoutRepeatPrompt } from "./checkout-repeat-prompt";
 import {
   checkoutPath,
   giftHandOffHref,
+  handOffReturn,
   parseTypedAmount,
   wayBackHref,
   type CheckoutLink,
@@ -1212,11 +1213,11 @@ function CheckoutGift(props: CheckoutPageClientProps) {
           amountCents: cents,
           monthly,
           coverFees,
-          returnUrl: `https://${props.websiteHost}${checkoutPath({
-            ...details,
-            monthly,
-            sourceSiteId: null,
-          })}`,
+          returnUrl: handOffReturn(
+            props.websiteHost,
+            link.returnUrl,
+            checkoutPath({ ...details, monthly, sourceSiteId: null }),
+          ),
         })
       : null;
   const giveSignedInLink = giveSignedInHref ? (

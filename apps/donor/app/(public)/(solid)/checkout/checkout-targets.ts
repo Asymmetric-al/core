@@ -102,6 +102,17 @@ export function giftHandOffHref(input: {
   return `${input.accountOrigin}/auth/hand-off?${params.toString()}`;
 }
 
+export function handOffReturn(
+  websiteHost: string,
+  returnUrl: string | null,
+  checkout: string,
+): string {
+  const back = returnUrl && URL.canParse(returnUrl) ? new URL(returnUrl) : null;
+  return back && back.host === websiteHost
+    ? back.href
+    : `https://${websiteHost}${checkout}`;
+}
+
 export function wayBackHref(
   wayBackHost: string | null,
   returnUrl: string | null,
