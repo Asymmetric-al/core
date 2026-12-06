@@ -212,4 +212,108 @@ describe.skipIf(!ADMIN_URL)("ended connected accounts", () => {
         ).rowCount,
       ).toBe(0);
     }));
+  it("discards a page if the same provider identity was bound again while the worker was reading", () =>
+    inTx(db, async () => {
+      const { A } = await seedTwoTenants(db);
+      await end(A, "one day");
+      const old = await readPlan(A);
+      await db.query(
+        "insert into public.payment_account_bindings(tenant_id,legal_entity_id,version,status,provider_account_ref,livemode) values($1,$2,2,'active',$3,false)",
+        [A.tenant, A.entity, A.account],
+      );
+      const anchor = (
+        await db.query(
+          "select id from public.payment_provider_accounts where tenant_id=$1",
+          [A.tenant],
+        )
+      ).rows[0].id;
+      const snapshot = {
+        id: A.account,
+        livemode: false,
+        card_payments_status: "active",
+      };
+      expect(
+        await rpc("select public.reconcile_payment_account($1,$2) r", [
+          anchor,
+          JSON.stringify(snapshot),
+        ]),
+      ).toMatchObject({ compare_payments: false });
+      const example = payment(paymentIntent(), old.created_gte + 300);
+      expect(await tail(A, reply(old, [example]))).toMatchObject({
+        outcome: "access_lost",
+      });
+      expect(
+        await rpc("select public.compare_provider_payments($1,$2) r", [
+          anchor,
+          JSON.stringify({
+            binding_id: A.binding,
+            payments: [example],
+            next_cursor: null,
+            complete: true,
+            listed_at: Date.now() / 1000,
+          }),
+        ]),
+      ).toMatchObject({ outcome: "no_binding" });
+      expect(
+        (
+          await db.query(
+            "select id from public.payment_event_cases where tenant_id=$1",
+            [A.tenant],
+          )
+        ).rowCount,
+      ).toBe(0);
+    }));
+  it("retains access loss reported by an active-account read after its binding ends", () =>
+    inTx(db, async () => {
+      const { A } = await seedTwoTenants(db);
+      const anchor = (
+        await db.query(
+          "select id from public.payment_provider_accounts where tenant_id=$1",
+          [A.tenant],
+        )
+      ).rows[0].id;
+      await end(A, "1 hour");
+      const snapshot = { id: A.account, livemode: false, access_lost: true };
+      expect(
+        await rpc("select public.reconcile_payment_account($1,$2) r", [
+          anchor,
+          JSON.stringify(snapshot),
+        ]),
+      ).toMatchObject({ outcome: "no_binding" });
+      expect(await tail(A)).toMatchObject({ outcome: "access_lost" });
+      expect(await due(A)).toBe(false);
+    }));
+  it("drops an in-flight result at the cutoff and hands off more than one batch of unresolved intents exactly once", () =>
+    inTx(db, async () => {
+      const { A } = await seedTwoTenants(db);
+      for (let i = 0; i < 27; i++) await known(A);
+      await end(A, "29 days");
+      const page = await readPlan(A);
+      await end(A, "30 days 1 second");
+      expect(
+        await tail(
+          A,
+          reply(page, [payment(paymentIntent(), page.created_gte + 60)]),
+        ),
+      ).toMatchObject({ outcome: "expired", reviewed: 25 });
+      expect(await due(A)).toBe(true);
+      expect(await tail(A)).toMatchObject({ outcome: "expired", reviewed: 2 });
+      expect(await due(A)).toBe(false);
+      expect(
+        (
+          await db.query(
+            "select count(distinct l.record_id)::int n,count(*)::int total from public.mission_control_task_links l where tenant_id=$1 and relationship='ended_payment_unresolved'",
+            [A.tenant],
+          )
+        ).rows,
+      ).toEqual([{ n: 27, total: 27 }]);
+      expect(
+        (
+          await db.query(
+            "select id from public.payment_event_cases where tenant_id=$1",
+            [A.tenant],
+          )
+        ).rowCount,
+      ).toBe(0);
+    }));
 });
