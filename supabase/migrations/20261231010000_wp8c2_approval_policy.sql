@@ -7,10 +7,11 @@
 -- GRANTs, routine creation and ownership take object/catalog locks. Field policy
 -- classification writes take ROW EXCLUSIVE on field_policies. No data backfill.
 -- Recovery probe: SELECT to_regprocedure('public.decide_contribution_change_request(uuid,text,text,boolean)') IS NOT NULL;
--- Down: roll back the app first; revoke EXECUTE on the four public wrappers and
--- four tenant_guard entries from authenticated. Keep columns, constraints,
--- policy, grants to owners, indexes and all stored decisions. Deploy forward
--- to restore service. After commit, SELECT pg_catalog.pg_notify('pgrst','reload schema');
+-- Down: roll back the app, then BEGIN as postgres. REVOKE EXECUTE from
+-- authenticated on the four public wrappers below. SET LOCAL ROLE tenant_guard;
+-- REVOKE EXECUTE from authenticated on all four matching tenant_guard functions
+-- as their owner. RESET ROLE; COMMIT; reload the PostgREST schema. Retain the
+-- columns, constraints, policies, indexes and all stored decisions.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 ALTER TABLE public.contribution_correction_requests
@@ -257,6 +258,18 @@ BEGIN
     'canRefund','contributions.run_refunds'=ANY(v_caps) AND v_gift.posting_kind='online_intake','requests',v_requests);
 END $$;
 
+REVOKE ALL ON FUNCTION tenant_guard.set_contribution_approval_policy(uuid, text, text[], text[], text, boolean) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION tenant_guard.set_contribution_approval_policy(uuid, text, text[], text[], text, boolean) TO authenticated;
+
+REVOKE ALL ON FUNCTION tenant_guard.request_contribution_change(uuid, uuid, text, jsonb, text, boolean, uuid, boolean) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION tenant_guard.request_contribution_change(uuid, uuid, text, jsonb, text, boolean, uuid, boolean) TO authenticated;
+
+REVOKE ALL ON FUNCTION tenant_guard.decide_contribution_change_request(uuid, uuid, text, text, boolean) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION tenant_guard.decide_contribution_change_request(uuid, uuid, text, text, boolean) TO authenticated;
+
+REVOKE ALL ON FUNCTION tenant_guard.read_contribution_change_approvals(uuid, uuid, boolean) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION tenant_guard.read_contribution_change_approvals(uuid, uuid, boolean) TO authenticated;
+
 RESET ROLE;
 REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 
@@ -271,10 +284,8 @@ BEGIN
   RETURN tenant_guard.set_contribution_approval_policy(v_requested_tenant, p_mode, p_stronger, p_suppressed, p_reason, p_confirmed);
 END $$;
 ALTER FUNCTION public.set_contribution_approval_policy(text, text[], text[], text, boolean) OWNER TO postgres;
-REVOKE ALL ON FUNCTION public.set_contribution_approval_policy(text, text[], text[], text, boolean),
-  tenant_guard.set_contribution_approval_policy(uuid, text, text[], text[], text, boolean) FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.set_contribution_approval_policy(text, text[], text[], text, boolean),
-  tenant_guard.set_contribution_approval_policy(uuid, text, text[], text[], text, boolean) TO authenticated;
+REVOKE ALL ON FUNCTION public.set_contribution_approval_policy(text, text[], text[], text, boolean) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.set_contribution_approval_policy(text, text[], text[], text, boolean) TO authenticated;
 
 CREATE FUNCTION public.request_contribution_change(p_gift_id uuid, p_action text, p_proposal jsonb, p_reason text, p_confirmed boolean, p_key uuid, p_direct boolean)
 RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY INVOKER SET search_path='' AS $$
@@ -287,10 +298,8 @@ BEGIN
   RETURN tenant_guard.request_contribution_change(v_requested_tenant, p_gift_id, p_action, p_proposal, p_reason, p_confirmed, p_key, p_direct);
 END $$;
 ALTER FUNCTION public.request_contribution_change(uuid, text, jsonb, text, boolean, uuid, boolean) OWNER TO postgres;
-REVOKE ALL ON FUNCTION public.request_contribution_change(uuid, text, jsonb, text, boolean, uuid, boolean),
-  tenant_guard.request_contribution_change(uuid, uuid, text, jsonb, text, boolean, uuid, boolean) FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.request_contribution_change(uuid, text, jsonb, text, boolean, uuid, boolean),
-  tenant_guard.request_contribution_change(uuid, uuid, text, jsonb, text, boolean, uuid, boolean) TO authenticated;
+REVOKE ALL ON FUNCTION public.request_contribution_change(uuid, text, jsonb, text, boolean, uuid, boolean) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.request_contribution_change(uuid, text, jsonb, text, boolean, uuid, boolean) TO authenticated;
 
 CREATE FUNCTION public.decide_contribution_change_request(p_request_id uuid, p_decision text, p_reason text, p_confirmed boolean)
 RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY INVOKER SET search_path='' AS $$
@@ -303,10 +312,8 @@ BEGIN
   RETURN tenant_guard.decide_contribution_change_request(v_requested_tenant, p_request_id, p_decision, p_reason, p_confirmed);
 END $$;
 ALTER FUNCTION public.decide_contribution_change_request(uuid, text, text, boolean) OWNER TO postgres;
-REVOKE ALL ON FUNCTION public.decide_contribution_change_request(uuid, text, text, boolean),
-  tenant_guard.decide_contribution_change_request(uuid, uuid, text, text, boolean) FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.decide_contribution_change_request(uuid, text, text, boolean),
-  tenant_guard.decide_contribution_change_request(uuid, uuid, text, text, boolean) TO authenticated;
+REVOKE ALL ON FUNCTION public.decide_contribution_change_request(uuid, text, text, boolean) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.decide_contribution_change_request(uuid, text, text, boolean) TO authenticated;
 
 CREATE FUNCTION public.read_contribution_change_approvals(p_gift_id uuid, p_by_donation boolean)
 RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY INVOKER SET search_path='' AS $$
@@ -319,10 +326,8 @@ BEGIN
   RETURN tenant_guard.read_contribution_change_approvals(v_requested_tenant, p_gift_id, p_by_donation);
 END $$;
 ALTER FUNCTION public.read_contribution_change_approvals(uuid, boolean) OWNER TO postgres;
-REVOKE ALL ON FUNCTION public.read_contribution_change_approvals(uuid, boolean),
-  tenant_guard.read_contribution_change_approvals(uuid, uuid, boolean) FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.read_contribution_change_approvals(uuid, boolean),
-  tenant_guard.read_contribution_change_approvals(uuid, uuid, boolean) TO authenticated;
+REVOKE ALL ON FUNCTION public.read_contribution_change_approvals(uuid, boolean) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.read_contribution_change_approvals(uuid, boolean) TO authenticated;
 
 COMMIT;
 
