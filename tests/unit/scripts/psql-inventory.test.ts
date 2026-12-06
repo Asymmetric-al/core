@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
@@ -9,6 +9,7 @@ import {
 } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+
 import ts from "typescript";
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -316,16 +317,22 @@ const PSQL_NAMERS: Record<string, { reason: string; lines: string[] }> = {
 };
 
 /**
- * Every file git tracks under `dir`, whatever its extension, as `dir/...`
- * (phase 16, Q3). An untracked or ignored file, a local log say, is not read,
- * so it cannot fail this test on one machine only.
+ * Every file git tracks under `dir` that holds the letters psql in any case,
+ * whatever its extension but Markdown, as `dir/...` (phase 16, Q3; PR 3028
+ * review, note 15): one git grep finds them, and only they are read. An
+ * untracked or ignored file, a local log say, is not listed, so it cannot
+ * fail this test on one machine only.
  */
-function scriptsFiles(dir = "scripts", env = process.env): string[] {
-  return execFileSync("git", ["ls-files", "-z"], {
-    cwd: dir,
-    env,
-    encoding: "utf8",
-  })
+function scriptsFilesNamingPsql(dir = "scripts", env = process.env): string[] {
+  const result = spawnSync(
+    "git",
+    ["grep", "-l", "-i", "-z", "psql", "--", ".", ":(exclude)*.md"],
+    { cwd: dir, env, encoding: "utf8" },
+  );
+  if (result.status === 1) return [];
+  if (result.status !== 0)
+    throw new Error(`git grep failed: ${result.stderr || result.error}`);
+  return result.stdout
     .split("\0")
     .filter(Boolean)
     .map((file) => `${dir}/${file}`);
@@ -462,7 +469,7 @@ const REVIEWER_FORMS: Array<[string, string, string]> = [
 describe("the files under scripts/ that start psql (review M4)", () => {
   it("every file that names psql is a listed starter, or is listed by name with its lines", () => {
     const lines = new Map<string, string[]>();
-    for (const file of scriptsFiles()) {
+    for (const file of scriptsFilesNamingPsql()) {
       const source = readFileSync(file, "utf8");
       expect(psqlProblem(file, source)).toBeNull();
       lines.set(file, psqlLines(source));
@@ -514,7 +521,7 @@ describe("the files under scripts/ that start psql (review M4)", () => {
     expect(psqlProblem(file, source)).not.toBeNull();
   });
 
-  // Phase 16, Q3: the walk reads what git tracks, whatever its extension, so
+  // Phase 16, Q3: the walk lists what git tracks, whatever its extension, so
   // a local log or an ignored file under scripts/ fails no one's run.
   it("lists the files git tracks under scripts/ that name psql, whatever their extension, and no other file, so the walk reads only what one git grep lists (PR 3028 review, note 15)", () => {
     const root = mkdtempSync(path.join(os.tmpdir(), "q3-walk-"));
@@ -551,7 +558,7 @@ describe("the files under scripts/ that start psql (review M4)", () => {
     );
     expect(existsSync(foreignIndex)).toBe(false);
     expect(
-      scriptsFiles(scripts, env)
+      scriptsFilesNamingPsql(scripts, env)
         .map((file) => path.basename(file))
         .sort(),
     ).toEqual([...tracked].sort());
@@ -677,25 +684,70 @@ const CHILD_STARTERS = new Set([
   "execFile",
   "execFileSync",
 ]);
-const ADDRESS_LIKE = /url|uri(?![a-z])|dsn|postgres(?:ql)?:\/\//i;
+const PSQL_SHORT_OPTIONS_WITH_VALUE = new Set("cdfFhLoPpRTUv");
+const PSQL_LONG_OPTIONS_WITH_VALUE = new Set([
+  "command",
+  "dbname",
+  "field-separator",
+  "file",
+  "host",
+  "log-file",
+  "output",
+  "port",
+  "pset",
+  "record-separator",
+  "set",
+  "table-attr",
+  "username",
+  "variable",
+]);
+const MAX_ARGUMENT_LISTS = 256;
+const ATTACHED_VALUE = "\u0000";
 
-function testFilesNamingPsql(): string[] {
-  return execFileSync(
-    "git",
-    [
-      "grep",
-      "-l",
-      "-i",
-      "psql",
-      "--",
-      ...["ts", "tsx", "mts", "cts", "js", "mjs", "cjs"].map(
-        (extension) => `tests/*.${extension}`,
-      ),
-    ],
-    { encoding: "utf8" },
-  )
-    .split("\n")
-    .filter(Boolean);
+type DatabaseArgument = { index: number; element: ts.Expression | null };
+
+function databaseArgumentOf(
+  list: ts.Expression[],
+  literal: (node: ts.Expression) => string | null,
+): DatabaseArgument | null {
+  let dbname: DatabaseArgument | null = null;
+  let positional: DatabaseArgument | null = null;
+  let options = true;
+  for (let index = 0; index < list.length; index++) {
+    const element = list[index]!;
+    const value = literal(element);
+    if (options && value === "--") {
+      options = false;
+      continue;
+    }
+    if (options && value !== null && value.startsWith("--")) {
+      const equals = value.indexOf("=");
+      const name = value.slice(2, equals === -1 ? undefined : equals);
+      const attached = equals !== -1 || value.includes(ATTACHED_VALUE);
+      if (name === "dbname")
+        dbname = attached
+          ? { index, element: null }
+          : { index: index + 1, element: list[index + 1] ?? null };
+      if (!attached && PSQL_LONG_OPTIONS_WITH_VALUE.has(name)) index++;
+      continue;
+    }
+    if (options && value !== null && value.startsWith("-") && value !== "-") {
+      for (let at = 1; at < value.length; at++) {
+        const letter = value[at]!;
+        if (!PSQL_SHORT_OPTIONS_WITH_VALUE.has(letter)) continue;
+        const attached = at + 1 < value.length;
+        if (letter === "d")
+          dbname = attached
+            ? { index, element: null }
+            : { index: index + 1, element: list[index + 1] ?? null };
+        if (!attached) index++;
+        break;
+      }
+      continue;
+    }
+    positional ??= { index, element };
+  }
+  return dbname ?? positional;
 }
 
 function psqlAddressArguments(file: string, source: string): string[] {
@@ -705,6 +757,62 @@ function psqlAddressArguments(file: string, source: string): string[] {
     ts.ScriptTarget.Latest,
     true,
   );
+  const options: ts.CompilerOptions = {
+    noLib: true,
+    noResolve: true,
+    allowJs: true,
+    types: [],
+    target: ts.ScriptTarget.Latest,
+  };
+  const host = ts.createCompilerHost(options);
+  const isFile = (name: string) => path.resolve(name) === path.resolve(file);
+  const checker = ts
+    .createProgram({
+      rootNames: [file],
+      options,
+      host: {
+        ...host,
+        fileExists: isFile,
+        readFile: () => undefined,
+        getSourceFile: (name) => (isFile(name) ? parsed : undefined),
+      },
+    })
+    .getTypeChecker();
+  const declarationsOf = (identifier: ts.Identifier): ts.Declaration[] =>
+    checker.getSymbolAtLocation(identifier)?.declarations ?? [];
+  const unwrap = (node: ts.Expression): ts.Expression =>
+    ts.isParenthesizedExpression(node) ||
+    ts.isAsExpression(node) ||
+    ts.isNonNullExpression(node) ||
+    ts.isSatisfiesExpression(node) ||
+    ts.isTypeAssertionExpression(node)
+      ? unwrap(node.expression)
+      : node;
+  const isPsqlConnectionCall = (node: ts.Expression): boolean => {
+    const value = unwrap(node);
+    if (!ts.isCallExpression(value)) return false;
+    const callee = value.expression;
+    return (
+      (ts.isIdentifier(callee) && callee.text === "psqlConnection") ||
+      (ts.isPropertyAccessExpression(callee) &&
+        callee.name.text === "psqlConnection")
+    );
+  };
+  const builtByPsqlConnection = (declaration: ts.Declaration): boolean =>
+    ts.isVariableDeclaration(declaration) &&
+    declaration.initializer !== undefined &&
+    isPsqlConnectionCall(declaration.initializer);
+  const isConnectionBinding = (declaration: ts.Declaration): boolean => {
+    if (!ts.isBindingElement(declaration)) return false;
+    const property = declaration.propertyName ?? declaration.name;
+    const pattern = declaration.parent;
+    return (
+      (ts.isIdentifier(property) || ts.isStringLiteral(property)) &&
+      property.text === "connection" &&
+      ts.isObjectBindingPattern(pattern) &&
+      builtByPsqlConnection(pattern.parent)
+    );
+  };
   const initializers = new Map<string, ts.Expression[]>();
   const collect = (node: ts.Node) => {
     if (
@@ -726,34 +834,93 @@ function psqlAddressArguments(file: string, source: string): string[] {
       (initializers.get(program.text) ?? []).some((value) =>
         /psql/i.test(text(value)),
       ));
-  const elements = (
-    list: ts.Expression,
-    seen: Set<string> = new Set(),
+  const isAlternative = (node: ts.Expression): node is ts.BinaryExpression =>
+    ts.isBinaryExpression(node) &&
+    (node.operatorToken.kind === ts.SyntaxKind.BarBarToken ||
+      node.operatorToken.kind === ts.SyntaxKind.QuestionQuestionToken);
+  const resolve = <T>(
+    identifier: ts.Identifier,
+    seen: ReadonlySet<ts.Node>,
+    read: (initializer: ts.Expression, next: ReadonlySet<ts.Node>) => T[],
+    unknown: T,
+  ): T[] => {
+    const declarations = declarationsOf(identifier);
+    if (declarations.length === 0) return [unknown];
+    return declarations.flatMap((declaration) => {
+      if (seen.has(declaration)) return [unknown];
+      const next = new Set(seen).add(declaration);
+      if (
+        ts.isVariableDeclaration(declaration) &&
+        ts.isIdentifier(declaration.name) &&
+        declaration.initializer
+      )
+        return read(declaration.initializer, next);
+      if (ts.isParameter(declaration) && declaration.initializer)
+        return [unknown, ...read(declaration.initializer, next)];
+      return [unknown];
+    });
+  };
+  const values = (
+    node: ts.Expression,
+    seen: ReadonlySet<ts.Node>,
   ): ts.Expression[] => {
-    if (ts.isParenthesizedExpression(list))
-      return elements(list.expression, seen);
-    if (ts.isConditionalExpression(list))
+    const value = unwrap(node);
+    if (ts.isConditionalExpression(value))
       return [
-        ...elements(list.whenTrue, seen),
-        ...elements(list.whenFalse, seen),
+        ...values(value.whenTrue, seen),
+        ...values(value.whenFalse, seen),
       ];
-    if (ts.isArrayLiteralExpression(list))
-      return list.elements.flatMap((element) =>
-        ts.isSpreadElement(element)
-          ? elements(element.expression, seen)
-          : [element],
-      );
-    if (
-      ts.isIdentifier(list) &&
-      !seen.has(list.text) &&
-      initializers.has(list.text)
-    ) {
-      seen.add(list.text);
-      return initializers
-        .get(list.text)!
-        .flatMap((value) => elements(value, seen));
+    if (isAlternative(value))
+      return [...values(value.left, seen), ...values(value.right, seen)];
+    if (ts.isIdentifier(value)) return resolve(value, seen, values, value);
+    return [value];
+  };
+  const lists = (
+    node: ts.Expression,
+    seen: ReadonlySet<ts.Node>,
+  ): ts.Expression[][] => {
+    const value = unwrap(node);
+    if (ts.isConditionalExpression(value))
+      return [...lists(value.whenTrue, seen), ...lists(value.whenFalse, seen)];
+    if (isAlternative(value))
+      return [...lists(value.left, seen), ...lists(value.right, seen)];
+    if (ts.isIdentifier(value)) return resolve(value, seen, lists, [value]);
+    if (!ts.isArrayLiteralExpression(value)) return [[value]];
+    let partial: ts.Expression[][] = [[]];
+    for (const element of value.elements) {
+      const choices = ts.isSpreadElement(element)
+        ? lists(element.expression, seen)
+        : values(element, seen).map((one) => [one]);
+      partial = partial
+        .flatMap((head) => choices.map((tail) => [...head, ...tail]))
+        .slice(0, MAX_ARGUMENT_LISTS);
     }
-    return [list];
+    return partial;
+  };
+  const literal = (node: ts.Expression): string | null => {
+    const value = unwrap(node);
+    if (ts.isStringLiteral(value) || ts.isNoSubstitutionTemplateLiteral(value))
+      return value.text;
+    if (ts.isTemplateExpression(value))
+      return `${value.head.text}${ATTACHED_VALUE}`;
+    return null;
+  };
+  const isConnection = (node: ts.Expression): boolean => {
+    const value = unwrap(node);
+    if (ts.isIdentifier(value)) {
+      const declarations = declarationsOf(value);
+      return declarations.length > 0 && declarations.every(isConnectionBinding);
+    }
+    if (
+      !ts.isPropertyAccessExpression(value) ||
+      value.name.text !== "connection"
+    )
+      return false;
+    const owner = unwrap(value.expression);
+    if (isPsqlConnectionCall(owner)) return true;
+    if (!ts.isIdentifier(owner)) return false;
+    const declarations = declarationsOf(owner);
+    return declarations.length > 0 && declarations.every(builtByPsqlConnection);
   };
   const problems: string[] = [];
   const visit = (node: ts.Node) => {
@@ -765,17 +932,41 @@ function psqlAddressArguments(file: string, source: string): string[] {
           ? callee.name.text
           : "";
       const [program, list] = node.arguments;
-      if (CHILD_STARTERS.has(name) && program && list && startsPsql(program))
-        for (const element of elements(list))
-          if (ADDRESS_LIKE.test(text(element)))
+      if (CHILD_STARTERS.has(name) && program && list && startsPsql(program)) {
+        const line =
+          parsed.getLineAndCharacterOfPosition(node.getStart(parsed)).line + 1;
+        for (const argumentList of lists(list, new Set())) {
+          const found = databaseArgumentOf(argumentList, literal);
+          if (found && !(found.element && isConnection(found.element)))
             problems.push(
-              `${file}:${parsed.getLineAndCharacterOfPosition(node.getStart(parsed)).line + 1}: psql gets ${text(element)} among its arguments`,
+              `${file}:${line}: psql's argument ${found.index + 1} is its database argument and is not the connection psqlConnection builds`,
             );
+        }
+      }
     }
     ts.forEachChild(node, visit);
   };
   visit(parsed);
   return [...new Set(problems)];
+}
+
+function testFilesNamingPsql(): string[] {
+  return execFileSync(
+    "git",
+    [
+      "grep",
+      "-l",
+      "-i",
+      "psql",
+      "--",
+      ...["ts", "tsx", "mts", "cts", "js", "mjs", "cjs"].map(
+        (extension) => `tests/*.${extension}`,
+      ),
+    ],
+    { encoding: "utf8" },
+  )
+    .split("\n")
+    .filter(Boolean);
 }
 
 describe("no test hands psql a database address among its arguments, where every process list shows the password (AL-2674)", () => {
