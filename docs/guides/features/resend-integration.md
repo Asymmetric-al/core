@@ -505,9 +505,11 @@ The migration also corrects older attached `email.failed` events using the
 live status rule. After release, the database owner can read the original totals with
 `SELECT corrected, left_events FROM private.mail_failure_history_result;`
 A five-second lock wait or the correction's thirty-second statement limit rolls
-back this migration and stops Migrate before deployment. Retry the release when
-writers are quieter. If it still exceeds the limit, inspect the history query
-and its plan before retrying.
+back this migration and stops Migrate before deployment. When writers are quieter,
+dispatch **Release** anew from branch `production`, with operation `release`
+and the same `apps` value. Never select **Re-run all jobs** or **Re-run failed jobs**
+on the stopped run. If the fresh dispatch exceeds the limit, inspect the history
+query and its plan before starting another release. [Release recovery](../../ops/release-job.md#if-a-promotion-fails-part-way).
 A failure whose delivery record cannot be identified or corrected contributes
 to the informational left count. An available later delivery, open or click,
 and a terminal bounce or complaint, retain their effect. The older schedule
