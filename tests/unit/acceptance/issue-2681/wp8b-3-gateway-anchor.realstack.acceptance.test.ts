@@ -719,6 +719,101 @@ describe.skipIf(!ADMIN_URL)(
       expect(await ledger()).toEqual(expected);
       expect(recorder.calls).toHaveLength(1);
     });
+    it("replays an older build's accepted invitation with its stored invitation and original provider key", async () => {
+      const user = randomUUID();
+      await db.query("INSERT INTO auth.users(id,email) VALUES($1,$2)", [
+        user,
+        a.email,
+      ]);
+      await db.query(
+        "INSERT INTO public.profiles(id,user_id,email) VALUES($1,$1,$2) ON CONFLICT(id) DO NOTHING",
+        [user, a.email],
+      );
+      for (const organization of [a.tenant, b.tenant]) {
+        await db.query(
+          "INSERT INTO authz.memberships(user_id,tenant_id,role,staff_role,is_tenant_admin) VALUES($1,$2,'staff','finance',true)",
+          [user, organization],
+        );
+      }
+      const {
+        rows: [invitation],
+      } = await db.query(
+        "INSERT INTO public.membership_invitations(tenant_id,email,role,purpose,delivery_mode,selector,verifier_digest,invited_by,reason,expires_at) VALUES($1,$2,'missionary','member_invite','email',replace(gen_random_uuid()::text,'-',''),decode(repeat('00',32),'hex'),$3,'test',now()+interval '1 day') RETURNING id",
+        [a.tenant, a.email, user],
+      );
+      const nonce = randomUUID();
+      const authKey = (source: string) =>
+        "auth/" + a.tenant + "/" + source + "/auth_invitation";
+      const req = {
+        ...request(a),
+        purpose: "auth_invitation",
+        source_kind: "auth_request",
+        source_id: nonce,
+        staged_gift_id: null,
+        recipient_kind: "typed",
+        recipient_id: user,
+        submission_key: authKey(nonce),
+        metadata: { source: "auth_mail", address_format: 2 },
+      };
+      const first = await call("mail_delivery_open", [a.tenant, req]);
+      const lease = await call("mail_delivery_claim", [
+        a.tenant,
+        first.id,
+        req.request_digest,
+        null,
+        null,
+        null,
+        false,
+      ]);
+      expect(lease).toMatchObject({
+        claimed: true,
+        submission_key: req.submission_key,
+      });
+      const recorder = provider();
+      const sent = await recorder.send("fixture", {
+        from: { email: "sender@example.test" },
+        to: { email: a.email },
+        subject: "Invitation",
+        html: "Invitation",
+        text: "Invitation",
+        idempotencyKey: lease.submission_key,
+      });
+      expect(sent.success).toBe(true);
+      await call("mail_delivery_settle", [
+        a.tenant,
+        first.id,
+        "sent",
+        sent.messageId,
+        null,
+        null,
+        lease.claimed_at,
+      ]);
+      const anchored = { ...req, source_id: invitation.id };
+      const replay = (key: string) =>
+        call("mail_delivery_open_anchored", [
+          invitation.id,
+          { ...anchored, submission_key: key },
+        ]);
+      await db.query("SAVEPOINT key_choice");
+      const withStoredId = await replay(authKey(invitation.id));
+      await db.query("ROLLBACK TO SAVEPOINT key_choice");
+      const withOldKey = await replay(req.submission_key).catch(
+        (e: { code: string; message: string }) => ({
+          code: e.code,
+          message: e.message,
+        }),
+      );
+      const sameDelivery = expect.objectContaining({
+        id: first.id,
+        status: "sent",
+        created: false,
+      });
+      expect({ withOldKey, withStoredId }).toEqual({
+        withOldKey: sameDelivery,
+        withStoredId: sameDelivery,
+      });
+      expect(recorder.calls).toHaveLength(1);
+    });
     it("opens only for the stored gift, its donation and donor", async () => {
       for (const patch of [
         { recipient_id: b.donor },
