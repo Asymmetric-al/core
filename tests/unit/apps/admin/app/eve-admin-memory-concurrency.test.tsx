@@ -61,11 +61,27 @@ function createView(version: number): EveAdminMemoryAdminView & {
   };
 }
 
-function response(body: EveAdminMemoryAdminView & { requestId: string }) {
+function response(body: unknown) {
   return {
     ok: true,
     json: async () => body,
   };
+}
+
+function written(method: string, view: ReturnType<typeof createView>) {
+  return response({
+    ...view,
+    mutation:
+      method === "DELETE"
+        ? { deleted: true }
+        : { stored: true, entry: view.entries[0] },
+  });
+}
+
+function answering(view: () => ReturnType<typeof createView>) {
+  return vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) =>
+    init?.method ? written(init.method, view()) : response(view()),
+  );
 }
 
 function getMutationBodies(fetchMock: ReturnType<typeof vi.fn>) {
@@ -117,10 +133,7 @@ describe("Eve admin-memory concurrency intents", () => {
 
   it("keeps an edit version immutable across refetches and recaptures after cancel", async () => {
     let currentView = createView(1);
-    const fetchMock = vi.fn(
-      async (_input: RequestInfo | URL, _init?: RequestInit) =>
-        response(currentView),
-    );
+    const fetchMock = answering(() => currentView);
     vi.stubGlobal("fetch", fetchMock);
     renderPanel();
 
@@ -159,10 +172,7 @@ describe("Eve admin-memory concurrency intents", () => {
 
   it("keeps a delete version immutable across refetches and recaptures after cancel", async () => {
     let currentView = createView(1);
-    const fetchMock = vi.fn(
-      async (_input: RequestInfo | URL, _init?: RequestInit) =>
-        response(currentView),
-    );
+    const fetchMock = answering(() => currentView);
     vi.stubGlobal("fetch", fetchMock);
     renderPanel();
 
@@ -212,10 +222,7 @@ describe("Eve admin-memory concurrency intents", () => {
 
 describe("Eve admin-memory category controls", () => {
   it("submits the selected category when creating private memory", async () => {
-    const fetchMock = vi.fn(
-      async (_input: RequestInfo | URL, _init?: RequestInit) =>
-        response(createView(1)),
-    );
+    const fetchMock = answering(() => createView(1));
     vi.stubGlobal("fetch", fetchMock);
     renderPanel();
     const category = await screen.findByRole("combobox", { name: /Category/ });
@@ -245,10 +252,7 @@ describe("Eve admin-memory category controls", () => {
   });
 
   it("changes an existing category and preserves its version intent", async () => {
-    const fetchMock = vi.fn(
-      async (_input: RequestInfo | URL, _init?: RequestInit) =>
-        response(createView(1)),
-    );
+    const fetchMock = answering(() => createView(1));
     vi.stubGlobal("fetch", fetchMock);
     renderPanel();
     fireEvent.click(await screen.findByRole("button", { name: /^Edit: / }));
@@ -315,7 +319,7 @@ it.each(["success", "failure"] as const)(
     await act(async () =>
       finishMutation(
         outcome === "success"
-          ? response(createView(2))
+          ? written("POST", createView(2))
           : { ok: false, json: async () => ({ error: "Memory save failed" }) },
       ),
     );
@@ -367,7 +371,7 @@ it("blocks duplicate delete requests while preserving the captured version", asy
     { entryId: "entry-1", expectedVersion: 1 },
   ]);
   await act(async () =>
-    finishDelete(response({ ...createView(2), entries: [] })),
+    finishDelete(written("DELETE", { ...createView(2), entries: [] })),
   );
   await screen.findByText("Private memory change saved.");
   expect(screen.queryByRole("button", { name: /^Delete: / })).toBeNull();
