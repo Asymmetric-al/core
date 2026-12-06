@@ -1,4 +1,5 @@
 import {
+  POSTED_CHANGE_ACTIONS,
   postedChangesViewSchema,
   postedDecisionResult,
   postedExecutionResult,
@@ -21,8 +22,10 @@ import {
   SelectValue,
 } from "@asym/ui/components/shadcn/select";
 import { Textarea } from "@asym/ui/components/shadcn/textarea";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
+
+import { contributionDetailQueryKey } from "./contribution-detail-query";
 
 const endpoint = "/api/admin/contribution-operations/posted-changes";
 const titles: Record<PostedChangeAction, string> = {
@@ -40,6 +43,7 @@ const statusText = {
 };
 class IndeterminatePostedChange extends Error {}
 class PostedDecisionConflict extends Error {}
+class PostedRequestConflict extends Error {}
 async function send(body: object, method: "POST" | "PATCH") {
   const response = await ownApiFetch(endpoint, {
     method,
@@ -58,10 +62,17 @@ async function send(body: object, method: "POST" | "PATCH") {
         : "Could not save the request.") +
         " Could not confirm the result. Retry the same decision.",
     );
-  if (response.status === 409)
-    throw new PostedDecisionConflict(
-      "The request changed. Review its current decision.",
+  if (response.status === 409) {
+    if (method === "PATCH")
+      throw new PostedDecisionConflict(
+        "The request changed. Review its current decision.",
+      );
+    throw new PostedRequestConflict(
+      typeof data?.error === "string" && data.error.trim()
+        ? data.error
+        : "The gift changed. Review it before submitting again.",
     );
+  }
   if (!response.ok)
     throw new Error(
       typeof data?.error === "string"
@@ -233,7 +244,14 @@ function RequestForm({
   onSaved: () => void;
 }) {
   const id = useId();
-  const [action, setAction] = useState<PostedChangeAction>("amount_correction");
+  const choices = POSTED_CHANGE_ACTIONS.filter(
+    (k) =>
+      (gift.canRequest || gift.directActions.includes(k)) &&
+      (k !== "refund" || gift.canRefund) &&
+      (k !== "imported_void" || gift.imported),
+  ).map((k) => [k, titles[k]] as const);
+  const firstAction = choices[0]?.[0] ?? "amount_correction";
+  const [action, setAction] = useState<PostedChangeAction>(firstAction);
   const [value, setValue] = useState("");
   const [reason, setReason] = useState("");
   const [confirmed, setConfirmed] = useState(false);
@@ -245,13 +263,6 @@ function RequestForm({
   const allocation =
     lineId || (gift.lines.length === 1 ? gift.lines[0]!.id : undefined);
   const numeric = action === "refund" || action === "amount_correction";
-  const choices = Object.entries(titles).filter(
-    ([k]) =>
-      (gift.canRequest ||
-        gift.directActions.includes(k as PostedChangeAction)) &&
-      (k !== "refund" || gift.canRefund) &&
-      (k !== "imported_void" || gift.imported),
-  );
   const proposal = numeric
     ? { amountCents: Number(value) }
     : action === "fund_correction"
@@ -280,6 +291,12 @@ function RequestForm({
         },
         "POST",
       ),
+    onError: (error) => {
+      if (error instanceof PostedRequestConflict) {
+        setConfirmed(false);
+        onSaved();
+      }
+    },
     onSuccess: () => {
       setKey(crypto.randomUUID());
       setReason("");
@@ -296,6 +313,14 @@ function RequestForm({
     setConfirmed(false);
     make.reset();
   };
+  if (choices.length === 0) return null;
+  if (!choices.some(([allowed]) => allowed === action)) {
+    setAction(firstAction);
+    setConfirmed(false);
+    setLineId("");
+    setValue("");
+    setKey(() => crypto.randomUUID());
+  }
   return (
     <form
       className="flex flex-col gap-3"
@@ -450,6 +475,7 @@ export function PostedGiftApprovalPanel({
 }) {
   const scope = useDocumentScope();
   const heading = useId();
+  const client = useQueryClient();
   const query = useQuery({
     queryKey: [
       "posted-gift-requests",
@@ -469,6 +495,12 @@ export function PostedGiftApprovalPanel({
       return postedChangesViewSchema.parse(await response.json());
     },
   });
+  const refreshGift = () => {
+    void query.refetch();
+    void client.invalidateQueries({
+      queryKey: contributionDetailQueryKey(donationId),
+    });
+  };
   const gift = query.data;
   if (gift === null) return null;
   return (
@@ -498,13 +530,13 @@ export function PostedGiftApprovalPanel({
                   key={r.id}
                   request={r}
                   gift={gift}
-                  onSaved={() => void query.refetch()}
+                  onSaved={refreshGift}
                 />
               ))}
             </ul>
           )}
           {(gift.canRequest || gift.directActions.length > 0) && (
-            <RequestForm gift={gift} onSaved={() => void query.refetch()} />
+            <RequestForm gift={gift} onSaved={refreshGift} />
           )}
         </>
       )}

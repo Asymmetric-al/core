@@ -1,3 +1,4 @@
+import { requireCapability } from "@asym/auth/context";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
@@ -104,9 +105,17 @@ export const postedPolicyPUT = withOperation(
 );
 
 export const postedChangesPOST = withOperation(
-  async ({ request, requestId, sessionClient }) => {
+  async ({ auth, request, requestId, sessionClient }) => {
     try {
       const body = change.parse(await ensureJsonBody(request));
+      requireCapability(
+        auth,
+        !body.execute
+          ? "contributions.request_corrections"
+          : body.action === "refund"
+            ? "contributions.run_refunds"
+            : "contributions.apply_corrections",
+      );
       if (body.execute) {
         const { data, error } = await sessionClient.rpc(
           "apply_posted_gift_item",
@@ -139,7 +148,7 @@ export const postedChangesPOST = withOperation(
       return toErrorResponse(error, "Could not request a change.", requestId);
     }
   },
-  { capability: "contributions.request_corrections" },
+  { capability: "admin.gifts.manage" },
 );
 
 export const postedChangesPATCH = withOperation(
