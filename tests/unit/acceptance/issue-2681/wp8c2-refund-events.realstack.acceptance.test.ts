@@ -690,6 +690,19 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
       }),
   );
 
+  it("posts the net amount only after the last deferred sibling settles", () =>
+    inTx(db, async () => {
+      const f = await fixture([10000], false);
+      const a = await event(f.A, f.pi, 2000),
+        b = await event(f.A, f.pi, 2500);
+      await drain(a.event);
+      expect((await giftOf(db, f.donation))!.status).not.toBe("posted");
+      await drain(b.event);
+      expect((await giftOf(db, f.donation))!.status).toBe("posted");
+      expect(await totals(f.A.tenant, f.donor)).toMatchObject({
+        given_cents: 5500,
+      });
+    }));
   it("an earlier failed refund cannot authorize a new receipt after another refund voids the gift", () =>
     inTx(db, async () => {
       const f = await fixture([10000], true);

@@ -621,7 +621,7 @@ describe.skipIf(!ADMIN_URL)(
         );
         expect(changed.rowCount).toBe(0);
       }));
-    it("stores only the first concurrent decision and never applies a gift or receipt effect", async () => {
+    it("executes the first approval once and returns a conflict to the losing approver", async () => {
       const right = new pg.Client({ connectionString: ADMIN_URL });
       await right.connect();
       try {
@@ -651,10 +651,14 @@ describe.skipIf(!ADMIN_URL)(
         ]);
         expect(await blockedBy(db, rivalPid)).toBe(true);
         await db.query("COMMIT");
-        const returned = answer(await rival);
+        const returned = await rival;
         await right.query("COMMIT");
-        expect(returned).toEqual(first);
-        expect(await counts()).toEqual(before);
+        expect(returned.code).toBe("40001");
+        const after = await counts();
+        expect(Number(after.entries)).toBe(Number(before.entries) + 1);
+        expect(after.operations).toBe(before.operations);
+        expect(answer(await decision(admin, r.id)).status).toBe("approved");
+        expect(await counts()).toEqual(after);
         expect(
           (
             await db.query(
