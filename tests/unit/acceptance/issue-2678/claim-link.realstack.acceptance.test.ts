@@ -22,6 +22,7 @@ type Issued = {
   token: string;
   selector: string;
   sealed: Buffer;
+  verifierDigest: Buffer;
   answer: Record<string, unknown> | null;
   code: string | null;
 };
@@ -98,17 +99,19 @@ describe.skipIf(!ADMIN_URL)(
       const token = secret();
       const selector = secret();
       const sealed = randomBytes(64);
+      const verifierDigest = randomBytes(32);
       const out = await act(
         role,
         {} as never,
         `select public.issue_account_claim_link('${id[site]}', '${id[user]}', '${selector}', ${hex(
-          randomBytes(32),
+          verifierDigest,
         )}, ${hex(sealed)}, ${hex(sha256(token))}) as r`,
       );
       return {
         token,
         selector,
         sealed,
+        verifierDigest,
         answer: (out.rows[0]?.r as Record<string, unknown>) ?? null,
         code: out.code,
       };
@@ -208,6 +211,31 @@ describe.skipIf(!ADMIN_URL)(
         expect((await redeem("U", issued.token)).rows).toEqual(LINKED);
       }));
 
+    it("ending an unsent link expires only its own pending claim and leaves a retry usable", () =>
+      savepoint(async () => {
+        await login("U");
+        await giverDonor("dU", "TA", mail("U"));
+        await giverDonor("dUB", "TB", mail("U"));
+        await start("U");
+        await start("U", "TB");
+        const first = await issue("STA", "U");
+        const other = await issue("STB", "U");
+        const end = () =>
+          act(
+            "service_role",
+            {} as never,
+            `select public.end_unsent_protected_link('${first.selector}', ${hex(first.verifierDigest)}) as r`,
+          );
+        expect((await end()).rows[0]?.r).toMatchObject({ ended: true });
+        expect((await claims("U"))[0]).toMatchObject({ status: "expired" });
+        expect((await redeem("U", first.token)).rows).toEqual(REFUSED);
+        expect((await redeem("U", other.token, "TB")).rows).toEqual(LINKED);
+        await start("U");
+        const retry = await issue("STA", "U");
+        expect((await end()).rows[0]?.r).toMatchObject({ ended: false });
+        expect((await redeem("U", retry.token)).rows).toEqual(LINKED);
+      }));
+
     it("a second request replaces the first: one live link per login in an organization, and the first token no longer links", () =>
       savepoint(async () => {
         await login("U");
@@ -219,11 +247,15 @@ describe.skipIf(!ADMIN_URL)(
         const second = await issue("STA", "U");
         expect(second.answer).toMatchObject({ issued: true });
         const links = await linksOf("U");
-        expect(links.map((l) => [l.selector, l.status])).toEqual([
-          [first.selector, "replaced"],
-          [second.selector, "issued"],
-        ]);
-        expect(links[0]!.sealed_credential).toBeNull();
+        expect(
+          Object.fromEntries(links.map((l) => [l.selector, l.status])),
+        ).toEqual({
+          [first.selector]: "replaced",
+          [second.selector]: "issued",
+        });
+        expect(
+          links.find((l) => l.selector === first.selector)!.sealed_credential,
+        ).toBeNull();
         expect((await redeem("U", first.token)).rows).toEqual(REFUSED);
         expect((await redeem("U", second.token)).rows).toEqual(LINKED);
       }));
@@ -288,7 +320,7 @@ describe.skipIf(!ADMIN_URL)(
         }
         const grants = (
           await db.query(
-            `select p.oid::regprocedure::text as fn, coalesce(array_agg(a.grantee::regrole::text order by a.grantee::regrole::text) filter (where a.privilege_type = 'EXECUTE'), '{}') as executes
+            `select format('%s.%s(%s)', p.pronamespace::regnamespace, p.proname, oidvectortypes(p.proargtypes)) as fn, coalesce(array_agg(a.grantee::regrole::text order by a.grantee::regrole::text) filter (where a.privilege_type = 'EXECUTE'), '{}') as executes
                from pg_proc p
                left join lateral aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a on true
               where p.proname = 'issue_account_claim_link'
@@ -298,11 +330,11 @@ describe.skipIf(!ADMIN_URL)(
         expect(grants).toEqual(
           expect.arrayContaining([
             {
-              fn: "public.issue_account_claim_link(uuid,uuid,text,bytea,bytea,bytea)",
+              fn: "public.issue_account_claim_link(uuid, uuid, text, bytea, bytea, bytea)",
               executes: ["postgres", "service_role"],
             },
             {
-              fn: "tenant_guard.issue_account_claim_link(uuid,uuid,text,bytea,bytea,bytea)",
+              fn: "tenant_guard.issue_account_claim_link(uuid, uuid, text, bytea, bytea, bytea)",
               executes: ["service_role", "tenant_guard"],
             },
           ]),
