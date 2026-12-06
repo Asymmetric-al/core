@@ -1261,7 +1261,7 @@ describe.skipIf(!ADMIN_URL)(
         "api/x",
         "login",
         "workers",
-        "donate",
+        "missionaries",
         "give/monthly",
         "lang/en",
         " admin",
@@ -1270,7 +1270,7 @@ describe.skipIf(!ADMIN_URL)(
         "give /x",
         "%61dmin",
       ])(
-        "refuses %s on create, update and historical version restore at the slug field",
+        "refuses %s on create, update and historical version restore at the slug field (D-18, AL-2680 4e part 2: donate became a Page name, so missionaries, reserved for good, takes its place)",
         async (slug) => {
           const page = await s.page(A, siteA.id);
           const version = await s.admin.query(

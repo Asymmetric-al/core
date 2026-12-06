@@ -238,7 +238,8 @@ console.log(JSON.stringify(await m.runTenantRlsCatalogGate({ databaseUrl: proces
             f.function ===
               "public.read_public_worker_frame(p_host text, p_path text, p_release_id uuid)" ||
             f.function ===
-              "public.read_public_project_frame(p_host text, p_path text, p_release_id uuid)")) ||
+              "public.read_public_project_frame(p_host text, p_path text, p_release_id uuid)" ||
+            f.function === "public.read_public_site(p_host text)")) ||
         ((f.code === "POLICY_SUPER_ADMIN_BRANCH" ||
           f.code === "TENANT_CONDITION_MISSING" ||
           f.code === "STAFF_READ_ON_BARE_STAFF_CHECK") &&
