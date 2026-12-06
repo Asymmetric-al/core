@@ -276,22 +276,22 @@ describe.skipIf(!ready)(
           email: null,
         });
 
+        const attributed = await giftIntake(db, fx.A, {
+          contact: { email: ids.aliceEmail, first: "Pat", last: "Linked" },
+        });
+        ids.attributed = attributed.donationId;
+        await pay(db, attributed);
+
         ids.bee = (
-          await db.query(
+          await db.query<{ id: string }>(
             "INSERT INTO auth.users (id, email, email_confirmed_at) VALUES (gen_random_uuid(), 'rest1-reads-bee-' || gen_random_uuid() || '@example.test', now()) RETURNING id",
           )
-        ).rows[0].id;
+        ).rows[0]!.id;
         const beeEmail = (
           await db.query("SELECT email FROM auth.users WHERE id = $1", [
             ids.bee,
           ])
         ).rows[0].email as string;
-        const attributed = await giftIntake(db, fx.A, {
-          actor: { user: ids.bee, email: beeEmail, confirmed: false },
-          contact: { email: ids.aliceEmail, first: "Pat", last: "Linked" },
-        });
-        ids.attributed = attributed.donationId;
-        await pay(db, attributed);
         const beeParty = await linkedParty(ids.bee, "Bee Giver");
         await membership(ids.bee, "donor");
         ids.beeDonor = (
@@ -305,10 +305,21 @@ describe.skipIf(!ready)(
         ids.relinked = relinked.donationId;
         await pay(db, relinked);
         await role(db, null);
-        await db.query(
-          "UPDATE public.donations SET donor_id = $2 WHERE id = $1",
+        const moved = await db.query(
+          `UPDATE public.donations d SET donor_id = $2
+             FROM public.donation_intake_contacts c
+            WHERE d.id = $1 AND c.donation_id = d.id AND c.tenant_id = d.tenant_id
+            RETURNING d.donor_id, c.actor_user_id, c.actor_email, c.actor_email_confirmed`,
           [ids.relinked, ids.donor],
         );
+        expect(moved.rows).toEqual([
+          {
+            donor_id: ids.donor,
+            actor_user_id: ids.bee,
+            actor_email: beeEmail,
+            actor_email_confirmed: true,
+          },
+        ]);
         ids.beeDeclined = (await declinedBy(beeActor)).donationId;
         const processing = await giftIntake(db, fx.A, { actor: beeActor });
         ids.beeProcessing = processing.donationId;
@@ -358,10 +369,10 @@ describe.skipIf(!ready)(
         );
 
         ids.carol = (
-          await db.query(
+          await db.query<{ id: string }>(
             "INSERT INTO auth.users (id, email, email_confirmed_at) VALUES (gen_random_uuid(), 'rest1-reads-carol-' || gen_random_uuid() || '@example.test', now()) RETURNING id",
           )
-        ).rows[0].id;
+        ).rows[0]!.id;
         const carolParty = await linkedParty(ids.carol, "Carol Many");
         await membership(ids.carol, "donor");
         ids.carolDonor = (
@@ -539,7 +550,7 @@ describe.skipIf(!ready)(
       });
     });
 
-    it("F2: a signed-in person sees their own donor's gifts and, of the gifts they made, only those with no donor yet: B's gift attributed to Alice by her email and B's gift moved to Alice by finance are Alice's and not B's; B's declined and processing gifts are B's alone", async () => {
+    it("F2: a signed-in person sees their own donor's gifts and, of the gifts they made, only those with no donor yet: Alice sees the guest gift attributed by her email and Bee's gift moved to her by finance, while Bee sees only their declined and processing gifts", async () => {
       const alice = await portal(fx.A.tenant, ids.login);
       const bee = await portal(fx.A.tenant, ids.bee);
       expect([alice.status, bee.status]).toEqual([200, 200]);
@@ -564,9 +575,9 @@ describe.skipIf(!ready)(
 
     it("F1: through the Data API no signed-in person reads which login made a gift or with which address: the attributed donor, the receiving missionary and a staff member each read the row, asking for those columns is refused, and every browser reader's select=* still gets its rows without them", async () => {
       for (const [who, rowId] of [
-        ["alice", ids.attributed],
+        ["alice", ids.relinked],
         ["missionary", ids.received],
-        ["staffer", ids.attributed],
+        ["staffer", ids.relinked],
       ] as const) {
         const client = asUser(who);
         const readable = await client

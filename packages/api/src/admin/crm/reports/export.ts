@@ -73,6 +73,7 @@ export const GET = withOperation(
           "Cache-Control": "private, no-store",
           "Content-Disposition": `attachment; filename="crm-${params.slice}-${exportedAt.slice(0, 10)}.csv"`,
           "Content-Type": "text/csv; charset=utf-8",
+          "X-Content-Type-Options": "nosniff",
           "X-Request-Id": requestId,
         },
       });

@@ -20,12 +20,11 @@ import {
   APP_BASE_PATHS,
   isServeUnderPathsEnabled,
 } from "@asym/database/document-reload";
+import { type NextRequest, NextResponse } from "next/server";
 
 import { MISSIONARY_ALLOWED_ROLES } from "./app/access";
 import { legacyRedirects } from "./lib/legacy-redirects";
 import { MISSIONARY_PUBLIC_ROUTES } from "./lib/route-policy";
-
-import type { NextRequest } from "next/server";
 
 const authProxy = createAuthMiddleware({
   // `/` is deliberately absent: it is the dashboard. `publicRoutes` is checked
@@ -49,7 +48,20 @@ const authProxy = createAuthMiddleware({
   tenantAddress: true,
 });
 
+function refuseServiceWorker(request: NextRequest): NextResponse | null {
+  if (!request.headers.has("service-worker")) return null;
+  return new NextResponse(null, {
+    status: 403,
+    headers: {
+      "cache-control": "no-store",
+      "x-content-type-options": "nosniff",
+    },
+  });
+}
+
 export async function proxy(request: NextRequest) {
+  const serviceWorkerRefusal = refuseServiceWorker(request);
+  if (serviceWorkerRefusal) return serviceWorkerRefusal;
   if (
     isOrganizationNameRequest(request, process.env) &&
     !(isServeUnderPathsEnabled() && carriesFrontStamp(request)) &&
@@ -99,13 +111,17 @@ export const config = {
     // the proxy would keep the scope headers the client sent (plan 5.1, 5.2;
     // council round 1: WP2a F5 and WP2b A3). Exactly these paths answer
     // without it (council round 2, AR7):
-    // - `/_next/*`: Next.js's own assets;
+    // - `/_next/*`: Next.js's own assets; `/api/monitoring`: the error tunnel;
     // - one file name at the root with a static extension: the app icon
     //   (`/icon.svg`), the manifest (`/manifest.webmanifest`), and the
     //   global not-found page for any other (`/favicon.ico`, `/x.json`): no
     //   page route has a dynamic segment at the root.
     // The workspace has no public folder. None of them renders a layout or
     // reads a header the proxy sets.
-    "/((?!_next/|[^/]+\\.(?:ico|svg|png|jpg|jpeg|gif|webp|webmanifest|json|txt|xml)$).*)",
+    "/((?!_next/|api/monitoring$|[^/]+\\.(?:ico|svg|png|jpg|jpeg|gif|webp|webmanifest|json|txt|xml)$).*)",
+    {
+      source: "/:path*",
+      has: [{ type: "header", key: "service-worker" }],
+    },
   ],
 };
