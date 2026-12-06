@@ -59,7 +59,10 @@ describe.skipIf(!ADMIN_URL)(
             remove: async (paths: string[]) => {
               const path = `${bucket}/${paths.join(",")}`;
               if ([...failing].some((id) => path.includes(id))) {
-                return { data: null, error: { message: "storage refused" } };
+                return {
+                  data: null,
+                  error: { message: "storage refused", status: 403 },
+                };
               }
               removed.push(path);
               return { data: [], error: null };
@@ -147,13 +150,23 @@ describe.skipIf(!ADMIN_URL)(
       expect(rows).toHaveLength(5);
 
       expect(result).toMatchObject({
+        artifacts: {
+          failed: 1,
+          failures: [
+            {
+              artifactId: failingA,
+              reason: "Storage did not remove the artifact's object.",
+            },
+          ],
+          remaining: true,
+        },
         records: { failed: 0, remaining: false },
         unowned: {
           auditEvents: expect.any(Number),
           runSummaries: expect.any(Number),
           referenced: expect.any(Number),
         },
-        failedSteps: [],
+        failedSteps: ["artifacts"],
       });
       expect(result.unowned!.auditEvents).toBeGreaterThanOrEqual(1);
       expect(result.unowned!.runSummaries).toBeGreaterThanOrEqual(1);

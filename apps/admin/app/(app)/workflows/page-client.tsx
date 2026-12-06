@@ -1,5 +1,6 @@
 "use client";
 
+import { workflowSummariesAnswerSchema } from "@asym/api/admin/workflows/summaries-answers";
 import {
   useRoutePathname as usePathname,
   useTenantRouter as useRouter,
@@ -21,21 +22,22 @@ import { AlertTriangle, CircleAlert, RotateCw } from "lucide-react";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
+import type { WorkflowSummariesAnswer } from "@asym/api/admin/workflows/summaries-answers";
+
 import {
   parseWorkflowStatusFilter,
   summarizeWorkflowRuns,
   WorkflowSummariesTable,
   type WorkflowStatusFilter,
-  type WorkflowSummaryRow,
 } from "@/features/mission-control/components/WorkflowSummariesTable";
+import { readRoute } from "@/features/mission-control/route-answer";
 
-interface SummariesResponse {
-  summaries: WorkflowSummaryRow[];
-  counts: { urgent: number; visible: number };
-}
+const WORKFLOW_RUNS_UNAVAILABLE =
+  "Workflow summaries are not available right now.";
+const WORKFLOW_RUNS_UNREAD = "The workflow runs couldn’t be read.";
 
 export default function WorkflowsPageClient() {
-  const [data, setData] = useState<SummariesResponse | null>(null);
+  const [data, setData] = useState<WorkflowSummariesAnswer | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const contentRef = useRef<HTMLDivElement>(null);
@@ -57,17 +59,22 @@ export default function WorkflowsPageClient() {
   useEffect(() => {
     let cancelled = false;
 
-    ownApiFetch("/api/admin/workflows/summaries")
-      .then(async (response) => {
-        if (!response.ok) throw new Error("summaries_unavailable");
-        return (await response.json()) as SummariesResponse;
-      })
+    readRoute(
+      () => ownApiFetch("/api/admin/workflows/summaries"),
+      workflowSummariesAnswerSchema,
+      { refused: WORKFLOW_RUNS_UNAVAILABLE, unread: WORKFLOW_RUNS_UNREAD },
+      () => null,
+    )
       .then((payload) => {
         if (!cancelled) setData(payload);
       })
-      .catch(() => {
+      .catch((caught: unknown) => {
         if (!cancelled) {
-          setError("Workflow summaries are not available right now.");
+          setError(
+            caught instanceof Error
+              ? caught.message
+              : WORKFLOW_RUNS_UNAVAILABLE,
+          );
         }
       });
 
@@ -196,6 +203,14 @@ export default function WorkflowsPageClient() {
                 detail="Did not finish"
                 tone={counts.failedOrStopped > 0 ? "critical" : "default"}
               />
+              {counts.stateNotKnown > 0 ? (
+                <MetricCard
+                  label="State not known"
+                  value={counts.stateNotKnown}
+                  detail="In a state this page doesn’t know"
+                  tone="attention"
+                />
+              ) : null}
             </MetricGrid>
             <WorkflowSummariesTable
               summaries={data.summaries}

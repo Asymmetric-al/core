@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 
 import { ApiHttpError } from "../shared/api-http-error";
 
-type StaffRefusal = "SESSION_EXPIRED" | "FRESH_PROOF_REQUIRED";
+import type { StaffRefusal } from "./staff-refusal-codes";
 
 export function isStaffRefusal(code: unknown): code is StaffRefusal {
   return code === "SESSION_EXPIRED" || code === "FRESH_PROOF_REQUIRED";

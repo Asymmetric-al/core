@@ -35,7 +35,12 @@ export function UnconfirmedWriteAlert({
         <p>{write.message}</p>
         {readFailed ? <p>{READ_FAILED_TOO}</p> : null}
         {readFailed && onReadAgain ? (
-          <Button variant="outline" size="sm" onClick={onReadAgain}>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={onReadAgain}
+          >
             Read again
           </Button>
         ) : null}

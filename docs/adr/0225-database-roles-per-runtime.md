@@ -41,6 +41,12 @@ rows share (plan section 11.1).
    has a connection limit. Payload's migrations run as `cms_owner`, from the
    release job only, with no right outside `cms`. Core migrations run as
    `postgres`, from the release job only.
+
+   **Note, 2026-12-06 (AL-2671 N6 part 3a):** the browser database client was
+   removed, which supersedes "Browser collections" in this decision's first
+   sentence: browser collections read through their own app's API, whose
+   server handlers act on the caller's token.
+
 3. **No application runtime holds `postgres` or the migration connection
    string.** `PAYLOAD_DATABASE_URI` becomes mandatory and the fallback to
    `SUPABASE_DB_URL` is deleted.

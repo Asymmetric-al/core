@@ -2,115 +2,51 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 
 import { expectedPointingRecords } from "./host-validator";
+import {
+  domainAttemptRecordSchema,
+  domainEnvironmentSchema,
+  domainRecordSchema,
+  operatorSiteSummarySchema,
+  uuidSchema,
+  type DecoratedDomainView,
+  type DomainRecord,
+  type OmittedRowsCount,
+} from "./records";
 import { isWebsiteName } from "./website-name";
 
-export const DOMAIN_SURFACES = [
-  "website",
-  "donor_account",
-  "staff",
-  "missionary",
-] as const;
+export {
+  DOMAIN_ENVIRONMENTS,
+  DOMAIN_EXPECTED_PROJECTS,
+  DOMAIN_SURFACES,
+  domainAttemptRecordSchema,
+  domainEnvironmentSchema,
+  domainExpectedProjectSchema,
+  domainRecordSchema,
+  domainSurfaceSchema,
+  omittedRowsSchema,
+  operatorSiteSummarySchema,
+  refusalsCheckSchema,
+  uuidSchema,
+  type DecoratedDomainView,
+  type DomainAttemptRecord,
+  type DomainExpectedProject,
+  type DomainPointingRecord,
+  type DomainRecord,
+  type DomainSurface,
+  type OmittedRowsCount,
+  type RefusalsCheck,
+} from "./records";
 
-export type DomainSurface = (typeof DOMAIN_SURFACES)[number];
-
-export const DOMAIN_ENVIRONMENTS = ["production", "preview"] as const;
-export const DOMAIN_EXPECTED_PROJECTS = [
-  "donor",
-  "admin",
-  "missionary",
-] as const;
-export type DomainExpectedProject = (typeof DOMAIN_EXPECTED_PROJECTS)[number];
-export const domainSurfaceSchema = z.enum(DOMAIN_SURFACES);
 export const WEBSITE_SURFACES = ["website"] as const;
 export const websiteSurfacesSchema = z.tuple([z.literal("website")]);
 
 export { isWebsiteName };
-export const domainEnvironmentSchema = z.enum(DOMAIN_ENVIRONMENTS);
-export const domainExpectedProjectSchema = z.enum(DOMAIN_EXPECTED_PROJECTS);
-export const uuidSchema = z.guid();
-
-export const omittedRowsSchema = z.object({
-  domains: z.number().int().nonnegative(),
-  attempts: z.number().int().nonnegative(),
-});
-
-export type OmittedRowsCount = z.infer<typeof omittedRowsSchema>;
-
-export const refusalsCheckSchema = z
-  .object({
-    result: z.enum(["passed", "failed"]),
-    observed_at: z.string(),
-  })
-  .nullable()
-  .optional()
-  .default(null);
-
-export type RefusalsCheck = z.infer<typeof refusalsCheckSchema>;
-
-export const domainRecordSchema = z.object({
-  host: z.string(),
-  generation: z.coerce.number().int().positive(),
-  site_id: uuidSchema.nullable(),
-  surfaces: z.array(domainSurfaceSchema),
-  expected_project: domainExpectedProjectSchema,
-  state: z.enum(["claimed", "ready", "active"]),
-  is_home: z.boolean(),
-  control_proved_at: z.string(),
-  attached_at: z.string().nullable(),
-  attached_by: uuidSchema.nullable().optional().default(null),
-  routing_proved_at: z.string().nullable(),
-  https_proved_at: z.string().nullable(),
-  sign_in_ready_at: z.string().nullable(),
-  refusals_check: refusalsCheckSchema,
-  activation_proved_at: z.string().nullable(),
-  claim_attempt_id: uuidSchema.nullable().optional(),
-  claim_challenge_record_name: z.string().nullable().optional().default(null),
-  claim_challenge_sha256: z
-    .string()
-    .regex(/^[0-9a-f]{64}$/)
-    .nullable()
-    .optional()
-    .default(null),
-});
-
-export type DomainRecord = z.infer<typeof domainRecordSchema>;
-
-export const domainAttemptRecordSchema = z.object({
-  id: uuidSchema,
-  environment: domainEnvironmentSchema.optional().default("production"),
-  host: z.string(),
-  site_id: uuidSchema.nullable().optional().default(null),
-  surfaces: z.array(domainSurfaceSchema).optional().default([]),
-  expected_project: domainExpectedProjectSchema.optional(),
-  challenge_record_name: z.string(),
-  challenge_token: z.string().nullable(),
-  attempt_status: z.enum([
-    "pending",
-    "claimed",
-    "cancelled",
-    "superseded",
-    "expired",
-  ]),
-  last_checked_at: z.string().nullable().optional().default(null),
-  expires_at: z.string(),
-  created_at: z.string(),
-});
-
-export type DomainAttemptRecord = z.infer<typeof domainAttemptRecordSchema>;
 
 export const tenantDomainOnboardingRpcSchema = z.object({
   onboarding_enabled: z.boolean().optional().default(false),
   home_primary_domain: z.string().nullable(),
   domains: z.array(domainRecordSchema),
   attempts: z.array(domainAttemptRecordSchema),
-});
-
-export const operatorSiteSummarySchema = z.object({
-  id: uuidSchema,
-  name: z.string(),
-  is_default: z.boolean(),
-  status: z.enum(["active", "inactive"]),
-  primary_domain: z.string().nullable(),
 });
 
 export const operatorDomainOnboardingRpcSchema = z.object({
@@ -271,23 +207,6 @@ export const operatorCheckBodySchema = z.object({
   attemptId: uuidSchema.optional(),
   generation: z.coerce.number().int().positive().optional(),
 });
-
-export interface DomainPointingRecord {
-  type: "A" | "CNAME";
-  name: string;
-  value: string;
-}
-
-export type DecoratedDomainView = Omit<
-  DomainRecord,
-  "claim_challenge_record_name" | "claim_challenge_sha256"
-> & {
-  pointing: {
-    visible: boolean;
-    records: DomainPointingRecord[];
-  };
-  reviewUrl: string | null;
-};
 
 export function decorateDomainView(domain: DomainRecord): DecoratedDomainView {
   const {

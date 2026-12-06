@@ -15,6 +15,7 @@ import { type NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 
 import { decryptResendApiKey } from "./crypto";
+import { type ResendTestSendAnswer } from "./resend-answers";
 import {
   isTenantEmailSettingsStorageUnavailable,
   readTenantEmailSettings,
@@ -146,7 +147,7 @@ async function sendTemplateTestEmail(input: {
         success: false,
         error: validation.error ?? "Failed to validate Resend API key",
         code: validation.errorCode,
-      },
+      } satisfies ResendTestSendAnswer,
       { status: statusFromErrorCode(validation.errorCode) },
     );
   }
@@ -160,7 +161,7 @@ async function sendTemplateTestEmail(input: {
         success: false,
         error: blockingWarning.message,
         code: toTestSendBlockingErrorCode(blockingWarning),
-      },
+      } satisfies ResendTestSendAnswer,
       { status: 422 },
     );
   }

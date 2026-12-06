@@ -102,8 +102,10 @@ function resolveAppAlias(from: string, specifier: string): string | null {
 }
 
 const workspacePackages = new Map(
-  readdirSync(PACKAGES)
-    .map((entry) => join(PACKAGES, entry))
+  [PACKAGES, join(ROOT, "tooling")]
+    .flatMap((parent) =>
+      readdirSync(parent).map((entry) => join(parent, entry)),
+    )
     .filter((directory) => existsSync(join(directory, "package.json")))
     .map((directory) => {
       const manifest = JSON.parse(
@@ -125,10 +127,28 @@ function exportTarget(value: unknown): string | null {
   return null;
 }
 
+const VENDORED_IN_SCOPE = new Set(["@asym/pdf-template-schema"]);
+
+function packageOf(specifier: string) {
+  const [scope, name] = specifier.split("/");
+  return `${scope}/${name}`;
+}
+
+function workspaceOf(specifier: string) {
+  return workspacePackages.get(packageOf(specifier));
+}
+
+function leafPackage(specifier: string) {
+  return (
+    !specifier.startsWith("@asym/") ||
+    VENDORED_IN_SCOPE.has(packageOf(specifier))
+  );
+}
+
 function resolveWorkspace(specifier: string): string | null {
-  const [scope, name, ...rest] = specifier.split("/");
-  const workspace = workspacePackages.get(`${scope}/${name}`);
+  const workspace = workspaceOf(specifier);
   if (!workspace) return null;
+  const rest = specifier.split("/").slice(2);
   const subpath = rest.length ? `./${rest.join("/")}` : ".";
   const exact = exportTarget(workspace.exports[subpath]);
   if (exact) return join(workspace.directory, exact);
@@ -176,9 +196,11 @@ function step(from: string, specifier: string): Step {
     ? resolve(dirname(from), specifier)
     : specifier.startsWith("@/")
       ? resolveAppAlias(from, specifier)
-      : specifier.startsWith("@asym/")
+      : workspaceOf(specifier)
         ? resolveWorkspace(specifier)
-        : undefined;
+        : leafPackage(specifier)
+          ? undefined
+          : null;
   if (target === undefined && specifier !== NOT_A_LITERAL) {
     return { kind: "leaf" };
   }
@@ -266,6 +288,33 @@ describe("the import guard follows every way a module is loaded at run time", ()
     expect(step(ROUTE_ANSWER, NOT_A_LITERAL)).toEqual({ kind: "unresolved" });
   });
 
+  it("follows a workspace package to its file", () => {
+    expect(step(ROUTE_ANSWER, "@asym/api/email/resend-answers")).toEqual({
+      kind: "file",
+      path: join(PACKAGES, "api/src/email/resend-answers.ts"),
+    });
+  });
+
+  it.each([
+    ["an installed package outside the workspace's scope", "zod"],
+    [
+      "the vendored package of the workspace's scope it names",
+      "@asym/pdf-template-schema",
+    ],
+  ])("leaves %s", (_, specifier) => {
+    expect(step(ROUTE_ANSWER, specifier)).toEqual({ kind: "leaf" });
+  });
+
+  it.each([
+    ["a misspelt workspace package", "@asym/apl/email/resend-answers"],
+    [
+      "a package of the workspace's scope that it neither finds nor names",
+      "@asym/pdf-renderer",
+    ],
+  ])("reports %s as unresolved, never as a leaf", (_, specifier) => {
+    expect(step(ROUTE_ANSWER, specifier)).toEqual({ kind: "unresolved" });
+  });
+
   it("follows the app's own @/ alias to its file", () => {
     expect(
       step(
@@ -296,6 +345,13 @@ describe("the answer modules the apps import, by package, by the app's @/ alias 
     );
     expect(answers).toContain("packages/api/src/email/resend-answers.ts");
     expect(answers).toContain(relative(ROOT, ROUTE_ANSWER));
+    expect(answers).toContain("packages/api/src/pdf-templates/answers.ts");
+    expect(answers).toContain(
+      "packages/api/src/admin/contributions/answers.ts",
+    );
+    expect(answers).toContain(
+      "packages/api/src/admin/contribution-operations/answers.ts",
+    );
   });
 
   it.each(answers)(
