@@ -20,7 +20,7 @@ SET LOCAL statement_timeout = '30s';
 -- Take the ledger lock before the inbox lock, as a live handoff does.
 LOCK TABLE public.workflow_dispatch_requests IN SHARE ROW EXCLUSIVE MODE;
 ALTER TABLE public.email_inbound_messages ADD COLUMN initial_dispatch_request_id uuid
-  REFERENCES public.workflow_dispatch_requests(id) ON DELETE SET NULL;
+  REFERENCES public.workflow_dispatch_requests(id) ON DELETE NO ACTION DEFERRABLE INITIALLY DEFERRED;
 
 CREATE FUNCTION private.link_inbound_dispatch_request()
 RETURNS trigger LANGUAGE plpgsql SECURITY INVOKER SET search_path = '' AS $$
@@ -39,6 +39,8 @@ CREATE TRIGGER workflow_inbound_dispatch_link AFTER INSERT ON public.workflow_di
     AND (pg_catalog.starts_with(NEW.idempotency_key, 'inbound-email/') OR NEW.idempotency_key = 'inbound-email-row/' || NEW.subject_id))
   EXECUTE FUNCTION private.link_inbound_dispatch_request();
 
+-- Check historical links during the backfill, before building the indexes.
+SET CONSTRAINTS public.email_inbound_messages_initial_dispatch_request_id_fkey IMMEDIATE;
 UPDATE public.email_inbound_messages AS m SET initial_dispatch_request_id = r.id
   FROM public.workflow_dispatch_requests AS r
  WHERE r.tenant_id = m.tenant_id AND r.idempotency_key IN ('inbound-email/' || m.resend_email_id, 'inbound-email-row/' || m.id::text)
