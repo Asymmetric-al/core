@@ -6,7 +6,10 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import GlobalNotFound from "../../../../apps/donor/app/global-not-found";
 import PublicPageNotFound from "../../../../apps/donor/app/(public)/(solid)/not-found";
-import { Footer } from "../../../../packages/ui/components/public/footer";
+import {
+  Footer,
+  FooterBrand,
+} from "../../../../packages/ui/components/public/footer";
 
 afterEach(cleanup);
 
@@ -31,6 +34,21 @@ describe("public footer", () => {
       "/cookies",
       "/help/about",
     ]);
+  });
+
+  it("names only the Site it is given, by its name and initials, with no year and no other name", () => {
+    render(<Footer brand={<FooterBrand name="Harbor Light Mission" />} />);
+    const footer = screen.getByRole("contentinfo");
+    expect(footer.textContent).toContain("Harbor Light Mission");
+    expect(footer.textContent).toContain("HL");
+    expect(footer.textContent).not.toMatch(/give ?hope|©|\b20\d\d\b/i);
+  });
+
+  it("names nobody when it is given no brand", () => {
+    render(<Footer />);
+    expect(screen.getByRole("contentinfo").textContent).not.toMatch(
+      /give ?hope|©|\b20\d\d\b/i,
+    );
   });
 });
 
