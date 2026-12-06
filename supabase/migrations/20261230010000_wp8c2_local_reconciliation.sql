@@ -1,18 +1,22 @@
 -- Local giving reconciliation uses the staff session and reads one page of payment
 -- evidence. The previous build keeps using its old reconciliation route until deploy.
--- CREATE INDEX takes SHARE on donations for its scan and build, blocking writers
+-- The two index builds take SHARE on donations and payment_event_cases, blocking writers
 -- until commit. The other DDL locks only new routines/catalogs. Calls lock the tenant and the
 -- selected membership FOR SHARE. No money, case, or run rows are written.
 -- Recovery probe: SELECT to_regprocedure('public.run_local_giving_reconciliation(uuid)') IS NOT NULL;
 -- Down, after rolling back the application: in one transaction with a 5s lock
 -- timeout, DROP FUNCTION public.run_local_giving_reconciliation(uuid), then
 -- DROP FUNCTION tenant_guard.run_local_giving_reconciliation(uuid,uuid), then
--- DROP INDEX public.donations_local_reconciliation_page_idx.
+-- DROP INDEX public.donations_local_reconciliation_page_idx, public.payment_event_cases_paid_intake_idx.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
 CREATE INDEX donations_local_reconciliation_page_idx ON public.donations (tenant_id, id)
   WHERE intake_format = 'line_based';
+
+CREATE INDEX payment_event_cases_paid_intake_idx
+  ON public.payment_event_cases (tenant_id, donation_id, payment_object_id)
+  WHERE kind IN ('paid_after_abandon','paid_while_parked');
 
 GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
 SET LOCAL ROLE tenant_guard;
@@ -69,12 +73,21 @@ BEGIN
       LEFT JOIN public.posted_gifts AS g
         ON g.tenant_id = p.tenant_id AND g.donation_id = p.id
      WHERE p.tenant_id = v_ctx.tenant_id AND p.id = ANY(v_keys[1:50])
-       AND p.status <> 'abandoned' AND EXISTS (
+       AND (EXISTS (
          SELECT 1 FROM public.payment_observations AS o
           WHERE o.tenant_id = p.tenant_id AND o.donation_id = p.id AND o.effect_kind = 'succeeded'
             AND o.provider_account_ref = p.provider_account_ref AND o.livemode = p.livemode
             AND o.payment_object_id = p.stripe_payment_intent_id
-       )
+       ) OR EXISTS (
+         -- These matched successes leave a case before the applier writes an observation.
+         SELECT 1 FROM public.payment_event_cases AS c
+         JOIN public.stripe_connect_events AS e ON e.tenant_id = c.tenant_id AND e.id = c.event_id
+          WHERE c.tenant_id = p.tenant_id AND c.donation_id = p.id
+            AND c.kind IN ('paid_after_abandon','paid_while_parked')
+            AND c.payment_object_id = p.stripe_payment_intent_id
+            AND e.provider_account_id = p.provider_account_ref AND e.livemode = p.livemode
+            AND e.event_type = 'payment_intent.succeeded'
+       ))
   ) AS paid;
   RETURN v_result;
 END;
