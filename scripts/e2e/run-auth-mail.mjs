@@ -104,6 +104,20 @@ export function authMailDeliveryEnv(env = process.env) {
   };
 }
 
+export function authMailCmsEnv(env) {
+  const ports = authMailPorts(env);
+  return {
+    DATABASE_URL: env.E2E_AUTH_MAIL_DB_URL,
+    PAYLOAD_DATABASE_URI: env.E2E_AUTH_MAIL_DB_URL,
+    PAYLOAD_SECRET: randomBytes(32).toString("hex"),
+    PAYLOAD_DISABLE_SCHEMA_PUSH: "1",
+    CMS_BASE_URL: `http://localhost:${ports.admin}`,
+    PLAYWRIGHT_ADMIN_BASE_URL: `http://localhost:${ports.admin}`,
+    PLAYWRIGHT_BASE_URL: `http://localhost:${ports.donor}`,
+    PLAYWRIGHT_MISSIONARY_BASE_URL: `http://localhost:${ports.missionary}`,
+  };
+}
+
 function main(args) {
   const status = spawnSync(
     process.execPath,
@@ -127,17 +141,7 @@ function main(args) {
 
   const env = { ...process.env, ...suiteEnv, ...authMailDeliveryEnv() };
   if (env.CMS_LOCAL_STRICT === "1") {
-    const ports = authMailPorts(env);
-    Object.assign(env, {
-      DATABASE_URL: suiteEnv.E2E_AUTH_MAIL_DB_URL,
-      PAYLOAD_DATABASE_URI: suiteEnv.E2E_AUTH_MAIL_DB_URL,
-      PAYLOAD_SECRET: randomBytes(32).toString("hex"),
-      PAYLOAD_DISABLE_SCHEMA_PUSH: "1",
-      CMS_BASE_URL: `http://localhost:${ports.admin}`,
-      PLAYWRIGHT_ADMIN_BASE_URL: `http://localhost:${ports.admin}`,
-      PLAYWRIGHT_BASE_URL: `http://localhost:${ports.donor}`,
-      PLAYWRIGHT_MISSIONARY_BASE_URL: `http://localhost:${ports.missionary}`,
-    });
+    Object.assign(env, authMailCmsEnv(env));
     for (const script of ["cms:migrate", "cms:fixtures"]) {
       const setup = spawnSync("bun", ["run", script], {
         cwd: repoRoot,
