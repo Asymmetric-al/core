@@ -925,19 +925,31 @@ describe.skipIf(!ADMIN_URL)(
           expect(await launchState(A)).toEqual(before);
         }));
 
-      it("text longer than the server's limit in UTF-16 code units, and a runbook path carrying a compact token, are refused (22023), writing nothing", () =>
+      it("text and runbook paths are bounded in code points as the server schema counts them, and a runbook path carrying a compact token is refused (22023), writing nothing", () =>
         inTx(db, async () => {
           const { A, adminA } = await world();
           const target = await readyGovernance();
+          const wide = (count: number) => "\u{1F600}".repeat(count);
+          const atLimit = document(target);
+          atLimit.composition[0]!.evidence.summary = wide(500);
+          atLimit.runbooks[0]!.owner = wide(500);
+          atLimit.runbooks[1]!.path = wide(300);
+          expect(
+            eveLaunchManifestDocumentSchema.safeParse(atLimit).success,
+          ).toBe(true);
+          const stored = answer(
+            await createManifest(adminA, target, { doc: atLimit }),
+          );
+          expect(
+            eveLaunchManifestDocumentSchema.safeParse(stored.document).success,
+          ).toBe(true);
           const before = await launchState(A);
           const wideSummary = document(target);
-          wideSummary.composition[0]!.evidence.summary = "\u{1F600}".repeat(
-            251,
-          );
+          wideSummary.composition[0]!.evidence.summary = wide(501);
           const wideOwner = document(target);
-          wideOwner.runbooks[0]!.owner = "\u{1F600}".repeat(251);
+          wideOwner.runbooks[0]!.owner = wide(501);
           const widePath = document(target);
-          widePath.runbooks[0]!.path = "\u{1F600}".repeat(151);
+          widePath.runbooks[0]!.path = wide(301);
           const tokenPath = document(target);
           tokenPath.runbooks[0]!.path = `${tokenPath.runbooks[0]!.path}?t=${compactToken()}`;
           for (const doc of [wideSummary, wideOwner, widePath, tokenPath]) {
