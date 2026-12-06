@@ -9,6 +9,7 @@
 -- normalize_site_page_path from 20261213020000, and restore extract_core_links_from_body
 -- and withdraw_site_releases_for_parties from 20261204010000. Withdrawn heads
 -- stay withdrawn. Editors may rename and publish their documents again.
+-- private.site_release_reference_workers(UUID, UUID) remains available for rollback.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
@@ -206,6 +207,37 @@ BEGIN
      );
 END;
 $$;
+
+-- Capture individual links before changing either parser. A body can contain
+-- both a real home link and an encoded index spelling that never becomes home.
+LOCK TABLE public.site_release_heads IN ACCESS EXCLUSIVE MODE;
+CREATE TEMP TABLE rescreen_index_candidates ON COMMIT DROP AS
+WITH unsafe_homes AS MATERIALIZED (
+  SELECT home.tenant_id, home.site_id, home.locale, reach.value AS reach
+    FROM public.site_release_heads AS home
+    JOIN public.site_releases AS r ON r.tenant_id = home.tenant_id AND r.id = home.release_id
+    LEFT JOIN public.funds AS f ON f.tenant_id = r.tenant_id AND f.id = r.fund_id
+                               AND f.system_purpose IS NULL
+   CROSS JOIN (VALUES ('listed'), ('link_only')) AS reach(value)
+   WHERE home.doc_kind = 'page' AND home.status = 'live' AND home.path = '/'
+     AND (r.fund_id IS NOT NULL OR r.ministry_assignment_id IS NOT NULL)
+     -- Publication checks the fund's existence and its worker. Public giving
+     -- visibility is a separate admission rule, so pass only the worker here.
+     AND ((r.fund_id IS NOT NULL AND f.id IS NULL) OR NOT private.site_release_servable(
+       home.tenant_id, ARRAY[COALESCE(r.ministry_assignment_id, f.missionary_id)],
+       '{}'::uuid[], reach.value))
+)
+SELECT DISTINCT h.tenant_id, h.id AS head_id, h.release_id, link.value AS href
+  FROM unsafe_homes AS home
+  JOIN public.site_release_heads AS h USING (tenant_id, site_id, locale)
+  JOIN public.site_releases AS r ON r.tenant_id = h.tenant_id AND r.id = h.release_id
+ CROSS JOIN LATERAL pg_catalog.jsonb_path_query(r.body,
+   'strict $.** ? (@.type() == "object").keyvalue() ? (@.key == "primaryCtaHref" || @.key == "buttonHref" || @.key == "href" || @.key == "url").value') AS link(value)
+ CROSS JOIN LATERAL private.extract_core_links_from_body(h.tenant_id,
+   pg_catalog.jsonb_build_object('href', link.value)) AS old
+ WHERE h.status = 'live' AND home.reach = CASE WHEN h.doc_kind = 'navigation' THEN 'listed' ELSE r.reach END
+   AND (h.doc_kind <> 'page' OR h.path <> '/')
+   AND '/index' = ANY(old.page_paths);
 
 CREATE OR REPLACE FUNCTION private.normalize_site_page_path(p_slug TEXT)
 RETURNS TEXT
@@ -574,7 +606,20 @@ END;
 $$;
 
 
-LOCK TABLE public.site_release_heads IN ACCESS EXCLUSIVE MODE;
+
+-- Only links whose own target changed from the old index to home qualify.
+UPDATE public.site_release_heads AS h
+   SET status = 'withdrawn', release_id = NULL, path = NULL,
+       withdrawal_cause = 'worker_restriction', head_revision = h.head_revision + 1,
+       updated_at = pg_catalog.now()
+ WHERE h.status = 'live' AND EXISTS (
+   SELECT 1 FROM pg_temp.rescreen_index_candidates AS c
+    CROSS JOIN LATERAL private.extract_core_links_from_body(c.tenant_id,
+      pg_catalog.jsonb_build_object('href', c.href)) AS current_link
+    WHERE c.tenant_id = h.tenant_id AND c.head_id = h.id AND c.release_id = h.release_id
+      AND '/' = ANY(current_link.page_paths)
+ );
+
 DO $reserve_index$
 DECLARE
   v_withdrawn BIGINT;
