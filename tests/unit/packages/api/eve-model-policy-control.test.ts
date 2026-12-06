@@ -106,7 +106,7 @@ describe("Eve model-policy control", () => {
   it.each([
     ["activate", "activate_eve_model_policy"],
     ["rollback", "rollback_eve_model_policy"],
-    ["override_budget", "create_eve_model_budget_override"],
+    ["override_budget", "apply_eve_model_budget_override"],
   ] as const)(
     "records the verified operator on %s",
     async (action, rpcName) => {
@@ -130,6 +130,7 @@ describe("Eve model-policy control", () => {
       else
         await control.createEveModelBudgetOverride({
           ...input,
+          overrideId: "00000000-0000-4000-8000-000000000010",
           scopeType: "role",
           scopeId: "agent",
           expiresAt: "2026-11-21T00:00:00Z",
@@ -148,6 +149,71 @@ describe("Eve model-policy control", () => {
       );
     },
   );
+  describe("an emergency allowance is applied once per identity (R1)", () => {
+    const overrideId = "00000000-0000-4000-8000-000000000010";
+    const allowance = {
+      auth,
+      overrideId,
+      policyId: "00000000-0000-4000-8000-000000000004",
+      scopeType: "role" as const,
+      scopeId: "agent",
+      expiresAt: "2026-12-06T13:00:00.000Z",
+      reason: "incident",
+      additionalRequests: 10,
+      additionalInputTokens: 0,
+      additionalOutputTokens: 0,
+      additionalUsdMicros: 1_000_000,
+    };
+
+    it("sends the press's identity to the function that applies it once, and answers that identity", async () => {
+      const rpc = vi.fn().mockResolvedValue({ data: overrideId, error: null });
+      const { createEveModelBudgetOverride } =
+        await import("../../../../packages/api/src/eve/model-policy/control");
+
+      await expect(
+        createEveModelBudgetOverride({
+          ...allowance,
+          supabaseAdmin: { rpc } as unknown as AdminSupabaseClient,
+        }),
+      ).resolves.toBe(overrideId);
+      expect(rpc).toHaveBeenCalledTimes(1);
+      expect(rpc).toHaveBeenCalledWith(
+        "apply_eve_model_budget_override",
+        expect.objectContaining({
+          p_override_id: overrideId,
+          p_policy_id: allowance.policyId,
+          p_scope_type: "role",
+          p_scope_id: "agent",
+          p_additional_requests: 10,
+          p_additional_usd_micros: 1_000_000,
+          p_expires_at: allowance.expiresAt,
+          p_actor_profile_id: auth.profileId,
+          p_tenant_id: auth.tenantId,
+        }),
+      );
+    });
+
+    it("refuses with a conflict when the identity was already used for other contents, by another person or in another organization", async () => {
+      const rpc = vi.fn().mockResolvedValue({
+        data: null,
+        error: { message: "eve_model_budget_override_identity_reused" },
+      });
+      const { createEveModelBudgetOverride } =
+        await import("../../../../packages/api/src/eve/model-policy/control");
+
+      await expect(
+        createEveModelBudgetOverride({
+          ...allowance,
+          supabaseAdmin: { rpc } as unknown as AdminSupabaseClient,
+        }),
+      ).rejects.toMatchObject({
+        status: 409,
+        message:
+          "This allowance was already asked for with other contents. Nothing new was applied: start a new allowance instead.",
+      });
+    });
+  });
+
   it("fails closed when activation has not passed evaluation", async () => {
     const rpc = vi.fn().mockResolvedValue({
       data: null,

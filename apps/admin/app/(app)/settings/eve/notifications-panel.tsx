@@ -1,7 +1,7 @@
 "use client";
 
+import { eveNotificationsAnswerSchema } from "@asym/api/eve/notifications/answer";
 import { ownApiFetch } from "@asym/database/own-api";
-import { readJsonBody } from "@asym/lib/http/fetch-result";
 import { Alert, AlertDescription } from "@asym/ui/components/shadcn/alert";
 import { Badge } from "@asym/ui/components/shadcn/badge";
 import { Button } from "@asym/ui/components/shadcn/button";
@@ -18,77 +18,82 @@ import { BellRing } from "lucide-react";
 
 import { EveSectionEmpty, formatStatusLabel } from "./section-states";
 
-import type {
-  EveNotificationAdminView,
-  EveNotificationChannel,
-} from "@asym/api/eve/notifications";
+import type { EveNotificationChannel } from "@asym/api/eve/notifications";
+import type { EveNotificationsAnswer } from "@asym/api/eve/notifications/answer";
 
-interface NotificationResponse extends EveNotificationAdminView {
-  requestId: string;
-}
+import {
+  readRoute,
+  unreadAnswer,
+  writeRoute,
+} from "@/features/mission-control/route-answer";
+import {
+  NOT_CONFIRMED,
+  UnconfirmedWriteAlert,
+} from "@/features/mission-control/unconfirmed-write-alert";
+import { useRereadAfterUnknown } from "@/features/mission-control/use-reread-after-unknown";
+
+type NotificationResponse = EveNotificationsAnswer;
 
 const QUERY_KEY = ["admin", "eve", "notifications"] as const;
+const NOTIFICATIONS_PATH = "/api/admin/eve/notifications";
 
-async function loadNotifications(
-  fetcher = ownApiFetch,
-): Promise<NotificationResponse> {
-  const response = await fetcher("/api/admin/eve/notifications", {
-    credentials: "same-origin",
-    headers: { accept: "application/json" },
-  });
-  if (!response.ok) throw new Error("Could not load Eve notifications.");
-  return (await response.json()) as NotificationResponse;
+function loadNotifications(): Promise<NotificationResponse> {
+  return readRoute(
+    () =>
+      ownApiFetch(NOTIFICATIONS_PATH, {
+        credentials: "same-origin",
+        headers: { accept: "application/json" },
+      }),
+    eveNotificationsAnswerSchema,
+    {
+      refused: "Could not load Eve notifications.",
+      unread: unreadAnswer("Eve notifications"),
+    },
+  );
 }
 
-async function updateChannel(input: {
+function patchNotifications(
+  body: Record<string, unknown>,
+): Promise<NotificationResponse> {
+  return writeRoute(
+    () =>
+      ownApiFetch(NOTIFICATIONS_PATH, {
+        method: "PATCH",
+        credentials: "same-origin",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      }),
+    eveNotificationsAnswerSchema,
+    { refused: "Update failed." },
+  );
+}
+
+function updateChannel(input: {
   channel: EveNotificationChannel;
   enabled?: boolean;
   paused?: boolean;
 }): Promise<NotificationResponse> {
-  const response = await ownApiFetch("/api/admin/eve/notifications", {
-    method: "PATCH",
-    credentials: "same-origin",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ kind: "channel", ...input }),
-  });
-  const { ok, body } = await readJsonBody<
-    NotificationResponse | { error?: string }
-  >(response);
-  if (!ok) {
-    throw new Error(body && "error" in body ? body.error : "Update failed.");
-  }
-  return body as NotificationResponse;
+  return patchNotifications({ kind: "channel", ...input });
 }
 
-async function updateRecipient(input: {
+function updateRecipient(input: {
   profileId: string;
   enabled: boolean;
   optedOut: boolean;
 }): Promise<NotificationResponse> {
-  const response = await ownApiFetch("/api/admin/eve/notifications", {
-    method: "PATCH",
-    credentials: "same-origin",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ kind: "recipient", ...input }),
-  });
-  const { ok, body } = await readJsonBody<
-    NotificationResponse | { error?: string }
-  >(response);
-  if (!ok) {
-    throw new Error(body && "error" in body ? body.error : "Update failed.");
-  }
-  return body as NotificationResponse;
+  return patchNotifications({ kind: "recipient", ...input });
 }
 
 export function EveNotificationsPanel() {
   const queryClient = useQueryClient();
   const query = useQuery({
     queryKey: QUERY_KEY,
-    queryFn: () => loadNotifications(),
+    queryFn: loadNotifications,
     staleTime: 15_000,
     refetchInterval: 30_000,
     retry: false,
   });
+  const reread = useRereadAfterUnknown(QUERY_KEY, query);
   const mutation = useMutation({
     mutationFn: (
       input:
@@ -99,7 +104,16 @@ export function EveNotificationsPanel() {
     onSuccess(data) {
       queryClient.setQueryData(QUERY_KEY, data);
     },
+    onError: (error, input) =>
+      reread.afterWriteError(
+        error,
+        input.kind === "channel"
+          ? `channel:${input.channel}`
+          : `recipient:${input.profileId}`,
+      ),
   });
+  const busy = mutation.isPending || reread.unavailable;
+  const refused = reread.settledError(mutation.error);
 
   return (
     <Card id="eve-notifications">
@@ -116,10 +130,16 @@ export function EveNotificationsPanel() {
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-5">
-        {query.isError || mutation.isError ? (
+        <UnconfirmedWriteAlert
+          title="Notification change not confirmed"
+          write={reread.write}
+          readFailed={reread.readFailed}
+          onReadAgain={reread.readAgain}
+        />
+        {query.error || refused ? (
           <Alert variant="destructive">
             <AlertDescription>
-              {query.error?.message ?? mutation.error?.message}
+              {query.error?.message ?? refused?.message}
             </AlertDescription>
           </Alert>
         ) : null}
@@ -134,6 +154,7 @@ export function EveNotificationsPanel() {
             {(query.data?.channels ?? []).map((channel) => {
               const channelLabel = formatStatusLabel(channel.channel);
               const headingId = `eve-notification-channel-${channel.channel}`;
+              const unconfirmed = reread.held(`channel:${channel.channel}`);
               return (
                 <section
                   key={channel.channel}
@@ -153,62 +174,68 @@ export function EveNotificationsPanel() {
                     </div>
                     <Badge
                       variant={
-                        channel.enabled && !channel.paused
-                          ? "default"
-                          : "secondary"
+                        unconfirmed
+                          ? "outline"
+                          : channel.enabled && !channel.paused
+                            ? "default"
+                            : "secondary"
                       }
                     >
-                      {!channel.enabled
-                        ? "Disabled"
-                        : channel.paused
-                          ? "Paused"
-                          : "Enabled"}
+                      {unconfirmed
+                        ? NOT_CONFIRMED
+                        : !channel.enabled
+                          ? "Disabled"
+                          : channel.paused
+                            ? "Paused"
+                            : "Enabled"}
                     </Badge>
                   </div>
-                  <div className="mt-4 flex flex-wrap gap-2">
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      aria-label={`${channel.enabled ? "Disable" : "Enable"}: ${channelLabel}`}
-                      focusableWhenDisabled={
-                        mutation.isPending &&
-                        mutation.variables?.kind === "channel" &&
-                        mutation.variables.channel === channel.channel &&
-                        mutation.variables.enabled !== undefined
-                      }
-                      disabled={mutation.isPending}
-                      onClick={() =>
-                        mutation.mutate({
-                          kind: "channel",
-                          channel: channel.channel,
-                          enabled: !channel.enabled,
-                        })
-                      }
-                    >
-                      {channel.enabled ? "Disable" : "Enable"}
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      aria-label={`${channel.paused ? "Resume" : "Pause"}: ${channelLabel}`}
-                      focusableWhenDisabled={
-                        mutation.isPending &&
-                        mutation.variables?.kind === "channel" &&
-                        mutation.variables.channel === channel.channel &&
-                        mutation.variables.paused !== undefined
-                      }
-                      disabled={mutation.isPending || !channel.enabled}
-                      onClick={() =>
-                        mutation.mutate({
-                          kind: "channel",
-                          channel: channel.channel,
-                          paused: !channel.paused,
-                        })
-                      }
-                    >
-                      {channel.paused ? "Resume" : "Pause"}
-                    </Button>
-                  </div>
+                  {unconfirmed ? null : (
+                    <div className="mt-4 flex flex-wrap gap-2">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        aria-label={`${channel.enabled ? "Disable" : "Enable"}: ${channelLabel}`}
+                        focusableWhenDisabled={
+                          busy &&
+                          mutation.variables?.kind === "channel" &&
+                          mutation.variables.channel === channel.channel &&
+                          mutation.variables.enabled !== undefined
+                        }
+                        disabled={busy}
+                        onClick={() =>
+                          mutation.mutate({
+                            kind: "channel",
+                            channel: channel.channel,
+                            enabled: !channel.enabled,
+                          })
+                        }
+                      >
+                        {channel.enabled ? "Disable" : "Enable"}
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        aria-label={`${channel.paused ? "Resume" : "Pause"}: ${channelLabel}`}
+                        focusableWhenDisabled={
+                          busy &&
+                          mutation.variables?.kind === "channel" &&
+                          mutation.variables.channel === channel.channel &&
+                          mutation.variables.paused !== undefined
+                        }
+                        disabled={busy || !channel.enabled}
+                        onClick={() =>
+                          mutation.mutate({
+                            kind: "channel",
+                            channel: channel.channel,
+                            paused: !channel.paused,
+                          })
+                        }
+                      >
+                        {channel.paused ? "Resume" : "Pause"}
+                      </Button>
+                    </div>
+                  )}
                 </section>
               );
             })}
@@ -224,8 +251,12 @@ export function EveNotificationsPanel() {
           </h3>
           <ul className="mt-3 divide-y rounded-lg border px-4">
             {(query.data?.recipients ?? []).map((recipient) => {
-              const verb =
-                recipient.enabled && !recipient.optedOut
+              const unconfirmed = reread.held(
+                `recipient:${recipient.profileId}`,
+              );
+              const verb = unconfirmed
+                ? NOT_CONFIRMED
+                : recipient.enabled && !recipient.optedOut
                   ? "Remove recipient"
                   : "Enable recipient";
               return (
@@ -246,11 +277,11 @@ export function EveNotificationsPanel() {
                     variant="outline"
                     aria-label={`${verb}: ${recipient.email}`}
                     focusableWhenDisabled={
-                      mutation.isPending &&
+                      busy &&
                       mutation.variables?.kind === "recipient" &&
                       mutation.variables.profileId === recipient.profileId
                     }
-                    disabled={mutation.isPending}
+                    disabled={busy}
                     onClick={() =>
                       mutation.mutate({
                         kind: "recipient",

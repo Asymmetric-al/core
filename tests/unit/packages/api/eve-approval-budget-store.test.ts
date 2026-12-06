@@ -139,6 +139,63 @@ describe("Eve approval and budget store", () => {
     ).toHaveBeenCalledWith("tenant_id", "00000000-0000-4000-8000-000000000001");
   });
 
+  it("names each active emergency override on its budget, so a read can show a grant that was asked for (R1)", async () => {
+    const budgetId = "22222222-2222-4222-8222-222222222222";
+    const rows: Record<string, unknown[]> = {
+      eve_operational_budgets: [
+        {
+          id: budgetId,
+          scope_type: "expensive_feature",
+          scope_id: "policy-tracer",
+          max_requests: 10,
+          max_usd_micros: 0,
+          max_input_tokens: 0,
+          max_output_tokens: 0,
+          window_seconds: 3600,
+        },
+      ],
+      eve_budget_emergency_overrides: [
+        {
+          id: "33333333-3333-4333-8333-333333333333",
+          budget_id: budgetId,
+          additional_requests: 1,
+          additional_usd_micros: 0,
+          additional_input_tokens: 0,
+          additional_output_tokens: 0,
+        },
+        {
+          id: "44444444-4444-4444-8444-444444444444",
+          budget_id: budgetId,
+          additional_requests: 2,
+          additional_usd_micros: 0,
+          additional_input_tokens: 0,
+          additional_output_tokens: 0,
+        },
+      ],
+    };
+    const client = {
+      from: vi.fn((table: string) =>
+        createQuery({ data: rows[table] ?? [], error: null }),
+      ),
+    } as unknown as AdminSupabaseClient;
+
+    const view = await loadEveApprovalBudgetAdminView({
+      supabaseAdmin: client,
+      tenantId: "00000000-0000-4000-8000-000000000001",
+    });
+
+    expect(view.budgets).toEqual([
+      expect.objectContaining({
+        id: budgetId,
+        additionalRequests: 3,
+        overrideIds: [
+          "33333333-3333-4333-8333-333333333333",
+          "44444444-4444-4444-8444-444444444444",
+        ],
+      }),
+    ]);
+  });
+
   it("preserves an explicitly unclassified policy decision", async () => {
     const decisionResult = {
       data: [

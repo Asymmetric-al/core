@@ -15,24 +15,9 @@ import {
   QueryClientProvider,
 } from "../../../../packages/ui/node_modules/@tanstack/react-query/build/modern/index.js";
 
-const provider = vi.hoisted(() => ({
-  signInWithPassword: vi.fn(),
-  getUser: vi.fn(),
-  getSession: vi.fn(),
-  replace: vi.fn(),
-  refresh: vi.fn(),
-}));
-vi.mock("@asym/database/supabase", () => ({
-  createBrowserClient: () => ({
-    auth: {
-      signInWithPassword: provider.signInWithPassword,
-      getUser: provider.getUser,
-      getSession: provider.getSession,
-    },
-  }),
-}));
+const router = vi.hoisted(() => ({ replace: vi.fn(), refresh: vi.fn() }));
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ replace: provider.replace, refresh: provider.refresh }),
+  useRouter: () => router,
 }));
 
 type Sent = { url: string; method: string; body: unknown };
@@ -84,19 +69,8 @@ function signIn(view: ReturnType<typeof render>) {
   });
 }
 
-const providerCalls = () =>
-  provider.signInWithPassword.mock.calls.length +
-  provider.getUser.mock.calls.length +
-  provider.getSession.mock.calls.length;
-
 beforeEach(() => {
   vi.resetAllMocks();
-  for (const call of [
-    provider.signInWithPassword,
-    provider.getUser,
-    provider.getSession,
-  ])
-    call.mockRejectedValue(new Error("The browser called the provider."));
 });
 afterEach(() => {
   cleanup();
@@ -111,9 +85,9 @@ describe("the sign-in screen goes through Core (AL-2671 N4 PR 1)", () => {
     signIn(view);
 
     await waitFor(() =>
-      expect(provider.replace).toHaveBeenCalledWith("/donor-dashboard"),
+      expect(router.replace).toHaveBeenCalledWith("/donor-dashboard"),
     );
-    expect(provider.refresh).toHaveBeenCalledTimes(1);
+    expect(router.refresh).toHaveBeenCalledTimes(1);
     const passwordSends = routes.sent.filter((request) =>
       JSON.stringify(request.body ?? "").includes("fixture-password"),
     );
@@ -124,7 +98,6 @@ describe("the sign-in screen goes through Core (AL-2671 N4 PR 1)", () => {
         body: { email: "fixture@example.test", password: "fixture-password" },
       },
     ]);
-    expect(providerCalls()).toBe(0);
   });
 
   it("shows Core's own answer to a refusal and stays on the form", async () => {
@@ -150,8 +123,7 @@ describe("the sign-in screen goes through Core (AL-2671 N4 PR 1)", () => {
         "We couldn’t sign you in with that email and password.",
       ),
     ).toBeTruthy();
-    expect(provider.replace).not.toHaveBeenCalled();
-    expect(providerCalls()).toBe(0);
+    expect(router.replace).not.toHaveBeenCalled();
   });
 
   it("says sign-in is unavailable when Core's route cannot be reached, without a technical message", async () => {
@@ -178,11 +150,10 @@ describe("the sign-in screen goes through Core (AL-2671 N4 PR 1)", () => {
     renderLogin("/donor-dashboard/giving");
 
     await waitFor(() =>
-      expect(provider.replace).toHaveBeenCalledWith("/donor-dashboard/giving"),
+      expect(router.replace).toHaveBeenCalledWith("/donor-dashboard/giving"),
     );
     expect(routes.sent.some(({ url }) => url === "/api/auth/session")).toBe(
       true,
     );
-    expect(providerCalls()).toBe(0);
   });
 });

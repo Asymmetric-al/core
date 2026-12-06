@@ -72,7 +72,7 @@ type Start = { where: string; command: string };
 
 async function resolvedPlaywrightStarts(): Promise<Start[]> {
   const starts: Start[] = [];
-  for (const file of PLAYWRIGHT_CONFIGS) {
+  async function readStarts(file: string) {
     const config = (await import(path.join(ROOT, file))).default as {
       webServer?: { command: string } | Array<{ command: string }>;
     };
@@ -84,6 +84,14 @@ async function resolvedPlaywrightStarts(): Promise<Start[]> {
     for (const server of servers)
       starts.push({ where: file, command: server.command });
   }
+  for (const file of PLAYWRIGHT_CONFIGS) await readStarts(file);
+  vi.stubEnv("CMS_LOCAL_STRICT", "1");
+  vi.stubEnv("PLAYWRIGHT_BASE_URL", "http://localhost:3005");
+  vi.stubEnv("PLAYWRIGHT_MISSIONARY_BASE_URL", "http://localhost:4000");
+  vi.stubEnv("GIVING_STRIPE_TEST_PROOF", "1");
+  vi.resetModules();
+  await readStarts("playwright.config.ts");
+  await readStarts("playwright.guest-giving.config.ts");
   const shared = await import(path.join(ROOT, "tests/e2e/playwright-shared"));
   for (const surface of [
     shared.ADMIN_SURFACE,
@@ -161,7 +169,18 @@ describe("no start command binds a product app to a loopback IP literal, where N
     async (_label, env) => {
       for (const [key, value] of Object.entries(env)) vi.stubEnv(key, value);
       const starts = await resolvedPlaywrightStarts();
-      expect(starts.length).toBeGreaterThan(5);
+      expect(starts).toEqual(
+        expect.arrayContaining([
+          {
+            where: "playwright.config.ts",
+            command: expect.stringContaining("apps/missionary"),
+          },
+          {
+            where: "playwright.guest-giving.config.ts",
+            command: expect.stringContaining("apps/admin"),
+          },
+        ]),
+      );
       expect(
         starts.flatMap(({ where, command }) =>
           loopbackBinds(command).map((bind) => `${where}: ${bind}`),

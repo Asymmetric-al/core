@@ -13,7 +13,7 @@ export { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2674/harness";
 
 type Row = Record<string, unknown>;
 type Filter = {
-  op: "eq" | "neq" | "ilike" | "is" | "in" | "notnull";
+  op: "eq" | "neq" | "lte" | "ilike" | "is" | "in" | "notnull";
   col: string;
   val: unknown;
 };
@@ -41,7 +41,14 @@ function whereOf(filters: Filter[], values: unknown[]) {
     if (f.op === "notnull") return `${ident(f.col)} IS NOT NULL`;
     values.push(f.val);
     if (f.op === "in") return `${ident(f.col)} = ANY($${values.length})`;
-    const op = f.op === "eq" ? "=" : f.op === "neq" ? "<>" : "ILIKE";
+    const op =
+      f.op === "eq"
+        ? "="
+        : f.op === "neq"
+          ? "<>"
+          : f.op === "lte"
+            ? "<="
+            : "ILIKE";
     return `${ident(f.col)} ${op} $${values.length}`;
   });
   return where.length > 0 ? `WHERE ${where.join(" AND ")}` : "";
@@ -90,9 +97,10 @@ export function serviceClient(url: string) {
   const from = (table: string) => {
     const filters: Filter[] = [];
     let cols = "*";
+    let counted = false;
     let limit: number | null = null;
     let offset = 0;
-    let order: { col: string; ascending: boolean } | null = null;
+    const orders: { col: string; ascending: boolean }[] = [];
     let write: Write | null = null;
     type ReadMode = "many" | "single" | "maybeSingle";
     const selectResult = (rows: Row[], mode: ReadMode) => {
@@ -150,19 +158,31 @@ export function serviceClient(url: string) {
     };
     const exec = async (mode: ReadMode) => {
       try {
-        const rows = await run(async (c) => {
+        const { rows, count } = await run(async (c) => {
           const values: unknown[] = [];
+          const where = whereOf(filters, values);
           const sql = [
             `SELECT ${cols} FROM public.${ident(table)}`,
-            whereOf(filters, values),
-            order
-              ? `ORDER BY ${ident(order.col)} ${order.ascending ? "ASC" : "DESC"}`
+            where,
+            orders.length
+              ? "ORDER BY " +
+                orders
+                  .map((o) => ident(o.col) + (o.ascending ? " ASC" : " DESC"))
+                  .join(", ")
               : "",
             limit !== null ? `LIMIT ${limit}` : "",
             offset > 0 ? `OFFSET ${offset}` : "",
           ].join(" ");
-          return (await c.query(sql, values)).rows as Row[];
+          const found = (await c.query(sql, values)).rows as Row[];
+          if (!counted) return { rows: found, count: undefined };
+          const total = await c.query(
+            `SELECT count(*) AS n FROM public.${ident(table)} ${where}`,
+            values,
+          );
+          return { rows: found, count: Number(total.rows[0].n) };
         });
+        if (mode === "many" && count !== undefined)
+          return { data: rows, count, error: null };
         return selectResult(rows, mode);
       } catch (error) {
         return { data: null, error: errorOf(error) };
@@ -184,7 +204,8 @@ export function serviceClient(url: string) {
         write = { kind: "update", row };
         return chain;
       },
-      select(expr = "*") {
+      select(expr = "*", options?: { count?: "exact" }) {
+        counted = options?.count === "exact";
         cols =
           expr.trim() === "*"
             ? "*"
@@ -196,6 +217,10 @@ export function serviceClient(url: string) {
       },
       eq(col: string, val: unknown) {
         filters.push({ op: "eq", col, val });
+        return chain;
+      },
+      lte(col: string, val: unknown) {
+        filters.push({ op: "lte", col, val });
         return chain;
       },
       neq(col: string, val: unknown) {
@@ -226,7 +251,7 @@ export function serviceClient(url: string) {
         return chain;
       },
       order(col: string, options?: { ascending?: boolean }) {
-        order = { col, ascending: options?.ascending ?? true };
+        orders.push({ col, ascending: options?.ascending ?? true });
         return chain;
       },
       limit(n: number) {

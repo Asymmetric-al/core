@@ -355,6 +355,57 @@ describe("ContributionDetailSheet honest presentation", () => {
     },
   );
 
+  describe("a value an unconfirmed write may have changed says it is not confirmed (AL-2674 note 2)", () => {
+    function holding(thing: string) {
+      return {
+        unavailable: true,
+        held: (candidate: string) => candidate === thing,
+        write: {
+          thing,
+          incomplete: false,
+          message: "The change may have been made.",
+        },
+        readFailed: false,
+        readAgain: vi.fn(),
+        afterWriteError: vi.fn(),
+      };
+    }
+
+    it.each([
+      ["resend_receipt", "Receipt"],
+      ["approve_staged_gift", "Import review"],
+    ])("after an unconfirmed %s, %s", (thing, label) => {
+      const contribution = {
+        ...boneyardContributionsFixture[0]!,
+        stagedGiftStatus: "needs_review" as const,
+      };
+
+      const view = render(
+        <ContributionDetailSheet
+          contribution={contribution}
+          onClose={vi.fn()}
+          writeHold={holding(thing)}
+        />,
+      );
+
+      expect(detailFieldValue(view, label)).toBe("Not confirmed");
+    });
+
+    it("after an unconfirmed direct amount correction, the amount", () => {
+      const view = render(
+        <ContributionDetailSheet
+          contribution={boneyardContributionsFixture[0]!}
+          onClose={vi.fn()}
+          writeHold={holding("amount_correction")}
+        />,
+      );
+
+      expect(view.baseElement.querySelector("p.text-3xl")?.textContent).toBe(
+        "Not confirmed",
+      );
+    });
+  });
+
   it("translates staged-gift review codes into staff wording", () => {
     const contribution = {
       ...boneyardContributionsFixture[0]!,

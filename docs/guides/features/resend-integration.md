@@ -443,6 +443,19 @@ it is answered `200` with `ignored: true` and nothing is stored.
   storage succeeded before its first dispatch ledger write failed. The
   original recipients, content and owner stay on the row. A stored conflict
   for a different event remains available to the operator.
+- If the first ledger write failed and no webhook retry arrives, the scheduled
+  dispatch recovery scan first handles its ordinary due requests, then reads
+  the oldest 25 owned messages without an initial dispatch request. It reads
+  only identifiers. With healthy ticks every 30 minutes, a message with N
+  older unlinked messages is reached within `ceil((N + 1) / 25)` ticks,
+  plus the time to finish the last tick. A held envelope has no assigned owner.
+  Creating the request links it to the inbox row in the same transaction. The
+  request must survive as long as the message does. A transaction removing
+  both may delete them in either order.
+  Recovery and live handlers share a five-minute work claim, recheck the ledger
+  under that claim, and send the same Inngest event ID on a retry after an
+  interrupted acknowledgement. A webhook that finds the claim held returns
+  `pending` for the recorded handoff.
 - The recipients are the `to`, `cc` and `bcc` addresses the event shows. Resend
   sends no envelope recipient: its `received_for` is read from the `for` clause
   of the message's `Received` headers
@@ -458,6 +471,8 @@ it is answered `200` with `ignored: true` and nothing is stored.
   database context is logged server-side only.
 
 ### Release check for inbound mail
+
+Apply migration `20261221030000` before promoting `apps/admin`. The Resend webhook, reconnect route and Inngest recovery worker ship in that single deployment. To roll back, restore the previous `apps/admin` deployment before removing the trigger and link as described in the migration header.
 
 Before promoting the application, run this read-only query as the database owner after migration `20261221020000` commits.
 

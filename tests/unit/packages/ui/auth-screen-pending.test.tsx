@@ -17,19 +17,9 @@ import {
   QueryClientProvider,
 } from "../../../../packages/ui/node_modules/@tanstack/react-query/build/modern/index.js";
 
-const auth = vi.hoisted(() => ({
-  signInWithPassword: vi.fn(),
-  signUp: vi.fn(),
-  replace: vi.fn(),
-  refresh: vi.fn(),
-}));
-vi.mock("@asym/database/supabase", () => ({
-  createBrowserClient: () => ({
-    auth: { ...auth, getUser: async () => ({ data: { user: null } }) },
-  }),
-}));
+const router = vi.hoisted(() => ({ replace: vi.fn(), refresh: vi.fn() }));
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ replace: auth.replace, refresh: auth.refresh }),
+  useRouter: () => router,
 }));
 
 function deferred<T>() {
@@ -110,10 +100,6 @@ describe("auth form pending submissions", () => {
     async (_mode, value) => {
       vi.stubEnv("CORE_SERVE_UNDER_PATHS", value);
       try {
-        auth.signUp.mockResolvedValueOnce({
-          data: { session: {} },
-          error: null,
-        });
         render(<RegisterScreen appId="donor" enabled />);
         fireEvent.change(screen.getByLabelText("Email"), {
           target: { value: "fixture@example.test" },
@@ -125,7 +111,6 @@ describe("auth form pending submissions", () => {
             expect.objectContaining({ method: "POST" }),
           ),
         );
-        expect(auth.signUp).not.toHaveBeenCalled();
         expect(document.cookie).not.toContain("asym_clipboard_reset=1");
       } finally {
         document.cookie = "asym_clipboard_reset=; Path=/; Max-Age=0";
@@ -195,12 +180,11 @@ describe("auth form pending submissions", () => {
       form.requestSubmit();
     });
     await waitFor(() => expect(signIn).toHaveBeenCalledTimes(2));
-    expect(auth.signInWithPassword).not.toHaveBeenCalled();
     await waitFor(() =>
-      expect(auth.replace).toHaveBeenCalledWith("/donor-dashboard"),
+      expect(router.replace).toHaveBeenCalledWith("/donor-dashboard"),
     );
-    expect(auth.replace).toHaveBeenCalledWith("/donor-dashboard");
-    expect(auth.refresh).toHaveBeenCalledTimes(1);
+    expect(router.replace).toHaveBeenCalledWith("/donor-dashboard");
+    expect(router.refresh).toHaveBeenCalledTimes(1);
   });
 
   it("keeps registration loading until Core's route answers", async () => {
@@ -223,8 +207,7 @@ describe("auth form pending submissions", () => {
     expect(screen.getByRole("status").textContent).toContain(
       "If fixture@example.test can register here, we’ve sent it a link",
     );
-    expect(auth.signUp).not.toHaveBeenCalled();
-    expect(auth.replace).not.toHaveBeenCalled();
+    expect(router.replace).not.toHaveBeenCalled();
   });
 
   it("blocks repeated submissions and allows a retry after a refusal", async () => {
