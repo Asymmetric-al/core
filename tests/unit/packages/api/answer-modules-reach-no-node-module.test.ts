@@ -266,6 +266,26 @@ describe("the import guard follows every way a module is loaded at run time", ()
     expect(step(ROUTE_ANSWER, NOT_A_LITERAL)).toEqual({ kind: "unresolved" });
   });
 
+  it("follows a workspace package to its file", () => {
+    expect(step(ROUTE_ANSWER, "@asym/api/email/resend-answers")).toEqual({
+      kind: "file",
+      path: join(PACKAGES, "api/src/email/resend-answers.ts"),
+    });
+  });
+
+  it.each([
+    ["an installed package", "zod"],
+    [
+      "an installed package in the workspace's scope",
+      "@asym/pdf-template-schema",
+    ],
+  ])(
+    "leaves %s, as it leaves any package that is not the workspace's",
+    (_, specifier) => {
+      expect(step(ROUTE_ANSWER, specifier)).toEqual({ kind: "leaf" });
+    },
+  );
+
   it("follows the app's own @/ alias to its file", () => {
     expect(
       step(
