@@ -30,8 +30,11 @@ location, camera and microphone found no other use (`navigator.geolocation`
 in `packages/ui/components/primitives/map.tsx`, rendered only by that page).
 
 The donor app no longer sends `X-XSS-Protection: 1; mode=block`: the header
-is deprecated, no current browser honours its block mode, and the content
-policy is what stands against injected script.
+is deprecated and no current browser honours its block mode. While the content
+policy is shipped as `Content-Security-Policy-Report-Only`, it provides
+rollout monitoring rather than active injection blocking; active script
+protection comes from server and client sanitization, strict preview
+sandboxing, and enforcing the policy once rollout reports are clean.
 
 A configured Storage address whose host holds a wildcard is refused when the
 config is built, before any policy is written. No policy names a Sentry host:
@@ -305,3 +308,38 @@ A flood costs what a direct post to Sentry with the public key costs, plus
 one function run that reads at most 2 MiB and one upstream post. Sentry's
 own allowed-domains filter sees the server now, so the origin check here
 takes its place. A replay segment over 2 MiB is lost.
+
+## Content hygiene, downloads, previews and service workers
+
+- **Narrow rich-text sanitization** (`packages/lib/html/sanitize.ts`, rendered
+  through `SafeHtml`): uses an explicit allowlist of safe formatting tags and
+  attributes instead of the broad HTML profile, stripping inline `style`,
+  arbitrary `class` attributes, author-controlled `target` and `rel`
+  attributes, `<form>`, form controls (`<input>`, `<button>`, `<textarea>`,
+  `<select>`), embeds (`<iframe>`, `<object>`, `<embed>`), event handlers,
+  `data-*` attributes, and all `data:` or unsafe URL schemes on `href` and
+  `src`.
+- **Email image validation and re-encoding** (`packages/api/src/email/assets.ts`):
+  validates `templateId` strictly (`/^[a-zA-Z0-9_-]{1,64}$/`, returning `400`
+  before any storage call), checks file signatures and filename extensions,
+  decodes and re-encodes uploaded PNG, JPEG, GIF, and WebP images through
+  `sharp` under a 25-megapixel limit to strip EXIF and trailing polyglot
+  bytes, and uploads only the re-encoded bytes with derived extension and
+  `contentType`.
+- **Inert download headers:** receipt PDF, CRM export, donor receipt, and donor
+  statement download routes all send `X-Content-Type-Options: nosniff`,
+  `Cache-Control: private, no-store`, and `Content-Disposition: attachment`.
+- **Service-Worker refusal:** all three app proxies (`apps/admin/proxy.ts`,
+  `apps/donor/proxy.ts`, `apps/missionary/proxy.ts`) include a
+  header-conditioned matcher (`has: [{ type: "header", key: "service-worker" }]`)
+  covering static assets (`/_next/**`, `/maplibre/**`, root files, error
+  tunnel), and configured `next.config.ts` redirects require
+  `missing: [{ type: "header", key: "service-worker" }]`, so every
+  `Service-Worker` request receives `403`, an empty body,
+  `Cache-Control: no-store`, and `X-Content-Type-Options: nosniff` before
+  routing, redirects, or authentication work.
+- **Closed preview iframes:** the email preview
+  (`packages/ui/components/studio/EmailStudioPreview.tsx`) and native PDF
+  authoring preview
+  (`apps/admin/app/(app)/pdf/native-pdf-document-builder-section.tsx`) render
+  `srcDoc` with `sandbox=""` (opaque origin, no scripts, no parent access).

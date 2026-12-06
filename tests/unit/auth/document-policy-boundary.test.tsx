@@ -299,6 +299,43 @@ describe("a page with a content policy of its own is loaded as its own document"
     expect(reloadDocument).toHaveBeenCalledTimes(1);
   });
 
+  it("without a Navigation Timing entry, TenantLink and useTenantRouter still detect policy-page crossings independently of the outer segment (AL-2671 N6 part 3d)", async () => {
+    let mod = await documentLoadedAt("/", false);
+    render(
+      <Website mod={mod}>
+        <mod.TenantLink href="/checkout?fund_id=f1">Give</mod.TenantLink>
+        <mod.TenantLink href="/missionaries">Missionaries</mod.TenantLink>
+        <RouterButton mod={mod} to="/checkout" />
+      </Website>,
+    );
+    act(() => screen.getByText("Give").click());
+    expect(loadDocument).toHaveBeenLastCalledWith("/checkout?fund_id=f1", {
+      replace: false,
+    });
+    act(() => screen.getByText("go /checkout").click());
+    expect(loadDocument).toHaveBeenLastCalledWith("/checkout", {
+      replace: false,
+    });
+    act(() => screen.getByText("Missionaries").click());
+    expect(loadDocument).toHaveBeenCalledTimes(2);
+    cleanup();
+    loadDocument.mockReset();
+
+    mod = await documentLoadedAt(`/${TA}/crm`, false);
+    render(
+      <MissionControl mod={mod}>
+        <mod.TenantLink href={`/${TA}/pdf`}>PDF Studio</mod.TenantLink>
+        <mod.TenantLink href={`/${TA}/reports`}>Reports</mod.TenantLink>
+      </MissionControl>,
+    );
+    act(() => screen.getByText("PDF Studio").click());
+    expect(loadDocument).toHaveBeenLastCalledWith(`/${TA}/pdf`, {
+      replace: false,
+    });
+    act(() => screen.getByText("Reports").click());
+    expect(loadDocument).toHaveBeenCalledTimes(1);
+  });
+
   it("without a Navigation Timing entry, takes the page it was loaded at from its own address, and still reloads checkout reached by a plain link (AL-2671 N6 part 3b, fix round)", async () => {
     const mod = await documentLoadedAt("/", false);
     const view = render(

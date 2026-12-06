@@ -77,14 +77,18 @@ type CompiledMatcher = Parameters<typeof getMiddlewareRouteMatcher>[0];
 
 const { getMiddlewareMatchers } = pageStaticInfo as unknown as {
   getMiddlewareMatchers: (
-    matcher: string[],
+    matcher: typeof donorModule.config.matcher,
     nextConfig: Record<string, unknown>,
   ) => CompiledMatcher;
 };
 
 function proxyRunsOn(pathname: string): boolean {
   const matchers = getMiddlewareMatchers(donorModule.config.matcher, {});
-  return getMiddlewareRouteMatcher(matchers)(pathname, {} as never, {});
+  return getMiddlewareRouteMatcher(matchers)(
+    pathname,
+    { headers: {} } as never,
+    {},
+  );
 }
 
 const catchAll = getRouteMatcher(getRouteRegex("/[[...cmsSlug]]"));

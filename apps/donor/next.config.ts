@@ -199,6 +199,7 @@ const nextConfig: NextConfig & {
         source: "/home",
         destination: "/",
         permanent: true,
+        missing: [{ type: "header" as const, key: "service-worker" }],
       },
     ];
   },

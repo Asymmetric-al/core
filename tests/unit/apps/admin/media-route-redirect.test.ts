@@ -18,5 +18,6 @@ it("sends the old media route to the new one, temporarily, for this release", as
     source: "/api/media/file/:path*",
     destination: "/web-studio/api/media/file/:path*",
     permanent: false,
+    missing: [{ type: "header", key: "service-worker" }],
   });
 });
