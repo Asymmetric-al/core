@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import pg from "pg";
+import { deliverMail } from "../../../../packages/api/src/email/gateway";
 import {
   afterAll,
   afterEach,
@@ -10,6 +11,7 @@ import {
   it,
 } from "vitest";
 import {
+  SENDER,
   ADMIN_URL,
   IN_MIGRATE_JOB,
   mailSide,
@@ -308,8 +310,100 @@ describe.skipIf(!ADMIN_URL)(
         ).rows[0].additional_owner,
       ).toBe(false);
     });
+    it("a worker transaction already bound to one organization treats another complete source as absent", async () => {
+      await open(a);
+      const expected = await ledger();
+      await expect(open(b)).rejects.toMatchObject(denied);
+      await expect(
+        call("mail_delivery_open_anchored", [randomUUID(), request(b)]),
+      ).rejects.toMatchObject(denied);
+      expect(await ledger()).toEqual(expected);
+    });
+    it("the gateway calls the recording provider once only after the stored source authorizes the claim", async () => {
+      const recorder = provider();
+      const submit = (recipient: MailSide) =>
+        deliverMail(
+          {
+            rpc: async (fn, args) => {
+              const values =
+                fn === "mail_delivery_open"
+                  ? [a.gift, args.p_request]
+                  : fn === "mail_delivery_claim"
+                    ? [
+                        args.p_id,
+                        a.gift,
+                        args.p_request_digest,
+                        args.p_consent,
+                        args.p_refusal_message,
+                        args.p_withhold,
+                        args.p_take_up,
+                      ]
+                    : fn === "mail_delivery_settle"
+                      ? [
+                          args.p_id,
+                          a.gift,
+                          args.p_outcome,
+                          args.p_message_id,
+                          args.p_error_code,
+                          args.p_error_message,
+                          args.p_claimed_at,
+                        ]
+                      : null;
+              if (!values) throw new Error("Unexpected gateway call " + fn);
+              return {
+                data: await call(fn + "_anchored", values),
+                error: null,
+              };
+            },
+          },
+          {
+            tenantId: a.tenant,
+            purpose: "receipt",
+            source: { kind: "staged_gift", id: a.gift },
+            stagedGiftId: a.gift,
+            recipient: {
+              kind: "donor",
+              id: recipient.donor,
+              donorId: recipient.donor,
+              email: recipient.email,
+              name: null,
+            },
+            submissionKey: "receipt/" + a.gift,
+            followUp: false,
+            metadata: {},
+            content: () => ({
+              subject: "Receipt",
+              html: "receipt",
+              text: "receipt",
+            }),
+          },
+          {
+            readSender: async () => SENDER,
+            sendEmail: recorder.send,
+            evaluateConsent: async () => ({
+              allowed: true,
+              reason: null,
+              suppression_type: null,
+              flags: {
+                donor_found: true,
+                do_not_email: false,
+                do_not_contact: false,
+              },
+              suppressions: [],
+              message_type: "transactional",
+              rule_version: "fixture",
+            }),
+          },
+        );
+      await expect(submit(b)).rejects.toMatchObject(denied);
+      expect(recorder.calls).toHaveLength(0);
+      expect(await ledger()).toEqual([]);
+      expect(await submit(a)).toMatchObject({ status: "sent", called: true });
+      expect(await submit(a)).toMatchObject({ status: "sent", called: false });
+      expect(recorder.calls).toHaveLength(1);
+      expect(await ledger()).toHaveLength(1);
+    });
     it("opens only for the stored gift, its donation and donor", async () => {
-      const mail = provider();
       for (const patch of [
         { recipient_id: b.donor },
         { staged_gift_id: b.gift },
@@ -322,7 +416,6 @@ describe.skipIf(!ADMIN_URL)(
         await expect(open(a, patch)).rejects.toMatchObject(denied);
       }
       expect(await ledger()).toEqual([]);
-      expect(mail.calls).toHaveLength(0);
       const own = await open(a);
       expect(await ledger()).toEqual([
         {
@@ -349,15 +442,6 @@ describe.skipIf(!ADMIN_URL)(
         ).rejects.toMatchObject(denied);
       }
       expect(await ledger()).toEqual(pending);
-      const mail = provider();
-      await mail.send("fixture", {
-        to: { email: a.email },
-        from: { email: "receipts@example.test" },
-        subject: "Receipt",
-        html: "receipt",
-        idempotencyKey: r.id,
-      });
-      expect(mail.calls).toHaveLength(1);
       expect(await settle(r.id, a.gift, leased.claimed_at)).toMatchObject({
         status: "sent",
         current_claim: true,
