@@ -14,10 +14,17 @@ export type DonorPortalDonation = {
   amount: number;
   /** Refunded so far; a partly refunded gift is still Paid. */
   refundedAmountCents?: number;
+  reversedAmountCents?: number;
   refundedAmount?: number;
   currency: string;
-  /** Paid, Received, Processing, Failed or Refunded (glossary status words). */
-  status: "Paid" | "Received" | "Processing" | "Failed" | "Refunded" | "Voided";
+  status:
+    | "Paid"
+    | "Received"
+    | "Processing"
+    | "Failed"
+    | "Refunded"
+    | "Voided"
+    | "Reversed";
   type: "Recurring" | "One-Time";
   method: string;
   receiptUrl: string | null;

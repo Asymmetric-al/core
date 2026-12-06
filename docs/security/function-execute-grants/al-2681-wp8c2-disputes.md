@@ -17,5 +17,6 @@
 | `tenant_guard.claim_deferred_dispute(uuid, uuid)`                                | DEFINER  | `tenant_guard` (owner), `service_role` |
 | `tenant_guard.defer_payment_event(uuid, uuid, integer)`                          | DEFINER  | `tenant_guard` (owner), `service_role` |
 | `tenant_guard.reduce_deferred_dispute(uuid, uuid, integer)`                      | DEFINER  | `tenant_guard` (owner), `service_role` |
+| `public.posted_gift_effective_lines_for_tenant(uuid, uuid, boolean)`             | INVOKER  | `postgres` (owner), `service_role`     |
 
 Migration `20270102010000_wp8c2_disputes.sql` admits signed dispute events under a worker claim. Gift posting and refund claims share the intake lock with dispute reservations. Refunds and disputes share the ledger and receipt writer.

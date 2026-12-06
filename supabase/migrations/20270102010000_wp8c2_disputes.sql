@@ -904,6 +904,21 @@ AS $function$
     LIMIT p_limit);
 $function$;
 
+-- The donor-only overload includes the returned balance without the case or its provider identity.
+CREATE OR REPLACE FUNCTION public.posted_gift_effective_lines_for_tenant(p_tenant_id uuid,p_donor_id uuid,p_donor_reversals boolean)
+RETURNS TABLE(tenant_id uuid,posted_gift_id uuid,donation_id uuid,fund_id uuid,missionary_id uuid,legal_entity_id uuid,
+ donor_id uuid,is_anonymous boolean,gift_date date,currency text,effective_amount_cents bigint,fee_cover_amount_cents bigint,
+ recorded_outside_asym boolean,posted_at timestamptz,reversed_amount_cents bigint)
+LANGUAGE sql STABLE PARALLEL UNSAFE SECURITY INVOKER SET search_path='' AS $$
+ SELECT l.*,coalesce((SELECT sum(c.amount_cents) FROM public.gift_disputes c
+   WHERE c.tenant_id=l.tenant_id AND c.donation_id=l.donation_id AND c.loss_posted AND c.status='lost'),0)::bigint
+ FROM public.posted_gift_effective_lines_for_tenant(p_tenant_id,p_donor_id,NULL::uuid,NULL::uuid,NULL::date,NULL::date) l
+ WHERE p_donor_reversals AND p_donor_id IS NOT NULL AND l.donor_id=p_donor_id
+ ORDER BY l.gift_date DESC,l.posted_gift_id,l.fund_id NULLS LAST,l.missionary_id NULLS LAST
+$$;
+REVOKE ALL ON FUNCTION public.posted_gift_effective_lines_for_tenant(uuid,uuid,boolean) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.posted_gift_effective_lines_for_tenant(uuid,uuid,boolean) TO service_role;
+
 INSERT INTO public.field_policies(record_type,field_key,surface,visible,editable,exportable,sensitivity_category)
 SELECT 'gift_disputes',key,surface,show AND surface='mission_control',false,false,category::public.field_sensitivity_category
 FROM (VALUES
