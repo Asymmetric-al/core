@@ -163,9 +163,10 @@
 -- Down, an operator's last resort, only after the build that calls these
 -- commands is rolled back. Rows written meanwhile stay. It restores every
 -- dropped function as it was, the safety control's clear path and the model
--- allowance without its lock, and gives the service key back what the
--- launch tables held on a replay (hosted Supabase held ALL; the Down grants
--- what the build before used). As written:
+-- allowance without its lock, and gives the service key back what the four
+-- launch tables held under the hosted default privileges: INSERT, UPDATE
+-- and DELETE beside SELECT (a replay without those defaults gains DELETE on
+-- the grants, reviews and records). As written:
 --   BEGIN;
 --   SET LOCAL lock_timeout = '5s';
 --   DROP FUNCTION public.expire_eve_launch_manifest(uuid);
@@ -220,9 +221,9 @@
 --   DROP FUNCTION private.eve_policy_permission_held(uuid, uuid, text);
 --   DROP FUNCTION private.eve_operational_budget_id(text, text);
 --   DROP FUNCTION private.eve_governance_policy_status();
---   GRANT INSERT, UPDATE ON TABLE public.eve_launch_permission_grants,
---     public.eve_launch_reviews, public.eve_launch_records TO service_role;
---   GRANT INSERT, UPDATE, DELETE ON TABLE public.eve_launch_manifests TO service_role;
+--   GRANT INSERT, UPDATE, DELETE ON TABLE public.eve_launch_permission_grants,
+--     public.eve_launch_reviews, public.eve_launch_records,
+--     public.eve_launch_manifests TO service_role;
 --   COMMIT;
 --   SELECT pg_notify('pgrst', 'reload schema');
 

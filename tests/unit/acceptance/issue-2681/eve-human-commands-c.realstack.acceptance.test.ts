@@ -96,7 +96,7 @@ describe.skipIf(!ADMIN_URL)(
       );
       const answer = await asRoleInTx(db, "service_role", sql, params);
       await db.query(
-        "SELECT set_config('request.jwt.claims', '', true), set_config('request.jwt.claim.role', '', true)",
+        "SELECT set_config('request.jwt.claims', '', true), set_config('request.jwt.claim.role', '', true), set_config('app.current_tenant_id', '', true)",
       );
       return answer;
     }
@@ -1003,8 +1003,8 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     describe("the budget emergency grant is a human command on the caller's session", () => {
-      const expiresAt = () =>
-        new Date(Date.now() + 60 * 60 * 1000).toISOString();
+      const EXPIRES_AT = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+      const expiresAt = () => EXPIRES_AT;
       const budgetGrant = (
         who: Caller,
         id: string,
