@@ -2,7 +2,8 @@
 -- replacement functions retain their owners, security modes and execute ACLs.
 -- Existing app builds keep using the same entry points. Publication now rejects
 -- the exact index slug, including intents fulfilled by an older build. Draft
--- documents and immutable releases are retained; live index heads are withdrawn.
+-- documents and immutable releases are retained. The upgrade withdraws live
+-- index Pages and existing links to index whose new home target fails screening.
 -- Deployment: the head check needs ACCESS EXCLUSIVE on site_release_heads for
 -- the cleanup, count and validation; lock_timeout bounds acquisition.
 -- Rollback in one transaction: drop site_release_heads_index_reserved, restore
@@ -211,7 +212,7 @@ $$;
 -- Capture individual links before changing either parser. A body can contain
 -- both a real home link and an encoded index spelling that never becomes home.
 LOCK TABLE public.site_release_heads IN ACCESS EXCLUSIVE MODE;
-CREATE TEMP TABLE rescreen_index_candidates ON COMMIT DROP AS
+CREATE TEMP TABLE pg_temp.rescreen_index_candidates ON COMMIT DROP AS
 WITH unsafe_homes AS MATERIALIZED (
   SELECT home.tenant_id, home.site_id, home.locale, reach.value AS reach
     FROM public.site_release_heads AS home
@@ -608,17 +609,20 @@ $$;
 
 
 -- Only links whose own target changed from the old index to home qualify.
+WITH forbidden AS MATERIALIZED (
+  SELECT DISTINCT c.tenant_id, c.head_id, c.release_id
+    FROM pg_temp.rescreen_index_candidates AS c
+   CROSS JOIN LATERAL private.extract_core_links_from_body(c.tenant_id,
+     pg_catalog.jsonb_build_object('href', c.href)) AS current_link
+   WHERE '/' = ANY(current_link.page_paths)
+)
 UPDATE public.site_release_heads AS h
    SET status = 'withdrawn', release_id = NULL, path = NULL,
        withdrawal_cause = 'worker_restriction', head_revision = h.head_revision + 1,
        updated_at = pg_catalog.now()
- WHERE h.status = 'live' AND EXISTS (
-   SELECT 1 FROM pg_temp.rescreen_index_candidates AS c
-    CROSS JOIN LATERAL private.extract_core_links_from_body(c.tenant_id,
-      pg_catalog.jsonb_build_object('href', c.href)) AS current_link
-    WHERE c.tenant_id = h.tenant_id AND c.head_id = h.id AND c.release_id = h.release_id
-      AND '/' = ANY(current_link.page_paths)
- );
+  FROM forbidden AS f
+ WHERE h.status = 'live' AND h.tenant_id = f.tenant_id
+   AND h.id = f.head_id AND h.release_id = f.release_id;
 
 DO $reserve_index$
 DECLARE
