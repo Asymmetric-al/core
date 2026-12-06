@@ -1522,22 +1522,40 @@ async function deliverClaimedEmailReceipt(input: {
     );
   }
   const snapshotId = claim.snapshot.id;
-  const receipt = await sendUpdatedReceiptSnapshotEmail({
-    supabaseAdmin: input.supabaseAdmin,
-    tenantId: input.tenantId,
-    stagedGiftId: input.stagedGiftId,
-    snapshotId,
-    content: claim.snapshot.content,
-    beforeSend: () =>
-      checkCorrectionReceiptClaimCurrent({
-        supabaseAdmin: input.supabaseAdmin,
-        tenantId: input.tenantId,
-        contributionId: input.contributionId,
-        adjustmentId: input.adjustmentId,
-        snapshotId,
-      }),
-  });
-  return emailReceiptOutcome(base, receipt.status, snapshotId);
+  try {
+    const receipt = await sendUpdatedReceiptSnapshotEmail({
+      supabaseAdmin: input.supabaseAdmin,
+      tenantId: input.tenantId,
+      stagedGiftId: input.stagedGiftId,
+      snapshotId,
+      content: claim.snapshot.content,
+      beforeSend: () =>
+        checkCorrectionReceiptClaimCurrent({
+          supabaseAdmin: input.supabaseAdmin,
+          tenantId: input.tenantId,
+          contributionId: input.contributionId,
+          adjustmentId: input.adjustmentId,
+          snapshotId,
+        }),
+    });
+    return emailReceiptOutcome(base, receipt.status, snapshotId);
+  } catch (error) {
+    if (!(error instanceof ApiHttpError)) throw error;
+    if (
+      error.code !== "receipt_sender_missing" &&
+      error.code !== "corrected_receipt_file_unavailable"
+    )
+      throw error;
+    return {
+      ...base,
+      status: "blocked",
+      reason:
+        error.code === "receipt_sender_missing"
+          ? "The correction was applied. Connect a verified sender before emailing the updated receipt."
+          : error.message,
+      snapshotId,
+    };
+  }
 }
 
 async function runReceiptDelivery(input: {

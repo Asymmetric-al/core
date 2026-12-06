@@ -310,7 +310,12 @@ export function receiptAnswer(
       return { sendLogId, status: outcome.status };
     case "not_sent":
       if (outcome.errorCode === "sender_missing") {
-        throw new ApiHttpError(409, SENDER_MISSING_REASON);
+        throw new ApiHttpError(
+          409,
+          SENDER_MISSING_REASON,
+          undefined,
+          "receipt_sender_missing",
+        );
       }
       return { sendLogId, status: "not_sent" };
     default:
@@ -616,7 +621,12 @@ export async function sendUpdatedReceiptSnapshotEmail(input: {
   });
   const deps = input.mail ?? defaultMailDependencies(input.supabaseAdmin);
   if ((await deps.readSender(gift.tenantId)) === null) {
-    throw new ApiHttpError(409, SENDER_MISSING_REASON);
+    throw new ApiHttpError(
+      409,
+      SENDER_MISSING_REASON,
+      undefined,
+      "receipt_sender_missing",
+    );
   }
   const outcome = await deliverMail(
     mailClient(input.supabaseAdmin),
