@@ -26,6 +26,30 @@ import { QueryProvider } from "../../../../../packages/database/providers/query-
 
 import type { ComponentType } from "react";
 
+const documentScope = vi.hoisted(() => ({
+  current: {
+    addressPrefix: "/tenant-a",
+    assignmentId: "user-a-in-tenant-a",
+    tenantId: "tenant-a",
+    userId: "user-a",
+  },
+}));
+
+vi.mock("@asym/database/document-scope", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  getDocumentScope: () => documentScope.current,
+  useDocumentScope: () => documentScope.current,
+}));
+
+function signIn(userId: string, tenantId: string) {
+  documentScope.current = {
+    addressPrefix: `/${tenantId}`,
+    assignmentId: `${userId}-in-${tenantId}`,
+    tenantId,
+    userId,
+  };
+}
+
 const AT = "2026-12-05T00:00:00.000Z";
 const UNKNOWN_CHANGE =
   "The change may have been made, but its answer couldn’t be read. What is stored is being read again: check it before you try again.";
@@ -99,6 +123,7 @@ function unavailable(element: HTMLElement) {
 beforeEach(() => {
   getQueryClient().clear();
   window.localStorage.clear();
+  signIn("user-a", "tenant-a");
   Object.defineProperty(window, "matchMedia", {
     configurable: true,
     value: (query: string) => ({
@@ -521,6 +546,35 @@ describe("a grant asked for once is applied at most once: until a read shows it 
       expect(sent[0]?.overrideId).toMatch(IDENTITY);
       expect(sent[1]?.overrideId).not.toBe(sent[0]?.overrideId);
     });
+
+    it.each([
+      ["another login in the same organization", "user-b", "tenant-a"],
+      ["the same login in another organization", "user-a", "tenant-b"],
+    ])(
+      "shows %s no earlier allowance, and its press sends its own contents under a new identity",
+      async (_case, userId, tenantId) => {
+        const sent = grantRoute(
+          path,
+          () => budgetView(0),
+          () => CUT_OFF,
+        );
+        const first = show(EveApprovalBudgetPanel);
+        await pressWhenOffered();
+        await waitFor(() => expect(sent).toHaveLength(1));
+        expect(await screen.findByText(NOT_CONFIRMED)).toBeTruthy();
+        first.unmount();
+
+        signIn(userId, tenantId);
+        show(EveApprovalBudgetPanel);
+        await screen.findByRole("button", { name: GRANT });
+        expect(screen.queryByText(NOT_CONFIRMED)).toBeNull();
+        await pressWhenOffered();
+
+        await waitFor(() => expect(sent).toHaveLength(2));
+        expect(sent[1]?.overrideId).toMatch(IDENTITY);
+        expect(sent[1]?.overrideId).not.toBe(sent[0]?.overrideId);
+      },
+    );
 
     it("finds an identity another tab left unresolved, and a press here sends it", async () => {
       const sent = grantRoute(
