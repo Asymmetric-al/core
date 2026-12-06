@@ -162,3 +162,74 @@ test("retains a refused retry and submits the reviewed generation on confirmatio
     }),
   );
 });
+test("adopts only when staff allocations equal the verified partial capture", async ({
+  page,
+}) => {
+  const id = "00000000-0000-4000-8000-000000000312",
+    eventId = "00000000-0000-4000-8000-000000000420",
+    fundId = "00000000-0000-4000-8000-000000000530";
+  const decisions: unknown[] = [];
+  await page.route("**/api/admin/funds?*", (route) =>
+    route.fulfill({
+      json: { funds: [{ id: fundId, name: "Community fund" }] },
+    }),
+  );
+  await page.route("**/api/admin/contribution-operations/parked*", (route) => {
+    if (route.request().method() === "POST") {
+      decisions.push(route.request().postDataJSON());
+      return route.fulfill({ json: { outcome: "adopted" } });
+    }
+    return route.fulfill({
+      json: {
+        items: decisions.length
+          ? []
+          : [
+              {
+                id,
+                kind: "operation",
+                state: "parked",
+                generation: 1,
+                requestKind: "create_payment",
+                createdAt: "2027-01-01T01:00:00Z",
+                amount: 10300,
+                currency: "usd",
+                collectedAmount: 7800,
+                collectedCurrency: "usd",
+                evidenceEventId: eventId,
+                evidenceStatus: "succeeded",
+                requiresLines: true,
+              },
+            ],
+        next: null,
+      },
+    });
+  });
+  await loginAsAdminDemo(page, "/contributions");
+  await page.getByRole("button", { name: "Review parked payments" }).click();
+  await expect(page.getByText(/Verified collection.*78\.00/)).toBeVisible();
+  await page.getByRole("button", { name: "Adopt collection" }).click();
+  await page.getByRole("combobox", { name: "Fund", exact: true }).click();
+  await page.getByRole("option", { name: "Community fund" }).click();
+  await page.getByLabel("Amount (USD)", { exact: true }).fill("103.00");
+  await page
+    .getByLabel("Decision reason")
+    .fill("Reviewed the signed partial capture");
+  await page.getByRole("checkbox", { name: "Confirm this decision" }).check();
+  const submit = page.getByRole("button", { name: "Save decision" });
+  await expect(submit).toBeDisabled();
+  await page.getByLabel("Amount (USD)", { exact: true }).fill("78.00");
+  await submit.click();
+  await expect(page.getByText("No parked payments.")).toBeVisible();
+  expect(decisions).toEqual([
+    {
+      kind: "operation",
+      id,
+      generation: 1,
+      action: "adopt",
+      reason: "Reviewed the signed partial capture",
+      confirmed: true,
+      eventId,
+      lines: [{ fund_id: fundId, amount: 7800 }],
+    },
+  ]);
+});
