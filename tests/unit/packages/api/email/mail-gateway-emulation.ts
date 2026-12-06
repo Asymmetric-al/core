@@ -248,10 +248,13 @@ async function claim(world: MailWorld, args: Row): Promise<Answer> {
   });
   if (!claimable) return unclaimed();
   const repeat = row.status === "submitting";
+  const gift = row.staged_gift_id
+    ? world.gift(row.tenant_id, row.staged_gift_id)
+    : null;
   const refunded =
-    row.purpose === "receipt" &&
-    Boolean(row.staged_gift_id) &&
-    world.gift(row.tenant_id, row.staged_gift_id)?.status === "refunded";
+    gift?.status === "refunded" &&
+    (row.purpose === "receipt" ||
+      (row.purpose === "updated_receipt" && gift.receipt_status !== "sent"));
   const withhold =
     typeof args.p_withhold === "string"
       ? args.p_withhold

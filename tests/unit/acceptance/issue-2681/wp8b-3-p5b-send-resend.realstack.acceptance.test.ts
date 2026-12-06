@@ -22,7 +22,12 @@ import {
   rebuildStagedGiftReceipt,
   sendStagedGiftReceipt,
 } from "../../../../packages/api/src/giving/receipts";
-import { openReceiptFileStream } from "../../../../packages/api/src/storage/receipt-file-store";
+import { GET_RECEIPT_FILE_PDF } from "../../../../packages/api/src/receipt-files/staff-route";
+import type { PlatformOperationContext } from "../../../../packages/api/src/shared/with-operation";
+import { membershipsForRole } from "../../../fixtures/auth-memberships";
+vi.mock("../../../../packages/api/src/shared/with-operation", () => ({
+  withPlatformOperation: (handler: unknown) => handler,
+}));
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies the receipt delivery database",
@@ -71,6 +76,14 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
       b = await posted(world.B),
       store = client(),
       sink = provider();
+    expect(
+      (
+        await db.query(
+          "UPDATE public.donors SET do_not_email=true WHERE tenant_id=$1 AND id=$2 RETURNING id",
+          [a.tenantId, a.donorId],
+        )
+      ).rowCount,
+    ).toBe(1);
     const mail = mailDeps(replay.url, sink.send);
     const send = () =>
       sendStagedGiftReceipt({ ...a, supabaseAdmin: store as never, mail });
@@ -78,12 +91,29 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
     expect(sink.calls).toHaveLength(1);
     const attachment = sink.calls[0]!.options.attachments?.[0];
     expect(attachment?.contentType).toBe("application/pdf");
-    const download = await openReceiptFileStream(store as never, a.key);
-    expect(download).not.toBeNull();
-    const downloaded = new Uint8Array(
-      await new Response(download).arrayBuffer(),
-    );
+    const route = GET_RECEIPT_FILE_PDF as unknown as (
+      context: Partial<PlatformOperationContext>,
+    ) => Promise<Response>;
+    const download = await route({
+      supabaseAdmin: store as never,
+      auth: {
+        isAuthenticated: true,
+        role: "admin",
+        tenantId: a.tenantId,
+        userId: "finance",
+        profileId: "finance",
+        memberships: membershipsForRole("admin", a.tenantId),
+      } as never,
+      requestId: "receipt-download",
+      routeContext: {
+        params: Promise.resolve({ contributionId: a.donationId }),
+      },
+    });
+    expect(download.status).toBe(200);
+    expect(download.headers.get("content-type")).toBe("application/pdf");
+    const downloaded = new Uint8Array(await download.arrayBuffer());
     expect(sha(attachment!.content)).toBe(sha(downloaded));
+    expect(download.headers.get("etag")).toBe(`"${sha(attachment!.content)}"`);
     expect(sha(downloaded)).not.toBe(
       sha(files.objects.get("gift-files/" + b.key)!),
     );

@@ -1,3 +1,4 @@
+import { sendPriorBuildReceipt } from "./wp8b-3-legacy-receipt-fixture";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
@@ -36,7 +37,7 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 );
 
 describe.skipIf(!ADMIN_URL)(
-  "AL-2681 WP8b 3 P3b: a correction made before the first receipt went replaces it, and the donor gets one mail with the corrected amount (real stack)",
+  "AL-2681 WP8b 3 P3b: legacy-header receipts across builds: a correction made before the first receipt went replaces it, and the donor gets one mail with the corrected amount (real stack)",
   () => {
     const db = new pg.Client({ connectionString: ADMIN_URL });
     const sides: MailSide[] = [];
@@ -69,7 +70,18 @@ describe.skipIf(!ADMIN_URL)(
         },
       };
     };
-    const staffSend = (
+    const priorBuildSend = (
+      s: MailSide,
+      deps: ReturnType<typeof mailDeps>,
+      client = serviceClient(ADMIN_URL),
+    ) =>
+      sendPriorBuildReceipt({
+        supabaseAdmin: client as never,
+        tenantId: s.tenant,
+        stagedGiftId: s.gift,
+        mail: deps,
+      });
+    const currentSend = (
       s: MailSide,
       deps: ReturnType<typeof mailDeps>,
       client = serviceClient(ADMIN_URL),
@@ -97,7 +109,7 @@ describe.skipIf(!ADMIN_URL)(
       (await recordsOf(db, s.tenant)).filter((r) => r.purpose === "receipt");
     const ended = async (s: MailSide, requestedMinutes: number) => {
       const requestedAt = new Date(Date.now() - requestedMinutes * 60_000);
-      await staffSend(
+      await priorBuildSend(
         s,
         mailDeps(ADMIN_URL, provider([noAnswer()]).send),
         receiptClockClient(ADMIN_URL, async () => requestedAt.toISOString()),
@@ -327,6 +339,25 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
+    it("withholds a new legacy-header receipt without a posted file and recovers a previously opened one under its original key", async () => {
+      const gift = await side("FilelessLegacy");
+      const recorder = provider();
+      const mail = mailDeps(ADMIN_URL, recorder.send);
+      await expect(currentSend(gift, mail)).rejects.toMatchObject({
+        status: 409,
+        code: "receipt_file_not_ready",
+      });
+      expect(await firstReceipts(gift)).toEqual([]);
+      expect(recorder.calls).toHaveLength(0);
+      const record = await ended(gift, 15);
+      await age(record.id, "submitting", 12);
+      expect((await currentSend(gift, mail)).status).toBe("sent");
+      expect(recorder.calls).toHaveLength(1);
+      expect(recorder.calls[0]!.options.idempotencyKey).toBe(
+        record.idempotency_key,
+      );
+      expect(recorder.calls[0]!.options.attachments).toBeUndefined();
+    });
     it("repairs a terminal receipt replay using its staged gift and snapshot, and skips repair when the donation has no staged gift", async () => {
       for (const status of ["sent", "bounced"] as const) {
         const s = await side("TerminalReplay");
@@ -521,7 +552,15 @@ describe.skipIf(!ADMIN_URL)(
       const corrected = await correctWithReceipt(s, 2200);
       const staff = provider();
       await expect(
-        staffSend(s, mailDeps(ADMIN_URL, staff.send)),
+        currentSend(s, mailDeps(ADMIN_URL, staff.send)),
+      ).rejects.toMatchObject({
+        status: 409,
+        code: "corrected_receipt_file_unavailable",
+      });
+      expect(await firstReceipts(s)).toEqual([]);
+      expect(staff.calls).toHaveLength(0);
+      await expect(
+        priorBuildSend(s, mailDeps(ADMIN_URL, staff.send)),
       ).rejects.toMatchObject({
         status: 409,
         message: expect.stringMatching(/corrected receipt/i),
@@ -536,7 +575,7 @@ describe.skipIf(!ADMIN_URL)(
       expect((await giftReceipt(db, s.gift)).receipt_status).toBe("pending");
       const again = provider();
       await expect(
-        staffSend(s, mailDeps(ADMIN_URL, again.send)),
+        priorBuildSend(s, mailDeps(ADMIN_URL, again.send)),
       ).rejects.toMatchObject({ status: 409 });
       expect(again.calls).toHaveLength(0);
       const { calls } = await correctedMail(s, corrected);
@@ -550,7 +589,7 @@ describe.skipIf(!ADMIN_URL)(
         const s = await side("DonorRelink");
         const recorder = provider();
         const client = serviceClient(ADMIN_URL);
-        const run = staffSend(s, mailDeps(ADMIN_URL, recorder.send), {
+        const run = priorBuildSend(s, mailDeps(ADMIN_URL, recorder.send), {
           ...client,
           rpc: async (name, args) => {
             if (name === boundary)
@@ -679,7 +718,7 @@ describe.skipIf(!ADMIN_URL)(
                 content: await storedContent(first.snapshotId),
                 mail: mailDeps(ADMIN_URL, p.send),
               })
-            : staffSend(s, mailDeps(ADMIN_URL, p.send));
+            : priorBuildSend(s, mailDeps(ADMIN_URL, p.send));
         const result = await send();
         expect(result.status).toBe("in_progress");
         await age(result.sendLogId, "submitting", 11);
@@ -706,7 +745,7 @@ describe.skipIf(!ADMIN_URL)(
           client = serviceClient(ADMIN_URL);
         if (at === "claim") {
           await expect(
-            staffSend(s, deps, {
+            priorBuildSend(s, deps, {
               ...client,
               rpc: (name, args) => {
                 if (name === "mail_delivery_claim_anchored")
@@ -733,7 +772,7 @@ describe.skipIf(!ADMIN_URL)(
         });
         const before = await giftReceipt(db, s.gift);
         expect(before.receipt_send_log_id).toBe(failed.sendLogId);
-        const denied = await staffSend(s, {
+        const denied = await priorBuildSend(s, {
           ...deps,
           evaluateConsent: async (input) => ({
             ...(await deps.evaluateConsent(input)),
@@ -764,7 +803,7 @@ describe.skipIf(!ADMIN_URL)(
       };
       await correctAt(2100, stamp("123400"));
       const first = provider([noAnswer()]);
-      const attempt = await staffSend(
+      const attempt = await priorBuildSend(
         s,
         mailDeps(ADMIN_URL, first.send),
         receiptClockClient(ADMIN_URL, async () => stamp("123500")),
@@ -817,7 +856,7 @@ describe.skipIf(!ADMIN_URL)(
         ).not.toBe("refunded");
         const recorder = provider();
         expect(
-          (await staffSend(s, mailDeps(ADMIN_URL, recorder.send))).status,
+          (await priorBuildSend(s, mailDeps(ADMIN_URL, recorder.send))).status,
         ).toBe("not_sent");
         expect(await firstReceipts(s)).toMatchObject([
           { status: "not_sent", error_code: "gift_refunded" },
@@ -830,7 +869,7 @@ describe.skipIf(!ADMIN_URL)(
       const s = await side("DatabaseClock");
       await correct(s, 1699);
       const p = provider();
-      const out = await staffSend(
+      const out = await priorBuildSend(
         s,
         mailDeps(ADMIN_URL, p.send, {
           now: () => new Date(Date.now() - 3600000),
@@ -855,9 +894,9 @@ describe.skipIf(!ADMIN_URL)(
           [s.tenant, s.donation, { paymentStatus: state }],
         );
       const p = provider();
-      expect((await staffSend(s, mailDeps(ADMIN_URL, p.send))).status).toBe(
-        "sent",
-      );
+      expect(
+        (await priorBuildSend(s, mailDeps(ADMIN_URL, p.send))).status,
+      ).toBe("sent");
       expect(p.calls).toHaveLength(1);
       expect(p.calls[0]?.options.text).toContain("$17.00");
     });
@@ -869,7 +908,7 @@ describe.skipIf(!ADMIN_URL)(
       let sending: Promise<unknown> | undefined;
       try {
         const adjustment = await correctIn(correction, gift, 1700, "email");
-        sending = staffSend(gift, mailDeps(ADMIN_URL, mail.send));
+        sending = priorBuildSend(gift, mailDeps(ADMIN_URL, mail.send));
         sending.catch(() => undefined);
         expect(await waitersOn(correction)).toBeGreaterThan(0);
         await correction.query("COMMIT");
@@ -893,7 +932,7 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows,
         ).toEqual([]);
-        await staffSend(other, mailDeps(ADMIN_URL, mail.send));
+        await priorBuildSend(other, mailDeps(ADMIN_URL, mail.send));
         expect(callsFor(mail, other)).toHaveLength(1);
         const made = await snapshot(gift, adjustment, "email");
         expect(
@@ -980,7 +1019,7 @@ describe.skipIf(!ADMIN_URL)(
         const deps = mailDeps(ADMIN_URL, delayed.send);
         const older =
           kind === "original"
-            ? await staffSend(gift, deps)
+            ? await priorBuildSend(gift, deps)
             : await (async () => {
                 const first = await correctWithReceipt(gift, 2000);
                 return sendCorrected(
@@ -1052,7 +1091,7 @@ describe.skipIf(!ADMIN_URL)(
       const recorder = provider();
       const start = new Date(Date.now() - 10000);
       const end = new Date(Date.now() + 10000);
-      const result = await staffSend(
+      const result = await priorBuildSend(
         gift,
         mailDeps(ADMIN_URL, recorder.send, {
           now: () => (adjustment ? end : start),
@@ -1120,7 +1159,8 @@ describe.skipIf(!ADMIN_URL)(
         ]);
         const recorder = provider();
         expect(
-          (await staffSend(gift, mailDeps(ADMIN_URL, recorder.send))).status,
+          (await priorBuildSend(gift, mailDeps(ADMIN_URL, recorder.send)))
+            .status,
         ).toBe("sent");
         expect((await db.query(command, [...key, "follow_up"])).rows).toEqual([
           expect.objectContaining({
@@ -1226,9 +1266,11 @@ describe.skipIf(!ADMIN_URL)(
       let sending: Promise<unknown> | undefined;
       try {
         await correctIn(correction, s, 1700);
-        sending = staffSend(s, mailDeps(ADMIN_URL, staff.send)).finally(() => {
-          settled = true;
-        });
+        sending = priorBuildSend(s, mailDeps(ADMIN_URL, staff.send)).finally(
+          () => {
+            settled = true;
+          },
+        );
         sending.catch(() => undefined);
         expect(await waitersOn(correction)).toBeGreaterThan(0);
         expect(settled).toBe(false);
@@ -1281,7 +1323,7 @@ describe.skipIf(!ADMIN_URL)(
         [s.donation],
       );
       const staff = provider();
-      const answer = await staffSend(s, mailDeps(ADMIN_URL, staff.send));
+      const answer = await priorBuildSend(s, mailDeps(ADMIN_URL, staff.send));
       expect(answer.status).toBe("sent");
       const calls = callsFor(staff, s);
       expect(calls).toHaveLength(1);
@@ -1317,7 +1359,7 @@ describe.skipIf(!ADMIN_URL)(
         await c.end();
       }
       const staff = provider();
-      const answer = await staffSend(s, mailDeps(ADMIN_URL, staff.send));
+      const answer = await priorBuildSend(s, mailDeps(ADMIN_URL, staff.send));
       expect(answer.status).toBe("sent");
       const calls = callsFor(staff, s);
       expect(calls).toHaveLength(1);
@@ -1447,7 +1489,7 @@ describe.skipIf(!ADMIN_URL)(
         await mailPart(mailDeps(ADMIN_URL, part.send));
         const staff = provider();
         await expect(
-          staffSend(s, mailDeps(ADMIN_URL, staff.send)),
+          currentSend(s, mailDeps(ADMIN_URL, staff.send)),
         ).rejects.toMatchObject({ status: 409 });
 
         expect(answer.status).toBe("sent");
@@ -1500,7 +1542,7 @@ describe.skipIf(!ADMIN_URL)(
       });
       const staff = provider();
       await expect(
-        staffSend(s, mailDeps(ADMIN_URL, staff.send)),
+        priorBuildSend(s, mailDeps(ADMIN_URL, staff.send)),
       ).rejects.toMatchObject({ status: 409 });
       const later = provider();
       await mailPart(mailDeps(ADMIN_URL, later.send));
@@ -1537,7 +1579,7 @@ describe.skipIf(!ADMIN_URL)(
 
       it("a gift whose first receipt was sent keeps the corrected receipt: a refund before its send does not stop it", async () => {
         const s = await side("RefundAfterSent");
-        const sent = await staffSend(
+        const sent = await priorBuildSend(
           s,
           mailDeps(ADMIN_URL, provider([accepted()]).send),
         );
@@ -1662,7 +1704,7 @@ describe.skipIf(!ADMIN_URL)(
               return claiming;
             },
           };
-          const result = await sendStagedGiftReceipt({
+          const result = await sendPriorBuildReceipt({
             supabaseAdmin: client as never,
             tenantId: s.tenant,
             stagedGiftId: s.gift,
@@ -1702,7 +1744,7 @@ describe.skipIf(!ADMIN_URL)(
                 return response;
               },
             ]);
-            await staffSend(s, mailDeps(ADMIN_URL, p.send));
+            await priorBuildSend(s, mailDeps(ADMIN_URL, p.send));
             if (timing === "after") await refundGift(db, s);
             const sent = answer === "accepted";
             const logs = await recordsOf(db, s.tenant);
@@ -1773,7 +1815,7 @@ describe.skipIf(!ADMIN_URL)(
             return refused(422);
           },
         ]);
-        const answer = await staffSend(
+        const answer = await currentSend(
           s,
           mailDeps(ADMIN_URL, late.send),
           observed.client,
@@ -1829,7 +1871,7 @@ describe.skipIf(!ADMIN_URL)(
             },
           ]);
           try {
-            await staffSend(
+            await currentSend(
               s,
               mailDeps(ADMIN_URL, older.send),
               observed.client,
@@ -1884,7 +1926,7 @@ describe.skipIf(!ADMIN_URL)(
             return accepted();
           },
         ]);
-        await staffSend(s, mailDeps(ADMIN_URL, late.send), observed.client);
+        await currentSend(s, mailDeps(ADMIN_URL, late.send), observed.client);
         expect(observed.settles).toEqual([
           expect.objectContaining({
             current_claim: true,
@@ -1918,7 +1960,7 @@ describe.skipIf(!ADMIN_URL)(
             return accepted();
           },
         ]);
-        const answer = await staffSend(
+        const answer = await currentSend(
           s,
           mailDeps(ADMIN_URL, late.send),
           observed.client,

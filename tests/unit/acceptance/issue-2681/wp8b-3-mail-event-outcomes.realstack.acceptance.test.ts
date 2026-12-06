@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { openMailReplay } from "./wp8b-mail-migration-replay";
 import { runMailPart } from "../../../../packages/api/src/email/mail-part";
-import { sendStagedGiftReceipt } from "../../../../packages/api/src/giving/receipts";
+import { sendPriorBuildReceipt } from "./wp8b-3-legacy-receipt-fixture";
 import {
   accepted,
   ADMIN_URL,
@@ -45,7 +45,7 @@ function outcomeFixtures(db: pg.Client, url: string) {
     return email;
   };
   const send = (s: MailSide, p: ReturnType<typeof provider>) =>
-    sendStagedGiftReceipt({
+    sendPriorBuildReceipt({
       supabaseAdmin: (url === ADMIN_URL
         ? serviceClient(url)
         : historicalReceiptClient(url, db)) as never,

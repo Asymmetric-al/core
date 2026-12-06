@@ -279,7 +279,7 @@ const SENDER_MISSING_REASON =
 const RECEIPT_SUPERSEDED_REASON =
   "This gift was corrected before its first receipt went out, so that receipt is not sent: the corrected receipt replaces it.";
 
-function receiptAnswer(
+export function receiptAnswer(
   outcome: MailOutcome,
   answer: "attempt" | "row",
 ): ReceiptSendResult {
@@ -462,13 +462,11 @@ export function receiptWithheld(gift: {
   return null;
 }
 
-export async function sendStagedGiftReceipt(input: {
+export async function prepareStagedGiftReceipt(input: {
   supabaseAdmin: SupabaseAdminClient;
   tenantId: string;
   stagedGiftId: string;
-  mail?: MailDependencies;
-}): Promise<ReceiptSendResult> {
-  const deps = input.mail ?? defaultMailDependencies(input.supabaseAdmin);
+}): Promise<MailSubmission> {
   const clock = await mailClient(input.supabaseAdmin).rpc(
     "mail_receipt_clock",
     {},
@@ -491,14 +489,25 @@ export async function sendStagedGiftReceipt(input: {
     gift,
     await receiptRecipient(input.supabaseAdmin, gift),
   );
+  return {
+    ...submission,
+    receiptPayload: (request) =>
+      receiptMailPayload(input.supabaseAdmin, gift, request),
+    requestedAt: clock.data,
+  };
+}
+
+export async function sendStagedGiftReceipt(input: {
+  supabaseAdmin: SupabaseAdminClient;
+  tenantId: string;
+  stagedGiftId: string;
+  mail?: MailDependencies;
+}): Promise<ReceiptSendResult> {
+  const deps = input.mail ?? defaultMailDependencies(input.supabaseAdmin);
+  const submission = await prepareStagedGiftReceipt(input);
   const outcome = await deliverMail(
     mailClient(input.supabaseAdmin),
-    {
-      ...submission,
-      receiptPayload: (request) =>
-        receiptMailPayload(input.supabaseAdmin, gift, request),
-      requestedAt: clock.data,
-    },
+    submission,
     deps,
   );
   return receiptAnswer(outcome, "attempt");
