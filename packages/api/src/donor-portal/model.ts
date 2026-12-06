@@ -498,7 +498,9 @@ export function buildDonorPortalSnapshot(input: {
     );
     const feeCoverCents = Math.max(0, first.fee_cover_amount_cents ?? 0);
     const effectiveCents =
-      designatedCents > 0 ? designatedCents + feeCoverCents : 0;
+      first.recorded_outside_asym && designatedCents === 0
+        ? 0
+        : designatedCents + feeCoverCents;
     if (first.donation_id && existingDonationIds.has(first.donation_id)) {
       postedEffectiveByDonationId.set(first.donation_id, effectiveCents);
       continue;

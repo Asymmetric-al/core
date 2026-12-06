@@ -5,6 +5,7 @@
   "entries": [
     "private.apply_signed_refund(uuid,uuid,jsonb,uuid,text) EXECUTE",
     "private.book_gift_refund(uuid,uuid,private.gift_refunds,boolean) EXECUTE",
+    "private.mail_error_needs_scrub(text) EXECUTE",
     "private.refund_allocations(uuid,uuid,bigint,jsonb) EXECUTE",
     "private.refundable_gift_lines(uuid) EXECUTE"
   ]

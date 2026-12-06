@@ -63,7 +63,8 @@ CREATE INDEX stripe_connect_events_deferred_refund_due ON public.stripe_connect_
  WHERE processing_status='deferred' AND (event_type LIKE 'refund.%' OR event_type LIKE 'charge.refund%');
 GRANT UPDATE(refund_amount,refunded_at) ON public.donations TO tenant_guard;
 GRANT UPDATE(issue_type) ON public.mission_control_tasks TO tenant_guard;
-GRANT SELECT(id,tenant_id,purpose,staged_gift_id,status), UPDATE(id) ON public.email_send_logs TO tenant_guard;
+GRANT SELECT(id,tenant_id,purpose,staged_gift_id,status), UPDATE(status,error_code) ON public.email_send_logs TO tenant_guard;
+GRANT EXECUTE ON FUNCTION private.mail_error_needs_scrub(text) TO tenant_guard;
 CREATE POLICY refund_delivery_evidence_read ON public.email_send_logs FOR SELECT TO tenant_guard
  USING(tenant_id=(SELECT tenant_guard.current_tenant_id()) AND purpose IN ('receipt','updated_receipt'));
 CREATE POLICY refund_delivery_evidence_lock ON public.email_send_logs FOR UPDATE TO tenant_guard
@@ -184,6 +185,10 @@ BEGIN
  INSERT INTO private.refund_receipt_corrections(tenant_id,delivery_id,facts_id)
  SELECT l.tenant_id,l.id,next_fact FROM public.email_send_logs l WHERE l.tenant_id=p_tenant AND l.staged_gift_id=g.staged_gift_id
   AND l.purpose IN ('receipt','updated_receipt') AND l.status IN ('sent','submitting','unknown');
+ -- A late acceptance can settle an unknown record as sent. A lost response can
+ -- no longer claim the superseded bytes for another send.
+ UPDATE public.email_send_logs l SET status='unknown',error_code='receipt_superseded'
+ WHERE l.tenant_id=p_tenant AND l.staged_gift_id=g.staged_gift_id AND l.purpose IN ('receipt','updated_receipt') AND l.status='submitting';
 END $$;
 REVOKE ALL ON FUNCTION private.book_gift_refund(uuid,uuid,private.gift_refunds,boolean) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION private.book_gift_refund(uuid,uuid,private.gift_refunds,boolean) TO tenant_guard;
@@ -326,15 +331,10 @@ AS $function$
   ),
   posted_per_gift AS (
     SELECT v.posted_gift_id,
-           CASE
-             WHEN COALESCE(pg_catalog.sum(v.effective_amount_cents), 0)::BIGINT > 0
-             THEN (
-               COALESCE(pg_catalog.sum(v.effective_amount_cents), 0)::BIGINT
-               + private.refund_fee_balance(g.tenant_id,g.id)
-             )::BIGINT
-             ELSE 0::BIGINT
+           CASE WHEN bool_or(v.is_void) THEN 0 ELSE
+             COALESCE(sum(v.effective_amount_cents),0)::bigint + private.refund_fee_balance(g.tenant_id,g.id)
            END AS gift_cents
-      FROM public.posted_gift_effective_lines AS v
+      FROM private.posted_gift_current_lines AS v
       JOIN public.posted_gifts AS g
         ON g.tenant_id = v.tenant_id
        AND g.id = v.posted_gift_id
