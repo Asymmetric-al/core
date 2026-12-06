@@ -231,6 +231,54 @@ describe("useAdminContributions", () => {
     expect(fetchMock).toHaveBeenCalledTimes(4);
   });
 
+  it.each([
+    [
+      "of the wrong shape",
+      { ...page(["g1"], { hasMore: false, nextCursor: null }), rows: "none" },
+    ],
+    [
+      "a gift whose payment status the hub does not know",
+      {
+        ...page([], { hasMore: false, nextCursor: null }),
+        rows: [{ ...makeMobileContribution({ id: "g1" }), status: "settled" }],
+      },
+    ],
+  ])(
+    "says the gifts couldn't be read, with no gifts and so no totals, when the first page is %s",
+    async (_case, body) => {
+      fetchMock.mockResolvedValue(okJson(body));
+
+      const { result } = renderListHook();
+
+      await waitFor(() => expect(result.current.isError).toBe(true), {
+        timeout: 5_000,
+      });
+      expect(result.current.error?.message).toBe(
+        "The contributions couldn’t be read.",
+      );
+      expect(result.current.data).toBeUndefined();
+    },
+  );
+
+  it("keeps the gifts already read when an older page can't be read, and says so", async () => {
+    fetchMock
+      .mockResolvedValueOnce(
+        okJson(page(["g1", "g2"], { hasMore: true, nextCursor: "c2" })),
+      )
+      .mockResolvedValue(okJson({ rows: [{ id: "g3" }], hasMore: false }));
+
+    const { result } = renderListHook();
+
+    await waitFor(() => expect(result.current.loadIssue).not.toBeNull(), {
+      timeout: 5_000,
+    });
+    expect(result.current.data?.map((row) => row.id)).toEqual(["g1", "g2"]);
+    expect(result.current.loadIssue?.kind).toBe("older");
+    expect(result.current.loadIssue?.message).toBe(
+      "The contributions couldn’t be read.",
+    );
+  });
+
   it("keeps the last loaded gifts when a refresh fails", async () => {
     fetchMock.mockResolvedValueOnce(
       okJson(page(["g1", "g2"], { hasMore: false, nextCursor: null })),
