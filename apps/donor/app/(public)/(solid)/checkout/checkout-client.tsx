@@ -802,6 +802,7 @@ function GiveForm(props: {
         return;
       }
       const sentTerms = termsKey;
+      pageGifts.markSending(shared, key);
       const response = await ownApiFetch("/api/donate", {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -821,6 +822,7 @@ function GiveForm(props: {
           ...(decision && signedIn ? { repeatDecision: decision } : {}),
         }),
       }).finally(freshChallenge);
+      void pageGifts.markAnswered(shared, key);
       if (gone()) return;
       const raw: unknown = await response.json().catch(() => ({}));
       if (gone()) return;
@@ -839,7 +841,11 @@ function GiveForm(props: {
         const completed = refusal.error === "gift_already_completed";
         const mayHavePayment =
           pageGifts.mayHavePayment(shared, key) ||
-          pageGifts.unknownPaymentFor(shared, [props.scope, props.oldScope]);
+          pageGifts.unknownPaymentFor(
+            shared,
+            [props.scope, props.oldScope],
+            key,
+          );
         if (completed) void pageGifts.markKnown(shared, key);
         else if (refusal.error === "gift_closed")
           void forgetGiftKey(shared, key, tab);

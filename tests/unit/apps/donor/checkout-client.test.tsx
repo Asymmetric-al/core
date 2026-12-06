@@ -2056,7 +2056,7 @@ describe("AL-2681 part C fix round 2: a page confirms a payment only when it hol
   });
 
   it("finding 2 and S3: the mark refused: no payment is taken and no client secret is kept; after a reload the page sends the same key and confirms that one payment once", async () => {
-    const local = storageThat("localStorage", (write) => write === 2);
+    const local = storageThat("localStorage", (write) => write === 4);
     try {
       const first = render(<CheckoutPageClient {...props()} />);
       await fillAndGive();
@@ -2148,7 +2148,7 @@ describe("AL-2681 part C fix round 2: a page confirms a payment only when it hol
   });
 
   it("S4: the outcome's write refused after a payment was received: another tab still says we could not confirm", async () => {
-    const local = storageThat("localStorage", (write) => write === 3);
+    const local = storageThat("localStorage", (write) => write === 5);
     try {
       const first = render(<CheckoutPageClient {...props()} />);
       await fillAndGive();
