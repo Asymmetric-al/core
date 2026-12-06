@@ -19,10 +19,15 @@ import { ConversationComposer } from "../../../../../../../apps/admin/features/s
 import { SupportFailureBanner } from "../../../../../../../apps/admin/features/support-hub/components/SupportFailureBanner";
 // eslint-disable-next-line no-restricted-imports -- TODO(admin-ui-boundary-regression) The composer reports failed sends through this provider, as in the inbox.
 import { SupportFailureRecoveryProvider } from "../../../../../../../apps/admin/features/support-hub/hooks/use-support-failure-recovery";
+// eslint-disable-next-line no-restricted-imports -- AL-2674 The list a held conversation write waits on is the inbox's own conversations read.
+import { useSupportConversations } from "../../../../../../../apps/admin/features/support-hub/hooks/use-support-conversations";
 // eslint-disable-next-line no-restricted-imports -- AL-2674 The thread the agent checks before Retry is the inbox's own messages read.
 import { useSupportMessages } from "../../../../../../../apps/admin/features/support-hub/hooks/use-support-messages";
 // eslint-disable-next-line no-restricted-imports -- AL-2674 A send whose outcome is unknown stays held across tests until it is forgotten.
-import { forgetSupportWrites } from "../../../../../../../apps/admin/features/support-hub/hooks/use-support-mutations";
+import {
+  forgetSupportWrites,
+  useAssignSupportConversation,
+} from "../../../../../../../apps/admin/features/support-hub/hooks/use-support-mutations";
 import { getQueryClient } from "../../../../../../../packages/database/providers/query-client";
 import { QueryProvider } from "../../../../../../../packages/database/providers/query-provider";
 
@@ -587,5 +592,131 @@ describe("Support composer focus through a send", () => {
     await waitFor(() => expect(editor.isEditable).toBe(true));
     await nextFrame();
     expect(document.activeElement).toBe(elsewhere);
+  });
+});
+
+const LIST = "GET /api/admin/support/conversations";
+const DETAIL = "GET /api/admin/support/conversations/conversation-1";
+const ASSIGN = "PATCH /api/admin/support/conversations/conversation-1/assign";
+
+function holdByRequest() {
+  const waiting = new Map<string, Array<(response: Response) => void>>();
+  const fetchMock = vi.fn(
+    (path: string, init?: RequestInit) =>
+      new Promise<Response>((resolve) => {
+        const key = `${init?.method ?? "GET"} ${path}`;
+        waiting.set(key, [...(waiting.get(key) ?? []), resolve]);
+      }),
+  );
+  vi.stubGlobal("fetch", fetchMock);
+  return {
+    count: (key: string) =>
+      fetchMock.mock.calls.filter(
+        ([path, init]) => `${init?.method ?? "GET"} ${path}` === key,
+      ).length,
+    answerLatest: (key: string, status: number, body: unknown) =>
+      act(async () => waiting.get(key)?.pop()?.(answer(status, body))),
+  };
+}
+
+const { useSupportConversation: useOpenConversation } = await vi.importActual<{
+  useSupportConversation: (conversationId: string) => unknown;
+}>(
+  "../../../../../../../apps/admin/features/support-hub/hooks/use-support-conversation",
+);
+
+const storedConversation = {
+  id: conversation.id,
+  tenantId: "tenant-1",
+  inboxId: "inbox-1",
+  subject: "",
+  status: "open",
+  priority: "normal",
+  channel: "email",
+  assignee: null,
+  team: null,
+  externalContactEmail: "maria@example.test",
+  externalContactName: "Maria",
+  contact: null,
+  labels: [],
+  unreadCount: 0,
+  messageCount: 1,
+  firstMessageAt: AT,
+  lastMessageAt: AT,
+  lastCustomerMessageAt: null,
+  lastMessageDirection: "inbound",
+  firstRespondedAt: null,
+  firstResponseDueAt: null,
+  nextResponseDueAt: null,
+  resolvedAt: null,
+  snoozedUntil: null,
+  escalatedAt: null,
+  boardOrder: 0,
+  slaPolicyId: null,
+  createdAt: AT,
+  updatedAt: AT,
+};
+
+function ConversationViews() {
+  useSupportConversations();
+  useOpenConversation(conversation.id);
+  const assign = useAssignSupportConversation();
+  return (
+    <button
+      type="button"
+      onClick={() =>
+        assign.mutate({
+          conversationId: conversation.id,
+          assigneeAgentId: null,
+          reason: "round_robin",
+        })
+      }
+    >
+      Assign by round robin
+    </button>
+  );
+}
+
+const settle = () =>
+  act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
+
+describe("Support Hub holds over more than one view", () => {
+  it("keeps a lost conversation write held until every view of it on screen is read again (red: the list alone released it while the open conversation still showed the old assignee)", async () => {
+    const requests = holdByRequest();
+    render(
+      <QueryProvider>
+        <ConversationViews />
+      </QueryProvider>,
+    );
+    await waitFor(() => expect(requests.count(DETAIL)).toBe(1));
+    await waitFor(() => expect(requests.count(LIST)).toBe(1));
+    const shown = { conversations: [storedConversation] };
+    await requests.answerLatest(LIST, 200, shown);
+    await requests.answerLatest(DETAIL, 200, {
+      conversation: storedConversation,
+    });
+    const assign = screen.getByRole("button", {
+      name: "Assign by round robin",
+    });
+
+    fireEvent.click(assign);
+    await waitFor(() => expect(requests.count(ASSIGN)).toBe(1));
+    await requests.answerLatest(ASSIGN, 502, { error: "Unavailable." });
+    await waitFor(() => expect(requests.count(DETAIL)).toBe(2));
+    expect(requests.count(LIST)).toBe(2);
+    await requests.answerLatest(LIST, 200, shown);
+    await settle();
+
+    fireEvent.click(assign);
+    await settle();
+    expect(requests.count(ASSIGN)).toBe(1);
+    await waitFor(() => expect(requests.count(DETAIL)).toBe(3));
+
+    await requests.answerLatest(DETAIL, 200, {
+      conversation: storedConversation,
+    });
+    await settle();
+    fireEvent.click(assign);
+    await waitFor(() => expect(requests.count(ASSIGN)).toBe(2));
   });
 });
