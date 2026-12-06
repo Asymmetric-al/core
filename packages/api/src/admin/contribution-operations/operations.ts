@@ -8,6 +8,7 @@ import {
   correctionReplacesReceipt,
   firstReceiptNotGone,
   isCompletedContributionPaymentStatus,
+  receiptDeliveryIsResolved,
   giftTakesCorrectedReceipt,
 } from "./catalog";
 import { correctionEffectiveValues } from "./correction-effective-values";
@@ -1753,24 +1754,35 @@ export async function deliverCurrentLegacyReceipt(input: {
     input.tenantId,
     input.stagedGiftId,
   );
+  if (input.resendOf) {
+    const reviewed =
+      latest?.id === input.resendOf
+        ? latest
+        : await readGiftReceiptAttempt(
+            input.supabaseAdmin,
+            input.tenantId,
+            input.stagedGiftId,
+            input.resendOf,
+          );
+    const donorId = await receiptRecipientDonorId(input);
+    if (!reviewed || !donorId || reviewed.recipient_id !== donorId)
+      throw new ApiHttpError(404, "Receipt delivery not found.");
+    if (!receiptDeliveryIsResolved(reviewed.status))
+      throw new ApiHttpError(
+        409,
+        "Review the provider outcome before sending another receipt.",
+      );
+  }
   if (
     latest &&
-    (![
-      "sent",
-      "bounced",
-      "complained",
-      "failed",
-      "not_sent",
-      "suppressed",
-    ].includes(latest.status) ||
+    (!input.resendOf ||
+      !receiptDeliveryIsResolved(latest.status) ||
       (latest.id !== input.resendOf && latest.resend_of !== input.resendOf))
   )
     throw new ApiHttpError(
       409,
       "Review the current delivery and its provider outcome before sending another receipt.",
     );
-  if (!latest && input.resendOf)
-    throw new ApiHttpError(404, "Receipt delivery not found.");
   const currentSnapshot = await findReceiptSnapshot({
     ...input,
     kind: "email",
