@@ -233,6 +233,33 @@ describe.skipIf(!ADMIN_URL)("scheduled inbound dispatch on PostgreSQL", () => {
     ).toEqual([{ message_id: held.email }]);
     expect(await ledger()).toHaveLength(2);
   });
+  it("dispatches equal-time messages in id order on separate runs at the chosen limit", async () => {
+    const pair = [await store(owners[0]!), await store(owners[1]!)].sort(
+      (a, b) => a.id.localeCompare(b.id),
+    );
+    const ids = pair.map((mail) => mail.id);
+    expect(
+      (
+        await db.query(
+          "UPDATE public.email_inbound_messages SET created_at = '2026-01-01T00:00:00Z' WHERE id = ANY($1::uuid[]) RETURNING id",
+          [ids],
+        )
+      ).rowCount,
+    ).toBe(2);
+    const one = () =>
+      runDispatchRecoveryScan({ client: client as never }, { limit: 1 });
+    for (const [index, mail] of pair.entries()) {
+      expect(await one()).toMatchObject({
+        scanned: 1,
+        dispatched: 1,
+        failed: 0,
+      });
+      expect(sent()).toHaveLength(index + 1);
+      expect(sent()[index]).toEqual([mail.tenant, mail.id]);
+    }
+    expect((await one()).scanned).toBe(0);
+    expect(await ledger()).toHaveLength(2);
+  });
   it("keeps the ordinary due ledger batch and leaves excess inbox work for the next scan", async () => {
     const messages = [];
     for (let i = 0; i < 26; i++) messages.push(await store(owners[i % 2]!));
