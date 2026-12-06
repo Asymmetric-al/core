@@ -14,7 +14,6 @@ import { coreMailFor, pressCoreLink } from "./helpers/auth-mail-core";
 import { readBrowserStores } from "./helpers/browser-stores";
 import { proveStaffPassword } from "./helpers/staff-proof";
 import { withOwner } from "./helpers/request-scope-reads";
-import { DOORWAY_HEADERS } from "../../packages/api/src/auth/doorway-page";
 
 const env = readAuthMailEnv();
 const ADMIN_PORT = Number(process.env.AUTH_MAIL_ADMIN_PORT || 3130);
@@ -434,15 +433,13 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
           redirect: "manual",
         });
         expect(res.status, `${method} ${origin}${sent.path}`).toBe(200);
-        for (const name of [
-          "Cache-Control",
-          "CDN-Cache-Control",
-          "Vercel-CDN-Cache-Control",
-          "Referrer-Policy",
-        ])
-          expect(res.headers.get(name), `${method} ${name}`).toBe(
-            DOORWAY_HEADERS[name],
-          );
+        for (const [name, value] of Object.entries({
+          "Cache-Control": "private, no-store, no-transform, max-age=0",
+          "CDN-Cache-Control": "no-store",
+          "Vercel-CDN-Cache-Control": "no-store",
+          "Referrer-Policy": "no-referrer",
+        }))
+          expect(res.headers.get(name), `${method} ${name}`).toBe(value);
       }
       expect(
         await linkStatus(stack, sent.path),
