@@ -49,7 +49,8 @@
         "SENTRY_RELEASE",
         "CLOUDINARY_API_SECRET",
         "ALLOW_DEMO_ACCOUNTS",
-        "DEMO_ONLY_LOGIN"
+        "DEMO_ONLY_LOGIN",
+        "PUBLIC_RELEASES_ENABLED"
       ],
       "inputs": [
         "$TURBO_DEFAULT$",

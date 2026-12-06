@@ -49,6 +49,7 @@ export interface ResendValidationOptions {
 }
 
 export interface SendEmailOptions {
+  legacyAddressFormatting?: true;
   to: EmailRecipient | EmailRecipient[];
   from: { email: string; name?: string };
   replyTo?: { email: string; name?: string };

@@ -26,6 +26,7 @@ const RESERVED_PUBLISH_SLUGS = new Set([
   "funds",
   "give",
   "help",
+  "index",
   "invite",
   "lang",
   "login",

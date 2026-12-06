@@ -1,0 +1,477 @@
+import { describe, expect, it, vi } from "vitest";
+
+import {
+  createGivingConfigHandler,
+  type GivingConfigDeps,
+} from "../../../../../packages/api/src/donate/guest/config-handler";
+import {
+  createGuestIntakeHandler,
+  type GuestIntakeDeps,
+} from "../../../../../packages/api/src/donate/guest/intake-handler";
+
+const FUND = "11111111-1111-4111-8111-111111111111";
+const WORKER = "22222222-2222-4222-8222-222222222222";
+const INTAKE = "33333333-3333-4333-8333-333333333333";
+const OPERATION = "44444444-4444-4444-8444-444444444444";
+const SITE = "66666666-6666-4666-8666-666666666666";
+const CORE = "give.asymmetric.al";
+const ORGANIZATION = "give.example.org";
+const ACTOR = {
+  user_id: "77777777-7777-4777-8777-777777777777",
+  email: "dana@example.test",
+  email_confirmed: true,
+};
+
+type Answer = {
+  data: unknown;
+  error: { code?: string; message: string; details?: string } | null;
+};
+type Call = { fn: string; step?: string; args: Record<string, unknown> };
+
+const ok = (data: unknown): Answer => ({ data, error: null });
+const refused = (code: string, message: string): Answer => ({
+  data: null,
+  error: { code, message },
+});
+
+const CREATED = {
+  outcome: "created",
+  donation_id: INTAKE,
+  operation_id: OPERATION,
+  amount: 2500,
+  provider_account: "acct_alpha1",
+  payment_intent: null,
+  gift_state: "open",
+};
+
+function rpcFor(answers: Record<string, Answer | undefined>) {
+  const calls: Call[] = [];
+  const rpc = vi.fn(async (fn: string, args: Record<string, unknown>) => {
+    const step = typeof args.p_step === "string" ? args.p_step : undefined;
+    calls.push({ fn, step, args });
+    return (
+      answers[step ? `${fn}:${step}` : fn] ??
+      answers[step ?? fn] ??
+      refused("XX000", "unexpected_call")
+    );
+  });
+  return { rpc, calls };
+}
+
+const SIGNED_IN_FLOW: Record<string, Answer> = {
+  limit: ok({ admitted: true, retry_after_seconds: null }),
+  check: ok({ state: "clear" }),
+  checked_begin: ok(CREATED),
+  begin: ok(CREATED),
+  guest_way: ok({ way_back_host: ORGANIZATION }),
+};
+
+function intakeBody(overrides: Record<string, unknown> = {}) {
+  return {
+    key: "browser-key-0001",
+    mode: "signed_in",
+    surface: "donor_account",
+    lines: [{ fundId: FUND, amountCents: 2500 }],
+    coverFees: false,
+    paymentMethod: "card",
+    isAnonymous: false,
+    sourceCode: null,
+    contact: { email: "body-says@example.test" },
+    challengeToken: "token-1",
+    sourceSiteId: SITE,
+    ...overrides,
+  };
+}
+
+function post(host: string, path: string, payload: unknown) {
+  return new Request(`https://${host}${path}`, {
+    method: "POST",
+    headers: {
+      host,
+      "content-type": "application/json",
+      "x-forwarded-for": "198.51.100.4",
+    },
+    body: JSON.stringify(payload),
+  });
+}
+
+function intake(
+  answers: Record<string, Answer | undefined>,
+  actor: typeof ACTOR | null,
+) {
+  const { rpc, calls } = rpcFor(answers);
+  const resolveActor = vi.fn(async () => actor);
+  const sendFirst = vi.fn(async () => ({ paymentIntentId: "pi_first1" }));
+  const clientSecret = vi.fn(async () => "pi_first1_secret_abc");
+  const deps = {
+    enabled: () => true,
+    challengeSecret: () => "1x0000000000000000000000000000000AA",
+    verifyChallenge: vi.fn(async () => ({ ok: true as const })),
+    rpc: () => rpc as never,
+    resolveActor,
+    sendFirst,
+    clientSecret,
+  } as GuestIntakeDeps;
+  return {
+    handler: createGuestIntakeHandler(deps),
+    rpc,
+    calls,
+    resolveActor,
+    sendFirst,
+    clientSecret,
+  };
+}
+
+function config(
+  answers: Record<string, Answer | undefined>,
+  actor: typeof ACTOR | null,
+) {
+  const { rpc, calls } = rpcFor(answers);
+  const resolveActor = vi.fn(async () => actor);
+  const deps = {
+    enabled: () => true,
+    publishableKey: () => "pk_test_abc123",
+    rpc: () => rpc as never,
+    resolveActor,
+  } as GivingConfigDeps;
+  return { handler: createGivingConfigHandler(deps), rpc, calls, resolveActor };
+}
+
+describe("AL-2671 N5 part 2 PR 2: a signed-in gift on Core enters by its designation", () => {
+  describe("intake", () => {
+    it("on Core's name, nobody signed in answers 401 before any call, for a known or an absent designation", async () => {
+      for (const fund of [FUND, "99999999-9999-4999-8999-999999999999"]) {
+        const t = intake(SIGNED_IN_FLOW, null);
+        const response = await t.handler(
+          post(
+            CORE,
+            "/api/donate",
+            intakeBody({ lines: [{ fundId: fund, amountCents: 2500 }] }),
+          ),
+        );
+        expect(response.status, fund).toBe(401);
+        expect(await response.json()).toEqual({ error: "sign_in_required" });
+        expect(t.rpc).not.toHaveBeenCalled();
+      }
+      const guest = intake(SIGNED_IN_FLOW, null);
+      const asGuest = await guest.handler(
+        post(
+          CORE,
+          "/api/donate",
+          intakeBody({ mode: "guest", surface: "website" }),
+        ),
+      );
+      expect(asGuest.status).toBe(400);
+      expect(await asGuest.json()).toEqual({ error: "invalid_request" });
+      expect(guest.resolveActor).not.toHaveBeenCalled();
+      expect(guest.rpc).not.toHaveBeenCalled();
+    });
+
+    it("on Core's name the challenge is checked before the session is read: a failed challenge answers challenge_failed and reads no session", async () => {
+      const t = intake(SIGNED_IN_FLOW, ACTOR);
+      const failing = createGuestIntakeHandler({
+        enabled: () => true,
+        challengeSecret: () => "1x0000000000000000000000000000000AA",
+        verifyChallenge: vi.fn(async () => ({
+          ok: false as const,
+          reason: "invalid" as const,
+        })),
+        rpc: () => t.rpc as never,
+        resolveActor: t.resolveActor,
+        sendFirst: t.sendFirst,
+        clientSecret: t.clientSecret,
+      } as GuestIntakeDeps);
+      const response = await failing(post(CORE, "/api/donate", intakeBody()));
+      expect(response.status).toBe(400);
+      expect(await response.json()).toEqual({ error: "challenge_failed" });
+      expect(t.resolveActor).not.toHaveBeenCalled();
+      expect(t.rpc).not.toHaveBeenCalled();
+    });
+
+    it("on Core's name, a signed-in gift takes the limit, the repeat check and the gift through the first line's wrapper, with the session's actor, never the body's", async () => {
+      const t = intake(SIGNED_IN_FLOW, ACTOR);
+      const response = await t.handler(post(CORE, "/api/donate", intakeBody()));
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({
+        intakeId: INTAKE,
+        clientSecret: "pi_first1_secret_abc",
+        connectedAccountId: "acct_alpha1",
+      });
+      expect(t.calls.map((c) => `${c.fn}:${c.step}`)).toEqual([
+        "signed_in_gift_for_fund:limit",
+        "signed_in_gift_for_fund:check",
+        "signed_in_gift_for_fund:checked_begin",
+      ]);
+      for (const c of t.calls) {
+        expect(c.args.p_fund_id).toBe(FUND);
+        expect(c.args.p_request).toMatchObject({
+          host: CORE,
+          key: "browser-key-0001",
+          actor: ACTOR,
+          source_site: SITE,
+          address: "198.51.100.4",
+          lines: [{ fund_id: FUND, amount: 2500 }],
+          fee_cover: 0,
+        });
+      }
+      expect(t.calls[2]!.args.p_request).toMatchObject({
+        repeat_check: "clear",
+      });
+      expect(t.sendFirst).toHaveBeenCalledWith(OPERATION);
+    });
+
+    it("a gift whose first line is a worker goes through the worker wrapper", async () => {
+      const t = intake(SIGNED_IN_FLOW, ACTOR);
+      const response = await t.handler(
+        post(
+          CORE,
+          "/api/donate",
+          intakeBody({ lines: [{ missionaryId: WORKER, amountCents: 2500 }] }),
+        ),
+      );
+      expect(response.status).toBe(200);
+      expect(new Set(t.calls.map((c) => c.fn))).toEqual(
+        new Set(["signed_in_gift_for_worker"]),
+      );
+      expect(t.calls[0]!.args.p_missionary_id).toBe(WORKER);
+    });
+
+    it("no donor account in the designation's organization answers 403 no_donor_account with that organization's website, and nothing is begun or paid", async () => {
+      for (const at of ["limit", "check", "checked_begin"]) {
+        const t = intake(
+          {
+            ...SIGNED_IN_FLOW,
+            [at]: refused("42501", "donor_assignment_required"),
+          },
+          ACTOR,
+        );
+        const response = await t.handler(
+          post(CORE, "/api/donate", intakeBody()),
+        );
+        expect(response.status, at).toBe(403);
+        expect(await response.json(), at).toEqual({
+          error: "no_donor_account",
+          guestGivingHost: ORGANIZATION,
+        });
+        expect(t.calls.at(-1)?.step, at).toBe("guest_way");
+        expect(t.calls.at(-1)?.args.p_request, at).toMatchObject({
+          source_site: SITE,
+        });
+        expect(t.sendFirst, at).not.toHaveBeenCalled();
+        expect(t.clientSecret, at).not.toHaveBeenCalled();
+      }
+    });
+
+    it("an organization that is not active, or any other refusal of the guard, answers 503 and nothing is paid", async () => {
+      for (const error of [
+        refused("55000", "organization_inactive"),
+        refused("42501", "permission denied for function signed_in_gift"),
+      ]) {
+        const t = intake({ ...SIGNED_IN_FLOW, limit: error }, ACTOR);
+        const response = await t.handler(
+          post(CORE, "/api/donate", intakeBody()),
+        );
+        expect(response.status, error.error!.message).toBe(503);
+        expect(t.sendFirst).not.toHaveBeenCalled();
+      }
+    });
+
+    it("on an organization's name, signed_in or donor_account is refused 400 without reading a session or calling anything", async () => {
+      for (const over of [
+        { mode: "signed_in", surface: "website" },
+        { mode: "guest", surface: "donor_account" },
+        { mode: "signed_in", surface: "donor_account" },
+      ]) {
+        const t = intake(SIGNED_IN_FLOW, ACTOR);
+        const response = await t.handler(
+          post(ORGANIZATION, "/api/donate", intakeBody(over)),
+        );
+        expect(response.status, JSON.stringify(over)).toBe(400);
+        expect(t.resolveActor).not.toHaveBeenCalled();
+        expect(t.rpc).not.toHaveBeenCalled();
+      }
+    });
+
+    it("test 6: a guest gift on an organization's website takes the host's paths with the website surface and no actor or Site of its own, reads no session and sets no cookie", async () => {
+      const t = intake(
+        {
+          take_intake_attempt: ok({
+            admitted: true,
+            retry_after_seconds: null,
+          }),
+          begin_line_gift: ok(CREATED),
+        },
+        ACTOR,
+      );
+      const response = await t.handler(
+        post(
+          ORGANIZATION,
+          "/api/donate",
+          intakeBody({
+            mode: "guest",
+            surface: "website",
+            contact: {
+              email: "guest@example.test",
+              firstName: "Gale",
+              lastName: "Guest",
+            },
+            sourceSiteId: undefined,
+          }),
+        ),
+      );
+      expect(response.status).toBe(200);
+      expect(response.headers.get("set-cookie")).toBeNull();
+      expect(t.resolveActor).not.toHaveBeenCalled();
+      expect(t.calls.map((c) => c.fn)).toEqual([
+        "take_intake_attempt",
+        "begin_line_gift",
+      ]);
+      expect(t.calls[0]!.args).toMatchObject({
+        p_host: ORGANIZATION,
+        p_surface: "website",
+        p_user_id: null,
+      });
+      expect(t.calls[1]!.args).toMatchObject({
+        p_host: ORGANIZATION,
+        p_entry_surface: "website",
+        p_actor: null,
+        p_site_id: null,
+      });
+    });
+  });
+
+  describe("config", () => {
+    const targets = [{ fundId: FUND }];
+
+    it("on Core's name, nobody signed in answers 401 before any call", async () => {
+      const t = config({}, null);
+      const response = await t.handler(
+        post(CORE, "/api/donate/config", { targets, surface: "donor_account" }),
+      );
+      expect(response.status).toBe(401);
+      expect(t.rpc).not.toHaveBeenCalled();
+    });
+
+    it("on Core's name, a config body for the website surface, or with no surface, answers 503 without reading a session or calling anything (note N7)", async () => {
+      for (const body of [{ targets, surface: "website" }, { targets }]) {
+        const t = config(
+          {
+            config: ok({
+              connected_account_id: "acct_alpha1",
+              way_back_host: ORGANIZATION,
+              recipient_name: "Hope Missions",
+            }),
+          },
+          ACTOR,
+        );
+        const response = await t.handler(
+          post(CORE, "/api/donate/config", body),
+        );
+        expect(response.status, JSON.stringify(body)).toBe(503);
+        expect(await response.json()).toEqual({ error: "giving_unavailable" });
+        expect(t.resolveActor).not.toHaveBeenCalled();
+        expect(t.rpc).not.toHaveBeenCalled();
+      }
+    });
+
+    it("on Core's name, config answers the designation's organization through the first target's wrapper, with the session's actor", async () => {
+      const t = config(
+        {
+          config: ok({
+            connected_account_id: "acct_alpha1",
+            way_back_host: ORGANIZATION,
+            recipient_name: "Hope Missions",
+          }),
+        },
+        ACTOR,
+      );
+      const response = await t.handler(
+        post(CORE, "/api/donate/config", {
+          targets,
+          surface: "donor_account",
+          sourceSiteId: SITE,
+        }),
+      );
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({
+        publishableKey: "pk_test_abc123",
+        connectedAccountId: "acct_alpha1",
+        wayBackHost: ORGANIZATION,
+        recipientName: "Hope Missions",
+      });
+      expect(t.calls).toHaveLength(1);
+      expect(t.calls[0]).toMatchObject({
+        fn: "signed_in_gift_for_fund",
+        step: "config",
+        args: {
+          p_fund_id: FUND,
+          p_request: {
+            host: CORE,
+            actor: ACTOR,
+            targets: [{ fund_id: FUND }],
+            source_site: SITE,
+          },
+        },
+      });
+    });
+
+    it("on Core's name, no donor account answers 403 no_donor_account with the organization's website", async () => {
+      const t = config(
+        {
+          config: refused("42501", "donor_assignment_required"),
+          guest_way: ok({ way_back_host: ORGANIZATION }),
+        },
+        ACTOR,
+      );
+      const response = await t.handler(
+        post(CORE, "/api/donate/config", { targets, surface: "donor_account" }),
+      );
+      expect(response.status).toBe(403);
+      expect(await response.json()).toEqual({
+        error: "no_donor_account",
+        guestGivingHost: ORGANIZATION,
+      });
+    });
+
+    it("on an organization's name the account area is refused without reading a session, and a guest's config stays the website's", async () => {
+      const refusedArea = config({}, ACTOR);
+      const response = await refusedArea.handler(
+        post(ORGANIZATION, "/api/donate/config", {
+          targets,
+          surface: "donor_account",
+        }),
+      );
+      expect(response.status).toBe(503);
+      expect(refusedArea.resolveActor).not.toHaveBeenCalled();
+      expect(refusedArea.rpc).not.toHaveBeenCalled();
+
+      const guest = config(
+        {
+          checkout_giving_config: ok([
+            {
+              connected_account_id: "acct_alpha1",
+              way_back_host: null,
+              recipient_name: null,
+            },
+          ]),
+        },
+        ACTOR,
+      );
+      const asGuest = await guest.handler(
+        post(ORGANIZATION, "/api/donate/config", { targets }),
+      );
+      expect(asGuest.status).toBe(200);
+      expect(guest.resolveActor).not.toHaveBeenCalled();
+      expect(guest.calls).toEqual([
+        {
+          fn: "checkout_giving_config",
+          step: undefined,
+          args: expect.objectContaining({
+            p_host: ORGANIZATION,
+            p_surface: "website",
+          }),
+        },
+      ]);
+    });
+  });
+});

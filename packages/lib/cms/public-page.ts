@@ -124,7 +124,11 @@ export function publicPageFirstSegment(slug: string): string {
 
 export function isReservedPublicPageSlug(slug: string): boolean {
   const { first, deeper } = readPublicPageSlug(slug);
-  return reservedPublicPageSegments.has(first) || (first === "give" && deeper);
+  return (
+    (!deeper && first === "index") ||
+    reservedPublicPageSegments.has(first) ||
+    (first === "give" && deeper)
+  );
 }
 
 const PUBLIC_CMS_REVALIDATE_SECONDS = 60;

@@ -47,7 +47,7 @@ test.describe("Donation flow", () => {
     expect(donateApiRequests).toHaveLength(0);
   });
 
-  test("with giving off, a signed-in donor's checkout says giving is unavailable and offers no payment", async ({
+  test("with giving off, checkout on Core's name offers no payment: its config answers 503 before it reads anyone, and a demo session, which is no verified sign-in, is asked to sign in and makes no donate post", async ({
     page,
   }) => {
     const session = await installDemoSessionInBrowser(page, "donor");
@@ -57,31 +57,42 @@ test.describe("Donation flow", () => {
       );
     }
     const donatePosts: string[] = [];
+    const configPosts: string[] = [];
     page.on("request", (request) => {
-      if (
-        request.method() === "POST" &&
-        new URL(request.url()).pathname === "/api/donate"
-      )
-        donatePosts.push(request.url());
+      if (request.method() !== "POST") return;
+      const path = new URL(request.url()).pathname;
+      if (path === "/api/donate") donatePosts.push(request.url());
+      if (path === "/api/checkout/config") configPosts.push(request.url());
     });
-    const configAnswer = page.waitForResponse(
-      (response) =>
-        response.request().method() === "POST" &&
-        new URL(response.url()).pathname === "/api/checkout/config",
-    );
 
     await page.goto(
       "/checkout?amount=100&missionary_id=20000000-0000-0000-0000-000000000001",
     );
 
     await expect(page).toHaveURL(/\/checkout/);
-    expect((await configAnswer).status()).toBe(503);
     await expect(
-      page.getByText(
-        "Giving here is unavailable right now. Nothing was charged.",
-      ),
+      page.getByRole("link", { name: "Sign in to give from your account" }),
     ).toBeVisible();
     await expect(page.getByRole("button", { name: /^Give \$/ })).toHaveCount(0);
+    await expect(
+      page.getByRole("heading", { name: /secure payment/i }),
+    ).toHaveCount(0);
+    expect(configPosts).toHaveLength(0);
+    const config = await page.evaluate(async () => {
+      const response = await fetch("/api/checkout/config", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          targets: [{ missionaryId: "20000000-0000-0000-0000-000000000001" }],
+          surface: "donor_account",
+        }),
+      });
+      return { status: response.status, body: await response.json() };
+    });
+    expect(config).toEqual({
+      status: 503,
+      body: { error: "giving_unavailable" },
+    });
     expect(donatePosts).toHaveLength(0);
   });
 });

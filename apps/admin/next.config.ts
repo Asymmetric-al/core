@@ -48,6 +48,7 @@ export const nextConfig: NextConfig & {
   partialPrefetching: true,
   poweredByHeader: false,
   async headers() {
+    const noReferrer = { key: "Referrer-Policy", value: "no-referrer" };
     const protectedActionHeaders = [
       {
         key: "Cache-Control",
@@ -55,10 +56,15 @@ export const nextConfig: NextConfig & {
       },
       { key: "CDN-Cache-Control", value: "no-store" },
       { key: "Vercel-CDN-Cache-Control", value: "no-store" },
-      { key: "Referrer-Policy", value: "no-referrer" },
+      noReferrer,
     ];
     return [
       ...securityHeaderRules("admin", { basePath: underPaths.basePath }),
+      { source: "/api/admin/members/invitations", headers: [noReferrer] },
+      {
+        source: "/api/admin/workers/:assignmentId/invite",
+        headers: [noReferrer],
+      },
       { source: "/invite", headers: protectedActionHeaders },
       { source: "/invite/:path*", headers: protectedActionHeaders },
       { source: "/auth/link/:path*", headers: protectedActionHeaders },

@@ -3,14 +3,14 @@
  * cannot import root `tests/fixtures`: TS6059). Rows hold only the selected
  * columns (an unseeded one is null), and a NULL cell never matches `eq`, `neq`
  * or `in`. Throws, naming the syntax, on an unknown table, an embed, alias,
- * cast or JSON path, select options, a dotted column (an embedded resource),
+ * cast or JSON path, select options but count exact, a dotted column (embed),
  * null given to `eq`, `neq` or `in` (use `is`) and `is` with anything but
  * null, true or false; embeds and `or()` belong to query-shape tests and the
  * real stack. Missing methods (`gte`, `or`) are TypeErrors.
  */
 type Row = Record<string, unknown>;
 type Failure = { code?: string; message: string };
-type Result = { data: unknown; error: Failure | null };
+type Result = { data: unknown; error: Failure | null; count?: number };
 type Sort = { column: string; ascending: boolean; nullsFirst: boolean };
 type OrderOptions = { ascending?: boolean; nullsFirst?: boolean };
 
@@ -34,6 +34,7 @@ export class StrictTableQuery implements PromiseLike<Result> {
   private max = Infinity;
   private mode: "many" | "single" | "maybe" = "many";
   private columns: string[] | null = null;
+  private counted = false;
 
   constructor(
     private readonly table: string,
@@ -62,7 +63,10 @@ export class StrictTableQuery implements PromiseLike<Result> {
   }
 
   select(columns = "*", options?: object) {
-    if (options) refuse(this.table, `select(…, ${JSON.stringify(options)})`);
+    const exactCount = JSON.stringify(options) === '{"count":"exact"}';
+    if (options && !exactCount)
+      refuse(this.table, `select(…, ${JSON.stringify(options)})`);
+    this.counted = exactCount;
     const parts = columns.split(/,(?![^(]*\))/).map((name) => name.trim());
     for (const part of parts)
       if (/[().!:]|->/.test(part)) refuse(this.table, `select "${part}"`);
@@ -128,8 +132,10 @@ export class StrictTableQuery implements PromiseLike<Result> {
   private result(): Result {
     if (this.options.failure)
       return { data: null, error: this.options.failure };
-    const rows = this.rows
-      .filter((row) => this.filters.every((keep) => keep(row)))
+    const matching = this.rows.filter((row) =>
+      this.filters.every((keep) => keep(row)),
+    );
+    const rows = matching
       .sort((a, b) => this.compareRows(a, b))
       .slice(...this.bounds)
       .slice(0, Math.min(this.max, this.options.cap ?? Infinity))
@@ -138,7 +144,10 @@ export class StrictTableQuery implements PromiseLike<Result> {
           ? Object.fromEntries(this.columns.map((c) => [c, row[c] ?? null]))
           : row,
       );
-    if (this.mode === "many") return { data: rows, error: null };
+    if (this.mode === "many")
+      return this.counted
+        ? { data: rows, error: null, count: matching.length }
+        : { data: rows, error: null };
     if (rows.length === 1) return { data: rows[0], error: null };
     if (this.mode === "maybe" && !rows.length)
       return { data: null, error: null };

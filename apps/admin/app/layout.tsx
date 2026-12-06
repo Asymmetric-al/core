@@ -19,6 +19,7 @@ import { AdminTanStackDevtools } from "./_providers/tanstack-devtools";
 
 import type { Metadata, Viewport } from "next";
 
+import { UnresolvedGrantsGuard } from "@/features/mission-control/grant-identity";
 import { PayloadClipboardGuard } from "@/src/cms-ui/web-studio/shell/payload-clipboard";
 
 // Layer order first: it decides how Payload's stylesheets rank against Tailwind.
@@ -68,6 +69,7 @@ export default function RootLayout({
           <div className="app-root">
             <BoneyardRegistry />
             <PayloadClipboardGuard />
+            <UnresolvedGrantsGuard />
             {/* A navigation across the tenant segment's boundary loads a
                 new document, so no client state crosses it (AL-2675). */}
             <ScopeReloadNotices>

@@ -46,7 +46,7 @@ function expectTimeoutWrappedInstall(script: string) {
     /sudo timeout --kill-after=10s "\$\{attempt_timeout\}s" \\\n\s+apt-get install -y/,
   );
   expect(script).toMatch(
-    /if ! bounded_apt_install; then\n(?:.*\n)*?  bash scripts\/github\/prepare-apt\.sh\n(?:.*\n)*?  if ! bounded_apt_install; then/,
+    /if ! bounded_apt_install; then\n(?:.*\n)*?  bash scripts\/github\/prepare-apt\.sh \|\| refresh_status=\$\?\n(?:.*\n)*?  if ! bounded_apt_install; then/,
   );
 }
 
