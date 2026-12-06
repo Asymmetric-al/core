@@ -205,6 +205,28 @@ describe("AL-2681 issue 2857 item 32: a retry whose key commits between the key 
     expect(state.adjustments).toHaveLength(1);
   });
 
+  it("a key that appears during detail loading replays its stored decision without a client revision", async () => {
+    const state = freshState(true);
+    state.stagedGift!.receipt_status = "pending";
+    state.commitOnFirstKeyLookup = {
+      ...committed("race-decision", { amountCents: 20_000 }),
+      receipt_decision: "not_due",
+      receipt_action: null,
+    };
+    const replay = await correctWith(state, {
+      key: "race-decision",
+      choice: "none",
+    });
+    expect(replay).toMatchObject({
+      status: "applied",
+      idempotentReplay: true,
+      receiptOutcome: null,
+      adjustmentId: "adj-1",
+    });
+    expect(state.snapshots).toHaveLength(0);
+    expect(sendEmailMock).not.toHaveBeenCalled();
+  });
+
   it("the same race with other values under the key: 409 for a different correction, and nothing is written or sent", async () => {
     const state = freshState(true);
     const { revision } = await loadContributionDetailFromSupabase({

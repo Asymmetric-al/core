@@ -661,6 +661,67 @@ describe.skipIf(!ADMIN_URL)(
       ).toEqual([{ opened_before: true }]);
     });
 
+    it("two sessions replay a stored payment decision, and a stale first decision rolls back the adjustment", async () => {
+      const gift = await side("DecisionReplay");
+      const command = `SELECT * FROM public.apply_contribution_adjustment_locked(
+        $1::uuid,$2::uuid,'payment_state_correction','{"paymentStatus":"completed"}','Payment settled',NULL,'contribution_hub','rev',$3,NULL,NULL,NULL,'{"choice":"email"}',$4)`;
+      expect(
+        (
+          await db.query(
+            "UPDATE public.donations SET status='processing' WHERE id=$1 RETURNING id",
+            [gift.donation],
+          )
+        ).rowCount,
+      ).toBe(1);
+      await expect(
+        db.query(command, [
+          gift.tenant,
+          gift.donation,
+          "stale",
+          "replace_first",
+        ]),
+      ).rejects.toMatchObject({ code: "40001" });
+      expect(
+        (
+          await db.query(
+            "SELECT id FROM public.contribution_adjustments WHERE donation_id=$1",
+            [gift.donation],
+          )
+        ).rowCount,
+      ).toBe(0);
+      const first = await serviceSession();
+      let retry: Promise<pg.QueryResult> | undefined;
+      try {
+        const key = [gift.tenant, gift.donation, "paid"];
+        const saved = await first.query(command, [...key, "not_due"]);
+        retry = db.query(command, [...key, "follow_up"]);
+        // The retry is on another connection and cannot see the uncommitted adjustment.
+        await first.query("COMMIT");
+        expect((await retry).rows).toEqual([
+          expect.objectContaining({
+            adjustment_id: saved.rows[0].adjustment_id,
+            reused: true,
+            stored_receipt_decision: "not_due",
+          }),
+        ]);
+        const recorder = provider();
+        expect(
+          (await staffSend(gift, mailDeps(ADMIN_URL, recorder.send))).status,
+        ).toBe("sent");
+        expect((await db.query(command, [...key, "follow_up"])).rows).toEqual([
+          expect.objectContaining({
+            adjustment_id: saved.rows[0].adjustment_id,
+            reused: true,
+            stored_receipt_decision: "not_due",
+          }),
+        ]);
+        expect(recorder.calls).toHaveLength(1);
+      } finally {
+        await first.query("ROLLBACK").catch(() => undefined);
+        await first.end();
+        await retry?.catch(() => undefined);
+      }
+    });
     it("a correction that holds the gift while the first receipt is claimed: the claim waits for it and, with no corrected receipt made yet, sends the first receipt once", async () => {
       const s = await side("CorrectionFirst");
       const correction = await serviceSession();

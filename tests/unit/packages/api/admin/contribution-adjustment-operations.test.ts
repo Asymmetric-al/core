@@ -1171,6 +1171,34 @@ describe("applyContributionCorrection", () => {
       },
     );
 
+    it("replays the stored no-replacement decision after the ordinary receipt went", async () => {
+      connected();
+      const state: StubState = {
+        adjustments: [],
+        insertCount: 0,
+        donation: { ...donationRow, status: "processing" },
+        stagedGift: unsentGift("pending"),
+        donor,
+      };
+      const input = {
+        ...baseInput(state),
+        actionType: "payment_state_correction" as const,
+        payload: { status: "completed", receiptDelivery: { choice: "email" } },
+        idempotencyKey: "complete-payment",
+        actorCapabilities: ["contributions.manage_receipts"],
+      };
+      const first = await applyContributionCorrection(input);
+      expect(first.receiptOutcome).toBeNull();
+      state.stagedGift!.receipt_status = "sent";
+      const replay = await applyContributionCorrection(input);
+      expect(replay).toMatchObject({
+        idempotentReplay: true,
+        adjustmentId: first.adjustmentId,
+        receiptOutcome: null,
+      });
+      expect(state.snapshots ?? []).toHaveLength(0);
+      expect(sendEmailMock).not.toHaveBeenCalled();
+    });
     it("the same payment-state correction, applied as an approved correction request, asks for no receipt choice and makes no corrected receipt", async () => {
       connected();
       const state: StubState = {
