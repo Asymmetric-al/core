@@ -1,11 +1,16 @@
 {
   "reasons": [
-    "AL-2681 Eve human commands C: the launch, release-stop and budget emergency commands read the global governance and policy state, the budget row and the policy grants, and stop release, through these postgres-owned definers, not the global tables."
+    "AL-2681 Eve human commands C: the launch, release-stop and budget emergency commands read the global governance and policy state, the budget row and the policy grants, and stop release, through these postgres-owned definers, not the global tables.",
+    "AL-2681 Eve human commands C, fix round 1: the manifest command checks, hashes and evaluates the document through a postgres-owned definer and the launch text check; the manifest expiry and the budget emergency grant see whether a manifest or a grant identity exists in any organization through two postgres-owned definers that answer only that."
   ],
   "entries": [
+    "private.eve_budget_override_identity_used(uuid) EXECUTE",
     "private.eve_governance_policy_status() EXECUTE",
+    "private.eve_launch_manifest_check(jsonb,timestamp with time zone) EXECUTE",
+    "private.eve_launch_manifest_tenant(uuid) EXECUTE",
     "private.eve_operational_budget_id(text,text) EXECUTE",
     "private.eve_policy_permission_held(uuid,uuid,text) EXECUTE",
-    "private.eve_release_stop(uuid,text,bigint,text,text,uuid,text,uuid) EXECUTE"
+    "private.eve_release_stop(uuid,text,bigint,text,text,uuid,text,uuid) EXECUTE",
+    "public.is_eve_launch_safe_text(text) EXECUTE"
   ]
 }

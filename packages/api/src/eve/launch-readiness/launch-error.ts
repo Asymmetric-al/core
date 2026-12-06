@@ -23,6 +23,8 @@ export function launchRefusal(error: CommandRefusal | null): never {
       throw new ApiHttpError(409, "Eve launch readiness is not satisfied.");
     case "22023":
       throw new ApiHttpError(400, "The Eve launch request is invalid.");
+    case "23505":
+      throw new ApiHttpError(409, "This Eve launch record already exists.");
     default:
       throw new Error(error?.message ?? "eve_launch_mutation_failed");
   }

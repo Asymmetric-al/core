@@ -185,7 +185,6 @@ export async function hasEveLaunchPermission(input: {
 export async function createEveLaunchManifestRecord(input: {
   contentHash: string;
   document: EveLaunchManifestRecord["document"];
-  evaluation: EveLaunchReadinessEvaluation;
   sessionClient: RequestSessionClient;
 }): Promise<EveLaunchManifestRecord> {
   const { data, error } = await commandClient(input.sessionClient).rpc(
@@ -193,7 +192,6 @@ export async function createEveLaunchManifestRecord(input: {
     {
       p_content_hash: input.contentHash,
       p_document: input.document,
-      p_evaluation: input.evaluation,
       p_manifest_id: crypto.randomUUID(),
     },
   );

@@ -2,7 +2,7 @@
 
 | Function                                                                                                                                                      | Security | EXECUTE grantees (exact)                |
 | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- | --------------------------------------- |
-| `tenant_guard.create_eve_launch_manifest(uuid, uuid, jsonb, jsonb, text)`                                                                                     | DEFINER  | `tenant_guard` (owner), `authenticated` |
+| `tenant_guard.create_eve_launch_manifest(uuid, uuid, jsonb, text)`                                                                                            | DEFINER  | `tenant_guard` (owner), `authenticated` |
 | `tenant_guard.engage_eve_emergency_off(uuid, bigint, text)`                                                                                                   | DEFINER  | `tenant_guard` (owner), `authenticated` |
 | `tenant_guard.apply_eve_budget_emergency_override(uuid, uuid, text, text, bigint, bigint, bigint, bigint, timestamptz, text)`                                 | DEFINER  | `tenant_guard` (owner), `authenticated` |
 | `tenant_guard.expire_eve_launch_canary(uuid, uuid)`                                                                                                           | DEFINER  | `tenant_guard` (owner), `service_role`  |
@@ -10,15 +10,15 @@
 | `platform.set_eve_release_control(uuid, text, bigint, text)`                                                                                                  | DEFINER  | `postgres` (owner), `authenticated`     |
 | `platform.grant_eve_launch_permission(uuid, uuid, text, boolean, text)`                                                                                       | DEFINER  | `postgres` (owner), `authenticated`     |
 | `platform.review_eve_launch_manifest(uuid, uuid, text, text, text)`                                                                                           | DEFINER  | `postgres` (owner), `authenticated`     |
-| `platform.activate_eve_launch_manifest(uuid, uuid, text, text, text, text, text, bigint, text, text, bigint, text)`                                           | DEFINER  | `postgres` (owner), `authenticated`     |
+| `platform.activate_eve_launch_manifest(uuid, uuid, text, uuid, bigint, text)`                                                                                 | DEFINER  | `postgres` (owner), `authenticated`     |
 | `platform.close_eve_launch_canary(uuid, uuid, text, jsonb, text)`                                                                                             | DEFINER  | `postgres` (owner), `authenticated`     |
-| `public.create_eve_launch_manifest(uuid, jsonb, jsonb, text)`                                                                                                 | INVOKER  | `postgres` (owner), `authenticated`     |
+| `public.create_eve_launch_manifest(uuid, jsonb, text)`                                                                                                        | INVOKER  | `postgres` (owner), `authenticated`     |
 | `public.engage_eve_emergency_off(bigint, text)`                                                                                                               | INVOKER  | `postgres` (owner), `authenticated`     |
 | `public.apply_eve_budget_emergency_override(uuid, text, text, bigint, bigint, bigint, bigint, timestamptz, text)`                                             | INVOKER  | `postgres` (owner), `authenticated`     |
 | `public.set_eve_release_control(text, bigint, text)`                                                                                                          | INVOKER  | `postgres` (owner), `authenticated`     |
 | `public.grant_eve_launch_permission(uuid, text, boolean, text)`                                                                                               | INVOKER  | `postgres` (owner), `authenticated`     |
 | `public.review_eve_launch_manifest(uuid, text, text, text)`                                                                                                   | INVOKER  | `postgres` (owner), `authenticated`     |
-| `public.activate_eve_launch_manifest(uuid, text, text, text, text, text, bigint, text, text, bigint, text)`                                                   | INVOKER  | `postgres` (owner), `authenticated`     |
+| `public.activate_eve_launch_manifest(uuid, text, uuid, bigint, text)`                                                                                         | INVOKER  | `postgres` (owner), `authenticated`     |
 | `public.close_eve_launch_canary(uuid, text, jsonb, text)`                                                                                                     | INVOKER  | `postgres` (owner), `authenticated`     |
 | `public.due_eve_launch_canaries(integer)`                                                                                                                     | INVOKER  | `postgres` (owner), `service_role`      |
 | `public.expired_eve_launch_manifests(integer)`                                                                                                                | INVOKER  | `postgres` (owner), `service_role`      |
@@ -29,6 +29,13 @@
 | `private.eve_policy_permission_held(uuid, uuid, text)`                                                                                                        | DEFINER  | `postgres` (owner), `tenant_guard`      |
 | `private.eve_release_stop(uuid, text, bigint, text, text, uuid, text, uuid)`                                                                                  | DEFINER  | `postgres` (owner), `tenant_guard`      |
 | `private.eve_launch_operator_profile(uuid, uuid)`                                                                                                             | DEFINER  | `postgres` (owner)                      |
+| `public.is_eve_launch_safe_text(text)`                                                                                                                        | INVOKER  | `postgres` (owner), `tenant_guard`      |
+| `private.eve_launch_value_ok(text, jsonb)`                                                                                                                    | INVOKER  | `postgres` (owner)                      |
+| `private.eve_launch_canonical(text, jsonb)`                                                                                                                   | INVOKER  | `postgres` (owner)                      |
+| `private.eve_launch_manifest_check(jsonb, timestamptz)`                                                                                                       | DEFINER  | `postgres` (owner), `tenant_guard`      |
+| `public.attest_eve_launch_runtime(uuid, uuid, uuid, jsonb)`                                                                                                   | DEFINER  | `postgres` (owner), `service_role`      |
+| `private.eve_launch_manifest_tenant(uuid)`                                                                                                                    | DEFINER  | `postgres` (owner), `tenant_guard`      |
+| `private.eve_budget_override_identity_used(uuid)`                                                                                                             | DEFINER  | `postgres` (owner), `tenant_guard`      |
 | `public.set_eve_release_safety_control(uuid, text, bigint, text, uuid, text, uuid, text, text, text)`                                                         | DEFINER  | `postgres` (owner), `service_role`      |
 | `public.apply_eve_model_budget_override(uuid, uuid, text, text, bigint, bigint, bigint, bigint, timestamptz, text, uuid, text, uuid, text, uuid, text, text)` | DEFINER  | `postgres` (owner), `service_role`      |
 | `authz.assignment_capabilities(uuid)`                                                                                                                         | INVOKER  | `postgres` (owner), `tenant_guard`      |
@@ -53,11 +60,36 @@ activation and canary close) are `platform` commands: each opens with
 finds, through `authz.caller_assignment`, the operator's one live staff row
 in the request's organization under a current staff session, which must hold
 `eve.manage`, and refuses (`42501`) otherwise; that helper is executable
-by its owner alone. The watchdog and the retention run list due launches and
+by its owner alone, and answers the hint `SESSION_EXPIRED` when the
+operator's staff session there has ended. The watchdog and the retention run list due launches and
 expired manifests with their organization and expire each through a worker
 command anchored on the row. Every new function has an empty search path and
 revokes `PUBLIC`, `anon`, `authenticated` and `service_role` by name before
 it grants.
+
+The manifest command does not trust the server's evaluation:
+`private.eve_launch_manifest_check(document, time)` checks the document
+against the server's manifest schema (through `private.eve_launch_value_ok`),
+computes its SHA-256 over the compact text the server hashes (through
+`private.eve_launch_canonical`) and derives its readiness as the server's
+evaluator does; the command refuses (`22023`) a document it does not accept
+and a hash that is not the document's, and stores the derived evaluation and
+status. Activation no longer takes the target from its caller: the server
+records the target of the deployment it runs with
+`public.attest_eve_launch_runtime`, executable by `service_role` alone, into
+`private.eve_launch_runtime_attestations` (RLS forced, no grant), and the
+activation command spends that attestation once, within five minutes, for
+the same organization, manifest and operator, requires its target to be the
+manifest's, and evaluates the stored document again, so an evidence item
+that has expired since stops it. `public.is_eve_launch_safe_text` is
+replaced in place, with its marks, owner and grants kept, to refuse a compact
+JSON web token too, and `tenant_guard` may now execute it (on a database
+replayed with the hosted default privileges, `service_role` keeps the
+EXECUTE it already held). `private.eve_launch_manifest_tenant` and
+`private.eve_budget_override_identity_used` answer only whether a row exists
+in any organization: the manifest expiry answers `gone` for a manifest
+removed meanwhile, and the budget emergency grant settles an identity already
+used before it checks the scope and the limits.
 
 `public.set_eve_release_safety_control` is replaced with its owner, signature
 and grant kept, for the build before this one: it still stops Eve (disable

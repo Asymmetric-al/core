@@ -61,7 +61,6 @@ export async function createEveLaunchManifest(input: {
   return createEveLaunchManifestRecord({
     contentHash: hashEveLaunchManifest(normalized),
     document: normalized,
-    evaluation: evaluateEveLaunchReadiness({ document: normalized }),
     sessionClient: input.sessionClient,
   });
 }
@@ -161,19 +160,24 @@ export async function activateEveLaunchManifest(input: {
       "The exact deployed Eve target does not have current passing readiness.",
     );
   }
+  const attestation = await input.supabaseAdmin.rpc(
+    "attest_eve_launch_runtime",
+    {
+      p_tenant_id: input.auth.tenantId,
+      p_manifest_id: input.manifestId,
+      p_operator_id: input.auth.userId,
+      p_target: runtimeTarget,
+    },
+  );
+  if (attestation.error || typeof attestation.data !== "string")
+    throw new Error("eve_launch_runtime_attestation_failed");
   const data = await command(
     input.sessionClient,
     "activate_eve_launch_manifest",
     {
       p_manifest_id: input.manifestId,
       p_content_hash: manifest.contentHash,
-      p_environment: runtimeTarget.environment,
-      p_revision: runtimeTarget.revision,
-      p_deployment_id: runtimeTarget.deploymentId,
-      p_migration_version: runtimeTarget.migrationVersion,
-      p_policy_version: runtimeTarget.policyVersion,
-      p_model_policy_revision: runtimeTarget.modelPolicyRevision,
-      p_eval_config_revision: runtimeTarget.evalConfigRevision,
+      p_attestation_id: attestation.data,
       p_expected_state_version: input.expectedStateVersion,
       p_justification: input.justification,
     },
