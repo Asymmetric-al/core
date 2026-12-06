@@ -130,7 +130,10 @@ function step(from: string, specifier: string): Step {
     const path = resolveFile(resolve(dirname(from), specifier));
     return path ? { kind: "file", path } : { kind: "unresolved" };
   }
-  if (specifier.startsWith("@asym/")) {
+  if (
+    specifier.startsWith("@asym/") &&
+    workspacePackages.has(specifier.split("/").slice(0, 2).join("/"))
+  ) {
     const target = resolveWorkspace(specifier);
     const path = target ? resolveFile(target) : null;
     return path ? { kind: "file", path } : { kind: "unresolved" };
@@ -182,6 +185,7 @@ describe("the answer modules the apps import reach no Node module", () => {
     expect(answers).toContain("@asym/api/eve/launch-readiness/answer");
     expect(answers).toContain("@asym/api/admin/payment-accounts/answer");
     expect(answers).toContain("@asym/api/email/resend-answers");
+    expect(answers).toContain("@asym/api/pdf-templates/answers");
   });
 
   it.each(answers)(

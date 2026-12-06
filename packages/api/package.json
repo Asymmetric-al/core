@@ -191,6 +191,7 @@
     "./email/assets": "./src/email/assets.ts",
     "./email/webhooks/resend": "./src/email/webhooks/resend.ts",
     "./pdf-templates": "./src/pdf-templates/index.ts",
+    "./pdf-templates/answers": "./src/pdf-templates/answers.ts",
     "./pdf-templates/docraptor": "./src/pdf-templates/docraptor.ts",
     "./pdf-templates/native": "./src/pdf-templates/native.ts",
     "./pdf-templates/native-adapter": "./src/pdf-templates/native-adapter.ts",

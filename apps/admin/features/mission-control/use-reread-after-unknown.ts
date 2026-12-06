@@ -1,7 +1,7 @@
 "use client";
 
 import { useQueryClient, type QueryKey } from "@tanstack/react-query";
-import { useState } from "react";
+import { useCallback, useRef, useState } from "react";
 
 import { isUnknownOutcome } from "./route-answer";
 
@@ -27,4 +27,30 @@ export function useRereadAfterUnknown(queryKey: QueryKey, query: ReadQuery) {
   };
 
   return { unavailable, afterWriteError };
+}
+
+export function useHoldUntilRead(read: () => Promise<boolean>) {
+  const holds = useRef(0);
+  const [heldAt, setHeldAt] = useState<number | null>(null);
+
+  const reread = useCallback(async () => {
+    const startedAt = holds.current;
+    const succeeded = await read();
+    if (succeeded) {
+      setHeldAt((held) => (held !== null && held <= startedAt ? null : held));
+    }
+    return succeeded;
+  }, [read]);
+
+  const afterWriteError = useCallback(
+    async (error: unknown) => {
+      if (!isUnknownOutcome(error)) return;
+      holds.current += 1;
+      setHeldAt(holds.current);
+      await reread();
+    },
+    [reread],
+  );
+
+  return { unavailable: heldAt !== null, afterWriteError, reread };
 }
