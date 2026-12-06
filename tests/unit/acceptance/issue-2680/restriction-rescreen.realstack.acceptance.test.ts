@@ -56,7 +56,16 @@ async function measure(headCount: number) {
 }
 
 async function restrictionTimings(run = measure) {
-  return { small: await run(27), large: await run(108) };
+  await run(27);
+  await run(108);
+  const small: number[] = [];
+  const large: number[] = [];
+  for (let sample = 0; sample < 3; sample++) {
+    small.push(await run(27));
+    large.push(await run(108));
+  }
+  const median = (samples: number[]) => samples.sort((a, b) => a - b)[1]!;
+  return { small: median(small), large: median(large) };
 }
 
 it("discards the warmup and tolerates one scheduler stall per size while distinguishing quadratic growth", async () => {
@@ -150,6 +159,6 @@ describe.skipIf(!ADMIN_URL)(
       expect.soft(small, measured).toBeLessThanOrEqual(2_000);
       expect.soft(large, measured).toBeLessThanOrEqual(4_000);
       expect(large, measured).toBeLessThanOrEqual(6 * small);
-    }, 180_000);
+    }, 360_000);
   },
 );
