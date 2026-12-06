@@ -120,7 +120,7 @@ export const config = {
     // skipped the proxy would keep the scope headers the client sent (plan
     // 5.1, 5.2; council round 1: WP2a F5 and WP2b A3). Exactly these paths
     // answer without it (council round 2, AR7):
-    // - `/_next/*`: Next.js's own assets;
+    // - `/_next/*`: Next.js's own assets; `/api/monitoring`: the error tunnel;
     // - `/maplibre/*`: the files of `public/maplibre`, the app's one public
     //   folder, and the global not-found page for any other path there;
     // - one file name at the root with a static extension: the app icon
@@ -128,6 +128,6 @@ export const config = {
     //   (`/favicon.ico`, `/robots.txt`, `/x.json`): no page route has a
     //   dynamic segment at the root.
     // None of them renders a layout or reads a header the proxy sets.
-    "/((?!_next/|maplibre/|[^/]+\\.(?:ico|svg|png|jpg|jpeg|gif|webp|webmanifest|json|txt|xml)$).*)",
+    "/((?!_next/|maplibre/|api/monitoring$|[^/]+\\.(?:ico|svg|png|jpg|jpeg|gif|webp|webmanifest|json|txt|xml)$).*)",
   ],
 };

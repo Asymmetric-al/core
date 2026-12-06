@@ -458,7 +458,7 @@ export async function wayBackHost(db: pg.Client, giving: GivingWorld) {
   try {
     await db.query("SET LOCAL ROLE anon");
     const { rows } = await db.query<{ way_back_host: string | null }>(
-      `SELECT way_back_host FROM public.checkout_giving_config($1, $2::jsonb, 'donor_account', $3)`,
+      `SELECT way_back_host FROM public.checkout_giving_config($1, $2::jsonb, 'website', $3)`,
       [
         giving.hosts.homeA,
         JSON.stringify([{ fund_id: giving.funds.A1 }]),

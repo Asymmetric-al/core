@@ -3,6 +3,7 @@ import { getQueryClient } from "../../../../../../packages/database/providers/qu
 import { cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, vi } from "vitest";
 import Moderation from "../../../../../../apps/admin/app/(app)/feed/content-moderation-page-client";
+import { forgetUnconfirmedWrites } from "../../../../../../apps/admin/features/mission-control/use-reread-after-unknown";
 import { normalizesToNothing } from "../../../../../../packages/api/src/admin/workers/safety-text";
 
 const fixtureIdentity = vi.hoisted(() => ({
@@ -38,7 +39,8 @@ const WAITING = {
   ministry_assignment_id: WORKER,
   content_version: 2,
   worker_withheld: false,
-  author: { first_name: "Lee" },
+  created_at: "2026-11-10T12:00:00Z",
+  author: { first_name: "Lee", last_name: null, avatar_url: null },
 };
 const LIVE = {
   ...WAITING,
@@ -87,6 +89,7 @@ export function stubServer(
     held: { ...HELD },
   };
   const faults: Fault[] = [];
+  const reads = { fail: false };
   const nextFault = async () => {
     const fault = faults.shift();
     if (typeof fault !== "object") return fault;
@@ -210,6 +213,7 @@ export function stubServer(
       if (fault === "lost") throw new TypeError("Failed to fetch");
       return Response.json({ success: true });
     }
+    if (reads.fail) return refuse(500, "Could not load moderation data.");
     if (url.includes("/profile-revisions"))
       return (
         answers.profiles?.() ?? Response.json({ revisions: [], hasMore: false })
@@ -237,7 +241,7 @@ export function stubServer(
     });
   });
   vi.stubGlobal("fetch", fetcher);
-  return { fetcher, sent, queue, faults };
+  return { fetcher, sent, queue, faults, reads };
 }
 
 export function mount() {
@@ -254,5 +258,6 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   getQueryClient().clear();
+  forgetUnconfirmedWrites();
   vi.unstubAllGlobals();
 });

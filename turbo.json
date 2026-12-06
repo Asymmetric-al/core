@@ -49,7 +49,8 @@
         "SENTRY_RELEASE",
         "CLOUDINARY_API_SECRET",
         "ALLOW_DEMO_ACCOUNTS",
-        "DEMO_ONLY_LOGIN"
+        "DEMO_ONLY_LOGIN",
+        "PUBLIC_RELEASES_ENABLED"
       ],
       "inputs": [
         "$TURBO_DEFAULT$",
@@ -57,6 +58,7 @@
         ".env.*",
         "$TURBO_ROOT$/scripts/load-workspace-env.mjs",
         "$TURBO_ROOT$/scripts/release/serve-under-paths.mjs",
+        "$TURBO_ROOT$/scripts/security/headers.mjs",
         "$TURBO_ROOT$/.env",
         "$TURBO_ROOT$/.env.*"
       ]

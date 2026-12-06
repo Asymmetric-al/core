@@ -1540,7 +1540,11 @@ _Avoid_: unpublish toggle, destructive rollback, undo safety hold
 The immutable prospective tenant choice between staff review and
 publish-after-checks for one exact Public Ministry Page or Ministry Update
 publication scope. It cannot override Phase 10 or grant contributors generic
-publication authority.
+publication authority. Where the organization has chosen none, a
+non-restricted worker's scope takes the built-in default, publish-after-checks
+(`ADR-0121`, amended 2026-11-30); an unreadable, corrupted, stale, incompatible
+or unauthorized profile lookup fails closed to staff review without consulting
+a sibling scope.
 _Avoid_: approval toggle, workflow matrix, contributor publish role
 
 **Public Content Release Candidate** (Phase 22):
@@ -1566,12 +1570,15 @@ approve and attempt release, request changes, or terminally reject. It cannot
 float to a later draft or override a Phase 10 hard safety outcome.
 _Avoid_: approval toggle, approval of latest, approve anyway, publish result
 
-**Publish after checks** (Phase 22):
-The tenant-selected posture in which a deliberately submitted
-contributor-editable Public Content Release Candidate may release without staff
-review only after every current owning-domain and structural proof permits it.
-It is system execution of tenant-owned release authority, not contributor or AI
-authority.
+**Publish after checks** (Phase 22; `ADR-0121` — amended 2026-11-30):
+The tenant-selected posture, and the disclosed built-in default for
+non-restricted workers where the organization has chosen none, in which a
+deliberately submitted contributor-editable Public Content Release Candidate
+may release without staff review only after every current owning-domain and
+structural proof permits it. It never bypasses Phase 10: `sensitive`,
+`unreviewed_default`, `restricted`, `high_risk` and `do_not_publish` workers
+stay staff-gated. It is system execution of tenant-owned release authority, not
+contributor or AI authority.
 _Avoid_: auto-save publish, review bypass, routine-text-only mode
 
 **Cache tag scheme** (Phase 5):

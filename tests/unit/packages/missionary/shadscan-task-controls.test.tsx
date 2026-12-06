@@ -8,7 +8,6 @@ import { TaskDialog } from "../../../../packages/missionary/components/task-dial
 import { TaskKanbanBoard } from "../../../../packages/missionary/components/task-kanban-board";
 import type { Task } from "../../../../packages/missionary/types";
 
-vi.mock("@asym/database/supabase", () => ({ createBrowserClient: () => ({}) }));
 vi.mock("@asym/lib/hooks", () => ({ useAuth: () => ({ profile: null }) }));
 
 afterEach(cleanup);
