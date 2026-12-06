@@ -929,6 +929,40 @@ describe.skipIf(!ADMIN_URL)(
       expect(direct.error?.code).toBe("42501");
     });
 
+    it("N11: the channel defaults are written only through a finding of the entered organization: a finding of another organization is refused exactly as one that does not exist and nothing is written there, and the wrapper answers a finding that does not exist unknown_anchor", async () => {
+      const c = await retentionOrg(db, "Retention channels");
+      orgs.push(c);
+      const foundC = await finding(db, c);
+      const channelsOf = async (tenant: string) =>
+        Number(
+          (
+            await db.query(
+              "SELECT count(*) AS n FROM public.eve_notification_channel_configs WHERE tenant_id = $1",
+              [tenant],
+            )
+          ).rows[0].n,
+        );
+
+      await sameRefusal(
+        "SELECT tenant_guard.ensure_eve_notification_channels($1, $2) AS res",
+        [a.tenant, foundC.finding],
+        [a.tenant, randomUUID()],
+      );
+
+      expect(await channelsOf(c.tenant)).toBe(0);
+      const unknown = randomUUID();
+      const viaWrapper = await service(
+        "SELECT public.ensure_eve_notification_channels($1) AS res",
+        [unknown],
+      );
+      expect(viaWrapper.error).toBeNull();
+      expect(viaWrapper.rows[0]?.res).toEqual({
+        outcome: "unknown_anchor",
+        finding_id: unknown,
+      });
+      expect(await channelsOf(c.tenant)).toBe(0);
+    });
+
     it("a summary's organization is derived and never a caller's choice: an insert that names another organization and an update of the organization alone keep the initiator's; an organization that still has summaries cannot be deleted: its tenant key refuses it, and the trigger neither stops that nor puts an organization back", async () => {
       const named = randomUUID();
       straySummaries.push(named);
@@ -1027,6 +1061,37 @@ describe.skipIf(!ADMIN_URL)(
       expect(await rowOf(db, "eve_run_summaries", gaining)).toMatchObject({
         tenant_id: a.tenant,
       });
+    });
+
+    it("N11: a due run summary of no organization that another transaction has since given one, committed, is left by the unowned step and listed by its organization's record step", async () => {
+      const gained = await runSummary(db, null);
+      straySummaries.push(gained);
+      const owner = new pg.Client({ connectionString: ADMIN_URL });
+      await owner.connect();
+      try {
+        await owner.query("BEGIN");
+        await owner.query(
+          "UPDATE public.eve_run_summaries SET initiated_by_profile_id = $2 WHERE id = $1",
+          [gained, a.profile],
+        );
+        await owner.query("COMMIT");
+      } finally {
+        await owner.end();
+      }
+
+      const answer = await service(
+        "SELECT public.expire_eve_unowned_retention_records(2000) AS res",
+      );
+
+      expect(answer.error).toBeNull();
+      expect(await rowOf(db, "eve_run_summaries", gained)).toMatchObject({
+        tenant_id: a.tenant,
+      });
+      expect(
+        await listed(
+          "SELECT public.expired_eve_retention_records(2000) AS res",
+        ),
+      ).toContain(gained);
     });
 
     it("the record list and the artifact list take each organization's oldest first, then each one's second, so one organization's backlog cannot hold up another's", async () => {
@@ -1247,10 +1312,52 @@ describe.skipIf(!ADMIN_URL)(
         ["SELECT public.expired_eve_replay_artifacts(10)", []],
         ["SELECT public.expire_eve_unowned_retention_records(10)", []],
         [
+          "SELECT public.enqueue_eve_notification_record($1, 'discord', 'discord:ops-primary', NULL, $2::jsonb, $3, $4, 21600)",
+          [
+            randomUUID(),
+            JSON.stringify(envelopeFor(randomUUID())),
+            dedupeFor("refused-call"),
+            "eve-notification/refused-call",
+          ],
+        ],
+        [
           "SELECT tenant_guard.expire_eve_audit_event($1, $2)",
           [a.tenant, event],
         ],
+        [
+          "SELECT tenant_guard.expire_eve_run_summary($1, $2)",
+          [a.tenant, randomUUID()],
+        ],
+        [
+          "SELECT tenant_guard.claim_eve_replay_artifact_expiry($1, $2)",
+          [a.tenant, randomUUID()],
+        ],
+        [
+          "SELECT tenant_guard.release_eve_replay_artifact_deletion($1, $2)",
+          [a.tenant, randomUUID()],
+        ],
+        [
+          "SELECT tenant_guard.finalize_eve_replay_artifact_expiry($1, $2)",
+          [a.tenant, randomUUID()],
+        ],
+        [
+          "SELECT tenant_guard.ensure_eve_notification_channels($1, $2)",
+          [a.tenant, randomUUID()],
+        ],
+        [
+          "SELECT tenant_guard.enqueue_eve_notification_record($1, $2, 'discord', 'discord:ops-primary', NULL, $3::jsonb, $4, $5, 21600)",
+          [
+            a.tenant,
+            randomUUID(),
+            JSON.stringify(envelopeFor(randomUUID())),
+            dedupeFor("refused-call"),
+            "eve-notification/refused-call",
+          ],
+        ],
       ];
+      expect(
+        calls.map(([call]) => /^SELECT ([\w.]+)\(/u.exec(call)?.[1]).sort(),
+      ).toEqual(LANE.map((sig) => sig.slice(0, sig.indexOf("("))).sort());
       for (const role of ["anon", "authenticated"] as const) {
         for (const [call, params] of calls) {
           const answer = await asRole(db, role, call, params);
