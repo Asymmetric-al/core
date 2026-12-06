@@ -14,6 +14,7 @@ const {
   fromMock,
   insertMock,
   consentState,
+  websiteHostState,
   tenantEmailSettingsStorageUnavailableError,
 } = vi.hoisted(() => {
   // The real consent gate runs against this client (we intentionally do NOT
@@ -24,6 +25,7 @@ const {
     donor: Record<string, unknown> | null;
     suppressions: Array<{ suppression_type: string }>;
   } = { donor: null, suppressions: [] };
+  const hostState: { host: string | null } = { host: null };
 
   const insert = vi.fn().mockResolvedValue({ data: null, error: null });
 
@@ -91,6 +93,7 @@ const {
     fromMock: from,
     insertMock: insert,
     consentState: state,
+    websiteHostState: hostState,
     tenantEmailSettingsStorageUnavailableError: Object.assign(
       new Error("storage unavailable"),
       {
@@ -109,7 +112,29 @@ vi.mock("@asym/auth/context", () => ({
   requireTenantAdministrator: requireRoleMock,
   requireRoleClass: requireRoleMock,
   requireAuth: () => undefined,
+  requestScopeOf: (ctx: { tenantId?: string }) =>
+    ctx.tenantId
+      ? { tenantId: ctx.tenantId, assignmentId: "assignment_1" }
+      : null,
 }));
+
+vi.mock(
+  "../../../../../packages/api/src/shared/request-session-client",
+  () => ({
+    requestCarriesSupabaseSession: () => websiteHostState.host !== null,
+    createRequestSessionClient: async () => ({
+      rpc: async (name: string) =>
+        name === "organization_website_host"
+          ? {
+              data: websiteHostState.host
+                ? [{ host: websiteHostState.host }]
+                : [],
+              error: null,
+            }
+          : { data: null, error: { code: "42883", message: name } },
+    }),
+  }),
+);
 
 vi.mock("@asym/email", async () => {
   const actual = (await vi.importActual("@asym/email")) as Record<
@@ -173,6 +198,7 @@ vi.mock("../../../../../packages/api/src/email/template-store", () => ({
 }));
 
 import { mailRpc } from "./mail-gateway-emulation";
+import { getMergeTagSamples } from "../../../../../packages/email/merge-tags";
 import {
   POST,
   POST_STORED_TEMPLATE,
@@ -220,6 +246,7 @@ describe("api/email/templates/test-send", () => {
     // Default: recipient is not a donor and not suppressed -> gate allows.
     consentState.donor = null;
     consentState.suppressions = [];
+    websiteHostState.host = null;
     vi.spyOn(globalThis.crypto, "randomUUID").mockReturnValue(
       "00000000-0000-4000-8000-000000001234",
     );
@@ -396,5 +423,54 @@ describe("api/email/templates/test-send", () => {
     expect(logs).toEqual([
       expect.objectContaining({ purpose: "test_send", status: "suppressed" }),
     ]);
+  });
+
+  it("replaces sample site and donate URLs with the live organization website host and never emits givehope.org or /donate", async () => {
+    const samples = getMergeTagSamples();
+    expect(samples.org_website).toBe("");
+    expect(samples.donate_link).toBe("");
+
+    websiteHostState.host = "harbor.example.org";
+    const liveResponse = await POST(
+      createRequest({
+        toEmail: "recipient@example.com",
+        subject: "Site links",
+        html: '<a href="{{org_website}}">Home</a><a href="{{donate_link}}">Give</a>',
+        text: "Site: {{org_website}} Give: {{donate_link}}",
+      }),
+    );
+    expect(liveResponse.status).toBe(200);
+    const liveSent = sendEmailMock.mock.calls[0]?.[1] as {
+      html: string;
+      text: string;
+    };
+    expect(liveSent.html).toContain('href="https://harbor.example.org"');
+    expect(liveSent.html).toContain(
+      'href="https://harbor.example.org/#support-our-ministry"',
+    );
+    expect(liveSent.text).toContain("https://harbor.example.org");
+    expect(liveSent.text).toContain(
+      "https://harbor.example.org/#support-our-ministry",
+    );
+
+    sendEmailMock.mockClear();
+    websiteHostState.host = null;
+    const offlineResponse = await POST(
+      createRequest({
+        toEmail: "recipient@example.com",
+        subject: "Site links",
+        html: '<p>{{org_website}}</p><a href="{{donate_link}}">Give</a>',
+        text: "Site: {{org_website}} Give: {{donate_link}}",
+      }),
+    );
+    expect(offlineResponse.status).toBe(200);
+    const offlineSent = sendEmailMock.mock.calls[0]?.[1] as {
+      html: string;
+      text: string;
+    };
+    expect(offlineSent.html).not.toContain("givehope.org");
+    expect(offlineSent.html).not.toContain("/donate");
+    expect(offlineSent.text).not.toContain("givehope.org");
+    expect(offlineSent.text).not.toContain("/donate");
   });
 });

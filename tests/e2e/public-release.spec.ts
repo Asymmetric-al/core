@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import AxeBuilder from "@axe-core/playwright";
+import { instant } from "@next/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import pg from "pg";
 
@@ -994,4 +995,32 @@ test(`one restriction re-screens the seed's ${SEED_WORKER_PAGES + 3} live heads 
   });
   expect(elapsed).toBeLessThanOrEqual(RESTRICTION_BOUND_MS);
   expect((await page.goto(at(world.restrictPath)))?.status()).toBe(404);
+});
+
+test("soft navigation from the Site home page through the Site menu commits the loading shell under instant() and then shows the destination page", async ({
+  page,
+}) => {
+  expect((await page.goto(at("/")))?.status()).toBe(200);
+  const aboutLink = page
+    .getByRole("navigation", { name: "Main navigation" })
+    .getByRole("link", { name: MENU_LABEL });
+  await expect(aboutLink).toBeVisible();
+
+  const loadingShell = page.getByRole("status", { name: "Loading page" });
+  const destinationHeading = page.getByRole("heading", {
+    level: 1,
+    name: WORDS.aboutTitle,
+  });
+
+  await instant(
+    page,
+    async () => {
+      await aboutLink.click();
+      await expect(loadingShell).toBeVisible();
+      await expect(destinationHeading).toHaveCount(0);
+    },
+    { baseURL: releaseOrigin(world.host) },
+  );
+
+  await expect(destinationHeading).toBeVisible();
 });

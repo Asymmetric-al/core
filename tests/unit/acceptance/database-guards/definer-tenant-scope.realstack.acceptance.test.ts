@@ -435,5 +435,211 @@ describe.skipIf(!ADMIN_URL)(
         ]);
       });
     });
+
+    describe("public.organization_website_host()", () => {
+      const read = (who: Staff, headers?: Record<string, string>) =>
+        asCaller(
+          db,
+          who,
+          "SELECT host FROM public.organization_website_host()",
+          [],
+          headers,
+        );
+
+      async function createDefaultSiteWithHost(side: Tenant, label: string) {
+        await role(db, null);
+        const site = (
+          await db.query(
+            "INSERT INTO public.sites (tenant_id, name, is_default) VALUES ($1, $2, true) RETURNING id",
+            [side.tenant, `Default site ${label}`],
+          )
+        ).rows[0].id as string;
+        const host = `org-${label.toLowerCase()}-${side.tenant.slice(0, 8)}.guard.example.org`;
+        await db.query(
+          `INSERT INTO public.site_domains
+             (host, tenant_id, site_id, surfaces, expected_project, control_proved_at, attached_at,
+              routing_proved_at, https_proved_at, sign_in_ready_at, activation_proved_at)
+           VALUES ($1, $2, $3, ARRAY['website'], 'donor', now(), now(), now(), now(), now(), now())`,
+          [host, side.tenant, site],
+        );
+        await db.query(
+          "UPDATE public.sites SET primary_domain = $3 WHERE tenant_id = $1 AND id = $2",
+          [side.tenant, site, host],
+        );
+        return { site, host };
+      }
+
+      async function addDonorMembership(
+        side: Tenant,
+        existingUserId?: string,
+      ): Promise<Staff> {
+        await role(db, null);
+        const userId = existingUserId ?? randomUUID();
+        if (!existingUserId) {
+          await db.query(
+            `INSERT INTO auth.users
+               (id, instance_id, aud, role, email, encrypted_password, email_confirmed_at, raw_app_meta_data, raw_user_meta_data, created_at, updated_at)
+             VALUES
+               ($1, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated',
+                $2, '', now(), '{}'::jsonb, '{}'::jsonb, now(), now())`,
+            [userId, `donor-${userId.slice(0, 8)}@guard.example.org`],
+          );
+        }
+        const assignment = (
+          await db.query(
+            `INSERT INTO authz.memberships (user_id, tenant_id, role, status)
+             VALUES ($1, $2, 'donor', 'active')
+             RETURNING id`,
+            [userId, side.tenant],
+          )
+        ).rows[0].id as string;
+        return {
+          user: userId,
+          tenant: side.tenant,
+          assignment,
+          email: `donor-${userId.slice(0, 8)}@guard.example.org`,
+        };
+      }
+
+      it("returns the active org's default Site live host to signed-in donors and staff, isolates org A from org B, and scopes dual-org users to their active org only", () =>
+        inTx(db, async () => {
+          const w = await twoOrganizations();
+          const a = await createDefaultSiteWithHost(w.A, "A");
+          const b = await createDefaultSiteWithHost(w.B, "B");
+          const donorA = await addDonorMembership(w.A);
+          const dualInA = await addDonorMembership(w.A);
+          const dualInB = await addDonorMembership(w.B, dualInA.user);
+
+          const staffA = await read(w.callerA);
+          expect(staffA.ok, refusal(staffA)).toBe(true);
+          expect(staffA.rows, "staff positive control").toEqual([
+            { host: a.host },
+          ]);
+
+          const ownDonorA = await read(donorA);
+          expect(ownDonorA.ok, refusal(ownDonorA)).toBe(true);
+          expect(ownDonorA.rows, "donor positive control").toEqual([
+            { host: a.host },
+          ]);
+
+          const spoofed = await read(
+            w.callerB,
+            claiming(w.callerB, w.A.tenant),
+          );
+          expect(spoofed.ok, refusal(spoofed)).toBe(true);
+          expect(
+            spoofed.rows,
+            "org B caller spoofing org A header gets nothing",
+          ).toEqual([]);
+
+          const dualAsA = await read(dualInA);
+          expect(dualAsA.ok, refusal(dualAsA)).toBe(true);
+          expect(dualAsA.rows, "dual-org caller scoped to A").toEqual([
+            { host: a.host },
+          ]);
+
+          const dualAsB = await read(dualInB);
+          expect(dualAsB.ok, refusal(dualAsB)).toBe(true);
+          expect(dualAsB.rows, "dual-org caller scoped to B").toEqual([
+            { host: b.host },
+          ]);
+
+          const noHeader = await read(dualInA, {});
+          expect(noHeader.ok, refusal(noHeader)).toBe(true);
+          expect(noHeader.rows, "missing tenant header fails closed").toEqual(
+            [],
+          );
+
+          await role(db, null);
+          await db.query(
+            "UPDATE public.site_domains SET activation_proved_at = NULL WHERE host = $1",
+            [a.host],
+          );
+          const dualAsUnadmittedA = await read(dualInA);
+          expect(dualAsUnadmittedA.ok, refusal(dualAsUnadmittedA)).toBe(true);
+          expect(
+            dualAsUnadmittedA.rows,
+            "unadmitted active org A never falls back to org B",
+          ).toEqual([]);
+        }));
+
+      it("returns nothing for non-default live Sites when default has no domain, unproved domains, or suspended/closed organizations", () =>
+        inTx(db, async () => {
+          const w = await twoOrganizations();
+          const a = await createDefaultSiteWithHost(w.A, "Live");
+          const nonDefault = await createSite(w.B, "Extra");
+          const extraHost = `extra-${w.B.tenant.slice(0, 8)}.guard.example.org`;
+          await db.query(
+            `INSERT INTO public.site_domains
+               (host, tenant_id, site_id, surfaces, expected_project, control_proved_at, attached_at,
+                routing_proved_at, https_proved_at, sign_in_ready_at, activation_proved_at)
+             VALUES ($1, $2, $3, ARRAY['website'], 'donor', now(), now(), now(), now(), now(), now())`,
+            [extraHost, w.B.tenant, nonDefault],
+          );
+          await db.query(
+            "UPDATE public.sites SET primary_domain = $3 WHERE tenant_id = $1 AND id = $2",
+            [w.B.tenant, nonDefault, extraHost],
+          );
+
+          const nonDefaultOnly = await read(w.callerB);
+          expect(nonDefaultOnly.ok, refusal(nonDefaultOnly)).toBe(true);
+          expect(nonDefaultOnly.rows, "only default Site answers").toEqual([]);
+
+          for (const status of ["suspended", "closed"] as const) {
+            await role(db, null);
+            await db.query(
+              "UPDATE public.tenants SET status = $2 WHERE id = $1",
+              [w.A.tenant, status],
+            );
+            const paused = await read(w.callerA);
+            expect(paused.ok, refusal(paused)).toBe(true);
+            expect(paused.rows, `tenant ${status}`).toEqual([]);
+          }
+
+          await role(db, null);
+          await db.query(
+            "UPDATE public.tenants SET status = 'active' WHERE id = $1",
+            [w.A.tenant],
+          );
+          await db.query(
+            "UPDATE public.site_domains SET activation_proved_at = NULL WHERE host = $1",
+            [a.host],
+          );
+          const unproved = await read(w.callerA);
+          expect(unproved.ok, refusal(unproved)).toBe(true);
+          expect(unproved.rows, "unproved domain").toEqual([]);
+        }));
+
+      it("is postgres-owned STABLE SECURITY DEFINER with empty search_path, granted to authenticated only (anon refused)", () =>
+        inTx(db, async () => {
+          const { rows } = await db.query(
+            `SELECT p.prosecdef, p.provolatile, p.proconfig,
+                    pg_catalog.pg_get_userbyid(p.proowner) AS owner,
+                    pg_catalog.has_function_privilege('anon', p.oid, 'EXECUTE') AS anon,
+                    pg_catalog.has_function_privilege('authenticated', p.oid, 'EXECUTE') AS authenticated,
+                    pg_catalog.has_function_privilege('service_role', p.oid, 'EXECUTE') AS service_role
+               FROM pg_catalog.pg_proc AS p
+              WHERE p.oid = 'public.organization_website_host()'::regprocedure`,
+          );
+          expect(rows).toEqual([
+            {
+              prosecdef: true,
+              provolatile: "s",
+              proconfig: ['search_path=""'],
+              owner: "postgres",
+              anon: false,
+              authenticated: true,
+              service_role: false,
+            },
+          ]);
+
+          await db.query("SAVEPOINT anon_call");
+          await db.query("SET LOCAL ROLE anon");
+          await expect(
+            db.query("SELECT host FROM public.organization_website_host()"),
+          ).rejects.toMatchObject({ code: "42501" });
+          await db.query("ROLLBACK TO SAVEPOINT anon_call");
+        }));
+    });
   },
 );
