@@ -81,6 +81,7 @@ export type CheckoutPageClientProps = {
   accountLinks: boolean;
   turnstileSiteKey: string;
   signedInEmail?: string | null;
+  sessionUnavailable?: boolean;
 };
 
 type Config =
@@ -92,6 +93,21 @@ type Config =
       account: string;
       wayBackHost: string | null;
       recipientName: string | null;
+    };
+
+type ReadyConfig = Extract<Config, { state: "ready" }>;
+
+const IDLE: Config = { state: "idle" };
+const LOADING: Config = { state: "loading" };
+const SIGN_IN: Config = { state: "sign_in" };
+const NOT_KNOWN: Config = { state: "unavailable", failed: true };
+
+type ConfigAnswer =
+  | { kind: "ready"; config: ReadyConfig }
+  | {
+      kind: "refused" | "unknown";
+      status: number;
+      body: Record<string, unknown> | null;
     };
 
 type Outcome = {
@@ -220,9 +236,6 @@ function sameTarget(held: StoredPayment, target: CheckoutTarget | null) {
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
-const unreached = (status: number, body: unknown) =>
-  status >= 500 && !(isRecord(body) && typeof body.error === "string");
-
 function heldOf(
   intent:
     | {
@@ -266,11 +279,14 @@ const ownedBy = (held: StoredPayment, owner: string | null) =>
 function holdsPaymentFor(
   target: CheckoutTarget | null,
   owner: string | null,
+  anyOwner = false,
 ): boolean {
   if (typeof window === "undefined") return false;
   const stored = rememberedPayment(safeStorage("session"));
   return Boolean(
-    stored && ownedBy(stored, owner) && sameTarget(stored, target),
+    stored &&
+    (anyOwner || ownedBy(stored, owner)) &&
+    sameTarget(stored, target),
   );
 }
 
@@ -296,19 +312,73 @@ function askGiving(
   });
 }
 
+function readyConfigOf(body: Record<string, unknown>): ReadyConfig | null {
+  const { publishableKey, connectedAccountId: account } = body;
+  if (typeof publishableKey !== "string" || typeof account !== "string")
+    return null;
+  const recipientName =
+    typeof body.recipientName === "string" ? body.recipientName.trim() : "";
+  return {
+    state: "ready",
+    publishableKey,
+    account,
+    wayBackHost: typeof body.wayBackHost === "string" ? body.wayBackHost : null,
+    recipientName: recipientName || null,
+  };
+}
+
+async function readConfigAnswer(response: Response): Promise<ConfigAnswer> {
+  const raw: unknown = await response.json().catch(() => null);
+  const body = isRecord(raw) ? raw : null;
+  const ready = response.ok && body ? readyConfigOf(body) : null;
+  if (ready) return { kind: "ready", config: ready };
+  const refused = !response.ok && response.status < 500 && body !== null;
+  return {
+    kind: refused ? "refused" : "unknown",
+    status: response.status,
+    body,
+  };
+}
+
+function configOf(answer: ConfigAnswer, surface: CheckoutSurface): Config {
+  if (answer.kind === "ready") return answer.config;
+  if (answer.kind === "unknown") return NOT_KNOWN;
+  const body = answer.body ?? {};
+  if (answer.status === 401 && surface === "donor_account") return SIGN_IN;
+  if (answer.status === 403 && body.error === "no_donor_account")
+    return {
+      state: "no_account",
+      guestHost:
+        typeof body.guestGivingHost === "string" && body.guestGivingHost
+          ? body.guestGivingHost
+          : null,
+    };
+  return { state: "unavailable", failed: false };
+}
+
+type PressRefusal = { refusal: GivingRefusal; forget: boolean };
+
 async function refusalToGive(
   target: CheckoutTarget | null,
   surface: CheckoutSurface,
   sourceSiteId: string | null,
-): Promise<GivingRefusal | "unreached" | null> {
-  if (!target) return readRefusal(503, { error: "giving_unavailable" });
+): Promise<PressRefusal | "unreached" | null> {
+  if (!target)
+    return {
+      refusal: readRefusal(503, { error: "giving_unavailable" }),
+      forget: false,
+    };
   try {
-    const response = await askGiving(target, surface, sourceSiteId);
-    if (response.ok) return null;
-    const body: unknown = await response.json().catch(() => ({}));
-    return unreached(response.status, body)
-      ? "unreached"
-      : readRefusal(response.status, body);
+    const answer = await readConfigAnswer(
+      await askGiving(target, surface, sourceSiteId),
+    );
+    if (answer.kind === "ready") return null;
+    if (answer.kind === "unknown" && typeof answer.body?.error !== "string")
+      return "unreached";
+    return {
+      refusal: readRefusal(answer.status, answer.body ?? {}),
+      forget: answer.kind === "refused",
+    };
   } catch {
     return "unreached";
   }
@@ -638,13 +708,13 @@ function GiveForm(props: {
         target: props.scope,
         signal,
       });
+      if (claimed.state === "held") claimedKey = claimed.key;
       if (gone()) return;
       if (claimed.state !== "held") {
         setOutcome(say(claimWords(claimed)));
         return;
       }
       const { key, reused, digest } = claimed;
-      claimedKey = key;
       const held = rememberedPayment(tab);
       if (held?.key === key) {
         if (signedIn) {
@@ -660,20 +730,20 @@ function GiveForm(props: {
             return;
           }
           if (refusal) {
-            if (refusal.status < 500) forgetPayment(tab);
+            if (refusal.forget) forgetPayment(tab);
             pageGifts.release(key);
             setOutcome({
               key,
               notice: {
                 tone: "error",
                 text: intakeRefusalWords(
-                  refusal,
+                  refusal.refusal,
                   true,
                   props.guestInstead !== null,
                 ),
               },
               final: false,
-              signIn: refusal.status === 401,
+              signIn: refusal.refusal.status === 401,
               signInOnly: true,
             });
             return;
@@ -1053,16 +1123,29 @@ function CheckoutGift(props: CheckoutPageClientProps) {
     typedCents !== null && withinBounds(typedCents, coverFees)
       ? typedCents
       : null;
-  const email = props.signedInEmail ?? null;
-  const signedOutOnCore = accountSurface && !email;
+  const sessionUnread = accountSurface && props.sessionUnavailable === true;
+  const email = sessionUnread ? null : (props.signedInEmail ?? null);
+  const signedOutOnCore = accountSurface && !email && !sessionUnread;
   const owner = ownerOf(accountSurface, email);
   const scope = giftScope(owner, link.target);
-  const [config, setConfig] = useState<Config>({
-    state: !link.target ? "idle" : signedOutOnCore ? "sign_in" : "loading",
-  });
+  const [answered, setAnswered] = useState<{
+    owner: string | null;
+    config: Config;
+  } | null>(null);
+  const config: Config = !link.target
+    ? IDLE
+    : signedOutOnCore
+      ? SIGN_IN
+      : sessionUnread
+        ? NOT_KNOWN
+        : answered && answered.owner === owner
+          ? answered.config
+          : LOADING;
   const [held, setHeld] = useState<Outcome | null>(null);
   const [formFinal, setFormFinal] = useState(false);
-  const [heldAtStart] = useState(() => holdsPaymentFor(link.target, owner));
+  const [heldAtStart] = useState(() =>
+    holdsPaymentFor(link.target, owner, sessionUnread),
+  );
   const holdsPayment = useSyncExternalStore(
     subscribeNowhere,
     () => heldAtStart,
@@ -1094,7 +1177,7 @@ function CheckoutGift(props: CheckoutPageClientProps) {
   useEffect(() => {
     const tab = safeStorage("session");
     const stored = rememberedPayment(tab);
-    if (!stored) return;
+    if (!stored || sessionUnread) return;
     if (!ownedBy(stored, owner)) {
       forgetPayment(tab);
       return;
@@ -1129,64 +1212,33 @@ function CheckoutGift(props: CheckoutPageClientProps) {
     return () => {
       active = false;
     };
-  }, [targetKind, targetValue, owner, heldGate]);
+  }, [targetKind, targetValue, owner, heldGate, sessionUnread]);
 
   useEffect(() => {
-    if (!link.target || signedOutOnCore) return;
+    if (!link.target || signedOutOnCore || sessionUnread) return;
     let active = true;
+    const asked = owner;
     void askGiving(link.target, props.surface, sourceSiteId)
-      .then(async (response) => {
-        const raw: unknown = await response.json().catch(() => ({}));
+      .then(readConfigAnswer)
+      .then((answer) => {
         if (!active) return;
-        const body: Record<string, unknown> = isRecord(raw) ? raw : {};
-        const publishableKey = body.publishableKey;
-        const account = body.connectedAccountId;
-        if (response.status === 401 && props.surface === "donor_account") {
-          setConfig({ state: "sign_in" });
-          return;
-        }
-        if (response.status === 403 && body.error === "no_donor_account") {
-          setConfig({
-            state: "no_account",
-            guestHost:
-              typeof body.guestGivingHost === "string" && body.guestGivingHost
-                ? body.guestGivingHost
-                : null,
-          });
-          return;
-        }
-        if (
-          !response.ok ||
-          typeof publishableKey !== "string" ||
-          typeof account !== "string"
-        ) {
-          setConfig({
-            state: "unavailable",
-            failed: response.status >= 500,
-          });
-          return;
-        }
-        const recipientName =
-          typeof body.recipientName === "string"
-            ? body.recipientName.trim()
-            : "";
-        setConfig({
-          state: "ready",
-          publishableKey,
-          account,
-          wayBackHost:
-            typeof body.wayBackHost === "string" ? body.wayBackHost : null,
-          recipientName: recipientName || null,
-        });
+        setAnswered({ owner: asked, config: configOf(answer, props.surface) });
       })
       .catch(() => {
         if (!active) return;
-        setConfig({ state: "unavailable", failed: true });
+        setAnswered({ owner: asked, config: NOT_KNOWN });
       });
     return () => {
       active = false;
     };
-  }, [link.target, sourceSiteId, props.surface, signedOutOnCore]);
+  }, [
+    link.target,
+    sourceSiteId,
+    props.surface,
+    signedOutOnCore,
+    sessionUnread,
+    owner,
+  ]);
 
   const stripePromise = useMemo<Promise<Stripe | null> | null>(
     () =>
