@@ -972,6 +972,37 @@ describe.skipIf(!ADMIN_URL)(
         expect((await outcome(s)).links).toBe(1);
       }));
 
+    it("(B3) the claim first, a repeat-checked begin: the giver's check ran before the claim; the checked begin takes the address after its check's own locks, waits for the claim, then is refused (42501 donor_assignment_required) and opens no gift (at the base it was admitted at once)", () =>
+      committedRace(ready, async (s, s1, s2) => {
+        const [p1, p2] = [await pidOf(s1), await pidOf(s2)];
+        const request = { giver: s.g, lines: lines(s.w), key: randomUUID() };
+        expect(
+          await stepIn(s1, { fund: s.w.A.fund }, "check", request),
+        ).toMatchObject({ ok: true, r: { state: "clear" } });
+        await s2.query("begin");
+        expect(await redemption(s2, s)).toEqual({ status: "linked" });
+        const beginning = stepIn(s1, { fund: s.w.A.fund }, "checked_begin", {
+          ...request,
+          repeatCheck: "clear",
+        });
+        expect(await waitsOrSettles(db, beginning, p1, p2)).toBe("waiting");
+        await s2.query("commit");
+        expect(await beginning).toMatchObject({
+          ok: false,
+          code: "42501",
+          message: "donor_assignment_required",
+        });
+        expect(
+          (
+            await db.query(
+              "select count(*)::int as n from public.donation_intake_contacts where tenant_id = $1 and actor_user_id = $2",
+              [s.w.A.tenant, s.giverLogin],
+            )
+          ).rows,
+        ).toEqual([{ n: 0 }]);
+        expect((await outcome(s)).links).toBe(1);
+      }));
+
     it("(B3) settlement does not attach a signed-in gift to the address's record once another login holds it, by an account link, a worker row or the record's own login: it refuses (21000 giver_record_taken) and the gift keeps no donor (at the base it landed on that record)", () =>
       inTx(db, async () => {
         const w = await world(db);
