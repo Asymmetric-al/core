@@ -182,11 +182,13 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
     const gift = await posted(world.B);
     const store = client();
     const sink = provider([noAnswer()]);
+    const mail = mailDeps(replay.url, sink.send);
+    const recover = () => runMailPart({ supabaseAdmin: store, deps: mail });
     const send = () =>
       sendStagedGiftReceipt({
         ...gift,
         supabaseAdmin: store as never,
-        mail: mailDeps(replay.url, sink.send),
+        mail,
       });
     const first = await send();
     expect(first.status).toBe("in_progress");
@@ -206,6 +208,7 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
       status: 409,
       code: "receipt_awaiting_safe_reissue",
     });
+    expect(await recover()).toMatchObject({ called: 0, sent: 0, failures: 1 });
     expect(sink.calls).toHaveLength(1);
     expect(
       (
@@ -216,7 +219,14 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
       ).rows,
     ).toEqual([{ status: "submitting" }]);
     files.objects.set(key, bytes);
-    expect((await send()).status).toBe("sent");
+    files.projections.set(
+      gift.key,
+      sha(new TextEncoder().encode('[[1,"Withdrawn name"]]')),
+    );
+    expect(await recover()).toMatchObject({ called: 0, sent: 0, failures: 1 });
+    expect(sink.calls).toHaveLength(1);
+    files.projections.delete(gift.key);
+    expect(await recover()).toMatchObject({ called: 1, sent: 1, failures: 0 });
     expect(sink.calls).toHaveLength(2);
     expect(sink.calls[1]!.options).toEqual(sink.calls[0]!.options);
   });
