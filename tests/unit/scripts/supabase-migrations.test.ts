@@ -61,6 +61,7 @@ const LISTED = (
 const roots: string[] = [];
 const itPosix = process.platform === "win32" ? it.skip : it;
 const VERIFIER_RUN_LIMIT = { timeout: 180_000 };
+const VERIFIER_CHILD_LIMIT_MS = 150_000;
 afterEach(() => {
   for (const directory of roots.splice(0))
     rmSync(directory, { recursive: true, force: true });
@@ -72,6 +73,7 @@ function runVerifier(
   allowNonlocal = false,
   ambient: Record<string, string> = {},
   cliArgs: string[] = [],
+  childLimitMs = VERIFIER_CHILD_LIMIT_MS,
 ) {
   const temporary = mkdtempSync(path.join(os.tmpdir(), "migration-census-"));
   roots.push(temporary);
@@ -411,6 +413,8 @@ else if (sql.startsWith("-- field-policy-manifest-gate:v1")) {
     {
       cwd: repo,
       encoding: "utf8",
+      timeout: childLimitMs,
+      killSignal: "SIGKILL",
       env: {
         ...process.env,
         ...(repo === root
@@ -446,7 +450,7 @@ else if (sql.startsWith("-- field-policy-manifest-gate:v1")) {
   };
 }
 
-describe("supabase migrations verifier", VERIFIER_RUN_LIMIT, () => {
+describe("supabase migrations verifier", () => {
   itPosix(
     "requires the reviewed census after applying the complete migration sequence (D-18, AL-2678: the fake catalog carries the two reviewed pre-membership claim commands, which the gate now requires; D-18, AL-2676: and public.resolve_home_host, the second allowlisted anonymous read since WP3b part 2; D-18, AL-2681: and public.checkout_giving_config, the third, since WP8a part 2 rest 2a; D-18, AL-2681 PR 2b: in its four-argument form; AL-2680: and the two reviewed own-ministry commands; D-18, AL-2681 WP8b PR 2a: and the posted immutability catalog lists)",
     () => {
@@ -510,6 +514,7 @@ describe("supabase migrations verifier", VERIFIER_RUN_LIMIT, () => {
         ),
       ).toBe(true);
     },
+    VERIFIER_RUN_LIMIT.timeout,
   );
 
   itPosix.each([
@@ -531,10 +536,12 @@ describe("supabase migrations verifier", VERIFIER_RUN_LIMIT, () => {
       if (mode === "rls-gate-malformed")
         expect(result.stderr).toContain("printed no snapshot");
     },
+    VERIFIER_RUN_LIMIT.timeout,
   );
 
   describe.skipIf(process.platform === "win32")(
     "the #2256 v3 census against one clean baseline for the group",
+    VERIFIER_RUN_LIMIT,
     () => {
       let clean: ReturnType<typeof runVerifier>;
       beforeAll(() => {
@@ -638,6 +645,7 @@ describe("supabase migrations verifier", VERIFIER_RUN_LIMIT, () => {
         expect(JSON.stringify(args)).not.toContain("s3cret-verify");
       }
     },
+    VERIFIER_RUN_LIMIT.timeout,
   );
 
   // WP1.6, joined with PR #2714's review: the hosted-defaults step of the
@@ -680,6 +688,7 @@ describe("supabase migrations verifier", VERIFIER_RUN_LIMIT, () => {
         PGPASSWORD: "s3cret-verify",
       });
     },
+    VERIFIER_RUN_LIMIT.timeout,
   );
 
   itPosix(
@@ -694,5 +703,6 @@ describe("supabase migrations verifier", VERIFIER_RUN_LIMIT, () => {
         `PASS: all ${ROWS} public.field_policies rows equal the manifest`,
       );
     },
+    VERIFIER_RUN_LIMIT.timeout,
   );
 });
