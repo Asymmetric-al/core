@@ -232,6 +232,15 @@ describe.skipIf(!ADMIN_URL)(
       return { worker, run };
     }
 
+    it("refuses to report a recovery wait when only the donation is locked", () =>
+      scenario(4400, async ({ id, donation, w, s }) => {
+        await s.query("BEGIN");
+        await s.query(
+          "SELECT id FROM public.donations WHERE id=$1 FOR UPDATE",
+          [donation],
+        );
+        await expect(cancelBlockedPost(w, id)).rejects.toThrow();
+      }));
     it("keeps the staged gift private until its fixture lookup succeeds", async () => {
       const observer = new pg.Client({ connectionString: ADMIN_URL });
       await observer.connect();
