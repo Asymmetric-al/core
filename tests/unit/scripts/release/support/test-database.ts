@@ -5,7 +5,11 @@
 import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 
-import { psqlConnection } from "../../../../../scripts/lib/psql.mjs";
+import { keptAmbientLibpqEnv } from "../../../../../packages/env/src/database-url.mjs";
+import {
+  psqlConnection,
+  requirePsqlHonoursRequireAuth,
+} from "../../../../../scripts/lib/psql.mjs";
 
 export const adminDatabaseUrl =
   process.env.RELEASE_IT_ADMIN_DATABASE_URL?.trim() || "";
@@ -15,6 +19,8 @@ export { IN_MIGRATE_JOB } from "../../../helpers/migrate-jobs";
 
 export function psql(databaseUrl: string, sql: string) {
   const { connection, env } = psqlConnection(databaseUrl);
+  if (env.PGREQUIREAUTH)
+    requirePsqlHonoursRequireAuth({ env: keptAmbientLibpqEnv(env, []) });
   const result = spawnSync(
     "psql",
     [connection, "-X", "-q", "-A", "-t", "-v", "ON_ERROR_STOP=1", "-f", "-"],
