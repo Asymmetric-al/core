@@ -547,8 +547,10 @@ BEGIN
    obj:=private.parked_payment_proof(p_tenant_id,v_proof,v_account,v_mode);pi:=obj->>'id';
    IF obj IS NULL THEN RAISE EXCEPTION 'Verified payment evidence required' USING ERRCODE='55000'; END IF;
    IF p_kind='operation' THEN
-     IF ((obj#>>'{metadata,asym_operation}'=p_id::text AND obj#>>'{metadata,asym_intake}'=v_source::text)
-       OR (intake.stripe_payment_intent_id=pi AND (obj#>>'{metadata,asym_operation}' IS NULL OR obj#>>'{metadata,asym_operation}'=p_id::text))) IS NOT TRUE THEN
+     IF (intake.stripe_payment_intent_id IS NOT NULL AND intake.stripe_payment_intent_id<>pi)
+       OR ((obj#>>'{metadata,asym_operation}'=p_id::text AND obj#>>'{metadata,asym_intake}'=v_source::text)
+       OR (intake.stripe_payment_intent_id=pi AND (obj#>>'{metadata,asym_operation}' IS NULL OR obj#>>'{metadata,asym_operation}'=p_id::text)
+         AND (obj#>>'{metadata,asym_intake}' IS NULL OR obj#>>'{metadata,asym_intake}'=v_source::text))) IS NOT TRUE THEN
        RAISE EXCEPTION 'Evidence does not identify this operation' USING ERRCODE='55000'; END IF;
    ELSIF ec.payment_object_id IS DISTINCT FROM pi THEN RAISE EXCEPTION 'Evidence does not identify this case' USING ERRCODE='55000'; END IF;
  END IF;
@@ -580,6 +582,10 @@ BEGIN
      UPDATE public.donations d SET status='abandoned',abandoned_by='staff',updated_at=clock_timestamp() WHERE d.tenant_id=p_tenant_id AND d.id=v_source;
    END IF;
  ELSE
+   IF EXISTS(SELECT 1 FROM public.mission_control_task_links l WHERE l.tenant_id=p_tenant_id AND l.record_type='stripe_connect_event'
+       AND l.record_id=v_proof::text AND l.relationship='payment_contradiction' AND l.metadata->>'reason' IS DISTINCT FROM 'amount_mismatch') THEN
+     RAISE EXCEPTION 'Resolve the conflicting payment evidence first' USING ERRCODE='55000';
+   END IF;
    IF (obj->>'status'='succeeded' AND (obj->>'amount_received')::bigint>0) IS NOT TRUE THEN RAISE EXCEPTION 'Collection proof required' USING ERRCODE='55000'; END IF;
    IF p_kind='operation' THEN
      IF op.request_kind<>'create_payment' THEN RAISE EXCEPTION 'Evidence must prove a collection' USING ERRCODE='55000'; END IF;
