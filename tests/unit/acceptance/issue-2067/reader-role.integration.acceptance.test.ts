@@ -151,8 +151,8 @@ function quoteLiteral(value: string): string {
 }
 
 /** The admin URL with the reader as user and no inline password. */
-function readerUrl(): string {
-  const url = new URL(ADMIN_URL);
+function readerUrl(adminUrl = ADMIN_URL): string {
+  const url = new URL(adminUrl);
   url.username = READER;
   url.password = "";
   if (!url.hostname || url.hostname.startsWith("/")) url.hostname = "127.0.0.1";
@@ -744,3 +744,13 @@ describe.skipIf(enabled)(
     it.skip("set DOCUMENT_CUTOVER_IT_ADMIN_DATABASE_URL (admin URL of a disposable Postgres 15+ DB with scripts/sql/supabase-compat-bootstrap.sql and all migrations applied, as in CI Integration) to run the real-stack test", () => {});
   },
 );
+
+it("the reader's address drops a query password as well as the login's, so psql logs in with the reader's own (PR 3028 review, note 8)", () => {
+  const { env } = psqlConnection(
+    readerUrl(
+      "postgresql://postgres@127.0.0.1:5432/disposable?password=admin-word",
+    ),
+    { PGPASSWORD: "reader-word" },
+  );
+  expect(env.PGPASSWORD).toBe("reader-word");
+});
