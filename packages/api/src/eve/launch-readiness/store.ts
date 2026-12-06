@@ -2,7 +2,7 @@ import { z } from "zod";
 
 import { evaluateEveLaunchReadiness } from "./evaluator";
 import { launchRefusal } from "./launch-error";
-import { eveLaunchManifestDocumentSchema } from "./schema";
+import { eveLaunchStoredManifestDocumentSchema } from "./schema";
 import { commandClient } from "../../posts/command-client";
 
 import type {
@@ -33,7 +33,7 @@ const manifestRowSchema = z.object({
   content_hash: z.string().length(64),
   created_at: z.string(),
   created_by_profile_id: z.string().uuid(),
-  document: eveLaunchManifestDocumentSchema,
+  document: eveLaunchStoredManifestDocumentSchema,
   evaluation: z.object({
     blockers: z.array(z.string()),
     evaluatedAt: z.string(),
