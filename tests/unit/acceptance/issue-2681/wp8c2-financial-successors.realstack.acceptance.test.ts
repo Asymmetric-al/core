@@ -8,6 +8,7 @@ import {
   asCaller,
   attempt,
   existingDonor,
+  feeFund,
   giftIntake,
   giftOf,
   pay,
@@ -40,9 +41,9 @@ async function gift(db: pg.Client, side: Side, imported = false) {
   await db.query("set constraints all deferred");
   await db.query(
     `insert into public.posted_gifts
-    (id,tenant_id,source_occurrence_key,posting_kind,donor_id,legal_entity_id,amount,currency,gift_date,
+    (id,tenant_id,source_occurrence_key,posting_kind,donor_id,legal_entity_id,amount,fee_cover_amount_cents,currency,gift_date,
      recorded_outside_asym,import_batch_id,receipt_eligibility,receipt_ineligibility_reason,posted_by_mode)
-    values ($1::uuid,$2,$1::uuid::text,$3,$4,$5,1000,'usd',current_date,$6,$7,$8,$9,$10)`,
+    values ($1::uuid,$2,$1::uuid::text,$3,$4,$5,1000+$11::bigint,$11::bigint,'usd',current_date,$6,$7,$8,$9,$10)`,
     [
       id,
       side.tenant,
@@ -54,6 +55,7 @@ async function gift(db: pg.Client, side: Side, imported = false) {
       imported ? "recorded_outside_asym" : "eligible",
       imported ? "recorded_outside_asym" : null,
       imported ? "import" : "human",
+      imported ? 50 : 0,
     ],
   );
   const line = (
@@ -64,6 +66,14 @@ async function gift(db: pg.Client, side: Side, imported = false) {
       [side.tenant, id, side.entity, side.fund],
     )
   ).rows[0].id as string;
+  if (imported) {
+    await db.query(
+      `insert into public.posted_gift_lines
+      (tenant_id,posted_gift_id,legal_entity_id,currency,line_number,fund_id,amount,is_fee_cover)
+      values ($1,$2,$3,'usd',2,$4,50,true)`,
+      [side.tenant, id, side.entity, await feeFund(db, side)],
+    );
+  }
   if (!imported)
     await db.query(
       `insert into public.gift_receipt_facts
@@ -360,6 +370,7 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
         (
           await db.query(
             `select g.donation_id,g.payment_account_binding_id,v.effective_amount_cents,v.is_void,
+       g.amount+(select sum(e.amount_delta_cents) from public.posted_gift_entries e where e.tenant_id=g.tenant_id and e.posted_gift_id=g.id) as ledger_balance,
        (select count(*)::int from public.gift_receipt_facts f where f.posted_gift_id=g.id) facts
        from public.posted_gifts g join private.posted_gift_current_lines v on v.posted_gift_id=g.id where g.id=$1`,
             [imported.id],
@@ -371,6 +382,7 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
           payment_account_binding_id: null,
           effective_amount_cents: "0",
           is_void: true,
+          ledger_balance: "0",
           facts: 0,
         },
       ]);
