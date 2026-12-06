@@ -106,6 +106,152 @@ describe.skipIf(!ADMIN_URL)(
         )
       ).rows;
     }
+    it("requires a durable purpose-specific source for notices, tests and sign-in mail", async () => {
+      async function id(sql: string, args: unknown[]) {
+        return String((await db.query(sql + " RETURNING id", args)).rows[0].id);
+      }
+      const user = randomUUID();
+      await db.query("INSERT INTO auth.users(id,email) VALUES($1,$2)", [
+        user,
+        a.email,
+      ]);
+      await db.query(
+        "INSERT INTO public.profiles(id,user_id,email) VALUES($1,$1,$2) ON CONFLICT(id) DO NOTHING",
+        [user, a.email],
+      );
+      const membership = await id(
+        "INSERT INTO authz.memberships(user_id,tenant_id,role,staff_role,is_tenant_admin) VALUES($1,$2,'staff','finance',true)",
+        [user, a.tenant],
+      );
+      const settings = (tenant: string) =>
+        id("INSERT INTO public.tenant_email_settings(tenant_id) VALUES($1)", [
+          tenant,
+        ]);
+      const setting = await settings(a.tenant);
+      await expect(
+        call("mail_prepare_test_request", [
+          membership,
+          await settings(b.tenant),
+        ]),
+      ).rejects.toMatchObject(denied);
+      const test = (
+        await call("mail_prepare_test_request", [membership, setting])
+      ).id;
+      const approval = await id(
+        "INSERT INTO public.contribution_correction_requests(tenant_id,donation_id,action_type,reason,source_surface) VALUES($1,$2,'amount_correction','review','api')",
+        [a.tenant, a.donation],
+      );
+      await db.query(
+        "INSERT INTO public.contribution_approval_notifications(tenant_id,correction_request_id,recipient_profile_id,channel,kind,dedupe_key) VALUES($1,$2,$3,'email','approval_requested','approval')",
+        [a.tenant, approval, user],
+      );
+      const audit = await id(
+        "INSERT INTO public.contribution_operation_audit_events(tenant_id,donation_id,donor_id,operation,source_surface) VALUES($1,$2,$3,'amount_correction','api')",
+        [a.tenant, a.donation, a.donor],
+      );
+      const snapshot = await id(
+        "INSERT INTO public.contribution_receipt_snapshots(tenant_id,donation_id,kind) VALUES($1,$2,'email')",
+        [a.tenant, a.donation],
+      );
+      const notice = await id(
+        `INSERT INTO public.eve_notification_records(id,tenant_id,channel,destination_class,recipient_profile_id,safe_envelope,dedupe_key,idempotency_key,status,next_attempt_at,delivery_expires_at,retention_category,retention_expires_at) VALUES(gen_random_uuid(),$1,'email','owner',$2,'{"version":"eve-notification-v1","sourceKind":"engineering_monitor","redactionVersion":"eve-notification-redaction-v1"}',repeat('c',64),'notice','pending',now(),now()+interval '1 day','notification_record',now()+interval '1 week')`,
+        [a.tenant, user],
+      );
+      const invitation = await id(
+        "INSERT INTO public.membership_invitations(tenant_id,email,role,purpose,delivery_mode,selector,verifier_digest,invited_by,reason,expires_at) VALUES($1,$2,'missionary','member_invite','email',replace(gen_random_uuid()::text,'-',''),decode(repeat('00',32),'hex'),$3,'test',now()+interval '1 day')",
+        [a.tenant, a.email, user],
+      );
+      const link = async (kind: string) =>
+        id(
+          "INSERT INTO public.protected_action_links(tenant_id,kind,surface,host,name_generation,recipient_user_id,recipient_email_normalized,recipient_epoch,selector,verifier_digest_version,verifier_digest,expires_at,status) VALUES($1,$2,'staff','example.test',0,$3,$4,0,substr(repeat(replace(gen_random_uuid()::text,'-',''),2),1,43),1,decode(repeat('00',32),'hex'),now()+interval '1 day','issued')",
+          [a.tenant, kind, user, a.email],
+        );
+      const current = await link("address_change_current"),
+        fresh = await link("address_change_new");
+      const changed = await id(
+        "INSERT INTO private.login_address_changes(tenant_id,user_id,current_email_normalized,new_email_normalized,recipient_epoch,current_link_id,new_link_id,current_recorded_at,new_recorded_at,recorded_at,finished_at,status) VALUES($1,$2,$3,'new@example.test',0,$4,$5,now(),now(),now(),now(),'applied')",
+        [a.tenant, user, a.email, current, fresh],
+      );
+      const examples = [
+        ["updated_receipt", "receipt_snapshot", snapshot, "donor", a.donor],
+        ["approval_notice", "correction_request", approval, "profile", user],
+        ["correction_notice", "operation_audit_event", audit, "donor", a.donor],
+        [
+          "operator_notification",
+          "operator_notification",
+          notice,
+          "profile",
+          user,
+        ],
+        ["test_send", "test_request", test, "typed", user],
+        ["auth_invitation", "auth_request", invitation, "typed", user],
+        ["auth_address_changed", "address_change", changed, "login", user],
+        [
+          "auth_recovery",
+          "auth_request",
+          await link("recovery"),
+          "login",
+          user,
+        ],
+        [
+          "auth_registration",
+          "auth_request",
+          await link("registration"),
+          "login",
+          user,
+        ],
+        ["auth_address_change_current", "auth_request", current, "login", user],
+        ["auth_address_change_new", "auth_request", fresh, "typed", user],
+      ] as const;
+      for (const [purpose, kind, source, recipientKind, who] of examples) {
+        const req = {
+          ...request(a),
+          purpose,
+          source_kind: kind,
+          source_id: source,
+          recipient_kind: recipientKind,
+          recipient_id: who,
+          staged_gift_id: purpose === "updated_receipt" ? a.gift : null,
+          submission_key: purpose + "/" + source,
+        };
+        await expect(
+          call("mail_delivery_open_anchored", [
+            source,
+            { ...req, recipient_id: b.donor },
+          ]),
+        ).rejects.toMatchObject(denied);
+        expect(
+          await call("mail_delivery_open_anchored", [source, req]),
+        ).toMatchObject({ created: true, status: "pending" });
+      }
+      for (const [purpose, recipientKind] of [
+        ["auth_address_change_current", "login"],
+        ["auth_address_change_new", "typed"],
+      ]) {
+        const refused = {
+          ...request(a),
+          purpose,
+          source_kind: "membership",
+          source_id: membership,
+          recipient_id: user,
+          recipient_kind: recipientKind,
+          staged_gift_id: null,
+          submission_key: purpose + "/" + membership,
+        };
+        await expect(
+          call("mail_delivery_open_anchored", [membership, refused]),
+        ).rejects.toMatchObject(denied);
+        expect(
+          await call("mail_delivery_open_anchored", [
+            membership,
+            { ...refused, consent: { allowed: false, reason: "suppressed" } },
+          ]),
+        ).toMatchObject({ created: true, status: "suppressed" });
+      }
+      expect((await ledger()).map((r) => r.tenant_id)).toEqual(
+        Array(examples.length + 2).fill(a.tenant),
+      );
+    });
     it("opens only for the stored gift, its donation and donor", async () => {
       const mail = provider();
       for (const patch of [
