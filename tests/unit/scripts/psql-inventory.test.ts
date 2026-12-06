@@ -516,7 +516,7 @@ describe("the files under scripts/ that start psql (review M4)", () => {
 
   // Phase 16, Q3: the walk reads what git tracks, whatever its extension, so
   // a local log or an ignored file under scripts/ fails no one's run.
-  it("walks every file git tracks under scripts/, whatever its extension, and nothing else", () => {
+  it("lists the files git tracks under scripts/ that name psql, whatever their extension, and no other file, so the walk reads only what one git grep lists (PR 3028 review, note 15)", () => {
     const root = mkdtempSync(path.join(os.tmpdir(), "q3-walk-"));
     roots.push(root);
     const foreignIndex = path.join(root, "caller-index");
@@ -534,14 +534,21 @@ describe("the files under scripts/ that start psql (review M4)", () => {
     const scripts = path.join(root, "scripts");
     mkdirSync(path.join(scripts, "cache"), { recursive: true });
     mkdirSync(path.join(scripts, "node_modules"));
-    const tracked = ["a.mts", "b.cts", "c.bash", "d.py", "run", "e.md"];
+    const tracked = ["a.mts", "b.cts", "c.bash", "d.py", "run"];
     for (const name of tracked)
       writeFileSync(path.join(scripts, name), "psql\n");
+    writeFileSync(path.join(scripts, "d.py"), "PSQL_BIN = 'x'\n");
+    writeFileSync(path.join(scripts, "plain.mjs"), "export const a = 42;\n");
+    writeFileSync(path.join(scripts, "e.md"), "psql\n");
     writeFileSync(path.join(root, ".gitignore"), "scripts/cache/\n");
     writeFileSync(path.join(scripts, "cache", "ignored.log"), "psql\n");
     writeFileSync(path.join(scripts, "untracked.log"), "psql\n");
     writeFileSync(path.join(scripts, "node_modules", "dep.js"), "psql\n");
-    git("add", "--", ...tracked.map((name) => `scripts/${name}`));
+    git(
+      "add",
+      "--",
+      ...[...tracked, "plain.mjs", "e.md"].map((name) => `scripts/${name}`),
+    );
     expect(existsSync(foreignIndex)).toBe(false);
     expect(
       scriptsFiles(scripts, env)
@@ -795,6 +802,26 @@ describe("no test hands psql a database address among its arguments, where every
       "a literal address",
       'execFileSync("psql", ["postgresql://u:p@127.0.0.1/db", "-c", "select 1"]);',
     ],
+    [
+      "an address under a neutral name (PR 3028 review, note 7)",
+      'spawnSync("psql", [target, "-X"]);',
+    ],
+    [
+      "a neutral name after --dbname (note 7)",
+      'spawnSync("psql", ["-X", "--dbname", db]);',
+    ],
+    [
+      "a database name after an option's value (note 7)",
+      'spawnSync("psql", ["-c", "select 1", "postgres"]);',
+    ],
+    [
+      "the name connection bound to something psqlConnection did not build (note 7)",
+      'const connection = process.env.DATABASE_URL!;\nspawnSync("psql", [connection, "-X"]);',
+    ],
+    [
+      "an argument list this check cannot read (note 7)",
+      'const run = (args: string[]) => spawnSync("psql", args);',
+    ],
   ])("refuses %s", (_case, source) => {
     expect(psqlAddressArguments("tests/x/planted.ts", source)).toHaveLength(1);
   });
@@ -809,8 +836,31 @@ describe("no test hands psql a database address among its arguments, where every
       'spawnSync("docker", ["exec", id, "psql", "-U", "postgres"]);',
     ],
     ["a version check", 'spawnSync(PSQL, ["--version"]);'],
+    [
+      "the connection read from the object psqlConnection returns",
+      'const conn = psqlConnection(url);\nspawnSync("psql", [conn.connection, "-X"], { env: conn.env });',
+    ],
+    [
+      "the connection bound under another name, after -d",
+      'const { connection: target, env } = psqlConnection(url);\nspawnSync("psql", ["-X", "-q", "-d", target, "-f", "-"], { env });',
+    ],
+    [
+      "the connection first, then options a caller hands in",
+      'const { connection, env } = psqlConnection(url);\nconst run = (args: string[]) => spawnSync("psql", [connection, "-X", ...args], { env });',
+    ],
   ])("accepts %s", (_case, source) => {
     expect(psqlAddressArguments("tests/x/planted.ts", source)).toEqual([]);
+  });
+
+  it("names the file, the line and the argument's position, never the argument, which can hold a password (PR 3028 review, note 11)", () => {
+    const problems = psqlAddressArguments(
+      "tests/x/planted.ts",
+      'const a = 1;\nexecFileSync("psql", ["-X", "postgresql://u:secret-word@127.0.0.1/db"]);',
+    );
+    expect(problems).toEqual([
+      "tests/x/planted.ts:2: psql's argument 2 is its database argument and is not the connection psqlConnection builds",
+    ]);
+    expect(problems.join("\n")).not.toContain("secret-word");
   });
 
   it("every test file that starts psql hands it the connection psqlConnection builds (scripts/lib/psql.mjs), never an address", () => {
