@@ -39,7 +39,8 @@
 --    out, is answered expired false and busy true, unchanged. A record that
 --    something still cites (a launch row's audit event, ON DELETE RESTRICT)
 --    is answered expired false and referenced true, unchanged. A record that
---    is absent or of another organization is refused alike (42501).
+--    is absent or of another organization is refused alike (42501), also
+--    when the mutex wait runs out.
 -- 3. Records of no organization. public.expire_eve_unowned_retention_records
 --    (limit), a postgres-owned definer for service_role alone, deletes up to
 --    limit due audit events and run summaries whose tenant_id is NULL at the
@@ -285,6 +286,12 @@ BEGIN
     );
   EXCEPTION WHEN lock_not_available THEN
     PERFORM pg_catalog.set_config('lock_timeout', v_lock_timeout, TRUE);
+    IF NOT EXISTS (
+      SELECT 1 FROM public.eve_audit_events AS e WHERE e.id = p_audit_event_id
+    ) THEN
+      RAISE EXCEPTION 'expire_eve_audit_event: audit event not found'
+        USING ERRCODE = '42501';
+    END IF;
     RETURN pg_catalog.jsonb_build_object(
       'tenant_id', tenant_guard.current_tenant_id(),
       'audit_event_id', p_audit_event_id,
@@ -387,6 +394,12 @@ BEGIN
     );
   EXCEPTION WHEN lock_not_available THEN
     PERFORM pg_catalog.set_config('lock_timeout', v_lock_timeout, TRUE);
+    IF NOT EXISTS (
+      SELECT 1 FROM public.eve_run_summaries AS s WHERE s.id = p_run_summary_id
+    ) THEN
+      RAISE EXCEPTION 'expire_eve_run_summary: run summary not found'
+        USING ERRCODE = '42501';
+    END IF;
     RETURN pg_catalog.jsonb_build_object(
       'tenant_id', tenant_guard.current_tenant_id(),
       'run_summary_id', p_run_summary_id,
