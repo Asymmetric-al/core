@@ -46,113 +46,60 @@ CREATE OR REPLACE VIEW private.posted_gift_revision_state AS
    LEFT JOIN LATERAL (SELECT f.id,f.facts_version,f.fact_reason FROM public.gift_receipt_facts f
      WHERE f.tenant_id=g.tenant_id AND f.posted_gift_id=g.id ORDER BY f.facts_version DESC LIMIT 1) facts ON true;
 
+-- Only pre-rollout gift-level entries need replay. New corrections persist an
+-- exact delta per allocation. A later named refund cannot move an earlier cent.
+CREATE OR REPLACE FUNCTION private.historic_designated_balances(p_tenant uuid,p_gift uuid)
+RETURNS TABLE(line_id uuid,cents bigint) LANGUAGE plpgsql STABLE PARALLEL UNSAFE SECURITY INVOKER SET search_path='' AS $$
+DECLARE ids uuid[]; original bigint[]; balances bigint[]; weights bigint[]; e record; at_line integer; total bigint; target bigint;
+BEGIN
+ SELECT array_agg(l.id ORDER BY l.line_number),array_agg(l.amount ORDER BY l.line_number) INTO ids,original
+ FROM public.posted_gift_lines l WHERE l.tenant_id=p_tenant AND l.posted_gift_id=p_gift AND NOT l.is_fee_cover;
+ IF ids IS NULL THEN RETURN; END IF;
+ balances:=original;
+ FOR e IN SELECT events.* FROM (
+   SELECT f.posted_gift_line_id,f.amount_delta_cents,f.created_at,f.effective_at,f.id,false AS finish
+   FROM public.posted_gift_entries f WHERE f.tenant_id=p_tenant AND f.posted_gift_id=p_gift
+     AND (f.posted_gift_line_id IS NULL OR f.posted_gift_line_id=ANY(ids))
+   UNION ALL SELECT NULL::uuid,0::bigint,NULL::timestamptz,NULL::timestamptz,NULL::uuid,true
+ ) events ORDER BY events.finish,events.created_at,events.effective_at,events.posted_gift_line_id NULLS FIRST,events.id LOOP
+   IF e.posted_gift_line_id IS NOT NULL THEN
+     at_line:=array_position(ids,e.posted_gift_line_id);
+     balances[at_line]:=balances[at_line]+e.amount_delta_cents;
+     CONTINUE;
+   END IF;
+   IF e.finish AND 0<=ALL(balances) THEN EXIT; END IF;
+   SELECT greatest(0,sum(b)+e.amount_delta_cents)::bigint,array_agg(greatest(b,0) ORDER BY n)
+   INTO target,weights FROM unnest(balances) WITH ORDINALITY t(b,n);
+   IF 0=ALL(weights) THEN weights:=original; END IF;
+   SELECT sum(w) INTO total FROM unnest(weights) w;
+   SELECT array_agg((base+(rank<=extra)::int)::bigint ORDER BY n) INTO balances FROM (
+     SELECT s.*,row_number() OVER(ORDER BY remainder DESC,w DESC,n) AS rank,target-sum(base) OVER() AS extra
+     FROM (SELECT n,w,div(target::numeric*w,total) AS base,mod(target::numeric*w,total) AS remainder
+        FROM unnest(weights) WITH ORDINALITY a(w,n)) s
+   ) apportioned;
+ END LOOP;
+ RETURN QUERY SELECT ids[n],balances[n] FROM generate_subscripts(ids,1) n;
+END $$;
+REVOKE ALL ON FUNCTION private.historic_designated_balances(uuid,uuid) FROM PUBLIC,anon,authenticated,service_role,tenant_guard;
+
 CREATE OR REPLACE VIEW private.posted_gift_current_lines AS
-WITH line_entries AS (
-  SELECT e.tenant_id,
-         e.posted_gift_id,
-         e.posted_gift_line_id,
-         COALESCE(pg_catalog.sum(e.amount_delta_cents), 0)::BIGINT AS line_delta_cents
-    FROM public.posted_gift_entries AS e
-   WHERE e.posted_gift_line_id IS NOT NULL
-   GROUP BY e.tenant_id, e.posted_gift_id, e.posted_gift_line_id
-),
-gift_entries AS (
-  SELECT e.tenant_id,
-         e.posted_gift_id,
-         COALESCE(pg_catalog.sum(e.amount_delta_cents), 0)::BIGINT AS gift_delta_cents
-    FROM public.posted_gift_entries AS e
-   WHERE e.posted_gift_line_id IS NULL
-   GROUP BY e.tenant_id, e.posted_gift_id
-),
-non_fee_lines AS (
-  SELECT g.tenant_id,
-         g.id AS posted_gift_id,
-         l.id AS posted_gift_line_id,
-         l.line_number,l.amount AS original_cents,
-         l.designation,
-         l.fund_id,
-         l.missionary_id,
-         g.legal_entity_id,
-         g.donor_id,
-         g.gift_date,
-         g.currency,
-         g.recorded_outside_asym,
-         GREATEST(0::BIGINT, l.amount + COALESCE(le.line_delta_cents, 0::BIGINT))::BIGINT AS line_after_direct_cents,
-         COALESCE(ge.gift_delta_cents, 0::BIGINT) AS gift_delta_cents
-    FROM public.posted_gifts AS g
-    JOIN private.posted_gift_line_targets AS l
-      ON l.tenant_id = g.tenant_id
-     AND l.posted_gift_id = g.id
-    LEFT JOIN line_entries AS le
-      ON le.tenant_id = l.tenant_id
-     AND le.posted_gift_id = l.posted_gift_id
-     AND le.posted_gift_line_id = l.id
-    LEFT JOIN gift_entries AS ge
-      ON ge.tenant_id = g.tenant_id
-     AND ge.posted_gift_id = g.id
-   WHERE NOT l.is_fee_cover
-),
-weighted AS (
-  SELECT n.*,sum(n.original_cents) OVER (PARTITION BY n.tenant_id,n.posted_gift_id) AS original_total,
-         pg_catalog.sum(n.line_after_direct_cents) OVER (PARTITION BY n.tenant_id, n.posted_gift_id)::BIGINT AS gift_base_cents,
-         GREATEST(
-           0::BIGINT,
-           pg_catalog.sum(n.line_after_direct_cents) OVER (PARTITION BY n.tenant_id, n.posted_gift_id)::BIGINT + n.gift_delta_cents
-         )::BIGINT AS gift_target_cents
-    FROM non_fee_lines AS n
-),
-allocated AS (
-  SELECT w.*,
-         CASE
-           WHEN w.gift_delta_cents = 0 THEN w.line_after_direct_cents
-           WHEN w.gift_base_cents <= 0 THEN pg_catalog.div(w.gift_target_cents::numeric*w.original_cents,w.original_total)::bigint
-           ELSE pg_catalog.div(w.gift_target_cents::numeric * w.line_after_direct_cents::numeric,w.gift_base_cents)::bigint
-         END AS base_share_cents,
-         CASE
-           WHEN w.gift_delta_cents = 0 THEN 0::NUMERIC
-           WHEN w.gift_base_cents <= 0 THEN mod(w.gift_target_cents::numeric*w.original_cents,w.original_total)
-           ELSE pg_catalog.mod(
-             w.gift_target_cents::NUMERIC * w.line_after_direct_cents::NUMERIC,
-             w.gift_base_cents::NUMERIC
-           )
-         END AS share_remainder
-    FROM weighted AS w
-),
-ranked AS (
-  SELECT a.*,
-         (a.gift_target_cents - pg_catalog.sum(a.base_share_cents) OVER (PARTITION BY a.tenant_id, a.posted_gift_id))::BIGINT AS leftover_cents,
-         pg_catalog.row_number() OVER (
-           PARTITION BY a.tenant_id, a.posted_gift_id
-           ORDER BY a.share_remainder DESC, CASE WHEN a.gift_base_cents<=0 THEN a.original_cents ELSE a.line_after_direct_cents END DESC, a.line_number ASC
-         ) AS share_rank
-    FROM allocated AS a
+WITH direct AS (
+ SELECT e.tenant_id,e.posted_gift_id,e.posted_gift_line_id,sum(e.amount_delta_cents) AS change
+ FROM public.posted_gift_entries e WHERE e.posted_gift_line_id IS NOT NULL GROUP BY e.tenant_id,e.posted_gift_id,e.posted_gift_line_id
+), historical AS (
+ SELECT e.tenant_id,e.posted_gift_id FROM public.posted_gift_entries e WHERE e.posted_gift_line_id IS NULL GROUP BY e.tenant_id,e.posted_gift_id
+), replay AS (
+ SELECT h.tenant_id,h.posted_gift_id,b.line_id,b.cents FROM historical h CROSS JOIN LATERAL private.historic_designated_balances(h.tenant_id,h.posted_gift_id) b
 )
-SELECT r.tenant_id,
-       r.posted_gift_id,
-       r.fund_id,
-       r.missionary_id,
-       r.legal_entity_id,
-       r.donor_id,
-       r.gift_date,
-       r.currency,
-       CASE
-         WHEN state.is_void THEN 0::bigint
-         WHEN r.gift_delta_cents = 0 THEN r.line_after_direct_cents
-         WHEN r.share_rank <= r.leftover_cents THEN (r.base_share_cents + 1::BIGINT)::BIGINT
-         ELSE r.base_share_cents
-       END AS effective_amount_cents,
-       r.recorded_outside_asym,
-       r.posted_gift_line_id,
-       r.line_number,
-       CASE WHEN r.missionary_id IS NULL THEN r.designation
-            WHEN r.designation IS NOT NULL THEN private.safe_receipt_designation(r.tenant_id,r.missionary_id,r.designation) END AS designation,
-       state.is_anonymous,
-       state.is_void,
-       state.successor_id,
-       state.revision
-  FROM ranked AS r
-  JOIN private.posted_gift_revision_state AS state
-    ON state.tenant_id=r.tenant_id AND state.posted_gift_id=r.posted_gift_id;
+SELECT g.tenant_id,g.id AS posted_gift_id,l.fund_id,l.missionary_id,g.legal_entity_id,g.donor_id,g.gift_date,g.currency,
+ CASE WHEN st.is_void THEN 0::bigint ELSE coalesce(r.cents,greatest(0,l.amount+coalesce(d.change,0))::bigint) END AS effective_amount_cents,
+ g.recorded_outside_asym,l.id AS posted_gift_line_id,l.line_number,
+ CASE WHEN l.missionary_id IS NULL THEN l.designation WHEN l.designation IS NOT NULL THEN private.safe_receipt_designation(l.tenant_id,l.missionary_id,l.designation) END AS designation,
+ st.is_anonymous,st.is_void,st.successor_id,st.revision
+ FROM public.posted_gifts g JOIN private.posted_gift_line_targets l ON l.tenant_id=g.tenant_id AND l.posted_gift_id=g.id AND NOT l.is_fee_cover
+ JOIN private.posted_gift_revision_state st ON st.tenant_id=g.tenant_id AND st.posted_gift_id=g.id
+ LEFT JOIN direct d ON d.tenant_id=l.tenant_id AND d.posted_gift_id=l.posted_gift_id AND d.posted_gift_line_id=l.id
+ LEFT JOIN replay r ON r.tenant_id=l.tenant_id AND r.posted_gift_id=l.posted_gift_id AND r.line_id=l.id;
 
 CREATE OR REPLACE FUNCTION public.line_based_gift_lines(p_tenant_id uuid, p_donation_ids uuid[])
  RETURNS TABLE(donation_id uuid, line_number integer, fund_id uuid, fund_name text, missionary_id uuid, worker_public_name text, is_fee_cover boolean, amount bigint)
@@ -783,6 +730,7 @@ CREATE TABLE IF NOT EXISTS private.posted_refund_reservations(
  PRIMARY KEY(tenant_id,posted_gift_id,command_id),
  FOREIGN KEY(tenant_id,posted_gift_id) REFERENCES public.posted_gifts(tenant_id,id),
  FOREIGN KEY(tenant_id,operation_id,donation_id) REFERENCES public.donation_saga_outbox(tenant_id,id,donation_id));
+CREATE UNIQUE INDEX IF NOT EXISTS posted_refund_tenant_command ON private.posted_refund_reservations(tenant_id,command_id);
 CREATE INDEX IF NOT EXISTS posted_refund_held ON private.posted_refund_reservations(tenant_id,donation_id) WHERE state='held';
 ALTER TABLE private.staff_refund_activation ENABLE ROW LEVEL SECURITY;
 ALTER TABLE private.staff_refund_activation FORCE ROW LEVEL SECURITY;
@@ -2854,6 +2802,8 @@ BEGIN
        FOR SHARE OF b;
   END IF;
 
+  PERFORM d.id FROM public.donation_saga_outbox o JOIN public.donations d ON d.tenant_id=o.tenant_id AND d.id=o.donation_id
+   WHERE o.tenant_id=p_tenant_id AND o.id=p_operation_id AND o.request_kind='refund' FOR NO KEY UPDATE OF d;
   SELECT o.id, o.tenant_id, o.donation_id, o.status, o.attempt_count, o.max_attempts,
          o.next_attempt_at, o.lease_expires_at, o.first_sent_at, o.send_deadline,
          o.outcome_unknown, o.request_kind, o.provider_account_ref, o.livemode,
@@ -3703,6 +3653,235 @@ BEGIN
     'funds', CASE WHEN v_caps && ARRAY['contributions.request_corrections','contributions.apply_corrections'] THEN (SELECT COALESCE(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object('id',f.id,'name',f.name) ORDER BY f.name,f.id),'[]'::jsonb) FROM public.funds f WHERE f.tenant_id=v_ctx.tenant_id AND f.legal_entity_id=v_gift.legal_entity_id AND f.currency=v_gift.currency AND f.is_active AND f.public_visibility<>'hidden' AND NOT f.is_reserved_fee_cover) ELSE '[]'::jsonb END,
     'canRequest','contributions.request_corrections'=ANY(v_caps),
     'canRefund','contributions.run_refunds'=ANY(v_caps) AND v_gift.posting_kind='online_intake','requests',v_requests);
+END $function$;
+CREATE OR REPLACE FUNCTION tenant_guard.resolve_parked_provider_work(p_tenant_id uuid, p_kind text, p_id uuid, p_generation integer, p_action text, p_reason text, p_confirmed boolean, p_event uuid, p_lines jsonb)
+ RETURNS jsonb
+ LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+DECLARE
+ ctx tenant_guard.command_context; op record; ec record; inbound record; intake record; prior record; obj jsonb; applied jsonb;
+ v_account text; v_mode boolean; v_source uuid; v_target uuid; v_binding uuid; v_proof uuid; pi text; v_decision text;
+ reason text; stage uuid; v_unchanged boolean; v_cancel boolean; v_dead_letter boolean; v_prior_case uuid; v_live_binding text; v_entity uuid;
+BEGIN
+ ctx:=tenant_guard.begin_human_command(p_tenant_id,'contributions.use_provider_actions');
+ IF tenant_guard.request_assignment_id() IS NULL THEN RAISE EXCEPTION 'Select an assignment' USING ERRCODE='42501'; END IF;
+ PERFORM tenant_guard.lock_live_assignment(ctx,'contributions.use_provider_actions');
+ reason:=private.confirm_contribution_change(p_reason,p_confirmed);
+ IF p_generation IS NULL OR p_generation<0 OR p_id IS NULL OR p_action IS NULL OR p_action NOT IN ('adopt','abandon','retry')
+  OR p_kind IS NULL OR p_kind NOT IN ('operation','event_case','event') THEN RAISE EXCEPTION 'Invalid decision' USING ERRCODE='22023'; END IF;
+ v_decision:=CASE p_action WHEN 'adopt' THEN 'adopted' WHEN 'abandon' THEN 'abandoned' ELSE 'retried' END;
+ IF p_kind='event' THEN
+   SELECT e.id,e.provider_account_id,e.livemode,e.processing_status,e.process_attempts,e.processing_outcome INTO inbound
+   FROM public.stripe_connect_events e WHERE e.tenant_id=p_tenant_id AND e.id=p_id AND (e.event_type LIKE 'payment_intent.%' OR e.event_type LIKE 'refund.%' OR e.event_type LIKE 'charge.refund%' OR e.event_type LIKE 'charge.dispute.%') FOR NO KEY UPDATE;
+   IF NOT FOUND THEN RAISE EXCEPTION 'Event unavailable' USING ERRCODE='P0002'; END IF;
+   IF p_action<>'retry' OR p_event IS NOT NULL OR p_lines IS NOT NULL THEN RAISE EXCEPTION 'Only a retry is available' USING ERRCODE='22023'; END IF;
+   IF EXISTS(SELECT 1 FROM public.parked_provider_resolutions r WHERE r.tenant_id=p_tenant_id AND r.item_kind='event'
+      AND r.item_id=p_id AND r.attempt_generation=p_generation AND r.outcome='retried') THEN
+     RETURN jsonb_build_object('outcome','retried','replayed',true);
+   END IF;
+   IF inbound.processing_status<>'dead_letter' OR inbound.process_attempts<>p_generation OR inbound.processing_outcome->>'outcome'='operation_contradiction' THEN
+     RAISE EXCEPTION 'Event is unavailable for retry' USING ERRCODE='55000';
+   END IF;
+   UPDATE public.stripe_connect_events e SET processing_status='failed',dead_letter_at=NULL,
+      max_attempts=greatest(e.max_attempts,e.process_attempts+1),next_attempt_at=clock_timestamp(),updated_at=clock_timestamp()
+    WHERE e.id=p_id AND e.tenant_id=p_tenant_id;
+   INSERT INTO public.parked_provider_resolutions(tenant_id,item_kind,item_id,attempt_generation,outcome,reason,actor_user_id,assignment_id,
+     evidence_event_id,provider_account_ref,livemode)
+   VALUES(p_tenant_id,p_kind,p_id,p_generation,'retried',reason,ctx.actor_id,ctx.assignment_id,p_id,inbound.provider_account_id,inbound.livemode);
+   INSERT INTO public.audit_logs(tenant_id,user_id,action,resource_type,resource_id,details)
+   VALUES(p_tenant_id,ctx.actor_id,'parked_provider_work_resolved',p_kind,p_id::text,jsonb_build_object('outcome','retried','generation',p_generation,'assignment_id',ctx.assignment_id));
+   RETURN jsonb_build_object('outcome','retried','replayed',false);
+ END IF;
+ IF p_kind='operation' THEN
+   SELECT o.provider_account_ref,o.livemode INTO v_account,v_mode FROM public.donation_saga_outbox o
+    WHERE o.tenant_id=p_tenant_id AND o.id=p_id AND o.kind='provider_request';
+   IF NOT FOUND THEN RAISE EXCEPTION 'Item unavailable' USING ERRCODE='P0002'; END IF;
+   v_proof:=p_event;
+ ELSE
+   SELECT c.kind,c.event_id,c.provenance,c.payment_object_id,c.donation_id,coalesce(c.provider_account_ref,e.provider_account_id) acc,
+     coalesce(c.livemode,e.livemode) live INTO ec FROM public.payment_event_cases c
+     LEFT JOIN public.stripe_connect_events e ON e.tenant_id=c.tenant_id AND e.id=c.event_id
+    WHERE c.tenant_id=p_tenant_id AND c.id=p_id AND c.kind IN ('unmatched_payment','paid_after_abandon','paid_while_parked','amount_mismatch','operation_contradiction');
+   IF NOT FOUND THEN RAISE EXCEPTION 'Item unavailable' USING ERRCODE='P0002'; END IF;
+   IF p_event IS NOT NULL AND ec.event_id IS NOT NULL AND p_event<>ec.event_id THEN RAISE EXCEPTION 'Evidence unavailable' USING ERRCODE='P0002'; END IF;
+   v_account:=ec.acc;v_mode:=ec.live;v_proof:=coalesce(ec.event_id,p_event);v_source:=ec.donation_id;
+ END IF;
+ IF v_proof IS NOT NULL THEN
+   PERFORM e.id FROM public.stripe_connect_events e WHERE e.tenant_id=p_tenant_id AND e.id=v_proof
+    AND e.provider_account_id=v_account AND e.livemode=v_mode FOR NO KEY UPDATE;
+   IF NOT FOUND THEN RAISE EXCEPTION 'Evidence unavailable' USING ERRCODE='P0002'; END IF;
+ END IF;
+ SELECT a.legal_entity_id INTO v_entity FROM public.payment_provider_accounts a WHERE a.tenant_id=p_tenant_id AND a.provider_account_id=v_account AND a.livemode=v_mode FOR NO KEY UPDATE;
+ IF NOT FOUND THEN RAISE EXCEPTION 'Account unavailable' USING ERRCODE='P0002'; END IF;
+ IF p_kind='operation' THEN
+   -- Refund commands take binding and intake before the operation, as the worker and reducer do.
+   PERFORM b.id FROM public.donation_saga_outbox o JOIN public.donations d ON d.tenant_id=o.tenant_id AND d.id=o.donation_id
+    JOIN public.payment_account_bindings b ON b.tenant_id=d.tenant_id AND b.id=d.payment_account_binding_id
+    WHERE o.tenant_id=p_tenant_id AND o.id=p_id AND o.request_kind='refund' FOR SHARE OF b;
+   PERFORM d.id FROM public.donation_saga_outbox o JOIN public.donations d ON d.tenant_id=o.tenant_id AND d.id=o.donation_id
+    WHERE o.tenant_id=p_tenant_id AND o.id=p_id AND o.request_kind='refund' FOR NO KEY UPDATE OF d;
+   SELECT o.id,o.status,o.request_kind,o.donation_id,o.attempt_count,o.max_attempts,o.outcome_unknown,o.park_reason,o.request_params,o.first_sent_at,o.send_deadline
+    INTO STRICT op FROM public.donation_saga_outbox o WHERE o.tenant_id=p_tenant_id AND o.id=p_id AND o.kind='provider_request' FOR NO KEY UPDATE;
+   v_source:=op.donation_id; v_cancel:=op.request_kind='cancel_payment'; v_dead_letter:=op.status='dead_letter';
+ ELSE
+   PERFORM c.id FROM public.payment_event_cases c WHERE c.tenant_id=p_tenant_id AND c.id=p_id FOR NO KEY UPDATE;
+ END IF;
+ SELECT r.outcome,r.donation_id,r.evidence_event_id INTO prior FROM public.parked_provider_resolutions r
+  WHERE r.tenant_id=p_tenant_id AND r.item_kind=p_kind AND r.item_id=p_id AND r.attempt_generation=p_generation;
+ IF FOUND THEN
+   -- Compare the UUID values that the original decision wrote, preserving allocation order.
+   IF p_action='adopt' AND jsonb_typeof(p_lines)='array' THEN
+     BEGIN
+       SELECT coalesce(jsonb_agg((j.line-ARRAY['fund_id','missionary_id']) ||
+         jsonb_strip_nulls(jsonb_build_object('fund_id',(j.line->>'fund_id')::uuid,
+           'missionary_id',(j.line->>'missionary_id')::uuid)) ORDER BY j.pos),'[]'::jsonb)
+       INTO p_lines FROM pg_catalog.jsonb_array_elements(p_lines) WITH ORDINALITY j(line,pos);
+     EXCEPTION WHEN data_exception THEN RAISE EXCEPTION 'Item already decided' USING ERRCODE='55000';
+     END;
+   END IF;
+   IF prior.outcome<>v_decision OR prior.evidence_event_id IS DISTINCT FROM v_proof
+     OR (p_action='adopt' AND p_lines IS DISTINCT FROM (SELECT jsonb_agg(jsonb_strip_nulls(jsonb_build_object(
+       'fund_id',l.fund_id,'missionary_id',l.missionary_id,'amount',l.amount)) ORDER BY l.line_number)
+       FROM public.donation_intake_lines l WHERE l.tenant_id=p_tenant_id AND l.donation_id=prior.donation_id
+       AND prior.donation_id IS DISTINCT FROM v_source)) THEN RAISE EXCEPTION 'Item already decided' USING ERRCODE='55000'; END IF;
+   RETURN jsonb_build_object('outcome',prior.outcome,'donationId',prior.donation_id,'replayed',true);
+ END IF;
+ IF p_kind='operation' THEN
+   IF op.status NOT IN ('parked','dead_letter') OR private.parked_operation_generation(p_tenant_id,p_id,op.attempt_count)<>p_generation THEN RAISE EXCEPTION 'Item changed' USING ERRCODE='55000'; END IF;
+   SELECT c.id INTO v_prior_case FROM public.payment_repair_cases c WHERE c.tenant_id=p_tenant_id AND c.operation_id=op.id AND c.resolved_at IS NULL FOR NO KEY UPDATE;
+ ELSIF p_generation<>0 OR p_action<>'adopt' OR EXISTS(SELECT 1 FROM public.payment_event_cases c WHERE c.tenant_id=p_tenant_id AND c.id=p_id AND c.resolved_at IS NOT NULL) THEN
+   RAISE EXCEPTION 'Case is unavailable for this decision' USING ERRCODE='55000';
+ END IF;
+ SELECT d.id,d.status,d.amount,d.currency,d.stripe_payment_intent_id,d.payment_account_binding_id,d.legal_entity_id,d.abandoned_by
+ INTO intake FROM public.donations d WHERE d.tenant_id=p_tenant_id AND d.id=v_source AND d.provider_account_ref=v_account AND d.livemode=v_mode FOR NO KEY UPDATE;
+ IF v_source IS NOT NULL AND NOT FOUND THEN RAISE EXCEPTION 'Intake unavailable' USING ERRCODE='P0002'; END IF;
+ IF v_source IS NULL THEN
+   SELECT b.id INTO v_binding FROM public.payment_account_bindings b WHERE b.tenant_id=p_tenant_id AND b.provider_account_ref=v_account AND b.livemode=v_mode AND b.legal_entity_id=v_entity ORDER BY b.version DESC,b.id LIMIT 1;
+ ELSE v_binding:=intake.payment_account_binding_id; END IF;
+ SELECT b.status INTO v_live_binding FROM public.payment_account_bindings b WHERE b.id=v_binding AND b.tenant_id=p_tenant_id;
+ IF NOT FOUND THEN RAISE EXCEPTION 'Binding unavailable' USING ERRCODE='P0002'; END IF;
+ IF v_proof IS NOT NULL THEN
+   obj:=private.parked_payment_proof(p_tenant_id,v_proof,v_account,v_mode);pi:=obj->>'id';
+   IF obj IS NULL THEN RAISE EXCEPTION 'Verified payment evidence required' USING ERRCODE='55000'; END IF;
+   IF p_kind='operation' THEN
+     IF op.request_kind='cancel_payment' THEN
+       IF op.request_params->>'payment_intent' IS DISTINCT FROM pi OR
+         (obj#>>'{metadata,asym_intake}' IS NOT NULL AND obj#>>'{metadata,asym_intake}'<>v_source::text) THEN
+         RAISE EXCEPTION 'Evidence does not identify this cancellation' USING ERRCODE='55000';
+       END IF;
+     ELSIF (intake.stripe_payment_intent_id IS NOT NULL AND intake.stripe_payment_intent_id<>pi)
+       OR ((obj#>>'{metadata,asym_operation}'=p_id::text AND obj#>>'{metadata,asym_intake}'=v_source::text)
+       OR (intake.stripe_payment_intent_id=pi AND (obj#>>'{metadata,asym_operation}' IS NULL OR obj#>>'{metadata,asym_operation}'=p_id::text)
+         AND (obj#>>'{metadata,asym_intake}' IS NULL OR obj#>>'{metadata,asym_intake}'=v_source::text))) IS NOT TRUE THEN
+       RAISE EXCEPTION 'Evidence does not identify this operation' USING ERRCODE='55000';
+     END IF;
+   ELSIF ec.payment_object_id IS DISTINCT FROM pi OR (intake.stripe_payment_intent_id IS NOT NULL AND intake.stripe_payment_intent_id<>pi) THEN RAISE EXCEPTION 'Evidence does not identify this case' USING ERRCODE='55000'; END IF;
+ END IF;
+ v_target:=v_source;
+ IF p_action IN ('retry','abandon') THEN
+   IF EXISTS (SELECT 1 FROM public.stripe_connect_events e WHERE e.tenant_id=p_tenant_id AND e.provider_account_id=v_account
+     AND e.livemode=v_mode AND e.event_type='payment_intent.succeeded'
+     AND ((e.raw_payload#>>'{data,object,metadata,asym_operation}'=p_id::text AND e.raw_payload#>>'{data,object,metadata,asym_intake}'=v_source::text)
+      OR e.raw_payload#>>'{data,object,id}'=intake.stripe_payment_intent_id)
+     AND private.parked_payment_proof(p_tenant_id,e.id,v_account,v_mode) IS NOT NULL) AND op.request_kind='create_payment' THEN
+      RAISE EXCEPTION 'Collection already reported' USING ERRCODE='55000';
+   END IF;
+ END IF;
+ IF p_action='retry' THEN
+   IF v_live_binding='disconnected' OR (op.first_sent_at IS NOT NULL AND clock_timestamp()+interval '900 seconds'>op.send_deadline) THEN
+     RAISE EXCEPTION 'A full lease must fit on the original binding' USING ERRCODE='55000'; END IF;
+   UPDATE public.donation_saga_outbox o SET status=CASE WHEN op.first_sent_at IS NULL THEN 'queued' ELSE 'retry_wait' END,
+    max_attempts=greatest(o.max_attempts,o.attempt_count+1),next_attempt_at=clock_timestamp(),updated_at=clock_timestamp()
+    WHERE o.tenant_id=p_tenant_id AND o.id=p_id;
+ ELSIF p_action='abandon' THEN
+   IF NOT ((op.status='dead_letter' AND NOT op.outcome_unknown) OR (op.first_sent_at IS NULL AND NOT op.outcome_unknown)
+     OR (op.request_kind='cancel_payment' AND obj->>'status'='succeeded' AND (obj->>'amount_received')::bigint>0)
+     OR (op.request_kind='create_payment' AND obj->>'status'='canceled' AND (obj->>'amount_received')::bigint=0)) IS TRUE THEN
+      RAISE EXCEPTION 'Nonperformance proof required' USING ERRCODE='55000'; END IF;
+   UPDATE public.donation_saga_outbox o SET status='abandoned',outcome_unknown=false,updated_at=clock_timestamp() WHERE o.tenant_id=p_tenant_id AND o.id=p_id;
+   IF op.request_kind='create_payment' THEN
+     IF (intake.status NOT IN ('pending','failed','processing') AND (intake.status='abandoned' AND intake.abandoned_by='sweep') IS NOT TRUE) OR EXISTS(SELECT 1 FROM public.staged_gifts s WHERE s.tenant_id=p_tenant_id AND s.donation_id=v_source) THEN
+       RAISE EXCEPTION 'Only an unpaid intake can be closed' USING ERRCODE='55000'; END IF;
+     IF intake.status='processing' THEN UPDATE public.donations d SET status='failed' WHERE d.tenant_id=p_tenant_id AND d.id=v_source; END IF;
+     UPDATE public.donations d SET status='abandoned',abandoned_by='staff',updated_at=clock_timestamp() WHERE d.tenant_id=p_tenant_id AND d.id=v_source AND d.status<>'abandoned';
+   END IF;
+ ELSIF v_cancel THEN
+   IF (obj->>'status'='canceled' AND (obj->>'amount_received')::bigint=0 AND p_lines IS NULL) IS NOT TRUE THEN
+     RAISE EXCEPTION 'Signed cancellation required' USING ERRCODE='55000';
+   END IF;
+   UPDATE public.donation_saga_outbox o SET status='adopted',provider_object_id=pi,outcome_unknown=false,updated_at=clock_timestamp()
+   WHERE o.tenant_id=p_tenant_id AND o.id=p_id;
+ ELSE
+   IF EXISTS(SELECT 1 FROM public.mission_control_task_links l WHERE l.tenant_id=p_tenant_id AND l.record_type='stripe_connect_event'
+       AND l.record_id=v_proof::text AND l.relationship='payment_contradiction' AND (l.metadata->>'reason' IS DISTINCT FROM 'amount_mismatch'
+         AND (v_dead_letter AND l.metadata->>'reason'='request_dead_letter') IS NOT TRUE)) THEN
+     RAISE EXCEPTION 'Resolve the conflicting payment evidence first' USING ERRCODE='55000';
+   END IF;
+   IF (obj->>'status'='succeeded' AND (obj->>'amount_received')::bigint>0) IS NOT TRUE THEN RAISE EXCEPTION 'Collection proof required' USING ERRCODE='55000'; END IF;
+   IF p_kind='operation' THEN
+     IF op.request_kind<>'create_payment' THEN RAISE EXCEPTION 'Evidence must prove a collection' USING ERRCODE='55000'; END IF;
+   END IF;
+   IF EXISTS(SELECT 1 FROM public.parked_provider_resolutions r WHERE r.tenant_id=p_tenant_id AND r.outcome='adopted'
+    AND r.provider_account_ref=v_account AND r.livemode=v_mode AND r.payment_object_id=pi) THEN RAISE EXCEPTION 'Collection already adopted' USING ERRCODE='55000'; END IF;
+   IF p_kind='event_case' AND EXISTS(SELECT 1 FROM public.donation_saga_outbox o WHERE o.tenant_id=p_tenant_id
+    AND o.provider_account_ref=v_account AND o.livemode=v_mode AND o.request_kind='create_payment'
+    AND (o.id::text=obj#>>'{metadata,asym_operation}' OR o.donation_id=v_source) AND o.status IN ('parked','dead_letter')) THEN RAISE EXCEPTION 'Resolve the linked operation' USING ERRCODE='55000'; END IF;
+   v_unchanged:=p_kind='operation' AND private.parked_checkout_matches(p_tenant_id,v_source,v_proof,obj);
+   IF p_kind='operation' THEN
+     UPDATE public.donation_saga_outbox o SET status='adopted',provider_object_id=pi,outcome_unknown=false,updated_at=clock_timestamp()
+      WHERE o.tenant_id=p_tenant_id AND o.id=p_id;
+   END IF;
+   IF v_unchanged THEN
+     IF p_lines IS NOT NULL THEN RAISE EXCEPTION 'Use the sealed checkout allocations' USING ERRCODE='22023'; END IF;
+     UPDATE public.donations d SET stripe_payment_intent_id=pi WHERE d.tenant_id=p_tenant_id AND d.id=v_source;
+     applied:=tenant_guard.money_apply_payment_event(v_proof);
+     IF applied->>'outcome' IS DISTINCT FROM 'applied' OR NOT EXISTS(SELECT 1 FROM public.staged_gifts s WHERE s.tenant_id=p_tenant_id AND s.donation_id=v_source) THEN
+       RAISE EXCEPTION 'Collection could not be applied' USING ERRCODE='55000'; END IF;
+   ELSE
+     v_target:=private.parked_held_collection(p_tenant_id,v_source,v_binding,v_proof,obj,p_lines);
+     IF v_source IS NOT NULL AND intake.status IN ('pending','processing','failed') THEN
+       IF intake.status='processing' THEN UPDATE public.donations d SET status='failed' WHERE d.tenant_id=p_tenant_id AND d.id=v_source; END IF;
+       UPDATE public.donations d SET status='abandoned',abandoned_by='staff',updated_at=clock_timestamp() WHERE d.tenant_id=p_tenant_id AND d.id=v_source;
+     END IF;
+   END IF;
+ END IF;
+ INSERT INTO public.parked_provider_resolutions(tenant_id,item_kind,item_id,attempt_generation,outcome,reason,actor_user_id,assignment_id,
+  source_donation_id,donation_id,evidence_event_id,provider_account_ref,livemode,payment_object_id)
+ VALUES(p_tenant_id,p_kind,p_id,p_generation,v_decision,reason,ctx.actor_id,ctx.assignment_id,v_source,v_target,v_proof,v_account,v_mode,coalesce(pi,intake.stripe_payment_intent_id));
+ IF p_action='adopt' AND v_target IS DISTINCT FROM v_source THEN
+   -- Financial decisions already attached to the original intake need individual review.
+   IF EXISTS (SELECT 1 FROM private.gift_refunds f WHERE f.tenant_id=p_tenant_id AND f.donation_id=v_source)
+      OR EXISTS (SELECT 1 FROM public.contribution_refund_attempts a WHERE a.tenant_id=p_tenant_id AND a.donation_id=v_source) THEN
+     RAISE EXCEPTION 'Review existing refund or dispute before transfer' USING ERRCODE='55000';
+   END IF;
+   IF intake.stripe_payment_intent_id IS NULL THEN
+     UPDATE public.donations d SET status='completed',stripe_payment_intent_id=pi WHERE d.tenant_id=p_tenant_id AND d.id=v_target;
+   ELSE
+     PERFORM private.transfer_parked_payment_reference(p_tenant_id,v_source,v_target,pi);
+   END IF;
+   INSERT INTO public.payment_observations(tenant_id,donation_id,event_id,provider_account_ref,livemode,payment_object_id,effect_kind,provider_created_at,amount,currency)
+   SELECT p_tenant_id,v_target,e.id,v_account,v_mode,pi,'succeeded',e.event_created_at,(obj->>'amount_received')::bigint,obj->>'currency'
+     FROM public.stripe_connect_events e WHERE e.tenant_id=p_tenant_id AND e.id=v_proof;
+ END IF;
+ IF v_prior_case IS NOT NULL THEN
+   UPDATE public.payment_repair_cases c SET resolution=v_decision,resolution_reason=reason,resolved_by=ctx.actor_id,resolved_assignment_id=ctx.assignment_id,
+    resolved_at=clock_timestamp(),resolution_details=jsonb_build_object('evidence_event_id',v_proof,'donation_id',v_target)
+    WHERE c.id=v_prior_case AND c.tenant_id=p_tenant_id AND c.resolved_at IS NULL;
+ END IF;
+ IF p_action='adopt' AND obj->>'status'='succeeded' THEN
+   UPDATE public.payment_event_cases c SET resolution='adopted',resolution_reason=reason,resolved_by=ctx.actor_id,resolved_assignment_id=ctx.assignment_id,
+    resolved_at=clock_timestamp(),resolution_details=jsonb_build_object('evidence_event_id',v_proof,'donation_id',v_target)
+    WHERE c.tenant_id=p_tenant_id AND c.resolved_at IS NULL AND
+     ((p_kind='event_case' AND c.id=p_id) OR (c.payment_object_id=pi AND (
+       (c.event_id=v_proof AND c.donation_id IS NOT DISTINCT FROM v_source)
+       OR (c.event_id IS NULL AND c.provenance='reconciliation' AND c.provider_account_ref=v_account AND c.livemode=v_mode
+         AND (c.donation_id=v_source OR c.donation_id IS NULL) AND c.kind IN ('amount_mismatch','unmatched_payment','effect_missing_in_core')
+         AND c.provider_object @> jsonb_build_object('id',pi,'status','succeeded','amount_received',obj->'amount_received','currency',obj->>'currency')))));
+ END IF;
+ INSERT INTO public.audit_logs(tenant_id,user_id,action,resource_type,resource_id,details)
+ VALUES(p_tenant_id,ctx.actor_id,'parked_provider_work_resolved',p_kind,p_id::text,jsonb_build_object('outcome',v_decision,'generation',p_generation,'assignment_id',ctx.assignment_id));
+ RETURN jsonb_build_object('outcome',v_decision,'donationId',v_target,'replayed',false);
 END $function$;
 RESET ROLE;
 REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;

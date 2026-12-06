@@ -12,6 +12,7 @@
 | `private.auto_post_refund_or_deferred(uuid,uuid,uuid)`                                            | INVOKER  | `postgres` (owner), `tenant_guard`                 |
 | `private.available_dispute_cents(uuid,uuid,text,text,uuid)`                                       | INVOKER  | `postgres` (owner), `tenant_guard`                 |
 | `private.donation_saga_outbox_provider_rules()`                                                   | INVOKER  | `postgres` (owner)                                 |
+| `private.historic_designated_balances(uuid,uuid)`                                                 | INVOKER  | `postgres` (owner)                                 |
 | `private.parked_work_page(uuid,timestamp with time zone,uuid,integer)`                            | INVOKER  | `postgres` (owner), `tenant_guard`                 |
 | `private.posted_action_needs_approval(uuid,text)`                                                 | INVOKER  | `postgres` (owner), `tenant_guard`                 |
 | `private.posted_action_revision(uuid,uuid)`                                                       | DEFINER  | `postgres` (owner), `tenant_guard`                 |
@@ -37,6 +38,7 @@
 | `tenant_guard.reduce_deferred_dispute(uuid,uuid,integer)`                                         | DEFINER  | `service_role`, `tenant_guard` (owner)             |
 | `tenant_guard.request_contribution_change(uuid,uuid,text,jsonb,text,boolean,uuid,boolean)`        | DEFINER  | `authenticated`, `tenant_guard` (owner)            |
 | `tenant_guard.request_gift_refund(uuid,uuid,bigint,jsonb,uuid,text,boolean)`                      | DEFINER  | `authenticated`, `tenant_guard` (owner)            |
+| `tenant_guard.resolve_parked_provider_work(uuid,text,uuid,integer,text,text,boolean,uuid,jsonb)`  | DEFINER  | `authenticated`, `tenant_guard` (owner)            |
 | `tenant_guard.run_local_giving_reconciliation(uuid,uuid)`                                         | DEFINER  | `authenticated`, `tenant_guard` (owner)            |
 
 The selected staff assignment owns each command. The existing provider worker uses the frozen connected account and records the provider ID. Signed refund evidence settles its reserved lines. Down closes enqueue and approval execution while preserving these records for the worker.
