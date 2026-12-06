@@ -4,11 +4,6 @@ import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
-  BEGIN_SQL,
-  beginArgs,
-  guestContact,
-} from "../issue-2681/wp8a-rest2a-harness";
-import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
   actorOf,
@@ -39,6 +34,11 @@ import {
   writes,
   type Anchor,
 } from "./n5-2-signed-in-checkout-harness";
+import {
+  BEGIN_SQL,
+  beginArgs,
+  guestContact,
+} from "../issue-2681/wp8a-rest2a-harness";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
