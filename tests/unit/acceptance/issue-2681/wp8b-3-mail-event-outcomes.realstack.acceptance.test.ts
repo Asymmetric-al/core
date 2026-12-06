@@ -790,7 +790,7 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
       const beforeLeft = await countLeft();
       for (const { s, message } of attempts) {
         await history.query(
-          "INSERT INTO public.email_events (tenant_id,resend_event_id,resend_message_id,event_type,occurred_at) VALUES ($1,$2,$3,'email.failed','2026-01-01')",
+          "INSERT INTO public.email_events (tenant_id,resend_event_id,resend_message_id,event_type,occurred_at) VALUES ($1,$2,$3,'email.failed','2026-01-01T00:00:00Z')",
           [s.tenant, randomUUID(), message],
         );
       }

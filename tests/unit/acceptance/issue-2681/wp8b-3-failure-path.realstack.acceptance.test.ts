@@ -218,11 +218,15 @@ describe.skipIf(!ADMIN_URL)(
         first = await wait();
         expect(first).toBeTruthy();
       });
-      await db.query("SELECT pg_cancel_backend($1)", [pid]);
+      expect(
+        (await db.query("SELECT pg_cancel_backend($1) AS cancelled", [pid]))
+          .rows[0].cancelled,
+      ).toBe(true);
       let recoveredAt = 0;
       await vi.waitFor(async () => {
         recoveredAt = await wait();
-        expect(recoveredAt).toBeGreaterThan(first!);
+        if (!(recoveredAt > first!))
+          throw new Error("No recovery lock wait observed after cancellation");
       });
       return { run, pid, observedAt: performance.now() };
     }
@@ -243,7 +247,9 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT id FROM public.donations WHERE id=$1 FOR UPDATE",
           [donation],
         );
-        await expect(cancelBlockedPost(w, id)).rejects.toThrow();
+        await expect(cancelBlockedPost(w, id)).rejects.toThrow(
+          "No recovery lock wait observed after cancellation",
+        );
       }));
     it("keeps the staged gift private until its fixture lookup succeeds", async () => {
       const observer = new pg.Client({ connectionString: ADMIN_URL });
@@ -630,10 +636,11 @@ describe.skipIf(!ADMIN_URL)(
             [fx.A.tenant],
           );
           const { run, pid, observedAt } = await cancelBlockedPost(w, id);
-          const end = run.then((answer) => ({
-            answer,
-            finishedAt: performance.now(),
-          }));
+          let finished:
+            { answer: Awaited<typeof run>; finishedAt: number } | undefined;
+          void run.then((answer) => {
+            finished = { answer, finishedAt: performance.now() };
+          });
           const perLockDelayMs = Math.floor(budget * 0.65);
           await s.query("SELECT pg_sleep($1)", [perLockDelayMs / 1000]);
           await s.query("COMMIT");
@@ -651,7 +658,11 @@ describe.skipIf(!ADMIN_URL)(
               },
               { interval: 10 },
             );
-            const { answer, finishedAt } = await end;
+            await vi.waitFor(() => expect(finished).toBeDefined(), {
+              timeout: budget + 600,
+              interval: 10,
+            });
+            const { answer, finishedAt } = finished!;
             expect(answer.ok).toBe(false);
             expect(await finish(w, run)).toEqual(
               expect.stringMatching(/^55P03 /),
