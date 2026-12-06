@@ -744,12 +744,16 @@ function GiveForm(props: {
       setRepeat(null);
       const tab = safeStorage("session");
       const shared = safeStorage("local");
-      const claimed = await pageGifts.claim(giftInputs(), shared, {
-        tab,
-        target: props.scope,
-        signal,
-      });
-      if (claimed.state === "held") claimedKey = claimed.key;
+      const claimed = await pageGifts
+        .claim(giftInputs(), shared, {
+          tab,
+          target: props.scope,
+          signal,
+        })
+        .then((answer) => {
+          if (answer.state === "held") claimedKey = answer.key;
+          return answer;
+        });
       if (gone()) return;
       if (claimed.state !== "held") {
         setOutcome(say(claimWords(claimed)));
@@ -848,8 +852,12 @@ function GiveForm(props: {
           ...(props.sourceSiteId ? { sourceSiteId: props.sourceSiteId } : {}),
           ...(decision && signedIn ? { repeatDecision: decision } : {}),
         }),
-      }).finally(freshChallenge);
-      void pageGifts.markAnswered(shared, key);
+      })
+        .finally(freshChallenge)
+        .then((answer) => {
+          void pageGifts.markAnswered(shared, key);
+          return answer;
+        });
       if (gone()) return;
       const raw: unknown = await response.json().catch(() => ({}));
       if (gone()) return;
