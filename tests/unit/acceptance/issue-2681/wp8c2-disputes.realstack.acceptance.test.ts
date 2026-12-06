@@ -418,7 +418,13 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
     });
   });
 
-  it.each(["unrecorded", "unrelated", "donation", "signed"] as const)(
+  it.each([
+    "unrecorded",
+    "unrelated",
+    "donation",
+    "signed",
+    "pending and recorded",
+  ] as const)(
     "counts a local_update_failed refund once with %s evidence",
     (evidence) =>
       inTx(db, async () => {
@@ -441,26 +447,32 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
             ],
           ),
         ).toMatchObject({ applied: true });
-        if (evidence === "donation" || evidence === "unrelated") {
+        if (
+          evidence === "donation" ||
+          evidence === "unrelated" ||
+          evidence === "pending and recorded"
+        ) {
           expect(
             (
               await db.query(
                 "update public.donations set refund_amount=3500, stripe_refund_ids=ARRAY[$2::text] where id=$1",
-                [f.donation, evidence === "donation" ? reference : "re_other"],
+                [f.donation, evidence === "unrelated" ? "re_other" : reference],
               )
             ).rowCount,
           ).toBe(1);
-        } else if (evidence === "signed") {
+        }
+        if (evidence === "signed" || evidence === "pending and recorded") {
           const signed = await defer(
             f.A,
             f.pi,
             reference,
-            "succeeded",
+            evidence === "signed" ? "succeeded" : "pending",
             3500,
             "refund.updated",
           );
           expect(await drain(db, signed.id, "refund")).toMatchObject({
-            outcome: "awaiting_staff_posting",
+            outcome:
+              evidence === "signed" ? "awaiting_staff_posting" : "applied",
           });
         }
         const available = evidence === "unrelated" ? 3000 : 6500;
