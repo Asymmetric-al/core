@@ -77,16 +77,17 @@ it.runIf(ADMIN_URL)(
           decisions.rows.map((row) => [row.id, row.receipt_decision]),
         ),
       ).toEqual({ [first]: "not_due", [second]: "follow_up", [third]: null });
-      const grants=await db.query(`SELECT role, bool_and(has_function_privilege(role,signature,'execute')) AS all_callable,
+      const grants =
+        await db.query(`SELECT role, bool_and(has_function_privilege(role,signature,'execute')) AS all_callable,
         bool_or(has_function_privilege(role,signature,'execute')) AS any_callable
         FROM unnest(ARRAY['anon','authenticated','service_role']) AS role
         CROSS JOIN unnest(ARRAY['public.receipt_attempt_can_project(uuid,uuid)',
           'public.apply_contribution_adjustment_locked(uuid,uuid,text,jsonb,text,uuid,text,text,text,uuid,uuid,text,jsonb,text)']) AS signature
         GROUP BY role ORDER BY role`);
       expect(grants.rows).toEqual([
-        {role:"anon",all_callable:false,any_callable:false},
-        {role:"authenticated",all_callable:false,any_callable:false},
-        {role:"service_role",all_callable:true,any_callable:true},
+        { role: "anon", all_callable: false, any_callable: false },
+        { role: "authenticated", all_callable: false, any_callable: false },
+        { role: "service_role", all_callable: true, any_callable: true },
       ]);
       expect(recorder.calls).toHaveLength(2);
     } finally {
