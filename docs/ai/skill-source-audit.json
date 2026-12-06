@@ -6543,8 +6543,8 @@
       "sourcePath": "docs/ai/skills/nextjs-supabase-auth/SKILL.md",
       "rawSkillHash": null,
       "lockHash": null,
-      "entrypointHash": "4fefaa676a47773cae377d85d06168b8a244d1b2263e78cfac4c2606c6bfd208",
-      "treeHash": "739a46ba95578049446a0bfee5218ef37eeb31bba2c5df1309a6efb314cb46c7",
+      "entrypointHash": "b119e492733ce231dcad0d9454c68a3ce8daa7680163fc8a514b5c1fe4527a03",
+      "treeHash": "3a8eeb19dfd166c21e0ed4d84507f1c841198e24e109ca7d5ed8875020b7f321",
       "license": {
         "identifier": null,
         "status": "not-established-in-this-review",

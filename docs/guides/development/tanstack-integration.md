@@ -19,14 +19,14 @@ AI agents should pair official TanStack CLI docs/search output with this repo-sp
 | `@tanstack/react-db`             | `0.5.12`                 | `packages/database`, `packages/ui`                             | React DB bindings                       |
 | `@tanstack/query-db-collection`  | `1.4.8`                  | `packages/database`                                            | Query-backed collections                |
 | `@tanstack/db`                   | `0.15.2`                 | `packages/database`, `packages/ui`                             | DB runtime                              |
-| `@supabase-labs/tanstack-db`     | `0.1.0` (exact, patched) | `packages/database`                                            | Supabase collection adapter             |
+| `@supabase-labs/tanstack-db`     | `0.1.0` (exact, patched) | `packages/database`                                            | Supabase adapter behind `queryOnce`     |
 | `@tanstack/react-virtual`        | `3.14.21`                | `packages/ui`                                                  | Row/list virtualization                 |
 | `@tanstack/cli`                  | `0.72.0`                 | repo root (devDependency)                                      | TanStack docs + tooling                 |
 | `zod`                            | `4.6.7`                  | apps + shared packages                                         | Runtime schema validation               |
 
 `@tanstack/react-table` and `@tanstack/react-table-devtools` are pinned **exactly** (no caret) in every workspace that consumes them: the engine boundary and devtools adapter are qualified together. Both tested releases are 9.3.1; the adapter peer range also accepts the engine. Their behavior is qualified together rather than inferred from peer ranges alone. Rationale and rollout history live in `docs/guides/architecture/tanstack-table-v9-decisions.md` (ADR-1).
 
-The Supabase adapter has a maintained [Bun compatibility patch](../../../packages/database/patches/README.md), registered in root `patchedDependencies`. It preserves complete join predicates for local `queryOnce`, awaits direct-write acceptance, and handles Realtime failures with one explicit snapshot recovery attempt. Server aggregate queries with joins are rejected before transport because PostgREST embedding cannot generally preserve their predicates and cardinality. Ordinary single-table aggregate queries retain the upstream path. The real-adapter regression suite gates patch removal. A delayed-acceptance test fails against pristine current adapter 0.1.0 and passes with the registered patch. Transactions use `when("settled")`; the adapter must keep this promise pending until the server write and sync acceptance finish.
+No browser collection uses the Supabase adapter: since AL-2671 N6 part 3a only the server `queryOnce` helper (`packages/database/collections/query-once.ts`) does. The adapter has a maintained [Bun compatibility patch](../../../packages/database/patches/README.md), registered in root `patchedDependencies`. It preserves complete join predicates for local `queryOnce`, awaits direct-write acceptance, and handles Realtime failures with one explicit snapshot recovery attempt. Server aggregate queries with joins are rejected before transport because PostgREST embedding cannot generally preserve their predicates and cardinality. Ordinary single-table aggregate queries retain the upstream path. The real-adapter regression suite gates patch removal. A delayed-acceptance test fails against pristine current adapter 0.1.0 and passes with the registered patch. Transactions use `when("settled")`; the adapter must keep this promise pending until the server write and sync acceptance finish.
 
 The DB, React and Query bindings resolve one physical 0.15.2 runtime without an override or postinstall DB rewrite. The installed-runtime identity test and clean-install adapter regressions gate this property. Existing PDF installation repairs remain owned by their separate source/provenance migration.
 
@@ -39,7 +39,7 @@ The DB, React and Query bindings resolve one physical 0.15.2 runtime without an 
    Fetching, retries, cache invalidation, and optimistic mutation flows for server read models and non-collection async state belong here. Query keys must be serializable and must include every table-state input that affects the response (pagination, sorting, filters) **plus** the `manual*` mode flags, so server-mode and client-mode results never collide in the cache.
 
 3. **TanStack DB — browser table state and local reactive working sets.**
-   Browser-visible Supabase table rows belong in shared collections and `@asym/database/hooks` by default. Collection joins, live queries, and optimistic staging also belong here when multiple surfaces share the same data. A single-screen dataset should stay on plain Query only when it is not collection-safe Supabase table state.
+   Browser-visible table rows reach the page through the app's own API, in route-backed collections and `@asym/database/hooks`. Collection joins, live queries, and optimistic staging also belong here when multiple surfaces share the same data. A single-screen dataset may stay on plain Query.
 
 4. **TanStack Table — view state.**
    Sorting, filtering, pagination, row selection, and column visibility belong in UI components and stay decoupled from fetch logic. The table engine never owns data freshness.
@@ -143,19 +143,16 @@ API truth is the committed dependency version and its published package.
 
 ## Collection Ownership
 
-- **Real Supabase table collections** live under `packages/database/collections/tables/*` and use the shared `supabase-collection.ts` wrapper.
-- **The collection registry** lives in `packages/database/collections/registry.ts` and records table ownership, RLS posture, Realtime posture, mutation policy, and intentional exclusions.
-- **Route-backed admin collections** live in `packages/database/collections/admin-locations.ts` only while their server read model still provides linked entities or redaction not yet represented by safe collections.
-- **Mock/demo collections that still need TanStack DB semantics** live in:
-  - `packages/database/collections/admin-workspace.ts`
-  - `packages/database/collections/donor-history.ts`
-- **App code should import hooks from `@asym/database/hooks`** instead of direct Supabase table reads, app-local mock arrays, or stitching browser fetches inline.
+- **No browser table collections.** No product module makes a browser database client (AL-2671 N6 part 3a), and `bun run verify:data-boundary` refuses one.
+- **Route-backed collections** call the app's own API through `ownApiFetch`: `packages/database/collections/admin-locations.ts`, `donor-history.ts` and `support-hub.ts`.
+- **The collection registry** lives in `packages/database/collections/registry.ts` and records each collection's kind, ownership, Realtime posture (none syncs), mutation policy, and intentional exclusions.
+- **App code should import hooks from `@asym/database/hooks`** instead of app-local mock arrays or stitching browser fetches inline.
 
 ## Browser Data Decision Tree
 
-1. **Browser-visible Supabase table rows:** use `@asym/database/hooks` backed by `packages/database/collections`.
-2. **Browser-visible joins, filters, feeds, lists, dashboards, and tables:** use TanStack DB live queries over collections.
-3. **Simple RLS-authorized single-table writes:** use collection mutations when optimistic UI is useful and the browser is allowed to form the write.
+1. **Browser-visible table rows:** use `@asym/database/hooks`, which call a route of the app's own API through `ownApiFetch`, directly or through a route-backed collection.
+2. **Browser-visible joins, filters, feeds, lists, dashboards, and tables:** use TanStack DB live queries over route-backed collections.
+3. **Simple single-table writes:** use collection mutations that send the write to the app's own route when optimistic UI is useful.
 4. **Server reads that benefit from shared query shape:** use the approved `@asym/database/collections/query-once` helper only when it is bounded and safer/clearer than a plain server Supabase query.
 5. **Privileged, multi-table, payment, email, audit, webhook, receipt, RPC counter, file, external sync, or secret-backed workflows:** use `packages/api`, Server Actions, or thin route handlers. Do not move these into collection mutations.
 6. **Reporting and aggregate-heavy workflows:** keep SQL/views/functions/server Supabase queries as the reporting engine. Collections may display bounded report results, not replace the engine.
@@ -198,21 +195,24 @@ const query = useQuery({
 });
 ```
 
-## Supabase TanStack DB Collection Pattern
+## Route-Backed Collection Pattern
 
 - Define collection schema with Zod.
-- Use `defineSupabaseCollection` from `packages/database/collections/supabase-collection.ts` for real Supabase tables.
-- List every collection in `packages/database/collections/registry.ts`.
-- Default Realtime on only for user-visible tables whose RLS and payload size are appropriate.
-- Disable Realtime with a reason for finance, PII, large-payload, internal, audit, webhook, payment, and non-UI tables.
+- Build the collection with `queryCollectionOptions` from `@tanstack/query-db-collection`, and read the rows from the app's own route through `ownApiFetch`.
+- List every collection in `packages/database/collections/registry.ts` with kind `route-backed`.
+- No collection syncs Realtime: a view that should follow other people's writes refetches through the route.
 - Keep mutation policy aligned with the registry.
 
 ```ts
-export const postsCollection = defineSupabaseCollection({
-  tableName: "posts",
-  schema: postSchema,
-  keys: ["id"],
-});
+export const adminLocationsCollection = createCollection(
+  queryCollectionOptions({
+    queryKey: [...adminSurfaceQueryKeys.locations],
+    queryClient: getQueryClient(),
+    schema: locationSchema,
+    getKey: (item) => item.id,
+    queryFn: async () => (await fetchAdminLocationsResponse()).locations,
+  }),
+);
 ```
 
 ## Shared Virtualization Foundation
@@ -368,8 +368,8 @@ This preserves count consistency without requiring route-level SQL transactions 
 - [ ] Only externally controlled state slices are hoisted.
 - [ ] Stable `getRowId` is provided for durable records.
 - [ ] DB collection schemas are validated with Zod.
-- [ ] Browser-visible table reads go through `@asym/database/hooks` or approved collection exports.
-- [ ] Collection registry documents RLS, Realtime, keys, and mutation policy.
+- [ ] Browser-visible table reads go through `@asym/database/hooks` over the app's own API, and no module makes a browser database client.
+- [ ] Collection registry documents kind, Realtime, keys, and mutation policy.
 - [ ] Privileged and multi-table workflows stay server-command owned.
 - [ ] New virtualization uses `virtualization` object config.
 - [ ] `getItemKey` is stable and uses row/item IDs.

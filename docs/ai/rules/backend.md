@@ -20,10 +20,12 @@ Use this before changing server actions, route handlers, database access, or mig
 ### Supabase access (critical)
 
 - **Server-side:** Use the server client with cookie-based auth.
-- **Client-side:** Use the singleton browser client to avoid auth desync.
-- **Browser table data:** Use `@asym/database/hooks` backed by TanStack DB
-  Supabase collections by default. Do not add app-local Supabase table reads
-  when a collection exists.
+- **Client-side:** No product module makes a browser database client. Page
+  code reaches business data only through its own app's API, by
+  `@asym/database/hooks` and route-backed collections over `ownApiFetch`;
+  `bun run verify:data-boundary` refuses a browser client in any app or
+  package module. Storage on the project's own host, by path, is the one
+  named exception.
 - For allowed/forbidden import boundaries by code area, see
   [`docs/guides/architecture/db-client-usage-matrix.md`](../../guides/architecture/db-client-usage-matrix.md).
 - **Route handlers:** `apps/*/app/api/**` route handlers must not import `@asym/database/supabase` (or subpaths) directly; use `@asym/api/*` handler boundaries.
@@ -47,8 +49,8 @@ Use this before changing server actions, route handlers, database access, or mig
 
 ### Data mutations
 
-- Use TanStack DB collection mutations for simple, RLS-authorized, single-table
-  browser writes where optimistic UI is appropriate.
+- Use TanStack DB collection mutations for simple single-table browser writes
+  that the app's own route authorizes, where optimistic UI is appropriate.
 - Prefer Server Actions or `packages/api` commands for privileged mutations.
 - Use TanStack Query `useMutation` for optimistic UI paired with server actions or API routes when the operation is not a collection-safe single-table write.
 - Keep Stripe, donation creation/confirmation, receipts, email, webhooks, audit
@@ -110,20 +112,20 @@ export async function myAction() {
 }
 ```
 
-### Client-side client
+### No client-side client
 
-Browser table data goes through `@asym/database/hooks`. The browser client (`createBrowserClient` from `@asym/database/supabase`; there is no `@asym/database/supabase/client` export) is for approved auth and Storage helpers only; see the [client usage matrix](../../guides/architecture/db-client-usage-matrix.md).
+There is no browser database client. Page code reads and writes through its own app's API with `@asym/database/hooks` and `ownApiFetch` (`@asym/database/own-api`); see the [client usage matrix](../../guides/architecture/db-client-usage-matrix.md).
 
 ```ts
-import { createBrowserClient } from "@asym/database/supabase";
+import { ownApiFetch } from "@asym/database/own-api";
 
-const supabase = createBrowserClient();
+const response = await ownApiFetch("/api/admin/contributions/summary");
 ```
 
 ## Common mistakes / pitfalls
 
-- Using the browser client in server actions
-- Using the server client in client components
+- Making a database client in a client component, or importing the server
+  client into one
 - Using service role keys in the browser
 - Skipping Zod validation before writes
 

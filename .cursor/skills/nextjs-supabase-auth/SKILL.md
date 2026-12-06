@@ -38,7 +38,7 @@ Do not use this skill when:
 1. Shared auth lives in `packages/auth` (`@asym/auth`); read `packages/auth/AGENTS.md` first. Apps re-export package contracts instead of creating a second client.
 2. Route protection and session refresh run in each app's `proxy.ts` (Next.js 16 Proxy, formerly middleware) through `createAuthMiddleware` from `@asym/auth/middleware`, which validates the user with `auth.getUser()`. Public routes are listed explicitly there.
 3. Server code resolves the caller with `getAuthContext`, `requireAuth`, or `requireRole` from `@asym/auth/context`. Business data access stays in `packages/api`; app route handlers must not import `@asym/database/supabase/*` or `@supabase/*` directly (`docs/guides/architecture/data-access-boundary.md`).
-4. Supabase clients come from `packages/database`: `@asym/database/supabase/server` for server code, `createBrowserClient` from `@asym/database/supabase` for the browser, and `@asym/database/supabase/admin` (service role) only in trusted server code.
+4. Supabase clients come from `packages/database` and run on the server only: `@asym/database/supabase/server` for server code and `@asym/database/supabase/admin` (service role) only in trusted server code. There is no browser database client; page code calls its own app's API through `ownApiFetch` (`@asym/database/own-api`), and `bun run verify:data-boundary` refuses a browser client in any app or package module.
 5. Auth callbacks re-export the shared handler (`export { GET } from "@asym/api/auth/callback"`).
 6. Do not manually store or forward auth tokens in client code. Maintain RLS assumptions; do not bypass policy boundaries. Fail closed.
 
@@ -60,7 +60,7 @@ Do not use this skill when:
 
 ## Common Anti-Patterns
 
-- Using the browser client in Server Actions or the server client in Client Components
+- Making a database client in a Client Component, or importing the server client into one
 - Trusting `getSession()` in server render paths without validating the user
 - Storing JWTs manually in localStorage or cookies
 - Adding an app-local Supabase client or auth callback instead of re-exporting the shared one
