@@ -222,13 +222,11 @@ describe("dispatch recovery scan (#289)", () => {
       acquireResults: [],
     });
     mock.rpc.mockRejectedValueOnce(new Error("claim unavailable"));
-    const dispatcher = vi
-      .fn()
-      .mockResolvedValue({
-        dispatched: true,
-        eventIds: ["accepted"],
-        error: null,
-      });
+    const dispatcher = vi.fn().mockResolvedValue({
+      dispatched: true,
+      eventIds: ["accepted"],
+      error: null,
+    });
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
     try {
       const summary = await runDispatchRecoveryScan({
