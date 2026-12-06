@@ -427,6 +427,10 @@ BEGIN
       USING ERRCODE = '22023';
   END IF;
 
+  PERFORM pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtextextended('asym-mail-provider-event:' || v_event, 0)
+  );
+
   INSERT INTO public.email_inbound_messages (
     tenant_id, resend_email_id, event_type, from_email, subject,
     to_recipients, cc_recipients, bcc_recipients, received_at, payload
