@@ -156,12 +156,25 @@ for (const width of [320, 1280])
         await expect(
           page.getByText("Saving private memory change…", { exact: true }),
         ).toBeVisible();
-        await page.evaluate(() =>
+        await page.evaluate(() => {
+          const view = Reflect.get(globalThis, "__MEMORY_VIEW__");
+          const submitted = Reflect.get(globalThis, "__MEMORY_REQUESTS__")
+            .filter((x: { method: string }) => x.method === "POST")
+            .at(-1).body;
+          const entry = {
+            ...view.entries[0],
+            id: "entry-2",
+            title: submitted.title,
+            content: submitted.content,
+            category: submitted.category,
+          };
+          const stored = { ...view, entries: [entry, ...view.entries] };
+          Reflect.set(globalThis, "__MEMORY_VIEW__", stored);
           Reflect.get(
             globalThis,
             "__MEMORY_RESOLVE__",
-          )(Response.json(Reflect.get(globalThis, "__MEMORY_VIEW__"))),
-        );
+          )(Response.json({ ...stored, mutation: { stored: true, entry } }));
+        });
         await expect(
           page.getByText("Private memory change saved.", { exact: true }),
         ).toBeVisible();

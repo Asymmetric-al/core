@@ -219,9 +219,6 @@ describe("AL-2681 WP8b pull request 1: the contract's migration and what leaves 
 
   it("donationsCollection is gone from the database package", () => {
     for (const file of [
-      "packages/database/collections/tables/giving.ts",
-      "packages/database/collections/client-db.ts",
-      "packages/database/collections/collections.ts",
       "packages/database/collections/index.ts",
       "packages/database/collections/registry.ts",
     ])

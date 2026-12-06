@@ -22,9 +22,13 @@ import { Save } from "lucide-react";
 import { useState } from "react";
 
 import type { EmailMetadata } from "./email-studio-types";
+import type { ReactNode } from "react";
 
 export interface EmailStudioSaveDialogProps {
   isSaving: boolean;
+  isSaveHeld?: boolean;
+  unconfirmed?: ReactNode;
+  saveAnother?: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   metadata: EmailMetadata;
@@ -33,6 +37,9 @@ export interface EmailStudioSaveDialogProps {
 
 export function EmailStudioSaveDialog({
   isSaving,
+  isSaveHeld = false,
+  unconfirmed,
+  saveAnother = false,
   open,
   onOpenChange,
   metadata,
@@ -43,6 +50,9 @@ export function EmailStudioSaveDialog({
       {open ? (
         <EmailStudioSaveDialogFields
           isSaving={isSaving}
+          isSaveHeld={isSaveHeld}
+          unconfirmed={unconfirmed}
+          saveAnother={saveAnother}
           metadata={metadata}
           onOpenChange={onOpenChange}
           onConfirmSave={onConfirmSave}
@@ -54,6 +64,9 @@ export function EmailStudioSaveDialog({
 
 function EmailStudioSaveDialogFields({
   isSaving,
+  isSaveHeld = false,
+  unconfirmed,
+  saveAnother = false,
   metadata,
   onOpenChange,
   onConfirmSave,
@@ -69,7 +82,9 @@ function EmailStudioSaveDialogFields({
       <form
         onSubmit={(event) => {
           event.preventDefault();
-          if (!isSaving && draft.name.trim()) onConfirmSave(draft);
+          if (!isSaving && !isSaveHeld && draft.name.trim()) {
+            onConfirmSave(draft);
+          }
         }}
       >
         <DialogHeader>
@@ -79,6 +94,7 @@ function EmailStudioSaveDialogFields({
             will be used as defaults when sending.
           </DialogDescription>
         </DialogHeader>
+        {unconfirmed ? <div className="pt-4">{unconfirmed}</div> : null}
         <FieldGroup className="py-4">
           <Field>
             <FieldLabel htmlFor="template-name">
@@ -150,14 +166,14 @@ function EmailStudioSaveDialogFields({
           <Button
             focusableWhenDisabled={isSaving}
             type="submit"
-            disabled={!draft.name.trim() || isSaving}
+            disabled={!draft.name.trim() || isSaving || isSaveHeld}
           >
             {isSaving ? (
               <Spinner data-icon="inline-start" />
             ) : (
               <Save aria-hidden="true" data-icon="inline-start" />
             )}
-            Save template
+            {saveAnother ? "Save another anyway" : "Save template"}
           </Button>
         </DialogFooter>
       </form>

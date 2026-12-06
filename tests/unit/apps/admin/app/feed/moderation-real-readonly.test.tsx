@@ -44,7 +44,13 @@ function response(url: string) {
         {
           id: "comment",
           content: "Real comment",
-          author: { first_name: "Ada" },
+          created_at: "2026-11-10T12:00:00Z",
+          author: {
+            first_name: "Ada",
+            last_name: null,
+            avatar_url: null,
+            full_name: "Ada",
+          },
         },
       ],
       total: 50,
@@ -53,10 +59,13 @@ function response(url: string) {
     posts: [
       {
         id: "real",
+        title: null,
         content: "<p>Real update</p>",
         status: "flagged",
         post_type: "Update",
-        author: { first_name: "Lee" },
+        visibility: "public",
+        created_at: "2026-11-10T12:00:00Z",
+        author: { first_name: "Lee", last_name: null, avatar_url: null },
       },
     ],
     total: 150,

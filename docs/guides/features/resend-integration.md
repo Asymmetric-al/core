@@ -120,11 +120,12 @@ Sign-in links and their notices go through the same gateway, by
 `packages/api/src/identity/auth-mail-store.ts`, under the organization's auth
 sender. Each message is one `email_send_logs` record of its own purpose:
 `auth_recovery`, `auth_registration`, `auth_invitation`,
-`auth_address_change_current` and `auth_address_change_new` come from one
-auth request (source kind `auth_request`), and `auth_address_changed`, the
-notice to the old address, from the change itself (source kind
-`address_change`). Recovery, registration, the current address of a change
-and the notice name the login. An invitation names the inviting staff member,
+`auth_address_change_current`, `auth_address_change_new` and
+`auth_account_claim` (the link that adds an organization's giving history to
+the account) come from one auth request (source kind `auth_request`), and
+`auth_address_changed`, the notice to the old address, from the change itself
+(source kind `address_change`). Recovery, registration, the account claim,
+the current address of a change and the notice name the login. An invitation names the inviting staff member,
 and the new address of a change the person asking, as `typed` recipients: the
 address lives only for the send and no record, stored error text or log line
 holds it. The mail schedule never takes up an auth record.

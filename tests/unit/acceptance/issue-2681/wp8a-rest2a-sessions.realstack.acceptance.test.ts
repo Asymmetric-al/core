@@ -146,7 +146,7 @@ describe.skipIf(!ADMIN_URL)(
         });
       });
 
-      it("(e) the organization's home moves to another name while a signed-in gift waits on the home record: host_not_admitted, nothing written", async () => {
+      it("(e) a signed-in gift on a name no longer waits on the organization's home record (AL-2671 N5 part 2 PR 2: it is given on Core by its designation): the host path refuses donor_account at once, host_not_admitted, while the home moves, and writes nothing", async () => {
         const r = await race(
           async (fx, _hosts, s1) => {
             const moved = `moved-${randomUUID().slice(0, 8)}.give.example.test`;
@@ -169,7 +169,7 @@ describe.skipIf(!ADMIN_URL)(
           }),
         );
         expect(r).toMatchObject({
-          waited: true,
+          waited: false,
           outcome: "42501 host_not_admitted",
           counts: { intakes: 0, keys: 0 },
         });
