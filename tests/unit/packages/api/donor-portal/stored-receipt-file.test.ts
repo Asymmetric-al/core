@@ -1,7 +1,16 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { buildDonorPortalSnapshot } from "../../../../../packages/api/src/donor-portal/model";
 import { getDonorPortalSnapshot } from "../../../../../packages/api/src/donor-portal/service";
+import { receiptFileRenderingOn } from "../../../../../packages/api/src/receipt-files/render-job";
+
+import {
+  EXPECTED_FILE_STATES,
+  fakeAdmin,
+  fileStateCases,
+  fileStatesOf,
+  portalWithFiles,
+} from "./portal-admin-fake";
 
 import type {
   DonorPortalDonationRow,
@@ -9,7 +18,9 @@ import type {
 } from "../../../../../packages/api/src/donor-portal/model";
 import type { PostedEffectiveLineForTenant } from "../../../../../packages/api/src/shared/line-based-gifts";
 
-type Row = Record<string, unknown>;
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
 
 const profile = {
   id: "p1",
@@ -175,95 +186,6 @@ describe("AL-2681 P4b a gift with frozen receipt facts offers its stored file (r
   });
 });
 
-function fakeAdmin(input: {
-  donations: Row[];
-  postedLines: Row[];
-  tables: Record<string, Row[]>;
-}) {
-  const reads: Array<{
-    table: string;
-    filters: Record<string, unknown>;
-    lists: Record<string, unknown[]>;
-  }> = [];
-  const client = {
-    rpc: (fn: string) => {
-      if (fn === "posted_gift_effective_lines_for_tenant") {
-        return {
-          range: (from: number, to: number) =>
-            Promise.resolve({
-              data: input.postedLines.slice(from, to + 1),
-              error: null,
-            }),
-        };
-      }
-      return Promise.resolve({
-        data:
-          fn === "donor_portal_lifetime" || fn === "donor_portal_login_lifetime"
-            ? [{ given_cents: 0, gift_count: 0 }]
-            : [],
-        error: null,
-      });
-    },
-    from(table: string) {
-      const filters: Record<string, unknown> = {};
-      const lists: Record<string, unknown[]> = {};
-      reads.push({ table, filters, lists });
-      let span: [number, number] | null = null;
-      let rows: Row[] | null = input.tables[table]
-        ? [...input.tables[table]!]
-        : null;
-      const answer = () => {
-        if (table === "profiles") {
-          return {
-            data: { id: "p-1", display_name: "Dana", user_id: "u-1" },
-            error: null,
-          };
-        }
-        if (table === "account_links") {
-          return { data: { party_id: "party-1" }, error: null };
-        }
-        if (table === "donors") {
-          return { data: [{ id: "d-1", tenant_id: "t-1" }], error: null };
-        }
-        if (table === "donations") {
-          return { data: input.donations, error: null };
-        }
-        return {
-          data: span && rows ? rows.slice(span[0], span[1] + 1) : rows,
-          error: null,
-        };
-      };
-      const query: Row = {
-        select: () => query,
-        eq: (column: string, value: unknown) => {
-          filters[column] = value;
-          rows = rows?.filter((entry) => entry[column] === value) ?? null;
-          return query;
-        },
-        in: (column: string, values: unknown[]) => {
-          lists[column] = values;
-          rows =
-            rows?.filter((entry) => values.includes(entry[column])) ?? null;
-          return query;
-        },
-        or: () => query,
-        order: () => query,
-        range: (from: number, to: number) => {
-          span = [from, to];
-          return query;
-        },
-        limit: () => query,
-        single: () => Promise.resolve(answer()),
-        maybeSingle: () => Promise.resolve(answer()),
-        then: (ok: (value: unknown) => unknown) =>
-          Promise.resolve(answer()).then(ok),
-      };
-      return query;
-    },
-  };
-  return { client: client as never, reads };
-}
-
 describe("AL-2681 P4b the portal snapshot reads the donor's own stored files", () => {
   it("offers a ready file of a gift whose current facts are this donor's, by the organization, and nothing for another donor's", async () => {
     const posted = (postedGiftId: string, donationId: string | null) => ({
@@ -356,6 +278,20 @@ describe("AL-2681 P4b the portal snapshot reads the donor's own stored files", (
     )) {
       expect(read.filters.tenant_id, read.table).toBe("t-1");
     }
+  });
+
+  it("(item 1) with no rendering configuration in the donor app, shows 'not ready' only for a file whose claim is live, and nothing new for a waiting, held, failed, lapsed or missing file", async () => {
+    vi.stubEnv("RECEIPT_FILE_RENDERING_ENABLED", undefined);
+    expect(receiptFileRenderingOn()).toBe(false);
+    const { client } = portalWithFiles(fileStateCases());
+
+    const snapshot = await getDonorPortalSnapshot({
+      supabaseAdmin: client,
+      profileId: "p-1",
+      tenantId: "t-1",
+    });
+
+    expect(fileStatesOf(snapshot)).toEqual(EXPECTED_FILE_STATES);
   });
 
   it("(item 3) asks for the file states of the gifts the snapshot shows, and of no other", async () => {
