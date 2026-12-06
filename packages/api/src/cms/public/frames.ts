@@ -5,9 +5,10 @@ import { z } from "zod";
 import type { SiteFunctions } from "@asym/database/types";
 
 export interface PublicWorkerUpdate {
+  position: number;
   title: string | null;
   paragraphs: readonly string[];
-  createdAt: string;
+  createdAt: string | null;
 }
 
 export interface PublicWorkerFrame {
@@ -40,15 +41,13 @@ const workerRow = z.object({
   name: text,
   tagline: text,
   story: text,
-  updates: z
-    .array(
-      z.object({
-        title: text,
-        content: text,
-        created_at: z.string().min(1),
-      }),
-    )
-    .max(3),
+  updates: z.array(z.unknown()).max(3),
+});
+
+const updateRow = z.object({
+  title: text,
+  content: text,
+  created_at: text,
 });
 
 const projectRow = z.object({
@@ -81,6 +80,9 @@ function paragraphsOf(value: string): string[] {
 
 type RichTextNode = { type?: unknown; text?: unknown; content?: unknown };
 
+const isNode = (value: unknown): value is RichTextNode =>
+  value !== null && typeof value === "object" && !Array.isArray(value);
+
 const BLOCKS = new Set([
   "paragraph",
   "heading",
@@ -92,12 +94,13 @@ const BLOCKS = new Set([
   "tableHeader",
 ]);
 
-function documentText(node: RichTextNode): string {
+function documentText(node: unknown): string {
+  if (!isNode(node)) return "";
   if (node.type === "text")
     return typeof node.text === "string" ? node.text : "";
   if (node.type === "hardBreak") return "\n";
   const children = Array.isArray(node.content)
-    ? (node.content as RichTextNode[]).map(documentText).join("")
+    ? node.content.map(documentText).join("")
     : "";
   return typeof node.type === "string" && BLOCKS.has(node.type)
     ? `${children}\n\n`
@@ -108,11 +111,7 @@ function storedDocument(content: string): RichTextNode | null {
   if (!content.trimStart().startsWith("{")) return null;
   try {
     const parsed: unknown = JSON.parse(content);
-    return parsed !== null &&
-      typeof parsed === "object" &&
-      (parsed as RichTextNode).type === "doc"
-      ? (parsed as RichTextNode)
-      : null;
+    return isNode(parsed) && parsed.type === "doc" ? parsed : null;
   } catch {
     return null;
   }
@@ -155,7 +154,8 @@ function markupText(content: string): string {
         /<\/(p|div|li|h[1-6]|blockquote|pre|tr|section|article)\s*>/gi,
         "\n\n",
       )
-      .replace(/<[^>]*>?/g, ""),
+      .replace(/<!--[\s\S]*?(?:-->|$)/g, "")
+      .replace(/<[/!?]?[a-z][^>]*(?:>|$)/gi, ""),
   );
 }
 
@@ -163,6 +163,23 @@ export function plainUpdateParagraphs(content: string | null): string[] {
   if (content === null) return [];
   const stored = storedDocument(content);
   return paragraphsOf(stored ? documentText(stored) : markupText(content));
+}
+
+function updateOf(value: unknown, position: number): PublicWorkerUpdate[] {
+  const update = updateRow.safeParse(value);
+  if (!update.success) return [];
+  try {
+    return [
+      {
+        position,
+        title: shownText(update.data.title, 300),
+        paragraphs: plainUpdateParagraphs(update.data.content),
+        createdAt: update.data.created_at,
+      },
+    ];
+  } catch {
+    return [];
+  }
 }
 
 async function askForFrame<F extends FrameRead>(
@@ -202,11 +219,7 @@ export async function readPublicWorkerFrame(
     name: shownText(row.data.name, 160),
     tagline: shownText(row.data.tagline, 300),
     story: row.data.story === null ? [] : paragraphsOf(row.data.story),
-    updates: row.data.updates.map((update) => ({
-      title: shownText(update.title, 300),
-      paragraphs: plainUpdateParagraphs(update.content),
-      createdAt: update.created_at,
-    })),
+    updates: row.data.updates.flatMap(updateOf),
   };
 }
 

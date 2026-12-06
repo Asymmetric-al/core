@@ -61,7 +61,8 @@ function FrameShell({
   );
 }
 
-function UpdateDate({ createdAt }: { createdAt: string }) {
+function UpdateDate({ createdAt }: { createdAt: string | null }) {
+  if (createdAt === null) return null;
   const when = new Date(createdAt);
   if (Number.isNaN(when.getTime())) return null;
   return (
@@ -82,7 +83,7 @@ function WorkerUpdates({
       <h3 className="text-lg font-semibold text-foreground">Updates</h3>
       <ol className="flex flex-col gap-6">
         {updates.map((update) => (
-          <li key={update.createdAt} className="flex min-w-0 flex-col gap-2">
+          <li key={update.position} className="flex min-w-0 flex-col gap-2">
             {update.title ? (
               <h4 className="font-semibold text-foreground break-words">
                 {update.title}
