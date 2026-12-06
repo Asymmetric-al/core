@@ -50,8 +50,9 @@ and its `postgres`-owned invoker wrapper takes no organization or actor. The
 platform launch steps (release control, launch permissions, review,
 activation and canary close) are `platform` commands: each opens with
 `platform.require_operator()`, then `private.eve_launch_operator_profile`
-finds the operator's live staff row in the request's organization, which must
-hold `eve.manage`, and refuses (`42501`) otherwise; that helper is executable
+finds, through `authz.caller_assignment`, the operator's one live staff row
+in the request's organization under a current staff session, which must hold
+`eve.manage`, and refuses (`42501`) otherwise; that helper is executable
 by its owner alone. The watchdog and the retention run list due launches and
 expired manifests with their organization and expire each through a worker
 command anchored on the row. Every new function has an empty search path and

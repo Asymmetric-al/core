@@ -12,10 +12,11 @@
 --    global budget's id, locked FOR SHARE) and eve_policy_permission_held(
 --    tenant, profile, permission) (an active Eve policy permission), each
 --    for tenant_guard; and eve_launch_operator_profile(tenant, operator),
---    which only its owner executes: it refuses (42501) unless the
---    organization is the request's own and active and the operator holds a
---    live assignment there with eve.manage (the one x-asym-assignment names,
---    when it names one) and a current staff session, and answers the
+--    which only its owner executes: it refuses (42501) unless
+--    authz.caller_assignment(tenant, 'staff') finds the operator's one live
+--    staff assignment in the request's own active organization (the one
+--    x-asym-assignment names, when it names one) under a current staff
+--    session, and that assignment holds eve.manage; it answers the
 --    caller's profile.
 -- 2. private.eve_release_stop(tenant, mode, expected version, reason, actor,
 --    actor profile, actor role, launch), postgres-owned, for tenant_guard:
@@ -320,49 +321,30 @@ SECURITY DEFINER
 SET search_path = ''
 AS $$
 DECLARE
-  v_request_tenant_id UUID;
-  v_named UUID;
-  v_session UUID;
+  v_assignment UUID;
   v_profile UUID;
 BEGIN
-  BEGIN
-    v_request_tenant_id := authz.request_tenant_id();
-  EXCEPTION WHEN invalid_text_representation THEN
-    v_request_tenant_id := NULL;
-  END;
-  BEGIN
-    v_named := authz.request_assignment_id();
-  EXCEPTION WHEN invalid_text_representation THEN
-    RAISE EXCEPTION 'eve: the request names no readable assignment'
-      USING ERRCODE = '42501';
-  END;
-
-  IF p_tenant_id IS NULL OR p_operator IS NULL
-     OR v_request_tenant_id IS DISTINCT FROM p_tenant_id THEN
+  IF p_tenant_id IS NULL OR p_operator IS NULL THEN
     RAISE EXCEPTION 'eve: the organization asked for must be the request''s own organization'
       USING ERRCODE = '42501';
   END IF;
 
-  IF NOT EXISTS (
-    SELECT 1
-      FROM authz.memberships AS m
-      JOIN public.tenants AS t ON t.id = m.tenant_id AND t.status = 'active'
-     WHERE m.user_id = p_operator
-       AND m.tenant_id = p_tenant_id
-       AND m.is_active
-       AND m.revoked_at IS NULL
-       AND (v_named IS NULL OR m.id = v_named)
-       AND 'eve.manage' = ANY (authz.assignment_capabilities(m.id))
-  ) THEN
-    RAISE EXCEPTION 'eve: the request has no live assignment of the caller in this organization that holds eve.manage'
-      USING ERRCODE = '42501';
-  END IF;
+  BEGIN
+    v_assignment := authz.caller_assignment(p_tenant_id, 'staff');
+  EXCEPTION WHEN invalid_text_representation THEN
+    v_assignment := NULL;
+  END;
 
-  v_session := private.staff_request_session_id();
-  IF private.staff_session_required(p_operator, v_session)
-     AND NOT private.staff_session_is_current(p_operator, v_session) THEN
-    RAISE EXCEPTION 'Staff verification required.'
-      USING ERRCODE = '42501', HINT = 'SESSION_EXPIRED';
+  IF v_assignment IS NULL
+     OR NOT EXISTS (
+       SELECT 1
+         FROM authz.memberships AS m
+        WHERE m.id = v_assignment
+          AND m.user_id = p_operator
+     )
+     OR NOT ('eve.manage' = ANY (authz.assignment_capabilities(v_assignment))) THEN
+    RAISE EXCEPTION 'eve: the request has no live staff assignment of the caller in its own organization that holds eve.manage under a current session'
+      USING ERRCODE = '42501';
   END IF;
 
   v_profile := private.caller_profile_id();
@@ -374,11 +356,11 @@ END;
 $$;
 
 COMMENT ON FUNCTION private.eve_launch_operator_profile(UUID, UUID) IS
-  'For the Eve launch platform commands (AL-2681): refuses (42501) unless the '
-  'organization is the request''s own and active and the operator holds a '
-  'live assignment there with eve.manage (the one x-asym-assignment names, '
-  'when it names one) and a current staff session; answers the caller''s '
-  'profile. Only its owner executes it.';
+  'For the Eve launch platform commands (AL-2681): refuses (42501) unless '
+  'authz.caller_assignment finds the operator''s one live staff assignment in '
+  'the request''s own active organization (the one x-asym-assignment names, '
+  'when it names one) under a current staff session, and that assignment '
+  'holds eve.manage; answers the caller''s profile. Only its owner executes it.';
 
 ALTER FUNCTION private.eve_launch_operator_profile(UUID, UUID) OWNER TO postgres;
 REVOKE ALL ON FUNCTION private.eve_launch_operator_profile(UUID, UUID) FROM PUBLIC, anon, authenticated, service_role;
