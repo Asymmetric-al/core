@@ -3,8 +3,21 @@ import {
   asStampedRequest,
   carriesFrontStamp,
 } from "@asym/auth/front";
-import { isCoreFrontOrigin } from "@asym/auth/organization-name";
+import {
+  isOperationsAddress,
+  operationsNamesFromEnv,
+} from "@asym/auth/operator-area";
+import {
+  isCoreFrontOrigin,
+  isOrganizationNameRequest,
+  requestHost,
+} from "@asym/auth/organization-name";
+import {
+  admitPublicRequest,
+  isPublicReleaseAdmissionOn,
+} from "@asym/auth/release-admission";
 import { sameOriginReport } from "@asym/auth/request-headers";
+import { lookUpVerifiedName } from "@asym/auth/verified-name";
 import {
   APP_BASE_PATHS,
   isServeUnderPathsEnabled,
@@ -118,16 +131,44 @@ function envelopeHeader(body: Uint8Array): Record<string, unknown> | null {
   }
 }
 
+async function websiteNameAdmitted(request: NextRequest): Promise<boolean> {
+  const host = requestHost(request);
+  if (!host) return false;
+  if (isPublicReleaseAdmissionOn()) {
+    return (await admitPublicRequest(host, null)).kind === "admitted";
+  }
+  return (await lookUpVerifiedName(host, "website")).kind === "admitted";
+}
+
+function onOrigin(request: Request, origin: string): Request {
+  const { pathname, search } = new URL(request.url);
+  return new Request(new URL(`${pathname}${search}`, origin), {
+    method: request.method,
+    headers: request.headers,
+  });
+}
+
 async function fromOwnPage(
   request: NextRequest,
   app: AppSurface,
 ): Promise<boolean> {
-  if (
-    app === "donor" ||
-    !isServeUnderPathsEnabled() ||
-    !carriesFrontStamp(request)
-  ) {
-    return sameOriginReport(request);
+  if (app === "donor") {
+    return (
+      sameOriginReport(request) &&
+      (!isOrganizationNameRequest(request, process.env) ||
+        (await websiteNameAdmitted(request)))
+    );
+  }
+  if (!isServeUnderPathsEnabled()) return sameOriginReport(request);
+  if (!carriesFrontStamp(request)) {
+    return (
+      app === "admin" &&
+      isOperationsAddress(
+        request.headers,
+        operationsNamesFromEnv(process.env),
+      ) &&
+      sameOriginReport(request)
+    );
   }
   const admission = await admitFromFront(request, {
     prefix: APP_BASE_PATHS[app],
@@ -139,7 +180,10 @@ async function fromOwnPage(
     admission.kind === "stamped" &&
     isCoreFrontOrigin(admission.origin, process.env) &&
     sameOriginReport(
-      asStampedRequest(request, admission.origin, admission.visitor),
+      onOrigin(
+        asStampedRequest(request, admission.origin, admission.visitor),
+        admission.origin,
+      ),
     )
   );
 }
