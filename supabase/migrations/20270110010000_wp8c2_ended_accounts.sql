@@ -2,7 +2,8 @@
 -- Creating the private cursor and policy takes ACCESS EXCLUSIVE on those new
 -- relations. Its composite FK takes SHARE ROW EXCLUSIVE on payment_account_bindings.
 -- Function DDL locks catalog objects. No existing payment or event is rewritten.
--- At runtime lock the provider-account row, its frozen binding, then the cursor.
+-- Runtime takes FOR UPDATE on the account before the binding's FOR SHARE and cursor's FOR UPDATE.
+-- The account lock also serializes insertion of a new binding through its nondeferrable FK.
 -- Down pauses this work while retaining cursor positions, staff tasks and signed evidence.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -158,7 +159,7 @@ BEGIN
        AND d.provider_account_ref = p_account
        AND d.livemode = false
        AND d.payment_account_binding_id = p_binding
-       AND (d.stripe_payment_intent_id = v_pi OR (p_target_donation IS NOT NULL AND d.id=p_target_donation));
+       AND (d.stripe_payment_intent_id = v_pi OR (p_target_donation IS NOT NULL AND d.id=p_target_donation AND d.stripe_payment_intent_id IS NULL));
     v_found := FOUND;
 
     v_core_paid := v_found AND (
@@ -317,7 +318,7 @@ BEGIN
     INTO v_account
     FROM public.payment_provider_accounts AS a
    WHERE a.id = p_account_id
-     FOR NO KEY UPDATE;
+     FOR UPDATE;
 
   IF NOT FOUND THEN
     RAISE EXCEPTION 'tenant_guard: payment provider account not found in entered tenant'
@@ -333,7 +334,11 @@ BEGIN
   SELECT b.id INTO v_binding FROM public.payment_account_bindings b
    WHERE b.tenant_id=p_tenant_id AND b.provider_account_ref=v_account.provider_account_id AND b.livemode=v_account.livemode
      AND b.status IN ('pending','active','restricted') FOR SHARE;
-  IF NOT FOUND THEN RETURN jsonb_build_object('outcome','no_binding'); END IF;
+  IF NOT FOUND OR (p_page?'binding_id' AND p_page->>'binding_id' IS DISTINCT FROM v_binding::text)
+     OR EXISTS(SELECT 1 FROM public.payment_account_bindings other WHERE other.tenant_id=p_tenant_id
+        AND other.provider_account_ref=v_account.provider_account_id AND other.livemode=v_account.livemode AND other.id<>v_binding) THEN
+     RETURN jsonb_build_object('outcome','no_binding');
+  END IF;
 
   IF (pg_catalog.jsonb_typeof(p_page) = 'object'
       AND pg_catalog.jsonb_typeof(p_page -> 'payments') = 'array'
@@ -415,6 +420,194 @@ BEGIN
   );
 END;
 $function$;
+CREATE OR REPLACE FUNCTION tenant_guard.reconcile_payment_account(p_tenant_id uuid, p_account_id uuid, p_snapshot jsonb)
+ RETURNS jsonb
+ LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+DECLARE
+  v_account RECORD;
+  v_binding RECORD;
+  v_ended uuid;
+  v_can_compare boolean;
+  v_target TEXT;
+  v_task UUID;
+  v_window_from BIGINT;
+BEGIN
+  PERFORM tenant_guard.enter(p_tenant_id);
+
+  IF pg_catalog.current_setting('transaction_isolation') <> 'read committed' THEN
+    RAISE EXCEPTION 'read_committed_required'
+      USING ERRCODE = '25001',
+            DETAIL = 'Reconciling an account runs only at READ COMMITTED.';
+  END IF;
+
+  SELECT a.id, a.legal_entity_id, a.provider_account_id, a.livemode, a.payments_cursor,
+         a.payments_window_from
+    INTO v_account
+    FROM public.payment_provider_accounts AS a
+   WHERE a.id = p_account_id
+     FOR UPDATE;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'tenant_guard: payment provider account not found in entered tenant'
+      USING ERRCODE = '42501';
+  END IF;
+
+  v_window_from := EXTRACT(EPOCH FROM v_account.payments_window_from)::BIGINT;
+
+  IF (p_snapshot ->> 'id' = v_account.provider_account_id
+      AND pg_catalog.jsonb_typeof(p_snapshot -> 'livemode') = 'boolean'
+      AND (p_snapshot ->> 'livemode')::BOOLEAN = v_account.livemode) IS NOT TRUE THEN
+    RAISE EXCEPTION 'snapshot_mismatch'
+      USING ERRCODE = '22023',
+            DETAIL = 'The reading does not name this account and mode.';
+  END IF;
+
+  UPDATE public.payment_provider_accounts
+     SET reconciled_at = pg_catalog.clock_timestamp()
+   WHERE id = v_account.id;
+
+  SELECT b.id, b.status
+    INTO v_binding
+    FROM public.payment_account_bindings AS b
+   WHERE b.tenant_id = p_tenant_id
+     AND b.legal_entity_id = v_account.legal_entity_id
+     AND b.provider_account_ref = v_account.provider_account_id
+     AND b.livemode = v_account.livemode
+     AND b.status IN ('pending', 'active', 'restricted')
+     FOR SHARE;
+
+  IF NOT FOUND THEN
+    -- A permanent loss can arrive after the live-account work was listed.
+    IF p_snapshot->'access_lost'='true'::jsonb OR p_snapshot->'closed'='true'::jsonb THEN
+      FOR v_ended IN SELECT b.id FROM public.payment_account_bindings b WHERE b.tenant_id=p_tenant_id
+        AND b.legal_entity_id=v_account.legal_entity_id AND b.provider_account_ref=v_account.provider_account_id
+        AND b.livemode=v_account.livemode AND b.status='disconnected' ORDER BY b.id FOR SHARE LOOP
+        INSERT INTO private.ended_payment_cursors(tenant_id,binding_id,access_lost) VALUES(p_tenant_id,v_ended,true)
+        ON CONFLICT(binding_id) DO UPDATE SET access_lost=true,ticket=NULL,lease_until=NULL,checked_at=clock_timestamp();
+        PERFORM private.ended_payment_finance_task(p_tenant_id,v_ended,NULL,NULL);
+      END LOOP;
+    END IF;
+    RETURN pg_catalog.jsonb_build_object(
+      'outcome', 'no_binding',
+      'account_id', p_account_id,
+      'payments_cursor', v_account.payments_cursor,
+      'payments_window_from', v_window_from,
+      'tenant_id', tenant_guard.current_tenant_id()
+    );
+  END IF;
+
+  SELECT NOT EXISTS(SELECT 1 FROM public.payment_account_bindings other WHERE other.tenant_id=p_tenant_id
+    AND other.provider_account_ref=v_account.provider_account_id AND other.livemode=v_account.livemode AND other.id<>v_binding.id)
+    INTO v_can_compare;
+
+  IF (p_snapshot -> 'read_failed') = 'true'::JSONB THEN
+    RETURN pg_catalog.jsonb_build_object(
+      'outcome', 'read_failed',
+      'binding_status', v_binding.status, 'binding_id', v_binding.id, 'compare_payments', v_can_compare,
+      'payments_cursor', v_account.payments_cursor,
+      'payments_window_from', v_window_from,
+      'tenant_id', tenant_guard.current_tenant_id()
+    );
+  END IF;
+
+  IF COALESCE(p_snapshot ->> 'closed', 'false') = 'true'
+     OR (p_snapshot -> 'access_lost') = 'true'::JSONB THEN
+    v_target := 'disconnected';
+  ELSIF p_snapshot ->> 'card_payments_status' = 'active' THEN
+    v_target := 'active';
+  ELSIF v_binding.status IN ('active', 'restricted') THEN
+    v_target := 'restricted';
+  ELSE
+    v_target := 'pending';
+  END IF;
+
+  IF v_target = v_binding.status THEN
+    RETURN pg_catalog.jsonb_build_object(
+      'outcome', 'in_line',
+      'binding_status', v_binding.status, 'binding_id', v_binding.id, 'compare_payments', v_can_compare,
+      'payments_cursor', v_account.payments_cursor,
+      'payments_window_from', v_window_from,
+      'tenant_id', tenant_guard.current_tenant_id()
+    );
+  END IF;
+
+  SELECT l.task_id
+    INTO v_task
+    FROM public.mission_control_task_links AS l
+    JOIN public.mission_control_tasks AS t
+      ON t.id = l.task_id
+   WHERE l.tenant_id = p_tenant_id
+     AND l.record_type = 'payment_account_binding'
+     AND l.record_id = v_binding.id::TEXT
+     AND t.issue_type = 'payment_account_drift'
+     AND t.status IN ('open', 'in_progress')
+   ORDER BY t.created_at, t.id
+   LIMIT 1;
+
+  IF FOUND THEN
+    RETURN pg_catalog.jsonb_build_object(
+      'outcome', 'already_flagged',
+      'task_id', v_task,
+      'observed', v_target,
+      'binding_status', v_binding.status, 'binding_id', v_binding.id, 'compare_payments', v_can_compare,
+      'payments_cursor', v_account.payments_cursor,
+      'payments_window_from', v_window_from,
+      'tenant_id', tenant_guard.current_tenant_id()
+    );
+  END IF;
+
+  INSERT INTO public.mission_control_tasks (
+    tenant_id,
+    title,
+    description,
+    status,
+    urgency,
+    source_module,
+    issue_type,
+    created_by_kind
+  )
+  VALUES (
+    p_tenant_id,
+    'Payment account differs from its binding',
+    pg_catalog.format(
+      'The provider reads account %s (livemode %s) as %s while its binding is %s. Nothing changed: the binding moves only with the account''s own events.',
+      v_account.provider_account_id, v_account.livemode, v_target, v_binding.status
+    ),
+    'open',
+    'high',
+    'payments',
+    'payment_account_drift',
+    'system'
+  )
+  RETURNING id INTO v_task;
+
+  INSERT INTO public.mission_control_task_links (
+    tenant_id, task_id, record_type, record_id, relationship, metadata
+  )
+  VALUES (
+    p_tenant_id, v_task, 'payment_account_binding', v_binding.id::TEXT, 'payment_account_drift',
+    pg_catalog.jsonb_build_object(
+      'observed', v_target,
+      'binding_status', v_binding.status, 'binding_id', v_binding.id, 'compare_payments', v_can_compare,
+      'provider_account_id', v_account.provider_account_id,
+      'access_lost', (p_snapshot -> 'access_lost') = 'true'::JSONB
+    )
+  );
+
+  RETURN pg_catalog.jsonb_build_object(
+    'outcome', 'drift_flagged',
+    'task_id', v_task,
+    'observed', v_target,
+    'binding_status', v_binding.status, 'binding_id', v_binding.id, 'compare_payments', v_can_compare,
+    'payments_cursor', v_account.payments_cursor,
+    'payments_window_from', v_window_from,
+    'tenant_id', tenant_guard.current_tenant_id()
+  );
+END;
+$function$;
 CREATE OR REPLACE FUNCTION tenant_guard.ended_payment_comparison(p_tenant_id uuid,p_binding_id uuid,p_reply jsonb)
 RETURNS jsonb LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY DEFINER SET search_path='' AS $$
 DECLARE
@@ -438,7 +631,7 @@ BEGIN
  SELECT a.* INTO account_row FROM public.payment_provider_accounts a
  JOIN public.payment_account_bindings b ON b.tenant_id=a.tenant_id AND b.legal_entity_id=a.legal_entity_id
    AND b.provider_account_ref=a.provider_account_id AND b.livemode=a.livemode
- WHERE b.tenant_id=p_tenant_id AND b.id=p_binding_id AND NOT a.livemode FOR NO KEY UPDATE OF a;
+ WHERE b.tenant_id=p_tenant_id AND b.id=p_binding_id AND NOT a.livemode FOR UPDATE OF a;
  IF NOT FOUND THEN RETURN jsonb_build_object('outcome','unavailable'); END IF;
  SELECT b.* INTO binding FROM public.payment_account_bindings b WHERE b.id=p_binding_id AND b.tenant_id=p_tenant_id
    AND b.legal_entity_id=account_row.legal_entity_id AND b.provider_account_ref=account_row.provider_account_id
@@ -720,8 +913,8 @@ BEGIN ATOMIC
     WHERE NOT a.livemode AND (b.status IN ('pending','active','restricted')
        OR (b.status='disconnected' AND NOT coalesce(s.finished,false)
         AND has_function_privilege('service_role','public.ended_payment_comparison(uuid,jsonb)','EXECUTE')
-        AND (s.lease_until IS NULL OR s.lease_until<=clock_timestamp())
-        AND (NOT coalesce(s.access_lost,false) OR b.disconnected_at IS NULL OR b.disconnected_at+
+        AND ((NOT coalesce(s.access_lost,false) AND (s.lease_until IS NULL OR s.lease_until<=clock_timestamp()))
+          OR b.disconnected_at IS NULL OR b.disconnected_at+
           make_interval(days=>(SELECT p.tail_days FROM private.ended_payment_policy p WHERE p.singleton))<=clock_timestamp())))
     ORDER BY CASE WHEN b.status='disconnected' THEN s.checked_at ELSE a.reconciled_at END NULLS FIRST,b.id
     LIMIT p_limit);

@@ -168,6 +168,8 @@ const reconcileAnswer = z.union([
       "already_flagged",
       "drift_flagged",
     ]),
+    binding_id: z.guid().optional(),
+    compare_payments: z.boolean().optional(),
     payments_cursor: paymentsCursor,
     payments_window_from: z.number().int().nonnegative().nullable().optional(),
   }),
@@ -394,6 +396,9 @@ export async function runMoneySchedule(
           complete,
           next_cursor: complete ? null : last,
           listed_at: listedAt,
+          ...(reconciled.binding_id
+            ? { binding_id: reconciled.binding_id }
+            : {}),
           created_gte: createdGte,
           starting_after: cursor,
         },
@@ -767,6 +772,7 @@ export async function runMoneySchedule(
         if (
           accessLost ||
           reconciled.outcome === "no_binding" ||
+          reconciled.compare_payments === false ||
           (isRecord(snapshot) && snapshot.closed === true)
         )
           return true;
