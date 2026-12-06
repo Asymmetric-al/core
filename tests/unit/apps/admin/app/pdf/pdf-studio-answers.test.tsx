@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 
-import { act, cleanup, renderHook } from "@testing-library/react";
+import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { toast } from "sonner";
 import {
   afterEach,
@@ -11,6 +11,8 @@ import {
   it,
   vi,
 } from "vitest";
+
+import { forgetUnconfirmedWrites } from "../../../../../../apps/admin/features/mission-control/use-reread-after-unknown";
 
 vi.hoisted(() => {
   process.env.NEXT_PUBLIC_SUPABASE_URL ??= "http://127.0.0.1:54321";
@@ -37,6 +39,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  forgetUnconfirmedWrites();
   vi.unstubAllGlobals();
 });
 
@@ -159,6 +162,26 @@ describe("The PDF studio reads each answer through its route's schema, and an un
       expect(result.current.isWriteHeld).toBe(false);
     },
   );
+
+  it("keeps Save held when the studio is mounted again after an unknown save, and the new mount reads the templates at once", async () => {
+    const fetchMock = answering(
+      Response.json({ error: "Internal server error" }, { status: 500 }),
+      readFailed(),
+    );
+    const first = mountController();
+    await act(() => first.result.current.handleConfirmSave());
+    expect(first.result.current.isWriteHeld).toBe(true);
+    first.unmount();
+
+    fetchMock.mockResolvedValueOnce(
+      Response.json({ success: true, templates: [templateRow()] }),
+    );
+    const second = mountController();
+
+    expect(second.result.current.isWriteHeld).toBe(true);
+    await waitFor(() => expect(second.result.current.isWriteHeld).toBe(false));
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
 
   it("keeps a refused save a failure in the route's words, with Save still available", async () => {
     const fetchMock = answering(

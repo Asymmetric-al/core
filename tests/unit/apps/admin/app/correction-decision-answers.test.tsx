@@ -2,6 +2,7 @@
 
 import { getQueryClient, QueryProvider } from "@asym/database/providers";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -17,6 +18,10 @@ import {
 } from "./contribution-action-answer-fixture";
 // eslint-disable-next-line no-restricted-imports -- AL-1894: App panel regression test at its public UI boundary.
 import { CorrectionApprovalPanel } from "../../../../../apps/admin/app/(app)/contributions/correction-approval-panel";
+import {
+  forgetUnconfirmedWrites,
+  useRereadAfterUnknown,
+} from "../../../../../apps/admin/features/mission-control/use-reread-after-unknown";
 
 // eslint-disable-next-line no-restricted-imports -- AL-1894: App panel regression test at its public UI boundary.
 import type { ContributionCorrectionRequestView } from "../../../../../apps/admin/app/(app)/contributions/correction-approval-panel";
@@ -66,6 +71,47 @@ function panel(detailReadAt: number) {
   );
 }
 
+function reads() {
+  const answers: Array<(isSuccess: boolean) => void> = [];
+  const refetch = vi.fn(
+    () =>
+      new Promise<{ isSuccess: boolean }>((resolve) => {
+        answers.push((isSuccess) => resolve({ isSuccess }));
+      }),
+  );
+  return {
+    refetch,
+    async answerLatest(isSuccess: boolean) {
+      await act(async () => answers.at(-1)!(isSuccess));
+    },
+  };
+}
+
+function GiftPanel({
+  refetch,
+}: {
+  refetch: () => Promise<{ isSuccess: boolean }>;
+}) {
+  const writeHold = useRereadAfterUnknown(
+    ["admin", "contribution-detail", "gift-remount"],
+    { refetch },
+  );
+  return (
+    <CorrectionApprovalPanel
+      correctionRequests={[request]}
+      writeHold={writeHold}
+    />
+  );
+}
+
+function heldPanel(refetch: () => Promise<{ isSuccess: boolean }>) {
+  return (
+    <QueryProvider>
+      <GiftPanel refetch={refetch} />
+    </QueryProvider>
+  );
+}
+
 function answerDecision(answer: () => Promise<Response>) {
   vi.stubGlobal(
     "fetch",
@@ -88,6 +134,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  forgetUnconfirmedWrites();
   getQueryClient().clear();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -162,6 +209,33 @@ describe("A correction decision reads its route's answer (rule A)", () => {
       expect(buttons(view).reject).toHaveProperty("disabled", false);
     },
   );
+
+  it("keeps both decisions held when the panel is mounted again after an unknown decision, until a read begun after it succeeds", async () => {
+    answerDecision(async () =>
+      Response.json(
+        { error: "Internal error", requestId: "req-5xx" },
+        { status: 500 },
+      ),
+    );
+    const read = reads();
+    const before = render(heldPanel(read.refetch));
+    fireEvent.click(buttons(before).approve);
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        "Correction may have been approved",
+        { description: UNKNOWN },
+      ),
+    );
+    before.unmount();
+
+    const after = render(heldPanel(read.refetch));
+
+    expect(buttons(after).approve).toHaveProperty("disabled", true);
+    expect(buttons(after).reject).toHaveProperty("disabled", true);
+    await read.answerLatest(true);
+    expect(buttons(after).approve).toHaveProperty("disabled", false);
+    expect(buttons(after).reject).toHaveProperty("disabled", false);
+  });
 
   it("says a rejection whose answer cannot be read may have been made", async () => {
     answerDecision(async () => Response.json({ ok: true }));
