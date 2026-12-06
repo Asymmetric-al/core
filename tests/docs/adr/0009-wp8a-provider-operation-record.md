@@ -659,13 +659,19 @@ source_site)` admits a website ask only on an active Site's website name
       away from is refused; each case is opened once.
       No call of the schedule was found unsafe to stop waiting for. The
       intake route's inline send (`sendOneOperation`) is not the schedule's
-      tick and keeps its own 25-second budget. The schedule never compares
-      an account whose binding has ended: `money_due_work` lists an account
-      only while its binding is `pending`, `active` or `restricted`.
-      `no_binding` is the answer of the one tick in which a binding ended
-      between the list and reconcile, and that tick's comparison still
-      runs. Whether an ended binding stays listed for a time is a question
-      for the next payments piece.
+      tick and keeps its own 25-second budget. For an ended test-mode binding, the same schedule can read late
+      checkout and delayed debit activity for the period in
+      `private.ended_payment_policy.tail_days` (initially 30 days). One turn
+      reads at most one 100-intent page or one previously known unresolved
+      intent. List passes retain their creation bound and cursor across ticks.
+      Both the read and its reply name the frozen binding. A replaced binding,
+      a closed account or a confirmed loss of access stops provider reads.
+      Finance receives one linked access case and, on expiry, a linked task
+      for each still-unresolved intent, in groups of 25 per turn. Expiry
+      makes no payment final. Signed payment, refund and dispute evidence
+      still applies, and staff cannot enqueue a refund on an ended binding.
+      An active tick that receives `no_binding` leaves comparison to the ended
+      binding. Pausing the ended worker retains its cursor and staff tasks.
 
 ## Pins moved (D-18), each with the reason in the edited title
 

@@ -1,0 +1,10 @@
+{
+  "reasons": [
+    "AL-2681: the entered tenant compares only the frozen binding and hands its unresolved intents to finance."
+  ],
+  "entries": [
+    "private.compare_bound_payment(uuid,uuid,text,uuid,uuid,jsonb,timestamp with time zone) EXECUTE",
+    "private.ended_payment_finance_task(uuid,uuid,uuid,text) EXECUTE",
+    "private.unresolved_ended_payments(uuid,uuid,uuid,text,integer) EXECUTE"
+  ]
+}
