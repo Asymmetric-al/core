@@ -13,5 +13,9 @@
 | `tenant_guard.resolve_parked_provider_work(uuid,text,uuid,integer,text,text,boolean,uuid,jsonb)` | DEFINER  | `tenant_guard` (owner), `authenticated` |
 | `public.parked_provider_work(timestamptz,uuid,integer)`                                          | INVOKER  | `postgres` (owner), `authenticated`     |
 | `public.resolve_parked_provider_work(text,uuid,integer,text,text,boolean,uuid,jsonb)`            | INVOKER  | `postgres` (owner), `authenticated`     |
+| `private.parked_operation_generation(uuid,uuid,integer)`                                         | INVOKER  | `postgres` (owner), `tenant_guard`      |
+| `private.stamp_dead_letter_generation()`                                                         | INVOKER  | `postgres` (owner)                      |
+| `private.check_observation_intake_object()`                                                      | INVOKER  | `postgres` (owner)                      |
+| `private.transfer_parked_payment_reference(uuid,uuid,uuid,text)`                                 | INVOKER  | `postgres` (owner), `tenant_guard`      |
 
 Migration `20270103010000_wp8c2_parked.sql` checks the selected staff assignment and provider-action capability at the database boundary. Only verified exceptional collections enter the held staff-allocation path. Down revokes authenticated execution on both entry points and both wrappers.

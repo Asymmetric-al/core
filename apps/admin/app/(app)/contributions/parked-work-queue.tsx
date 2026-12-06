@@ -35,6 +35,11 @@ const actionLabel: Record<Action, string> = {
   retry: "Retry operation",
   abandon: "Abandon operation",
 };
+function decisionLabel(action: Action, item: ParkedProviderWorkItem) {
+  return action === "adopt" && item.requestKind === "cancel_payment"
+    ? "Confirm cancellation"
+    : actionLabel[action];
+}
 const stateLabel: Record<string, string> = {
   parked: "Parked",
   dead_letter: "Attempts exhausted",
@@ -106,7 +111,9 @@ function DecisionForm({
     mutationFn: async () => {
       const eventId =
         action === "adopt" ||
-        (action === "abandon" && item.evidenceStatus === "canceled")
+        (action === "abandon" &&
+          (item.evidenceStatus === "canceled" ||
+            item.requestKind === "cancel_payment"))
           ? item.evidenceEventId
           : undefined;
       const response = await ownApiFetch(endpoint, {
@@ -149,7 +156,7 @@ function DecisionForm({
       }}
     >
       <fieldset disabled={send.isPending} className="grid gap-3">
-        <legend className="font-medium">{actionLabel[action]}</legend>
+        <legend className="font-medium">{decisionLabel(action, item)}</legend>
         {held && item.collectedCurrency && (
           <ParkedAllocations
             lines={rows}
@@ -212,14 +219,22 @@ function ParkedItem({
 }) {
   const [action, setAction] = useState<Action | null>(null);
   const actions: Action[] = item.kind === "event" ? ["retry"] : [];
-  if (item.kind === "operation" && item.evidenceStatus !== "succeeded")
-    actions.push("retry", "abandon");
   if (
-    item.evidenceStatus === "succeeded" &&
+    item.kind === "operation" &&
+    item.requestKind === "cancel_payment" &&
     item.evidenceEventId &&
-    item.requestKind !== "cancel_payment"
-  )
+    item.evidenceStatus
+  ) {
+    actions.push(item.evidenceStatus === "canceled" ? "adopt" : "abandon");
+  } else if (
+    item.kind !== "event" &&
+    item.evidenceStatus === "succeeded" &&
+    item.evidenceEventId
+  ) {
     actions.push("adopt");
+  } else if (item.kind === "operation") {
+    actions.push("retry", "abandon");
+  }
   const requested = money(item.amount, item.currency),
     actual = money(item.collectedAmount, item.collectedCurrency);
   return (
@@ -236,7 +251,7 @@ function ParkedItem({
           {item.requestKind === "create_payment"
             ? "Create payment"
             : "Cancel payment"}{" "}
-          · Attempt {item.generation}
+          · Attempt {item.attempt ?? item.generation}
         </p>
       )}
       {requested && item.kind === "operation" && <p>Requested {requested}</p>}
@@ -267,7 +282,7 @@ function ParkedItem({
               size="sm"
               onClick={() => setAction(choice)}
             >
-              {actionLabel[choice]}
+              {decisionLabel(choice, item)}
             </Button>
           ))}
         </div>
@@ -299,7 +314,7 @@ export function ParkedWorkQueue() {
       {
         retry: "Operation queued for retry.",
         abandon: "Operation abandoned.",
-        adopt: "Collection adopted.",
+        adopt: "Verified outcome recorded.",
       }[action],
     );
     void client.invalidateQueries({ queryKey: key });

@@ -400,6 +400,7 @@ export interface ParkedProviderWorkItem {
   kind: ParkedProviderResolution["item_kind"];
   state: string;
   generation: number;
+  attempt?: number;
   createdAt: string;
   requestKind?: "create_payment" | "cancel_payment";
   donationId?: string;

@@ -5,8 +5,10 @@
   "entries": [
     "private.parked_checkout_matches(uuid,uuid,uuid,jsonb) EXECUTE",
     "private.parked_held_collection(uuid,uuid,uuid,uuid,jsonb,jsonb) EXECUTE",
+    "private.parked_operation_generation(uuid,uuid,integer) EXECUTE",
     "private.parked_payment_proof(uuid,uuid,text,boolean) EXECUTE",
     "private.parked_visible_fields() EXECUTE",
-    "private.parked_work_page(uuid,timestamp with time zone,uuid,integer) EXECUTE"
+    "private.parked_work_page(uuid,timestamp with time zone,uuid,integer) EXECUTE",
+    "private.transfer_parked_payment_reference(uuid,uuid,uuid,text) EXECUTE"
   ]
 }
