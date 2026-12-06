@@ -149,7 +149,7 @@ function basePolicy(app, { basePath = "", env = process.env } = {}) {
         : []),
     ],
     "frame-src": ["'none'"],
-    "worker-src": ["blob:"],
+    "worker-src": app === "donor" ? ["'none'"] : ["blob:"],
     "report-uri": [`${basePath}${POLICY_REPORT_PATH}`],
   };
 }

@@ -11,6 +11,8 @@ export const ERROR_TUNNEL_PATH = "/api/monitoring";
 
 const TUNNEL_TRANSACTION =
   /^[A-Z]+ (?:\/(?:admin|missionary))?\/api\/monitoring$/;
+const PROXY_TRANSACTION = /^middleware [A-Z]+$/;
+const TUNNEL_PATHNAME = /^(?:\/(?:admin|missionary))?\/api\/monitoring$/;
 const SIGN_IN_SCREEN =
   /^\/(?:login|register|forgot-password(?:\/reset)?|invite\/[^/]+|auth\/.+|operator(?:\/.*)?)$/;
 const INVITE_PATH_PATTERN = /^\/(?:invite|auth\/link)\/[^/?#]+\/?$/;
@@ -314,7 +316,16 @@ export function getSentryCompatibilityOptions() {
       return scrubInviteFragmentsDeep(event);
     },
     beforeSendTransaction(event) {
-      if (TUNNEL_TRANSACTION.test(event.transaction ?? "")) return null;
+      const name = event.transaction ?? "";
+      const target = event.contexts?.trace?.data?.["http.target"];
+      if (
+        TUNNEL_TRANSACTION.test(name) ||
+        (PROXY_TRANSACTION.test(name) &&
+          typeof target === "string" &&
+          TUNNEL_PATHNAME.test(target))
+      ) {
+        return null;
+      }
       return scrubInviteFragmentsDeep(event);
     },
     // Scope tags still apply to transactions in this supported compatibility mode.
