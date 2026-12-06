@@ -266,6 +266,47 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
       expect(Object.keys(own[0])).not.toContain("reason");
       expect(Object.keys(own[0])).not.toContain("provider_account_ref");
     }));
+  it("withholds the donor identifier and donor filter on an anonymous worker-scoped read", () =>
+    inTx(db, async () => {
+      const transfer = await write("fund_correction", {
+        lineId: original.line,
+        fundId: newFund,
+      });
+      expect(transfer.ok, transfer.message).toBe(true);
+      const hidden = await write(
+        "anonymity_correction",
+        { anonymous: true },
+        1,
+      );
+      expect(hidden.ok, hidden.message).toBe(true);
+      const read =
+        "select donor_id,effective_amount_cents from public.posted_gift_effective_lines_for_tenant($1,$2,null,$3) where posted_gift_id=$4";
+      expect(
+        (await db.query(read, [fx.A.tenant, null, workerId, original.id])).rows,
+      ).toEqual([{ donor_id: null, effective_amount_cents: "1000" }]);
+      expect(
+        (
+          await db.query(read, [
+            fx.A.tenant,
+            original.donor,
+            workerId,
+            original.id,
+          ])
+        ).rows,
+      ).toEqual([]);
+    }));
+  it("keeps a reissue on the existing money and prevents a restriction from reviving a void", () =>
+    inTx(db, async () => {
+      expect(
+        await attempt(db, factsCopy, [original.id, "worker_restricted", 2000]),
+      ).toMatchObject({ ok: false, code: "23514" });
+      expect(
+        await attempt(db, factsCopy, [original.id, "void", 0]),
+      ).toMatchObject({ ok: true });
+      expect(
+        await attempt(db, factsCopy, [original.id, "worker_restricted", 1000]),
+      ).toMatchObject({ ok: false, code: "23514" });
+    }));
   it("voids an imported gift once without originating an intake or an official receipt", () =>
     inTx(db, async () => {
       expect(
@@ -286,7 +327,7 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
           await db.query(
             `select g.donation_id,g.payment_account_binding_id,v.effective_amount_cents,v.is_void,
        (select count(*)::int from public.gift_receipt_facts f where f.posted_gift_id=g.id) facts
-       from public.posted_gifts g join public.posted_gift_effective_lines v on v.posted_gift_id=g.id where g.id=$1`,
+       from public.posted_gifts g join private.posted_gift_current_lines v on v.posted_gift_id=g.id where g.id=$1`,
             [imported.id],
           )
         ).rows,
