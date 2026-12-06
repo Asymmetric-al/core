@@ -487,11 +487,23 @@ describe("a grant asked for once is applied at most once: until a read shows it 
       expect(sent[1]?.overrideId).not.toBe(sent[0]?.overrideId);
     });
 
-    it("asks with a new identity after the receipt names the first one", async () => {
-      const sent = grantRoute(path, showing, receipt);
+    it("asks with a new identity after the receipt names the first one, though no read or view shows it", async () => {
+      const sent = grantRoute(
+        path,
+        () => budgetView(0),
+        (body, all): Reply => ({
+          body: {
+            ...budgetView(all.length),
+            mutation: {
+              action: "override_budget",
+              result: { overrideId: body.overrideId },
+            },
+          },
+        }),
+      );
       show(EveApprovalBudgetPanel);
       await pressWhenOffered();
-      expect(await screen.findByText(/2 \/ 11\s+requests/)).toBeTruthy();
+      await waitFor(() => expect(sent).toHaveLength(1));
 
       await pressWhenOffered();
 

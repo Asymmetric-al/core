@@ -1093,6 +1093,10 @@ describe("a members write whose outcome is unknown is never offered again until 
     return Promise.reject(new TypeError("Failed to fetch"));
   }
 
+  function unanswered(): Promise<unknown> {
+    return new Promise(() => {});
+  }
+
   async function changeRole() {
     const view = show();
     fireEvent.click(
@@ -1273,6 +1277,8 @@ describe("a members write whose outcome is unknown is never offered again until 
           status: 200,
           json: async () => ({ result }),
         }),
+        secondUsers: list === "users" ? unanswered() : undefined,
+        secondInvitations: list === "invitations" ? unanswered() : undefined,
       });
       const view = await start();
 
@@ -1282,7 +1288,11 @@ describe("a members write whose outcome is unknown is never offered again until 
   );
 
   it("says a role change that threw after it was sent may have been made, never the exception's words or a plain retry", async () => {
-    const reads = serving({ url: "/api/admin/members/role", answer: thrown });
+    const reads = serving({
+      url: "/api/admin/members/role",
+      answer: thrown,
+      secondUsers: unanswered(),
+    });
     const view = await changeRole();
 
     expect(await view.findByText(UNKNOWN_CHANGE)).toBeTruthy();
@@ -1294,7 +1304,11 @@ describe("a members write whose outcome is unknown is never offered again until 
   });
 
   it("says a revoke that threw after it was sent may have been made, and reads the list again", async () => {
-    const reads = serving({ url: "/api/admin/members/revoke", answer: thrown });
+    const reads = serving({
+      url: "/api/admin/members/revoke",
+      answer: thrown,
+      secondUsers: unanswered(),
+    });
     const view = show();
     fireEvent.click(
       await view.findByRole("button", { name: "Revoke Sam Staff" }),
@@ -1315,6 +1329,7 @@ describe("a members write whose outcome is unknown is never offered again until 
     const reads = serving({
       url: "/api/admin/members/invitations/inv-pending-1/revoke",
       answer: thrown,
+      secondInvitations: unanswered(),
     });
     const view = show();
     fireEvent.click(
@@ -1385,6 +1400,7 @@ describe("a members write whose outcome is unknown is never offered again until 
     const reads = serving({
       url: "/api/admin/members/invitations",
       answer: thrown,
+      secondInvitations: unanswered(),
     });
     const view = show();
     fireEvent.click(
