@@ -1570,6 +1570,7 @@ async function runReceiptDelivery(input: {
   affectedFields: string[];
   requested: ReceiptDeliverySelection | null;
   snapshotContent: ReceiptSnapshotContentV1;
+  currentOnly?: boolean;
 }): Promise<ReceiptDeliveryOutcome> {
   const base = {
     affectedFields: input.affectedFields,
@@ -1596,7 +1597,10 @@ async function runReceiptDelivery(input: {
       content: input.snapshotContent,
       allowResend: false,
     });
-    if (claim.outcome === "superseded") {
+    if (
+      claim.outcome === "superseded" ||
+      (input.currentOnly && claim.isSuperseded)
+    ) {
       return {
         ...base,
         status: "superseded",
@@ -1669,7 +1673,11 @@ export function currentLegacyReceiptEligible(detail: ContributionDetail) {
     detail.shared.receiptStatus === "sent" ||
     (isCompletedContributionPaymentStatus(detail.effective.paymentStatus) &&
       detail.stagedGift?.status !== "refunded" &&
-      detail.shared.refundedAmountCents < detail.effective.amountCents)
+      detail.original.paymentStatus !== "refunded" &&
+      !(
+        detail.shared.refundedAmountCents > 0 &&
+        detail.shared.refundedAmountCents >= detail.original.amountCents
+      ))
   );
 }
 
@@ -1737,6 +1745,7 @@ export async function deliverCurrentLegacyReceipt(input: {
     requested: selection,
     affectedFields,
     snapshotContent,
+    currentOnly: true,
   };
   if (input.choice === "pdf") return runReceiptDelivery(delivery);
   const latest = await readGiftReceiptAttempt(
@@ -1787,7 +1796,7 @@ export async function deliverCurrentLegacyReceipt(input: {
         }),
     });
     return emailReceiptOutcome(
-      { ...delivery, confirmed: selection },
+      { affectedFields, requested: selection, confirmed: selection },
       sent.status,
       currentSnapshot.id,
     );
