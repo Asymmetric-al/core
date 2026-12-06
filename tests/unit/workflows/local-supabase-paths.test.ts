@@ -380,3 +380,10 @@ describe("AL-2671 N6 pull request 1: the session cookie journey starts the stack
     expect(paths).toContain(file);
   });
 });
+
+it.each([
+  "apps/admin/src/cms/collections/pages.ts",
+  "apps/admin/src/cms-ui/editor.tsx",
+])("runs the seeded CMS browser job for changes to %s alone", (file) => {
+  expect(paths.some((pattern) => matchesPattern(pattern, file))).toBe(true);
+});
