@@ -673,22 +673,32 @@ describe("the operator domains panel reads its routes' answers through their sch
     forgetUnconfirmedWrites();
   });
 
-  it("says the organization's domains couldn't be read, and shows no domain, when the read is not the route's answer", async () => {
-    serve([
-      {
-        body: {
-          ...(domainsRead([]) as { body: Record<string, unknown> }).body,
-          domains: [{ host: "stray.hope-missions.org" }],
+  it.each<[string, Record<string, unknown>]>([
+    ["a domain of the wrong shape", { host: "stray.hope-missions.org" }],
+    [
+      "a domain state the panel does not know",
+      domainView({ host: "stray.hope-missions.org", state: "retired" }),
+    ],
+  ])(
+    "says the organization's domains couldn't be read, and shows no domain, when the read gives %s",
+    async (_, stray) => {
+      serve([
+        {
+          body: {
+            ...(domainsRead([]) as { body: Record<string, unknown> }).body,
+            domains: [stray],
+          },
         },
-      },
-    ]);
-    const view = render(<OperatorDomainsPanel />);
-    loadOrganization(view);
+      ]);
+      const view = render(<OperatorDomainsPanel />);
+      loadOrganization(view);
 
-    expect(await view.findByText(UNREAD)).toBeTruthy();
-    expect(view.queryByText("stray.hope-missions.org")).toBeNull();
-    expect(view.queryByText(/status: active/i)).toBeNull();
-  });
+      expect(await view.findByText(UNREAD)).toBeTruthy();
+      expect(view.queryByText("stray.hope-missions.org")).toBeNull();
+      expect(view.queryByText("retired")).toBeNull();
+      expect(view.queryByText(/status: active/i)).toBeNull();
+    },
+  );
 
   it.each<[string, Reply]>([
     ["no answer arrives", "offline"],
