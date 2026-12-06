@@ -327,9 +327,11 @@ export async function dispatchLedgerRequest(
 
 function isInitialInbound(request: CreateDispatchRequestInput): boolean {
   return (
+    request.productArea === "email" &&
     request.workflowName === EMAIL_INBOUND_PROCESS_EVENT &&
     request.subject.type === "email_inbound_message" &&
-    request.idempotencyKey.startsWith("inbound-email/")
+    (request.idempotencyKey.startsWith("inbound-email/") ||
+      request.idempotencyKey === `inbound-email-row/${request.subject.id}`)
   );
 }
 

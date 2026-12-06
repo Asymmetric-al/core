@@ -24,8 +24,8 @@ RETURNS trigger LANGUAGE plpgsql SECURITY INVOKER SET search_path = '' AS $$
 BEGIN
   UPDATE public.email_inbound_messages AS m SET initial_dispatch_request_id = NEW.id
    WHERE m.tenant_id = NEW.tenant_id
-     AND m.resend_email_id = pg_catalog.substr(NEW.idempotency_key, pg_catalog.length('inbound-email/') + 1)
-     AND m.id::text = NEW.subject_id;
+     AND m.id = CASE WHEN pg_catalog.pg_input_is_valid(NEW.subject_id, 'uuid') THEN NEW.subject_id::uuid END
+     AND NEW.idempotency_key IN ('inbound-email/' || m.resend_email_id, 'inbound-email-row/' || m.id::text);
   RETURN NULL;
 END;
 $$;
@@ -33,12 +33,12 @@ REVOKE ALL ON FUNCTION private.link_inbound_dispatch_request() FROM PUBLIC, anon
 CREATE TRIGGER workflow_inbound_dispatch_link AFTER INSERT ON public.workflow_dispatch_requests
   FOR EACH ROW WHEN (NEW.workflow_name = 'email/inbound-email.process.requested'
     AND NEW.subject_type = 'email_inbound_message' AND NEW.product_area = 'email'
-    AND pg_catalog.starts_with(NEW.idempotency_key, 'inbound-email/'))
+    AND (pg_catalog.starts_with(NEW.idempotency_key, 'inbound-email/') OR NEW.idempotency_key = 'inbound-email-row/' || NEW.subject_id))
   EXECUTE FUNCTION private.link_inbound_dispatch_request();
 
 UPDATE public.email_inbound_messages AS m SET initial_dispatch_request_id = r.id
   FROM public.workflow_dispatch_requests AS r
- WHERE r.tenant_id = m.tenant_id AND r.idempotency_key = 'inbound-email/' || m.resend_email_id
+ WHERE r.tenant_id = m.tenant_id AND r.idempotency_key IN ('inbound-email/' || m.resend_email_id, 'inbound-email-row/' || m.id::text)
    AND r.subject_type = 'email_inbound_message' AND r.subject_id = m.id::text
    AND r.workflow_name = 'email/inbound-email.process.requested' AND r.product_area = 'email';
 CREATE INDEX email_inbound_missing_dispatch ON public.email_inbound_messages(created_at, id)

@@ -64,6 +64,11 @@ export function dispatchInboundMessage(
   emailId: string,
   dispatcher?: RequestWorkflowDispatchDeps["dispatcher"],
 ) {
+  const providerKey = `inbound-email/${emailId}`;
+  const key =
+    Array.from(providerKey).length <= 256
+      ? providerKey
+      : `inbound-email-row/${rowId}`;
   return requestWorkflowDispatch(
     { client, dispatcher },
     {
@@ -71,7 +76,7 @@ export function dispatchInboundMessage(
       productArea: "email",
       workflowName: EMAIL_INBOUND_PROCESS_EVENT,
       subject: { type: "email_inbound_message", id: rowId },
-      idempotencyKey: `inbound-email/${emailId}`,
+      idempotencyKey: key,
     },
   );
 }

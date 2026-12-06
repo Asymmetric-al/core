@@ -192,6 +192,7 @@ describe.skipIf(!ADMIN_URL)("scheduled inbound dispatch on PostgreSQL", () => {
       [fits.tenant, fits.id],
       [longer.tenant, longer.id],
     ]);
+    expect((await scan()).scanned).toBe(0);
     const requests = await ledger();
     expect(requests).toContainEqual(
       expect.objectContaining({
