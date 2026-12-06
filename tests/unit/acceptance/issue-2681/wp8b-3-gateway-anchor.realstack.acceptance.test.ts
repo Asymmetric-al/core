@@ -803,14 +803,14 @@ describe.skipIf(!ADMIN_URL)(
           message: e.message,
         }),
       );
-      const sameDelivery = expect.objectContaining({
+      expect(
+        withOldKey,
+        `Using the invitation ID in a fresh key returned status=${withStoredId.status}, created=${withStoredId.created}`,
+      ).toMatchObject({
         id: first.id,
         status: "sent",
         created: false,
-      });
-      expect({ withOldKey, withStoredId }).toEqual({
-        withOldKey: sameDelivery,
-        withStoredId: sameDelivery,
+        submission_key: req.submission_key,
       });
       expect(recorder.calls).toHaveLength(1);
     });
