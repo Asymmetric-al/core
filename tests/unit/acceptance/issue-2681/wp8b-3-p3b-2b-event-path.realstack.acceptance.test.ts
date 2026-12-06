@@ -596,7 +596,7 @@ it.runIf(ADMIN_URL)(
       ["combining mark", "J\u030C", "J\u030C", true],
       ["surrounding space", " gift", "gift", false],
       ["display name", "Accounts <gift@example.invalid>", "gift", false],
-      ["unreadable", "two mailboxes", "gift", false],
+      ["unreadable", "two mailboxes", "gift", false, true, true],
     ] as const;
     await db.connect();
     try {
@@ -653,6 +653,8 @@ it.runIf(ADMIN_URL)(
         const before = await compare(original, address, label);
         expect(before.matched, label).toBe(matched);
         if (!sendable || unreadable) expect(before.rewritten, label).toBeNull();
+        else
+          expect(before.rewritten, label).toEqual(expect.stringMatching(/\S/));
         if (!matched && sendable) {
           const key = await suppressionKey(reader as never, address);
           const canonicalAlias =
