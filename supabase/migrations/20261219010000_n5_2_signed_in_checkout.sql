@@ -78,6 +78,12 @@
 --    public.take_intake_attempt and public.checkout_giving_config admit the
 --    website surface only. The host wrappers public.check_signed_in_repeat_
 --    gift and public.begin_checked_line_gift are dropped.
+-- 8. public.record_domain_check (20261201040100) waits at most 5 seconds for
+--    each lock it takes (SET lock_timeout = '5s' on the function, its body
+--    unchanged). The service's record bound is 60 seconds, so a record held
+--    behind another check's lock is refused with 55P03 and rolls back
+--    whole, nothing written, well before the service stops waiting; the
+--    service answers 503 CHECK_RECORD_UNAVAILABLE. Owner and grant stay.
 --
 -- Locks: CREATE OR REPLACE takes each replaced function's object lock; DROP
 -- FUNCTION takes the two dropped wrappers'; the schema grant on tenant_guard
@@ -98,15 +104,21 @@
 -- that calls these functions is rolled back, and before real data):
 --   1. DROP the two wrappers, tenant_guard.signed_in_gift (as tenant_guard)
 --      and the four private helpers.
---   2. Re-run, verbatim, the latest CREATE OR REPLACE of
---      public.take_intake_attempt (20261129040000), public.checkout_giving_
---      config and public.begin_line_gift (20261203010100), and of the three
---      guard commands (tenant_guard functions as tenant_guard, under GRANT
+--   2. Re-run, verbatim, as CREATE OR REPLACE: public.take_intake_attempt
+--      from 20261129040000; public.checkout_giving_config from
+--      20261203010100; public.begin_line_gift from 20261127050100 (its only
+--      CREATE); and the three guard commands as tenant_guard, under GRANT
 --      CREATE ON SCHEMA tenant_guard TO tenant_guard and SET LOCAL ROLE
 --      tenant_guard, then RESET ROLE and REVOKE CREATE ON SCHEMA tenant_guard
---      FROM tenant_guard), and 20261203010100's CREATE of the two host
---      wrappers with their owner and service_role grant.
---   3. SELECT pg_notify('pgrst', 'reload schema');
+--      FROM tenant_guard: tenant_guard.begin_line_gift and tenant_guard.
+--      check_signed_in_repeat_gift from 20261203010100, tenant_guard.begin_
+--      checked_line_gift from 20261201000200. Re-create the two host wrappers
+--      from 20261201000200 (their only CREATE), with that file's OWNER TO
+--      postgres, its REVOKE ALL FROM PUBLIC, anon, authenticated,
+--      service_role and its GRANT EXECUTE TO service_role.
+--   3. ALTER FUNCTION public.record_domain_check(bigint, timestamptz, text,
+--      uuid, uuid, jsonb) RESET lock_timeout.
+--   4. SELECT pg_notify('pgrst', 'reload schema');
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -1022,5 +1034,8 @@ GRANT EXECUTE ON FUNCTION
   TO service_role;
 
 REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
+
+ALTER FUNCTION public.record_domain_check(BIGINT, TIMESTAMPTZ, TEXT, UUID, UUID, JSONB)
+  SET lock_timeout = '5s';
 
 COMMIT;

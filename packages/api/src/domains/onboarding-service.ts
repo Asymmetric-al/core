@@ -518,6 +518,19 @@ async function checkBeforeDeadline(
       if (!SQLSTATE.test(code) || OUTCOME_UNKNOWN.test(code)) {
         return { ok: false, outcome: recordUnconfirmed(failedStep) };
       }
+      if (code === "55P03") {
+        return {
+          ok: false,
+          outcome: {
+            ok: false,
+            status: 503,
+            code: "CHECK_RECORD_UNAVAILABLE",
+            missingProof: failedStep,
+            message:
+              "The check finished, but the domain was busy, so nothing was recorded. Please check again.",
+          },
+        };
+      }
       return {
         ok: false,
         outcome: {
