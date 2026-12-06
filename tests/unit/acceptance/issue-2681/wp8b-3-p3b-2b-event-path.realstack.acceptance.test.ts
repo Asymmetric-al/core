@@ -141,6 +141,7 @@ describe.skipIf(!ADMIN_URL)("inbound mail settings on PostgreSQL", () => {
   afterAll(async () => {
     try {
       for (const table of [
+        "workflow_work_claims",
         "workflow_dispatch_requests",
         "email_inbound_messages",
         "tenant_email_settings",
