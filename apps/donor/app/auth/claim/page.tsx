@@ -1,5 +1,8 @@
 import { readClaimPageState } from "@asym/api/auth/account-claim";
+import { donorPortalLinkRedirect } from "@asym/api/auth/donor-portal-admission";
+import { getAuthContext } from "@asym/auth/context";
 import { TenantLink as Link } from "@asym/auth/tenant-navigation";
+import { readPortalDocumentScope } from "@asym/auth/tenant-server";
 import { SwitchAccountButton } from "@asym/ui/components/auth/SwitchAccountButton";
 import { buttonVariants } from "@asym/ui/components/shadcn/button";
 import {
@@ -11,6 +14,7 @@ import {
 } from "@asym/ui/components/shadcn/card";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import { headers } from "next/headers";
+import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { Suspense } from "react";
 
@@ -57,12 +61,19 @@ async function ClaimState() {
     );
   if (state === "no_site")
     return (
-      <p className="text-sm text-muted-foreground">
-        Open this page from your organization’s website: follow its Donor Portal
-        link, then come back here.
-      </p>
+      <div className="flex flex-col items-start gap-4">
+        <p className="text-sm text-muted-foreground">
+          Open this page from your organization’s website: follow its Donor
+          Portal link, then come back here.
+        </p>
+        <SwitchAccountButton />
+      </div>
     );
-  if (state === "linked")
+  if (state === "linked") {
+    const auth = await getAuthContext(undefined, { roleClass: "donor" });
+    const scope = await readPortalDocumentScope(auth);
+    if (!scope || (await donorPortalLinkRedirect(scope)))
+      redirect("/no-access");
     return (
       <div className="flex flex-col gap-4">
         <p className="text-sm text-muted-foreground">
@@ -78,6 +89,7 @@ async function ClaimState() {
         </div>
       </div>
     );
+  }
   return (
     <div className="flex flex-col gap-4">
       <ClaimRequest />

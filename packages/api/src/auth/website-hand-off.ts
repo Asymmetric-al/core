@@ -296,7 +296,8 @@ export function websiteAccountHref(input: {
   const origin = coreDonorOrigin(env);
   if (!origin) return null;
   const params = new URLSearchParams({ site: siteId, to: input.to });
-  const returnUrl = publicReturnUrl(input.returnUrl);
+  const returnUrl =
+    input.to === "claim" ? null : publicReturnUrl(input.returnUrl);
   if (returnUrl) params.set("return", returnUrl);
   return `${origin}/auth/hand-off?${params.toString()}`;
 }

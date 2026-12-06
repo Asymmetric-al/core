@@ -1632,27 +1632,29 @@ test.describe("AL-2678 WP5 claim B: a signed-in giver adds an organization's giv
       const replay = await page.context().newPage();
       expect(await pressCoreLink(replay, link, url.pathname)).toBe(409);
       await replay.close();
-      await page.goto(`${core()}/auth/claim`);
+      const linkedPage = await page.context().newPage();
+      await linkedPage.goto(`${core()}/auth/claim`, { waitUntil: "commit" });
       await expect(
-        page.getByRole("paragraph").filter({
+        linkedPage.getByRole("paragraph").filter({
           hasText: "Your giving history is already on your account.",
         }),
       ).toBeVisible();
 
       const portalDocuments: string[] = [];
-      page.on("request", (request) => {
+      linkedPage.on("request", (request) => {
         if (
           request.isNavigationRequest() &&
-          request.frame() === page.mainFrame() &&
+          request.frame() === linkedPage.mainFrame() &&
           new URL(request.url()).pathname === "/donor-dashboard"
         )
           portalDocuments.push(request.url());
       });
-      await page.getByRole("link", { name: "Go to your giving" }).click();
+      await linkedPage.getByRole("link", { name: "Go to your giving" }).click();
       await expect(
-        page.getByRole("navigation", { name: "Donor workspace" }),
+        linkedPage.getByRole("navigation", { name: "Donor workspace" }),
       ).toBeVisible();
       expect(portalDocuments).toEqual([core() + "/donor-dashboard"]);
+      await linkedPage.close();
       await joinAsDonor(db, loginId, world.tenants.B);
       const dualOrgPage = await page.context().newPage();
       await dualOrgPage.goto(core() + "/donor-dashboard", {

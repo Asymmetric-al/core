@@ -106,7 +106,7 @@ async function spendLanding(
   recipientUserId: string,
 ): Promise<void> {
   const key = landingKey(context);
-  let confirmed = false;
+  let confirmed: boolean | undefined;
   try {
     confirmed = await confirmProtectedLanding(key, KIND, recipientUserId);
   } catch {
@@ -118,7 +118,7 @@ async function spendLanding(
   } catch {
     used = false;
   }
-  if (confirmed && !used) {
+  if (confirmed !== false && !used) {
     console.error(`[auth] ${KIND}_landing_not_consumed`);
     try {
       await advanceLoginLinkEpoch(recipientUserId);
