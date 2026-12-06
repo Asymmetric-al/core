@@ -69,12 +69,19 @@ describe("the assistant's own session check (AL-2671 N5 part 2 PR 1b, test 10)",
     ).catch((error: unknown) => error);
     expect(refusal).toBeInstanceOf(EveRouteAuthError);
     expect((refusal as EveRouteAuthError).status).toBe(401);
-    expect(h.bearer).toHaveBeenCalledWith("fixture-token", null, true);
+    expect(h.bearer).toHaveBeenCalledWith("fixture-token", null, false);
   });
 
   it.each([
-    ["a poll", { "x-asym-background": "1" }],
     ["a prefetch", { "sec-purpose": "prefetch" }],
+    [
+      "a request carrying the activity signal's headers",
+      {
+        origin: "https://eve.test",
+        "sec-fetch-site": "same-origin",
+        "x-asym-activity": "1",
+      },
+    ],
   ] as const)(
     "%s reads the staff session without renewing its idle time",
     async (_label, headers) => {

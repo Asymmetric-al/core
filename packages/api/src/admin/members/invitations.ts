@@ -2,6 +2,10 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 
 import {
+  type CreatedMembershipInvitation,
+  type MembershipInvitationSummary,
+} from "./invitation-answer";
+import {
   deliveryOf,
   mailInvitationLink,
   readyToInvite,
@@ -59,19 +63,7 @@ const inviteMemberBodySchema = z
     }
   });
 
-export type MembershipInvitationSummary = {
-  id: string;
-  tenant_id: string;
-  email: string;
-  role: "staff" | "missionary";
-  staff_role: string | null;
-  is_tenant_admin: boolean;
-  purpose: string;
-  delivery_mode: string;
-  status: "issued" | "accepted" | "expired" | "revoked";
-  expires_at: string;
-  created_at: string;
-};
+export type { MembershipInvitationSummary };
 
 type InviteMemberRpcResult = {
   invitation_id: string;
@@ -227,20 +219,21 @@ export const POST = withOperation(
       visitor: visitorAddress(request),
       sender: ready.sender,
     });
-    return NextResponse.json(
-      {
-        invitation: {
-          invitation_id: data.invitation_id,
-          tenant_id: data.tenant_id,
-          expires_at: data.expires_at,
-          role: data.role,
-          staff_role: data.staff_role,
-          is_tenant_admin: data.is_tenant_admin,
-        },
-        ...deliveryOf(outcome),
+    const answer: CreatedMembershipInvitation = {
+      invitation: {
+        invitation_id: data.invitation_id,
+        tenant_id: data.tenant_id,
+        expires_at: data.expires_at,
+        role: data.role,
+        staff_role: data.staff_role,
+        is_tenant_admin: data.is_tenant_admin,
       },
-      { status: 201, headers: INVITATION_RESPONSE_HEADERS },
-    );
+      ...deliveryOf(outcome),
+    };
+    return NextResponse.json(answer, {
+      status: 201,
+      headers: INVITATION_RESPONSE_HEADERS,
+    });
   },
   { freshProof: true, capability: "people.manage_members" },
 );

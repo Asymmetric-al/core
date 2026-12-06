@@ -1,6 +1,9 @@
 "use client";
 
-import { type InvitationMailReason } from "@asym/api/auth/invitation-delivery";
+import {
+  readCreatedMembershipInvitation,
+  type InvitationAnswerReason,
+} from "@asym/api/admin/members/invitation-answer";
 import { useRoutePathname } from "@asym/auth/tenant-navigation";
 import { ownApiFetch } from "@asym/database/own-api";
 import { useMC } from "@asym/lib/mission-control/context";
@@ -70,6 +73,7 @@ import {
   loadPendingInvitations,
   loadStaffAccounts,
   memberRowKey,
+  routeErrorText,
   staffName,
   staffRoleLabel,
   staffSubroleLabel,
@@ -112,9 +116,12 @@ type CreatedInviteBanner = {
   staffRole: string | null;
   isTenantAdmin: boolean;
   delivery: "mailed" | "not-mailed";
-  reason?: InvitationMailReason;
+  reason?: InvitationAnswerReason;
   expiresAt: string;
 };
+
+const ANSWER_UNREAD =
+  "The invitation may have been created, but its answer couldn’t be read. Reload this page and check Pending invitations before you invite again.";
 
 export default function TeamsPage() {
   const mc = useMC();
@@ -681,30 +688,25 @@ function InviteMemberDialog({
         }),
       });
       if (requestIdRef.current !== requestId) return;
-      const payload = (await response.json().catch(() => ({}))) as {
-        error?: string;
-        delivery?: "mailed" | "not-mailed";
-        reason?: InvitationMailReason;
-        invitation?: {
-          expires_at: string;
-          role: "staff" | "missionary";
-          staff_role: string | null;
-          is_tenant_admin: boolean;
-        };
-      };
+      const payload: unknown = await response.json().catch(() => null);
       if (requestIdRef.current !== requestId) return;
-      if (!response.ok || !payload.delivery || !payload.invitation) {
-        setError(payload.error || "Could not create invitation.");
+      if (!response.ok) {
+        setError(routeErrorText(payload) ?? "Could not create invitation.");
+        return;
+      }
+      const answer = readCreatedMembershipInvitation(payload);
+      if (!answer) {
+        setError(ANSWER_UNREAD);
         return;
       }
       setCreated({
         email: email.trim(),
-        role: payload.invitation.role,
-        staffRole: payload.invitation.staff_role,
-        isTenantAdmin: payload.invitation.is_tenant_admin,
-        delivery: payload.delivery,
-        reason: payload.reason,
-        expiresAt: payload.invitation.expires_at,
+        role: answer.invitation.role,
+        staffRole: answer.invitation.staff_role,
+        isTenantAdmin: answer.invitation.is_tenant_admin,
+        delivery: answer.delivery,
+        reason: answer.reason,
+        expiresAt: answer.invitation.expires_at,
       });
       onInvited();
     } catch {
@@ -939,18 +941,16 @@ function ChangeRoleDialog({
           expectedUpdatedAt: target.updated_at,
         }),
       });
-      const payload = (await response.json().catch(() => ({}))) as {
-        error?: string;
-        code?: string;
-      };
+      const payload: unknown = await response.json().catch(() => null);
       if (!response.ok) {
         if (
           response.status === 409 &&
-          payload.code === "CONCURRENT_MODIFICATION"
+          (payload as { code?: unknown } | null)?.code ===
+            "CONCURRENT_MODIFICATION"
         ) {
           setStaleConflict(true);
         }
-        setError(payload.error || "Could not update member role.");
+        setError(routeErrorText(payload) ?? "Could not update member role.");
         return;
       }
       onChanged();
@@ -1108,11 +1108,9 @@ function RevokeMembershipDialog({
           reason,
         }),
       });
-      const payload = (await response.json().catch(() => ({}))) as {
-        error?: string;
-      };
+      const payload: unknown = await response.json().catch(() => null);
       if (!response.ok) {
-        setError(payload.error || "Could not revoke membership.");
+        setError(routeErrorText(payload) ?? "Could not revoke membership.");
         return;
       }
       onRevoked();
@@ -1209,11 +1207,9 @@ function RevokeInvitationDialog({
           body: JSON.stringify({ reason }),
         },
       );
-      const payload = (await response.json().catch(() => ({}))) as {
-        error?: string;
-      };
+      const payload: unknown = await response.json().catch(() => null);
       if (!response.ok) {
-        setError(payload.error || "Could not revoke invitation.");
+        setError(routeErrorText(payload) ?? "Could not revoke invitation.");
         return;
       }
       onRevoked();

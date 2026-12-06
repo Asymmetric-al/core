@@ -411,7 +411,7 @@ jobs:
       # implicit allowlist). A real Supabase project would require both.
       E2E_AUTH_BYPASS: "true"
       E2E_AUTH_TENANT_ID: "00000000-0000-0000-0000-000000000001"
-      PLAYWRIGHT_BASE_URL: "http://127.0.0.1:3005"
+      PLAYWRIGHT_BASE_URL: "http://localhost:3005"
       PLAYWRIGHT_REUSE_EXISTING_SERVER: "1"
       NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co
       NEXT_PUBLIC_SUPABASE_ANON_KEY: example-anon-key
@@ -459,7 +459,7 @@ jobs:
         timeout-minutes: 15
         env:
           CI: "1"
-          PLAYWRIGHT_BASE_URL: "http://127.0.0.1:3005"
+          PLAYWRIGHT_BASE_URL: "http://localhost:3005"
           PLAYWRIGHT_ADMIN_BASE_URL: "http://127.0.0.1:3030"
           PLAYWRIGHT_INCLUDE_ADMIN: "1"
         run: bun run test:e2e:smoke
@@ -521,7 +521,7 @@ jobs:
       # with no hosted Supabase secrets or DEMO_* accounts.
       E2E_AUTH_BYPASS: "true"
       E2E_AUTH_TENANT_ID: "00000000-0000-0000-0000-000000000001"
-      PLAYWRIGHT_BASE_URL: "http://127.0.0.1:3005"
+      PLAYWRIGHT_BASE_URL: "http://localhost:3005"
       CMS_BASE_URL: "http://127.0.0.1:3030"
       PLAYWRIGHT_ADMIN_BASE_URL: "http://127.0.0.1:3030"
       PLAYWRIGHT_INCLUDE_ADMIN: "1"
@@ -581,7 +581,7 @@ jobs:
         if: ${{ !cancelled() && steps.donor-ready.outcome == 'success' && steps.admin-ready.outcome == 'success' }}
         env:
           PLAYWRIGHT_REPORT_DIR: "playwright-report/auth-preflight"
-          PLAYWRIGHT_BASE_URL: "http://127.0.0.1:3005"
+          PLAYWRIGHT_BASE_URL: "http://localhost:3005"
         run: bun run test:e2e:auth-preflight
       - name: Run Playwright production gate
         if: ${{ !cancelled() && steps.donor-ready.outcome == 'success' && steps.admin-ready.outcome == 'success' }}
@@ -589,7 +589,7 @@ jobs:
         env:
           PLAYWRIGHT_REPORT_DIR: "playwright-report/production-gate"
           CI: "1"
-          PLAYWRIGHT_BASE_URL: "http://127.0.0.1:3005"
+          PLAYWRIGHT_BASE_URL: "http://localhost:3005"
         run: bun run test:e2e:production-gate
       - name: Boneyard smoke (admin app)
         if: ${{ !cancelled() && steps.admin-ready.outcome == 'success' }}
@@ -647,7 +647,7 @@ jobs:
         timeout-minutes: 6
         env:
           CI: "1"
-          PLAYWRIGHT_BASE_URL: "http://127.0.0.1:3005"
+          PLAYWRIGHT_BASE_URL: "http://localhost:3005"
           PLAYWRIGHT_MISSIONARY_BASE_URL: "http://127.0.0.1:4000"
           PLAYWRIGHT_REPORT_DIR: "playwright-report/layout-stability"
         run: bun run test:e2e:ui-sdk-real-apps --grep "@layout-stability"
@@ -682,7 +682,7 @@ jobs:
         env:
           PLAYWRIGHT_REPORT_DIR: "playwright-report/cms"
           CI: "1"
-          PLAYWRIGHT_BASE_URL: "http://127.0.0.1:3005"
+          PLAYWRIGHT_BASE_URL: "http://localhost:3005"
           PLAYWRIGHT_INCLUDE_ADMIN: "1"
           ASYM_E2E_REQUIRE_CMS_FIXTURES: "1"
         run: bun run test:e2e:cms --project=chromium
@@ -699,7 +699,7 @@ jobs:
         env:
           PLAYWRIGHT_REPORT_DIR: "playwright-report/web-studio-tenant"
           CI: "1"
-          PLAYWRIGHT_BASE_URL: "http://127.0.0.1:3005"
+          PLAYWRIGHT_BASE_URL: "http://localhost:3005"
           PLAYWRIGHT_INCLUDE_ADMIN: "1"
         run: bun run test:e2e:web-studio-tenant
       # Also when the job is cancelled, as GitHub cancels a job that reaches
@@ -798,9 +798,14 @@ jobs:
   # verdict against a PRODUCTION build with the testing API exposed — `next dev`
   # neither prefetches nor locks reliably — so this job builds and starts donor
   # rather than reusing the dev servers the other e2e jobs run. See
-  # instant-nav.rig.md. On develop pull requests it runs only when the change
-  # can affect donor or the guards (scripts/verify/instant-navigation-scope.mjs),
-  # and it is a visible, non-required check there: no develop gate needs it.
+  # instant-nav.rig.md. It also builds Mission Control against the Supabase
+  # stub for the staff idle limit (AL-2671), which only a production build
+  # proves; no other job builds Mission Control for production. On develop
+  # pull requests scripts/verify/instant-navigation-scope.mjs decides each
+  # half on its own: the donor build and guards when the change can affect
+  # donor or the guards (run=), the idle limit spec when it can affect
+  # Mission Control, an app's proxy or the shared session code (idle=). It is
+  # a visible, non-required check there: no develop gate needs it.
   instant-nav:
     if: >-
       (github.event_name == 'workflow_dispatch' ||
@@ -810,7 +815,7 @@ jobs:
       (github.event_name != 'pull_request' ||
         github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 35
     env:
       SKIP_ENV_VALIDATION: "1"
       NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co
@@ -826,12 +831,14 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: ${{ env.NODE_VERSION }}
-      # Only a develop pull request may skip the guards, and only when this
-      # step wrote exactly run=false. The step runs only there, so production
-      # pull requests, pushes and dispatch never depend on it (a skipped
-      # step's output reads as '', which is not 'false'). On develop a missing
-      # or unexpected output runs the guards, and a failing step fails the job.
-      - name: Decide whether the change can affect the guards
+      # Only a develop pull request may skip the guards or the idle limit spec,
+      # and only when this step wrote exactly run=false or idle=false; the
+      # shared setup is skipped only when it wrote both. The step runs only
+      # there, so production pull requests, pushes and dispatch never depend
+      # on it (a skipped step's output reads as '', which is not 'false'). On
+      # develop a missing or unexpected output runs both, and a failing step
+      # fails the job.
+      - name: Decide whether the change can affect the guards or the staff idle limit
         id: scope
         if: github.event_name == 'pull_request' && github.base_ref == 'develop'
         env:
@@ -839,21 +846,21 @@ jobs:
           CI_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: node scripts/verify/instant-navigation-scope.mjs
       - name: Stage verified canvas prebuild
-        if: github.event_name != 'pull_request' || github.base_ref != 'develop' || steps.scope.outputs.run != 'false'
+        if: github.event_name != 'pull_request' || github.base_ref != 'develop' || steps.scope.outputs.run != 'false' || steps.scope.outputs.idle != 'false'
         run: bash scripts/github/canvas-prebuild.sh stage
       - name: Set up Bun
-        if: github.event_name != 'pull_request' || github.base_ref != 'develop' || steps.scope.outputs.run != 'false'
+        if: github.event_name != 'pull_request' || github.base_ref != 'develop' || steps.scope.outputs.run != 'false' || steps.scope.outputs.idle != 'false'
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: ${{ env.BUN_VERSION }}
       - name: Install dependencies
-        if: github.event_name != 'pull_request' || github.base_ref != 'develop' || steps.scope.outputs.run != 'false'
+        if: github.event_name != 'pull_request' || github.base_ref != 'develop' || steps.scope.outputs.run != 'false' || steps.scope.outputs.idle != 'false'
         run: bun ci --no-cache --backend=copyfile
       - name: Verify installed canvas prebuild
-        if: github.event_name != 'pull_request' || github.base_ref != 'develop' || steps.scope.outputs.run != 'false'
+        if: github.event_name != 'pull_request' || github.base_ref != 'develop' || steps.scope.outputs.run != 'false' || steps.scope.outputs.idle != 'false'
         run: bash scripts/github/canvas-prebuild.sh verify
       - name: Install Playwright Chromium
-        if: github.event_name != 'pull_request' || github.base_ref != 'develop' || steps.scope.outputs.run != 'false'
+        if: github.event_name != 'pull_request' || github.base_ref != 'develop' || steps.scope.outputs.run != 'false' || steps.scope.outputs.idle != 'false'
         run: bash scripts/github/install-chromium.sh
       - name: Build donor with the testing API exposed
         if: github.event_name != 'pull_request' || github.base_ref != 'develop' || steps.scope.outputs.run != 'false'
@@ -861,7 +868,7 @@ jobs:
       - name: Start donor production server
         if: github.event_name != 'pull_request' || github.base_ref != 'develop' || steps.scope.outputs.run != 'false'
         run: |
-          nohup node scripts/run-with-ci-env.mjs -- bun run --cwd apps/donor start -- --port 3006 --hostname 127.0.0.1 > /tmp/donor-prod.log 2>&1 &
+          nohup node scripts/run-with-ci-env.mjs -- bun run --cwd apps/donor start -- --port 3006 > /tmp/donor-prod.log 2>&1 &
           for i in $(seq 1 120); do
             if curl -sf http://127.0.0.1:3006/api/playwright-ready >/dev/null; then
               echo "donor production server ready after ${i}s"
@@ -883,6 +890,10 @@ jobs:
           PLAYWRIGHT_REUSE_EXISTING_SERVER: "1"
           PLAYWRIGHT_INCLUDE_ADMIN: "0"
         run: node scripts/run-with-ci-env.mjs -- node node_modules/@playwright/test/cli.js test tests/e2e/instant-navigation.spec.ts --project=chromium --retries=0
+      - name: Staff idle limit on a production build of Mission Control
+        if: github.event_name != 'pull_request' || github.base_ref != 'develop' || steps.scope.outputs.idle != 'false'
+        timeout-minutes: 20
+        run: bun run test:e2e:staff-idle-limit:production
       - name: Upload instant-nav report
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

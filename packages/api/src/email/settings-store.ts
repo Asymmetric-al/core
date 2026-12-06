@@ -318,6 +318,11 @@ export async function disconnectTenantEmailSettings(
   return (data as TenantEmailSettingsRow | null) ?? null;
 }
 
+type StoredKeyRow = Pick<
+  TenantEmailSettingsRow,
+  "tenant_id" | "resend_api_key_encrypted"
+>;
+
 export const storedTenantEmailKeys: StoredTenantEmailKeys = {
   async list(afterTenantId, limit) {
     const holdingKey = getAdminSupabaseClient()
@@ -333,15 +338,18 @@ export const storedTenantEmailKeys: StoredTenantEmailKeys = {
       .limit(limit);
     if (error)
       throw new ApiHttpError(500, error.message, undefined, error.code);
-    return (
-      (data ?? []) as Array<{
-        tenant_id: string;
-        resend_api_key_encrypted: string;
-      }>
-    ).map((row) => ({
-      tenantId: row.tenant_id,
-      encryptedApiKey: row.resend_api_key_encrypted,
-    }));
+    const rows: StoredKeyRow[] = data ?? [];
+    return rows.map((row) => {
+      if (row.resend_api_key_encrypted === null)
+        throw new ApiHttpError(
+          500,
+          "A tenant email settings row read for its stored key holds none.",
+        );
+      return {
+        tenantId: row.tenant_id,
+        encryptedApiKey: row.resend_api_key_encrypted,
+      };
+    });
   },
 
   async replace(tenantId, expected, next) {

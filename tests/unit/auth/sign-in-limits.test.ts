@@ -15,7 +15,7 @@ vi.mock("@asym/database/supabase/admin", () => ({
 import { signInAccountKey } from "../../../packages/api/src/auth/sign-in-answers";
 import {
   clearSignInAccount,
-  releaseSignInAttempt,
+  settleSignInAttempt,
   SignInLimitsUnavailableError,
   takeSignInAttempt,
 } from "../../../packages/api/src/identity/sign-in-limits";
@@ -36,7 +36,8 @@ function databaseRpcRefusingBlankKeys(answer: string | null) {
         data: null,
         error: { code: "22023", message: "sign_in_account_required" },
       };
-    if (name === "take_sign_in_attempt") return { data: answer, error: null };
+    if (name === "reserve_sign_in_attempt")
+      return { data: answer, error: null };
     return { data: null, error: null };
   };
 }
@@ -59,7 +60,7 @@ describe("Core's sign-in limits adapter (AL-2671 N4 PR 1)", () => {
     );
   });
 
-  it("asks the database whether an attempt may go to the provider, by account and client address", async () => {
+  it("asks the database to reserve an attempt in flight, by account and client address, before it may go to the provider", async () => {
     admin.rpc.mockImplementation(databaseRpcRefusingBlankKeys(WINDOW));
     await expect(
       takeSignInAttempt({
@@ -71,7 +72,7 @@ describe("Core's sign-in limits adapter (AL-2671 N4 PR 1)", () => {
       address: "198.51.100.7",
       window: WINDOW,
     });
-    expect(admin.rpc).toHaveBeenCalledWith("take_sign_in_attempt", {
+    expect(admin.rpc).toHaveBeenCalledWith("reserve_sign_in_attempt", {
       p_account: "known@example.test",
       p_address: "198.51.100.7",
     });
@@ -85,33 +86,29 @@ describe("Core's sign-in limits adapter (AL-2671 N4 PR 1)", () => {
     ).resolves.toBeNull();
   });
 
-  it("gives a reservation back, clearing the account when the password was accepted", async () => {
+  it("settles a reservation by the provider's answer: accepted, refused, or the provider's own failure (review of pull request 2875)", async () => {
     admin.rpc.mockImplementation(databaseRpcRefusingBlankKeys(WINDOW));
     const reservation = {
       account: "known@example.test",
       address: "198.51.100.7",
       window: WINDOW,
     };
-    await releaseSignInAttempt(reservation, { cleared: true });
-    expect(admin.rpc).toHaveBeenLastCalledWith("release_sign_in_attempt", {
-      p_account: "known@example.test",
-      p_address: "198.51.100.7",
-      p_window: WINDOW,
-      p_cleared: true,
-    });
-    await releaseSignInAttempt(reservation, { cleared: false });
-    expect(admin.rpc).toHaveBeenLastCalledWith("release_sign_in_attempt", {
-      p_account: "known@example.test",
-      p_address: "198.51.100.7",
-      p_window: WINDOW,
-      p_cleared: false,
-    });
+    for (const outcome of ["accepted", "refused", "provider_failed"] as const) {
+      await settleSignInAttempt(reservation, outcome);
+      expect(admin.rpc).toHaveBeenLastCalledWith("settle_sign_in_attempt", {
+        p_account: "known@example.test",
+        p_address: "198.51.100.7",
+        p_window: WINDOW,
+        p_outcome: outcome,
+      });
+    }
+    expect(admin.rpc).toHaveBeenCalledTimes(3);
   });
 
-  it("hands the window a reservation was taken in from the take to its release (N4 closing round, J3)", async () => {
+  it("hands the window a reservation was taken in from the take to its settlement (N4 closing round, J3)", async () => {
     const window = "2026-11-28T12:15:00+00:00";
     admin.rpc.mockImplementation(async (name: string) =>
-      name === "take_sign_in_attempt"
+      name === "reserve_sign_in_attempt"
         ? { data: window, error: null }
         : { data: null, error: null },
     );
@@ -124,12 +121,12 @@ describe("Core's sign-in limits adapter (AL-2671 N4 PR 1)", () => {
       address: "198.51.100.7",
       window,
     });
-    await releaseSignInAttempt(reservation!, { cleared: true });
-    expect(admin.rpc).toHaveBeenLastCalledWith("release_sign_in_attempt", {
+    await settleSignInAttempt(reservation!, "accepted");
+    expect(admin.rpc).toHaveBeenLastCalledWith("settle_sign_in_attempt", {
       p_account: "known@example.test",
       p_address: "198.51.100.7",
       p_window: window,
-      p_cleared: true,
+      p_outcome: "accepted",
     });
   });
 
@@ -147,9 +144,9 @@ describe("Core's sign-in limits adapter (AL-2671 N4 PR 1)", () => {
       takeSignInAttempt({ account: " ", address: "198.51.100.7" }),
     ).rejects.toBeInstanceOf(SignInLimitsUnavailableError);
     await expect(
-      releaseSignInAttempt(
+      settleSignInAttempt(
         { account: "known@example.test", address: "", window: WINDOW },
-        { cleared: true },
+        "refused",
       ),
     ).rejects.toBeInstanceOf(SignInLimitsUnavailableError);
 

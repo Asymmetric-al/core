@@ -147,6 +147,35 @@ export async function expectRefused(
   expect(response.headers.get("location"), label).toBeNull();
 }
 
+export async function expectNotFoundPageRewrite(
+  response: Response,
+  label: string,
+  origin: string,
+) {
+  expect(response.status, label).toBe(200);
+  expect(response.headers.get("x-middleware-rewrite"), label).toBe(
+    `${origin}/help/not-found`,
+  );
+  expect(response.headers.get("cache-control"), label).toBe("no-store");
+  expect(await response.text(), label).toBe("");
+  expect(response.headers.get("set-cookie"), label).toBeNull();
+  expect(response.headers.get("x-middleware-next"), label).toBeNull();
+  expect(response.headers.get("location"), label).toBeNull();
+  for (const name of [
+    "x-asym-release-id",
+    "x-asym-name-tenant",
+    "x-asym-tenant",
+    "x-asym-role-class",
+    "x-asym-front-origin",
+    "x-asym-front-stamp",
+  ]) {
+    expect(
+      response.headers.get(`x-middleware-request-${name}`),
+      `${label}: ${name}`,
+    ).toBeNull();
+  }
+}
+
 export function resetOnMode(state: AdmissionState) {
   resetFrontConfigLogForTests();
   const adminKey = freshKey();
@@ -168,11 +197,11 @@ export function resetOnMode(state: AdmissionState) {
 }
 
 export const REFUSED_PROBES: Array<[string, string, Init]> = [
-  ["a page", "/", {}],
-  ["an RSC request", "/", { headers: { rsc: "1" } }],
+  ["a page", "/privacy", {}],
+  ["an RSC request", "/privacy", { headers: { rsc: "1" } }],
   [
     "a prefetch",
-    "/about-us",
+    "/terms",
     { headers: { "next-router-prefetch": "1", purpose: "prefetch" } },
   ],
   ["an API GET", "/api/profile", {}],
