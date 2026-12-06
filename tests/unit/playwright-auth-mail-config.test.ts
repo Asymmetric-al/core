@@ -117,8 +117,8 @@ it("summarizes a timed-out mail case with its project and a local-stack rerun", 
 });
 
 describe("the auth email suite's dev servers", () => {
-  it.each(["admin", "missionary"])(
-    "binds %s, whose proxy rewrites the tenant address, by the loopback name resolved IPv4 first",
+  it.each(["admin", "donor", "missionary"])(
+    "binds %s, whose proxy rewrites to its own origin (the tenant address; the donor's not-found page), by the loopback name resolved IPv4 first (record D-19)",
     (app) => {
       const { command, url, env } = server(app);
       expect(command).toMatch(/--hostname localhost$/);
@@ -126,13 +126,6 @@ describe("the auth email suite's dev servers", () => {
       expect(new URL(url).hostname).toBe("127.0.0.1");
     },
   );
-
-  it("keeps the donor portal, which has no tenant address, on 127.0.0.1", () => {
-    const { command, url, env } = server("donor");
-    expect(command).toMatch(/--hostname 127\.0\.0\.1$/);
-    expect(env?.NODE_OPTIONS ?? "").not.toContain("--dns-result-order");
-    expect(new URL(url).hostname).toBe("127.0.0.1");
-  });
 });
 
 describe("AL-2675 WP2c part 2a, T7: the operator area journey", () => {

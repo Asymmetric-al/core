@@ -1,8 +1,11 @@
 import { createClient } from "@asym/database/supabase/server";
 
+import { refuseUnlessCoreName } from "./core-name-only";
 import { noStoreJson, providerUnavailable } from "./sign-in-answers";
 
-export async function POST() {
+export async function POST(request: Request) {
+  const refusal = refuseUnlessCoreName(request);
+  if (refusal) return refusal;
   try {
     const supabase = await createClient(null);
     const {

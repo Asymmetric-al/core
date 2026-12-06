@@ -37,7 +37,7 @@ vi.mock("@asym/database/supabase/server", () => ({
 }));
 vi.mock("../../../../packages/api/src/identity/sign-in-limits", () => ({
   takeSignInAttempt: h.take,
-  releaseSignInAttempt: async () => undefined,
+  settleSignInAttempt: async () => undefined,
 }));
 vi.mock("../../../../packages/api/src/identity/protected-links", () => ({
   takeLinkIssuanceLease: async () => "00000000-0000-4000-8000-000000000001",

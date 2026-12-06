@@ -8,14 +8,15 @@ PR #962 — and epic #520).
 
 ## What lives here
 
-| Module                | Owns                                                                                                             |
-| --------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| `context.ts`          | `PublicRequestContext` (operational tenant id + CMS tenant id + reserved `siteId`), fail-closed resolution shape |
-| `reader.ts`           | `PublishedContentReader` interface, page-type config registry, result unions, updates-limit clamp                |
-| `serialized.ts`       | The serialized public types (page, layout blocks, media, navigation, updates, tenant summary)                    |
-| `serializer.ts`       | The allowlist serializer — named public-safe fields only; unknown fields/blocks are excluded by default          |
-| `cache-tags.ts`       | The tenant/document cache-tag scheme + bounded `cacheLife` profile name; reserved site/locale dimensions         |
-| `checkout-handoff.ts` | Checkout-handoff types, reserved attribution fields, Phase 7 pass-through seams, wire parameter names            |
+| Module                | Owns                                                                                                                                                                                                         |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `context.ts`          | `PublicRequestContext` (operational tenant id + CMS tenant id + reserved `siteId`), fail-closed resolution shape                                                                                             |
+| `reader.ts`           | `PublishedContentReader` interface, page-type config registry, result unions, updates-limit clamp                                                                                                            |
+| `serialized.ts`       | The serialized public types (page, layout blocks, media, navigation, updates, tenant summary)                                                                                                                |
+| `serializer.ts`       | The allowlist serializer — named public-safe fields only; unknown fields/blocks are excluded by default                                                                                                      |
+| `cache-tags.ts`       | The tenant/document cache-tag scheme + bounded `cacheLife` profile name; reserved site/locale dimensions                                                                                                     |
+| `checkout-handoff.ts` | Checkout-handoff types, reserved attribution fields, Phase 7 pass-through seams, wire parameter names                                                                                                        |
+| `release.ts`          | `readPublicRelease`: a live release's page by host, path and release ID through `read_public_release`; `use cache`, kept for good because a release is never changed, nothing kept for no answer or an error |
 
 ## Boundary rules (enforced)
 

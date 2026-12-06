@@ -35,6 +35,9 @@ describe("anonymous host projection", () => {
     expect(manifest.record_types.site_releases.reach).toMatchObject(
       admissionColumn,
     );
+    expect(manifest.record_types.site_releases.body).toMatchObject(
+      admissionColumn,
+    );
     expect(manifest.record_types.currency_metadata.code).toEqual({
       type: "text",
       nullable: false,

@@ -6,10 +6,18 @@ import {
   signInAs,
   signsInThroughStub,
 } from "./tenant-address";
-import { PAYLOAD_DB_FAILURE_MARKERS } from "../lib/payload-db-failure";
+import { PAYLOAD_DB_FAILURE_NAMES } from "../lib/payload-db-failure";
 
 import type { FixturePerson } from "./tenant-address";
-import type { APIResponse, BrowserContext, Page } from "@playwright/test";
+import type {
+  APIResponse,
+  BrowserContext,
+  ConsoleMessage,
+  Frame,
+  Page,
+  Request,
+  Response,
+} from "@playwright/test";
 
 /**
  * Web Studio under its tenant cookie (plan 5.2; AL-2675, WP2b slice C).
@@ -26,6 +34,7 @@ export const NO_IDLE_CONNECTION = { connection: "close" };
 
 const STUB_CONTROL_LIMIT_MS = 15_000;
 const HYDRATION_LIMIT_MS = 90_000;
+const LOOK_AGAIN_MS = 1_000;
 const DATABASE_CONFIGURATION_CARD = "Web Studio can’t open right now";
 
 function stubAccessToken(userId: string, expiresAt: number) {
@@ -121,15 +130,186 @@ export async function writeHeaders(page: Page, origin: string) {
   };
 }
 
-/** Picks an organization on the Web Studio chooser. */
-export async function chooseOrganization(page: Page, tenantId: string) {
-  const name = organizationLabel(tenantId);
-  await page
-    .getByRole("button", {
-      // Named once, as every chooser option is (slice A, council A13).
-      name: new RegExp(`^Open ${escape(name)}$`),
-    })
-    .click();
+export interface OrganizationChoiceOptions {
+  whileChoosing?: () => Promise<void>;
+}
+
+const SESSION_READ = /\/web-studio\/api\/principal-links\/me$/;
+const WEB_STUDIO_PAGE =
+  /(?:^|\/)web-studio(?:$|\/(?!(?:organization|api)(?:\/|$)))/;
+const DATABASE_FAILURE_TEXT = new RegExp(
+  PAYLOAD_DB_FAILURE_NAMES.map(escape).join("|"),
+  "i",
+);
+
+function watchLanding(page: Page) {
+  const seen = {
+    document: false,
+    committed: false,
+    load: false,
+    sessionRead: false,
+    failure: false,
+  };
+  let origin = "";
+  let refusal: number | undefined;
+  const sessionReads = new Set<Request>();
+  let check = () => {};
+  const onRequest = (request: Request) => {
+    const url = new URL(request.url());
+    if (!seen.document) {
+      seen.document =
+        request.isNavigationRequest() &&
+        request.frame() === page.mainFrame() &&
+        WEB_STUDIO_PAGE.test(url.pathname);
+      origin = url.origin;
+      return;
+    }
+    if (
+      seen.committed &&
+      url.origin === origin &&
+      SESSION_READ.test(url.pathname) &&
+      request.frame() === page.mainFrame()
+    ) {
+      sessionReads.add(request);
+    }
+  };
+  const onNavigated = (frame: Frame) => {
+    if (
+      seen.document &&
+      frame === page.mainFrame() &&
+      WEB_STUDIO_PAGE.test(new URL(frame.url()).pathname)
+    ) {
+      seen.committed = true;
+    }
+  };
+  const onResponse = (response: Response) => {
+    if (!sessionReads.has(response.request())) return;
+    if (response.ok()) seen.sessionRead = true;
+    else refusal = response.status();
+    check();
+  };
+  const onLoad = () => {
+    if (!seen.document) return;
+    seen.load = true;
+    check();
+  };
+  const onFailure = (text: string) => {
+    if (!seen.document || !DATABASE_FAILURE_TEXT.test(text)) return;
+    seen.failure = true;
+    check();
+  };
+  const onConsole = (message: ConsoleMessage) => onFailure(message.text());
+  const onPageError = (error: Error) => onFailure(String(error));
+  page.on("request", onRequest);
+  page.on("framenavigated", onNavigated);
+  page.on("response", onResponse);
+  page.on("load", onLoad);
+  page.on("console", onConsole);
+  page.on("pageerror", onPageError);
+
+  const missing = () =>
+    [
+      seen.document
+        ? "its document was requested"
+        : "no Web Studio page was requested",
+      ...(seen.load ? [] : ["no load"]),
+      ...(seen.sessionRead
+        ? []
+        : [
+            refusal === undefined
+              ? "no session read"
+              : `its session read answered ${refusal}`,
+          ]),
+    ].join(", ");
+
+  const reach = (done: () => boolean, within?: number) =>
+    new Promise<void>((resolve) => {
+      const pause =
+        within === undefined ? undefined : setTimeout(resolve, within);
+      check = () => {
+        if (!done()) return;
+        clearTimeout(pause);
+        resolve();
+      };
+      check();
+    });
+
+  return {
+    landed: async () => {
+      let late = false;
+      const limit = setTimeout(() => {
+        late = true;
+        check();
+      }, HYDRATION_LIMIT_MS);
+      try {
+        await reach(() => seen.load || late);
+        const failureCard = page
+          .getByRole("heading", { name: DATABASE_CONFIGURATION_CARD })
+          .or(page.getByText(DATABASE_FAILURE_TEXT))
+          .first();
+        const started = () => seen.sessionRead || seen.failure;
+        while (seen.load && !late && !started()) {
+          if (await failureCard.isVisible()) return;
+          await reach(() => started() || late, LOOK_AGAIN_MS);
+        }
+        if (!seen.load || !started()) {
+          throw new Error(
+            `After the organization choice the page did not load again and start within ${HYDRATION_LIMIT_MS} ms: ${missing()}.`,
+          );
+        }
+      } finally {
+        clearTimeout(limit);
+      }
+    },
+    stop: () => {
+      page.off("request", onRequest);
+      page.off("framenavigated", onNavigated);
+      page.off("response", onResponse);
+      page.off("load", onLoad);
+      page.off("console", onConsole);
+      page.off("pageerror", onPageError);
+    },
+  };
+}
+
+/**
+ * Picks an organization on the Web Studio chooser and returns once the page
+ * it lands on has loaded again and started: its own document answered its
+ * session read, or showed or reported the Payload database failure. With
+ * `CORE_SERVE_UNDER_PATHS` off the app pushes that page, then loads the
+ * document again, and a navigation sent while that load commits can be
+ * lost. `whileChoosing` holds what a case does between the click and that
+ * load. It leaves nothing of its own waiting on the page when it returns:
+ * every pending Playwright action or retrying locator wait checks the case's
+ * locator handlers, and two checks at once can run a handler twice.
+ */
+export async function chooseNamedOrganization(
+  page: Page,
+  name: string,
+  { whileChoosing }: OrganizationChoiceOptions = {},
+) {
+  const landing = watchLanding(page);
+  try {
+    await page
+      .getByRole("button", {
+        // Named once, as every chooser option is (slice A, council A13).
+        name: new RegExp(`^Open ${escape(name)}$`),
+      })
+      .click();
+    await whileChoosing?.();
+    await landing.landed();
+  } finally {
+    landing.stop();
+  }
+  await page.waitForFunction(() => document.readyState === "complete");
+}
+
+export async function chooseOrganization(
+  page: Page,
+  tenantId: string,
+  options: OrganizationChoiceOptions = {},
+) {
+  await chooseNamedOrganization(page, organizationLabel(tenantId), options);
 }
 
 function escape(value: string) {
@@ -146,38 +326,8 @@ export async function switchOrganization(
   await page.goto(
     `${baseURL}/web-studio/organization?next=${encodeURIComponent(next)}`,
   );
-  const hydrated = page.waitForResponse(
-    (response) => {
-      if (
-        new URL(response.url()).pathname !==
-        "/web-studio/api/principal-links/me"
-      ) {
-        return false;
-      }
-      const from = response.request().headers()["referer"];
-      return Boolean(from) && new URL(from!).pathname === next;
-    },
-    { timeout: HYDRATION_LIMIT_MS },
-  );
-  const unreachable = page
-    .getByRole("heading", { name: DATABASE_CONFIGURATION_CARD })
-    .or(
-      page.getByText(
-        new RegExp(PAYLOAD_DB_FAILURE_MARKERS.map(escape).join("|"), "i"),
-      ),
-    )
-    .first()
-    .waitFor({ timeout: HYDRATION_LIMIT_MS });
-  try {
-    await chooseOrganization(page, tenantId);
-    await page.waitForURL((url) => url.pathname === next);
-    await Promise.race([hydrated, unreachable]);
-    await page.waitForLoadState("load");
-    await page.waitForFunction(() => document.readyState === "complete");
-  } finally {
-    hydrated.catch(() => {});
-    unreachable.catch(() => {});
-  }
+  await chooseOrganization(page, tenantId);
+  await page.waitForURL((url) => url.pathname === next);
 }
 
 const EMPTY_RICH_TEXT = {

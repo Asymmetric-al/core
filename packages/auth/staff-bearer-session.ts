@@ -6,7 +6,7 @@ import { readStaffSession, type StaffSessionState } from "./staff-session";
 export async function readBearerStaffSession(
   token: string,
   tenantId: string | null,
-  touch = true,
+  touch = false,
 ): Promise<StaffSessionState> {
   const { url, key } = getSupabasePublicConfig();
   if (!url || !key) return { state: "unavailable" };

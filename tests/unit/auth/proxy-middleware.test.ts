@@ -43,6 +43,8 @@ function createMockRequest(
 
   return {
     headers,
+    url: nextUrl.href,
+    method: "GET",
     nextUrl,
     cookies: {
       getAll: () => [],
