@@ -13,13 +13,20 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { actionAnswer } from "./contribution-action-answer-fixture";
 import { fullContributionDetail } from "./contribution-detail-fixture";
-import { ADMIN_CONTRIBUTION_DETAIL_QUERY_KEY } from "../../../../../apps/admin/app/(app)/contributions/contribution-detail-query";
+import {
+  ADMIN_CONTRIBUTION_DETAIL_QUERY_KEY,
+  contributionDetailQueryKey,
+} from "../../../../../apps/admin/app/(app)/contributions/contribution-detail-query";
 import { ContributionOperationShell } from "../../../../../apps/admin/app/(app)/contributions/operation-shell";
+import { UnknownOutcomeError } from "../../../../../apps/admin/features/mission-control/route-answer";
 import {
   NOT_CONFIRMED,
   READ_FAILED_TOO,
 } from "../../../../../apps/admin/features/mission-control/unconfirmed-write-alert";
-import { forgetUnconfirmedWrites } from "../../../../../apps/admin/features/mission-control/use-reread-after-unknown";
+import {
+  forgetUnconfirmedWrites,
+  useRereadAfterUnknown,
+} from "../../../../../apps/admin/features/mission-control/use-reread-after-unknown";
 
 vi.mock("@asym/database/hooks", () => ({
   ADMIN_CRM_RECORD_DETAIL_QUERY_KEY: ["admin", "crm", "records", "detail"],
@@ -290,6 +297,51 @@ describe("A refund reads its route's answer (rule A, money)", () => {
       expect(figure("Refunded so far")).not.toBe(NOT_CONFIRMED),
     );
     expect(figure("Remaining refundable")).not.toBe(NOT_CONFIRMED);
+  }, 15_000);
+
+  it("a refund stays available while another act on the gift is unconfirmed, and the shell speaks only of its own (note 4)", async () => {
+    stubRoutes(async () => Response.json(actionAnswer()));
+    function HeldElsewhere() {
+      const reread = useRereadAfterUnknown(
+        contributionDetailQueryKey(DONATION_ID),
+        { refetch: () => new Promise<never>(() => {}) },
+      );
+      return (
+        <button
+          type="button"
+          onClick={() =>
+            reread.afterWriteError(
+              new UnknownOutcomeError(UNKNOWN),
+              "resend_receipt",
+            )
+          }
+        >
+          Hold the receipt
+        </button>
+      );
+    }
+    const view = render(
+      <>
+        {shell(true)}
+        <QueryProvider>
+          <HeldElsewhere />
+        </QueryProvider>
+      </>,
+    );
+    await view.findByText("Refunded so far");
+    fireEvent.click(view.getByText("Hold the receipt"));
+    fireEvent.change(view.getByLabelText("Reason"), {
+      target: { value: "Donor requested a refund" },
+    });
+    fireEvent.click(view.getByRole("checkbox"));
+
+    await waitFor(() =>
+      expect(view.getByRole("button", { name: "Refund gift" })).toHaveProperty(
+        "disabled",
+        false,
+      ),
+    );
+    expect(view.queryByText("Receipt may have been sent")).toBeNull();
   }, 15_000);
 
   it("when a background read of the gift fails, its cached figures are not called current and nothing is submitted on them until a fresh read (note 3)", async () => {

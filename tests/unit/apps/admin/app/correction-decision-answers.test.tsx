@@ -78,8 +78,10 @@ function reads() {
 
 function GiftPanel({
   refetch,
+  requests,
 }: {
   refetch: () => Promise<{ isSuccess: boolean }>;
+  requests: ContributionCorrectionRequestView[];
 }) {
   const writeHold = useRereadAfterUnknown(
     ["admin", "contribution-detail", "gift-1"],
@@ -87,16 +89,19 @@ function GiftPanel({
   );
   return (
     <CorrectionApprovalPanel
-      correctionRequests={[request]}
+      correctionRequests={requests}
       writeHold={writeHold}
     />
   );
 }
 
-function panel(refetch: () => Promise<{ isSuccess: boolean }>) {
+function panel(
+  refetch: () => Promise<{ isSuccess: boolean }>,
+  requests = [request],
+) {
   return (
     <QueryProvider>
-      <GiftPanel refetch={refetch} />
+      <GiftPanel refetch={refetch} requests={requests} />
     </QueryProvider>
   );
 }
@@ -226,6 +231,41 @@ describe("A correction decision reads its route's answer (rule A)", () => {
     await read.answerLatest(true);
     expect(buttons(after).approve).toHaveProperty("disabled", false);
     expect(buttons(after).reject).toHaveProperty("disabled", false);
+  });
+
+  it("holds only the request whose decision is unconfirmed: another pending request on the gift can still be decided (note 4)", async () => {
+    answerDecision(async () => {
+      throw new TypeError("Failed to fetch");
+    });
+    const other: ContributionCorrectionRequestView = {
+      ...request,
+      id: "req-2",
+      actionType: "fund_correction",
+      proposedChange: [{ label: "Fund", from: "General", to: "Missions" }],
+    };
+    const view = render(panel(reads().refetch, [request, other]));
+
+    fireEvent.click(buttons(view).approve);
+
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        "Correction may have been approved",
+        { description: UNKNOWN },
+      ),
+    );
+    const otherCard = within(view.getByTestId("correction-request-req-2"));
+    await waitFor(() =>
+      expect(otherCard.getByRole("button", { name: "Approve" })).toHaveProperty(
+        "disabled",
+        false,
+      ),
+    );
+    expect(otherCard.getByRole("button", { name: "Reject" })).toHaveProperty(
+      "disabled",
+      false,
+    );
+    expect(buttons(view).approve).toHaveProperty("disabled", true);
+    expect(buttons(view).reject).toHaveProperty("disabled", true);
   });
 
   it("says a rejection whose answer cannot be read may have been made", async () => {

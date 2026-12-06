@@ -307,7 +307,7 @@ describe("The contribution overlay's writes read their route's answer (rule A)",
 
   it("while the approval of a pending amount correction is unknown, the amount says Not confirmed instead of the old amount (red: the old amount shown as current)", async () => {
     const view = renderWithHoldElsewhere(
-      "correction-approve",
+      "correction-approve:request-amount",
       (contribution) => ({
         ...contribution,
         correctionRequests: [
@@ -339,6 +339,92 @@ describe("The contribution overlay's writes read their route's answer (rule A)",
     );
     expect(amountBlock().getAllByText(NOT_CONFIRMED)).toHaveLength(2);
     expect(view.getByText("Correction may have been approved")).toBeTruthy();
+  });
+
+  it("while a receipt send is unconfirmed, only the receipt waits: approving the gift stays available (note 4)", async () => {
+    stubRoutes(async () => {
+      throw new TypeError("Failed to fetch");
+    });
+    const view = renderOverlay();
+    fireEvent.click(await view.findByRole("button", { name: /send receipt/i }));
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith("Receipt may have been sent", {
+        description: UNKNOWN,
+      }),
+    );
+
+    await waitFor(() =>
+      expect(
+        view.getByRole("button", { name: /approve and post/i }),
+      ).toHaveProperty("disabled", false),
+    );
+    expect(view.getByRole("button", { name: /send receipt/i })).toHaveProperty(
+      "disabled",
+      true,
+    );
+  });
+
+  it("an unconfirmed approval of one correction request holds that request only, and masks the amount only when that request is the amount correction (note 4)", async () => {
+    const reread = gate();
+    let detailReads = 0;
+    const pending = (id: string, actionType: string, label: string) => ({
+      id,
+      actionType,
+      status: "pending",
+      reason: "Typed wrong",
+      requestedByProfileId: "profile-requester",
+      requestedByName: "Staff Requester",
+      createdAt: "2026-12-01T07:30:00.000Z",
+      proposedChange: [{ label, from: "Before", to: "After" }],
+      viewerCanDecide: true,
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        if (String(input).includes("/decision")) {
+          throw new TypeError("Failed to fetch");
+        }
+        detailReads += 1;
+        if (detailReads > 1) await reread.opened;
+        const answer = detailAnswer();
+        return Response.json({
+          ...answer,
+          contribution: {
+            ...answer.contribution,
+            correctionRequests: [
+              pending("request-amount", "amount_correction", "Gift amount"),
+              pending("request-fund", "fund_correction", "Fund"),
+            ],
+          },
+        });
+      }),
+    );
+    const view = renderOverlay();
+    const amountBlock = () =>
+      within(view.getByText("Amount").parentElement!.parentElement!);
+    const card = (id: string) =>
+      within(view.getByTestId(`correction-request-${id}`));
+    await view.findByTestId("correction-request-request-fund");
+
+    fireEvent.click(
+      card("request-fund").getByRole("button", { name: "Approve" }),
+    );
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        "Correction may have been approved",
+        { description: UNKNOWN },
+      ),
+    );
+
+    await waitFor(() =>
+      expect(
+        card("request-amount").getByRole("button", { name: "Approve" }),
+      ).toHaveProperty("disabled", false),
+    );
+    expect(
+      card("request-fund").getByRole("button", { name: "Approve" }),
+    ).toHaveProperty("disabled", true);
+    expect(amountBlock().getByText("$250.00")).toBeTruthy();
   });
 
   it("says an approval whose answer cannot be read may have been made", async () => {
