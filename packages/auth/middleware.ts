@@ -63,6 +63,8 @@ import {
   isActivitySignal,
   isCoreSessionHost,
   isStaffExpiryRedirect,
+  providerDidNotAnswer,
+  sessionUnavailable,
   staffSessionRefusal,
 } from "./staff-session";
 import {
@@ -589,8 +591,11 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
 
     const {
       data: { user },
+      error: userError,
     } = await supabase.auth.getUser();
     await session.settle();
+    if (!user && carriesSession && providerDidNotAnswer(userError))
+      return sessionUnavailable();
     if (user && carriesSession) {
       const limited: { deadlines?: string } = {};
       const refusal = await staffSessionRefusal(request, supabase, {

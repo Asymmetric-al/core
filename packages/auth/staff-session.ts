@@ -10,6 +10,10 @@ import {
   sessionCookieClears,
   type SessionCookiePolicy,
 } from "@asym/database/session-cookie";
+import {
+  isAuthApiError,
+  isAuthSessionMissingError,
+} from "@supabase/supabase-js";
 import { NextResponse, type NextRequest } from "next/server";
 
 import { isCoreName } from "./core-names";
@@ -112,6 +116,18 @@ function loginLocation(request: NextRequest): URL {
   return new URL("https://admin.asymmetric.al/login");
 }
 
+export function providerDidNotAnswer(error: unknown): boolean {
+  if (!error || isAuthSessionMissingError(error)) return false;
+  return !isAuthApiError(error) || error.status === 429 || error.status >= 500;
+}
+
+export function sessionUnavailable(): NextResponse {
+  return NextResponse.json(
+    { code: "SESSION_UNAVAILABLE" },
+    { status: 503, headers: SESSION_CACHE_HEADERS },
+  );
+}
+
 export async function staffSessionRefusal(
   request: NextRequest,
   client: Rpc,
@@ -127,11 +143,7 @@ export async function staffSessionRefusal(
   if (decision.state === "active") options.onActive?.(decision);
   if (decision.state === "active" || decision.state === "unrestricted")
     return null;
-  if (decision.state === "unavailable")
-    return NextResponse.json(
-      { code: "SESSION_UNAVAILABLE" },
-      { status: 503, headers: SESSION_CACHE_HEADERS },
-    );
+  if (decision.state === "unavailable") return sessionUnavailable();
   const response = options.api
     ? NextResponse.json(
         { code: "SESSION_EXPIRED", error: "Sign in again." },
