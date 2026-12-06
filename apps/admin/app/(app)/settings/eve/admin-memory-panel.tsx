@@ -8,7 +8,7 @@ import {
   type EveAdminMemoryWrite,
   type EveAdminMemoryAnswer,
 } from "@asym/api/eve/admin-memory/answer";
-import { backgroundApiFetch, ownApiFetch } from "@asym/database/own-api";
+import { ownApiFetch } from "@asym/database/own-api";
 import {
   useLocaleFormat,
   type DateInput,
@@ -138,7 +138,7 @@ const MEMORY_PATH = "/api/admin/eve/admin-memory";
 function loadMemory(): Promise<ResponseBody> {
   return readRoute(
     () =>
-      backgroundApiFetch(MEMORY_PATH, {
+      ownApiFetch(MEMORY_PATH, {
         credentials: "same-origin",
         headers: { accept: "application/json" },
       }),

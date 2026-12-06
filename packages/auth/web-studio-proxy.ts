@@ -1,3 +1,4 @@
+import { STAFF_DEADLINES_HEADER } from "@asym/database/session-activity";
 import {
   sessionCookieClient,
   sessionCookiePolicyForRequest,
@@ -39,6 +40,7 @@ export async function refreshWebStudioApiSession(
   requestHeaders.delete(TENANT_REWRITE_HEADER);
   requestHeaders.delete(NAME_TENANT_HEADER);
   requestHeaders.delete(NAME_GENERATION_HEADER);
+  requestHeaders.delete(STAFF_DEADLINES_HEADER);
   setVerifiedNameHeaders(requestHeaders, name);
 
   let response = NextResponse.next({ request: { headers: requestHeaders } });

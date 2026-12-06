@@ -243,7 +243,6 @@ async function claim(world: MailWorld, args: Row): Promise<Answer> {
   if (!claimable) return unclaimed();
   const repeat = row.status === "submitting";
   const refunded =
-    args.p_take_up === true &&
     row.purpose === "receipt" &&
     Boolean(row.staged_gift_id) &&
     world.gift(row.tenant_id, row.staged_gift_id)?.status === "refunded";
@@ -306,6 +305,7 @@ async function claim(world: MailWorld, args: Row): Promise<Answer> {
       claimed: true,
       status: row.status,
       repeat,
+      address_format: (row.metadata as Row | undefined)?.address_format ?? null,
       submission_key: row.idempotency_key,
       claimed_at: row.claimed_at,
     },

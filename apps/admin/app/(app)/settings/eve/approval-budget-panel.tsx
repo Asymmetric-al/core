@@ -5,7 +5,7 @@ import {
   eveApprovalBudgetAnswerSchema,
   eveApprovalBudgetReceiptSchema,
 } from "@asym/api/eve/approval-budget/answer";
-import { backgroundApiFetch, ownApiFetch } from "@asym/database/own-api";
+import { ownApiFetch } from "@asym/database/own-api";
 import {
   useLocaleFormat,
   type DateInput,
@@ -139,7 +139,7 @@ const POLICY_PATH = "/api/admin/eve/approval-budget";
 function loadPolicy(): Promise<ResponseBody> {
   return readRoute(
     () =>
-      backgroundApiFetch(POLICY_PATH, {
+      ownApiFetch(POLICY_PATH, {
         credentials: "same-origin",
         headers: { accept: "application/json" },
       }),

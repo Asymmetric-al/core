@@ -1,18 +1,14 @@
 "use client";
 
-import { resolveConfiguredDonorOrigin } from "../../../adapters/resolve-donor-origin";
-
 import type { DocumentReleaseHead } from "./use-document-release-head";
 import type { WebStudioCollectionConfig } from "../../config";
 
-export function usePublishedPageURL(
-  studioConfig: WebStudioCollectionConfig,
-  head: DocumentReleaseHead | null | undefined,
+export function publishedPageURL(
+  head: Pick<DocumentReleaseHead, "status" | "path"> | null | undefined,
+  siteHost: string | null | undefined,
 ): string | null {
-  const origin = resolveConfiguredDonorOrigin();
   if (
-    !origin ||
-    studioConfig.slug !== "pages" ||
+    !siteHost ||
     !head ||
     head.status !== "live" ||
     !head.path ||
@@ -20,5 +16,15 @@ export function usePublishedPageURL(
   ) {
     return null;
   }
-  return `${origin}${head.path}`;
+  return `https://${siteHost}${head.path}`;
+}
+
+export function usePublishedPageURL(
+  studioConfig: WebStudioCollectionConfig,
+  head: DocumentReleaseHead | null | undefined,
+  siteHost: string | null | undefined,
+): string | null {
+  return studioConfig.slug === "pages"
+    ? publishedPageURL(head, siteHost)
+    : null;
 }

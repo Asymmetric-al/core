@@ -1,7 +1,7 @@
 "use client";
 
 import { eveNotificationsAnswerSchema } from "@asym/api/eve/notifications/answer";
-import { backgroundApiFetch, ownApiFetch } from "@asym/database/own-api";
+import { ownApiFetch } from "@asym/database/own-api";
 import { Alert, AlertDescription } from "@asym/ui/components/shadcn/alert";
 import { Badge } from "@asym/ui/components/shadcn/badge";
 import { Button } from "@asym/ui/components/shadcn/button";
@@ -40,7 +40,7 @@ const NOTIFICATIONS_PATH = "/api/admin/eve/notifications";
 function loadNotifications(): Promise<NotificationResponse> {
   return readRoute(
     () =>
-      backgroundApiFetch(NOTIFICATIONS_PATH, {
+      ownApiFetch(NOTIFICATIONS_PATH, {
         credentials: "same-origin",
         headers: { accept: "application/json" },
       }),
