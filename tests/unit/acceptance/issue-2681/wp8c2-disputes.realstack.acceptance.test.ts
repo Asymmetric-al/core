@@ -158,6 +158,38 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
   it("settles signed refunds and disputes after an ended account's comparison expires and refuses a new refund", () =>
     inTx(db, async () => {
       const f = await gift();
+      await db.query(
+        "insert into private.staff_refund_activation(tenant_id) values($1)",
+        [f.A.tenant],
+      );
+      const id = (
+        await db.query(
+          "select id from public.posted_gifts where donation_id=$1",
+          [f.donation],
+        )
+      ).rows[0].id;
+      expect(
+        (
+          await asCaller(
+            db,
+            f.admin,
+            "select public.set_contribution_approval_policy($1,'{}','{}',$2,true)",
+            ["one_approver", "Finance policy"],
+          )
+        ).ok,
+      ).toBe(true);
+      const requestRefund = () =>
+        asCaller(
+          db,
+          f.admin,
+          "select public.request_gift_refund($1,1,null,$2,'Finance review',true) r",
+          [id, randomUUID()],
+        );
+      await db.query("SAVEPOINT readable_account");
+      expect((await requestRefund()).rows[0]?.r).toMatchObject({
+        status: "queued",
+      });
+      await db.query("ROLLBACK TO SAVEPOINT readable_account");
       expect(
         (
           await db.query(
@@ -199,32 +231,11 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
           )
         ).rows,
       ).toEqual([{ status: "lost", loss_posted: true }]);
-      await db.query(
-        "insert into private.staff_refund_activation(tenant_id) values($1)",
-        [f.A.tenant],
-      );
-      const id = (
-        await db.query(
-          "select id from public.posted_gifts where donation_id=$1",
-          [f.donation],
-        )
-      ).rows[0].id;
-      await asCaller(
-        db,
-        f.admin,
-        "select public.set_contribution_approval_policy($1,'{}','{}',$2,true)",
-        ["one_approver", "Finance policy"],
-      );
-      expect(
-        (
-          await asCaller(
-            db,
-            f.admin,
-            "select public.request_gift_refund($1,1,null,$2,'Finance review',true)",
-            [id, randomUUID()],
-          )
-        ).ok,
-      ).toBe(false);
+      expect(await requestRefund()).toMatchObject({
+        ok: false,
+        code: "55000",
+        message: "Refund unavailable",
+      });
       expect(
         (
           await db.query(

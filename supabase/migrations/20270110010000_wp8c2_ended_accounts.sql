@@ -1,6 +1,6 @@
 -- Compare ended test-mode bindings. Deploy the migration before the worker.
 -- Creating the private cursor and policy takes ACCESS EXCLUSIVE on those new
--- relations. Its composite FK takes SHARE ROW EXCLUSIVE on payment_account_bindings.
+-- relations. The FKs take SHARE ROW EXCLUSIVE on tenants and payment_account_bindings.
 -- Function DDL locks catalog objects. No existing payment or event is rewritten.
 -- Runtime takes FOR UPDATE on the account before the binding's FOR SHARE and cursor's FOR UPDATE.
 -- The account lock also serializes insertion of a new binding through its nondeferrable FK.
@@ -15,7 +15,7 @@ CREATE TABLE IF NOT EXISTS private.ended_payment_policy (
 INSERT INTO private.ended_payment_policy(singleton,tail_days) VALUES (true,30) ON CONFLICT DO NOTHING;
 
 CREATE TABLE IF NOT EXISTS private.ended_payment_cursors (
-  tenant_id uuid NOT NULL,
+  tenant_id uuid NOT NULL REFERENCES public.tenants(id) ON DELETE RESTRICT,
   binding_id uuid PRIMARY KEY,
   checked_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   cursor text,
@@ -618,14 +618,15 @@ DECLARE
  read_period interval;
  target record;
  payment jsonb;
- task_count integer:=0;
+ task_count integer;
  page_size integer;
  next_cursor text;
  now_at timestamptz;
  was_lost boolean;
 BEGIN
  PERFORM tenant_guard.enter(p_tenant_id);
- IF current_setting('transaction_isolation')<>'read committed' THEN
+ task_count:=0;
+ IF pg_catalog.current_setting('transaction_isolation')<>'read committed' THEN
    RAISE EXCEPTION 'read_committed_required' USING ERRCODE='25001';
  END IF;
  SELECT a.* INTO account_row FROM public.payment_provider_accounts a
@@ -712,7 +713,7 @@ BEGIN
      (page_size=0 AND p_reply->'missing' IS DISTINCT FROM 'true'::jsonb))) THEN
    RAISE EXCEPTION 'comparison_page_malformed' USING ERRCODE='22023';
  END IF;
- FOR payment IN SELECT value FROM jsonb_array_elements(p_reply->'payments') LOOP
+ FOR payment IN SELECT value FROM pg_catalog.jsonb_array_elements(p_reply->'payments') LOOP
    IF state.target_intent IS NOT NULL AND payment->>'id' IS DISTINCT FROM state.target_intent THEN
      RAISE EXCEPTION 'comparison_target_changed' USING ERRCODE='22023';
    END IF;
