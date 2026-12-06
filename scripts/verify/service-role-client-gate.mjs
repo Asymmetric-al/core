@@ -987,14 +987,20 @@ if (
   });
   if (!failure && base === null)
     console.log(
-      "service-role client gate: no base, so ceiling growth was not checked and ceiling room was not checked",
+      "service-role client gate: no base, so ceiling growth was not checked; ceiling room was checked on every row",
     );
   const failures = [
     ...result.failures,
     ...(failure
       ? [failure]
       : base === null
-        ? []
+        ? ceilingRoom({
+            baseRows: [],
+            headRows: parseCeilingRows(CEILING_ROWS).rows,
+            baseAllowlist: null,
+            headAllowlist: result.allowlist,
+            sites: result.found.sites,
+          })
         : ceilingFailuresSince(repoRoot, base, result)),
   ];
   if (failures.length) {
