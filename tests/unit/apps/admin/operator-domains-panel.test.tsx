@@ -11,6 +11,11 @@ vi.mock("@asym/database/own-api", () => ({
 }));
 
 import { OperatorDomainsPanel } from "../../../../apps/admin/app/(operator)/operator/operator-domains-panel";
+import {
+  NOT_CONFIRMED,
+  READ_FAILED_TOO,
+} from "../../../../apps/admin/features/mission-control/unconfirmed-write-alert";
+import { forgetUnconfirmedWrites } from "../../../../apps/admin/features/mission-control/use-reread-after-unknown";
 
 const TENANT_A = "00000000-0000-4000-8000-0000000000a1";
 const SITE_A = "00000000-0000-4000-8000-00000000c0c1";
@@ -31,6 +36,7 @@ describe("N5 PR 1 operator domain onboarding panel", () => {
 
   afterEach(() => {
     cleanup();
+    forgetUnconfirmedWrites();
   });
 
   it("loads an organization on demand and invokes /api/operator/domains endpoints without unsolicited mount fetches", async () => {
@@ -73,13 +79,28 @@ describe("N5 PR 1 operator domain onboarding panel", () => {
               reviewUrl: null,
             },
           ],
+          omitted_rows: { domains: 0, attempts: 0 },
         });
       }
       if (init?.method === "POST" && url === "/api/operator/domains/attach") {
         return jsonResponse({
           domain: {
             host: "first.hope-missions.org",
+            tenant_id: TENANT_A,
+            generation: 51,
+            surfaces: ["website"],
+            site_id: SITE_A,
+            expected_project: "donor",
+            control_proved_at: "2026-12-01T00:00:00Z",
             attached_at: "2026-12-01T00:01:00Z",
+            attached_by: null,
+            routing_proved_at: null,
+            https_proved_at: null,
+            sign_in_ready_at: null,
+            activation_proved_at: null,
+            activation_proved_by: null,
+            state: "claimed",
+            claim_attempt_id: ATTEMPT_A,
           },
         });
       }
@@ -133,6 +154,7 @@ describe("N5 PR 1 operator domain onboarding panel", () => {
           ],
           attempts: [],
           domains: [],
+          omitted_rows: { domains: 0, attempts: 0 },
         });
       }
       return jsonResponse({ ok: true });
@@ -212,6 +234,7 @@ describe("N5 PR 1 operator domain onboarding panel", () => {
           ],
           attempts: [],
           domains: [],
+          omitted_rows: { domains: 0, attempts: 0 },
         });
       }
       if (
@@ -276,11 +299,14 @@ describe("N5 PR 1 operator domain onboarding panel", () => {
               reviewUrl: null,
             },
           ],
+          omitted_rows: { domains: 0, attempts: 0 },
         });
       }
       if (init?.method === "POST" && url === "/api/operator/domains/check") {
         return jsonResponse({
           ok: false,
+          status: 200,
+          missingProof: "https",
           code: "HTTPS_PROOF_MISSING",
           message:
             "HTTPS certificate and front routing probe did not verify yet.",
@@ -358,6 +384,7 @@ describe("N5 PR 1 operator domain onboarding panel", () => {
               reviewUrl: null,
             },
           ],
+          omitted_rows: { domains: 0, attempts: 0 },
         });
       }
       return jsonResponse({ ok: true });
@@ -397,6 +424,7 @@ describe("N5 PR 1 operator domain onboarding panel", () => {
           ],
           attempts: [],
           domains: [],
+          omitted_rows: { domains: 0, attempts: 0 },
         });
       }
       if (
@@ -410,6 +438,7 @@ describe("N5 PR 1 operator domain onboarding panel", () => {
           sites: [],
           attempts: [],
           domains: [],
+          omitted_rows: { domains: 0, attempts: 0 },
         });
       }
       return jsonResponse({ ok: true });
@@ -507,5 +536,377 @@ describe("N5 PR 1 operator domain onboarding panel", () => {
     expect(
       view.queryByRole("button", { name: /designate first home/i }),
     ).toBeNull();
+  });
+});
+
+describe("the operator domains panel reads its routes' answers through their schemas, and an unknown outcome holds only its act until a read (AL-2674)", () => {
+  const HOST = "first.hope-missions.org";
+  const OTHER_HOST = "give.hope-missions.org";
+  const UNREAD =
+    "The organization’s domains couldn’t be read. Select Load domains to try again.";
+  const START_UNKNOWN = "The first challenge may have been started";
+  const ATTACH_UNKNOWN = "The attachment may have been recorded";
+  const CHECK_UNKNOWN = "The check may have been recorded";
+  const ATTACHED = {
+    attached_at: "2026-12-01T00:01:00Z",
+    pointing: { visible: true, records: [] },
+  };
+
+  type Reply = { status?: number; body: unknown } | "offline";
+
+  function domainView(overrides: Record<string, unknown> = {}) {
+    return {
+      host: HOST,
+      generation: 51,
+      site_id: SITE_A,
+      surfaces: ["website"],
+      expected_project: "donor",
+      state: "claimed",
+      is_home: false,
+      control_proved_at: "2026-12-01T00:00:00Z",
+      attached_at: null,
+      attached_by: null,
+      routing_proved_at: null,
+      https_proved_at: null,
+      sign_in_ready_at: null,
+      refusals_check: null,
+      activation_proved_at: null,
+      claim_attempt_id: ATTEMPT_A,
+      pointing: { visible: false, records: [] },
+      reviewUrl: null,
+      ...overrides,
+    };
+  }
+
+  function attemptRecord() {
+    return {
+      id: ATTEMPT_A,
+      environment: "production",
+      host: HOST,
+      site_id: SITE_A,
+      surfaces: ["website"],
+      expected_project: "donor",
+      challenge_record_name: `_asym-verify.${HOST}`,
+      challenge_token: `asym-verify=${"a".repeat(64)}`,
+      attempt_status: "pending",
+      last_checked_at: null,
+      expires_at: "2099-01-01T00:00:00Z",
+      created_at: "2026-12-01T00:00:00Z",
+    };
+  }
+
+  function domainsRead(domains: unknown[], attempts: unknown[] = []): Reply {
+    return {
+      body: {
+        onboarding_enabled: true,
+        tenant_status: "active",
+        home_primary_domain: null,
+        sites: [
+          {
+            id: SITE_A,
+            name: "Default Site",
+            is_default: true,
+            status: "active",
+            primary_domain: null,
+          },
+        ],
+        domains,
+        attempts,
+        omitted_rows: { domains: 0, attempts: 0 },
+      },
+    };
+  }
+
+  function serve(reads: Reply[], writes: Record<string, Reply> = {}) {
+    let read = 0;
+    h.fetch.mockImplementation(async (url: string, init?: RequestInit) => {
+      const reply =
+        (init?.method ?? "GET") === "GET"
+          ? reads[Math.min(read++, reads.length - 1)]
+          : writes[url];
+      if (!reply || reply === "offline") throw new TypeError("Failed to fetch");
+      return jsonResponse(reply.body, reply.status ?? 200);
+    });
+  }
+
+  function readsSent() {
+    return h.fetch.mock.calls.filter(
+      ([, init]) =>
+        ((init as RequestInit | undefined)?.method ?? "GET") === "GET",
+    ).length;
+  }
+
+  function loadOrganization(view: ReturnType<typeof render>) {
+    fireEvent.change(view.getByLabelText(/organization id/i), {
+      target: { value: TENANT_A },
+    });
+    fireEvent.click(view.getByRole("button", { name: /load domains/i }));
+  }
+
+  function recordAttachment(view: ReturnType<typeof render>) {
+    fireEvent.change(view.getByLabelText(/attachment reason/i), {
+      target: { value: "Attached in the donor project" },
+    });
+    fireEvent.click(
+      view.getByRole("button", { name: /record manual attachment/i }),
+    );
+  }
+
+  function startFirstChallenge(view: ReturnType<typeof render>) {
+    fireEvent.change(view.getByLabelText(/first host/i), {
+      target: { value: HOST },
+    });
+    fireEvent.change(view.getByLabelText(/^reason$/i), {
+      target: { value: "First website name" },
+    });
+    fireEvent.click(
+      view.getByRole("button", { name: /start first challenge/i }),
+    );
+  }
+
+  beforeEach(() => {
+    h.fetch.mockReset();
+  });
+
+  afterEach(() => {
+    cleanup();
+    forgetUnconfirmedWrites();
+  });
+
+  it("says the organization's domains couldn't be read, and shows no domain, when the read is not the route's answer", async () => {
+    serve([
+      {
+        body: {
+          ...(domainsRead([]) as { body: Record<string, unknown> }).body,
+          domains: [{ host: "stray.hope-missions.org" }],
+        },
+      },
+    ]);
+    const view = render(<OperatorDomainsPanel />);
+    loadOrganization(view);
+
+    expect(await view.findByText(UNREAD)).toBeTruthy();
+    expect(view.queryByText("stray.hope-missions.org")).toBeNull();
+    expect(view.queryByText(/status: active/i)).toBeNull();
+  });
+
+  it.each<[string, Reply]>([
+    ["no answer arrives", "offline"],
+    ["the answer is not the route's", { body: { domain: { host: HOST } } }],
+    ["the server fails without an answer", { status: 502, body: null }],
+  ])(
+    "an attachment whose outcome is unknown because %s says it may have been recorded, never that it is awaited, and holds only that act until a newer read",
+    async (_, reply) => {
+      const other = domainView({
+        ...ATTACHED,
+        host: OTHER_HOST,
+        generation: 52,
+      });
+      serve(
+        [
+          domainsRead([domainView(), other]),
+          "offline",
+          domainsRead([domainView(ATTACHED), other]),
+        ],
+        { "/api/operator/domains/attach": reply },
+      );
+      const view = render(<OperatorDomainsPanel />);
+      loadOrganization(view);
+      await view.findByText(/awaiting manual attachment/i);
+
+      recordAttachment(view);
+
+      expect(await view.findByText(ATTACH_UNKNOWN)).toBeTruthy();
+      expect(await view.findByText(READ_FAILED_TOO)).toBeTruthy();
+      expect(view.queryByText(/awaiting manual attachment/i)).toBeNull();
+      expect(view.getByText(`Attachment: ${NOT_CONFIRMED}`)).toBeTruthy();
+      expect(
+        view.getByRole("button", { name: /record manual attachment/i }),
+      ).toHaveProperty("disabled", true);
+      expect(
+        view.getByRole("button", { name: /check proofs/i }),
+      ).toHaveProperty("disabled", false);
+      expect(view.queryByText("Operator action failed.")).toBeNull();
+
+      fireEvent.click(view.getByRole("button", { name: /read again/i }));
+
+      await waitFor(() =>
+        expect(
+          view.getAllByRole("button", { name: /check proofs/i }),
+        ).toHaveLength(2),
+      );
+      expect(view.queryByText(ATTACH_UNKNOWN)).toBeNull();
+      expect(view.queryByText(`Attachment: ${NOT_CONFIRMED}`)).toBeNull();
+    },
+  );
+
+  it("a proof check whose record the route could not confirm says it may have been recorded, not the old state, and keeps that hold across a remount until a newer read", async () => {
+    const attached = domainView(ATTACHED);
+    serve(
+      [
+        domainsRead([attached]),
+        "offline",
+        domainsRead([attached]),
+        "offline",
+        domainsRead([domainView({ ...ATTACHED, state: "ready" })]),
+      ],
+      {
+        "/api/operator/domains/check": {
+          status: 503,
+          body: {
+            ok: false,
+            status: 503,
+            code: "CHECK_RECORD_UNCONFIRMED",
+            missingProof: "https",
+            message:
+              "The check finished, but its record was not confirmed. It may still have been saved: reload this domain before you check again.",
+          },
+        },
+      },
+    );
+    const view = render(<OperatorDomainsPanel />);
+    loadOrganization(view);
+    fireEvent.click(await view.findByRole("button", { name: /check proofs/i }));
+
+    expect(await view.findByText(CHECK_UNKNOWN)).toBeTruthy();
+    expect(await view.findByText(READ_FAILED_TOO)).toBeTruthy();
+    expect(view.getByText(NOT_CONFIRMED)).toBeTruthy();
+    expect(view.queryByText("claimed")).toBeNull();
+    expect(view.getByRole("button", { name: /check proofs/i })).toHaveProperty(
+      "disabled",
+      true,
+    );
+    view.unmount();
+
+    const again = render(<OperatorDomainsPanel />);
+    loadOrganization(again);
+    await waitFor(() => expect(readsSent()).toBe(4));
+    expect(await again.findByText(READ_FAILED_TOO)).toBeTruthy();
+    expect(again.getByText(NOT_CONFIRMED)).toBeTruthy();
+    expect(again.queryByText("claimed")).toBeNull();
+
+    fireEvent.click(again.getByRole("button", { name: /read again/i }));
+
+    expect(await again.findByText("ready")).toBeTruthy();
+    expect(again.queryByText(CHECK_UNKNOWN)).toBeNull();
+    expect(again.getByRole("button", { name: /check proofs/i })).toHaveProperty(
+      "disabled",
+      false,
+    );
+  });
+
+  it("a TXT check whose outcome is unknown marks that challenge not confirmed and holds its check until a read", async () => {
+    serve([domainsRead([], [attemptRecord()]), "offline"], {
+      "/api/operator/domains/check": "offline",
+    });
+    const view = render(<OperatorDomainsPanel />);
+    loadOrganization(view);
+    fireEvent.click(await view.findByRole("button", { name: /check txt/i }));
+
+    expect(await view.findByText(CHECK_UNKNOWN)).toBeTruthy();
+    expect(await view.findByText(READ_FAILED_TOO)).toBeTruthy();
+    expect(view.getByText(NOT_CONFIRMED)).toBeTruthy();
+    expect(view.getByRole("button", { name: /check txt/i })).toHaveProperty(
+      "disabled",
+      true,
+    );
+  });
+
+  it.each<[string, number, string, string]>([
+    [
+      "a refused claim",
+      409,
+      "CLAIM_REFUSED",
+      "This name could not be claimed for this organization.",
+    ],
+    [
+      "a DNS lookup that failed before anything was recorded",
+      503,
+      "DNS_LOOKUP_FAILED",
+      "The DNS lookup failed. Try again in a few minutes.",
+    ],
+  ])(
+    "%s keeps the route's words and holds nothing",
+    async (_, status, code, message) => {
+      serve([domainsRead([], [attemptRecord()])], {
+        "/api/operator/domains/check": {
+          status,
+          body: { ok: false, status, code, missingProof: "control", message },
+        },
+      });
+      const view = render(<OperatorDomainsPanel />);
+      loadOrganization(view);
+      fireEvent.click(await view.findByRole("button", { name: /check txt/i }));
+
+      expect(await view.findByText(message)).toBeTruthy();
+      expect(view.queryByText(CHECK_UNKNOWN)).toBeNull();
+      expect(view.queryByText(NOT_CONFIRMED)).toBeNull();
+      await waitFor(() =>
+        expect(view.getByRole("button", { name: /check txt/i })).toHaveProperty(
+          "disabled",
+          false,
+        ),
+      );
+    },
+  );
+
+  it("a first challenge whose outcome is unknown says it may have been started and holds Start until a read", async () => {
+    serve([domainsRead([]), "offline"], {
+      "/api/operator/domains": { status: 500, body: null },
+    });
+    const view = render(<OperatorDomainsPanel />);
+    loadOrganization(view);
+    await view.findByRole("button", { name: /start first challenge/i });
+
+    startFirstChallenge(view);
+
+    expect(await view.findByText(START_UNKNOWN)).toBeTruthy();
+    expect(await view.findByText(READ_FAILED_TOO)).toBeTruthy();
+    expect(
+      view.getByRole("button", { name: /start first challenge/i }),
+    ).toHaveProperty("disabled", true);
+    expect(view.queryByText("Operator action failed.")).toBeNull();
+  });
+
+  it("a first challenge the route resumed says it was resumed, not started", async () => {
+    serve([domainsRead([]), domainsRead([], [attemptRecord()])], {
+      "/api/operator/domains": {
+        status: 201,
+        body: { resumed: true, attempt: attemptRecord() },
+      },
+    });
+    const view = render(<OperatorDomainsPanel />);
+    loadOrganization(view);
+    await view.findByRole("button", { name: /start first challenge/i });
+
+    startFirstChallenge(view);
+
+    expect(
+      await view.findByText("Resumed the pending first domain verification."),
+    ).toBeTruthy();
+    expect(view.queryByText("Started first domain verification.")).toBeNull();
+  });
+
+  it("Load domains for the same organization is a newer read that releases a held act", async () => {
+    serve(
+      [
+        domainsRead([domainView()]),
+        "offline",
+        domainsRead([domainView(ATTACHED)]),
+      ],
+      { "/api/operator/domains/attach": "offline" },
+    );
+    const view = render(<OperatorDomainsPanel />);
+    loadOrganization(view);
+    await view.findByText(/awaiting manual attachment/i);
+    recordAttachment(view);
+    await view.findByText(READ_FAILED_TOO);
+
+    fireEvent.click(view.getByRole("button", { name: /load domains/i }));
+
+    expect(
+      await view.findByRole("button", { name: /check proofs/i }),
+    ).toBeTruthy();
+    expect(view.queryByText(ATTACH_UNKNOWN)).toBeNull();
   });
 });
