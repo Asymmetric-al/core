@@ -34,7 +34,7 @@ wait_for() {
   return 1
 }
 
-SUPABASE_STUB_PORT="$stub_port" setsid node tests/e2e/fixtures/supabase-stub.mjs &
+SUPABASE_STUB_PORT="$stub_port"   SUPABASE_STUB_AVATAR_URL="http://127.0.0.1:${stub_port}/storage/v1/object/public/profiles/avatars/content-policy-proof.png"   setsid node tests/e2e/fixtures/supabase-stub.mjs &
 pids+=("$!")
 wait_for "http://127.0.0.1:${stub_port}/" || exit 1
 

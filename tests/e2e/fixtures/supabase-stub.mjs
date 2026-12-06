@@ -293,7 +293,7 @@ const server = http.createServer((req, res) => {
         email: `${person.userId}@example.test`,
         first_name: "Fixture",
         last_name: "Person",
-        avatar_url: null,
+        avatar_url: process.env.SUPABASE_STUB_AVATAR_URL || null,
       };
       return send(res, 200, wantsObject ? profile : [profile]);
     }

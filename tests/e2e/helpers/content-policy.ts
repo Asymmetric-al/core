@@ -5,7 +5,11 @@ import {
   type Request,
 } from "@playwright/test";
 
-import { describeViolation, type PolicyViolation } from "./policy-violation";
+import {
+  describeViolation,
+  redactAddress,
+  type PolicyViolation,
+} from "./policy-violation";
 
 export { describeViolation, type PolicyViolation };
 
@@ -13,9 +17,16 @@ export const POLICY_REPORT_ROUTE = "/api/csp-report";
 
 const BINDING = "__contentPolicyViolation";
 
+export type ReportEvidence = {
+  origin: string | null;
+  site: string | null;
+  referer: string | null;
+};
+
 export type ContentPolicyRecorder = {
   take(): Promise<PolicyViolation[]>;
   reportsAnswered(): Promise<number[]>;
+  reportEvidence(): Promise<ReportEvidence[]>;
 };
 
 type ViolationEvent = {
@@ -106,6 +117,7 @@ export const test = base.extend<{ contentPolicy: ContentPolicyRecorder }>({
     async ({ context }, use) => {
       const violations: PolicyViolation[] = [];
       const answers: Promise<number>[] = [];
+      const evidence: Promise<ReportEvidence>[] = [];
       await context.exposeBinding(BINDING, (_source, event: ViolationEvent) => {
         violations.push({ seenBy: "page", ...event });
       });
@@ -113,6 +125,19 @@ export const test = base.extend<{ contentPolicy: ContentPolicyRecorder }>({
       context.on("request", (request) => {
         if (!isPolicyReport(request)) return;
         violations.push(...violationsInReport(request));
+        evidence.push(
+          request
+            .allHeaders()
+            .then((headers) => ({
+              origin: headers.origin ?? null,
+              site: headers["sec-fetch-site"] ?? null,
+              referer:
+                headers.referer === undefined
+                  ? null
+                  : redactAddress(headers.referer),
+            }))
+            .catch(() => ({ origin: "(unread)", site: null, referer: null })),
+        );
         answers.push(
           request
             .response()
@@ -127,6 +152,9 @@ export const test = base.extend<{ contentPolicy: ContentPolicyRecorder }>({
         },
         async reportsAnswered() {
           return Promise.all(answers.splice(0));
+        },
+        async reportEvidence() {
+          return Promise.all(evidence.splice(0));
         },
       });
       await settle(context);

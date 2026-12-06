@@ -3,9 +3,11 @@ import { readFileSync } from "node:fs";
 import {
   describeViolation,
   expect,
+  POLICY_REPORT_ROUTE,
   test,
   type ContentPolicyRecorder,
   type PolicyViolation,
+  type ReportEvidence,
 } from "./helpers/content-policy";
 import { sortViolations } from "./helpers/policy-violation";
 import {
@@ -15,7 +17,7 @@ import {
   tenantPath,
 } from "./helpers/tenant-address";
 
-import type { Page } from "@playwright/test";
+import type { APIRequestContext, Page } from "@playwright/test";
 
 const STORAGE = process.env.E2E_SUPABASE_STUB_URL ?? "";
 const ERROR_ADDRESS = process.env.NEXT_PUBLIC_SENTRY_DSN ?? "";
@@ -62,6 +64,16 @@ async function showsStorageImage(page: Page) {
   expect(loaded).toBe(true);
 }
 
+async function showsAvatar(page: Page) {
+  const avatar = page
+    .getByTestId("account-menu")
+    .locator(`img[src^="${STORAGE}/storage/v1/object/public/"]`);
+  await expect(avatar).toBeVisible({ timeout: 30_000 });
+  expect(
+    await avatar.evaluate((image: HTMLImageElement) => image.naturalWidth),
+  ).toBeGreaterThan(0);
+}
+
 async function uploadsToStorage(page: Page) {
   return page.evaluate(async (address) => {
     const response = await fetch(address, {
@@ -78,10 +90,21 @@ async function readsDatabaseDirectly(page: Page) {
   }, `${STORAGE}/rest/v1/profiles?select=id`);
 }
 
+function admittedEvidence(evidence: ReportEvidence, own: string): boolean {
+  if (evidence.origin === "null") return evidence.site === "same-origin";
+  if (evidence.origin !== null) return evidence.origin === own;
+  if (evidence.site !== null && evidence.site !== "same-origin") return false;
+  if (evidence.referer !== null) {
+    return new URL(evidence.referer).origin === own;
+  }
+  return evidence.site === "same-origin";
+}
+
 async function expectReportedOnly(
   contentPolicy: ContentPolicyRecorder,
   directive: string,
   blockedOrigin: string,
+  page: Page,
 ) {
   const seen: PolicyViolation[] = [];
   await expect
@@ -100,6 +123,96 @@ async function expectReportedOnly(
   ).toEqual([]);
   expect(new Set(await contentPolicy.reportsAnswered())).toEqual(
     new Set([204]),
+  );
+  const own = new URL(page.url()).origin;
+  const evidence = await contentPolicy.reportEvidence();
+  console.log(
+    `report evidence on ${new URL(page.url()).pathname}: ${JSON.stringify(evidence)}`,
+  );
+  expect(evidence.length).toBeGreaterThan(0);
+  expect(evidence.filter((each) => !admittedEvidence(each, own))).toEqual([]);
+}
+
+async function refusesReportsWithNoBody(
+  request: APIRequestContext,
+  baseURL: string,
+) {
+  const own = new URL(baseURL).origin;
+  const body = JSON.stringify({
+    "csp-report": {
+      "effective-directive": "img-src",
+      "blocked-uri": "https://cdn.example.test/x.png",
+    },
+  });
+  const report = "application/csp-report";
+  for (const [label, method, headers, data, status] of [
+    [
+      "another media type",
+      "POST",
+      { origin: own, "content-type": "text/plain" },
+      body,
+      415,
+    ],
+    [
+      "another origin",
+      "POST",
+      { origin: "https://elsewhere.example.test", "content-type": report },
+      body,
+      403,
+    ],
+    [
+      "a bearer and no origin",
+      "POST",
+      { authorization: "Bearer any-token", "content-type": report },
+      body,
+      403,
+    ],
+    [
+      "a body over the limit",
+      "POST",
+      { origin: own, "content-type": report },
+      "x".repeat(64 * 1024 + 1),
+      413,
+    ],
+    ["another method", "GET", { origin: own }, undefined, 405],
+  ] as const) {
+    const response = await request.fetch(POLICY_REPORT_ROUTE, {
+      method,
+      headers,
+      data,
+      maxRedirects: 0,
+    });
+    expect(response.status(), label).toBe(status);
+    expect(await response.text(), label).toBe("");
+  }
+}
+
+function recordLocating() {
+  const geolocation = navigator.geolocation;
+  const original = geolocation.getCurrentPosition.bind(geolocation);
+  const seen: string[] = [];
+  (window as unknown as { __locating: string[] }).__locating = seen;
+  geolocation.getCurrentPosition = (success, failure, options) =>
+    original(
+      (position) => {
+        seen.push("position");
+        success(position);
+      },
+      (error) => {
+        seen.push(`error ${error.code}`);
+        failure?.(error);
+      },
+      options,
+    );
+}
+
+function locate() {
+  return new Promise<string>((resolve) =>
+    navigator.geolocation.getCurrentPosition(
+      () => resolve("position"),
+      (error) => resolve(`error ${error.code}`),
+      { timeout: 10_000 },
+    ),
   );
 }
 
@@ -141,6 +254,41 @@ test.describe("Mission Control on its production build", () => {
     });
     await style;
     await worker;
+  });
+
+  test("the locations map finds the person's location, and no other page may ask for it", async ({
+    page,
+    baseURL,
+  }) => {
+    await page
+      .context()
+      .grantPermissions(["geolocation"], { origin: new URL(baseURL!).origin });
+    await page
+      .context()
+      .setGeolocation({ latitude: 51.5072, longitude: -0.1276 });
+    await page.addInitScript(recordLocating);
+    await signInAs(page, "admin", "demoAdmin", baseURL!);
+    await page.goto(tenantPath(TENANTS.demo, "/mobilize/locations"));
+    await expect(page.locator("canvas.maplibregl-canvas")).toBeVisible({
+      timeout: 60_000,
+    });
+    await page.getByRole("button", { name: "Find my location" }).click();
+    await expect
+      .poll(() =>
+        page.evaluate(
+          () => (window as unknown as { __locating: string[] }).__locating,
+        ),
+      )
+      .toEqual(["position"]);
+    await page.goto(tenantPath(TENANTS.demo, "/"));
+    expect(await page.evaluate(locate)).toBe("error 1");
+  });
+
+  test("every refusal of a report answers with no body", async ({
+    request,
+    baseURL,
+  }) => {
+    await refusesReportsWithNoBody(request, baseURL!);
   });
 
   test("the PDF editor loads its script and its frame", async ({
@@ -219,6 +367,7 @@ window.unlayer.createEditor = (options) => {
       contentPolicy,
       "connect-src",
       new URL(STORAGE).origin,
+      page,
     );
   });
 });
@@ -226,7 +375,7 @@ window.unlayer.createEditor = (options) => {
 test.describe("the missionary workspace on its production build", () => {
   onlyIn("missionary-boneyard");
 
-  test("the feed and the profile render with a Storage image and an upload", async ({
+  test("the feed and the profile render the person's avatar from Storage, and an upload", async ({
     page,
     baseURL,
   }) => {
@@ -234,11 +383,18 @@ test.describe("the missionary workspace on its production build", () => {
     await signInAs(page, "missionary", "missionary", baseURL!);
     await page.goto(tenantPath(TENANTS.demo, "/feed"));
     await expect(page.locator("main").first()).toBeVisible({ timeout: 60_000 });
-    await showsStorageImage(page);
+    await showsAvatar(page);
     expect(await uploadsToStorage(page)).toBe(200);
     await page.goto(tenantPath(TENANTS.demo, "/profile"));
     await expect(page.locator("main").first()).toBeVisible({ timeout: 60_000 });
-    await showsStorageImage(page);
+    await showsAvatar(page);
+  });
+
+  test("every refusal of a report answers with no body", async ({
+    request,
+    baseURL,
+  }) => {
+    await refusesReportsWithNoBody(request, baseURL!);
   });
 
   test("a captured error is sent to the error address", async ({
@@ -263,6 +419,7 @@ test.describe("the missionary workspace on its production build", () => {
       contentPolicy,
       "connect-src",
       new URL(STORAGE).origin,
+      page,
     );
   });
 });
@@ -270,14 +427,40 @@ test.describe("the missionary workspace on its production build", () => {
 test.describe("the donor app on its production build", () => {
   onlyIn("donor-boneyard");
 
-  test("the home and checkout pages render with a Storage image", async ({
+  test("a signed-out visitor sent from home and from checkout to sign-in sees a Storage image there", async ({
     page,
   }) => {
     await serveStorage(page);
-    await page.goto("/");
-    await showsStorageImage(page);
-    await page.goto("/checkout");
-    await showsStorageImage(page);
+    for (const path of ["/", "/checkout"]) {
+      await page.goto(path);
+      expect(new URL(page.url()).pathname, path).toBe("/login");
+      await showsStorageImage(page);
+    }
+  });
+
+  test("a report from a page that sends no referrer, the protected-link doorway, is admitted on what the browser sends", async ({
+    page,
+    contentPolicy,
+  }) => {
+    await serveStorage(page);
+    await page.goto("/auth/link/content-policy-proof");
+    expect(new URL(page.url()).pathname).toBe(
+      "/auth/link/content-policy-proof",
+    );
+    await uploadsToStorage(page);
+    await expectReportedOnly(
+      contentPolicy,
+      "connect-src",
+      new URL(STORAGE).origin,
+      page,
+    );
+  });
+
+  test("every refusal of a report answers with no body", async ({
+    request,
+    baseURL,
+  }) => {
+    await refusesReportsWithNoBody(request, baseURL!);
   });
 
   test("a captured error is sent to the error address", async ({ page }) => {
@@ -297,6 +480,7 @@ test.describe("the donor app on its production build", () => {
       contentPolicy,
       "connect-src",
       new URL(STORAGE).origin,
+      page,
     );
   });
 });
