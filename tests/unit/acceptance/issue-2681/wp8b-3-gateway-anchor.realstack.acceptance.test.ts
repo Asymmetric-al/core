@@ -341,7 +341,16 @@ describe.skipIf(!ADMIN_URL)(
         "INSERT INTO private.login_address_changes(tenant_id,user_id,current_email_normalized,new_email_normalized,recipient_epoch,current_link_id,new_link_id,current_recorded_at,new_recorded_at,recorded_at,finished_at,status) VALUES($1,$2,$3,'new@example.test',0,$4,$5,now(),now(),now(),now(),'applied')",
         [a.tenant, user, a.email, current, fresh],
       );
+      const stableKeys: Partial<Record<string, string>> = {
+        receipt: `donation-receipt/${a.tenant}/${a.donation}/${a.gift}`,
+        updated_receipt: `contribution-receipt-snapshot/${a.tenant}/${snapshot}`,
+        correction_notice: `correction-notification/${a.tenant}/${audit}/${a.donor}/amount/default`,
+        approval_notice: `approval-notification/${a.tenant}/approval`,
+        operator_notification: "notice",
+        auth_address_changed: `auth/${a.tenant}/${changed}/auth_address_changed`,
+      };
       const examples = [
+        ["receipt", "staged_gift", a.gift, "donor", a.donor],
         ["updated_receipt", "receipt_snapshot", snapshot, "donor", a.donor],
         ["approval_notice", "correction_request", approval, "profile", user],
         ["correction_notice", "operation_audit_event", audit, "donor", a.donor],
@@ -374,8 +383,11 @@ describe.skipIf(!ADMIN_URL)(
           source_id: source,
           recipient_kind: recipientKind,
           recipient_id: who,
-          staged_gift_id: purpose === "updated_receipt" ? a.gift : null,
-          submission_key: purpose + "/" + source,
+          staged_gift_id:
+            purpose === "updated_receipt" || purpose === "receipt"
+              ? a.gift
+              : null,
+          submission_key: stableKeys[purpose] ?? purpose + "/" + randomUUID(),
         };
         await expect(
           call("mail_delivery_open_anchored", [
@@ -383,9 +395,44 @@ describe.skipIf(!ADMIN_URL)(
             { ...req, recipient_id: b.donor },
           ]),
         ).rejects.toMatchObject(denied);
-        expect(
-          await call("mail_delivery_open_anchored", [source, req]),
-        ).toMatchObject({ created: true, status: "pending" });
+        if (stableKeys[purpose]) {
+          const prior = await call("mail_delivery_open", [a.tenant, req]);
+          expect(prior).toMatchObject({
+            created: true,
+            status: "pending",
+            submission_key: req.submission_key,
+          });
+          const replay = await call("mail_delivery_open_anchored", [
+            source,
+            req,
+          ]);
+          expect(replay).toMatchObject({
+            id: prior.id,
+            created: false,
+            status: "pending",
+            submission_key: prior.submission_key,
+          });
+          if (purpose === "receipt") {
+            const recovered = await call("mail_delivery_open_anchored", [
+              source,
+              {
+                ...req,
+                submission_key: prior.submission_key,
+                follow_up: false,
+                resend_of: null,
+              },
+            ]);
+            expect(recovered).toMatchObject({
+              id: prior.id,
+              created: false,
+              submission_key: prior.submission_key,
+            });
+          }
+        } else {
+          expect(
+            await call("mail_delivery_open_anchored", [source, req]),
+          ).toMatchObject({ created: true, status: "pending" });
+        }
       }
       for (const [purpose, recipientKind] of [
         ["auth_address_change_current", "login"],
