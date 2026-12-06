@@ -2030,6 +2030,13 @@ function useContributionOperationSession({
     ),
     detailQuery,
   );
+  const heldThing =
+    operation && detailReread.held(operation.actionType)
+      ? operation.actionType
+      : null;
+  const writeHeld = heldThing !== null;
+  const ownHold =
+    heldThing === null ? undefined : detailReread.holds[heldThing];
   const [phase, setPhase] = useState<ShellPhase>({ name: "form" });
   const [values, setValues] = useState<OperationFieldValues>({
     reason: "",
@@ -2210,7 +2217,7 @@ function useContributionOperationSession({
   const handleSubmit = async () => {
     if (
       phase.name === "submitting" ||
-      detailReread.unavailable ||
+      writeHeld ||
       detailStale ||
       !isContributionGiftParam(donationId) ||
       !detail ||
@@ -2359,9 +2366,16 @@ function useContributionOperationSession({
     validationMessage: validationMessage,
     availability: availability,
     handleSubmit: handleSubmit,
-    writeHeld: detailReread.unavailable,
+    writeHeld,
     unconfirmed: {
-      write: detailReread.write,
+      write:
+        heldThing !== null && ownHold
+          ? {
+              thing: heldThing,
+              incomplete: ownHold.incomplete,
+              message: ownHold.message,
+            }
+          : undefined,
       readFailed: detailReread.readFailed,
       readAgain: detailReread.readAgain,
     },

@@ -23,17 +23,24 @@ export const UNKNOWN_DECISION_TITLES = {
   reject: "Correction may have been rejected",
 } as const;
 
-export function correctionDecisionThing(decision: "approve" | "reject") {
-  return `correction-${decision}`;
+const DECISIONS = ["approve", "reject"] as const;
+
+export function correctionDecisionThing(
+  decision: (typeof DECISIONS)[number],
+  requestId: string,
+) {
+  return `correction-${decision}:${requestId}`;
 }
 
 const HELD_WRITE_TITLES: Readonly<Record<string, string>> = {
   ...UNKNOWN_OUTCOME_TITLES,
-  [correctionDecisionThing("approve")]: UNKNOWN_DECISION_TITLES.approve,
-  [correctionDecisionThing("reject")]: UNKNOWN_DECISION_TITLES.reject,
 };
 
 export function heldWriteTitle(thing: string): string {
+  const decision = DECISIONS.find((candidate) =>
+    thing.startsWith(correctionDecisionThing(candidate, "")),
+  );
+  if (decision) return UNKNOWN_DECISION_TITLES[decision];
   return Object.hasOwn(HELD_WRITE_TITLES, thing)
     ? (HELD_WRITE_TITLES[thing] ?? UNKNOWN_CHANGE_TITLE)
     : UNKNOWN_CHANGE_TITLE;

@@ -431,8 +431,7 @@ export function ContributionDetailOverlay({
         isActionPending={
           approveMutation.isPending ||
           retryMutation.isPending ||
-          receiptMutation.isPending ||
-          detailReread.unavailable
+          receiptMutation.isPending
         }
         pendingAction={pendingAction}
       />

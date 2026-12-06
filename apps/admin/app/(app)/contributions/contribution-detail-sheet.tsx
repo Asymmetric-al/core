@@ -648,19 +648,20 @@ export function ContributionDetailSheet({
     }
   };
 
+  const held = (thing: string) => writeHold?.held(thing) ?? false;
   const unconfirmed: UnconfirmedFigures = {
     status: writeHold?.unavailable ?? false,
-    refunded: writeHold?.held("refund") ?? false,
+    refunded: held("refund"),
     amount:
-      (writeHold?.held("amount_correction") ?? false) ||
-      ((writeHold?.held(correctionDecisionThing("approve")) ?? false) &&
-        (correctionRequests ?? []).some(
-          (request) =>
-            request.actionType === "amount_correction" &&
-            request.status === "pending",
-        )),
-    receipt: writeHold?.held("resend_receipt") ?? false,
-    importReview: writeHold?.held("approve_staged_gift") ?? false,
+      held("amount_correction") ||
+      (correctionRequests ?? []).some(
+        (request) =>
+          request.actionType === "amount_correction" &&
+          request.status === "pending" &&
+          held(correctionDecisionThing("approve", request.id)),
+      ),
+    receipt: held("resend_receipt"),
+    importReview: held("approve_staged_gift"),
   };
 
   return (
@@ -695,6 +696,7 @@ export function ContributionDetailSheet({
           receiptActionPending={receiptActionPending}
           stagedGiftId={stagedGiftId}
           isActionPending={isActionPending}
+          held={held}
           onSendReceipt={onSendReceipt}
           contribution={contribution}
           canApproveGift={canApproveGift}
@@ -748,7 +750,7 @@ export function ContributionDetailSheet({
           canRetryCrmScope={canRetryCrmScope}
           parentRetryScope={parentRetryScope}
           parentRetryActionPending={parentRetryActionPending}
-          isActionPending={isActionPending}
+          isActionPending={isActionPending || held("retry_staged_gift")}
           stagedGiftId={stagedGiftId}
           onRetryCrmPost={onRetryCrmPost}
           contribution={contribution}
@@ -1484,6 +1486,7 @@ function ContributionActionsSection({
   receiptActionPending,
   stagedGiftId,
   isActionPending,
+  held,
   onSendReceipt,
   contribution,
   canApproveGift,
@@ -1504,6 +1507,7 @@ function ContributionActionsSection({
   receiptActionPending: boolean;
   stagedGiftId: Contribution["stagedGiftId"];
   isActionPending: boolean;
+  held: (thing: string) => boolean;
   onSendReceipt: ContributionDetailSheetProps["onSendReceipt"];
   contribution: Contribution;
   canApproveGift: boolean | string | null | undefined;
@@ -1519,6 +1523,10 @@ function ContributionActionsSection({
   retiredCrmEntries: ContributionActionAvailability[];
 }) {
   const blockedGroups = groupBlockedEntries(visibleBlockedEntries);
+  const receiptUnavailable = isActionPending || held("resend_receipt");
+  const approveUnavailable = isActionPending || held("approve_staged_gift");
+  const retryUnavailable = isActionPending || held("retry_staged_gift");
+  const refundUnavailable = isActionPending || held("refund");
 
   return (
     <SheetSection title="Actions">
@@ -1530,8 +1538,8 @@ function ContributionActionsSection({
         {canSendReceipt && (
           <ReceiptAction
             alreadySent={contribution.receiptSent}
-            disabled={!stagedGiftId || isActionPending}
-            isActionPending={isActionPending}
+            disabled={!stagedGiftId || receiptUnavailable}
+            isActionPending={receiptUnavailable}
             receiptActionPending={receiptActionPending}
             onSend={() =>
               stagedGiftId && onSendReceipt?.(stagedGiftId, contribution.id)
@@ -1542,9 +1550,9 @@ function ContributionActionsSection({
           <Button
             focusableWhenDisabled={approveActionPending}
             variant="outline"
-            disabled={isActionPending}
+            disabled={approveUnavailable}
             tabIndex={workflowActionTabIndex(
-              isActionPending,
+              approveUnavailable,
               approveActionPending,
             )}
             onClick={() =>
@@ -1560,9 +1568,9 @@ function ContributionActionsSection({
           <Button
             focusableWhenDisabled={stagedRetryActionPending}
             variant="outline"
-            disabled={isActionPending}
+            disabled={retryUnavailable}
             tabIndex={workflowActionTabIndex(
-              isActionPending,
+              retryUnavailable,
               stagedRetryActionPending,
             )}
             onClick={() =>
@@ -1576,8 +1584,8 @@ function ContributionActionsSection({
         {showRefundAction && (
           <Button
             variant="outline"
-            disabled={!canRefund || isActionPending}
-            tabIndex={isActionPending ? -1 : undefined}
+            disabled={!canRefund || refundUnavailable}
+            tabIndex={refundUnavailable ? -1 : undefined}
             onClick={() => onRefund?.(contribution.id)}
           >
             <Undo2 aria-hidden="true" />

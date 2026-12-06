@@ -286,7 +286,10 @@ function CorrectionApprovalRequestCard({
   onDecided: (outcome: CorrectionDecisionSuccess) => void;
 }) {
   const queryClient = useQueryClient();
-  const decisionHeld = writeHold?.unavailable ?? false;
+  const decisionHeld =
+    (writeHold?.held(correctionDecisionThing("approve", request.id)) ??
+      false) ||
+    (writeHold?.held(correctionDecisionThing("reject", request.id)) ?? false);
   const decisionReasonId = useId();
   const [delivery, setDelivery] = useState<ReceiptDeliveryValue | null>(null);
   const [decisionReason, setDecisionReason] = useState("");
@@ -320,7 +323,7 @@ function CorrectionApprovalRequestCard({
         });
         writeHold?.afterWriteError(
           error,
-          correctionDecisionThing(variables.decision),
+          correctionDecisionThing(variables.decision, variables.requestId),
         );
         void invalidateContributionOperationQueries(queryClient);
         return;
