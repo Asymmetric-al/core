@@ -287,8 +287,8 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
         expect(
           (
             await db.query(
-              "select fact_reason,total_amount_cents::int cents from public.gift_receipt_facts where staged_gift_id=$1 order by facts_version",
-              [stage],
+              "select fact_reason,total_amount_cents::int cents from public.gift_receipt_facts where posted_gift_id=$1 order by facts_version",
+              [gift],
             )
           ).rows,
         ).toEqual([
@@ -297,6 +297,106 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
         ]);
       }),
   );
+  it("keeps the prior processing observation on its source and carries an open dispute reservation to the active intake", () =>
+    inTx(db, async () => {
+      const { A } = await seedTwoTenants(db),
+        admin = await staff(db, A, "admin"),
+        op = await operation(A, true),
+        pi = paymentIntent();
+      await recordReference(db, op.gift.donationId, pi);
+      const pending = await storeEvent(db, A, {
+        pi,
+        type: "payment_intent.processing",
+      });
+      const observe = (event: string) =>
+        attempt(
+          db,
+          "insert into public.payment_observations(tenant_id,donation_id,event_id,provider_account_ref,livemode,payment_object_id,effect_kind,provider_created_at,amount,currency) values($1,$2,$3,$4,false,$5,'processing',now(),10300,'usd')",
+          [A.tenant, op.gift.donationId, event, A.account, pi],
+        );
+      await enterAs(db, "tenant_guard", A.tenant);
+      expect((await observe(pending.id)).ok).toBe(true);
+      await role(db, null);
+      const dispute = "du_" + randomUUID().replaceAll("-", "");
+      const e = await storeEvent(db, A, {
+        type: "charge.dispute.created",
+        payload: (base) => ({
+          ...base,
+          data: {
+            object: {
+              object: "dispute",
+              id: dispute,
+              status: "needs_response",
+              amount: 3500,
+              currency: "usd",
+              payment_intent: pi,
+              livemode: false,
+            },
+          },
+        }),
+      });
+      const c = await claimEvent(db, e.id);
+      await machine("select public.defer_payment_event($1,$2) r", [
+        e.id,
+        c.attempt,
+      ]);
+      const claimed = await machine(
+        "select public.claim_deferred_dispute($1) r",
+        [e.id],
+      );
+      expect(
+        await machine("select public.reduce_deferred_dispute($1,$2) r", [
+          e.id,
+          claimed.attempt,
+        ]),
+      ).toMatchObject({ outcome: "applied" });
+      const paid = await evidence(
+        A,
+        op.id,
+        pi,
+        "payment_intent.succeeded",
+        10300,
+        7800,
+      );
+      const saved = await resolve(db, admin, op.id, "adopt", {
+        proof: paid.id,
+        lines: [{ fund_id: A.fund, amount: 7800 }],
+      });
+      expect(saved.ok, saved.message).toBe(true);
+      const target = saved.rows[0].r.donationId;
+      expect(
+        (
+          await db.query(
+            "select donation_id,reserved_cents::int cents from public.gift_disputes where dispute_id=$1",
+            [dispute],
+          )
+        ).rows,
+      ).toEqual([{ donation_id: target, cents: 3500 }]);
+      expect(
+        (
+          await db.query(
+            "select donation_id from public.payment_observations where event_id=$1",
+            [pending.id],
+          )
+        ).rows,
+      ).toEqual([{ donation_id: op.gift.donationId }]);
+      const late = await storeEvent(db, A, {
+        pi,
+        type: "payment_intent.processing",
+      });
+      await enterAs(db, "tenant_guard", A.tenant);
+      expect((await observe(late.id)).code).toBe("23503");
+      expect(
+        (
+          await attempt(
+            db,
+            "update public.donations set stripe_payment_intent_id=$2 where id=$1",
+            [op.gift.donationId, paymentIntent()],
+          )
+        ).code,
+      ).toBe("23514");
+      await role(db, null);
+    }));
   it.each([true, false])(
     "opens a fresh decision after another terminal claim at the same attempt (unknown=%s)",
     (unknown) =>
