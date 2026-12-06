@@ -18,6 +18,7 @@ import {
   vi,
 } from "vitest";
 
+import { QueryObserver } from "../../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
 import { getQueryClient } from "../../../../../packages/database/providers/query-client";
 import { QueryProvider } from "../../../../../packages/database/providers/query-provider";
 
@@ -124,11 +125,18 @@ describe("Eve approval budget overrides", () => {
       })
       .mockResolvedValue(response(view));
     vi.stubGlobal("fetch", fetchMock);
-    renderPanel();
-    await screen.findByText("Policy unavailable");
-    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-    await screen.findByText("No approval requests.");
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const refetch = vi.spyOn(QueryObserver.prototype, "refetch");
+    try {
+      renderPanel();
+      await screen.findByText("Policy unavailable");
+      expect(refetch).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+      await screen.findByText("No approval requests.");
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(refetch).toHaveBeenCalledTimes(1);
+    } finally {
+      refetch.mockRestore();
+    }
   });
 
   it("marks cached policy lists stale after a failed refresh and preserves micro-dollar spend", async () => {
