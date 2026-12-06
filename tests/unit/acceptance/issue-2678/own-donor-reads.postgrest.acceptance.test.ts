@@ -24,6 +24,7 @@ import { findOwnDonor } from "../../../../packages/api/src/shared/queries";
 import { createGraphQLHandler } from "../../../../packages/graphql/handler";
 import { membershipsForRole } from "../../../fixtures/auth-memberships";
 
+import type { RequestSessionClient } from "../../../../packages/api/src/shared/request-session-client";
 import type { AuthContext } from "../../../../packages/auth/context";
 import type * as AuthModule from "../../../../packages/auth/context";
 
@@ -158,6 +159,17 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           "x-asym-assignment": membership[`${who}:${tenant}`]!,
         },
       });
+    const asUser = (who: Person, tenant = TA) =>
+      createClient(url!, anon!, {
+        auth: { persistSession: false, autoRefreshToken: false },
+        global: {
+          headers: {
+            Authorization: `Bearer ${token[who]}`,
+            "x-asym-tenant": tenant,
+            "x-asym-assignment": membership[`${who}:${tenant}`]!,
+          },
+        },
+      }) as unknown as RequestSessionClient;
 
     beforeAll(async () => {
       if (
@@ -343,11 +355,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           gifts: snapshot.donations.map((g) => g.id).sort(),
           pledges: snapshot.recurringGifts.map((p) => p.id).sort(),
         };
-        const { donor } = await resolveDonorPortalContext(
-          service,
-          user[who],
-          tenant,
-        );
+        await resolveDonorPortalContext(service, user[who], tenant);
         out.statements = (
           await loadAnnualActivity(
             asUser(who, tenant),
