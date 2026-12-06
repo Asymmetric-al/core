@@ -1,7 +1,13 @@
 import { readPublicSite } from "@asym/api/cms/public";
 import { isCoreName } from "@asym/auth/core-names";
-import { isPublicReleaseAdmissionOn } from "@asym/auth/release-admission";
-import { PATHNAME_HEADER } from "@asym/auth/request-headers";
+import {
+  isPublicReleaseAdmissionOn,
+  verifySiteChromeProof,
+} from "@asym/auth/release-admission";
+import {
+  PATHNAME_HEADER,
+  SITE_CHROME_STAMP_HEADER,
+} from "@asym/auth/request-headers";
 import { siteConfig } from "@asym/config/site";
 import { FooterBrand } from "@asym/ui/components/public/footer";
 import {
@@ -30,7 +36,12 @@ export const servedSite = cache(async (): Promise<ServedSite> => {
   const host = publicRequestHost(requestHeaders);
   if (!host || isCoreName(host)) return { kind: "core" };
   const pathname = requestHeaders.get(PATHNAME_HEADER);
-  if (!pathname || isProxySkippedPath(pathname)) {
+  const stamp = requestHeaders.get(SITE_CHROME_STAMP_HEADER);
+  if (
+    !pathname ||
+    isProxySkippedPath(pathname) ||
+    !(await verifySiteChromeProof(host, pathname, stamp))
+  ) {
     return { kind: "organization", host, site: null };
   }
   return { kind: "organization", host, site: await readPublicSite(host) };

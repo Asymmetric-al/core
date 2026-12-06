@@ -1,5 +1,10 @@
 /** @vitest-environment jsdom */
 
+import {
+  SiteChromeProvider,
+  SiteFooterBrandSlot,
+  SiteNavbar,
+} from "@asym/ui/components/public/navbar";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -12,11 +17,10 @@ import {
   Footer,
   FooterBrand,
 } from "../../../../packages/ui/components/public/footer";
-import {
-  SiteChromeProvider,
-  SiteFooterBrandSlot,
-  SiteNavbar,
-} from "../../../../packages/ui/components/public/navbar";
+
+vi.mock("../../../../apps/donor/app/(public)/website-portal-link", () => ({
+  NotFoundPortalLink: () => null,
+}));
 
 afterEach(() => {
   cleanup();

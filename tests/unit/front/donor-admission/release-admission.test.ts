@@ -189,9 +189,14 @@ describe.each([
     ])(
       "the transport form %s reads the page path %s and normalizes x-asym-pathname",
       async (raw, path) => {
+        const { verifySiteChromeProof } =
+          await import("../../../../packages/auth/release-admission");
         const res = await donorModule.proxy(
           donorRequest(SITE_A, raw, {
-            headers: { "x-asym-pathname": "/spoofed" },
+            headers: {
+              "x-asym-pathname": "/spoofed",
+              "x-asym-site-chrome": "forged",
+            },
           }),
         );
         expect(admissionReads(), raw).toEqual([
@@ -202,6 +207,11 @@ describe.each([
         ]);
         expect(forwarded(res, RELEASE_ID), raw).toBe(R1);
         expect(forwarded(res, "x-asym-pathname"), raw).toBe(path);
+        const stamp = forwarded(res, "x-asym-site-chrome");
+        expect(stamp, raw).not.toBe("forged");
+        await expect(verifySiteChromeProof(SITE_A, path, stamp)).resolves.toBe(
+          true,
+        );
       },
     );
 
@@ -282,6 +292,8 @@ describe.each([
     it.each(["/missing", "/about-us/gone", "/give"])(
       "%s, a page the name's live release does not hold, is rewritten to the Site's own not-found page, noindex and no-store, once the name's status is admitted",
       async (path) => {
+        const { verifySiteChromeProof } =
+          await import("../../../../packages/auth/release-admission");
         state.admit = refusedPageOfAdmittedName;
         const res = await donorModule.proxy(
           donorRequest(SITE_A, path, {
@@ -289,6 +301,7 @@ describe.each([
               [RELEASE_ID]: FORGED,
               [NAME]: TB,
               "x-asym-pathname": "/spoofed",
+              "x-asym-site-chrome": "forged",
             },
           }),
         );
@@ -296,6 +309,11 @@ describe.each([
         expect(forwarded(res, "x-asym-pathname"), path).toBe(
           "/help/site-not-found",
         );
+        const stamp = forwarded(res, "x-asym-site-chrome");
+        expect(stamp, path).not.toBe("forged");
+        await expect(
+          verifySiteChromeProof(SITE_A, "/help/site-not-found", stamp),
+        ).resolves.toBe(true);
         expect(state.calls, path).toEqual([
           {
             fn: "admit_public_request",
@@ -643,11 +661,15 @@ describe("release admission on, on Core's names", () => {
       vi.stubEnv("CORE_SERVE_UNDER_PATHS", undefined);
       const res = await donorModule.proxy(
         donorRequest(CORE, path, {
-          headers: { "x-asym-pathname": "/spoofed" },
+          headers: {
+            "x-asym-pathname": "/spoofed",
+            "x-asym-site-chrome": "forged",
+          },
         }),
       );
       await expectNotFoundPageRewrite(res, path, `http://${CORE}`);
       expect(forwarded(res, "x-asym-pathname"), path).toBeNull();
+      expect(forwarded(res, "x-asym-site-chrome"), path).toBeNull();
       expect(state.calls, path).toEqual([]);
     },
   );

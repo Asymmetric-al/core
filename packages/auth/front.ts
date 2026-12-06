@@ -442,7 +442,6 @@ export async function admitExemptRequest(
     headers.delete(TENANT_REWRITE_HEADER);
   } else {
     headers.delete(ROLE_CLASS_HEADER);
-    headers.delete(PATHNAME_HEADER);
     for (const name of PAGE_SCOPE_HEADERS) headers.delete(name);
   }
   return NextResponse.next({ request: { headers } });

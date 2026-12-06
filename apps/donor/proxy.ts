@@ -19,7 +19,6 @@ import {
 } from "@asym/auth/organization-name";
 import {
   PAGE_SCOPE_HEADERS,
-  PATHNAME_HEADER,
   ROLE_CLASS_HEADER,
 } from "@asym/auth/request-headers";
 import { resolveUserRoleFromDatabase } from "@asym/auth/resolve-user-role";
@@ -184,7 +183,6 @@ function applicationNotFound(
     withoutFrontHeaders(request, { stripForwardedHost: onPaths }).headers,
   );
   headers.delete(ROLE_CLASS_HEADER);
-  headers.delete(PATHNAME_HEADER);
   for (const name of PAGE_SCOPE_HEADERS) headers.delete(name);
   return NextResponse.rewrite(new URL(DONOR_NOT_FOUND_ROUTE, request.url), {
     headers: { "cache-control": "no-store" },

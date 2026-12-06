@@ -152,13 +152,13 @@ function forwardedRequestHeaders(
   name: VerifiedNameFacts,
 ) {
   const requestHeaders = new Headers(request.headers);
-  requestHeaders.set(PATHNAME_HEADER, pathname);
   if (roleClass) requestHeaders.set(ROLE_CLASS_HEADER, roleClass);
   else requestHeaders.delete(ROLE_CLASS_HEADER);
   for (const header of PAGE_SCOPE_HEADERS) {
     if (isApiRequest && API_SCOPE_CLAIM_HEADERS.includes(header)) continue;
     requestHeaders.delete(header);
   }
+  requestHeaders.set(PATHNAME_HEADER, pathname);
   requestHeaders.delete(STAFF_DEADLINES_HEADER);
   setVerifiedNameHeaders(requestHeaders, name);
   if (!name.nameTenantId && !isOrganizationNameRequest(request))

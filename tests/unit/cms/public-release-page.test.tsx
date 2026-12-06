@@ -1,3 +1,4 @@
+import { signSiteChromeProof } from "@asym/auth/release-admission";
 import { Suspense } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -173,18 +174,23 @@ const SITE = {
   menu: [{ label: "About us", href: "/about-us" }],
 };
 
-function liveHeaders(extra: Record<string, string> = {}) {
+async function liveHeaders(extra: Record<string, string> = {}) {
+  const host = extra.host ?? HOST;
+  const pathname = extra["x-asym-pathname"] ?? "/about-us";
+  const stamp =
+    extra["x-asym-site-chrome"] ?? (await signSiteChromeProof(host, pathname));
   return new Headers({
-    host: HOST,
+    host,
     "x-asym-release-id": R1,
-    "x-asym-pathname": "/about-us",
+    "x-asym-pathname": pathname,
+    "x-asym-site-chrome": stamp,
     ...extra,
   });
 }
 
-beforeEach(() => {
+beforeEach(async () => {
   vi.stubEnv("PUBLIC_RELEASES_ENABLED", "true");
-  state.headers = liveHeaders();
+  state.headers = await liveHeaders();
   state.headerReads = 0;
   state.page = ABOUT;
   state.site = SITE;
@@ -261,7 +267,7 @@ describe("the public page reads its release by host, path and release ID", () =>
   });
 
   it("takes the host the proxy admitted, trimmed, and no forwarded host", async () => {
-    state.headers = liveHeaders({
+    state.headers = await liveHeaders({
       host: ` ${HOST} `,
       "x-forwarded-host": "other.example",
     });
@@ -319,7 +325,7 @@ describe("the public page reads its release by host, path and release ID", () =>
   ])(
     "normalizes host %s to canonical production origin %s matching admit_public_request",
     async (rawHost, expectedUrl) => {
-      state.headers = liveHeaders({ host: rawHost });
+      state.headers = await liveHeaders({ host: rawHost });
       const page = await loadPage();
       const metadata = await page.generateMetadata(propsFor(["about-us"]));
       expect(metadata.alternates).toEqual({ canonical: expectedUrl });
@@ -369,10 +375,30 @@ describe("the public page reads its release by host, path and release ID", () =>
     },
   );
 
-  it("includes x-asym-pathname in PAGE_SCOPE_HEADERS so common header stripping removes spoofed pathnames", async () => {
-    const { PAGE_SCOPE_HEADERS, PATHNAME_HEADER } =
+  it("includes x-asym-pathname and x-asym-site-chrome in PAGE_SCOPE_HEADERS so common header stripping removes spoofed headers", async () => {
+    const { PAGE_SCOPE_HEADERS, PATHNAME_HEADER, SITE_CHROME_STAMP_HEADER } =
       await import("../../../packages/auth/request-headers");
     expect(PAGE_SCOPE_HEADERS).toContain(PATHNAME_HEADER);
+    expect(PAGE_SCOPE_HEADERS).toContain(SITE_CHROME_STAMP_HEADER);
+  });
+
+  it("rejects a valid proxy proof when replayed for another host or pathname", async () => {
+    const otherHostStamp = await signSiteChromeProof(
+      "other.localhost:3168",
+      "/about-us",
+    );
+    const otherPathStamp = await signSiteChromeProof(HOST, "/privacy");
+    const chrome = await import("../../../apps/donor/app/(public)/site-chrome");
+    for (const stamp of [otherHostStamp, otherPathStamp]) {
+      state.headers = new Headers({
+        host: HOST,
+        "x-asym-pathname": "/about-us",
+        "x-asym-site-chrome": stamp,
+      });
+      const headerHtml = renderToStaticMarkup(await chrome.SiteHeader());
+      expect(readPublicSite).not.toHaveBeenCalled();
+      expect(headerHtml).not.toContain(SITE.name);
+    }
   });
 
   it.each<[string, unknown]>([

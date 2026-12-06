@@ -38,6 +38,100 @@ const REFUSED = { kind: "refused" } as const;
 const CANONICAL_ID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
+const SITE_CHROME_VERSION = "v1";
+const siteChromeEncoder = new TextEncoder();
+
+function toBase64Url(bytes: ArrayBuffer): string {
+  let binary = "";
+  for (const byte of new Uint8Array(bytes)) {
+    binary += String.fromCharCode(byte);
+  }
+  return btoa(binary)
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/, "");
+}
+
+function fromBase64Url(text: string): Uint8Array<ArrayBuffer> | null {
+  if (!/^[A-Za-z0-9_-]{43}$/.test(text)) return null;
+  const binary = atob(text.replace(/-/g, "+").replace(/_/g, "/"));
+  const bytes = new Uint8Array(new ArrayBuffer(binary.length));
+  for (let index = 0; index < binary.length; index += 1) {
+    bytes[index] = binary.charCodeAt(index);
+  }
+  return bytes;
+}
+
+function siteChromeKeyMaterial(): string {
+  const configured =
+    process.env.FRONT_STAMP_KEY_ADMIN?.trim() ||
+    process.env.FRONT_STAMP_KEY?.trim() ||
+    process.env.RESEND_ENCRYPTION_KEY?.trim() ||
+    process.env.INNGEST_SIGNING_KEY?.trim() ||
+    process.env.TURNSTILE_SECRET_KEY?.trim();
+  if (configured) return configured;
+  const holder = globalThis as { __asymSiteChromeKey?: string };
+  holder.__asymSiteChromeKey ??= crypto.randomUUID();
+  return holder.__asymSiteChromeKey;
+}
+
+async function siteChromeHmacKey() {
+  const derived = await crypto.subtle.digest(
+    "SHA-256",
+    siteChromeEncoder.encode(
+      `asym-site-chrome-key-v1\0${siteChromeKeyMaterial()}`,
+    ),
+  );
+  return crypto.subtle.importKey(
+    "raw",
+    derived,
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign", "verify"],
+  );
+}
+
+function siteChromePayload(
+  host: string,
+  pathname: string,
+): Uint8Array<ArrayBuffer> {
+  return siteChromeEncoder.encode(
+    `${SITE_CHROME_VERSION}\n${host.trim().toLowerCase()}\n${pathname}`,
+  );
+}
+
+export async function signSiteChromeProof(
+  host: string,
+  pathname: string,
+): Promise<string> {
+  const signature = await crypto.subtle.sign(
+    "HMAC",
+    await siteChromeHmacKey(),
+    siteChromePayload(host, pathname),
+  );
+  return `${SITE_CHROME_VERSION}.${toBase64Url(signature)}`;
+}
+
+export async function verifySiteChromeProof(
+  host: string,
+  pathname: string | null,
+  stamp: string | null,
+): Promise<boolean> {
+  if (!host.trim() || !pathname || !pathname.startsWith("/") || !stamp) {
+    return false;
+  }
+  const parts = stamp.split(".");
+  if (parts.length !== 2 || parts[0] !== SITE_CHROME_VERSION) return false;
+  const bytes = fromBase64Url(parts[1] ?? "");
+  if (!bytes) return false;
+  return crypto.subtle.verify(
+    "HMAC",
+    await siteChromeHmacKey(),
+    bytes,
+    siteChromePayload(host, pathname),
+  );
+}
+
 export function isPublicReleaseAdmissionOn(
   env: Record<string, string | undefined> = process.env,
 ): boolean {

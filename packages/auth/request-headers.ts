@@ -100,6 +100,8 @@ export const NAME_GENERATION_HEADER = "x-asym-name-generation";
 
 export const RELEASE_ID_HEADER = "x-asym-release-id";
 
+export const SITE_CHROME_STAMP_HEADER = "x-asym-site-chrome";
+
 export const PAGE_SCOPE_HEADERS = [
   TENANT_HEADER,
   ASSIGNMENT_HEADER,
@@ -109,6 +111,8 @@ export const PAGE_SCOPE_HEADERS = [
   NAME_GENERATION_HEADER,
   SCOPE_GENERATION_HEADER,
   RELEASE_ID_HEADER,
+  PATHNAME_HEADER,
+  SITE_CHROME_STAMP_HEADER,
 ] as const;
 
 export const API_SCOPE_CLAIM_HEADERS: readonly string[] = [
@@ -121,6 +125,7 @@ export interface VerifiedNameFacts {
   nameTenantId?: string;
   nameGeneration?: number;
   releaseId?: string;
+  siteChromeStamp?: string;
 }
 
 export const CORE_NAME_TENANT = "core";
@@ -132,9 +137,15 @@ export function setCoreNameHeader(headers: Headers): void {
 
 export function setVerifiedNameHeaders(
   headers: Headers,
-  { nameTenantId, nameGeneration, releaseId }: VerifiedNameFacts,
+  {
+    nameTenantId,
+    nameGeneration,
+    releaseId,
+    siteChromeStamp,
+  }: VerifiedNameFacts,
 ): void {
   if (releaseId) headers.set(RELEASE_ID_HEADER, releaseId);
+  if (siteChromeStamp) headers.set(SITE_CHROME_STAMP_HEADER, siteChromeStamp);
   if (!nameTenantId) return;
   headers.set(NAME_TENANT_HEADER, nameTenantId);
   if (nameGeneration !== undefined) {
