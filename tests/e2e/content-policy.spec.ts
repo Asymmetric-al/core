@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 
 import {
@@ -222,12 +223,11 @@ type Received = {
   query: string;
   type: string | null;
   visitorHeaders: string[];
-  proof: boolean;
+  marker: string | null;
 };
 
-async function capturesAnError(page: Page, request: APIRequestContext) {
+function watchesErrorTraffic(page: Page) {
   const ingest = new URL(ERROR_ADDRESS).origin;
-  const own = new URL(page.url()).origin;
   const elsewhere: string[] = [];
   page.on("request", (sent) => {
     const { origin, hostname } = new URL(sent.url());
@@ -239,35 +239,51 @@ async function capturesAnError(page: Page, request: APIRequestContext) {
       elsewhere.push(origin);
     }
   });
+  return { ingest, elsewhere };
+}
+
+async function capturesAnError(
+  page: Page,
+  request: APIRequestContext,
+  { ingest, elsewhere }: ReturnType<typeof watchesErrorTraffic>,
+) {
+  const own = new URL(page.url()).origin;
+  const marker = randomUUID();
+  const receipts = async () =>
+    (await (await request.get(`${ingest}/received`)).json()) as Received[];
+  const before = (await receipts()).length;
   const tunnelled = page.waitForResponse(
     (response) =>
       response.url() === `${own}${ERROR_TUNNEL}` &&
       response.request().method() === "POST" &&
-      (response.request().postData() ?? "").includes("content policy proof"),
+      (response.request().postData() ?? "").includes(marker),
     { timeout: 30_000 },
   );
-  await page.evaluate(() => {
+  await page.evaluate((proof) => {
     setTimeout(() => {
-      throw new Error("content policy proof");
+      throw new Error(`content policy proof ${proof}`);
     }, 0);
-  });
+  }, marker);
   const answer = await tunnelled;
   expect(answer.status()).toBe(200);
   expect((await answer.request().sizes()).responseBodySize).toBe(0);
   await expect
     .poll(
       async () =>
-        ((await (await request.get(`${ingest}/received`)).json()) as Received[])
-          .filter((entry) => entry.proof)
-          .map(({ proof: _proof, ...entry }) => entry),
+        (await receipts())
+          .slice(before)
+          .filter((entry) => entry.marker === marker),
       { timeout: 15_000 },
     )
-    .toContainEqual({
-      path: "/api/1/envelope/",
-      query: "?sentry_version=7&sentry_key=proof",
-      type: "application/x-sentry-envelope",
-      visitorHeaders: [],
-    });
+    .toEqual([
+      {
+        path: "/api/1/envelope/",
+        query: "?sentry_version=7&sentry_key=proof",
+        type: "application/x-sentry-envelope",
+        visitorHeaders: [],
+        marker,
+      },
+    ]);
   expect(elsewhere).toEqual([]);
 }
 
@@ -435,9 +451,10 @@ window.unlayer.createEditor = (options) => {
     baseURL,
   }) => {
     test.skip(!ERROR_ADDRESS, "Built without an error address");
+    const traffic = watchesErrorTraffic(page);
     await signInAs(page, "admin", "demoAdmin", baseURL!);
     await page.goto(tenantPath(TENANTS.demo, "/"));
-    await capturesAnError(page, request);
+    await capturesAnError(page, request, traffic);
   });
 
   test("every refusal of the error tunnel answers with no body", async ({
@@ -501,9 +518,10 @@ test.describe("the missionary workspace on its production build", () => {
     baseURL,
   }) => {
     test.skip(!ERROR_ADDRESS, "Built without an error address");
+    const traffic = watchesErrorTraffic(page);
     await signInAs(page, "missionary", "missionary", baseURL!);
     await page.goto(tenantPath(TENANTS.demo, "/"));
-    await capturesAnError(page, request);
+    await capturesAnError(page, request, traffic);
   });
 
   test("every refusal of the error tunnel answers with no body", async ({
@@ -575,8 +593,9 @@ test.describe("the donor app on its production build", () => {
     request,
   }) => {
     test.skip(!ERROR_ADDRESS, "Built without an error address");
+    const traffic = watchesErrorTraffic(page);
     await page.goto("/");
-    await capturesAnError(page, request);
+    await capturesAnError(page, request, traffic);
   });
 
   test("every refusal of the error tunnel answers with no body", async ({

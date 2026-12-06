@@ -3,6 +3,7 @@ import { createServer } from "node:http";
 const port = Number(process.env.CONTENT_POLICY_ERROR_PORT ?? 24598);
 const MAX_BYTES = 8 * 1024 * 1024;
 const ENVELOPE_PATH = /^\/api\/\d+\/envelope\/$/;
+const PROOF_MARKER = /content policy proof ([0-9a-f-]{36})/;
 const VISITOR_HEADERS = [
   "cookie",
   "origin",
@@ -39,9 +40,8 @@ createServer((request, response) => {
       visitorHeaders: VISITOR_HEADERS.filter(
         (name) => request.headers[name] !== undefined,
       ),
-      proof: Buffer.concat(chunks)
-        .toString("utf8")
-        .includes("content policy proof"),
+      marker:
+        PROOF_MARKER.exec(Buffer.concat(chunks).toString("utf8"))?.[1] ?? null,
     });
     response.writeHead(200, { "content-type": "application/json" });
     response.end("{}");
