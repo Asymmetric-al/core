@@ -3268,11 +3268,13 @@ END;
 $function$;
 RESET ROLE;
 REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
+-- Resolve the private eligibility predicate at installation. The worker needs
+-- EXECUTE on that predicate, while the private namespace stays closed.
 CREATE OR REPLACE FUNCTION public.money_due_work(p_limit integer)
  RETURNS TABLE(kind text, id uuid, tenant_id uuid, detail text)
  LANGUAGE sql VOLATILE PARALLEL UNSAFE SECURITY INVOKER
  SET search_path TO ''
-AS $function$
+BEGIN ATOMIC
   (SELECT 'dispute_event'::text,e.id,e.tenant_id,e.event_type FROM public.stripe_connect_events e
     WHERE pg_catalog.has_function_privilege('service_role','public.claim_deferred_dispute(uuid)','EXECUTE')
       AND e.processing_status='deferred' AND e.event_type LIKE 'charge.dispute.%'
@@ -3434,7 +3436,7 @@ AS $function$
       AND b.status IN ('pending', 'active', 'restricted')
     ORDER BY a.reconciled_at NULLS FIRST, a.id
     LIMIT p_limit);
-$function$;
+END;
 CREATE OR REPLACE FUNCTION private.apply_refund_evidence(p_tenant uuid, p_event uuid, p_object jsonb, p_donation uuid, p_pi text,p_named jsonb)
  RETURNS text
  LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY INVOKER
