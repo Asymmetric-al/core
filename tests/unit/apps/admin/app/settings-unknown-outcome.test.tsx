@@ -17,6 +17,7 @@ import { EveModelPolicyPanel } from "../../../../../apps/admin/app/(app)/setting
 import { EveNotificationsPanel } from "../../../../../apps/admin/app/(app)/settings/eve/notifications-panel";
 import EveGovernancePage from "../../../../../apps/admin/app/(app)/settings/eve/page-client";
 import { EveRetentionPanel } from "../../../../../apps/admin/app/(app)/settings/eve/retention-panel";
+import { forgetUnconfirmedWrites } from "../../../../../apps/admin/features/mission-control/use-reread-after-unknown";
 import { createClearedEveKillSwitchState } from "../../../../../packages/api/src/eve/governance/types";
 import { createDefaultEveModelPolicy } from "../../../../../packages/api/src/eve/model-policy";
 import { getQueryClient } from "../../../../../packages/database/providers/query-client";
@@ -69,7 +70,7 @@ function serving(path: string, replies: Record<string, Reply[]>) {
 }
 
 function answerWith(reply: Reply): Promise<Response> {
-  if ("held" in reply) return reply.held;
+  if ("held" in reply) return reply.held.then((response) => response.clone());
   const status = reply.status ?? 200;
   return Promise.resolve(
     new Response("raw" in reply ? reply.raw : JSON.stringify(reply.body), {
@@ -115,6 +116,7 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   getQueryClient().clear();
+  forgetUnconfirmedWrites();
 });
 
 const budget = (additionalRequests: number) => ({
@@ -666,6 +668,11 @@ const governanceView = (forceApproval: boolean, stateVersion: number) => ({
   requestId: "request-1",
 });
 
+const NOT_CONFIRMED_STATE = "Not confirmed";
+const FORCE_APPROVAL = /: Force approval$/;
+const READ_FAILED_TOO =
+  "What is stored couldn’t be read either, so the change is still not confirmed.";
+
 describe("a kill switch whose answer cannot be read is never offered again until what is stored has been read (rule A)", () => {
   const path = "/api/admin/eve/governance";
 
@@ -686,15 +693,45 @@ describe("a kill switch whose answer cannot be read is never offered again until
     await waitFor(() =>
       expect(calls.filter((method) => method === "GET")).toHaveLength(2),
     );
-    expect(
-      unavailable(
-        screen.getByRole("button", { name: "Engage: Force approval" }),
-      ),
-    ).toBe(true);
+    expect(await screen.findByText(NOT_CONFIRMED_STATE)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: FORCE_APPROVAL })).toBeNull();
     expect(
       await screen.findAllByText(UNKNOWN_CHANGE, { exact: false }),
     ).not.toHaveLength(0);
     expect(screen.queryAllByText(/update failed/i)).toHaveLength(0);
+
+    reread.answer(governanceView(true, 2));
+
+    const clear = await screen.findByRole("button", {
+      name: "Clear: Force approval",
+    });
+    await waitFor(() => expect(unavailable(clear)).toBe(false));
+    expect(screen.queryByText(NOT_CONFIRMED_STATE)).toBeNull();
+  });
+
+  it("never shows the switch's old state while its answer is unknown, and a screen mounted again keeps it unconfirmed and reads again at once", async () => {
+    const reread = held();
+    const calls = serving(path, {
+      GET: [{ body: governanceView(false, 1) }, reread.reply],
+      PATCH: [{ raw: '{"system":' }],
+    });
+    const first = show(EveGovernancePage);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Engage: Force approval" }),
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Confirm engage" }),
+    );
+    expect(await screen.findByText(NOT_CONFIRMED_STATE)).toBeTruthy();
+    first.unmount();
+
+    show(EveGovernancePage);
+
+    expect(await screen.findByText(NOT_CONFIRMED_STATE)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: FORCE_APPROVAL })).toBeNull();
+    await waitFor(() =>
+      expect(calls.filter((method) => method === "GET")).toHaveLength(3),
+    );
 
     reread.answer(governanceView(true, 2));
 
@@ -859,9 +896,8 @@ describe("launch, notifications and memory never offer a write again until what 
         await waitFor(() =>
           expect(calls.filter((call) => call === "GET")).toHaveLength(2),
         );
-        expect(unavailable(screen.getByRole("button", { name: button }))).toBe(
-          true,
-        );
+        const heldAct = screen.queryByRole("button", { name: button });
+        expect(heldAct === null || unavailable(heldAct)).toBe(true);
         expect(
           await screen.findAllByText(UNKNOWN_CHANGE, { exact: false }),
         ).not.toHaveLength(0);
@@ -1101,5 +1137,108 @@ describe("a read whose request threw shows the panel's words, never the exceptio
 
     expect(await screen.findByText(sentence)).toBeTruthy();
     expect(screen.queryAllByText("Failed to fetch")).toHaveLength(0);
+  });
+});
+
+describe("while a write's outcome is unknown the screen never shows the old state as current, and a read that fails keeps saying so with a way to read again (rule A, notes 5 and 18)", () => {
+  it("launch shows its evidence and release as not confirmed until a read succeeds", async () => {
+    const calls = serving("/api/admin/eve/launch-readiness", {
+      GET: [
+        { body: launchView },
+        { status: 503, body: { error: "Launch readiness is unavailable." } },
+        { body: launchView },
+      ],
+      POST: [{ raw: '{"requestId":' }],
+    });
+    show(EveLaunchReadinessPanel);
+    fireEvent.change(
+      await screen.findByRole("textbox", {
+        name: "Signed-off launch evidence (JSON)",
+      }),
+      { target: { value: "{}" } },
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Validate and import" }),
+    );
+
+    expect(await screen.findByText(READ_FAILED_TOO)).toBeTruthy();
+    expect(
+      screen.getAllByText(UNKNOWN_CHANGE, { exact: false }),
+    ).not.toHaveLength(0);
+    expect(screen.getByText(NOT_CONFIRMED_STATE)).toBeTruthy();
+    expect(screen.queryByText("None")).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Disable release (no emergency)" }),
+    ).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Read again" }));
+
+    await waitFor(() =>
+      expect(
+        unavailable(
+          screen.getByRole("button", { name: "Validate and import" }),
+        ),
+      ).toBe(false),
+    );
+    expect(screen.getByText("None")).toBeTruthy();
+    expect(screen.queryByText(READ_FAILED_TOO)).toBeNull();
+    expect(calls.filter((call) => call === "GET")).toHaveLength(3);
+  });
+
+  it("a notification channel shows as not confirmed, never as its old state, until a read succeeds", async () => {
+    serving("/api/admin/eve/notifications", {
+      GET: [
+        { body: notificationsView(true) },
+        { status: 503, body: { error: "Notifications are unavailable." } },
+        { body: notificationsView(false) },
+      ],
+      PATCH: [{ raw: '{"requestId":' }],
+    });
+    show(EveNotificationsPanel);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Disable: Email" }),
+    );
+
+    expect(await screen.findByText(READ_FAILED_TOO)).toBeTruthy();
+    expect(
+      screen.getAllByText(UNKNOWN_CHANGE, { exact: false }),
+    ).not.toHaveLength(0);
+    expect(screen.getByText(NOT_CONFIRMED_STATE)).toBeTruthy();
+    expect(screen.queryByText("Enabled")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Read again" }));
+
+    expect(await screen.findByText("Disabled")).toBeTruthy();
+    await waitFor(() =>
+      expect(
+        unavailable(screen.getByRole("button", { name: "Enable: Email" })),
+      ).toBe(false),
+    );
+  });
+
+  it("retention keeps saying its write is unconfirmed when the read fails, and offers to read again", async () => {
+    serving(RETENTION, {
+      GET: [
+        { body: retentionView("active") },
+        { status: 503, body: { error: "Retention is unavailable." } },
+        { body: retentionView("cleared") },
+      ],
+      POST: [{ raw: '{"result":' }],
+    });
+    show(EveRetentionPanel);
+    fireEvent.click(await screen.findByRole("button", { name: CLEAR }));
+
+    expect(await screen.findByText(READ_FAILED_TOO)).toBeTruthy();
+    expect(screen.getByText(UNKNOWN_CHANGE)).toBeTruthy();
+    expect(unavailable(screen.getByRole("button", { name: RUN }))).toBe(true);
+
+    fireEvent.click(screen.getByRole("button", { name: "Read again" }));
+
+    await waitFor(() =>
+      expect(unavailable(screen.getByRole("button", { name: RUN }))).toBe(
+        false,
+      ),
+    );
+    expect(screen.queryByText(UNKNOWN_CHANGE)).toBeNull();
   });
 });

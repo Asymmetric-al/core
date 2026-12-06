@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import TeamsPage from "../../../../../apps/admin/app/(app)/settings/teams/page-client";
+import { forgetUnconfirmedWrites } from "../../../../../apps/admin/features/mission-control/use-reread-after-unknown";
 import {
   QueryClient,
   QueryClientProvider,
@@ -61,6 +62,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   client.clear();
+  forgetUnconfirmedWrites();
   window.localStorage.clear();
   window.sessionStorage.clear();
   workspace.role = "admin";
@@ -1199,5 +1201,129 @@ describe("a members write whose outcome is unknown is never offered again until 
       view.queryByText("Could not reach the server. Try again."),
     ).toBeNull();
     await waitFor(() => expect(reads.invitations).toBe(2));
+  });
+
+  const CHANGED_AT = "2026-12-06T08:00:00.000000+00:00";
+
+  function rolePosts() {
+    return fetchMock.mock.calls
+      .filter(
+        ([url, init]) =>
+          String(url) === "/api/admin/members/role" &&
+          (init as RequestInit | undefined)?.method === "POST",
+      )
+      .map(([, init]) => JSON.parse(String((init as RequestInit).body)));
+  }
+
+  it("never shows the member's old role or offers their row while the change is unconfirmed (note 4)", async () => {
+    let answerUsers: (value: unknown) => void = () => {};
+    const reads = serving({
+      url: "/api/admin/members/role",
+      answer: cutOff,
+      secondUsers: new Promise((resolve) => {
+        answerUsers = resolve;
+      }),
+    });
+    const view = await changeRole();
+    await waitFor(() => expect(reads.users).toBe(2));
+    fireEvent.click(view.getByRole("button", { name: /^cancel$/i }));
+
+    expect(await view.findByText("Not confirmed")).toBeTruthy();
+    expect(
+      unavailable(
+        view.getByRole("button", { name: "Change role for Sam Staff" }),
+      ),
+    ).toBe(true);
+    expect(
+      unavailable(view.getByRole("button", { name: "Revoke Sam Staff" })),
+    ).toBe(true);
+
+    answerUsers({
+      ok: true,
+      json: async () => ({ users: [{ ...sam("hr"), updated_at: CHANGED_AT }] }),
+    });
+
+    const change = await view.findByRole("button", {
+      name: "Change role for Sam Staff",
+    });
+    await waitFor(() => expect(unavailable(change)).toBe(false));
+    expect(view.queryByText("Not confirmed")).toBeNull();
+  });
+
+  it("keeps the open editor on the row the read returned, so a save after it is checked against what is stored (note 4)", async () => {
+    let answerUsers: (value: unknown) => void = () => {};
+    const reads = serving({
+      url: "/api/admin/members/role",
+      answer: cutOff,
+      secondUsers: new Promise((resolve) => {
+        answerUsers = resolve;
+      }),
+    });
+    const view = await changeRole();
+    await waitFor(() => expect(reads.users).toBe(2));
+
+    answerUsers({
+      ok: true,
+      json: async () => ({ users: [{ ...sam("hr"), updated_at: CHANGED_AT }] }),
+    });
+    await waitFor(() =>
+      expect(
+        unavailable(view.getByRole("button", { name: /save role/i })),
+      ).toBe(false),
+    );
+    fireEvent.change(view.getByLabelText("Reason"), {
+      target: { value: "Promote Sam" },
+    });
+    fireEvent.click(view.getByRole("button", { name: /save role/i }));
+
+    await waitFor(() => expect(rolePosts()).toHaveLength(2));
+    expect(rolePosts()[1]).toMatchObject({
+      expectedUpdatedAt: CHANGED_AT,
+      staffRole: "hr",
+    });
+  });
+
+  it("keeps an invitation unconfirmed when its dialog was cancelled while the request was in flight, and Create invitation stays unavailable on reopen (note 9)", async () => {
+    vi.stubEnv("CORE_SERVE_UNDER_PATHS", "");
+    vi.stubEnv("CORE_APP_BASE_PATH", "");
+    let answerInvite: (value: unknown) => void = () => {};
+    const reads = serving({
+      url: "/api/admin/members/invitations",
+      answer: () =>
+        new Promise((resolve) => {
+          answerInvite = resolve;
+        }),
+      secondInvitations: new Promise(() => {}),
+    });
+    const view = show();
+    fireEvent.click(
+      await view.findByRole("button", { name: /invite member/i }),
+    );
+    fireEvent.change(view.getByLabelText("Email address"), {
+      target: { value: "new@example.org" },
+    });
+    fireEvent.change(view.getByLabelText("Reason"), {
+      target: { value: "Joining the team" },
+    });
+    fireEvent.click(view.getByRole("button", { name: /create invitation/i }));
+    await view.findByRole("button", { name: /creating/i });
+    fireEvent.click(view.getByRole("button", { name: /^cancel$/i }));
+
+    answerInvite({
+      ok: true,
+      status: 200,
+      json: async () => {
+        throw new SyntaxError("Unexpected end of JSON input");
+      },
+    });
+
+    await waitFor(() => expect(reads.invitations).toBe(2));
+    expect(await view.findByText(UNKNOWN_INVITATION)).toBeTruthy();
+    fireEvent.click(view.getByRole("button", { name: /invite member/i }));
+    expect(
+      unavailable(
+        await view.findByRole("button", { name: /create invitation/i }),
+      ),
+    ).toBe(true);
   });
 });
