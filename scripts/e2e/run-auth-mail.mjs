@@ -49,10 +49,17 @@ export function statusArguments(env = process.env) {
 }
 
 /** The suite's environment from `supabase status -o env` output. Throws, naming no value. */
-export function authMailEnvFromStatus(output, { linkIssuers = false } = {}) {
-  const names = linkIssuers
-    ? { ...STATUS_NAMES, ...LINK_ISSUER_NAMES }
-    : STATUS_NAMES;
+export function authMailEnvFromStatus(
+  output,
+  { linkIssuers = false, publishableKey = false } = {},
+) {
+  const names = {
+    ...STATUS_NAMES,
+    ...(linkIssuers && LINK_ISSUER_NAMES),
+    ...(publishableKey && {
+      PUBLISHABLE_KEY: "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY",
+    }),
+  };
   const reported = {};
   for (const line of String(output).split(/\r?\n/)) {
     const match = /^([A-Z_]+)="?(.*?)"?$/.exec(line.trim());
