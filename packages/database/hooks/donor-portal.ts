@@ -14,6 +14,7 @@ export type DonorPortalDonation = {
   amount: number;
   /** Refunded so far; a partly refunded gift is still Paid. */
   refundedAmountCents?: number;
+  /** Posted dispute losses in minor units, net of reinstatements. */
   reversedAmountCents?: number;
   refundedAmount?: number;
   currency: string;

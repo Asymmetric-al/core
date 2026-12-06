@@ -185,6 +185,7 @@ export type DonorPortalDonation = {
   /** Refunded so far, in cents and dollars; 0 when nothing was returned. */
   refundedAmountCents: number;
   refundedAmount: number;
+  /** Posted dispute losses in minor units, net of reinstatements. */
   reversedAmountCents?: number;
   currency: string;
   status:
