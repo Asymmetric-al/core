@@ -468,6 +468,42 @@ describe("issue 2760: tenant email keys read with a current and a previous key",
     });
   });
 
+  it("exits unsuccessfully on a conflicted write until the remaining organization rotates", async () => {
+    const steps = documentedSteps();
+    const table = new Table();
+    table.save(steps.before, "tenant-a");
+    table.beforeReplace = (id) => {
+      table.beforeReplace = null;
+      table.save(steps.before, id);
+    };
+    const lines: string[] = [];
+    const run = () =>
+      asAsync(steps.swap, () =>
+        runReencryption({
+          argv: WRITE_LOCAL,
+          databaseUrl: LOCAL_DATABASE,
+          reencrypt: (options) =>
+            reencryptStoredTenantEmailKeys(table, options),
+          write: (line) => lines.push(line),
+        }),
+      );
+    expect(await run()).toBe(1);
+    expect(JSON.parse(lines.at(-1)!)).toMatchObject({
+      conflicted: 1,
+      changed: 0,
+    });
+    expect(await run()).toBe(0);
+    expect(JSON.parse(lines.at(-1)!)).toMatchObject({
+      conflicted: 0,
+      changed: 1,
+    });
+    expect(await run()).toBe(0);
+    expect(JSON.parse(lines.at(-1)!)).toMatchObject({
+      conflicted: 0,
+      changed: 0,
+      unreadable: 0,
+    });
+  });
   it("a damaged row that names the current key counts as unreadable, fails the script and is not rewritten", async () => {
     const steps = documentedSteps();
     const table = new Table();
