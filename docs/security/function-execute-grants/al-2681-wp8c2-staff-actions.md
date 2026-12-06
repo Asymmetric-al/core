@@ -18,6 +18,7 @@
 | `private.posted_action_revision(uuid,uuid)`                                                       | DEFINER  | `postgres` (owner), `tenant_guard`                 |
 | `private.posted_receipt_claim_current(uuid,uuid)`                                                 | INVOKER  | `postgres` (owner)                                 |
 | `private.posted_refundable_balances(uuid,uuid)`                                                   | DEFINER  | `postgres` (owner), `tenant_guard`                 |
+| `private.preposted_attempt_matches(uuid,uuid,text,bigint)`                                        | DEFINER  | `postgres` (owner), `service_role`, `tenant_guard` |
 | `private.preposted_refund_matches(uuid,uuid)`                                                     | DEFINER  | `postgres` (owner), `service_role`, `tenant_guard` |
 | `private.refund_allocations(uuid,uuid,bigint,jsonb)`                                              | INVOKER  | `postgres` (owner), `tenant_guard`                 |
 | `private.refundable_gift_lines(uuid)`                                                             | INVOKER  | `postgres` (owner), `tenant_guard`                 |

@@ -7,6 +7,7 @@
     "private.posted_action_needs_approval(uuid,text) EXECUTE",
     "private.posted_action_revision(uuid,uuid) EXECUTE",
     "private.posted_refundable_balances(uuid,uuid) EXECUTE",
+    "private.preposted_attempt_matches(uuid,uuid,text,bigint) EXECUTE",
     "private.preposted_refund_matches(uuid,uuid) EXECUTE",
     "private.reserve_posted_refund(tenant_guard.command_context,uuid,bigint,jsonb,uuid,text) EXECUTE",
     "private.unreserved_refund_lines(uuid) EXECUTE",

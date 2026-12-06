@@ -7,6 +7,7 @@
 -- and ROW SHARE on donations. Foreign keys on new private tables take SHARE ROW
 -- EXCLUSIVE on tenants, posted_gifts and donation_saga_outbox. Reissue uses ROW EXCLUSIVE
 -- on contribution_correction_requests to pin pending revisions and unambiguous lines.
+-- Replacing the repair-case resolution checks takes ACCESS EXCLUSIVE on payment_repair_cases.
 -- Staff changes lock the policy, worker Parties, binding, intake, gift and operation as applicable.
 -- Down closes direct execution and enqueue while preserving the worker, reservations, ledger and receipts.
 BEGIN;
@@ -306,10 +307,15 @@ BEGIN
     IF pg_catalog.cardinality(v_lines) IS DISTINCT FROM 1 THEN RAISE EXCEPTION 'Select a non-fee allocation of this gift.' USING ERRCODE='22023'; END IF;
     p_proposal:=pg_catalog.jsonb_set(p_proposal,'{lineId}',pg_catalog.to_jsonb(v_lines[1]));
   END IF;
+  IF p_action IN ('amount_correction','refund') AND (
+       pg_catalog.jsonb_typeof(p_proposal->'amountCents')='number'
+       AND (p_proposal->>'amountCents') ~ '^[1-9][0-9]{0,14}$'
+     ) IS NOT TRUE THEN
+    RAISE EXCEPTION 'Invalid amount in cents.' USING ERRCODE='22023';
+  END IF;
   IF (CASE
       WHEN p_action IN ('amount_correction','refund') THEN
-        (p_proposal - 'amountCents' = '{}'::jsonb OR (p_action='refund' AND p_proposal-ARRAY['amountCents','lines']='{}'::jsonb AND private.valid_refund_lines(v_ctx.tenant_id,p_gift_id,(p_proposal->>'amountCents')::bigint,p_proposal->'lines'))) AND pg_catalog.jsonb_typeof(p_proposal->'amountCents')='number'
-        AND (p_proposal->>'amountCents') ~ '^[1-9][0-9]{0,14}$'
+        (p_proposal - 'amountCents' = '{}'::jsonb OR (p_action='refund' AND p_proposal-ARRAY['amountCents','lines']='{}'::jsonb AND private.valid_refund_lines(v_ctx.tenant_id,p_gift_id,(p_proposal->>'amountCents')::bigint,p_proposal->'lines')))
         AND (p_action <> 'refund' OR v_gift.posting_kind='online_intake')
       WHEN p_action='fund_correction' THEN
         p_proposal - ARRAY['fundId','lineId'] = '{}'::jsonb AND pg_catalog.jsonb_typeof(p_proposal->'fundId')='string'
@@ -1174,6 +1180,17 @@ RETURNS boolean LANGUAGE sql STABLE PARALLEL UNSAFE SECURITY DEFINER SET search_
 $$;
 REVOKE ALL ON FUNCTION private.preposted_refund_matches(uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION private.preposted_refund_matches(uuid,uuid) TO tenant_guard,service_role;
+-- Called from the bound scheduler query and the posting guard. Only a signed
+-- confirmed unposted refund on the original intake can clear this attempt.
+CREATE OR REPLACE FUNCTION private.preposted_attempt_matches(p_tenant uuid,p_donation uuid,p_reference text,p_amount bigint)
+RETURNS boolean LANGUAGE sql STABLE PARALLEL UNSAFE SECURITY DEFINER SET search_path='' AS $$
+ SELECT EXISTS (SELECT 1 FROM private.gift_refunds f JOIN public.donations d ON d.tenant_id=f.tenant_id AND d.id=f.donation_id
+   WHERE f.tenant_id=p_tenant AND f.donation_id=p_donation AND f.refund_id=p_reference AND f.amount=p_amount
+     AND f.account=d.provider_account_ref AND f.livemode=d.livemode AND f.currency=d.currency AND f.state='confirmed' AND NOT f.posted)
+$$;
+REVOKE ALL ON FUNCTION private.preposted_attempt_matches(uuid,uuid,text,bigint) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION private.preposted_attempt_matches(uuid,uuid,text,bigint) TO tenant_guard,service_role;
+
 CREATE OR REPLACE FUNCTION private.auto_post_refund_or_deferred(p_tenant_id uuid, p_staged_gift_id uuid, p_donation_id uuid)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -1216,10 +1233,8 @@ BEGIN
        AND r.donation_id = p_donation_id
        AND r.state = 'finalized'
        AND COALESCE(r.provider_outcome ->> 'status', '') NOT IN ('failed', 'canceled', 'pending', 'requires_action')
-       AND NOT EXISTS(SELECT 1 FROM private.gift_refunds f JOIN public.donations d ON d.tenant_id=f.tenant_id AND d.id=f.donation_id
-         WHERE f.tenant_id=r.tenant_id AND f.donation_id=r.donation_id AND f.refund_id=r.provider_reference_id AND f.amount=r.requested_amount
-           AND f.account=d.provider_account_ref AND f.livemode=d.livemode AND f.currency=d.currency AND f.state='confirmed' AND NOT f.posted
-           AND r.provider_outcome->>'status' IN ('local_update_failed','succeeded'))
+       AND NOT (coalesce(r.provider_outcome->>'status','') IN ('local_update_failed','succeeded')
+         AND private.preposted_attempt_matches(r.tenant_id,r.donation_id,r.provider_reference_id,r.requested_amount))
   ) THEN
     RETURN pg_catalog.jsonb_build_object(
       'outcome', 'refused',
@@ -3385,6 +3400,8 @@ BEGIN ATOMIC
              OR (
                r.state = 'finalized'
                AND COALESCE(r.provider_outcome ->> 'status', '') NOT IN ('failed', 'canceled')
+               AND NOT (coalesce(r.provider_outcome->>'status','') IN ('local_update_failed','succeeded')
+                 AND private.preposted_attempt_matches(r.tenant_id,r.donation_id,r.provider_reference_id,r.requested_amount))
              )
            )
       )
@@ -3517,6 +3534,28 @@ BEGIN
 END $function$;
 REVOKE ALL ON FUNCTION private.apply_refund_evidence(uuid,uuid,jsonb,uuid,text,jsonb) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION private.apply_refund_evidence(uuid,uuid,jsonb,uuid,text,jsonb) TO tenant_guard;
+-- A signed refund names the operation that staff could not resolve. Keep the
+-- event and refund IDs as machine provenance while human decisions retain both actors.
+ALTER TABLE public.payment_repair_cases
+ DROP CONSTRAINT payment_repair_cases_resolution_value_check,
+ ADD CONSTRAINT payment_repair_cases_resolution_value_check
+   CHECK (resolution IN ('adopted','abandoned','retried','provider_linked')) NOT VALID,
+ DROP CONSTRAINT payment_repair_cases_resolution_complete_check,
+ ADD CONSTRAINT payment_repair_cases_resolution_complete_check CHECK ((
+   (resolution IS NULL AND resolution_reason IS NULL AND resolved_by IS NULL
+     AND resolved_assignment_id IS NULL AND resolved_at IS NULL AND resolution_details IS NULL)
+   OR (resolution IN ('adopted','abandoned','retried') AND resolution_reason IS NOT NULL
+     AND resolved_by IS NOT NULL AND resolved_assignment_id IS NOT NULL
+     AND resolved_at IS NOT NULL AND resolution_details IS NOT NULL)
+   OR (resolution='provider_linked' AND resolution_reason IS NOT NULL
+     AND resolved_by IS NULL AND resolved_assignment_id IS NULL AND resolved_at IS NOT NULL
+     AND jsonb_typeof(resolution_details)='object'
+     AND (resolution_details->>'event_id') ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+     AND (resolution_details->>'refund_id') ~ '^re_[A-Za-z0-9]+$')
+ ) IS TRUE) NOT VALID;
+ALTER TABLE public.payment_repair_cases VALIDATE CONSTRAINT payment_repair_cases_resolution_value_check;
+ALTER TABLE public.payment_repair_cases VALIDATE CONSTRAINT payment_repair_cases_resolution_complete_check;
+
 CREATE OR REPLACE FUNCTION private.apply_signed_refund(p_tenant uuid,p_event uuid,p_object jsonb,p_donation uuid,p_pi text)
 RETURNS text LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY INVOKER SET search_path='' AS $$
 DECLARE r record; result text; canonical text; reference text:=p_object->>'id'; metadata jsonb:=p_object->'metadata';
@@ -3551,6 +3590,9 @@ BEGIN
     WHERE tenant_id=p_tenant AND operation_id=r.operation_id;
    UPDATE public.donation_saga_outbox SET status='linked',provider_object_id=reference,outcome_unknown=false,lease_expires_at=NULL,updated_at=clock_timestamp()
     WHERE tenant_id=p_tenant AND id=r.operation_id AND status<>'linked';
+   UPDATE public.payment_repair_cases SET resolution='provider_linked',resolution_reason='Linked by signed refund evidence',
+     resolved_at=clock_timestamp(),resolution_details=jsonb_build_object('event_id',p_event,'refund_id',reference)
+    WHERE tenant_id=p_tenant AND donation_id=p_donation AND operation_id=r.operation_id AND resolved_at IS NULL;
  EXCEPTION WHEN SQLSTATE 'P7001' THEN RETURN result;
  END;
  RETURN result;
