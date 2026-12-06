@@ -155,6 +155,11 @@ function readerUrl(adminUrl = ADMIN_URL): string {
   const url = new URL(adminUrl);
   url.username = READER;
   url.password = "";
+  url.search = url.search
+    .slice(1)
+    .split("&")
+    .filter((pair) => decodeURIComponent(pair.split("=")[0]!) !== "password")
+    .join("&");
   if (!url.hostname || url.hostname.startsWith("/")) url.hostname = "127.0.0.1";
   return url.toString();
 }
