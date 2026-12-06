@@ -431,6 +431,16 @@ export function resolveCheckoutFundId(
   return trimmed && UUID.test(trimmed) ? trimmed : null;
 }
 
+const CHECKOUT_AMOUNT = /^\d{1,8}(\.\d{1,2})?$/;
+
+export function parseCheckoutAmountCents(
+  raw: string | null | undefined,
+): number | null {
+  if (!raw || !CHECKOUT_AMOUNT.test(raw)) return null;
+  const cents = Math.round(Number(raw) * 100);
+  return cents > 0 ? cents : null;
+}
+
 export function buildCheckoutHref({
   amount,
   frequency,

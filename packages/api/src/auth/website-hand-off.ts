@@ -16,6 +16,7 @@ import {
 import {
   CHECKOUT_FUND_QUERY_PARAMS,
   CHECKOUT_WORKER_QUERY_PARAMS,
+  parseCheckoutAmountCents,
   readCheckoutTarget,
 } from "@asym/lib/payments/checkout-designations";
 
@@ -41,7 +42,6 @@ const DESTINATIONS: Readonly<Record<string, string>> = {
   portal: "/donor-dashboard",
   checkout: "/checkout",
 };
-const GIFT_AMOUNT = /^\d{1,8}(\.\d{1,2})?$/;
 const GIFT_TARGET_KEYS = [
   ...CHECKOUT_WORKER_QUERY_PARAMS,
   ...CHECKOUT_FUND_QUERY_PARAMS,
@@ -214,9 +214,8 @@ function checkoutDestination(
   );
   if (target)
     gift.set(target.kind === "fund" ? "fund_id" : "missionary_id", target.id);
-  const amount = params.get("amount")?.trim() ?? "";
-  const cents = GIFT_AMOUNT.test(amount) ? Math.round(Number(amount) * 100) : 0;
-  if (cents > 0) gift.set("amount", (cents / 100).toFixed(2));
+  const cents = parseCheckoutAmountCents(params.get("amount")?.trim());
+  if (cents !== null) gift.set("amount", (cents / 100).toFixed(2));
   if (params.get("frequency")?.trim().toLowerCase() === "monthly")
     gift.set("frequency", "monthly");
   gift.set("coverFees", params.get("coverFees")?.trim() === "1" ? "1" : "0");

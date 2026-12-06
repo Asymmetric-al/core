@@ -1,4 +1,5 @@
 import {
+  parseCheckoutAmountCents,
   readCheckoutTarget,
   type CheckoutSearchParams,
   type CheckoutTarget,
@@ -29,12 +30,6 @@ export type CheckoutTerms = {
 const first = (value: string | string[] | undefined) =>
   (Array.isArray(value) ? value[0] : value)?.trim() || null;
 
-export function parseAmountCents(raw: string | null): number | null {
-  if (!raw || !/^\d{1,8}(\.\d{1,2})?$/.test(raw)) return null;
-  const cents = Math.round(Number(raw) * 100);
-  return cents > 0 ? cents : null;
-}
-
 const PLAIN_AMOUNT = /^\d{1,8}(\.\d{0,2})?$/;
 const GROUPED_AMOUNT = /^[1-9]\d{0,2}(,\d{3}){1,2}(\.\d{0,2})?$/;
 
@@ -53,7 +48,7 @@ export function readCheckoutLink(
   const source = first(params.sourceSiteId);
   return {
     target,
-    amountCents: parseAmountCents(first(params.amount)),
+    amountCents: parseCheckoutAmountCents(first(params.amount)),
     monthly: first(params.frequency)?.toLowerCase() === "monthly",
     coverFees: first(params.coverFees) === "1",
     sourceSiteId: source && UUID.test(source) ? source.toLowerCase() : null,
