@@ -2,13 +2,52 @@
 -- service-only commands. This file sends nothing and rewrites no delivery history.
 -- On a timeout the transaction rolls back. Dispatch Release anew from production.
 -- Receipts and correction notices lock the donation before its gift, correction or snapshot.
--- Down before cutover: drop the five public worker wrappers and public.mail_link_source_id,
--- then the five tenant_guard commands. Drop the mail_receipt_fields trigger before its
--- private trigger function. Remove private.require_mail_source and the routing view.
--- Drop private.mail_test_requests before the memberships_mail_request_tenant_id index.
--- Restore prior table/function grants and remove this file's RLS policies only.
--- After cutover restore earlier callers first. Preserve test requests referenced by
--- delivery history and repair forward if removing them would erase that proof.
+-- Down: before caller cutover, run these statements in one transaction. Afterwards
+-- restore the prior application first. Keep test requests referenced by production
+-- deliveries and repair forward if a drop would erase their proof.
+-- Dropping the routines removes their EXECUTE grants, dropping the routing view removes
+-- service_role SELECT, and dropping the test table removes its worker SELECT and INSERT.
+-- The temporary schema CREATE grant is already revoked at the end of this file.
+-- DROP FUNCTION public.mail_link_source_id(text,text);
+-- DROP FUNCTION public.mail_prepare_test_request(uuid,uuid,uuid,uuid);
+-- DROP FUNCTION public.mail_delivery_open_anchored(uuid,uuid,jsonb);
+-- DROP FUNCTION public.mail_delivery_claim_anchored(uuid,uuid,uuid,text,jsonb,text,text,boolean);
+-- DROP FUNCTION public.mail_delivery_settle_anchored(uuid,uuid,uuid,text,text,text,text,timestamptz);
+-- DROP FUNCTION public.mail_delivery_repair_anchored(uuid,uuid,text,uuid);
+-- DROP FUNCTION tenant_guard.mail_prepare_test_request(uuid,uuid,uuid,uuid);
+-- DROP FUNCTION tenant_guard.mail_delivery_open_anchored(uuid,uuid,jsonb);
+-- DROP FUNCTION tenant_guard.mail_delivery_claim_anchored(uuid,uuid,uuid,text,jsonb,text,text,boolean);
+-- DROP FUNCTION tenant_guard.mail_delivery_settle_anchored(uuid,uuid,uuid,text,text,text,text,timestamptz);
+-- DROP FUNCTION tenant_guard.mail_delivery_repair_anchored(uuid,uuid,text,uuid);
+-- DROP TRIGGER mail_receipt_fields ON public.staged_gifts;
+-- DROP FUNCTION private.only_legacy_mail_receipt_fields();
+-- DROP FUNCTION private.require_mail_source(uuid,uuid,jsonb);
+-- DROP POLICY tenant_guard_isolation ON private.mail_test_requests;
+-- DROP POLICY tenant_guard_isolation ON public.email_send_logs;
+-- DROP POLICY tenant_guard_isolation ON public.contribution_receipt_snapshots;
+-- DROP POLICY tenant_guard_isolation ON public.contribution_adjustments;
+-- DROP POLICY tenant_guard_isolation ON public.tenant_email_settings;
+-- DROP POLICY mail_receipt_read ON public.staged_gifts;
+-- DROP POLICY mail_receipt_update ON public.staged_gifts;
+-- REVOKE SELECT ON public.email_send_logs FROM tenant_guard;
+-- REVOKE INSERT (tenant_id,idempotency_key,correlation_id,status,recipient_count,message_type,template_id,template_version_id,requested_at,error_code,error_message,retry_count,metadata,purpose,source_kind,source_id,staged_gift_id,recipient_kind,recipient_id,artifact_id,consent,resend_of,request_digest) ON public.email_send_logs FROM tenant_guard;
+-- REVOKE UPDATE (status,claimed_at,error_code,error_message,consent,retry_count,resend_message_id,sent_at) ON public.email_send_logs FROM tenant_guard;
+-- REVOKE SELECT (receipt_status, receipt_send_log_id,last_error_code) ON public.staged_gifts FROM tenant_guard;
+-- REVOKE UPDATE (receipt_status, receipt_send_log_id,last_error_code,last_error_message) ON public.staged_gifts FROM tenant_guard;
+-- REVOKE SELECT (id,tenant_id,donation_id,adjustment_id,kind,created_at) ON public.contribution_receipt_snapshots FROM tenant_guard;
+-- REVOKE SELECT (id,tenant_id,donation_id,status,created_at,effective_values,receipt_decision,receipt_action) ON public.contribution_adjustments FROM tenant_guard;
+-- REVOKE SELECT (id,tenant_id) ON public.tenant_email_settings FROM tenant_guard;
+-- REVOKE EXECUTE ON FUNCTION private.mail_error_needs_scrub(text) FROM tenant_guard;
+-- REVOKE EXECUTE ON FUNCTION public.mail_delivery_open(uuid,jsonb) FROM tenant_guard;
+-- REVOKE EXECUTE ON FUNCTION public.mail_delivery_claim(uuid,uuid,text,jsonb,text,text,boolean) FROM tenant_guard;
+-- REVOKE EXECUTE ON FUNCTION public.mail_delivery_settle(uuid,uuid,text,text,text,text,timestamptz) FROM tenant_guard;
+-- REVOKE EXECUTE ON FUNCTION public.mail_delivery_repair(uuid,text,text,uuid) FROM tenant_guard;
+-- REVOKE EXECUTE ON FUNCTION public.mail_receipt_donation_refunded(uuid) FROM tenant_guard;
+-- REVOKE EXECUTE ON FUNCTION public.receipt_attempt_can_project(uuid,uuid) FROM tenant_guard;
+-- REVOKE EXECUTE ON FUNCTION public.check_correction_receipt_claim_current(uuid,uuid,uuid,uuid) FROM tenant_guard;
+-- DROP VIEW tenant_guard.mail_gateway_anchors;
+-- DROP TABLE private.mail_test_requests;
+-- DROP INDEX authz.memberships_mail_request_tenant_id;
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL statement_timeout = '60s';
@@ -67,7 +106,7 @@ GRANT SELECT ON public.email_send_logs TO tenant_guard;
 GRANT INSERT (tenant_id,idempotency_key,correlation_id,status,recipient_count,message_type,template_id,template_version_id,requested_at,error_code,error_message,retry_count,metadata,purpose,source_kind,source_id,staged_gift_id,recipient_kind,recipient_id,artifact_id,consent,resend_of,request_digest) ON public.email_send_logs TO tenant_guard;
 GRANT UPDATE (status,claimed_at,error_code,error_message,consent,retry_count,resend_message_id,sent_at) ON public.email_send_logs TO tenant_guard;
 GRANT SELECT (receipt_status, receipt_send_log_id,last_error_code) ON public.staged_gifts TO tenant_guard;
-GRANT UPDATE (receipt_status, receipt_send_log_id,last_error_code,last_error_message,updated_at) ON public.staged_gifts TO tenant_guard;
+GRANT UPDATE (receipt_status, receipt_send_log_id,last_error_code,last_error_message) ON public.staged_gifts TO tenant_guard;
 GRANT SELECT (id,tenant_id,donation_id,adjustment_id,kind,created_at) ON public.contribution_receipt_snapshots TO tenant_guard;
 GRANT SELECT (id,tenant_id,donation_id,status,created_at,effective_values,receipt_decision,receipt_action) ON public.contribution_adjustments TO tenant_guard;
 GRANT SELECT (id,tenant_id) ON public.tenant_email_settings TO tenant_guard;
