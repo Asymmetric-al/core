@@ -37,6 +37,11 @@ import {
   withReadErrorCause,
 } from "./principal/reader";
 import {
+  applyProtectedActionHeaders,
+  doorwayWithoutEndedSession,
+  isProtectedActionDoorwayPath,
+} from "./protected-action-doorway";
+import {
   ADDRESS_PREFIX_HEADER,
   API_SCOPE_CLAIM_HEADERS,
   ASSIGNMENT_HEADER,
@@ -57,6 +62,7 @@ import { readBearerStaffSession } from "./staff-bearer-session";
 import {
   isActivitySignal,
   isCoreSessionHost,
+  isStaffExpiryRedirect,
   staffSessionRefusal,
 } from "./staff-session";
 import {
@@ -126,25 +132,6 @@ export interface UnauthenticatedRedirectRule {
 const DEFAULT_AUTH_ROUTES = ["/login", "/register"] as const;
 
 const TENANT_REWRITE_MARKER = crypto.randomUUID();
-
-const PROTECTED_ACTION_PATH_PREFIXES = ["/invite", "/auth/link"] as const;
-
-function isProtectedActionDoorwayPath(pathname: string): boolean {
-  return PROTECTED_ACTION_PATH_PREFIXES.some(
-    (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`),
-  );
-}
-
-function applyProtectedActionHeaders(response: NextResponse): NextResponse {
-  response.headers.set(
-    "Cache-Control",
-    "private, no-store, no-transform, max-age=0",
-  );
-  response.headers.set("CDN-Cache-Control", "no-store");
-  response.headers.set("Vercel-CDN-Cache-Control", "no-store");
-  response.headers.set("Referrer-Policy", "no-referrer");
-  return response;
-}
 
 function isPublicRoute(pathname: string, publicRoutes: string[]) {
   return isListedRouteMatch(pathname, publicRoutes, matchesListedRoute);
@@ -501,10 +488,10 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
       return target ? NextResponse.redirect(target) : refusedAddress();
     }
 
-    if (
+    const doorway =
       isPublicRoute(pathname, publicRoutes) &&
-      isProtectedActionDoorwayPath(pathname)
-    ) {
+      isProtectedActionDoorwayPath(pathname);
+    if (doorway && (!carriesSession || !url || !key)) {
       return applyProtectedActionHeaders(
         withPathHeader(request, pathname, roleClass, name),
       );
@@ -615,6 +602,10 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
           if (deadlines) limited.deadlines = JSON.stringify(deadlines);
         },
       });
+      if (refusal && doorway && isStaffExpiryRedirect(refusal))
+        return doorwayWithoutEndedSession(request, refusal, (bare) =>
+          withPathHeader(bare, pathname, roleClass, name),
+        );
       if (refusal) return refusal;
       if (limited.deadlines && !isApi && !isStudioApi && !isEve) {
         requestHeaders.set(STAFF_DEADLINES_HEADER, limited.deadlines);
@@ -629,6 +620,7 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
         });
       }
     }
+    if (doorway) return applyProtectedActionHeaders(supabaseResponse);
     if (answersApi || isStudioApi) return supabaseResponse;
     let userId = user?.id ?? null;
     let bypassSession: E2EAuthSession | null = null;
