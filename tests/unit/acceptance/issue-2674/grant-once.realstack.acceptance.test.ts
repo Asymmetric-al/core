@@ -1,20 +1,3 @@
-/**
- * AL-2674 real-stack acceptance (settings answers, round 2, R1): a grant asked
- * for once is applied at most once. Each press of an emergency grant carries
- * one identity made in the browser, and a retry after an unknown outcome sends
- * the same identity. The write boundary applies one identity once and answers
- * a repeat of it with the first result, for the same organization and person
- * only; the same identity with other contents is refused
- * (20261218050000_eve_grants_apply_once.sql).
- *
- * Both grants are covered: the approval-budget emergency override and the
- * model-policy emergency allowance. Each is called as the service role,
- * exactly as the application calls it.
- *
- * Runs against TENANT_GUARD_IT_ADMIN_DATABASE_URL; without it the block
- * skips, except in the CI `migrate` jobs, where it fails. Every check runs in
- * its own transaction, rolled back.
- */
 import { randomUUID } from "node:crypto";
 
 import pg from "pg";
