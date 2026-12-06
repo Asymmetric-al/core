@@ -189,7 +189,7 @@ export function WorkersDirectory() {
       density="compact"
       actions={
         capabilities.includes(SAFETY_CAPABILITY) ? (
-          <CreateWorkerDialog />
+          <CreateWorkerDialog read={workers} />
         ) : undefined
       }
     >

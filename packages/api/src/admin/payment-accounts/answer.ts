@@ -67,6 +67,14 @@ export const paymentOnboardingAnswerSchema = z.object({
   requestId: z.string(),
 });
 
+export function paymentOnboardingReceiptSchema(legalEntityId: string) {
+  return paymentOnboardingAnswerSchema.extend({
+    intent: onboardingIntent.extend({
+      legal_entity_id: z.literal(legalEntityId),
+    }),
+  });
+}
+
 export const paymentTaxIdAnswerSchema = z.object({
   result: z.object({
     tenant_id: z.string(),

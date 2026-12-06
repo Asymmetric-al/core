@@ -1,8 +1,17 @@
 "use client";
 
+import {
+  supportTicketCreatedAnswerSchema,
+  supportTicketListAnswerSchema,
+  type SupportTicketListAnswer,
+} from "@asym/api/admin/support/ticket-answers";
 import { TenantLink as Link } from "@asym/auth/tenant-navigation";
 import { ownApiFetch } from "@asym/database/own-api";
-import { Alert, AlertDescription } from "@asym/ui/components/shadcn/alert";
+import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+} from "@asym/ui/components/shadcn/alert";
 import {
   Button,
   ButtonLink,
@@ -24,6 +33,7 @@ import {
 } from "@asym/ui/components/shadcn/select";
 import { Textarea } from "@asym/ui/components/shadcn/textarea";
 import { useId, useRef, useState } from "react";
+import { z } from "zod";
 
 import { CONVERSATION_PRIORITY_LABELS } from "../../../../../features/support-hub/lib/status-labels";
 import { supportHubRoutes } from "../../support-hub.routes";
@@ -32,6 +42,17 @@ import type {
   SupportQueue,
   SupportTicketPriority,
 } from "@asym/database/collections/support-workspace";
+
+import {
+  isUnknownOutcome,
+  readRoute,
+  writeRoute,
+} from "@/features/mission-control/route-answer";
+import { READ_FAILED_TOO } from "@/features/mission-control/unconfirmed-write-alert";
+import {
+  useRereadAfterUnknown,
+  type ReadResult,
+} from "@/features/mission-control/use-reread-after-unknown";
 
 interface NewTicketFormProps {
   contacts: {
@@ -44,6 +65,65 @@ interface NewTicketFormProps {
 
 const priorities: SupportTicketPriority[] = ["low", "normal", "high", "urgent"];
 const NEW_CONTACT = "new-contact";
+const CREATE_REFUSED = "Unable to create support ticket.";
+const UNKNOWN_TICKET_CREATE =
+  "The ticket may have been created, but its answer couldn’t be read. Check the support tickets before you create it again.";
+const TICKETS_UNREAD = "The support tickets couldn’t be read.";
+const CREATES_KEY = ["admin", "support", "tickets", "create"] as const;
+const CREATE_PREFIX = "create:";
+const createAttemptSchema = z.tuple([z.string(), z.string(), z.string()]);
+
+type StoredTicket = SupportTicketListAnswer[number];
+
+interface CreateAttempt {
+  subject: string;
+  email: string;
+  queueId: string;
+}
+
+function createThing({ subject, email, queueId }: CreateAttempt) {
+  return CREATE_PREFIX + JSON.stringify([subject, email, queueId]);
+}
+
+function attemptOf(thing: string): CreateAttempt | null {
+  if (!thing.startsWith(CREATE_PREFIX)) return null;
+  let fields: unknown;
+  try {
+    fields = JSON.parse(thing.slice(CREATE_PREFIX.length));
+  } catch {
+    return null;
+  }
+  const parsed = createAttemptSchema.safeParse(fields);
+  if (!parsed.success) return null;
+  const [subject, email, queueId] = parsed.data;
+  return { subject, email, queueId };
+}
+
+function matchesAttempt(ticket: StoredTicket, attempt: CreateAttempt) {
+  const email = (ticket.contactEmailSnapshot ?? ticket.contactEmail ?? "")
+    .trim()
+    .toLowerCase();
+  return (
+    ticket.subject.trim() === attempt.subject &&
+    ticket.queueId === attempt.queueId &&
+    email === attempt.email
+  );
+}
+
+async function readTickets(): Promise<ReadResult<SupportTicketListAnswer>> {
+  try {
+    const tickets = await readRoute(
+      () => ownApiFetch("/api/admin/support/tickets", { method: "GET" }),
+      supportTicketListAnswerSchema,
+      { refused: TICKETS_UNREAD, unread: TICKETS_UNREAD },
+    );
+    return { isSuccess: true, data: tickets };
+  } catch {
+    return { isSuccess: false };
+  }
+}
+
+const TICKETS_READ = { refetch: readTickets };
 
 export function NewTicketForm({ contacts, queues }: NewTicketFormProps) {
   const pendingActionLabelId = useId();
@@ -74,6 +154,22 @@ export function NewTicketForm({ contacts, queues }: NewTicketFormProps) {
     setFieldErrors((previous) => ({ ...previous, [field]: undefined }));
   const [success, setSuccess] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [found, setFound] = useState<{ ticket: StoredTicket | null } | null>(
+    null,
+  );
+  const creates = useRereadAfterUnknown<SupportTicketListAnswer>(
+    CREATES_KEY,
+    TICKETS_READ,
+    (things, tickets) => {
+      const attempt = things.map(attemptOf).find((each) => each !== null);
+      if (!attempt || !tickets) return;
+      setFound({
+        ticket:
+          tickets.find((ticket) => matchesAttempt(ticket, attempt)) ?? null,
+      });
+    },
+  );
+  const createHeld = creates.unavailable;
   const submissionInFlight = useRef(false);
   const [contactValue, setContactValue] = useState<string | null>(null);
   const typingContact = contacts.length === 0 || contactValue === NEW_CONTACT;
@@ -83,10 +179,11 @@ export function NewTicketForm({ contacts, queues }: NewTicketFormProps) {
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (submissionInFlight.current) return;
+    if (submissionInFlight.current || createHeld) return;
     const form = event.currentTarget;
     setError(null);
     setSuccess(null);
+    setFound(null);
     setCreatedId("");
 
     const formData = new FormData(form);
@@ -126,31 +223,41 @@ export function NewTicketForm({ contacts, queues }: NewTicketFormProps) {
     submissionInFlight.current = true;
     setIsSubmitting(true);
     try {
-      const response = await ownApiFetch("/api/admin/support/tickets", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          ...(typingContact ? {} : { contactId }),
-          contactEmail,
-          contactName,
-          priority,
-          queueId,
-          subject,
-          summary,
-        }),
-      });
-      const body = (await response.json()) as { error?: string; id?: string };
+      const ticket = await writeRoute(
+        () =>
+          ownApiFetch("/api/admin/support/tickets", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              ...(typingContact ? {} : { contactId }),
+              contactEmail,
+              contactName,
+              priority,
+              queueId,
+              subject,
+              summary,
+            }),
+          }),
+        supportTicketCreatedAnswerSchema,
+        { refused: CREATE_REFUSED, unknown: UNKNOWN_TICKET_CREATE },
+      );
 
-      if (!response.ok) {
-        setError(body.error ?? "Unable to create support ticket.");
-        return;
-      }
-
-      setCreatedId(body.id?.trim() ?? "");
-      setSuccess(`Created ticket ${body.id ?? ""}`.trim());
+      setCreatedId(ticket.id.trim());
+      setSuccess(`Created ticket ${ticket.id}`.trim());
       form.reset();
-    } catch {
-      setError("Unable to create support ticket.");
+    } catch (caught) {
+      if (isUnknownOutcome(caught)) {
+        creates.afterWriteError(
+          caught,
+          createThing({
+            subject,
+            email: contactEmail.trim().toLowerCase(),
+            queueId,
+          }),
+        );
+      } else {
+        setError(caught instanceof Error ? caught.message : CREATE_REFUSED);
+      }
     } finally {
       submissionInFlight.current = false;
       setIsSubmitting(false);
@@ -168,9 +275,50 @@ export function NewTicketForm({ contacts, queues }: NewTicketFormProps) {
         setPriorityValue("normal");
       }}
     >
-      {error ? (
+      {creates.write ? (
+        <Alert variant="warning">
+          <AlertTitle>The ticket may have been created</AlertTitle>
+          <AlertDescription>
+            {creates.write.message}
+            {creates.readFailed ? <p>{READ_FAILED_TOO}</p> : null}
+            {creates.readFailed ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={creates.readAgain}
+              >
+                Read again
+              </Button>
+            ) : null}
+            <Link
+              href={supportHubRoutes.tickets}
+              className={buttonVariants({ variant: "outline", size: "sm" })}
+            >
+              View tickets
+            </Link>
+          </AlertDescription>
+        </Alert>
+      ) : error ? (
         <Alert variant="destructive">
           <AlertDescription>{error}</AlertDescription>
+        </Alert>
+      ) : null}
+      {found ? (
+        <Alert>
+          <AlertDescription>
+            {found.ticket
+              ? `A stored ticket matches this one: ${found.ticket.id}.`
+              : "No stored ticket matches this one."}
+            {found.ticket ? (
+              <Link
+                href={supportHubRoutes.ticket(found.ticket.id)}
+                className={buttonVariants({ variant: "outline", size: "sm" })}
+              >
+                View ticket
+              </Link>
+            ) : null}
+          </AlertDescription>
         </Alert>
       ) : null}
       {success ? (
@@ -365,11 +513,15 @@ export function NewTicketForm({ contacts, queues }: NewTicketFormProps) {
         <Button
           aria-labelledby={`${pendingActionLabelId}-10`}
           focusableWhenDisabled={isSubmitting}
-          disabled={isSubmitting}
+          disabled={isSubmitting || createHeld}
           type="submit"
         >
           <span id={`${pendingActionLabelId}-10`}>
-            {isSubmitting ? "Creating…" : "Create ticket"}
+            {isSubmitting
+              ? "Creating…"
+              : found?.ticket
+                ? "Create another anyway"
+                : "Create ticket"}
           </span>
         </Button>
         <ButtonLink
