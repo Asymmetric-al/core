@@ -55,11 +55,19 @@ export async function receiptFileMayBeReleased(
     const id = l.missionary_id ?? (l.fund_id ? owners.get(l.fund_id) : null);
     return id ? [{ line: l.line_number, id }] : [];
   });
-  if (
-    !workers.length &&
-    lines.every((l) => !l.fund_id || l.restriction_class || l.is_fee_cover)
-  )
-    return true;
+  const { data, error } = await client.storage
+    .from(RECEIPT_FILE_BUCKET)
+    .info(key);
+  if (error || !data) return false;
+  const printed = data.metadata?.receiptProjection;
+  if (printed === undefined) {
+    return (
+      !workers.length &&
+      lines.every(
+        (line) => !line.fund_id || line.restriction_class || line.is_fee_cover,
+      )
+    );
+  }
   const name = await loadWorkerReceiptNames(
     client,
     tenantId,
@@ -68,9 +76,5 @@ export async function receiptFileMayBeReleased(
   const expected = receiptProjectionDigest(
     workers.map((w) => [w.line, name(w.id)]),
   );
-  const { data, error } = await client.storage
-    .from(RECEIPT_FILE_BUCKET)
-    .info(key);
-  if (error) return false;
-  return data?.metadata?.receiptProjection === expected;
+  return printed === expected;
 }
