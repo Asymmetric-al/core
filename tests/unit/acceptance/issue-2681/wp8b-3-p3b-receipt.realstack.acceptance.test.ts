@@ -690,14 +690,18 @@ describe.skipIf(!ADMIN_URL)(
         ).rowCount,
       ).toBe(0);
       const first = await serviceSession();
+      const contender = await serviceSession();
       let retry: Promise<pg.QueryResult> | undefined;
       try {
         const key = [gift.tenant, gift.donation, "paid"];
         const saved = await first.query(command, [...key, "not_due"]);
-        retry = db.query(command, [...key, "follow_up"]);
-        // The retry is on another connection and cannot see the uncommitted adjustment.
+        retry = contender.query(command, [...key, "follow_up"]);
+        retry.catch(() => undefined);
+        expect(await waitersOn(first)).toBeGreaterThan(0);
         await first.query("COMMIT");
-        expect((await retry).rows).toEqual([
+        const retried = await retry;
+        await contender.query("COMMIT");
+        expect(retried.rows).toEqual([
           expect.objectContaining({
             adjustment_id: saved.rows[0].adjustment_id,
             reused: true,
@@ -720,6 +724,8 @@ describe.skipIf(!ADMIN_URL)(
         await first.query("ROLLBACK").catch(() => undefined);
         await first.end();
         await retry?.catch(() => undefined);
+        await contender.query("ROLLBACK").catch(() => undefined);
+        await contender.end();
       }
     });
     it("the last applied correction wins when its transaction began first", async () => {

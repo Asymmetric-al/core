@@ -2043,7 +2043,7 @@ export async function applyContributionCorrection(input: {
     ) {
       detail = await loadContributionOperationDetail(detailInput);
       if (
-        receiptAffected &&
+        (savedDecision === "replace_first" || savedDecision === "follow_up") &&
         deliverySelection &&
         deliverySelection.choice !== "defer"
       ) {
@@ -2211,7 +2211,8 @@ export async function applyContributionCorrection(input: {
     assertSameCorrection(raced, input.actionType, effectiveValues);
     const current = await loadContributionOperationDetail(detailInput);
     const currentNames =
-      receiptAffected &&
+      (raced.receiptDecision === "replace_first" ||
+        raced.receiptDecision === "follow_up") &&
       deliverySelection &&
       deliverySelection.choice !== "defer"
         ? await loadReceiptWorkerPublicNames({
