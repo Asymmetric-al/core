@@ -415,96 +415,178 @@ describe("Eve retention controls", () => {
     ).rejects.toMatchObject({ status });
   });
 
-  it("the route runs the artifact and hold commands as the caller's own session, and refuses a request with no session or no assignment before any command", async () => {
+  /**
+   * The real retention route, with its real operation wrapper, session
+   * client and controls. Only the boundaries are stood in, by package name:
+   * the resolver's answer (`getAuthContext`), the service-key client, the
+   * request's own Supabase client and the audit log
+   * (`docs/ai/skills/vitest/SKILL.md`, item 4: mock boundaries, not the
+   * unit's internals).
+   */
+  const ROUTE_BOUNDARIES = [
+    "@asym/auth/context",
+    "@asym/database/supabase/admin",
+    "@asym/database/supabase/server",
+    "@asym/lib/audit/logger",
+  ] as const;
+
+  async function retentionRoute(input: {
+    auth: () => AuthenticatedContext;
+    serviceKey: unknown;
+    sessionClient: unknown;
+  }) {
     vi.resetModules();
-    const scoped = {
-      ...auth,
-      assignment: { tenantId: auth.tenantId, assignmentId: "asg-1" },
-    } as unknown as AuthenticatedContext;
-    let current: AuthenticatedContext = scoped;
-    const serviceKey = { marker: "service key" };
-    const sessionClient = { rpc: vi.fn() };
-    const carries = vi.fn(() => false);
-    const create = vi.fn(async () => sessionClient);
-    const setHold = vi.fn(async () => "hold-1");
-    vi.doMock("../../../../packages/api/src/shared/with-operation", () => ({
-      withPlatformOperation:
-        (handler: (context: Record<string, unknown>) => Promise<Response>) =>
-        (request: Request) =>
-          handler({
-            auth: current,
-            request,
-            requestId: "req-2",
-            supabaseAdmin: serviceKey,
-            isPlatformOperator: async () => false,
-          }),
-    }));
-    vi.doMock(
-      "../../../../packages/api/src/shared/request-session-client",
-      () => ({
-        createRequestSessionClient: create,
-        requestCarriesSupabaseSession: carries,
-      }),
+    const createClient = vi.fn(
+      async (..._args: unknown[]) => input.sessionClient,
     );
-    vi.doMock("../../../../packages/api/src/eve/retention/control", () => ({
-      clearEveRetentionHold: vi.fn(),
-      createEveReplayDownload: vi.fn(),
-      runEveRetentionExpiry: vi.fn(),
-      setEveRetentionHold: setHold,
-      storeEveReplayArtifact: vi.fn(),
-    }));
+    vi.doMock("@asym/auth/context", async () => {
+      const actual =
+        await vi.importActual<typeof import("@asym/auth/context")>(
+          "@asym/auth/context",
+        );
+      return {
+        ...actual,
+        getAuthContext: vi.fn(async () => input.auth()),
+      } satisfies typeof actual;
+    });
+    vi.doMock("@asym/database/supabase/admin", async () => {
+      const actual = await vi.importActual<
+        typeof import("@asym/database/supabase/admin")
+      >("@asym/database/supabase/admin");
+      return {
+        ...actual,
+        getAdminClient: () => ({
+          client: input.serviceKey as AdminSupabaseClient,
+          error: null,
+        }),
+      } satisfies typeof actual;
+    });
+    vi.doMock("@asym/database/supabase/server", async () => {
+      const actual = await vi.importActual<
+        typeof import("@asym/database/supabase/server")
+      >("@asym/database/supabase/server");
+      return {
+        ...actual,
+        createClient: createClient as unknown as typeof actual.createClient,
+      } satisfies typeof actual;
+    });
+    vi.doMock("@asym/lib/audit/logger", async () => {
+      const actual = await vi.importActual<
+        typeof import("@asym/lib/audit/logger")
+      >("@asym/lib/audit/logger");
+      return {
+        ...actual,
+        createAuditLogger: vi.fn(
+          () => ({}) as ReturnType<typeof actual.createAuditLogger>,
+        ),
+      } satisfies typeof actual;
+    });
+    const { POST } =
+      await import("../../../../packages/api/src/eve/retention/route");
+    return { POST, createClient };
+  }
+
+  function unmockRetentionRoute() {
+    for (const specifier of ROUTE_BOUNDARIES) vi.doUnmock(specifier);
+    vi.resetModules();
+  }
+
+  /** A request to the route; with `session`, it carries a session cookie. */
+  function retentionRequest(body: unknown, session: boolean) {
+    return new Request("http://localhost/api/admin/eve/retention", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        ...(session ? { cookie: "sb-127-auth-token=session" } : {}),
+      },
+      body: JSON.stringify(body),
+    }) as never;
+  }
+
+  /** The organization's administrator, under one selected assignment. */
+  const administrator = {
+    ...auth,
+    memberships: [
+      {
+        tenantId: auth.tenantId,
+        role: "staff",
+        staffRole: "development",
+        isActive: true,
+        isTenantAdmin: true,
+      },
+    ],
+    assignment: { tenantId: auth.tenantId, assignmentId: "asg-1" },
+  } as unknown as AuthenticatedContext;
+
+  /** The service key, which none of these route paths may touch. */
+  const untouchableServiceKey = new Proxy(
+    {},
+    {
+      get: (_target, key) => {
+        throw new Error(`service-key client used: ${String(key)}`);
+      },
+    },
+  );
+
+  it("the route runs the artifact and hold commands as the caller's own session, and refuses a request with no session or no assignment before any command", async () => {
+    let current: AuthenticatedContext = administrator;
+    const sessionClient = {
+      rpc: vi.fn(async () => ({ data: { holdId: "hold-1" }, error: null })),
+    };
     try {
-      const { POST } =
-        await import("../../../../packages/api/src/eve/retention/route");
-      const send = () =>
+      const { POST, createClient } = await retentionRoute({
+        auth: () => current,
+        serviceKey: untouchableServiceKey,
+        sessionClient,
+      });
+      const send = (session: boolean) =>
         POST(
-          new Request("https://admin.example.test/api/admin/eve/retention", {
-            method: "POST",
-            headers: { "content-type": "application/json" },
-            body: JSON.stringify({
+          retentionRequest(
+            {
               action: "set_hold",
               holdType: "legal",
               scopeType: "category",
               targetId: "audit_record",
               reason: "Kept for review",
-            }),
-          }) as never,
+            },
+            session,
+          ),
         );
 
-      const noSession = await send();
+      const noSession = await send(false);
       expect(noSession.status).toBe(401);
       expect(await noSession.json()).toMatchObject({
         code: "SESSION_REQUIRED",
       });
 
       current = {
-        ...auth,
+        ...administrator,
         assignment: null,
       } as unknown as AuthenticatedContext;
-      carries.mockReturnValue(true);
-      expect((await send()).status).toBe(403);
-      expect(setHold).not.toHaveBeenCalled();
-      expect(create).not.toHaveBeenCalled();
+      expect((await send(true)).status).toBe(403);
+      expect(createClient).not.toHaveBeenCalled();
+      expect(sessionClient.rpc).not.toHaveBeenCalled();
 
-      current = scoped;
-      const held = await send();
+      current = administrator;
+      const held = await send(true);
       expect(held.status).toBe(200);
       expect(await held.json()).toMatchObject({ result: { holdId: "hold-1" } });
-      expect(create).toHaveBeenCalledWith(expect.any(Request), {
+      expect(createClient).toHaveBeenCalledOnce();
+      expect(createClient.mock.calls[0]?.[0]).toEqual({
         tenantId: auth.tenantId,
         assignmentId: "asg-1",
       });
-      expect(setHold).toHaveBeenCalledOnce();
-      const [command] = setHold.mock.calls[0] as unknown as [
-        Record<string, unknown>,
-      ];
-      expect(command.sessionClient).toBe(sessionClient);
-      expect(Object.values(command)).not.toContain(serviceKey);
+      expect(sessionClient.rpc).toHaveBeenCalledExactlyOnceWith(
+        "set_eve_retention_hold",
+        {
+          p_hold_type: "legal",
+          p_scope_type: "category",
+          p_target_id: "audit_record",
+          p_reason: "Kept for review",
+        },
+      );
     } finally {
-      vi.doUnmock("../../../../packages/api/src/shared/with-operation");
-      vi.doUnmock("../../../../packages/api/src/shared/request-session-client");
-      vi.doUnmock("../../../../packages/api/src/eve/retention/control");
-      vi.resetModules();
+      unmockRetentionRoute();
     }
   });
 
@@ -1102,66 +1184,56 @@ describe("Eve retention controls", () => {
   });
 
   it("item 2: the route answers a run with a failed step as an error the operator sees, with the result", async () => {
-    vi.resetModules();
-    vi.doMock("../../../../packages/api/src/shared/with-operation", () => ({
-      withPlatformOperation:
-        (handler: (context: Record<string, unknown>) => Promise<Response>) =>
-        (request: Request) =>
-          handler({
-            auth: superAdminAuth,
-            request,
-            requestId: "req-1",
-            supabaseAdmin: {},
-            isPlatformOperator: async () => true,
-          }),
-    }));
-    vi.doMock("../../../../packages/api/src/eve/retention/control", () => ({
-      clearEveRetentionHold: vi.fn(),
-      createEveReplayDownload: vi.fn(),
-      setEveRetentionHold: vi.fn(),
-      storeEveReplayArtifact: vi.fn(),
-      runEveRetentionExpiry: vi.fn(async () => ({
-        claimedArtifacts: 0,
-        expiredArtifacts: 0,
-        releasedArtifacts: 0,
-        artifacts: { listed: 0, skipped: 0, failed: 0, remaining: false },
-        records: {
-          listed: 0,
-          expired: 0,
-          referenced: 0,
-          skipped: 0,
-          failed: 0,
-          remaining: false,
-        },
-        unowned: { auditEvents: 0, runSummaries: 0, referenced: 0 },
-        notificationRecords: null,
-        launchManifests: 4,
-        failedSteps: ["notification_records"],
-      })),
-    }));
+    const operator = {
+      ...administrator,
+      role: "super_admin",
+    } as unknown as AuthenticatedContext;
+    const sessionClient = {
+      rpc: vi.fn(async (name: string) =>
+        name === "platform_operator_session"
+          ? { data: { operator_id: operator.userId }, error: null }
+          : { data: null, error: { message: `unexpected ${name}` } },
+      ),
+    };
+    const rpc = runRpc({
+      ...quiet,
+      expired_eve_notification_records: () => [{ id: "n1", tenant_id: T }],
+      expire_eve_notification_record: () =>
+        Object.assign(
+          new Error(
+            "permission denied for function expire_eve_notification_record",
+          ),
+          { code: "42501" },
+        ),
+    });
     try {
-      const { POST } =
-        await import("../../../../packages/api/src/eve/retention/route");
+      const { POST } = await retentionRoute({
+        auth: () => operator,
+        serviceKey: {
+          rpc,
+          storage: {
+            from: () => ({ remove: async () => ({ data: [], error: null }) }),
+          },
+        },
+        sessionClient,
+      });
 
       const response = await POST(
-        new Request("https://admin.example.test/api/admin/eve/retention", {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ action: "run_expiry", limit: 100 }),
-        }) as never,
+        retentionRequest({ action: "run_expiry", limit: 100 }, true),
       );
 
+      expect(sessionClient.rpc).toHaveBeenCalledExactlyOnceWith(
+        "platform_operator_session",
+      );
       expect(response.status).toBe(500);
       const body = (await response.json()) as Record<string, unknown>;
       expect(body).toMatchObject({
         error: expect.stringContaining("notification"),
         result: { launchManifests: 4, failedSteps: ["notification_records"] },
-        requestId: "req-1",
+        requestId: expect.any(String),
       });
     } finally {
-      vi.doUnmock("../../../../packages/api/src/shared/with-operation");
-      vi.doUnmock("../../../../packages/api/src/eve/retention/control");
-      vi.resetModules();
+      unmockRetentionRoute();
     }
   });
 
