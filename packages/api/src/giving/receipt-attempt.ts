@@ -4,28 +4,17 @@ export async function readReceiptAttempt(
   client: AdminSupabaseClient,
   tenantId: string,
   stagedGiftId: string,
-  options: {
-    id?: string;
-    key?: string;
-    source?: { purpose: string; kind: string; id: string };
-  } = {},
+  key?: string,
 ) {
-  const scoped = () => {
-    let query = client
+  const scoped = () =>
+    client
       .from("email_send_logs")
-      .select(
-        "id,status,purpose,source_id,recipient_id,idempotency_key,metadata",
-      )
+      .select("id,status,idempotency_key,metadata")
       .eq("tenant_id", tenantId)
+      .eq("purpose", "receipt")
       .eq("staged_gift_id", stagedGiftId)
-      .in("purpose", ["receipt", "updated_receipt"]);
-    if (options.source)
-      query = query
-        .eq("purpose", options.source.purpose)
-        .eq("source_kind", options.source.kind)
-        .eq("source_id", options.source.id);
-    return query;
-  };
+      .eq("source_kind", "staged_gift")
+      .eq("source_id", stagedGiftId);
   const read = async (query: ReturnType<typeof scoped>) => {
     const { data, error } = await query
       .order("requested_at", { ascending: false })
@@ -35,8 +24,7 @@ export async function readReceiptAttempt(
     if (error) throw new Error("Could not read the receipt delivery history.");
     return data;
   };
-  if (options.id) return read(scoped().eq("id", options.id));
-  if (options.key) return read(scoped().eq("idempotency_key", options.key));
+  if (key) return read(scoped().eq("idempotency_key", key));
   let row = await read(scoped());
   const visited = new Set<string>();
   while (row) {

@@ -121,7 +121,7 @@ async function currentReceiptAttachment(
     contentType: "application/pdf",
     content: bytes,
   };
-  return { id: String(row.id), attachment };
+  return attachment;
 }
 
 export async function receiptMailPayload(
@@ -129,35 +129,27 @@ export async function receiptMailPayload(
   gift: ReceiptSource,
   submission: MailSubmission,
 ) {
-  try {
-    if (needsCorrectedReceiptFile(gift.corrections)) {
-      throw correctedReceiptFileUnavailable();
+  const existing = await readReceiptAttempt(
+    client,
+    gift.tenantId,
+    gift.id,
+    submission.followUp ? undefined : submission.submissionKey,
+  );
+  if (existing) {
+    const active =
+      existing.status === "pending" || existing.status === "submitting";
+    const fileRequired =
+      typeof existing.metadata === "object" &&
+      existing.metadata !== null &&
+      "receipt_attachment_version" in existing.metadata;
+    const nextAttempt = ["failed", "not_sent", "suppressed"].includes(
+      existing.status,
+    );
+    if (!nextAttempt && !(active && fileRequired)) {
+      return { existingKey: existing.idempotency_key };
     }
-    const file = await currentReceiptAttachment(client, gift);
-    return { attachment: file.attachment };
-  } catch (error) {
-    if (!(error instanceof ApiHttpError)) throw error;
-    const key = submission.resendOf
-      ? submission.submissionKey + "/resend/" + submission.resendOf
-      : !submission.followUp
-        ? submission.submissionKey
-        : undefined;
-    const attempt = await readReceiptAttempt(client, gift.tenantId, gift.id, {
-      key,
-      source: { ...submission.source, purpose: submission.purpose },
-    });
-    if (
-      !attempt ||
-      ["failed", "not_sent", "suppressed"].includes(attempt.status)
-    )
-      throw error;
-    if (
-      ["pending", "submitting"].includes(attempt.status) &&
-      typeof attempt.metadata === "object" &&
-      attempt.metadata !== null &&
-      "receipt_attachment_version" in attempt.metadata
-    )
-      throw error;
-    return { existingKey: attempt.idempotency_key };
   }
+  if (needsCorrectedReceiptFile(gift.corrections))
+    throw correctedReceiptFileUnavailable();
+  return { attachment: await currentReceiptAttachment(client, gift) };
 }
