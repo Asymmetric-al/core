@@ -560,10 +560,10 @@ export async function deliverMail(
     p_error_message: errorMessage,
     p_claimed_at: asString(claim.claimed_at),
   });
-  return {
-    ...outcomeOf(settled, consent, { created, called: true }),
-    errorMessage,
-  };
+  const outcome = outcomeOf(settled, consent, { created, called: true });
+  if (!("error_message" in settled) && settled.current_claim !== false)
+    outcome.errorMessage = errorMessage;
+  return outcome;
 }
 
 export async function abandonMail(

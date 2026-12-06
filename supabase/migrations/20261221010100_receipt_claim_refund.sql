@@ -283,7 +283,7 @@ BEGIN
   RETURN pg_catalog.jsonb_build_object(
     'id', v_row.id, 'status', v_row.status,
     'error_code', v_row.error_code, 'message_id', v_row.resend_message_id,
-    'current_claim', v_current_claim
+    'error_message', v_row.error_message, 'current_claim', v_current_claim
   );
 END;
 $$;
