@@ -1,8 +1,15 @@
 "use client";
 
-import { registerClientSessionCleanup } from "@asym/auth/client-session";
+import {
+  registerSessionChangeCleanup,
+  registerSessionEndCleanup,
+} from "@asym/auth/client-session";
+import {
+  useFixedDocumentScope,
+  type DocumentScope,
+} from "@asym/database/document-scope";
 import { documentStorageKey } from "@asym/database/document-storage";
-import { useEffect, useMemo, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { z } from "zod";
 
 export type GrantKind = "budget" | "model";
@@ -12,6 +19,7 @@ export type GrantScope = { scopeId: string; scopeType: string };
 export type GrantBody = GrantScope & { expiresAt: string; overrideId: string };
 
 const STORE_BASE = "asym.admin.unresolved-grants";
+const LONGEST_TIMER = 2_147_483_647;
 
 const entrySchema = z.object({
   body: z.looseObject({
@@ -102,11 +110,25 @@ export function clearUnresolvedGrants() {
   notify();
 }
 
+function forgetScope(scope: DocumentScope) {
+  write(`${STORE_BASE}::${scope.userId}::${scope.tenantId}`, {});
+}
+
 export function UnresolvedGrantsGuard() {
-  useEffect(
-    () => registerClientSessionCleanup(() => clearUnresolvedGrants),
-    [],
-  );
+  const scope = useFixedDocumentScope();
+  const fixed = useRef<DocumentScope | null>(null);
+  useEffect(() => {
+    if (scope) fixed.current = scope;
+    else if (fixed.current) forgetScope(fixed.current);
+  }, [scope]);
+  useEffect(() => {
+    const atEnd = registerSessionEndCleanup(clearUnresolvedGrants);
+    const atChange = registerSessionChangeCleanup(clearUnresolvedGrants);
+    return () => {
+      atEnd();
+      atChange();
+    };
+  }, []);
   return null;
 }
 
@@ -141,8 +163,24 @@ export function useUnresolvedGrants<Body extends GrantBody>(
     () => "{}",
   );
   useEffect(() => {
-    const { dropped, live } = parse(raw);
-    if (dropped) write(key, live);
+    let timer = 0;
+    const drop = () => {
+      const { dropped, live } = parse(readStored(key));
+      if (dropped) {
+        write(key, live);
+        return;
+      }
+      const ends = Object.values(live).map((entry) =>
+        Date.parse(entry.body.expiresAt),
+      );
+      if (ends.length === 0) return;
+      timer = window.setTimeout(
+        drop,
+        Math.min(Math.min(...ends) - Date.now() + 1, LONGEST_TIMER),
+      );
+    };
+    drop();
+    return () => window.clearTimeout(timer);
   }, [key, raw]);
   return useMemo(
     () =>
