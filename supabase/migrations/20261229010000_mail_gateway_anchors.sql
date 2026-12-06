@@ -5,8 +5,11 @@
 -- Down: before caller cutover, run these statements in one transaction. Afterwards
 -- restore the prior application first. Keep test requests referenced by production
 -- deliveries and repair forward if a drop would erase their proof.
--- Dropping the routines removes their EXECUTE grants, dropping the routing view removes
--- service_role SELECT, and dropping the test table removes its worker SELECT and INSERT.
+-- Dropping the five public and five tenant_guard worker entries and mail_link_source_id
+-- removes their service_role EXECUTE grants. Dropping private.require_mail_source
+-- removes tenant_guard EXECUTE. Dropping the view removes service_role SELECT.
+-- Dropping the test table removes tenant_guard SELECT and INSERT. The pre-existing
+-- posting grant on staged_gifts.updated_at remains in effect.
 -- The temporary schema CREATE grant is already revoked at the end of this file.
 -- DROP FUNCTION public.mail_link_source_id(text,text);
 -- DROP FUNCTION public.mail_prepare_test_request(uuid,uuid,uuid,uuid);
