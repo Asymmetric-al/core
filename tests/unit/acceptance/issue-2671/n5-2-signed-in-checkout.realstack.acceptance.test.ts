@@ -6,21 +6,29 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
+  actorOf,
   answer,
   attempt,
   blockedBy,
   committedGiver,
+  donorAssignment,
+  existingDonor,
   giftRow,
   giver,
   inTx,
+  paymentIntent,
+  person,
   pidOf,
+  recordReference,
   revoke,
   role,
   said,
+  settledDonor,
   step,
   stepIn,
   suspend,
   twoSessions,
+  uniqueEmail,
   website,
   world,
   writes,
@@ -218,7 +226,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(await writes(db, [w.A.tenant, w.B.tenant])).toEqual(before);
         }));
 
-      it("guest_way names the source Site when it is A's, else A's default Site, else nothing", () =>
+      it("guest_way names the source Site when it is A's, else A's default Site, else another active Site of A serving the website, else nothing", () =>
         inTx(db, async () => {
           const w = await world(db);
           const g = await giver(db, []);
@@ -238,7 +246,16 @@ describe.skipIf(!ADMIN_URL)(
             "UPDATE public.sites SET is_default = false, status = 'inactive' WHERE id = $1",
             [w.siteA.siteId],
           );
+          expect(await way(null)).toBe(second.host);
+          expect(await way(w.siteB.siteId)).toBe(second.host);
+          expect(await way(w.siteA.siteId)).toBe(second.host);
+          await role(db, null);
+          await db.query(
+            "UPDATE public.sites SET status = 'inactive' WHERE id = $1",
+            [second.siteId],
+          );
           expect(await way(null)).toBeNull();
+          expect(await way(second.siteId)).toBeNull();
         }));
     });
 
@@ -293,42 +310,6 @@ describe.skipIf(!ADMIN_URL)(
               name,
             ).toBe("55000 organization_inactive");
           expect(await writes(db, [w.A.tenant])).toEqual(beforeSuspended);
-        }));
-
-      it("another person reusing the key gets neither the prior gift nor a payment; the same person replays the same gift", () =>
-        inTx(db, async () => {
-          const w = await world(db);
-          const g = await giver(db, [w.A]);
-          const other = await giver(db, [w.A]);
-          const key = randomUUID();
-          const lines = [{ fund: w.A.fund, amount: 2500 }];
-          const first = answer(
-            await step(db, { fund: w.A.fund }, "begin", {
-              giver: g,
-              key,
-              lines,
-            }),
-          );
-          const before = await writes(db, [w.A.tenant]);
-          const reused = await step(db, { fund: w.A.fund }, "begin", {
-            giver: other,
-            key,
-            lines,
-          });
-          expect(said(reused)).toBe("23505 idempotency_key_reused");
-          expect(
-            answer(
-              await step(db, { fund: w.A.fund }, "begin", {
-                giver: g,
-                key,
-                lines,
-              }),
-            ),
-          ).toMatchObject({
-            outcome: "replayed",
-            donation_id: first.donation_id,
-          });
-          expect(await writes(db, [w.A.tenant])).toEqual(before);
         }));
 
       it("two sessions: a revocation committed before the lock refuses session 1; a revocation after session 1's lock waits for its commit", () =>
@@ -504,30 +485,11 @@ describe.skipIf(!ADMIN_URL)(
           expect(await writes(db, [w.A.tenant])).toEqual(before);
         }));
 
-      it("a changed actor between the check and the confirmation is a mismatch; same-entity lines, the fee bound and the test binding still hold", () =>
+      it("same-entity lines, the fee bound and the test binding still hold", () =>
         inTx(db, async () => {
           const w = await world(db);
           const g = await giver(db, [w.A]);
-          const other = await giver(db, [w.A]);
-          const key = randomUUID();
           const lines = [{ fund: w.A.fund, amount: 2500 }];
-          await role(db, null);
-          await db.query(
-            `INSERT INTO public.signed_in_repeat_checks
-               (tenant_id, key_digest, actor_user_id, terms_digest, outcome, checked_at, expires_at)
-             VALUES ($1, encode(sha256(convert_to($2, 'UTF8')), 'hex'), $3, encode(sha256(convert_to('other terms', 'UTF8')), 'hex'), 'check_unavailable', now(), now() + interval '10 minutes')`,
-            [w.A.tenant, key, g.user],
-          );
-          expect(
-            said(
-              await step(db, { fund: w.A.fund }, "checked_begin", {
-                giver: other,
-                key,
-                lines,
-                repeatCheck: "confirmed_unchecked",
-              }),
-            ),
-          ).toBe("22023 repeat_check_mismatch");
           await role(db, null);
           const second = (
             await db.query(
@@ -641,6 +603,331 @@ describe.skipIf(!ADMIN_URL)(
           await db.query("ROLLBACK TO SAVEPOINT n5_config");
           expect(rows).toEqual([]);
           expect(await writes(db, [w.A.tenant])).toEqual(before);
+        }));
+    });
+
+    describe("H1: the donor record of a signed-in gift is chosen by the login alone, never by an address typed into the form", () => {
+      const lines = (fund: string) => [{ fund, amount: 2500 }];
+
+      it("an unconfirmed login with no record of its own that types another donor's address is refused at every step, and nothing is written", () =>
+        inTx(db, async () => {
+          const w = await world(db);
+          const typed = uniqueEmail("typed");
+          await existingDonor(db, w.A, { name: "Typed Donor", email: typed });
+          const g = await giver(db, [w.A], [], { confirmed: false });
+          const before = await writes(db, [w.A.tenant]);
+          for (const name of STEPS)
+            expect(
+              said(
+                await step(db, { fund: w.A.fund }, name, {
+                  giver: g,
+                  contactEmail: typed,
+                  lines: lines(w.A.fund),
+                  targets: [{ fund: w.A.fund }],
+                }),
+              ),
+              name,
+            ).toBe("42501 donor_assignment_required");
+          expect(await writes(db, [w.A.tenant])).toEqual(before);
+        }));
+
+      it("a confirmed login whose own address is on a donor that another login owns, by its link or its donor row, is refused at every step, whatever address is typed", () =>
+        inTx(db, async () => {
+          const w = await world(db);
+          for (const owned of [
+            { link: true, donor: true },
+            { donorProfile: true },
+          ] as const) {
+            const shared = uniqueEmail("shared");
+            await person(db, w.A, {
+              confirmed: true,
+              ...owned,
+              donorEmail: shared,
+            });
+            const g = await giver(db, [w.A], [], { email: shared });
+            const before = await writes(db, [w.A.tenant]);
+            for (const contactEmail of [shared, uniqueEmail("typed")])
+              for (const name of STEPS)
+                expect(
+                  said(
+                    await step(db, { fund: w.A.fund }, name, {
+                      giver: g,
+                      contactEmail,
+                      lines: lines(w.A.fund),
+                      targets: [{ fund: w.A.fund }],
+                    }),
+                  ),
+                  `${name} ${JSON.stringify(owned)}`,
+                ).toBe("42501 donor_assignment_required");
+            expect(await writes(db, [w.A.tenant])).toEqual(before);
+          }
+        }));
+
+      it("the login's own record is chosen in each of its three ways (link, worker row, donor row), unconfirmed and with another donor's address typed", () =>
+        inTx(db, async () => {
+          const w = await world(db);
+          const typed = uniqueEmail("typed");
+          const typedDonor = await existingDonor(db, w.A, {
+            name: "Typed Donor",
+            email: typed,
+          });
+          for (const way of [
+            { link: true, donor: true },
+            { worker: true },
+            { donorProfile: true },
+          ] as const) {
+            const own = await person(db, w.A, { confirmed: false, ...way });
+            await donorAssignment(db, w.A.tenant, own.user);
+            const gift = answer(
+              await step(db, { fund: w.A.fund }, "begin", {
+                actor: actorOf({
+                  user: own.user,
+                  email: own.email,
+                  confirmed: false,
+                }),
+                contactEmail: typed,
+                lines: lines(w.A.fund),
+              }),
+            );
+            const settled = await settledDonor(db, w.A, gift);
+            expect(settled, JSON.stringify(way)).toMatchObject({
+              outcome: "applied",
+              party: own.party,
+            });
+            expect(settled.donor, JSON.stringify(way)).not.toBe(typedDonor);
+          }
+        }));
+
+      it("a confirmed login with no record of its own gives on the donor its own address names when no other login owns it, and on a new record when none does, never on the typed address", () =>
+        inTx(db, async () => {
+          const w = await world(db);
+          const typed = uniqueEmail("typed");
+          const typedDonor = await existingDonor(db, w.A, {
+            name: "Typed Donor",
+            email: typed,
+          });
+          const mine = uniqueEmail("mine");
+          const unowned = await existingDonor(db, w.A, {
+            name: "Signed Giver",
+            email: mine,
+          });
+          const g = await giver(db, [w.A], [], { email: mine });
+          const onMine = answer(
+            await step(db, { fund: w.A.fund }, "begin", {
+              giver: g,
+              contactEmail: typed,
+              lines: lines(w.A.fund),
+            }),
+          );
+          expect(await settledDonor(db, w.A, onMine)).toMatchObject({
+            outcome: "applied",
+            donor: unowned,
+          });
+          const fresh = await giver(db, [w.A]);
+          const onNew = await settledDonor(
+            db,
+            w.A,
+            answer(
+              await step(db, { fund: w.A.fund }, "begin", {
+                giver: fresh,
+                contactEmail: typed,
+                lines: lines(w.A.fund),
+              }),
+            ),
+          );
+          expect(onNew.outcome).toBe("applied");
+          expect(onNew.donor).toEqual(expect.any(String));
+          expect([unowned, typedDonor]).not.toContain(onNew.donor);
+        }));
+    });
+
+    describe("H2: a key is one giver's", () => {
+      it("another signed-in giver's same key and terms answer as an unused key: counted by the limiter, checked clear and begun as a new gift; the first giver's retry is exempt and replays", () =>
+        inTx(db, async () => {
+          const w = await world(db);
+          const g = await giver(db, [w.A]);
+          const other = await giver(db, [w.A]);
+          const anchor: Anchor = { fund: w.A.fund };
+          const key = randomUUID();
+          const lines = [{ fund: w.A.fund, amount: 2500 }];
+          const first = answer(
+            await step(db, anchor, "begin", { giver: g, key, lines }),
+          );
+          const attempts = async () =>
+            (await writes(db, [w.A.tenant])).attempts;
+          const counted = await attempts();
+          expect(
+            answer(await step(db, anchor, "limit", { giver: g, key })),
+          ).toMatchObject({ admitted: true });
+          expect(await attempts()).toBe(counted);
+          expect(
+            answer(await step(db, anchor, "limit", { giver: other, key })),
+          ).toMatchObject({ admitted: true });
+          expect(await attempts()).toBe(counted + 2);
+          expect(
+            answer(
+              await step(db, anchor, "check", { giver: other, key, lines }),
+            ).state,
+          ).toBe("clear");
+          const second = answer(
+            await step(db, anchor, "begin", { giver: other, key, lines }),
+          );
+          expect(second.outcome).toBe("created");
+          expect(second.donation_id).not.toBe(first.donation_id);
+          expect(await giftRow(db, second.donation_id as string)).toMatchObject(
+            { actor_user_id: other.user },
+          );
+          expect(
+            answer(await step(db, anchor, "begin", { giver: g, key, lines })),
+          ).toMatchObject({
+            outcome: "replayed",
+            donation_id: first.donation_id,
+          });
+          expect(
+            answer(await step(db, anchor, "check", { giver: g, key, lines }))
+              .state,
+          ).toBe("existing");
+        }));
+
+      it("a second giver with the first giver's key and terms neither reads, clears nor replaces the first giver's waiting check, and the first giver still confirms it", () =>
+        inTx(db, async () => {
+          const w = await world(db);
+          const g = await giver(db, [w.A]);
+          const other = await giver(db, [w.A]);
+          const anchor: Anchor = { fund: w.A.fund };
+          const lines = [{ fund: w.A.fund, amount: 2500 }];
+          const earlier = answer(
+            await step(db, anchor, "begin", { giver: g, lines }),
+          );
+          const pi = paymentIntent();
+          await recordReference(db, earlier.donation_id as string, pi);
+          const key = randomUUID();
+          expect(
+            answer(await step(db, anchor, "check", { giver: g, key, lines }))
+              .state,
+          ).toBe("needs_provider");
+          expect(
+            answer(
+              await step(db, anchor, "check", {
+                giver: g,
+                key,
+                lines,
+                provider: { [pi]: { fault: true } },
+              }),
+            ),
+          ).toMatchObject({ state: "paused", outcome: "check_unavailable" });
+          const pauses = async () => {
+            await role(db, null);
+            return (
+              await db.query(
+                "SELECT key_digest, actor_user_id, terms_digest, outcome, expires_at FROM public.signed_in_repeat_checks WHERE tenant_id = $1",
+                [w.A.tenant],
+              )
+            ).rows;
+          };
+          const held = await pauses();
+          expect(held).toHaveLength(1);
+          expect(
+            said(
+              await step(db, anchor, "checked_begin", {
+                giver: other,
+                key,
+                lines,
+                repeatCheck: "confirmed_unchecked",
+              }),
+            ),
+          ).toBe("22023 repeat_check_missing");
+          expect(
+            answer(
+              await step(db, anchor, "check", { giver: other, key, lines }),
+            ).state,
+          ).toBe("clear");
+          const theirs = answer(
+            await step(db, anchor, "checked_begin", {
+              giver: other,
+              key,
+              lines,
+              repeatCheck: "clear",
+            }),
+          );
+          expect(theirs.outcome).toBe("created");
+          expect(await pauses()).toEqual(held);
+          const mine = answer(
+            await step(db, anchor, "checked_begin", {
+              giver: g,
+              key,
+              lines,
+              repeatCheck: "confirmed_unchecked",
+            }),
+          );
+          expect(mine.outcome).toBe("created");
+          expect(mine.donation_id).not.toBe(theirs.donation_id);
+        }));
+    });
+
+    describe("N1: a closed or hidden fund refuses a new gift and still replays the first giver's committed one", () => {
+      it("after the fund closes, and after it is hidden, the first giver's exact replay gets its stored gift through limit, check and begin; a new key, another giver, config and guest_way answer 22023 target_not_found", () =>
+        inTx(db, async () => {
+          const w = await world(db);
+          const g = await giver(db, [w.A]);
+          const other = await giver(db, [w.A]);
+          await role(db, null);
+          const fund = (
+            await db.query(
+              `INSERT INTO public.funds (tenant_id, legal_entity_id, name, public_visibility)
+               VALUES ($1, $2, 'Closing fund', 'listed') RETURNING id`,
+              [w.A.tenant, w.A.entity],
+            )
+          ).rows[0].id as string;
+          const anchor: Anchor = { fund };
+          const key = randomUUID();
+          const lines = [{ fund, amount: 2500 }];
+          const first = answer(
+            await step(db, anchor, "begin", { giver: g, key, lines }),
+          );
+          for (const change of [
+            "UPDATE public.funds SET is_active = false WHERE id = $1",
+            "UPDATE public.funds SET is_active = true, public_visibility = 'hidden' WHERE id = $1",
+          ]) {
+            await role(db, null);
+            await db.query(change, [fund]);
+            expect(
+              answer(await step(db, anchor, "limit", { giver: g, key })),
+              change,
+            ).toMatchObject({ admitted: true });
+            expect(
+              answer(await step(db, anchor, "check", { giver: g, key, lines }))
+                .state,
+              change,
+            ).toBe("existing");
+            expect(
+              answer(await step(db, anchor, "begin", { giver: g, key, lines })),
+              change,
+            ).toMatchObject({
+              outcome: "replayed",
+              donation_id: first.donation_id,
+            });
+            for (const [who, k, name] of [
+              [g, randomUUID(), "begin"],
+              [g, randomUUID(), "limit"],
+              [g, randomUUID(), "check"],
+              [other, key, "begin"],
+              [other, key, "limit"],
+              [g, key, "config"],
+              [g, key, "guest_way"],
+            ] as const)
+              expect(
+                said(
+                  await step(db, anchor, name, {
+                    giver: who,
+                    key: k,
+                    lines,
+                    targets: [anchor],
+                  }),
+                ),
+                `${change} ${name}`,
+              ).toBe("22023 target_not_found");
+          }
         }));
     });
   },

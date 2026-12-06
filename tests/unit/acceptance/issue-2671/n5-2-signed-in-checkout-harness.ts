@@ -4,11 +4,16 @@ import pg from "pg";
 
 import {
   attempt,
+  claim,
   feeFund,
+  paymentIntent,
   removeRest2aTenants,
+  report,
   role,
   seedTwoTenants,
+  storeEvent,
   uniqueEmail,
+  work,
   worker,
   type Attempt,
   type Side,
@@ -19,10 +24,15 @@ export {
   IN_MIGRATE_JOB,
   attempt,
   blockedBy,
+  existingDonor,
   inTx,
   launch,
+  paymentIntent,
+  person,
   pidOf,
+  recordReference,
   role,
+  uniqueEmail,
   type Attempt,
   type Side,
 } from "../issue-2681/wp8a-rest2a-harness";
@@ -43,6 +53,7 @@ export type World = {
 export type Giver = {
   user: string;
   email: string;
+  confirmed: boolean;
   assignments: Record<string, string>;
 };
 
@@ -86,41 +97,83 @@ export async function world(db: pg.Client): Promise<World> {
   return { A: fx.A, B: fx.B, siteA, siteB, workerA, workerB };
 }
 
+export async function donorAssignment(
+  db: pg.Client,
+  tenant: string,
+  user: string,
+) {
+  await role(db, null);
+  return (
+    await db.query(
+      `INSERT INTO authz.memberships (user_id, tenant_id, role, is_active)
+       VALUES ($1, $2, 'donor', true) RETURNING id`,
+      [user, tenant],
+    )
+  ).rows[0].id as string;
+}
+
 export async function giver(
   db: pg.Client,
   donorOf: Side[],
   staffOf: Side[] = [],
+  options: { confirmed?: boolean; email?: string } = {},
 ): Promise<Giver> {
   await role(db, null);
   const user = randomUUID();
-  const email = uniqueEmail("signed-in");
+  const email = options.email ?? uniqueEmail("signed-in");
+  const confirmed = options.confirmed !== false;
   await db.query(
-    "INSERT INTO auth.users (id, email, email_confirmed_at) VALUES ($1, $2, now())",
-    [user, email],
+    "INSERT INTO auth.users (id, email, email_confirmed_at) VALUES ($1, $2, $3)",
+    [user, email, confirmed ? new Date() : null],
   );
   const assignments: Record<string, string> = {};
   for (const side of donorOf)
-    assignments[side.tenant] = (
-      await db.query(
-        `INSERT INTO authz.memberships (user_id, tenant_id, role, is_active)
-         VALUES ($1, $2, 'donor', true) RETURNING id`,
-        [user, side.tenant],
-      )
-    ).rows[0].id as string;
+    assignments[side.tenant] = await donorAssignment(db, side.tenant, user);
   for (const side of staffOf)
     await db.query(
       `INSERT INTO authz.memberships (user_id, tenant_id, role, staff_role, is_active)
        VALUES ($1, $2, 'staff', 'finance', true)`,
       [user, side.tenant],
     );
-  return { user, email, assignments };
+  return { user, email, confirmed, assignments };
 }
 
-export const actorOf = (g: Giver) => ({
+export const actorOf = (g: Pick<Giver, "user" | "email" | "confirmed">) => ({
   user_id: g.user,
   email: g.email,
-  email_confirmed: true,
+  email_confirmed: g.confirmed,
 });
+
+export async function settledDonor(
+  db: pg.Client,
+  side: Side,
+  gift: Record<string, unknown>,
+) {
+  const operation = gift.operation_id as string;
+  const pi = paymentIntent();
+  const claimed = await claim(db, operation);
+  await report(db, operation, claimed.attempt as number, {
+    result: "succeeded",
+    provider_object_id: pi,
+  });
+  const event = await storeEvent(db, side, {
+    pi,
+    amount: gift.amount as number,
+    metadata: { asym_operation: operation, asym_intake: gift.donation_id },
+  });
+  const outcome = (await work(db, event.id)).outcome;
+  await role(db, null);
+  const row = (
+    await db.query(
+      `SELECT d.donor_id, r.party_id
+         FROM public.donations AS d
+         LEFT JOIN public.donors AS r ON r.id = d.donor_id
+        WHERE d.id = $1`,
+      [gift.donation_id],
+    )
+  ).rows[0] as { donor_id: string | null; party_id: string | null };
+  return { outcome, donor: row.donor_id, party: row.party_id };
+}
 
 const lineJson = (l: Line) => ({
   ...(l.fund === undefined ? {} : { fund_id: l.fund }),
@@ -139,6 +192,7 @@ export type StepRequest = {
   repeatCheck?: string;
   provider?: Record<string, unknown>;
   address?: string;
+  contactEmail?: string;
 };
 
 export function stepRequest(r: StepRequest) {
@@ -158,7 +212,10 @@ export function stepRequest(r: StepRequest) {
     source_code: null,
     contact: {
       email:
-        r.giver?.email ?? (actor?.email as string | undefined) ?? "x@y.test",
+        r.contactEmail ??
+        r.giver?.email ??
+        (actor?.email as string | undefined) ??
+        "x@y.test",
       first_name: "Signed",
       last_name: "Giver",
     },

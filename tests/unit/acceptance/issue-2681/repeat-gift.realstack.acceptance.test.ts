@@ -571,7 +571,7 @@ describe.skipIf(!ADMIN_URL)(
         );
       }));
 
-    it("a decision with no pause, another login, changed terms, the other outcome, an expired pause, or clear over a recorded match is refused with nothing written", () =>
+    it("a decision with no pause, another login (whose same key is its own key, with no pause: AL-2671 fix round H2), changed terms, the other outcome, an expired pause, or clear over a recorded match is refused with nothing written", () =>
       inTx(db, async () => {
         const w = await rest2aWorld(db);
         const login = await donorLogin(db, w.A);
@@ -596,7 +596,7 @@ describe.skipIf(!ADMIN_URL)(
                 email_confirmed: true,
               },
             },
-            "22023 repeat_check_mismatch",
+            "22023 repeat_check_missing",
           ],
           [
             "confirmed_repeat",

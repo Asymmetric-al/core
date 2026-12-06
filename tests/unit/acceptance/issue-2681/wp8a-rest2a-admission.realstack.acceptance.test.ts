@@ -461,27 +461,48 @@ describe.skipIf(!ADMIN_URL)(
           expect(await intakeCounts(db, w.A.tenant)).toEqual(before);
         }));
 
-      it("T8: an actor whose e-mail Auth has not confirmed gives signed in on Core and is recorded with the flag false (the ruling: such a giver gives signed in; matching then follows guest rules); on an organization's name such an actor is refused like any other (AL-2671 N5 part 2 PR 2)", () =>
+      it("T8: an actor whose e-mail Auth has not confirmed gives signed in on Core only on a record of its own (its link, worker row or donor row), recorded with the flag false; with none it is refused 42501 donor_assignment_required and nothing is written, because its gift would otherwise be matched by the address typed into the form (AL-2671 N5 part 2 PR 2, fix round H1); on an organization's name such an actor is refused like any other", () =>
         inTx(db, async () => {
           const w = await world();
           const host = await dualHost(db, w.A, w.hostsA);
           const unconfirmed = await giver(w, false);
+          const before = await intakeCounts(db, w.A.tenant);
+          const none = await signedInStep(
+            db,
+            {
+              host: CORE,
+              lines: [{ fund: w.A.fund, amount: 1500 }],
+              actor: unconfirmed,
+            },
+            "begin",
+          );
+          expect(refusal(none)).toBe("42501 donor_assignment_required");
+          expect(await intakeCounts(db, w.A.tenant)).toEqual(before);
+          const linked = await person(db, w.A, {
+            confirmed: false,
+            link: true,
+          });
+          const own = {
+            user_id: linked.user,
+            email: linked.email,
+            email_confirmed: false,
+          };
           const r = begun(
             await signedInStep(
               db,
               {
                 host: CORE,
                 lines: [{ fund: w.A.fund, amount: 1500 }],
-                actor: unconfirmed,
+                actor: own,
               },
               "begin",
             ),
           );
           expect(await contactOf(r.donation_id)).toMatchObject({
-            actor_user_id: unconfirmed.user_id,
+            actor_user_id: own.user_id,
             actor_email_confirmed: false,
           });
-          const before = await intakeCounts(db, w.A.tenant);
+          const after = await intakeCounts(db, w.A.tenant);
           for (const surface of ["website", "donor_account"]) {
             const a = await begin(db, {
               host,
@@ -495,7 +516,7 @@ describe.skipIf(!ADMIN_URL)(
                 : "42501 host_not_admitted",
             );
           }
-          expect(await intakeCounts(db, w.A.tenant)).toEqual(before);
+          expect(await intakeCounts(db, w.A.tenant)).toEqual(after);
         }));
     });
   },
