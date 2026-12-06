@@ -158,6 +158,35 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
     }));
   it("returns one successor on identical replay and refuses a changed digest or stale revision", () =>
     inTx(db, async () => {
+      const priorFacts = async () =>
+        (
+          await db.query(
+            "select to_jsonb(f) as facts from public.gift_receipt_facts f where posted_gift_id=$1 and facts_version=1",
+            [original.id],
+          )
+        ).rows[0].facts;
+      const issued = await priorFacts();
+      const fileTable = await db.query(
+        "select to_regclass('public.gift_receipt_files') is not null as installed",
+      );
+      const file = async () =>
+        (
+          await db.query(
+            "select to_jsonb(r) as frozen from public.gift_receipt_files r where facts_id=$1",
+            [issued.id],
+          )
+        ).rows[0].frozen;
+      let issuedFile;
+      if (fileTable.rows[0].installed) {
+        const ready = await db.query(
+          `update public.gift_receipt_files set status='ready',pending_reason=null,
+          rendered_at=now(),sha256=encode(sha256(convert_to('fixture PDF bytes','UTF8')),'hex'),byte_size=17
+          where facts_id=$1`,
+          [issued.id],
+        );
+        expect(ready.rowCount).toBe(1);
+        issuedFile = await file();
+      }
       const key = randomUUID();
       const first = await write(
         "amount_correction",
@@ -175,6 +204,8 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
       expect(
         await write("amount_correction", { amountCents: 700 }),
       ).toMatchObject({ ok: false, code: "40001" });
+      expect(await priorFacts()).toEqual(issued);
+      if (issuedFile) expect(await file()).toEqual(issuedFile);
       expect(
         (
           await db.query(
@@ -476,6 +507,33 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
       );
       expect(change.rowCount).toBe(1);
       expect(await current()).toBe(false);
+      const delivery = await db.query(
+        "select to_regprocedure('public.mail_receipt_donation_refunded(uuid)') is not null as installed",
+      );
+      if (delivery.rows[0].installed) {
+        const log = await db.query(
+          `insert into public.email_send_logs
+          (tenant_id,idempotency_key,correlation_id,purpose,source_kind,source_id,staged_gift_id,recipient_kind,
+           recipient_id,status,consent,request_digest)
+          select g.tenant_id,$1::text,$1::text,'updated_receipt','receipt_snapshot',$2,$3,'donor',
+                 g.donor_id,'pending','{"allowed":true}',repeat('a',64) from public.posted_gifts g
+           where g.tenant_id=$4 and g.donation_id=$5 returning id`,
+          [randomUUID(), snapshot, stage!.id, A.tenant, intake.donationId],
+        );
+        expect(log.rowCount).toBe(1);
+        await db.query("set local role service_role");
+        const claim = await db.query(
+          "select public.mail_delivery_claim($1,$2,repeat('a',64)) as result",
+          [A.tenant, log.rows[0].id],
+        );
+        expect(claim.rows[0].result).toMatchObject({
+          claimed: false,
+          withheld: true,
+          status: "not_sent",
+          error_code: "receipt_superseded",
+        });
+        await db.query("reset role");
+      }
       expect(
         (
           await db.query(
@@ -536,10 +594,14 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
         first.rows[0].id,
         next.rows[0].id,
       ]);
-      expect((await asCaller(db, other, read, [original.id])).rows).toEqual([]);
-      expect((await asCaller(db, viewer, read, [original.id])).rows).toEqual(
-        [],
-      );
+      expect(await asCaller(db, other, read, [original.id])).toMatchObject({
+        ok: true,
+        rows: [],
+      });
+      expect(await asCaller(db, viewer, read, [original.id])).toMatchObject({
+        ok: true,
+        rows: [],
+      });
     }));
 
   it.each(["origin", "replica"])(
@@ -598,6 +660,68 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
         ),
       ).toMatchObject({ ok: true });
     }));
+  it("refuses a stale restriction blocked behind a financial write and reissues the new amount", async () => {
+    const peer = new pg.Client({ connectionString: ADMIN_URL });
+    await peer.connect();
+    try {
+      await db.query("begin");
+      await peer.query("begin");
+      const financial = await write(
+        "amount_correction",
+        { amountCents: 720 },
+        0,
+        randomUUID(),
+        foreign.id,
+        other,
+      );
+      expect(financial.ok, financial.message).toBe(true);
+      const waitingPid = await pidOf(peer);
+      const waiting = attempt(peer, factsCopy, [
+        foreign.id,
+        "worker_restricted",
+        1000,
+      ]);
+      expect(await blockedBy(db, waitingPid)).toBe(true);
+      await db.query("commit");
+      const stale = await waiting;
+      expect(stale).toMatchObject({ ok: false, code: "40001" });
+      const retry = await attempt(peer, factsCopy, [
+        foreign.id,
+        "worker_restricted",
+        720,
+      ]);
+      expect(retry.ok, retry.message).toBe(true);
+      expect(
+        (
+          await peer.query(
+            "select facts_version,fact_reason,total_amount_cents from public.gift_receipt_facts where posted_gift_id=$1 order by facts_version",
+            [foreign.id],
+          )
+        ).rows,
+      ).toEqual([
+        {
+          facts_version: 1,
+          fact_reason: "initial",
+          total_amount_cents: "1000",
+        },
+        {
+          facts_version: 2,
+          fact_reason: "correction",
+          total_amount_cents: "720",
+        },
+        {
+          facts_version: 3,
+          fact_reason: "worker_restricted",
+          total_amount_cents: "720",
+        },
+      ]);
+    } finally {
+      await db.query("rollback");
+      await peer.query("rollback");
+      await peer.end();
+    }
+  });
+
   it("serializes a restriction with a financial revision and preserves the restricted labels", async () => {
     const peer = new pg.Client({ connectionString: ADMIN_URL });
     await peer.connect();
