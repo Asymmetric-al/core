@@ -1,6 +1,7 @@
 -- Connected disputes. Apply before deploying the worker. The event index takes
 -- SHARE on stripe_connect_events; the hold check takes ACCESS EXCLUSIVE on
--- staged_gift_holds. Foreign keys lock tenants, donations, stripe_connect_events
+-- staged_gift_holds and the dispute ID check takes ACCESS EXCLUSIVE on gift_disputes.
+-- Foreign keys lock tenants, donations, stripe_connect_events
 -- and gift_receipt_facts in SHARE ROW EXCLUSIVE mode. Triggers take SHARE ROW EXCLUSIVE on posted_gifts,
 -- staged_gifts and contribution_refund_attempts. Each lock waits at most 5s.
 -- Runtime takes the event lock, then delivery, intake and stage locks. The intake
@@ -16,7 +17,7 @@ CREATE TABLE IF NOT EXISTS public.gift_disputes (
  tenant_id uuid NOT NULL REFERENCES public.tenants(id) ON DELETE RESTRICT,
  donation_id uuid NOT NULL,
  provider_account_ref text NOT NULL, livemode boolean NOT NULL,
- payment_intent_id text NOT NULL, dispute_id text NOT NULL CHECK(dispute_id ~ '^dp_[A-Za-z0-9]+$'),
+ payment_intent_id text NOT NULL, dispute_id text NOT NULL,
  amount_cents bigint NOT NULL CHECK(amount_cents>0), currency text NOT NULL,
  status text NOT NULL CHECK(status IN ('warning','closed','open','lost','won')),
  reserved_cents bigint GENERATED ALWAYS AS (CASE WHEN status='open' THEN amount_cents ELSE 0::bigint END) STORED NOT NULL,
@@ -31,6 +32,9 @@ CREATE TABLE IF NOT EXISTS public.gift_disputes (
  FOREIGN KEY(tenant_id,last_event_id,provider_account_ref,livemode)
  REFERENCES public.stripe_connect_events(tenant_id,id,provider_account_id,livemode) ON DELETE RESTRICT
 );
+ALTER TABLE public.gift_disputes DROP CONSTRAINT IF EXISTS gift_disputes_dispute_id_check,
+ ADD CONSTRAINT gift_disputes_dispute_id_check CHECK(dispute_id ~ '^(dp|du)_[A-Za-z0-9]+$') NOT VALID;
+ALTER TABLE public.gift_disputes VALIDATE CONSTRAINT gift_disputes_dispute_id_check;
 CREATE INDEX IF NOT EXISTS gift_disputes_by_intake ON public.gift_disputes(tenant_id,donation_id);
 CREATE INDEX IF NOT EXISTS stripe_connect_events_dispute_due ON public.stripe_connect_events(next_attempt_at,received_at,id)
  WHERE processing_status='deferred' AND event_type LIKE 'charge.dispute.%';
@@ -46,6 +50,7 @@ CREATE POLICY finance_reads_disputes ON public.gift_disputes FOR SELECT TO authe
 REVOKE ALL ON public.gift_disputes FROM PUBLIC,anon,authenticated,service_role;
 GRANT SELECT(id,tenant_id,donation_id,amount_cents,currency,status,reserved_cents,observed_at) ON public.gift_disputes TO authenticated;
 GRANT UPDATE(description) ON public.mission_control_tasks TO tenant_guard;
+GRANT SELECT(stripe_refund_ids) ON public.donations TO tenant_guard;
 GRANT SELECT(requested_amount,provider_reference_id) ON public.contribution_refund_attempts TO tenant_guard;
 GRANT SELECT ON public.gift_disputes TO service_role,tenant_guard;
 GRANT INSERT ON public.gift_disputes TO tenant_guard;
@@ -62,7 +67,7 @@ CREATE OR REPLACE FUNCTION private.available_dispute_cents(
  p_tenant uuid,p_donation uuid,p_dispute text,p_refund text,p_attempt uuid
 ) RETURNS bigint LANGUAGE sql VOLATILE PARALLEL UNSAFE SECURITY INVOKER SET search_path='' AS $$
  SELECT greatest(0,least(
-   d.amount-greatest(coalesce(d.refund_amount,0),coalesce(r.confirmed,0))-coalesce(q.lost,0),
+   d.amount-greatest(coalesce(d.refund_amount,0),coalesce(r.confirmed,0)+coalesce(a.recorded,0))-coalesce(q.lost,0),
    coalesce((SELECT g.amount+coalesce((SELECT sum(e.amount_delta_cents) FROM public.posted_gift_entries e
        WHERE e.tenant_id=g.tenant_id AND e.posted_gift_id=g.id),0)
      FROM public.posted_gifts g WHERE g.tenant_id=p_tenant AND g.donation_id=p_donation),d.amount))
@@ -74,10 +79,16 @@ CREATE OR REPLACE FUNCTION private.available_dispute_cents(
  CROSS JOIN LATERAL (SELECT sum(c.amount_cents) FILTER(WHERE c.status='lost') AS lost,
      sum(c.reserved_cents) FILTER(WHERE c.dispute_id IS DISTINCT FROM p_dispute) AS reserved
    FROM public.gift_disputes c WHERE c.tenant_id=d.tenant_id AND c.donation_id=d.id) q
- CROSS JOIN LATERAL (SELECT sum(ra.requested_amount) AS claimed FROM public.contribution_refund_attempts ra
+ -- A successful provider refund can fail before or after the donation update.
+ -- Only credit overlap with its aggregate for the same recorded refund ID.
+ CROSS JOIN LATERAL (SELECT sum(ra.requested_amount) FILTER (WHERE NOT reflected.in_donation) AS claimed,
+     sum(ra.requested_amount) FILTER (WHERE reflected.in_donation) AS recorded
+    FROM public.contribution_refund_attempts ra
+    CROSS JOIN LATERAL (SELECT (ra.provider_outcome->>'status'='local_update_failed'
+      AND ra.provider_reference_id=ANY(d.stripe_refund_ids) AND d.refund_amount>0) IS TRUE AS in_donation) reflected
     WHERE ra.tenant_id=d.tenant_id AND ra.donation_id=d.id AND ra.id IS DISTINCT FROM p_attempt
       AND (p_refund IS NULL OR ra.provider_reference_id IS DISTINCT FROM p_refund)
-      AND (ra.state='claimed' OR ra.provider_outcome->>'status' IN ('pending','requires_action'))
+      AND (ra.state='claimed' OR ra.provider_outcome->>'status' IN ('pending','requires_action','local_update_failed'))
       AND NOT EXISTS(SELECT 1 FROM private.gift_refunds f WHERE f.tenant_id=d.tenant_id AND f.donation_id=d.id
         AND f.refund_id=ra.provider_reference_id AND f.state IN ('pending','confirmed'))) a
  WHERE d.tenant_id=p_tenant AND d.id=p_donation
@@ -88,8 +99,27 @@ GRANT EXECUTE ON FUNCTION private.available_dispute_cents(uuid,uuid,text,text,uu
 CREATE OR REPLACE FUNCTION private.check_dispute_refund_claim() RETURNS trigger
 LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY DEFINER SET search_path='' AS $$
 BEGIN
- IF NEW.state<>'claimed' AND COALESCE(NEW.provider_outcome->>'status','') NOT IN ('pending','requires_action') THEN RETURN NEW; END IF;
- PERFORM d.id FROM public.donations d WHERE d.tenant_id=NEW.tenant_id AND d.id=NEW.donation_id AND d.intake_format='line_based' FOR NO KEY UPDATE;
+ IF NEW.state<>'claimed' AND COALESCE(NEW.provider_outcome->>'status','') NOT IN ('pending','requires_action','local_update_failed') THEN
+   RETURN NEW;
+ END IF;
+ IF TG_OP='UPDATE' THEN
+   -- Finalization, lease advancement and recovery notes normally retain or reduce
+   -- the original claim. They hold the attempt and need no second intake lock.
+   IF NEW.tenant_id=OLD.tenant_id AND NEW.donation_id=OLD.donation_id
+     AND NEW.requested_amount<=OLD.requested_amount
+     AND (OLD.provider_reference_id IS NULL OR OLD.provider_reference_id IS NOT DISTINCT FROM NEW.provider_reference_id)
+     AND (OLD.state='claimed' OR OLD.provider_outcome->>'status' IN ('pending','requires_action')
+       OR (OLD.provider_outcome->>'status'='local_update_failed' AND NEW.provider_outcome->>'status'='local_update_failed')) THEN
+     RETURN NEW;
+   END IF;
+   -- An increase must serialize with the intake. Never wait with the attempt
+   -- locked behind a concurrent intake-first claimant; let the update retry.
+   PERFORM d.id FROM public.donations d WHERE d.tenant_id=NEW.tenant_id AND d.id=NEW.donation_id
+     AND d.intake_format='line_based' FOR NO KEY UPDATE NOWAIT;
+ ELSE
+   PERFORM d.id FROM public.donations d WHERE d.tenant_id=NEW.tenant_id AND d.id=NEW.donation_id
+     AND d.intake_format='line_based' FOR NO KEY UPDATE;
+ END IF;
  IF FOUND AND EXISTS(SELECT 1 FROM public.gift_disputes c WHERE c.tenant_id=NEW.tenant_id AND c.donation_id=NEW.donation_id AND c.status IN ('open','lost'))
    AND NEW.requested_amount>private.available_dispute_cents(NEW.tenant_id,NEW.donation_id,NULL,NEW.provider_reference_id,NEW.id) THEN
    RAISE EXCEPTION 'Refund exceeds the unreserved balance.' USING ERRCODE='23514';
@@ -870,7 +900,7 @@ BEGIN
    WHEN provider_status IN ('needs_response','under_review') THEN 'open' WHEN provider_status IN ('lost','won') THEN provider_status END;
  task:=(e.processing_outcome->>'task_id')::uuid;
  IF (e.raw_payload->>'id'=e.stripe_event_id AND e.raw_payload->>'type'=e.event_type AND e.raw_payload->>'account'=e.provider_account_id
-     AND e.raw_payload->'livemode'=pg_catalog.to_jsonb(e.livemode) AND obj->>'object'='dispute' AND provider_id ~ '^dp_[A-Za-z0-9]+$'
+     AND e.raw_payload->'livemode'=pg_catalog.to_jsonb(e.livemode) AND obj->>'object'='dispute' AND provider_id ~ '^(dp|du)_[A-Za-z0-9]+$'
      AND obj->>'payment_intent' ~ '^pi_[A-Za-z0-9]+$' AND pg_catalog.jsonb_typeof(obj->'amount')='number'
      AND obj->>'amount' ~ '^[1-9][0-9]{0,14}$' AND next_state IS NOT NULL
      AND (NOT (obj?'livemode') OR obj->'livemode'=pg_catalog.to_jsonb(e.livemode))) IS NOT TRUE THEN
@@ -898,7 +928,7 @@ BEGIN
      ELSIF c.status='won' OR (c.status='lost' AND next_state<>'won')
        OR (next_state IN ('warning','open','closed') AND e.event_created_at<c.observed_at)
        OR (c.status='open' AND provider_status LIKE 'warning_%')
-       OR (c.status='closed' AND (next_state='warning' OR (next_state='open' AND e.event_created_at<=c.observed_at))) THEN
+       OR (c.status='closed' AND next_state='warning') THEN
        NULL;
      ELSIF c.status=next_state THEN
        UPDATE public.gift_disputes d SET observed_at=e.event_created_at,last_event_id=p_event_id

@@ -161,6 +161,7 @@ export function monthlyGivingSeries(
     | "amountCents"
     | "refundedAmount"
     | "refundedAmountCents"
+    | "reversedAmountCents"
     | "status"
   >[],
   year: string,
