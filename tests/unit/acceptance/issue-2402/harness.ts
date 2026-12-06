@@ -14,6 +14,7 @@ import { existsSync, readFileSync, readdirSync } from "node:fs";
 import pg from "pg";
 import { expect } from "vitest";
 
+import { psqlConnection } from "../../../../scripts/lib/psql.mjs";
 import { fixtureSessionId } from "../shared/provider-session";
 
 export const MIG = "supabase/migrations";
@@ -120,6 +121,7 @@ export class Stack {
           .map((f) => `${MIG}/${f}`),
         "supabase/seed.sql",
       ];
+      const { connection, env } = psqlConnection(this.url.toString());
       for (const file of files) {
         if (file === FORWARD) {
           await this.db.connect();
@@ -128,7 +130,7 @@ export class Stack {
         const r = spawnSync(
           process.env.PSQL_BIN?.trim() || "psql",
           [
-            this.url.toString(),
+            connection,
             "-X",
             "-q",
             "-v",
@@ -141,6 +143,7 @@ export class Stack {
           ],
           {
             encoding: "utf8",
+            env,
             timeout: 30_000,
           },
         );

@@ -1164,7 +1164,7 @@
   "scripts/lib/mcp-session.mjs": 9,
   "scripts/lib/openspec-contracts.mjs": 1,
   "scripts/lib/postgres-upgrade-preflight.mjs": 1,
-  "scripts/lib/psql.mjs": 49,
+  "scripts/lib/psql.mjs": 48,
   "scripts/lib/published-passwords.mjs": 6,
   "scripts/lib/skill-file-modes.mjs": 3,
   "scripts/lib/skill-scanner-annotations.mjs": 12,
