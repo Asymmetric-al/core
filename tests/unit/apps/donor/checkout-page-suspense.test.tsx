@@ -9,6 +9,7 @@ const request = vi.hoisted(() => ({
   host: "give.example.test",
   order: [] as string[],
   ready: null as Promise<void> | null,
+  session: null as null | { answer?: unknown; throws?: boolean },
 }));
 
 vi.mock("next/headers", () => ({
@@ -38,7 +39,8 @@ vi.mock("@asym/database/supabase/server", () => ({
       getUser: async () => {
         reads.user += 1;
         request.order.push("user");
-        return { data: { user: null } };
+        if (request.session?.throws) throw new TypeError("fetch failed");
+        return request.session?.answer ?? { data: { user: null } };
       },
     },
   }),
@@ -165,4 +167,59 @@ describe("AL-2671 N5 part 2 PR 2: on Core's donor name the checkout reads the si
       expect(reads.user - before).toBe(1);
     },
   );
+});
+
+describe("AL-2671 N5 part 2 PR 3 rule 9 (T-7ARWeh): on Core's donor name a read of the session that fails is not a sign-out", () => {
+  type Rendered = ReactElement<{
+    signedInEmail?: string | null;
+    sessionUnavailable?: boolean;
+  }>;
+
+  async function coreCheckout(session: NonNullable<typeof request.session>) {
+    request.host = "give.asymmetric.al";
+    request.session = session;
+    try {
+      const boundary = suspenseIn(
+        CheckoutPage({ searchParams: Promise.resolve({ fund_id: FUND }) }),
+      )!;
+      const body = boundary.props.children as ReactElement<object>;
+      const render = body.type as (props: object) => Promise<unknown>;
+      return (await render(body.props)) as Rendered;
+    } finally {
+      request.host = "give.example.test";
+      request.session = null;
+    }
+  }
+
+  const failed = (name: string, status: number) => ({
+    answer: { data: { user: null }, error: { name, status, message: name } },
+  });
+
+  it.each([
+    [
+      "the auth service cannot be reached",
+      failed("AuthRetryableFetchError", 0),
+    ],
+    ["the auth service fails", failed("AuthApiError", 502)],
+    ["the read throws", { throws: true }],
+  ])(
+    "%s: the checkout is told the read was unavailable, and gets no address",
+    async (_, session) => {
+      const rendered = await coreCheckout(session);
+      expect(rendered.type).toBe(CheckoutPageClient);
+      expect(rendered.props.signedInEmail ?? null).toBeNull();
+      expect(rendered.props.sessionUnavailable).toBe(true);
+    },
+  );
+
+  it.each([
+    ["there is no session", failed("AuthSessionMissingError", 400)],
+    ["the session's token is refused", failed("AuthApiError", 403)],
+    ["no user and no error", { answer: { data: { user: null }, error: null } }],
+  ])("%s: the checkout is signed out, not unavailable", async (_, session) => {
+    const rendered = await coreCheckout(session);
+    expect(rendered.type).toBe(CheckoutPageClient);
+    expect(rendered.props.signedInEmail ?? null).toBeNull();
+    expect(rendered.props.sessionUnavailable ?? false).toBe(false);
+  });
 });

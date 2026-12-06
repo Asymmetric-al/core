@@ -4401,4 +4401,92 @@ describe("AL-2671 N5 part 2 PR 2 round 2: an earlier payment that may exist keep
     await quiet();
     expect(stripe.retrieved).toEqual([]);
   });
+
+  const READY: Answer = {
+    status: 200,
+    body: { publishableKey: "pk_test_1", connectedAccountId: "acct_1" },
+  };
+  const UNREADABLE: Answer = { status: 200, body: undefined };
+  const configCalls = () =>
+    calls.filter((c) => c.url === "/api/checkout/config");
+
+  it("PR 3 rule 9, T-7ARWeb: a press whose config answer is a 200 that cannot be read reads and confirms nothing and keeps the held payment; the next press, answered, reads it", async () => {
+    await lostOnCore();
+    stripe.retrieved = [];
+    configAnswer = UNREADABLE;
+    fireEvent.click(giveButton());
+    await waitFor(() => expect(configCalls()).toHaveLength(2));
+    await quiet();
+    expect(stripe.retrieved).toEqual([]);
+    expect(stripe.confirms).toHaveLength(1);
+    expect(window.sessionStorage.getItem(GIFT_PAYMENT_STORAGE)).not.toBeNull();
+    expect(screen.getByText(/We lost the connection/)).toBeTruthy();
+    configAnswer = READY;
+    fireEvent.click(giveButton());
+    await waitFor(() => expect(stripe.retrieved).toHaveLength(1));
+  });
+
+  it("PR 3 rule 9, T-7ARWeb: a load whose config answer is a 200 that cannot be read keeps the held payment unread and says the payment is unconfirmed", async () => {
+    const first = await lostOnCore();
+    first.unmount();
+    newPage();
+    stripe.retrieved = [];
+    configAnswer = UNREADABLE;
+    render(<CheckoutPageClient {...core()} />);
+    expect(
+      await screen.findByText(CHECKOUT_WORDS.unavailableUnconfirmed),
+    ).toBeTruthy();
+    await quiet();
+    expect(stripe.retrieved).toEqual([]);
+    expect(window.sessionStorage.getItem(GIFT_PAYMENT_STORAGE)).not.toBeNull();
+  });
+
+  it("PR 3 rule 9, T-7ARWeh: a load whose read of the session was unavailable keeps the held payment unread and says the payment is unconfirmed", async () => {
+    const first = await lostOnCore();
+    first.unmount();
+    newPage();
+    stripe.retrieved = [];
+    render(
+      <CheckoutPageClient
+        {...core({ signedInEmail: null, sessionUnavailable: true })}
+      />,
+    );
+    expect(
+      await screen.findByText(CHECKOUT_WORDS.unavailableUnconfirmed),
+    ).toBeTruthy();
+    await quiet();
+    expect(stripe.retrieved).toEqual([]);
+    expect(window.sessionStorage.getItem(GIFT_PAYMENT_STORAGE)).not.toBeNull();
+  });
+
+  it("PR 3 rule 9, T-7ARWed: a session that ends while the press's claim settles lets the gift's lock go and sends nothing", async () => {
+    render(<CheckoutPageClient {...core()} />);
+    await screen.findByTestId("payment-element");
+    await waitFor(() =>
+      expect(giveButton()).not.toHaveProperty("disabled", true),
+    );
+    fireEvent.click(giveButton());
+    await waitFor(() => expect(pageLocks.held.size).toBe(1), { interval: 1 });
+    documentSession.retired = true;
+    await quiet();
+    expect(pageLocks.held.size).toBe(0);
+    expect(donates()).toEqual([]);
+  });
+
+  it("PR 3 rule 9, T-7ARWek: while a new login's config request is in flight, the previous login's ready form is not shown; the new login's answer then shows its own", async () => {
+    const view = render(<CheckoutPageClient {...core()} />);
+    await screen.findByTestId("payment-element");
+    let release!: () => void;
+    configGate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    view.rerender(
+      <CheckoutPageClient {...core({ signedInEmail: "other@example.test" })} />,
+    );
+    await waitFor(() => expect(configCalls()).toHaveLength(2));
+    expect(screen.queryByTestId("payment-element")).toBeNull();
+    release();
+    expect(await screen.findByTestId("payment-element")).toBeTruthy();
+    expect(screen.getByText("Giving as other@example.test")).toBeTruthy();
+  });
 });
