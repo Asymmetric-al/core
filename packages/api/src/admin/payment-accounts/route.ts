@@ -2,6 +2,11 @@ import { serverEnv } from "@asym/env";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
+import {
+  type PaymentAccountsAnswer,
+  type PaymentOnboardingAnswer,
+  type PaymentOnboardingIntent,
+} from "./answer";
 import { databaseStaffRefusal } from "../../identity/staff-refusal";
 import { ensureJsonBody, toErrorResponse } from "../../shared/http-errors";
 import { withOperation } from "../../shared/with-operation";
@@ -53,19 +58,7 @@ type OnboardingIntentRow = {
   created_at: string;
 };
 
-type OnboardingIntentResult = {
-  intent_id: string;
-  tenant_id: string;
-  legal_entity_id: string;
-  livemode: boolean;
-  version: number;
-  status: "open" | "confirmed";
-  provider_account_id: string | null;
-  binding_id: string | null;
-  binding_status: PaymentAccountBindingRow["status"] | null;
-  created_at: string | null;
-  replayed: boolean;
-};
+type OnboardingIntentResult = PaymentOnboardingIntent;
 
 type QueryError = { code?: string; message: string } | null;
 
@@ -232,7 +225,7 @@ export function createPaymentAccountsHandlers(
           liveModeRefused: keyState.kind === "live_refused",
           legalEntities,
           requestId,
-        });
+        } satisfies PaymentAccountsAnswer);
       } catch (error) {
         return toErrorResponse(
           error,
@@ -407,7 +400,7 @@ export function createPaymentAccountsHandlers(
             onboardingUrl: link.url,
             expiresAt: link.expiresAt,
             requestId,
-          },
+          } satisfies PaymentOnboardingAnswer,
           { status: intent.replayed ? 200 : 201 },
         );
       } catch (error) {

@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 
 import { withPlatformOperation } from "../shared/with-operation";
 
+import type { FundDirectoryAnswer } from "./fund-directory-answers";
+
 const GUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_SEARCH_LENGTH = 100;
@@ -53,7 +55,9 @@ export const GET = withPlatformOperation(
       return NextResponse.json({ error: error.message }, { status: 500 });
     }
 
-    return NextResponse.json({ funds: data ?? [] });
+    return NextResponse.json({
+      funds: data ?? [],
+    } satisfies FundDirectoryAnswer);
   },
   { capability: "admin.dashboard.access" },
 );

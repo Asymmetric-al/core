@@ -26,9 +26,41 @@ import {
 } from "./ports";
 import { withOperatorOperation } from "../shared/with-operator-operation";
 
+import type {
+  DomainCheckAnswer,
+  OperatorAttachmentAnswer,
+  OperatorDomainsAnswer,
+  OperatorFirstChallengeAnswer,
+} from "./operator-answers";
 import type { NextRequest } from "next/server";
 
 type OperatorRouteHandler = (request: NextRequest) => Promise<NextResponse>;
+
+type OperatorCommandError = { code?: string; message?: string } | null;
+
+interface OperatorDomainCommandClient {
+  rpc(
+    fn: "start_first_domain_verification",
+    args: {
+      p_tenant_id: string;
+      p_host: string;
+      p_site_id: string | null;
+      p_surfaces: readonly string[];
+      p_environment: string;
+      p_reason: string;
+    },
+  ): PromiseLike<{
+    data: OperatorFirstChallengeAnswer;
+    error: OperatorCommandError;
+  }>;
+  rpc(
+    fn: "record_domain_attachment",
+    args: { p_tenant_id: string; p_host: string; p_reason: string },
+  ): PromiseLike<{
+    data: OperatorAttachmentAnswer["domain"];
+    error: OperatorCommandError;
+  }>;
+}
 
 export interface OperatorDomainRouteHandlers {
   readGET: OperatorRouteHandler;
@@ -167,7 +199,7 @@ export function createOperatorDomainRouteHandlers(options?: {
           domains: read.data.domains.map(decorateDomainView),
           attempts: read.data.attempts,
           omitted_rows: read.data.omitted_rows,
-        },
+        } satisfies OperatorDomainsAnswer,
         { status: 200 },
       );
     },
@@ -202,7 +234,7 @@ export function createOperatorDomainRouteHandlers(options?: {
           { status: 400 },
         );
       }
-      const client = sessionClient as unknown as DomainRpcClient;
+      const client = sessionClient as unknown as OperatorDomainCommandClient;
       const { data, error } = await client.rpc(
         "start_first_domain_verification",
         {
@@ -215,7 +247,9 @@ export function createOperatorDomainRouteHandlers(options?: {
         },
       );
       if (error) return mapOperatorCommandError(error, requestId);
-      return NextResponse.json(data, { status: 201 });
+      return NextResponse.json(data satisfies OperatorFirstChallengeAnswer, {
+        status: 201,
+      });
     },
     { getEnv },
   );
@@ -248,14 +282,17 @@ export function createOperatorDomainRouteHandlers(options?: {
           { status: 400 },
         );
       }
-      const client = sessionClient as unknown as DomainRpcClient;
+      const client = sessionClient as unknown as OperatorDomainCommandClient;
       const { data, error } = await client.rpc("record_domain_attachment", {
         p_tenant_id: body.data.tenantId,
         p_host: hostCheck.host,
         p_reason: body.data.reason,
       });
       if (error) return mapOperatorCommandError(error, requestId);
-      return NextResponse.json({ domain: data }, { status: 200 });
+      return NextResponse.json(
+        { domain: data } satisfies OperatorAttachmentAnswer,
+        { status: 200 },
+      );
     },
     { getEnv },
   );
@@ -384,7 +421,7 @@ export function createOperatorDomainRouteHandlers(options?: {
             };
           },
         });
-        return NextResponse.json(outcome, {
+        return NextResponse.json(outcome satisfies DomainCheckAnswer, {
           status: outcome.ok ? 200 : outcome.status,
         });
       }
@@ -399,7 +436,7 @@ export function createOperatorDomainRouteHandlers(options?: {
         ports,
         env: getEnv(),
       });
-      return NextResponse.json(outcome, {
+      return NextResponse.json(outcome satisfies DomainCheckAnswer, {
         status: outcome.ok ? 200 : outcome.status,
       });
     },

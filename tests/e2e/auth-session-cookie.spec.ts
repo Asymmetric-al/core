@@ -115,6 +115,16 @@ test("signed in, no page script can read the session: the cookie is HttpOnly, Sa
       expect(cookie.domain.startsWith("."), cookie.name).toBe(false);
       expect(cookie.secure, cookie.name).toBe(false);
     }
+    const here = new URL(baseURL);
+    const otherHost = new URL(baseURL);
+    otherHost.hostname =
+      here.hostname === "localhost" ? "127.0.0.1" : "localhost";
+    const sentTo = async (origin: string) =>
+      (await page.context().cookies(origin))
+        .map((cookie) => cookie.name)
+        .filter((name) => SESSION.test(name) || name === "asym-session");
+    expect((await sentTo(here.origin)).length).toBeGreaterThan(0);
+    expect(await sentTo(otherHost.origin)).toEqual([]);
     const signal = jar.find((cookie) => cookie.name === "asym-session");
     expect(signal?.httpOnly).toBe(false);
     expect(signal?.value).toMatch(/^[A-Za-z0-9_-]{22}$/);

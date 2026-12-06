@@ -146,6 +146,34 @@ describe("Eve audit tracer", () => {
     expect(record.decisionSummary).not.toContain(`token=${id}`);
   });
 
+  it("late item 10: only a well-formed UUID is exempt from number redaction: a number written in the 8-4-4-4-12 shape whose version or variant digit no UUID has is still redacted", () => {
+    const shaped = "12345678-1234-1234-1234-123456789012";
+    const unversioned = "12345678-1234-9234-8234-123456789012";
+    const redacted = String(
+      redactEveAuditValue(`call ${shaped} or ${unversioned}`),
+    );
+
+    expect(redacted).not.toContain(shaped);
+    expect(redacted).not.toContain(unversioned);
+    expect(
+      String(redactEveAuditValue("42b80fab-1a22-4096-9962-f76546e2dce9")),
+    ).toBe("42b80fab-1a22-4096-9962-f76546e2dce9");
+  });
+
+  it("AL-2681 late finding 1: a number in the identifier's shape that is no identifier is redacted alone, so a phone number beside it is still redacted whole", () => {
+    const redacted = String(
+      redactEveAuditValue(
+        "abcdefab-cdef-0abc-0abc-123456789012 555-123-4567, then 42b80fab-1a22-4096-9962-f76546e2dce9 555-123-4568",
+      ),
+    );
+
+    expect(redacted).not.toContain("123456789012");
+    expect(redacted).not.toContain("4567");
+    expect(redacted).not.toContain("4568");
+    expect(redacted).toContain("42b80fab-1a22-4096-9962-f76546e2dce9");
+    expect(redacted.match(/\[redacted-phone\]/g)).toHaveLength(3);
+  });
+
   it("bounds deeply nested and oversized replay metadata", () => {
     const redacted = redactEveAuditValue({
       huge: "x".repeat(3_000),

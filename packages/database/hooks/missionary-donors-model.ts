@@ -1,8 +1,13 @@
 import type {
-  DonorActivityCollectionRow,
-  DonorCollectionRow,
-  DonorPledgeCollectionRow,
-} from "../collections/client-db";
+  donorActivitySchema,
+  donorPledgeSchema,
+} from "../collections/schemas/giving";
+import type { donorSchema } from "../collections/schemas/people";
+import type { z } from "zod";
+
+type DonorCollectionRow = z.output<typeof donorSchema>;
+type DonorActivityCollectionRow = z.output<typeof donorActivitySchema>;
+type DonorPledgeCollectionRow = z.output<typeof donorPledgeSchema>;
 
 export type ActivityType =
   | "gift"

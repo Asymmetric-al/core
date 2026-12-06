@@ -66,6 +66,35 @@ afterEach(() => {
   setPlatform("other");
 });
 
+function savedTemplateRow(id: string) {
+  return {
+    id,
+    tenant_id: "tenant_1",
+    name: "Receipt template",
+    description: null,
+    thumbnail: null,
+    design: { body: { rows: [], values: {} } },
+    html: null,
+    category: "custom",
+    page_size: "Letter",
+    orientation: "portrait",
+    margins: { top: 72, right: 72, bottom: 72, left: 72 },
+    tags: [],
+    status: "draft",
+    is_default: false,
+    engine: "unlayer",
+    native_schema_version: null,
+    native_template_current_draft_version_id: null,
+    native_template_current_published_version_id: null,
+    legacy_unlayer_project_id: null,
+    migration_status: "not_started",
+    migration_report: {},
+    created_by: null,
+    created_at: "2026-01-01T00:00:00.000Z",
+    updated_at: "2026-01-01T00:00:00.000Z",
+  };
+}
+
 /** A real key press goes to the focused element, or the page when nothing has focus. */
 function press(init: KeyboardEventInit) {
   const event = new KeyboardEvent("keydown", {
@@ -293,21 +322,7 @@ describe("PDF Studio controls", () => {
         ok: true,
         json: async () => ({
           success: true,
-          templates: [
-            {
-              id: "tmpl_receipt",
-              name: "Receipt template",
-              description: null,
-              design: { body: { rows: [], values: {} } },
-              html: null,
-              category: "custom",
-              page_size: "Letter",
-              orientation: "portrait",
-              status: "draft",
-              engine: "unlayer",
-              updated_at: "2026-01-01T00:00:00.000Z",
-            },
-          ],
+          templates: [savedTemplateRow("tmpl_receipt")],
         }),
       })),
     );
@@ -388,7 +403,10 @@ describe("PDF Studio controls", () => {
   it("submits the open Save dialog from the keyboard instead of leaving the key to the browser", async () => {
     const fetchMock = vi.fn(async () => ({
       ok: true,
-      json: async () => ({ success: true, template: { id: "tmpl_saved" } }),
+      json: async () => ({
+        success: true,
+        template: savedTemplateRow("tmpl_saved"),
+      }),
     }));
     vi.stubGlobal("fetch", fetchMock);
     const editor = mountStudioWithEditor();
