@@ -15,7 +15,6 @@ import {
   SENDER,
   ADMIN_URL,
   IN_MIGRATE_JOB,
-  mailGift,
   mailSide,
   provider,
   removeMailSides,
@@ -318,12 +317,17 @@ describe.skipIf(!ADMIN_URL)(
       expect(await ledger()).toEqual(before);
     });
     it("requires the correction notice’s stored gift and correction to belong to the audited donation", async () => {
-      const other = await mailGift(db, a);
+      const {
+        rows: [other],
+      } = await db.query(
+        "INSERT INTO public.donations(tenant_id,donor_id,amount,currency,status) VALUES($1,$2,2500,'usd','completed') RETURNING id",
+        [a.tenant, a.donor],
+      );
       const {
         rows: [audit],
       } = await db.query(
         "INSERT INTO public.contribution_operation_audit_events(tenant_id,donation_id,donor_id,staged_gift_id,operation,source_surface) VALUES($1,$2,$3,$4,'amount_correction','api') RETURNING id",
-        [a.tenant, a.donation, a.donor, other.gift],
+        [a.tenant, a.donation, a.donor, a.gift],
       );
       const notice = () =>
         call("mail_delivery_open_anchored", [
@@ -337,18 +341,33 @@ describe.skipIf(!ADMIN_URL)(
             submission_key: "notice/" + audit.id,
           },
         ]);
+      const moveGift = (donation: string) =>
+        db.query(
+          "UPDATE public.staged_gifts SET donation_id=$2 WHERE id=$1 RETURNING id",
+          [a.gift, donation],
+        );
+      expect((await moveGift(other.id)).rowCount).toBe(1);
       await expect(notice()).rejects.toMatchObject(denied);
+      expect((await moveGift(a.donation)).rowCount).toBe(1);
       const {
         rows: [correction],
       } = await db.query(
         "INSERT INTO public.contribution_corrections(tenant_id,donation_id,correction_type,reason,source_surface) VALUES($1,$2,'amount_correction','correction','api') RETURNING id",
-        [a.tenant, other.donation],
+        [a.tenant, a.donation],
       );
       expect(
         (
           await db.query(
             "UPDATE public.contribution_operation_audit_events SET staged_gift_id=$2,correction_id=$3 WHERE id=$1 RETURNING id",
             [audit.id, a.gift, correction.id],
+          )
+        ).rowCount,
+      ).toBe(1);
+      expect(
+        (
+          await db.query(
+            "UPDATE public.contribution_corrections SET donation_id=$2 WHERE id=$1 RETURNING id",
+            [correction.id, other.id],
           )
         ).rowCount,
       ).toBe(1);
