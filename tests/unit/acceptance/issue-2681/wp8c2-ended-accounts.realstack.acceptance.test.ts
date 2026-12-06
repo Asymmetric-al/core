@@ -215,7 +215,7 @@ describe.skipIf(!ADMIN_URL)("ended connected accounts", () => {
   it("discards a page if the same provider identity was bound again while the worker was reading", () =>
     inTx(db, async () => {
       const { A } = await seedTwoTenants(db);
-      await end(A, "one day");
+      await end(A, "1 day");
       const old = await readPlan(A);
       await db.query(
         "insert into public.payment_account_bindings(tenant_id,legal_entity_id,version,status,provider_account_ref,livemode) values($1,$2,2,'active',$3,false)",
