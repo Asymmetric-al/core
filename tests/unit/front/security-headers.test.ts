@@ -22,7 +22,6 @@ type App = "admin" | "donor" | "missionary";
 const SUPABASE = "https://abcdefghijklmnop.supabase.co";
 const SENTRY_DSN =
   "https://0123456789abcdef@o4500000000000000.ingest.us.sentry.io/4500000000000001";
-const SENTRY = "https://o4500000000000000.ingest.us.sentry.io";
 const TENANT = "00000000-0000-4000-8000-000000000001";
 const ENV = {
   NODE_ENV: "production",
@@ -40,7 +39,7 @@ const BASE = (storage: string, reportUri: string) =>
     "script-src 'self' 'unsafe-inline'",
     "style-src 'self' 'unsafe-inline'",
     `img-src 'self' data: blob: ${SUPABASE}/storage/v1/object/public/`,
-    `connect-src 'self' ${SENTRY}${storage}`,
+    `connect-src 'self'${storage}`,
     "frame-src 'none'",
     "worker-src blob:",
     `report-uri ${reportUri}`,
@@ -63,8 +62,8 @@ const EXPECTED: Record<App, Record<string, string>> = {
         `img-src 'self' data: blob: ${SUPABASE}/storage/v1/object/public/ https://basemaps.cartocdn.com https://*.basemaps.cartocdn.com`,
       )
       .replace(
-        `connect-src 'self' ${SENTRY}${UPLOADS}`,
-        `connect-src 'self' ${SENTRY}${UPLOADS} https://basemaps.cartocdn.com https://*.basemaps.cartocdn.com`,
+        `connect-src 'self'${UPLOADS}`,
+        `connect-src 'self'${UPLOADS} https://basemaps.cartocdn.com https://*.basemaps.cartocdn.com`,
       )
       .replace("worker-src blob:", "worker-src blob: 'self'"),
   },
@@ -76,8 +75,8 @@ const EXPECTED: Record<App, Record<string, string>> = {
         "script-src 'self' 'unsafe-inline' https://js.stripe.com https://*.js.stripe.com https://challenges.cloudflare.com",
       )
       .replace(
-        `connect-src 'self' ${SENTRY}`,
-        `connect-src 'self' ${SENTRY} https://api.stripe.com`,
+        `connect-src 'self';`,
+        `connect-src 'self' https://api.stripe.com;`,
       )
       .replace(
         "frame-src 'none'",
@@ -188,7 +187,7 @@ describe("the one header list", () => {
     }
   });
 
-  it("admits no Storage and no Sentry when their addresses are unset or not web addresses", () => {
+  it("admits no Storage when its address is unset or not a web address", () => {
     const policy = contentPolicy("admin", {
       env: { NEXT_PUBLIC_SUPABASE_URL: "postgres://x", NODE_ENV: "production" },
     });
@@ -196,18 +195,24 @@ describe("the one header list", () => {
     expect(policy).toContain("connect-src 'self';");
   });
 
-  it("refuses a wildcard in a configured host before it writes a policy (AL-2671 N6 part 3b, fix round)", () => {
-    for (const env of [
-      { ...ENV, NEXT_PUBLIC_SUPABASE_URL: "https://*.supabase.co" },
-      {
-        ...ENV,
-        NEXT_PUBLIC_SENTRY_DSN:
-          "https://key@*.ingest.us.sentry.io/4500000000000001",
-      },
-    ]) {
-      expect(() => contentPolicy("admin", { env })).toThrow(/wildcard/);
-      expect(() => securityHeaderRules("donor", { env })).toThrow(/wildcard/);
+  it("names no Sentry host on any page: each app sends its errors to its own address (AL-2671 N6 part 3c)", () => {
+    for (const app of ["admin", "donor", "missionary"] as const) {
+      for (const page of [
+        undefined,
+        ...POLICY_PAGES[app].map((entry) => entry.path),
+      ]) {
+        for (const basePath of ["", `/${app}`]) {
+          const policy = contentPolicy(app, { env: ENV, page, basePath });
+          expect(policy, `${app} ${page ?? "base"}`).not.toMatch(/sentry/i);
+        }
+      }
     }
+  });
+
+  it("refuses a wildcard in a configured host before it writes a policy (AL-2671 N6 part 3b, fix round)", () => {
+    const env = { ...ENV, NEXT_PUBLIC_SUPABASE_URL: "https://*.supabase.co" };
+    expect(() => contentPolicy("admin", { env })).toThrow(/wildcard/);
+    expect(() => securityHeaderRules("donor", { env })).toThrow(/wildcard/);
   });
 
   it("admits eval only in development, where React's debugging needs it", () => {
@@ -432,7 +437,7 @@ describe.each(["off", "on"] as const)(
           "script-src 'self' 'unsafe-inline'",
           "style-src 'self' 'unsafe-inline'",
           "img-src 'self' data: blob: https://abcdefghijklmnop.supabase.co/storage/v1/object/public/",
-          "connect-src 'self' https://o4500000000000000.ingest.us.sentry.io",
+          "connect-src 'self'",
           "frame-src 'none'",
           "worker-src blob:",
           "report-uri /api/csp-report",
@@ -456,8 +461,8 @@ describe.each(["off", "on"] as const)(
             "script-src 'self' 'unsafe-inline' https://js.stripe.com https://*.js.stripe.com https://challenges.cloudflare.com",
           )
           .replace(
-            "connect-src 'self' https://o4500000000000000.ingest.us.sentry.io",
-            "connect-src 'self' https://o4500000000000000.ingest.us.sentry.io https://api.stripe.com",
+            "connect-src 'self'",
+            "connect-src 'self' https://api.stripe.com",
           )
           .replace(
             "frame-src 'none'",

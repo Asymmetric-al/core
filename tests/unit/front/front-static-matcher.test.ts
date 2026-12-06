@@ -105,9 +105,9 @@ const STILL_RUN = [
 ];
 
 const ADMIN_MATCHER =
-  "/((?!_next/|maplibre/|[^/]+\\.(?:ico|svg|png|jpg|jpeg|gif|webp|webmanifest|json|txt|xml)$).*)";
+  "/((?!_next/|maplibre/|api/monitoring$|[^/]+\\.(?:ico|svg|png|jpg|jpeg|gif|webp|webmanifest|json|txt|xml)$).*)";
 const MISSIONARY_MATCHER =
-  "/((?!_next/|[^/]+\\.(?:ico|svg|png|jpg|jpeg|gif|webp|webmanifest|json|txt|xml)$).*)";
+  "/((?!_next/|api/monitoring$|[^/]+\\.(?:ico|svg|png|jpg|jpeg|gif|webp|webmanifest|json|txt|xml)$).*)";
 
 describe("the donor proxy's matcher and the dashboards' static files", () => {
   it.each(DASHBOARD_STATIC_FILES)(
@@ -308,3 +308,108 @@ describe("the root file names the donor proxy skips are the files that exist", (
     expect(literal).not.toContain("[^/]+\\.(?:");
   });
 });
+
+const TUNNEL = "/api/monitoring";
+
+const BEFORE_THE_TUNNEL: Record<"admin" | "donor" | "missionary", string[]> = {
+  admin: [
+    "/",
+    "/((?!_next/|maplibre/|[^/]+\\.(?:ico|svg|png|jpg|jpeg|gif|webp|webmanifest|json|txt|xml)$).*)",
+  ],
+  missionary: [
+    "/",
+    "/((?!_next/|[^/]+\\.(?:ico|svg|png|jpg|jpeg|gif|webp|webmanifest|json|txt|xml)$).*)",
+  ],
+  donor: [
+    "/((?!_next/|admin/_next/(?:(?:[^/.][^/]*|\\.[^/.][^/]*|\\.\\.[^/]+)(?:/|$))*$|missionary/_next/(?:(?:[^/.][^/]*|\\.[^/.][^/]*|\\.\\.[^/]+)(?:/|$))*$|maplibre/|(?:icon\\.svg|og-image\\.png)$).*)",
+  ],
+};
+
+const MATCHERS_NOW = {
+  admin: adminModule.config.matcher,
+  donor: donorModule.config.matcher,
+  missionary: missionaryModule.config.matcher,
+};
+
+const AROUND_THE_TUNNEL = [
+  "/",
+  "/api",
+  "/api/",
+  TUNNEL,
+  `${TUNNEL}/`,
+  `${TUNNEL}x`,
+  `${TUNNEL}/x`,
+  `${TUNNEL}.json`,
+  `${TUNNEL}.rsc`,
+  `${TUNNEL}//`,
+  "/api/Monitoring",
+  "/API/monitoring",
+  "/api//monitoring",
+  "/api/./monitoring",
+  "/api/x/../monitoring",
+  "/api/%6Donitoring",
+  "/api/monitoring%2F",
+  "/monitoring",
+  "/x/api/monitoring",
+  "/admin/api/monitoring",
+  "/missionary/api/monitoring",
+  "/api/csp-report",
+  "/api/auth/sign-in",
+  "/_next/static/chunks/a.js",
+  "/admin/_next/static/chunks/a.js",
+  "/favicon.ico",
+  "/icon.svg",
+  "/maplibre/x",
+  "/login",
+  "/donor-dashboard",
+];
+
+function runsOn(matcher: string[], pathname: string, basePath = ""): boolean {
+  const matchers = getMiddlewareMatchers(matcher, basePath ? { basePath } : {});
+  return getMiddlewareRouteMatcher(matchers)(pathname, {} as never, {});
+}
+
+describe.each(["admin", "donor", "missionary"] as const)(
+  "the %s proxy leaves out the error tunnel by its exact address (AL-2671 N6 part 3c)",
+  (app) => {
+    it("skips the tunnel, and runs everywhere else it ran before, with routing off", () => {
+      for (const pathname of AROUND_THE_TUNNEL) {
+        expect(runsOn(MATCHERS_NOW[app], pathname), pathname).toBe(
+          pathname === TUNNEL
+            ? false
+            : runsOn(BEFORE_THE_TUNNEL[app], pathname),
+        );
+      }
+    });
+
+    it("differs from its matcher before the tunnel by that one exclusion", () => {
+      expect(
+        MATCHERS_NOW[app].map((entry) => entry.replace("api/monitoring$|", "")),
+      ).toEqual(BEFORE_THE_TUNNEL[app]);
+    });
+  },
+);
+
+describe.each([
+  ["admin", "/admin"],
+  ["missionary", "/missionary"],
+] as const)(
+  "the %s proxy with routing on, under its base path (AL-2671 N6 part 3c)",
+  (app, base) => {
+    it("skips only the tunnel under its base path", () => {
+      for (const pathname of AROUND_THE_TUNNEL.map(
+        (path) => `${base}${path}`,
+      )) {
+        expect(runsOn(MATCHERS_NOW[app], pathname, base), pathname).toBe(
+          pathname === `${base}${TUNNEL}`
+            ? false
+            : runsOn(BEFORE_THE_TUNNEL[app], pathname, base),
+        );
+      }
+    });
+
+    it("leaves the front's proxy to forward the dashboard's tunnel with its stamp", () => {
+      expect(runsOn(MATCHERS_NOW.donor, `${base}${TUNNEL}`)).toBe(true);
+    });
+  },
+);

@@ -21,6 +21,7 @@ import type { APIRequestContext, Page } from "@playwright/test";
 
 const STORAGE = process.env.E2E_SUPABASE_STUB_URL ?? "";
 const ERROR_ADDRESS = process.env.NEXT_PUBLIC_SENTRY_DSN ?? "";
+const ERROR_TUNNEL = "/api/monitoring";
 const IMAGE = readFileSync("tests/e2e/fixtures/test-image.png");
 const UNLAYER_SCRIPT = "https://editor.unlayer.com/embed.js*";
 const UNLAYER_FRAME = "https://editor.unlayer.com/content-policy-proof";
@@ -216,13 +217,33 @@ function locate() {
   );
 }
 
-async function capturesAnError(page: Page) {
-  const origin = new URL(ERROR_ADDRESS).origin;
-  await page.route(`${origin}/**`, (route) =>
-    route.fulfill({ status: 200, headers: ANY_ORIGIN, json: {} }),
-  );
-  const sent = page.waitForRequest(
-    (request) => request.url().startsWith(`${origin}/api/`),
+type Received = {
+  path: string;
+  query: string;
+  type: string | null;
+  visitorHeaders: string[];
+  proof: boolean;
+};
+
+async function capturesAnError(page: Page, request: APIRequestContext) {
+  const ingest = new URL(ERROR_ADDRESS).origin;
+  const own = new URL(page.url()).origin;
+  const elsewhere: string[] = [];
+  page.on("request", (sent) => {
+    const { origin, hostname } = new URL(sent.url());
+    if (
+      origin === ingest ||
+      hostname === "sentry.io" ||
+      hostname.endsWith(".sentry.io")
+    ) {
+      elsewhere.push(origin);
+    }
+  });
+  const tunnelled = page.waitForResponse(
+    (response) =>
+      response.url() === `${own}${ERROR_TUNNEL}` &&
+      response.request().method() === "POST" &&
+      (response.request().postData() ?? "").includes("content policy proof"),
     { timeout: 30_000 },
   );
   await page.evaluate(() => {
@@ -230,7 +251,75 @@ async function capturesAnError(page: Page) {
       throw new Error("content policy proof");
     }, 0);
   });
-  await sent;
+  const answer = await tunnelled;
+  expect(answer.status()).toBe(200);
+  expect(await answer.text()).toBe("");
+  await expect
+    .poll(
+      async () =>
+        ((await (await request.get(`${ingest}/received`)).json()) as Received[])
+          .filter((entry) => entry.proof)
+          .map(({ proof: _proof, ...entry }) => entry),
+      { timeout: 15_000 },
+    )
+    .toContainEqual({
+      path: "/api/1/envelope/",
+      query: "?sentry_version=7&sentry_key=proof",
+      type: "application/x-sentry-envelope",
+      visitorHeaders: [],
+    });
+  expect(elsewhere).toEqual([]);
+}
+
+async function tunnelRefusesWithNoBody(
+  request: APIRequestContext,
+  baseURL: string,
+) {
+  const own = new URL(baseURL).origin;
+  const envelope = (dsn: string) =>
+    `${JSON.stringify({ dsn })}\n{"type":"event"}\n{"message":"refused"}`;
+  for (const [label, method, headers, data, status] of [
+    [
+      "another origin",
+      "POST",
+      { origin: "https://elsewhere.example.test" },
+      envelope(ERROR_ADDRESS),
+      403,
+    ],
+    [
+      "a bearer and no origin",
+      "POST",
+      { authorization: "Bearer any-token" },
+      envelope(ERROR_ADDRESS),
+      403,
+    ],
+    [
+      "another project's key",
+      "POST",
+      { origin: own },
+      envelope("https://key@o1.ingest.us.sentry.io/2"),
+      403,
+    ],
+    [
+      "a body over the limit",
+      "POST",
+      { origin: own },
+      "x".repeat(2 * 1024 * 1024 + 1),
+      413,
+    ],
+    ["a body that is no envelope", "POST", { origin: own }, "x", 400],
+    ["another method", "GET", { origin: own }, undefined, 405],
+  ] as const) {
+    const response = await request.fetch(ERROR_TUNNEL, {
+      method,
+      headers,
+      data,
+      maxRedirects: 0,
+    });
+    expect(response.status(), label).toBe(status);
+    expect(await response.text(), label).toBe("");
+    expect(response.headers()["cache-control"], label).toBe("no-store");
+  }
 }
 
 test.describe("Mission Control on its production build", () => {
@@ -340,14 +429,23 @@ window.unlayer.createEditor = (options) => {
     await expect(page.locator('iframe[title="Email preview"]')).toBeVisible();
   });
 
-  test("a captured error is sent to the error address", async ({
+  test("a captured error goes to the app's own address, which forwards it to the error address", async ({
     page,
+    request,
     baseURL,
   }) => {
     test.skip(!ERROR_ADDRESS, "Built without an error address");
     await signInAs(page, "admin", "demoAdmin", baseURL!);
     await page.goto(tenantPath(TENANTS.demo, "/"));
-    await capturesAnError(page);
+    await capturesAnError(page, request);
+  });
+
+  test("every refusal of the error tunnel answers with no body", async ({
+    request,
+    baseURL,
+  }) => {
+    test.skip(!ERROR_ADDRESS, "Built without an error address");
+    await tunnelRefusesWithNoBody(request, baseURL!);
   });
 
   test("images and uploads reach Storage by path, and a database read is reported to the route", async ({
@@ -397,14 +495,23 @@ test.describe("the missionary workspace on its production build", () => {
     await refusesReportsWithNoBody(request, baseURL!);
   });
 
-  test("a captured error is sent to the error address", async ({
+  test("a captured error goes to the app's own address, which forwards it to the error address", async ({
     page,
+    request,
     baseURL,
   }) => {
     test.skip(!ERROR_ADDRESS, "Built without an error address");
     await signInAs(page, "missionary", "missionary", baseURL!);
     await page.goto(tenantPath(TENANTS.demo, "/"));
-    await capturesAnError(page);
+    await capturesAnError(page, request);
+  });
+
+  test("every refusal of the error tunnel answers with no body", async ({
+    request,
+    baseURL,
+  }) => {
+    test.skip(!ERROR_ADDRESS, "Built without an error address");
+    await tunnelRefusesWithNoBody(request, baseURL!);
   });
 
   test("a database read is reported to the route", async ({
@@ -463,10 +570,21 @@ test.describe("the donor app on its production build", () => {
     await refusesReportsWithNoBody(request, baseURL!);
   });
 
-  test("a captured error is sent to the error address", async ({ page }) => {
+  test("a captured error goes to the app's own address, which forwards it to the error address", async ({
+    page,
+    request,
+  }) => {
     test.skip(!ERROR_ADDRESS, "Built without an error address");
     await page.goto("/");
-    await capturesAnError(page);
+    await capturesAnError(page, request);
+  });
+
+  test("every refusal of the error tunnel answers with no body", async ({
+    request,
+    baseURL,
+  }) => {
+    test.skip(!ERROR_ADDRESS, "Built without an error address");
+    await tunnelRefusesWithNoBody(request, baseURL!);
   });
 
   test("an upload is reported, because the donor app sends none", async ({

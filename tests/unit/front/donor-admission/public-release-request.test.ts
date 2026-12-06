@@ -144,8 +144,26 @@ describe("the one predicate for a path the proxy never sees", () => {
     "/privacy",
     "/api/x.json",
     "/donor-dashboard/x.json",
+    "/api/monitoring",
+    "/api/monitoring/",
+    "/api/monitoringx",
+    "/api/monitoring/x",
+    "/api/Monitoring",
+    "/admin/api/monitoring",
   ])("decides %s as the proxy's matcher does", (path) => {
     expect(releaseRequest.isProxySkippedPath(path)).toBe(!proxyRunsOn(path));
+  });
+
+  it("leaves the error tunnel's exact address to its own route, and no other spelling (AL-2671 N6 part 3c)", () => {
+    expect(releaseRequest.isProxySkippedPath("/api/monitoring")).toBe(true);
+    expect(releaseRequest.publicPagePath(["api", "monitoring"])).toBeNull();
+    for (const path of [
+      "/api/monitoring/",
+      "/api/monitoringx",
+      "/monitoring",
+    ]) {
+      expect(releaseRequest.isProxySkippedPath(path), path).toBe(false);
+    }
   });
 });
 
