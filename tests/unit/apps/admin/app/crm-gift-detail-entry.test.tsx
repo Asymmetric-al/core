@@ -911,6 +911,7 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
                 taskIds: [],
                 canonicalContribution: {},
               },
+              requestId: "req-action",
             }),
           };
         }
@@ -1011,6 +1012,7 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
                 taskIds: [],
                 canonicalContribution: {},
               },
+              requestId: "req-action",
             }),
           };
         }
@@ -1071,6 +1073,7 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
                 taskIds: [],
                 canonicalContribution: {},
               },
+              requestId: "req-action",
             }),
           };
         }
@@ -1149,6 +1152,7 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
                 taskIds: [],
                 canonicalContribution: {},
               },
+              requestId: "req-action",
             }),
           };
         }
@@ -1242,6 +1246,7 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
                 taskIds: [],
                 canonicalContribution: {},
               },
+              requestId: "req-action",
             }),
           };
         }
@@ -1327,6 +1332,7 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
               taskIds: [],
               canonicalContribution: {},
             },
+            requestId: "req-action",
           }),
         };
       }

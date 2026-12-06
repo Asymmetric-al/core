@@ -17,6 +17,7 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { actionAnswer } from "./contribution-action-answer-fixture";
 import { fullContributionDetail } from "./contribution-detail-fixture";
 import { filterSharedContributions } from "../../../../../packages/api/src/admin/contribution-shared";
 
@@ -1421,6 +1422,7 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
                 taskIds: [],
                 canonicalContribution: {},
               },
+              requestId: "req-action",
             }),
           };
         }
@@ -1593,7 +1595,7 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
     mockSearch = `gift=${donationId}`;
     const fetchMock = vi.fn().mockImplementation(async (url: string) => {
       if (String(url).includes("/actions")) {
-        return { ok: true, json: async () => ({ ok: true }) };
+        return { ok: true, json: async () => actionAnswer() };
       }
       return {
         ok: true,
@@ -1632,7 +1634,7 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
     mockSearch = `gift=${donationId}`;
     const fetchMock = vi.fn().mockImplementation(async (url: string) => {
       if (String(url).includes("/actions")) {
-        return { ok: true, json: async () => ({ ok: true }) };
+        return { ok: true, json: async () => actionAnswer() };
       }
       return {
         ok: true,
@@ -1671,7 +1673,7 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
     mockSearch = `gift=${donationId}`;
     const fetchMock = vi.fn().mockImplementation(async (url: string) => {
       if (String(url).includes("/actions")) {
-        return { ok: true, json: async () => ({ ok: true }) };
+        return { ok: true, json: async () => actionAnswer() };
       }
       return {
         ok: true,

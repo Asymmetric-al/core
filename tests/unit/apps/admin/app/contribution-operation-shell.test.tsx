@@ -12,6 +12,10 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import {
+  actionResult as wholeActionResult,
+  receiptOutcome,
+} from "./contribution-action-answer-fixture";
 import { fullContributionDetail } from "./contribution-detail-fixture";
 import {
   contributionsListPage,
@@ -310,6 +314,13 @@ function makeReceiptDeliveryDetail(donationId: string) {
   };
 }
 
+function wholeActionAnswer(actionResult: Record<string, unknown>) {
+  return {
+    result: { ...wholeActionResult(), ...actionResult },
+    requestId: "req-shell",
+  };
+}
+
 function fetchMockForShell(
   actionResult: Record<string, unknown>,
   detail = makeDetail(),
@@ -318,7 +329,7 @@ function fetchMockForShell(
     if (typeof url === "string" && url.includes("/actions")) {
       return {
         ok: true,
-        json: async () => ({ result: actionResult }),
+        json: async () => wholeActionAnswer(actionResult),
         init,
       };
     }
@@ -649,7 +660,7 @@ describe("ContributionOperationShell", () => {
           const result = actionResults[actionIndex++]!;
           return {
             ok: true,
-            json: async () => ({ result }),
+            json: async () => wholeActionAnswer(result),
             init,
           };
         }
@@ -871,7 +882,7 @@ describe("ContributionOperationShell", () => {
     const fetchMock = fetchMockForShell({
       auditEventId: "audit-1",
       approvalStatus: "applied",
-      receiptOutcome: { status: "emailed" },
+      receiptOutcome: receiptOutcome("emailed"),
       taskIds: [],
       canonicalContribution: {},
     });
@@ -1027,7 +1038,7 @@ describe("ContributionOperationShell", () => {
     const fetchMock = fetchMockForShell({
       auditEventId: "audit-2",
       approvalStatus: "applied",
-      receiptOutcome: { status: "not_required" },
+      receiptOutcome: receiptOutcome("not_required"),
       taskIds: [],
       canonicalContribution: {},
     });
@@ -1307,6 +1318,7 @@ describe("ContributionOperationShell", () => {
                 taskIds: [],
                 canonicalContribution: {},
               },
+              requestId: "req-shell",
             }),
           };
         }
@@ -1519,6 +1531,7 @@ describe("ContributionOperationShell", () => {
                 taskIds: [],
                 canonicalContribution: {},
               },
+              requestId: "req-shell",
             }),
           };
         }
@@ -2956,6 +2969,7 @@ describe("ContributionOperationShell", () => {
                   taskIds: [],
                   canonicalContribution: {},
                 },
+                requestId: "req-shell",
               }),
               init,
             };
