@@ -250,24 +250,25 @@ describe("The contribution overlay's writes read their route's answer (rule A)",
     expect(statusRow().queryByText(NOT_CONFIRMED)).toBeNull();
   });
 
-  it("while a refund's outcome is unknown, the refunded figure says Not confirmed instead of the old figure (red: the old figure shown as current)", async () => {
+  /**
+   * The refund and the correction decision are written from the operation
+   * shell and the correction panel, whose own tests hold them; here the hold
+   * is made on the gift's key as they make it, and the sheet is read.
+   */
+  function renderWithHoldElsewhere(
+    thing: string,
+    patch: (
+      contribution: ReturnType<typeof detailAnswer>["contribution"],
+    ) => object,
+  ) {
     const answer = detailAnswer();
     vi.stubGlobal(
       "fetch",
       vi.fn(async () =>
-        Response.json({
-          ...answer,
-          contribution: {
-            ...answer.contribution,
-            shared: {
-              ...answer.contribution.shared,
-              refundedAmountCents: 5_000,
-            },
-          },
-        }),
+        Response.json({ ...answer, contribution: patch(answer.contribution) }),
       ),
     );
-    function RefundHeldElsewhere() {
+    function HeldElsewhere() {
       const reread = useRereadAfterUnknown(
         contributionDetailQueryKey(DONATION_ID),
         { refetch: () => new Promise<never>(() => {}) },
@@ -276,30 +277,73 @@ describe("The contribution overlay's writes read their route's answer (rule A)",
         <button
           type="button"
           onClick={() =>
-            reread.afterWriteError(new UnknownOutcomeError(UNKNOWN), "refund")
+            reread.afterWriteError(new UnknownOutcomeError(UNKNOWN), thing)
           }
         >
-          Hold a refund
+          Hold the write
         </button>
       );
     }
-    const view = render(
+    return render(
       <QueryProvider>
         <ContributionDetailOverlay
           donationId={DONATION_ID}
           sourceSurface="contribution_hub"
           onClose={vi.fn()}
         />
-        <RefundHeldElsewhere />
+        <HeldElsewhere />
       </QueryProvider>,
     );
+  }
+
+  it("while a refund's outcome is unknown, the refunded figure says Not confirmed instead of the old figure (red: the old figure shown as current)", async () => {
+    const view = renderWithHoldElsewhere("refund", (contribution) => ({
+      ...contribution,
+      shared: { ...contribution.shared, refundedAmountCents: 5_000 },
+    }));
     expect(await view.findByText("Refunded $50.00")).toBeTruthy();
 
-    fireEvent.click(view.getByText("Hold a refund"));
+    fireEvent.click(view.getByText("Hold the write"));
 
     expect(await view.findByText(`Refunded: ${NOT_CONFIRMED}`)).toBeTruthy();
     expect(view.queryByText("Refunded $50.00")).toBeNull();
     expect(view.getByText("Refund may have been sent")).toBeTruthy();
+  });
+
+  it("while the approval of a pending amount correction is unknown, the amount says Not confirmed instead of the old amount (red: the old amount shown as current)", async () => {
+    const view = renderWithHoldElsewhere(
+      "correction-approve",
+      (contribution) => ({
+        ...contribution,
+        correctionRequests: [
+          {
+            id: "request-amount",
+            actionType: "amount_correction",
+            status: "pending",
+            reason: "Typed amount was wrong",
+            requestedByProfileId: "profile-requester",
+            requestedByName: "Staff Requester",
+            createdAt: "2026-12-01T07:30:00.000Z",
+            proposedChange: [
+              { label: "Gift amount", from: "$250.00", to: "$200.00" },
+            ],
+            viewerCanDecide: true,
+          },
+        ],
+      }),
+    );
+    const amountBlock = () =>
+      within(view.getByText("Amount").parentElement!.parentElement!);
+    await view.findByText("Amount");
+    expect(amountBlock().getByText("$250.00")).toBeTruthy();
+
+    fireEvent.click(view.getByText("Hold the write"));
+
+    await waitFor(() =>
+      expect(amountBlock().queryByText("$250.00")).toBeNull(),
+    );
+    expect(amountBlock().getAllByText(NOT_CONFIRMED)).toHaveLength(2);
+    expect(view.getByText("Correction may have been approved")).toBeTruthy();
   });
 
   it("says an approval whose answer cannot be read may have been made", async () => {
