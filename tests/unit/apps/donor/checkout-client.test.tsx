@@ -3953,6 +3953,28 @@ describe("AL-2671 N5 part 2 PR 2 fix round: a held payment is its own account's,
     expect(screen.queryByRole("link", { name: "Give signed in" })).toBeNull();
   });
 
+  it("A2: while 'Give signed in' is withheld, an invisible stand-in with no address keeps its place, so Give does not move after a decline", async () => {
+    stripe.outcomes = ["decline"];
+    render(
+      <CheckoutPageClient
+        {...props({
+          accountOrigin: ORIGIN,
+          siteId: SITE,
+          websiteHost: WEBSITE,
+        })}
+      />,
+    );
+    await screen.findByRole("link", { name: "Give signed in" });
+    await fillAndGive();
+    await screen.findByText(/declined/);
+    expect(screen.queryByRole("link", { name: "Give signed in" })).toBeNull();
+    const standIn = screen.getByText("Give signed in");
+    expect(standIn.tagName).toBe("SPAN");
+    expect(standIn.getAttribute("aria-hidden")).toBe("true");
+    expect(standIn.className).toContain("invisible");
+    expect(standIn.closest("a")).toBeNull();
+  });
+
   it("N17: on the website, 'Give signed in' keeps the page's public return on the website, and falls back to the website's checkout for a return elsewhere", async () => {
     for (const [returnUrl, expected] of [
       [`https://${WEBSITE}/about-us`, `https://${WEBSITE}/about-us`],
