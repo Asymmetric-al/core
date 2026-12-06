@@ -1453,3 +1453,120 @@ describe("AL-2674: the proof's own readback and report files are read with a sch
     expect(h.manifest().failure).toMatch(/Playwright's JSON report/);
   });
 });
+
+describe("PR 3028 review, notes 1, 3 and 4: what the proof echoes is checked first, and each failure says what it is", () => {
+  const failure = (promise: Promise<unknown>) =>
+    promise.then(
+      () => "",
+      (error: unknown) =>
+        error instanceof Error ? error.message : String(error),
+    );
+
+  it("a success answer that is not JSON stops the read, naming the call (note 1)", async () => {
+    const fetch = vi.fn(
+      async () =>
+        new Response(`{"id": ${TEST_SECRET}`, {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        }),
+    );
+    const message = await failure(
+      stripeGetter(fetch, TEST_SECRET)(
+        "/v1/payment_intents?limit=100",
+        "acct_1ProofA1",
+      ),
+    );
+    expect(message).toBe(
+      "Stripe's answer to GET /v1/payment_intents?limit=100 on acct_1ProofA1 is not JSON, so the proof cannot read it",
+    );
+    expect(message).not.toContain(TEST_SECRET);
+  });
+
+  it("an error answer's code is named only when it has the shape of Stripe's codes (note 1)", async () => {
+    const fetch = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            error: { code: `resource_missing ${TEST_SECRET}` },
+          }),
+          { status: 404 },
+        ),
+    );
+    const odd = await failure(stripeGetter(fetch, TEST_SECRET)("/v1/account"));
+    expect(odd).toBe("Stripe answered 404 for /v1/account");
+    fetch.mockImplementationOnce(
+      async () =>
+        new Response(JSON.stringify({ error: { code: "resource_missing" } }), {
+          status: 404,
+        }),
+    );
+    expect(await failure(stripeGetter(fetch, TEST_SECRET)("/v1/account"))).toBe(
+      "Stripe answered 404 (resource_missing) for /v1/account",
+    );
+  });
+
+  it("a PaymentIntent's id is named only when it has the shape of Stripe's ids, and a page that names another id stops the read (note 1)", async () => {
+    const fetch = vi.fn(async () =>
+      answer({ data: [{ id: TEST_SECRET, livemode: true }], has_more: false }),
+    );
+    const live = await failure(
+      paymentIntentsSince(stripeGetter(fetch, TEST_SECRET), "acct_1ProofA1", 0),
+    );
+    expect(live).toBe(
+      "a PaymentIntent on acct_1ProofA1 whose id is not of Stripe's shape: livemode is not false",
+    );
+    expect(live).not.toContain(TEST_SECRET);
+    fetch.mockImplementationOnce(async () =>
+      answer({ data: [succeeded({ id: CLIENT_SECRET })], has_more: false }),
+    );
+    const page = await failure(
+      paymentIntentsSince(stripeGetter(fetch, TEST_SECRET), "acct_1ProofA1", 0),
+    );
+    expect(page).toBe(
+      "Stripe's answer to GET /v1/payment_intents on acct_1ProofA1 is not the shape the proof reads (data.0.id)",
+    );
+    expect(page).not.toContain(CLIENT_SECRET);
+  });
+
+  it.each([
+    ["no status", {}],
+    ["a status Playwright does not give", { status: "flaky" }],
+  ])(
+    "a Playwright result with %s stops the run naming the field, even outside the seven cases (note 3)",
+    async (_case, result) => {
+      const full = report();
+      const h = harness("ready", "pass", {
+        db: dbReadback([paidRow()]),
+        intents: { acct_1ProofA1: [succeeded()] },
+        report: {
+          suites: [
+            ...full.suites,
+            {
+              title: "setup",
+              specs: [
+                { title: "a setup step", tests: [{ results: [result] }] },
+              ],
+              suites: [],
+            },
+          ],
+        },
+      });
+      await expect(main([], opted(), h.deps)).rejects.toThrow(
+        `Playwright's JSON report is not the shape the proof reads (suites.${full.suites.length}.specs.0.tests.0.results.0.status)`,
+      );
+    },
+  );
+
+  it("an evidence file that is there but cannot be read is said to be unreadable, not invalid JSON (note 4)", () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), "ast-proof-file-"));
+    try {
+      const file = path.join(dir, "evidence.json");
+      mkdirSync(file);
+      expect(() => readProofFile(file, z.object({}), "evidence.json")).toThrow(
+        "evidence.json is there but cannot be read (EISDIR)",
+      );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
