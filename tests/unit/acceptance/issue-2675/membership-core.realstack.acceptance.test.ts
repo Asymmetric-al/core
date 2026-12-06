@@ -782,9 +782,13 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
     it("returns 1,000 rows at most in one call, whatever the caller asks", () =>
       tx(async () => {
         await db.query(
-          `insert into auth.users (id, raw_app_meta_data)
-           select gen_random_uuid(), jsonb_build_object('tenant_id', $1::text)
-             from generate_series(1, 1001)`,
+          `with logins as (
+             insert into auth.users (id, raw_app_meta_data)
+             select gen_random_uuid(), jsonb_build_object('tenant_id', $1::text)
+               from generate_series(1, 1001) returning id
+           )
+           insert into authz.memberships (tenant_id,user_id,role)
+           select $1::uuid,id,'donor' from logins`,
           [id.TB],
         );
         const first = await as(
@@ -805,7 +809,7 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
             5000,
           ),
         );
-        // 1,001 sign-ups and mDonB.
+        // 1,001 explicit donor memberships and mDonB.
         expect(rest.rows).toHaveLength(2);
       }));
   });
@@ -998,6 +1002,11 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
       tx(async () => {
         const plain = crypto.randomUUID();
         const invited = crypto.randomUUID();
+        const existing = await one(
+          "select * from authz.memberships where id = $1",
+          [id.mDonB],
+        );
+        expect(existing.id).toBe(id.mDonB);
         await db.query(
           `insert into auth.users (id, raw_app_meta_data) values ($1, '{}'::jsonb), ($2, jsonb_build_object('tenant_id', $3::text))`,
           [plain, invited, id.TB],
@@ -1017,6 +1026,11 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
             [[plain, invited]],
           ),
         ).toEqual([]);
+        expect(
+          await one("select * from authz.memberships where id = $1", [
+            id.mDonB,
+          ]),
+        ).toEqual(existing);
       }));
   });
 

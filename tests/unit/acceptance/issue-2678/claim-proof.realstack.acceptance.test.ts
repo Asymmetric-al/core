@@ -888,8 +888,14 @@ describe.skipIf(!ADMIN_URL)(
             await db.query(
               `insert into public.signed_in_repeat_checks
                (tenant_id,key_digest,actor_user_id,terms_digest,outcome,checked_at,expires_at)
-             values ($1,encode(sha256(convert_to($2,'UTF8')),'hex'),$3,repeat('0',64),'check_unavailable',clock_timestamp(),clock_timestamp()+interval '5 minutes')`,
-              [tenant, key, s.g.user],
+             values ($1,$2,$3,repeat('0',64),'check_unavailable',clock_timestamp(),clock_timestamp()+interval '5 minutes')`,
+              [
+                tenant,
+                digest(
+                  "login:" + s.g.user + ":" + digest(key).toString("hex"),
+                ).toString("hex"),
+                s.g.user,
+              ],
             );
           }
           await writer.query("begin");

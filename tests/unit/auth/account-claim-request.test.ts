@@ -396,6 +396,19 @@ describe("AL-2678 WP5 claim B: asking, signed in on Core's donor name, for a lin
     },
   );
 
+  it.each([false, true])(
+    "keeps a link with an uncertain delivery record only if the provider was called (%s)",
+    async (calledProvider) => {
+      h.deliver.mockImplementationOnce(async (_request, _mail, beforeCall) => {
+        if (calledProvider) beforeCall();
+        return { status: "unknown", called: true };
+      });
+      await ask();
+      await settle();
+      expect(h.end).toHaveBeenCalledTimes(calledProvider ? 0 : 1);
+    },
+  );
+
   it("ends a link whose mail was not sent, and sends nothing when no link was issued", async () => {
     h.deliver.mockResolvedValueOnce({ status: "suppressed", called: false });
     await ask();

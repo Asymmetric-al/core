@@ -1480,7 +1480,7 @@ test.describe("AL-2678 WP5 claim B: a signed-in giver adds an organization's giv
       ).toBe("");
       return;
     }
-    stub = await mailStub(`http://localhost:${MAIL_PORT}`);
+    stub = await mailStub(`http://127.0.0.1:${MAIL_PORT}`);
     savedHosts = (
       await db.query<{ rows: string }>(
         "SELECT coalesce(json_agg(h)::text, '[]') AS rows FROM private.core_surface_hosts h",

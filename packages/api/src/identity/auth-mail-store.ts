@@ -135,6 +135,7 @@ export async function refuseAuthMail(
 export async function deliverAuthMail(
   request: AuthMailRequest,
   mail: AuthMail,
+  onProviderCall?: () => void,
 ): Promise<MailOutcome> {
   const client = adminClient();
   return deliverMail(
@@ -148,6 +149,11 @@ export async function deliverAuthMail(
         text: mail.text,
       }),
     },
-    dependencies(client, request.purpose),
+    {
+      ...dependencies(client, request.purpose),
+      sendEmail: onProviderCall
+        ? (key, options) => sendEmail(key, options, onProviderCall)
+        : sendEmail,
+    },
   );
 }

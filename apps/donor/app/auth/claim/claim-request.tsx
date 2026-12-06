@@ -7,7 +7,8 @@ import { useState } from "react";
 
 type Asked = "idle" | "sending" | "received" | "refused";
 
-const ANSWERS: Record<"received" | "refused", string> = {
+const ANSWERS: Record<Exclude<Asked, "idle">, string> = {
+  sending: "Sending your request…",
   received:
     "Request received. If this address has giving history here, we’ve sent it a link. It works for one hour, signed in to this account.",
   refused:
@@ -46,7 +47,7 @@ export function ClaimRequest() {
           Email me a link
         </Button>
       </div>
-      {asked === "received" || asked === "refused" ? (
+      {asked !== "idle" ? (
         <Alert
           role="status"
           variant={asked === "refused" ? "destructive" : "default"}
