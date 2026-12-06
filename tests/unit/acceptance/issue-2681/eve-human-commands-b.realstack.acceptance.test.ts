@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
+  asCaller,
   asRoleInTx,
   attempt,
   caller,
@@ -18,7 +19,12 @@ import {
   type Answer,
   type Caller,
 } from "./eve-human-commands-harness";
-import { finding, rowOf, runSummary } from "./eve-retention-lane-harness";
+import {
+  finding,
+  lifecycleOf,
+  rowOf,
+  runSummary,
+} from "./eve-retention-lane-harness";
 import { Replay } from "../issue-2674/privileges-harness";
 
 const DECISION_SUMMARY =
@@ -708,6 +714,129 @@ describe.skipIf(!ADMIN_URL)(
           );
           expect(await rowOf(db, "eve_run_summaries", id)).toMatchObject({
             tenant_id: A,
+          });
+        }));
+    });
+
+    describe("an abandoned replay artifact is left to the retention run, replacing the abandon of 20261224010000", () => {
+      const prepare = (who: Caller) =>
+        asCaller(
+          db,
+          who,
+          "SELECT public.prepare_eve_replay_artifact(NULL, 'replay', 'Replay of a failed run.') AS r",
+        );
+      const complete = (who: Caller, id: string) =>
+        asCaller(
+          db,
+          who,
+          "SELECT public.complete_eve_replay_artifact($1::uuid, 'application/json', 42, $2) AS r",
+          [id, "ab".repeat(32)],
+        );
+      const abandon = (who: Caller, id: string) =>
+        asCaller(
+          db,
+          who,
+          "SELECT public.abandon_eve_replay_artifact($1::uuid) AS r",
+          [id],
+        );
+      const asService = async (sql: string, params: unknown[]) =>
+        answer(await asRoleInTx(db, "service_role", sql, params));
+
+      it("another organization's administrator finds no such artifact; its own administrator's abandon keeps the row, due now, with its record; it can then be neither completed nor downloaded; the next retention run is handed its file and marks it expired", () =>
+        inTx(db, async () => {
+          const { A, adminA, opB } = await world();
+          const prepared = answer(await prepare(adminA));
+          const id = prepared.artifactId as string;
+          const path = prepared.storagePath as string;
+          const registered = await rowOf(db, "eve_replay_artifacts", id);
+
+          for (const refused of [
+            await abandon(opB, id),
+            await complete(opB, id),
+          ])
+            expect(refused).toMatchObject({
+              ok: false,
+              message: "missing_eve_replay_artifact",
+            });
+          expect(await rowOf(db, "eve_replay_artifacts", id)).toEqual(
+            registered,
+          );
+
+          expect(answer(await abandon(adminA, id))).toEqual({
+            artifactId: id,
+            abandoned: true,
+          });
+          const abandoned = await rowOf(db, "eve_replay_artifacts", id);
+          expect(abandoned).toMatchObject({
+            tenant_id: A,
+            owner_profile_id: adminA.user,
+            status: "upload_pending",
+            storage_path: path,
+          });
+          expect(
+            (
+              await db.query(
+                "SELECT expires_at <= clock_timestamp() AS due FROM public.eve_replay_artifacts WHERE id = $1",
+                [id],
+              )
+            ).rows,
+          ).toEqual([{ due: true }]);
+          expect(
+            (await lifecycleOf(db, [id])).map((l) => [
+              l.action,
+              l.tenant_id,
+              l.actor_profile_id,
+            ]),
+          ).toEqual([
+            ["artifact.abandoned", A, adminA.user],
+            ["artifact.registered", A, adminA.user],
+          ]);
+
+          for (const refused of [
+            await complete(adminA, id),
+            await abandon(adminA, id),
+          ])
+            expect(refused).toMatchObject({
+              ok: false,
+              message: "missing_eve_replay_artifact",
+            });
+          expect(await rowOf(db, "eve_replay_artifacts", id)).toEqual(
+            abandoned,
+          );
+          expect(
+            await asService(
+              "SELECT count(*)::int AS r FROM public.eve_replay_artifacts WHERE id = $1 AND tenant_id = $2 AND owner_profile_id = $3 AND status = 'available' AND expires_at > now()",
+              [id, A, adminA.user],
+            ),
+          ).toBe(0);
+
+          expect(
+            await asService(
+              "SELECT public.expired_eve_replay_artifacts(500) AS r",
+              [],
+            ),
+          ).toEqual(expect.arrayContaining([{ id, tenant_id: A }]));
+          expect(
+            await asService(
+              "SELECT public.claim_eve_replay_artifact_expiry($1::uuid) AS r",
+              [id],
+            ),
+          ).toMatchObject({
+            tenant_id: A,
+            artifact_id: id,
+            claimed: true,
+            storage_bucket: "eve-replay-artifacts",
+            storage_path: path,
+          });
+          expect(
+            await asService(
+              "SELECT public.finalize_eve_replay_artifact_expiry($1::uuid) AS r",
+              [id],
+            ),
+          ).toMatchObject({ tenant_id: A, artifact_id: id, expired: true });
+          expect(await rowOf(db, "eve_replay_artifacts", id)).toMatchObject({
+            status: "expired",
+            storage_deleted_at: expect.any(String),
           });
         }));
     });

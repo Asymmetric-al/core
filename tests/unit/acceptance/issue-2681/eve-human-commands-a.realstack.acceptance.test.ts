@@ -207,7 +207,7 @@ describe.skipIf(!ADMIN_URL)(
           });
           expect(
             await rowOf(db, "eve_replay_artifacts", dropped),
-          ).toBeUndefined();
+          ).toMatchObject({ tenant_id: A, status: "upload_pending" });
           expect(
             (await lifecycleOf(db, [kept])).map((l) => [
               l.action,
