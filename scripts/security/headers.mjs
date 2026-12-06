@@ -100,14 +100,19 @@ const STORAGE_USE = Object.freeze({
 /** @param {string | undefined} value */
 function originOf(value) {
   if (!value) return null;
+  let url;
   try {
-    const url = new URL(value.trim());
-    return url.protocol === "https:" || url.protocol === "http:"
-      ? url.origin
-      : null;
+    url = new URL(value.trim());
   } catch {
     return null;
   }
+  if (url.protocol !== "https:" && url.protocol !== "http:") return null;
+  if (url.hostname.includes("*")) {
+    throw new Error(
+      `A configured address names a wildcard host (${url.hostname}); the content policy admits exact hosts only.`,
+    );
+  }
+  return url.origin;
 }
 
 /**
