@@ -320,27 +320,25 @@ DECLARE
 BEGIN
   PERFORM tenant_guard.enter(p_tenant_id);
   v_host := private.protected_link_host(p_tenant_id, 0, 'donor_account');
-  v_email := private.login_confirmed_email(p_user_id);
-  IF v_host IS NULL
-     OR v_email IS NULL
-     OR p_selector IS NULL
-     OR p_verifier_digest IS NULL
-     OR p_sealed_credential IS NULL
-     OR p_token_sha256 IS NULL
-     OR private.login_by_email(v_email) IS DISTINCT FROM p_user_id THEN
-    RETURN pg_catalog.jsonb_build_object(
-      'issued', false, 'tenant_id', tenant_guard.current_tenant_id());
-  END IF;
-
-  SELECT c.id INTO v_claim
+  SELECT c.id, c.email_normalized INTO v_claim, v_email
     FROM public.account_claim_requests AS c
    WHERE c.tenant_id = p_tenant_id
      AND c.requested_by = p_user_id
      AND c.status = 'pending'
      AND c.token_sha256 IS NULL
    ORDER BY c.created_at DESC, c.id DESC
-   LIMIT 1;
-  IF v_claim IS NULL THEN
+   LIMIT 1
+   FOR UPDATE;
+
+  IF v_claim IS NULL
+     OR v_host IS NULL
+     OR p_selector IS NULL
+     OR p_verifier_digest IS NULL
+     OR p_sealed_credential IS NULL
+     OR p_token_sha256 IS NULL
+     OR v_email IS NULL
+     OR private.login_confirmed_email(p_user_id) IS DISTINCT FROM v_email
+     OR private.login_by_email(v_email) IS DISTINCT FROM p_user_id THEN
     RETURN pg_catalog.jsonb_build_object(
       'issued', false, 'tenant_id', tenant_guard.current_tenant_id());
   END IF;
@@ -349,6 +347,10 @@ BEGIN
   IF (v_issue ->> 'issued') IS DISTINCT FROM 'true' THEN
     RETURN pg_catalog.jsonb_build_object(
       'issued', false, 'tenant_id', tenant_guard.current_tenant_id());
+  END IF;
+
+  IF pg_catalog.lower(pg_catalog.btrim(v_issue ->> 'email')) IS DISTINCT FROM v_email THEN
+    RAISE EXCEPTION 'Issued token address differs from the locked claim.' USING ERRCODE = '23514';
   END IF;
 
   SELECT c.token_expires_at INTO v_expires
@@ -364,7 +366,7 @@ BEGIN
          seal_version = NULL
    WHERE l.tenant_id = p_tenant_id
      AND l.kind = 'account_claim'
-     AND l.recipient_email_normalized = v_email
+     AND (l.recipient_email_normalized = v_email OR l.recipient_user_id = p_user_id)
      AND l.status IN ('issued', 'redeemed', 'opened');
 
   INSERT INTO public.protected_action_links (
