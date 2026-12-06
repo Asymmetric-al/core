@@ -32,17 +32,28 @@ AS $function$
        AND p_year BETWEEN 2000 AND extract(year FROM CURRENT_DATE)::integer+1
   ), owner AS (
     SELECT * FROM matches WHERE (SELECT count(*) FROM matches)=1
+  ), worker_names AS NOT MATERIALIZED (
+    SELECT m.tenant_id, m.id,
+           CASE WHEN NOT party.do_not_publish THEN public.worker_public_name(m) END AS name
+      FROM public.missionaries m
+      JOIN public.parties party ON (party.tenant_id,party.id)=(m.tenant_id,m.party_id)
+  ), fund_names AS NOT MATERIALIZED (
+    SELECT f.tenant_id, f.id,
+           CASE WHEN f.missionary_id IS NULL THEN f.name
+                ELSE coalesce(nullif(w.name,''),'Project') END AS name
+      FROM public.funds f
+      LEFT JOIN worker_names w ON (w.tenant_id,w.id)=(f.tenant_id,f.missionary_id)
   ), activity AS (
     SELECT d.id, d.gift_date::date AS date, upper(d.currency) AS currency,
            d.amount::bigint AS gross,
            CASE WHEN lower(d.status)='refunded' THEN d.amount ELSE coalesce(d.refund_amount,0) END::bigint AS refunded,
            CASE WHEN d.fund_id IS NOT NULL THEN coalesce(nullif(f.name,''),'Designated fund')
-                WHEN d.missionary_id IS NOT NULL THEN coalesce(nullif(public.worker_public_name(m),''),'Project')
+                WHEN d.missionary_id IS NOT NULL THEN coalesce(nullif(m.name,''),'Project')
                 ELSE 'General fund' END AS designation,
            'legacy'::text AS source
       FROM owner o JOIN public.donations d ON (d.tenant_id,d.donor_id)=(o.tenant_id,o.id)
-      LEFT JOIN public.funds f ON (f.tenant_id,f.id)=(d.tenant_id,d.fund_id)
-      LEFT JOIN public.missionaries m ON (m.tenant_id,m.id)=(d.tenant_id,d.missionary_id)
+      LEFT JOIN fund_names f ON (f.tenant_id,f.id)=(d.tenant_id,d.fund_id)
+      LEFT JOIN worker_names m ON (m.tenant_id,m.id)=(d.tenant_id,d.missionary_id)
      WHERE d.intake_format='legacy_header'
        AND lower(d.status) IN ('completed','succeeded','success','refunded')
        AND d.gift_date >= pg_catalog.make_date(p_year,1,1) AND d.gift_date < pg_catalog.make_date(p_year+1,1,1)
@@ -53,11 +64,11 @@ AS $function$
                       WHERE (e.tenant_id,e.posted_gift_id)=(g.tenant_id,g.id)
                         AND e.entry_kind IN ('refund_reversal','refund_reinstatement')),0),
            coalesce((SELECT string_agg(
-                        CASE WHEN l.missionary_id IS NOT NULL THEN coalesce(nullif(public.worker_public_name(m),''),'Project')
+                        CASE WHEN l.missionary_id IS NOT NULL THEN coalesce(nullif(m.name,''),'Project')
                              ELSE coalesce(nullif(f.name,''),'Designated fund') END, ', ' ORDER BY l.line_number)
                        FROM public.posted_gift_lines l
-                       LEFT JOIN public.funds f ON (f.tenant_id,f.id)=(l.tenant_id,l.fund_id)
-                       LEFT JOIN public.missionaries m ON (m.tenant_id,m.id)=(l.tenant_id,l.missionary_id)
+                       LEFT JOIN fund_names f ON (f.tenant_id,f.id)=(l.tenant_id,l.fund_id)
+                       LEFT JOIN worker_names m ON (m.tenant_id,m.id)=(l.tenant_id,l.missionary_id)
                       WHERE (l.tenant_id,l.posted_gift_id)=(g.tenant_id,g.id) AND NOT l.is_fee_cover),'General fund'),
            CASE WHEN g.recorded_outside_asym THEN 'previous_system'
                 WHEN g.posting_kind='import' THEN 'import' ELSE 'posted' END
