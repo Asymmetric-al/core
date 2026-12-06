@@ -1091,7 +1091,10 @@ function throwingOn(method: string) {
 describe("a retention write whose outcome is unknown is never offered again until what is stored has been read (rule A, item 8)", () => {
   const unknownAnswers: Array<[string, Reply | "throws"]> = [
     ["an answer cut off", { raw: '{"result":' }],
-    ["a 2xx that is not the clear's receipt", { body: { result: {} } }],
+    [
+      "a 2xx that is not the clear's receipt",
+      { body: { result: {}, requestId: "request-2" } },
+    ],
     ["a server failure", { status: 500, body: { error: "Internal error" } }],
     ["a request that threw after it was sent", "throws"],
   ];

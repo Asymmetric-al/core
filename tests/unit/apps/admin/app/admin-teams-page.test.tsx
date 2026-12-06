@@ -1105,7 +1105,7 @@ describe("a members write whose outcome is unknown is never offered again until 
     return view;
   }
 
-  it("keeps the role change open and unavailable after a cut-off answer, reads the list again at once, then offers it once the read succeeds", async () => {
+  it("keeps the role change open and unavailable after a cut-off answer, reads the list again at once, then offers it once the read succeeds, and the next save sends the same change against the version the read showed", async () => {
     let answerUsers: (value: unknown) => void = () => {};
     const reads = serving({
       url: "/api/admin/members/role",
@@ -1122,13 +1122,27 @@ describe("a members write whose outcome is unknown is never offered again until 
     );
     expect(await view.findByText(UNKNOWN_CHANGE)).toBeTruthy();
 
-    answerUsers({ ok: true, json: async () => ({ users: [sam("hr")] }) });
+    answerUsers({ ok: true, json: async () => ({ users: [sam("finance")] }) });
 
     await waitFor(() =>
       expect(
         unavailable(view.getByRole("button", { name: /save role/i })),
       ).toBe(false),
     );
+    fireEvent.change(view.getByLabelText("Reason"), {
+      target: { value: "Promote Sam again" },
+    });
+    fireEvent.click(view.getByRole("button", { name: /save role/i }));
+
+    await waitFor(() => expect(rolePosts()).toHaveLength(2));
+    expect(rolePosts()[1]).toEqual({
+      ...rolePosts()[0],
+      reason: "Promote Sam again",
+    });
+    expect(rolePosts()[1]).toMatchObject({
+      membershipId: "00000000-0000-4000-8000-00000000a0a3",
+      expectedUpdatedAt: "2026-11-23T09:12:34.567890+00:00",
+    });
   });
 
   async function revokeInvitation() {
