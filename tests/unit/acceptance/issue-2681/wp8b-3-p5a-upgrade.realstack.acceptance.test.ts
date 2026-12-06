@@ -7,7 +7,7 @@ import {
   mailDeps,
   mailSide,
   provider,
-  serviceClient,
+  receiptClockClient,
 } from "./wp8b-3-p3-harness";
 import { openMailReplay } from "./wp8b-mail-migration-replay";
 import { sendStagedGiftReceipt } from "../../../../packages/api/src/giving/receipts";
@@ -42,7 +42,12 @@ it.runIf(ADMIN_URL)(
       const recorder = provider([accepted(), accepted()]);
       const send = (gift: typeof late) =>
         sendStagedGiftReceipt({
-          supabaseAdmin: serviceClient(replay.url) as never,
+          supabaseAdmin: receiptClockClient(
+            replay.url,
+            async () =>
+              (await db.query("SELECT clock_timestamp()::text AS at")).rows[0]
+                .at,
+          ) as never,
           tenantId: gift.tenant,
           stagedGiftId: gift.gift,
           mail: mailDeps(replay.url, recorder.send),

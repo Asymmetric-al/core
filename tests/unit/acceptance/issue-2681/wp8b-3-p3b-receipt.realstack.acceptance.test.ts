@@ -16,6 +16,7 @@ import {
   refused,
   releaseMailPart,
   removeMailSides,
+  receiptClockClient,
   serviceClient,
   type MailSide,
 } from "./wp8b-3-p3-harness";
@@ -95,9 +96,8 @@ describe.skipIf(!ADMIN_URL)(
       const requestedAt = new Date(Date.now() - requestedMinutes * 60_000);
       await staffSend(
         s,
-        mailDeps(ADMIN_URL, provider([noAnswer()]).send, {
-          now: () => requestedAt,
-        }),
+        mailDeps(ADMIN_URL, provider([noAnswer()]).send),
+        receiptClockClient(ADMIN_URL, async () => requestedAt.toISOString()),
       );
       const [record] = await firstReceipts(s);
       expect(record?.status).toBe("submitting");

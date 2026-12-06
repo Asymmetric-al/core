@@ -486,6 +486,12 @@ BEGIN
 END;
 $$;
 
+CREATE FUNCTION public.mail_receipt_clock() RETURNS text LANGUAGE sql VOLATILE SECURITY INVOKER SET search_path='' AS $$
+  SELECT pg_catalog.to_char(pg_catalog.clock_timestamp() AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"');
+$$;
+REVOKE ALL ON FUNCTION public.mail_receipt_clock() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.mail_receipt_clock() TO service_role;
+
 CREATE FUNCTION public.receipt_attempt_can_project(p_candidate uuid, p_current uuid)
 RETURNS boolean LANGUAGE sql STABLE SECURITY INVOKER SET search_path = '' AS $$
   SELECT p_current IS NULL OR p_current = p_candidate OR EXISTS (
