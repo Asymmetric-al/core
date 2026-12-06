@@ -199,23 +199,37 @@ export function readProofFile<T>(
   name: string,
 ): T | null {
   if (!existsSync(file)) return null;
+  let text: string;
+  try {
+    text = readFileSync(file, "utf8");
+  } catch (error) {
+    throw new Error(
+      `${name} is there but cannot be read (${(error as NodeJS.ErrnoException).code ?? "no error code"})`,
+    );
+  }
   let value: unknown;
   try {
-    value = JSON.parse(readFileSync(file, "utf8"));
+    value = JSON.parse(text);
   } catch {
     throw new Error(`${name} is not JSON, so the proof cannot read it`);
   }
   return parseShape(schema, value, name, "the whole file");
 }
 
-const StripeErrorAnswer = z.object({ error: z.object({ code: z.string() }) });
+const STRIPE_ERROR_CODE = /^[a-z0-9_]{1,100}$/;
+
+const PAYMENT_INTENT_ID = /^pi_[A-Za-z0-9]{1,250}$/;
+
+const StripeErrorAnswer = z.object({
+  error: z.object({ code: z.string().regex(STRIPE_ERROR_CODE) }),
+});
 
 const AccountAnswer = z.object({ livemode: z.boolean() });
 
 const KeyAccountAnswer = z.object({ id: z.string().regex(ACCOUNT_ID) });
 
 const IntentAnswer = z.object({
-  id: z.string().min(1),
+  id: z.string().regex(PAYMENT_INTENT_ID),
   livemode: z.literal(false),
   payment_method_types: z.array(z.string()),
   amount: z.number().int().optional(),
@@ -257,7 +271,13 @@ export function stripeGetter(fetchImpl: Fetch, secretKey: string): StripeGet {
         { code },
       );
     }
-    return response.json();
+    try {
+      return await response.json();
+    } catch {
+      throw new Error(
+        `Stripe's answer to GET ${pathname}${account ? ` on ${account}` : ""} is not JSON, so the proof cannot read it`,
+      );
+    }
   };
 }
 
@@ -367,7 +387,9 @@ function refuseLiveIntents(
   for (const intent of data)
     if (intent.livemode !== false)
       throw new Error(
-        `${String(intent.id)} on ${account}: livemode is not false`,
+        typeof intent.id === "string" && PAYMENT_INTENT_ID.test(intent.id)
+          ? `${intent.id} on ${account}: livemode is not false`
+          : `a PaymentIntent on ${account} whose id is not of Stripe's shape: livemode is not false`,
       );
 }
 
@@ -897,7 +919,17 @@ const ReportSpecFile = z.object({
   title: z.string(),
   tests: z.array(
     z.object({
-      results: z.array(z.object({ status: z.string().optional() })),
+      results: z.array(
+        z.object({
+          status: z.enum([
+            "passed",
+            "failed",
+            "timedOut",
+            "skipped",
+            "interrupted",
+          ]),
+        }),
+      ),
     }),
   ),
 });
@@ -921,7 +953,7 @@ function reportSpecs(report: PlaywrightReport): ReportSpec[] {
       specs.push({
         title: spec.title,
         statuses: spec.tests.flatMap((test) =>
-          test.results.map((result) => result.status ?? "no status"),
+          test.results.map((result) => result.status),
         ),
       });
     for (const child of suite.suites ?? []) walk(child);
