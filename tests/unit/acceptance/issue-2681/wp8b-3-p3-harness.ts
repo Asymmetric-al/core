@@ -341,6 +341,33 @@ export function receiptClockClient(
   };
 }
 
+export function historicalReceiptClient(url: string, db: pg.Client) {
+  const client = receiptClockClient(
+    url,
+    async () =>
+      (await db.query("SELECT clock_timestamp()::text AS at")).rows[0].at,
+  );
+  const commands = new Map([
+    ["mail_delivery_open_anchored", "mail_delivery_open"],
+    ["mail_delivery_claim_anchored", "mail_delivery_claim"],
+    ["mail_delivery_settle_anchored", "mail_delivery_settle"],
+  ]);
+  return {
+    ...client,
+    rpc(name: string, args: Record<string, unknown> = {}) {
+      const historical = commands.get(name);
+      if (!historical) return client.rpc(name, args);
+      const { p_expected_tenant_id, p_source_id, ...delivery } = args;
+      if (typeof p_source_id !== "string")
+        throw new Error("Missing receipt source");
+      return client.rpc(historical, {
+        p_tenant_id: p_expected_tenant_id,
+        ...delivery,
+      });
+    },
+  };
+}
+
 export type MailSide = {
   tenant: string;
   donor: string;

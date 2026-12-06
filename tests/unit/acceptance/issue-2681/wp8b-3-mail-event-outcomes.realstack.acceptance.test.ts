@@ -18,7 +18,7 @@ import {
   recordsOf,
   releaseMailPart,
   removeMailSides,
-  receiptClockClient,
+  historicalReceiptClient,
   serviceClient,
   type MailSide,
 } from "./wp8b-3-p3-harness";
@@ -48,12 +48,7 @@ function outcomeFixtures(db: pg.Client, url: string) {
     sendStagedGiftReceipt({
       supabaseAdmin: (url === ADMIN_URL
         ? serviceClient(url)
-        : receiptClockClient(
-            url,
-            async () =>
-              (await db.query("SELECT clock_timestamp()::text AS at")).rows[0]
-                .at,
-          )) as never,
+        : historicalReceiptClient(url, db)) as never,
       tenantId: s.tenant,
       stagedGiftId: s.gift,
       mail: mailDeps(url, p.send),
