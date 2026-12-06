@@ -102,6 +102,7 @@ describe.skipIf(!ADMIN_URL)("the restriction re-screen migration", () => {
       );
       await add("/worker-restricted-archive", { title: "Worker Restricted" });
       await withdrawPath(db, world, "/worker-restricted-archive");
+      const descendant = await add("/index/team", { title: "Team" });
       const before = await heads(db);
       const old = await afterRestriction(db, world);
       const expected = (
@@ -122,6 +123,7 @@ describe.skipIf(!ADMIN_URL)("the restriction re-screen migration", () => {
       expected(unreadable, "withdrawn", "manual");
       expected(world.releases.home, "live", null);
       expected(foreign, "live", null);
+      expected(descendant, "live", null);
       const archived = before.find(
         (row) => row.path === "/worker-restricted-archive",
       );
@@ -151,6 +153,99 @@ describe.skipIf(!ADMIN_URL)("the restriction re-screen migration", () => {
       console.info(
         `Compared ${old.length} release heads against the predecessor.`,
       );
+    } finally {
+      await replay.close();
+    }
+  }, 600_000);
+  it("screens already-published index links on upgrade and again when home is restricted", async () => {
+    const file = migration(SUFFIX);
+    const replay = new Replay(ADMIN_URL!, true);
+    try {
+      await replay.build((name) => name >= basename(file));
+      const db = await replay.db();
+      const giving = await createGivingWorld(db, journeyAccounts());
+      const world = await seedReleaseWorld(db, giving, 0);
+      const worker = (
+        await db.query(
+          "select ministry_assignment_id from public.site_releases where id=$1",
+          [world.releases.restrict],
+        )
+      ).rows[0].ministry_assignment_id;
+      await withdrawPath(db, world, "/");
+      await restrictWorker(db, world);
+      const add = (
+        path: string | null,
+        body: unknown,
+        extra: Partial<Parameters<typeof insertRelease>[2]> = {},
+      ) =>
+        insertRelease(db, world, {
+          tenant: world.tenant,
+          site: world.site,
+          kind: "page",
+          path,
+          body,
+          ...extra,
+        });
+      const home = await add(
+        "/",
+        {},
+        { subject: { kind: "missionary", worker }, reach: "link_only" },
+      );
+      const unsafe = await add("/listed", {
+        blocks: [{ buttonHref: "/index" }],
+      });
+      const menu = await add(
+        null,
+        { items: [{ href: "/index/?org=a" }] },
+        { kind: "navigation" },
+      );
+      const allowed = await add(
+        "/shared",
+        { href: "/index" },
+        { reach: "link_only" },
+      );
+      const ordinary = await add("/ordinary", {
+        href: "/index/child",
+        title: "/index",
+      });
+      const encoded = await add("/encoded", { href: "/%69ndex" });
+      const otherSite = { tenant: giving.tenants.B, site: giving.sites.siteB };
+      await add("/", {}, otherSite);
+      const other = await add("/listed", { href: "/index" }, otherSite);
+      const releases = [home, unsafe, menu, allowed, ordinary, encoded, other];
+      const before = await heads(db);
+      const history = () =>
+        db.query(
+          "select to_jsonb(r) as release from public.site_releases r where id=any($1::uuid[]) order by id",
+          [releases],
+        );
+      const original = (await history()).rows;
+      expect(original).toHaveLength(releases.length);
+      await db.query(await readFile(file, "utf8"));
+      const upgraded = await heads(db);
+      const lookup = (rows: Head[], release: string) =>
+        rows.find(
+          (h) => h.id === before.find((b) => b.release_id === release)!.id,
+        );
+      for (const id of [unsafe, menu]) {
+        expect
+          .soft(lookup(upgraded, id))
+          .toMatchObject({
+            status: "withdrawn",
+            release_id: null,
+            path: null,
+            withdrawal_cause: "worker_restriction",
+          });
+      }
+      for (const id of [home, allowed, ordinary, encoded, other]) {
+        expect(lookup(upgraded, id)).toEqual(lookup(before, id));
+      }
+      await db.query(
+        "update public.parties set security_level='high_risk' where tenant_id=$1 and id=$2",
+        [world.tenant, world.restrictParty],
+      );
+      expect(lookup(await heads(db), allowed)?.status).toBe("withdrawn");
+      expect((await history()).rows).toEqual(original);
     } finally {
       await replay.close();
     }
