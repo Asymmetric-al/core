@@ -23,15 +23,46 @@ const bannedAppSourcePatterns = [
 const bannedRawSupabaseAppImports = ["@supabase/supabase-js"];
 const appRawSupabaseImportAllowlist = new Set([]);
 const PRODUCT_SCAN_ROOTS = ["apps", "packages"];
-const TEST_FILE_PATTERN =
-  /(?:^|\/)(?:tests|__tests__)\/|\.(?:test|spec)\.[cm]?[jt]sx?$/;
+export const BROWSER_CLIENT_LOADS = Object.freeze({
+  followed: Object.freeze([
+    "createBrowserClient named on any line",
+    "the former client module, @asym/database/supabase or /client, named on any line in any quotes",
+    "a value import of @supabase/* in a client module, over one line or several, comments included",
+    "a side-effect import of @supabase/* in a client module",
+    "a value re-export of @supabase/* from a client module",
+    "a dynamic import() of @supabase/* in a client module",
+    "a require() of @supabase/* in a client module",
+  ]),
+  notFollowed: Object.freeze([
+    'a module without "use client" that a client module loads: no gate follows it. The import guard of pull request 3020 (tests/unit/packages/api/answer-modules-reach-no-node-module.test.ts) follows every runtime load only from modules named answer or answers, and refuses only Node built-ins and server-only, so once merged it does not cover a load of @supabase/* through such a module',
+    "a specifier built at run time from a variable, as in import(name)",
+    "a file outside apps/** and packages/**",
+    "a file under a skipped build or dependency directory: node_modules, .next, dist, coverage, .turbo and the deployment bundles of eve-runtime and admin",
+  ]),
+});
 const CLIENT_DIRECTIVE =
   /^(?:\s|\/\/[^\n]*\n|\/\*[\s\S]*?\*\/)*["']use client["']/;
 const BROWSER_CLIENT_LINE =
-  /\bcreateBrowserClient\b|["']@asym\/database\/supabase(?:\/client)?["']/;
-const SUPABASE_VALUE_IMPORT =
-  /^[ \t]*import\s+(?!type\b)[^;]*?\bfrom\s+["']@supabase\//gm;
-const SOURCE_EXTENSIONS = new Set([".ts", ".tsx", ".js", ".jsx", ".mjs"]);
+  /\bcreateBrowserClient\b|@asym\/database\/supabase(?:\/client|["'`])/;
+const UP_TO_FROM = String.raw`(?:[^;/]|\/(?![/*])|\/\/[^\n]*\n|\/\*[\s\S]*?\*\/)*?\bfrom`;
+const SUPABASE_SPECIFIER = String.raw`\s*["'\x60]@supabase\/`;
+const CLIENT_MODULE_SUPABASE_LOADS = [
+  String.raw`^[ \t]*import(?!\s+type\b)\s+${UP_TO_FROM}${SUPABASE_SPECIFIER}`,
+  String.raw`^[ \t]*import${SUPABASE_SPECIFIER}`,
+  String.raw`^[ \t]*export(?!\s+type\b)\s+${UP_TO_FROM}${SUPABASE_SPECIFIER}`,
+  String.raw`\bimport\s*\(${SUPABASE_SPECIFIER}`,
+  String.raw`\brequire\s*\(${SUPABASE_SPECIFIER}`,
+].map((pattern) => new RegExp(pattern, "gm"));
+const SOURCE_EXTENSIONS = new Set([
+  ".ts",
+  ".tsx",
+  ".mts",
+  ".cts",
+  ".js",
+  ".jsx",
+  ".mjs",
+  ".cjs",
+]);
 const SKIP_DIRECTORY_NAMES = new Set([
   "node_modules",
   ".next",
@@ -257,10 +288,6 @@ export function collectAppSupabaseViolationsFromSource(relativePath, source) {
 }
 
 export function collectBrowserClientViolationsFromSource(relativePath, source) {
-  if (TEST_FILE_PATTERN.test(relativePath)) {
-    return [];
-  }
-
   const lines = source.split(/\r?\n/);
   const flagged = new Set(
     lines.flatMap((line, index) =>
@@ -268,8 +295,10 @@ export function collectBrowserClientViolationsFromSource(relativePath, source) {
     ),
   );
   if (CLIENT_DIRECTIVE.test(source)) {
-    for (const match of source.matchAll(SUPABASE_VALUE_IMPORT)) {
-      flagged.add(source.slice(0, match.index).split("\n").length - 1);
+    for (const pattern of CLIENT_MODULE_SUPABASE_LOADS) {
+      for (const match of source.matchAll(pattern)) {
+        flagged.add(source.slice(0, match.index).split("\n").length - 1);
+      }
     }
   }
 
@@ -293,7 +322,7 @@ function runDataBoundaryCheck() {
 
   if (productSourceFiles.length === 0) {
     console.log(
-      "No source files found under {apps,packages}/**/*.{ts,tsx,js,jsx,mjs}; data boundary check skipped.",
+      "No source files found under {apps,packages}/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}; data boundary check skipped.",
     );
     process.exit(0);
   }
@@ -337,7 +366,7 @@ function runDataBoundaryCheck() {
 
   if (appTwentyViolations.length > 0) {
     console.error(
-      "Twenty CRM boundary violations detected in apps/**/*.{ts,tsx,js,jsx,mjs}:",
+      "Twenty CRM boundary violations detected in apps/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}:",
     );
     console.error(appTwentyViolations.join("\n"));
     console.error("");
@@ -352,7 +381,7 @@ function runDataBoundaryCheck() {
 
   if (appSupabaseViolations.length > 0) {
     console.error(
-      "Raw Supabase client imports detected in apps/**/*.{ts,tsx,js,jsx,mjs}:",
+      "Raw Supabase client imports detected in apps/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}:",
     );
     console.error(appSupabaseViolations.join("\n"));
     console.error("");
