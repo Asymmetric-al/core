@@ -1,0 +1,353 @@
+"use client";
+import {
+  formatMoney,
+  isSupportedCurrency,
+  parseMoneyToMinorUnits,
+} from "@asym/api/money";
+import { useDocumentScope } from "@asym/database/document-scope";
+import { ownApiFetch } from "@asym/database/own-api";
+import { Button } from "@asym/ui/components/shadcn/button";
+import { Checkbox } from "@asym/ui/components/shadcn/checkbox";
+import { Field, FieldLabel } from "@asym/ui/components/shadcn/field";
+import { Textarea } from "@asym/ui/components/shadcn/textarea";
+import {
+  useInfiniteQuery,
+  useMutation,
+  useQueryClient,
+} from "@tanstack/react-query";
+import { useId, useState } from "react";
+
+import {
+  newAllocation,
+  ParkedAllocations,
+  type AllocationDraft,
+} from "./parked-allocations";
+
+import type {
+  ParkedProviderWorkItem,
+  ParkedProviderWorkPage,
+} from "@asym/database/types";
+
+const endpoint = "/api/admin/contribution-operations/parked";
+type Action = "adopt" | "retry" | "abandon";
+const actionLabel: Record<Action, string> = {
+  adopt: "Adopt collection",
+  retry: "Retry operation",
+  abandon: "Abandon operation",
+};
+const stateLabel: Record<string, string> = {
+  parked: "Parked",
+  dead_letter: "Attempts exhausted",
+  unmatched_payment: "Unmatched payment",
+  operation_contradiction: "Payment after abandonment",
+  paid_while_parked: "Paid while parked",
+  paid_after_abandon: "Paid after abandonment",
+  amount_mismatch: "Amount mismatch",
+};
+function money(amount: number | undefined, currency: string | undefined) {
+  if (amount === undefined || !currency) return null;
+  return isSupportedCurrency(currency)
+    ? formatMoney(amount, currency, "en-US")
+    : `${amount} minor units (${currency.toUpperCase()})`;
+}
+async function pageOf(
+  cursor: ParkedProviderWorkPage["next"],
+  signal: AbortSignal,
+): Promise<ParkedProviderWorkPage> {
+  const query = new URLSearchParams({ limit: "20" });
+  if (cursor) {
+    query.set("before", cursor.createdAt);
+    query.set("id", cursor.id);
+  }
+  const response = await ownApiFetch(endpoint + "?" + query, {
+    signal,
+    cache: "no-store",
+  });
+  if (!response.ok) throw new Error("Could not load parked payments.");
+  return response.json();
+}
+function allocations(rows: AllocationDraft[], item: ParkedProviderWorkItem) {
+  if (!item.collectedCurrency || item.collectedAmount === undefined)
+    return null;
+  try {
+    const lines = rows.map((row) => ({
+      [row.kind === "fund" ? "fund_id" : "missionary_id"]: row.target,
+      amount: parseMoneyToMinorUnits(row.amount, item.collectedCurrency!),
+    }));
+    if (
+      rows.some((row) => !row.target) ||
+      lines.some((row) => row.amount <= 0) ||
+      lines.reduce((sum, line) => sum + line.amount, 0) !== item.collectedAmount
+    )
+      return null;
+    return lines;
+  } catch {
+    return null;
+  }
+}
+function DecisionForm({
+  item,
+  action,
+  cancel,
+  saved,
+}: {
+  item: ParkedProviderWorkItem;
+  action: Action;
+  cancel: () => void;
+  saved: (action: Action) => void;
+}) {
+  const [reason, setReason] = useState(""),
+    [confirmed, setConfirmed] = useState(false);
+  const [rows, setRows] = useState(() => [newAllocation("initial")]);
+  const id = useId();
+  const held = action === "adopt" && item.requiresLines;
+  const lines = held ? allocations(rows, item) : undefined;
+  const send = useMutation({
+    mutationFn: async () => {
+      const eventId =
+        action === "adopt" ||
+        (action === "abandon" && item.evidenceStatus === "canceled")
+          ? item.evidenceEventId
+          : undefined;
+      const response = await ownApiFetch(endpoint, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          kind: item.kind,
+          id: item.id,
+          generation: item.generation,
+          action,
+          reason,
+          confirmed,
+          eventId,
+          lines,
+        }),
+      });
+      if (!response.ok) {
+        const result = await response.json().catch(() => null);
+        throw new Error(
+          typeof result?.error === "string"
+            ? result.error
+            : "Could not save the decision.",
+        );
+      }
+    },
+    onSuccess: () => saved(action),
+  });
+  return (
+    <form
+      className="grid gap-3"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (
+          !send.isPending &&
+          confirmed &&
+          reason.trim().length >= 3 &&
+          lines !== null
+        )
+          send.mutate();
+      }}
+    >
+      <fieldset disabled={send.isPending} className="grid gap-3">
+        <legend className="font-medium">{actionLabel[action]}</legend>
+        {held && item.collectedCurrency && (
+          <ParkedAllocations
+            lines={rows}
+            update={setRows}
+            currency={item.collectedCurrency}
+          />
+        )}
+        {action === "abandon" && (
+          <p>Close this operation only after verifying it did not complete.</p>
+        )}
+        <Field>
+          <FieldLabel htmlFor={id}>Decision reason</FieldLabel>
+          <Textarea
+            id={id}
+            value={reason}
+            minLength={3}
+            maxLength={500}
+            required
+            onChange={(e) => setReason(e.target.value)}
+          />
+        </Field>
+        <Field orientation="horizontal">
+          <Checkbox
+            id={id + "-confirm"}
+            checked={confirmed}
+            onCheckedChange={setConfirmed}
+          />
+          <FieldLabel htmlFor={id + "-confirm"}>
+            Confirm this decision
+          </FieldLabel>
+        </Field>
+        <div className="flex flex-wrap gap-2">
+          <Button
+            type="submit"
+            size="sm"
+            disabled={
+              !confirmed ||
+              reason.trim().length < 3 ||
+              lines === null ||
+              send.isPending
+            }
+          >
+            Save decision
+          </Button>
+          <Button type="button" variant="outline" size="sm" onClick={cancel}>
+            Cancel
+          </Button>
+        </div>
+      </fieldset>
+      {send.isError && <p role="alert">{send.error.message}</p>}
+    </form>
+  );
+}
+function ParkedItem({
+  item,
+  saved,
+}: {
+  item: ParkedProviderWorkItem;
+  saved: (action: Action) => void;
+}) {
+  const [action, setAction] = useState<Action | null>(null);
+  const actions: Action[] = [];
+  if (item.kind === "operation" && item.evidenceStatus !== "succeeded")
+    actions.push("retry", "abandon");
+  if (
+    item.evidenceStatus === "succeeded" &&
+    item.evidenceEventId &&
+    item.requestKind !== "cancel_payment"
+  )
+    actions.push("adopt");
+  const requested = money(item.amount, item.currency),
+    actual = money(item.collectedAmount, item.collectedCurrency);
+  return (
+    <li className="grid gap-2 rounded-md border p-3">
+      <p className="font-medium">
+        {stateLabel[item.state] ?? "Payment review"} ·{" "}
+        {new Date(item.createdAt).toLocaleString()}
+      </p>
+      {item.requestKind && (
+        <p>
+          {item.requestKind === "create_payment"
+            ? "Create payment"
+            : "Cancel payment"}{" "}
+          · Attempt {item.generation}
+        </p>
+      )}
+      {requested && item.kind === "operation" && <p>Requested {requested}</p>}
+      {actual && <p>Verified collection {actual}</p>}
+      {item.account && <p className="break-all">Account {item.account}</p>}
+      {item.paymentObject && (
+        <p className="break-all">Payment {item.paymentObject}</p>
+      )}
+      {actions.length === 0 && <p>Waiting for verified payment evidence.</p>}
+      {action ? (
+        <DecisionForm
+          key={action}
+          item={item}
+          action={action}
+          cancel={() => setAction(null)}
+          saved={(choice) => {
+            setAction(null);
+            saved(choice);
+          }}
+        />
+      ) : (
+        <div className="flex flex-wrap gap-2">
+          {actions.map((choice) => (
+            <Button
+              key={choice}
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setAction(choice)}
+            >
+              {actionLabel[choice]}
+            </Button>
+          ))}
+        </div>
+      )}
+    </li>
+  );
+}
+
+export function ParkedWorkQueue() {
+  const scope = useDocumentScope(),
+    client = useQueryClient();
+  const key = [
+    "parked-provider-work",
+    scope?.tenantId,
+    scope?.userId,
+    scope?.assignmentId,
+  ];
+  const [notice, setNotice] = useState("");
+  const queue = useInfiniteQuery({
+    queryKey: key,
+    initialPageParam: null as ParkedProviderWorkPage["next"],
+    queryFn: ({ pageParam, signal }) => pageOf(pageParam, signal),
+    getNextPageParam: (page) => page.next ?? undefined,
+    retry: false,
+  });
+  const items = queue.data?.pages.flatMap((page) => page.items) ?? [];
+  const saved = (action: Action) => {
+    setNotice(
+      {
+        retry: "Operation queued for retry.",
+        abandon: "Operation abandoned.",
+        adopt: "Collection adopted.",
+      }[action],
+    );
+    void client.invalidateQueries({ queryKey: key });
+  };
+  return (
+    <div className="grid gap-3">
+      {queue.isPending && <p role="status">Loading parked payments…</p>}
+      {notice && <p role="status">{notice}</p>}
+      {queue.isError && (
+        <p role="alert">
+          Could not load parked payments.{" "}
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => void queue.refetch()}
+          >
+            Try again
+          </Button>
+        </p>
+      )}
+      {queue.isSuccess && items.length === 0 && <p>No parked payments.</p>}
+      {items.length > 0 && (
+        <ul className="grid gap-3">
+          {items.map((item) => (
+            <ParkedItem
+              key={[
+                scope?.tenantId,
+                scope?.assignmentId,
+                item.kind,
+                item.id,
+                item.generation,
+                item.evidenceEventId,
+              ].join("/")}
+              item={item}
+              saved={saved}
+            />
+          ))}
+        </ul>
+      )}
+      {queue.hasNextPage && (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          disabled={queue.isFetchingNextPage}
+          onClick={() => void queue.fetchNextPage()}
+        >
+          Load more parked payments
+        </Button>
+      )}
+    </div>
+  );
+}
