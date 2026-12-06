@@ -13,7 +13,7 @@ export { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2674/harness";
 
 type Row = Record<string, unknown>;
 type Filter = {
-  op: "eq" | "neq" | "ilike" | "is" | "in";
+  op: "eq" | "neq" | "lte" | "ilike" | "is" | "in";
   col: string;
   val: unknown;
 };
@@ -40,7 +40,14 @@ function whereOf(filters: Filter[], values: unknown[]) {
     if (f.op === "is") return `${ident(f.col)} IS NULL`;
     values.push(f.val);
     if (f.op === "in") return `${ident(f.col)} = ANY($${values.length})`;
-    const op = f.op === "eq" ? "=" : f.op === "neq" ? "<>" : "ILIKE";
+    const op =
+      f.op === "eq"
+        ? "="
+        : f.op === "neq"
+          ? "<>"
+          : f.op === "lte"
+            ? "<="
+            : "ILIKE";
     return `${ident(f.col)} ${op} $${values.length}`;
   });
   return where.length > 0 ? `WHERE ${where.join(" AND ")}` : "";
@@ -193,6 +200,10 @@ export function serviceClient(url: string) {
       },
       eq(col: string, val: unknown) {
         filters.push({ op: "eq", col, val });
+        return chain;
+      },
+      lte(col: string, val: unknown) {
+        filters.push({ op: "lte", col, val });
         return chain;
       },
       neq(col: string, val: unknown) {
