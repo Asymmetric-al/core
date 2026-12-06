@@ -712,6 +712,56 @@ describe.skipIf(!ADMIN_URL)(
         ),
       );
     });
+    it("the database binds a profile to its own login and only the issuer's profile can anchor an invitation", async () => {
+      const issuer = randomUUID(),
+        other = randomUUID();
+      for (const user of [issuer, other])
+        await db.query("INSERT INTO auth.users(id) VALUES($1)", [user]);
+      await db.query("SAVEPOINT unequal_profile");
+      await expect(
+        db.query("INSERT INTO public.profiles(id,user_id) VALUES($1,$2)", [
+          issuer,
+          other,
+        ]),
+      ).rejects.toMatchObject({
+        code: "23514",
+        constraint: "profiles_user_id_matches_id",
+      });
+      await db.query("ROLLBACK TO SAVEPOINT unequal_profile");
+      for (const user of [issuer, other]) {
+        await db.query(
+          "INSERT INTO public.profiles(id,user_id) VALUES($1,$1) ON CONFLICT(id) DO NOTHING",
+          [user],
+        );
+        for (const org of [a, b])
+          await db.query(
+            "INSERT INTO authz.memberships(user_id,tenant_id,role,staff_role,is_tenant_admin) VALUES($1,$2,'staff','finance',true)",
+            [user, org.tenant],
+          );
+      }
+      const {
+        rows: [i],
+      } = await db.query(
+        "INSERT INTO public.membership_invitations(tenant_id,email,role,purpose,delivery_mode,selector,verifier_digest,invited_by,reason,expires_at) VALUES($1,$2,'missionary','member_invite','email',replace(gen_random_uuid()::text,'-',''),decode(repeat('00',32),'hex'),$3,'test',now()+interval '1 day') RETURNING id",
+        [a.tenant, a.email, issuer],
+      );
+      const invite = (profile: string) =>
+        call("mail_delivery_open_anchored", [
+          i.id,
+          {
+            ...request(a),
+            purpose: "auth_invitation",
+            source_kind: "auth_request",
+            source_id: i.id,
+            staged_gift_id: null,
+            recipient_kind: "typed",
+            recipient_id: profile,
+          },
+        ]);
+      await expect(invite(other)).rejects.toMatchObject(denied);
+      expect(await ledger()).toEqual([]);
+      expect(await invite(issuer)).toMatchObject({ created: true });
+    });
     it("returns the legacy gift to its posting isolation after a receipt command", async () => {
       const result = await open(a);
       expect(result.created).toBe(true);
