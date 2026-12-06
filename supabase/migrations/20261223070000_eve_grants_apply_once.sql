@@ -21,7 +21,8 @@
 -- 2. public.apply_eve_model_budget_override(identity, ...) does the same for
 --    create_eve_model_budget_override. Its grant table holds no
 --    organization, so a repeat is the same organization's only when the
---    first grant's audit record names that organization and person. A
+--    first grant's audit record names that organization (or none, as a
+--    platform operator's grant has none) and that person. A
 --    refused repeat raises eve_model_budget_override_identity_reused. A
 --    first call that the governance state blocks writes the blocked audit
 --    record and answers null, as the old function does.
@@ -301,7 +302,7 @@ BEGIN
             SELECT 1 FROM public.eve_audit_events AS audit
             WHERE audit.action = 'model_policy.budget_override'
               AND audit.result = 'succeeded'
-              AND audit.tenant_id = p_tenant_id
+              AND audit.tenant_id IS NOT DISTINCT FROM p_tenant_id
               AND audit.actor_profile_id = p_actor_profile_id
               AND audit.target = p_scope_type || ':' || p_scope_id
               AND CASE
