@@ -1911,6 +1911,12 @@ For a release that carries it:
   still stops one: the emergency off in Mission Control's Eve settings, which
   delivery checks before each notice, and, for an email, ending the
   recipient's administrator membership, after which delivery cancels it.
+  The emergency off is one switch for the whole platform: delivery reads the
+  one row `global` (`packages/api/src/eve/governance/store.ts:66-74`), so it
+  stops every organization's notices, not only those of the organization
+  whose administrator turns it on. An organization's administrator may turn
+  it on; only a platform operator may clear it
+  (`packages/api/src/eve/launch-readiness/route.ts:137-154`).
 - Its committed-check, its observed locks and its Down are in the file's
   header.
 
