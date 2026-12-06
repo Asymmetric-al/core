@@ -10,9 +10,8 @@ import type { ContributionAdjustmentEffectiveValues } from "../contribution-shar
  *
  * When a correction changes values already represented on a sent receipt,
  * staff choose at correction time: email (only when the donor has an address
- * and has not opted out), PDF, or defer with a reason where policy permits.
- * A receipt is never auto-sent just because a correction was saved, donor
- * email opt-out is an absolute block, and the policy is enforced server-side.
+ * and permits contact), PDF, or defer with a reason where policy permits.
+ * A receipt is never auto-sent just because a correction was saved, a donor’s no-contact request blocks delivery, and the policy is enforced server-side.
  */
 
 export type ReceiptDeliveryChoice = "email" | "pdf" | "defer";
@@ -91,6 +90,7 @@ export function computeReceiptAffectedFields(
 export interface ReceiptDeliveryDonorContext {
   email: string | null;
   doNotEmail: boolean;
+  doNotContact?: boolean;
 }
 
 export interface ReceiptDeliveryOption {
@@ -113,9 +113,9 @@ export function evaluateReceiptDeliveryOptions(input: {
   let emailBlockedReason: string | null = null;
   if (!donor.email?.trim()) {
     emailBlockedReason = "The donor has no email address on file.";
-  } else if (donor.doNotEmail) {
+  } else if (donor.doNotContact) {
     emailBlockedReason =
-      "The donor opted out of email; email receipts are blocked.";
+      "The donor asked for no contact. Email receipts are blocked.";
   } else if (!actorCapabilities.includes(policy.emailCapability)) {
     emailBlockedReason = `Sending updated receipt emails requires ${policy.emailCapability}.`;
   }
