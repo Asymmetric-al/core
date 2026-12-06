@@ -19,10 +19,10 @@ export interface HeldWrite extends UnconfirmedWrite {
 
 interface Hold extends UnconfirmedWrite {
   ticket: number;
+  failed: boolean;
 }
 
 interface ReadState {
-  failed: boolean;
   holds: Readonly<Record<string, Hold>>;
 }
 
@@ -39,7 +39,7 @@ export interface ReadSource<T = unknown> {
 
 export type AccountsFor = (data: unknown) => boolean;
 
-const NOTHING_HELD: ReadState = { failed: false, holds: {} };
+const NOTHING_HELD: ReadState = { holds: {} };
 let states = new Map<string, ReadState>();
 let accounts = new Map<string, AccountsFor>();
 const listeners = new Set<() => void>();
@@ -89,13 +89,13 @@ function holdUntilRead(
   if (accountsFor) accounts.set(accountsKey(key, thing), accountsFor);
   else accounts.delete(accountsKey(key, thing));
   change(key, {
-    failed: false,
     holds: {
       ...state.holds,
       [thing]: {
         incomplete: isIncompleteWrite(error),
         message: error.message,
         ticket: ++lastTicket,
+        failed: false,
       },
     },
   });
@@ -105,12 +105,10 @@ function releaseByChoice(key: string, thing: string) {
   const state = stateOf(key);
   if (!Object.hasOwn(state.holds, thing)) return;
   accounts.delete(accountsKey(key, thing));
-  const holds = Object.fromEntries(
-    Object.entries(state.holds).filter(([held]) => held !== thing),
-  );
   change(key, {
-    failed: state.failed && Object.keys(holds).length > 0,
-    holds,
+    holds: Object.fromEntries(
+      Object.entries(state.holds).filter(([held]) => held !== thing),
+    ),
   });
 }
 
@@ -119,21 +117,24 @@ function finishRead(key: string, ticket: number, read: ReadResult) {
   const answered = Object.keys(state.holds).filter(
     (thing) => state.holds[thing]!.ticket < ticket,
   );
-  if (answered.length === 0) return [];
-  if (!read.isSuccess) {
-    if (!state.failed) change(key, { ...state, failed: true });
-    return [];
-  }
-  const released = answered.filter(
-    (thing) => accounts.get(accountsKey(key, thing))?.(read.data) ?? true,
+  const released = read.isSuccess
+    ? answered.filter(
+        (thing) => accounts.get(accountsKey(key, thing))?.(read.data) ?? true,
+      )
+    : [];
+  const unconfirmed = answered.filter(
+    (thing) => !released.includes(thing) && !state.holds[thing]!.failed,
   );
+  if (released.length === 0 && unconfirmed.length === 0) return [];
   for (const thing of released) accounts.delete(accountsKey(key, thing));
   change(key, {
-    failed: released.length < answered.length,
     holds: Object.fromEntries(
-      Object.entries(state.holds).filter(
-        ([thing]) => !released.includes(thing),
-      ),
+      Object.entries(state.holds)
+        .filter(([thing]) => !released.includes(thing))
+        .map(([thing, hold]) => [
+          thing,
+          unconfirmed.includes(thing) ? { ...hold, failed: true } : hold,
+        ]),
     ),
   });
   return released;
@@ -173,15 +174,28 @@ export function useRereadAfterUnknown<T = unknown>(
   });
   useEffect(() => readHeldOnMount(), [key]);
 
-  const afterWriteError = (
+  const afterWriteErrorOn = (
+    writtenKey: QueryKey,
     error: Error,
     thing: string = WHOLE,
     accountsFor?: (data: T | undefined) => boolean,
   ) => {
     if (!isUnconfirmedWrite(error)) return;
-    holdUntilRead(key, thing, error, accountsFor as AccountsFor | undefined);
-    readAgain();
+    const written = JSON.stringify(writtenKey);
+    holdUntilRead(
+      written,
+      thing,
+      error,
+      accountsFor as AccountsFor | undefined,
+    );
+    if (written === key) readAgain();
   };
+
+  const afterWriteError = (
+    error: Error,
+    thing: string = WHOLE,
+    accountsFor?: (data: T | undefined) => boolean,
+  ) => afterWriteErrorOn(queryKey, error, thing, accountsFor);
 
   const holds = Object.entries(state.holds);
   const unavailable = holds.length > 0;
@@ -208,11 +222,12 @@ export function useRereadAfterUnknown<T = unknown>(
     unavailable,
     held: (thing: string) => Object.hasOwn(state.holds, thing),
     write,
-    readFailed: state.failed && unavailable,
+    readFailed: holds.some(([, hold]) => hold.failed),
     readAgain,
     readStarted,
     readApplied,
     afterWriteError,
+    afterWriteErrorOn,
     settledError,
     releaseByChoice: (thing: string = WHOLE) => releaseByChoice(key, thing),
   };

@@ -151,6 +151,7 @@ type Reread = Pick<
 function useLatchedSubmit(
   reread?: Reread,
   thing: string | (() => string) = WHOLE,
+  shownBy?: (thing: string) => (data: unknown) => boolean,
 ) {
   const inFlightRef = useRef(false);
   const [pending, setPending] = useState(false);
@@ -164,10 +165,8 @@ function useLatchedSubmit(
       await action();
     } catch (caught) {
       if (reread && isUnconfirmedWrite(caught)) {
-        reread.afterWriteError(
-          caught,
-          typeof thing === "string" ? thing : thing(),
-        );
+        const written = typeof thing === "string" ? thing : thing();
+        reread.afterWriteError(caught, written, shownBy?.(written));
       } else {
         setError(messageOf(caught));
       }
@@ -1279,6 +1278,11 @@ export function InviteDialog({ worker }: { worker: Worker }) {
         setWaiting(waitingInvitation(things, invitations)),
     ),
     () => inviteThing(email),
+    (thing) => (invitations) =>
+      waitingInvitation(
+        [thing],
+        invitations as MembershipInvitationSummary[] | undefined,
+      ) !== null,
   );
   const fields = useFieldErrors();
   const invite = useInviteWorker(worker.assignmentId);

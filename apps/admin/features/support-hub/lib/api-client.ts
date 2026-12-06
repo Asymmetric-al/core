@@ -8,8 +8,6 @@ import {
   isUnknownOutcome,
   readRefusalError,
   RefusedWrite,
-  UNKNOWN_CHANGE,
-  UnknownOutcomeError,
   unreadAnswer,
   writeRoute,
   writeRouteNoContent,
@@ -99,26 +97,16 @@ function sendWrite(path: string, method: WriteMethod, body?: unknown) {
     });
 }
 
-async function refusedOnlyByRoute<T>(write: Promise<T>): Promise<T> {
-  try {
-    return await write;
-  } catch (error) {
-    if (error instanceof RefusedWrite && !readRefusalError(error.payload)) {
-      throw new UnknownOutcomeError(UNKNOWN_CHANGE);
-    }
-    throw error;
-  }
-}
-
 export function supportApiWrite<Schema extends z.ZodType>(
   path: string,
   method: WriteMethod,
   body: unknown,
   schema: Schema,
 ): Promise<z.output<Schema>> {
-  return refusedOnlyByRoute(
-    writeRoute(sendWrite(path, method, body), schema, { refused: REFUSED }),
-  );
+  return writeRoute(sendWrite(path, method, body), schema, {
+    refused: REFUSED,
+    onlyRouteRefuses: true,
+  });
 }
 
 export function supportApiWriteNoContent(
@@ -126,7 +114,8 @@ export function supportApiWriteNoContent(
   method: WriteMethod,
   body?: unknown,
 ): Promise<void> {
-  return refusedOnlyByRoute(
-    writeRouteNoContent(sendWrite(path, method, body), { refused: REFUSED }),
-  );
+  return writeRouteNoContent(sendWrite(path, method, body), {
+    refused: REFUSED,
+    onlyRouteRefuses: true,
+  });
 }

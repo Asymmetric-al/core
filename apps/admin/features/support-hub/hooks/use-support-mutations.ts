@@ -395,8 +395,8 @@ async function writeMessage(
     conversationPath(conversationId, action),
     "POST",
     body,
-    supportMessageWriteAnswer.refine(({ message }) =>
-      sameRow(conversationId, message.conversationId),
+    supportMessageWriteAnswer.refine(
+      ({ message }) => message.conversationId === conversationId,
     ),
   );
   return answer.message;

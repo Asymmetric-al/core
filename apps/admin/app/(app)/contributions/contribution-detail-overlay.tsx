@@ -232,7 +232,7 @@ function useContributionDetailOverlayActions({
   detailStagedGiftUpdatedAt: string | null | undefined;
   donationId: string | null;
   onActionSuccess?: () => void;
-  afterWriteError: (error: Error, thing: string) => void;
+  afterWriteError: (error: Error, thing: string, giftId: string) => void;
 }) {
   const queryClient = useQueryClient();
 
@@ -255,6 +255,7 @@ function useContributionDetailOverlayActions({
 
   const reportWriteError = (
     error: Error,
+    sent: { contributionId: string },
     actionType: OverlayActionType,
     fallback: string,
   ) => {
@@ -262,7 +263,7 @@ function useContributionDetailOverlayActions({
       toast.error(unknownOutcomeTitle(actionType), {
         description: error.message,
       });
-      afterWriteError(error, actionType);
+      afterWriteError(error, actionType, sent.contributionId);
       void invalidateContributionOperationQueries(queryClient);
       return;
     }
@@ -281,8 +282,13 @@ function useContributionDetailOverlayActions({
         expectedStagedGiftUpdatedAt: detailStagedGiftUpdatedAt ?? null,
         sourceSurface,
       }),
-    onError(error) {
-      reportWriteError(error, "approve_staged_gift", "Could not approve gift.");
+    onError(error, sent) {
+      reportWriteError(
+        error,
+        sent,
+        "approve_staged_gift",
+        "Could not approve gift.",
+      );
     },
     async onSuccess() {
       toast.success("Gift approved and posted.");
@@ -304,8 +310,8 @@ function useContributionDetailOverlayActions({
         payload: crmRetryPayloadFromScope(input.scope),
         sourceSurface,
       }),
-    onError(error) {
-      reportWriteError(error, "retry_staged_gift", "Could not retry.");
+    onError(error, sent) {
+      reportWriteError(error, sent, "retry_staged_gift", "Could not retry.");
     },
     async onSuccess() {
       toast.success("Gift retry queued.");
@@ -321,8 +327,13 @@ function useContributionDetailOverlayActions({
         expectedRevision: detailRevision ?? null,
         sourceSurface,
       }),
-    onError(error) {
-      reportWriteError(error, "resend_receipt", "Could not send receipt.");
+    onError(error, sent) {
+      reportWriteError(
+        error,
+        sent,
+        "resend_receipt",
+        "Could not send receipt.",
+      );
     },
     async onSuccess() {
       toast.success("Receipt send recorded.");
@@ -369,7 +380,13 @@ export function ContributionDetailOverlay({
       detailStagedGiftUpdatedAt: detailQuery.data?.stagedGift?.updatedAt,
       donationId,
       onActionSuccess,
-      afterWriteError: detailReread.afterWriteError,
+      afterWriteError: (error, thing, giftId) =>
+        detailReread.afterWriteErrorOn(
+          contributionDetailQueryKey(giftId),
+          error,
+          thing,
+          (read) => read?.id === giftId,
+        ),
     });
 
   // Refund entry point (issue #265): the sheet's "Refund gift" action opens

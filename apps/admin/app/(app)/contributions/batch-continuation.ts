@@ -6,7 +6,7 @@ import type {
 } from "@asym/api/admin/contribution-batches";
 
 import {
-  readRefusalError,
+  routeRefusal,
   UnknownOutcomeError,
 } from "@/features/mission-control/route-answer";
 
@@ -116,12 +116,6 @@ function parseContributionBatchResponse(
   return value as unknown as ContributionBatchApiResponse;
 }
 
-function outcomeUnknown(status: number | undefined, body: unknown): boolean {
-  return (
-    body === null || status === 408 || (status !== undefined && status >= 500)
-  );
-}
-
 export async function readContributionBatchResponse(
   response: BatchResponseLike,
   unknownMessage: string,
@@ -129,10 +123,8 @@ export async function readContributionBatchResponse(
   const body = await response.json().catch(() => null);
 
   if (!response.ok) {
-    const refusal = readRefusalError(body);
-    if (outcomeUnknown(response.status, body) || refusal === null) {
-      throw new UnknownOutcomeError(unknownMessage);
-    }
+    const refusal = routeRefusal(response.status, body);
+    if (refusal === null) throw new UnknownOutcomeError(unknownMessage);
     throw new Error(refusal);
   }
 

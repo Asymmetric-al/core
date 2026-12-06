@@ -6,7 +6,10 @@ import { toast } from "sonner";
 import { serializeReplyPayload } from "./serialize-payload";
 import { useSupportAgents } from "../../../hooks/use-support-agents";
 import { useSupportConversation } from "../../../hooks/use-support-conversation";
-import { useSupportFailureRecovery } from "../../../hooks/use-support-failure-recovery";
+import {
+  useSupportFailureRecovery,
+  type SupportFailureKind,
+} from "../../../hooks/use-support-failure-recovery";
 import {
   useAddSupportPrivateNote,
   useSendSupportReply,
@@ -18,6 +21,8 @@ import { isRichTextPayloadDirty } from "../../../lib/rich-text-dirty";
 
 import type { SupportAttachmentDraft } from "../../../models/editor-payload";
 import type { SupportAssignee } from "../../../types";
+
+import { isUnknownOutcome } from "@/features/mission-control/route-answer";
 
 export type ComposerMode = "reply" | "note";
 
@@ -189,6 +194,28 @@ export function useConversationComposer({
     }
   };
 
+  const attempt = async (
+    kind: SupportFailureKind,
+    perform: () => Promise<void>,
+    fallback: string,
+    retrying = false,
+  ): Promise<void> => {
+    try {
+      await runMutation(perform);
+    } catch (error) {
+      const message = extractErrorMessage(error, fallback);
+      if (!retrying) toast.error(message);
+      failure.report({
+        kind,
+        message,
+        unknown: isUnknownOutcome(error),
+        conversationId,
+        retry: () => attempt(kind, perform, fallback, true),
+      });
+      if (retrying) throw error;
+    }
+  };
+
   const send = async () => {
     if (mutationInFlight.current || isPending) return;
     if (!authorAgentId) {
@@ -221,18 +248,7 @@ export function useConversationComposer({
         failure.clear();
         reset();
       };
-      try {
-        await runMutation(performAddNote);
-      } catch (error) {
-        const message = extractErrorMessage(error, "Could not save the note.");
-        toast.error(message);
-        failure.report({
-          kind: "add-note",
-          message,
-          conversationId,
-          retry: () => runMutation(performAddNote),
-        });
-      }
+      await attempt("add-note", performAddNote, "Could not save the note.");
       return;
     }
 
@@ -258,18 +274,7 @@ export function useConversationComposer({
       failure.clear();
       reset();
     };
-    try {
-      await runMutation(performSend);
-    } catch (error) {
-      const message = extractErrorMessage(error, "Could not send the reply.");
-      toast.error(message);
-      failure.report({
-        kind: "send-reply",
-        message,
-        conversationId,
-        retry: () => runMutation(performSend),
-      });
-    }
+    await attempt("send-reply", performSend, "Could not send the reply.");
   };
 
   const saveDraft = async () => {
@@ -304,18 +309,7 @@ export function useConversationComposer({
       failure.clear();
       reset();
     };
-    try {
-      await runMutation(performDraft);
-    } catch (error) {
-      const message = extractErrorMessage(error, "Could not save the draft.");
-      toast.error(message);
-      failure.report({
-        kind: "save-draft",
-        message,
-        conversationId,
-        retry: () => runMutation(performDraft),
-      });
-    }
+    await attempt("save-draft", performDraft, "Could not save the draft.");
   };
 
   return {
