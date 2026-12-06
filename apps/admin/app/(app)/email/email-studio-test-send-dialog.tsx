@@ -27,6 +27,7 @@ import { Send } from "lucide-react";
 export interface EmailStudioTestSendDialogProps {
   error?: string | null;
   outcomeUnknown?: boolean;
+  onSendAnother?: () => void;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   toEmail: string;
@@ -38,6 +39,7 @@ export interface EmailStudioTestSendDialogProps {
 export function EmailStudioTestSendDialog({
   error,
   outcomeUnknown = false,
+  onSendAnother,
   open,
   onOpenChange,
   toEmail,
@@ -64,7 +66,19 @@ export function EmailStudioTestSendDialog({
           {error && outcomeUnknown ? (
             <Alert variant="warning">
               <AlertTitle>The test email may have been sent</AlertTitle>
-              <AlertDescription>{error}</AlertDescription>
+              <AlertDescription>
+                <p>{error}</p>
+                {onSendAnother ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={onSendAnother}
+                  >
+                    Send another anyway
+                  </Button>
+                ) : null}
+              </AlertDescription>
             </Alert>
           ) : error ? (
             <Alert variant="destructive">

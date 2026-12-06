@@ -269,8 +269,7 @@ export default function EmailStudio() {
           if (saveInFlightRef.current || testSendInFlightRef.current) {
             return;
           }
-          setTestSendError(null);
-          setTestSendHeld(false);
+          if (!testSendHeld) setTestSendError(null);
           setShowTestSendDialog(true);
         }}
         onInsertMergeTag={(key) => editorRef.current?.insertMergeTag?.(key)}
@@ -370,6 +369,10 @@ export default function EmailStudio() {
         open={showTestSendDialog}
         error={testSendError}
         outcomeUnknown={testSendHeld}
+        onSendAnother={() => {
+          setTestSendHeld(false);
+          setTestSendError(null);
+        }}
         onOpenChange={(open) => {
           if (!open && isSendingTest) {
             return;
