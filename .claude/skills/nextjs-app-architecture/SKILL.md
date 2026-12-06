@@ -20,7 +20,7 @@ This skill is for page composition, Suspense placement, leaf client boundaries, 
 **Repo mapping:**
 
 - Privileged reads, writes, payments, webhooks, and vendor calls stay in `packages/api`.
-- Browser-visible table data uses `@asym/database/hooks` only in `'use client'` leaves when a collection exists. Async Server Components call published server-read subpaths instead.
+- Page code reaches data only through its own app's API: `@asym/database/hooks` and route-backed collections in `'use client'` leaves. There is no browser database client; the one exception is Storage on the project's own host, by path: a public object, or an upload to a signed address the app's own route issued. Async Server Components call published server-read subpaths instead.
 - Shared UI stays in `@asym/ui` / exact `base-maia`. Existing `apps/*/features/` directories are UI composition, not a new query layer.
 - All apps already run `cacheComponents: true` and `partialPrefetching: true`. Do not "enable Cache Components." Follow Instant Navigation (Stream / Cache / explicit Block) in `docs/ai/rules/frontend.md`.
 - Get API mechanics from the installed Next.js docs, not `preview.nextjs.org` or remembered APIs.
@@ -82,7 +82,7 @@ Run these in order for build-from-scratch, feature work, or audits. Each step na
 2. **Place the work.** Decide the feature folder before writing anything.
    → `references/feature-folders.md` (decision tree + merge rules).
    ✓ A real domain, a cross-domain product experience, or folded into the right parent.
-3. **Write the query and, when a client cache shares its data, the cache contract.** Put server reads in `<domain>-queries.ts` with `import 'server-only'`; keep shared tag/key identities in a pure `<domain>-cache.ts`. **(CORE: skip file creation. Async Server Components call an existing published API read subpath; only `'use client'` leaves call `@asym/database/hooks` for an approved browser table. Keep server tags API-owned and browser query keys in the client owner.)**
+3. **Write the query and, when a client cache shares its data, the cache contract.** Put server reads in `<domain>-queries.ts` with `import 'server-only'`; keep shared tag/key identities in a pure `<domain>-cache.ts`. **(CORE: skip file creation. Async Server Components call an existing published API read subpath; only `'use client'` leaves call `@asym/database/hooks`, which read the app's own API. Keep server tags API-owned and browser query keys in the client owner.)**
    → `references/queries-actions.md`; for SWR/TanStack Query → `references/single-page-applications.md`; with `cacheComponents: true`, also → `references/cache-components.md`.
    ✓ Cache identities are defined once; server reads are server-only, cached/tagged/lifetimed under Cache Components, and return domain types rather than ORM rows.
 4. **Write the action** (if there's a mutation). `features/<domain>/<domain>-actions.ts`, `'use server'` at the top. **(CORE: skip file creation. Client mutations use an approved hook/API route or authenticated `'use server'` adapter in an established app boundary; that boundary delegates to the owning `packages/api` command. Do not import ordinary server commands into a client leaf.)**

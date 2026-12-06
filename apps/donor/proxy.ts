@@ -12,6 +12,7 @@ import {
   anonymousPassThrough,
   createAuthMiddleware,
 } from "@asym/auth/middleware";
+import { isPolicyReportAddress } from "@asym/auth/mutation-admission";
 import {
   isAnonymousDonorPath,
   isOrganizationNameRequest,
@@ -29,7 +30,10 @@ import {
 import { isServeUnderPathsEnabled } from "@asym/database/document-reload";
 import { NextResponse } from "next/server";
 
-import { publicRequestHost } from "./lib/public-release-request";
+import {
+  publicRequestHost,
+  resolvePublicSitePath,
+} from "./lib/public-release-request";
 import {
   admitOnOrganizationName,
   isPublicReleaseAdmissionOn,
@@ -111,13 +115,14 @@ async function organizationName(request: NextRequest) {
   if (request.nextUrl.pathname === DOMAIN_PROBE_PATH) {
     return answerProbe(request);
   }
-  const resolved = resolveDonorPath(request.nextUrl.pathname);
+  const resolved = resolvePublicSitePath(request.nextUrl.pathname);
   if (resolved === null) return organizationNameRefusal();
   if (isReservedPathInAnotherCase(resolved.pathname)) return frontNotFound();
   const onPaths = isServeUnderPathsEnabled();
   const cleaned = withoutFrontHeaders(request, { stripForwardedHost: onPaths });
   if (
-    !isAnonymousDonorPath(resolved.pathname, GIVING_OPEN) ||
+    (!isPolicyReportAddress(request) &&
+      !isAnonymousDonorPath(resolved.pathname, GIVING_OPEN)) ||
     (resolved.transport !== "none" &&
       (resolved.pathname === "/api" || resolved.pathname.startsWith("/api/")))
   ) {

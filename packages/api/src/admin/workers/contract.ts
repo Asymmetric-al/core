@@ -7,7 +7,12 @@ import {
   NOT_PERMITTED_TEXT,
   OUTCOME_UNKNOWN_TEXT,
   SECURITY_LEVELS,
+  type workerRowSchema,
+  workerRowsSchema,
   type Worker,
+  type WorkerErrorCode,
+  type WorkerOutcomeUnknown,
+  type WorkerRefusal,
 } from "./envelopes";
 import { normalizesToNothing } from "./safety-text";
 import { databaseStaffRefusal } from "../../identity/staff-refusal";
@@ -25,6 +30,8 @@ export {
   NOT_PERMITTED_TEXT,
   OUTCOME_UNKNOWN_TEXT,
   SECURITY_LEVELS,
+  workerRowSchema,
+  workerRowsSchema,
   type SecurityLevel,
   type Worker,
 } from "./envelopes";
@@ -33,21 +40,6 @@ export const WORKERS_CAPABILITY = "safety.restrict_publication";
 
 export const REASON_MAX = 500;
 export const ALIAS_MAX = 200;
-
-export const workerRowSchema = z.strictObject({
-  assignment_id: z.guid(),
-  party_id: z.guid(),
-  display_name: z.string(),
-  public_alias: z.string().nullable(),
-  security_level: z.enum(SECURITY_LEVELS),
-  security_level_source: z.enum(LEVEL_SOURCES),
-  do_not_publish: z.boolean(),
-  has_legal_identity: z.boolean().nullable(),
-  has_login: z.boolean(),
-  created_at: z.string(),
-});
-
-export const workerRowsSchema = z.array(workerRowSchema);
 
 export const commandResultSchema = z.strictObject({
   tenant_id: z.guid(),
@@ -180,9 +172,9 @@ export const WORKER_ERRORS = {
   },
   HAS_LOGIN: { status: 409, text: "This worker already has a login." },
   EMAIL_REQUIRED: { status: 400, text: "Give a valid e-mail address." },
-} as const;
+} as const satisfies Record<WorkerErrorCode, { status: number; text: string }>;
 
-export type WorkerErrorCode = keyof typeof WORKER_ERRORS;
+export type { WorkerErrorCode };
 
 export const INVITE_CAPABILITIES = [
   "people.manage_members",
@@ -218,7 +210,7 @@ export function workerError(
   status: number = WORKER_ERRORS[code].status,
 ): NextResponse {
   return NextResponse.json(
-    { error: WORKER_ERRORS[code].text, code },
+    { error: WORKER_ERRORS[code].text, code } satisfies WorkerRefusal,
     { status, headers: { "Cache-Control": NO_STORE } },
   );
 }
@@ -227,7 +219,10 @@ export function inviteNotPermitted(
   missing: readonly InviteCapability[],
 ): NextResponse {
   return NextResponse.json(
-    { error: inviteNotPermittedText(missing), code: "NOT_PERMITTED" },
+    {
+      error: inviteNotPermittedText(missing),
+      code: "NOT_PERMITTED",
+    } satisfies WorkerRefusal,
     { status: 403, headers: { "Cache-Control": NO_STORE } },
   );
 }
@@ -265,10 +260,10 @@ export async function workersFailure(
   requestId: string,
 ): Promise<NextResponse> {
   await reportWorkersFailure(operation, code, requestId);
-  return NextResponse.json(
-    { error: FAILURE_TEXT },
-    { status: 500, headers: { "Cache-Control": NO_STORE } },
-  );
+  return NextResponse.json({ error: FAILURE_TEXT } satisfies WorkerRefusal, {
+    status: 500,
+    headers: { "Cache-Control": NO_STORE },
+  });
 }
 
 export async function workersOutcomeUnknown(
@@ -278,7 +273,10 @@ export async function workersOutcomeUnknown(
 ): Promise<NextResponse> {
   await reportWorkersFailure(operation, code, requestId);
   return NextResponse.json(
-    { error: OUTCOME_UNKNOWN_TEXT, code: "OUTCOME_UNKNOWN" },
+    {
+      error: OUTCOME_UNKNOWN_TEXT,
+      code: "OUTCOME_UNKNOWN",
+    } satisfies WorkerOutcomeUnknown,
     { status: 500, headers: { "Cache-Control": NO_STORE } },
   );
 }
@@ -413,7 +411,7 @@ export function withWorkersWrite<Args extends unknown[]>(
             ...(typeof body?.requestId === "string"
               ? { requestId: body.requestId }
               : {}),
-          },
+          } satisfies WorkerRefusal,
           { status: 403, headers: { "Cache-Control": NO_STORE } },
         );
     }

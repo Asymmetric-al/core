@@ -77,7 +77,11 @@ export interface EveNotificationRecord {
   providerResponseClass?: string;
   lastErrorCode?: string;
   leaseToken?: string;
-  deliveryWindow?: { secondsLeft: number; measuredFromMs: number };
+  deliveryWindow?: {
+    secondsLeft: number;
+    measuredFromMs: number;
+    answeredAtMs: number;
+  };
 }
 
 export interface EveNotificationAdminView {

@@ -21,17 +21,49 @@ const bannedAppSourcePatterns = [
   "NEXT_PUBLIC_TWENTY_",
 ];
 const bannedRawSupabaseAppImports = ["@supabase/supabase-js"];
-const bannedBrowserSupabaseAppImports = [
-  "@asym/database/supabase/client",
-  '@asym/database/supabase"',
-  "@asym/database/supabase'",
-];
-// Each allowlist scopes an approved exception to the specific banned pattern
-// it was approved for, so an allowlisted file cannot silently pick up the
-// other class of banned import later.
 const appRawSupabaseImportAllowlist = new Set([]);
-const appBrowserSupabaseImportAllowlist = new Set([]);
-const SOURCE_EXTENSIONS = new Set([".ts", ".tsx", ".js", ".jsx", ".mjs"]);
+const PRODUCT_SCAN_ROOTS = ["apps", "packages"];
+export const BROWSER_CLIENT_LOADS = Object.freeze({
+  followed: Object.freeze([
+    "createBrowserClient named on any line",
+    "the former client module, @asym/database/supabase or /client, named on any line in any quotes",
+    "a value import of @supabase/* in a client module, over one line or several, comments before from included",
+    "a side-effect import of @supabase/* in a client module",
+    "a value re-export of @supabase/* from a client module",
+    "a dynamic import() of @supabase/* in a client module",
+    "a require() of @supabase/* in a client module",
+  ]),
+  notFollowed: Object.freeze([
+    'a module without "use client" that a client module loads: no gate follows it. The import guard of pull request 3020 (tests/unit/packages/api/answer-modules-reach-no-node-module.test.ts) follows every runtime load only from modules named answer or answers, and refuses only Node built-ins and server-only, so once merged it does not cover a load of @supabase/* through such a module',
+    'a comment just before the quoted name, as in from /* note */ "@supabase/ssr" or import(/* note */ "@supabase/ssr")',
+    "a specifier built at run time from a variable, as in import(name)",
+    "a file outside apps/** and packages/**",
+    "a file under a skipped build or dependency directory: node_modules, .next, dist, coverage, .turbo and the deployment bundles of eve-runtime and admin",
+  ]),
+});
+const CLIENT_DIRECTIVE =
+  /^(?:\s|\/\/[^\n]*\n|\/\*[\s\S]*?\*\/)*["']use client["']/;
+const BROWSER_CLIENT_LINE =
+  /\bcreateBrowserClient\b|@asym\/database\/supabase(?:\/client|["'`])/;
+const UP_TO_FROM = String.raw`(?:[^;/]|\/(?![/*])|\/\/[^\n]*\n|\/\*[\s\S]*?\*\/)*?\bfrom`;
+const SUPABASE_SPECIFIER = String.raw`\s*["'\x60]@supabase\/`;
+const CLIENT_MODULE_SUPABASE_LOADS = [
+  String.raw`^[ \t]*import(?!\s+type\b)\s+${UP_TO_FROM}${SUPABASE_SPECIFIER}`,
+  String.raw`^[ \t]*import${SUPABASE_SPECIFIER}`,
+  String.raw`^[ \t]*export(?!\s+type\b)\s+${UP_TO_FROM}${SUPABASE_SPECIFIER}`,
+  String.raw`\bimport\s*\(${SUPABASE_SPECIFIER}`,
+  String.raw`\brequire\s*\(${SUPABASE_SPECIFIER}`,
+].map((pattern) => new RegExp(pattern, "gm"));
+const SOURCE_EXTENSIONS = new Set([
+  ".ts",
+  ".tsx",
+  ".mts",
+  ".cts",
+  ".js",
+  ".jsx",
+  ".mjs",
+  ".cjs",
+]);
 const SKIP_DIRECTORY_NAMES = new Set([
   "node_modules",
   ".next",
@@ -204,6 +236,15 @@ function collectAppSourceFiles() {
   );
 }
 
+function collectProductSourceFiles() {
+  return PRODUCT_SCAN_ROOTS.flatMap((dir) => {
+    const directoryPath = path.join(repoRoot, dir);
+    return statExists(directoryPath)
+      ? collectTypeScriptFiles(directoryPath)
+      : [];
+  });
+}
+
 function statExists(targetPath) {
   try {
     return statSync(targetPath).isDirectory() || statSync(targetPath).isFile();
@@ -232,30 +273,39 @@ function collectViolations(filePath, bannedPatterns) {
 }
 
 export function collectAppSupabaseViolationsFromSource(relativePath, source) {
+  if (appRawSupabaseImportAllowlist.has(relativePath)) {
+    return [];
+  }
+
+  return source
+    .split(/\r?\n/)
+    .flatMap((line, index) =>
+      bannedRawSupabaseAppImports.some((importPath) =>
+        line.includes(importPath),
+      )
+        ? [`${relativePath}:${index + 1}:${line.trim()}`]
+        : [],
+    );
+}
+
+export function collectBrowserClientViolationsFromSource(relativePath, source) {
   const lines = source.split(/\r?\n/);
-  const violations = [];
-
-  for (const [index, line] of lines.entries()) {
-    const matchedRawImport = bannedRawSupabaseAppImports.find((importPath) =>
-      line.includes(importPath),
-    );
-    if (matchedRawImport && !appRawSupabaseImportAllowlist.has(relativePath)) {
-      violations.push(`${relativePath}:${index + 1}:${line.trim()}`);
-      continue;
-    }
-
-    const matchedBrowserImport = bannedBrowserSupabaseAppImports.find(
-      (importPath) => line.includes(importPath),
-    );
-    if (
-      matchedBrowserImport &&
-      !appBrowserSupabaseImportAllowlist.has(relativePath)
-    ) {
-      violations.push(`${relativePath}:${index + 1}:${line.trim()}`);
+  const flagged = new Set(
+    lines.flatMap((line, index) =>
+      BROWSER_CLIENT_LINE.test(line) ? [index] : [],
+    ),
+  );
+  if (CLIENT_DIRECTIVE.test(source)) {
+    for (const pattern of CLIENT_MODULE_SUPABASE_LOADS) {
+      for (const match of source.matchAll(pattern)) {
+        flagged.add(source.slice(0, match.index).split("\n").length - 1);
+      }
     }
   }
 
-  return violations;
+  return [...flagged]
+    .sort((left, right) => left - right)
+    .map((index) => `${relativePath}:${index + 1}:${lines[index].trim()}`);
 }
 
 function collectAppSupabaseViolations(filePath) {
@@ -269,10 +319,11 @@ function collectAppSupabaseViolations(filePath) {
 function runDataBoundaryCheck() {
   const apiRouteFiles = collectApiRouteFiles();
   const appSourceFiles = collectAppSourceFiles();
+  const productSourceFiles = collectProductSourceFiles();
 
-  if (apiRouteFiles.length === 0 && appSourceFiles.length === 0) {
+  if (productSourceFiles.length === 0) {
     console.log(
-      "No app source files found under apps/**/*.{ts,tsx,js,jsx,mjs}; data boundary check skipped.",
+      "No source files found under {apps,packages}/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}; data boundary check skipped.",
     );
     process.exit(0);
   }
@@ -292,6 +343,12 @@ function runDataBoundaryCheck() {
   const appSupabaseViolations = appSourceFiles.flatMap((filePath) =>
     collectAppSupabaseViolations(filePath),
   );
+  const browserClientViolations = productSourceFiles.flatMap((filePath) =>
+    collectBrowserClientViolationsFromSource(
+      toRepoRelative(filePath),
+      readFileSync(filePath, "utf8"),
+    ),
+  );
 
   if (apiRouteViolations.length > 0) {
     console.error(
@@ -310,7 +367,7 @@ function runDataBoundaryCheck() {
 
   if (appTwentyViolations.length > 0) {
     console.error(
-      "Twenty CRM boundary violations detected in apps/**/*.{ts,tsx,js,jsx,mjs}:",
+      "Twenty CRM boundary violations detected in apps/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}:",
     );
     console.error(appTwentyViolations.join("\n"));
     console.error("");
@@ -325,15 +382,27 @@ function runDataBoundaryCheck() {
 
   if (appSupabaseViolations.length > 0) {
     console.error(
-      "Browser Supabase data-boundary violations detected in apps/**/*.{ts,tsx,js,jsx,mjs}:",
+      "Raw Supabase client imports detected in apps/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}:",
     );
     console.error(appSupabaseViolations.join("\n"));
     console.error("");
     console.error(
-      "App browser table reads should go through @asym/database/hooks or approved collection exports.",
+      "App source must not import @supabase/supabase-js: server code uses @asym/database/supabase/server or /admin, and page code reaches data through its own app's API.",
+    );
+    process.exit(1);
+  }
+
+  if (browserClientViolations.length > 0) {
+    console.error(
+      "Browser database client violations detected in {apps,packages}/** product modules:",
+    );
+    console.error(browserClientViolations.join("\n"));
+    console.error("");
+    console.error(
+      "No product module may make a browser database client. Page code reaches business data only through its own app's API: @asym/database/hooks and route-backed collections over ownApiFetch.",
     );
     console.error(
-      "Raw @supabase/supabase-js imports are forbidden in app source; browser Supabase auth helpers require an explicit allowlist entry.",
+      "Storage is the one named exception: public objects and signed uploads on the project's own host, by path. See docs/guides/architecture/data-access-boundary.md.",
     );
     process.exit(1);
   }
@@ -351,7 +420,7 @@ function runDataBoundaryCheck() {
   }
 
   console.log(
-    "Data access boundary check passed: no direct Supabase imports in app API routes, no raw Twenty access, and no unapproved browser Supabase app imports.",
+    "Data access boundary check passed: no direct Supabase imports in app API routes, no raw Twenty access, no raw Supabase client in app source, and no browser database client in any product module.",
   );
 }
 

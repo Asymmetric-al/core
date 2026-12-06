@@ -63,8 +63,10 @@ function mapCategory(value: unknown): EveRetentionCategory {
   };
 }
 
-function mapArtifact(value: unknown): EveReplayArtifact {
+function mapArtifact(value: unknown, nowMs: number): EveReplayArtifact {
   const row = artifactSchema.parse(value);
+  const abandoned =
+    row.status === "upload_pending" && Date.parse(row.expires_at) <= nowMs;
   return {
     id: row.id,
     runId: row.run_id ?? undefined,
@@ -74,7 +76,7 @@ function mapArtifact(value: unknown): EveReplayArtifact {
     contentType: row.content_type ?? undefined,
     byteSize: row.byte_size ?? undefined,
     sha256: row.sha256 ?? undefined,
-    status: row.status,
+    status: abandoned ? "expired" : row.status,
     expiresAt: row.expires_at,
     createdAt: row.created_at,
   };
@@ -111,7 +113,7 @@ export async function loadEveRetentionAdminView(input: {
   tenantId: string;
   ownerProfileId: string;
 }): Promise<EveRetentionAdminView> {
-  const [categories, artifacts, holds, lifecycle] = await Promise.all([
+  const [categories, artifacts, holds, lifecycle, expired] = await Promise.all([
     input.supabaseAdmin
       .from("eve_retention_categories")
       .select("category, retention_days, metadata_only, description")
@@ -137,16 +139,32 @@ export async function loadEveRetentionAdminView(input: {
       .from("eve_retention_lifecycle_events")
       .select("id, action, target_type, target_id, detail, created_at")
       .eq("tenant_id", input.tenantId)
+      .neq("action", "records.expired")
       .order("created_at", { ascending: false })
       .limit(100),
+    input.supabaseAdmin
+      .from("eve_retention_lifecycle_events")
+      .select("created_at", { count: "exact" })
+      .eq("tenant_id", input.tenantId)
+      .eq("action", "records.expired")
+      .order("created_at", { ascending: false })
+      .limit(1),
   ]);
-  for (const result of [categories, artifacts, holds, lifecycle]) {
+  for (const result of [categories, artifacts, holds, lifecycle, expired]) {
     if (result.error) throw new Error(result.error.message);
   }
+  const newest = expired.data?.[0];
+  const nowMs = Date.now();
   return {
     categories: (categories.data ?? []).map(mapCategory),
-    artifacts: (artifacts.data ?? []).map(mapArtifact),
+    artifacts: (artifacts.data ?? []).map((row) => mapArtifact(row, nowMs)),
     holds: (holds.data ?? []).map(mapHold),
     lifecycle: (lifecycle.data ?? []).map(mapLifecycle),
+    expiredRecords: {
+      count: expired.count ?? 0,
+      newestAt: newest
+        ? lifecycleSchema.pick({ created_at: true }).parse(newest).created_at
+        : null,
+    },
   };
 }

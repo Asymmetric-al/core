@@ -7,6 +7,7 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -14,6 +15,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NewTicketForm } from "../../../../../../apps/admin/app/(app)/support/tickets/new/new-ticket-form";
 // eslint-disable-next-line no-restricted-imports -- AL-1894: Verify server-rendered GET controls preserve form submission semantics.
 import SupportTicketsPage from "../../../../../../apps/admin/app/(app)/support/tickets/page";
+import { READ_FAILED_TOO } from "../../../../../../apps/admin/features/mission-control/unconfirmed-write-alert";
+import { forgetUnconfirmedWrites } from "../../../../../../apps/admin/features/mission-control/use-reread-after-unknown";
 
 const { loadTicketList } = vi.hoisted(() => ({ loadTicketList: vi.fn() }));
 vi.mock("@asym/api/admin/support/loaders", () => ({
@@ -36,6 +39,28 @@ const defaults = {
   subject: "",
   summary: "",
 };
+function ticketBody(id: string, fields: Record<string, unknown> = {}) {
+  return {
+    id,
+    subject: "Receipt help",
+    contactId: "contact-1",
+    contactEmail: "ada@example.test",
+    contactEmailSnapshot: "ada@example.test",
+    contactName: "Ada Lovelace",
+    contactNameSnapshot: "Ada Lovelace",
+    queueId: "donor_care",
+    status: "open",
+    priority: "urgent",
+    channel: "form",
+    updatedAt: "2026-12-06T00:00:00.000Z",
+    summary: "Please resend the receipt.",
+    tags: [],
+    ...fields,
+  };
+}
+function created(id: string, fields: Record<string, unknown> = {}) {
+  return Response.json(ticketBody(id, fields), { status: 201 });
+}
 beforeEach(() => {
   vi.stubGlobal("matchMedia", () => ({
     matches: false,
@@ -59,6 +84,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  forgetUnconfirmedWrites();
   vi.unstubAllGlobals();
   vi.clearAllMocks();
 });
@@ -121,9 +147,7 @@ async function fillIntake() {
 }
 describe("support ticket intake", () => {
   it("offers Someone new alongside saved contacts and never posts its sentinel as a contact id", async () => {
-    const fetchMock = vi
-      .fn()
-      .mockResolvedValue(Response.json({ id: "ticket-new" }));
+    const fetchMock = vi.fn().mockResolvedValue(created("ticket-new"));
     vi.stubGlobal("fetch", fetchMock);
     const form = intake();
     await choose("Contact", "new-contact", "Someone new");
@@ -156,9 +180,7 @@ describe("support ticket intake", () => {
   });
 
   it("asks for name and email when there are no saved contacts and creates a snapshot-only ticket", async () => {
-    const fetchMock = vi
-      .fn()
-      .mockResolvedValue(Response.json({ id: "ticket-new" }));
+    const fetchMock = vi.fn().mockResolvedValue(created("ticket-new"));
     vi.stubGlobal("fetch", fetchMock);
     const form = getForm(
       render(<NewTicketForm contacts={[]} queues={queues} />).container,
@@ -232,7 +254,7 @@ describe("support ticket intake", () => {
     });
     expect(submit.hasAttribute("disabled")).toBe(true);
     expect(submit.getAttribute("aria-disabled")).not.toBe("true");
-    await act(async () => finish(Response.json({ id: "ticket-1" })));
+    await act(async () => finish(created("ticket-1")));
     expect(screen.getByText("Created ticket ticket-1")).toBeTruthy();
     expect(screen.queryByText("Unable to create support ticket.")).toBeNull();
     expect(Object.fromEntries(new FormData(form))).toEqual(defaults);
@@ -249,7 +271,7 @@ describe("support ticket intake", () => {
       .mockResolvedValueOnce(
         Response.json({ error: "Try again" }, { status: 400 }),
       )
-      .mockResolvedValueOnce(Response.json({ id: "ticket-2" }));
+      .mockResolvedValueOnce(created("ticket-2"));
     vi.stubGlobal("fetch", fetchMock);
     const form = intake();
     await fillIntake();
@@ -260,6 +282,186 @@ describe("support ticket intake", () => {
     fireEvent.submit(form);
     expect(await screen.findByText("Created ticket ticket-2")).toBeTruthy();
     expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+});
+describe("The new ticket form reads the create's answer through its route's schema, and an unknown outcome holds Create (rule A)", () => {
+  const UNKNOWN_CREATE =
+    "The ticket may have been created, but its answer couldn’t be read. Check the support tickets before you create it again.";
+
+  async function submitAnswered(answer: () => Promise<Response>) {
+    const fetchMock = vi.fn(answer);
+    vi.stubGlobal("fetch", fetchMock);
+    const form = intake();
+    await fillIntake();
+    fireEvent.submit(form);
+    return { fetchMock, form };
+  }
+
+  async function expectCreateHeld(
+    fetchMock: ReturnType<typeof vi.fn>,
+    form: HTMLFormElement,
+  ) {
+    expect(
+      await screen.findByText("The ticket may have been created"),
+    ).toBeTruthy();
+    expect(screen.getByText(UNKNOWN_CREATE)).toBeTruthy();
+    expect(
+      screen.getByRole("link", { name: "View tickets" }).getAttribute("href"),
+    ).toBe("/support/tickets");
+    expect(screen.queryByText(/^Created ticket/)).toBeNull();
+    expect(screen.queryByText("Unable to create support ticket.")).toBeNull();
+    expect(
+      screen
+        .getByRole("button", { name: "Create ticket" })
+        .hasAttribute("disabled"),
+    ).toBe(true);
+    expect(new FormData(form).get("subject")).toBe("  Receipt help  ");
+    fireEvent.submit(form);
+    expect(
+      fetchMock.mock.calls.filter(([, init]) => init?.method === "POST"),
+    ).toHaveLength(1);
+  }
+
+  it("says a ticket may have been created when the answer is of the wrong shape", async () => {
+    const { fetchMock, form } = await submitAnswered(async () =>
+      Response.json({ id: 7 }, { status: 201 }),
+    );
+    await expectCreateHeld(fetchMock, form);
+  });
+
+  it("says the same of a ticket status this screen does not know", async () => {
+    const { fetchMock, form } = await submitAnswered(async () =>
+      created("ticket-9", { status: "archived" }),
+    );
+    await expectCreateHeld(fetchMock, form);
+  });
+
+  it("says the same when the route fails with a 5xx", async () => {
+    const { fetchMock, form } = await submitAnswered(async () =>
+      Response.json(
+        { error: "The ticket couldn’t be saved. Try again." },
+        { status: 500 },
+      ),
+    );
+    await expectCreateHeld(fetchMock, form);
+  });
+
+  it("says the same when the request threw after it was sent", async () => {
+    const { fetchMock, form } = await submitAnswered(async () => {
+      throw new TypeError("Failed to fetch");
+    });
+    await expectCreateHeld(fetchMock, form);
+  });
+
+  it("shows a refusal in the screen's own words when the route's are not text, and leaves Create available", async () => {
+    const { fetchMock, form } = await submitAnswered(async () =>
+      Response.json({ error: { code: "invalid" } }, { status: 422 }),
+    );
+    expect(
+      await screen.findByText("Unable to create support ticket."),
+    ).toBeTruthy();
+    expect(screen.queryByText("The ticket may have been created")).toBeNull();
+    expect(
+      screen
+        .getByRole("button", { name: "Create ticket" })
+        .hasAttribute("disabled"),
+    ).toBe(false);
+    fireEvent.submit(form);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+});
+describe("an unconfirmed ticket create stays held until a read of the support tickets says what is stored, and never quietly becomes two (note 6)", () => {
+  function serve(reads: Array<() => Promise<Response>>) {
+    const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
+      if (init?.method === "POST") throw new TypeError("Failed to fetch");
+      const next = reads.length > 1 ? reads.shift()! : reads[0]!;
+      return next();
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    return {
+      posts: () =>
+        fetchMock.mock.calls.filter(([, init]) => init?.method === "POST")
+          .length,
+    };
+  }
+
+  function heldRead() {
+    let answer: (response: Response) => void = () => {};
+    const promise = new Promise<Response>((resolve) => {
+      answer = resolve;
+    });
+    return { read: () => promise, answer: (r: Response) => answer(r) };
+  }
+
+  it("reads the tickets at once and, when a stored ticket matches, links it and offers only Create another anyway", async () => {
+    const routes = serve([async () => Response.json([ticketBody("ticket-7")])]);
+    const form = intake();
+    await fillIntake();
+    fireEvent.submit(form);
+
+    expect(
+      await screen.findByText("A stored ticket matches this one: ticket-7."),
+    ).toBeTruthy();
+    expect(screen.getByRole("link", { name: "View ticket" })).toHaveProperty(
+      "pathname",
+      "/support/tickets/ticket-7",
+    );
+    expect(screen.queryByRole("button", { name: "Create ticket" })).toBeNull();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Create another anyway" }),
+    );
+    await waitFor(() => expect(routes.posts()).toBe(2));
+  });
+
+  it("says when the read finds no such ticket, and offers Create again", async () => {
+    serve([
+      async () =>
+        Response.json([ticketBody("ticket-8", { subject: "Another subject" })]),
+    ]);
+    const form = intake();
+    await fillIntake();
+    fireEvent.submit(form);
+
+    expect(
+      await screen.findByText("No stored ticket matches this one."),
+    ).toBeTruthy();
+    expect(
+      screen
+        .getByRole("button", { name: "Create ticket" })
+        .hasAttribute("disabled"),
+    ).toBe(false);
+  });
+
+  it("keeps Create held when the form is left and opened again before any read succeeded, and reads again there", async () => {
+    const second = heldRead();
+    serve([
+      async () => Response.json({ error: "Unavailable" }, { status: 503 }),
+      second.read,
+    ]);
+    const first = render(<NewTicketForm contacts={contacts} queues={queues} />);
+    await fillIntake();
+    fireEvent.submit(getForm(first.container));
+    expect(await screen.findByText(READ_FAILED_TOO)).toBeTruthy();
+    first.unmount();
+
+    render(<NewTicketForm contacts={contacts} queues={queues} />);
+
+    expect(screen.getByText("The ticket may have been created")).toBeTruthy();
+    expect(
+      screen
+        .getByRole("button", { name: "Create ticket" })
+        .hasAttribute("disabled"),
+    ).toBe(true);
+    await act(async () => second.answer(Response.json([])));
+    expect(
+      await screen.findByText("No stored ticket matches this one."),
+    ).toBeTruthy();
+    expect(
+      screen
+        .getByRole("button", { name: "Create ticket" })
+        .hasAttribute("disabled"),
+    ).toBe(false);
   });
 });
 describe("support ticket server GET filters", () => {
