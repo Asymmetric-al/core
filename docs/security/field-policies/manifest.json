@@ -1786,6 +1786,28 @@
         "missionary": "---",
         "public": "---",
         "export": "---"
+      },
+      "email_source": {
+        "type": "text",
+        "nullable": false,
+        "default": "'unproven'::text",
+        "category": "internal",
+        "mission_control": "v--",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "email_revision": {
+        "type": "bigint",
+        "nullable": false,
+        "default": "1",
+        "category": "internal",
+        "mission_control": "v--",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
       }
     },
     "member_care_activities": {
