@@ -46,7 +46,6 @@ async function afterRestriction(
   await db.query("BEGIN");
   try {
     if (mode === "without_structural") {
-      // Establish the Party state before the profile-triggered (non-structural) call.
       await db.query(
         "alter table public.parties disable trigger parties_withdraw_site_releases",
       );
