@@ -25,10 +25,10 @@ const digest = (t: string) => createHash("sha256").update(t, "utf8").digest();
 const LANE =
   "tenant_guard: request tenant scope is required and must match command tenant";
 
-const STAFF_PROOF = (tenant: string, donor: string) =>
-  `staff:${tenant}:${donor}`;
+const STAFF_PROOF =
+  "update private.donor_email_provenance set email_source = 'staff' where tenant_id = $1 and donor_id = $2";
 const CLAIM_REVISION =
-  "(select d.email_revision from public.donors d where d.tenant_id = $1 and d.id = $2)";
+  "(select p.email_revision from private.donor_email_provenance p where p.tenant_id = $1 and p.donor_id = $2)";
 
 async function insertProvenDonor(
   admin: pg.Client,
@@ -37,20 +37,11 @@ async function insertProvenDonor(
   name: string,
   mail: string,
 ) {
-  await admin.query("begin");
-  try {
-    await admin.query("select set_config('app.donor_email_proof', $1, true)", [
-      STAFF_PROOF(tenant, donor),
-    ]);
-    await admin.query(
-      "insert into public.donors (id, tenant_id, party_id, name, email) values ($1, $2, public.donor_party_for_insert($2, null, $3, $4), $3, $4)",
-      [donor, tenant, name, mail],
-    );
-    await admin.query("commit");
-  } catch (e) {
-    await admin.query("rollback");
-    throw e;
-  }
+  await admin.query(
+    "insert into public.donors (id, tenant_id, party_id, name, email) values ($1, $2, public.donor_party_for_insert($2, null, $3, $4), $3, $4)",
+    [donor, tenant, name, mail],
+  );
+  await admin.query(STAFF_PROOF, [tenant, donor]);
 }
 
 describe.skipIf(!ADMIN_URL)(
@@ -113,14 +104,7 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     async function proveAddress(donor: Key, tenant: Key = "TA") {
-      await db.query("select set_config('app.donor_email_proof', $1, true)", [
-        STAFF_PROOF(id[tenant], id[donor]),
-      ]);
-      await db.query(
-        "update public.donors set email_source = 'staff' where id = $1",
-        [id[donor]],
-      );
-      await db.query("select set_config('app.donor_email_proof', '', true)");
+      await db.query(STAFF_PROOF, [id[tenant], id[donor]]);
     }
 
     async function unclaimedDonor(donor: Key, user: Key, tenant: Key = "TA") {
@@ -1134,6 +1118,58 @@ describe.skipIf(!ADMIN_URL)(
         expect(await openClaims(admin, tenant)).toBe(0);
         expect(await outcomes(admin, tenant, user)).toEqual([
           "claim_already_open",
+        ]);
+      }));
+
+    it("(Note 4) while the token step holds the login's open claim, a new start answers received at once, records claim_already_open and leaves that claim open (at the base the start waited on the claim's row)", () =>
+      withMatchedDonor(async ({ admin, tenant, user }) => {
+        expect(await (await startCaller(user, tenant)).call()).toEqual({
+          status: "received",
+        });
+        const [open] = (
+          await admin.query(
+            "select id from public.account_claim_requests where tenant_id = $1 and requested_by = $2 and status = 'pending'",
+            [tenant, user],
+          )
+        ).rows as { id: string }[];
+        expect(open).toBeTruthy();
+        const holder = new pg.Client({ connectionString: ADMIN_URL });
+        await holder.connect();
+        let pending: Promise<unknown> | undefined;
+        let answer: unknown;
+        try {
+          const holderPid = await backendPid(holder);
+          await holder.query("begin");
+          await holder.query(
+            "select 1 from public.account_claim_requests where id = $1 for update",
+            [open!.id],
+          );
+          const starter = await startCaller(user, tenant);
+          const call = starter.call();
+          pending = call;
+          answer = await settlesWithoutWaiting(
+            admin,
+            call,
+            starter.pid,
+            holderPid,
+          );
+        } finally {
+          await holder.query("rollback").catch(() => undefined);
+          await holder.end().catch(() => undefined);
+          await pending?.catch(() => undefined);
+        }
+        expect(answer).toEqual({ status: "received" });
+        expect(
+          (
+            await admin.query(
+              "select id, status from public.account_claim_requests where tenant_id = $1",
+              [tenant],
+            )
+          ).rows,
+        ).toEqual([{ id: open!.id, status: "pending" }]);
+        expect(await outcomes(admin, tenant, user)).toEqual([
+          "claim_already_open",
+          "claim_opened",
         ]);
       }));
 

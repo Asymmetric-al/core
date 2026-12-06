@@ -3,7 +3,12 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import pg from "pg";
 import { describe, expect, it } from "vitest";
 
-import { ADMIN_URL, IN_MIGRATE_JOB, backendPid } from "./harness";
+import {
+  ADMIN_URL,
+  IN_MIGRATE_JOB,
+  backendPid,
+  waitsOrSettles,
+} from "./harness";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -19,7 +24,10 @@ const opened = new Set<pg.Client & { pid: number }>();
 type World = {
   admin: pg.Client;
   tenant: string;
-  login: (confirmed?: boolean) => Promise<{ user: string; mail: string }>;
+  login: (
+    confirmed?: boolean,
+    email?: string,
+  ) => Promise<{ user: string; mail: string }>;
   party: (name: string) => Promise<string>;
   donor: (
     party: string,
@@ -47,9 +55,9 @@ async function inWorld(run: (w: World) => Promise<void>) {
     const w: World = {
       admin,
       tenant,
-      async login(confirmed = true) {
+      async login(confirmed = true, email) {
         const user = randomUUID();
-        const mail = `wp5rest2-lock-${user}@example.test`;
+        const mail = email ?? `wp5rest2-lock-${user}@example.test`;
         await admin.query(
           `insert into auth.users (id, email, email_confirmed_at) values ($1, $2, ${confirmed ? "now()" : "null"})`,
           [user, mail],
@@ -74,27 +82,20 @@ async function inWorld(run: (w: World) => Promise<void>) {
       },
       async donor(party, columns = {}) {
         const donor = randomUUID();
-        await admin.query("begin");
-        try {
-          await admin.query(
-            "select set_config('app.donor_email_proof', $1, true)",
-            [`staff:${tenant}:${donor}`],
-          );
-          await admin.query(
-            "insert into public.donors (id, tenant_id, party_id, profile_id, name, email) values ($1, $2, $3, $4, 'Donor', $5)",
-            [
-              donor,
-              tenant,
-              party,
-              columns.profile ?? null,
-              columns.email ?? null,
-            ],
-          );
-          await admin.query("commit");
-        } catch (e) {
-          await admin.query("rollback");
-          throw e;
-        }
+        await admin.query(
+          "insert into public.donors (id, tenant_id, party_id, profile_id, name, email) values ($1, $2, $3, $4, 'Donor', $5)",
+          [
+            donor,
+            tenant,
+            party,
+            columns.profile ?? null,
+            columns.email ?? null,
+          ],
+        );
+        await admin.query(
+          "update private.donor_email_provenance set email_source = 'staff' where tenant_id = $1 and donor_id = $2",
+          [tenant, donor],
+        );
         return donor;
       },
       async worker(party, user) {
@@ -115,7 +116,7 @@ async function inWorld(run: (w: World) => Promise<void>) {
         const t = token();
         await admin.query(
           `insert into public.account_claim_requests (tenant_id, donor_id, email, requested_by, token_sha256, token_expires_at, donor_email_at_issue, donor_email_revision_at_issue)
-           values ($1, $2, $3, $4, $5, now() + interval '1 hour', $3, (select d.email_revision from public.donors d where d.tenant_id = $1 and d.id = $2))`,
+           values ($1, $2, $3, $4, $5, now() + interval '1 hour', $3, (select p.email_revision from private.donor_email_provenance p where p.tenant_id = $1 and p.donor_id = $2))`,
           [tenant, donor, mail, user, digest(t)],
         );
         return t;
@@ -446,18 +447,18 @@ describe.skipIf(!ADMIN_URL)(
       }));
 
     for (const order of ["A then B", "B then A"] as const)
-      it(`(b, fix round F4 of 2859; D-18, AL-2678 WP5 claim A) two logins each tied by a worker row to a Party with one donor claim each other's donor, at their own address, at once, ${order}: both refused as donor_already_linked, since each claimed donor's Party holds the other login's worker row, and no pair is offered to staff (at the base: both refused, one open candidate for the pair)`, () =>
+      it(`(b, fix round F4 of 2859; D-18, AL-2678 WP5 claim A fix round) two logins tied to one Party with one donor, one by its sole worker row and one by an account link, claim at once, ${order}, the unlinked donor of another Party at the address they share: both refused, the second redemption waiting on the first, and one open candidate for the pair, that Party's donor and the claimed donor`, () =>
         inWorld(async (w) => {
           const a = await w.login();
-          const b = await w.login();
-          const partyA = await w.party("A");
-          const partyB = await w.party("B");
-          await w.worker(partyA, a.user);
-          await w.worker(partyB, b.user);
-          const donorA = await w.donor(partyA, { email: b.mail });
-          const donorB = await w.donor(partyB, { email: a.mail });
-          const tokenA = await w.claim(a.user, donorB, a.mail);
-          const tokenB = await w.claim(b.user, donorA, b.mail);
+          const b = await w.login(true, a.mail.toUpperCase());
+          const tied = await w.party("Tied");
+          await w.worker(tied, a.user);
+          const own = await w.donor(tied);
+          await w.link(b.user, tied);
+          const claimed = await w.party("Claimable");
+          const donor = await w.donor(claimed, { email: a.mail });
+          const tokenA = await w.claim(a.user, donor, a.mail);
+          const tokenB = await w.claim(b.user, donor, a.mail);
           const [firstUser, firstToken, secondUser, secondToken] =
             order === "A then B"
               ? [a.user, tokenA, b.user, tokenB]
@@ -471,14 +472,30 @@ describe.skipIf(!ADMIN_URL)(
               status: "refused",
             });
             pending = redeem(second, w.tenant, secondToken);
+            const waited = await waitsOrSettles(
+              w.admin,
+              pending,
+              second.pid,
+              first.pid,
+            );
             await first.query("commit");
             expect(await pending).toEqual({ status: "refused" });
             await second.query("commit");
-            expect((await state(w, a.user)).candidates).toEqual([]);
-            for (const login of [a.user, b.user])
-              expect((await state(w, login)).refusals).toEqual([
-                { reason: "donor_already_linked" },
-              ]);
+            expect(
+              (await state(w, a.user)).candidates
+                .filter((c) => c.status === "open")
+                .map((c) => [c.existing_donor_id, c.incoming_donor_id]),
+            ).toEqual([[own, donor]]);
+            expect((await state(w, a.user)).refusals).toEqual([
+              { reason: "caller_has_other_party" },
+            ]);
+            expect((await state(w, b.user)).refusals).toEqual([
+              { reason: "caller_already_linked" },
+            ]);
+            expect((await state(w, b.user)).links).toEqual([
+              { party_id: tied },
+            ]);
+            expect(waited).toBe("waiting");
           } finally {
             await finish(first);
             await pending?.catch(() => undefined);
